@@ -252,7 +252,7 @@ These rules apply to every agent:
 
 ## 7. Conventions
 
-Load skill `revenuechaser-conventions` before changing filters, GICS/themes, universe, index membership, or module data layout.
+Load skill `avo-rc-workflow` (it lives in RevenueChaser/claude-coordinator, `.claude/skills/avo-rc-workflow/`; read its `conventions.md`) before changing filters, GICS/themes, universe, index membership, or module data layout.
 
 SSoT pointers (do not invent a second source):
 
