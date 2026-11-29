@@ -209,8 +209,9 @@ _NEEDS = (
          ask_param="cik", ask_list=False, providers=("sec",)),
     Need("fundamentals.companies", "fundamental_companies", "fundamental_company", "facts_as_of", "cik", 5,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
+    # Alpha Vantage's calendar and the 8-K item 2.02 fill it (fundamentals/tables.py `_earnings`); no UW row.
     Need("fundamentals.earnings_event", "earnings_events", "earnings_event", "report_date", "cik", 1,
-         providers=("sec", "uw")),
+         providers=("sec", "alphavantage")),
     Need("fundamentals.earnings_reported", "earnings_reported", "earnings_reported", "period_end", "cik", 95,
          providers=("uw",)),
     # The day each past quarter was reported: Compustat's ``rdq`` first, UW's day where Compustat has none (#1181).

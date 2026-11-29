@@ -2469,8 +2469,8 @@ own bound.
 ### The SEC reader tool (`sec_reads.duckdb`)
 
 One dataset, `sec/reads`, and one served table (`sec_reads` serving schema version `3`). Plans:
-claude-coordinator `plans/2026-11-15_1119_sec-reader-tool-plan.md` and
-`plans/2026-11-15_1722_revenuechaser_sec-reading-service-board-needs-plan.md`. `sec/forms` **cuts** a filing; this layer
+claude-coordinator `repos/revenuechaser/store_sec_reads/plans/2026-11-15_1119_sec-reader-tool-plan.md` and
+`repos/revenuechaser/store_sec_reads/plans/2026-11-15_1722_revenuechaser_sec-reading-service-board-needs-plan.md`. `sec/forms` **cuts** a filing; this layer
 **asks** a model about it, for every board, so no board keeps its own prompt pool, caps or answers table.
 
 **A question is declared once** (`rcdata/build/sec_reads/questions.py`, `register`): its id and owner, the
@@ -2665,3 +2665,52 @@ Two separate things, deliberately not conflated:
   (applies the manifest first, then `COPY FROM DATABASE` into a fresh file,
   verifies row counts, swaps; the old file stays as `<name>.duckdb.pre-compact`
   until you delete it). On the live store: raw 591 → 429 MB, edgar 507 → 81 MB.
+
+## Traps found in the field
+
+Each of these cost a wrong result or a wrong report once and stood only in a work note (claude-coordinator cleanup of
+29 Nov 2026). They are written here so the next change reads them with the code.
+
+### A provider field that describes the document, read as if it described the row
+
+`fp` in SEC companyfacts is the fiscal period of the **filing**, not of the fact. `_annual_facts`
+(`core/providers/sec_edgar.py`, `rcdata/build/fundamentals/facts.py`) gated on `fp == "FY"`, so a filer whose 10-K
+stamps a quarter there lost every annual fact of every field, not one year of one tag (#105). The fix (PR #1165,
+`3bb9ce94`) fills such a year add-only: only where no tag reports that year under `fp: "FY"`, only from
+`_ANNUAL_FORMS`, only over 330 days, newest filing per year. `form`, `filed` and `frame` are the same family: before
+filtering on any of them, check whether the value belongs to the document or to the row.
+
+### The reporting currency is a strict majority, never the presence of a currency
+
+A filer that reports in its own currency and is not an IFRS filer (FTS, TRP, EMA in CAD; MFG, LGPS, PCLA, LAWR in
+JPY) lost every money fact, because only the `USD` unit was read (#105, PR #1332). `reporting_currency` and
+`gaap_in_usd` (`rcdata/build/fundamentals/facts.py`) convert such a filer with the IFRS reader's own rates: a flow at
+the mean daily rate of its span, a balance at its last day's rate (avo, 15 Nov 2026). The gate is a **strict
+majority** of the money facts an annual report carries. A plurality is not a majority: a filer split three ways
+states no reporting currency and nothing is converted. The reason is the per-period rule that lets the reporting
+currency win: converting a currency a domestic filer merely mentions would let that one figure take the span of a
+real USD fact.
+
+### Setting a dataset's start time can silently drop its hold
+
+The one surface that sets a start time is `POST /api/build/schedule/<dataset>/cadence`. It is not a slot-only route:
+
+- `cadence` is required, so a slot change must send the dataset's current cadence back or it changes the cadence.
+- `next_due` left out of the body becomes empty and the handler calls `ops.schedule_set(dataset, cadence, hold or
+  None)`: **an absent `next_due` deletes an existing hold.** Read it first and send it back unchanged.
+- `at` left out leaves the start as it is; `at: ""` drops the `dataset_slot` row, which is also the rollback. `day`
+  matters only for a weekly cadence.
+
+Read the current values with `ops.slot_get(<dataset>)`, not from the dashboard JSON: `GET /api/build/datasets?detail=1`
+has no `slot` key and exposes the slot as `start_at` and `start_day`, so a reader that looks for `slot` reports
+"slot null" for a dataset whose slot is set (this happened on 26 Nov 2026). The write lands in the ops store, not in
+a serving DuckDB, so the backup it needs is an ops backup. On homesrv the live ops store is Redis (`RC_REDIS_URL`);
+`ops.sqlite` there has no `dataset_slot` table, and `ops.slot_get()` reads whichever backend is selected.
+
+### The fetch hour gate, as the journal shows it
+
+A serving file's fetch hours live only in its own `kind_fetch_hours` row (#1531). The hour gate writes one of two
+lines: `hour gate kind_fetch_hours HH,HH` for a dataset it lets through, and `not due (... is fetched at HH:45 ...
+(kind_fetch_hours))` for one it refuses. A row that does not parse raises: a fetch never falls back to hourly. A
+failed fetch gets one retry the hour after. The hourly `--fetch-only` pass runs outside the build gate (#1550).
+
