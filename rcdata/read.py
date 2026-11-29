@@ -2414,7 +2414,8 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
     states = [str(x) for x in statuses]
     if not states:
         return []
-    sql = (f"SELECT {'*' if raw else '* EXCLUDE (raw)'} FROM read_answer WHERE question = ? "
+    # ``_rows`` sets every row's ``status`` to the dataset's freshness; the answer's own status rides apart (#1618).
+    sql = (f"SELECT {'*' if raw else '* EXCLUDE (raw)'}, status AS answer_status FROM read_answer WHERE question = ? "
            f"AND status IN ({', '.join('?' * len(states))}) AND cik IN ({', '.join('?' * len(wanted))})")
     params: list = [str(question), *states, *wanted]
     for col, value in (("provider", provider), ("model", model)):
@@ -2428,6 +2429,7 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
     params.append(q.prompt_version if q else "")
     rows = _rows("read_answer", sql, params)
     for r in rows:
+        r["status"] = r.pop("answer_status")
         r["answer"] = json.loads(r["answer"]) if r.get("answer") else None
     return rows
 
