@@ -1,0 +1,129 @@
+"""``house/ptr``: the House Clerk's year index read for its PTRs, each electronic report's table parsed from its
+``pdftotext -layout`` text (two real reports of 2026), a paper filing listed and never asked, a report not published
+yet asked again on the next run, a run's share of reports, and the rows typed and named by the spine."""
+from __future__ import annotations
+
+import io
+import zipfile
+from datetime import date
+
+import pytest
+
+from revenuechaser.rcdata import serving
+from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.ownership import house
+
+from . import ownership_fixture as ox
+
+HEAD = "Prefix\tLast\tFirst\tSuffix\tFilingType\tStateDst\tYear\tFilingDate\tDocID"
+INDEX = [HEAD, "Hon.\tJackson\tJonathan\t\tP\tIL01\t2026\t11/13/2026\t20035757",
+         "Hon.\tWilliams\tRoger\t\tP\tTX25\t2026\t1/15/2026\t20033783",
+         "Hon.\tPaper\tPat\t\tP\tCA01\t2026\t3/2/2026\t9115001",
+         "\tCandidate\tCasey\t\tC\tMN02\t2026\t6/11/2026\t10078673"]
+
+
+def index_zip(lines=INDEX, year=2026) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(f"{year}FD.txt", "\n".join(lines) + "\n")
+        z.writestr(f"{year}FD.xml", "<FinancialDisclosure/>")
+    return buf.getvalue()
+
+
+def test_the_index_lists_the_ptrs_only():
+    got = house.parse_index(index_zip())
+    assert [(f["doc_id"], f["filer_name"], f["state_district"], f["filing_date"]) for f in got] == [
+        ("20035757", "Jonathan Jackson", "IL01", date(2026, 11, 13)),
+        ("20033783", "Roger Williams", "TX25", date(2026, 1, 15)),
+        ("9115001", "Pat Paper", "CA01", date(2026, 3, 2))]
+    assert [house.is_paper(f["doc_id"]) for f in got] == [False, False, True]
+
+
+def test_an_answer_that_is_not_the_index_zip_is_refused():
+    with pytest.raises(base.SourceError):
+        house.parse_index(b"<html>Access denied</html>")
+
+
+def test_a_report_with_owners_wrapped_names_and_accounts(fixture_text):
+    got = house.parse_ptr(fixture_text("house/ptr_20035757.txt"))
+    assert [(t["owner"], t["source_symbol"], t["txn_type"], t["transaction_date"], t["notification_date"])
+            for t in got] == [
+        ("joint", "BP", "sell_partial", date(2026, 10, 1), date(2026, 11, 2)),
+        ("self", "DDOG", "buy", date(2026, 10, 22), date(2026, 11, 2)),
+        ("spouse", "EL", "buy", date(2026, 10, 12), date(2026, 11, 2)),
+        ("spouse", "SPHR", "sell", date(2026, 10, 12), date(2026, 11, 2))]
+    assert got[1]["asset_name"] == "Datadog, Inc. - Class A Common Stock" and got[1]["asset_type"] == "ST"
+    assert {(t["amount_range"], t["amount_min"], t["amount_max"]) for t in got} == {
+        ("$1,001 - $15,000", 1001.0, 15000.0)}
+    assert [t["account"] for t in got] == ["Morgan Stanley Trust Account", "Morgan Stanley SEP IRA",
+                                           "Morgan Stanley - Rollover IRA", "Morgan Stanley - Rollover IRA"]
+
+
+def test_an_amount_that_wraps_onto_the_next_line_is_joined(fixture_text):
+    got = house.parse_ptr(fixture_text("house/ptr_20033783.txt"))
+    assert [t["source_symbol"] for t in got] == ["CVX", "FANG", "JPM", "RTX"]
+    assert (got[0]["amount_min"], got[0]["amount_max"]) == (15001.0, 50000.0)
+    assert got[1]["asset_name"] == "Diamondback Energy, Inc. - Common Stock"
+    assert got[1]["txn_type_raw"] == "S (partial)"
+
+
+@pytest.mark.parametrize("text, want", [
+    ("$15,001 - $50,000", ("$15,001 - $50,000", 15001.0, 50000.0)),
+    ("Over $50,000,000", ("Over $50,000,000", 50000001.0, None)),
+    ("$50,000,001 +", ("$50,000,001 +", 50000001.0, None)),
+    ("$344.99", ("$344.99", 344.99, 344.99)),
+    ("", (None, None, None))])
+def test_the_amount_bands(text, want):
+    assert house.parse_amount(text) == want
+
+
+@pytest.fixture
+def src(monkeypatch, http_mock, fixture_text):
+    texts = {b"pdf-20035757": fixture_text("house/ptr_20035757.txt"),
+             b"pdf-20033783": fixture_text("house/ptr_20033783.txt")}
+    monkeypatch.setattr(house, "pdf_text", lambda body: texts[body])
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    http_mock.add("/financial-pdfs/2026FD.zip", index_zip())
+    http_mock.add("/ptr-pdfs/2026/20035757.pdf", b"pdf-20035757")     # 20033783 is not published yet: 404
+    ox.make_spine(tickers=("BP", "DDOG", "EL", "CVX"))
+    return http_mock
+
+
+def _run(day: str) -> dict:
+    return base.run_request({"dataset": house.NAME, "params": {"as_of": day}}, sleep=lambda s: None)
+
+
+def _served(sql: str) -> list[tuple]:
+    with serving.open_read("ownership") as con:
+        return con.execute(sql).fetchall()
+
+
+def test_a_run_types_the_reports_it_has_and_lists_the_others(src):
+    row = _run("2026-11-20")
+    assert row["result"] == "changed" and row["source_as_of"] == "2026-11-13"
+    assert [str(c.url).rsplit("/", 1)[1] for c in src.calls("/ptr-pdfs/")] == ["20035757.pdf", "20033783.pdf"]
+    assert _served("SELECT doc_id, status, line, symbol, ticker, owner FROM house_ptr ORDER BY filing_date, doc_id, "
+                   "line") == [
+        ("20033783", "missing", None, None, None, None),
+        ("9115001", "paper", None, None, None, None),
+        ("20035757", "ok", 1, "BP", "BP", "joint"),
+        ("20035757", "ok", 2, "DDOG", "DDOG", "self"),
+        ("20035757", "ok", 3, "EL", "EL", "spouse"),
+        ("20035757", "ok", 4, "SPHR", None, "spouse")]
+
+
+def test_a_report_published_later_is_asked_again_and_a_stored_one_is_not(src):
+    _run("2026-11-20")
+    src.add("/ptr-pdfs/2026/20033783.pdf", b"pdf-20033783")
+    src.requests.clear()
+    _run("2026-11-21")
+    assert [str(c.url).rsplit("/", 1)[1] for c in src.calls("/ptr-pdfs/")] == ["20033783.pdf"]
+    assert _served("SELECT ticker FROM house_ptr WHERE doc_id = '20033783' ORDER BY line") == [
+        ("CVX",), (None,), (None,), (None,)]
+
+
+def test_a_run_asks_at_most_its_share_and_asks_to_be_due_again_today(src, monkeypatch):
+    monkeypatch.setattr(house, "MAX_PDFS", 1)
+    row = _run("2026-11-20")
+    assert len(src.calls("/ptr-pdfs/")) == 1
+    assert row["next_check_due"] == "2026-11-20"
