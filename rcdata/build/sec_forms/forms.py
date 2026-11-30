@@ -30,7 +30,7 @@ first full cut rather than after it, so that pass is paid once (#845).
 column, so each board moves on its own change, with the owner's before/after look.
 
 **Which cutter.** The edgartools item cutter (``cutter.py``, #754; the owner's decision A of 12 Nov 2026, wired
-on his word of 24 Nov 2026, pin 6.3.0) cuts the business section of a 10-K (Item 1) and of a 20-F (Item 4);
+on his word of 24 Nov 2026, pin 6.5.0) cuts the business section of a 10-K (Item 1) and of a 20-F (Item 4);
 :mod:`cut` maps its answer file. A document it cannot cut, or whose section it does not find, gets our own
 ``ours-2`` cut as before, with ``method`` saying which one it is (``edgartools`` or ``header``). A 40-F and a
 10-KT have no edgartools vocabulary and stay on ``ours-2``. ``RC_SEC_FORMS_CUTTER=header`` is the rollback: no

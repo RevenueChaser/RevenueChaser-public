@@ -76,7 +76,7 @@ MAX_STOPS = 3            # runs that may fail on one document for "the box's fau
 #: everything behind them in the pass never cut.
 STOP_BACKOFF_S = 6 * 3600
 
-#: The forms **edgartools has any section vocabulary for** (6.0.0; unchanged in 6.3.0, whose ``form_schema.py:1221``
+#: The forms **edgartools has any section vocabulary for** (6.0.0; same in 6.5.0, whose ``form_schema.py:1221``
 #: still names 40-F among the forms with none), as base forms (a ``/A`` amendment and a ``424B5`` carry the same
 #: vocabulary as their base). Measured in the pinned wheel, not guessed:
 #: ``document.py:938`` routes ``10-K``, ``10-Q``, ``8-K``, ``20-F`` and every title-based form to the hybrid
