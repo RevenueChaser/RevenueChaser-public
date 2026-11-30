@@ -11,7 +11,7 @@ from __future__ import annotations
 from .. import serving
 from . import econ_calendar_sources, fda_calendar_sources, market_series, uw_economic_calendar, uw_fda_calendar, uw_greek_expiry_strike
 from . import uw_spot_expiry_strike
-from .ownership import finra, form4, ftd, ibkr, nport, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
+from .ownership import finra, form4, ftd, house, ibkr, nport, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
 from .ownership import uw_institutions
 from .ownership import serve as ownership_serve
 from .spine import av_listing, etf_holdings as spine_etf_holdings, funds, ncen, openfigi_map, sec_tickers, sec_tickers_mf, security, wrds
@@ -26,7 +26,8 @@ DATASETS = {d.name: d for d in (uw_spot_expiry_strike.DATASET, uw_greek_expiry_s
 # The ownership store (PR 16): its sources, then ``ownership/serve``, which derives from their tables (last).
 DATASETS.update({d.name: d for d in (finra.DATASET, regsho.DATASET, ibkr.DATASET, ftd.DATASET, sec13f.DATASET,
                                      sec13f_listing.DATASET, sec13f_list.DATASET, form4.DATASET, sched13dg.DATASET,
-                                     uw_institutions.DATASET, nport.DATASET, ownership_serve.DATASET)})
+                                     uw_institutions.DATASET, nport.DATASET, house.DATASET,
+                                     ownership_serve.DATASET)})
 
 # Market 4: the headlines live only in the News board's ``boards/news.duckdb`` (avo's option A, 10 Nov 2026), so the
 # live market file's ``news_headline`` may leave the build. Kept here, not in ``serving.py``: an edit there would
@@ -61,12 +62,14 @@ from .fundamentals import filings as fundamentals_filings  # noqa: E402
 from .fundamentals import fsds as fundamentals_fsds  # noqa: E402
 from .fundamentals import tables as fundamentals_tables  # noqa: E402
 from .fundamentals import transcripts as fundamentals_transcripts  # noqa: E402
+from .fundamentals import uw_analysts as fundamentals_uw_analysts  # noqa: E402
 from .fundamentals import uw_earnings as fundamentals_uw_earnings  # noqa: E402
 from .fundamentals import wrds_fund as fundamentals_wrds  # noqa: E402
 from .fundamentals import fx_rates as fundamentals_fx  # noqa: E402
 
 DATASETS.update({d.name: d for d in (fundamentals_companyfacts.DATASET, fundamentals_filings.DATASET,
                                      fundamentals_earnings.DATASET, fundamentals_uw_earnings.DATASET,
+                                     fundamentals_uw_analysts.DATASET,
                                      fundamentals_estimates.DATASET, fundamentals_fx.DATASET, fundamentals_fsds.DATASET,
                                      fundamentals_transcripts.DATASET,
                                      *fundamentals_wrds.DATASETS,

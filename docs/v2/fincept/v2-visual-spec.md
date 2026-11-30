@@ -181,7 +181,7 @@ appears without its rule.
 - **Screener**: a left rail of saved screens grouped `LIVE / MOVERS / STRATEGIES`, then a **screen builder** of
   three blocks — `UNIVERSE`, `CRITERIA` (a row = field · operator · value · unit · remove, plus `+ ADD
   CRITERION` and a help line explaining `K / M / B / T` and percent points), `SORT`. Paging as
-  `Rows [100] ◀ 1-100 / 444 ▶`. Our filter rules stay exactly as `revenuechaser-conventions` defines them; only
+  `Rows [100] ◀ 1-100 / 444 ▶`. Our filter rules stay exactly as `avo-rc-workflow` (`conventions.md`) defines them; only
   the shape changes.
 
 ### 5.5 Relatedness and Value Chain (Relationship Map)

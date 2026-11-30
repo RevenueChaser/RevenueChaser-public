@@ -1542,7 +1542,7 @@ first build, and a first attempt that failed is not retried every hour.
 
 | Table | Rows |
 |---|---|
-| `security` | one per ticker of the newest SEC file: CIK, name, exchange, `tier` and `tier_rule`, `security_type` and its source, the Compustat link (`gvkey`, `iid`, `link_source`), `cusip`, `isin` (derived), the FIGI fields, the current GICS codes, the bridge `sector` / `industry`, Compustat's company `sic` (spine 6), `country` and `country_source` (spine 10: where the business is, ISO 3166-1 alpha-2 — Compustat's own `comp.company.loc` where the row links to a company, else the SEC submissions header's business address; NULL is unknown, never "not US"), each with its source, and the SEC file's provenance |
+| `security` | one per ticker of the newest SEC file: CIK, name, exchange, `tier` and `tier_rule`, `security_type` and its source, the Compustat link (`gvkey`, `iid`, `link_source`), `cusip`, `isin` and `isin_source` (Compustat's own `ISIN` item of the period in force, derived from the CUSIP only where Compustat has none; #1561), the FIGI fields, the current GICS codes, the bridge `sector` / `industry`, Compustat's company `sic` (spine 6), `country` and `country_source` (spine 10: where the business is, ISO 3166-1 alpha-2 — Compustat's own `comp.company.loc` where the row links to a company, else the SEC submissions header's business address; NULL is unknown, never "not US"), each with its source, and the SEC file's provenance |
 | `security_history` | the SEC file's `cik`, `name`, `exchange` per ticker over the stored snapshots; Compustat's identifier history of the linked securities |
 | `gics_history` | Compustat's GICS periods of the linked companies |
 | `index_membership` | the fund-file members (source `funds/index_holdings`) and Compustat's constituents (source `wrds/idxcst_his`, the check) |
@@ -1856,6 +1856,10 @@ market cap until an ADS ratio is read, #711), `universe_etf_no_bar` (a universe
 fund, a ticker of the spine's `etf` table or an `etf` of `my_universe`, with no bar on the newest served session;
 key: the ticker), `universe_etf_ticker_shared` (more than one recent Compustat series carries a routeless universe
 fund's ticker: one is stored, the one priced most recently, then the larger dollar volume; key: the ticker),
+`etf_identity_disagrees` (a universe fund whose spine `etf` row gives a gvkey:iid while a prices path -- its spine
+`security` row, its ticker series or its CUSIP alias -- claims another, or whose ticker has two spine `etf` rows with
+a gvkey:iid; found only, nothing served changes, #1585), `etf_identity_unclaimed` (a universe fund whose spine `etf`
+gvkey:iid no prices path claims; key: the ticker),
 `price_gap_no_action` (the split-adjusted close moved by 1.9 times or more, either way, within 7
 days, with no split; `price_gap_warrant` when the spine types the security a warrant or a unit), `split_only_crsp` (a split CRSP's `dlycumfacpr` records and no Compustat or Alpaca split is
 within 3 days of, between two served bars at most 7 days apart, **and the served close does not jump across it**: a
@@ -1999,6 +2003,7 @@ never writes it. Nothing here writes `raw.duckdb`: the old 13F, short and inside
 | `uw/institutions` | quarterly | Unusual Whales' `GET /institutions` without a name: every 13F institution by value, 500 to a page (18 pages, 8,875 CIKs on 12 Nov 2026), with its tags, `is_hedge_fund` and its succession | `uw_institution`, `uw_institution_succession` |
 | `sec/13f_list` | quarterly (a held quarter is not asked again) | The SEC's Official List of Section 13(f) Securities, one text file per quarter since 2020 Q1 (`13flist<yyyy>q<n>.txt`, fixed width; a `*D*` row was deleted), typed to `parquet/sec/13f_list/part-0.parquet` (#926) | none: `ownership/serve` reads the Parquet for the `cusip_not_listed` issue |
 | `sec/nport` | monthly, newest listed quarter only (a held set is not asked again) | The SEC's Form N-PORT data sets (`<yyyy>q<n>_nport.zip`, about 440 MB, streamed to disk): every fund's series and holdings, typed to `parquet/sec/nport/quarter=<set>/` (`fund.parquet`, `holdings.parquet`) (#354). **What the one held quarter says about the ETF set (#354 C6, measured 21 Nov 2026, read-only, 3.6 s):** the ETF review's five rules together (`my_universe`; equity ≥ 80 % of net assets; not leveraged/inverse, option-income, fund-of-funds or money-market; ≤ 250 lines with one sector ≥ half the equity weight, or ≤ 60 equity names; `adv_usd_20d` ≥ 25 M) pass **133** of 2,857 universe ETFs — 204 at a 10 M floor, 89 at 50 M, 59 at 100 M — with ADV the binding rule (383 removed alone), narrowness next (204) and the structure rule removing 5. Counted **under a GICS reading** of the sector rule, the review naming Morningstar sectors we do not hold; the review's "150 to 300" was an estimate and is superseded. 444 universe ETFs have no report in 2026q3 and so fail by absence (SPY, QQQ, DIA, MDY among them, as unit trusts with no `series_id`). Only 2026q3 is held, so the set's quarter-to-quarter churn is unmeasured (#354 C7). **D3 is set and it asks Unusual Whales for nothing (avo, 22 Nov 2026):** a fund with no issuer file is read from this Parquet and the older quarters are downloaded too (#354 C7), so the counts above select nothing and stay a measurement, and `RC_ETF_HOLDINGS_SWEEP` stays off for good (removing its code belongs to the UW migration, #1283). The 28 funds UW served are read from TickerInside instead (#1365), and behind that a fund whose daily list is missing falls back to its newest N-PORT report (`read.etf_holdings` → `etf_holdings_nport`, #354 C5), so the reading order is the fund's own issuer file, then TickerInside's file for it, then this Parquet | `etf_holdings_nport` (the spine ETFs' newest report, long-equity positions whose CUSIP is a spine ticker), `etf_holdings_nport_history` (every typed quarter, every long-equity holding, #1441) |
+| `house/ptr` | daily (at most 150 reports a run) | The House Clerk's year index (`<year>FD.zip`) and each electronic Periodic Transaction Report (`ptr-pdfs/<year>/<DocID>.pdf`), read with `pdftotext -layout`; the parser is adapted from anabolic-capital/congress-trades (MIT); paper filings are listed, never asked (#1616) | `house_ptr` |
 | `ownership/serve` | daily | none: derives the 13F totals from the 13F tables and the spine | the four 13F tables below |
 
 **Starts by hand.** Every ownership dataset is not due until it has built once, so the first hourly pass after a
@@ -2048,6 +2053,7 @@ carried a `succeeded_by`, while HPS Investment Partners → BlackRock (effective
 | `regsho_threshold` | one per list day, market and symbol |
 | `ibkr_shortable` | one per snapshot session and symbol: fee, rebate, shares available (`available_capped` above 10,000,000) |
 | `sec_ftd` | one per settlement date, CUSIP and symbol as the SEC wrote them |
+| `house_ptr` | one per transaction on a House member's PTR (owner, asset, type, dates, amount band, the spine ticker), or one `paper` / `missing` / `no_text` / `no_transaction` row per report |
 | `sec13f_filings` | one per 13F-HR and 13F-HR/A: period, filed, amendment and its type, `confidential_omitted`, `value_scale`, `origin` (`edgar` or `set:<zip>`), status |
 | `insider_transactions` | one per Form 4 transaction (or one `unparsed` / `no_transaction` row per filing) |
 | `beneficial_ownership` | one per Schedule 13D/G reporting person (or one `header_only` / `unparsed` row per filing) |
@@ -2115,6 +2121,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 | `alphavantage/earnings_transcripts` | daily | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT`, one request per (ticker, fiscal quarter) for the quarters `earnings_report_history` says were reported in the last 400 days and that are not already on disk (`ALPHAVANTAGE_API_KEY`). The provider's day cap bounds the run, so a backfill climbs by what is left of it each day and the raw file is the resume marker; a refusal (`Note`/`Information`/`Error Message`) keeps nothing and the name is asked again | `stg_av_transcript` |
 | `alphavantage/earnings_calendar` | weekly | Alpha Vantage `EARNINGS_CALENDAR`, three months ahead, one request a run (`ALPHAVANTAGE_API_KEY`); weekly since 21 Nov 2026 (avo), a failed run still due again the next New York day | `stg_av_calendar` |
 | `uw/earnings` | weekly | UW `/stock/<ticker>/earnings`, one request per company: the quarterly rows' reported EPS, UW's consensus of that quarter and its surprise, as UW serves them | `stg_uw_earnings` |
+| `uw/screener_analysts` | quarterly | **Read once, by hand** (`starts_by_hand`, and `due.SOURCE_ENDS` stops it after 6 Dec 2026, so the cadence never comes round again). UW `GET /api/screener/analysts` (`limit` max 500), read once before avo's plan ends on **6 Dec 2026**: every dated rating event with its action, recommendation, price target, analyst and firm. **Two passes, because the token has two floors.** Pass 1 is the market-wide feed with no ticker, paged back with `older_than` the oldest row of the page, and it stops at **2023-12-28**: an explicit `older_than` before that day is refused with UW's own words about two years of history. Pass 2 is one call per ticker **sent with `older_than` = 2023-12-29**, which answers the rows **older** than that floor (a quirk, not a documented guarantee). Measured 27 Nov 2026 on 8 tickers: FRC 24 rows to 3 Jan 2023, SIVB 21, ATVI 30, SGEN 36, WBD 31, AAPL 127, ACN 52 to 30 Jan 2023, TSM 14 -- all under the 500 limit, so one call each, and no probe reached 2022, which is where the archive begins. The ticker set is the delisted universe first (avo, 27 Nov 2026), then every ticker pass 1 saw, then the live universe; a security delisted before Dec 2022 is not asked, because it can hold no row. The rows carry UW's ticker string only: the dated ticker to security join is its own slice (#1444). Nothing reads the table yet | `stg_uw_analyst_rating` |
 | `yfinance/estimates` | weekly | Yahoo's `earningsTrend` per company, its shortest ticker, when its newest answer is 7 days old; 5 failures in a row stop the run | `stg_yf_estimates` |
 | `yfinance/fx` | daily | Yahoo's daily close of `<CUR>USD=X` per currency in `fx_rates.CURRENCIES` (USD per unit), the whole history the first time, then from 7 days before the newest stored day. Since #1181 it fills the days `wrds/exrt` does not hold | `stg_yf_fx` |
 | `sec/fsds` | monthly | The SEC's quarterly Financial Statement Data Sets zip, the newest quarter published | `stg_sec_fsds` |
@@ -2464,8 +2471,8 @@ own bound.
 ### The SEC reader tool (`sec_reads.duckdb`)
 
 One dataset, `sec/reads`, and one served table (`sec_reads` serving schema version `3`). Plans:
-claude-coordinator `plans/2026-11-15_1119_sec-reader-tool-plan.md` and
-`plans/2026-11-15_1722_revenuechaser_sec-reading-service-board-needs-plan.md`. `sec/forms` **cuts** a filing; this layer
+claude-coordinator `repos/revenuechaser/store_sec_reads/plans/2026-11-15_1119_sec-reader-tool-plan.md` and
+`repos/revenuechaser/store_sec_reads/plans/2026-11-15_1722_revenuechaser_sec-reading-service-board-needs-plan.md`. `sec/forms` **cuts** a filing; this layer
 **asks** a model about it, for every board, so no board keeps its own prompt pool, caps or answers table.
 
 **A question is declared once** (`rcdata/build/sec_reads/questions.py`, `register`): its id and owner, the
@@ -2660,3 +2667,52 @@ Two separate things, deliberately not conflated:
   (applies the manifest first, then `COPY FROM DATABASE` into a fresh file,
   verifies row counts, swaps; the old file stays as `<name>.duckdb.pre-compact`
   until you delete it). On the live store: raw 591 → 429 MB, edgar 507 → 81 MB.
+
+## Traps found in the field
+
+Each of these cost a wrong result or a wrong report once and stood only in a work note (claude-coordinator cleanup of
+29 Nov 2026). They are written here so the next change reads them with the code.
+
+### A provider field that describes the document, read as if it described the row
+
+`fp` in SEC companyfacts is the fiscal period of the **filing**, not of the fact. `_annual_facts`
+(`core/providers/sec_edgar.py`, `rcdata/build/fundamentals/facts.py`) gated on `fp == "FY"`, so a filer whose 10-K
+stamps a quarter there lost every annual fact of every field, not one year of one tag (#105). The fix (PR #1165,
+`3bb9ce94`) fills such a year add-only: only where no tag reports that year under `fp: "FY"`, only from
+`_ANNUAL_FORMS`, only over 330 days, newest filing per year. `form`, `filed` and `frame` are the same family: before
+filtering on any of them, check whether the value belongs to the document or to the row.
+
+### The reporting currency is a strict majority, never the presence of a currency
+
+A filer that reports in its own currency and is not an IFRS filer (FTS, TRP, EMA in CAD; MFG, LGPS, PCLA, LAWR in
+JPY) lost every money fact, because only the `USD` unit was read (#105, PR #1332). `reporting_currency` and
+`gaap_in_usd` (`rcdata/build/fundamentals/facts.py`) convert such a filer with the IFRS reader's own rates: a flow at
+the mean daily rate of its span, a balance at its last day's rate (avo, 15 Nov 2026). The gate is a **strict
+majority** of the money facts an annual report carries. A plurality is not a majority: a filer split three ways
+states no reporting currency and nothing is converted. The reason is the per-period rule that lets the reporting
+currency win: converting a currency a domestic filer merely mentions would let that one figure take the span of a
+real USD fact.
+
+### Setting a dataset's start time can silently drop its hold
+
+The one surface that sets a start time is `POST /api/build/schedule/<dataset>/cadence`. It is not a slot-only route:
+
+- `cadence` is required, so a slot change must send the dataset's current cadence back or it changes the cadence.
+- `next_due` left out of the body becomes empty and the handler calls `ops.schedule_set(dataset, cadence, hold or
+  None)`: **an absent `next_due` deletes an existing hold.** Read it first and send it back unchanged.
+- `at` left out leaves the start as it is; `at: ""` drops the `dataset_slot` row, which is also the rollback. `day`
+  matters only for a weekly cadence.
+
+Read the current values with `ops.slot_get(<dataset>)`, not from the dashboard JSON: `GET /api/build/datasets?detail=1`
+has no `slot` key and exposes the slot as `start_at` and `start_day`, so a reader that looks for `slot` reports
+"slot null" for a dataset whose slot is set (this happened on 26 Nov 2026). The write lands in the ops store, not in
+a serving DuckDB, so the backup it needs is an ops backup. On homesrv the live ops store is Redis (`RC_REDIS_URL`);
+`ops.sqlite` there has no `dataset_slot` table, and `ops.slot_get()` reads whichever backend is selected.
+
+### The fetch hour gate, as the journal shows it
+
+A serving file's fetch hours live only in its own `kind_fetch_hours` row (#1531). The hour gate writes one of two
+lines: `hour gate kind_fetch_hours HH,HH` for a dataset it lets through, and `not due (... is fetched at HH:45 ...
+(kind_fetch_hours))` for one it refuses. A row that does not parse raises: a fetch never falls back to hourly. A
+failed fetch gets one retry the hour after. The hourly `--fetch-only` pass runs outside the build gate (#1550).
+

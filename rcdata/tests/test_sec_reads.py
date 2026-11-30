@@ -103,6 +103,14 @@ def test_a_question_is_asked_once_stored_served_and_never_asked_again(http_mock)
     assert len(http_mock.requests) == 2                    # same bytes, same key: no new call
 
 
+def test_a_read_answer_keeps_its_own_status_not_the_datasets_freshness(http_mock):
+    # #1618: ``_rows`` stamps the dataset's check result on every row; a board that keeps ``status == "ok"`` rows
+    # (``core/fundamentals_layer._debt_notes``) then dropped every answer.
+    http_mock.add("/chat/completions", chat('{"products": ["Azure"]}'))
+    question(ciks=("789019",))
+    run()
+    assert [r["status"] for r in read.sec_reads(["789019"], "test.products", statuses=("ok",))] == ["ok"]
+
 def test_a_new_text_or_prompt_version_is_a_new_key(http_mock):
     http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
     question(ciks=("789019",))

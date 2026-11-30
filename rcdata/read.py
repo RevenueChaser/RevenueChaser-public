@@ -64,7 +64,7 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "insider_transactions": "sec/form4", "beneficial_ownership": "sec/13dg",
                          "uw_institution": "uw/institutions",
                          "uw_institution_succession": "uw/institutions", "etf_holdings_nport": "sec/nport",
-                         "etf_holdings_nport_history": "sec/nport"})
+                         "etf_holdings_nport_history": "sec/nport", "house_ptr": "house/ptr"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
                                                "sec13f_type_sector", "sec13f_type_flow", "sec13f_filer_style",
@@ -77,7 +77,7 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "ibkr_shortable", "regsho_threshold", "sec_ftd",
                                                "insider_transactions", "beneficial_ownership",
                                                "uw_institution", "uw_institution_succession",
-                                               "etf_holdings_nport", "etf_holdings_nport_history")})
+                                               "etf_holdings_nport", "etf_holdings_nport_history", "house_ptr")})
 
 
 def missing(kind: str, dataset: str | None = None) -> str | None:
@@ -2414,7 +2414,8 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
     states = [str(x) for x in statuses]
     if not states:
         return []
-    sql = (f"SELECT {'*' if raw else '* EXCLUDE (raw)'} FROM read_answer WHERE question = ? "
+    # ``_rows`` sets every row's ``status`` to the dataset's freshness; the answer's own status rides apart (#1618).
+    sql = (f"SELECT {'*' if raw else '* EXCLUDE (raw)'}, status AS answer_status FROM read_answer WHERE question = ? "
            f"AND status IN ({', '.join('?' * len(states))}) AND cik IN ({', '.join('?' * len(wanted))})")
     params: list = [str(question), *states, *wanted]
     for col, value in (("provider", provider), ("model", model)):
@@ -2428,6 +2429,7 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
     params.append(q.prompt_version if q else "")
     rows = _rows("read_answer", sql, params)
     for r in rows:
+        r["status"] = r.pop("answer_status")
         r["answer"] = json.loads(r["answer"]) if r.get("answer") else None
     return rows
 
