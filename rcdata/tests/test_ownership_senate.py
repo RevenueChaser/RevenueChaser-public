@@ -1,0 +1,86 @@
+"""``senate/ptr``: the eFD session accepts the agreement and pages the year's PTR search, each electronic report's
+table is parsed from its HTML (one real report of 2026), a paper report is listed and never asked, and the rows are
+typed and named by the spine."""
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from revenuechaser.rcdata import serving
+from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.ownership import senate
+
+from . import ownership_fixture as ox
+
+PTR_ROW = ["Rand", "Paul", "Paul, Rand (Senator)",
+           '<a href="/search/view/ptr/99dc7269-2f99-4c8b-8d0c-a3a91328af84/" target="_blank">Periodic Transaction '
+           'Report for 11/25/2026</a>', "11/25/2026"]
+PAPER_ROW = ["RICHARD ", "BLUMENTHAL", "Senator",
+             '<a href="/search/view/paper/929216d5-5dbd-429c-858c-1e9332924627/" target="_blank">Periodic '
+             'Transaction Report for 08/31/2026</a>', "08/31/2026"]
+FORM = '<form id="agreement_form"><input type="hidden" name="csrfmiddlewaretoken" value="tok123"></form>'
+
+
+def test_the_search_rows_become_filings_and_a_scan_is_marked_paper():
+    got = senate.parse_search([PTR_ROW, PAPER_ROW, ["too", "short"]])
+    assert [(f["report_id"][:8], f["kind"], f["filer_name"], f["office"], f["filing_date"]) for f in got] == [
+        ("99dc7269", "ptr", "Rand Paul", "Paul, Rand (Senator)", date(2026, 11, 25)),
+        ("929216d5", "paper", "RICHARD BLUMENTHAL", "Senator", date(2026, 8, 31))]
+
+
+def test_a_report_page_gives_its_transactions(fixture_text):
+    got = senate.parse_ptr(fixture_text("senate/ptr_99dc7269.html"))
+    assert [(t["transaction_date"], t["owner"], t["source_symbol"], t["txn_type"], t["amount_min"], t["amount_max"])
+            for t in got] == [(date(2026, 11, d), "self", "NVDA", "buy", 1001.0, 15000.0) for d in (5, 7, 9)]
+    assert got[0]["asset_name"] == "NVIDIA Corporation - Common Stock" and got[0]["asset_type"] == "Stock"
+
+
+@pytest.fixture
+def src(monkeypatch, http_mock, fixture_text):
+    monkeypatch.setenv("RC_SENATE_PROXY", "")
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    pages = {"start": 0}
+
+    def data(request):
+        assert b"csrfmiddlewaretoken" in request.content
+        pages["start"] += 1
+        return 200, json.dumps({"recordsTotal": 2, "data": [PTR_ROW, PAPER_ROW]}).encode(), {}
+
+    http_mock.add("/search/home/", lambda r: (200, (FORM if r.method == "GET" else "<p>search</p>").encode(), {}))
+    http_mock.add("/search/report/data/", data)
+    http_mock.add("/search/view/ptr/99dc7269", fixture_text("senate/ptr_99dc7269.html"))
+    ox.make_spine(tickers=("NVDA", "AAPL"))
+    return http_mock
+
+
+def _run(day: str) -> dict:
+    return base.run_request({"dataset": senate.NAME, "params": {"as_of": day}}, sleep=lambda s: None)
+
+
+def test_a_run_agrees_searches_and_types_the_reports(src):
+    row = _run("2026-11-30")
+    assert row["result"] == "changed" and row["source_as_of"] == "2026-11-25"
+    posts = [c for c in src.requests if c.method == "POST"]
+    assert b"prohibition_agreement=1" in posts[0].content and b"tok123" in posts[0].content
+    assert not src.calls("/search/view/paper/")
+    with serving.open_read("ownership") as con:
+        got = con.execute("SELECT report_id, status, line, ticker, txn_type FROM senate_ptr "
+                          "ORDER BY filing_date, line").fetchall()
+    assert [(r[0][:8], *r[1:]) for r in got] == [
+        ("929216d5", "paper", None, None, None),
+        ("99dc7269", "ok", 1, "NVDA", "buy"), ("99dc7269", "ok", 2, "NVDA", "buy"), ("99dc7269", "ok", 3, "NVDA", "buy")]
+
+
+def test_a_stored_report_is_not_asked_again(src):
+    _run("2026-11-30")
+    src.requests.clear()
+    _run("2026-12-01")
+    assert not src.calls("/search/view/")
+
+
+def test_an_agreement_that_does_not_take_is_refused(src):
+    src.routes.insert(0, ("/search/home/", lambda r: (200, FORM.encode(), {}), 200, {}))
+    row = _run("2026-11-30")
+    assert row["result"] == "failed" and "agreement" in row["note"]

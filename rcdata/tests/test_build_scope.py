@@ -144,6 +144,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "sec/reads": "each registered question names its own companies",
         "sec/ftd": "one fails-to-deliver file for the whole market",
         "house/ptr": "one index a year of every House member's reports",
+        "senate/ptr": "one search a year of every senator's reports",
         "spine/security": "builds the spine, and its tiers, itself",
         "uw/earnings": "the fundamentals universe (its own PR)",
         "uw/option_list": "UW's own list of optionable names",

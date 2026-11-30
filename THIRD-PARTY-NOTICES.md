@@ -7,7 +7,7 @@
 | [plotly.js](https://github.com/plotly/plotly.js) | 2.35.2 | MIT | [`app/static/vendor/plotly.min.js.LICENSE.txt`](app/static/vendor/plotly.min.js.LICENSE.txt) |
 | [Tabler Icons](https://github.com/tabler/tabler-icons) | outline paths, as drawn in the v28 design | MIT | the source icons of the Settings / Data board (`module_settings/control.py`, `ICONS`); Copyright (c) 2020-2024 Paweł Kuna, MIT licence |
 | [edgartools](https://github.com/dgunning/edgartools) | `edgar/reference/data/successor_registrants.csv` at `479d350` | MIT | copied column for column as [`rcdata/build/successor_ciks.csv`](rcdata/build/successor_ciks.csv): ten hand-reviewed predecessor/successor SEC CIK pairs, read by `rcdata/build/cik_history.py` (#749); Copyright (c) Dwight Gunning, MIT licence |
-| [congress-trades](https://github.com/anabolic-capital/congress-trades) | `congress_trades.py` at `4800335` | MIT | the House PTR table parser (`parse_house_ptr`, its regexes and amount bands), adapted in [`rcdata/build/ownership/house.py`](rcdata/build/ownership/house.py) (#1616); Copyright (c) 2026 Anabolic Capital, MIT licence |
+| [congress-trades](https://github.com/anabolic-capital/congress-trades) | `congress_trades.py` at `4800335` | MIT | the House and Senate PTR table parsers (`parse_house_ptr`, `parse_senate_ptr`, their regexes and amount bands), adapted in [`rcdata/build/ownership/house.py`](rcdata/build/ownership/house.py) and [`rcdata/build/ownership/senate.py`](rcdata/build/ownership/senate.py) (#1616); Copyright (c) 2026 Anabolic Capital, MIT licence |
 
 Everything else in this repository is the project's own code, under the MIT
 licence in [`LICENSE`](LICENSE).
