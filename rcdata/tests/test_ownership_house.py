@@ -7,6 +7,7 @@ import io
 import zipfile
 from datetime import date
 
+import duckdb
 import pytest
 
 from revenuechaser.rcdata import serving
@@ -147,4 +148,6 @@ def test_a_backfill_types_a_stored_year_again_without_asking_for_it(src, monkeyp
     base.run_request({"dataset": house.NAME, "params": {"mode": "backfill", "from": "2026-01-01",
                                                         "to": "2026-11-20"}}, sleep=lambda s: None)
     assert [str(c.url).rsplit("/", 1)[1] for c in src.calls("/ptr-pdfs/")] == ["20033783.pdf"]   # the 404 only
-    assert _served("SELECT DISTINCT status FROM house_ptr WHERE doc_id = '20035757'") == [("no_transaction",)]
+    part = house.parquet_dir() / "year=2026" / "part-0.parquet"
+    assert duckdb.sql(f"SELECT DISTINCT status FROM read_parquet('{part}') WHERE doc_id = '20035757'").fetchall() == [
+        ("no_transaction",)]
