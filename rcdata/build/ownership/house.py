@@ -140,8 +140,12 @@ _TXN = re.compile(
     r"^(?:(?P<owner>SP|JT|DC)\s+)?(?P<asset>.*?)\s*\b(?P<type>S \(partial\)|S \(full\)|P|S|E)\s+"
     r"(?P<tdate>\d{1,2}/\d{1,2}/\d{4})\s+(?P<ndate>\d{1,2}/\d{1,2}/\d{4})\s*(?P<rest>.*)$")
 # The label font has no lower-case glyphs in the text layer: "Filing Status:" reads "F S :", "Subholding Of:" "S O :".
-_META = re.compile(r"^(?P<key>[A-Z](?:\s+[A-Z])?)\s*:\s*(?P<val>.*)$")
-_NOISE = re.compile(r"^(ID Owner Asset|Type Date Gains|\$200\?|Filing ID #)")
+# The reports of 2020 to 2022 carry another font: the labels in capitals ("FILING STATUS:", "SUbHOLDING OF:"), the
+# table head in lower case ("iD owner asset") and the check boxes as lines of one letter.
+_META = re.compile(r"^(?P<key>[A-Z](?:\s+[A-Z])?|[A-Z][A-Za-z]+(?: [A-Za-z]+)?)\s*:\s*(?P<val>.*)$")
+_NOISE = re.compile(r"^(ID Owner Asset|Type Date Gains|\$200\?|Filing ID #|[a-z]$)", re.I)
+_HEAD = re.compile(r"^ID Owner Asset", re.I)
+METAS = {"SO": "account", "SUBHOLDINGOF": "account", "D": "comment", "DESCRIPTION": "comment"}
 _END = re.compile(r"^(\* For the complete list|I CERTIFY|Digitally Signed)")
 _TICKER = re.compile(r"\(([A-Z][A-Z0-9]{0,5}(?:[.\-/$][A-Z0-9]{1,3})?)\)")
 _ASSET_CODE = re.compile(r"\[([A-Z0-9]{2})\]")
@@ -154,7 +158,7 @@ TYPES = {"P": "buy", "S": "sell", "S (partial)": "sell_partial", "S (full)": "se
 def parse_amount(text: str) -> tuple[str | None, float | None, float | None]:
     """``'$15,001 - $50,000'`` -> ``('$15,001 - $50,000', 15001.0, 50000.0)``; an open band (``Over $50,000,000``,
     ``$50,000,001 +``) has no max; an exact figure (``$224.00``) is its own min and max."""
-    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", re.sub(r"(?<!\S)[a-z](?!\S)", " ", text)).strip()   # a check-box glyph is no amount
     m = _AMOUNT.search(text)
     if not m:
         return text or None, None, None
@@ -170,7 +174,7 @@ def parse_amount(text: str) -> tuple[str | None, float | None, float | None]:
 def parse_ptr(text: str) -> list[dict]:
     """The transactions of an electronic PTR's text (``pdf_text``), in the report's order."""
     lines = [re.sub(r"\s+", " ", ln.replace("\x00", " ")).strip() for ln in text.splitlines()]
-    start = next((i for i, ln in enumerate(lines) if ln.startswith("ID Owner Asset")), None)
+    start = next((i for i, ln in enumerate(lines) if _HEAD.match(ln)), None)
     if start is None:
         return []
     txns: list[dict] = []
@@ -212,7 +216,7 @@ def parse_ptr(text: str) -> list[dict]:
             continue
         meta = _META.match(ln)
         if meta:
-            field = {"SO": "account", "D": "comment"}.get(re.sub(r"\s+", "", meta["key"]))
+            field = METAS.get(re.sub(r"\s+", "", meta["key"]).upper())
             if field:
                 cur[field] = meta["val"].strip()
             else:

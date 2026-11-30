@@ -127,3 +127,12 @@ def test_a_run_asks_at_most_its_share_and_asks_to_be_due_again_today(src, monkey
     row = _run("2026-11-20")
     assert len(src.calls("/ptr-pdfs/")) == 1
     assert row["next_check_due"] == "2026-11-20"
+
+
+def test_a_report_of_the_older_font_is_read_too(fixture_text):
+    """The reports of 2020 to 2022: labels in capitals, the table head in lower case, check boxes as lone letters
+    (445 reports of 2020 read as no transaction before)."""
+    got = house.parse_ptr(fixture_text("house/ptr_20016924.txt"))
+    assert [(t["source_symbol"], t["txn_type"], t["transaction_date"], t["amount_min"], t["amount_max"], t["account"])
+            for t in got] == [("NYMX", "sell", date(2021, 1, 22), 50001.0, 100000.0, "Vanguard Funds")]
+    assert got[0]["asset_name"] == "Nymox Pharmaceutical Corporation"
