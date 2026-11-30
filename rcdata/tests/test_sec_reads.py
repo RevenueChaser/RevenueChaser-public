@@ -154,6 +154,13 @@ def test_no_read_starts_while_the_relatedness_model_job_runs(http_mock):
     assert http_mock.requests == []
 
 
+@pytest.fixture
+def one_evren_worker(monkeypatch):
+    """A test of the run's stop counts or call order: one EVREN worker, so the counts are exact. At the real cap
+    (4) the companies already in flight when a stop fires still finish, up to three calls more."""
+    monkeypatch.setitem(asker.POOLS, "evren", 1)
+
+
 def test_evren_gets_four_requests_at_a_time_and_deepseek_eight():
     assert asker.POOLS == {"evren": 4, "deepseek": 8}
 
@@ -234,7 +241,7 @@ def test_a_provider_stop_keeps_the_answers_already_paid_for(http_mock):
     assert [r["status"] for r in held.values()].count("ok") == 1
 
 
-def test_a_writer_that_is_down_skips_its_questions_and_does_not_fail_the_run(http_mock, monkeypatch):
+def test_a_writer_that_is_down_skips_its_questions_and_does_not_fail_the_run(http_mock, monkeypatch, one_evren_worker):
     """avo's night: every question is on EVREN now (19 Nov 2026), so an EVREN outage would end the whole step as
     failed and the chain behind it (Value Chain) would not run that night (Fable report F6). A transient outage
     skips that writer's questions, leaves every company stale for the next pass, and the run ends green; the other
@@ -464,7 +471,7 @@ def test_a_board_reads_the_current_prompt_version_whoever_wrote_it(http_mock):
         ("t2", {"products": ["new"]})]
 
 
-def test_a_run_whose_first_replies_are_all_unusable_stops_and_stores_none(http_mock):
+def test_a_run_whose_first_replies_are_all_unusable_stops_and_stores_none(http_mock, one_evren_worker):
     many = {str(1000 + i): f"company {i}" for i in range(8)}
     http_mock.add("/chat/completions", chat('{"products": []}'))
     question(ciks=tuple(many), text=many)
@@ -528,7 +535,7 @@ def test_a_transient_error_gives_up_on_one_company_and_the_run_goes_on(http_mock
     assert rows("SELECT cik, status, attempts FROM read_answer WHERE status <> 'no_text'") == [("789019", "ok", 1)]
 
 
-def test_the_fifth_company_with_a_transient_error_stops_the_run(http_mock):
+def test_the_fifth_company_with_a_transient_error_stops_the_run(http_mock, one_evren_worker):
     """The fifth transient company still stops the asking and stores nothing; since 19 Nov 2026 the run itself does
     not fail on it, because the writer being down is not the step's failure (``reads.outage``, and the test above:
     a failed step keeps Value Chain from running that night)."""
@@ -733,7 +740,7 @@ def test_a_company_with_no_text_keeps_one_row_when_the_writer_changes(http_mock)
     assert rows("SELECT count(*) FROM read_answer WHERE status = 'no_text'") == [(1,)]
 
 
-def test_a_company_given_up_on_gives_its_calls_back_to_the_runs_cap(http_mock):
+def test_a_company_given_up_on_gives_its_calls_back_to_the_runs_cap(http_mock, one_evren_worker):
     many = {str(1000 + i): f"company {i}" for i in range(3)}
     calls = iter([(500, "busy", {})] + [(200, json.dumps(chat('{"products": ["x"]}')), {})] * 2)
     http_mock.add("/chat/completions", lambda req: next(calls))
