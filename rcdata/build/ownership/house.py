@@ -15,8 +15,9 @@ same table once the layout's runs of blanks are collapsed to one.
 
 A run reads the index of the as-of year (and of the year before in January, whose late filings it still lists) and
 asks the PTRs not yet stored, at most ``MAX_PDFS`` a run; the rest waits for the run it asks for the same day. A
-backfill reads each year of its range with no such limit. The Clerk publishes no request limit: ``PER_MINUTE`` is
-politeness. 5 U.S.C. §13107 forbids commercial use of these reports (news media excepted).
+backfill reads each year of its range with no such limit, and types every one of them again from raw. The Clerk
+publishes no request limit: ``PER_MINUTE`` is politeness. 5 U.S.C. §13107 forbids commercial use of these reports
+(news media excepted).
 
 Raw: ``raw/house/ptr/<year>FD.zip`` and ``raw/house/ptr/<year>/<DocID>.pdf``, each with a ``.meta.json``. Parquet:
 ``parquet/house/ptr/year=<year>/part-0.parquet``, typed again whole from the year's raw files. Served: ``house_ptr``,
@@ -314,9 +315,12 @@ class HousePtr:
         return [raw for year in years if (raw := self._year(ctx, year, MAX_PDFS)) is not None]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        out = [raw for year in range((start or end).year, end.year + 1)
-               if (raw := self._year(ctx, year, None)) is not None]
-        self.to_parquet_all(ctx, out)
+        """Every year of the range is typed again from its raw files, new or not: a parser change reaches the
+        years already stored without asking the Clerk for them again (#1621)."""
+        years = range((start or end).year, end.year + 1)
+        for year in years:
+            self._year(ctx, year, None)
+        self.to_parquet_all(ctx, [index_path(y) for y in years if index_path(y).exists()])
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
         return self.to_parquet_all(ctx, [raw])
