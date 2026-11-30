@@ -2490,7 +2490,7 @@ EVREN, the gate with no fee, unless the process names DeepSeek (`RC_SEC_READS_PR
 question its own call cap (avo, 19 Nov 2026: `debt.note` moved off the paid writer with the other two). A stored
 `ok` answer is current whoever wrote it, so changing the pair asks nothing again.
 
-**One asker** (`asker.py`), one pool per provider: EVREN 1 request at a time, DeepSeek 8. The HTTP clients are
+**One asker** (`asker.py`), one pool per provider: EVREN 4 requests at a time (8 per account across all models since EVREN's 17 Nov 2026 policy; an over-limit 429 is waited out by its `Retry-After`), DeepSeek 8. The HTTP clients are
 `core/providers`' own, called with `use_cache=False`, so `llm_cache` gets nothing from the tool. On homesrv the
 calls go through LiteLLM by unit setting (the clients' base URL from the environment), not by code. The asker
 refuses to start while the Relatedness board's model job holds its `relatedness` lock (one model job at a time),
@@ -2504,7 +2504,7 @@ set when he accepted the memory risk of two processes). That condition reads the
 so it holds only because the hourly `--fetch-only` pass takes one per dataset of each batch; until #1541 the pass
 took none, and the condition could fire for a fetch run by hand alone. A fetch-only run reads its slice from
 `RC_SEC_READS_SLICE_S` (seconds) when it is set, because the 15-minute default exists for the builder lock it
-does not hold: at 15 minutes and EVREN's one request at a time, a 316-company backlog takes about a hundred
+does not hold: at 15 minutes and EVREN's one request at a time (the cap then), a 316-company backlog takes about a hundred
 passes (`debt.note`, 25 Nov 2026). A run that builds ignores the variable, and so does a value that is not a
 positive number of seconds; the run's note says that it kept the default and why.
 

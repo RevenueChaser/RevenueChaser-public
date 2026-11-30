@@ -1,6 +1,6 @@
 """The one asker: every question's calls go out here, with one pool per provider.
 
-**Caps.** EVREN 1 request at a time (``evren.MAX_WORKERS``, avo 15 Nov 2026 11:22 and 11:32), the DeepSeek API 8
+**Caps.** EVREN 4 requests at a time (``evren.MAX_WORKERS``; 1 from avo 15 Nov 2026 11:22 until the 17 Nov EVREN policy of 8 per account), the DeepSeek API 8
 (avo 10:44; coordinator PR #716). On homesrv LiteLLM keeps the same limits for every caller together (plan §3.4);
 these pools keep them without the gate too, so a run behaves the same either way. The gate is a unit setting, not
 code: both clients read their base URL from the environment (``RC_EVREN_BASE``, ``RC_DEEPSEEK_BASE``).

@@ -118,6 +118,33 @@ def test_a_fair_share_429_with_a_reset_time_is_waited_out_not_retried_at_once(mo
     assert len(c.posts) == 3 and waits == [evren.CAPACITY_WAIT_MIN_S] * 2
 
 
+def _over_limit(code, retry_after="7"):
+    r = _Resp(429, {"error": {"message": "limit", "type": "rate_limit_error", "code": code, "concurrency_limit": 8}})
+    r.headers = {"Retry-After": retry_after}
+    return r
+
+
+@pytest.mark.parametrize("code", ["CONCURRENCY_LIMIT_EXCEEDED", "FAIR_SHARE_LIMIT_EXCEEDED"])
+def test_an_over_limit_429_waits_its_retry_after_and_is_not_a_failure(monkeypatch, code):
+    # EVREN's 17 Nov 2026 policy: over the open-request limit is a 429 with one of these codes and Retry-After.
+    waits = []
+    monkeypatch.setattr(evren, "_sleep", waits.append)
+    c = _Client(_over_limit(code), _over_limit(code), _over_limit(code), _ok())
+    assert evren.complete("s", "u", client=c, use_cache=False)
+    assert len(c.posts) == 4 and waits == [7.0] * 3
+
+
+def test_the_retry_after_wait_is_bounded():
+    assert evren._capacity_wait(_over_limit("x", "9999")) == evren.CAPACITY_WAIT_MAX_S
+    assert evren._capacity_wait(_over_limit("x", "0")) == evren.CAPACITY_WAIT_MIN_S
+    assert evren._capacity_wait(_over_limit("x", "soon")) == evren.CAPACITY_WAIT_MIN_S
+
+
+def test_evren_takes_four_requests_at_once():
+    # 8 per account across all models (17 Nov 2026 policy); 4 leaves room for the account's other callers.
+    assert evren.MAX_WORKERS == 4
+
+
 def test_a_capacity_503_that_never_clears_is_transient_after_its_own_budget():
     c = _Client(_capacity())
     with pytest.raises(evren.EvrenTransientError):

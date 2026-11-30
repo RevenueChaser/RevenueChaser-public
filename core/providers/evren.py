@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import os
 import threading
 import time
@@ -33,10 +34,12 @@ DEFAULT_BASE = "http://127.0.0.1:9720/v1"  # the LiteLLM gate on homesrv (one mo
 MODEL = os.getenv("RC_EVREN_MODEL") or "evren-deepseek-v4.1-flash"  # a name of home-server etc/litellm/config.yaml
 COST_USD_PER_CALL = 0.0
 MAX_ATTEMPTS = 2
-# One request at a time (avo 15 Nov 2026 11:22 "4 yerine 1 istek gonder madem yogun"): the account may hold at most 4
-# open on a model, and the fair-share 429 came even at 4 workers while the model was busy (measured 15 Nov 10:35 with 8,
-# 11:15 with 4). A pool that sends to EVREN stays at this.
-MAX_WORKERS = 1
+# Four requests at a time. EVREN's policy of 17 Nov 2026 allows 8 open requests per account across all models, with a
+# per-model fair share under load; 4 leaves room for the account's other callers (idea-creator, opencode). It was 1
+# from 15 Nov 2026 11:22 (avo: "4 yerine 1 istek gonder madem yogun"), when the limit was 4 per model and a fair-share
+# 429 came at 4 workers. An over-limit 429 is waited out below, so a busy model slows a run instead of stopping it.
+# A pool that sends to EVREN stays at this; the LiteLLM gate (home-server etc/litellm/config.yaml) holds the same cap.
+MAX_WORKERS = 4
 # EVREN answers HTTP 503 ``model_capacity_exhausted`` with ``error.evren.resets_at`` when the shared model is full
 # (measured 15 Nov 2026 10:54-10:58: 12 calls, every one refused, the run stopped as transient). Such a reply is
 # waited out until ``resets_at`` (bounded) and retried up to CAPACITY_ATTEMPTS times; any other 5xx stays final. A 429
@@ -45,6 +48,9 @@ CAPACITY_ATTEMPTS = 6
 CAPACITY_WAIT_MIN_S = 5.0
 CAPACITY_WAIT_MAX_S = 120.0
 _CAPACITY_CODE = "model_capacity_exhausted"
+# The over-limit 429 codes of the 17 Nov 2026 policy (the reply also names ``concurrency_limit`` and sends
+# ``Retry-After``); matched without case, because the policy names them in capitals and the measured body in lower case.
+_LIMIT_CODES = ("concurrency_limit_exceeded", "fair_share_limit_exceeded")
 _PRE_SEND_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 _calls = 0
 _calls_lock = threading.Lock()
@@ -174,9 +180,9 @@ def complete(system: str, user: str, *, thinking: bool = False,
             except httpx.HTTPError as exc:      # the request may have run: never replayed
                 raise EvrenTransientError(f"EVREN request failed: {_scrub(str(exc), api_key)}") from exc
             text = _scrub((r.text or "")[:300], api_key)
-            if r.status_code == 429 and "resets_at" in (r.text or "") and capacity < CAPACITY_ATTEMPTS:
-                # The account's fair share is full (``fair_share_limit_exceeded``, measured 15 Nov 2026 11:15 with 4
-                # workers): wait for its reset like a capacity 503, not the two-second 429 retry.
+            if r.status_code == 429 and _over_limit(r.text or "") and capacity < CAPACITY_ATTEMPTS:
+                # The account's concurrency or fair share is full (measured 15 Nov 2026 11:15 with 4 workers): wait
+                # for Retry-After or the reset like a capacity 503, not the two-second 429 retry.
                 capacity += 1
                 _sleep(_capacity_wait(r))
                 continue
@@ -203,9 +209,21 @@ def complete(system: str, user: str, *, thinking: bool = False,
             client.close()
 
 
+def _over_limit(text: str) -> bool:
+    """True for a 429 that says the account is over its open-request limit: it names a reset time or a limit code."""
+    low = text.lower()
+    return "resets_at" in low or any(code in low for code in _LIMIT_CODES)
+
+
 def _capacity_wait(r) -> float:
-    """Seconds until the reply's ``error.evren.resets_at`` (plus one), within the capacity bounds; the lower bound
-    when the body has no usable time."""
+    """Seconds to wait before a capacity retry, within the capacity bounds: a usable ``Retry-After`` header first,
+    else the time until the reply's ``error.evren.resets_at`` (plus one), else the lower bound."""
+    try:
+        wait = float((r.headers.get("Retry-After") or "").strip())
+        if math.isfinite(wait) and wait >= 0:
+            return min(CAPACITY_WAIT_MAX_S, max(CAPACITY_WAIT_MIN_S, wait))
+    except (ValueError, AttributeError):
+        pass
     try:
         raw = r.json()["error"]["evren"]["resets_at"]
         until = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
