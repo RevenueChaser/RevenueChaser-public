@@ -136,3 +136,15 @@ def test_a_report_of_the_older_font_is_read_too(fixture_text):
     assert [(t["source_symbol"], t["txn_type"], t["transaction_date"], t["amount_min"], t["amount_max"], t["account"])
             for t in got] == [("NYMX", "sell", date(2021, 1, 22), 50001.0, 100000.0, "Vanguard Funds")]
     assert got[0]["asset_name"] == "Nymox Pharmaceutical Corporation"
+
+
+def test_a_backfill_types_a_stored_year_again_without_asking_for_it(src, monkeypatch):
+    """#1621: a parser change reaches the years already stored; nothing is asked twice."""
+    base.run_request({"dataset": house.NAME, "params": {"mode": "backfill", "from": "2026-01-01",
+                                                        "to": "2026-11-20"}}, sleep=lambda s: None)
+    src.requests.clear()
+    monkeypatch.setattr(house, "parse_ptr", lambda text: [])
+    base.run_request({"dataset": house.NAME, "params": {"mode": "backfill", "from": "2026-01-01",
+                                                        "to": "2026-11-20"}}, sleep=lambda s: None)
+    assert [str(c.url).rsplit("/", 1)[1] for c in src.calls("/ptr-pdfs/")] == ["20033783.pdf"]   # the 404 only
+    assert _served("SELECT DISTINCT status FROM house_ptr WHERE doc_id = '20035757'") == [("no_transaction",)]
