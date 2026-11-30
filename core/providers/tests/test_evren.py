@@ -60,6 +60,14 @@ def test_the_request_is_an_openai_style_json_completion():
     assert post["headers"]["Authorization"] == f"Bearer {KEY}"
 
 
+
+def test_a_small_output_limit_is_raised_to_leave_room_for_the_thinking():
+    # #1624: the locator's 200 tokens were spent on reasoning and the reply came back empty with finish_reason length.
+    c = _Client(_ok())
+    evren.complete("sys", "user", client=c, use_cache=False, max_tokens=200)
+    evren.complete("sys", "user2", client=c, use_cache=False, max_tokens=8000)
+    assert [p["json"]["max_tokens"] for p in c.posts] == [evren.MIN_OUTPUT_TOKENS, 8000]
+
 def test_the_base_url_is_read_at_call_time(monkeypatch):
     monkeypatch.setenv("RC_EVREN_BASE", "http://127.0.0.1:9/v1/")
     c = _Client(_ok())
