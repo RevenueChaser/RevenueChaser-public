@@ -39,6 +39,10 @@ switch either way re-cuts every company, and the readers that pin the label refu
 """
 from __future__ import annotations
 
+import os
+import queue
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import date
 from pathlib import Path
 
@@ -72,6 +76,9 @@ UNCUT, HEADER, AIF = "uncut", "header", "aif"
 EDGARTOOLS = "edgartools"
 #: An edgartools cut shorter than 1/SHORT_RATIO of a clean cut of ours is not served (see :func:`sections_of`).
 SHORT_RATIO = 10
+#: Companies cut at once, each with its own edgartools worker process (avo, 1 Dec 2026: the 6.5.0 recut on ci-box's
+#: 4 vCPU). Threads are enough: the cut itself runs in the worker process. 1, the default, is the one loop as before.
+WORKERS_ENV = "RC_SEC_FORMS_WORKERS"
 SECTIONS = (WHOLE, PROXY, BUSINESS, RELEASE)
 
 #: The cutter version this layer stores sections with, and the note reader's own version. Both ride on every row.
@@ -362,6 +369,14 @@ def _counts(by_version: dict[str, int]) -> str:
     return ", ".join(f"{v} {n}" for v, n in by_version.items()) or "none"
 
 
+def workers() -> int:
+    """``RC_SEC_FORMS_WORKERS`` as a count of at least 1; unset or not a number is 1."""
+    try:
+        return max(1, int(os.environ.get(WORKERS_ENV, "1")))
+    except ValueError:
+        return 1
+
+
 class _Edgartools:
     """The edgartools cutter for one ``to_parquet`` call, started on the first document it has a vocabulary for.
 
@@ -455,22 +470,61 @@ class Forms:
         counts: dict = {}
         out: list[Path] = []
         version = rows_version()
-        with _Edgartools(version == sec_sections.FORMS_ROWS_VERSION) as items:
-            for cik in sorted({Path(r).parent.name for r in raws}, key=int):
-                out += self._cut_company(ctx, cik, counts, version, items)
-        if items.cutter is not None:
-            c = items.cutter
-            ctx.notes.append(f"edgartools: {c.cut_now} cut, {c.cached} cached, {c.empty} empty, "
-                             f"{len(c.failed)} failed, {items.fallback} on ours-2")
+        ciks = sorted({Path(r).parent.name for r in raws}, key=int)
+        on = version == sec_sections.FORMS_ROWS_VERSION
+        n = max(1, min(workers(), len(ciks)))
+        with ExitStack() as stack:
+            pool = [stack.enter_context(_Edgartools(on)) for _ in range(n)]
+            if n == 1:
+                for cik in ciks:
+                    out += self._cut_company(ctx, cik, counts, version, pool[0])
+            else:
+                out += self._cut_parallel(ctx, ciks, counts, version, pool)
+        started = [items.cutter for items in pool if items.cutter is not None]
+        if started:
+            ctx.notes.append(f"edgartools: {sum(c.cut_now for c in started)} cut, "
+                             f"{sum(c.cached for c in started)} cached, {sum(c.empty for c in started)} empty, "
+                             f"{sum(len(c.failed) for c in started)} failed, "
+                             f"{sum(i.fallback for i in pool)} on ours-2"
+                             + (f" ({n} workers)" if n > 1 else ""))
         if counts:
             ctx.notes.append("note reader: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
         return out
 
+    def _cut_parallel(self, ctx: base.RunContext, ciks: list[str], counts: dict, version: str,
+                      pool: list["_Edgartools"]) -> list[Path]:
+        """``_cut_company`` for ``len(pool)`` companies at once. Each company is one partition of its own and each
+        document one answer file of its own, so no two threads write the same file. A cutter is lent to one
+        thread at a time; the pause is read here, in the run's own thread, and stops what has not started."""
+        free: queue.Queue = queue.Queue()
+        for items in pool:
+            free.put(items)
+
+        def one(cik: str) -> tuple[list[Path], dict]:
+            items, mine = free.get(), {}
+            try:
+                return self._cut_company(ctx, cik, mine, version, items, pause=False), mine
+            finally:
+                free.put(items)
+
+        out: list[Path] = []
+        ex = ThreadPoolExecutor(len(pool), thread_name_prefix="sec-forms-cut")
+        try:
+            for paths, mine in ex.map(one, ciks):
+                ctx.check_pause()
+                out += paths
+                for k, v in mine.items():
+                    counts[k] = counts.get(k, 0) + v
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)   # a pause or a failure: no new company starts
+        return out
+
     def _cut_company(self, ctx: base.RunContext, cik: str, counts: dict, version: str,
-                     items: "_Edgartools") -> list[Path]:
+                     items: "_Edgartools", pause: bool = True) -> list[Path]:
         """One company's two partitions, rewritten whole from its documents on disk."""
         out: list[Path] = []
-        ctx.check_pause()
+        if pause:
+            ctx.check_pause()
         sections, notes = [], []
         for f, path, kind in targets(cik):
             meta = base.read_raw_json(common.meta_path(path))
