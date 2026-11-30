@@ -229,8 +229,8 @@ def test_the_question_registered_last_keeps_its_share_of_the_slice():
     spent the whole 900 s slice (fetch step 977 s) and the last question was asked with nothing left."""
     limit = 900.0
     share = limit / 3                                       # the three registered questions
-    spent = reads._share_started(0.0, 900.0, limit, share)
-    assert spent == 600.0 and 900.0 - spent == share        # the slice is gone: the share is still there
+    started = reads._share_started(0.0, 900.0, limit, share)
+    assert started == 300.0 and limit - (900.0 - started) == share   # the slice is gone: the share is still there
     assert reads._share_started(0.0, 100.0, limit, share) == 0.0     # time left: the run's own start, unchanged
 
 
