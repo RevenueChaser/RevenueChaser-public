@@ -187,6 +187,15 @@ def _norm(ticker: str) -> str:
     return str(ticker).upper().replace(".", "-")
 
 
+#: Yahoo's prices arrive as float32 (DUKR 2026-11-24: close 1.6799999475479126), and the noise differs between two
+#: answers of the same bar, so a price is stored at this many decimals: the file is not rewritten for noise (#1514).
+PRICE_DECIMALS = 6
+
+
+def _price(value: float | None) -> float | None:
+    return None if value is None else round(value, PRICE_DECIMALS)
+
+
 #: The columns that make two answers of a name the same bars (the fetch's own stamps left out).
 _BARS = [c for c, _ in SCHEMA if c not in ("source_as_of", "fetched_at", "run_id")]
 
@@ -264,9 +273,10 @@ class YahooBars:
             # answers today's partial bar during the session): review of #1490, finding 7 and the floor Low.
             last = calendar.latest_complete_session(datetime.fromtimestamp(float(p["fetched_at"]), tz=timezone.utc))
             rows = [{"ticker": ticker, "cik": p.get("cik"), "security_id": p.get("security_id"),
-                     "session_date": date.fromisoformat(r["date"]), "open": r["open"], "high": r["high"],
-                     "low": r["low"], "close": r["close"], "volume": r["volume"],
-                     "split": _num(r.get("split")) or None, "dividend": r.get("dividend") or None,
+                     "session_date": date.fromisoformat(r["date"]), "open": _price(r["open"]),
+                     "high": _price(r["high"]), "low": _price(r["low"]), "close": _price(r["close"]),
+                     "volume": r["volume"], "split": _num(r.get("split")) or None,
+                     "dividend": _price(r.get("dividend")) or None,
                      "source_as_of": date.fromisoformat(p["as_of"]), "fetched_at": p["fetched_at"],
                      "run_id": p["run_id"]}
                     for r in nominal(p["rows"])

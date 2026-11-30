@@ -228,3 +228,25 @@ def test_a_name_compustat_prices_only_over_the_counter_is_asked(fake, monkeypatc
     monkeypatch.setattr(yahoo_bars, "scope", lambda want=None: names)
     asked = {n["ticker"] for n in yahoo_bars.asked(base.Scope(), date(2026, 10, 27))}
     assert asked == {"CZZL"}
+
+
+def test_yahoos_float32_noise_is_rounded_away_so_the_same_bars_leave_the_file_alone(fake, monkeypatch):
+    """#1514: Yahoo answers float32 prices (DUKR 2026-11-24 close 1.6799999475479126); stored at six decimals, a
+    second answer whose noise differs is the same bars, and the Parquet file is not rewritten."""
+    import duckdb
+    _build()
+    noisy = [{**r, "open": 1.690000057220459, "high": 1.8200000524520874, "low": 1.6699999570846558,
+              "close": 1.6799999475479126} for r in _yahoo(1.68)]
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: noisy)
+    row = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert row["result"] != "failed", row
+    final = base.parquet_root() / "yfinance" / "bars" / "ticker=FLG" / "part-0.parquet"
+    assert duckdb.sql(f"SELECT DISTINCT open, high, low, close FROM read_parquet('{final}')").fetchall() == [
+        (1.69, 1.82, 1.67, 1.68)]
+    written = final.stat().st_mtime_ns
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()   # so the name is asked again
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [{**r, "close": 1.6800000190734863} for r in noisy])
+    again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert again["result"] != "failed", again
+    assert (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").exists(), "the name was not asked again"
+    assert final.stat().st_mtime_ns == written, "noise alone rewrote the file"
