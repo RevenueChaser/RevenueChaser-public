@@ -1331,7 +1331,31 @@ def spill_peak(folder: Path, every: float = 2.0):
         peak[0] = max(peak[0], _dir_bytes(folder))
 
 
+#: One lock per serving kind (avo, 1 Dec 2026: "parquetler store bazinda bekleyebilir, ama bir duckdb kurulumu
+#: varsa diger duckdb kurulumlari bunu beklemeli"). A build holds its kind's lock while it builds and swaps, on top
+#: of ``BUILDER_LOCK`` (which still keeps DuckDB builds to one at a time). A reader that needs one moment's Parquet
+#: and serving files of a few kinds -- home-server's ``rc-github-rebuild send`` while it packs -- takes only those
+#: kinds' locks, so it waits for a build of those kinds and never for a build of another.
+KIND_LOCK_PREFIX = "rcdata_kind_"
+#: How long a build waits for its kind's lock (a pack of the kind, minutes) before it fails.
+KIND_LOCK_WAIT_S = 3600.0
+
+
+def kind_lock_name(kind: str) -> str:
+    """The ``rcdata_kind_<kind>`` lock a build of ``kind`` holds while it builds and swaps."""
+    return KIND_LOCK_PREFIX + kind
+
+
 def build_kind_many(kind: str, members: list[tuple[Dataset, RunContext]], *, lead: RunContext) -> dict[str, dict]:
+    """``_build_kind_many`` under ``kind``'s own lock (``kind_lock_name``)."""
+    with job_lock.acquire(kind_lock_name(kind), wait=KIND_LOCK_WAIT_S) as got:
+        if not got:
+            raise SourceError(f"{kind}: {kind_lock_name(kind)} still held after {KIND_LOCK_WAIT_S:.0f} s "
+                              "(an rc-github-rebuild send packing this kind?)")
+        return _build_kind_many(kind, members, lead=lead)
+
+
+def _build_kind_many(kind: str, members: list[tuple[Dataset, RunContext]], *, lead: RunContext) -> dict[str, dict]:
     """Build ``kind`` once for every request a pass holds of it (PR A); ``{dataset: check row}`` per member, a member
     being a request's ``(dataset, context)``.
 

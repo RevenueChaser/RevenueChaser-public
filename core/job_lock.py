@@ -335,6 +335,10 @@ WRITES_PREFIX: tuple[tuple[str, tuple[str, ...]], ...] = (
     # reading while one of these writes sees fewer partitions, never half of one. The tail is the dataset, so two datasets fetch side by side while a
     # second run of the same dataset waits.
     ("rcdata_fetch_", ()),
+    # One serving kind's lock (``rcdata.build.base.kind_lock_name``): taken by a build of that kind inside its own
+    # ``rcdata_build`` turn, and by a reader that packs the kind (``rc-github-rebuild send``). It guards one kind's
+    # files against each other, never a start gate, so it holds off nothing here.
+    ("rcdata_kind_", ()),
 )
 
 
