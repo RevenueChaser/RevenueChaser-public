@@ -450,6 +450,35 @@ def get_earnings_trend(ticker: str) -> ProviderResult:
     return ProviderResult("ok", {k: v if isinstance(v, dict) else {} for k, v in blocks.items()}, None, endpoint)
 
 
+
+def get_earnings_dates(ticker: str, limit: int = 60) -> ProviderResult:
+    """A ticker's report days with Yahoo's EPS estimate, reported EPS and surprise (#1643): ``[{report_date,
+    eps_estimate, eps_reported, surprise_pct}]``, newest first, ``report_date`` the New York day as ``YYYY-MM-DD``.
+
+    yfinance's ``get_earnings_dates(limit)`` (measured 1 Dec 2026, ORCL: 49 quarters from 2014, columns ``EPS
+    Estimate``, ``Reported EPS``, ``Surprise(%)``, the index the report time). A coming report has no reported EPS
+    (NaN, kept as None). ``ok`` with no rows when Yahoo has none, ``failed`` when the read raised.
+    """
+    import yfinance as yf
+
+    endpoint = f"{ticker}.earnings_dates"
+    try:
+        frame = yf.Ticker(ticker).get_earnings_dates(limit=limit)
+    except Exception as exc:  # noqa: BLE001 - network or a changed library; counted for the banner
+        logger.debug("yfinance earnings_dates %s: %s", ticker, exc)
+        _count(error=str(exc)[:200] or type(exc).__name__, endpoint=endpoint)
+        return ProviderResult("failed", [], {"error": type(exc).__name__, "attempts": 1}, endpoint)
+    _count()
+    rows = []
+    if frame is not None and not frame.empty:
+        for stamp, rec in frame.iterrows():
+            ts = pd.Timestamp(stamp)
+            day = (ts.tz_convert("America/New_York") if ts.tzinfo else ts).date().isoformat()
+            rows.append({"report_date": day, "eps_estimate": to_float(rec.get("EPS Estimate")),
+                         "eps_reported": to_float(rec.get("Reported EPS")),
+                         "surprise_pct": to_float(rec.get("Surprise(%)"))})
+    return ProviderResult("ok", rows, None, endpoint)
+
 def get_fx_history(currency: str, start: str | None = None) -> ProviderResult:
     """Yahoo's daily close of ``<currency>USD=X`` (#535): ``{day: usd_per_unit}``, the whole history when ``start`` is
     None, else from ``start`` (ISO day). A NaN close is left out. ``ok`` with an empty dict when Yahoo has no rows,

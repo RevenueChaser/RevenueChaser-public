@@ -212,8 +212,9 @@ _NEEDS = (
     # Alpha Vantage's calendar and the 8-K item 2.02 fill it (fundamentals/tables.py `_earnings`); no UW row.
     Need("fundamentals.earnings_event", "earnings_events", "earnings_event", "report_date", "cik", 1,
          providers=("sec", "alphavantage")),
+    # Alpha Vantage's new quarters, Yahoo's history, UW's until it ends on 6 Dec 2026 (#1643).
     Need("fundamentals.earnings_reported", "earnings_reported", "earnings_reported", "period_end", "cik", 95,
-         providers=("uw",)),
+         providers=("alphavantage", "yfinance", "uw")),
     # The day each past quarter was reported: Compustat's ``rdq`` first, UW's day where Compustat has none (#1181).
     # 95 days like ``earnings_reported``: the newest row is a quarter end, so it is up to a quarter old by design.
     Need("fundamentals.report_history", "earnings_report_history", "earnings_report_history", "period_end", "cik",

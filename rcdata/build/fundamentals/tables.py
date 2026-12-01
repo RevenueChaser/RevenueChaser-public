@@ -15,8 +15,8 @@ from ... import ops
 from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
-from . import (KIND, common, companyfacts, earnings, estimates, facts, filings, fsds, transcripts,
-               uw_earnings, wrds_fund)
+from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, fsds, transcripts,
+               uw_earnings, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
 
@@ -185,6 +185,8 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     **{d.revision_staging: wrds_fund.REVISION for d in wrds_fund.DATASETS if d.revisions},
     wrds_fund.FUNDQ.staging: wrds_fund.FUNDQ.schema + wrds_fund.PROVENANCE,
     uw_earnings.STAGING: uw_earnings.SCHEMA,
+    av_earnings.STAGING: av_earnings.SCHEMA,
+    yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
     fsds.STAGING: fsds.SCHEMA,
     filings.STAGING["segments"]: filings.SEGMENT,
@@ -395,19 +397,39 @@ def _earnings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
 
 
 def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
-    """``earnings_reported``: UW's reported EPS per company and quarter, its consensus and its surprise as served.
+    """``earnings_reported``: the reported EPS per company and quarter, its consensus and its surprise as the source
+    serves them (#1643, UW exit): Alpha Vantage's (``alphavantage/earnings``) first, then Yahoo's
+    (``yfinance/earnings``, its report day matched to ``earnings_report_history``'s within
+    ``yf_earnings.MATCH_DAYS``, which gives it its quarter), then UW's (``uw/earnings``) for a quarter neither has
+    within ``wrds_fund.PERIOD_DAYS``. ``source`` says which on every row.
 
-    Named by :func:`_company_ticker`'s ticker and not by the symbol UW wrote (#1545): UW serves a two-class
-    company under each of its symbols, and an old symbol until it catches up. One row per company and quarter
-    already: ``uw_earnings`` keeps the newest at stage time (``uw_earnings.py``'s ``stage_glob`` select)."""
+    Named by :func:`_company_ticker`'s ticker and not by the symbol a source wrote (#1545). Built after
+    ``earnings_report_history``, whose quarters Yahoo's rows need."""
     _clear(con, "earnings_reported", ciks, "true")
     _company_ticker(con)
+    cols = "cik, ticker, period_end, report_date, eps_reported, eps_estimate, surprise_pct, source, source_as_of, " \
+           "fetched_at, run_id"
+    near = f"abs(date_diff('day', h.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}"
     con.execute(f"""
         INSERT INTO earnings_reported
-        SELECT u.cik, coalesce(t.ticker, u.ticker), u.period_end, u.report_date, u.eps_reported, u.eps_estimate,
-               u.surprise_pct, u.source, u.source_as_of, u.fetched_at, u.run_id
-        FROM {uw_earnings.STAGING} u LEFT JOIN {COMPANY_TICKER} t ON t.cik = u.cik
-        WHERE u.cik IN (SELECT cik FROM fundamental_company) AND u.eps_reported IS NOT NULL""")
+        WITH a AS (SELECT {cols} FROM {av_earnings.STAGING} WHERE eps_reported IS NOT NULL),
+        y AS (SELECT y.cik, y.ticker, h.period_end, y.report_date, y.eps_reported, y.eps_estimate, y.surprise_pct,
+                     '{yf_earnings.NAME}' AS source, y.source_as_of, y.fetched_at, y.run_id
+              FROM {yf_earnings.STAGING} y JOIN earnings_report_history h ON h.cik = y.cik
+                   AND abs(date_diff('day', h.report_date, y.report_date)) <= {yf_earnings.MATCH_DAYS}
+              WHERE y.eps_reported IS NOT NULL
+              QUALIFY row_number() OVER (PARTITION BY y.cik, h.period_end
+                                         ORDER BY abs(date_diff('day', h.report_date, y.report_date)),
+                                                  y.report_date) = 1),
+        y2 AS (SELECT * FROM y x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
+        u AS (SELECT {cols} FROM {uw_earnings.STAGING} x WHERE eps_reported IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})
+              AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND {near})),
+        allrows AS (SELECT * FROM a UNION ALL SELECT * FROM y2 UNION ALL SELECT * FROM u)
+        SELECT r.cik, coalesce(t.ticker, r.ticker), r.period_end, r.report_date, r.eps_reported, r.eps_estimate,
+               r.surprise_pct, r.source, r.source_as_of, r.fetched_at, r.run_id
+        FROM allrows r LEFT JOIN {COMPANY_TICKER} t ON t.cik = r.cik
+        WHERE r.cik IN (SELECT cik FROM fundamental_company)""")
     return common.count(con, "earnings_reported")
 
 
@@ -889,8 +911,8 @@ class FundamentalsTables:
         counts = {"fundamental_fact": _facts(con, ciks), "filing_item": _filing_items(con, ciks)}
         counts["fundamental_company"] = _companies(ctx, con, common.universe(), ciks)
         counts["earnings_event"] = _earnings(con, ciks)
-        counts["earnings_reported"] = _earnings_reported(con, ciks)
         counts["earnings_report_history"] = _report_history(con, ciks)
+        counts["earnings_reported"] = _earnings_reported(con, ciks)   # reads the report days just built
         counts["earnings_transcript"] = _transcripts(con, ciks)
         counts["audit_flag"] = _audit_flags(con, ciks)
         counts["fundamental_revision"] = _revisions(con, ciks)
