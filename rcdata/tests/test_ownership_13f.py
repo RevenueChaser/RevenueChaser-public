@@ -306,6 +306,20 @@ def test_a_gap_day_written_off_before_is_walked_once_more_and_then_left_alone(fe
     assert http_mock.calls("full-index") == [] and http_mock.calls("/Archives/edgar/data/") == []
 
 
+
+def test_a_set_filled_gap_day_stopped_part_way_is_neither_sealed_nor_typed_from_part_of_it(feed, http_mock):
+    """#1633: a gap day a data set filled carries an old ``.done``. The walk took it again (#561), wrote ``.quarter``
+    as soon as it had read the quarter's index, and stopped at its budget before the day's filings were in: the day
+    was typed from the few in, over the set's rows, and ``walked`` sealed it. Now ``.quarter`` waits for the day's
+    last filing and a day left open is not typed (Form 4: 2014-06-12 went 1,539 -> 160 rows on 28 Nov 2026)."""
+    _gap_day(feed)
+    base.write_raw_json(sec13f.DATASET.day_dir(GAP_DAY) / edgar.DONE, {"from": "a data set"})
+    ctx = base.RunContext(run_id="r", dataset=sec13f.NAME, clock=lambda: 100.0 if http_mock.calls("full-index") else 0.0)
+    complete, partial, more = sec13f.DATASET.walk(ctx, GAP_DAY, GAP_DAY, date(2026, 10, 28), budget_s=1.0)
+    assert more and complete == [] and partial == []              # begun, but nothing to type from part of it
+    assert not sec13f.DATASET.quarter_read(GAP_DAY).exists()
+    assert not sec13f.DATASET.walked(GAP_DAY)                     # the next run takes the day again
+
 def test_a_refusal_on_the_quarterly_index_stops_the_run(feed):
     """The SEC's own 403 (the undeclared-tool page) is not an absent object: it stops the run and writes nothing
     off, as it does for a daily index."""

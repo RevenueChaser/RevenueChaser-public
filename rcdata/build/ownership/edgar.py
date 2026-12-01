@@ -551,10 +551,6 @@ class Feed:
                     day -= timedelta(days=1)
                     continue
                 if base.index_gap(day) is not None:
-                    # Its rows came from the quarterly index (``read_quarter``): the day has been seen with its
-                    # filings, so a ``.done`` written from here on is one ``walked`` may trust.
-                    base.write_raw_json(self.quarter_read(day), {"rows": len(index.rows), "run_id": ctx.run_id,
-                                                                 "url": quarter_url(day)})
                     ctx.notes.append(f"{day}: no daily index (a gap in EDGAR's daily index), "
                                      f"{len(index.rows)} filings read from the quarterly index instead")
                 wanted: dict[str, dict] = {}
@@ -567,7 +563,8 @@ class Feed:
                 for r in todo:
                     if budget_s is not None and ctx.clock() - t0 >= budget_s:
                         complete += self._release(ctx, pacer, held)
-                        partial.append(day)
+                        if self._retyped(day):
+                            partial.append(day)
                         return self._stopped(ctx, complete, partial, fetched)
                     gone = self._fetch_filing(ctx, pacer, day, r)
                     fetched += 1
@@ -622,12 +619,18 @@ class Feed:
                     # The day's own filings are typed from what is in; no ``.done`` is written, so the next run
                     # walks it again and asks only the deferred ones.
                     open_days += 1
-                    partial.append(day)
+                    if self._retyped(day):
+                        partial.append(day)
                     ctx.notes.append(f"{day}: {len(deferred)} filing(s) deferred, the day stays open and the next "
                                      f"run asks them again ({_said(deferred)})")
                 else:
                     # A day is finished once its markers are written, never before: a ``.done`` would skip it for
-                    # good.
+                    # good. A gap day's ``.quarter`` is one of them (#1633): written when its filings first came
+                    # from the quarterly index, a run stopped part-way left an old ``.done`` beside it, and
+                    # ``walked`` sealed the half-typed day.
+                    if base.index_gap(day) is not None:
+                        base.write_raw_json(self.quarter_read(day), {"rows": len(index.rows), "run_id": ctx.run_id,
+                                                                     "url": quarter_url(day)})
                     (held.finished if held.filings else complete).append(day)
             day -= timedelta(days=1)
         complete += self._release(ctx, pacer, held)
@@ -671,6 +674,12 @@ class Feed:
         hands over a day it is known to hold (``_archive_answers``), which says the bucket is answering and these
         days truly have no index (#507: a closure the calendar does not know yet must not wedge a long backfill)."""
         return base.MissingStreak("daily index", probe=lambda: self._archive_answers(ctx, pacer))
+
+    def _retyped(self, day: date) -> bool:
+        """Whether a day left open is typed from the filings in so far. Not a gap day a data set filled (its old
+        ``.done``, #1633): typing it from part of its filings would replace the set's rows with fewer, so it is
+        typed only once the walk finishes it."""
+        return base.index_gap(day) is None or not self.is_done(day)
 
     def _stopped(self, ctx, complete, partial, fetched):
         ctx.notes.append(f"{fetched} filings fetched; stopped at the time budget, the rest on the next run")
