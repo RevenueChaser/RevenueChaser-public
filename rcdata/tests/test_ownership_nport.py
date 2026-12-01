@@ -361,6 +361,22 @@ def test_the_isin_periods_are_the_spines_own_history_named_through_gvkey_and_iid
     assert common.spine_isin_history() is None
 
 
+
+def test_a_cusip_period_two_companies_claim_names_neither_but_a_cross_listing_keeps_its_name():
+    """#1611: the CUSIP guard is an ANTI JOIN (DuckDB 1.5.5's correlated NOT EXISTS dropped nothing). A rival is another
+    ticker, or a row with no ticker of another company; Compustat's cross-listing of the same security (same gvkey,
+    iid ``01C``, no ticker) is not one, so AEM keeps its name."""
+    src = "wrds/sec_idhist"
+    ox.make_spine(tickers=("AEM", "AAA", "BBB", "CCC"), history=(
+        ("AEM", "cusip", "008474108", date(2000, 1, 1), None, "001186", "01", src),
+        (None, "cusip", "008474108", date(2000, 1, 1), None, "001186", "01C", src),
+        ("AAA", "cusip", "111111111", date(2020, 1, 1), date(2021, 1, 1), "1", "01", src),
+        ("BBB", "cusip", "111111111", date(2020, 6, 1), None, "2", "01", src),
+        ("CCC", "cusip", "222222222", date(2020, 1, 1), None, "3", "01", src),
+        (None, "cusip", "222222222", date(2020, 6, 1), None, "4", "01", src)))
+    assert common.spine_cusip_history() == [
+        {"cusip": "008474108", "ticker": "AEM", "valid_from": date(2000, 1, 1), "valid_to": date(9999, 12, 31)}]
+
 def test_the_check_counts_a_change_in_the_history_too(two_quarters):
     """Grok xReview 22 Nov 2026: a live file whose served table matches but which has no history read as
     "unchanged", so a build that changes only the history was not seen."""

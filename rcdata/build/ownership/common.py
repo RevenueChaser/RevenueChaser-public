@@ -387,9 +387,11 @@ def spine_cusip_history() -> list[dict] | None:
 
     ``spine_cusips`` above carries no period, so a reader of a *historical* quarter names a holding after whoever
     owns its CUSIP today (#1559: ``29476L107`` served as VMRK back to 2019q4, although Compustat gives it to another
-    security until 2026-08-17). A period whose CUSIP is claimed by another ticker -- or by a row with no ticker, which
-    is a security the spine cannot name -- is left out rather than guessed, as ``serve.py``'s review S1 guard does on
-    the 13F side.
+    security until 2026-08-17). A period whose CUSIP is claimed by another ticker -- or by a row with no ticker of
+    another company, a security the spine cannot name -- is left out rather than guessed, as ``serve.py``'s review S1
+    guard does on the 13F side. A row with no ticker of the same ``gvkey`` is the same security (Compustat's
+    cross-listing, iid ``01C`` beside ``01``: 1,854 periods on 27 Nov 2026), not a rival. An ANTI JOIN, not NOT EXISTS:
+    DuckDB 1.5.5 answers a correlated NOT EXISTS with a ``<`` in it as if nothing matched (#1611).
     """
     try:
         con = serving.open_read(SPINE)
@@ -397,15 +399,15 @@ def spine_cusip_history() -> list[dict] | None:
         return None
     try:
         rows = con.execute("""
-            WITH h AS (SELECT upper(trim(value)) AS cusip, ticker, valid_from,
+            WITH h AS (SELECT upper(trim(value)) AS cusip, ticker, gvkey, valid_from,
                               coalesce(valid_to, DATE '9999-12-31') AS valid_to
                        FROM security_history
                        WHERE field = 'cusip' AND value IS NOT NULL AND valid_from IS NOT NULL)
             SELECT h.cusip, h.ticker, h.valid_from, h.valid_to FROM h
-            WHERE h.ticker IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM h o WHERE o.cusip = h.cusip
-                              AND o.ticker IS DISTINCT FROM h.ticker
-                              AND o.valid_from < h.valid_to AND h.valid_from < o.valid_to)""").fetchall()
+            ANTI JOIN h o ON o.cusip = h.cusip AND o.ticker IS DISTINCT FROM h.ticker
+                         AND (o.ticker IS NOT NULL OR o.gvkey IS DISTINCT FROM h.gvkey)
+                         AND o.valid_from < h.valid_to AND h.valid_from < o.valid_to
+            WHERE h.ticker IS NOT NULL""").fetchall()
     except duckdb.Error:                                                       # no security_history: an old file
         return None
     finally:
