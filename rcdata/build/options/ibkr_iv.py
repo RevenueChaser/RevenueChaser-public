@@ -13,7 +13,8 @@ open at once) are kept by one request at a time, one per name. ``PER_MINUTE`` (`
 provider limit: about 1.5 hours for 500 names, so a run stops starting requests after ``uw.RUN_BUDGET_S`` and the
 next one goes on.
 The gateway on homesrv is logged in by a person (``core/ibkr_login.py`` shows whether it is up): a run with names
-missing and no gateway is a ``failed`` check, which the hourly pass retries.
+to ask and no gateway is a ``skipped`` check (``base.SourceDown``) that stays due, so the next pass retries it without
+failing the hourly pass; the freshness check still says when the served days fall behind.
 
 Raw: ``raw/ibkr/iv_history/<TICKER>.json.gz`` (the bars as the gateway sent them, with the contract and the request),
 the name's resume marker. An answer of "no data" or "no such contract" (``NO_DATA_CODES``) is kept as a raw file
@@ -122,7 +123,8 @@ class IBKRIVHistory:
             state["stopped"] = str(e)
         except ibkr_tws.TWSError as e:
             if not out:
-                raise base.SourceError(f"IBKR gateway {host}:{port}: {e}") from e
+                # The gateway is down (nightly restart, lapsed login): a skip that stays due, not a red pass.
+                raise base.SourceDown(f"IBKR gateway {host}:{port}: {e}") from e
             state["stopped"] = f"the gateway went away: {e}"
         return untyped + out
 

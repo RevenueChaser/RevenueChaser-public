@@ -133,6 +133,13 @@ class ProviderEmpty(SourceError):
     """
 
 
+class SourceDown(SourceError):
+    """The source cannot be reached right now and is expected back on its own: the IBKR gateway that a person logs
+    into, down for its nightly restart or a lapsed login. A ``skipped`` check row, not a failure: nothing was written,
+    the dataset stays due and the next pass asks again. Before this, ``ibkr/iv_history`` failed every hourly pass that
+    ran while the gateway was down (1 Dec 2026, 23:00 and 23:45), the same shape :class:`ProviderEmpty` fixed."""
+
+
 class CapReached(SourceError):
     """A provider reached its day cap during the run: nothing more is sent to it today."""
 
@@ -1517,7 +1524,7 @@ def _run(ctx: RunContext, ds, req: dict, params: dict, attended_ok: bool = False
         return _finish(ctx, req, {"result": "skipped", "note": stage_note}, "skipped", None)
     try:
         return _finish(ctx, req, build_kind(ctx, ds), "ok", None)
-    except (Paused, NothingInScope, WholeBuildByHand, ProviderEmpty) as e:
+    except (Paused, NothingInScope, WholeBuildByHand, ProviderEmpty, SourceDown) as e:
         return _finish(ctx, req, {"result": "skipped", "note": f"skipped: {e}"}, "skipped", None)
     except Exception as e:  # noqa: BLE001 - every failure becomes a failed check row, never a half-swapped file
         return _failed(ctx, req, e)
@@ -1606,9 +1613,10 @@ def _stage(ctx: RunContext, ds, req: dict, params: dict, attended_ok: bool = Fal
     except Paused as e:
         # the files fetched so far stay; the serving file was not touched
         return _finish(ctx, req, {"result": "skipped", "note": f"skipped: {e}"}, "skipped", None), None
-    except (NothingInScope, ProviderEmpty) as e:
-        # ProviderEmpty: the provider answered with no rows where this window is never empty (#1251). Nothing was
-        # written and the dataset stays due, so the row is a skip and the pass is not failed by it.
+    except (NothingInScope, ProviderEmpty, SourceDown) as e:
+        # ProviderEmpty: the provider answered with no rows where this window is never empty (#1251). SourceDown: the
+        # source is not reachable now (the IBKR gateway). Nothing was written and the dataset stays due, so the row is
+        # a skip and the pass is not failed by it.
         return _finish(ctx, req, {"result": "skipped", "note": f"skipped: {e}"}, "skipped", None), None
     except Exception as e:  # noqa: BLE001 - a failed fetch is its own failed check row, never a half-swapped file
         return _failed(ctx, req, e), None

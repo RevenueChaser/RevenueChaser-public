@@ -118,10 +118,13 @@ def test_a_bar_of_a_session_not_complete_yet_is_left_out(gateway):
     assert _query("SELECT max(session_date) FROM iv_daily WHERE source = 'ibkr'") == [(SESSION,)]
 
 
-def test_the_gateway_down_while_names_are_missing_fails_the_check(gateway):
+def test_the_gateway_down_while_names_are_missing_is_a_skip_that_stays_due(gateway):
     gateway.down = True
     row = _run()
-    assert row["result"] == "failed" and "IBKR gateway" in row["note"]
+    assert row["result"] == "skipped" and "IBKR gateway" in row["note"], "a down gateway must not fail the hourly pass"
+    gateway.down = False
+    row = _run()
+    assert row["result"] != "skipped" and row["calls"] >= 1, "the next run asks again"
 
 
 def test_requests_are_paced_at_six_a_minute(gateway):
