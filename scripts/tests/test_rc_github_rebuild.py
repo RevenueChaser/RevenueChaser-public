@@ -71,9 +71,33 @@ def test_prices_still_builds_without_the_flag(mod, tmp_path):
 
 
 def test_the_cli_reads_the_flag(mod):
-    assert mod.parse_argv(["ownership"]) == ("ownership", False)
-    assert mod.parse_argv(["ownership", "--allow-shrink"]) == ("ownership", True)
+    assert mod.parse_argv(["ownership"]) == ("ownership", False, False)
+    assert mod.parse_argv(["ownership", "--allow-shrink"]) == ("ownership", True, False)
+    assert mod.parse_argv(["sec_forms", "--cut"]) == ("sec_forms", False, True)
+    with pytest.raises(SystemExit):
+        mod.parse_argv(["ownership", "--cut"])        # only a kind that cuts stored documents takes it
     with pytest.raises(SystemExit):
         mod.parse_argv(["ownership", "--whatever"])
     with pytest.raises(SystemExit):
         mod.parse_argv([])
+
+
+def test_cut_makes_the_parquet_before_the_build(mod, tmp_path, monkeypatch):
+    """sec_forms on ci-box (avo, 1 Dec 2026): every stored document is cut first, then the kind is built."""
+    order = []
+    forms = next(d for d in mod.base.kind_datasets("sec_forms") if d.name == "sec/forms")
+    monkeypatch.setattr(type(forms), "backfill",
+                        lambda self, ctx, start, end: (order.append(("cut", start)), ctx.notes.append("cut 2"))[0])
+    built = mod.base.build_kind_many
+    monkeypatch.setattr(mod.base, "build_kind_many", lambda *a, **kw: (order.append(("build", None)), built(*a, **kw))[1])
+    assert mod.main("sec_forms", cut=True) == 0
+    assert order == [("cut", None), ("build", None)]
+    out = _result(tmp_path)
+    assert "cut 2" in out["notes"] and out["cut_s"] is not None
+
+
+def test_without_cut_nothing_is_cut(mod, tmp_path, monkeypatch):
+    forms = next(d for d in mod.base.kind_datasets("sec_forms") if d.name == "sec/forms")
+    monkeypatch.setattr(type(forms), "backfill", lambda *a: pytest.fail("cut without --cut"))
+    assert mod.main("sec_forms") == 0
+    assert _result(tmp_path)["cut_s"] is None
