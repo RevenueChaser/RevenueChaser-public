@@ -164,6 +164,15 @@ TABLE_CHECKS: dict[str, list[str]] = {
     "customer_share": ["CHECK (share IS NULL OR (share >= 0 AND share <= 1))"],
 }
 TABLES = tuple(SCHEMAS)
+# #1414 G-12: the key each of these tables means to hold one row for. Not a constraint (the live file holds repeats:
+# measured 1 Dec 2026, filing_item 3,024, earnings_event 657, customer_share 15,240 extra rows, estimate_latest 0), so
+# a build names a table with repeats after it is built (``duplicate_key``) and drops nothing.
+TABLE_KEYS: dict[str, tuple[str, ...]] = {
+    "filing_item": ("cik", "accession", "item"),
+    "earnings_event": ("cik", "report_date", "source"),
+    "customer_share": ("cik", "period_end", "customer", "source"),
+    "estimate_latest": ("cik", "ticker", "period"),
+}
 VIEWS = ("fundamental_quarter", "edgar_financials", "sec_submissions", "earnings_calendar", "estimate_snapshots")
 
 # The sources' staging tables, created empty here when a source is not registered (a test's registry).
@@ -216,6 +225,8 @@ ISSUE_KINDS: dict[str, str] = {
     "eps_over_1000": ("an EPS fact over FACT_EPS_MAX dollars a share, either way: a per-share figure tagged in "
                       "whole dollars or in the wrong unit (key: cik:field:fiscal_year; #1333 draft G-5, 343 rows "
                       "on the live file 21 Nov 2026)"),
+    "duplicate_key": ("a served table holds more than one row for its ``TABLE_KEYS`` key (key: the table; #1414 "
+                      "G-12): named, not dropped"),
 }
 
 
@@ -751,6 +762,22 @@ def _issues(con: duckdb.DuckDBPyConnection, as_of: date) -> list[tuple[str, str,
                           f"newest statement filed {newest} ({(as_of - newest).days} days before {as_of}); "
                           "an annual-only filer"))
     found += _fact_value_issues(con)
+    found += _duplicate_key_issues(con)
+    return found
+
+
+def _duplicate_key_issues(con: duckdb.DuckDBPyConnection) -> list[tuple[str, str, str]]:
+    """``duplicate_key``: one finding per table of ``TABLE_KEYS`` whose rows repeat a key (#1414 G-12)."""
+    found = []
+    for table, key in TABLE_KEYS.items():
+        cols = ", ".join(f'"{c}"' for c in key)
+        extra, groups, sample = con.execute(f"""
+            SELECT coalesce(sum(n - 1), 0), count(*), min(k) FROM (
+                SELECT count(*) AS n, concat_ws(':', {cols}) AS k FROM {table} GROUP BY {cols} HAVING count(*) > 1)
+            """).fetchone()
+        if extra:
+            found.append(("duplicate_key", table, f"{extra:,} extra rows over {groups:,} repeated keys "
+                                                  f"({', '.join(key)}), e.g. {sample}: named, not dropped"))
     return found
 
 
