@@ -21,6 +21,9 @@ def env(monkeypatch, http_mock):
     monkeypatch.setattr(sec_edgar, "SEC_WWW_BASE", "https://sec.test")
     monkeypatch.setattr(unusual_whales, "BASE", "https://uw.test/api")
     monkeypatch.setattr(tickerinside, "BASE", "https://tickerinside.test/api/v1")
+    # #1552: the politeness pacer really slept (120 files at two a second, a minute for every run of the dataset),
+    # which made this file its shard's floor in CI; the pace itself is pinned by the TI_PACE test, outside env
+    monkeypatch.setattr(etf, "TI_PACE", (10_000, 1.0))
     monkeypatch.setenv("UNUSUAL_WHALES_API_KEY", "uw-test-key")
     monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
     monkeypatch.setenv(etf.SWEEP_ENV, "1")                     # the sweep is off unless switched on (owner, 2 Nov)
