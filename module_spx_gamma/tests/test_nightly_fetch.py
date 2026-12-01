@@ -1,4 +1,4 @@
-"""#291: the scheduled SPX Gamma Fetch (RC-SPX-Gamma-Fetch, Monday to Friday 06:30).
+"""#291: the scheduled SPX Gamma Fetch (RC-SPX-Gamma-Fetch, Monday to Friday 09:45).
 
 ``--nightly`` fetches the latest complete New York session, so every session gets a raw day with its all-expiry
 ladder (the band walls). It runs only once the store holds that session's SPX close: a day fetched without it would

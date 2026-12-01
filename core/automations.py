@@ -304,14 +304,15 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         settings=TaskSettings(time_limit_minutes=15)),
     AutomationEntry(
         name="RC-SPX-Gamma-Fetch", label="SPX Gamma Fetch (nightly)",
-        args=("-m", "revenuechaser.module_spx_gamma", "--nightly"), time="06:30", days=_WEEKDAYS,
+        args=("-m", "revenuechaser.module_spx_gamma", "--nightly"), time="09:45", days=_WEEKDAYS,
         description="The SPX Gamma board's Fetch of the latest complete New York session (#291), so every session "
                     "keeps its raw day with the all-expiry ladder the band walls are read from, and the board moves "
                     "to it. About 70 Unusual Whales calls a session, plus the same per session the run's own backfill "
-                    "fills (the last two weeks, missing days only). 06:30 Monday to Friday is after the builder's "
-                    "first pass of the New York trading day (00:05) stored the previous session's Cboe SPX close, so "
-                    "Monday fetches Friday; without that close, or inside the US session, it exits 3 and calls "
-                    "nothing. A missed run is not caught up. The Fetch runs in the dashboard (POST /run/spxgamma, "
+                    "fills (the last two weeks, missing days only). 09:45 Monday to Friday is after market.duckdb's "
+                    "09:25 build stored the previous session's Cboe SPX close (avo, 1 Dec 2026), so Monday fetches "
+                    "Friday; the home-server timer retries at 12:30 only when the 09:45 run did not succeed, since "
+                    "that build is skipped while the build lock is held. Without that close, or inside the US "
+                    "session, it exits 3 and calls nothing. A missed run is not caught up. The Fetch runs in the dashboard (POST /run/spxgamma, "
                     "the one writer): the task only queues it and waits; with the dashboard down it exits 1 and "
                     "nothing is fetched. The job writes the board file boards/spx_gamma.duckdb (raw day, Brier "
                     "record, GEX record, latest pointer; module_spx_gamma/store.py).",
