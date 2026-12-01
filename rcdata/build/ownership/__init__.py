@@ -11,7 +11,8 @@ Each source dataset fetches raw files, types them to Parquet and builds its own 
   through the EDGAR daily index (``edgar.Feed``), each request paced for the SEC (``sec.Pacer``);
 - ``uw/institutions``: Unusual Whales' map of every 13F institution and its tags, keyed by CIK, once a quarter,
   with the predecessor and successor pairs of that map in a second table (#775);
-- ``house/ptr``: the trades members of the House report on their Periodic Transaction Reports (G1 of #1435).
+- ``house/ptr``: the trades members of the House report on their Periodic Transaction Reports (G1 of #1435);
+- ``senate/ptr``: the same for senators, from the Senate's eFD search through the VPN proxy.
 
 ``ownership/serve`` is built last: the 13F totals per ticker and quarter, each CUSIP named through the spine, and
 the views under the old table names (``sec13f_totals``, ``short_interest``).
