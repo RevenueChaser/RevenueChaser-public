@@ -411,13 +411,23 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "earnings_reported")
 
 
+#: A Compustat quarter with no ``rdq`` takes the company's first 8-K item 2.02 filed within this many days after the
+#: quarter's end (avo 1 Dec 2026, "UW den cikmak icin bir yol daha"). shortcut: a day window, not a match of the
+#: release to its quarter; a release more than 120 days late is missed, and one for the next quarter would need a
+#: company reporting within 120 days of the prior quarter's end with none for this one -- read the release if that bites.
+SEC_REPORT_DAYS = 120
+
+
 def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``earnings_report_history``: Compustat's ``rdq`` per company and quarter, and UW's report day for a quarter
     Compustat has no date for. Both sources are reloaded whole by every build, so the table is too.
 
     Two Compustat companies of one CIK that hold the same quarter: the earlier ``rdq`` is kept (the day the
-    results were first public), then the lower gvkey. A UW quarter is a fill only when no Compustat row of that
-    company ends within ``wrds_fund.PERIOD_DAYS`` of it, because the two write a 52/53-week year's end differently."""
+    results were first public), then the lower gvkey. A Compustat quarter with no ``rdq`` takes the company's first
+    8-K item 2.02 filed within ``SEC_REPORT_DAYS`` after it (``filing_item``, source ``sec/filings``; measured 1 Dec
+    2026: 299 of 15,640 such quarters, 7,092 of them foreign 6-K filers with no 8-K; where UW also had the quarter,
+    the two days agree within a day on 68%). A UW quarter is a fill only when no row of those two ends within
+    ``wrds_fund.PERIOD_DAYS`` of it, because the sources write a 52/53-week year's end differently."""
     _clear(con, "earnings_report_history", ciks, "true")
     con.execute(f"""
         INSERT INTO earnings_report_history
@@ -427,16 +437,32 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                    s.fyearq AS fiscal_year, s.fqtr AS fiscal_quarter
             FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
             WHERE s.rdq IS NOT NULL AND s.datadate IS NOT NULL
-            QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY s.rdq, s.gvkey) = 1)
+            QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY s.rdq, s.gvkey) = 1),
+        e AS (
+            SELECT c.cik, s.datadate AS period_end, min(f.filing_date) AS report_date, NULL AS gvkey,
+                   '{filings.NAME}' AS source, any_value(f.source_as_of) AS source_as_of,
+                   any_value(f.fetched_at) AS fetched_at, any_value(f.run_id) AS run_id,
+                   any_value(s.fyearq) AS fiscal_year, any_value(s.fqtr) AS fiscal_quarter
+            FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
+            JOIN filing_item f ON f.cik = c.cik AND f.item = '2.02' AND f.form LIKE '8-K%'
+                              AND f.filing_date > s.datadate
+                              AND f.filing_date <= s.datadate + INTERVAL {SEC_REPORT_DAYS} DAY
+            WHERE s.rdq IS NULL AND s.datadate IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM w WHERE w.cik = c.cik
+                              AND abs(date_diff('day', w.period_end, s.datadate)) <= {wrds_fund.PERIOD_DAYS})
+            GROUP BY c.cik, s.datadate),
+        known AS (SELECT cik, period_end FROM w UNION ALL SELECT cik, period_end FROM e)
         SELECT * FROM w
+        UNION ALL
+        SELECT * FROM e
         UNION ALL
         SELECT u.cik, u.period_end, u.report_date, NULL, u.source, u.source_as_of, u.fetched_at, u.run_id,
                NULL::INTEGER, NULL::INTEGER
         FROM {uw_earnings.STAGING} u
         WHERE u.cik IN (SELECT cik FROM fundamental_company) AND u.report_date IS NOT NULL
           AND u.period_end IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM w WHERE w.cik = u.cik AND abs(date_diff('day', w.period_end, u.period_end))
-                          <= {wrds_fund.PERIOD_DAYS})""")
+          AND NOT EXISTS (SELECT 1 FROM known k WHERE k.cik = u.cik
+                          AND abs(date_diff('day', k.period_end, u.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
     return common.count(con, "earnings_report_history")
 
 
