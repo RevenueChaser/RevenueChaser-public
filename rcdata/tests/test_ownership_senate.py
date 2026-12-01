@@ -84,3 +84,22 @@ def test_an_agreement_that_does_not_take_is_refused(src):
     src.routes.insert(0, ("/search/home/", lambda r: (200, FORM.encode(), {}), 200, {}))
     row = _run("2026-11-30")
     assert row["result"] == "failed" and "agreement" in row["note"]
+
+
+def test_a_refused_report_waits_agrees_again_and_is_asked_once_more(src, fixture_text):
+    """1 Dec 2026: Akamai refused the 58th report of a run with 403; the same page answered 200 a minute later."""
+    answers = [403, 200]
+    src.routes.insert(0, ("/search/view/ptr/99dc7269", lambda r: (
+        answers.pop(0), fixture_text("senate/ptr_99dc7269.html").encode(), {}), 200, {}))
+    row = _run("2026-11-30")
+    assert row["result"] == "changed" and answers == []
+    assert len([c for c in src.requests if c.method == "POST" and b"prohibition_agreement" in c.content]) == 2
+
+
+def test_a_report_refused_twice_ends_the_asking_but_not_the_run(src):
+    src.routes.insert(0, ("/search/view/ptr/99dc7269", lambda r: (403, b"Access Denied", {}), 200, {}))
+    row = _run("2026-11-30")
+    assert row["result"] != "failed" and "refused twice" in row["note"]
+    with serving.open_read("ownership") as con:
+        assert con.execute("SELECT status FROM senate_ptr ORDER BY filing_date").fetchall() == [("paper",),
+                                                                                              ("missing",)]
