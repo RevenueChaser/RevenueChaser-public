@@ -147,6 +147,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "senate/ptr": "one search a year of every senator's reports",
         "spine/security": "builds the spine, and its tiers, itself",
         "uw/earnings": "the fundamentals universe (its own PR)",
+        "alphavantage/earnings": "the companies that just reported (earnings_event), not a scope",
         "uw/option_list": "UW's own list of optionable names",
         "uw/option_screener": "UW's screener pages the whole market",
         "uw/far_contracts": "UW's contract screener pages the whole market (#746, avo's universe A)",
@@ -162,6 +163,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "wrds/sec_idhist": "attended, a whole-history pull",
         "wrds/segments": "attended, a whole-history pull",
         "yfinance/estimates": "the fundamentals universe (its own PR)",
+        "yfinance/earnings": "the fundamentals universe (its own PR)",
         "yfinance/fx": "one request per currency, not per company",
     }
     honours = {n for n, d in DATASETS.items() if getattr(d, "honours_scope", False)}
