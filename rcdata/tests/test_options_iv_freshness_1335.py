@@ -44,7 +44,7 @@ def test_the_note_names_the_newest_served_day_and_how_far_behind_it_is(monkeypat
     row = _run()
     assert row["coverage"] == 1.0
     assert f"newest IBKR day {SESSION}, 0 sessions behind {SESSION}" in row["note"]
-    assert "list names have their IBKR year" in row["note"]           # the old half is still said
+    assert "IV-set names have their IBKR year" in row["note"]           # the old half is still said
     kinds = [i["kind"] for i in ops.open_issues(ibkr_iv.NAME)[1]]
     assert ibkr_iv.STALE_ISSUE not in kinds
 

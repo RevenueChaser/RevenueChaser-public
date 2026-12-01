@@ -2320,8 +2320,10 @@ CLI or Settings):
   breaks its filter or is refused fails that name only. About 420 to
   435 UW calls a session (10 for the sweep, one or two a ticker). The rule is the module doc of
   `rcdata/build/options/uw_far_contracts.py`.
-- `ibkr/iv_history`: one year of IBKR's daily 30-day option implied volatility per list name, once (a name added
-  later gets its year on the next run). Through `core/providers/ibkr_tws.py`, a minimal TWS socket client that sends
+- `ibkr/iv_history`: one year of IBKR's daily 30-day option implied volatility per name of the IV set (SPX, the
+  option watch list and the names reporting in the next 28 days on `earnings_event`; #1640), kept growing: a new name
+  gets its year, a known name whose raw file is older than the latest complete session gets a `1 M` catch-up whose
+  rows are upserted. Through `core/providers/ibkr_tws.py`, a minimal TWS socket client that sends
   only the handshake, `startApi` and `reqHistoricalData`: market data only, never an account, a position or an
   order (`ib_async`'s connect asks for the positions, so it is not used). 6 requests a minute, one at a time:
   politeness, not a provider limit (IBKR's 60 in 10 minutes binds bars of 30 s or less, not these 1-day bars).
