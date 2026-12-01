@@ -38,6 +38,7 @@ def _con(fundq: list[tuple], uw: list[tuple], links: list[tuple] | None = None) 
     for gvkey, datadate, rdq in fundq:
         con.execute(f"INSERT INTO {wrds_fund.FUNDQ.staging} (gvkey, datadate, rdq, source_as_of, fetched_at, run_id) "
                     "VALUES (?, ?, ?, ?, 1.0, 'w1')", [gvkey, datadate, rdq, AS_OF])
+    tables.create(con, "filing_item")
     cols = ", ".join(f'"{c}" {t}' for c, t in uw_earnings.SCHEMA)
     con.execute(f"CREATE TEMP TABLE {uw_earnings.STAGING} ({cols})")
     for cik, period_end, report_date in uw:
@@ -76,6 +77,25 @@ def test_uw_fills_a_quarter_compustat_has_no_date_for():
         (MSFT, date(2025, 6, 30), date(2025, 7, 30), "012141", wrds_fund.FUNDQ.name),
         (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, uw_earnings.NAME)]
 
+
+
+def _item_202(con, cik: str, filed: str, form: str = "8-K") -> None:
+    con.execute("INSERT INTO filing_item (cik, accession, form, filing_date, kind, item, source) "
+                "VALUES (?, ?, ?, ?, 'item', '2.02', 'sec/filings')", [cik, f"acc-{filed}", form, filed])
+
+
+def test_the_first_8k_202_after_the_quarter_fills_a_compustat_quarter_with_no_rdq_before_uw():
+    """avo 1 Dec 2026: the SEC's own report day takes UW's place where Compustat has none; UW stays the last fill,
+    also for a quarter whose only 8-K 2.02 is past ``SEC_REPORT_DAYS`` (the next quarter's release)."""
+    con = _con([("012141", "2025-09-30", None), ("012142", "2025-08-31", None)],
+               [(MSFT, "2025-09-30", "2025-10-30"), (ORCL, "2025-08-31", "2025-09-09")])
+    _item_202(con, MSFT, "2025-08-01")                     # the quarter before's release: before the end, not it
+    _item_202(con, MSFT, "2025-10-29")
+    _item_202(con, MSFT, "2025-11-03", form="8-K/A")
+    _item_202(con, ORCL, "2026-01-16")                     # 138 days on: beyond the window
+    tables._report_history(con)
+    assert _served(con) == [(ORCL, date(2025, 8, 31), date(2025, 9, 9), None, uw_earnings.NAME),
+                            (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
 
 def test_a_uw_quarter_ending_days_from_compustats_is_the_same_quarter():
     """A 52/53-week year: Compustat writes the month end, UW the real last day. One quarter, so one row."""
