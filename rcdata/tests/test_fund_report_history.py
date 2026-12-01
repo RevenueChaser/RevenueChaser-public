@@ -85,20 +85,17 @@ def _item_202(con, cik: str, filed: str, form: str = "8-K") -> None:
 
 
 def test_the_first_8k_202_after_the_quarter_fills_a_compustat_quarter_with_no_rdq_before_uw():
-    """avo 1 Dec 2026: the SEC's own report day takes UW's place where Compustat has none; UW stays the last fill."""
-    con = _con([("012141", "2025-09-30", None)], [(MSFT, "2025-09-30", "2025-10-30")])
+    """avo 1 Dec 2026: the SEC's own report day takes UW's place where Compustat has none; UW stays the last fill,
+    also for a quarter whose only 8-K 2.02 is past ``SEC_REPORT_DAYS`` (the next quarter's release)."""
+    con = _con([("012141", "2025-09-30", None), ("012142", "2025-08-31", None)],
+               [(MSFT, "2025-09-30", "2025-10-30"), (ORCL, "2025-08-31", "2025-09-09")])
     _item_202(con, MSFT, "2025-08-01")                     # the quarter before's release: before the end, not it
     _item_202(con, MSFT, "2025-10-29")
     _item_202(con, MSFT, "2025-11-03", form="8-K/A")
+    _item_202(con, ORCL, "2026-01-16")                     # 138 days on: beyond the window
     tables._report_history(con)
-    assert _served(con) == [(MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
-
-
-def test_an_8k_202_beyond_the_window_does_not_fill_and_uw_does():
-    con = _con([("012141", "2025-09-30", None)], [(MSFT, "2025-09-30", "2025-10-30")])
-    _item_202(con, MSFT, "2026-02-15")                     # 138 days on: the next quarter's release
-    tables._report_history(con)
-    assert _served(con) == [(MSFT, date(2025, 9, 30), date(2025, 10, 30), None, uw_earnings.NAME)]
+    assert _served(con) == [(ORCL, date(2025, 8, 31), date(2025, 9, 9), None, uw_earnings.NAME),
+                            (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
 
 def test_a_uw_quarter_ending_days_from_compustats_is_the_same_quarter():
     """A 52/53-week year: Compustat writes the month end, UW the real last day. One quarter, so one row."""
