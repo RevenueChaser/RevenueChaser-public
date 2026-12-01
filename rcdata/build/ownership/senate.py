@@ -46,7 +46,8 @@ HOME = BASE + "/search/home/"
 DATA = BASE + "/search/report/data/"
 PROXY = "http://127.0.0.1:8888"
 PAGE = 100                # the most eFD answers a page
-PER_MINUTE = 30           # politeness: eFD publishes no limit
+PER_MINUTE = 15           # politeness: eFD publishes no limit; at 30 Akamai refused the 58th report (1 Dec 2026)
+REFUSED_WAIT_S = 60.0     # a refused request waits this long, agrees again and asks once more
 MAX_REPORTS = 150         # a daily run's share; a backfill has none
 META_SUFFIX = ".meta.json"
 SCHEMA = [("report_id", "TEXT"), ("year", "INTEGER"), ("filer_name", "TEXT"), ("office", "TEXT"),
@@ -139,6 +140,11 @@ def report_rows(filing: dict, page: str | None, url: str) -> list[dict]:
             for i, t in enumerate(txns, 1)]
 
 
+class Refused(base.SourceError):
+    """eFD's edge (Akamai) said 403: a refusal that passes, not a report that is gone (measured 1 Dec 2026: the
+    refused report answered 200 a minute later)."""
+
+
 class Session:
     """One eFD session through the proxy: the agreement accepted once, every request paced and counted."""
 
@@ -158,6 +164,8 @@ class Session:
             r = self.http.request(method, url, **kw)
         except httpx.HTTPError as e:
             raise base.SourceError(f"senate {url}: {type(e).__name__}", transport=True) from e
+        if r.status_code == 403:
+            raise Refused(f"senate {url}: HTTP 403", status=403)
         if r.status_code >= 400 and r.status_code != 404:
             raise base.SourceError(f"senate {url}: HTTP {r.status_code}", status=r.status_code)
         return r
@@ -196,7 +204,12 @@ class Session:
                 return rows
 
     def report(self, path: str) -> str | None:
-        r = self._send("GET", BASE + path)
+        try:
+            r = self._send("GET", BASE + path)
+        except Refused:
+            self.ctx.sleep(REFUSED_WAIT_S)
+            self.agree()
+            r = self._send("GET", BASE + path)       # a second refusal ends the run's asking (``SenatePtr._ask``)
         if r.status_code == 404:
             return None
         if "agreement_form" in r.text:          # the session lapsed: agree again, once
@@ -252,14 +265,29 @@ class SenatePtr:
             changed = True
         return raw if changed else None
 
+    def _ask(self, ctx: base.RunContext, years, limit: int | None) -> list[Path]:
+        """The years' raw files with something new, in order; a second refusal stops the asking and keeps what the
+        run stored, so the next run goes on from there instead of failing with nothing typed."""
+        out = []
+        for year in years:
+            try:
+                raw = self._year(ctx, year, limit)
+            except Refused as e:
+                ctx.notes.append(f"senate {year}: refused twice ({e}); the rest waits for the next run")
+                ctx.pending[NAME + ":more"] = True
+                if search_path(year).exists():
+                    out.append(search_path(year))
+                break
+            if raw is not None:
+                out.append(raw)
+        return out
+
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        years = [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year]
-        return [raw for year in years if (raw := self._year(ctx, year, MAX_REPORTS)) is not None]
+        return self._ask(ctx, [as_of.year - 1, as_of.year] if as_of.month == 1 else [as_of.year], MAX_REPORTS)
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         years = range((start or end).year, end.year + 1)
-        for year in years:
-            self._year(ctx, year, None)
+        self._ask(ctx, years, None)
         self.to_parquet_all(ctx, [search_path(y) for y in years if search_path(y).exists()])
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
