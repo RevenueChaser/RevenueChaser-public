@@ -1,10 +1,11 @@
-"""``ibkr/iv_history``: the IBKR year of 30-day implied volatility, once per list name.
+"""``ibkr/iv_history``: the IBKR year of 30-day implied volatility per name, kept growing every session.
 
-The names are the list set (``names.list_names``: SPX and the option watch list, read at each run). A name without
-its raw file gets one request: daily ``OPTION_IMPLIED_VOLATILITY`` bars over ``1 Y``, regular hours
-(``core/providers/ibkr_tws.py``, the minimal TWS client: market data only, no positions request). So a name added
-to the list later gets its year on the next run, and never a second time. A run with no name missing opens no
-connection.
+The names are the IV set (``names.iv_names``: SPX, the option watch list, and the names reporting in the next 28 days,
+read at each run; #1640). A name without its raw file gets one request: daily ``OPTION_IMPLIED_VOLATILITY`` bars over
+``1 Y``, regular hours (``core/providers/ibkr_tws.py``, the minimal TWS client: market data only, no positions
+request). A name whose raw file is older than the latest complete session gets ``1 M`` (``CATCH_UP``) and its rows are
+upserted, so the year grows daily and nothing older is dropped (#1415 G-3: before, a name was asked once and never
+again, and the served table stopped on 13 Nov). A run with every name current opens no connection.
 
 IBKR's 60 historical requests in any 10 minutes binds only bars of 30 s or less, so not these 1-day bars; the gateway's
 other rules (no identical request within 15 s, at most 6 for one contract, exchange and tick type within 2 s, 50
@@ -16,7 +17,7 @@ missing and no gateway is a ``failed`` check, which the hourly pass retries.
 
 Raw: ``raw/ibkr/iv_history/<TICKER>.json.gz`` (the bars as the gateway sent them, with the contract and the request),
 the name's resume marker. An answer of "no data" or "no such contract" (``NO_DATA_CODES``) is kept as a raw file
-without bars and a ``no_history`` issue, so the name is not asked every day. Parquet:
+without bars and a ``no_history`` issue, so the name is not asked every day (nor caught up). Parquet:
 ``parquet/ibkr/iv_history/iv_daily/ticker=<TICKER>/part-0.parquet``. The rows go to ``iv_daily`` (built by
 ``uw/option_list``) as source ``ibkr``, ``days`` 30, ``observed`` false: a backfilled history, never the daily
 observation. A bar dated after the latest complete session (an unfinished day) is left out.
@@ -40,6 +41,7 @@ SOURCE = tables.IBKR_SOURCE
 PER_MINUTE = 6                       # politeness, not a provider limit (see the docstring)
 IV_DAYS = 30                         # IBKR's option implied volatility is a 30-day measure
 DURATION, BAR_SIZE, WHAT = "1 Y", "1 day", "OPTION_IMPLIED_VOLATILITY"
+CATCH_UP = "1 M"                     # a known name's request: covers a month of missed sessions, rows are upserted
 # "Historical market data service: query returned no data" and "no security definition": nothing to retry for.
 NO_DATA_CODES = (162, 200)
 # The need whose ``max_lag`` this dataset's check measures its newest day against (#1335 draft G-3). The catalog
@@ -59,6 +61,12 @@ def raw_path(ticker: str) -> Path:
     return base.raw_root() / "ibkr" / "iv_history" / f"{ticker}.json.gz"
 
 
+def _behind(raw: Path, as_of: date) -> bool:
+    """True when ``raw`` was fetched for a session before ``as_of`` and was not a "no data" answer."""
+    doc = base.read_raw_json(raw)
+    return "error" not in doc and date.fromisoformat(doc["as_of"]) < as_of
+
+
 def partition(ticker: str) -> Path:
     return tables.ticker_partition_path(SOURCE, "iv_daily", ticker)
 
@@ -76,9 +84,9 @@ class IBKRIVHistory:
         return calendar.latest_complete_session()
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        wanted = names.list_names()
+        wanted = names.iv_names(as_of)
         untyped = [raw_path(t) for t in wanted if raw_path(t).exists() and not partition(t).exists()]
-        missing = [t for t in wanted if not raw_path(t).exists()]
+        missing = [t for t in wanted if not raw_path(t).exists() or _behind(raw_path(t), as_of)]
         state = ctx.pending.setdefault(NAME, {"names": wanted, "stopped": None})
         if not missing:
             return untyped
@@ -95,11 +103,12 @@ class IBKRIVHistory:
                     pacer.wait()
                     ctx.count("ibkr", calls=1)
                     contract = ibkr_tws.contract_for(ticker)
+                    duration = CATCH_UP if raw_path(ticker).exists() else DURATION
                     doc = {"ticker": ticker, "as_of": as_of.isoformat(), "contract": contract.fields(),
-                           "request": {"duration": DURATION, "bar_size": BAR_SIZE, "what": WHAT, "use_rth": True},
+                           "request": {"duration": duration, "bar_size": BAR_SIZE, "what": WHAT, "use_rth": True},
                            "fetched_at": time.time(), "run_id": ctx.run_id}
                     try:
-                        bars = client.history(req_id, contract, duration=DURATION, bar_size=BAR_SIZE, what=WHAT)
+                        bars = client.history(req_id, contract, duration=duration, bar_size=BAR_SIZE, what=WHAT)
                     except ibkr_tws.HistoryError as e:
                         if e.code not in NO_DATA_CODES:
                             ctx.count("ibkr", failures=1)
@@ -138,7 +147,7 @@ class IBKRIVHistory:
         return [p for raw in raws for p in self.to_parquet(ctx, raw)]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        """The same as the daily run: each list name's year, once."""
+        """The same as the daily run: each IV-set name's year, or its catch-up month."""
         ctx.as_of = end
         self.to_parquet_all(ctx, self.fetch(ctx, end))
 
@@ -153,7 +162,7 @@ class IBKRIVHistory:
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()
         state = ctx.pending.get(NAME) or {}
-        wanted = state.get("names") or names.list_names()
+        wanted = state.get("names") or names.iv_names(as_of)
         have = [t for t in wanted if partition(t).exists()]
         rows = int(con.execute("SELECT count(*) FROM iv_daily WHERE source = ?", [ROW_SOURCE]).fetchone()[0])
         live = 0
@@ -163,7 +172,7 @@ class IBKRIVHistory:
                     live = int(old.execute("SELECT count(*) FROM iv_daily WHERE source = ?",
                                                            [ROW_SOURCE]).fetchone()[0])
         added, removed = max(rows - live, 0), max(live - rows, 0)
-        note = [f"{len(have)}/{len(wanted)} list names have their IBKR year"]
+        note = [f"{len(have)}/{len(wanted)} IV-set names have their IBKR year"]
         note.append(self._freshness(ctx, con, as_of))
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")

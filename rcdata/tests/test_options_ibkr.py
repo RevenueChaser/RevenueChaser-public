@@ -169,3 +169,37 @@ def test_the_dataset_starts_by_hand_and_needs_no_first_day():
     assert DATASETS[ibkr_iv.NAME] is ibkr_iv.DATASET and ibkr_iv.DATASET.providers == ("ibkr",)
     assert due.is_due(ibkr_iv.DATASET) == (False, due.BY_HAND_WHY)
     assert ibkr_iv.DATASET.backfill_needs_from is False
+
+
+# ── #1640 / #1415 G-3: the IV set grows every session ─────────────────────────────────────────────────────────
+
+def test_a_known_name_behind_the_latest_session_gets_a_one_month_catch_up(gateway, monkeypatch):
+    _run()
+    assert base.read_raw_json(ibkr_iv.raw_path("SPX"))["request"]["duration"] == "1 Y"
+    gateway.sent.clear()
+    _run()
+    assert gateway.history_requests() == [], "current: nothing asked again the same session"
+    nxt = calendar.next_trading_day(SESSION)
+    monkeypatch.setattr(calendar, "_now", lambda: AFTER_CLOSE + timedelta(days=(nxt - SESSION).days))
+    gateway.extra_bars["SPX"] = [(nxt, 0.9)]
+    row = _run()
+    assert [r[3] for r in gateway.history_requests()] == ["SPX"] and row["calls"] == 1
+    assert base.read_raw_json(ibkr_iv.raw_path("SPX"))["request"]["duration"] == ibkr_iv.CATCH_UP
+    assert _query("SELECT max(session_date), count(*) FROM iv_daily WHERE source = 'ibkr' AND ticker = 'SPX'")[0] == (
+        nxt, 253), "the new day is added and the year before it is kept"
+
+
+def test_names_reporting_in_the_next_28_days_join_the_iv_set(gateway, monkeypatch):
+    from revenuechaser.rcdata import read
+    from revenuechaser.rcdata.build.options import names
+    seen = {}
+
+    def events(cik=None, start=None, end=None):
+        seen["window"] = (start, end)
+        return [{"ticker": "orcl", "confirmed": False}, {"ticker": "SPX", "confirmed": False},
+                {"ticker": "ADBE", "confirmed": True}, {"ticker": None, "confirmed": False}]
+    monkeypatch.setattr(read, "earnings_events", events)
+    assert names.iv_names(SESSION) == ["SPX", "ORCL"], "a reported (confirmed) row and a row without a ticker are not"
+    assert seen["window"] == (SESSION, SESSION + timedelta(days=names.IV_REPORT_WINDOW))
+    _run()
+    assert [r[3] for r in gateway.history_requests()] == ["SPX", "ORCL"]
