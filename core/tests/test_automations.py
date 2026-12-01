@@ -234,16 +234,16 @@ def test_a_chain_step_cannot_wait_on_an_hourly_row():
 
 def test_the_spx_gamma_fetch_runs_on_weekdays_after_the_stored_close():
     """#291: the scheduled SPX Gamma Fetch keeps a raw day (all expiries) for every session. The builder stores the
-    market series on the first pass of each trading day (00:05 New York, ``rcdata/build/due.py``), so 06:30
+    market series in market.duckdb's 09:25 build, so 09:45 (avo, 1 Dec 2026; 06:30 before)
     Amsterdam Monday to Friday finds the previous session's Cboe SPX close: Monday fetches Friday. A Saturday run
     would never find Friday's close (no trading day, no builder pass). Not chained: the CLI waits for that close
     itself (exit 3, no UW call)."""
     e = A.entry("RC-SPX-Gamma-Fetch")
     assert e.args == ("-m", "revenuechaser.module_spx_gamma", "--nightly")
-    assert e.time == "06:30" and e.days == A._WEEKDAYS and e.after is None and not e.hourly
+    assert e.time == "09:45" and e.days == A._WEEKDAYS and e.after is None and not e.hourly
     assert e.tables_written == () and e.default_install is False
     assert e.settings.start_when_available is False
-    assert e.schedule == "Monday to Friday 06:30 (local)"      # five days a week is not "weekly"
+    assert e.schedule == "Monday to Friday 09:45 (local)"      # five days a week is not "weekly"
 
 
 def test_the_weekly_backup_is_the_only_row_running_rcdata_backup_and_takes_every_step():
