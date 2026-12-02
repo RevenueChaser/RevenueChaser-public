@@ -118,7 +118,6 @@ class UWIVHistory:
                     state["stopped"] = f"the run's {uw.RUN_BUDGET_S // 60} min budget"
                     break
                 pacer.wait()
-                ctx.count("uw", calls=1)
                 errors: dict = {}
                 try:
                     body = uw.get(ctx, uw.stock(ticker, "interpolated-iv"), {"date": day}, "iv", errors)
