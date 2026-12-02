@@ -75,6 +75,7 @@ DATASETS: dict[str, DatasetCard] = {
                                       about='What each ETF holds, read daily.',
                                       short='ETF holdings'),
     'ibkr/iv_history': DatasetCard('One year of 30-day implied volatility per list name (IBKR)', coverage_target=None, step=11, role='first'),
+    'uw/iv_history': DatasetCard('UW interpolated IV (1-365 days) of every session since 4 Jan 2024, per name (back-fill)', coverage_target=None, step=11, role='first'),
     'ibkr/shortable': DatasetCard('Borrow fee and shares available (IBKR file)', step=10, role='first'),
     'market_series': DatasetCard('Market series', coverage_target=None, step=11, role='first'),
     'openfigi/map': DatasetCard('OpenFIGI map of the CUSIPs', step=4, role='only source',
