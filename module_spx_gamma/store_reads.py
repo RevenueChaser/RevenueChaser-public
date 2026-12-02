@@ -65,7 +65,7 @@ CONSECUTIVE_DAYS = range(WEEK_DAYS - 2, WEEK_DAYS + 3)
 VIX_SERIES = {"VIX": "^VIX", "VIX9D": "^VIX9D", "VIX3M": "^VIX3M", "VIX6M": "^VIX6M", "VIX1Y": "^VIX1Y",
               "VVIX": "^VVIX"}
 COT_PREFIX = "cftc:tff:13874A:"
-# group -> (long fields, short fields), in the order ``core.providers.cftc.map_row`` tried them.
+# group -> (long fields, short fields), in the order the app-side CFTC client tried them (removed, #1423).
 COT_GROUPS = {
     "asset_manager": (("asset_mgr_positions_long", "asset_mgr_positions_long_all"),
                       ("asset_mgr_positions_short", "asset_mgr_positions_short_all")),

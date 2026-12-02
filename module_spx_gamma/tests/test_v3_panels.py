@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import pytest
 
-from revenuechaser.core.providers.cftc import map_row
 from revenuechaser.module_spx_gamma import normalize as nm
 from revenuechaser.module_spx_gamma.vix import vix_term_mode
 
@@ -99,27 +98,6 @@ def test_vix_term_mode():
 
 
 # ── CFTC ──
-def test_cftc_map_row():
-    row = {
-        "report_date_as_yyyy_mm_dd": "2026-08-25",
-        "open_interest_all": "2045669",
-        "asset_mgr_positions_long": "1166084", "asset_mgr_positions_short": "212856",
-        "lev_money_positions_long": "150526", "lev_money_positions_short": "465730",
-        "dealer_positions_long_all": "207277", "dealer_positions_short_all": "968313",
-        "change_in_asset_mgr_long": "-7338", "change_in_lev_money_long": "-33802",
-        "change_in_dealer_long_all": "23379",
-    }
-    r = map_row(row)
-    assert r["asset_manager"]["net"] == pytest.approx(1166084 - 212856)
-    assert r["dealer"]["net"] == pytest.approx(207277 - 968313)
-    assert r["leveraged_funds"]["change"] == pytest.approx(-33802)
-    assert r["report_date"] == "2026-08-25"
-
-
-def test_cftc_map_row_empty():
-    assert map_row({}) is None
-
-
 def test_normalize_cftc_shape():
     payload = {"report_date": "2026-08-25", "open_interest": 2045669,
                "asset_manager": {"long": 1, "short": 2, "net": -1, "change": 0},
