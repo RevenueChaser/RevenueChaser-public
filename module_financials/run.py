@@ -8,7 +8,7 @@ from pathlib import Path
 
 from revenuechaser.core.reporting_common import filters_meta, write_artifact
 
-from .config import OUTPUT_DIR, PEER_CAP_RATIO_BAND, PEER_K, RISK_FREE_MAX_AGE_DAYS
+from .config import OUTPUT_DIR, RISK_FREE_MAX_AGE_DAYS
 from .engines import (
     comps_engine,
     credit_capacity_engine,
@@ -18,7 +18,7 @@ from .engines import (
     three_statement_engine,
 )
 from . import market_inputs
-from .peers import peer_set, target_row
+from .peers import LEVEL_LABEL, OWN_LEVEL, peer_set
 from .reporting.html_builder import build_report_html
 
 
@@ -304,28 +304,20 @@ def _run(ticker: str, modules, output: str, assumptions: dict | None, peers: lis
             if peers:
                 used_peers = list(peers)
             else:
-                # FIN-3: the peers are the spine's (industry at the nearest market cap, then sector), never
-                # a static list. A short ladder is reported, not silently padded — and a target the spine
-                # does not carry is not a short ladder: it is the reason there is no ladder at all.
-                spine_rows = _spine.classification_universe_rows(
-                    operating_only=_spine.BOARD_OPERATING_ONLY["module_financials"])
-                picked = peer_set(ticker, spine_rows)
+                # avo, 2 Dec 2026: the peers are the fundamentals layer's ``peer_group`` (GICS ladder, nearest
+                # annual revenue), never a static list or the spine's industry label.
+                picked = peer_set(ticker)
                 used_peers = [p["ticker"] for p in picked]
                 rungs = {p["ticker"]: p["rung"] for p in picked}
-                if target_row(ticker, spine_rows) is None:
-                    warnings.append(f"comps: {ticker} is not in the spine universe (below the market-cap "
-                                    f"floor, or an excluded security type), so no peers were picked")
-                elif len(used_peers) < PEER_K:
-                    warnings.append(f"comps: {len(used_peers)} of {PEER_K} peers — the spine industry and "
-                                    f"sector have no name inside the cap band "
-                                    f"({PEER_CAP_RATIO_BAND[0]:g}x to {PEER_CAP_RATIO_BAND[1]:g}x "
-                                    f"the target's market cap)")
-                # #91: part of a full ladder may come from the sector rung, which is a weaker comp than the
-                # target's own industry. No number moves; the board has to say it.
-                from_sector = sum(1 for p in picked if p["rung"] == "sector")
-                if from_sector:
-                    warnings.append(f"comps: {from_sector} of {len(used_peers)} peers come from the sector, "
-                                    f"not {ticker}'s own industry")
+                if not picked:
+                    warnings.append(f"comps: {ticker} has no peer_group rows (not in the fundamentals layer, or "
+                                    f"no GICS class and annual revenue), so no peers were picked")
+                wider = sum(1 for p in picked if p["rung"] != OWN_LEVEL)
+                if wider:
+                    levels = sorted({LEVEL_LABEL.get(p["rung"], str(p["rung"])) for p in picked
+                                     if p["rung"] != OWN_LEVEL})
+                    warnings.append(f"comps: {wider} of {len(used_peers)} peers come from a wider GICS level "
+                                    f"({', '.join(levels)}), not {ticker}'s own sub-industry")
             # #286: the peer figures are the store's, read in one call; this used to be one live Yahoo
             # ``.info`` request per peer.
             results["modules"]["comps"] = comps_engine.run_comps(
