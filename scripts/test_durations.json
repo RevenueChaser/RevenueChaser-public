@@ -65,8 +65,6 @@
  "core/identity/tests/test_identity_types.py": 0.2,
  "core/identity/tests/test_isin.py": 0.1,
  "core/providers/tests/test_app_spend_166.py": 0.2,
- "core/providers/tests/test_cftc_provider_14.py": 1.1,
- "core/providers/tests/test_cftc_redirect.py": 0.0,
  "core/providers/tests/test_deepseek.py": 4.4,
  "core/providers/tests/test_deepseek_budget_166.py": 0.3,
  "core/providers/tests/test_evren.py": 0.4,
