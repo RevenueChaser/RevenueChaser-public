@@ -17,10 +17,11 @@ name per run; a session in it is never asked again (null is a 4xx answer, stored
 ``{"date", "status", "body"}``) its 200 answers go into the raw file first, at no call (6,963 names, 2024-11-25 to
 2026-11-23, measured 2 Dec 2026).
 
-**Pace:** ``PER_MINUTE`` calls, one at a time. ``uw_parallel`` measured 1,417 a minute on average (best hour 2,567)
-with 8-16 workers and 0.09 % 429s; one worker stays well under that. A run stops starting calls after
-``uw.RUN_BUDGET_S`` and the next run goes on (the raw file is the resume marker). shortcut: one worker, so a full
-back-fill takes days of passes, not hours; a worker pool is the upgrade if it has to finish sooner.
+**Pace:** at most ``PER_MINUTE`` calls a minute (``RC_UW_IV_PER_MINUTE``), from ``RC_UW_IV_WORKERS`` workers (one
+by default), one name each. ``uw_parallel`` measured 1,417 a minute on average (best hour 2,567) with 8-16 workers
+and 0.09 % 429s. One worker is latency-bound (about 270 a minute, 3 Dec 2026), so the long back-fill runs with
+several on the unlimited UW_paper key. A run stops starting calls after ``uw.RUN_BUDGET_S`` and the next run goes
+on (the raw file is the resume marker).
 
 Parquet ``parquet/uw/iv_history/iv_daily/ticker=<TICKER>/part-0.parquet``; rows ``source`` ``uw``, ``observed`` false.
 ``iv_daily`` dedups a key across folders by the newest ``fetched_at``, so a session ``uw/option_list`` also holds is
@@ -31,7 +32,9 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -46,6 +49,21 @@ SOURCE = tables.UW_IV_SOURCE
 START = date(2024, 1, 4)
 PER_MINUTE = 1000
 ARCHIVE_ENV, NAMES_ENV = "RC_UW_IV_ARCHIVE", "RC_UW_IV_NAMES"
+# Workers and pace from the environment (avo 3 Dec 2026: the UW_paper key is unlimited, "Sinirsiz bir sekilde"): one
+# worker and PER_MINUTE when unset, so a run without them behaves as before.
+WORKERS_ENV, PER_MINUTE_ENV = "RC_UW_IV_WORKERS", "RC_UW_IV_PER_MINUTE"
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        return default
+
+
+def _locked(lock: threading.Lock, fn, *a, **k):
+    with lock:
+        return fn(*a, **k)
 
 
 def raw_path(ticker: str) -> Path:
@@ -102,22 +120,34 @@ class UWIVHistory:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         days = sessions(as_of)
-        pacer = base.Pacer(PER_MINUTE, clock=ctx.clock, sleep=ctx.sleep)
         state = ctx.pending.setdefault(NAME, {"names": 0, "complete": 0, "stopped": None})
-        start, out = ctx.clock(), []
-        for ticker in wanted_names(as_of):
-            state["names"] += 1
+        start, lock = ctx.clock(), threading.Lock()
+        pacer = base.Pacer(_env_int(PER_MINUTE_ENV, PER_MINUTE), clock=ctx.clock, sleep=ctx.sleep)
+        # The workers share the run context: its counter and issue book are guarded here, the pacer too.
+        # shortcut: the UW client's retry and breaker state is shared unguarded; a breaker that trips a call late
+        # or early is the cost, and a failed name is asked again next run.
+        count, issue = ctx.count, ctx.issue
+        ctx.count = lambda *a, **k: _locked(lock, count, *a, **k)
+        ctx.issue = lambda *a, **k: _locked(lock, issue, *a, **k)
+
+        def over() -> bool:
+            if ctx.clock() - start >= uw.RUN_BUDGET_S:
+                state["stopped"] = f"the run's {uw.RUN_BUDGET_S // 60} min budget"
+            return bool(state["stopped"])
+
+        def one(ticker: str) -> Path | None:
+            if over():
+                return None
             path = raw_path(ticker)
             doc = base.read_raw_json(path) if path.exists() else {"ticker": ticker, "sessions": {}}
             have, changed = doc["sessions"], not path.exists()
             if not have:
                 have.update(_seed(ticker))
-            missing = [d for d in days if d not in have]
-            for day in missing:
-                if ctx.clock() - start >= uw.RUN_BUDGET_S:
-                    state["stopped"] = f"the run's {uw.RUN_BUDGET_S // 60} min budget"
+            for day in [d for d in days if d not in have]:
+                if over():
                     break
-                pacer.wait()
+                with lock:
+                    pacer.wait()
                 errors: dict = {}
                 try:
                     body = uw.get(ctx, uw.stock(ticker, "interpolated-iv"), {"date": day}, "iv", errors)
@@ -125,13 +155,19 @@ class UWIVHistory:
                     ctx.issue("fetch_failed", ticker, str(e)[:300])
                     break
                 have[day], changed = body, True
-            if changed:
-                doc.update(fetched_at=time.time(), run_id=ctx.run_id)
-                out.append(base.write_raw_json(path, doc))
-            if all(d in have for d in days):
-                state["complete"] += 1
-            if state["stopped"]:
-                break
+            with lock:
+                state["names"] += 1
+                state["complete"] += all(d in have for d in days)
+            if not changed:
+                return None
+            doc.update(fetched_at=time.time(), run_id=ctx.run_id)
+            return base.write_raw_json(path, doc)
+
+        try:
+            with ThreadPoolExecutor(max_workers=max(1, _env_int(WORKERS_ENV, 1))) as pool:
+                out = [p for p in pool.map(one, wanted_names(as_of)) if p is not None]
+        finally:
+            ctx.count, ctx.issue = count, issue
         return out
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
