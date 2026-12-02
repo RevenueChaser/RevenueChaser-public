@@ -370,6 +370,58 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
     return out
 
 
+INSIDER_BUY_DAYS = 90       # the window of open-market insider buys the 13F board shows (#1423 research, 2 Dec 2026)
+INSIDER_CLUSTER_DAYS = 30   # two or more insiders buying within this many days is a cluster
+
+
+INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock's reference close is a typo
+
+
+def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAYS,
+                 ref_price: dict[str, float] | None = None) -> dict[str, dict]:
+    """``{ticker: {usd, buys, buyers, cluster, newest, dropped}}``: the open-market purchases (Form 4 code ``P``,
+    common stock lines) of officers, directors and 10 % owners with a transaction date in the last ``days`` up to
+    ``today``. Awards, option exercises, tax withholding and sales are not buys, so they are left out. ``usd`` is
+    shares times price; ``cluster`` is whether two or more distinct insiders bought within ``INSIDER_CLUSTER_DAYS``
+    of each other. A line whose price lies outside ``INSIDER_PRICE_BAND`` of ``ref_price[ticker]`` is a typo in the
+    filing (SLBT 29 Sep 2026: the total, $2.27M, in the price box) and is counted in ``dropped``, not summed. A
+    ticker with no buy has no key. A store error is raised, as ``finra_short`` does."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    today = today or date.today()
+    start = today - timedelta(days=days)
+    got: dict[str, dict] = {}
+    for r in read.insider_transactions(tickers, start=start, end=today + timedelta(days=7)):
+        day = read._day(r.get("transaction_date"))
+        if (r.get("code") != "P" or r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today
+                or not (r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))):
+            continue
+        shares, price = r.get("shares"), r.get("price")
+        if not shares or not price:
+            continue
+        ticker = str(r.get("ticker") or "").upper()
+        row = got.setdefault(ticker, {"usd": 0.0, "buys": 0, "owners": set(), "days": [], "dropped": 0})
+        ref = (ref_price or {}).get(ticker)
+        if ref and not ref / INSIDER_PRICE_BAND <= float(price) <= ref * INSIDER_PRICE_BAND:
+            row["dropped"] += 1
+            continue
+        row["usd"] += float(shares) * float(price)
+        row["buys"] += 1
+        row["owners"].add(str(r.get("owner_cik") or r.get("owner_name")))
+        row["days"].append((day, str(r.get("owner_cik") or r.get("owner_name"))))
+    out = {}
+    for ticker, row in got.items():
+        if not row["buys"]:
+            continue
+        days_owners = sorted(row["days"])
+        cluster = any(len({o for d2, o in days_owners if d <= d2 <= d + timedelta(days=INSIDER_CLUSTER_DAYS)}) >= 2
+                      for d, _ in days_owners)
+        out[ticker] = {"usd": row["usd"], "buys": row["buys"], "buyers": len(row["owners"]), "cluster": cluster,
+                       "newest": days_owners[-1][0].isoformat(), "dropped": row["dropped"]}
+    return out
+
+
 def finra_short_recent(tickers, today: date | None = None) -> dict[str, dict]:
     """``finra_short`` over the age the ``ownership.short_interest`` need allows (calendar days) up to ``today``."""
     from datetime import timedelta

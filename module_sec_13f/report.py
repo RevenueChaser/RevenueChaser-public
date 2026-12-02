@@ -1204,6 +1204,7 @@ _SNAP_COLS = [
     ("accel", "Accel"),
     ("price_delta", "Price Δ"),
     ("short", "Short%"),
+    ("insider_buys", "Insider buys 90d"),
 ]
 
 
@@ -1293,6 +1294,7 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
             "pct_estimate": enr.get("shares_source") == "estimate",
             "price_delta": price_delta, "price": price,
             "short_pct": enr.get("short_pct"), "short_pct_as_of": enr.get("short_pct_as_of"),
+            "insider_buys": enr.get("insider_buys"),
             "shares_filed": filed, "split_factor": {q: factors[q] for q in quarters if q in factors},
             "shares_outstanding": so,
         })
@@ -1331,6 +1333,20 @@ def _short_cell(e: dict):
     note = (f"FINRA short interest, settlement {e.get('short_pct_as_of')}; of shares outstanding"
             + (" (estimate: market cap ÷ price)" if est else ""))
     return _cell(("≈" if est else "") + _f(pct, 1, "%", False), pct, "zero", note)
+
+
+def _insider_cell(e: dict):
+    """The insider-buys cell: the $ of open-market buys by officers, directors and 10 % owners in the last 90 days
+    and how many insiders bought, ``✱`` when two or more bought within 30 days of each other (a cluster)."""
+    b = e.get("insider_buys")
+    if not b:
+        return _cell("—", None, "zero", "no open-market insider buy (Form 4 code P) in the last 90 days")
+    text = f"{_fmt_money(b['usd'])} · {b['buyers']}" + (" ✱" if b.get("cluster") else "")
+    note = (f"{b['buys']} open-market buy(s) by {b['buyers']} insider(s) in the last 90 days, newest {b['newest']}"
+            + ("; cluster: two or more insiders within 30 days" if b.get("cluster") else "")
+            + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo)"
+               if b.get("dropped") else ""))
+    return _cell(text, b["usd"], "pos", note)
 
 
 def _pct_cell(e: dict, of: str | None):
@@ -1423,6 +1439,7 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
         cells.append(_cell(_f(e["accel"], 1, "pp"), e["accel"], _sign_class(e["accel"])))
         cells.append(_cell(_f(e["price_delta"]), e["price_delta"], _sign_class(e["price_delta"])))
         cells.append(_short_cell(e))
+        cells.append(_insider_cell(e))
         breaks = [[_qlabel(b["period"]), _break_lines(b)] for b in e.get("breaks") or []]
         rows.append([e["ticker"], e["name"], _sector(e, by_field), cells, breaks, bool(e.get("break_mark"))])
     return {"cols": cols, "rows": rows, "fields": by_field}
@@ -2105,6 +2122,8 @@ total, and its Herfindahl index), not of all shares outstanding.
 (in shares where there is no count). <b>Streak</b> = consecutive quarters with a positive Δ%.
 <b>Accel</b> = Δ%(latest) − Δ%(prior). <b>Short%</b> = FINRA short interest (twice a month, newest settlement)
 ÷ the same shares outstanding as % Out; the cell names its settlement day.
+<b>Insider buys 90d</b> = open-market purchases (Form 4 code P) by officers, directors and 10% owners in the last
+90 days, in $, and how many insiders bought; <b>✱</b> = two or more of them within 30 days (a cluster).
 {arriving_legend}
 <b>Price Δ</b> = close change from the first to the last quarter end shown, on the same share basis.
 <b>Flows</b> (Δ%, Net flow, New/Exit) count only the filers that reported in both quarters; a filer that started or
