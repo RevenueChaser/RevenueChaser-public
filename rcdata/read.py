@@ -499,11 +499,30 @@ def etf_class(etfs: Iterable[str] = (), include_hidden: bool = True) -> list[dic
 # Unusual Whales answers at most this many holdings a fund (measured on VTI, avo 2 Nov 2026, #358): a UW list of
 # exactly this length is cut, not complete, so ``etf_holdings`` flags it (#354 C5).
 UW_HOLDINGS_CAP = 250
+#: How many days before a fund's newest day of ``etf_holdings`` a better source still wins over it (#1365 T4): a
+#: week covers a holiday week and an issuer file a few days late, and a list older than that is no answer for today.
+HOLDINGS_FRESH_DAYS = 7
+#: The order a fund's sources are read in (#1365 T4): the issuer's own file (SPDR, iShares, ARK; any other provider
+#: name is read as one), then TickerInside's daily layer, then its N-PORT layer, then Unusual Whales, whose list is
+#: cut at ``UW_HOLDINGS_CAP``. ``etf_holdings_nport`` comes after all of them, in the board (#1063).
+HOLDINGS_RANK = ("CASE WHEN provider = 'tickerinside' AND source_layer = 'sec_nport' THEN 3 "
+                 "WHEN provider = 'tickerinside' THEN 2 WHEN provider = 'uw' THEN 4 ELSE 1 END")
+
+
+def _holdings_day(marks: str) -> str:
+    """``(etf, as_of)`` of the day each fund is read from: among its days within :data:`HOLDINGS_FRESH_DAYS` of its
+    newest one, the best-ranked source (:data:`HOLDINGS_RANK`), then the newest of those. A fund's day holds one
+    provider (the fetch writes one file a fund a day), so a day has one rank."""
+    return (f"SELECT etf, as_of FROM (SELECT h.etf, h.as_of, min({HOLDINGS_RANK}) AS src_rank, f.newest FROM etf_holdings h "
+            f"JOIN (SELECT etf, max(as_of) AS newest FROM etf_holdings WHERE etf IN ({marks}) GROUP BY etf) f "
+            f"ON h.etf = f.etf WHERE h.as_of >= f.newest - INTERVAL {HOLDINGS_FRESH_DAYS} DAY GROUP BY h.etf, h.as_of, "
+            "f.newest) QUALIFY row_number() OVER (PARTITION BY etf ORDER BY src_rank, as_of DESC) = 1")
 
 
 def etf_holdings(etfs: Iterable[str]) -> list[dict]:
-    """Every line (``etf``, ``as_of``, ``provider``, ``ticker``, ``name``, ``weight``) of each of ``etfs`` (upper-cased) on that
-    fund's own newest day of ``etf_holdings``, by fund and weight (largest first). ``ticker`` is NULL for a line with
+    """Every line (``etf``, ``as_of``, ``provider``, ``source_layer``, ``ticker``, ``name``, ``weight``) of each of
+    ``etfs`` (upper-cased) on the day :func:`_holdings_day` picks for that fund (its best source within a week of
+    its newest day, #1365 T4), by fund and weight (largest first). ``ticker`` is NULL for a line with
     no US ticker (a foreign listing) and ``weight`` for a fund that publishes none: both are kept, a board decides.
     No line, or no spine file at all, is no rows (#642 F9; Sector Rotation reads this).
 
@@ -515,8 +534,8 @@ def etf_holdings(etfs: Iterable[str]) -> list[dict]:
     if not wanted:
         return []
     marks = ", ".join("?" * len(wanted))
-    sql = (f"SELECT h.etf, h.as_of, h.provider, h.ticker, h.name, h.weight FROM etf_holdings h JOIN (SELECT etf, max(as_of) AS "
-           f"as_of FROM etf_holdings WHERE etf IN ({marks}) GROUP BY etf) d ON h.etf = d.etf AND h.as_of = d.as_of "
+    sql = (f"SELECT h.etf, h.as_of, h.provider, h.source_layer, h.ticker, h.name, h.weight FROM etf_holdings h "
+           f"JOIN ({_holdings_day(marks)}) d ON h.etf = d.etf AND h.as_of = d.as_of "
            "ORDER BY h.etf, h.weight DESC NULLS LAST, h.ticker NULLS LAST")
     rows = _rows("etf_holdings", sql, wanted, missing_table_ok=True)
     lines: dict[str, int] = {}
@@ -622,7 +641,7 @@ def etf_search(query: str, limit: int = 20) -> list[dict]:
 
 
 def etf_holding_tickers(etfs: Iterable[str]) -> dict[str, set[str]]:
-    """The holding tickers of each of ``etfs`` (upper-cased) on that fund's own newest day of ``etf_holdings``, the
+    """The holding tickers of each of ``etfs`` (upper-cased) on the day :func:`_holdings_day` picks, the
     whole lists ``funds/etf_holdings`` serves. A fund with no line, or no spine file at all, is an empty set; a line
     with no ticker (a foreign listing) is no holding. Relatedness reads this (D4 of the 9 Nov 2026 review, E1 #342).
     """
@@ -631,9 +650,8 @@ def etf_holding_tickers(etfs: Iterable[str]) -> dict[str, set[str]]:
     if not wanted:
         return out
     marks = ", ".join("?" * len(wanted))
-    sql = (f"SELECT h.etf, h.ticker FROM etf_holdings h JOIN (SELECT etf, max(as_of) AS as_of FROM etf_holdings "
-           f"WHERE etf IN ({marks}) GROUP BY etf) d ON h.etf = d.etf AND h.as_of = d.as_of "
-           "WHERE h.ticker IS NOT NULL")
+    sql = (f"SELECT h.etf, h.ticker FROM etf_holdings h JOIN ({_holdings_day(marks)}) d "
+           "ON h.etf = d.etf AND h.as_of = d.as_of WHERE h.ticker IS NOT NULL")
     for r in _rows("etf_holdings", sql, wanted, missing_table_ok=True):
         out[r["etf"]].add(r["ticker"])
     return out

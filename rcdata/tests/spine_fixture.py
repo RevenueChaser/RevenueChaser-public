@@ -726,11 +726,12 @@ def add_ncen_routes(http_mock, quarters=("2026q3", "2026q2", "2026q1", "2025q4")
         http_mock.add(f"{q}_ncen.zip", zips[q])
 
 
-def write_etf_holdings(by_etf: dict, as_of: str = "2026-11-07", provider: str = "test") -> None:
+def write_etf_holdings(by_etf: dict, as_of: str = "2026-11-07", provider: str = "test",
+                       source_layer: str | None = None) -> None:
     """Add one day of ``etf_holdings`` lines (``{etf: [ticker, ...]}``) to the live ``spine.duckdb``, creating the
     file and the table when absent: what ``funds/etf_holdings`` serves, for the readers' tests. A line is a ticker
     (named ``<TICKER> NAME``, weights falling from the list's length to 1) or a ``{ticker, name, weight}`` dict;
-    every line of the call carries ``provider``."""
+    every line of the call carries ``provider`` and ``source_layer``."""
     import duckdb
 
     from revenuechaser.rcdata import serving
@@ -747,9 +748,9 @@ def write_etf_holdings(by_etf: dict, as_of: str = "2026-11-07", provider: str = 
             for i, t in enumerate(tickers):
                 line = t if isinstance(t, dict) else {"ticker": t, "name": f"{t or 'NONE'} NAME",
                                                       "weight": float(len(tickers) - i)}
-                con.execute(f"INSERT INTO {etf.TABLE} (as_of, etf, provider, ticker, name, weight) "
-                            "VALUES (?, ?, ?, ?, ?, ?)",
-                            [as_of, fund, provider, line["ticker"], line.get("name"), line.get("weight")])
+                con.execute(f"INSERT INTO {etf.TABLE} (as_of, etf, provider, ticker, name, weight, source_layer) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            [as_of, fund, provider, line["ticker"], line.get("name"), line.get("weight"), source_layer])
     finally:
         con.close()
 
