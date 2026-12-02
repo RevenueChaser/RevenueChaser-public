@@ -27,6 +27,7 @@ from .. import base
 LIST_SOURCE = "uw/option_list"
 SCREENER_SOURCE = "uw/option_screener"
 IBKR_SOURCE = "ibkr/iv_history"
+UW_IV_SOURCE = "uw/iv_history"           # UW's interpolated IV of past sessions (uw_iv_history.py)
 FAR_CONTRACT_SOURCE = "uw/far_contracts"
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
@@ -161,7 +162,7 @@ IV_DAILY = Table(
     "iv_daily",
     [("session_date", "DATE"), ("ticker", "TEXT"), ("days", "INTEGER"), ("volatility", "DOUBLE"),
      ("implied_move_perc", "DOUBLE"), ("percentile", "DOUBLE")] + PROVENANCE,
-    ("session_date", "ticker", "source", "days"), (LIST_SOURCE, IBKR_SOURCE))
+    ("session_date", "ticker", "source", "days"), (LIST_SOURCE, IBKR_SOURCE, UW_IV_SOURCE))
 
 OPTION_SCREENER_DAILY = Table(
     "option_screener_daily",
