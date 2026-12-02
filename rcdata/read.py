@@ -516,7 +516,7 @@ def _holdings_day(marks: str) -> str:
     return (f"SELECT etf, as_of FROM (SELECT h.etf, h.as_of, min({HOLDINGS_RANK}) AS src_rank, f.newest FROM etf_holdings h "
             f"JOIN (SELECT etf, max(as_of) AS newest FROM etf_holdings WHERE etf IN ({marks}) GROUP BY etf) f "
             f"ON h.etf = f.etf WHERE h.as_of >= f.newest - INTERVAL {HOLDINGS_FRESH_DAYS} DAY GROUP BY h.etf, h.as_of, "
-            "f.newest) QUALIFY row_number() OVER (PARTITION BY etf ORDER BY src_rank DESC, as_of DESC) = 1")
+            "f.newest) QUALIFY row_number() OVER (PARTITION BY etf ORDER BY src_rank, as_of DESC) = 1")
 
 
 def etf_holdings(etfs: Iterable[str]) -> list[dict]:
