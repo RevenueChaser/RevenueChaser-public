@@ -240,7 +240,7 @@ def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
     if not cand:
         return set()
     priced = priced_since(cand, as_of - timedelta(days=DEAD_DAYS))
-    return set()
+    return set() if priced is None else set(cand) - priced
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:

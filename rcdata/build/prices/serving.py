@@ -1507,7 +1507,7 @@ SYMBOL_SQL = """
                           -- the spine's ticker is not the id's newest symbol: Compustat restates a renamed
                           -- series' ``tic`` over whole refreshed years (EBMT's bars read OBMT from 2025-01-02 on),
                           -- so a lookup by the ticker the spine and its boards use found no open period (2 Dec 2026)
-                          OR FALSE AND NOT EXISTS (SELECT 1 FROM p WHERE p.security_id = s.security_id AND p.symbol = s.ticker
+                          OR NOT EXISTS (SELECT 1 FROM p WHERE p.security_id = s.security_id AND p.symbol = s.ticker
                                          AND p.lo = (SELECT max(q.lo) FROM p q WHERE q.security_id = s.security_id)))"""
 
 # The issuer CIK of each security a cap is computed for: the spine's, and a Compustat class the spine lacks (BRK-A)
