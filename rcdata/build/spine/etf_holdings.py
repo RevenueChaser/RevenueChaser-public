@@ -417,8 +417,8 @@ def unmapped_note(con: duckdb.DuckDBPyConnection, src: str) -> str:
     """The build note of the lines not served (#1365 T6): on each fund's newest day, how many lines have no ticker
     of their own, by :data:`UNMAPPED_REASON`, and ``unmapped_pct``, their share of those days' weight."""
     day = (f"SELECT * FROM {src} s WHERE as_of = (SELECT max(as_of) FROM {src} x WHERE x.etf = s.etf)")
-    total, lost = con.execute(f"SELECT coalesce(sum(abs(weight)), 0), coalesce(sum(abs(weight)) FILTER "
-                              f"(WHERE ticker IS NULL), 0) FROM ({day})").fetchone()
+    total, lost = con.execute(f"SELECT coalesce(sum(abs(weight)), 0)::DOUBLE, coalesce(sum(abs(weight)) FILTER "
+                              f"(WHERE ticker IS NULL), 0)::DOUBLE FROM ({day})").fetchone()
     by = con.execute(f"SELECT {UNMAPPED_REASON} AS why, count(*) FROM ({day}) WHERE ticker IS NULL "
                      "GROUP BY 1 ORDER BY 2 DESC, 1").fetchall()
     pct = round(100.0 * lost / total, 2) if total else 0.0
