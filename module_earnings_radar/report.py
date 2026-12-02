@@ -312,6 +312,13 @@ tr:not(.sel) td.sticky-name{border-right:1px solid var(--border-subtle)}
 .spark .up{background:var(--bull)}.spark .dn{background:var(--bear)}
 .spark-pct{font-family:var(--mono);font-size:8px;line-height:1}
 .spark-pct.up{color:var(--bull)}.spark-pct.dn{color:var(--bear)}.spark-pct.na{color:var(--text-3)}
+/* Beat/miss, last eight quarters (avo, 2 Dec 2026) */
+.bmw{display:inline-grid;grid-template-columns:repeat(8,15px);gap:2px;vertical-align:middle}
+.bm{font-family:var(--mono);font-size:8px;line-height:14px;text-align:center;border-radius:2px;color:var(--text)}
+.bm-b{background:color-mix(in srgb,var(--bull) 35%,transparent)}.bm-m{background:color-mix(in srgb,var(--bear) 35%,transparent)}
+.bm-f{background:var(--border)}.bm-x{color:var(--text-3)}
+.bm-run{font-size:9px;color:var(--text-3);margin-left:4px}
+.bm-tag{font-size:8px;color:var(--neutral);border:1px solid var(--border);border-radius:3px;padding:0 3px;margin-left:4px}
 /* Score meter */
 .score-meter{display:flex;align-items:center;gap:6px;justify-content:center}
 .score-meter b{font-family:var(--mono);font-size:12px}
@@ -465,6 +472,7 @@ _COLUMNS = [
     ("expMove", "Exp. Move", "earnings", "right", 50, "td-g2", "text", 5.6, lambda c, cal: f"{c.expected_move_pct or 0:.1f}%"),
     ("edge", "Edge", "earnings", "right", 92, "td-g2", "fixed", 0, None),
     ("surprises", "Return since print", "earnings", "left", 130, "td-g2", "fixed", 0, None),
+    ("beatMiss", "Beat/miss 8Q", "earnings", "left", 156, "td-g2", "fixed", 0, None),
     ("sinceEr", "Since ER", "earnings", "left", 86, "td-g2", "fixed", 0, None),
     ("price", "Price", "market", "right", 72, "td-g4 sticky-price", "text", 5.6, lambda c, cal: c.current_price or "$000.00"),
     ("gex", "GEX profile", "gex", "left", 280, "td-g4", "fixed", 0, None),
@@ -1268,6 +1276,35 @@ def _er_spark_cell(card) -> str:
     return f'<span class="spark" title="Return since print (-4E..-1E)">{ "".join(cols) }</span>'
 
 
+def _beat_miss_cell(card) -> str:
+    """The last eight reported quarters' EPS surprise, oldest left (avo, 2 Dec 2026, the beat/miss mock): green above
+    +1 %, red below -1 %, grey between; the run of the newest same-colour quarters after it. The EPS is the company's
+    reported (usually adjusted, non-GAAP) figure from ``earnings_reported``, never the SEC's -- so the cell says so."""
+    hist = list(getattr(card, "beat_history", None) or [])
+    if not hist:
+        return '<span class="tw-na" title="No reported-EPS history">—</span>'
+
+    def tone(v):
+        return None if v is None else ("bm-b" if v > 1 else "bm-m" if v < -1 else "bm-f")
+
+    cells = []
+    for q in reversed(hist):
+        v = q.get("surprise_pct")
+        tip = (f"{esc(str(q.get('period_end') or ''))}: {q.get('eps_reported')} vs {q.get('eps_estimate')} "
+               f"({esc(str(q.get('source') or ''))})")
+        label = "—" if v is None else f"{v:+.0f}"
+        cells.append(f'<span class="bm {tone(v) or "bm-x"}" title="{tip}">{label}</span>')
+    run, kind = 0, tone(hist[0].get("surprise_pct"))
+    for q in hist:
+        if kind is None or tone(q.get("surprise_pct")) != kind:
+            break
+        run += 1
+    word = {"bm-b": "beat", "bm-m": "miss", "bm-f": "in line"}.get(kind, "")
+    tail = f'<span class="bm-run">{run} {word}</span>' if run else ""
+    return (f'<span class="bmw" title="EPS surprise %, last {len(hist)} quarters (non-GAAP)">{"".join(cells)}'
+            f'</span>{tail}<span class="bm-tag">non-GAAP</span>')
+
+
 def _agh_owners_cell(owners: str, dilution: bool) -> str:
     color = {"Accumulating": "#3fb950", "Distributing": "#f85149", "Mixed": "#d2991d"}.get(owners or "", "#8b949e")
     label = owners or "—"
@@ -1892,6 +1929,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
                 "expMove": em_str,
                 "edge": _edge_cell(card),
                 "surprises": _er_spark_cell(card),
+                "beatMiss": _beat_miss_cell(card),
                 "sinceEr": _render_since_er_chart(card.since_er_chart),
                 "price": _price_cell(card.current_price),
                 "gex": _gex_profile_cell(card),

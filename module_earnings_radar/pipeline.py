@@ -1003,7 +1003,13 @@ class EarningsPipeline:
                 if not oi:
                     oi = _fmt_int(opt_data.get("total_open_interest") or opt_data.get("open_interest"))
 
+        try:
+            beats = store_reads.beat_history(ticker)
+        except Exception as exc:  # noqa: BLE001 - a display column; the card stands without it
+            logger.warning("beat history %s: %s", ticker, exc)
+            beats = []
         return TradeCard(
+            beat_history=beats,
             ticker=ticker, name=name, company=ticker, cluster=get_cluster_label(cluster),
             sector=sector,
             earnings_date=ed, earnings_time=report_time_raw, report_time_label=report_time_label,
