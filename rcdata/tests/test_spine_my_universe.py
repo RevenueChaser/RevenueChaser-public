@@ -733,3 +733,36 @@ def test_a_renamed_fund_keeps_its_entry_day_and_exit_floor_and_says_renamed(live
     assert got[("SPLG", "left")] == "renamed to SPYM"
     assert got[("SPYM", "entered")].startswith("renamed from SPLG; held above the exit floor")
     assert not [i for i in issues if i[0] == "my_universe_etf_row_gone"]
+
+
+# ── dead funds (avo, 2 Dec 2026: "Olu fonlar icin de kural ekle") ──────────────────────────────────────────────────
+
+def test_a_fund_with_ncen_aum_only_and_no_recent_bar_is_no_member(monkeypatch):
+    """BSCP's shape: a matured fund keeps its last N-CEN AUM for a year, has no Compustat volume and no bar."""
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: set())
+    rows, _, issues = _rows(_con([], [_etf("BSCP", aum=3.6e9, aum_source="ncen_series")]))
+    assert "BSCP" not in rows
+    assert [k for k, _, d in issues if k == "my_universe_etf_dead" and "BSCP" in d]
+
+
+def test_a_fund_with_ncen_aum_only_and_a_recent_bar_stays(monkeypatch):
+    """DVAL's shape: no Compustat series, but Yahoo priced it within the window."""
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: {"DVAL"})
+    rows, _, issues = _rows(_con([], [_etf("DVAL", aum=1.2e9, aum_source="ncen_series")]))
+    assert rows["DVAL"]["rule"] == "etf_aum"
+    assert not [k for k, _, _ in issues if k == "my_universe_etf_dead"]
+
+
+def test_no_bar_source_at_all_drops_nothing(monkeypatch):
+    """An outage of both bar sources is no evidence that a fund stopped trading."""
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: None)
+    rows, _, _ = _rows(_con([], [_etf("BSCP", aum=3.6e9, aum_source="ncen_series")]))
+    assert "BSCP" in rows
+
+
+def test_a_fund_with_a_compustat_volume_or_its_own_shares_aum_is_never_asked(monkeypatch):
+    asked = []
+    monkeypatch.setattr(my_universe, "priced_since", lambda tickers, since: asked.extend(tickers) or set())
+    rows, _, _ = _rows(_con([], [_etf("SPY", aum=6e11, aum_source="shares_x_close"),
+                                 _etf("XLK", aum=6e10, adv=5e8, aum_source="ncen_series")]))
+    assert {"SPY", "XLK"} <= set(rows) and asked == []
