@@ -63,6 +63,13 @@ CORPORATE_EVENT_WINDOW_DAYS = 365
 # Review F2: a filer whose 8-K list the daily sync last checked longer ago than this (or never) is a blind spot,
 # counted on the board, not a clean "no event". Display only, like the flag (not in freeze._HASHED).
 CORPORATE_EVENT_CHECK_MAX_AGE_DAYS = 7
+# #1423 / avo 2 Dec 2026 ("Ok uygun", the audit-badge mock): Audit Analytics' events as card badges, display only
+# like the corporate-event flag (not in freeze._HASHED): how far back each kind counts, in days.
+AUDIT_BADGE_DAYS = {"restatement": 730, "late_filing": 365, "officer_change": 182}
+# A late filing is a notice for the company's own periodic report; an NT 11-K (a benefit plan's) is not.
+AUDIT_LATE_FORMS = ("NT 10-K", "NT 10-Q", "NT 20-F", "NT 10-K/A", "NT 10-Q/A")
+# An officer change counts only for the two who sign the statements.
+AUDIT_OFFICERS = ("ceo", "cfo")
 
 # ── ROIC ──
 TAX_RATE = 0.21
