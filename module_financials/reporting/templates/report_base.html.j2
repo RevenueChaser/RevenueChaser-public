@@ -266,9 +266,9 @@
       <tbody>
       {% for p in comps.peers %}
         <tr>
-          {# #91: the rung says whether this peer shares the target's industry or only its sector. #}
+          {# The rung: the GICS level peer_group found this peer at; a wider one than the sub-industry is marked. #}
           {# #286: a peer the store holds no annual record for says so; its blank cells are not missing figures. #}
-          <td>{{ watch_pair(p.ticker) }}{{ p.ticker }}{% if p.rung == "sector" %} <span class="warn" title="picked from the sector, not the target's industry">sector</span>{% endif %}{% if p.stored is defined and not p.stored %} <span class="warn" title="nothing stored for this company, so it is in no percentile">not stored</span>{% endif %}</td>
+          <td>{{ watch_pair(p.ticker) }}{{ p.ticker }}{% if p.rung and p.rung != "gsubind" %} <span class="warn" title="from a wider GICS level than the target's sub-industry">{{ {"gind": "industry", "ggroup": "group", "gsector": "sector"}.get(p.rung, p.rung) }}</span>{% endif %}{% if p.stored is defined and not p.stored %} <span class="warn" title="nothing stored for this company, so it is in no percentile">not stored</span>{% endif %}</td>
           <td>{{ p.market_cap|usd }}</td>
           {% if not comps.pe_only %}<td>{{ p.ev_ebitda|num }}</td>
           <td>{{ p.ev_revenue|num }}</td>{% endif %}

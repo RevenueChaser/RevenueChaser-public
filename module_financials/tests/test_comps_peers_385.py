@@ -1,10 +1,5 @@
-"""#385 FIN-3: comps peers come from the spine universe, not a static list.
-
-The ladder is the spine's ``industry`` at the nearest market cap, widening to the spine's ``sector`` until
-there are ``k = 8`` peers (the leave-one-out measurement over 3,365 names: k=8 was the best of 3/5/8/12 on
-EV/EBITDA, EV/Revenue and P/E). ``sub_industry`` is not a rung: the identity master writes it NULL.
-
-Also here, because they come from the same multiples table: a non-positive denominator reads ``NM`` (never 0,
+"""The comps multiples table (#385 FIN-3; the peers themselves are ``peer_group``'s since 2 Dec 2026,
+``test_comps_peers_from_peer_group.py``): a non-positive denominator reads ``NM`` (never 0,
 and the row stays), a Financial Services target is P/E only, and the tax rate is provision / pretax with the
 sector default as the fallback.
 
@@ -17,28 +12,12 @@ import copy
 import pytest
 
 import revenuechaser.module_financials.run as fm
-from revenuechaser.rcdata.tests import universe_store
-from revenuechaser.core import universe as spine
-from revenuechaser.module_financials import peers as peer_ladder
 from revenuechaser.module_financials.engines import _inputs
 from revenuechaser.module_financials.engines.comps_engine import NM, run_comps
 from revenuechaser.module_financials.engines.dcf_engine import run_dcf
 from revenuechaser.module_financials.engines.three_statement_engine import run_three_statement
 from revenuechaser.module_financials.reporting.html_builder import build_report_html
 
-
-def _seed(rows):
-    """The spine rows a peer ladder reads: ticker, market cap, sector, industry."""
-    universe_store.replace([{
-        "ticker": r["ticker"], "cik": "", "name": r["ticker"], "market_cap": r["market_cap"],
-        "price": 10.0, "sector": r.get("sector") or "Energy", "industry": r.get("industry", "Oil & Gas E&P"),
-        "industry_group": None, "sub_industry": None, "quote": {"symbol": r["ticker"]},
-        "ggroup": r.get("ggroup"), "gind": r.get("gind"), "gsubind": r.get("gsubind"),
-    } for r in rows])
-
-
-def _ladder(ticker="TEST"):
-    return peer_ladder.select_peers(ticker, spine.classification_universe_rows())
 
 
 
@@ -48,51 +27,6 @@ def _ladder(ticker="TEST"):
 
 
 
-
-
-def test_exactly_eight_peers_when_the_industry_has_enough(rawstore_tmp_db):
-    # 10 names in the target's industry; the two furthest by market cap stay out.
-    _seed([{"ticker": "TEST", "market_cap": 1.0e9}] +
-          [{"ticker": f"I{i}", "market_cap": 1.0e9 + d} for i, d in
-           enumerate([1e6, -1e6, 2e6, -2e6, 3e6, -3e6, 4e6, -4e6, 5e6, -5e6], start=1)])
-    got = _ladder()
-    assert len(got) == 8 == peer_ladder.PEER_K
-    assert got == [f"I{i}" for i in range(1, 9)]  # nearest market cap first, the 5M pair dropped
-    assert set(got) == {f"I{i}" for i in range(1, 9)}
-
-
-def test_the_ladder_widens_to_the_sector_when_the_industry_is_short(rawstore_tmp_db):
-    _seed([{"ticker": "TEST", "market_cap": 1.0e9},
-           {"ticker": "OIL1", "market_cap": 1.05e9}, {"ticker": "OIL2", "market_cap": 0.95e9}] +
-          [{"ticker": f"GAS{i}", "market_cap": 1.0e9 + i * 1e6, "industry": "Oil & Gas Integrated"}
-           for i in range(1, 7)] +
-          [{"ticker": "BANK", "market_cap": 1.0e9, "sector": "Financial Services", "industry": "Banks"}])
-    got = _ladder()
-    assert len(got) == 8
-    assert got[:2] == ["OIL1", "OIL2"]                      # the industry rung first
-    assert set(got[2:]) == {f"GAS{i}" for i in range(1, 7)}  # then the sector rung fills the rest
-    assert "BANK" not in got                                # another sector is never a peer
-
-
-def test_the_ladder_ignores_the_finer_gics_codes(rawstore_tmp_db):
-    """K6 pin: the universe rows now carry ``ggroup`` / ``gind`` / ``gsubind``; the ladder stays industry text,
-    then sector. A same-sub-industry name in another industry text is not pulled ahead of the industry rung."""
-    _seed([{"ticker": "TEST", "market_cap": 1.0e9, "ggroup": "1010", "gind": "101020", "gsubind": "10102020"},
-           {"ticker": "OIL1", "market_cap": 1.3e9, "ggroup": "1010", "gind": "101010", "gsubind": "10101010"},
-           {"ticker": "SUB1", "market_cap": 1.0e9, "industry": "Oil & Gas Integrated",
-            "ggroup": "1010", "gind": "101020", "gsubind": "10102020"},
-           {"ticker": "SUB2", "market_cap": 1.01e9, "sector": "Utilities", "industry": "Gas Utilities",
-            "ggroup": "1010", "gind": "101020", "gsubind": "10102020"}])
-    got = peer_ladder.select_peers("TEST", spine.classification_universe_rows(), k=2)
-    assert got == ["OIL1", "SUB1"]       # industry rung (OIL1), then the sector rung (SUB1); never SUB2
-
-
-def test_the_target_is_never_its_own_peer(rawstore_tmp_db):
-    _seed([{"ticker": "TEST", "market_cap": 1.0e9},
-           {"ticker": "OIL1", "market_cap": 1.001e9}, {"ticker": "OIL2", "market_cap": 0.999e9}])
-    got = _ladder()
-    assert got == ["OIL1", "OIL2"]
-    assert "TEST" not in got
 
 
 # ── non-positive denominators read NM, and the row stays ──────────────────────────────────────────────

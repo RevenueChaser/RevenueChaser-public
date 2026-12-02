@@ -65,8 +65,8 @@ def run_comps(financials: dict, peers: list[str],
               fetch_many: Callable[[list[str]], dict] | None = None) -> dict:
     """Rakip çarpan analizi; fetch_info test için enjekte edilebilir.
 
-    ``rungs`` maps a peer to the ladder rung it came from (``"industry"`` / ``"sector"``, ``peers.peer_set``), so
-    the table can say which peers are not in the target's industry (#91); unknown for a peer list the caller typed.
+    ``rungs`` maps a peer to the GICS level ``peer_group`` found it at (``"gsubind"`` ... ``"gsector"``,
+    ``peers.peer_set``), so the table can say which peers are not in the target's sub-industry; unknown for a peer list the caller typed.
 
     The peer figures come from the store in one call (#286, :func:`_default_fetch_many`). ``fetch_many`` replaces
     that call; ``fetch_info`` is the older per-peer seam and still answers one peer at a time where a test injects
