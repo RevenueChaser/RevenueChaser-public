@@ -13,7 +13,8 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import read, serving
-from revenuechaser.rcdata.build.fundamentals import companyfacts, tables, uw_earnings, wrds_fund
+from revenuechaser.rcdata.build.fundamentals import (av_earnings, companyfacts, tables, uw_earnings,
+                                                     wrds_fund)
 from revenuechaser.rcdata.build.spine import wrds as spine_wrds
 from revenuechaser.rcdata.needs import catalog
 
@@ -39,6 +40,8 @@ def _con(fundq: list[tuple], uw: list[tuple], links: list[tuple] | None = None) 
         con.execute(f"INSERT INTO {wrds_fund.FUNDQ.staging} (gvkey, datadate, rdq, source_as_of, fetched_at, run_id) "
                     "VALUES (?, ?, ?, ?, 1.0, 'w1')", [gvkey, datadate, rdq, AS_OF])
     tables.create(con, "filing_item")
+    cols = ", ".join(f'"{c}" {t}' for c, t in av_earnings.SCHEMA)
+    con.execute(f"CREATE TEMP TABLE {av_earnings.STAGING} ({cols})")
     cols = ", ".join(f'"{c}" {t}' for c, t in uw_earnings.SCHEMA)
     con.execute(f"CREATE TEMP TABLE {uw_earnings.STAGING} ({cols})")
     for cik, period_end, report_date in uw:
@@ -96,6 +99,23 @@ def test_the_first_8k_202_after_the_quarter_fills_a_compustat_quarter_with_no_rd
     tables._report_history(con)
     assert _served(con) == [(ORCL, date(2025, 8, 31), date(2025, 9, 9), None, uw_earnings.NAME),
                             (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
+
+
+def test_alpha_vantage_fills_a_new_quarter_before_uw_and_uw_keeps_the_rest():
+    """#1649, the UW exit: a quarter Compustat has not dated yet takes Alpha Vantage's day before UW's; a quarter
+    Compustat dates stays Compustat's; UW keeps a quarter neither has."""
+    con = _con([("012141", "2026-06-30", "2026-07-29")],
+               [(MSFT, "2026-09-30", "2026-10-30"), (MSFT, "2026-06-30", "2026-07-28"),
+                (MSFT, "2015-09-30", "2015-10-22")])
+    for period_end, report_date in (("2026-09-30", "2026-10-29"), ("2026-06-30", "2026-07-30")):
+        con.execute(f"INSERT INTO {av_earnings.STAGING} (cik, ticker, period_end, report_date, eps_reported, source, "
+                    "source_as_of, fetched_at, run_id) VALUES (?, 'MSFT', ?, ?, 1.0, ?, ?, 3.0, 'a1')",
+                    [MSFT, period_end, report_date, av_earnings.NAME, AS_OF])
+    tables._report_history(con)
+    assert _served(con) == [
+        (MSFT, date(2015, 9, 30), date(2015, 10, 22), None, uw_earnings.NAME),
+        (MSFT, date(2026, 6, 30), date(2026, 7, 29), "012141", wrds_fund.FUNDQ.name),
+        (MSFT, date(2026, 9, 30), date(2026, 10, 29), None, av_earnings.NAME)]
 
 def test_a_uw_quarter_ending_days_from_compustats_is_the_same_quarter():
     """A 52/53-week year: Compustat writes the month end, UW the real last day. One quarter, so one row."""
