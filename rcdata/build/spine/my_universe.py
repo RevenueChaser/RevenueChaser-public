@@ -119,7 +119,11 @@ ENTERED, LEFT = "entered", "left"
 MANY = 20
 #: The issue kinds this module finds; ``security.ISSUE_KINDS`` holds their wording for ``ops.sqlite``.
 ISSUES = ("my_universe_etf_undecided", "my_universe_etf_volume_lost", "my_universe_etf_row_gone",
-          "my_universe_manual_unknown", "my_universe_both_kinds", "my_universe_list_unknown")
+          "my_universe_manual_unknown", "my_universe_both_kinds", "my_universe_list_unknown",
+          "my_universe_etf_dead")
+#: How recent a bar must be for a fund whose AUM is N-CEN's only to count as trading (avo, 2 Dec 2026: "Olu fonlar icin
+#: de kural ekle"): N-CEN is annual, so a fund that matured or closed keeps its last filing's AUM for up to a year.
+DEAD_DAYS = 45
 #: The ``rule`` of a fund that entered because it is on a list the jobs read (rule E).
 JOB_LIST = "job_list"
 
@@ -202,8 +206,41 @@ def _etfs(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
         out.append("NOT coalesce(is_etn, FALSE)")
     if rules.exclude_cef:
         out.append("NOT coalesce(is_cef, FALSE)")
-    return _rows(con, "SELECT ticker, name, aum, aum_as_of, adv_usd_20d, source, source_as_of, fetched_at, "
-                      f"series_id, gvkey FROM {etf_mod.TABLE} WHERE {' AND '.join(out)} ORDER BY ticker")
+    return _rows(con, "SELECT ticker, name, aum, aum_as_of, aum_source, adv_usd_20d, source, source_as_of, "
+                      f"fetched_at, series_id, gvkey FROM {etf_mod.TABLE} WHERE {' AND '.join(out)} ORDER BY ticker")
+
+
+def priced_since(tickers: list[str], since: date) -> set[str] | None:
+    """The tickers with a bar on or after ``since`` in the raw Alpaca or Yahoo bar Parquet, or None when neither is
+    there at all (an input outage is no evidence that a fund stopped trading)."""
+    root = base.parquet_root()
+    alpaca = [f for f in (root / "alpaca" / "bars").glob("date=*/part-0.parquet")
+              if f.parent.name[5:] >= since.isoformat()]
+    yahoo = sorted((root / "yfinance" / "bars").glob("ticker=*/part-0.parquet"))
+    if not alpaca and not yahoo:
+        return None
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    parts = [f"SELECT ticker FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
+             f"WHERE session_date >= DATE '{since.isoformat()}' AND ticker IN (SELECT unnest(?))"
+             for files in (alpaca, yahoo) if files]
+    con = base.scratch_con()
+    try:
+        return {t for (t,) in con.execute(" UNION ".join(parts), [wanted] * len(parts)).fetchall()}
+    finally:
+        con.close()
+
+
+def _dead_funds(etfs: list[dict], as_of: date) -> set[str]:
+    """The funds that are no members because they no longer trade (avo, 2 Dec 2026): AUM from N-CEN only
+    (``aum_source`` ``ncen_series``), no 20-session Compustat volume, and no Alpaca or Yahoo bar in :data:`DEAD_DAYS`.
+    Measured on 2 Dec 2026: the 2025 BulletShares and iBonds funds, the Putnam ETFs that stopped in June, AEMS, ERNZ,
+    RSHO and PCGG. A fund priced by Compustat has a volume and is never asked here."""
+    from datetime import timedelta
+    cand = [e["ticker"] for e in etfs if e.get("aum_source") == "ncen_series" and e["adv_usd_20d"] is None]
+    if not cand:
+        return set()
+    priced = priced_since(cand, as_of - timedelta(days=DEAD_DAYS))
+    return set() if priced is None else set(cand) - priced
 
 
 def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:
@@ -251,6 +288,13 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
     for s in _stocks(con, rules):
         kept[s["ticker"]] = row(s, STOCK, "stock", f"tier {s['tier']}, {s['security_type']}")
     etfs = _etfs(con, rules)
+    dead = _dead_funds(etfs, as_of)
+    etfs = [e for e in etfs if e["ticker"] not in dead]
+    if dead:
+        issues.append(("my_universe_etf_dead", ETF,
+                       f"{len(dead)} ETFs whose AUM is N-CEN's only and that no price source has a bar of in "
+                       f"{DEAD_DAYS} days are no members: " + ", ".join(sorted(dead)[:MANY])
+                       + (f" and {len(dead) - MANY} more" if len(dead) > MANY else "")))
     renamed = _renamed(live, etfs)
     for e in etfs:
         aum, adv = e["aum"], e["adv_usd_20d"]

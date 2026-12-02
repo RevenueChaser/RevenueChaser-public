@@ -1502,8 +1502,13 @@ SYMBOL_SQL = """
     SELECT security_id, symbol, cik, lo AS valid_from,
            lead(lo) OVER (PARTITION BY security_id ORDER BY lo) AS valid_to, source FROM p
     UNION ALL
-    SELECT security_id, ticker, cik, NULL, NULL, 'spine/security' FROM stg_spine
-    WHERE tier = 'A' AND security_id NOT IN (SELECT security_id FROM p)"""
+    SELECT security_id, ticker, cik, NULL, NULL, 'spine/security' FROM stg_spine s
+    WHERE tier = 'A' AND (security_id NOT IN (SELECT security_id FROM p)
+                          -- the spine's ticker is not the id's newest symbol: Compustat restates a renamed
+                          -- series' ``tic`` over whole refreshed years (EBMT's bars read OBMT from 2025-01-02 on),
+                          -- so a lookup by the ticker the spine and its boards use found no open period (2 Dec 2026)
+                          OR NOT EXISTS (SELECT 1 FROM p WHERE p.security_id = s.security_id AND p.symbol = s.ticker
+                                         AND p.lo = (SELECT max(q.lo) FROM p q WHERE q.security_id = s.security_id)))"""
 
 # The issuer CIK of each security a cap is computed for: the spine's, and a Compustat class the spine lacks (BRK-A)
 # is its issuer's through the gvkey of the classes it holds.

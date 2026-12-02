@@ -178,6 +178,8 @@ ISSUE_KINDS = {
     "my_universe_etf_row_gone": ("the ETFs of the live my_universe that entered on their 20-session dollar volume "
                                  "and that the etf table holds no row for at all today: held on their live "
                                  "numbers, not dropped (key: etf)"),
+    "my_universe_etf_dead": ("the ETFs whose AUM is N-CEN's only and that no price source has a bar of in "
+                             "my_universe.DEAD_DAYS days: no members (avo, 2 Dec 2026) (key: etf)"),
     "my_universe_manual_unknown": ("a line of the manual universe file naming a ticker the spine does not hold "
                                    "(key: the ticker)"),
     "my_universe_both_kinds": ("a ticker the stock rule and the ETF rule both claim; kept as the stock "
