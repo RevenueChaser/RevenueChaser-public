@@ -881,9 +881,9 @@ def _minimal_card(ticker="AAPL", **overrides) -> TradeCard:
 
 
 class TestColgroup:
-    def test_23_columns(self):
-        assert len(_COL_WIDTHS) == 23
-        assert _colgroup().count("<col ") == 23
+    def test_24_columns(self):
+        assert len(_COL_WIDTHS) == 24
+        assert _colgroup().count("<col ") == 24
 
     def test_header_rows_line_up_with_columns(self):
         """Group colspans, subheader cells and the colgroup widths must all match,
@@ -905,9 +905,9 @@ class TestColgroup:
 
         spans = [int(c) for c in re.findall(r'colspan="(\d+)"', group_row)]
         assert len(spans) == 6  # Identity · Decision · Earnings Setup · Market · GEX · AGH
-        assert sum(spans) == 23
+        assert sum(spans) == 24
         assert spans == [6, 3, 4, 1, 6, 3]
-        assert len(re.findall(r"<th ", sub_row)) == 23
+        assert len(re.findall(r"<th ", sub_row)) == 24
         assert ">LEAPS<" not in sub_row  # moved to the drawer
         assert ">Structure<" not in sub_row
         assert ">Why<" not in sub_row
@@ -925,10 +925,10 @@ class TestColgroup:
 
 
 class TestContentFitWidths:
-    def test_widths_are_23_and_sum_to_the_colgroup(self):
+    def test_widths_are_24_and_sum_to_the_colgroup(self):
         widths = _compute_col_widths([])
-        assert len(widths) == 23
-        assert _colgroup(widths).count("<col ") == 23
+        assert len(widths) == 24
+        assert _colgroup(widths).count("<col ") == 24
 
     def test_longer_content_widens_its_column(self):
         # The Sector column now reads the card's spine sector (E3, #372 ER-4), not the cluster.
@@ -964,7 +964,7 @@ class TestContentFitWidths:
         colgroups = re.findall(r"<colgroup>.*?</colgroup>", content, flags=re.S)
         assert len(colgroups) >= 2                      # at least two tier tables
         assert len(set(colgroups)) == 1                 # byte-identical widths
-        assert len(re.findall(r"<col ", colgroups[0])) == 23
+        assert len(re.findall(r"<col ", colgroups[0])) == 24
 
     def test_drawer_is_right_panel_with_panels(self):
         card = _minimal_card()
@@ -986,7 +986,7 @@ class TestContentFitWidths:
         assert '"scan"' in content and '"earnings"' in content and '"gex"' in content and '"full"' in content
         assert "STICKY_PRICE_VIEWS" in content
         assert 'id="views"' in content and 'id="density"' in content and 'id="q"' in content
-        assert 'id="colpick"' in content and content.count('data-col="') >= 23
+        assert 'id="colpick"' in content and content.count('data-col="') >= 24
         assert "Show radar" in content
 
     def test_decision_spider_present(self):
