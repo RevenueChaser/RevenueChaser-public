@@ -906,7 +906,7 @@ class TestColgroup:
         spans = [int(c) for c in re.findall(r'colspan="(\d+)"', group_row)]
         assert len(spans) == 6  # Identity · Decision · Earnings Setup · Market · GEX · AGH
         assert sum(spans) == 24
-        assert spans == [6, 3, 4, 1, 6, 3]
+        assert spans == [6, 3, 5, 1, 6, 3]
         assert len(re.findall(r"<th ", sub_row)) == 24
         assert ">LEAPS<" not in sub_row  # moved to the drawer
         assert ">Structure<" not in sub_row
