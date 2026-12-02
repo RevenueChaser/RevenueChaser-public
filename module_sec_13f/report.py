@@ -1105,6 +1105,42 @@ def prn_view(rows: list[dict], top: int = 12) -> dict:
                      for r in order[:top]]}
 
 
+# A half-month whose peak fail reaches this % of shares outstanding is a spike: Reg SHO's own threshold level. A
+# rule on the name's own median flagged nearly every large cap (measured 3 Dec 2026), so it is not used.
+FTD_SPIKE_PCT = 0.5
+
+
+def short_pressure_view(data: dict) -> dict:
+    """A ticker's short pressure for the row's detail (avo 2 Dec 2026, #1423, research of 2 Dec): the Reg SHO
+    threshold list (``on`` the newest list, ``days`` in a row up to it, ``as_of``) and the fails to deliver per SEC
+    half-month (``halves``: the peak day's shares, that as % of shares outstanding, ``spike``), newest first.
+    A spike is a peak of ``FTD_SPIKE_PCT`` % of the shares or more. The fails lag by about half a month, so this
+    supports the list flag rather than standing alone."""
+    on_days, every = set(data.get("list_days") or []), list(data.get("every_list_day") or [])
+    newest = every[-1] if every else None
+    run = 0
+    for d in reversed(every):
+        if d not in on_days:
+            break
+        run += 1
+    shares = data.get("shares")
+    peaks: dict[str, float] = {}
+    for r in data.get("ftd") or []:
+        day = str(r.get("settlement_date") or "")
+        if not day or r.get("quantity") is None:
+            continue
+        half = day[:7] + ("a" if int(day[8:10]) <= 15 else "b")
+        peaks[half] = max(peaks.get(half, 0.0), float(r["quantity"]))
+    halves = []
+    for half in sorted(peaks, reverse=True):
+        q = peaks[half]
+        pct = 100.0 * q / shares if shares else None
+        halves.append({"half": half, "shares": q, "pct": pct, "spike": pct is not None and pct >= FTD_SPIKE_PCT})
+    return {"regsho": {"on": bool(newest and newest in on_days), "days": run, "as_of": newest,
+                       "seen": len(on_days)},
+            "halves": halves}
+
+
 def reported_by_view(rows: list[dict], top: int = 25) -> dict:
     """The Investors view's "reported by another manager" card (#1449): one entry per filer, ``partial`` for a
     combination report, ``managers`` the cover page's list in its order; combination reports first, then the
@@ -1919,12 +1955,30 @@ EXTRAS_JS = r"""<script>
     sec.appendChild(node('p', 'dx-note', 'Principal (PRN), not shares. Convert holders often short the stock to hedge, so part of the short interest (Short% above) is not a bet on a fall. Shown beside it, never subtracted from it. The issuer is matched by the first six CUSIP characters; when share classes or preferreds share them, the notes go to the class managers hold most.'));
     host.appendChild(sec);
   }
+  function pressure(host, s){
+    var sec = node('section'); sec.appendChild(node('h3', '', 'Short pressure (Reg SHO, fails to deliver)'));
+    var g = s.regsho;
+    var cap = g.on ? ('On the Reg SHO threshold list, ' + g.days + (g.days === 1 ? ' list day' : ' list days') + ' in a row up to ' + g.as_of + '.')
+                   : (g.seen ? ('Not on the newest Reg SHO list (' + g.as_of + '); on it ' + g.seen + (g.seen === 1 ? ' day' : ' days') + ' in six months.') : 'Not on the Reg SHO threshold list in six months.');
+    var p = node('p', 'dx-cap', cap); if(g.on){ p.appendChild(node('span', 'dx-tag', 'Reg SHO')); } sec.appendChild(p);
+    if(s.halves.length){
+      sec.appendChild(row('prn head', [node('span', '', 'Half-month'), node('span', '', 'Peak fails to deliver'), node('span', 'n', 'Of shares')]));
+      s.halves.slice(0, 12).forEach(function(h){
+        var c = cell(h.half); if(h.spike){ c.appendChild(node('span', 'dx-tag', 'spike')); }
+        sec.appendChild(row('prn', [c, cell(Math.round(h.shares).toLocaleString('en-US') + ' shares'), cell(h.pct === null || h.pct === undefined ? '—' : h.pct.toFixed(2) + '%', null, 'n')]));
+      });
+    }
+    sec.appendChild(node('p', 'dx-note', 'Reg SHO threshold list: a security with persistent fails to deliver (5 settlement days in a row, 10,000+ shares and 0.5% of shares). Fails to deliver: the SEC publishes them twice a month, about two weeks late, so they support the list flag rather than stand alone. A spike is a half-month peak of 0.5% of the shares or more, the list’s own level; quarter-end and index days can cause one across large caps.'));
+    host.appendChild(sec);
+  }
   window.rcDetailExtras = function(td, ticker){
     fetch('/api/sec_13f/' + encodeURIComponent(ticker) + '/extras').then(function(r){ return r.json(); }).then(function(d){
       if(!d || !d.ok || !td.isConnected){ return; }
       var has = d.options.filers > 0, hasP = d.prn.rows.length > 0;
-      if(!has && !hasP){ return; }
+      var hasS = !!(d.pressure && (d.pressure.regsho.seen || d.pressure.halves.length));
+      if(!has && !hasP && !hasS){ return; }
       var box = node('div', 'dx');
+      if(hasS){ pressure(box, d.pressure); }
       if(has){ options(box, d.options); }
       if(hasP){ prn(box, d.prn); }
       td.appendChild(box);
