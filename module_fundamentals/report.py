@@ -91,6 +91,12 @@ input[type=text]{flex:1;min-width:200px}
 .m .val{font-weight:700;font-size:11.5px;overflow-wrap:break-word;line-height:1.15}
 .gates{display:flex;gap:6px;border-top:1px solid var(--panel2);padding-top:8px}
 .event{color:var(--amber);font-size:11px;line-height:1.35}
+.audit{display:flex;flex-wrap:wrap;gap:6px}
+.b-audit{border:0;cursor:pointer;font-family:inherit;min-height:28px}
+.a-restatement{background:var(--neg-soft);color:var(--red)}
+.a-late_filing{background:var(--panel2);color:var(--amber)}
+.a-officer_change{background:var(--accent-soft);color:var(--accent)}
+.audit-detail{color:var(--muted);font-size:11px;line-height:1.4;border-top:1px dashed var(--border);padding-top:4px}
 .event .when{color:var(--muted)}
 .prov{color:var(--muted);font-size:11px;line-height:1.3}
 .adr-warn{color:var(--amber);font-size:11px;white-space:nowrap}
@@ -400,12 +406,30 @@ function cardHtml(c){
       + (st.filed ? ' filed ' + rcEsc(st.filed) : '') + (st.filed && st.read ? ',' : '')
       + (st.read ? ' read ' + rcEsc(st.read) : '') + '</div>'
     : "";
+  // Audit Analytics badges (avo, 2 Dec 2026): one per kind, its newest month; a tap lists the events. Display only.
+  var au = c.audit || [];
+  var auLabel = {restatement:"Restatement", late_filing:"Late filing", officer_change:"CEO/CFO change"};
+  var auKinds = [];
+  au.forEach(function(e){ if (auKinds.indexOf(e.kind) < 0) auKinds.push(e.kind); });
+  var auLine = auKinds.length
+    ? '<div class="audit">' + auKinds.map(function(k){
+        var last = au.filter(function(e){ return e.kind === k; })[0];
+        return '<button class="badge b-audit a-' + k + '" aria-expanded="false" onclick="toggleAudit(this)"'
+          + ' title="Audit Analytics; the feed runs about two months behind">' + auLabel[k] + ' · '
+          + rcEsc(String(last.date).slice(0, 7)) + '</button>';
+      }).join("") + '</div>'
+      + '<div class="audit-detail" hidden>' + au.slice(0, 6).map(function(e){
+          return rcEsc(e.date) + ' ' + rcEsc(e.form || "") + (e.action ? ' ' + rcEsc(e.action) : '')
+            + ((e.flags || []).length ? ' (' + e.flags.map(rcEsc).join(", ") + ')' : '');
+        }).join("<br>") + '</div>'
+    : "";
   var watch = rcWatchButtons(c.ticker);
   return '<div class="card">'
     + (watch ? '<div class="watch-corner">' + watch + '</div>' : '')
     + '<div class="head">'
     + (sector ? '<span class="badge b-sector">'+sector+'</span>' : '')
     + indexBadges + distTag + oldTag + '</div>'
+    + auLine
     + '<div class="tick"><b>' + t + '</b>'
     + (name ? '<span class="sep"> • </span>'+name : '') + '</div>'
     // avo, 14 Nov 2026 12:07 Amsterdam ("Yap"): four cells, not seven. The Rule of 40, Quality and Momentum
@@ -437,6 +461,12 @@ function fmtVal(unit, v){
   if(unit === "pts") return Number(v).toFixed(1);
   if(unit === "bool") return v ? "Yes" : "No";
   return String(v);
+}
+function toggleAudit(btn){
+  var detail = btn.parentNode.nextElementSibling;
+  var open = detail.hidden;
+  detail.hidden = !open;
+  btn.parentNode.querySelectorAll(".b-audit").forEach(function(b){ b.setAttribute("aria-expanded", String(open)); });
 }
 function openGate(btn){
   var t = btn.getAttribute("data-ticker");

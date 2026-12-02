@@ -149,3 +149,55 @@ def corporate_events(tickers, *, today=None, stats: dict | None = None) -> dict[
             ev["last_filing_date"] = max(ev["last_filing_date"], filed)
     return {t: {"items": sorted(ev["items"]), "last_filing_date": ev["last_filing_date"]}
             for t, ev in found.items()}
+
+
+def _audit_counts(row: dict) -> bool:
+    """Whether one ``audit_flag`` row is a badge event under ``config``'s rules."""
+    kind, flags = row.get("kind"), set(row.get("flags") or ())
+    if kind == "late_filing":
+        return str(row.get("form") or "") in config.AUDIT_LATE_FORMS
+    if kind == "officer_change":
+        return bool(flags & set(config.AUDIT_OFFICERS))
+    return kind == "restatement"
+
+
+def audit_badges(tickers, *, today=None, rows=None) -> dict[str, list[dict]]:
+    """``{ticker: [{"kind", "date", "form", "action", "flags"}]}``, newest first, for the tickers with an Audit
+    Analytics event inside its kind's window (``config.AUDIT_BADGE_DAYS``). Display only: no rule reads it.
+
+    ``rows`` (``audit_flag`` rows with a ``ticker`` key) replaces the store reads in a test."""
+    today = _today() if today is None else today
+    if not isinstance(today, date):
+        today = date.fromisoformat(str(today)[:10])
+    wanted = list(dict.fromkeys(tickers or []))
+    if not wanted:
+        return {}
+    since = today - timedelta(days=max(config.AUDIT_BADGE_DAYS.values()))
+    if rows is None:
+        from revenuechaser.rcdata import read as rc_read
+        cik_of: dict[str, str] = {}
+        for chunk in _slices(wanted):
+            for row in rc_read.fundamental_companies(chunk):
+                cik = _norm_cik(row.get("cik"))
+                if cik and row.get("ticker"):
+                    cik_of[row["ticker"]] = cik
+        tickers_of: dict[str, list[str]] = {}
+        for ticker, cik in cik_of.items():
+            tickers_of.setdefault(cik, []).append(ticker)
+        rows = []
+        for cik, names in tickers_of.items():
+            for row in rc_read.audit_flags(cik, start=since, end=today):
+                rows += [{**row, "ticker": t} for t in names]
+    out: dict[str, list[dict]] = {}
+    for row in rows:
+        day = row.get("file_date")
+        day = day if isinstance(day, date) else (date.fromisoformat(str(day)[:10]) if day else None)
+        window = config.AUDIT_BADGE_DAYS.get(str(row.get("kind")))
+        if day is None or window is None or (today - day).days > window or not _audit_counts(row):
+            continue
+        out.setdefault(row["ticker"], []).append({"kind": row["kind"], "date": day.isoformat(),
+                                                   "form": row.get("form"), "action": row.get("action"),
+                                                   "flags": sorted(set(row.get("flags") or ()) - {"c_level"})})
+    for events in out.values():
+        events.sort(key=lambda e: e["date"], reverse=True)
+    return out
