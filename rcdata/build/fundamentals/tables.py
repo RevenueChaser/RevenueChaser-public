@@ -448,8 +448,10 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     results were first public), then the lower gvkey. A Compustat quarter with no ``rdq`` takes the company's first
     8-K item 2.02 filed within ``SEC_REPORT_DAYS`` after it (``filing_item``, source ``sec/filings``; measured 1 Dec
     2026: 299 of 15,640 such quarters, 7,092 of them foreign 6-K filers with no 8-K; where UW also had the quarter,
-    the two days agree within a day on 68%). A UW quarter is a fill only when no row of those two ends within
-    ``wrds_fund.PERIOD_DAYS`` of it, because the sources write a 52/53-week year's end differently."""
+    the two days agree within a day on 68%). An Alpha Vantage quarter (``alphavantage/earnings``: its
+    ``fiscalDateEnding`` and ``reportedDate``) is a fill only when no row of those two ends within
+    ``wrds_fund.PERIOD_DAYS`` of it (#1649, the UW exit: it covers the new quarters Compustat has not dated yet), and
+    a UW quarter only when none of the three does, because the sources write a 52/53-week year's end differently."""
     _clear(con, "earnings_report_history", ciks, "true")
     con.execute(f"""
         INSERT INTO earnings_report_history
@@ -473,10 +475,22 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
               AND NOT EXISTS (SELECT 1 FROM w WHERE w.cik = c.cik
                               AND abs(date_diff('day', w.period_end, s.datadate)) <= {wrds_fund.PERIOD_DAYS})
             GROUP BY c.cik, s.datadate),
-        known AS (SELECT cik, period_end FROM w UNION ALL SELECT cik, period_end FROM e)
+        we AS (SELECT cik, period_end FROM w UNION ALL SELECT cik, period_end FROM e),
+        a AS (
+            SELECT x.cik, x.period_end, x.report_date, NULL AS gvkey, '{av_earnings.NAME}' AS source,
+                   x.source_as_of, x.fetched_at, x.run_id, NULL::INTEGER AS fiscal_year,
+                   NULL::INTEGER AS fiscal_quarter
+            FROM {av_earnings.STAGING} x
+            WHERE x.cik IN (SELECT cik FROM fundamental_company) AND x.report_date IS NOT NULL
+              AND x.period_end IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM we k WHERE k.cik = x.cik
+                              AND abs(date_diff('day', k.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS})),
+        known AS (SELECT cik, period_end FROM we UNION ALL SELECT cik, period_end FROM a)
         SELECT * FROM w
         UNION ALL
         SELECT * FROM e
+        UNION ALL
+        SELECT * FROM a
         UNION ALL
         SELECT u.cik, u.period_end, u.report_date, NULL, u.source, u.source_as_of, u.fetched_at, u.run_id,
                NULL::INTEGER, NULL::INTEGER
