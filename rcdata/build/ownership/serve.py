@@ -614,6 +614,12 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
             found.append(("spine_missing", SPINE, "the live spine.duckdb has no security table"))
             return False
         con.execute("INSERT INTO _sp_security SELECT ticker, gvkey, iid, upper(cusip) FROM spine_src.security")
+        if common.count(con, "duckdb_columns()", "database_name = 'spine_src' AND table_name = 'etf' "
+                                                  "AND column_name = 'cusip'"):
+            # #1436: an ETF's own CUSIP (spine 11, #1451) names its 13F lines as a stock's names them; it has no
+            # Compustat link, so the owner guard of ``_m_cur`` does not apply to it
+            con.execute("INSERT INTO _sp_security SELECT ticker, NULL, NULL, upper(cusip) FROM spine_src.etf "
+                        "WHERE cusip IS NOT NULL")
         if common.count(con, "duckdb_columns()", "database_name = 'spine_src' AND table_name = 'security' "
                                                   "AND column_name = 'sector'"):
             con.execute("INSERT INTO _sp_sector SELECT ticker, min(sector) FROM spine_src.security "

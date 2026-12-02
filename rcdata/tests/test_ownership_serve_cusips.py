@@ -11,6 +11,7 @@ from datetime import date
 
 import duckdb
 
+from revenuechaser.rcdata import serving
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.ownership import common, sec, sec13f, sec13f_list
 from revenuechaser.rcdata.build.spine import wrds
@@ -74,6 +75,19 @@ def test_each_cusip_is_named_with_its_source_and_none_is_dropped(store):
         (NOBODY, Q3, None, None, None, 500.0, 1),
         ("G29183103", Q3, "ETN", "spine/security", None, 160_000.0, 1)]
 
+
+
+def test_an_etfs_own_cusip_names_its_13f_lines(store):
+    """#1436: 13F holds ETFs ($10.32T of the $10.89T unmapped on 2026-09-30, measured 2 Dec 2026); the spine's
+    ``etf`` table carries their CUSIPs (#1451), so a CUSIP no stock source names is named by its ETF."""
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute("CREATE TABLE IF NOT EXISTS etf (ticker TEXT)")
+        con.execute("ALTER TABLE etf ADD COLUMN IF NOT EXISTS cusip TEXT")
+        con.execute(f"INSERT INTO etf (ticker, cusip) VALUES ('NOBE', '{NOBODY}')")
+    assert _serve()["result"] != "failed"
+    assert _served("SELECT ticker, map_source FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [
+        ("NOBE", "spine/security")]
+    assert common.spine_cusips()[NOBODY] == "NOBE"
 
 def test_an_old_companys_cusip_openfigi_gives_a_reused_ticker_is_refused_and_an_issue(store):
     """#236 in 13F: OpenFIGI names VYLR for the old company's CUSIP; Compustat gives that CUSIP to gvkey 123456,

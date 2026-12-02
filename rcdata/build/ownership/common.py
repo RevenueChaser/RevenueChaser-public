@@ -323,7 +323,8 @@ ISSUER_CUSIP = "spine:cusip"
 
 
 def spine_cusips() -> dict[str, str] | None:
-    """``{cusip: ticker}`` of the live spine's current CUSIPs held by one ticker only; None with no spine file."""
+    """``{cusip: ticker}`` of the live spine's current CUSIPs held by one ticker only, an ETF's own CUSIP among them
+    (#1436); None with no spine file."""
     try:
         con = serving.open_read(SPINE)
     except serving.ServingFileMissing:
@@ -331,6 +332,12 @@ def spine_cusips() -> dict[str, str] | None:
     try:
         rows = con.execute("SELECT cusip, min(ticker) FROM security WHERE cusip IS NOT NULL GROUP BY cusip "
                            "HAVING count(*) = 1").fetchall()
+        if count(con, "duckdb_columns()", "table_name = 'etf' AND column_name = 'cusip'"):
+            rows += con.execute("""
+                SELECT upper(cusip), min(ticker) FROM etf
+                WHERE cusip IS NOT NULL
+                  AND upper(cusip) NOT IN (SELECT upper(cusip) FROM security WHERE cusip IS NOT NULL)
+                GROUP BY 1 HAVING count(*) = 1""").fetchall()
         return {c: t for c, t in rows}
     finally:
         con.close()
