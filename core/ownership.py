@@ -195,6 +195,31 @@ def sec13f_ticker_extras(ticker: str) -> dict:
     return out
 
 
+SHORT_PRESSURE_DAYS = 183   # six months of fails to deliver and Reg SHO list days for the row's detail (#1423)
+
+
+def short_pressure(ticker: str, today: date | None = None) -> dict:
+    """One ticker's Reg SHO threshold days and fails to deliver of the last ``SHORT_PRESSURE_DAYS``, with its shares
+    outstanding (the shared reader, the count % Out divides by), for the 13F row's detail (avo 2 Dec 2026, #1423):
+    ``{list_days, every_list_day, ftd, shares}``, dates as ISO strings. Empty and a warning when a store cannot be
+    read, never a failed board."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read as rcread
+    today = today or date.today()
+    start = today - timedelta(days=SHORT_PRESSURE_DAYS)
+    out: dict = {"list_days": [], "every_list_day": [], "ftd": [], "shares": None}
+    try:
+        days, every = rcread.threshold_days(ticker, start)
+        out["list_days"] = [d.isoformat() for d in days]
+        out["every_list_day"] = [d.isoformat() for d in every]
+        out["ftd"] = [_iso_row(r) for r in rcread.fails_to_deliver([ticker], start=start, end=today)]
+        out["shares"] = (shares_outstanding([ticker], today).get(ticker.upper()) or {}).get("shares")
+    except Exception as exc:                      # noqa: BLE001 - an empty section, never a failed board
+        logger.warning("short pressure of %s unreadable: %s", ticker, exc)
+    return out
+
+
 def sec13f_reported_by(query: str = "") -> list[dict]:
     """``sec13f_reported_by`` rows of the newest quarter whose filer or manager name holds ``query`` (#1449), dates
     as ISO strings; ``[]`` and a warning when the store cannot be read."""

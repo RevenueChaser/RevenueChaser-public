@@ -1342,6 +1342,19 @@ def threshold_list(on=None) -> list[dict]:
     return _rows("regsho_threshold", f"SELECT * FROM regsho_threshold WHERE {sql} ORDER BY market, symbol", params)
 
 
+def threshold_days(ticker: str, start=None) -> tuple[list, list]:
+    """``(the list days ticker was on, every list day stored)``, both since ``start`` and ascending: the Reg SHO
+    threshold history of one ticker, every market, for the 13F row's short-pressure section (#1423)."""
+    t, since = str(ticker or "").strip().upper(), _day(start) or date(1900, 1, 1)
+    days = [r["list_date"] for r in _rows(
+        "regsho_threshold", "SELECT DISTINCT list_date FROM regsho_threshold WHERE ticker = ? AND list_date >= ? "
+                            "ORDER BY list_date", [t, since])]
+    every = [r["list_date"] for r in _rows(
+        "regsho_threshold", "SELECT DISTINCT list_date FROM regsho_threshold WHERE list_date >= ? ORDER BY list_date",
+        [since])]
+    return days, every
+
+
 def fails_to_deliver(tickers: Iterable[str], start=None, end=None) -> list[dict]:
     """The SEC's fails-to-deliver of ``tickers`` (``start <= settlement_date <= end``), by ticker and date."""
     wanted = _tickers(tickers)
