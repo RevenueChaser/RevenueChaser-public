@@ -405,6 +405,27 @@ def served_ticker(line: dict) -> str | None:
     return line["ticker"] if "ticker" in line else norm_ticker(line["ticker_raw"])
 
 
+#: Why a line has no served ticker (#1365 T6), from the key the file wrote: a ``.PFD`` preferred, a listing outside
+#: the US (``7203.JP``, ``6954 JT``, ``KOG NO``: a two-letter market after a dot or a space), no key at all, or
+#: anything else (cash, a money-market fund, a CVR: identifiers that are no ticker).
+UNMAPPED_REASON = ("CASE WHEN nullif(trim(ticker_raw), '') IS NULL THEN 'no key' "
+                   "WHEN regexp_matches(upper(ticker_raw), '\\.PFD$') THEN 'preferred' "
+                   "WHEN regexp_matches(upper(trim(ticker_raw)), '[ .][A-Z]{2}$') THEN 'foreign' ELSE 'other' END")
+
+
+def unmapped_note(con: duckdb.DuckDBPyConnection, src: str) -> str:
+    """The build note of the lines not served (#1365 T6): on each fund's newest day, how many lines have no ticker
+    of their own, by :data:`UNMAPPED_REASON`, and ``unmapped_pct``, their share of those days' weight."""
+    day = (f"SELECT * FROM {src} s WHERE as_of = (SELECT max(as_of) FROM {src} x WHERE x.etf = s.etf)")
+    total, lost = con.execute(f"SELECT coalesce(sum(abs(weight)), 0)::DOUBLE, coalesce(sum(abs(weight)) FILTER "
+                              f"(WHERE ticker IS NULL), 0)::DOUBLE FROM ({day})").fetchone()
+    by = con.execute(f"SELECT {UNMAPPED_REASON} AS why, count(*) FROM ({day}) WHERE ticker IS NULL "
+                     "GROUP BY 1 ORDER BY 2 DESC, 1").fetchall()
+    pct = round(100.0 * lost / total, 2) if total else 0.0
+    return (f"unmapped_pct {pct} (lines with no served ticker on each fund's newest day: "
+            + (", ".join(f"{why} {n}" for why, n in by) or "none") + ")")
+
+
 @dataclass(frozen=True)
 class EtfFile:
     etf: str
@@ -850,6 +871,7 @@ class EtfHoldings:
             # (OMNIAB 12.5 EARNOUT). Keeping them would put identifiers in the table that are no CUSIP.
             con.execute(f"INSERT INTO {TABLE} SELECT {cols} FROM {src} WHERE ticker IS NOT NULL "
                         "ORDER BY as_of, etf, weight DESC NULLS LAST, ticker")
+            ctx.notes.append(unmapped_note(con, src))
         return {TABLE: stage.count(con, TABLE)}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

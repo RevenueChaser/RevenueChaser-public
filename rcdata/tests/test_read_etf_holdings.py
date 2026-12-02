@@ -77,3 +77,36 @@ def test_each_fund_is_judged_on_its_own_line_count():
     rows = read.etf_holdings(["VTI", "KBE"])
     assert {r["etf"] for r in rows if r["truncated"]} == {"VTI"}
     assert {r["etf"] for r in rows if not r["truncated"]} == {"KBE"}
+
+
+# ── the source order (#1365 T4): issuer file -> TickerInside daily -> TickerInside N-PORT -> UW ─────────────────
+
+def _day(fund):
+    rows = read.etf_holdings([fund])
+    return {(str(r["as_of"]), r["provider"], r["source_layer"]) for r in rows}
+
+
+def test_an_issuer_file_wins_over_a_newer_tickerinside_nport_day_within_the_week():
+    fx.write_etf_holdings({"SMH": ["NVDA"]}, as_of="2026-11-05", provider="ssga")
+    fx.write_etf_holdings({"SMH": ["TSM"]}, as_of="2026-11-07", provider="tickerinside", source_layer="sec_nport")
+    assert _day("SMH") == {("2026-11-05", "ssga", None)}
+    assert read.etf_holding_tickers(["SMH"]) == {"SMH": {"NVDA"}}
+
+
+def test_tickerinside_daily_wins_over_its_nport_layer_and_over_uw():
+    fx.write_etf_holdings({"PAVE": ["CAT"]}, as_of="2026-11-04", provider="tickerinside", source_layer="issuer")
+    fx.write_etf_holdings({"PAVE": ["DE"]}, as_of="2026-11-06", provider="tickerinside", source_layer="sec_nport")
+    fx.write_etf_holdings({"PAVE": ["ETN"]}, as_of="2026-11-07", provider="uw")
+    assert _day("PAVE") == {("2026-11-04", "tickerinside", "issuer")}
+
+
+def test_a_better_source_older_than_the_week_gives_way_to_the_newest_day():
+    fx.write_etf_holdings({"XBI": ["VRTX"]}, as_of="2026-11-01", provider="ssga")
+    fx.write_etf_holdings({"XBI": ["REGN"]}, as_of="2026-11-20", provider="tickerinside", source_layer="sec_nport")
+    assert _day("XBI") == {("2026-11-20", "tickerinside", "sec_nport")}
+
+
+def test_two_days_of_one_source_read_the_newest():
+    fx.write_etf_holdings({"ITB": ["DHI"]}, as_of="2026-11-05", provider="ishares")
+    fx.write_etf_holdings({"ITB": ["LEN"]}, as_of="2026-11-06", provider="ishares")
+    assert _day("ITB") == {("2026-11-06", "ishares", None)}
