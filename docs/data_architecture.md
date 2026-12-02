@@ -2322,6 +2322,10 @@ CLI or Settings):
   breaks its filter or is refused fails that name only. About 420 to
   435 UW calls a session (10 for the sweep, one or two a ticker). The rule is the module doc of
   `rcdata/build/options/uw_far_contracts.py`.
+- `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
+  `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
+  (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and
+  session, resumable on the raw file, at most 1,000 a minute.
 - `ibkr/iv_history`: one year of IBKR's daily 30-day option implied volatility per name of the IV set (SPX, the
   option watch list and the names reporting in the next 28 days on `earnings_event`; #1640), kept growing: a new name
   gets its year, a known name whose raw file is older than the latest complete session gets a `1 M` catch-up whose

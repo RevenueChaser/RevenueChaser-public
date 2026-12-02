@@ -1141,6 +1141,37 @@ def short_pressure_view(data: dict) -> dict:
             "halves": halves}
 
 
+def owners_view(rows: list[dict], top: int = 10) -> dict:
+    """A ticker's holders of 5 % or more from Schedule 13D and 13G (avo 2 Dec 2026, #1423), for the row's detail:
+    each filer's newest filing, its largest reporting person (a group files one line per member, the largest is
+    the group's own total), largest percent first, at most ``top``. A filer whose newest filing is under 5 % has
+    left and is not listed. ``kind`` is ``D`` (may seek to influence) or ``G`` (passive); ``switched`` marks a
+    filer whose earlier filing was a 13G and whose newest is a 13D, which is the signal the panel is for."""
+    by_acc: dict[str, dict] = {}
+    for r in rows:
+        if r.get("percent") is None and r.get("amount") is None:
+            continue
+        best = by_acc.get(r.get("accession"))
+        if best is None or (r.get("percent") or 0) > (best.get("percent") or 0):
+            by_acc[r.get("accession")] = r
+    filings: dict[str, list[dict]] = {}
+    for r in by_acc.values():
+        filings.setdefault(r.get("filer_cik") or r.get("filer_name"), []).append(r)
+    out = []
+    for runs in filings.values():
+        runs.sort(key=lambda r: (r.get("filed") or "", r.get("accession") or ""))
+        last = runs[-1]
+        if (last.get("percent") or 0) < 5:
+            continue
+        kind = "D" if "13D" in (last.get("form") or "").upper() else "G"
+        was_g = any("13D" not in (r.get("form") or "").upper() for r in runs[:-1])
+        out.append({"filer_name": last.get("filer_name") or last.get("person_name"), "percent": last.get("percent"),
+                    "amount": last.get("amount"), "filed": last.get("filed"), "kind": kind,
+                    "switched": kind == "D" and was_g})
+    out.sort(key=lambda e: -(e["percent"] or 0))
+    return {"rows": out[:top], "total": len(out)}
+
+
 def reported_by_view(rows: list[dict], top: int = 25) -> dict:
     """The Investors view's "reported by another manager" card (#1449): one entry per filer, ``partial`` for a
     combination report, ``managers`` the cover page's list in its order; combination reports first, then the
@@ -1240,6 +1271,7 @@ _SNAP_COLS = [
     ("accel", "Accel"),
     ("price_delta", "Price Δ"),
     ("short", "Short%"),
+    ("insider_buys", "Insider buys 90d"),
 ]
 
 
@@ -1329,6 +1361,7 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
             "pct_estimate": enr.get("shares_source") == "estimate",
             "price_delta": price_delta, "price": price,
             "short_pct": enr.get("short_pct"), "short_pct_as_of": enr.get("short_pct_as_of"),
+            "insider_buys": enr.get("insider_buys"),
             "shares_filed": filed, "split_factor": {q: factors[q] for q in quarters if q in factors},
             "shares_outstanding": so,
         })
@@ -1367,6 +1400,20 @@ def _short_cell(e: dict):
     note = (f"FINRA short interest, settlement {e.get('short_pct_as_of')}; of shares outstanding"
             + (" (estimate: market cap ÷ price)" if est else ""))
     return _cell(("≈" if est else "") + _f(pct, 1, "%", False), pct, "zero", note)
+
+
+def _insider_cell(e: dict):
+    """The insider-buys cell: the $ of open-market buys by officers, directors and 10 % owners in the last 90 days
+    and how many insiders bought, ``✱`` when two or more bought within 30 days of each other (a cluster)."""
+    b = e.get("insider_buys")
+    if not b:
+        return _cell("—", None, "zero", "no open-market insider buy (Form 4 code P) in the last 90 days")
+    text = f"{_fmt_money(b['usd'])} · {b['buyers']}" + (" ✱" if b.get("cluster") else "")
+    note = (f"{b['buys']} open-market buy(s) by {b['buyers']} insider(s) in the last 90 days, newest {b['newest']}"
+            + ("; cluster: two or more insiders within 30 days" if b.get("cluster") else "")
+            + (f"; {b['dropped']} line(s) left out: price far from the stock's close (a filing typo)"
+               if b.get("dropped") else ""))
+    return _cell(text, b["usd"], "pos", note)
 
 
 def _pct_cell(e: dict, of: str | None):
@@ -1459,6 +1506,7 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
         cells.append(_cell(_f(e["accel"], 1, "pp"), e["accel"], _sign_class(e["accel"])))
         cells.append(_cell(_f(e["price_delta"]), e["price_delta"], _sign_class(e["price_delta"])))
         cells.append(_short_cell(e))
+        cells.append(_insider_cell(e))
         breaks = [[_qlabel(b["period"]), _break_lines(b)] for b in e.get("breaks") or []]
         rows.append([e["ticker"], e["name"], _sector(e, by_field), cells, breaks, bool(e.get("break_mark"))])
     return {"cols": cols, "rows": rows, "fields": by_field}
@@ -1971,13 +2019,27 @@ EXTRAS_JS = r"""<script>
     sec.appendChild(node('p', 'dx-note', 'Reg SHO threshold list: a security with persistent fails to deliver (5 settlement days in a row, 10,000+ shares and 0.5% of shares). Fails to deliver: the SEC publishes them twice a month, about two weeks late, so they support the list flag rather than stand alone. A spike is a half-month peak of 0.5% of the shares or more, the list’s own level; quarter-end and index days can cause one across large caps.'));
     host.appendChild(sec);
   }
+  function owners(host, o){
+    var sec = node('section'); sec.appendChild(node('h3', '', '5% owners (13D / 13G)'));
+    sec.appendChild(node('p', 'dx-cap', o.total + (o.total === 1 ? ' holder' : ' holders') + ' of 5% or more by their newest filing in three years' + (o.total > o.rows.length ? ', largest ' + o.rows.length + ' shown.' : '.')));
+    sec.appendChild(row('prn head', [node('span', '', 'Holder'), node('span', '', 'Filed'), node('span', 'n', 'Share')]));
+    o.rows.forEach(function(r){
+      var name = cell(r.filer_name || '');
+      if(r.switched){ name.appendChild(node('span', 'dx-tag', '13G → 13D')); }
+      sec.appendChild(row('prn', [name, cell(r.filed || '', r.kind === 'D' ? '13D: may seek influence' : '13G: passive'),
+                                  cell((r.percent === null || r.percent === undefined) ? '—' : r.percent.toFixed(1) + '%', r.amount ? Math.round(r.amount).toLocaleString('en-US') + ' shares' : null, 'n')]));
+    });
+    sec.appendChild(node('p', 'dx-note', 'A holder files within 10 days of crossing 5% (13D) or by the deadline of its type (13G), so this is earlier than 13F. A group files one line per member; the largest line, the group total, is shown. 13G → 13D: a passive holder now says it may seek to influence the company.'));
+    host.appendChild(sec);
+  }
   window.rcDetailExtras = function(td, ticker){
     fetch('/api/sec_13f/' + encodeURIComponent(ticker) + '/extras').then(function(r){ return r.json(); }).then(function(d){
       if(!d || !d.ok || !td.isConnected){ return; }
-      var has = d.options.filers > 0, hasP = d.prn.rows.length > 0;
+      var has = d.options.filers > 0, hasP = d.prn.rows.length > 0, hasO = !!(d.owners && d.owners.rows.length);
       var hasS = !!(d.pressure && (d.pressure.regsho.seen || d.pressure.halves.length));
-      if(!has && !hasP && !hasS){ return; }
+      if(!has && !hasP && !hasO && !hasS){ return; }
       var box = node('div', 'dx');
+      if(hasO){ owners(box, d.owners); }
       if(hasS){ pressure(box, d.pressure); }
       if(has){ options(box, d.options); }
       if(hasP){ prn(box, d.prn); }
@@ -2159,6 +2221,8 @@ total, and its Herfindahl index), not of all shares outstanding.
 (in shares where there is no count). <b>Streak</b> = consecutive quarters with a positive Δ%.
 <b>Accel</b> = Δ%(latest) − Δ%(prior). <b>Short%</b> = FINRA short interest (twice a month, newest settlement)
 ÷ the same shares outstanding as % Out; the cell names its settlement day.
+<b>Insider buys 90d</b> = open-market purchases (Form 4 code P) by officers, directors and 10% owners in the last
+90 days, in $, and how many insiders bought; <b>✱</b> = two or more of them within 30 days (a cluster).
 {arriving_legend}
 <b>Price Δ</b> = close change from the first to the last quarter end shown, on the same share basis.
 <b>Flows</b> (Δ%, Net flow, New/Exit) count only the filers that reported in both quarters; a filer that started or

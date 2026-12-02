@@ -113,6 +113,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "fundamentals/tables": "no fetch",
         "funds/index_holdings": "the index funds' own holdings files",
         "ibkr/iv_history": "the options universe, from the option list",
+        "uw/iv_history": "the IV set, then a names file in option-volume order: a back-fill, not a scope",
         "ibkr/shortable": "IBKR's one shortable-shares file",
         "market_series": "series, not names",
         "uw/economic_calendar": "a calendar, no names",

@@ -837,6 +837,11 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
         ev = found.get(c["ticker"])
         if ev:
             c["corporate_event"] = ev
+    # Audit Analytics badges (avo, 2 Dec 2026): display only, like the corporate-event flag.
+    audit = events.audit_badges([c["ticker"] for c in candidates])
+    for c in candidates:
+        if audit.get(c["ticker"]):
+            c["audit"] = audit[c["ticker"]]
 
     regime = run_stats.get("regime")
     return {
