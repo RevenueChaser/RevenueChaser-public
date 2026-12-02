@@ -1105,6 +1105,37 @@ def prn_view(rows: list[dict], top: int = 12) -> dict:
                      for r in order[:top]]}
 
 
+def owners_view(rows: list[dict], top: int = 10) -> dict:
+    """A ticker's holders of 5 % or more from Schedule 13D and 13G (avo 2 Dec 2026, #1423), for the row's detail:
+    each filer's newest filing, its largest reporting person (a group files one line per member, the largest is
+    the group's own total), largest percent first, at most ``top``. A filer whose newest filing is under 5 % has
+    left and is not listed. ``kind`` is ``D`` (may seek to influence) or ``G`` (passive); ``switched`` marks a
+    filer whose earlier filing was a 13G and whose newest is a 13D, which is the signal the panel is for."""
+    by_acc: dict[str, dict] = {}
+    for r in rows:
+        if r.get("percent") is None and r.get("amount") is None:
+            continue
+        best = by_acc.get(r.get("accession"))
+        if best is None or (r.get("percent") or 0) > (best.get("percent") or 0):
+            by_acc[r.get("accession")] = r
+    filings: dict[str, list[dict]] = {}
+    for r in by_acc.values():
+        filings.setdefault(r.get("filer_cik") or r.get("filer_name"), []).append(r)
+    out = []
+    for runs in filings.values():
+        runs.sort(key=lambda r: (r.get("filed") or "", r.get("accession") or ""))
+        last = runs[-1]
+        if (last.get("percent") or 0) < 5:
+            continue
+        kind = "D" if "13D" in (last.get("form") or "").upper() else "G"
+        was_g = any("13D" not in (r.get("form") or "").upper() for r in runs[:-1])
+        out.append({"filer_name": last.get("filer_name") or last.get("person_name"), "percent": last.get("percent"),
+                    "amount": last.get("amount"), "filed": last.get("filed"), "kind": kind,
+                    "switched": kind == "D" and was_g})
+    out.sort(key=lambda e: -(e["percent"] or 0))
+    return {"rows": out[:top], "total": len(out)}
+
+
 def reported_by_view(rows: list[dict], top: int = 25) -> dict:
     """The Investors view's "reported by another manager" card (#1449): one entry per filer, ``partial`` for a
     combination report, ``managers`` the cover page's list in its order; combination reports first, then the
@@ -1936,12 +1967,26 @@ EXTRAS_JS = r"""<script>
     sec.appendChild(node('p', 'dx-note', 'Principal (PRN), not shares. Convert holders often short the stock to hedge, so part of the short interest (Short% above) is not a bet on a fall. Shown beside it, never subtracted from it. The issuer is matched by the first six CUSIP characters; when share classes or preferreds share them, the notes go to the class managers hold most.'));
     host.appendChild(sec);
   }
+  function owners(host, o){
+    var sec = node('section'); sec.appendChild(node('h3', '', '5% owners (13D / 13G)'));
+    sec.appendChild(node('p', 'dx-cap', o.total + (o.total === 1 ? ' holder' : ' holders') + ' of 5% or more by their newest filing in three years' + (o.total > o.rows.length ? ', largest ' + o.rows.length + ' shown.' : '.')));
+    sec.appendChild(row('prn head', [node('span', '', 'Holder'), node('span', '', 'Filed'), node('span', 'n', 'Share')]));
+    o.rows.forEach(function(r){
+      var name = cell(r.filer_name || '');
+      if(r.switched){ name.appendChild(node('span', 'dx-tag', '13G → 13D')); }
+      sec.appendChild(row('prn', [name, cell(r.filed || '', r.kind === 'D' ? '13D: may seek influence' : '13G: passive'),
+                                  cell((r.percent === null || r.percent === undefined) ? '—' : r.percent.toFixed(1) + '%', r.amount ? Math.round(r.amount).toLocaleString('en-US') + ' shares' : null, 'n')]));
+    });
+    sec.appendChild(node('p', 'dx-note', 'A holder files within 10 days of crossing 5% (13D) or by the deadline of its type (13G), so this is earlier than 13F. A group files one line per member; the largest line, the group total, is shown. 13G → 13D: a passive holder now says it may seek to influence the company.'));
+    host.appendChild(sec);
+  }
   window.rcDetailExtras = function(td, ticker){
     fetch('/api/sec_13f/' + encodeURIComponent(ticker) + '/extras').then(function(r){ return r.json(); }).then(function(d){
       if(!d || !d.ok || !td.isConnected){ return; }
-      var has = d.options.filers > 0, hasP = d.prn.rows.length > 0;
-      if(!has && !hasP){ return; }
+      var has = d.options.filers > 0, hasP = d.prn.rows.length > 0, hasO = !!(d.owners && d.owners.rows.length);
+      if(!has && !hasP && !hasO){ return; }
       var box = node('div', 'dx');
+      if(hasO){ owners(box, d.owners); }
       if(has){ options(box, d.options); }
       if(hasP){ prn(box, d.prn); }
       td.appendChild(box);
