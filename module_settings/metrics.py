@@ -47,7 +47,7 @@ _FEED_NAME = re.compile(r"[A-Za-z0-9_.-]{1,16}")
 _NEED_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 #: The parts ``collect`` reads one by one; each starts its error counter at 0 so a first failure is an increase.
 PARTS = ("queue", "providers", "needs", "datasets", "builder", "timer", "backups", "switches", "ibkr", "news",
-         "news_lanes", "spine")
+         "news_lanes", "spine", "revisions")
 TIMER_EVERY_S = 60.0
 
 HELP = {
@@ -73,6 +73,10 @@ HELP = {
                             "A with a CUSIP); absent when it reported none."),
     "rc_spine_tier_a_unknown_type": ("gauge", "Tier A rows of security type unknown in the live spine (absent: no "
                                      "spine file yet)."),
+    "rc_price_revisions_30d": ("gauge", "Bars of the live prices file a later run replaced in the last 30 days, per "
+                               "source (price_revision); absent: no prices file yet."),
+    "rc_price_revisions_close_moved_30d": ("gauge", "Of those, the bars whose close moved more than 1 % against the "
+                                           "served bar of the same id and day: a restated price (#1423)."),
     "rc_builder_last_run_timestamp_seconds": ("gauge", "When the builder last started a run, epoch seconds."),
     "rc_builder_timer_on": ("gauge", "1 when the hourly builder timer is on, 0 when off (absent: not known)."),
     "rc_backup_newest_timestamp_seconds": ("gauge", "The newest backup of a kind, epoch seconds."),
@@ -172,6 +176,41 @@ class _SpineCount:
 
 SPINE_COUNT = _SpineCount()
 
+#: A revision whose close moved more than this share against the served bar is a restated price, the one number the
+#: Data/Health board shows red (avo 2 Dec 2026, #1423: "kaynak başına tek satır").
+REVISION_CLOSE_MOVE = 0.01
+REVISION_DAYS = 30
+
+
+class _PriceRevisions:
+    """``{source: (revised, close_moved)}`` of the live prices file's ``price_revision`` rows revised in the last
+    ``REVISION_DAYS`` days, read once per prices file and day: the rows change only when a build is swapped in, and the
+    window moves once a day, so a scrape a minute does not open the file a minute."""
+
+    def __init__(self):
+        self._key, self._value = None, None
+
+    def get(self, now: datetime) -> dict[str, tuple[int, int]] | None:
+        from revenuechaser.rcdata import serving
+        mark = serving._file_mark(serving.live_path("prices"))
+        if mark is None:
+            return None                                     # no prices file yet: no line, and no error
+        key = (mark, now.date())
+        if key != self._key:
+            since = now.timestamp() - REVISION_DAYS * 86400
+            try:
+                got = serving.read_live("prices", lambda con: con.execute(
+                    "SELECT r.source, count(*), count(*) FILTER (WHERE abs(b.close - r.close) > ? * abs(r.close)) "
+                    "FROM price_revision r LEFT JOIN price_bar_daily b USING (security_id, session_date) "
+                    "WHERE r.revised_at >= ? GROUP BY 1 ORDER BY 1", [REVISION_CLOSE_MOVE, since]).fetchall())
+            except serving.ServingFileMissing:
+                return None
+            self._key, self._value = key, {str(s): (int(n), int(m)) for s, n, m in got}
+        return self._value
+
+
+PRICE_REVISIONS = _PriceRevisions()
+
 
 def _who(words: str) -> str:
     if words.startswith("systemd"):
@@ -228,7 +267,8 @@ def collect(now: datetime | None = None, *, datasets: dict | None = None, timer:
             ibkr: Callable[[], dict | None] | None = None, cgroup=None, alive=None,
             news: Callable[[], dict | None] | None = None,
             lanes: Callable[[], dict | None] | None = None,
-            spine: Callable[[], int | None] | None = None) -> dict[str, list]:
+            spine: Callable[[], int | None] | None = None,
+            revisions: Callable[[], dict | None] | None = None) -> dict[str, list]:
     """``{family: [(labels, value), ...]}``. Each part is read on its own; a part that fails is left empty and
     counted, and a dataset that fails is left out of the dataset families and counted under ``datasets``.
     ``timer`` is the builder timer's reading (default: ``TIMER.get()``)."""
@@ -398,9 +438,15 @@ def collect(now: datetime | None = None, *, datasets: dict | None = None, timer:
         if got is not None:
             out["rc_spine_tier_a_unknown_type"].append(({}, int(got)))
 
+    def price_revisions() -> None:
+        got = revisions() if revisions is not None else PRICE_REVISIONS.get(now)
+        for source, (revised, moved) in sorted((got or {}).items()):
+            out["rc_price_revisions_30d"].append(({"source": source}, int(revised)))
+            out["rc_price_revisions_close_moved_30d"].append(({"source": source}, int(moved)))
+
     parts = {"queue": queue, "providers": providers, "needs": needs, "datasets": dataset_states, "builder": builder,
              "timer": timer_part, "backups": backups, "switches": switches, "ibkr": gateway, "news": news_feeds,
-             "news_lanes": news_lanes, "spine": spine_count}
+             "news_lanes": news_lanes, "spine": spine_count, "revisions": price_revisions}
     for name in PARTS:
         part(name, parts[name])
     for key, value in (("run_alert_share", control.RUN_ALERT), ("cap_alert_share", control.CAP_ALERT),
