@@ -394,14 +394,16 @@ def bridge_sector(ticker: str, gics: dict | None, sic, manual: dict[str, dict], 
 # ── The link ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def link(ticker: str, cik: str, gvkeys_of_cik: dict[str, list[str]], securities: dict[str, list[dict]],
-         tickers_of_cik: dict[str, int], sec_tickers: frozenset[str] = frozenset(),
+         tickers_of_cik: dict[str, int], sec_names: dict[str, str] | None = None, name: str = "",
          ) -> tuple[dict | None, str | None, str | None]:
     """``(security row, link_source, issue)`` for one SEC ticker; issue is ``cik_many_gvkeys`` or None.
 
-    ``only_security`` never takes a security whose own ticker is **another** ticker of the SEC file (``sec_tickers``):
-    that security is the other ticker's listing. WISeQey's OTC line WSKEF (CIK 1738699) took Compustat's
-    ``321467:01``, whose ``tic`` is WQEY, the Nasdaq listing the SEC files under a new CIK, so both rows carried one
-    composite FIGI (#1334, measured 3 Dec 2026)."""
+    ``only_security`` never takes a security whose own ticker is **another** SEC ticker of the same issuer
+    (``sec_names``, ticker -> SEC name, a word in common with ``name``): that security is the other row's listing.
+    WISeQey's OTC line WSKEF (CIK 1738699) took Compustat's ``321467:01``, whose ``tic`` is WQEY, the Nasdaq
+    listing the SEC files under a new CIK, so both rows carried one composite FIGI (#1334, measured 3 Dec 2026).
+    A stale Compustat ``tic`` that the SEC has since given to **another** company still links (Eaton's ETN, now
+    ETNX, while a new ETN is another CIK)."""
     gvkeys = gvkeys_of_cik.get(cik) or []
     candidates = [s for g in gvkeys for s in securities.get(g, [])]
     matched = [s for s in candidates if compustat_ticker(s.get("tic")) == ticker]
@@ -411,7 +413,8 @@ def link(ticker: str, cik: str, gvkeys_of_cik: dict[str, list[str]], securities:
     active = [s for s in candidates if s.get("secstat") == "A" and s.get("exchg") in US_EXCHG and s.get("cusip")]
     if len(active) == 1 and tickers_of_cik.get(cik, 0) == 1:
         own = compustat_ticker(active[0].get("tic"))
-        if own is None or own == ticker or own not in sec_tickers:
+        other = (sec_names or {}).get(own) if own != ticker else None
+        if other is None or not names_share_word(other, name):
             return active[0], "only_security", None
     return None, None, ("cik_many_gvkeys" if len(gvkeys) > 1 else None)
 
@@ -680,10 +683,10 @@ class SpineSecurity:
         sec_sic = sec_sic_by_cik(con)
         sec_country = sec_country_by_cik(con)
         rows, linked = [], {}
-        sec_tickers = frozenset(r["ticker"] for r in sec)
+        sec_names = {r["ticker"]: r.get("name") for r in sec}
         for r in sec:
             sec_row, how, problem = link(r["ticker"], r["cik"], gvkeys_of_cik, securities, tickers_of_cik,
-                                         sec_tickers)
+                                         sec_names, r.get("name") or "")
             if problem:
                 found.append((problem, r["cik"], f"CIK {r['cik']}: {len(gvkeys_of_cik[r['cik']])} companies"))
             if sec_row is None and armed:
