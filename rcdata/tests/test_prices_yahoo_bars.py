@@ -275,3 +275,22 @@ def test_an_answer_lacking_more_than_five_of_the_files_sessions_keeps_the_file_a
     monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [{**_yahoo(4.0)[0], "date": d} for d in sep[3:]] + _yahoo(4.0))
     base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
     assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchone()[0] == 12
+
+
+def test_a_name_whose_file_of_the_day_holds_only_an_error_is_asked_again(fake, monkeypatch):
+    """#1514 9d: an error file used to count as the name done for the day, so a passing Yahoo hiccup cost a day."""
+    _build()
+    calls = []
+
+    def lookup(t):
+        calls.append(t)
+        if len(calls) == 1:
+            raise RuntimeError("HTTP 500 for FLG")
+        return _yahoo(5.0)
+    monkeypatch.setattr(yahoo_bars, "_lookup", lookup)
+    base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    raw = yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz"
+    assert base.read_raw_json(raw).get("error")
+    base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert calls == ["FLG", "FLG"]
+    assert not base.read_raw_json(raw).get("error") and len(base.read_raw_json(raw)["rows"]) == 5
