@@ -72,7 +72,7 @@ SERVING_SCHEMA_VERSION = {"market": 6, "spine": 12, "ownership": 7}
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1
 # PR 12 (G5): ``fundamentals.duckdb``, the facts, filings, earnings, estimates and checks (``build/fundamentals/``).
-SERVING_SCHEMA_VERSION["fundamentals"] = 7
+SERVING_SCHEMA_VERSION["fundamentals"] = 8
 # fundamentals 2: ``earnings_reported``, the EPS a company reported as UW serves it, in a table of its own
 #                 (``build/fundamentals/uw_earnings.py``, avo's decision of 5 Nov 2026). Bumped before the kind's
 #                 first build, so no live file had to be checkpointed for it.
@@ -95,6 +95,9 @@ SERVING_SCHEMA_VERSION["fundamentals"] = 7
 #                 The label is the one Alpha Vantage asks a transcript by (measured 21 Nov 2026: its ``quarter``
 #                 is the company's fiscal quarter), and no date arithmetic produces it for an off-calendar fiscal
 #                 year. One bump for both, one whole fundamentals build. Every other table is built as before.
+# fundamentals 8: ``analyst_rating``, one row per analyst rating event as Unusual Whales serves it, delisted names
+#                 included (``uw/screener_analysts``; avo 3 Dec 2026 "A yi yapalim"). UW's ticker string only, no
+#                 security join (#1444). Every other table is built as before.
 # PR 18 (G8): ``options.duckdb``, the option chains, exposures, prints and IV (``build/options/``).
 SERVING_SCHEMA_VERSION["options"] = 2
 # options 2: the calendar item's fields on ``option_screener_daily`` (and the screener's ``realized_volatility``,

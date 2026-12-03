@@ -32,10 +32,10 @@ the survivorship-free archive, and avo's plan answers until **6 December 2026**.
 its own slice (#1444). Joining inside the fetch is how a delisted name is lost twice: its ticker belongs to a live
 company today.
 
-**No served table, no reader.** The rows land in raw and Parquet and stage into ``stg_uw_analyst_rating``; nothing
-reads them yet (measured: no board reads ratings or price targets, #1588 "Cross-board impact"). So the dataset
-serves no table, needs no entry in the need catalog -- a need is a board's ask answered by a reader, and there is
-neither -- and the fundamentals serving schema version does not move: a staging table is a TEMP table.
+**Served as ``analyst_rating`` since fundamentals 8** (avo, 3 Dec 2026, "A yi yapalim": keep the archive, delisted
+names included, in the store before UW ends). The rows land in raw and Parquet, stage into
+``stg_uw_analyst_rating`` and ``fundamentals/tables`` serves them whole. No board reads them yet, so the need
+catalog has no entry for them -- a need is a board's ask answered by a reader.
 
 Raw: ``raw/uw/screener_analysts/<as-of>/feed/page-NNNN.json.gz`` and ``.../ticker/<TICKER>.json.gz`` (both the
 resume marker: a page or a ticker already written is not asked again). Parquet:
@@ -210,7 +210,7 @@ class UWScreenerAnalysts:
     kind = KIND
     providers = (PROVIDER,)
     tables: tuple[str, ...] = ()
-    feeds: tuple[str, ...] = ()                 # nothing is served from it yet (#1588): raw, Parquet and staging
+    feeds: tuple[str, ...] = ("analyst_rating",)   # served since fundamentals 8 (avo, 3 Dec 2026)
     cadence = "quarterly"
     backfill_needs_from = False
     starts_by_hand = True
