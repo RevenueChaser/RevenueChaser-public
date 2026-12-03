@@ -82,3 +82,13 @@ def test_a_failed_name_stops_there_and_the_next_run_goes_on(uw_calls, monkeypatc
     uw_calls.clear()
     _run()
     assert sorted(d for ep, d in uw_calls) == ["2026-10-26", "2026-10-27", "2026-10-28"], "only what is missing"
+
+
+def test_several_workers_ask_every_session_once(uw_calls, monkeypatch):
+    monkeypatch.setenv(uwiv.WORKERS_ENV, "4")
+    monkeypatch.setattr(names, "iv_names", lambda today: ["SPX", "AAPL", "MSFT", "NVDA", "AMD", "TSLA"])
+    row = _run()
+    assert sorted(uw_calls) == sorted({(f"/stock/{t}/interpolated-iv", d) for t in ("SPX", "AAPL", "MSFT", "NVDA",
+                                       "AMD", "TSLA") for d in ("2026-10-26", "2026-10-27", "2026-10-28",
+                                                                "2026-10-29", "2026-10-30")}), "each pair once"
+    assert row["coverage"] == 1.0
