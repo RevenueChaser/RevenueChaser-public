@@ -221,8 +221,8 @@ ISSUE_KINDS = {
     "adjustment_differs": ("a served bar's total-return day return is more than 1 bp from Alpaca's adjusted one, or "
                            "more than the rounding of its cent-rounded closes where that is larger (the tester, "
                            "key: security:session)"),
-    "alpaca_close_differs": ("a history bar's close (Compustat's, or CRSP's) is more than 1 bp and half a cent from "
-                             "Alpaca's close of the session (the tester, key: security:session:source)"),
+    "alpaca_close_differs": ("a history bar's close (Compustat's, CRSP's or Yahoo's) is more than 1 bp and half a "
+                             "cent from Alpaca's close of the session (the tester, key: security:session:source)"),
     "dividend_not_applied": "a cash dividend the factors could not use (key: the action id)",
     "action_not_applied": "a spin-off, unit split or rights distribution the factors do not apply (key: the action id)",
     "cover_class_unmapped": "a cover class whose trading symbol is no spine ticker of its CIK (key: CIK:symbol)",
@@ -1697,9 +1697,15 @@ def split_ratio_unexplained(con: duckdb.DuckDBPyConnection, live: bool = False) 
                 ORDER BY 1, 2""").fetchall()]
 
 
+#: The word a difference's detail names its source by: ``source.split('/')[-1]`` named a Yahoo bar "bars" (#1514 9f).
+SOURCE_WORD = {"wrds/compustat": "compustat", "wrds/crsp": "crsp", yahoo_bars.NAME: "yahoo"}
+
+
 def alpaca_differs(con: duckdb.DuckDBPyConnection, live: bool = False) -> list[tuple[str, str, str]]:
-    """``alpaca_close_differs``: every ``_hist_all`` bar of a session Alpaca has, either source, whose close differs."""
-    return [("alpaca_close_differs", f"{sid}:{day}:{source}", f"{source.split('/')[-1]} {close:.4f}, alpaca {alp:.4f}")
+    """``alpaca_close_differs``: every ``_hist_all`` bar of a session Alpaca has, any source (Compustat, CRSP, Yahoo),
+    whose close differs."""
+    return [("alpaca_close_differs", f"{sid}:{day}:{source}",
+             f"{SOURCE_WORD.get(source, source)} {close:.4f}, alpaca {alp:.4f}")
             for sid, day, source, close, alp in con.execute(f"""
                 SELECT h.security_id, h.session_date, h.source, h.close, a.close FROM _hist_all h
                 JOIN _alp a ON a.security_id = h.security_id AND a.session_date = h.session_date
