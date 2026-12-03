@@ -320,6 +320,6 @@ def test_a_restated_yahoo_bar_is_kept_in_price_revision(fake, monkeypatch):
     monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: restated)
     again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
     assert again["result"] != "failed", again
-    rows = _q("SELECT security_id, CAST(session_date AS TEXT), close, source FROM price_revision "
+    rows = _q("SELECT security_id, CAST(session_date AS TEXT) AS day, close FROM price_revision "
               "WHERE source = ?", [yahoo_bars.NAME])
-    assert rows == [(FLG, "2026-10-23", 5.0, yahoo_bars.NAME)]
+    assert rows == [{"security_id": FLG, "day": "2026-10-23", "close": 5.0}]
