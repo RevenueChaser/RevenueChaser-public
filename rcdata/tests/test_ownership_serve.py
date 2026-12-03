@@ -4,7 +4,7 @@ SEC's own data set, the read API, and a run of another ownership dataset that ca
 deriving them again.
 
 The world is ``ownership_serve_world`` (#1153); how a CUSIP is named is ``test_ownership_serve_cusips.py`` and what
-the filings themselves say is ``test_ownership_serve_filings.py``.
+the filings themselves say is ``test_ownership_serve_filings.py`` and ``test_ownership_serve_flows.py``.
 """
 
 from __future__ import annotations

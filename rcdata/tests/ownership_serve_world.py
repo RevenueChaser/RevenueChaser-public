@@ -7,10 +7,12 @@ the tests sit in three files beside each other and share this world:
 
 - ``test_ownership_serve.py``: the served tables, the period summary, the quarter's close and the read API.
 - ``test_ownership_serve_cusips.py``: how each CUSIP is named, refused, or left unmapped.
-- ``test_ownership_serve_filings.py``: what the filings themselves say -- VALUE's scale, exits, successions,
-  investor types and the ``short_interest`` bridge -- each over its own small world rather than this one.
+- ``test_ownership_serve_filings.py``: what the filings themselves say -- VALUE's scale, the quarters served, the
+  style and the families -- each over its own small world rather than this one.
+- ``test_ownership_serve_flows.py``: the same, split for time (#1552) -- exits, successions, investor types and the
+  ``short_interest`` bridge.
 
-Nothing here is a test; pytest reads it only through those three files.
+Nothing here is a test; pytest reads it only through those four files.
 """
 
 from __future__ import annotations
