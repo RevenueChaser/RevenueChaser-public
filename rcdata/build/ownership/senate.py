@@ -141,8 +141,9 @@ def report_rows(filing: dict, page: str | None, url: str) -> list[dict]:
 
 
 class Refused(base.SourceError):
-    """eFD's edge (Akamai) said 403: a refusal that passes, not a report that is gone (measured 1 Dec 2026: the
-    refused report answered 200 a minute later)."""
+    """eFD's edge (Akamai) said 403, or the request never got an answer through the VPN proxy: a refusal that passes,
+    not a report that is gone (measured 1 Dec 2026: the refused report answered 200 a minute later, and a run cut by a
+    ConnectError finished on the next request, #1634)."""
 
 
 class Session:
@@ -163,7 +164,7 @@ class Session:
         try:
             r = self.http.request(method, url, **kw)
         except httpx.HTTPError as e:
-            raise base.SourceError(f"senate {url}: {type(e).__name__}", transport=True) from e
+            raise Refused(f"senate {url}: {type(e).__name__}", transport=True) from e
         if r.status_code == 403:
             raise Refused(f"senate {url}: HTTP 403", status=403)
         if r.status_code >= 400 and r.status_code != 404:
