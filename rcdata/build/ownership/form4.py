@@ -14,6 +14,9 @@ transaction one row ``no_transaction``: kept, never dropped. The issuer is named
 (``common.issuer_tickers``: its symbol when the spine's CIK for that ticker is the issuer's, else the issuer CIK's one
 ticker).
 
+Source typos (a year 0012, a trade after its filing, a price over a million) are flagged as build issues
+(``ISSUE_KINDS``) and never dropped (#1416).
+
 Parquet: ``parquet/sec/form4/rows/day=<index day>/``. Served: ``insider_transactions``.
 """
 from __future__ import annotations
@@ -25,6 +28,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import ops
 from .. import base
 from . import common, edgar, form345_sets
 
@@ -47,6 +51,23 @@ NAMING = common.BY_ISSUER._replace(date="filed")   # an old symbol is read as of
 TABLES = (("non_derivative", "nonderivativetable/nonderivativetransaction"),
           ("derivative", "derivativetable/derivativetransaction"))
 SETS_SCHEMA = {"forms": FORMS, "rows": ROWS}
+#: Source typos the filings carry (#1416, data audit of 21 Nov 2026: years 0012 to 2047, 759 trades after their
+#: filing, 1,175 prices over one million): **flagged, never dropped**. One build issue per kind, its count and the
+#: first accessions, synced once the file is live (``after_swap``), so a reader that trusts a field can look first.
+TYPO_FIRST_YEAR = 1990          # Form 4 is electronic from 2003; an earlier year is a mistyped one
+PRICE_TYPO = 1_000_000.0         # a price per share above this is a total or a mistyped field
+ISSUE_EXAMPLES = 10
+ISSUE_KINDS = {
+    "tx_date_implausible": f"transaction date before {TYPO_FIRST_YEAR} or more than a year after the filing",
+    "tx_after_filing": "transaction date after the filing date (within a year)",
+    "price_over_1m": "price per share over $1,000,000",
+}
+TYPO_SQL = {
+    "tx_date_implausible": f"transaction_date < DATE '{TYPO_FIRST_YEAR}-01-01' "
+                           "OR transaction_date > filed + INTERVAL 1 YEAR",
+    "tx_after_filing": "transaction_date > filed AND transaction_date <= filed + INTERVAL 1 YEAR",
+    "price_over_1m": f"price > {PRICE_TYPO}",
+}
 
 
 def _flag(raw) -> bool | None:
@@ -161,7 +182,24 @@ class SecForm4(edgar.Feed):
                "rows": common.count(con, TABLE), "added": added, "removed": removed}
         if self.more_left(ctx) and ctx.as_of is not None:
             out["next_check_due"] = ctx.as_of.isoformat()
+        ctx.pending[NAME] = _typos(con)
         return out
+
+    def after_swap(self, ctx: base.RunContext) -> None:
+        found = ctx.pending.get(NAME)
+        if found is not None:
+            ops.sync_issues(NAME, ISSUE_KINDS, found, run_id=ctx.run_id)
+
+
+def _typos(con: duckdb.DuckDBPyConnection) -> list[tuple[str, str, str]]:
+    """``(kind, key, detail)`` of each typo kind the served rows hold: the count and the first accessions."""
+    found = []
+    for kind, where in TYPO_SQL.items():
+        n, accs = con.execute(f"SELECT count(*), list(DISTINCT accession ORDER BY accession)[1:{ISSUE_EXAMPLES}] "
+                              f"FROM {TABLE} WHERE status = 'ok' AND ({where})").fetchone()
+        if n:
+            found.append((kind, "all", f"{n:,} rows ({ISSUE_KINDS[kind]}); first: {', '.join(accs)}"))
+    return found
 
 
 DATASET = SecForm4()
