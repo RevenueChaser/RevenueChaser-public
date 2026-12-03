@@ -200,6 +200,12 @@ def _price(value: float | None) -> float | None:
 _BARS = [c for c, _ in SCHEMA if c not in ("source_as_of", "fetched_at", "run_id")]
 
 
+def _lost_sessions(con: duckdb.DuckDBPyConnection, final: Path) -> int:
+    """The sessions of the Parquet file ``final`` that ``new_rows`` in ``con`` does not hold."""
+    return con.execute(f"SELECT count(*) FROM (SELECT session_date FROM read_parquet({base.sql_path(final)}) "
+                       "EXCEPT SELECT session_date FROM new_rows)").fetchone()[0]
+
+
 def _same(con: duckdb.DuckDBPyConnection, final: Path) -> bool:
     """``new_rows`` in ``con`` holds exactly the bars of the Parquet file ``final``."""
     cols = ", ".join(f'"{c}"' for c in _BARS)
@@ -260,14 +266,18 @@ class YahooBars:
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
         """One file per ticker holding its whole Yahoo history, replaced whole, and **left untouched** when the new
         answer holds the same bars: the prices build on the live copy rebuilds a name only when its file changed
-        (review of #1490, finding 6). An answer with no row (a failed name) keeps the file it had."""
+        (review of #1490, finding 6). An answer with no row (a failed name) keeps the file it had, and so does an answer
+        that lacks more than ``serving.PER_ID_SHRINK_BARS`` of the file's sessions (#1511): the file is replaced whole,
+        so such an answer would drop history, and the build's per-id shrink guard would then refuse the whole prices
+        build. The run's note names each such ticker; the next answer that holds the sessions replaces the file."""
+        from .serving import PER_ID_SHRINK_BARS
         from .wrds_history import COMPUSTAT_START
         newest: dict[str, dict] = {}
         for raw in raws:
             p = base.read_raw_json(raw)
             if p.get("rows") and float(p["fetched_at"]) >= float(newest.get(p["ticker"], {}).get("fetched_at", 0)):
                 newest[p["ticker"]] = p
-        out = []
+        out, kept = [], []
         for ticker, p in sorted(newest.items()):
             # Nothing before the served history's first day, and no bar of a session still open at the fetch (Yahoo
             # answers today's partial bar during the session): review of #1490, finding 7 and the floor Low.
@@ -285,11 +295,17 @@ class YahooBars:
             con = base.scratch_con()
             try:
                 base.rows_table(con, "new_rows", SCHEMA, rows)
-                if not (final.exists() and _same(con, final)):
+                lost = _lost_sessions(con, final) if final.exists() else 0
+                if lost > PER_ID_SHRINK_BARS:
+                    kept.append(f"{ticker} ({lost})")
+                elif not (final.exists() and _same(con, final)):
                     base.write_parquet(con, "SELECT * FROM new_rows ORDER BY session_date", final)
             finally:
                 con.close()
             out.append(final)
+        if kept:
+            ctx.notes.append(f"{len(kept)} Yahoo file(s) kept: the answer lacked more than {PER_ID_SHRINK_BARS} of "
+                             f"their sessions (#1511): {', '.join(kept)}")
         return out
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:

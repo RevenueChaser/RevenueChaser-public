@@ -250,3 +250,28 @@ def test_yahoos_float32_noise_is_rounded_away_so_the_same_bars_leave_the_file_al
     assert again["result"] != "failed", again
     assert (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").exists(), "the name was not asked again"
     assert final.stat().st_mtime_ns == written, "noise alone rewrote the file"
+
+
+def test_an_answer_lacking_more_than_five_of_the_files_sessions_keeps_the_file_and_the_build_runs(fake, monkeypatch):
+    """#1511: the file is replaced whole, so an answer missing ten old sessions would drop them and the per-id shrink
+    guard would refuse the whole prices build. The old file stays, the run says so, and the build does not fail."""
+    import duckdb
+    _build()
+    sep = ["2026-09-%02d" % d for d in (8, 9, 10, 11, 14, 15, 16, 17, 18, 21)]
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [{**_yahoo(4.0)[0], "date": d} for d in sep] + _yahoo(4.0))
+    first = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert first["result"] != "failed", first
+    final = base.parquet_root() / "yfinance" / "bars" / "ticker=FLG" / "part-0.parquet"
+    written = final.stat().st_mtime_ns
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()   # so the name is asked again
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: _yahoo(4.0))          # September is gone from the answer
+    again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert again["result"] != "failed", again
+    assert final.stat().st_mtime_ns == written, "a short answer replaced the file"
+    assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchone()[0] == 15
+    assert "FLG (10)" in (again.get("note") or ""), again
+    # the tolerance is the serving guard's own (PER_ID_SHRINK_BARS, 5): an answer lacking three sessions replaces it
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [{**_yahoo(4.0)[0], "date": d} for d in sep[3:]] + _yahoo(4.0))
+    base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchone()[0] == 12
