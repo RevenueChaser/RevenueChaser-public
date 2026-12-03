@@ -306,3 +306,20 @@ def test_a_run_that_changes_no_file_reads_unchanged(fake, monkeypatch):
     (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()   # so the name is asked again
     again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
     assert again["result"] == "unchanged", again
+
+
+def test_a_restated_yahoo_bar_is_kept_in_price_revision(fake, monkeypatch):
+    """#1514 9e: a Yahoo answer that restates a stored bar replaced the file whole and the old value was gone; it is
+    now kept, as Alpaca's are, and served in ``price_revision`` under the id the bar is served under."""
+    _build()
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: _yahoo(5.0))
+    base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()   # so the name is asked again
+    restated = _yahoo(5.0)
+    restated[2] = {**restated[2], "close": 5.5}                                  # 2026-10-23 restated
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: restated)
+    again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert again["result"] != "failed", again
+    rows = _q("SELECT security_id, CAST(session_date AS TEXT), close, source FROM price_revision "
+              "WHERE source = ?", [yahoo_bars.NAME])
+    assert rows == [(FLG, "2026-10-23", 5.0, yahoo_bars.NAME)]

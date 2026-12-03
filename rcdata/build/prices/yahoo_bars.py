@@ -64,6 +64,21 @@ SERVED = f"{ID} NOT LIKE 'class:%'"
 SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("security_id", "TEXT"), ("session_date", "DATE"),
           ("open", "DOUBLE"), ("high", "DOUBLE"), ("low", "DOUBLE"), ("close", "DOUBLE"), ("volume", "DOUBLE"),
           ("split", "DOUBLE"), ("dividend", "DOUBLE"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+#: A stored Yahoo bar a later answer restates, kept before its file is replaced (#1514 9e): ``price_revision``'s Yahoo
+#: rows, as ``alpaca/bars`` keeps its own (``bars.revision_path``).
+REVISION_SCHEMA = SCHEMA + [("revised_at", "DOUBLE"), ("revised_by", "TEXT")]
+REVISIONS = "stg_yahoo_bar_revisions"
+#: ``price_revision``'s Yahoo rows (#1514 9e), in ``serving.REVISION_SQL``'s columns, under the id the bars are served under.
+REVISION_SQL = f"""
+    SELECT {ID} AS security_id, y.session_date, y.ticker AS symbol, y.open, y.high, y.low, y.close, y.volume,
+           '{NAME}' AS source, y.fetched_at, y.run_id, y.revised_at, y.revised_by
+    FROM {REVISIONS} y {JOIN} WHERE {SERVED}"""
+#: The prices a revision is told by; a split or a dividend changes the actions, not the bar.
+COMPARE = ("open", "high", "low", "close", "volume")
+
+
+def revision_path(as_of: date, run_id: str) -> Path:
+    return base.parquet_root() / "yfinance" / "bars_revision" / f"date={as_of.isoformat()}" / f"part-{run_id}.parquet"
 #: Yahoo's splits and cash dividends as ``prices/serving`` actions (avo, 24 Nov 2026, D2 "Evet, Yahoo'dan al"),
 #: in the columns of ``wrds_history``'s actions. ``PricesServing._wrds_actions`` takes one only on a day whose served
 #: bar is Yahoo's and that no Alpaca or Compustat action of the kind already holds. One of a kind per id and day: two
@@ -206,6 +221,16 @@ def _lost_sessions(con: duckdb.DuckDBPyConnection, final: Path) -> int:
                        "EXCEPT SELECT session_date FROM new_rows)").fetchone()[0]
 
 
+def _restated(con: duckdb.DuckDBPyConnection, final: Path, fetched_at, run_id: str) -> list[dict]:
+    """The stored bars of ``final`` that ``new_rows`` restates (a session both hold, a price in :data:`COMPARE` that
+    differs), as revision rows: the old values, when and by which run they were replaced."""
+    differs = " OR ".join(f"o.{c} IS DISTINCT FROM n.{c}" for c in COMPARE)
+    cols = [c for c, _ in SCHEMA]
+    got = con.execute(f"SELECT {', '.join('o.' + c for c in cols)} FROM read_parquet({base.sql_path(final)}) o "
+                      f"JOIN new_rows n USING (session_date) WHERE {differs} ORDER BY o.session_date").fetchall()
+    return [{**dict(zip(cols, r)), "revised_at": float(fetched_at), "revised_by": run_id} for r in got]
+
+
 def _same(con: duckdb.DuckDBPyConnection, final: Path) -> bool:
     """``new_rows`` in ``con`` holds exactly the bars of the Parquet file ``final``."""
     cols = ", ".join(f'"{c}"' for c in _BARS)
@@ -219,7 +244,9 @@ class YahooBars:
     kind = KIND
     providers = ("yfinance",)
     tables = ("price_bar_daily",)
-    feeds = ("market_cap_daily",)                  # a served close is a cap's close
+    feeds = ("market_cap_daily", "price_revision")  # a served close is a cap's close; a restated one is a revision
+    # The build serves price_revision from this sibling folder too (dirty.read_dirs: the files it reads).
+    parquet_reads = ("yfinance/bars_revision",)
     cadence = "daily"
     starts_by_hand = True
     honours_scope = True              # the request's names, else the scope's names Compustat does not price
@@ -279,7 +306,7 @@ class YahooBars:
             p = base.read_raw_json(raw)
             if p.get("rows") and float(p["fetched_at"]) >= float(newest.get(p["ticker"], {}).get("fetched_at", 0)):
                 newest[p["ticker"]] = p
-        out, kept = [], []
+        out, kept, revised = [], [], []
         for ticker, p in sorted(newest.items()):
             # Nothing before the served history's first day, and no bar of a session still open at the fetch (Yahoo
             # answers today's partial bar during the session): review of #1490, finding 7 and the floor Low.
@@ -301,10 +328,16 @@ class YahooBars:
                 if lost > PER_ID_SHRINK_BARS:
                     kept.append(f"{ticker} ({lost})")
                 elif not (final.exists() and _same(con, final)):
+                    if final.exists():
+                        revised += _restated(con, final, p["fetched_at"], ctx.run_id)
                     base.write_parquet(con, "SELECT * FROM new_rows ORDER BY session_date", final)
             finally:
                 con.close()
             out.append(final)
+        if revised:
+            stage.write_rows(revised, REVISION_SCHEMA, revision_path(ctx.as_of or self.default_as_of(), ctx.run_id),
+                             order="ticker, session_date")
+            ctx.notes.append(f"{len(revised)} Yahoo bars revised (the old values kept in price_revision)")
         if kept:
             ctx.notes.append(f"{len(kept)} Yahoo file(s) kept: the answer lacked more than {PER_ID_SHRINK_BARS} of "
                              f"their sessions (#1511): {', '.join(kept)}")
@@ -314,6 +347,8 @@ class YahooBars:
         files = [f for _, f in stage.partitions(base.parquet_root() / "yfinance" / "bars", "ticker")]
         stage.create(con, STAGING, SCHEMA, files, select="SELECT * FROM {src} QUALIFY row_number() OVER ("
                      "PARTITION BY ticker, session_date ORDER BY fetched_at DESC) = 1")
+        stage.create(con, REVISIONS, REVISION_SCHEMA,
+                     sorted((base.parquet_root() / "yfinance" / "bars_revision").glob("date=*/part-*.parquet")))
         return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
