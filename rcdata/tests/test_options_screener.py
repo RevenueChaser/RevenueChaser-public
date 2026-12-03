@@ -180,3 +180,15 @@ def test_outside_the_observed_window_no_call_is_sent(uw_opts, monkeypatch):
     monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 27, 15, 0, tzinfo=timezone.utc))
     row = base.run_request({"dataset": uw_screener.NAME, "params": {"as_of": "2026-10-26"}})
     assert row["calls"] == 0 and uw_opts.requests == [] and "outside the observed window" in row["note"]
+
+
+def test_far_prints_reads_the_newest_session_largest_first_with_its_filters(uw_opts):
+    """The reader of ``option_far_print`` (#1423: built, read by nothing): newest session, largest premium first."""
+    from revenuechaser.rcdata import read
+    uw_opts.far = [_far(1), _far(2, premium="2000000", underlying_symbol="MSFT"), _far(3, premium="60000")]
+    _daily()
+    got = read.far_prints()
+    assert [(r["print_id"], r["ticker"], r["premium"]) for r in got] == [
+        ("f0002", "MSFT", 2_000_000.0), ("f0001", "AAPL", 75_000.0), ("f0003", "AAPL", 60_000.0)]
+    assert [r["print_id"] for r in read.far_prints(tickers=["aapl"], min_premium=70_000)] == ["f0001"]
+    assert read.far_prints(tickers=[]) == [] and read.far_prints(session_date=NEXT) == []
