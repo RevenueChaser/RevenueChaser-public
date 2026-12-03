@@ -34,6 +34,9 @@ FIELD_TAGS = [
     ("finance_lease_current", "FinanceLeaseLiabilityCurrent"),
     ("operating_lease_noncurrent", "OperatingLeaseLiabilityNoncurrent"),
     ("operating_lease_current", "OperatingLeaseLiabilityCurrent"),
+    # #1348: the undivided totals a filer may tag instead of the split.
+    ("finance_lease_total", "FinanceLeaseLiability"),
+    ("operating_lease_total", "OperatingLeaseLiability"),
     # #737: the fallback balances. Collected the same way, and ``total_debt`` here (the old extraction's
     # ``lt_debt + lt_debt_current``) still does not read them, so the tests below cover them unchanged.
     ("convertible_debt", "ConvertibleDebt"),
