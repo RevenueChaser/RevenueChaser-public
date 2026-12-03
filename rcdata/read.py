@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from datetime import date, timedelta
 from typing import Iterable
@@ -99,6 +100,20 @@ def missing(kind: str, dataset: str | None = None) -> str | None:
     return None
 
 
+_WARNED_NO_FILE: set[str] = set()
+
+
+def _warn_no_file(kind: str) -> None:
+    """One WARNING a process and kind for a read that found no live file (#1644). The empty answer is right for a
+    board, which shows ``missing()``'s reason; a script that reads with the data root unset (``RC_MARKET_DIR``) got
+    the same empty answer and could not tell "no bars" from "wrong folder"."""
+    if kind in _WARNED_NO_FILE:
+        return
+    _WARNED_NO_FILE.add(kind)
+    hint = "" if os.getenv("RC_MARKET_DIR", "").strip() else "; RC_MARKET_DIR is not set, so this is the checkout's folder"
+    logger.warning("no %s.duckdb at %s: the read returns no rows%s", kind, serving.live_path(kind), hint)
+
+
 def dataset_status(dataset: str) -> str:
     try:
         check = ops.read_latest_check(dataset)      # never creates ops.sqlite: a page read (#336)
@@ -135,6 +150,7 @@ def _rows(table: str, sql: str, params: list, *, missing_table_ok: bool = False)
         # #1182: a read the builder's swap caught mid-flight is read again on the new build, not a 500.
         rows = serving.read_live(KIND_OF_TABLE[table], query)
     except serving.ServingFileMissing:
+        _warn_no_file(KIND_OF_TABLE[table])
         return []
     if rows is None:                       # the table is not in this file (``missing_table_ok``)
         return []
@@ -899,6 +915,7 @@ def _frame(table: str, sql: str, params: list, columns: list[str]):
     try:
         frame = serving.read_live(KIND_OF_TABLE[table], lambda con: con.execute(sql, params).df())   # #1182
     except serving.ServingFileMissing:
+        _warn_no_file(KIND_OF_TABLE[table])
         return pd.DataFrame(columns=[*columns, "status"])
     frame["status"] = dataset_status(DATASET_OF_TABLE[table])
     return frame
