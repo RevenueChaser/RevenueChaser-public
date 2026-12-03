@@ -319,8 +319,11 @@ class YahooBars:
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()
         names = con.execute(f"SELECT count(DISTINCT ticker) FROM {STAGING}").fetchone()[0]
-        return {"dataset": NAME, "result": "changed", "source_as_of": as_of.isoformat(),
-                "rows": stage.count(con, STAGING), "names": int(names)}
+        # The rows of the files this run wrote: a file whose bars did not change is left as it was, run id included
+        # (``to_parquet_all``), so a run that changed nothing reads "unchanged" (#1514 9b; it always read "changed").
+        added = stage.count(con, STAGING, f"run_id = '{ctx.run_id}'")
+        return {"dataset": NAME, "result": "changed" if added else "unchanged", "source_as_of": as_of.isoformat(),
+                "rows": stage.count(con, STAGING), "added": added, "names": int(names)}
 
 
 DATASET = YahooBars()

@@ -294,3 +294,15 @@ def test_a_name_whose_file_of_the_day_holds_only_an_error_is_asked_again(fake, m
     base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
     assert calls == ["FLG", "FLG"]
     assert not base.read_raw_json(raw).get("error") and len(base.read_raw_json(raw)["rows"]) == 5
+
+
+def test_a_run_that_changes_no_file_reads_unchanged(fake, monkeypatch):
+    """#1514 9b: the check read "changed" on every run; a second answer with the same bars leaves the file alone and
+    the run says so."""
+    _build()
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: _yahoo(5.0))
+    first = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert first["result"] == "changed", first
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()   # so the name is asked again
+    again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert again["result"] == "unchanged", again
