@@ -60,3 +60,15 @@ def test_the_wrds_check_reports_the_newest_staged_session_not_the_fetch_day(monk
     monkeypatch.setattr(stage, "compare_live", lambda *a, **k: (0, 0))
     ctx = base.RunContext(run_id="t", dataset=wrds_history.NAME)
     assert wrds_history.DATASET.check(ctx, con)["source_as_of"] == "2026-11-19"
+
+
+def test_a_yahoo_bar_that_differs_from_alpaca_is_named_yahoo_not_bars():
+    """#1514 9f: the detail named its source ``source.split('/')[-1]``, so a Yahoo bar read "bars 10.0000"."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE _hist_all (security_id TEXT, session_date DATE, source TEXT, close DOUBLE)")
+    con.execute("CREATE TABLE _alp (security_id TEXT, session_date DATE, close DOUBLE)")
+    con.execute("INSERT INTO _hist_all VALUES ('figi:X', '2022-01-24', 'yfinance/bars', 10.0), "
+                "('A:01', '2022-01-24', 'wrds/compustat', 5.0)")
+    con.execute("INSERT INTO _alp VALUES ('figi:X', '2022-01-24', 9.8), ('A:01', '2022-01-24', 4.0)")
+    got = prices_serving.alpaca_differs(con)
+    assert [d for _, _, d in got] == ["compustat 5.0000, alpaca 4.0000", "yahoo 10.0000, alpaca 9.8000"]
