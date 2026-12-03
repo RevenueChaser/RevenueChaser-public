@@ -871,8 +871,10 @@ class PricesServing:
         else:
             counts["market_cap_daily"] = chunked.caps()
         self._key_check(ctx, con, "market_cap_daily", found)
+        yahoo = (" UNION ALL " + yahoo_bars.REVISION_SQL
+                 if _has(con, yahoo_bars.REVISIONS, "_etf_tic_series", "_yahoo_rekey", "stg_spine") else "")
         counts["price_revision"] = _create(con, "price_revision",
-                                           f"{REVISION_SQL} UNION ALL {wrds_history.REVISIONS_SQL}", live)
+                                           f"{REVISION_SQL} UNION ALL {wrds_history.REVISIONS_SQL}{yahoo}", live)
         alpaca = None
         if live:
             counts["wrds_price_diff"] = stage.count(con, "wrds_price_diff")
