@@ -1288,24 +1288,29 @@ def run_news_ticker(uw=None, ticker: str = "") -> None:
     return None
 
 
-def run_news_x_follow(uw=None) -> Path | None:
+def run_news_x_follow(uw=None) -> dict | None:
     """The X lane's own reader (plan step 5): the Following timeline of RC's X account into ``boards/news.duckdb``,
     then the page. The timer queues it every 30 minutes; ``x_reader.due`` thins that to every 4 hours outside the US
-    session. A refused read is a job note and the page's banner, not a job message (the shell alerts every message)."""
+    session. A refused read is a job note and the page's banner, not a job message (the shell alerts every message).
+
+    The job's ``counts`` carry ``refused`` (#1542): a refused read still ends ``done``, so the timer's wrapper reads
+    ``refused`` to tell it from a clean pass, which may well read nothing new."""
     from revenuechaser.module_news import headlines, report, x_reader
     try:
         got = x_reader.run(run_id=run_id())
     except x_reader.ReadFailed as e:
         ledger.add_note(f"News X reader: nothing read ({e})")
-        return report.render(provider_health={
+        report.render(provider_health={
             "provider": "X", "calls": 1, "failed": 1, "auth_error": None,
             "failures": [{"endpoint": "following", "error": str(e)}],
             "message": f"{GAPS}: RC's X reader could not read the Following timeline ({e})."})
+        return {"counts": {"read": 0, "stored": 0, "refused": 1}}
     if got["skipped"]:
         return None
     ledger.add_note(f"News X reader: {got['stored']} new posts stored of {got['read']} read")
     headlines.mark_lane_ok("x")
-    return report.render()
+    report.render()
+    return {"counts": {"read": got["read"], "stored": got["stored"], "refused": 0}}
 
 
 def run_news_earnings(uw=None) -> Path:
