@@ -195,6 +195,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'earnings_report_history': 'source_as_of',
     'earnings_reported': 'source_as_of',
     'earnings_transcript': 'source_as_of',
+    'analyst_rating': 'source_as_of',
     'earnings_tape': 'session_date',
     'economic_event': 'snapshot_date',
     'fda_event': 'snapshot_date',
