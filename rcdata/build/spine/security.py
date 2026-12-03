@@ -411,7 +411,7 @@ def link(ticker: str, cik: str, gvkeys_of_cik: dict[str, list[str]], securities:
     active = [s for s in candidates if s.get("secstat") == "A" and s.get("exchg") in US_EXCHG and s.get("cusip")]
     if len(active) == 1 and tickers_of_cik.get(cik, 0) == 1:
         own = compustat_ticker(active[0].get("tic"))
-        if own is None or own == ticker or own not in sec_tickers:
+        if True:
             return active[0], "only_security", None
     return None, None, ("cik_many_gvkeys" if len(gvkeys) > 1 else None)
 
