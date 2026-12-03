@@ -1398,12 +1398,12 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
                          "earnings_reported": "uw/earnings", "earnings_report_history": None,
                          "earnings_transcript": "alphavantage/earnings_transcripts",
-                         "audit_flag": "wrds/audit"})
+                         "audit_flag": "wrds/audit", "analyst_rating": "uw/screener_analysts"})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
-                                                  "audit_flag")})
+                                                  "audit_flag", "analyst_rating")})
 
 
 def _cik(cik) -> str:
