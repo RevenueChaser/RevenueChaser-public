@@ -386,6 +386,12 @@ CONCEPTS = {
     "finance_lease_current": (["FinanceLeaseLiabilityCurrent"], "USD"),
     "operating_lease_noncurrent": (["OperatingLeaseLiabilityNoncurrent"], "USD"),
     "operating_lease_current": (["OperatingLeaseLiabilityCurrent"], "USD"),
+    # #1348 (3 Dec 2026): the undivided totals. Of 538 us-gaap filers whose 2019+ debt sits >2 % under Compustat's
+    # with no lease line read, a 60-company sample of their stored companyfacts found 47 tagging only
+    # ``OperatingLeaseLiability`` (no current/noncurrent split). Stored for visibility like the split fields, never
+    # summed into debt (decision 5 keeps leases out of ``total_debt``).
+    "finance_lease_total": (["FinanceLeaseLiability"], "USD"),
+    "operating_lease_total": (["OperatingLeaseLiability"], "USD"),
     "receivables": (["AccountsReceivableNetCurrent"], "USD"),
     "inventory": (["InventoryNet"], "USD"),
     "payables": (["AccountsPayableCurrent"], "USD"),
@@ -438,7 +444,7 @@ _DEBT_COMPONENT_FIELDS = frozenset({
     # #737's presence signals. Collected like the rest, summed nowhere, read only by the debt-free inference.
     "notes_and_loans_payable", "debt_combined_total", "unsecured_debt", "debt_instrument_carrying_amount",
     "loans_payable_to_bank_current", "other_loans_payable_current", "other_notes_payable_current",
-    "operating_lease_noncurrent", "operating_lease_current"})
+    "operating_lease_noncurrent", "operating_lease_current", "finance_lease_total", "operating_lease_total"})
 
 # Fields whose concept list is a strict priority order, resolved period by period.
 _PRIORITY_FIELDS = frozenset({"cost_of_revenue", "marketable_securities_noncurrent",
