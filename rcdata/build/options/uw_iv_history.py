@@ -159,7 +159,8 @@ class UWIVHistory:
                 state["names"] += 1
                 state["complete"] += all(d in have for d in days)
             if not changed:
-                return None
+                # A raw file a stopped run wrote but never typed (no partition yet) is typed now, at no call.
+                return None if partition(ticker).exists() else path
             doc.update(fetched_at=time.time(), run_id=ctx.run_id)
             return base.write_raw_json(path, doc)
 
