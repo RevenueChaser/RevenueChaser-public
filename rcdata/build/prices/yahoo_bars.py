@@ -236,7 +236,9 @@ class YahooBars:
             raise base.NothingInScope("every name in scope has a Compustat bar in the last "
                                       f"{RECENT_DAYS} days: nothing for Yahoo")
         folder = self.raw_dir(as_of)
-        out = sorted(folder.glob("*.json.gz")) if folder.is_dir() else []
+        # A file of the day is that name done, unless it holds only an error: that name is asked again (#1514 9d).
+        out = [p for p in (sorted(folder.glob("*.json.gz")) if folder.is_dir() else [])
+               if not base.read_raw_json(p).get("error")]
         done = {p.name.removesuffix(".json.gz") for p in out}
         for n in sorted(names, key=lambda n: n["ticker"]):
             if n["ticker"] in done:
