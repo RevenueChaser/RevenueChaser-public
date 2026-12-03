@@ -92,3 +92,11 @@ def test_several_workers_ask_every_session_once(uw_calls, monkeypatch):
                                        "AMD", "TSLA") for d in ("2026-10-26", "2026-10-27", "2026-10-28",
                                                                 "2026-10-29", "2026-10-30")}), "each pair once"
     assert row["coverage"] == 1.0
+
+
+def test_a_raw_file_without_its_partition_is_typed_at_no_call(uw_calls):
+    _run()
+    uwiv.partition("AAPL").unlink()
+    uw_calls.clear()
+    _run()
+    assert uw_calls == [] and uwiv.partition("AAPL").exists(), "typed again from the raw file, nothing asked"
