@@ -1075,7 +1075,7 @@ its spill peak (`base.spill_peak`, sampled every 2 s), the measure for moving th
 **Files.** Serving kinds: `market`, `spine`, `prices`, `delisted`, `ownership`, `fundamentals`, `options`, `sec_forms`, `sec_reads`. Each kind is one
 file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema version `12`), is described under
 "The identity spine" below; the prices store, `prices` (serving schema version `1`), under "The prices store"
-below; the delisted history, `delisted` (serving schema version `1`), under "The delisted serving layer" after
+below; the delisted history, `delisted` (serving schema version `2`), under "The delisted serving layer" after
 it; the ownership store, `ownership` (serving schema version `7`), under "The ownership store" below; the
 fundamentals layer, `fundamentals` (serving schema version `7`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `3`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
@@ -1949,7 +1949,7 @@ start (1983-12-30), which is avo's default to change.
 
 | Table | Rows |
 |---|---|
-| `delisted_security` | one row per delisted PERMNO (key `security_id`): its newest CRSP delisting (date, price, return), its `gvkey`/`iid`, CIK and header CUSIP where the link exists, its last ticker, and the first and last priced session and session count its bars span |
+| `delisted_security` | one row per delisted PERMNO (key `security_id`): its newest CRSP delisting (date, price, return, and why: `delisting_code`, CRSP's raw `<delactiontype>/<delreasontype>`, and `delisting_reason`, a label derived from it, #1293), its `gvkey`/`iid`, CIK and header CUSIP where the link exists, its last ticker, and the first and last priced session and session count its bars span |
 | `delisted_security_symbol` | the tickers it traded under, each with the contiguous session range it was in use (`valid_from`..`valid_to`, **both inclusive**; a dead security has no open-ended range, unlike `security_symbol`). A ticker it held, lost and held again is two rows |
 | `delisted_price_bar_daily` | **the columns of `price_bar_daily`**, nominal, from `crsp.dsf_v2`: a negative `dlyprc` read `abs` (CRSP's bid/ask midpoint), `shares_outstanding` from `shrout` in thousands, `cik` always NULL |
 | `delisted_corporate_action` | **the columns of `corporate_action`**: the splits CRSP's cumulative price factor records (`dlycumfacpr`, ratio new over old shares, compared only within one answer) and the ordinary cash dividends (`dlyorddivamt`) |

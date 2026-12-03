@@ -1,6 +1,6 @@
 """``delisted/serving``: the delisted serving store, built from the CRSP Parquet already on disk (no fetch, no network).
 
-**Tables** (``delisted.duckdb``, serving schema version 1), every one keyed on ``permno:<PERMNO>``:
+**Tables** (``delisted.duckdb``, serving schema version 2), every one keyed on ``permno:<PERMNO>``:
 
 - ``delisted_security``: one row per delisted PERMNO -- its newest CRSP delisting (date, price and return), its
   Compustat ``gvkey``/``iid`` and the CIK where the link exists, its header CUSIP, its last ticker, its first and
@@ -17,9 +17,11 @@
 **Who delisted.** CRSP's own delisting table, ``crsp_a_stock.stkdelists`` (staged by ``wrds/prices``): a PERMNO with a
 delisting date. Its history is every ``dsf_v2`` session it has from :data:`HISTORY_FROM` on.
 
-**What is not here, and why.** CRSP's delisting *code* (the reason: merger, dropped, moved) is not on disk -- the
-fetch asks ``stkdelists`` without the type-code columns (``wrds_history.DELIST``), so this layer cannot carry it
-without one more snapshot query, which is a change to the ``prices`` fetch and its own PR (#1219 follow-up). CRSP's
+**Why it delisted** (#1293, serving version 2; avo 2 Dec 2026, "önerdiğin gibi": two columns). ``delisting_code`` is
+CRSP's raw code as it comes, ``<delactiontype>/<delreasontype>`` (``GDR/BKPY``: dropped, bankruptcy), and
+``delisting_reason`` a short label derived from it alone (:data:`REASON_GROUPS`), so a wrong label is a rebuild and
+never a refetch. CRSP's words for every code are its own code book (``crsp_a_stock.metaflaginfo``, read 22 Nov 2026,
+#1293). A snapshot fetched before #1293 has no codes: both columns are NULL until the next one. CRSP's
 own day return (``dlyret``) is on disk but not served: ``delisted_price_bar_daily`` holds exactly
 ``price_bar_daily``'s columns. Share type is not fetched either, so this layer cannot yet tell a dead stock from a
 dead fund (avo's default was "stocks first, funds later"); every delisted PERMNO is served and the reader can cut
@@ -76,6 +78,7 @@ DELISTED_SECURITY = [("security_id", "TEXT"), ("permno", "TEXT"), ("gvkey", "TEX
                      ("cik", "TEXT"), ("cusip", "TEXT"), ("last_symbol", "TEXT"), ("link", "TEXT"),
                      ("first_session", "DATE"), ("last_session", "DATE"), ("sessions", "BIGINT"),
                      ("delisting_date", "DATE"), ("delisting_price", "DOUBLE"), ("delisting_return", "DOUBLE"),
+                     ("delisting_code", "TEXT"), ("delisting_reason", "TEXT"),
                      ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 DELISTED_SYMBOL = [("security_id", "TEXT"), ("permno", "TEXT"), ("symbol", "TEXT"), ("valid_from", "DATE"),
                    ("valid_to", "DATE"), ("sessions", "BIGINT"), ("source", "TEXT")]
@@ -90,10 +93,34 @@ SCHEMAS = {SECURITY: DELISTED_SECURITY, SYMBOL: DELISTED_SYMBOL, BAR: DELISTED_B
 KEYS = {SECURITY: ("security_id",), SYMBOL: ("security_id", "symbol", "valid_from"),
         BAR: ("security_id", "session_date"), ACTION: ("security_id", "ex_date", "action", "source_id")}
 
+#: ``delisting_reason`` from CRSP's two codes (#1293). The action decides first: a merger, a liquidation or an
+#: exchange into another issue is that. A drop (``GDR``) is split by its reason: bankruptcy; a move to another market;
+#: the company's or its holders' own choice; a listing standard it failed (price, capital, filings, the exchange's
+#: or the SEC's call); else ``dropped`` with no reason CRSP gives (``UNAV``). Anything else is ``other``.
+REASON_ACTIONS = {"MER": "merger", "GLI": "liquidation", "GEX": "exchanged"}
+REASON_GROUPS = {
+    "bankruptcy": ("BKPY",),
+    "moved": ("MVOT", "MVB", "MVMF", "MVPAC", "MVTO", "MVNM", "MVPH", "MVCHI", "MVMO", "FDCV"),
+    "voluntary": ("CORQ", "SHLD", "DERE", "OFFRE"),
+    "failed_listing_rules": ("FING", "INSC", "LP", "DELQ", "INSF", "MTMK", "EQRQ", "FARG", "SERQ", "VIO", "DEEX",
+                             "PUBI", "UNL"),
+}
+
+
+def _reason_sql(action: str, reason: str) -> str:
+    """The ``delisting_reason`` CASE over CRSP's two code columns, from :data:`REASON_ACTIONS` and
+    :data:`REASON_GROUPS` (one place, so the label map is read, not restated)."""
+    whens = [f"WHEN {action} = '{code}' THEN '{label}'" for code, label in REASON_ACTIONS.items()]
+    whens += [f"WHEN {action} = 'GDR' AND {reason} IN ({', '.join(repr(c) for c in codes)}) THEN '{label}'"
+              for label, codes in REASON_GROUPS.items()]
+    whens.append(f"WHEN {action} = 'GDR' THEN 'dropped'")
+    return f"CASE WHEN {action} IS NULL THEN NULL {' '.join(whens)} ELSE 'other' END"
+
+
 #: The delisted securities: one row per PERMNO, its newest delisting (a PERMNO relisted and delisted again has two
 #: ``stkdelists`` rows; the newest is the one that ended it).
 DELISTED_PERMNO_SQL = f"""
-    SELECT permno, delistingdt, deldtprc, delret, source_as_of, fetched_at, run_id
+    SELECT permno, delistingdt, deldtprc, delret, delactiontype, delreasontype, source_as_of, fetched_at, run_id
     FROM {STG_DELIST} WHERE permno IS NOT NULL AND delistingdt IS NOT NULL
     QUALIFY row_number() OVER (PARTITION BY permno ORDER BY delistingdt DESC) = 1"""
 
@@ -144,6 +171,9 @@ SECURITY_SQL = f"""
            b.last_symbol, CASE WHEN l.gid IS NULL THEN NULL ELSE l.how END AS link,
            b.first_session, b.last_session, coalesce(b.sessions, 0) AS sessions,
            p.delistingdt AS delisting_date, p.deldtprc AS delisting_price, p.delret AS delisting_return,
+           CASE WHEN p.delactiontype IS NOT NULL
+                THEN concat_ws('/', p.delactiontype, p.delreasontype) END AS delisting_code,
+           {_reason_sql("p.delactiontype", "p.delreasontype")} AS delisting_reason,
            '{SOURCE}' AS source, p.source_as_of, p.fetched_at, p.run_id
     FROM _delisted_permno p
     LEFT JOIN _delisted_link l USING (permno)
