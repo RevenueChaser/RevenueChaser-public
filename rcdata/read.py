@@ -1996,6 +1996,37 @@ def far_contracts(session_date=None, *, start=None, end=None, tickers: Iterable[
                  missing_table_ok=True)
 
 
+def far_prints(session_date=None, *, start=None, end=None, tickers: Iterable[str] | None = None,
+               min_premium: float | None = None) -> list[dict]:
+    """``option_far_print``: the market's prints of far-dated contracts (183 days or more, $50k premium or more), one
+    row per print, built by ``uw/option_screener`` and read by nothing until now (#1423 scan of 26 Nov 2026; avo
+    2 Dec 2026, "Hepsi kalsin, ve panolarda nasil gosterilecekleri arastirilsin"). One session (the newest when
+    nothing is given), or ``start <= session_date <= end``; ``min_premium`` keeps the larger ones. By session,
+    premium (largest first) and print id. The source is UW: it stops when UW ends."""
+    sql, params = "SELECT * FROM option_far_print WHERE true", []
+    if session_date is not None:
+        sql += " AND session_date = ?"
+        params.append(_day(session_date))
+    elif start is None and end is None:
+        sql += " AND session_date = (SELECT max(session_date) FROM option_far_print)"
+    if start is not None:
+        sql += " AND session_date >= ?"
+        params.append(_day(start))
+    if end is not None:
+        sql += " AND session_date <= ?"
+        params.append(_day(end))
+    if tickers is not None:
+        names = _ticker_list(tickers)
+        if not names:
+            return []
+        sql += f" AND ticker IN ({', '.join('?' * len(names))})"
+        params += names
+    if min_premium is not None:
+        sql += " AND premium >= ?"
+        params.append(float(min_premium))
+    return _option_rows("option_far_print", sql + " ORDER BY session_date, premium DESC, print_id", params)
+
+
 def far_contract_sessions() -> list[dict]:
     """Per session of ``option_far_contract``: the contracts swept and how many have each ``oi_status``, newest
     first; what a board says while it is collecting."""
