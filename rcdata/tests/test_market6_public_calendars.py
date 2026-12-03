@@ -248,6 +248,12 @@ def test_a_sentence_is_not_cut_at_us():
     ("Exhibit EX-99 says the NDA for relutrigine has a PDUFA date", "relutrigine"),
     ("approval of Zurzuvae (zuranolone) with a PDUFA date", "Zurzuvae"),
     ("The BLA has a PDUFA target action date of March 31, 2027.", None),
+    # Market thread, 3 Dec 2026: the live snapshot named "disease" for five companies and "release" for three; an
+    # ordinary word is skipped and the next match is the product, or there is none
+    ("for patients with Fabry disease, with a PDUFA date of June 1, 2027", None),
+    ("the application for dostarlimab in Fabry disease, with a PDUFA date", "dostarlimab"),
+    ("a selective kinase inhibitor; the NDA has a PDUFA date", None),
+    ("the FDA accepted, with a PDUFA date of May 1, 2027, the oral filing", None),
 ])
 def test_the_product_a_sentence_names(sentence, name):
     assert fda.product(sentence) == name
