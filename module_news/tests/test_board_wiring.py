@@ -235,14 +235,18 @@ def test_a_refused_x_read_is_the_pages_banner_not_a_job_message(monkeypatch, tmp
     def refused(**kw):
         raise x_reader.ReadFailed("X refused the page (Unauthorized: 401)")
     monkeypatch.setattr(x_reader, "run", refused)
-    page = runners.run_news_x_follow().read_text(encoding="utf-8")
+    pages, render = [], report.render
+    monkeypatch.setattr(report, "render", lambda **kw: pages.append(render(**kw)) or pages[-1])
+    # #1542: a refused read is told from a clean one by the job's counts, which the timer's wrapper reads
+    assert runners.run_news_x_follow() == {"counts": {"read": 0, "stored": 0, "refused": 1}}
+    page = pages[-1].read_text(encoding="utf-8")
     assert page.count('class="rc-provider-health"') == 1 and "Unauthorized" in page
     monkeypatch.setattr(x_reader, "run", lambda **kw: {"skipped": True, "read": 0, "stored": 0})
     assert runners.run_news_x_follow() is None
     from revenuechaser.module_news import headlines
     assert headlines.lane_ok()["x"] is None                     # neither a refused nor a skipped read marks the lane
     monkeypatch.setattr(x_reader, "run", lambda **kw: {"skipped": False, "read": 0, "stored": 0})
-    runners.run_news_x_follow()
+    assert runners.run_news_x_follow() == {"counts": {"read": 0, "stored": 0, "refused": 0}}
     assert headlines.lane_ok()["x"] is not None                 # a pass that read nothing new still came back clean
 
 
