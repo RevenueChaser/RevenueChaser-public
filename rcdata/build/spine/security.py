@@ -809,6 +809,22 @@ class SpineSecurity:
             WHERE h.gvkey NOT IN (SELECT gvkey FROM security_history
                                   WHERE source = '{SEC_IDHIST.name}' AND gvkey IS NOT NULL)
             ORDER BY h.gvkey, h.iid, h.item, h.efffrom""")
+        # Every other Compustat security's CUSIP and ticker periods, with no spine ticker (#1562, avo 4 Dec 2026
+        # "Birleşsin"): a 13F filing names a CUSIP whose owner in its quarter is no listed name today (Equity
+        # Residential's 29476L107), and ownership names it from these dated periods. After the two inserts above
+        # and gvkey by gvkey, so a fund's history still comes in under its ticker (PHB -> IFLN); cusip and tic only,
+        # so no reader of another field (cik, isin) sees rows it did not see before.
+        con.execute(f"""INSERT INTO security_history
+            SELECT NULL, c.cik, h.gvkey, h.iid, lower(h.item), h.itemvalue, h.efffrom, {_OPEN_END},
+                   '{SEC_IDHIST.name}'
+            FROM stg_wrds_idhist h
+            LEFT JOIN (SELECT gvkey, any_value(CAST(TRY_CAST(cik AS BIGINT) AS TEXT)) AS cik FROM stg_wrds_company
+                       GROUP BY gvkey) c
+                   ON c.gvkey = h.gvkey
+            WHERE lower(h.item) IN ('cusip', 'tic')
+              AND h.gvkey NOT IN (SELECT gvkey FROM security_history
+                                  WHERE source = '{SEC_IDHIST.name}' AND gvkey IS NOT NULL)
+            ORDER BY h.gvkey, h.iid, h.item, h.efffrom""")
         counts["security_history"] = stage.count(con, "security_history")
         mine, changes, mine_issues = my_universe.rows(ctx, con)                # reads both of them: after both
         found += mine_issues
