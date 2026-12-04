@@ -821,7 +821,7 @@ class SpineSecurity:
             LEFT JOIN (SELECT gvkey, any_value(CAST(TRY_CAST(cik AS BIGINT) AS TEXT)) AS cik FROM stg_wrds_company
                        GROUP BY gvkey) c
                    ON c.gvkey = h.gvkey
-            WHERE false AND lower(h.item) IN ('cusip', 'tic')
+            WHERE lower(h.item) IN ('cusip', 'tic')
               AND h.gvkey NOT IN (SELECT gvkey FROM security_history
                                   WHERE source = '{SEC_IDHIST.name}' AND gvkey IS NOT NULL)
             ORDER BY h.gvkey, h.iid, h.item, h.efffrom""")
