@@ -387,3 +387,25 @@ def test_a_filing_edgar_lists_again_on_a_later_day_is_served_once(monkeypatch, h
     assert _served("SELECT index_day, count(*) FROM insider_transactions WHERE accession = ? GROUP BY 1", acc) == [
         (date(2026, 10, 27), 1)]
     assert "1 insider_transactions rows of filings listed again on a later index day left out" in row["note"]
+
+
+def test_source_typos_are_counted_and_flagged_never_dropped_1416():
+    """#1416 (data audit of 21 Nov 2026): a year 0012 or 2047, a trade after its filing and a price over a million
+    are the filings' own typos. Each kind is one build issue with its count and first accessions; no row goes."""
+    d = date
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE {form4.TABLE} (accession TEXT, filed DATE, transaction_date DATE, price DOUBLE, "
+                "status TEXT)")
+    con.executemany(f"INSERT INTO {form4.TABLE} VALUES (?, ?, ?, ?, ?)", [
+        ("a1", d(2020, 5, 1), d(12, 5, 1), 10.0, "ok"),             # year 0012
+        ("a2", d(2020, 5, 1), d(2047, 5, 1), 10.0, "ok"),           # year 2047
+        ("a3", d(2020, 5, 1), d(2020, 6, 1), 10.0, "ok"),           # after its filing
+        ("a4", d(2020, 5, 1), d(2020, 4, 1), 2_272_653.0, "ok"),    # a total in the price box
+        ("a5", d(2020, 5, 1), d(2020, 4, 1), 10.0, "ok"),           # clean
+        ("a6", d(2020, 5, 1), d(12, 5, 1), None, "unparsed")])      # not a transaction row
+    found = {k: detail for k, key, detail in form4._typos(con)}
+    assert set(found) == {"tx_date_implausible", "tx_after_filing", "price_over_1m"}
+    assert found["tx_date_implausible"].startswith("2 rows") and "a1, a2" in found["tx_date_implausible"]
+    assert found["tx_after_filing"].startswith("1 rows") and "a3" in found["tx_after_filing"]
+    assert found["price_over_1m"].startswith("1 rows") and "a4" in found["price_over_1m"]
+    assert con.execute(f"SELECT count(*) FROM {form4.TABLE}").fetchone()[0] == 6    # nothing dropped

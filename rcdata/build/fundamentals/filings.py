@@ -231,6 +231,34 @@ def _held(cik: str) -> set[str]:
     return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or []) if raws else set()
 
 
+def _untyped(companies: list[str]) -> list[str]:
+    """The companies whose newest stored list is newer than the one their Parquet was typed from (#1597 B).
+
+    A run that stored a list and stopped before its Parquet step, or a raw-only run, leaves the list on disk and
+    its accessions held, so ``fetch``'s ``due`` never names that company again and the served filing list stays
+    behind the documents ``sec/forms`` cuts from the same list (16040 and 70145: the 23 Nov 2026 list on disk, the
+    Parquet typed from the 19 Nov and 5 Nov ones). One query over every ``header.parquet``.
+    """
+    folder = common.parquet_dir(NAME)
+    typed: dict[str, date] = {}
+    if any(folder.glob("cik=*/header.parquet")):
+        con = base.scratch_con()
+        try:
+            typed = dict(con.execute(
+                # The partition column reads back as an integer (hive typing), so the key is cast back to TEXT.
+                "SELECT CAST(cik AS VARCHAR), max(source_as_of) FROM read_parquet({}, union_by_name = true) "
+                "GROUP BY 1".format(
+                    base.sql_path(folder / "cik=*" / "header.parquet"))).fetchall())
+        finally:
+            con.close()
+    out = []
+    for cik in companies:
+        newest = _newest_list(cik)
+        if newest is not None and (cik not in typed or newest > typed[cik]):
+            out.append(cik)
+    return out
+
+
 def parse(cik: str, body: dict) -> list[dict]:
     """The filings of one submissions answer (``filings.recent``): ``{cik, accession, form, filing_date,
     report_date, primary_document, items}``; ``SourceError`` for a body that is not the documented shape."""
@@ -600,7 +628,12 @@ class Filings:
             if raw is not None:
                 out.append(raw)
                 docs += read_documents(ctx, cik, raw, as_of)
+        # A list already on disk that its Parquet never saw is typed again from that list, with no SEC request.
+        fetched = {r.parent.name for r in out}
+        untyped = [c for c in _untyped(companies) if c not in fetched]
+        out += [_subs_raws(c)[-1] for c in untyped]
         ctx.notes.append(f"{len(due)} filing lists re-read, {min(len(new), NEW_PER_RUN)} new, {docs} documents"
+                         + (f", {len(untyped)} stored lists typed again" if untyped else "")
                          + (f"; {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else ""))
         _linkbase_note(ctx)
         sec_index.mark_scanned(ctx, NAME, as_of)

@@ -169,8 +169,6 @@ POPULATION: dict[str, str] = {
     "relatedness_theme_tags": "module_relatedness/tests/test_themes.py::test_build_shadow_writes_nested_themes",
     "relatedness_theme_members": "module_relatedness/tests/test_themes.py::test_build_shadow_writes_nested_themes",
     "relatedness_theme_etfs": "module_relatedness/tests/test_themes.py::test_match_theme_etfs",
-    "oipd_chain": "module_oipd/tests/test_engine.py::test_oipd_store_populated",
-    "oipd_meta": "module_oipd/tests/test_engine.py::test_oipd_store_populated",
     "forecast_ledger": "core/tests/test_schema_v8_migration.py::test_forecast_ledger_first_write_wins_within_one_bulk_batch",
     "forecast_outcomes": "core/tests/test_outcomes.py::test_mfe_and_mae_are_high_and_low_over_exactly_the_window_from_the_next_open",
     "forecast_baselines": "core/tests/test_baselines_numbers_25.py::test_a_baselines_run_populates_forecast_baselines",

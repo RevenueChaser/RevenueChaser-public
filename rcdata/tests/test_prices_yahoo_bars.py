@@ -250,3 +250,76 @@ def test_yahoos_float32_noise_is_rounded_away_so_the_same_bars_leave_the_file_al
     assert again["result"] != "failed", again
     assert (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").exists(), "the name was not asked again"
     assert final.stat().st_mtime_ns == written, "noise alone rewrote the file"
+
+
+def test_an_answer_lacking_more_than_five_of_the_files_sessions_keeps_the_file_and_the_build_runs(fake, monkeypatch):
+    """#1511: the file is replaced whole, so an answer missing ten old sessions would drop them and the per-id shrink
+    guard would refuse the whole prices build. The old file stays, the run says so, and the build does not fail."""
+    import duckdb
+    _build()
+    sep = ["2026-09-%02d" % d for d in (8, 9, 10, 11, 14, 15, 16, 17, 18, 21)]
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [{**_yahoo(4.0)[0], "date": d} for d in sep] + _yahoo(4.0))
+    first = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert first["result"] != "failed", first
+    final = base.parquet_root() / "yfinance" / "bars" / "ticker=FLG" / "part-0.parquet"
+    written = final.stat().st_mtime_ns
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()   # so the name is asked again
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: _yahoo(4.0))          # September is gone from the answer
+    again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert again["result"] != "failed", again
+    assert final.stat().st_mtime_ns == written, "a short answer replaced the file"
+    assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchone()[0] == 15
+    assert "FLG (10)" in (again.get("note") or ""), again
+    # the tolerance is the serving guard's own (PER_ID_SHRINK_BARS, 5): an answer lacking three sessions replaces it
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [{**_yahoo(4.0)[0], "date": d} for d in sep[3:]] + _yahoo(4.0))
+    base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert duckdb.sql(f"SELECT count(*) FROM read_parquet('{final}')").fetchone()[0] == 12
+
+
+def test_a_name_whose_file_of_the_day_holds_only_an_error_is_asked_again(fake, monkeypatch):
+    """#1514 9d: an error file used to count as the name done for the day, so a passing Yahoo hiccup cost a day."""
+    _build()
+    calls = []
+
+    def lookup(t):
+        calls.append(t)
+        if len(calls) == 1:
+            raise RuntimeError("HTTP 500 for FLG")
+        return _yahoo(5.0)
+    monkeypatch.setattr(yahoo_bars, "_lookup", lookup)
+    base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    raw = yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz"
+    assert base.read_raw_json(raw).get("error")
+    base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert calls == ["FLG", "FLG"]
+    assert not base.read_raw_json(raw).get("error") and len(base.read_raw_json(raw)["rows"]) == 5
+
+
+def test_a_run_that_changes_no_file_reads_unchanged(fake, monkeypatch):
+    """#1514 9b: the check read "changed" on every run; a second answer with the same bars leaves the file alone and
+    the run says so."""
+    _build()
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: _yahoo(5.0))
+    first = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert first["result"] == "changed", first
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()   # so the name is asked again
+    again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert again["result"] == "unchanged", again
+
+
+def test_a_restated_yahoo_bar_is_kept_in_price_revision(fake, monkeypatch):
+    """#1514 9e: a Yahoo answer that restates a stored bar replaced the file whole and the old value was gone; it is
+    now kept, as Alpaca's are, and served in ``price_revision`` under the id the bar is served under."""
+    _build()
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: _yahoo(5.0))
+    base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    (yahoo_bars.DATASET.raw_dir(date(2026, 10, 27)) / "FLG.json.gz").unlink()   # so the name is asked again
+    restated = _yahoo(5.0)
+    restated[2] = {**restated[2], "close": 5.5}                                  # 2026-10-23 restated
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: restated)
+    again = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["FLG"]}})
+    assert again["result"] != "failed", again
+    rows = _q("SELECT security_id, CAST(session_date AS TEXT) AS day, close FROM price_revision "
+              "WHERE source = ?", [yahoo_bars.NAME])
+    assert rows == [{"security_id": FLG, "day": "2026-10-23", "close": 5.0}]

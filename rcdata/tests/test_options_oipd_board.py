@@ -101,5 +101,4 @@ def test_settings_does_not_read_the_retired_board_store():
     from revenuechaser.module_settings.boards import BOARD_INPUTS
     row = next(b for b in BOARD_INPUTS if b["key"] == "module_oipd")
     assert not {"oipd_chain", "oipd_meta"} & set(row["tables"])
-    spec = next(s for s in datasets.REGISTRY if s.key == "oipd")
-    assert spec.freshness == datasets.NO_CLAIM and "retired" in spec.label
+    assert not any(s.key == "oipd" for s in datasets.REGISTRY), "the retired store went with #1422"

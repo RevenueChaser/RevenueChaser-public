@@ -96,7 +96,7 @@ def test_a_missing_delisted_file_is_no_delisted_names(monkeypatch):
 
 
 def test_the_dataset_serves_no_table_and_ends_with_the_subscription():
-    """It is a one-off archive: nothing reads it yet, and after 6 Dec 2026 it is never due again."""
+    """An archive nothing reads yet; it stays due while the extra UW account runs (avo, 2 Dec 2026), not after."""
     from revenuechaser.rcdata.build import due
     assert ua.DATASET.tables == () and ua.DATASET.feeds == () and ua.DATASET.starts_by_hand is True
-    assert due.SOURCE_ENDS[ua.NAME] == date(2026, 12, 6)
+    assert due.SOURCE_ENDS[ua.NAME] == date(2027, 1, 2)

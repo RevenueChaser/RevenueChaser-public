@@ -233,6 +233,7 @@ TRADE_CARD = [
     ("past_2w", ""),
     ("return_4w", ""),
     ("last_beat", ""),
+    ("beat_history", "FACTORY:list"),
     ("stock_volume", ""),
     ("option_volume", ""),
     ("market_cap", ""),

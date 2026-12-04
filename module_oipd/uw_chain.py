@@ -28,33 +28,6 @@ def dte(asof: str, expiry: str) -> int | None:
         return None
 
 
-def expiries_from_breakdown(rows: list[dict], asof: str,
-                            min_dte: int, max_dte: int,
-                            max_expiries: int) -> list[dict]:
-    """Choose expiries to fetch: DTE in range, no 0DTE, highest OI first, capped.
-
-    Returns ``[{expiry, dte, open_interest, volume, chains}]`` sorted by DTE.
-    """
-    picked: list[dict] = []
-    for r in rows or []:
-        # UW sends ``expires`` (the spec says ``expiry``): rcdata/build/options/rows.py ``expiry_of``.
-        exp = str(r.get("expiry") or r.get("expires") or "")[:10]
-        d = dte(asof, exp)
-        if d is None or d < min_dte or d > max_dte:
-            continue
-        picked.append({
-            "expiry": exp, "dte": d,
-            "open_interest": to_float(r.get("open_interest")) or 0.0,
-            "volume": to_float(r.get("volume")) or 0.0,
-            "chains": int(to_float(r.get("chains")) or 0),
-        })
-    # Highest open interest wins when there are more expiries than the cap.
-    picked.sort(key=lambda x: (-x["open_interest"], x["dte"]))
-    picked = picked[:max_expiries]
-    picked.sort(key=lambda x: x["dte"])
-    return picked
-
-
 def mid_price(bid: float | None, ask: float | None,
               last: float | None) -> float | None:
     """NBBO mid when both sides are live, else the last traded price."""

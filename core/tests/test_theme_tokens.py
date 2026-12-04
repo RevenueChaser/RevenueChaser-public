@@ -20,9 +20,11 @@ PICKED_DARK = {
     "sidebar": "#141A22", "pos": "#6CC497", "neg": "#E98A7F", "amber": "#E0B060", "muted": "#98A2AF",
     "accent": "#8DB8DA", "focus": "#8DB8DA", "data-1": "#4F93D2", "data-2": "#D9773F",
 }
+# Light ``pos`` is #2E7652 since 4 Dec 2026 (avo, #1247): the first pick, #2F7A55, is 4.44:1 on the sidebar, under
+# the 4.5:1 rule; the shared design system had moved to this value for that reason on 12 Nov.
 PICKED_LIGHT = {
     "bg": "#F6F5F1", "fg": "#2E2C28", "bright": "#1A1916", "card": "#FFFFFF", "card-2": "#F3F1EC",
-    "pos": "#2F7A55", "neg": "#B0443A", "amber": "#9A6212", "muted": "#67635B", "accent": "#2F6690",
+    "pos": "#2E7652", "neg": "#B0443A", "amber": "#9A6212", "muted": "#67635B", "accent": "#2F6690",
     "data-1": "#2A6FB0", "data-2": "#C0602E",
 }
 

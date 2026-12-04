@@ -48,7 +48,8 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
     "module_oipd": ("macro.dgs10", "options.chain", "options.strikes", "options.expiries", "options.daily",
                     "earnings.options"),
     "module_financials": ("identity.universe", "prices.bars", "prices.shares", "prices.market_cap", "prices.latest",
-                          "macro.dgs10", "fundamentals.statements", "fundamentals.segments", "fundamentals.peers"),
+                          "macro.dgs10", "fundamentals.statements", "fundamentals.segments", "fundamentals.peers",
+                          "fundamentals.companies"),
     "module_uw_interaction": ("options.prints",),
     # #400 WP5: the XBRL customers are named by the spine's ``security`` names (``identity.security``).
     # #841: the corpus is the SEC form reader's business section (``sec.business``), no longer ``filing_item``
@@ -71,7 +72,7 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
     "module_swing_potential": ("identity.universe", "prices.bars", "earnings.next"),
     # #737: the SEC service's ``debt.note`` answers, read by ``core.fundamentals_layer`` (``sec.read``).
     "module_fundamentals": ("identity.universe", "prices.bars", "fundamentals.statements", "fundamentals.companies",
-                            "fundamentals.filings", "earnings.next", "sec.read"),
+                            "fundamentals.filings", "earnings.next", "sec.read", "fundamentals.audit_flags"),
     # #646 / #576: % Out reads the shared shares reader (``prices.latest``, ``prices.shares``), Short% FINRA.
     "module_sec_13f": ("ownership.filer_breaks_13f", "ownership.holders_13f", "ownership.periods_13f",
                        "ownership.type_holdings_13f", "prices.actions", "identity.security", "prices.latest",

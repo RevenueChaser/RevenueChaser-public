@@ -82,6 +82,26 @@ def test_a_company_that_filed_has_its_list_read_again_and_its_new_report_fetched
     assert fx.q("SELECT submissions_as_of FROM fundamental_company WHERE ticker = 'MSFT'") == [(date(2026, 10, 28),)]
 
 
+def test_a_list_stored_by_a_run_that_never_typed_it_is_typed_by_the_next_run(sec):
+    # #1597 B: a raw-only run stores the new list, so its accessions are held and the next run's ``due`` is empty;
+    # the served filing list then stayed a report behind the section ``sec/forms`` cut from that same list.
+    _msft(sec)
+    fx.run(filings.NAME, mode="backfill", to="2026-10-26")
+    new_k = ("0000950170-26-100001", "10-K", "2026-10-27", "2026-06-30", "msft-10k-2026.htm", "")
+    sec.routes.clear()
+    fx.filing_routes(sec, {"789019": fx.submissions(789019, [new_k] + fx.MSFT_FILINGS)},
+                     {"msft-10k-2026.htm": fx.ten_k(7_000)})
+    fx.sec_routes(sec, {}, {"20261027": fx.daily_index([("789019", "MICROSOFT CORP", "10-K", "20261027", new_k[0])])})
+    fx.run(filings.NAME, "2026-10-28", no_parquet=True)
+    assert filings._doc_path("789019", new_k[0]).exists()
+    lists = len(sec.calls("submissions/CIK0000789019"))
+    check = fx.run(filings.NAME, "2026-10-29")
+    assert check["result"] == "changed", check["note"]
+    assert "1 stored lists typed again" in check["note"], check["note"]
+    assert len(sec.calls("submissions/CIK0000789019")) == lists, "typed from the stored list, not read again"
+    assert fx.q(f"SELECT form FROM filing_item WHERE accession = '{new_k[0]}'") == [("10-K",)]
+
+
 def test_a_filing_made_during_an_outage_longer_than_the_lookback_is_still_listed(sec):
     # The Opus review's S1, for the filing list: read on 1 Sep, an 8-K filed on 13 Oct, the next run on 28 Oct.
     _msft(sec)

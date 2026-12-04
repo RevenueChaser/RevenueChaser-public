@@ -120,6 +120,9 @@ SERVING_SCHEMA_VERSION["sec_reads"] = 3
 # Parquet already on disk (``build/delisted/``). Its first number, not a bump: there is no live file to checkpoint.
 # Nothing of it is in ``SHRINKS_BY_CHOICE``: the history only grows, so any shrink is a partial build.
 SERVING_SCHEMA_VERSION["delisted"] = 1
+# #1293 (avo, 2 Dec 2026, "önerdiğin gibi"): ``delisted_security`` gains ``delisting_code`` (CRSP's raw code) and
+# ``delisting_reason`` (a label derived from it). The live file is checkpointed before the first build of 2.
+SERVING_SCHEMA_VERSION["delisted"] = 2
 
 # A table whose row count is a **chosen** list and not an accumulation, so a smaller count is the intended outcome
 # of the choice changing and not a sign of a partial build; it must not need a request-wide ``allow_shrink`` (which

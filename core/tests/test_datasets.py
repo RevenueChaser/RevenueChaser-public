@@ -16,7 +16,7 @@ from revenuechaser.core import automations, datasets, rawstore
 
 # Keys ``module_settings/inventory.py`` ``_collect`` builds today (19 row builders).
 # The plan text said 22; this worktree's ``_collect`` has these.
-SEEDED = ("corpus", "oipd", "relatedness")   # the seeded keys that outlived the old store (#860)
+SEEDED = ("corpus", "relatedness")   # the seeded keys that outlived the old store (#860); oipd went with #1422
 
 
 def test_every_manifest_table_is_claimed_once_and_the_allowlist_is_the_stamp():

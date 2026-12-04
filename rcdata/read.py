@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from datetime import date, timedelta
 from typing import Iterable
@@ -99,6 +100,20 @@ def missing(kind: str, dataset: str | None = None) -> str | None:
     return None
 
 
+_WARNED_NO_FILE: set[str] = set()
+
+
+def _warn_no_file(kind: str) -> None:
+    """One WARNING a process and kind for a read that found no live file (#1644). The empty answer is right for a
+    board, which shows ``missing()``'s reason; a script that reads with the data root unset (``RC_MARKET_DIR``) got
+    the same empty answer and could not tell "no bars" from "wrong folder"."""
+    if kind in _WARNED_NO_FILE:
+        return
+    _WARNED_NO_FILE.add(kind)
+    hint = "" if os.getenv("RC_MARKET_DIR", "").strip() else "; RC_MARKET_DIR is not set, so this is the checkout's folder"
+    logger.warning("no %s.duckdb at %s: the read returns no rows%s", kind, serving.live_path(kind), hint)
+
+
 def dataset_status(dataset: str) -> str:
     try:
         check = ops.read_latest_check(dataset)      # never creates ops.sqlite: a page read (#336)
@@ -135,6 +150,7 @@ def _rows(table: str, sql: str, params: list, *, missing_table_ok: bool = False)
         # #1182: a read the builder's swap caught mid-flight is read again on the new build, not a 500.
         rows = serving.read_live(KIND_OF_TABLE[table], query)
     except serving.ServingFileMissing:
+        _warn_no_file(KIND_OF_TABLE[table])
         return []
     if rows is None:                       # the table is not in this file (``missing_table_ok``)
         return []
@@ -899,6 +915,7 @@ def _frame(table: str, sql: str, params: list, columns: list[str]):
     try:
         frame = serving.read_live(KIND_OF_TABLE[table], lambda con: con.execute(sql, params).df())   # #1182
     except serving.ServingFileMissing:
+        _warn_no_file(KIND_OF_TABLE[table])
         return pd.DataFrame(columns=[*columns, "status"])
     frame["status"] = dataset_status(DATASET_OF_TABLE[table])
     return frame
@@ -1340,6 +1357,19 @@ def threshold_list(on=None) -> list[dict]:
     else:
         sql, params = "list_date = ?", [_day(on)]
     return _rows("regsho_threshold", f"SELECT * FROM regsho_threshold WHERE {sql} ORDER BY market, symbol", params)
+
+
+def threshold_days(ticker: str, start=None) -> tuple[list, list]:
+    """``(the list days ticker was on, every list day stored)``, both since ``start`` and ascending: the Reg SHO
+    threshold history of one ticker, every market, for the 13F row's short-pressure section (#1423)."""
+    t, since = str(ticker or "").strip().upper(), _day(start) or date(1900, 1, 1)
+    days = [r["list_date"] for r in _rows(
+        "regsho_threshold", "SELECT DISTINCT list_date FROM regsho_threshold WHERE ticker = ? AND list_date >= ? "
+                            "ORDER BY list_date", [t, since])]
+    every = [r["list_date"] for r in _rows(
+        "regsho_threshold", "SELECT DISTINCT list_date FROM regsho_threshold WHERE list_date >= ? ORDER BY list_date",
+        [since])]
+    return days, every
 
 
 def fails_to_deliver(tickers: Iterable[str], start=None, end=None) -> list[dict]:
@@ -1981,6 +2011,37 @@ def far_contracts(session_date=None, *, start=None, end=None, tickers: Iterable[
     # A live file built before options 3 has no such table: "no rows yet", not a 500.
     return _rows("option_far_contract", sql + " ORDER BY session_date, ticker, option_symbol", params,
                  missing_table_ok=True)
+
+
+def far_prints(session_date=None, *, start=None, end=None, tickers: Iterable[str] | None = None,
+               min_premium: float | None = None) -> list[dict]:
+    """``option_far_print``: the market's prints of far-dated contracts (183 days or more, $50k premium or more), one
+    row per print, built by ``uw/option_screener`` and read by nothing until now (#1423 scan of 26 Nov 2026; avo
+    2 Dec 2026, "Hepsi kalsin, ve panolarda nasil gosterilecekleri arastirilsin"). One session (the newest when
+    nothing is given), or ``start <= session_date <= end``; ``min_premium`` keeps the larger ones. By session,
+    premium (largest first) and print id. The source is UW: it stops when UW ends."""
+    sql, params = "SELECT * FROM option_far_print WHERE true", []
+    if session_date is not None:
+        sql += " AND session_date = ?"
+        params.append(_day(session_date))
+    elif start is None and end is None:
+        sql += " AND session_date = (SELECT max(session_date) FROM option_far_print)"
+    if start is not None:
+        sql += " AND session_date >= ?"
+        params.append(_day(start))
+    if end is not None:
+        sql += " AND session_date <= ?"
+        params.append(_day(end))
+    if tickers is not None:
+        names = _ticker_list(tickers)
+        if not names:
+            return []
+        sql += f" AND ticker IN ({', '.join('?' * len(names))})"
+        params += names
+    if min_premium is not None:
+        sql += " AND premium >= ?"
+        params.append(float(min_premium))
+    return _option_rows("option_far_print", sql + " ORDER BY session_date, premium DESC, print_id", params)
 
 
 def far_contract_sessions() -> list[dict]:

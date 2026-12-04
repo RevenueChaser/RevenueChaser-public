@@ -60,3 +60,54 @@ def test_the_wrds_check_reports_the_newest_staged_session_not_the_fetch_day(monk
     monkeypatch.setattr(stage, "compare_live", lambda *a, **k: (0, 0))
     ctx = base.RunContext(run_id="t", dataset=wrds_history.NAME)
     assert wrds_history.DATASET.check(ctx, con)["source_as_of"] == "2026-11-19"
+
+
+def test_a_yahoo_bar_that_differs_from_alpaca_is_named_yahoo_not_bars():
+    """#1514 9f: the detail named its source ``source.split('/')[-1]``, so a Yahoo bar read "bars 10.0000"."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE _hist_all (security_id TEXT, session_date DATE, source TEXT, close DOUBLE)")
+    con.execute("CREATE TABLE _alp (security_id TEXT, session_date DATE, close DOUBLE)")
+    con.execute("INSERT INTO _hist_all VALUES ('figi:X', '2022-01-24', 'yfinance/bars', 10.0), "
+                "('A:01', '2022-01-24', 'wrds/compustat', 5.0)")
+    con.execute("INSERT INTO _alp VALUES ('figi:X', '2022-01-24', 9.8), ('A:01', '2022-01-24', 4.0)")
+    got = prices_serving.alpaca_differs(con)
+    assert [d for _, _, d in got] == ["compustat 5.0000, alpaca 4.0000", "yahoo 10.0000, alpaca 9.8000"]
+
+
+def _gap_kind(rows: list[tuple]) -> list[str]:
+    """``serving.GAP_KIND`` over rows of (symbol, type, prev_split, split_close, later_split, prev_shares, shares)."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE r (symbol TEXT, security_type TEXT, prev_split DOUBLE, split_close DOUBLE, "
+                "later_split DOUBLE, prev_shares DOUBLE, shares_outstanding DOUBLE, n INT, session_date DATE, "
+                "later_day DATE)")
+    con.executemany("INSERT INTO r VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(*row[:7], i, row[7] if len(row) > 7 else "2026-10-20", row[8] if len(row) > 8 else "2026-10-23")
+                     for i, row in enumerate(rows)])
+    return [k for (k,) in con.execute(f"SELECT {prices_serving.GAP_KIND} FROM r "
+                                      "JOIN (SELECT n, security_type FROM r) t USING (n) ORDER BY n").fetchall()]
+
+
+def test_a_split_sized_gap_is_a_missed_split_only_when_the_shares_move_by_its_inverse():
+    """#661 (avo 4 Dec 2026 "C"): of 50 sampled split-sized gaps with no split anywhere none was a missed split; 28 were
+    warrants, rights or preferreds by ticker, 6 one-day spikes, the rest real moves."""
+    assert _gap_kind([
+        ("ABCDW", "common", 1.0, 0.45, 0.46, None, None),         # Nasdaq fifth letter W: a warrant
+        ("XYZ-WS", None, 1.0, 2.2, 2.2, None, None),              # NYSE -WS: a warrant
+        ("RBS-PQ", None, 1.0, 0.40, 0.40, None, None),            # a preferred
+        ("SPK", "common", 10.0, 25.0, 10.5, 1e6, 1e6),            # x2.5 and back within three sessions: a spike
+        ("REAL", "common", 10.0, 20.0, 21.0, 1e6, 1e6),           # doubles and stays, shares the same: a real move
+        ("MISS", "common", 10.0, 5.0, 5.1, 1e6, 2e6),             # halves, shares double: a missed split
+        ("TRIP", "common", 10.0, 30.6, 30.9, None, None),         # x3, outside the split-sized band: still named
+        ("NOSH", "common", 10.0, 5.0, 5.1, None, None),           # halves, shares unknown: named, never silenced
+        ("LATE", "common", 10.0, 5.0, 10.2, 1e6, 2e6, "2025-06-04", "2026-10-21"),  # "back" a year on: no spike
+    ]) == ["price_gap_warrant", "price_gap_warrant", "price_gap_warrant", "price_gap_spike", "price_gap_real_move",
+           "price_gap_no_action", "price_gap_no_action", "price_gap_no_action", "price_gap_no_action"]
+
+
+def test_a_cover_symbol_is_cleaned_to_the_spines_ticker_spelling():
+    """#1413 "Symbol cleanup": the filer types the cover's trading symbol, so quotes, spaces and a class dot came in
+    raw (21 stored cover symbols on 4 Dec 2026: “CBRE”, DLNG PR A, BRK.B); the spine writes BRK-B."""
+    con = duckdb.connect()
+    got = [con.execute(f"SELECT {prices_serving.COVER_SYMBOL} FROM (SELECT ?::TEXT AS symbol)", [v]).fetchone()[0]
+           for v in ("“CBRE”", "DLNG PR A", "BRK.B", " aapl ", "")]
+    assert got == ["CBRE", "DLNG-PR-A", "BRK-B", "AAPL", None]

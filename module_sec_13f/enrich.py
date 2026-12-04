@@ -25,6 +25,10 @@ Per 13F ticker (``load_inputs``), in the shape ``report.board_entries`` reads:
   Earnings board's reader too; #576, decision A) over ``shares_outstanding``, in %, and its settlement day. A
   settlement older than the ``ownership.short_interest`` need allows is not read.
 
+- ``insider_buys``: ``{usd, buys, buyers, cluster, newest}`` of the open-market insider purchases of the last
+  ``ownership.INSIDER_BUY_DAYS`` (``core.ownership.insider_buys``, Form 4 code P; avo 2 Dec 2026, the first of the
+  four unread ownership tables to reach a board). A ticker with no buy has no key.
+
 Insider % is not shown (owner, 12 Nov 2026, #732; it comes back with its new reader, #646). A ticker with no
 value for a field has no key for it, so the board shows "—", never 0.
 
@@ -91,6 +95,17 @@ def _short_interest(tickers) -> dict[str, dict]:
         return {}
 
 
+def _insider_buys(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dict]:
+    """The open-market insider buys of ``tickers``, each line checked against the newest quarter-end close
+    (``closes``); ``{}`` and a warning when the store cannot be read, never a failed board."""
+    ref = {t: px[max(px)] for t, px in closes.items() if px}
+    try:
+        return ownership.insider_buys(tickers, ref_price=ref)
+    except Exception as exc:  # noqa: BLE001 - no Form 4 rows is "no insider buys", never a failed board
+        logger.warning("13F insider buys unread, the cell stays empty: %s: %s", type(exc).__name__, exc)
+        return {}
+
+
 def load_inputs(totals: dict) -> dict[str, dict]:
     """The board's snapshot inputs of every ticker in ``totals`` (``{ticker: {period: cell}}``): see the module
     docstring. Store reads only, zero network."""
@@ -106,8 +121,11 @@ def load_inputs(totals: dict) -> dict[str, dict]:
         if row.get("current_short") is not None and so:
             out[ticker].update(short_pct=100.0 * float(row["current_short"]) / so,
                                short_pct_as_of=row["settlement_date"].isoformat())
-    for ticker, px in quarter_end_closes(tickers, quarters).items():
+    closes = quarter_end_closes(tickers, quarters)
+    for ticker, px in closes.items():
         out.setdefault(ticker, {})["price"] = px
+    for ticker, row in _insider_buys(tickers, closes).items():
+        out.setdefault(ticker, {})["insider_buys"] = row
     wanted = {t: [q for q in periods if q >= engine.START_QUARTER] for t, periods in totals.items() if t}
     for ticker, factors in ownership.split_factors_13f(wanted).items():
         out.setdefault(ticker, {})["split_factor"] = factors

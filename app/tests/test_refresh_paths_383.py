@@ -1,10 +1,11 @@
-"""The shared rule (C22, Common K2 #383 R1): no Refresh path (``no_fetch``, the store-only renderers) reaches
-``core/history.record_run``.
+"""The Refresh paths the dashboard serves, and the boards that must have none (C22, Common K2 #383 R1). Offline.
 
-Only a Fetch records a run (06 rule 9). Every store-only renderer the dashboard serves on a Refresh or a missing
-artifact (``dashboard._MODEL_ONLY_RENDERERS``, the 13F, SPX Gamma and Rotation self-heals) runs here with a
-``record_run`` spy. The spy only counts: a runner turns a history failure into a job note, so a raising spy could
-be swallowed. Offline, temp store.
+The result history this file was written for (``core/history.record_run``, the ``*_history`` tables of
+``history.duckdb``) went with #860; the file was named ``test_refresh_never_records_383.py`` until #1593. What it holds today:
+It lists every store-only renderer a Refresh or a missing artifact reaches (``dashboard._MODEL_ONLY_RENDERERS``, the
+13F, SPX Gamma and Rotation self-heals, Co-movement by horizon) and checks two things: every board the manifest names
+as a history writer has one (the manifest names none since #860, so that half holds for an empty set), and a board
+with no renderer (LEAPS, #730) has no Refresh path.
 """
 from __future__ import annotations
 

@@ -172,18 +172,51 @@ def sec13f_filer(cik: str) -> dict:
     return out
 
 
+OWNERS_DAYS = 3 * 365     # a Schedule 13D/G older than this says nothing about who holds 5 % today
+
+
 def sec13f_ticker_extras(ticker: str) -> dict:
     """What one ticker's 13F lines say beside the long book, for the row's detail (#1447, #1450): ``options`` (its
-    ``sec13f_option_holders`` rows) and ``prn`` (its ``sec13f_prn_holders`` rows), each in its newest quarter, dates
-    as ISO strings. Empty lists and a warning when the store cannot be read."""
+    ``sec13f_option_holders`` rows) and ``prn`` (its ``sec13f_prn_holders`` rows), each in its newest quarter, and
+    ``owners``, its Schedule 13D/13G rows of the last ``OWNERS_DAYS`` (avo 2 Dec 2026, #1423), dates as ISO strings.
+    Empty lists and a warning when the store cannot be read."""
     from revenuechaser.rcdata import read as rcread
 
-    out: dict = {"options": [], "prn": []}
+    from datetime import timedelta
+
+    out: dict = {"options": [], "prn": [], "owners": []}
     try:
         out["options"] = [_iso_row(r) for r in rcread.option_holders_13f(ticker)]
         out["prn"] = [_iso_row(r) for r in rcread.prn_holders_13f(ticker)]
+        out["owners"] = [_iso_row(r) for r in rcread.beneficial_ownership(
+            [ticker], start=date.today() - timedelta(days=OWNERS_DAYS))]
     except Exception as exc:                      # noqa: BLE001 - an empty detail, never a failed board
         logger.warning("13F extras of %s unreadable: %s", ticker, exc)
+    return out
+
+
+SHORT_PRESSURE_DAYS = 183   # six months of fails to deliver and Reg SHO list days for the row's detail (#1423)
+
+
+def short_pressure(ticker: str, today: date | None = None) -> dict:
+    """One ticker's Reg SHO threshold days and fails to deliver of the last ``SHORT_PRESSURE_DAYS``, with its shares
+    outstanding (the shared reader, the count % Out divides by), for the 13F row's detail (avo 2 Dec 2026, #1423):
+    ``{list_days, every_list_day, ftd, shares}``, dates as ISO strings. Empty and a warning when a store cannot be
+    read, never a failed board."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read as rcread
+    today = today or date.today()
+    start = today - timedelta(days=SHORT_PRESSURE_DAYS)
+    out: dict = {"list_days": [], "every_list_day": [], "ftd": [], "shares": None}
+    try:
+        days, every = rcread.threshold_days(ticker, start)
+        out["list_days"] = [d.isoformat() for d in days]
+        out["every_list_day"] = [d.isoformat() for d in every]
+        out["ftd"] = [_iso_row(r) for r in rcread.fails_to_deliver([ticker], start=start, end=today)]
+        out["shares"] = (shares_outstanding([ticker], today).get(ticker.upper()) or {}).get("shares")
+    except Exception as exc:                      # noqa: BLE001 - an empty section, never a failed board
+        logger.warning("short pressure of %s unreadable: %s", ticker, exc)
     return out
 
 
@@ -367,6 +400,58 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
             out[t]["note"] = f"no shares count; market cap ÷ price is not used for this type ({types.get(t) or 'untyped'})"
         else:
             out[t]["note"] = "no shares count; market cap ÷ price is not used: the issuer has another listed class"
+    return out
+
+
+INSIDER_BUY_DAYS = 90       # the window of open-market insider buys the 13F board shows (#1423 research, 2 Dec 2026)
+INSIDER_CLUSTER_DAYS = 30   # two or more insiders buying within this many days is a cluster
+
+
+INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock's reference close is a typo
+
+
+def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAYS,
+                 ref_price: dict[str, float] | None = None) -> dict[str, dict]:
+    """``{ticker: {usd, buys, buyers, cluster, newest, dropped}}``: the open-market purchases (Form 4 code ``P``,
+    common stock lines) of officers, directors and 10 % owners with a transaction date in the last ``days`` up to
+    ``today``. Awards, option exercises, tax withholding and sales are not buys, so they are left out. ``usd`` is
+    shares times price; ``cluster`` is whether two or more distinct insiders bought within ``INSIDER_CLUSTER_DAYS``
+    of each other. A line whose price lies outside ``INSIDER_PRICE_BAND`` of ``ref_price[ticker]`` is a typo in the
+    filing (SLBT 29 Sep 2026: the total, $2.27M, in the price box) and is counted in ``dropped``, not summed. A
+    ticker with no buy has no key. A store error is raised, as ``finra_short`` does."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    today = today or date.today()
+    start = today - timedelta(days=days)
+    got: dict[str, dict] = {}
+    for r in read.insider_transactions(tickers, start=start, end=today + timedelta(days=7)):
+        day = read._day(r.get("transaction_date"))
+        if (r.get("code") != "P" or r.get("tx_table") != "non_derivative" or day is None or not start <= day <= today
+                or not (r.get("is_officer") or r.get("is_director") or r.get("is_ten_pct"))):
+            continue
+        shares, price = r.get("shares"), r.get("price")
+        if not shares or not price:
+            continue
+        ticker = str(r.get("ticker") or "").upper()
+        row = got.setdefault(ticker, {"usd": 0.0, "buys": 0, "owners": set(), "days": [], "dropped": 0})
+        ref = (ref_price or {}).get(ticker)
+        if ref and not ref / INSIDER_PRICE_BAND <= float(price) <= ref * INSIDER_PRICE_BAND:
+            row["dropped"] += 1
+            continue
+        row["usd"] += float(shares) * float(price)
+        row["buys"] += 1
+        row["owners"].add(str(r.get("owner_cik") or r.get("owner_name")))
+        row["days"].append((day, str(r.get("owner_cik") or r.get("owner_name"))))
+    out = {}
+    for ticker, row in got.items():
+        if not row["buys"]:
+            continue
+        days_owners = sorted(row["days"])
+        cluster = any(len({o for d2, o in days_owners if d <= d2 <= d + timedelta(days=INSIDER_CLUSTER_DAYS)}) >= 2
+                      for d, _ in days_owners)
+        out[ticker] = {"usd": row["usd"], "buys": row["buys"], "buyers": len(row["owners"]), "cluster": cluster,
+                       "newest": days_owners[-1][0].isoformat(), "dropped": row["dropped"]}
     return out
 
 

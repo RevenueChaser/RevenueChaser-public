@@ -1,8 +1,8 @@
 """The parked Financials wave review items (#89-#93): the tax proxy, the comp set and what the board discloses.
 
 - #89 lives with the other tax tests (``test_comps_peers_385.py``): the rate is the median of the in-band years.
-- #90 a peer is only a peer inside ``PEER_CAP_RATIO_BAND`` of the target's market cap; a short ladder is reported.
-- #91 the peer set says which rung picked each name, and the board says how many came from the sector.
+- #90 (the cap band) went with the spine ladder on 2 Dec 2026: the peers are ``peer_group``'s.
+- #91 the peer set says which GICS level picked each name, and the board marks a wider one.
 - #92 the per-share bridge dates its net debt and its share count, and says what it does not subtract.
 - #93 a past year's FCFF is taxed at that year's own reported rate, not at today's.
 
@@ -14,85 +14,26 @@ import copy
 
 import pytest
 
-from revenuechaser.rcdata.tests import universe_store
-from revenuechaser.core import universe as spine
-from revenuechaser.module_financials import peers as peer_ladder
-from revenuechaser.module_financials.config import PEER_CAP_RATIO_BAND
 from revenuechaser.module_financials.engines._inputs import NO_MINORITY_BRIDGE
 from revenuechaser.module_financials.engines.comps_engine import run_comps
 from revenuechaser.module_financials.engines.dcf_engine import _historical_fcff, run_dcf
 from revenuechaser.module_financials.reporting.html_builder import build_report_html
 
 
-def _seed(rows):
-    """The spine rows a peer ladder reads: ticker, market cap, sector, industry."""
-    universe_store.replace([{
-        "ticker": r["ticker"], "cik": "", "name": r["ticker"], "market_cap": r["market_cap"],
-        "price": 10.0, "sector": r.get("sector") or "Energy", "industry": r.get("industry", "Oil & Gas E&P"),
-        "industry_group": None, "sub_industry": None, "quote": {"symbol": r["ticker"]},
-        "ggroup": None, "gind": None, "gsubind": None,
-    } for r in rows])
-
-
-# ── #90: a peer of a very different size is not a peer ────────────────────────────────────────────────
-def test_a_peer_outside_the_cap_band_is_not_picked(rawstore_tmp_db):
-    """A $900B name is not a comp for a $1B one, however near it is in the ranking (#90).
-
-    Before this, the industry rung ranked by absolute distance only, so an industry with two members (or a
-    conglomerate whose industry label does not describe its revenue) could put a 900x name in the table.
-    """
-    _seed([{"ticker": "TEST", "market_cap": 1.0e9},
-           {"ticker": "NEAR", "market_cap": 2.0e9},        # 2x: inside
-           {"ticker": "EDGEHI", "market_cap": 1.0e10},     # 10x: the edge, inside
-           {"ticker": "EDGELO", "market_cap": 1.0e8},      # 0.1x: the edge, inside
-           {"ticker": "HUGE", "market_cap": 9.0e11},       # 900x: out
-           {"ticker": "TINY", "market_cap": 1.0e6}])       # 0.001x: out
-    got = peer_ladder.select_peers("TEST", spine.classification_universe_rows())
-    # Nearest first by absolute distance: EDGELO is 0.9e9 away, NEAR 1.0e9, EDGEHI 9.0e9.
-    assert got == ["EDGELO", "NEAR", "EDGEHI"]
-    assert "HUGE" not in got and "TINY" not in got
-
-
-def test_the_band_is_the_configured_one(rawstore_tmp_db):
-    """The band is a named constant, read here so the test and the ladder cannot drift apart."""
-    low, high = PEER_CAP_RATIO_BAND
-    assert (low, high) == (0.1, 10.0)
-    assert peer_ladder.in_cap_band(1.0e9, high * 1.0e9) and peer_ladder.in_cap_band(1.0e9, low * 1.0e9)
-    assert not peer_ladder.in_cap_band(1.0e9, high * 1.0e9 * 1.01)
-    assert not peer_ladder.in_cap_band(1.0e9, low * 1.0e9 * 0.99)
-    assert not peer_ladder.in_cap_band(1.0e9, None)        # unknown is never "close enough"
-
-
-def test_the_sector_rung_is_banded_too_and_the_ladder_may_come_up_short(rawstore_tmp_db):
-    _seed([{"ticker": "TEST", "market_cap": 1.0e9},
-           {"ticker": "OIL1", "market_cap": 1.1e9}] +
-          [{"ticker": f"GAS{i}", "market_cap": 5.0e11, "industry": "Oil & Gas Integrated"} for i in range(1, 7)])
-    got = peer_ladder.select_peers("TEST", spine.classification_universe_rows())
-    assert got == ["OIL1"]                                  # the sector rung is all out of band, so 1 of 8
-
-
 # ── #91: say where the peers come from ────────────────────────────────────────────────────────────────
-def test_the_peer_set_says_which_rung_picked_each_name(rawstore_tmp_db):
-    _seed([{"ticker": "TEST", "market_cap": 1.0e9},
-           {"ticker": "OIL1", "market_cap": 1.05e9},
-           {"ticker": "GAS1", "market_cap": 1.1e9, "industry": "Oil & Gas Integrated"}])
-    got = peer_ladder.peer_set("TEST", spine.classification_universe_rows())
-    assert [(p["ticker"], p["rung"]) for p in got] == [("OIL1", "industry"), ("GAS1", "sector")]
-    assert got[0]["market_cap"] == pytest.approx(1.05e9)    # the market-cap column's number
-
-
 def test_a_sector_peer_is_marked_in_the_table_and_the_market_cap_column_shows(financials):
     """The rung rides the comps row and the peer table shows the cap, so a weaker comp is visible (#91)."""
     res = run_comps(financials, ["OIL1", "GAS1"],
                     fetch_info=lambda t: {"enterpriseValue": 900.0, "ebitda": 100.0, "totalRevenue": 500.0,
                                           "marketCap": 850.0, "netIncomeToCommon": 50.0},
-                    rungs={"OIL1": "industry", "GAS1": "sector"})
-    assert [p["rung"] for p in res["peers"]] == ["industry", "sector"]
+                    rungs={"OIL1": "gsubind", "GAS1": "gsector"})
+    assert [p["rung"] for p in res["peers"]] == ["gsubind", "gsector"]
 
     html = build_report_html({"ticker": "TEST", "financials": financials, "modules": {"comps": res},
                               "warnings": []})
     assert "Market Cap" in html                 # the new column header
-    assert ">sector<" in html                   # the marker beside GAS1
+    assert ">sector<" in html                   # the marker beside GAS1 (a wider GICS level)
+    assert html.count('class="warn" title="from a wider GICS level') == 1   # OIL1, its own sub-industry: none
     assert "$850" in html                       # the peer's market cap, formatted
 
 

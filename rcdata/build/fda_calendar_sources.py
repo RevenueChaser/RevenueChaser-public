@@ -75,7 +75,10 @@ _FOR = re.compile(r"\b(?:s?NDA|s?BLA)\)?\s+(?:for|of)\s+(?:the\s+)?([A-Za-z][A-Z
 _BEFORE = re.compile(r"\b([a-z][a-z\-]{5,}),?\s+with\s+(?:a|an|the)?\s*(?:\w+\s+){0,3}?\(?PDUFA")
 _INN = re.compile(r"\b([a-z][a-z\-]{2,}(?:mab|nib|tide|gene|vec|cel|sen|stat|vir|cept|igine|amide|mycin|parin|tinib|"
                   r"lisib|ciclib|parib|zole|pine|done|stim|kin|ase|tant|sertib))\b")
-_NOT_A_PRODUCT = {"treatment", "patients", "approval", "review", "company", "application", "therapy", "priority"}
+_NOT_A_PRODUCT = {"treatment", "patients", "approval", "review", "company", "application", "therapy", "priority",
+                  # ordinary words _BEFORE and _INN's "-ase" read as a drug in the live snapshot of 3 Dec 2026
+                  "disease", "release", "decrease", "increase", "kinase", "accepted", "action", "expected", "full",
+                  "important", "launch", "oncology", "oral", "potential"}
 _STATUS = re.compile(r"\b(sNDA|sBLA|NDA|BLA)\b")
 
 

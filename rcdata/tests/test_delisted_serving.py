@@ -53,8 +53,10 @@ def _world_data():
         _dsf("99003", "2024-05-01", 3.0, "AAPLD", "03783310"),
     ]
     data["crsp_a_stock.stkdelists"] = [
-        {"permno": "99001", "delistingdt": "2024-03-07", "deldtprc": 2.5, "delret": -0.42},
-        {"permno": "99002", "delistingdt": "2025-02-05", "deldtprc": 0.1, "delret": -0.9},
+        {"permno": "99001", "delistingdt": "2024-03-07", "deldtprc": 2.5, "delret": -0.42,
+         "delactiontype": "GDR", "delreasontype": "BKPY"},
+        {"permno": "99002", "delistingdt": "2025-02-05", "deldtprc": 0.1, "delret": -0.9,
+         "delactiontype": "MER", "delreasontype": "UNAV"},
         {"permno": "99003", "delistingdt": "2024-05-02", "deldtprc": 1.0, "delret": -0.6},
         # A PERMNO with no delisting day is not a delisted security, whatever else the row says.
         {"permno": "14593", "delistingdt": None, "deldtprc": None, "delret": None},
@@ -102,7 +104,7 @@ def _prices(sql: str, params=()):
 
 def test_the_delisted_history_is_its_own_serving_kind_and_file():
     """A file of its own, so a bad delisted build cannot touch live prices (#1219)."""
-    assert "delisted" in serving.KINDS and serving.SERVING_SCHEMA_VERSION["delisted"] == 1
+    assert "delisted" in serving.KINDS and serving.SERVING_SCHEMA_VERSION["delisted"] == 2
     assert serving.live_path("delisted").name == "delisted.duckdb"
     assert serving.live_path("delisted") != serving.live_path("prices")
     assert DATASETS[delisted.NAME] is delisted.DATASET and delisted.DATASET.kind == "delisted"
@@ -167,6 +169,27 @@ def test_the_security_row_carries_the_delisting_the_link_and_the_span(world):
     assert (row["gvkey"], row["iid"], row["link"]) == ("099999", "01", "hdrcusip")
     assert row["cusip"] == "68000010" and row["last_symbol"] == "OLDA"
     assert (str(row["first_session"]), str(row["last_session"]), row["sessions"]) == (MARCH[0], MARCH[-1], 4)
+
+
+def test_the_delisting_carries_crsps_raw_code_and_a_label_from_it_1293(world):
+    """avo, 2 Dec 2026: two columns, CRSP's raw code and a label derived from it. 99003's row has no codes (a
+    snapshot from before #1293), so both are NULL rather than guessed."""
+    got = {r["permno"]: (r["delisting_code"], r["delisting_reason"])
+           for r in _q(f"SELECT permno, delisting_code, delisting_reason FROM {delisted.SECURITY}")}
+    assert got["99001"] == ("GDR/BKPY", "bankruptcy")
+    assert got["99002"] == ("MER/UNAV", "merger")
+    assert got["99003"] == (None, None)
+
+
+@pytest.mark.parametrize("action, reason, label", [
+    ("GDR", "LP", "failed_listing_rules"), ("GDR", "MVOT", "moved"), ("GDR", "CORQ", "voluntary"),
+    ("GDR", "UNAV", "dropped"), ("GLI", "UNAV", "liquidation"), ("GEX", "UNAV", "exchanged"),
+    ("LOS", "UNAV", "other")])
+def test_each_drop_reason_lands_in_its_group_1293(action, reason, label):
+    import duckdb
+    with duckdb.connect() as con:
+        sql = delisted._reason_sql(f"'{action}'", f"'{reason}'")
+        assert con.execute(f"SELECT {sql}").fetchone()[0] == label
 
 
 def test_a_permno_with_no_compustat_cusip_has_no_gvkey_and_says_so(world):

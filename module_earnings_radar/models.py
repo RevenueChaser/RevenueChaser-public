@@ -206,6 +206,8 @@ class TradeCard:
     past_2w: str = ""
     return_4w: str = ""
     last_beat: str = ""
+    # The last eight reported quarters (``store_reads.beat_history``): non-GAAP EPS and the source's surprise.
+    beat_history: list = field(default_factory=list)
     stock_volume: str = ""
     option_volume: str = ""
     market_cap: str = ""

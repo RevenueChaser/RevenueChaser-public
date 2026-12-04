@@ -103,3 +103,19 @@ def test_a_report_refused_twice_ends_the_asking_but_not_the_run(src):
     with serving.open_read("ownership") as con:
         assert con.execute("SELECT status FROM senate_ptr ORDER BY filing_date").fetchall() == [("paper",),
                                                                                               ("missing",)]
+
+
+def test_a_report_cut_twice_through_the_proxy_ends_the_asking_but_not_the_run(src):
+    """#1634, 1 Dec 2026: a ConnectError through the VPN proxy failed a backfill after 852 reports with nothing
+    typed; a cut connection now ends the asking like a refusal, and what the run stored is typed."""
+    import httpx
+
+    def cut(request):
+        raise httpx.ConnectError("proxy dropped the connection", request=request)
+
+    src.routes.insert(0, ("/search/view/ptr/99dc7269", cut, 200, {}))
+    row = _run("2026-11-30")
+    assert row["result"] != "failed" and "refused twice" in row["note"]
+    with serving.open_read("ownership") as con:
+        assert con.execute("SELECT status FROM senate_ptr ORDER BY filing_date").fetchall() == [("paper",),
+                                                                                              ("missing",)]

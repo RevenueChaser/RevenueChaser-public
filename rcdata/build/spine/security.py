@@ -394,8 +394,16 @@ def bridge_sector(ticker: str, gics: dict | None, sic, manual: dict[str, dict], 
 # ── The link ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def link(ticker: str, cik: str, gvkeys_of_cik: dict[str, list[str]], securities: dict[str, list[dict]],
-         tickers_of_cik: dict[str, int]) -> tuple[dict | None, str | None, str | None]:
-    """``(security row, link_source, issue)`` for one SEC ticker; issue is ``cik_many_gvkeys`` or None."""
+         tickers_of_cik: dict[str, int], sec_names: dict[str, str] | None = None, name: str = "",
+         ) -> tuple[dict | None, str | None, str | None]:
+    """``(security row, link_source, issue)`` for one SEC ticker; issue is ``cik_many_gvkeys`` or None.
+
+    ``only_security`` never takes a security whose own ticker is **another** SEC ticker of the same issuer
+    (``sec_names``, ticker -> SEC name, a word in common with ``name``): that security is the other row's listing.
+    WISeQey's OTC line WSKEF (CIK 1738699) took Compustat's ``321467:01``, whose ``tic`` is WQEY, the Nasdaq
+    listing the SEC files under a new CIK, so both rows carried one composite FIGI (#1334, measured 3 Dec 2026).
+    A stale Compustat ``tic`` that the SEC has since given to **another** company still links (Eaton's ETN, now
+    ETNX, while a new ETN is another CIK)."""
     gvkeys = gvkeys_of_cik.get(cik) or []
     candidates = [s for g in gvkeys for s in securities.get(g, [])]
     matched = [s for s in candidates if compustat_ticker(s.get("tic")) == ticker]
@@ -404,7 +412,10 @@ def link(ticker: str, cik: str, gvkeys_of_cik: dict[str, list[str]], securities:
         return matched[0], "tic", None
     active = [s for s in candidates if s.get("secstat") == "A" and s.get("exchg") in US_EXCHG and s.get("cusip")]
     if len(active) == 1 and tickers_of_cik.get(cik, 0) == 1:
-        return active[0], "only_security", None
+        own = compustat_ticker(active[0].get("tic"))
+        other = (sec_names or {}).get(own) if own != ticker else None
+        if other is None or not names_share_word(other, name):
+            return active[0], "only_security", None
     return None, None, ("cik_many_gvkeys" if len(gvkeys) > 1 else None)
 
 
@@ -672,8 +683,10 @@ class SpineSecurity:
         sec_sic = sec_sic_by_cik(con)
         sec_country = sec_country_by_cik(con)
         rows, linked = [], {}
+        sec_names = {r["ticker"]: r.get("name") for r in sec}
         for r in sec:
-            sec_row, how, problem = link(r["ticker"], r["cik"], gvkeys_of_cik, securities, tickers_of_cik)
+            sec_row, how, problem = link(r["ticker"], r["cik"], gvkeys_of_cik, securities, tickers_of_cik,
+                                         sec_names, r.get("name") or "")
             if problem:
                 found.append((problem, r["cik"], f"CIK {r['cik']}: {len(gvkeys_of_cik[r['cik']])} companies"))
             if sec_row is None and armed:
@@ -794,6 +807,22 @@ class SpineSecurity:
             FROM stg_wrds_idhist h
             JOIN {etf.TABLE} e ON e.gvkey = h.gvkey AND e.iid = h.iid
             WHERE h.gvkey NOT IN (SELECT gvkey FROM security_history
+                                  WHERE source = '{SEC_IDHIST.name}' AND gvkey IS NOT NULL)
+            ORDER BY h.gvkey, h.iid, h.item, h.efffrom""")
+        # Every other Compustat security's CUSIP and ticker periods, with no spine ticker (#1562, avo 4 Dec 2026
+        # "Birleşsin"): a 13F filing names a CUSIP whose owner in its quarter is no listed name today (Equity
+        # Residential's 29476L107), and ownership names it from these dated periods. After the two inserts above
+        # and gvkey by gvkey, so a fund's history still comes in under its ticker (PHB -> IFLN); cusip and tic only,
+        # so no reader of another field (cik, isin) sees rows it did not see before.
+        con.execute(f"""INSERT INTO security_history
+            SELECT NULL, c.cik, h.gvkey, h.iid, lower(h.item), h.itemvalue, h.efffrom, {_OPEN_END},
+                   '{SEC_IDHIST.name}'
+            FROM stg_wrds_idhist h
+            LEFT JOIN (SELECT gvkey, any_value(CAST(TRY_CAST(cik AS BIGINT) AS TEXT)) AS cik FROM stg_wrds_company
+                       GROUP BY gvkey) c
+                   ON c.gvkey = h.gvkey
+            WHERE lower(h.item) IN ('cusip', 'tic')
+              AND h.gvkey NOT IN (SELECT gvkey FROM security_history
                                   WHERE source = '{SEC_IDHIST.name}' AND gvkey IS NOT NULL)
             ORDER BY h.gvkey, h.iid, h.item, h.efffrom""")
         counts["security_history"] = stage.count(con, "security_history")

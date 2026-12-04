@@ -176,7 +176,7 @@ shell's buttons, inputs, nav items and nav headers are 44 px; a desktop mouse ke
 
 ### Earnings Radar on a phone (#581)
 
-The widest board there is: 23 columns, about 2600 px of fitted `<colgroup>` widths, and until this PR no
+The widest board there is: 24 columns, about 2600 px of fitted `<colgroup>` widths, and until this PR no
 `@media` rule at all, so inside the clamped frame the table was simply cut off. Under 640 px
 (`module_earnings_radar/report.py`) each row is a full-width card instead: the two header rows and the
 colgroup's pixel widths go, every cell prints its own column name from `data-label` through `::before`, the
@@ -366,9 +366,9 @@ nested grouping). Count is `{n} names`.
   `BOARD_OPERATING_ONLY["module_oipd"]`).
   A ticker outside it (SPY, a fund) is typed into the combobox and opened anyway
   (`allowFree`); Refresh and Fetch accept any valid ticker.
-- Default focal: last stored `oipd_meta` ticker, else a name that is actually
-  in the filtered universe (not a hard-coded `SPY` if filters exclude it).
-- Refresh stays store-only (`run(no_fetch=True)`); Fetch is the only UW call.
+- Default focal: a name that is actually in the filtered universe (not a hard-coded `SPY` if filters exclude it).
+- Refresh and Fetch both fit the nightly options build's chain (`engine.build`); the board makes no UW call and
+  keeps no store of its own (#1059, #1422).
 
 ---
 
