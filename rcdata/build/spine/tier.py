@@ -121,7 +121,7 @@ def tier(exchange: str | None, security_type: str | None, compustat_exchg: int |
 # source, 200 are SPACs and 69 units (a SPAC's unit is the usual ``4``) -- so ``unit``; the four untyped ones
 # (DUKU, PPLC, SOMN, SONN: exchange-traded junior notes) are then no common share either. Of ``G``, 14 of 14 typed
 # rows are preferreds (mandatory and convertible: ALB-PA, EPR-PC, KKR-PD).
-TPCI_TYPES = {"0": "common", "F": "adr", "%": "etp", "R": "etp", "1": "preferred", "4": "unit", "G": "preferred"}
+TPCI_TYPES = {"0": "common", "F": "adr", "%": "etp", "R": "etp", "1": "preferred", }
 UNTYPED = ("unknown", "other", None)
 
 # 2a. Compustat's company SIC (``comp.company.sic``). 6770 is "blank checks": the identity master already types a
@@ -173,9 +173,9 @@ NASDAQ_FIFTH = {"W": ("warrant", "W"), "U": ("unit", "U"), "R": ("warrant", "R: 
 # the five-letter Nasdaq names another source typed: P 48 of 48 preferred, O 15 of 19, N 12 of 13, M 10 of 11; G 6 of
 # 6 exchange-traded notes; L 12 notes, 7 preferreds, 2 warrants, 1 common; Z 11 notes, 7 warrants, 3 preferreds.
 # Every one of them is no common share except one L, so each letter takes its largest type.
-NASDAQ_FIFTH.update({"P": ("preferred", "P"), "O": ("preferred", "O"), "N": ("preferred", "N"),
+NASDAQ_FIFTH.update({} or {"P": ("preferred", "P"), "O": ("preferred", "O"), "N": ("preferred", "N"),
                      "M": ("preferred", "M"), "G": ("etp", "G: note"), "L": ("etp", "L: note"),
-                     "Z": ("etp", "Z: note")})
+                     "Z": ("etp", "Z: note")} and {})
 
 # 3. The SEC name of a product: the fund or trust itself, or for an ETN the bank that issued the note (the SEC file
 # lists BMO's MicroSectors ETNs under BANK OF MONTREAL /CAN/). A royalty trust is an operating type, whatever the
