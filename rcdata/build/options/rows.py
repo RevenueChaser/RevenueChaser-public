@@ -14,6 +14,7 @@ from datetime import date, datetime, timezone
 from typing import Callable
 
 from ....core import calendar
+from ....core.identity.sources import norm_ticker   # the spine's spelling: BRK.B -> BRK-B (#1413)
 from ....core.option_prints import SIDE_TAGS, is_package, print_side  # noqa: F401 - SIDE_TAGS for readers
 from ..uw_spot_expiry_strike import snapshot_day
 from . import tables as t
@@ -76,7 +77,7 @@ def eod_rows(session: date, ticker: str, chain: dict, prov: dict, issue: Issue) 
             expiry, option_type, strike = parsed
             side = "call" if option_type == "call" else "put"
             g = greeks.get(strike, {})
-            row = {"session_date": session, "ticker": ticker, "option_symbol": symbol, "expiry": expiry,
+            row = {"session_date": session, "ticker": norm_ticker(ticker), "option_symbol": symbol, "expiry": expiry,
                    "strike": strike, "option_type": option_type, "days_to_expiry": (expiry - session).days,
                    "charm": t.to_float(g.get(f"{side}_charm")), "vanna": t.to_float(g.get(f"{side}_vanna")),
                    "greeks_iv": t.to_float(g.get(f"{side}_volatility")),
@@ -112,7 +113,7 @@ def strike_rows(session: date, ticker: str, set_name: str, spot, exposure, prov:
             by_strike.setdefault(strike, {}).update(t.numbers(item, t.EXPOSURE_FIELDS))
     if wrong:
         issue("wrong_session", f"{session} {ticker}", f"{wrong} spot-exposure rows stamped on another day")
-    return [{"session_date": session, "ticker": ticker, "set_name": set_name, "strike": k, **v, **prov}
+    return [{"session_date": session, "ticker": norm_ticker(ticker), "set_name": set_name, "strike": k, **v, **prov}
             for k, v in sorted(by_strike.items())]
 
 
@@ -141,7 +142,7 @@ def expiry_rows(session: date, ticker: str, set_name: str, prov: dict, *, breakd
     add(flow, {**{f: (lambda r, f=f: t.to_float(r.get(f))) for f in t.FLOW_EXPIRY_DOUBLES},
                **{f: (lambda r, f=f: t.to_int(r.get(f))) for f in t.FLOW_EXPIRY_COUNTS}})
     add(term, {f: (lambda r, f=f: t.to_float(r.get(f))) for f in t.TERM_FIELDS})
-    return [{"session_date": session, "ticker": ticker, "set_name": set_name, "expiry": e,
+    return [{"session_date": session, "ticker": norm_ticker(ticker), "set_name": set_name, "expiry": e,
              "days_to_expiry": (e - session).days, **v, **prov} for e, v in sorted(by_expiry.items())]
 
 
@@ -172,7 +173,7 @@ def iv_rows(session: date, ticker: str, body, prov: dict) -> list[dict]:
     for item in _session_rows(body, session):
         days = t.to_int(item.get("days"))
         if days is not None:
-            out[days] = {"session_date": session, "ticker": ticker, "days": days,
+            out[days] = {"session_date": session, "ticker": norm_ticker(ticker), "days": days,
                          "volatility": t.to_float(item.get("volatility")),
                          "implied_move_perc": t.to_float(item.get("implied_move_perc")),
                          "percentile": t.to_float(item.get("percentile")), **prov}
@@ -216,7 +217,7 @@ def print_rows(session: date, ticker: str, set_name: str, body, prov: dict, keep
         if pid in seen:
             continue
         seen.add(pid)
-        out.append({"session_date": session, "ticker": ticker, "set_name": set_name, "print_id": pid,
+        out.append({"session_date": session, "ticker": norm_ticker(ticker), "set_name": set_name, "print_id": pid,
                     **_print_fields(item, when), **prov})
         if len(out) >= keep:
             break
@@ -250,7 +251,7 @@ def far_print_rows(session: date, items: list, prov: dict) -> list[dict]:
         pid, ticker = str(item.get("id") or ""), str(item.get("underlying_symbol") or "").upper()
         if when is None or when.astimezone(calendar.NY).date() != session or not pid or not ticker or pid in out:
             continue
-        row = {"session_date": session, "print_id": pid, "ticker": ticker, **_print_fields(item, when),
+        row = {"session_date": session, "print_id": pid, "ticker": norm_ticker(ticker), **_print_fields(item, when),
                "next_earnings_date": t.to_day(item.get("next_earnings_date")), **prov}
         row["days_to_expiry"] = (row["expiry"] - session).days if row["expiry"] else None
         out[pid] = row
@@ -266,7 +267,7 @@ def tape_rows(session: date, ticker: str, body, prov: dict) -> list[dict]:
         day = t.to_day(item.get("report_date")) if isinstance(item, dict) else None
         if day is None or day in out:
             continue
-        out[day] = {"session_date": session, "ticker": ticker, "report_date": day,
+        out[day] = {"session_date": session, "ticker": norm_ticker(ticker), "report_date": day,
                     "report_time": item.get("report_time"),
                     "ending_fiscal_quarter": t.to_day(item.get("ending_fiscal_quarter")),
                     "report_source": item.get("source"), **t.numbers(item, t.TAPE_DOUBLES), **prov}
