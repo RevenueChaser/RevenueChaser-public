@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
+
 from revenuechaser.module_earnings_radar import pipeline
 
 
@@ -13,7 +15,7 @@ def _rows(source, values, start=date(2026, 1, 2)):
 
 def test_iv_rank_is_where_today_sits_between_the_years_low_and_high():
     got = pipeline.iv_summary(_rows("uw", [0.20, 0.40, 0.30]))
-    assert got == {"iv30": 0.30, "iv_rank": 50.0, "iv_source": "uw"}
+    assert got == {"iv30": 0.30, "iv_rank": pytest.approx(50.0), "iv_source": "uw"}
 
 
 def test_the_source_with_the_newest_session_wins_and_a_tie_goes_to_uw():
