@@ -122,6 +122,8 @@ DATASETS: dict[str, DatasetCard] = {
     'senate/ptr': DatasetCard('Congress trades: senators\' transaction reports (Senate eFD, through the VPN)',
                               step=10, role='only source'),
     'gleif/lei': DatasetCard('Legal entity (LEI) behind each ISIN (GLEIF, weekly)', step=10, role='only source'),
+    'sec/adv': DatasetCard('Investment advisers and their private funds (SEC Form ADV, monthly files)', cadence='quarterly',
+                           coverage_target=None, step=10, role='only source'),
     'sec/ftd': DatasetCard('Fails to deliver (SEC, two releases a month)', step=10, role='first',
                            lag_need='ownership.ftd'),
     'spine/security': DatasetCard('Identity spine (security, tiers, history)', coverage_target=0.98, step=7, role='build',

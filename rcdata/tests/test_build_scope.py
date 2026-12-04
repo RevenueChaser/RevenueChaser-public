@@ -147,6 +147,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "house/ptr": "one index a year of every House member's reports",
         "senate/ptr": "one search a year of every senator's reports",
         "gleif/lei": "two bulk files for every ISIN there is",
+        "sec/adv": "two SEC adviser files for every adviser at once",
         "spine/security": "builds the spine, and its tiers, itself",
         "uw/earnings": "the fundamentals universe (its own PR)",
         "alphavantage/earnings": "the companies that just reported (earnings_event), not a scope",
