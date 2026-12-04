@@ -84,14 +84,12 @@ DAY_CAPPED = frozenset({"alphavantage"})
 #: "Senede 4 defa baksın").
 CHECK_DATES = {"sec/nport": ((1, 15), (4, 15), (7, 15), (10, 15))}
 #: The last day a dataset's provider answers; past it the dataset is never due again and the rows it last read
-#: stand. ``uw/institutions``: avo's Unusual Whales plan ends **6 December 2026** (avo, 24 Nov 2026), and the 13F
-#: type slices are built from the newest ``uw_institution`` snapshot of our own ownership file, so they outlive the
-#: plan (migration lane E, #1432). Without this line the quarterly pass would call a dead endpoint on every pass
-#: for ever, because a failed check is due again at once. A run a person starts (Fetch, the CLI) is not held, so
-#: the line simply comes out again if avo stays on UW. Kept here rather than on the dataset for the reason
-#: :data:`CHECK_DATES` is. ``uw/screener_analysts`` runs on while the extra API-only UW account does (avo, 2 Dec 2026
-#: 21:40, "one more month"; 3 Dec "A yi yapalim": refresh the analyst archive, delisted names included, before it ends).
-SOURCE_ENDS = {"uw/institutions": date(2026, 12, 6), "uw/screener_analysts": date(2027, 1, 2)}
+#: stand, instead of a dead endpoint being called on every pass (a failed check is due again at once) and the Settings
+#: row reading "stale" for ever (#1432). Kept here rather than on the dataset for the reason :data:`CHECK_DATES` is.
+#: Empty since 4 Dec 2026: Unusual Whales stays open through a weekly free account (avo, 4 Dec 2026, "haftada bir
+#: free account alacağım"), so ``uw/institutions`` and ``uw/screener_analysts`` are fetched while the key works --
+#: avo swaps the key each week -- and a refused key is a failed check, not an end.
+SOURCE_ENDS: dict[str, date] = {}
 #: Why such a dataset is not due, and why its Settings row is not stale. One sentence, one home.
 SOURCE_ENDED_WHY = "its source ended {day}: the rows it last read stand (a run a person starts still reads it)"
 #: The New York hours a ``CHECK_DATES`` dataset may start in: 20:00-22:59, 02:00-04:59 in Amsterdam.

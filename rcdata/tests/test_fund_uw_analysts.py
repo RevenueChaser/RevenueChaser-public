@@ -99,4 +99,4 @@ def test_the_dataset_serves_no_table_and_ends_with_the_subscription():
     """An archive nothing reads yet; it stays due while the extra UW account runs (avo, 2 Dec 2026), not after."""
     from revenuechaser.rcdata.build import due
     assert ua.DATASET.tables == () and ua.DATASET.feeds == () and ua.DATASET.starts_by_hand is True
-    assert due.SOURCE_ENDS[ua.NAME] == date(2027, 1, 2)
+    assert ua.NAME not in due.SOURCE_ENDS          # fetched while the weekly UW key works (avo, 4 Dec 2026)
