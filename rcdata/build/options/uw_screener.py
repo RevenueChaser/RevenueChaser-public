@@ -53,6 +53,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar, config
+from ....core.identity.sources import norm_ticker   # served rows in the spine's spelling (#1413)
 from .. import base
 from . import EARNINGS_CHAIN_DAYS, EARNINGS_CHAIN_EXPIRIES, FAR_CALLS, KIND, names, rows, tables, uw
 
@@ -165,7 +166,7 @@ def screener_rows(session: date) -> list[dict] | None:
         volume = int((tables.to_float(item.get("call_volume")) or 0) + (tables.to_float(item.get("put_volume")) or 0))
         oi = tables.to_int(item.get("total_open_interest")) or 0
         dollar = premium(item)
-        row = {"session_date": session, "ticker": ticker, "report_date": day, "report_session": rs,
+        row = {"session_date": session, "ticker": norm_ticker(ticker), "report_date": day, "report_session": rs,
                     "screened": doc is not None, "passes_gates": doc is not None and passes_gates(volume, oi, dollar),
                     "option_volume": volume if doc is not None else None,
                     "dollar_option_volume": dollar if doc is not None else None,
@@ -365,7 +366,7 @@ class UWOptionScreener:
         strike = rows.strike_rows(session, ticker, tables.SET_EARNINGS, parts.get("spot_strike"), None, prov, issue)
         expiry = rows.expiry_rows(session, ticker, tables.SET_EARNINGS, prov, term=parts.get("term_structure"))
         prints = rows.print_rows(session, ticker, tables.SET_EARNINGS, parts.get("prints"), prov)
-        er = {"session_date": session, "ticker": ticker, "report_date": tables.to_day(doc.get("report_date")),
+        er = {"session_date": session, "ticker": norm_ticker(ticker), "report_date": tables.to_day(doc.get("report_date")),
               "report_session": doc.get("report_session"), "option_volume": tables.to_int(gates.get("option_volume")),
               "total_open_interest": tables.to_int(gates.get("total_open_interest")),
               "dollar_option_volume": tables.to_float(gates.get("dollar_option_volume")),

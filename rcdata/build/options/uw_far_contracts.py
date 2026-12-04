@@ -65,6 +65,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ....core.identity.sources import norm_ticker   # served rows in the spine's spelling (#1413)
 from ... import ops
 from .. import base
 from . import KIND, rows, tables, uw
@@ -229,7 +230,7 @@ def contract_rows(session: date, sweep: dict[str, dict], chains: dict[str, dict]
     for symbol, item in sorted(sweep.items()):
         expiry, right, strike = rows.parse_occ(symbol)
         ticker = ticker_of(item)
-        row = {"session_date": session, "option_symbol": symbol, "ticker": ticker, "option_type": right,
+        row = {"session_date": session, "option_symbol": symbol, "ticker": norm_ticker(ticker), "option_type": right,
                "expiry": expiry, "strike": strike, "days_to_expiry": (expiry - session).days,
                "issue_type": None if item.get("issue_type") in (None, "") else str(item["issue_type"]),
                "sector": None if item.get("sector") in (None, "") else str(item["sector"]),

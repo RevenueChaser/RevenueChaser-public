@@ -192,3 +192,11 @@ def test_far_prints_reads_the_newest_session_largest_first_with_its_filters(uw_o
         ("f0002", "MSFT", 2_000_000.0), ("f0001", "AAPL", 75_000.0), ("f0003", "AAPL", 60_000.0)]
     assert [r["print_id"] for r in read.far_prints(tickers=["aapl"], min_premium=70_000)] == ["f0001"]
     assert read.far_prints(tickers=[]) == [] and read.far_prints(session_date=NEXT) == []
+
+
+def test_a_dotted_class_ticker_is_served_in_the_spines_spelling(uw_opts):
+    """#1413 "Symbol cleanup" (Prices did its half in #1706): UW writes BF.B, the spine BF-B."""
+    from revenuechaser.rcdata import read
+    uw_opts.far = [_far(1, underlying_symbol="BF.B")]
+    _daily()
+    assert [r["ticker"] for r in read.far_prints()] == ["BF-B"]

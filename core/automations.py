@@ -140,6 +140,9 @@ STORE_FETCH_UNIT = "life-rc-store-fetch"
 # avo, 24 Nov 2026 ("timer icin mantikli zamanlar ... ondan eminsen duckdb yi kur"): market.duckdb builds twice a
 # day, after the 07:45 and 22:45 storage fetches; its own unit, so the whole-store build above can stay off.
 MARKET_BUILD_UNIT = "life-rc-build-market"
+# avo, 4 Dec 2026 ("her duckdb nin kendi build timerli olmali, sen option icin ayarla"): options.duckdb builds once a
+# night from what the hourly storage fetch staged as Parquet during the day; the whole-store hourly build stays off.
+OPTIONS_BUILD_UNIT = "life-rc-build-options"
 # The weekly backup (avo, 8 Nov 2026): one job, every step, onto the HDD, the newest 4 copies kept. Its unit pair is
 # installed from the home-server repository, not from the Settings page (one name, one timer).
 BACKUP_WEEKLY_UNIT = "life-rc-backup-weekly"
@@ -232,6 +235,17 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "second time (00:25). It does not start while a job lock is held or another builder runs "
                     "(exit 3). Writes market.duckdb and ops.sqlite, with its own job_runs2 row per run.",
         settings=TaskSettings(time_limit_minutes=30)),
+    AutomationEntry(
+        name="RC-Build-Options", label="Options build (nightly)",
+        args=("-m", "revenuechaser.rcdata.build", "run", "--once", "--build-only", "--kind", "options"),
+        time="01:30", unit_name=OPTIONS_BUILD_UNIT,
+        description="options.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): at 01:30, "
+                    "after the US session and the 22:45 to 00:45 storage fetches, the options sources those fetches staged "
+                    "as Parquet during the day are built and the file swapped in, then the queued options requests run; "
+                    "no other kind is touched. During the day the staged Parquet is the newest copy. It does not start "
+                    "while a job lock is held or another builder runs (exit 3). Writes options.duckdb and ops.sqlite, "
+                    "with its own job_runs2 row per run.",
+        settings=TaskSettings(time_limit_minutes=60)),
     AutomationEntry(
         name="RC-SEC-Read", label="SEC reads (nightly check)",
         args=("-m", "revenuechaser.rcdata.build", "run", "--once", "--dataset", "sec/reads"), time="01:10",
