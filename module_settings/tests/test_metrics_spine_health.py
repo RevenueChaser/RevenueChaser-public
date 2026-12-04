@@ -125,3 +125,43 @@ def test_the_three_spine_limits_are_thresholds():
     assert 'rc_threshold{name="spine_tier_a_unknown_max"} 30' in fam["rc_threshold"]
     assert control.SPINE_ISSUES_RISE_ALERT == 0.2
     assert 'rc_threshold{name="spine_issues_rise_share"} 0.2' in fam["rc_threshold"]
+
+
+
+def _prices(revisions: list[tuple], bars: list[tuple]) -> None:
+    """A prices file with ``price_revision`` and ``price_bar_daily`` moved over the live name, as a swap does."""
+    new = serving.live_path("prices").with_suffix(".new.duckdb")
+    con = duckdb.connect(str(new))
+    con.execute("CREATE TABLE price_revision (security_id TEXT, session_date DATE, close DOUBLE, source TEXT, "
+                "revised_at DOUBLE)")
+    con.executemany("INSERT INTO price_revision VALUES (?, ?, ?, ?, ?)", revisions)
+    con.execute("CREATE TABLE price_bar_daily (security_id TEXT, session_date DATE, close DOUBLE)")
+    con.executemany("INSERT INTO price_bar_daily VALUES (?, ?, ?)", bars)
+    con.close()
+    os.replace(new, serving.live_path("prices"))
+
+
+def test_price_revisions_are_counted_per_source_in_the_window_and_a_moved_close_is_counted_apart():
+    """#1423 (avo, 2 Dec 2026): per source, the bars revised in the last 30 days, and of those the ones whose close
+    moved more than 1 % against the served bar; an older revision is outside the window."""
+    day = NOW.timestamp() - 86400
+    old = NOW.timestamp() - 40 * 86400
+    _prices([("A:01", "2026-11-20", 10.0, "wrds/compustat", day),       # close now 10.5: moved 5 %
+             ("B:01", "2026-11-20", 20.0, "wrds/compustat", day),       # close now 20.1: 0.5 %, not moved
+             ("C:01", "2026-11-20", 5.0, "alpaca/bars", day),           # no served bar: revised, not moved
+             ("A:01", "2026-10-01", 1.0, "wrds/compustat", old)],       # outside the 30 days
+            [("A:01", "2026-11-20", 10.5), ("B:01", "2026-11-20", 20.1)])
+    metrics.PRICE_REVISIONS = metrics._PriceRevisions()
+    fam = _families(metrics.render(_collect()))
+    assert fam["rc_price_revisions_30d"] == ['rc_price_revisions_30d{source="alpaca/bars"} 1',
+                                             'rc_price_revisions_30d{source="wrds/compustat"} 2']
+    assert fam["rc_price_revisions_close_moved_30d"] == [
+        'rc_price_revisions_close_moved_30d{source="alpaca/bars"} 0',
+        'rc_price_revisions_close_moved_30d{source="wrds/compustat"} 1']
+
+
+def test_no_prices_file_is_no_revision_line_and_no_error():
+    metrics.PRICE_REVISIONS = metrics._PriceRevisions()
+    fam = _families(metrics.render(_collect()))
+    assert fam["rc_price_revisions_30d"] == []
+    assert 'rc_metrics_read_errors_total{part="revisions"} 0' in fam["rc_metrics_read_errors_total"]

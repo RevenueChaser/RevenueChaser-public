@@ -1051,6 +1051,8 @@ code:
 | `rc_dataset_open_issues` | `dataset`, `kind` | open build issues |
 | `rc_dataset_coverage` | `dataset`, `kind` | the share the newest check that built reported (`spine/security`: Tier A with a CUSIP); absent when it reported none |
 | `rc_spine_tier_a_unknown_type` | | Tier A rows of security type `unknown` in the live spine (#1334: under 30); absent while there is no spine file |
+| `rc_price_revisions_30d` | `source` | bars of the live prices file a later run replaced in the last 30 days (`price_revision`, by `revised_at`); absent while there is no prices file |
+| `rc_price_revisions_close_moved_30d` | `source` | of those, the bars whose close moved more than 1 % against the served bar of the same id and day: a restated price, the one number shown red (#1423) |
 | `rc_builder_last_run_timestamp_seconds` | | when the builder last started a run |
 | `rc_builder_timer_on` | | 1 on, 0 off, absent when not known |
 | `rc_backup_newest_timestamp_seconds` | `kind`, `step` | the newest backup of a kind, per backup step (`duckdb`, `boards`, `ops`, `uw-raw`, `edgar-docs`); the old store's files are not reported |
