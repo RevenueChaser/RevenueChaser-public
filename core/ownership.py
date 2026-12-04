@@ -48,6 +48,45 @@ def sec13f_totals(tickers=None) -> dict[str, dict]:
     return out
 
 
+def etf_13f(tickers) -> dict[str, dict]:
+    """ETF rows' ownership (#1436; avo S5, 2 Dec 2026): of each of ``tickers`` that is a spine ETF, the newest
+    settled 13F quarter's ``holders`` (institutions) and ``value`` ($ held), with ``holders_chg`` (a count) and
+    ``value_chg_pct`` against the settled quarter before, and that quarter as ``period``. No % of shares
+    outstanding: a fund's unit count changes every day, so a share of it misleads. Read by the 13F, Sector Rotation
+    and Swing boards; a fund with no settled quarter is ``{}``, a ticker that is no fund has no key."""
+    from revenuechaser.rcdata import read as rcread
+    etfs = sorted(rcread.etf_tickers(tickers))
+    out: dict[str, dict] = {}
+    for t, periods in (sec13f_totals(etfs) if etfs else {}).items():
+        settled = [(p, periods[p]) for p in sorted(periods) if periods[p].get("complete")]
+        if not settled:
+            out[t] = {}
+            continue
+        period, cur = settled[-1]
+        prev = settled[-2][1] if len(settled) > 1 else {}
+        holders, value = cur.get("holders"), cur.get("value")
+        out[t] = {"period": period, "holders": holders, "value": value,
+                  "holders_chg": holders - prev["holders"] if holders is not None and prev.get("holders") is not None
+                  else None,
+                  "value_chg_pct": (value / prev["value"] - 1) * 100.0 if value is not None and prev.get("value")
+                  else None}
+    return out
+
+
+def etf_13f_text(row: dict | None) -> tuple[str, str]:
+    """``(holders, $ held)`` of an :func:`etf_13f` row as the boards print them: ``1,204 (+31)``, ``$694.6B
+    (+3.1%)``; a dash for what is missing."""
+    if not row:
+        return "—", "—"
+    h, v = row.get("holders"), row.get("value")
+    holders = "—" if h is None else f"{h:,.0f}" + ("" if row.get("holders_chg") is None
+                                                    else f" ({row['holders_chg']:+,.0f})")
+    if v is None:
+        return holders, "—"
+    money = next((f"${v / d:.1f}{u}" for d, u in ((1e12, "T"), (1e9, "B"), (1e6, "M")) if abs(v) >= d), f"${v:,.0f}")
+    return holders, money + ("" if row.get("value_chg_pct") is None else f" ({row['value_chg_pct']:+.1f}%)")
+
+
 def sec13f_filer_breaks(tickers) -> dict[str, list[dict]]:
     """``{ticker: [{"period", "kind", "shares", "cik", "filer_name"}]}``: where each ticker's 13F flow breaks, the
     filers that started (``started``) or stopped (``stopped``) reporting it in a settled quarter (#732). The flows

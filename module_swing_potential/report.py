@@ -11,8 +11,10 @@ with the rows inlined (tests, the hostile-fixture guard).
 from __future__ import annotations
 
 import html as _html
+import logging
 
 from revenuechaser.core import funnel as funnel_mod
+from revenuechaser.core import ownership
 from revenuechaser.core import price_hygiene
 from revenuechaser.core import universe as _universe
 from revenuechaser.core.gics_map import sector_path
@@ -32,6 +34,18 @@ from revenuechaser.core.reporting_common import (
 )
 from revenuechaser.core.scan_quality import no_data_hint, regime_parts
 from revenuechaser.module_swing_potential import config
+
+logger = logging.getLogger(__name__)
+
+
+def _etf_owners(tickers) -> dict[str, dict]:
+    """The ETFs among ``tickers`` with their 13F holders and $ held (``core.ownership.etf_13f``); ``{}`` and a
+    warning when the stores cannot be read, never a failed board."""
+    try:
+        return ownership.etf_13f([t for t in tickers if t])
+    except Exception as exc:  # noqa: BLE001 - no 13F rows is "no owner line", never a failed board
+        logger.warning("swing 13F owners unread, ETF cards show none: %s: %s", type(exc).__name__, exc)
+        return {}
 from revenuechaser.module_swing_potential import settings as swing_settings
 from revenuechaser.module_swing_potential.screeners import (
     evaluate_direction,
@@ -287,6 +301,14 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
         else:
             c["gics"] = sector_path(c.get("sector") or "Unclassified", c.get("industry") or "")
             c["theme_ids"] = []
+    # An ETF card (the universe keeps funds when "operating only" is off) shows its 13F holders and $ held with
+    # their quarter change, never a % (avo, 2 Dec 2026, #1436).
+    owners = _etf_owners([c.get("ticker") for c in rows])
+    for c in rows:
+        own = owners.get(c.get("ticker"))
+        if own:
+            holders, money = ownership.etf_13f_text(own)
+            c["own13f"] = {"holders": holders, "value": money, "period": own["period"]}
     meta = script_json(filters_meta("swing", earnings_mode="filter",
                                     themes=_theme_catalog()))
 
@@ -423,6 +445,7 @@ function cardHtml(c){
     + '<div class="rrslider">' + slider
     + '<span class="rrcap" id="rrcap-'+t+'">(R:R <b>' + rrTxt + '</b> · RS ' + rsTxt + ' · ATR ' + atrPct + ' · Stop ' + stopDistPct + ')</span></div>'
     + '</div>'
+    + (c.own13f ? '<div class="tags" title="13F, quarter ending ' + rcEsc(c.own13f.period) + '; no % for an ETF, its units change daily">13F · ' + rcEsc(c.own13f.holders) + ' holders · ' + rcEsc(c.own13f.value) + '</div>' : '')
     + tagsRow
     + chipsRow
     + '<div class="gates">'+gates+'</div>'

@@ -658,6 +658,16 @@ def etf_search(query: str, limit: int = 20) -> list[dict]:
     return _rows("etf", sql, [like, like, q, prefix, int(limit)])
 
 
+def etf_tickers(tickers: Iterable[str]) -> set[str]:
+    """The ``tickers`` that are funds in the spine's ``etf`` table (#1436): a board shows an ETF's 13F owners as
+    holders and $ held, never as a share of its outstanding units. No spine file is no ETF."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return set()
+    sql = f"SELECT DISTINCT ticker FROM etf WHERE ticker IN ({', '.join('?' * len(wanted))})"
+    return {r["ticker"] for r in _rows("etf", sql, wanted)}
+
+
 def etf_holding_tickers(etfs: Iterable[str]) -> dict[str, set[str]]:
     """The holding tickers of each of ``etfs`` (upper-cased) on the day :func:`_holdings_day` picks, the
     whole lists ``funds/etf_holdings`` serves. A fund with no line, or no spine file at all, is an empty set; a line
