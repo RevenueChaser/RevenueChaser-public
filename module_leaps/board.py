@@ -31,6 +31,12 @@ MIN_SESSIONS = 20
 #: board rank by it.
 TESTED = False
 PAGE_ROWS = 100
+#: The Prints view (#746, avo 4 Dec 2026 "Onay"): the session's single prints of far-dated contracts from
+#: ``option_far_print`` (``rcdata.read.far_prints``), this premium and up; the page's own picker starts at
+#: ``PRINT_DEFAULT`` and offers ``PRINT_FLOORS``.
+PRINT_FLOOR = 100_000
+PRINT_DEFAULT = 250_000
+PRINT_FLOORS = (100_000, 250_000, 1_000_000)
 # UW's issue_type for an index option; these roots are index products whatever the field says.
 INDEX_ROOTS = frozenset({"SPX", "SPXW", "RUT", "RUTW", "VIX", "VIXW", "NDX", "NDXP", "XSP", "DJX", "OEX", "XEO"})
 _OCC = re.compile(r"^(?P<root>[A-Z0-9.]{1,6})(?P<y>\d{2})(?P<m>\d{2})(?P<d>\d{2})(?P<cp>[CP])(?P<k>\d{8})$")
@@ -95,6 +101,27 @@ def row_of(r: dict) -> dict:
     }
 
 
+def _ny_time(text) -> str | None:
+    """``HH:MM`` New York of a print's ``executed_at`` (UTC ISO text), or None."""
+    from datetime import datetime
+    from revenuechaser.core import calendar
+    try:
+        when = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when.astimezone(calendar.NY).strftime("%H:%M")
+
+
+def print_of(r: dict) -> dict:
+    """One stored far print as the page's compact row."""
+    side = "C" if str(r.get("option_type") or "").lower().startswith("c") else "P"
+    return {"t": r["ticker"], "side": side, "prod": product_of(r["ticker"], None),
+            "con": f"{'Call' if side == 'C' else 'Put'} {_strike_text(r['strike'])} · {_expiry_text(r['expiry'])}"
+            if r.get("expiry") and r.get("strike") is not None else str(r.get("option_symbol") or ""),
+            "prem": _num(r.get("premium")), "size": _int(r.get("size")), "at": r.get("side"),
+            "iv": _num(r.get("implied_volatility")), "time": _ny_time(r.get("executed_at"))}
+
+
 def payload(session_date=None) -> dict | None:
     """What the page draws for one session; ``None`` while no session is stored. An unknown ``session_date``
     falls back to the newest session rather than an empty board."""
@@ -110,8 +137,10 @@ def payload(session_date=None) -> dict | None:
     # The spine's word on a fund (``etf_class``, #1031): a ticker it classifies is an ETF whatever UW's field says
     # (BRZU and BSOL came as stocks, 17 Nov 2026), and a leveraged, option-income or synthetic one is marked so the
     # page hides it until its filter is switched on (avo's B). No spine row: UW's group stands.
-    funds = {c["ticker"]: bool(c.get("hidden_by_default")) for c in read.etf_class({r["t"] for r in rows})}
-    for r in rows:
+    prints = [print_of(r) for r in read.far_prints(chosen, min_premium=PRINT_FLOOR)]
+    funds = {c["ticker"]: bool(c.get("hidden_by_default"))
+             for c in read.etf_class({r["t"] for r in rows} | {p["t"] for p in prints})}
+    for r in rows + prints:
         if r["t"] in funds and r["prod"] != "index":
             r["prod"], r["lev"] = "etfs", funds[r["t"]]
     return {
@@ -122,7 +151,7 @@ def payload(session_date=None) -> dict | None:
         "sessions": [{"date": s["session_date"].isoformat(), "contracts": s["contracts"]} for s in sessions],
         "counts": {"contracts": info["contracts"], "names": info["tickers"], "matched": info["matched"],
                    "pending": info["pending"], "stale": info["stale"] + info["missing"]},
-        "rows": rows,
+        "rows": rows, "prints": prints, "print_default": PRINT_DEFAULT,
     }
 
 
@@ -147,6 +176,9 @@ HELP = help_html(
     "interest change. <b>My lists</b> shows only names on your watch lists; the store keeps every name.</p>"
     "<p>Not answered here: who traded, and whether the opener bought or sold. Until 20 sessions are stored "
     "and tested the board shows raw numbers only, with no ranking or label.</p>"
+    "<p><b>Prints</b> lists the session's single trades of these far-dated contracts, $100k premium and up, "
+    "largest first, from Unusual Whales. <b>At ask</b> / <b>at bid</b> / <b>mid</b> is UW's side tag: an estimate, "
+    "not who bought. When UW ends the stored sessions stay as an archive.</p>"
     "<p>There is no <b>Fetch</b> on this tab: the builder sweeps each session after the New York close and reads "
     "its open interest the next morning, on its own schedule. <b>Refresh</b> redraws the page from the stored "
     "table; it calls no provider.</p>")
@@ -260,7 +292,18 @@ body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs-base)/1.4 var(-
 """
 
 _JS = r"""
-var LP = {view: 'contracts', product: 'stocks', side: 'all', sort: 'premium', q: '', list: '', lev: false, shown: PAGE_ROWS};
+var LP = {view: 'contracts', product: 'stocks', side: 'all', sort: 'premium', q: '', list: '', lev: false, shown: PAGE_ROWS,
+          min: LP_DATA.print_default || 250000};
+var LP_AT = {ask: 'At ask', bid: 'At bid', mid: 'Mid'};
+function lpPrintCard(p){
+  var e = rcEsc, stats = [['Time (NY)', p.time || '–'], ['Size', lpInt(p.size)], ['IV', lpPct(p.iv)]];
+  return '<article class="ct pr"><div class="c-w">' + rcWatchButtons(p.t) + '</div>' +
+    '<div class="c-n"><b>' + e(p.t) + '</b><span>' + e(p.con) + '</span></div>' +
+    '<div class="c-p" title="Premium"><b>' + lpMoney(p.prem) + '</b></div>' +
+    '<div class="c-s"><div class="note" title="UW\'s side tag: an estimate, not who bought"><span>' +
+    e(LP_AT[p.at] || 'No side') + '</span></div></div><div class="c-x three">' + stats.map(function(s){
+      return '<div><small>' + s[0] + '</small><b>' + e(s[1]) + '</b><em></em></div>'; }).join('') + '</div></article>';
+}
 function lpMoney(v){ if(v == null) return '–'; var a = Math.abs(v);
   if(a >= 1e9) return '$' + (v / 1e9).toFixed(1) + 'B'; if(a >= 1e6) return '$' + (v / 1e6).toFixed(1) + 'M';
   if(a >= 1e3) return '$' + Math.round(v / 1e3) + 'k'; return '$' + Math.round(v); }
@@ -315,11 +358,15 @@ function lpOnList(t){
 function lpSided(r){ return (LP.side === 'all' || r.side === LP.side) && (!LP.q || r.t.indexOf(LP.q) === 0) && lpOnList(r.t)
   && (LP.lev || LP.q || !r.lev); }
 function lpSorted(rows){
-  var key = LP_SORTS[LP.view === 'names' && LP.sort === 'share' ? 'premium' : LP.sort] || LP_SORTS.premium;
+  // Prints are always largest premium first: the sorts of the contracts do not apply to a single trade.
+  var key = LP_SORTS[LP.view === 'prints' || (LP.view === 'names' && LP.sort === 'share') ? 'premium' : LP.sort]
+            || LP_SORTS.premium;
   return rows.map(function(r, i){ return [key(r), i, r]; }).sort(function(a, b){
     return a[0] - b[0] || a[1] - b[1]; }).map(function(x){ return x[2]; });
 }
-function lpVisible(){ return LP_DATA.rows.filter(function(r){ return r.prod === LP.product && lpSided(r); }); }
+function lpSource(){ return LP.view === 'prints' ? (LP_DATA.prints || []).filter(function(p){ return (p.prem || 0) >= LP.min; })
+                                                 : LP_DATA.rows; }
+function lpVisible(){ return lpSource().filter(function(r){ return r.prod === LP.product && lpSided(r); }); }
 // "Names" (D1 A): a name's contracts folded into sums, in premium order until a sort is picked. Sums only.
 function lpNames(rows){
   var by = {}, out = [];
@@ -352,13 +399,19 @@ function lpNameCard(g){
 function lpCounts(rows){
   LP_COUNT = {stocks: 0, etfs: 0, index: 0};
   var seen = {};
-  LP_DATA.rows.forEach(function(r){
+  lpSource().forEach(function(r){
     if(!lpSided(r) || (LP.view === 'names' && seen[r.prod + '|' + r.t])) return;
     seen[r.prod + '|' + r.t] = 1; LP_COUNT[r.prod] = (LP_COUNT[r.prod] || 0) + 1; });
   document.querySelectorAll('.lp-prod button').forEach(function(b){
     b.querySelector('span').textContent = lpInt(LP_COUNT[b.getAttribute('data-product')] || 0); });
   document.getElementById('lp-index').querySelector('b').textContent = lpInt(LP_COUNT.index);
   var st = {matched: 0, pending: 0, stale: 0}, names = {};
+  if(LP.view === 'prints'){
+    rows.forEach(function(r){ names[r.t] = 1; });
+    document.getElementById('lp-counts').innerHTML = '<span><b>' + lpInt(rows.length) + '</b> prints</span><span><b>' +
+      lpInt(Object.keys(names).length) + '</b> names</span><span>Source: Unusual Whales</span>';
+    return;
+  }
   rows.forEach(function(r){ names[r.t] = 1; var k = r.st === 'missing' ? 'stale' : r.st; st[k] = (st[k] || 0) + 1; });
   document.getElementById('lp-counts').innerHTML = [[rows.length, 'contracts'], [Object.keys(names).length, 'names'],
     [st.matched, 'matched'], [st.pending, 'waiting for open interest'], [st.stale, 'stale or missing', st.stale]]
@@ -374,12 +427,16 @@ function lpDraw(){
     var other = ['stocks', 'etfs', 'index'].filter(function(k){ return LP_COUNT[k]; })[0];
     if(other){ LP.product = other; rows = lpVisible(); lpCounts(rows); }
   }
-  var names = LP.view === 'names';
+  var names = LP.view === 'names', prints = LP.view === 'prints';
   rows = lpSorted(names ? lpNames(rows) : rows);
-  document.getElementById('lp-head-c').hidden = names;
+  document.getElementById('lp-head-c').hidden = names || prints;
   document.getElementById('lp-head-n').hidden = !names;
-  box.innerHTML = rows.length ? rows.slice(0, LP.shown).map(names ? lpNameCard : lpCard).join('')
+  document.getElementById('lp-head-p').hidden = !prints;
+  document.getElementById('lp-min').hidden = !prints;
+  document.getElementById('lp-sort').hidden = prints;
+  box.innerHTML = rows.length ? rows.slice(0, LP.shown).map(prints ? lpPrintCard : names ? lpNameCard : lpCard).join('')
     : '<div class="lp-empty">' + (LP.q || LP.list ? 'Nothing matches the search or the list in this group.'
+                                                   : prints ? 'No print this large in this group for this session.'
                                                    : 'No contract in this group for this session.') + '</div>';
   var more = document.getElementById('lp-more');
   more.hidden = rows.length <= LP.shown;
@@ -405,6 +462,7 @@ document.querySelectorAll('.lp-view button').forEach(function(b){
 document.getElementById('lp-q').addEventListener('input', function(ev){
   LP.q = ev.target.value.trim().toUpperCase(); LP.shown = PAGE_ROWS; lpDraw(); });
 document.getElementById('lp-list').addEventListener('change', function(ev){ LP.list = ev.target.value; LP.shown = PAGE_ROWS; lpDraw(); });
+document.getElementById('lp-min').addEventListener('change', function(ev){ LP.min = +ev.target.value; LP.shown = PAGE_ROWS; lpDraw(); });
 document.getElementById('lp-lev').addEventListener('change', function(ev){ LP.lev = !!ev.target.value; LP.shown = PAGE_ROWS; lpDraw(); });
 document.getElementById('lp-rows').addEventListener('click', function(ev){
   var b = ev.target.closest('.lp-open');
@@ -461,6 +519,10 @@ def render_html(data: dict) -> str:
                               (c["stale"], "stale or missing", ' class="warn"' if c["stale"] else ""))
         if label != "waiting for open interest" or n)
     # Nothing is ranked by the measure itself until it is collected and tested (#746 step 6).
+    floors = "".join(f'<option value="{v}"{" selected" if v == data.get("print_default") else ""}>'
+                     f'Prints: ${v // 1_000_000}M and up</option>' if v >= 1_000_000 else
+                     f'<option value="{v}"{" selected" if v == data.get("print_default") else ""}>'
+                     f'Prints: ${v // 1000}k and up</option>' for v in PRINT_FLOORS)
     share_sort = ('<option value="share">Sort: opened share</option>'
                   if not data["collecting"] and data.get("tested") else "")
     return f"""<!doctype html>
@@ -470,9 +532,10 @@ def render_html(data: dict) -> str:
 <header class="lp-top"><h1>LEAPS</h1><span class="sub">183+ days · $50k+ premium · every name</span>{state}</header>
 <div class="lp-controls">
 <select id="lp-session" aria-label="Session">{options}</select>
-<div class="lp-seg two lp-view" role="group" aria-label="View">
+<div class="lp-seg lp-view" role="group" aria-label="View">
 <button type="button" data-view="contracts" aria-pressed="true">Contracts</button>
-<button type="button" data-view="names" aria-pressed="false">Names</button></div>
+<button type="button" data-view="names" aria-pressed="false">Names</button>
+<button type="button" data-view="prints" aria-pressed="false">Prints</button></div>
 <div class="lp-seg lp-prod" role="group" aria-label="Product">
 <button type="button" data-product="stocks" aria-pressed="true">Stocks<span></span></button>
 <button type="button" data-product="etfs" aria-pressed="false">ETFs<span></span></button>
@@ -484,6 +547,7 @@ def render_html(data: dict) -> str:
 <option value="change">Sort: open interest rise</option></select>
 <select id="lp-list" aria-label="My lists"><option value="">All names</option>
 <option value="*">On any of my lists</option></select>
+<select id="lp-min" aria-label="Smallest premium" hidden>{floors}</select>
 <select id="lp-lev" aria-label="Leveraged funds"><option value="">Leveraged funds hidden</option>
 <option value="1">Leveraged funds shown</option></select></div>
 <input type="search" id="lp-q" placeholder="Ticker" aria-label="Search a ticker" autocomplete="off" spellcheck="false"
@@ -495,7 +559,9 @@ def render_html(data: dict) -> str:
 <span>At ask</span><span>At bid</span><span>Multi-leg</span></span>
 <span>Flags</span></div><div class="lp-head" id="lp-head-n" aria-hidden="true" hidden><span>Watch</span><span>Name</span>
 <span>Premium</span><span>Calls · puts</span><span class="x three"><span>Volume</span><span>Open int. change</span>
-<span>Contracts</span></span><span>Flags</span></div><div class="lp-rows" id="lp-rows"></div></div>
+<span>Contracts</span></span><span>Flags</span></div><div class="lp-head" id="lp-head-p" aria-hidden="true" hidden>
+<span>Watch</span><span>Print</span><span>Premium</span><span>Side (estimate)</span><span class="x three"><span>Time (NY)</span>
+<span>Size</span><span>IV</span></span><span></span></div><div class="lp-rows" id="lp-rows"></div></div>
 <button type="button" class="lp-more" id="lp-more" hidden><span></span><span aria-hidden="true">›</span></button>
 <button type="button" class="lp-index" id="lp-index" hidden><span>Index products (SPX, SPXW, RUT, VIX)</span>
 <span class="lp-muted"><b></b> ›</span></button>

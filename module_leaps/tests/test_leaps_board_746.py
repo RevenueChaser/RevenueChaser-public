@@ -284,3 +284,29 @@ def test_the_spine_says_what_is_a_fund_and_a_leveraged_one_is_marked_for_the_swi
     assert rows and all(r["prod"] == "etfs" and r["lev"] is True for r in rows)
     page = board.render_html(board.payload())
     assert 'id="lp-lev"' in page and "Leveraged funds hidden" in page and "!r.lev" in page
+
+
+def test_the_prints_view_lists_the_sessions_large_far_prints(stored, monkeypatch):
+    """#746 Prints (avo 4 Dec 2026, "Onay"): ``option_far_print`` of the session, $100k and up, largest first; the
+    page starts at $250k and the side is UW's tag, an estimate."""
+    from revenuechaser.rcdata import read
+    asked = {}
+
+    def far_prints(session_date=None, *, start=None, end=None, tickers=None, min_premium=None):
+        asked.update(session=session_date, floor=min_premium)
+        return [{"ticker": "SPX", "option_type": "put", "strike": 7150.0, "expiry": date(2027, 12, 17),
+                 "premium": 53_765_775.0, "size": 1575, "side": "ask", "implied_volatility": 0.205,
+                 "executed_at": "2026-12-03T20:36:14Z"},
+                {"ticker": "AXON", "option_type": "put", "strike": 300.0, "expiry": date(2027, 6, 17),
+                 "premium": 20_700_000.0, "size": 5750, "side": "bid", "implied_volatility": 0.68,
+                 "executed_at": "2026-12-03T20:39:24Z"}]
+    monkeypatch.setattr(read, "far_prints", far_prints)
+    data = board.payload()
+    assert asked["floor"] == board.PRINT_FLOOR and asked["session"] == date.fromisoformat(data["session"])
+    spx, axon = data["prints"]
+    assert spx["prod"] == "index" and axon["prod"] == "stocks" and axon["at"] == "bid" and axon["time"] == "15:39"
+    assert axon["con"] == "Put 300 · 17 Jun 2027" and data["print_default"] == board.PRINT_DEFAULT
+    page = board.render_html(data)
+    assert '<button type="button" data-view="prints" aria-pressed="false">Prints</button>' in page
+    assert 'id="lp-min"' in page and '<option value="250000" selected>Prints: $250k and up</option>' in page
+    assert "Source: Unusual Whales" in board._JS and "an estimate" in page
