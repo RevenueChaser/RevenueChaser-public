@@ -143,10 +143,9 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 
 - **Light `--pos` is `#2E7652`.** `#2F7A55` measured 4.44:1 on `--sidebar`, under AA, and was moved on
   12 Nov 2026. v2 is already correct — both the design system's file and `v2/web/src/theme/tokens.css` carry
-  `#2E7652`. The drift that issue **#1247** reports is the **old dashboard's**: `core/reporting_common.py`
-  `THEME_TOKENS` light `pos` is still `#2F7A55` (line 83 on `4c78fabd`). Nothing in v2 changes for it, and the
-  run plan already placed that one-line correction as a rider on the next PR that touches `reporting_common.py`.
-  It is recorded here only so that nobody "fixes" v2 toward the wrong value.
+  `#2E7652`. The drift that issue **#1247** reported was the **old dashboard's**: `core/reporting_common.py`
+  `THEME_TOKENS` light `pos` was `#2F7A55` until PR #1696 (4 Dec 2026, avo's decision) moved it to `#2E7652`.
+  Nothing in v2 changed for it. It is recorded here so that nobody "fixes" v2 toward the old value.
 - **The categorical series ramp `--c1 … --c6` is not in the token file yet.** `DESIGN.md` §4 decides it —
   `#0C87CC #C77C09 #0A9E6E #8B5CF6 #E8445F #2F9E8F`, in that order, validated for lightness band, chroma floor,
   colour-blind separation of adjacent pairs and 3:1 against both surfaces — but `tokens.css` defines only
