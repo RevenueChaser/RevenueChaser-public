@@ -1,8 +1,9 @@
-"""Fundamentals board -> result history (#278 G1, third writer after AG #332 and Swing). Offline; temp DuckDB store.
+"""Fundamentals: a board row carries the extract version of the EDGAR row behind it (#278 G1). Offline.
 
-A Fundamentals Fetch records its run through ``core/history.record_run``: one ``result_runs`` header plus the rows it
-gave ``fundamentals_scores`` and ``fundamentals_gates`` (``fundamentals_scores_history`` / ``..._gates_history``,
-mirrors), in one transaction on history.duckdb.
+The result history this file was written for (``core/history.record_run``, the ``*_history`` tables of
+``history.duckdb``) went with #860; the file was named ``test_fundamentals_history_278.py`` until #1593. What it holds today:
+``pipeline._compute_row`` puts ``edgar_extract_version`` on the row from the meta ``sec_edgar.get_fundamentals``
+answers with: the current version, an older one, or None when the meta has none.
 """
 from __future__ import annotations
 

@@ -1,8 +1,9 @@
-"""Earnings Radar board -> result history (#278 G1 writer). Offline; the store is a temp DuckDB.
+"""Earnings Radar: a strike row is cut to the 13 fields the GEX profile reads (#278 G1). Offline.
 
-An Earnings Fetch records its run through ``core/history.record_run``: one ``result_runs`` header plus one
-``earnings_cards_history`` row per scored card, in one transaction on history.duckdb. Earnings is a run board: every
-run's rows are kept, unless the run's inputs are stale (B1): then the header is kept and says why, and no rows.
+The result history this file was written for (``core/history.record_run``, the ``*_history`` tables of
+``history.duckdb``) went with #860; the file was named ``test_earnings_history_278.py`` until #1593. What it holds today:
+``pipeline._strike_fields`` keeps ``strike`` and the twelve gamma / charm / vanna fields by OI and by volume of a
+UW strike row, drops every other key and every non-row, and answers [] for no input.
 """
 from __future__ import annotations
 

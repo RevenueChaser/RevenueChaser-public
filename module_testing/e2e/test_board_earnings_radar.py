@@ -1,10 +1,9 @@
-"""Earnings Radar v1 board, end to end: Fetch → history → restart → Refresh (#215).
+"""Earnings Radar v1 board, end to end: Fetch → board file → restart → Refresh (#215).
 
-The Fetch reads its inputs live (calendar, per-ticker UW reads) and stores nothing of them; its store
-footprint is one ``result_runs`` header plus ``earnings_cards_history`` rows in ``history.duckdb`` (#278).
-The mock tape covers the calendar and the common UW reads but not a Rotation map, so the run lands
-``partial`` with that named cause. A fixture gap and a real breakage differ in the header, which is why the
-tests pin it rather than only "the job finished".
+The Fetch reads its inputs live (calendar, per-ticker UW reads) and stores nothing of them; what it leaves is
+the written board (``earnings_radar_latest.html``). The run header and ``earnings_cards_history`` rows it once
+also wrote to ``history.duckdb`` (#278) went with #860 (#1593). The mock tape covers the calendar and the common
+UW reads but not a Rotation map.
 
 Earnings is not store-refreshable (``_STORE_REFRESHABLE``): Refresh serves the written board and, with the
 board file gone, answers the fetch-only empty state. Both paths make no network call.
