@@ -130,7 +130,7 @@ class WrdsFund:
     starts_by_hand = True
 
     def __init__(self, table: str, library: str, attrs: list[tuple[str, str]], items: list[str], key: list[str],
-                 since: str, years: int, revisions: bool):
+                 since: str, years: int, revisions: bool, optional: frozenset[str] = frozenset()):
         self.table = table
         self.name = f"wrds/{table}"
         self.library = library
@@ -138,6 +138,8 @@ class WrdsFund:
         self.key = key
         self.schema = attrs + [(i, "DOUBLE") for i in items]
         self.since, self.years, self.revisions = since, years, revisions
+        #: Items asked only when WRDS's catalog has them (one more query); one it lacks is read as empty (#1345).
+        self.optional = optional
         #: The served tables this dataset's rows reach (#326): the first-reported values are the revisions,
         #: and the segment set is the Compustat half of the segment and customer tables.
         self.feeds = ("fundamental_revision",) if revisions else ("segment_revenue", "customer_share")
@@ -150,9 +152,10 @@ class WrdsFund:
         return calendar.today_ny()
 
     # ── what is asked ──
-    def sql(self, gvkeys: list[str], as_of: date, library: str | None = None) -> str:
+    def sql(self, gvkeys: list[str], as_of: date, library: str | None = None,
+            absent: frozenset[str] = frozenset()) -> str:
         library = library or self.library
-        cols = ", ".join(c for c, _ in self.schema)
+        cols = ", ".join(c for c, _ in self.schema if c not in absent)
         where = [COMPUSTAT_FILTER] if library == "comp" else []
         where += [f"gvkey IN ({', '.join(repr(g) for g in gvkeys)})",
                   f"{self.since} >= DATE '{_years_before(as_of, self.years).isoformat()}'"]
@@ -212,9 +215,15 @@ class WrdsFund:
         if not gvkeys:
             ctx.notes.append("no Tier A company has a Compustat link yet (wrds/sec_idhist): nothing asked")
             return []
+        absent = frozenset()
+        if self.optional:
+            columns = catalog(ctx, self.name, as_of, [self.table]).get((self.library, self.table), set())
+            absent = frozenset(c for c in self.optional if c not in columns)
+            if absent:
+                ctx.notes.append(f"{self.library}.{self.table} has no {', '.join(sorted(absent))} (read as empty)")
         # The spine's resumable ask (one query on the shared worker, its sidecar first).
-        return [wrds_session._ask(ctx, self.raw_path(as_of), self.sql(gvkeys, as_of, self._library(ctx, as_of)),
-                                  as_of)]
+        return [wrds_session._ask(ctx, self.raw_path(as_of),
+                                  self.sql(gvkeys, as_of, self._library(ctx, as_of), absent), as_of)]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
         # WRDS answers the whole history in one snapshot: a backfill is a snapshot as of the end day.
@@ -248,7 +257,7 @@ class WrdsFund:
                 out.append(base.write_parquet(con, select, self.snapshot_file(as_of)))
                 before = [s for s in self.snapshots() if s < as_of]
                 if self.revisions and before:
-                    out.append(base.write_parquet(con, self._revision_sql(before[-1], as_of, meta["run_id"]),
+                    out.append(base.write_parquet(con, self._revision_sql(before[-1], as_of, meta["run_id"], con),
                                                   common.parquet_dir(self.name) / f"revision={as_of}" /
                                                   f"{self.table}.parquet"))
             finally:
@@ -256,9 +265,12 @@ class WrdsFund:
             ctx.pending.setdefault(self.name, []).append(as_of)
         return out
 
-    def _revision_sql(self, old: str, new: str, run_id: str) -> str:
-        """The values of snapshot ``new`` that differ from snapshot ``old``, for the periods both hold."""
-        items = ", ".join(f'"{i}"' for i in self.items)
+    def _revision_sql(self, old: str, new: str, run_id: str, con: duckdb.DuckDBPyConnection) -> str:
+        """The values of snapshot ``new`` that differ from snapshot ``old``, for the periods both hold. Only the
+        items the old snapshot holds: an item added to the select is new data, not a revision (#1345)."""
+        held = {r[0] for r in con.execute(
+            f"DESCRIBE SELECT * FROM read_parquet({base.sql_path(self.snapshot_file(old))})").fetchall()}
+        items = ", ".join(f'"{i}"' for i in self.items if i in held)
 
         def long(as_of: str) -> str:
             return (f"(UNPIVOT (SELECT gvkey, datadate, {items} FROM read_parquet("
@@ -766,8 +778,13 @@ FUNDQ = WrdsFund("fundq", "comp",
                  ["gvkey", "datadate"], "datadate", YEARS, revisions=True)
 FUNDA = WrdsFund("funda", "comp",
                  [("gvkey", "TEXT"), ("datadate", "DATE"), ("fyear", "INTEGER"), ("fyr", "INTEGER")],
-                 ["revt", "cogs", "oiadp", "ni", "epspx", "epsfx", "at", "dltt", "dlc", "che", "ceq", "oancf", "capx"],
-                 ["gvkey", "datadate"], "datadate", YEARS, revisions=True)
+                 ["revt", "cogs", "oiadp", "ni", "epspx", "epsfx", "at", "dltt", "dlc", "che", "ceq", "oancf", "capx",
+                  "sale", "urevub"],
+                 ["gvkey", "datadate"], "datadate", YEARS, revisions=True,
+                 # #1345 (avo, 4 Dec 2026): ``sale`` and a utility's total operating revenue, against the served
+                 # revenue of GICS 55/60. ``urevub`` is the utility item's name as documented, not yet checked
+                 # against WRDS, so it is asked only where the catalog has it.
+                 optional=frozenset({"urevub"}))
 SEGMENTS = WrdsSegments()
 EXRT = WrdsExrt()
 AUDIT = WrdsAudit()
