@@ -536,7 +536,7 @@ def test_a_question_sends_its_inputs_ready_messages_and_keeps_the_staleness_text
     assert rows("SELECT status, calls FROM read_answer") == [("ok", 2)]
 
 
-def test_a_transient_error_gives_up_on_one_company_and_the_run_goes_on(http_mock):
+def test_a_transient_error_gives_up_on_one_company_and_the_run_goes_on(http_mock, one_evren_worker):
     calls = iter([(500, "busy", {}), (200, json.dumps(chat('{"products": ["x"]}')), {})])
     http_mock.add("/chat/completions", lambda req: next(calls))
     question()                                                      # 320193 is asked first and times out
