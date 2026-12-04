@@ -167,6 +167,12 @@ def test_the_storage_build_runs_every_hour_at_05_and_the_storage_fetch_at_45():
     o = A.entry("RC-Build-Options")  # avo, 4 Dec 2026: options.duckdb once a night, its own unit
     assert o.args[-3:] == ("--build-only", "--kind", "options") and o.unit_name == A.OPTIONS_BUILD_UNIT
     assert o.time == "01:30" and not o.hourly and A.OPTIONS_BUILD_UNIT == "life-rc-build-options"
+    s = A.entry("RC-Build-Sec-Forms")  # avo, 4 Dec 2026: every store its own nightly build unit
+    assert s.args[-3:] == ("--build-only", "--kind", "sec_forms") and s.unit_name == "life-rc-build-sec-forms"
+    assert {A.entry(f"RC-Build-{k.replace('_', '-').title()}").args[-1] for k in A.STORE_BUILD_TIMES} \
+        == {"spine", "prices", "fundamentals", "ownership", "sec_forms", "delisted"}
+    times = sorted([*A.STORE_BUILD_TIMES.values(), "01:30", "00:25", "09:25"])
+    assert len(set(times)) == len(times), "two builds at the same minute would meet on the build lock"
     assert e.settings.time_limit_minutes == 120
     assert e.tables_written == (), "it writes the market store, never the old one: no job_runs row (job_runs2 instead)"
     assert e.after is None and not e.default_install
