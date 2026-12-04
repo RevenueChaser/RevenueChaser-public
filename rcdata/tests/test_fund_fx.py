@@ -134,3 +134,27 @@ def test_the_provider_module_does_not_count_the_run_a_second_time(yf, clean_spen
     assert "yfinance" not in spend.pending()
     spend.flush()
     assert ops.calls_today("yfinance") == 2                        # two currencies, two counts, not four
+
+
+def test_a_currency_that_answers_again_closes_its_issue(yf):
+    """#1423 G-13: ``ctx.issue`` only adds rows, so an issue of this dataset never closed (``yfinance/fx``: 28 open
+    from one empty answer on 13 Nov 2026). A run that asked every currency resolves what it did not report again;
+    a run that failed outright resolves nothing."""
+    def open_rows():
+        return sorted((r["kind"], r["key"]) for r in ops.rows("build_issues")
+                      if r["dataset"] == fx_rates.NAME and r["resolved_on"] is None)
+
+    asked, answers = yf
+    answers["ARSUSD=X"] = RuntimeError("429 Too Many Requests")
+    answers["CADUSD=X"] = _history({})
+    assert fx.run(fx_rates.NAME, "2026-11-06")["result"] == "failed"
+    assert open_rows() == [("fetch_failed", "ARS"), ("no_rows", "CAD")]          # a failed run closes nothing
+
+    answers.clear()
+    answers["ARSUSD=X"] = _history({})
+    fx.run(fx_rates.NAME, "2026-11-07")
+    assert open_rows() == [("no_rows", "ARS")]                                    # CAD answered, ARS changed kind
+
+    answers.clear()
+    fx.run(fx_rates.NAME, "2026-11-08")
+    assert open_rows() == []

@@ -43,8 +43,8 @@ def test_one_login_the_tier_a_gvkeys_and_the_compustat_filters(fake):
     for name in (wrds_fund.FUNDQ.name, wrds_fund.FUNDA.name):
         check = fx.run(name, mode="backfill", to="2026-10-27")
         assert check["result"] == "changed", check["note"]
-    assert logins == [1] and ops.calls_today("wrds") == 2
-    fundq, funda = conn.queries
+    assert logins == [1] and ops.calls_today("wrds") == 3       # funda reads the catalog first (#1345)
+    fundq, _, funda = conn.queries
     assert "FROM comp.fundq" in fundq and GVKEYS in fundq and COMPUSTAT in fundq
     assert "datadate >= DATE '2016-10-27'" in fundq                     # ten years
     assert "FROM comp.funda" in funda and GVKEYS in funda and COMPUSTAT in funda
@@ -193,3 +193,36 @@ def test_total_debt_is_compared_as_long_term_plus_current_277():
     con.execute("INSERT INTO stg VALUES ('g1', DATE '2024-12-31', 120, 30), ('g2', DATE '2024-12-31', 80, 30), "
                 "('g3', DATE '2024-12-31', 40, NULL)")                # g3: no current item, not compared
     assert wrds_fund.agreement(con, "stg", ("dltt", "dlc"), "total_debt", "annual", None) == (2, 1)
+
+
+def test_funda_asks_sale_and_the_utility_item_only_where_wrds_has_it_1345(fake):
+    conn, _ = fake
+    check = fx.run(wrds_fund.FUNDA.name, mode="backfill", to="2026-10-27")
+    assert check["result"] == "changed", check["note"]
+    assert ", sale FROM comp.funda" in conn.queries[-1] and "urevub" not in conn.queries[-1]
+    assert "comp.funda has no urevub (read as empty)" in check["note"]
+    snap = wrds_fund.FUNDA.snapshot_file("2026-10-27")
+    assert fx.q(f"SELECT sale, urevub FROM read_parquet('{snap}')") == [(0.281, None)]
+    conn.catalog = {**fx.WRDS_CATALOG,
+                    ("comp", "funda"): fx.WRDS_CATALOG[("comp", "funda")] + ["urevub"]}
+    fx.run(wrds_fund.FUNDA.name, mode="backfill", to="2026-11-27")
+    assert ", sale, urevub FROM comp.funda" in conn.queries[-1]
+    assert fx.q(f"SELECT sale, urevub FROM read_parquet('{wrds_fund.FUNDA.snapshot_file('2026-11-27')}')") == [
+        (0.281, 0.27)]
+
+
+def test_an_item_added_to_the_select_is_not_a_revision_1345(fake):
+    """The first snapshot after #1345 is compared with one typed before it, which has no ``sale``: the diff runs
+    over the items both hold, and the new item is not read as revised from nothing."""
+    conn, _ = fake
+    fx.run(wrds_fund.FUNDA.name, mode="backfill", to="2026-10-27")
+    old = wrds_fund.FUNDA.snapshot_file("2026-10-27")
+    con = duckdb.connect()
+    con.execute(f"COPY (SELECT * EXCLUDE (sale, urevub) FROM read_parquet('{old}')) TO '{old}.new' (FORMAT parquet)")
+    con.close()
+    old.with_name(old.name + ".new").replace(old)
+    conn.catalog = {**fx.WRDS_CATALOG,
+                    ("comp", "funda"): fx.WRDS_CATALOG[("comp", "funda")] + ["urevub"]}
+    check = fx.run(wrds_fund.FUNDA.name, "2026-11-27")
+    assert check["result"] == "changed", check["note"]
+    assert fx.q("SELECT count(*) FROM fundamental_revision WHERE item IN ('sale', 'urevub')") == [(0,)]
