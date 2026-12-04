@@ -88,7 +88,8 @@
 
 - *Investor types* (#760, owner 12 Nov 2026): a filer's types are the ``tags`` Unusual Whales gives its CIK in the
   newest ``uw_institution`` snapshot (``value_investor``, ``energy``, ``tiger_club``, ...; a filer can carry several),
-  plus ``all`` for every filer. Per type and quarter the type's combined portfolio is the long-equity value of its
+  together with our own labels (#1653: Form ADV private-fund types, ``public_companies``, ``biotech``,
+  ``13d_filer``; served with their origin in ``sec13f_filer_type``), plus ``all`` for every filer. Per type and quarter the type's combined portfolio is the long-equity value of its
   filers' holdings that map to a ticker; each of its ``TYPE_TOP`` largest tickers is a row with its ``share`` (%) of
   that portfolio, and the rest is one row with ``ticker`` NULL. A ticker outside the top in a quarter is in that
   quarter's rest, so every quarter's shares add up to 100. One snapshot types every quarter: a filer's type is what
@@ -153,7 +154,7 @@ from ....core.gics_map import UNCLASSIFIED
 from ... import ops, serving
 from .. import base, dirty
 from ..spine import openfigi_map, wrds
-from . import KIND, common, sec13f, sec13f_extras, sec13f_list, sec13f_listing, uw_institutions
+from . import KIND, adv, common, sec13f, sec13f_extras, sec13f_list, sec13f_listing, uw_institutions
 
 NAME = "ownership/serve"
 SPINE = "spine"
@@ -205,6 +206,22 @@ TYPE_TOP = 25                            # names per investor type and quarter; 
                                          # board draws six: 25 keeps a name it draws from reading 0 in a quarter
                                          # where it ranked 11th
 ALL_TYPE = "all"                         # every filer, whatever UW tags it
+# #1653 (avo, 2 Dec 2026, "kendimiz turetelim, zamanla daha iyi hale getiririz"): a filer's types are UW's frozen
+# tags (the newest ``uw_institution`` snapshot) together with labels of our own, each row saying where it came from.
+# Thresholds were grid-searched against UW's tags on 2 Dec 2026 (derive-results.md), so they are starting points.
+FILER_TYPE_TABLE = "sec13f_filer_type"
+FILER_TYPE = [("cik", "TEXT"), ("tag", "TEXT"), ("origin", "TEXT"), ("as_of", "DATE")]
+ORIGIN_UW, ORIGIN_ADV, ORIGIN_13F, ORIGIN_13D = "uw/frozen", "sec/adv", "derived/13f", "derived/13d"
+#: Form ADV Schedule D 7.B.(1) flag (``adv.FLAGS``) to our tag: the adviser runs at least one such private fund.
+ADV_TAGS = {"hedge": "hedge_fund", "private_equity": "private_equity", "venture": "venture_capital",
+            "real_estate": "real_estate_funds", "securitized": "securitized", "liquidity": "liquidity"}
+BIOTECH_SIC = ("2834", "2835", "2836", "8731")
+BIOTECH_SHARE = 0.5                      # of the filer's mapped long equity in its newest quarter (P 0.13, R 0.94)
+BIOTECH_NAMES = 10
+PUBLIC_EXCLUDED = "Financial Services"   # a listed bank or insurer filing a 13F is an asset manager (P 0.52, R 0.96)
+D13_ISSUERS = 3                          # distinct issuers with a 13D (not 13G) since D13_SINCE: our "13d_filer"
+D13_SINCE = date(2021, 1, 1)
+D13_TAG = "13d_filer"                    # not UW's "activist", which is no 13D concept (D.E. Shaw has none)
 TYPE_SECTOR = [("tag", "TEXT"), ("period", "DATE"), ("sector", "TEXT"), ("value", "DOUBLE"), ("share", "DOUBLE"),
                ("tickers", "INTEGER"), ("filers", "INTEGER"), ("snapshot_date", "DATE")]
 TYPE_FLOW = [("tag", "TEXT"), ("period", "DATE"), ("bought", "DOUBLE"), ("sold", "DOUBLE"), ("net", "DOUBLE"),
@@ -237,7 +254,7 @@ STARTED, STOPPED = "started", "stopped"
 SCHEMAS = {"sec13f_cusip_map": MAP, "sec13f_filer_period": FILER, "sec13f_ticker_period": TICKER,
            "sec13f_periods": PERIODS, "sec13f_filer_breaks": BREAKS, "sec13f_type_holdings": TYPES,
            "sec13f_type_sector": TYPE_SECTOR, "sec13f_type_flow": TYPE_FLOW, "sec13f_filer_style": STYLE,
-           "sec13f_filer_holdings": FILER_HOLDINGS, **sec13f_extras.SCHEMAS}
+           "sec13f_filer_holdings": FILER_HOLDINGS, FILER_TYPE_TABLE: FILER_TYPE, **sec13f_extras.SCHEMAS}
 TABLES = tuple(SCHEMAS)
 # Each filer's family root as the last derive built it (``_family``): what a per-quarter derive checks its kept
 # quarters against. Not a served table, so not in ``SCHEMAS``.
@@ -602,6 +619,7 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
     _empty(con, "_sp_sector", [("ticker", "TEXT"), ("sector", "TEXT")])
     _empty(con, "_sp_hist", [("ticker", "TEXT"), ("cusip", "TEXT"), ("valid_from", "DATE"), ("valid_to", "DATE")])
     _empty(con, "_sp_sp500", [("ticker", "TEXT")])
+    _empty(con, "_sp_issuer", [("cik", "TEXT"), ("ticker", "TEXT"), ("sic", "TEXT"), ("sector", "TEXT")])
     path = serving.live_path(SPINE)
     if not path.exists():
         found.append(("spine_missing", SPINE, ISSUE_KINDS["spine_missing"]))
@@ -624,6 +642,11 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
                                                   "AND column_name = 'sector'"):
             con.execute("INSERT INTO _sp_sector SELECT ticker, min(sector) FROM spine_src.security "
                         "WHERE ticker IS NOT NULL AND sector IS NOT NULL GROUP BY ticker")
+        if common.count(con, "duckdb_columns()", "database_name = 'spine_src' AND table_name = 'security' "
+                                                  "AND column_name IN ('cik', 'sic', 'sector')") == 3:
+            # #1653: an issuer's CIK, SIC and sector, for the public-company and biotech labels of a 13F filer
+            con.execute("INSERT INTO _sp_issuer SELECT ltrim(cik, '0'), ticker, sic, sector FROM spine_src.security "
+                        "WHERE ticker IS NOT NULL")
         if "security_history" in have:
             con.execute("INSERT INTO _sp_hist SELECT ticker, upper(value), valid_from, valid_to "
                         "FROM spine_src.security_history "
@@ -697,7 +720,7 @@ def _figi(con: duckdb.DuckDBPyConnection) -> None:
                     f"AND ticker IS NOT NULL")
 
 
-TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_sp500", "_sp_sector", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
+TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
          "_pxfix", "_fac", "_rowfix", "_held", "_succ",
          "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_figi", "_filers", "_filed", "_deadline", "_tot", "_pos", "_shape",
          "_family",
@@ -908,7 +931,8 @@ class OwnershipServe:
             counts["sec13f_ticker_period"] = self._metrics(con)
             counts["sec13f_periods"] = self._periods(con)
             counts["sec13f_filer_breaks"] = self._breaks(con, ctx.as_of or self.default_as_of())
-            snap = self._tags(con)
+            snap = self._tags(con, ctx.as_of or self.default_as_of())
+            counts[FILER_TYPE_TABLE] = common.count(con, FILER_TYPE_TABLE)
             counts["sec13f_type_holdings"] = self._types(con, snap)
             counts["sec13f_type_sector"] = self._type_sector(con, snap)
             counts["sec13f_type_flow"] = self._type_flow(con, snap)
@@ -917,7 +941,9 @@ class OwnershipServe:
             counts.update(sec13f_extras.build(con, _pad_cusips, files))
             if keep is not None:
                 for t in SCHEMAS:
-                    if t != "sec13f_filer_period":                   # merged by ``_held``
+                    if t == FILER_TYPE_TABLE:                        # no quarters: today's labels, whole each time
+                        con.execute(f"DROP TABLE IF EXISTS _was_{t}")
+                    elif t != "sec13f_filer_period":                 # merged by ``_held``
                         _merge(con, t, keep)
                 if self._families_moved(con, keep):
                     return None
@@ -1314,21 +1340,68 @@ class OwnershipServe:
         return common.count(con, "sec13f_type_flow")
 
     @staticmethod
-    def _tags(con: duckdb.DuckDBPyConnection) -> str:
-        """``_tag(cik, tag)`` (TEMP) from the newest ``uw_institution`` snapshot, and that snapshot's day as a SQL
-        literal (NULL without the table)."""
-        _empty(con, "_tag", [("cik", "TEXT"), ("tag", "TEXT")])
+    def _tags(con: duckdb.DuckDBPyConnection, as_of: date) -> str:
+        """``_tag(cik, tag)`` (TEMP, one row per filer and tag) and the served ``sec13f_filer_type`` (each row with
+        its ``origin``) from UW's newest ``uw_institution`` snapshot together with our own labels (#1653): Form ADV
+        private-fund types (``sec/adv``), ``public_companies`` and ``biotech`` from the 13F book and the spine, and
+        ``13d_filer`` from Schedule 13D. Returns UW's snapshot day as a SQL literal (NULL without the table), which
+        the type tables carry as before."""
+        _empty(con, "_tag_src", [("cik", "TEXT"), ("tag", "TEXT"), ("origin", "TEXT")])
+        filers = "(SELECT DISTINCT cik, ltrim(cik, '0') AS bare FROM sec13f_filer_period)"
         table, snapshot = uw_institutions.TABLE, None
         if common.has_table(con, table):
             snapshot = con.execute(f"SELECT max(snapshot_date) FROM {table}").fetchone()[0]
         if snapshot is not None:
-            con.execute(f"""INSERT INTO _tag
-                SELECT DISTINCT k.cik, u.tag
+            con.execute(f"""INSERT INTO _tag_src
+                SELECT DISTINCT k.cik, u.tag, '{ORIGIN_UW}'
                 FROM (SELECT ltrim(cik, '0') AS bare, unnest(tags) AS tag FROM {table}
                       WHERE snapshot_date = ? AND tags IS NOT NULL) u
-                JOIN (SELECT DISTINCT cik, ltrim(cik, '0') AS bare FROM sec13f_filer_period) k ON k.bare = u.bare
+                JOIN {filers} k ON k.bare = u.bare
                 WHERE u.tag IS NOT NULL AND u.tag <> '{ALL_TYPE}'""", [snapshot])
-        return f"DATE '{snapshot}'" if snapshot is not None else "CAST(NULL AS DATE)"
+        if adv.adviser_path().exists() and adv.filer_path().exists():
+            # The filer's adviser: by the CRD on its cover page, else its SEC number there, else the ADV's CIK#.
+            flags = " UNION ALL ".join(f"SELECT m.cik, '{tag}' FROM m JOIN a ON a.crd = m.crd WHERE a.{flag}"
+                                       for flag, tag in ADV_TAGS.items())
+            con.execute(f"""INSERT INTO _tag_src
+                WITH a AS (SELECT * FROM read_parquet({base.sql_path(adv.adviser_path())})),
+                     f AS (SELECT * FROM read_parquet({base.sql_path(adv.filer_path())})),
+                     by_sec AS (SELECT sec_number, min(crd) AS crd FROM a WHERE sec_number IS NOT NULL GROUP BY 1),
+                     by_cik AS (SELECT cik, min(crd) AS crd FROM a WHERE cik IS NOT NULL GROUP BY 1),
+                     m AS (SELECT k.cik, coalesce(a1.crd, s.crd, c.crd) AS crd FROM {filers} k
+                           LEFT JOIN f ON f.cik = k.bare LEFT JOIN a a1 ON a1.crd = f.crd
+                           LEFT JOIN by_sec s ON s.sec_number = f.sec_number LEFT JOIN by_cik c ON c.cik = k.bare)
+                SELECT DISTINCT cik, tag, '{ORIGIN_ADV}' FROM ({flags}) x(cik, tag)""")
+        con.execute(f"""INSERT INTO _tag_src
+            SELECT DISTINCT k.cik, 'public_companies', '{ORIGIN_13F}' FROM {filers} k
+            JOIN _sp_issuer i ON i.cik = k.bare WHERE coalesce(i.sector, '') <> '{PUBLIC_EXCLUDED}'""")
+        sics = ", ".join(f"'{s}'" for s in BIOTECH_SIC)
+        con.execute(f"""INSERT INTO _tag_src
+            WITH last AS (SELECT cik, max(period) AS period FROM _held GROUP BY cik),
+                 book AS (SELECT h.cik, m.ticker, sum(h.value) AS value FROM _held h
+                          JOIN last l ON l.cik = h.cik AND l.period = h.period
+                          JOIN sec13f_cusip_map m ON m.cusip = h.cusip AND m.period = h.period
+                          WHERE m.ticker IS NOT NULL GROUP BY ALL HAVING sum(h.value) > 0),
+                 bio AS (SELECT b.cik, sum(b.value) FILTER (WHERE s.sic IN ({sics})) AS bio_value,
+                                count(DISTINCT b.ticker) FILTER (WHERE s.sic IN ({sics})) AS bio_names,
+                                sum(b.value) AS value
+                         FROM book b LEFT JOIN (SELECT ticker, min(sic) AS sic FROM _sp_issuer GROUP BY 1) s
+                              ON s.ticker = b.ticker GROUP BY b.cik)
+            SELECT cik, 'biotech', '{ORIGIN_13F}' FROM bio
+            WHERE bio_names >= {BIOTECH_NAMES} AND bio_value >= {BIOTECH_SHARE} * value""")
+        if common.has_table(con, "beneficial_ownership"):
+            con.execute(f"""INSERT INTO _tag_src
+                SELECT DISTINCT k.cik, '{D13_TAG}', '{ORIGIN_13D}' FROM {filers} k
+                JOIN (SELECT ltrim(filer_cik, '0') AS bare FROM beneficial_ownership
+                      WHERE form LIKE '%13D%' AND filed >= DATE '{D13_SINCE}' AND issuer_cik IS NOT NULL
+                      GROUP BY 1 HAVING count(DISTINCT issuer_cik) >= {D13_ISSUERS}) d ON d.bare = k.bare""")
+        _empty(con, "_tag", [("cik", "TEXT"), ("tag", "TEXT")])
+        con.execute("INSERT INTO _tag SELECT DISTINCT cik, tag FROM _tag_src")
+        snap = f"DATE '{snapshot}'" if snapshot is not None else "CAST(NULL AS DATE)"
+        con.execute(f"DROP TABLE IF EXISTS {FILER_TYPE_TABLE}")
+        common.create_table(con, FILER_TYPE_TABLE, FILER_TYPE, f"""
+            SELECT cik, tag, origin, CASE WHEN origin = '{ORIGIN_UW}' THEN {snap} ELSE DATE '{as_of}' END AS as_of
+            FROM _tag_src ORDER BY cik, tag, origin""")
+        return snap
 
     @staticmethod
     def _breaks(con: duckdb.DuckDBPyConnection, as_of: date) -> int:

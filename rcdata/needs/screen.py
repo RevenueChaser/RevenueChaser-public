@@ -248,6 +248,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'sec13f_filer_options': 'period',
     'sec13f_filer_period': 'period',
     'sec13f_filer_style': 'period',
+    'sec13f_filer_type': 'as_of',
     'sec13f_filings': 'filed',
     'sec13f_late_reveals': 'period',
     'sec13f_option_exposure': 'period',
