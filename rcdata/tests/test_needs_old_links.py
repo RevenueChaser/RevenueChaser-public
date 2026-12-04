@@ -40,7 +40,7 @@ PROVIDER_FILES = {
                           "engines/three_statement_engine.py"},
     "module_fundamentals": {"pipeline.py"},
     "module_news": {"headlines.py", "tape.py"},
-    "module_oipd": {"engine.py"},
+    # ``module_oipd/engine.py`` left it on 4 Dec 2026 (#1422): its UW fetch path is gone with the board's own store.
     # ``compare.py`` and ``profiles.py`` left it on 26 Nov 2026 (#1520): both files are gone with the board's
     # own profile writer, so nothing of them imports ``core.providers`` any more.
     "module_relatedness": {"__main__.py", "engine.py", "store.py"},
