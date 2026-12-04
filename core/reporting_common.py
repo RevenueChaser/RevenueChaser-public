@@ -80,7 +80,7 @@ THEME_TOKENS = {
     },
     "light": {
         "bg": "#F6F5F1", "fg": "#2E2C28", "bright": "#1A1916", "card": "#FFFFFF", "card-2": "#F3F1EC",
-        "border": "rgba(40,36,30,.12)", "sidebar": "#EFEDE7", "pos": "#2F7A55", "neg": "#B0443A",
+        "border": "rgba(40,36,30,.12)", "sidebar": "#EFEDE7", "pos": "#2E7652", "neg": "#B0443A",
         "amber": "#9A6212", "sky": "#2F6690", "muted": "#67635B", "accent": "#2F6690",
         "accent-soft": "rgba(47,102,144,.10)", "pos-soft": "rgba(47,122,85,.10)",
         "neg-soft": "rgba(176,68,58,.09)", "amber-soft": "rgba(154,98,18,.10)", "focus": "#2F6690",
