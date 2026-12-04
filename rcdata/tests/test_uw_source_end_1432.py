@@ -26,14 +26,19 @@ AFTER_END = datetime(2026, 12, 7, 17, 0, tzinfo=timezone.utc)
 
 @pytest.fixture
 def clock(monkeypatch):
+    """The gate with a dated end, as it stood until 4 Dec 2026; the live table is empty (see the test below)."""
+    monkeypatch.setitem(due.SOURCE_ENDS, NAME, date(2026, 12, 6))
+
     def set_to(when: datetime) -> None:
         monkeypatch.setattr(calendar, "_now", lambda: when)
     set_to(LAST_DAY)
     return set_to
 
 
-def test_the_plans_end_is_the_datasets_end(clock):
-    assert due.SOURCE_ENDS[NAME] == date(2026, 12, 6)
+def test_uw_has_no_end_while_the_weekly_key_works():
+    """avo, 4 Dec 2026: UW stays open through a weekly free account, so neither UW dataset has a fixed end and a
+    failed check (a lapsed key) is due again, like any other source."""
+    assert NAME not in due.SOURCE_ENDS and "uw/screener_analysts" not in due.SOURCE_ENDS
 
 
 def _built_then_failed() -> None:
