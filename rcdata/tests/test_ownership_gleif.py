@@ -81,12 +81,19 @@ def test_a_file_already_held_is_not_downloaded_again(src):
 
 
 def test_only_the_newest_snapshot_is_served(src):
+    """A new week's map replaces the old one; it grows, as the real one does week to week, so the shrink guard of
+    the swap (which a snapshot that lost rows would meet) stays in force."""
     _run("2026-12-04")
     src.routes.insert(0, ("/api/latest", _golden("2026-12-10"), 200, {}))
     src.routes.insert(0, ("/api/v2/isin-lei", _mapping("20261210T081511"), 200, {}))
-    src.add("/20261210T081511/download", _zip("lei-isin.csv", "LEI,ISIN\nHWUPKR0MPOU8FGXBT394,US0378331005\n"))
+    src.add("/20261210T081511/download", _zip("lei-isin.csv", "LEI,ISIN\n"
+                                              "HWUPKR0MPOU8FGXBT394,US0378331005\n"
+                                              "HWUPKR0MPOU8FGXBT394,US0378331096\n"
+                                              "5493000IBP32UQZ0KL24,US29476L1070\n"
+                                              "HWUPKR0MPOU8FGXBT394,US0378331187\n"))
     _run("2026-12-11")
-    assert _served(f"SELECT isin, CAST(date AS TEXT) FROM {gleif.TABLE}") == [("US0378331005", "2026-12-10")]
+    assert _served(f"SELECT DISTINCT CAST(date AS TEXT) FROM {gleif.TABLE}") == [("2026-12-10",)]
+    assert _served(f"SELECT count(*) FROM {gleif.TABLE}") == [(4,)]
 
 
 def test_an_answer_that_is_not_a_zip_is_refused_and_not_kept(src):
