@@ -55,7 +55,7 @@ import duckdb
 KEPT = ("wrds_price_diff",)
 #: The issue kinds found only among the rebuilt rows (each needs the WRDS history staged).
 WINDOWED_ISSUES = ("alpaca_close_differs", "split_only_crsp", "split_applied_crsp", "split_crsp_restated",
-                   "price_gap_no_action", "price_gap_warrant")
+                   "price_gap_no_action", "price_gap_warrant", "price_gap_spike")
 #: The suffix of the whole-history view of a WRDS staging table on a build on the live copy.
 WHOLE = "_whole"
 #: The day that means "the whole history" in ``_dirty_sec``.
@@ -334,7 +334,8 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
                                                                      "split_applied_crsp": s.NEAR_SPLIT_DAYS,
                                                                      "split_crsp_restated": s.NEAR_SPLIT_DAYS,
                                                                      "price_gap_no_action": s.SPLIT_SAME_DAYS,
-                                                                     "price_gap_warrant": s.SPLIT_SAME_DAYS})
+                                                                     "price_gap_warrant": s.SPLIT_SAME_DAYS,
+                                                                     "price_gap_spike": s.SPLIT_SAME_DAYS})
     restrict(con, result)
     plan.memo["note"] = "; ".join(words) + f"; {', '.join(KEPT)} kept from the last whole build"
     return result

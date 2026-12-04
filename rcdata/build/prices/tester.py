@@ -81,7 +81,7 @@ def at_risk(as_of: date) -> dict[str, list[str]]:
     from .serving import NAME as SERVING
     n, _ = ops.open_issues(SERVING, limit=1)
     for issue in ops.open_issues(SERVING, limit=max(n, 1))[1]:
-        if issue["kind"] in ("price_gap_no_action", "price_gap_warrant"):
+        if issue["kind"] in ("price_gap_no_action", "price_gap_warrant", "price_gap_spike"):
             rows.append((issue["key"].rsplit(":", 1)[0], "price_gap"))
     for sid, why in rows:
         found.setdefault(sid, set()).add(why)
