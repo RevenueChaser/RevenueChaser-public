@@ -6,7 +6,7 @@ one header-only ``result_runs`` row.
   that predates them reads NULL.
 - One header per Fetch, written by the Fetch runner after the precompute, listing every ``as_of`` the Fetch stored
   or served (its own window plus the precompute windows). ``precompute`` itself, the store-only recompute and a
-  Refresh write none (06 rule 9; the Refresh paths are also in ``app/tests/test_refresh_never_records_383.py``).
+  Refresh write none (06 rule 9; the Refresh paths are also in ``app/tests/test_refresh_paths_383.py``).
 
 Offline, temp store.
 """
