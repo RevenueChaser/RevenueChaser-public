@@ -1,12 +1,12 @@
-"""``uw/screener_analysts``: Unusual Whales' dated analyst ratings and price targets, read once before the plan ends.
+"""``uw/screener_analysts``: Unusual Whales' dated analyst ratings and price targets, read while a UW key answers.
 
 **Why it exists, and why only once.** UW's ``GET /api/screener/analysts`` is the one analyst record measured on
 27 Nov 2026 that answers for **delisted** names -- FRC (26 Apr 2023), ATVI (3 Aug 2023), SGEN (1 Nov 2023) all come
 back with a firm and a target, while ``yfinance.upgrades_downgrades`` returns no row for them and
 ``api.nasdaq.com`` answers "Symbol not exists" (#1588, the G2 provider matrix). For **live** names yfinance is the
 deeper and free source (ACN: 601 rows back to 9 Mar 2012), so this dataset is not the first source of ratings: it is
-the survivorship-free archive, and avo's plan answers until **6 December 2026**. Hence
-:data:`due.SOURCE_ENDS`, ``starts_by_hand`` and no cadence that could turn it into a weekly ask after that day.
+the survivorship-free archive. It has no fixed end any more (#1714): it is read while the UW key works, which
+avo keeps up with weekly free accounts. Hence ``starts_by_hand``, and no cadence that would ask it unprompted.
 
 **Two passes, because one cannot reach both ends.**
 
