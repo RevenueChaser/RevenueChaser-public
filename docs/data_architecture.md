@@ -707,7 +707,7 @@ payload is **removed**, not left behind: `ticker_scores`,
 `fundamentals_scores`/`_gates`,
 `swing_scores`/`_gates`. `watchlist` is no longer one of them: the dashboard
 adds or removes one ticker per click, on the stock watch list in `ops.sqlite` since PR 4 (`rawstore.toggle_watchlist`). Per-ticker caches (`rotation_holdings`) stay incremental upserts, and
-`rotation_snapshots` / `oipd_chain` /
+`rotation_snapshots` /
 `relatedness_theme_etfs` (per theme) / `comov_nodes` / `comov_members` (per
 `as_of` run) replace one group at a time (`group_by` in the manifest; the
 per-ticker `relatedness_attributes` was one of them until #1520 retired it). A `"replace"` table **without** `group_by` only clears the exact
@@ -843,8 +843,6 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `sec13f_holdings` | `accession`, `line_no`, `cusip`, `cik`, `shares`, `value`, `period`, `putcall`, `sshprnamttype`, `title_of_class`, `investment_discretion`, `other_manager`, `voting_sole`, `voting_shared`, `voting_none`; `PRIMARY KEY (accession, line_no)` | — |
 | `sec13f_cusip_names` | `cusip`, `name_norm`, `name_raw`, `count` | — |
 | `sec13f_ingested_zips` | `filename`, `ingested_at` | — |
-| `oipd_chain` | `ticker`, `option_symbol`, `expiry`, `option_type`, `strike`, `bid`, `ask`, `last_price`, `volume`, `open_interest`, `iv`, `delta`, `tape_time`, `fetched_at` | — |
-| `oipd_meta` | `ticker`, `as_of`, `spot DOUBLE`, `risk_free DOUBLE`, `expiry_count`, `horizon_days`, `fetched_at` | — |
 | `security_master` | `ticker`, `cik`, `cik_source`, `exchange`, `name`, `name_source`, `security_type`, `type_source`, `type_asof`, `sector`, `sector_source`, `industry_group`, `group_source`, `industry`, `industry_source`, `sub_industry`, `sub_source`, `gics_asof`, `updated_at`, `figi`, `composite_figi`, `share_class_figi`, `exch_code`, `security_description`, `figi_source`, `sic`, `sic_description`, `sic_group2`, `sic_source`, `cusip`, `cusip_source`, `isin`, `isin_source` (one row per ticker; every field carries its `<field>_source`; since #265 `sector` is one of the 11 Morningstar names, from the S&P 1500 list for its own names, else UW / Yahoo / SIC / type rule (#272), `industry` is UW's text, and `industry_group`, `group_source`, `sub_industry`, `sub_source` are NULL; since #272 `sic` is the 4-digit code (TEXT, leading zero kept), `sic_group2` its two-digit major group and `sic_source` `sec_submissions` or `sec_company_sic`, raw and independent of the sector; since #267 the five FIGI columns are copied from the last good `openfigi` row, never blanked, with `figi_source` `openfigi`; since #127 `cusip` is the OpenFIGI 13F map inverted by ticker (`cusip_source` `openfigi_13f`; two CUSIPs for one ticker keep the newest `valid_from`, then the lowest CUSIP) and `isin` is the ISO 6166 value derived from a digit-leading valid CUSIP (`isin_source` `derived_cusip`; a CINS or a name with no CUSIP is NULL in `isin`, and NULL in both when the map has no CUSIP); nothing reads the FIGI columns yet) | — |
 | `identity_conflicts` | `ticker`, `kind`, `field`, `side_a`, `side_b`, `note`, `first_seen`, `last_seen` (key `(ticker, kind, field)`) | — |
 | `identity_runs` | `run_id`, `started_at`, `finished_at`, `status` | `sources` (per-source status/counts/error), `counts` |

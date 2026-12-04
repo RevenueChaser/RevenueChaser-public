@@ -366,9 +366,9 @@ nested grouping). Count is `{n} names`.
   `BOARD_OPERATING_ONLY["module_oipd"]`).
   A ticker outside it (SPY, a fund) is typed into the combobox and opened anyway
   (`allowFree`); Refresh and Fetch accept any valid ticker.
-- Default focal: last stored `oipd_meta` ticker, else a name that is actually
-  in the filtered universe (not a hard-coded `SPY` if filters exclude it).
-- Refresh stays store-only (`run(no_fetch=True)`); Fetch is the only UW call.
+- Default focal: a name that is actually in the filtered universe (not a hard-coded `SPY` if filters exclude it).
+- Refresh and Fetch both fit the nightly options build's chain (`engine.build`); the board makes no UW call and
+  keeps no store of its own (#1059, #1422).
 
 ---
 

@@ -287,7 +287,7 @@ BOARD_INPUTS: list[dict] = [
            [], _spx_latest,
            price_basis="the index closes of its own stored snapshots"),
     # #1059: the board fits ``option_eod`` of the nightly options build through ``rcdata.read``; its own
-    # ``oipd_chain`` / ``oipd_meta`` are no longer written, so they are not its inputs.
+    # Its old ``oipd_chain`` / ``oipd_meta`` store was removed (#1422).
     _board("module_oipd", "Implied Probability",
            [], lambda: _json("oipd", "oipd_latest.json"),
            price_basis="option chain marks, not equity closes"),

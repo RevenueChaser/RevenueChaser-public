@@ -29,37 +29,6 @@ class TestMapRows:
         assert uw_chain.map_rows([_row("garbage", 1, 1)]) == []
 
 
-class TestExpirySelection:
-    def _rows(self):
-        return [
-            {"expiry": "2026-09-23", "open_interest": 900, "volume": 1, "chains": 5},   # 0DTE
-            {"expiry": "2026-10-17", "open_interest": 500, "volume": 1, "chains": 5},   # 24d
-            {"expiry": "2026-12-18", "open_interest": 800, "volume": 1, "chains": 5},   # 86d
-            {"expiry": "2027-12-17", "open_interest": 999, "volume": 1, "chains": 5},   # >365d
-        ]
-
-    def test_filters_dte_and_sorts(self):
-        picked = uw_chain.expiries_from_breakdown(
-            self._rows(), "2026-09-23", min_dte=1, max_dte=365, max_expiries=12)
-        assert [p["expiry"] for p in picked] == ["2026-10-17", "2026-12-18"]
-
-    def test_caps_by_highest_open_interest(self):
-        rows = self._rows() + [
-            {"expiry": "2026-11-20", "open_interest": 700, "volume": 1, "chains": 5}]
-        picked = uw_chain.expiries_from_breakdown(
-            rows, "2026-09-23", min_dte=1, max_dte=365, max_expiries=2)
-        # 86d (800 OI) and 58d (700 OI) win over 24d (500 OI)
-        assert [p["expiry"] for p in picked] == ["2026-11-20", "2026-12-18"]
-
-    def test_reads_the_expires_key_uw_really_sends(self):
-        """UW's expiry-breakdown sends ``expires`` (the options data's first real sample, 2026-10-28), though the
-        spec names it ``expiry``; read by the spec's name only, no expiry was ever picked."""
-        rows = [{("expires" if k == "expiry" else k): v for k, v in r.items()} for r in self._rows()]
-        picked = uw_chain.expiries_from_breakdown(
-            rows, "2026-09-23", min_dte=1, max_dte=365, max_expiries=12)
-        assert [p["expiry"] for p in picked] == ["2026-10-17", "2026-12-18"]
-
-
 class TestForward:
     def test_infers_from_put_call_parity(self):
         T, r, spot = 0.25, 0.04, 100.0

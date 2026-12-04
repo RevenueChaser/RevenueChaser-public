@@ -74,7 +74,7 @@ def _db_of(name: str) -> str:
 #: the peer lock, the schema stamp and the ``boards`` backup step — and for nothing else. It is never rebuilt and
 #: never written whole.
 BOARD_DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential",
-             "fundamentals", "sector_rotation", "oipd", "forecast", "spx_gamma", "sec_13f", "watchlists",
+             "fundamentals", "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists",
              "value_chain")
 #: The folder of the board files, beside the raw store; ``rcdata/backup.py`` copies ``boards/*.duckdb``.
 BOARDS_DIRNAME = "boards"
@@ -1124,39 +1124,6 @@ MANIFEST: dict[str, dict] = {
         "kind": "tabular",
         "write": "upsert",
         "sources": ["ticker_store/tickers.db"],
-    },
-    # Implied Probability (OIPD) board: the UW option chain for one ticker,
-    # normalised so the risk-neutral surface can be re-fit on Refresh with zero
-    # network. One ticker's chain is replaced per fetch (group_by ticker).
-    "oipd_chain": {
-        "db": "oipd",
-        "history_mode": "latest_cache",
-        "key": ["ticker", "option_symbol"],
-        "group_by": ["ticker"],
-        "columns": [
-            "ticker TEXT", "option_symbol TEXT", "expiry TEXT", "option_type TEXT",
-            "strike DOUBLE", "bid DOUBLE", "ask DOUBLE", "last_price DOUBLE",
-            "volume DOUBLE", "open_interest DOUBLE", "iv DOUBLE", "delta DOUBLE",
-            "tape_time TEXT", "fetched_at TEXT",
-        ],
-        "kind": "tabular",
-        "write": "replace",
-        "sources": [],
-    },
-    # One row per fetched ticker: the download context (asof/spot/rate/horizon)
-    # the fit needs, plus provenance for /api/data_asof.
-    "oipd_meta": {
-        "db": "oipd",
-        "history_mode": "latest_cache",
-        "key": ["ticker"],
-        "columns": [
-            "ticker TEXT PRIMARY KEY", "as_of TEXT", "spot DOUBLE",
-            "risk_free DOUBLE", "expiry_count INTEGER", "horizon_days INTEGER",
-            "fetched_at TEXT",
-        ],
-        "kind": "tabular",
-        "write": "upsert",
-        "sources": [],
     },
     # The shared forecast ledger (#128 / #62 D-3, schema v8): every board's frozen
     # forecasts in one table. Forecast-only and append-only (decision 5-B): ``append``
