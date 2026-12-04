@@ -93,7 +93,7 @@ SHARES_MOVE = 1.3
 #: fifth letter W/R/U/Z and NYSE's -WS/-WT/-U/-P* (28 of the 50 sampled gaps).
 DERIVATIVE_TICKER = r"^[A-Z]{4}[WRUZ]$|[-.](WS|WT|W|U|RT|P[A-Z]?)$"
 #: The kind of a gap over ``_ret r`` and the spine's type ``t`` (#661): a warrant/unit/right/preferred by type or ticker,
-#: then a one-day spike, then a split-sized gap with no inverse share move (a real move, ``real_move``: not named), else
+#: then a one-day spike, then a split-sized gap with no inverse share move (``price_gap_real_move``), else
 #: ``price_gap_no_action`` (a missed split, or a gap outside the split-sized band).
 _SIZED = " OR ".join(f"(r.split_close / r.prev_split BETWEEN {lo} AND {hi})" for lo, hi in SPLIT_SIZED)
 GAP_KIND = f"""
@@ -103,13 +103,13 @@ GAP_KIND = f"""
          WHEN r.later_split > 0 AND abs(ln(r.later_split / r.prev_split))
               < {SPIKE_BACK} * abs(ln(r.split_close / r.prev_split))
          THEN 'price_gap_spike'
-         -- #661: a split-sized gap is a missed split only when the shares move by its inverse;
-         -- else a real move, not named
-         WHEN ({_SIZED}) AND NOT coalesce(r.prev_shares > 0 AND r.shares_outstanding > 0
-              AND abs(ln(r.shares_outstanding / r.prev_shares)) >= ln({SHARES_MOVE})
-              AND abs(ln(r.shares_outstanding / r.prev_shares * r.split_close / r.prev_split))
-                  < ln({SHARES_INVERSE}), false)
-         THEN 'real_move'
+         -- #661: a split-sized gap with both share counts known and no move by its inverse is a real move, a kind
+         -- of its own (still named: a split nobody recorded must not go silent); unknown shares stay no_action
+         WHEN ({_SIZED}) AND r.prev_shares > 0 AND r.shares_outstanding > 0
+              AND NOT (abs(ln(r.shares_outstanding / r.prev_shares)) >= ln({SHARES_MOVE})
+                       AND abs(ln(r.shares_outstanding / r.prev_shares * r.split_close / r.prev_split))
+                           < ln({SHARES_INVERSE}))
+         THEN 'price_gap_real_move'
          ELSE 'price_gap_no_action' END"""
 # ... measured from the security's previous served bar, at most this many days before it.
 GAP_DAYS = 7
@@ -221,6 +221,9 @@ ISSUE_KINDS = {
     "price_gap_warrant": ("``price_gap_no_action`` of a security the spine types a warrant or a unit, or whose ticker "
                           "the exchange suffix marks one (or a right or a preferred, #661), kept apart so the gaps of "
                           "shares stand alone (key: security:session; prices plan 16 Nov 2026 decision C)"),
+    "price_gap_real_move": ("a split-sized gap (x0.4-0.6 or x1.6-2.5) with no split whose known share counts do not move "
+                            "by its inverse: a real move, kept apart from the missed-split candidates (key: "
+                            "security:session; #661)"),
     "price_gap_spike": ("a gap whose close is back within SPIKE_SESSIONS sessions: a one-day spike, most likely a bad "
                         "bar (key: security:session; #661)"),
     "split_only_crsp": ("CRSP's dlycumfacpr records a split no Compustat or Alpaca split is within SPLIT_SAME_DAYS of, "
@@ -1428,8 +1431,7 @@ class PricesServing:
                   {f"AND {incremental.where(f'r.session_date + INTERVAL {SPLIT_SAME_DAYS} DAY', 'r.security_id')}"
                    if live else ""}
                 ORDER BY 1, 2""").fetchall():
-            if kind != "real_move":           # a real move is not an issue (#661)
-                found.append((kind, f"{sid}:{day}", f"split-adjusted close x{ratio:.3f}, no split"))
+            found.append((kind, f"{sid}:{day}", f"split-adjusted close x{ratio:.3f}, no split"))
         found += split_ratio_unexplained(con, live)
         # Alpaca's previous adjusted close is close_all / (1 + all_return). The allowance is its exact rounding
         # bound, a hair wider (1e-6 of it) for the float error of a row that sits on it; none at a previous close of

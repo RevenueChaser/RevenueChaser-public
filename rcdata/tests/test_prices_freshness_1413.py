@@ -95,5 +95,6 @@ def test_a_split_sized_gap_is_a_missed_split_only_when_the_shares_move_by_its_in
         ("REAL", "common", 10.0, 20.0, 21.0, 1e6, 1e6),           # doubles and stays, shares the same: a real move
         ("MISS", "common", 10.0, 5.0, 5.1, 1e6, 2e6),             # halves, shares double: a missed split
         ("TRIP", "common", 10.0, 30.6, 30.9, None, None),         # x3, outside the split-sized band: still named
-    ]) == ["price_gap_warrant", "price_gap_warrant", "price_gap_warrant", "price_gap_spike", "real_move",
-           "price_gap_no_action", "price_gap_no_action"]
+        ("NOSH", "common", 10.0, 5.0, 5.1, None, None),           # halves, shares unknown: named, never silenced
+    ]) == ["price_gap_warrant", "price_gap_warrant", "price_gap_warrant", "price_gap_spike", "price_gap_real_move",
+           "price_gap_no_action", "price_gap_no_action", "price_gap_no_action"]
