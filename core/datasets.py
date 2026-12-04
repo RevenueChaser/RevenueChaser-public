@@ -27,7 +27,7 @@ from enum import Enum
 from revenuechaser.core.datahealth import Health
 
 DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential", "fundamentals",
-       "sector_rotation", "oipd", "forecast", "spx_gamma", "sec_13f", "watchlists", "value_chain")
+       "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists", "value_chain")
 # the board files (S9, S16); the old raw, edgar, prices and history files are gone (#860)
 
 FROM_RUN_LOG = "from_run_log"
@@ -190,14 +190,6 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         db="value_chain", source=Source.sec, writer="RC-Relatedness-OffPeak",
         freshness=("chain_filings", "filed"),
         writer_note="the Value Chain board's Fetch (module_value_chain --fetch) writes it too",
-    ),
-    DatasetSpec(
-        key="oipd", label="Implied Probability chain (retired)",
-        tables=("oipd_chain", "oipd_meta"),
-        db="oipd", source=Source.uw, writer=None,
-        writer_note=("nothing writes it since #1059: the board fits option_eod from the nightly options build; "
-                     "the tables go in plan step 6 (avo's 'sil')"),
-        freshness=NO_CLAIM,
     ),
     DatasetSpec(
         key="relatedness", label="Relatedness scores and vectors",

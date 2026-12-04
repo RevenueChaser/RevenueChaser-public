@@ -152,9 +152,9 @@ class TestFromTheBuild:
         assert dash.data_as_of("module_oipd") == session.isoformat()
 
     @SHARED
-    def test_the_board_writes_no_chain_of_its_own(self, built):
-        dash, _ = built
-        assert dash.table_count("oipd_chain") == 0
+    def test_the_board_has_no_store_of_its_own(self, built):
+        from revenuechaser.core import rawstore
+        assert "oipd" not in rawstore.BOARD_DBS and "oipd_chain" not in rawstore.MANIFEST
 
 
 class TestRefreshIsOfflineAndFaithful:
