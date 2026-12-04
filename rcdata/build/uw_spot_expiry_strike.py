@@ -100,7 +100,6 @@ class UWSpotExpiryStrike:
         if session > latest:
             raise base.SourceError(f"UW {ENDPOINT} {session}: the session is not complete yet (latest complete "
                                    f"session {latest}); not fetched")
-        ctx.tried(session.isoformat())
         raw = raw_path(session)
         if raw.exists():
             return raw
