@@ -29,6 +29,9 @@ TABLES = {
                               "ISSUER_CUSIP", "BALANCE", "UNIT", "CURRENCY_CODE", "CURRENCY_VALUE", "PERCENTAGE",
                               "PAYOFF_PROFILE", "ASSET_CAT", "ISSUER_TYPE", "INVESTMENT_COUNTRY"),
     "IDENTIFIERS": ("HOLDING_ID", "IDENTIFIER_ISIN", "IDENTIFIER_TICKER"),
+    "NONFOREIGN_EXCHANGE_SWAP": ("HOLDING_ID", "NOTIONAL_AMOUNT", "CURRENCY_CODE", "UNREALIZED_APPRECIATION",
+                                 "FIXED_OR_FLOATING_RECEIPT", "FIXED_OR_FLOATING_PAYMENT"),
+    "DESC_REF_OTHER": ("HOLDING_ID", "DESC_REF_OTHER_ID", "ISSUER_NAME", "CUSIP", "ISIN", "TICKER"),
 }
 ROWS = {
     "SUBMISSION": [("0000001-26-000001", "28-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026")],
@@ -83,7 +86,7 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
     ctx, out = _run()
     assert [str(r.url).rsplit("/", 1)[1] for r in sets.calls(FOLDER)] == [NEW]
     assert (nport.raw_dir() / NEW).exists() and not (nport.raw_dir() / (NEW + ".tmp")).exists()
-    assert nport.typed(NEW) and len(out) == 2
+    assert nport.typed(NEW) and len(out) == 3
     assert _read("fund.parquet", "SELECT quarter, cik, registrant, series_id, form, filed, report_date, total_assets, "
                                  "net_assets, run_id FROM {t}") == [
         ("2026q3", "36405", "VANGUARD INDEX FUNDS", "S000002848", "NPORT-P", date(2026, 8, 28),
@@ -94,7 +97,7 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
                     ("12", None, None, None, 1.0, 5.0, 0.01, "STIV"),              # N/A is no CUSIP
                     ("13", None, "DE0000000001", None, None, None, None, "EC")]    # nor all zeros; "x" no number
     assert any("3 holdings (2 without a CUSIP)" in n for n in ctx.notes)
-    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY)
+    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS)
 
 
 def test_a_held_set_is_not_asked_again_and_one_not_typed_is_typed(sets):
@@ -142,8 +145,65 @@ def test_no_spine_gives_an_empty_table_not_a_failed_build(sets, monkeypatch):
     _run()
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [])
     con = duckdb.connect()
-    assert nport.DATASET.build(base.RunContext(run_id="b2", dataset=nport.NAME), con) == {nport.TABLE: 0,
-                                                                                         nport.HISTORY: 0}
+    assert nport.DATASET.build(base.RunContext(run_id="b2", dataset=nport.NAME), con) == {
+        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0}
+
+
+# ── #1448: single-name swaps (avo, 4 Dec 2026) ──────────────────────────────────────────────────────────────────
+
+def _swap_rows() -> dict:
+    """Two monthly reports of one levered fund (the newer one wins), a long and a short single-name swap, a swap on
+    an index basket (two references: out), a credit swap and a euro swap."""
+    hold = ("Swap", "", "Swap", "N/A", "1", "NC", "USD", "0", "0", "N/A", "DE", "CORP", "US")
+    return {**ROWS,
+            "SUBMISSION": ROWS["SUBMISSION"] + [("0000001-26-000002", "28-AUG-2026", "NPORT-P", "31-DEC-2026",
+                                                 "31-JUL-2026")],
+            "FUND_REPORTED_INFO": ROWS["FUND_REPORTED_INFO"] + [
+                ("0000001-26-000002", "Vanguard Total Stock Market", "S000002848", "1,000.5", "2000")],
+            "FUND_REPORTED_HOLDING": ROWS["FUND_REPORTED_HOLDING"] + [
+                ("0000001-26-000001", "20", *hold), ("0000001-26-000002", "21", *hold),
+                ("0000001-26-000002", "22", *hold), ("0000001-26-000002", "23", *hold),
+                ("0000001-26-000002", "24", *hold), ("0000001-26-000002", "25", *hold)],
+            "NONFOREIGN_EXCHANGE_SWAP": [("20", "999", "USD", "0", "Other", "Floating"),       # the older report
+                                         ("21", "3,000", "USD", "5", "Other", "Floating"),
+                                         ("22", "-500", "USD", "1", "Other", "Other"),
+                                         ("23", "700", "USD", "0", "Other", "Floating"),       # an index: 2 refs
+                                         ("24", "400", "USD", "0", "Fixed", "Other"),
+                                         ("25", "800", "EUR", "0", "Other", "Floating")],
+            "DESC_REF_OTHER": [("20", "1", "Microsoft", "594918104", "", "MSFT"),
+                               ("21", "1", "Microsoft", "594918104", "", "MSFT"),
+                               ("22", "1", "Microsoft", "", "US5949181045", "WRONG"),
+                               ("23", "1", "A", "594918104", "", ""), ("23", "2", "B", "037833100", "", ""),
+                               ("24", "1", "Microsoft", "594918104", "", ""),
+                               ("25", "1", "Microsoft", "594918104", "", "")]}
+
+
+def test_a_funds_single_name_swaps_are_served_with_their_side_and_size(sets, monkeypatch):
+    """The newest report of the series only; one reference only; USD only; ``side`` from the notional's sign; the
+    reference named by its CUSIP, else its ISIN, never by its own ticker field."""
+    sets.routes.insert(0, (FOLDER + NEW, _zip(rows=_swap_rows()), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+    monkeypatch.setattr(common, "spine_isin_history", lambda: [
+        {"isin": "US5949181045", "ticker": "MSFT", "valid_from": date(2000, 1, 1), "valid_to": date(9999, 1, 1)}])
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="s1", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT report_date, holding_id, ticker, notional_usd, swap_kind, side, "
+                       f"round(share_of_net_assets, 2) FROM {nport.SWAPS} ORDER BY holding_id").fetchall() == [
+        (date(2026, 7, 31), "21", "MSFT", 3000.0, "total_return", "long", 1.5),
+        (date(2026, 7, 31), "22", "MSFT", -500.0, "other", "short", 0.25),
+        (date(2026, 7, 31), "24", "MSFT", 400.0, "credit_or_rate", "long", 0.2)]
+
+
+def test_a_quarter_typed_before_the_swaps_gets_them_without_its_holdings_typed_again(sets):
+    _run()
+    folder = nport.parquet_dir() / "quarter=2026q3"
+    (folder / "swaps.parquet").unlink()
+    held = (folder / "holdings.parquet").stat().st_mtime_ns
+    ctx, out = _run()
+    assert out == [folder / "swaps.parquet"] and (folder / "holdings.parquet").stat().st_mtime_ns == held
+    assert nport.typed(NEW)
 
 
 # ── C7: the older quarters (avo, 22 Nov 2026) ──────────────────────────────────────────────────────────────────

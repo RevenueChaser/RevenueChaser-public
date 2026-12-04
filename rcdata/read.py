@@ -65,7 +65,7 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "insider_transactions": "sec/form4", "beneficial_ownership": "sec/13dg",
                          "uw_institution": "uw/institutions",
                          "uw_institution_succession": "uw/institutions", "etf_holdings_nport": "sec/nport",
-                         "etf_holdings_nport_history": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
+                         "etf_holdings_nport_history": "sec/nport", "fund_swap_exposure": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
                          "gleif_isin_lei": "gleif/lei"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
@@ -79,7 +79,8 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "ibkr_shortable", "regsho_threshold", "sec_ftd",
                                                "insider_transactions", "beneficial_ownership",
                                                "uw_institution", "uw_institution_succession",
-                                               "etf_holdings_nport", "etf_holdings_nport_history", "house_ptr", "senate_ptr",
+                                               "etf_holdings_nport", "etf_holdings_nport_history", "fund_swap_exposure",
+                                               "house_ptr", "senate_ptr",
                                                "gleif_isin_lei")})
 
 
@@ -1263,6 +1264,17 @@ def filer_holdings_13f(cik: str) -> list[dict]:
         return []
     return _rows("sec13f_filer_holdings", "SELECT * FROM sec13f_filer_holdings WHERE ltrim(cik, '0') = ? "
                  "ORDER BY period, rank NULLS LAST", [bare], missing_table_ok=True)
+
+
+def fund_swap_exposure(tickers: Iterable[str]) -> list[dict]:
+    """``fund_swap_exposure`` rows of ``tickers`` (#1448): the registered funds' single-name swaps on each stock in
+    the newest typed N-PORT quarter, biggest notional first. A store built before the table existed gives no rows."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("fund_swap_exposure", f"SELECT * FROM fund_swap_exposure WHERE ticker IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY ticker, abs(notional_usd) DESC, series_id", wanted,
+                 missing_table_ok=True)
 
 
 def institution_tags(cik: str) -> list[str]:

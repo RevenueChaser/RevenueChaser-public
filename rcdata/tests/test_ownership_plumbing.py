@@ -6,7 +6,8 @@ from revenuechaser.rcdata import caps, serving
 
 
 def test_ownership_is_a_serving_kind_of_version_8():
-    """8: ``sec13f_filer_type``, UW's frozen tags and our own labels with their origin (#1653); 7: the 13F extras, option exposure, convertible par, reported-by and late reveals (#1447, #1449, #1450); 6: ``etf_holdings_nport_history`` and long equity only in ``etf_holdings_nport`` (#1441); 5: split-adjusted flows, ``sec13f_type_sector`` and ``sec13f_type_flow`` (#253, #788); 4:
+    """8: ``sec13f_filer_type``, UW's frozen tags and our own labels with their origin (#1653), and
+    ``fund_swap_exposure``, N-PORT single-name swaps (#1448); 7: the 13F extras, option exposure, convertible par, reported-by and late reveals (#1447, #1449, #1450); 6: ``etf_holdings_nport_history`` and long equity only in ``etf_holdings_nport`` (#1441); 5: split-adjusted flows, ``sec13f_type_sector`` and ``sec13f_type_flow`` (#253, #788); 4:
     ``sec13f_type_holdings`` (#760); 3: ``uw_institution`` and ``uw_institution_succession`` (#775); 2: the
     continuing-filer flows (#732)."""
     assert serving.SERVING_SCHEMA_VERSION["ownership"] == 8
