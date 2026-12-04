@@ -53,7 +53,7 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "sec13f_cusip_map": "ownership/serve", "sec13f_filer_breaks": "ownership/serve",
                          "sec13f_type_holdings": "ownership/serve", "sec13f_type_sector": "ownership/serve",
                          "sec13f_type_flow": "ownership/serve", "sec13f_filer_style": "ownership/serve",
-                         "sec13f_filer_holdings": "ownership/serve",
+                         "sec13f_filer_holdings": "ownership/serve", "sec13f_filer_type": "ownership/serve",
                          **{t: "ownership/serve" for t in ("sec13f_option_exposure", "sec13f_filer_options",
                                                            "sec13f_prn_par", "sec13f_reported_by",
                                                            "sec13f_late_reveals", "sec13f_option_holders",
@@ -70,7 +70,7 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
                                                "sec13f_type_sector", "sec13f_type_flow", "sec13f_filer_style",
-                                               "sec13f_filer_holdings", "sec13f_filer_period",
+                                               "sec13f_filer_holdings", "sec13f_filer_period", "sec13f_filer_type",
                                                "sec13f_option_exposure", "sec13f_filer_options", "sec13f_prn_par",
                                                "sec13f_reported_by", "sec13f_late_reveals",
                                                "sec13f_option_holders", "sec13f_prn_holders",
@@ -1266,11 +1266,17 @@ def filer_holdings_13f(cik: str) -> list[dict]:
 
 
 def institution_tags(cik: str) -> list[str]:
-    """Unusual Whales' tags of one 13F filer in the newest ``uw_institution`` snapshot (#779: shown beside the
-    style our own data measures), sorted; ``[]`` when the filer or the table is not there."""
+    """One 13F filer's types (#779: shown beside the style our own data measures), sorted: ``sec13f_filer_type``'s
+    rows, a tag of our own followed by its origin (``hedge_fund (sec/adv)``, #1653) and UW's frozen tags plain;
+    else the newest ``uw_institution`` snapshot's (a store from before that table); ``[]`` when the filer is not
+    there."""
     bare = str(cik or "").strip().lstrip("0")
     if not bare:
         return []
+    typed = _rows("sec13f_filer_type", "SELECT tag, origin FROM sec13f_filer_type WHERE ltrim(cik, '0') = ? "
+                  "ORDER BY tag, origin", [bare], missing_table_ok=True)
+    if typed:
+        return sorted({r["tag"] if r["origin"] == "uw/frozen" else f"{r['tag']} ({r['origin']})" for r in typed})
     rows = _rows("uw_institution", "SELECT DISTINCT unnest(tags) AS tag FROM uw_institution "
                  "WHERE ltrim(cik, '0') = ? AND snapshot_date = (SELECT max(snapshot_date) FROM uw_institution) "
                  "ORDER BY 1", [bare], missing_table_ok=True)

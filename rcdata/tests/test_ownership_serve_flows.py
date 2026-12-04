@@ -223,6 +223,45 @@ def test_each_investor_type_lists_its_largest_names_and_the_rest_per_quarter(mon
     assert read.type_holdings_13f(["activist"]) == []
 
 
+def _adv(advisers: list[dict], filers: list[dict]) -> None:
+    """``sec/adv``'s two Parquet files as its run writes them (#1653), from the given rows."""
+    from revenuechaser.rcdata.build.ownership import adv
+    con = base.scratch_con()
+    try:
+        base.rows_table(con, "a", adv.ADVISER, [{c: None for c, _ in adv.ADVISER} | r for r in advisers])
+        base.write_parquet(con, "SELECT * FROM a", adv.adviser_path())
+        base.rows_table(con, "f", adv.FILER, [{c: None for c, _ in adv.FILER} | r for r in filers])
+        base.write_parquet(con, "SELECT * FROM f", adv.filer_path())
+    finally:
+        con.close()
+
+
+def test_our_own_labels_join_uws_tags_with_their_origin(monkeypatch, http_mock):
+    """#1653: a filer whose adviser runs a hedge fund in Form ADV (joined by the CRD on its 13F cover) is a
+    ``hedge_fund`` beside UW's frozen tags; each row of ``sec13f_filer_type`` says where it came from, and the
+    type tables read one row per filer and tag."""
+    _uw_ready(monkeypatch)
+    ox.make_spine()
+    e = ox.Edgar()
+    e.add_day("2026-10-27", [
+        _f("0004000001-26-000011", 4000001, "2026-10-27", [_h("MICROSOFT CORP", "594918104", 400_000, 1000)]),
+        _f("0004000002-26-000012", 4000002, "2026-10-27", [_h("APPLE INC", "037833100", 600_000, 3000)])])
+    e.install(http_mock)
+    _uw_institutions(http_mock, [_institution("0004000002", ["value_investor"])])
+    _adv([{"crd": "105", "hedge": True, "private_equity": False},
+          {"crd": "106", "sec_number": "801-6", "hedge": False, "private_equity": True}],
+         [{"cik": "4000002", "crd": "105"}, {"cik": "4000001", "sec_number": "801-6"}])
+    _thirteen_f(as_of="2026-10-28")
+    _serve(day="2026-11-20")
+    assert _served("SELECT cik, tag, origin FROM sec13f_filer_type ORDER BY cik, tag") == [
+        ("4000001", "private_equity", "sec/adv"),
+        ("4000002", "hedge_fund", "sec/adv"), ("4000002", "value_investor", "uw/frozen")]
+    assert _served("SELECT tag, ticker FROM sec13f_type_holdings WHERE period = ? AND ticker IS NOT NULL "
+                   "AND tag <> 'all' ORDER BY tag", Q3) == [
+        ("hedge_fund", "AAPL"), ("private_equity", "MSFT"), ("value_investor", "AAPL")]
+    assert read.institution_tags("4000002") == ["hedge_fund (sec/adv)", "value_investor"]
+
+
 def test_a_split_between_two_quarters_is_not_a_buy(monkeypatch, http_mock):
     """#253 (owner's decision E, 16 Nov 2026): the quarter before is put on the quarter's share basis with the
     prices store's split factor before the buy or sell is taken. Before, 4000001's 100 -> 200 read as a buy of 100
