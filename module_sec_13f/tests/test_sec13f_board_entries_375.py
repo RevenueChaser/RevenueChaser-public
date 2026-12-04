@@ -1,8 +1,9 @@
-"""SEC 13F board -> result history (#375, A3). Offline; the store is a temp DuckDB, no SEC or UW request.
+"""SEC 13F: the board renders its rows from the payload, with the same entries (#375, A3). Offline, no SEC or UW request.
 
-``record`` hands ``core/history.record_run`` one ``sec13f_metrics_history`` row per board row, built from the same
-entries the board renders. Quarter board: every run keeps its rows; ``sec13f_metrics_by_quarter`` takes each
-quarter's last run without an error. Names not refreshed make the run partial; unmatched CUSIPs are a warning.
+The result history this file was written for (``core/history.record_run``, the ``*_history`` tables of
+``history.duckdb``) went with #860; the file was named ``test_sec13f_history_375.py`` until #1593. What it holds today:
+The page itself names no ticker (the rows live in the payload, #429); ``report.board_payload`` holds one row per
+ticker in order, with the cells the board shows (``pct_out``, ``price_delta``).
 """
 from __future__ import annotations
 

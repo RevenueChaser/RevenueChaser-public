@@ -321,10 +321,6 @@ class RunContext:
     calls: dict[str, list[int]] = field(default_factory=dict)       # provider -> [calls, failures, http_429]
     notes: list[str] = field(default_factory=list)
     uw_sampled: bool = False
-    #: What ``issue`` reported and the keys the run says it ``tried`` (#1423 G-13): at the end of a run that finished,
-    #: an open row of a tried key the run did not report again is resolved (``resolve_issues``).
-    issues_seen: list[tuple[str, str | None, str | None]] = field(default_factory=list)
-    tried_keys: set[str] = field(default_factory=set)
     allow_shrink: bool = False                                      # a request's explicit "allow_shrink": true
     #: A request's ``"allow_shrink_tables"``: only these of its tables may shrink in the swap, and nothing else is
     #: relaxed (a kind's own guards, ``prices``'s per-security bar check, stay on). The 24 Nov 2026 prices build:
@@ -462,26 +458,6 @@ class RunContext:
     def issue(self, kind: str, key: str | None, detail: str | None) -> None:
         logger.warning("%s %s %s: %s", self.dataset, kind, key or "", detail or "")
         ops.record_issue(self.dataset, kind, key, detail, run_id=self.run_id)
-        self.issues_seen.append((kind, key, detail))
-
-    def tried(self, key: str) -> None:
-        """Say this run looked at ``key`` (a session, a ticker): an open issue of it, or of a key under it
-        (``"<key> ..."``), that the run does not report again is resolved when the run finishes (#1423 G-13)."""
-        self.tried_keys.add(key)
-
-    def resolve_issues(self) -> tuple[int, int]:
-        """Resolve the open issues of the keys this run tried and did not report again; nothing when it tried none.
-
-        ``issue`` writes at once and only ever adds, so before this a dataset that reports through it never closed a
-        row (``uw/spot_expiry_strike``: 338 open on 21 Nov 2026). A key the run did not try keeps its rows open."""
-        if not self.tried_keys:
-            return 0, 0
-        tried = set(self.tried_keys)
-        kinds = {r["kind"] for r in ops.open_issue_kinds(self.dataset)} | {k for k, _, _ in self.issues_seen}
-
-        def keep(kind: str, key: str | None) -> bool:
-            return key is None or not (key in tried or key.split(" ", 1)[0] in tried)
-        return ops.sync_issues(self.dataset, kinds, self.issues_seen, run_id=self.run_id, keep=keep)
 
     @property
     def http(self) -> httpx.Client:
@@ -1735,11 +1711,6 @@ def run_batch(reqs: list[dict], *, trigger: str = "queue", attended_ok: bool = F
 
 def _finish(ctx: RunContext, req: dict, check: dict, status: str, error: str | None) -> dict:
     ctx.close()
-    if status == "ok":
-        try:
-            ctx.resolve_issues()
-        except Exception as e:                              # a closing failure must not fail the run it follows
-            logger.warning("%s: open issues not resolved: %s", ctx.dataset, e)
     ctx.flush_counts()
     notes = "; ".join([n for n in [check.get("note"), *ctx.notes] if n]) or None
     row = {k: check.get(k) for k in ops.CHECK_FIELDS if k not in ("dataset", "checked_on", "run_id", "note")}

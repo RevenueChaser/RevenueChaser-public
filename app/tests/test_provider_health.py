@@ -268,7 +268,6 @@ class TestPayloadBoards:
         """Decision B: the board fits the stored build, so a failing UW client is never asked and adds no banner."""
         from revenuechaser.module_oipd import engine, report
         monkeypatch.setattr(engine, "build", lambda **kw: {"ticker": "AAA", "expiries": [{"x": 1}]})
-        monkeypatch.setattr(engine, "run", lambda **kw: {"ticker": "AAA", "expiries": [{"x": 1}]})
         seen = {}
         monkeypatch.setattr(runners, "_render_oipd", lambda p: seen.update(p) or None)
         runners.run_oipd(_FakeUW(_BAD), ticker="AAA")

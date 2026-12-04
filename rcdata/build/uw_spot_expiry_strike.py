@@ -28,6 +28,7 @@ import duckdb
 
 from ...core import calendar
 from ...core.config import to_float
+from .. import ops
 from . import base, partitions
 from . import dirty as dirty_set
 
@@ -63,6 +64,11 @@ SCHEMA = ([("session_date", "DATE"), ("expiry", "DATE"), ("strike", "DOUBLE"), (
           + [("snapshot_time", "TEXT"), ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
              ("run_id", "TEXT"), ("observed", "BOOLEAN")])
 KEY = ("session_date", "expiry", "strike")
+#: The kinds this dataset reports per session (a key is the session, or "<session> <expiry> <strike>"). An open one
+#: of a session a finished run tried and did not report again is resolved (#1423 G-13); ``outside_calendar`` is
+#: not per session and stays out.
+ISSUE_KINDS = ("truncated", "wrong_session", "duplicate_key", "bad_row", "unreadable_time", "unknown_field",
+               "fetch_failed", "type_failed")
 # What makes a row "changed": its data, not when or by which run it was fetched.
 COMPARE = [c for c, _ in SCHEMA if c not in ("fetched_at", "run_id", "source_as_of")]
 
@@ -100,7 +106,7 @@ class UWSpotExpiryStrike:
         if session > latest:
             raise base.SourceError(f"UW {ENDPOINT} {session}: the session is not complete yet (latest complete "
                                    f"session {latest}); not fetched")
-        ctx.tried(session.isoformat())
+        _run(ctx)[0].add(session.isoformat())
         raw = raw_path(session)
         if raw.exists():
             return raw
@@ -123,7 +129,7 @@ class UWSpotExpiryStrike:
             sizes, pages = [len(rows)], [rows]
             while sizes[-1] >= PAGE_LIMIT:
                 if len(sizes) >= MAX_PAGES:
-                    ctx.issue("truncated", session.isoformat(),
+                    _issue(ctx, "truncated", session.isoformat(),
                               f"{MAX_PAGES} full pages of {PAGE_LIMIT} rows: the page ceiling, day not stored")
                     raise base.SourceError(f"UW {ENDPOINT} {session}: {MAX_PAGES} full pages of {PAGE_LIMIT} "
                                            f"rows reach the page ceiling {MAX_PAGES}; day not stored")
@@ -180,12 +186,12 @@ class UWSpotExpiryStrike:
             if _unreadable(item.get("time")):
                 unreadable += 1                     # kept: date= named the session; counted below (review N-1)
             elif snapshot_day(item.get("time")) not in (session, None):
-                ctx.issue("wrong_session", f"{session} {expiry} {strike}", f"row stamped {item.get('time')}")
+                _issue(ctx, "wrong_session", f"{session} {expiry} {strike}", f"row stamped {item.get('time')}")
                 wrong += 1
                 continue
             key = (expiry, strike)
             if key in seen:
-                ctx.issue("duplicate_key", f"{session} {expiry} {strike}", "second row for the key dropped")
+                _issue(ctx, "duplicate_key", f"{session} {expiry} {strike}", "second row for the key dropped")
                 continue
             seen.add(key)
             extras |= {k for k, v in item.items()
@@ -196,10 +202,10 @@ class UWSpotExpiryStrike:
             row.update({f: to_float(item.get(f)) for f in NUMERIC_FIELDS})
             rows.append(row)
         if bad:                                     # one issue per answer, not one per row
-            ctx.issue("bad_row", session.isoformat(),
+            _issue(ctx, "bad_row", session.isoformat(),
                       f"{len(bad)} rows without a usable expiry/strike; first one's fields: {bad[0]}")
         if unreadable:                              # one issue per answer, not one per row
-            ctx.issue("unreadable_time", session.isoformat(),
+            _issue(ctx, "unreadable_time", session.isoformat(),
                       f"{unreadable} rows with a time stamp that cannot be read, kept on date={session}")
         dropped = len(bad) + wrong
         if not rows or dropped > MAX_DROPPED * len(items):
@@ -215,7 +221,7 @@ class UWSpotExpiryStrike:
                    f"{wrong} stamped on another day), more than {MAX_DROPPED:.0%}")
             raise base.SourceError(f"UW {session}: {why}; set aside as {rejected.name}")
         if extras:
-            ctx.issue("unknown_field", session.isoformat(), "numeric fields without a column: " + ", ".join(sorted(extras)))
+            _issue(ctx, "unknown_field", session.isoformat(), "numeric fields without a column: " + ", ".join(sorted(extras)))
         con = base.scratch_con()
         try:
             base.rows_table(con, "day", SCHEMA, rows)
@@ -224,7 +230,9 @@ class UWSpotExpiryStrike:
             con.close()
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
-        return [part for raw in raws for part in self.to_parquet(ctx, raw)]
+        parts = [part for raw in raws for part in self.to_parquet(ctx, raw)]
+        _resolve(ctx)
+        return parts
 
     # ── backfill ──
     def backfill(self, ctx: base.RunContext, start: date, end: date) -> None:
@@ -243,15 +251,16 @@ class UWSpotExpiryStrike:
             except base.SourceError as e:
                 if "breaker_open" in str(e):
                     raise
-                ctx.issue("fetch_failed", session.isoformat(), str(e)[:300])
+                _issue(ctx, "fetch_failed", session.isoformat(), str(e)[:300])
                 continue
             try:
                 self.to_parquet(ctx, raw)
             except base.SourceError as e:
-                ctx.issue("type_failed", session.isoformat(), str(e)[:300])
+                _issue(ctx, "type_failed", session.isoformat(), str(e)[:300])
                 continue
             done += 1
         ctx.notes.append(f"backfill {start}..{end}: {done} typed, {skipped} already there")
+        _resolve(ctx)
 
     # ── build and check ──
     def dirty(self, ctx: base.RunContext):
@@ -271,7 +280,7 @@ class UWSpotExpiryStrike:
         try:                                        # to the newest held day too: re-typing an old day must not shrink it
             expected = sum(1 for _ in base.iter_sessions(FIRST_SESSION, max(as_of, newest or as_of)))
         except ValueError as e:                     # an as-of past the calendar's table: no coverage, no failure
-            ctx.issue("outside_calendar", NAME, str(e)[:300])
+            _issue(ctx, "outside_calendar", NAME, str(e)[:300])
             expected = 0
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": rows, "added": added, "removed": removed,
@@ -350,10 +359,37 @@ def _check_pages_disjoint(ctx: base.RunContext, session: date, pages: list[list]
         repeated += len(keys & earlier)
         earlier |= keys
     if repeated:
-        ctx.issue("duplicate_key", session.isoformat(),
+        _issue(ctx, "duplicate_key", session.isoformat(),
                   f"{repeated} rows repeated across pages: the answer moved while paging, day not stored")
         raise base.SourceError(f"UW {ENDPOINT} {session}: {repeated} rows repeated across pages; the answer moved "
                                f"while paging and the day may be short, so it is not stored")
+
+
+# What each run reported and which sessions it tried, by run id, until the run's ``_resolve``.
+_RUNS: dict[str, tuple[set[str], list[tuple[str, str | None, str | None]]]] = {}
+
+
+def _run(ctx: base.RunContext) -> tuple[set[str], list]:
+    return _RUNS.setdefault(ctx.run_id, (set(), []))
+
+
+def _issue(ctx: base.RunContext, kind: str, key: str | None, detail: str | None) -> None:
+    ctx.issue(kind, key, detail)
+    if kind in ISSUE_KINDS:
+        _run(ctx)[1].append((kind, key, detail))
+
+
+def _resolve(ctx: base.RunContext) -> tuple[int, int]:
+    """Resolve the open issues of the sessions this run tried and did not report again (#1423 G-13).
+
+    ``ctx.issue`` only adds rows, so before this an issue of this dataset never closed (338 open on 21 Nov 2026).
+    A session the run did not try keeps its rows open. Called where a fetch or a backfill finished; a run that
+    failed before it closes nothing."""
+    tried, found = _RUNS.pop(ctx.run_id, (set(), []))
+    if not tried:
+        return 0, 0
+    return ops.sync_issues(NAME, ISSUE_KINDS, found, run_id=ctx.run_id,
+                           keep=lambda kind, key: key is None or key.split(" ", 1)[0] not in tried)
 
 
 def time_now() -> float:

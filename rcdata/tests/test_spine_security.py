@@ -120,7 +120,8 @@ def test_history_tables(built):
     assert _q("SELECT valid_from, valid_to FROM gics_history WHERE gvkey = '005567' ORDER BY valid_from") == [
         (date(1999, 1, 1), date(2016, 1, 1)), (date(2016, 1, 1), None)]
     assert ("HEI-A", "tic", "HEI.A") in _q("SELECT ticker, field, value FROM security_history WHERE gvkey = '005567'")
-    assert _q("SELECT count(*) FROM security_history WHERE gvkey = '777777'") == [(0,)]   # not a linked company
+    # not a linked company: its CUSIP and ticker periods come in with no spine ticker (#1562), nothing else
+    assert _q("SELECT ticker, field, value FROM security_history WHERE gvkey = '777777'") == [(None, "tic", "NOTOURS")]
     assert ("MSFT", "exchange", "Nasdaq", date(2026, 10, 27), None) in _q(
         "SELECT ticker, field, value, valid_from, valid_to FROM security_history WHERE source = ?", sec_tickers.NAME)
 
