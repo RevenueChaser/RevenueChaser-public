@@ -13,7 +13,9 @@ Each source dataset fetches raw files, types them to Parquet and builds its own 
   with the predecessor and successor pairs of that map in a second table (#775);
 - ``house/ptr``: the trades members of the House report on their Periodic Transaction Reports (G1 of #1435);
 - ``senate/ptr``: the same for senators, from the Senate's eFD search through the VPN proxy;
-- ``gleif/lei``: GLEIF's ISIN-to-LEI map and each LEI's Level 1 legal name, weekly (#1596).
+- ``gleif/lei``: GLEIF's ISIN-to-LEI map and each LEI's Level 1 legal name, weekly (#1596);
+- ``sec/adv``: the SEC's monthly Form ADV adviser files and each 13F filer's CRD, for our own institution labels
+  (#1653).
 
 ``ownership/serve`` is built last: the 13F totals per ticker and quarter, each CUSIP named through the spine, and
 the views under the old table names (``sec13f_totals``, ``short_interest``).
