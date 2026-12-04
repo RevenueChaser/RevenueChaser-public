@@ -478,13 +478,12 @@ class WrdsSegments(WrdsFund):
         out = []
         for raw in raws:
             part = raw.name[: -len(wrds_session.RAW_SUFFIX)]
-            schema, key, _, _ = self.PARTS[part]
+            schema, key, extra, _ = self.PARTS[part]
             meta = base.read_raw_json(common.meta_path(raw))
             as_of = meta["as_of"]
             con = base.scratch_con()
             try:
-                keep = (" WHERE stype IN (" + ", ".join(f"'{t}'" for t in sorted(SEGMENT_TYPES)) + ")"
-                        if part == "wrds_segmerged" else "")
+                keep = f" WHERE {extra}" if extra else ""      # the ask's own filter, held again on the answer
                 rows = f"SELECT * FROM ({wrds_session.raw_rows(raw, schema)}){keep}"
                 if part == "wrds_segmerged" and not con.execute(f"SELECT count(*) FROM ({rows})").fetchone()[0]:
                     raise base.SourceError("wrds segments: the snapshot came back empty")
