@@ -484,7 +484,7 @@ def test_the_metrics_table_in_data_health_matches_the_code():
     from revenuechaser.module_settings import metrics
     text = (_REPO / "docs" / "data_health.md").read_text(encoding="utf-8")
     section = text.split("## 9. Live in Grafana", 1)[1]
-    listed = re.findall(r"^\| `(rc_[a-z_]+)` \|", section, flags=re.M)
+    listed = re.findall(r"^\| `(rc_[a-z0-9_]+)` \|", section, flags=re.M)   # names may hold digits: rc_price_revisions_30d
     assert listed == list(metrics.HELP), "docs/data_health.md section 9 and module_settings/metrics.HELP differ"
 
 
