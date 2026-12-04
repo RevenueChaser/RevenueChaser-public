@@ -3,9 +3,18 @@
 ``ctx.issue`` only adds rows, so before this none of this dataset's issues ever closed (338 open on 21 Nov 2026)."""
 from __future__ import annotations
 
+import pytest
+
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build import uw_spot_expiry_strike as uw
+
+
+@pytest.fixture(autouse=True)
+def fresh_runs(monkeypatch):
+    """``uw._RUNS`` is module state: a UW test run earlier in the same worker can leave rows in it (seen on #1698's
+    CI when the shards moved), so each test here starts from an empty book."""
+    monkeypatch.setattr(uw, "_RUNS", {})
 
 
 def _open() -> list[tuple[str, str]]:
