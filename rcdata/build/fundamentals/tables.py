@@ -16,7 +16,7 @@ from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
 from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, fsds, transcripts,
-               uw_earnings, wrds_fund, yf_earnings)
+               uw_analysts, uw_earnings, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
 
@@ -83,6 +83,13 @@ EARNINGS_REPORT_HISTORY = [("cik", "TEXT NOT NULL"), ("period_end", "DATE NOT NU
 # the boundary and the reader's caller splits there
 # (``module_earnings_radar/rules/transcript_split.py``). ``provider_sentiment`` is the provider's own per-turn
 # number, kept as it came and read by nothing: R8 measures Loughran-McDonald rates over our own tokenizer.
+# One row per analyst rating event as Unusual Whales serves it (``uw/screener_analysts``), delisted names included
+# (avo, 3 Dec 2026). Keyed by UW's ticker string, never joined to a security here (#1444).
+ANALYST_RATING = [("ticker", "TEXT NOT NULL"), ("published_at", "TIMESTAMP NOT NULL"), ("action", "TEXT"),
+                  ("recommendation", "TEXT"), ("target", "DOUBLE"), ("analyst_name", "TEXT"), ("firm", "TEXT"),
+                  ("sector", "TEXT"), ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
+                  ("run_id", "TEXT")]
+
 EARNINGS_TRANSCRIPT = [("ticker", "TEXT NOT NULL"), ("quarter", "TEXT NOT NULL"), ("seq", "INTEGER NOT NULL"),
                        ("speaker", "TEXT"), ("title", "TEXT"), ("content", "TEXT"),
                        ("provider_sentiment", "DOUBLE"), ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"),
@@ -144,6 +151,7 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "earnings_reported": EARNINGS_REPORTED,
     "earnings_report_history": EARNINGS_REPORT_HISTORY,
     "earnings_transcript": EARNINGS_TRANSCRIPT,
+    "analyst_rating": ANALYST_RATING,
     "audit_flag": AUDIT_FLAG,
     "fundamental_revision": REVISION,
     "segment_revenue": SEGMENT_REVENUE,
@@ -185,6 +193,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     **{d.revision_staging: wrds_fund.REVISION for d in wrds_fund.DATASETS if d.revisions},
     wrds_fund.FUNDQ.staging: wrds_fund.FUNDQ.schema + wrds_fund.PROVENANCE,
     uw_earnings.STAGING: uw_earnings.SCHEMA,
+    uw_analysts.STAGING: uw_analysts.SCHEMA,
     av_earnings.STAGING: av_earnings.SCHEMA,
     yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
@@ -500,6 +509,19 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
           AND NOT EXISTS (SELECT 1 FROM known k WHERE k.cik = u.cik
                           AND abs(date_diff('day', k.period_end, u.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
     return common.count(con, "earnings_report_history")
+
+
+def _analyst_ratings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``analyst_rating``: every stored rating event of ``uw/screener_analysts`` (avo, 3 Dec 2026). Keyed by ticker,
+    not company, so it is emptied and filled whole like ``earnings_transcript``; the staging already keeps one row
+    per (ticker, time, analyst, firm, action), the newest fetch."""
+    _clear(con, "analyst_rating", ciks, "true")
+    con.execute(f"""
+        INSERT INTO analyst_rating
+        SELECT ticker, published_at, action, recommendation, target, analyst_name, firm, sector,
+               coalesce(source, '{uw_analysts.NAME}'), source_as_of, fetched_at, run_id
+        FROM {uw_analysts.STAGING} WHERE ticker IS NOT NULL AND published_at IS NOT NULL""")
+    return common.count(con, "analyst_rating")
 
 
 def _transcripts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
@@ -928,6 +950,7 @@ class FundamentalsTables:
         counts["earnings_report_history"] = _report_history(con, ciks)
         counts["earnings_reported"] = _earnings_reported(con, ciks)   # reads the report days just built
         counts["earnings_transcript"] = _transcripts(con, ciks)
+        counts["analyst_rating"] = _analyst_ratings(con, ciks)
         counts["audit_flag"] = _audit_flags(con, ciks)
         counts["fundamental_revision"] = _revisions(con, ciks)
         counts["segment_revenue"] = _segments(con, ciks)

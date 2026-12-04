@@ -1,12 +1,12 @@
-"""``uw/screener_analysts``: Unusual Whales' dated analyst ratings and price targets, read once before the plan ends.
+"""``uw/screener_analysts``: Unusual Whales' dated analyst ratings and price targets, read while a UW key answers.
 
 **Why it exists, and why only once.** UW's ``GET /api/screener/analysts`` is the one analyst record measured on
 27 Nov 2026 that answers for **delisted** names -- FRC (26 Apr 2023), ATVI (3 Aug 2023), SGEN (1 Nov 2023) all come
 back with a firm and a target, while ``yfinance.upgrades_downgrades`` returns no row for them and
 ``api.nasdaq.com`` answers "Symbol not exists" (#1588, the G2 provider matrix). For **live** names yfinance is the
 deeper and free source (ACN: 601 rows back to 9 Mar 2012), so this dataset is not the first source of ratings: it is
-the survivorship-free archive, and avo's plan answers until **6 December 2026**. Hence
-:data:`due.SOURCE_ENDS`, ``starts_by_hand`` and no cadence that could turn it into a weekly ask after that day.
+the survivorship-free archive. It has no fixed end any more (#1714): it is read while the UW key works, which
+avo keeps up with weekly free accounts. Hence ``starts_by_hand``, and no cadence that would ask it unprompted.
 
 **Two passes, because one cannot reach both ends.**
 
@@ -32,10 +32,10 @@ the survivorship-free archive, and avo's plan answers until **6 December 2026**.
 its own slice (#1444). Joining inside the fetch is how a delisted name is lost twice: its ticker belongs to a live
 company today.
 
-**No served table, no reader.** The rows land in raw and Parquet and stage into ``stg_uw_analyst_rating``; nothing
-reads them yet (measured: no board reads ratings or price targets, #1588 "Cross-board impact"). So the dataset
-serves no table, needs no entry in the need catalog -- a need is a board's ask answered by a reader, and there is
-neither -- and the fundamentals serving schema version does not move: a staging table is a TEMP table.
+**Served as ``analyst_rating`` since fundamentals 8** (avo, 3 Dec 2026, "A yi yapalim": keep the archive, delisted
+names included, in the store before UW ends). The rows land in raw and Parquet, stage into
+``stg_uw_analyst_rating`` and ``fundamentals/tables`` serves them whole. No board reads them yet, so the need
+catalog has no entry for them -- a need is a board's ask answered by a reader.
 
 Raw: ``raw/uw/screener_analysts/<as-of>/feed/page-NNNN.json.gz`` and ``.../ticker/<TICKER>.json.gz`` (both the
 resume marker: a page or a ticker already written is not asked again). Parquet:
@@ -210,7 +210,7 @@ class UWScreenerAnalysts:
     kind = KIND
     providers = (PROVIDER,)
     tables: tuple[str, ...] = ()
-    feeds: tuple[str, ...] = ()                 # nothing is served from it yet (#1588): raw, Parquet and staging
+    feeds: tuple[str, ...] = ("analyst_rating",)   # served since fundamentals 8 (avo, 3 Dec 2026)
     cadence = "quarterly"
     backfill_needs_from = False
     starts_by_hand = True
