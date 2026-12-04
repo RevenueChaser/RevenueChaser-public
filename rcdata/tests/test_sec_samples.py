@@ -58,7 +58,7 @@ PARSER_MEMBERS = {
     "13f_sets": tuple(f"{m}.tsv" for m in sec13f_sets.MEMBERS),
     "form345_sets": tuple(f"{m}.tsv" for m in form345_sets.MEMBERS),
     "ncen": ncen.FILES,
-    "nport": tuple(f"{m}.tsv" for m in nport.MEMBERS),
+    "nport": tuple(f"{m}.tsv" for m in nport.MEMBERS + nport.SWAP_MEMBERS),
     "fsds": ("sub.txt", "num.txt"),
     "ftd": ("cnsfails202610b.txt",),
 }
@@ -124,10 +124,10 @@ def test_every_member_the_parser_names_is_in_the_real_set(name):
     assert not missing, f"{name}: {', '.join(missing)} not in {ZIPS[name]}"
 
 
-@pytest.mark.parametrize("member", sorted(nport.OPTIONAL))
+@pytest.mark.parametrize("member", sorted({**nport.OPTIONAL, **nport.SWAP_OPTIONAL}))
 def test_the_columns_the_nport_loader_reads_are_in_the_real_set(member):
     header = _header("nport", f"{member}.tsv")
-    missing = [c for c in nport.OPTIONAL[member] if c not in header]
+    missing = [c for c in {**nport.OPTIONAL, **nport.SWAP_OPTIONAL}[member] if c not in header]
     assert not missing, f"N-PORT {member}: {', '.join(missing)}"
 
 

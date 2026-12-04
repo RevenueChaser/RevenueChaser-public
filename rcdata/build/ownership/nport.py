@@ -26,8 +26,13 @@ carries several). A CUSIP is kept only when it is nine letters or digits and not
 and ``000000000`` for none). Columns a set lacks are added empty (``sec13f_sets._load``'s ``add_missing``).
 
 Raw: ``raw/sec/nport/<zip>`` with a ``.meta.json`` sidecar. Parquet: ``parquet/sec/nport/quarter=<set>/fund.parquet``
-(one row per filing and series) and ``holdings.parquet`` (one row per reported holding). ``heavy``: one run at a time
+(one row per filing and series), ``holdings.parquet`` (one row per reported holding) and ``swaps.parquet`` (each
+swap holding with exactly one reference, ``NONFOREIGN_EXCHANGE_SWAP`` and ``DESC_REF_OTHER``, #1448; a quarter typed
+before it gets this file alone, from the two small members, without its holdings being typed again). ``heavy``: one run at a time
 per builder process (#812). Starts by hand.
+
+Served, third table (#1448): ``fund_swap_exposure``, every registered fund's single-name swaps in the newest
+quarter that has ``swaps.parquet`` (``Nport._swap_exposure``).
 
 Served (C2, avo 16 Nov 2026, Q11 of the 13F plan): ``etf_holdings_nport``, the holdings of the spine's ETFs only
 (``etf.series_id``, ETNs left out; a series with no report yet is read on the ticker's N-CEN series until it has one,
@@ -84,7 +89,20 @@ HISTORY_SERVED = [("etf_ticker", "TEXT"), ("series_id", "TEXT"), ("quarter", "TE
                   ("filed", "DATE"), ("accession", "TEXT"), ("ticker", "TEXT"), ("cusip", "TEXT"), ("isin", "TEXT"),
                   ("issuer_name", "TEXT"), ("country", "TEXT"), ("balance", "DOUBLE"), ("currency_value", "DOUBLE"),
                   ("pct_of_net_assets", "DOUBLE"), ("lines", "INTEGER")]
-SCHEMAS = {TABLE: SERVED, HISTORY: HISTORY_SERVED}
+# #1448 (avo, 4 Dec 2026, "OK." to the plan's cut, a card per stock on the 13F board): every registered fund's
+# single-name swaps (N-PORT C.11) in the newest typed quarter, so a reader can say who is levered to a stock.
+SWAPS = "fund_swap_exposure"
+SWAPS_SERVED = [("quarter", "TEXT"), ("report_date", "DATE"), ("series_id", "TEXT"), ("series_name", "TEXT"),
+                ("net_assets", "DOUBLE"), ("accession", "TEXT"), ("holding_id", "TEXT"), ("cusip", "TEXT"),
+                ("isin", "TEXT"), ("ticker", "TEXT"), ("notional_usd", "DOUBLE"), ("swap_kind", "TEXT"),
+                ("side", "TEXT"), ("share_of_net_assets", "DOUBLE")]
+SCHEMAS = {TABLE: SERVED, HISTORY: HISTORY_SERVED, SWAPS: SWAPS_SERVED}
+#: The swap members, typed into ``swaps.parquet`` beside the quarter's holdings (they are 10 and 12 MB, so a quarter
+#: typed before #1448 gets its swaps without reading its holdings zip member again).
+SWAP_MEMBERS = ("NONFOREIGN_EXCHANGE_SWAP", "DESC_REF_OTHER")
+SWAP_OPTIONAL = {"NONFOREIGN_EXCHANGE_SWAP": ("NOTIONAL_AMOUNT", "CURRENCY_CODE", "FIXED_OR_FLOATING_RECEIPT",
+                                              "FIXED_OR_FLOATING_PAYMENT", "UNREALIZED_APPRECIATION"),
+                 "DESC_REF_OTHER": ("ISSUER_NAME", "CUSIP", "ISIN", "TICKER")}
 # A fund's stock list: long equity lines only (shorts, bonds, derivatives and cash stay in Parquet).
 LONG_EQUITY = "h.asset_cat = 'EC' AND h.payoff_profile = 'Long'"
 INDEX_ENV = "RC_NPORT_INDEX_URL"
@@ -141,7 +159,7 @@ def quarter_of(name: str) -> str:
 
 def typed(name: str) -> bool:
     folder = parquet_dir() / f"quarter={quarter_of(name)}"
-    return all((folder / f).exists() for f in ("fund.parquet", "holdings.parquet"))
+    return all((folder / f).exists() for f in ("fund.parquet", "holdings.parquet", "swaps.parquet"))
 
 
 def _download(ctx: base.RunContext, pacer: sec.Pacer, name: str, url: str) -> Path:
@@ -355,6 +373,35 @@ def _holdings_sql(quarter: str) -> str:
         ORDER BY accession"""
 
 
+def _swaps_sql(quarter: str, holdings: Path) -> str:
+    """One row per swap holding with exactly one reference (``DESC_REF_OTHER``): an index or a basket says nothing
+    about one stock, so it stays out (#1448 version 1). The accession is the holding's, from ``holdings.parquet``."""
+    cusip = "upper(trim(r.CUSIP))"
+    return f"""
+        WITH r AS (SELECT * FROM z_desc_ref_other
+                   QUALIFY count(*) OVER (PARTITION BY trim(HOLDING_ID)) = 1)
+        SELECT '{quarter}' AS quarter, h.accession, trim(s.HOLDING_ID) AS holding_id,
+               {_num('s.NOTIONAL_AMOUNT')} AS notional, upper({_text('s.CURRENCY_CODE')}) AS currency,
+               upper({_text('s.FIXED_OR_FLOATING_RECEIPT')}) AS leg_receipt,
+               upper({_text('s.FIXED_OR_FLOATING_PAYMENT')}) AS leg_payment,
+               {_num('s.UNREALIZED_APPRECIATION')} AS unrealized,
+               CASE WHEN regexp_full_match({cusip}, '[0-9A-Z]{{9}}') AND {cusip} <> '000000000' THEN {cusip} END
+                   AS ref_cusip,
+               upper({_text('r.ISIN')}) AS ref_isin, upper({_text('r.TICKER')}) AS ref_ticker,
+               {_text('r.ISSUER_NAME')} AS ref_name
+        FROM z_nonforeign_exchange_swap s JOIN r ON trim(r.HOLDING_ID) = trim(s.HOLDING_ID)
+        JOIN read_parquet({base.sql_path(holdings)}) h ON h.holding_id = trim(s.HOLDING_ID)
+        ORDER BY h.accession, holding_id"""
+
+
+def _swap_kind(receipt: str, payment: str) -> str:
+    """SQL: what a swap is by its legs (measured on 2026q3, the plan of #1448): a ``FIXED`` leg is a credit or rate
+    swap; one ``OTHER`` and one ``FLOATING`` leg is a total-return swap; anything else is neither."""
+    return (f"CASE WHEN 'FIXED' IN ({receipt}, {payment}) THEN 'credit_or_rate' "
+            f"WHEN ({receipt} = 'OTHER' AND {payment} = 'FLOATING') OR ({receipt} = 'FLOATING' AND {payment} = 'OTHER') "
+            f"THEN 'total_return' ELSE 'other' END")
+
+
 def _live_rows(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     """``{table: live row count}`` for this dataset's two tables, read from the live ownership file; ``{}`` when
     there is no live file yet (a first build has nothing to lose).
@@ -374,7 +421,7 @@ def _live_rows(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             raise base.SourceError(f"{NAME}: no table of the live ownership file could be listed; refused rather "
                                    f"than served")
         return {t: int(con.execute(f'SELECT count(*) FROM nport_live."{t}"').fetchone()[0])
-                for t in (TABLE, HISTORY) if t in known}
+                for t in SCHEMAS if t in known}
     finally:
         con.execute("DETACH nport_live")
 
@@ -420,7 +467,7 @@ class Nport:
     name = NAME
     kind = KIND
     providers = (sec.PROVIDER,)
-    tables = (TABLE, HISTORY)
+    tables = (TABLE, HISTORY, SWAPS)
     feeds: tuple[str, ...] = ()       # it serves its own table; no 13F table is built from its rows
     cadence = "monthly"
     backfill_needs_from = False
@@ -481,6 +528,8 @@ class Nport:
             return []
         quarter = quarter_of(raw.name)
         folder = parquet_dir() / f"quarter={quarter}"
+        if (folder / "fund.parquet").exists() and (folder / "holdings.parquet").exists():
+            return [self._swaps(ctx, raw, folder)]        # a quarter typed before #1448: its swaps only
         meta = sec13f_sets._meta(raw)
         info = base.read_raw_json(meta) if meta.exists() else {}
         with tempfile.TemporaryDirectory(dir=serving.scratch_dir(raw.parent.name, raw.parent),
@@ -488,18 +537,36 @@ class Nport:
             con = serving.connect_scratch_file(Path(tmp) / "set.duckdb", MEMORY_LIMIT)
             try:
                 con.execute("SET threads = 2")
-                sec13f_sets._load(con, raw, Path(tmp), raw.name, ctx.notes, MEMBERS, OPTIONAL, LABEL)
+                sec13f_sets._load(con, raw, Path(tmp), raw.name, ctx.notes, MEMBERS + SWAP_MEMBERS,
+                                  {**OPTIONAL, **SWAP_OPTIONAL}, LABEL)
                 # The fund file last: it is the "typed" mark (``typed``), so a run killed between the two types again.
-                out = [base.write_parquet(con, _holdings_sql(quarter), folder / "holdings.parquet"),
-                       base.write_parquet(con, _fund_sql(quarter, info.get("fetched_at") or raw.stat().st_mtime,
+                out = [base.write_parquet(con, _holdings_sql(quarter), folder / "holdings.parquet")]
+                out.append(base.write_parquet(con, _swaps_sql(quarter, out[0]), folder / "swaps.parquet"))
+                out += [base.write_parquet(con, _fund_sql(quarter, info.get("fetched_at") or raw.stat().st_mtime,
                                                          info.get("run_id") or ctx.run_id), folder / "fund.parquet")]
                 n_fund, n_hold, no_cusip = con.execute(
-                    f"SELECT (SELECT count(*) FROM read_parquet({base.sql_path(out[1])})), count(*), "
+                    f"SELECT (SELECT count(*) FROM read_parquet({base.sql_path(out[2])})), count(*), "
                     f"count(*) FILTER (WHERE cusip IS NULL) FROM read_parquet({base.sql_path(out[0])})").fetchone()
             finally:
                 con.close()
         ctx.notes.append(f"{LABEL} data set {raw.name}: {n_fund} series filings, {n_hold} holdings "
                          f"({no_cusip} without a CUSIP)")
+        return out
+
+    @staticmethod
+    def _swaps(ctx: base.RunContext, raw: Path, folder: Path) -> Path:
+        """``swaps.parquet`` of a quarter whose holdings are typed already: the two swap members only (#1448)."""
+        with tempfile.TemporaryDirectory(dir=serving.scratch_dir(raw.parent.name, raw.parent),
+                                         prefix=sec13f_sets.SCRATCH) as tmp:
+            con = serving.connect_scratch_file(Path(tmp) / "swaps.duckdb", MEMORY_LIMIT)
+            try:
+                sec13f_sets._load(con, raw, Path(tmp), raw.name, ctx.notes, SWAP_MEMBERS, SWAP_OPTIONAL, LABEL)
+                out = base.write_parquet(con, _swaps_sql(quarter_of(raw.name), folder / "holdings.parquet"),
+                                         folder / "swaps.parquet")
+                n = con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(out)})").fetchone()[0]
+            finally:
+                con.close()
+        ctx.notes.append(f"{LABEL} data set {raw.name}: {n} single-reference swaps")
         return out
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
@@ -519,11 +586,11 @@ class Nport:
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         plan = getattr(ctx, "incremental", None)
-        if (plan is not None and common.has_table(con, TABLE) and common.has_table(con, HISTORY)
+        if (plan is not None and all(common.has_table(con, t) for t in SCHEMAS)
                 and plan.dirty.get(NAME, dirty.ALL).clean):
-            return {TABLE: common.count(con, TABLE), HISTORY: common.count(con, HISTORY)}
-        con.execute(f"DROP TABLE IF EXISTS {TABLE}")
-        con.execute(f"DROP TABLE IF EXISTS {HISTORY}")
+            return {t: common.count(con, t) for t in SCHEMAS}
+        for t in SCHEMAS:
+            con.execute(f"DROP TABLE IF EXISTS {t}")
         held = sorted(f for f in parquet_dir().glob("quarter=*") if (f / "fund.parquet").exists()
                       and (f / "holdings.parquet").exists()) if parquet_dir().exists() else []
         spine = _spine_etfs()
@@ -531,12 +598,13 @@ class Nport:
         cusips = common.spine_cusips() or {}
         if not held or not etfs or not cusips:
             ctx.notes.append(f"{TABLE}: " + ("no typed N-PORT quarter" if not held else "no live spine ETFs or CUSIPs"))
-            counts = {TABLE: common.create_table(con, TABLE, SERVED),
-                      HISTORY: common.create_table(con, HISTORY, HISTORY_SERVED)}
+            counts = {t: common.create_table(con, t, s) for t, s in SCHEMAS.items()}
             _refuse_shrink(ctx, con, counts)
             return counts
         # The newest quarter by its set's window (``2026q3`` sorts as its name; a dated name by its first day).
-        newest = max(held, key=lambda f: (sec13f_sets.window(f.name[8:] + SUFFIX + ".zip", SUFFIX) or (date.min,))[0])
+        def first_day(f: Path) -> date:
+            return (sec13f_sets.window(f.name[8:] + SUFFIX + ".zip", SUFFIX) or (date.min,))[0]
+        newest = max(held, key=first_day)
         common.temp_rows(con, "_np_etf", [("etf_ticker", "TEXT"), ("series_id", "TEXT")],
                          [{"etf_ticker": t, "series_id": s} for t, s in etfs])
         # The history also reads the series a fund filed its earlier reports under (#1566); the served table stays
@@ -590,11 +658,15 @@ class Nport:
             ctx.notes.append(f"{HISTORY}: {len(kept)} older series read for their own quarters "
                              f"({', '.join(kept)})")
         hist = self._history(con, held)
+        with_swaps = [f for f in held if (f / "swaps.parquet").exists()]
+        swaps = self._swap_exposure(con, max(with_swaps, key=first_day)) if with_swaps else \
+            common.create_table(con, SWAPS, SWAPS_SERVED)
+        ctx.notes.append(f"{SWAPS}: {swaps} single-name swap lines of registered funds")
         con.execute("DROP TABLE _np_etf; DROP TABLE _np_etf_hist; DROP TABLE _np_cusip; DROP TABLE _np_cusip_at; "
                     "DROP TABLE _np_isin; DROP TABLE _np_isin_at")
         quarters, mapped = con.execute(f"SELECT count(DISTINCT quarter), count(ticker) FROM {HISTORY}").fetchone()
         ctx.notes.append(f"{HISTORY}: {hist} holdings over {quarters} quarters ({hist - mapped} without a spine ticker)")
-        counts = {TABLE: n, HISTORY: hist}
+        counts = {TABLE: n, HISTORY: hist, SWAPS: swaps}
         _refuse_shrink(ctx, con, counts)
         return counts
 
@@ -617,6 +689,30 @@ class Nport:
         for q in held:
             con.execute(f"INSERT INTO {HISTORY} SELECT {names} FROM ({Nport._history_quarter(q)})")
         return common.count(con, HISTORY)
+
+    @staticmethod
+    def _swap_exposure(con: duckdb.DuckDBPyConnection, q: Path) -> int:
+        """``fund_swap_exposure`` (#1448) from quarter ``q``: each fund series' newest report (report date, filing
+        date, accession; a quarter's set holds up to three monthly reports, and summing them would triple a fund),
+        its USD swaps whose one reference today's spine names by CUSIP, else by ISIN (the reference's own ticker
+        field is not trusted). ``side`` is the sign of the notional (positive long, negative short: right on all 571
+        rows of the 161 single-stock funds whose name states a direction, 4 Dec 2026); the legs say only what kind of
+        swap it is. ``share_of_net_assets`` is the absolute notional over the series' net assets."""
+        funds, swaps = base.sql_path(q / "fund.parquet"), base.sql_path(q / "swaps.parquet")
+        return common.create_table(con, SWAPS, SWAPS_SERVED, f"""
+            WITH f AS (SELECT * FROM read_parquet({funds}, union_by_name = true)
+                       QUALIFY row_number() OVER (PARTITION BY series_id
+                                                  ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1)
+            SELECT s.quarter, f.report_date, f.series_id, f.series_name, f.net_assets, s.accession, s.holding_id,
+                   s.ref_cusip AS cusip, s.ref_isin AS isin, coalesce(c.ticker, i.ticker) AS ticker,
+                   s.notional AS notional_usd, {_swap_kind('s.leg_receipt', 's.leg_payment')} AS swap_kind,
+                   CASE WHEN s.notional > 0 THEN 'long' WHEN s.notional < 0 THEN 'short' END AS side,
+                   abs(s.notional) / nullif(f.net_assets, 0) AS share_of_net_assets
+            FROM f JOIN read_parquet({swaps}) s ON s.accession = f.accession
+            LEFT JOIN _np_cusip c ON c.cusip = s.ref_cusip
+            LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = s.ref_isin
+            WHERE f.series_id IS NOT NULL AND s.currency = 'USD' AND coalesce(c.ticker, i.ticker) IS NOT NULL
+            ORDER BY ticker, abs(s.notional) DESC, f.series_id, s.holding_id""")
 
     @staticmethod
     def _history_quarter(q: Path) -> str:
@@ -652,11 +748,12 @@ class Nport:
         # both served tables: a build that changes only the history must not read as unchanged
         diffs = [base.compare_with_live(con, KIND, TABLE, ["etf_ticker", "accession", "cusip"]),
                  base.compare_with_live(con, KIND, HISTORY, ["etf_ticker", "quarter", "accession", "cusip", "isin",
-                                                             "issuer_name", "balance"])]
+                                                             "issuer_name", "balance"]),
+                 base.compare_with_live(con, KIND, SWAPS, ["accession", "holding_id", "ticker", "notional_usd"])]
         added, removed = sum(d[0] for d in diffs), sum(d[1] for d in diffs)
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (ctx.as_of or self.default_as_of()).isoformat(),
-                "rows": common.count(con, TABLE) + common.count(con, HISTORY), "added": added, "removed": removed}
+                "rows": sum(common.count(con, t) for t in SCHEMAS), "added": added, "removed": removed}
 
 
 DATASET = Nport()

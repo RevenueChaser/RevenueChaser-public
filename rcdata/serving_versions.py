@@ -45,7 +45,8 @@ SERVING_SCHEMA_VERSION = {"market": 6, "spine": 12, "ownership": 8}
 #              ``sec13f_reported_by`` (#1449); one bump for all seven (13F plan decision E), built in
 #              ``build/ownership/sec13f_extras.py``.
 # ownership 8: ``sec13f_filer_type``, each 13F filer's types with their origin: UW's frozen tags and our own labels
-#              from Form ADV, the 13F book, the spine and Schedule 13D (#1653); the type tables take both.
+#              from Form ADV, the 13F book, the spine and Schedule 13D (#1653); the type tables take both. The same
+#              bump takes ``fund_swap_exposure``, registered funds' single-name swaps from N-PORT C.11 (#1448).
 # spine 2: ``fund``, the SEC fund file's share classes and the ETF rule (``build/spine/sec_tickers_mf.py``).
 # spine 3: ``etf_holdings``, the rotation board's ETFs read whole (``build/spine/etf_holdings.py``).
 # spine 4: ``etf``, the ETF universe from Alpha Vantage and N-CEN (``build/spine/etf.py``, #346).
