@@ -185,6 +185,8 @@ class EarningsPipeline:
         self._preselected_tickers = None
         # The stored D01 bars for the tickers that will be scored, read once before the workers start (E5e, #372).
         self._ohlc_bars = None
+        # The stored IV30 and IV rank of the names that will be scored, from ``iv_daily`` (#1640), read once.
+        self._iv_store = None
         # The stored estimate snapshots for the tickers that will be scored (E6, #372, D14).
         self._estimates = None
         # Which tickers read their year of bars from the store and which from UW (the input_sources note).
@@ -484,6 +486,7 @@ class EarningsPipeline:
         self._warm_rate_events()
         # One D01 read for the names that will be scored, before the scoring workers start (E5e, #372).
         self._ohlc_bars = stored_inputs.ohlc_bars(scoring)
+        self._iv_store = iv_from_store(scoring)
         self._warm_earnings_tape(scoring)
         self._warm_estimates()
         self._warm_er_options(scoring)
@@ -736,14 +739,16 @@ class EarningsPipeline:
             "expected_move_pct": em_pct,
             "gamma_flip": gex.get("gamma_flip"),
             "gex_profile": gex_profile,
-            "implied_volatility": _safe_float(scr.get("iv30d")),
+            # #1640: IV30 and IV rank from the stored ``iv_daily`` (UW's back-filled history, IBKR's) before the UW
+            # screener's own fields, which end with UW.
+            "implied_volatility": (self._iv_store or {}).get(ticker, {}).get("iv30", _safe_float(scr.get("iv30d"))),
             # YZ-RV30 (offline from the OHLC above) when it exists, else the
             # screener RV — same construction the skill's 1.25 threshold assumes.
             "realized_volatility": yz_rv30 if yz_rv30 is not None else scr_rv,
             "rv_source": "yang_zhang" if yz_rv30 is not None else "screener",
             "ts_slope": ts_slope,
             "ts_slope_ex_event": ts_ex_event,
-            "iv_rank": _safe_float(scr.get("iv_rank")),
+            "iv_rank": (self._iv_store or {}).get(ticker, {}).get("iv_rank", _safe_float(scr.get("iv_rank"))),
             "straddle_payoff_median": _straddle_payoff_median(hist),
         }
         edge_median, edge_ratio = _compute_edge(hist, em_pct)
@@ -1773,6 +1778,42 @@ def compute_nrc_score(growth: float = None, quality: float = None, beat: float =
     else:
         tier = "Ignore"
     return nrc, tier
+
+
+#: The sessions IV rank looks back over: one trading year, as UW's screener field (#1640).
+IV_RANK_SESSIONS = 252
+
+
+def iv_summary(rows: list[dict]) -> dict:
+    """``{"iv30", "iv_rank", "iv_source"}`` of one name's 30-day ``iv_daily`` rows, or ``{}`` without any.
+
+    The source whose newest session is the latest wins (a tie goes to ``uw``, whose back-filled history is the
+    longer); IV rank is UW's definition, ``100 * (today - low) / (high - low)`` over the last ``IV_RANK_SESSIONS``
+    sessions of that source, None when the range is flat."""
+    by: dict[str, list[tuple]] = {}
+    for r in rows:
+        v = _safe_float(r.get("volatility"))
+        if v is not None and r.get("session_date") is not None:
+            by.setdefault(r.get("source"), []).append((r["session_date"], v))
+    if not by:
+        return {}
+    source = max(by, key=lambda s: (max(d for d, _ in by[s]), s == "uw"))
+    series = [v for _, v in sorted(by[source])][-IV_RANK_SESSIONS:]
+    lo, hi, now = min(series), max(series), series[-1]
+    rank = 100.0 * (now - lo) / (hi - lo) if hi > lo else None
+    return {"iv30": now, "iv_rank": rank, "iv_source": source}
+
+
+def iv_from_store(tickers) -> dict:
+    """``{ticker: iv_summary}`` of ``tickers`` from ``iv_daily`` (30-day rows, about 400 days back), in one read."""
+    names = sorted({str(t).upper() for t in tickers or [] if t})
+    if not names:
+        return {}
+    rows = read.iv_history(names, start=today_ny() - timedelta(days=400), days=30)
+    grouped: dict[str, list[dict]] = {}
+    for r in rows:
+        grouped.setdefault(r["ticker"], []).append(r)
+    return {t: s for t, rs in grouped.items() if (s := iv_summary(rs))}
 
 
 def _safe_float(v):
