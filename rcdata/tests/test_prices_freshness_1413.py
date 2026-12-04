@@ -102,3 +102,12 @@ def test_a_split_sized_gap_is_a_missed_split_only_when_the_shares_move_by_its_in
         ("LATE", "common", 10.0, 5.0, 10.2, 1e6, 2e6, "2025-06-04", "2026-10-21"),  # "back" a year on: no spike
     ]) == ["price_gap_warrant", "price_gap_warrant", "price_gap_warrant", "price_gap_spike", "price_gap_real_move",
            "price_gap_no_action", "price_gap_no_action", "price_gap_no_action", "price_gap_no_action"]
+
+
+def test_a_cover_symbol_is_cleaned_to_the_spines_ticker_spelling():
+    """#1413 "Symbol cleanup": the filer types the cover's trading symbol, so quotes, spaces and a class dot came in
+    raw (21 stored cover symbols on 4 Dec 2026: “CBRE”, DLNG PR A, BRK.B); the spine writes BRK-B."""
+    con = duckdb.connect()
+    got = [con.execute(f"SELECT {prices_serving.COVER_SYMBOL} FROM (SELECT ?::TEXT AS symbol)", [v]).fetchone()[0]
+           for v in ("“CBRE”", "DLNG PR A", "BRK.B", " aapl ", "")]
+    assert got == ["CBRE", "DLNG-PR-A", "BRK-B", "AAPL", None]

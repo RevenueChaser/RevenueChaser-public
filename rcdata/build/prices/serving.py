@@ -80,6 +80,11 @@ DEI_MAX_AGE_DAYS = 400
 INDEX_SOURCE = "market_series/cboe"
 # A day whose split-adjusted close moved by this factor or more, either way, with no split that day.
 GAP_FACTOR = 1.9
+#: A cover's trading symbol as the spine writes a ticker (#1413 "Symbol cleanup"): the filer types it, so quotes and
+#: spaces come with it (“CBRE”, ``DLNG PR A``), and a class dot (``BRK.B``) is the spine's dash. Measured 4 Dec 2026:
+#: 21 of the stored cover symbols were raw.
+COVER_SYMBOL = ("nullif(replace(replace(regexp_replace(upper(trim(symbol)), '[\u201c\u201d\"'']', '', 'g'), '.', '-'), "
+                "' ', '-'), '')")
 #: #661 (avo 4 Dec 2026, "C"): the split-sized band of a gap, the sessions a one-day spike comes back within, and the
 #: share-count move that makes a split-sized gap a missed split (shares moving by the inverse of the price). A sample of
 #: 50 of 4,877 split-sized gaps with no split anywhere held no missed split: 6 spikes, 28 warrants/rights/preferreds by
@@ -1250,7 +1255,7 @@ class PricesServing:
         # is read, divide the ordinary count by the ratio and map it to the ADR's row.
         # A count of 0 (an unissued class) or dated after its filing (a typo, as ``_dei``) is no count (prices plan
         # 16 Nov 2026, P2: 71 zero covers, 4 dated after their filing), nor a cover_* issue.
-        con.execute("""CREATE OR REPLACE TEMP TABLE _cover AS
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _cover AS
             WITH one AS (SELECT cik, any_value(security_id) AS security_id, any_value(security_type) AS security_type
                          FROM stg_spine WHERE tier = 'A' GROUP BY cik HAVING count(*) = 1),
                  classes AS (SELECT accession, count(*) AS n FROM stg_sec_cover GROUP BY accession),
@@ -1259,10 +1264,10 @@ class PricesServing:
                                   AS spine_id,
                               CASE WHEN s.security_id IS NOT NULL THEN s.security_type
                                    WHEN c.symbol IS NULL AND k.n = 1 THEN o.security_type END AS spine_type
-                       FROM (SELECT * FROM stg_sec_cover WHERE shares > 0
+                       FROM (SELECT * REPLACE ({COVER_SYMBOL} AS symbol) FROM stg_sec_cover WHERE shares > 0
                                                         AND (filed IS NULL OR as_of IS NULL OR as_of <= filed)) c
                        JOIN classes k USING (accession)
-                       LEFT JOIN stg_spine s ON s.cik = c.cik AND s.ticker = replace(upper(c.symbol), '.', '-')
+                       LEFT JOIN stg_spine s ON s.cik = c.cik AND s.ticker = c.symbol
                        LEFT JOIN one o ON o.cik = c.cik)
             SELECT *, CASE WHEN spine_id IS NOT NULL AND spine_type IS DISTINCT FROM 'adr' THEN spine_id
                            ELSE 'class:' || cik || ':' || coalesce(nullif(class_member, ''), 'common')
