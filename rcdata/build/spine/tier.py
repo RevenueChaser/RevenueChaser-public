@@ -51,7 +51,9 @@ import re
 
 from ....core.identity.types import _COMMON_LIKE, EXCLUDED_TYPES, classify_type, sic_int
 
-VERSION = 8
+VERSION = 9
+# v9 (#1334 K-B, avo 4 Dec 2026 "A"): the last untyped Tier A notes and preferreds, from two sources of their own --
+# Compustat's tpci ``4`` and ``G`` and the Nasdaq fifth letters P, O, N, M, G and Z of an untyped name.
 # v6 (#1334, plan v4 step 6): K-B notes are etp (Tier B), K-G a name Compustat delisted is Tier C, and K-C links
 # more names to Compustat (so tpci, SIC and the exchange code reach them): three rules that change ``tier``.
 # TXSE (v5, avo 22 Nov 2026): the SEC file names it for Texas companies that list there beside their old exchange.
@@ -115,7 +117,11 @@ def tier(exchange: str | None, security_type: str | None, compustat_exchg: int |
 # ``R`` (v7, avo 23 Nov 2026): exchange-traded debt -- notes, baby bonds, ETNs, trust certificates; every active US
 # ``R`` security of the 22 Nov 2026 snapshot (321) is one.
 # ``1`` (v8, avo 23 Nov 2026): a preferred share; 335 of the spine's 586 tpci ``1`` rows were already typed preferred.
-TPCI_TYPES = {"0": "common", "F": "adr", "%": "etp", "R": "etp", "1": "preferred"}
+# ``4`` and ``G`` (v9, avo 4 Dec 2026): of the spine's rows linked to an active tpci ``4`` security and typed by another
+# source, 200 are SPACs and 69 units (a SPAC's unit is the usual ``4``) -- so ``unit``; the four untyped ones
+# (DUKU, PPLC, SOMN, SONN: exchange-traded junior notes) are then no common share either. Of ``G``, 14 of 14 typed
+# rows are preferreds (mandatory and convertible: ALB-PA, EPR-PC, KKR-PD).
+TPCI_TYPES = {"0": "common", "F": "adr", "%": "etp", "R": "etp", "1": "preferred", "4": "unit", "G": "preferred"}
 UNTYPED = ("unknown", "other", None)
 
 # 2a. Compustat's company SIC (``comp.company.sic``). 6770 is "blank checks": the identity master already types a
@@ -162,6 +168,14 @@ def shell_sector(gsector: str | None) -> bool:
 TICKER_SUFFIXES = ((re.compile(r"-WT[A-Z]?$"), "warrant", "-WT"), (re.compile(r"-UN$"), "unit", "-UN"),
                    (re.compile(r"-RI$"), "warrant", "-RI: right"))
 NASDAQ_FIFTH = {"W": ("warrant", "W"), "U": ("unit", "U"), "R": ("warrant", "R: right")}
+# v9 (#1334 K-B, avo 4 Dec 2026): the other fifth letters, for an **untyped** name only (``security_type`` asks this
+# only then, so GOOGL, typed common by OpenFIGI, is never read here). Measured on the live spine of 27 Nov 2026 over
+# the five-letter Nasdaq names another source typed: P 48 of 48 preferred, O 15 of 19, N 12 of 13, M 10 of 11; G 6 of
+# 6 exchange-traded notes; L 12 notes, 7 preferreds, 2 warrants, 1 common; Z 11 notes, 7 warrants, 3 preferreds.
+# L is left out: it holds a common share class (GOOGL), and a name OpenFIGI has not answered yet would leave Tier A
+# (``test_a_ticker_rule_needs_its_exact_form``). The others hold no common share, so each takes its largest type.
+NASDAQ_FIFTH.update({"P": ("preferred", "P"), "O": ("preferred", "O"), "N": ("preferred", "N"),
+                     "M": ("preferred", "M"), "G": ("etp", "G: note"), "Z": ("etp", "Z: note")})
 
 # 3. The SEC name of a product: the fund or trust itself, or for an ETN the bank that issued the note (the SEC file
 # lists BMO's MicroSectors ETNs under BANK OF MONTREAL /CAN/). A royalty trust is an operating type, whatever the
