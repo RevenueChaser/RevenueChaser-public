@@ -2,10 +2,11 @@
 
 ``serving.open_read`` is the one door to a live builder file (``prices.duckdb``, ``fundamentals.duckdb``, ...), so
 it notes every open here: when, the file's build (``build_id``, ``built_at``, read from the file's own version row
-once per file change, not per open), and who opened it. A board's ``core/history.record_run`` then asks
-:func:`reads` what its own job opened, and keeps that with the run (``core/board_sources.py``). Recording what was
-opened, not what a board declares, is the review's blocker 1 on PR #568: a declaration is a plan, and several boards
-plan reads they do not make.
+once per file change, not per open), and who opened it. :func:`reads` answers what one job opened. Until #860 a
+board's ``core/history.record_run`` asked it and kept the answer with the run (``core/board_sources.py``); that
+result history went with ``history.duckdb`` (#860), neither module exists any more, and the open log is kept for
+whoever asks next. Recording what was opened, not what a board declares, is the review's blocker 1 on PR #568: a
+declaration is a plan, and several boards plan reads they do not make.
 
 Who opened it (the scope): inside a dashboard job, its id (``app.jobs.current_job_id``; looked up only when
 ``app.jobs`` is already imported, so a script never imports the web app for this); otherwise the thread. A board's
