@@ -404,6 +404,16 @@ SEG_CUSTOMER_ROWS = [
     {"gvkey": "012141", "datadate": "2025-06-30", "cnms": "Customer A", "ctype": "COMPANY", "salecs": "0.03372",
      "stype": "BUSSEG", "sid": "1"},
 ]
+# Compustat's areas of a geographic segment (#1351): MSFT's GEOSEG 2 is the US, from two source filings (the newer
+# one wins); a business segment's row is not asked.
+SEG_GEO_ROWS = [
+    {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "2",
+     "gareac": "USA", "gareat": "ISO"},
+    {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-08-15", "stype": "GEOSEG", "sid": "2",
+     "gareac": "USA", "gareat": "ISO"},
+    {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "BUSSEG", "sid": "1",
+     "gareac": "USA", "gareat": "ISO"},
+]
 
 
 # WRDS's catalog as the fake answers it: the relations a query may name and their columns, also the answer to an
@@ -419,6 +429,8 @@ WRDS_CATALOG = {
                                                      "sales"],
     ("comp_segments_hist_daily", "seg_customer"): ["gvkey", "datadate", "cid", "cnms", "ctype", "salecs", "stype",
                                                    "sid"],
+    # #1351: the area columns as ``seg_customer`` names them; not checked against WRDS's ``seg_geo``.
+    ("comp_segments_hist_daily", "seg_geo"): ["gvkey", "datadate", "srcdate", "stype", "sid", "gareac", "gareat"],
     ("comp", "exrt_dly"): ["fromcurd", "tocurd", "datadate", "exratd"],
     ("audit_audit_comp", "feed39_financial_restatements"): [
         "restatement_notification_key", "company_fkey", "file_date", "form_fkey", "res_begin_date", "res_end_date",
@@ -503,7 +515,7 @@ class FakeFundWrds:
             if col not in self.catalog[(library, table)]:
                 raise base.SourceError(f'wrds query failed: column "{col}" does not exist')
         rows = {"fundq": fundq_rows(self.month), "funda": FUNDA_ROWS,
-                "wrds_segmerged": SEGMERGED_ROWS, "seg_customer": SEG_CUSTOMER_ROWS, "exrt_dly": EXRT_ROWS, **AUDIT_ROWS}[table]
+                "wrds_segmerged": SEGMERGED_ROWS, "seg_customer": SEG_CUSTOMER_ROWS, "seg_geo": SEG_GEO_ROWS, "exrt_dly": EXRT_ROWS, **AUDIT_ROWS}[table]
         gvkeys = re.search(r"gvkey IN \(([^)]*)\)", sql)
         if gvkeys:
             want = set(re.findall(r"'(\d+)'", gvkeys.group(1)))

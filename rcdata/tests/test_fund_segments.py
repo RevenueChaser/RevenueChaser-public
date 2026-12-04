@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import duckdb
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
@@ -72,8 +73,8 @@ def fake(monkeypatch, http_mock, sec):
 def test_compustat_segments_and_customers(fake):
     check = fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-27")
     assert check["result"] == "changed", check["note"]
-    catalog, seg_q, cust_q = fake.queries
-    assert "FROM information_schema.columns WHERE table_name IN ('wrds_segmerged', 'seg_customer')" in catalog
+    catalog, seg_q, cust_q, _ = fake.queries
+    assert "FROM information_schema.columns WHERE table_name IN ('wrds_segmerged', 'seg_customer', 'seg_geo')" in catalog
     assert "FROM comp_segments_hist_daily.wrds_segmerged" in seg_q and "stype IN ('BUSSEG', 'GEOSEG', 'OPSEG')" in seg_q
     # The server run of 2026-10-29 (PR 249): ``seg_customer`` has no ``srcdate``, so it is not asked for there.
     assert cust_q.startswith("SELECT gvkey, datadate, cnms, ctype, salecs, stype, sid "
@@ -107,3 +108,35 @@ def test_a_customer_table_without_its_sales_column_fails_naming_the_columns_wrds
     assert check["result"] == "failed"
     assert "comp_segments_hist_daily.seg_customer has no salecs (it has cnms, datadate, gvkey)" in check["note"]
     assert len(fake.queries) == 1                                        # no table is asked
+
+
+def test_compustats_geographic_areas_are_asked_for_the_geographic_segments_1351(fake):
+    check = fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-27")
+    assert check["result"] == "changed", check["note"]
+    geo_q = fake.queries[-1]
+    assert geo_q.startswith("SELECT gvkey, datadate, srcdate, stype, sid, gareac, gareat "
+                            "FROM comp_segments_hist_daily.seg_geo WHERE ")
+    assert "stype = 'GEOSEG'" in geo_q
+    snap = wrds_fund.SEGMENTS.snapshot_file("2026-10-27", "seg_geo")
+    assert fx.q(f"SELECT gvkey, stype, sid, gareac, gareat, srcdate FROM read_parquet('{snap}')") == [
+        ("012141", "GEOSEG", "2", "USA", "ISO", date(2025, 8, 15))]                  # the newer source filing
+
+
+def test_an_area_column_wrds_lacks_is_read_as_empty_1351(fake):
+    fake.catalog = {**fx.WRDS_CATALOG,
+                    ("comp_segments_hist_daily", "seg_geo"): ["gvkey", "datadate", "stype", "sid"]}
+    check = fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-27")
+    assert check["result"] == "changed", check["note"]
+    assert "comp_segments_hist_daily.seg_geo has no srcdate, gareac, gareat (read as empty)" in check["note"]
+
+
+def test_a_snapshot_typed_before_seg_geo_still_serves_its_segments_1351(fake):
+    fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-27")
+    wrds_fund.SEGMENTS.snapshot_file("2026-10-27", "seg_geo").unlink()
+    assert wrds_fund.SEGMENTS.snapshots() == ["2026-10-27"]                  # still a whole snapshot
+    con = duckdb.connect()
+    wrds_fund.SEGMENTS.build(None, con)
+    seg, cust, geo = [con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+                      for t in ("stg_wrds_segments", "stg_wrds_customers", "stg_wrds_seg_geo")]
+    assert seg > 0 and cust > 0 and geo == 0
+    con.close()
