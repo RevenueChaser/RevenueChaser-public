@@ -419,8 +419,18 @@ class WrdsSegments(WrdsFund):
         "seg_customer": ([("gvkey", "TEXT"), ("datadate", "DATE"), ("srcdate", "DATE"), ("cnms", "TEXT"),
                           ("ctype", "TEXT"), ("salecs", "DOUBLE"), ("stype", "TEXT"), ("sid", "TEXT")],
                          ["gvkey", "datadate", "cnms", "stype", "sid"], None, {"srcdate", "ctype", "stype", "sid"}),
+        # #1351: the geographic areas of each GEOSEG segment; its sales are its ``wrds_segmerged`` row's (100 % of
+        # keys join, #1181 step E). ``gareac``/``gareat`` are the area code and type as ``seg_customer`` names them,
+        # not yet checked on ``seg_geo``, so they are optional.
+        "seg_geo": ([("gvkey", "TEXT"), ("datadate", "DATE"), ("srcdate", "DATE"), ("stype", "TEXT"), ("sid", "TEXT"),
+                     ("gareac", "TEXT"), ("gareat", "TEXT")],
+                    ["gvkey", "datadate", "stype", "sid", "gareac"], "stype = 'GEOSEG'", {"srcdate", "gareac", "gareat"}),
     }
-    STAGING = {"wrds_segmerged": "stg_wrds_segments", "seg_customer": "stg_wrds_customers"}
+    STAGING = {"wrds_segmerged": "stg_wrds_segments", "seg_customer": "stg_wrds_customers",
+               "seg_geo": "stg_wrds_seg_geo"}
+    #: The parts a snapshot needs to count as one: a snapshot typed before ``seg_geo`` was asked (#1351) still
+    #: serves its segments and customers, and stages no geographic rows.
+    REQUIRED = ("wrds_segmerged", "seg_customer")
 
     def __init__(self):
         super().__init__("wrds_segmerged", SEGMENT_LIBRARY, [], [], [], "datadate", SEGMENT_YEARS, revisions=False)
@@ -441,7 +451,7 @@ class WrdsSegments(WrdsFund):
         if not folder.is_dir():
             return []
         return sorted(d.name.split("=", 1)[1] for d in folder.iterdir()
-                      if d.name.startswith("snapshot=") and all((d / f"{p}.parquet").is_file() for p in self.PARTS))
+                      if d.name.startswith("snapshot=") and all((d / f"{p}.parquet").is_file() for p in self.REQUIRED))
 
     def _full(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         gvkeys = sorted({str(r["gvkey"]) for r in common.universe() if _GVKEY.match(str(r.get("gvkey") or ""))})
@@ -468,13 +478,12 @@ class WrdsSegments(WrdsFund):
         out = []
         for raw in raws:
             part = raw.name[: -len(wrds_session.RAW_SUFFIX)]
-            schema, key, _, _ = self.PARTS[part]
+            schema, key, extra, _ = self.PARTS[part]
             meta = base.read_raw_json(common.meta_path(raw))
             as_of = meta["as_of"]
             con = base.scratch_con()
             try:
-                keep = (" WHERE stype IN (" + ", ".join(f"'{t}'" for t in sorted(SEGMENT_TYPES)) + ")"
-                        if part == "wrds_segmerged" else "")
+                keep = f" WHERE {extra}" if extra else ""      # the ask's own filter, held again on the answer
                 rows = f"SELECT * FROM ({wrds_session.raw_rows(raw, schema)}){keep}"
                 if part == "wrds_segmerged" and not con.execute(f"SELECT count(*) FROM ({rows})").fetchone()[0]:
                     raise base.SourceError("wrds segments: the snapshot came back empty")
