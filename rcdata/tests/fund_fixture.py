@@ -386,7 +386,7 @@ def fundq_rows(month: int = 1) -> list[dict]:
 
 
 FUNDA_ROWS = [{"gvkey": "012141", "datadate": "2025-06-30", "fyear": "2025", "fyr": "6", "revt": "0.281",
-               "ni": "0.101", "epsfx": "13.64", "at": "0.5"}]
+               "ni": "0.101", "epsfx": "13.64", "at": "0.5", "sale": "0.281", "urevub": "0.27"}]
 
 # Compustat's segments: MSFT's FY2025 business segment from two source filings (the newer one wins), a
 # geographic one, and a state segment (not asked for, so not kept); Customer A's sales.
@@ -414,7 +414,7 @@ WRDS_CATALOG = {
     ("comp", "fundq"): _COMPUSTAT + ["fyearq", "fqtr", "rdq", "revtq", "cogsq", "oiadpq", "niq", "epspxq", "epsfxq",
                                      "atq", "dlttq", "dlcq", "cheq", "ceqq"],
     ("comp", "funda"): _COMPUSTAT + ["fyear", "revt", "cogs", "oiadp", "ni", "epspx", "epsfx", "at", "dltt", "dlc",
-                                     "che", "ceq", "oancf", "capx"],
+                                     "che", "ceq", "oancf", "capx", "sale"],
     ("comp_segments_hist_daily", "wrds_segmerged"): ["gvkey", "datadate", "srcdate", "stype", "sid", "snms",
                                                      "sales"],
     ("comp_segments_hist_daily", "seg_customer"): ["gvkey", "datadate", "cid", "cnms", "ctype", "salecs", "stype",

@@ -33,6 +33,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import ops
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, common
@@ -41,6 +42,9 @@ NAME = "yfinance/fx"
 PROVIDER = "yfinance"
 OVERLAP_DAYS = 7
 STAGING = "stg_yf_fx"
+#: The kinds this dataset reports, each keyed by a currency. A run that asked every currency resolves the open ones it
+#: did not report again (#1423 G-13: ``ctx.issue`` only adds rows, so these never closed).
+ISSUE_KINDS = ("fetch_failed", "no_rows")
 # shortcut: the currencies measured on the companyfacts raw of 6 Nov 2026 (the newest annual of the IFRS filers);
 # derive them from the facts once the IFRS reader keeps a non-USD value's unit.
 # 16 Nov 2026 (Fundamentals plan step 4, decision I): ten more, the currencies of the 13 unscored non-USD names.
@@ -168,7 +172,7 @@ class FxRates:
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         from ....core.providers import yfinance as yf_provider
         newest = _newest_days()
-        out, failed, empty = [], [], []
+        out, failed, empty, found = [], [], [], []
         for cur in CURRENCIES:
             start = (newest[cur] - timedelta(days=OVERLAP_DAYS)).isoformat() if cur in newest else None
             ctx.check_cap(PROVIDER)
@@ -180,11 +184,15 @@ class FxRates:
             if res.status != "ok":
                 ctx.count(PROVIDER, failures=1)
                 failed.append(cur)
-                ctx.issue("fetch_failed", cur, f"yfinance {cur}USD=X: {(res.error or {}).get('error')}")
+                why = f"yfinance {cur}USD=X: {(res.error or {}).get('error')}"
+                ctx.issue("fetch_failed", cur, why)
+                found.append(("fetch_failed", cur, why))
                 continue
             if not res.data:
                 empty.append(cur)
-                ctx.issue("no_rows", cur, f"yfinance {cur}USD=X: no rows from {start or 'the start'}")
+                why = f"yfinance {cur}USD=X: no rows from {start or 'the start'}"
+                ctx.issue("no_rows", cur, why)
+                found.append(("no_rows", cur, why))
                 continue
             path = day_dir(as_of) / f"{cur}.json.gz"
             # A second run on the same day asks only the last week; it adds to that day's file, never replaces it,
@@ -195,6 +203,7 @@ class FxRates:
         if not out and (failed or empty):
             raise base.SourceError(f"yfinance fx: no currency answered ({len(failed)} failed, {len(empty)} empty)")
         ctx.notes.append(f"{len(out)} of {len(CURRENCIES)} currencies read, {len(failed)} failed, {len(empty)} empty")
+        ops.sync_issues(NAME, ISSUE_KINDS, found, run_id=ctx.run_id)     # every currency was asked: close the rest
         return out
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
