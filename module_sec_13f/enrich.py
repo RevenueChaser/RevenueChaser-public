@@ -25,6 +25,9 @@ Per 13F ticker (``load_inputs``), in the shape ``report.board_entries`` reads:
   Earnings board's reader too; #576, decision A) over ``shares_outstanding``, in %, and its settlement day. A
   settlement older than the ``ownership.short_interest`` need allows is not read.
 
+- ``etf_13f``: an ETF's newest settled holders and $ held with their quarter change (``core.ownership.etf_13f``,
+  #1436); an ETF gets no ``shares_outstanding``, so no % Out, Short% or flow %, because its units change every day.
+
 - ``insider_buys``: ``{usd, buys, buyers, cluster, newest}`` of the open-market insider purchases of the last
   ``ownership.INSIDER_BUY_DAYS`` (``core.ownership.insider_buys``, Form 4 code P; avo 2 Dec 2026, the first of the
   four unread ownership tables to reach a board). A ticker with no buy has no key.
@@ -106,6 +109,16 @@ def _insider_buys(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dic
         return {}
 
 
+def _etf_13f(tickers) -> dict[str, dict]:
+    """The ETFs among ``tickers`` with their 13F holders and $ held (``core.ownership.etf_13f``, #1436); ``{}`` and a
+    warning when the spine cannot be read, never a failed board."""
+    try:
+        return ownership.etf_13f(tickers)
+    except Exception as exc:  # noqa: BLE001 - no spine is "no ETF rows", never a failed board
+        logger.warning("13F ETF rows unread, ETFs read as stocks: %s: %s", type(exc).__name__, exc)
+        return {}
+
+
 def load_inputs(totals: dict) -> dict[str, dict]:
     """The board's snapshot inputs of every ticker in ``totals`` (``{ticker: {period: cell}}``): see the module
     docstring. Store reads only, zero network."""
@@ -113,7 +126,11 @@ def load_inputs(totals: dict) -> dict[str, dict]:
     tickers = [t for t in totals if t]
     quarters = sorted({q for periods in totals.values() for q in periods if q >= engine.START_QUARTER})
     out: dict[str, dict] = {}
-    for ticker, so in ownership.shares_outstanding(tickers).items():
+    # An ETF gets no shares outstanding, so no % Out, Short% or flow % (avo S5, 2 Dec 2026: its units change daily).
+    etfs = _etf_13f(tickers)
+    for ticker, row in etfs.items():
+        out[ticker] = {"etf_13f": row}
+    for ticker, so in ownership.shares_outstanding([t for t in tickers if t not in etfs]).items():
         out[ticker] = {"shares_outstanding": so["shares"], "shares_source": so["source"],
                        "shares_as_of": so["as_of"], "shares_note": so["note"]}
     for ticker, row in _short_interest(tickers).items():
