@@ -866,7 +866,7 @@
 .ctl .uhd .uact .btn{min-height:44px}}
 @media(min-width:621px){.ctl .ubar .useg{min-width:max-content}}
 .ctl{--old-text:var(--muted);
-  --fill-ok:#2F7A55;--fill-warn:#9A6212;--fill-bad:#B0443A;--track:color-mix(in srgb,var(--mut) 22%,transparent)}
+  --fill-ok:#2E7652;--fill-warn:#9A6212;--fill-bad:#B0443A;--track:color-mix(in srgb,var(--mut) 22%,transparent)}
 .ctl details.sec{margin-top:40px}
 .ctl .wrap>details.sec:first-of-type{margin-top:18px}
 .ctl details.sec>summary h2::before{color:var(--fg)}
