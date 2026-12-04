@@ -3,6 +3,7 @@ from revenuechaser.core.reporting_common import (help_html, provider_health_html
                                                  write_artifact)
 from revenuechaser.core.html_safe import ESC_JS, esc, fill, script_json
 import html as _html
+import logging
 from datetime import datetime, date
 from pathlib import Path
 from typing import Optional
@@ -12,6 +13,8 @@ from revenuechaser.module_sector_rotation.models import ETFRotationSnapshot
 from revenuechaser.core import rotation_reference
 from .universe import MACRO_SERIES, GROUP_COLORS, QUADRANT_COLORS
 from .theme_focus import coarse_theme_catalog
+
+logger = logging.getLogger(__name__)
 
 
 CSS = """<style>
@@ -129,7 +132,7 @@ tbody tr.on{background:#1a1a2e;outline:1px solid #1f6feb}
 @media (max-width:760px){
  body{padding:12px}
  .quadrant-panel,.table-panel,.moneyflow-panel{min-width:0;max-width:none;flex-basis:100%}
- .c-1w,.c-rot,.c-price{display:none}
+ .c-1w,.c-rot,.c-price,.c-own{display:none}
  td{white-space:normal}
  /* The fund table on a phone (avo, 18 Nov 2026): no sideways scroll. Each row is a grid of ticker, quadrant, RS 1M
     and RS 3M, with the name and its data label on a second line under them. */
@@ -140,7 +143,7 @@ tbody tr.on{background:#1a1a2e;outline:1px solid #1f6feb}
  .table-panel tr[data-group]>td{border-bottom:0;display:flex;align-items:center;gap:3px}
  .table-panel tr[data-group]>td.center{justify-content:center}
  .table-panel tr[data-group]>td.num{justify-content:flex-end}
- .table-panel tr[data-group]>td.c-1w,.table-panel tr[data-group]>td.c-rot,.table-panel tr[data-group]>td.c-price{display:none}
+ .table-panel tr[data-group]>td.c-1w,.table-panel tr[data-group]>td.c-rot,.table-panel tr[data-group]>td.c-price,.table-panel tr[data-group]>td.c-own{display:none}
  .table-panel tr[data-group]>td:nth-child(2){grid-row:2;grid-column:1/-1;padding-top:0}
  .table-panel tr[data-group]>td:nth-child(2) .by-data{display:inline}
  .table-panel tr[data-group]>td:nth-child(2){display:block}
@@ -215,7 +218,7 @@ function toggleHoldings(ticker) {
     }
     var det = document.createElement('tr');
     det.className = 'holdings-row';
-    det.innerHTML = '<td colspan="9" style="color:#8b949e;padding:10px 14px">Loading holdings…</td>';
+    det.innerHTML = '<td colspan="11" style="color:#8b949e;padding:10px 14px">Loading holdings…</td>';
     row.parentNode.insertBefore(det, row.nextSibling);
     if (caret) caret.textContent = '▾';
     if (ROTATION_HOLDINGS && ROTATION_HOLDINGS[ticker]) {
@@ -232,7 +235,7 @@ function toggleHoldings(ticker) {
     var ui = 0;
     (function tryNext() {
         if (ui >= urls.length) {
-            det.innerHTML = '<td colspan="9" style="color:#f85149;padding:10px 14px">Failed to load holdings.</td>';
+            det.innerHTML = '<td colspan="11" style="color:#f85149;padding:10px 14px">Failed to load holdings.</td>';
             return;
         }
         fetch(urls[ui++])
@@ -322,6 +325,29 @@ def _format_rs(val: Optional[float]) -> str:
     if val is None:
         return "—"
     return f"{val:+.1f}%"
+
+
+def _etf_owners(tickers: list[str]) -> dict[str, dict]:
+    """The funds' 13F holders and $ held (``core.ownership.etf_13f``; avo, 2 Dec 2026, #1436: this board first);
+    ``{}`` and a warning when the stores cannot be read, never a failed board."""
+    from revenuechaser.core import ownership
+    try:
+        return ownership.etf_13f(tickers)
+    except Exception as exc:  # noqa: BLE001 - no 13F rows is "no owner columns", never a failed board
+        logger.warning("rotation 13F owners unread, the columns stay empty: %s: %s", type(exc).__name__, exc)
+        return {}
+
+
+def _owner_cells(row: Optional[dict]) -> str:
+    """The two 13F owner cells of a fund: holders and $ held, each with its change on the quarter; dashes where
+    13F holds nothing (a macro series, a fund no institution reports)."""
+    from revenuechaser.core.ownership import etf_13f_text
+    holders, money = etf_13f_text(row)
+    row = row or {}
+    of = f' title="13F, quarter ending {esc(row["period"])}"' if row.get("period") else ""
+    h, v = row.get("holders"), row.get("value")
+    return (f'<td class="num td-g2 c-own" data-col="own_holders" data-val="{"" if h is None else h}"{of}>{esc(holders)}</td>'
+            f'<td class="num td-g2 c-own" data-col="own_value" data-val="{"" if v is None else v}"{of}>{esc(money)}</td>')
 
 
 def _z_cell(col: str, val: Optional[float]) -> str:
@@ -1011,6 +1037,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
     # taken for each other (avo's B, 18 Nov 2026); a fund with no label (a macro series, no spine yet) shows none.
     from revenuechaser.module_watchlists.board import class_labels
     data_labels = class_labels([s.ticker for s in snapshots_sorted if s.ticker not in MACRO_SERIES])
+    owners = _etf_owners([s.ticker for s in snapshots_sorted if s.ticker not in MACRO_SERIES])
     rows = ""
     for s in snapshots_sorted:
         info = rotation_reference.rotation_etfs().get(s.ticker, {})
@@ -1033,6 +1060,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
         rows += _z_cell("rs_ratio_z", s.rs_ratio_z)
         rows += _z_cell("rs_momentum_z", s.rs_momentum_z)
         rows += f'<td class="num td-g1 c-price" data-col="close">{_format_close(s.ticker, s.close_price)}</td>'
+        rows += _owner_cells(owners.get(s.ticker))
         rows += f'</tr>'
 
     # ── 3-card metric strip ──
@@ -1124,11 +1152,13 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <th class="group th-g2" colspan="3">Return vs {benchmark}</th>
 <th class="group th-g3 c-rot" colspan="2">Rotation</th>
 <th class="group th-g1 c-price" colspan="1">Price</th>
+<th class="group th-g2 c-own" colspan="2">13F owners</th>
 </tr><tr>
 <th class="th-g1">Ticker</th><th class="th-g1">Name</th><th class="th-g1 center">Quadrant</th>
 <th class="th-g2 num c-1w">RS 1W</th><th class="th-g2 num">RS 1M</th><th class="th-g2 num">RS 3M</th>
 <th class="th-g3 num c-rot">RS-Ratio</th><th class="th-g3 num c-rot">RS-Mom</th>
 <th class="th-g1 num c-price">Price</th>
+<th class="th-g2 num c-own" title="Institutions holding it in the newest settled 13F quarter, change on the quarter before">Holders</th><th class="th-g2 num c-own" title="Dollars those institutions hold, change on the quarter before; no % for an ETF, whose units change daily">$ held</th>
 </tr></thead><tbody>{rows}</tbody></table>
 </div></div>
 

@@ -1336,6 +1336,8 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
             accel = s_chgs[-1] - s_chgs[-2]
 
         pct_out, pct_note = _pct_out(last, enr)
+        if "etf_13f" in enr:
+            pct_note = ETF_PCT_NOTE
         so = enr.get("shares_outstanding")
         netflow = flows[quarters.index(last_period)] if last_period else None
 
@@ -1361,7 +1363,7 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
             "pct_estimate": enr.get("shares_source") == "estimate",
             "price_delta": price_delta, "price": price,
             "short_pct": enr.get("short_pct"), "short_pct_as_of": enr.get("short_pct_as_of"),
-            "insider_buys": enr.get("insider_buys"),
+            "insider_buys": enr.get("insider_buys"), "etf_13f": enr.get("etf_13f"),
             "shares_filed": filed, "split_factor": {q: factors[q] for q in quarters if q in factors},
             "shares_outstanding": so,
         })
@@ -1370,6 +1372,9 @@ def board_entries(totals: dict, meta: dict, enrichment: dict = None) -> tuple[li
     entries.sort(key=lambda e: (e["shares"][order] is None, -(e["shares"][order] or 0)))
     return quarters, entries
 
+
+#: Why an ETF row has no % Out (avo S5, 2 Dec 2026; #1436): it shows its holders and $ held with their change.
+ETF_PCT_NOTE = "ETF: no % of units outstanding (they change every day); institutions holding it, change on the quarter"
 
 #: 13F can count one block twice (a lent share by lender and borrower, a fund and its manager), so up to this a
 #: share over 100% is shown with a mark; above it the shares count or the CUSIP map is wrong (decision K).
@@ -1483,8 +1488,16 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
                 cells.append(_cell(_f(c), c, _sign_class(c)))
         # The snapshot is the last settled quarter's, which differs per row; each cell says which (#521).
         of = f"as of {_qlabel(e['last_period'])}" if e.get("last_period") else None
-        cells.append(_cell(_fmt_money(last.get("value")), last.get("value"), "zero", of))
-        cells.append(_pct_cell(e, of))
+        etf = e.get("etf_13f")
+        if etf:     # an ETF row: $ held and holders with their change on the quarter, no % Out (#1436)
+            from revenuechaser.core.ownership import etf_13f_text
+            holders_txt, value_txt = etf_13f_text(etf)
+            etf_of = f"{ETF_PCT_NOTE}; {_qlabel(etf['period'])} against the settled quarter before"
+            cells.append(_cell(value_txt, last.get("value"), "zero", etf_of))
+            cells.append(_cell(holders_txt, None, "zero", etf_of))
+        else:
+            cells.append(_cell(_fmt_money(last.get("value")), last.get("value"), "zero", of))
+            cells.append(_pct_cell(e, of))
         cells.append(_cell(str(_num(last.get("holders"))), last.get("holders"), "zero", of))
         cells.append(_cell(new_exit or "—", new_exit_val, "zero", of))
         breadth = last.get("breadth")
