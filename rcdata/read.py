@@ -65,7 +65,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "insider_transactions": "sec/form4", "beneficial_ownership": "sec/13dg",
                          "uw_institution": "uw/institutions",
                          "uw_institution_succession": "uw/institutions", "etf_holdings_nport": "sec/nport",
-                         "etf_holdings_nport_history": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr"})
+                         "etf_holdings_nport_history": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
+                         "gleif_isin_lei": "gleif/lei"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
                                                "sec13f_type_sector", "sec13f_type_flow", "sec13f_filer_style",
@@ -78,7 +79,8 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "ibkr_shortable", "regsho_threshold", "sec_ftd",
                                                "insider_transactions", "beneficial_ownership",
                                                "uw_institution", "uw_institution_succession",
-                                               "etf_holdings_nport", "etf_holdings_nport_history", "house_ptr", "senate_ptr")})
+                                               "etf_holdings_nport", "etf_holdings_nport_history", "house_ptr", "senate_ptr",
+                                               "gleif_isin_lei")})
 
 
 def missing(kind: str, dataset: str | None = None) -> str | None:
