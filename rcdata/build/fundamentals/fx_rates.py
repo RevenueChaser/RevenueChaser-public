@@ -171,7 +171,6 @@ class FxRates:
         out, failed, empty = [], [], []
         for cur in CURRENCIES:
             start = (newest[cur] - timedelta(days=OVERLAP_DAYS)).isoformat() if cur in newest else None
-            ctx.tried(cur)
             ctx.check_cap(PROVIDER)
             ctx.count(PROVIDER, calls=1)
             # This dataset's own book is the one that reaches the day's ledger: the provider module would count
