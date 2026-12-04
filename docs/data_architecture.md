@@ -1859,7 +1859,7 @@ fund's ticker: one is stored, the one priced most recently, then the larger doll
 a gvkey:iid; found only, nothing served changes, #1585), `etf_identity_unclaimed` (a universe fund whose spine `etf`
 gvkey:iid no prices path claims; key: the ticker),
 `price_gap_no_action` (the split-adjusted close moved by 1.9 times or more, either way, within 7
-days, with no split; `price_gap_warrant` when the spine types the security a warrant or a unit), `split_only_crsp` (a split CRSP's `dlycumfacpr` records and no Compustat or Alpaca split is
+days, with no split; `price_gap_warrant` when the spine types the security a warrant or a unit, or its ticker's exchange suffix marks a warrant, right, unit or preferred; `price_gap_spike` when the close is back within three sessions; `price_gap_real_move` for a split-sized gap whose known share counts do not move by its inverse, #661), `split_only_crsp` (a split CRSP's `dlycumfacpr` records and no Compustat or Alpaca split is
 within 3 days of, between two served bars at most 7 days apart, **and the served close does not jump across it**: a
 CRSP factor step the served bars do not show, named and never applied; key security:session), `split_applied_crsp`
 (the same candidate where the served close **does** jump 1.9 times or more across it: Compustat lacks the split and

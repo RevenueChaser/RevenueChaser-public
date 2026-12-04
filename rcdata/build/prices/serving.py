@@ -80,6 +80,39 @@ DEI_MAX_AGE_DAYS = 400
 INDEX_SOURCE = "market_series/cboe"
 # A day whose split-adjusted close moved by this factor or more, either way, with no split that day.
 GAP_FACTOR = 1.9
+#: #661 (avo 4 Dec 2026, "C"): the split-sized band of a gap, the sessions a one-day spike comes back within, and the
+#: share-count move that makes a split-sized gap a missed split (shares moving by the inverse of the price). A sample of
+#: 50 of 4,877 split-sized gaps with no split anywhere held no missed split: 6 spikes, 28 warrants/rights/preferreds by
+#: ticker, the rest real moves (issue comment 7396696860).
+SPLIT_SIZED = ((0.4, 0.6), (1.6, 2.5))
+SPIKE_SESSIONS = 3
+SPIKE_BACK = 0.25                      # the close three sessions on within this share of the gap's log move
+SPIKE_DAYS = 7                         # ... and those sessions within this many days (a bar a year on is no spike)
+SHARES_INVERSE = 1.2                   # shares x price within this factor of 1, the shares moving by 1.3 or more
+SHARES_MOVE = 1.3
+#: A ticker the exchange suffix marks as a warrant, right, unit or preferred, whatever the spine types it: Nasdaq's
+#: fifth letter W/R/U/Z and NYSE's -WS/-WT/-U/-P* (28 of the 50 sampled gaps).
+DERIVATIVE_TICKER = r"^[A-Z]{4}[WRUZ]$|[-.](WS|WT|W|U|RT|P[A-Z]?)$"
+#: The kind of a gap over ``_ret r`` and the spine's type ``t`` (#661): a warrant/unit/right/preferred by type or ticker,
+#: then a one-day spike, then a split-sized gap with no inverse share move (``price_gap_real_move``), else
+#: ``price_gap_no_action`` (a missed split, or a gap outside the split-sized band).
+_SIZED = " OR ".join(f"(r.split_close / r.prev_split BETWEEN {lo} AND {hi})" for lo, hi in SPLIT_SIZED)
+GAP_KIND = f"""
+    CASE WHEN t.security_type IN ('warrant', 'unit')
+              OR regexp_matches(coalesce(r.symbol, ''), '{DERIVATIVE_TICKER}')
+         THEN 'price_gap_warrant'
+         WHEN r.later_split > 0 AND date_diff('day', r.session_date, r.later_day) <= {SPIKE_DAYS}
+              AND abs(ln(r.later_split / r.prev_split))
+              < {SPIKE_BACK} * abs(ln(r.split_close / r.prev_split))
+         THEN 'price_gap_spike'
+         -- #661: a split-sized gap with both share counts known and no move by its inverse is a real move, a kind
+         -- of its own (still named: a split nobody recorded must not go silent); unknown shares stay no_action
+         WHEN ({_SIZED}) AND r.prev_shares > 0 AND r.shares_outstanding > 0
+              AND NOT (abs(ln(r.shares_outstanding / r.prev_shares)) >= ln({SHARES_MOVE})
+                       AND abs(ln(r.shares_outstanding / r.prev_shares * r.split_close / r.prev_split))
+                           < ln({SHARES_INVERSE}))
+         THEN 'price_gap_real_move'
+         ELSE 'price_gap_no_action' END"""
 # ... measured from the security's previous served bar, at most this many days before it.
 GAP_DAYS = 7
 # The 1-bp rule: our total-return day return against the source's own adjusted one.
@@ -187,9 +220,14 @@ ISSUE_KINDS = {
                                    "review D1 of #420)"),
     "price_gap_no_action": ("the split-adjusted close moved by GAP_FACTOR or more with no split that day "
                             "(key: security:session)"),
-    "price_gap_warrant": ("``price_gap_no_action`` of a security the spine types a warrant or a unit, kept apart so the "
-                          "gaps of shares stand alone; nothing is dropped (key: security:session; prices plan 16 Nov "
-                          "2026 decision C)"),
+    "price_gap_warrant": ("``price_gap_no_action`` of a security the spine types a warrant or a unit, or whose ticker "
+                          "the exchange suffix marks one (or a right or a preferred, #661), kept apart so the gaps of "
+                          "shares stand alone (key: security:session; prices plan 16 Nov 2026 decision C)"),
+    "price_gap_real_move": ("a split-sized gap (x0.4-0.6 or x1.6-2.5) with no split whose known share counts do not move "
+                            "by its inverse: a real move, kept apart from the missed-split candidates (key: "
+                            "security:session; #661)"),
+    "price_gap_spike": ("a gap whose close is back within SPIKE_SESSIONS sessions: a one-day spike, most likely a bad "
+                        "bar (key: security:session; #661)"),
     "split_only_crsp": ("CRSP's dlycumfacpr records a split no Compustat or Alpaca split is within SPLIT_SAME_DAYS of, "
                         "between two served bars at most GAP_DAYS apart, **and the served close does not jump across "
                         "it**: a CRSP factor step the served bars do not show, named as the cross-check of "
@@ -1369,17 +1407,19 @@ class PricesServing:
                           "volume"))
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _ret AS
             SELECT b.security_id, b.session_date, b.close * coalesce(a.split_factor, 1) AS split_close,
-                   b.close * coalesce(a.tr_factor, 1) AS tr_close, b.source,
+                   b.close * coalesce(a.tr_factor, 1) AS tr_close, b.source, b.symbol, b.shares_outstanding,
                    lag(b.session_date) OVER w AS prev_day,
                    lag(b.close * coalesce(a.split_factor, 1)) OVER w AS prev_split,
-                   lag(b.close * coalesce(a.tr_factor, 1)) OVER w AS prev_tr
+                   lag(b.close * coalesce(a.tr_factor, 1)) OVER w AS prev_tr,
+                   lag(b.shares_outstanding) OVER w AS prev_shares,
+                   lead(b.close * coalesce(a.split_factor, 1), {SPIKE_SESSIONS}) OVER w AS later_split,
+                   lead(b.session_date, {SPIKE_SESSIONS}) OVER w AS later_day
             FROM price_bar_daily b {factor_join('a', 'b.security_id', 'b.session_date')}
             WHERE b.security_id NOT LIKE 'index:%' AND b.close > 0
             WINDOW w AS (PARTITION BY b.security_id ORDER BY b.session_date)""")
         for sid, day, ratio, kind in con.execute(f"""
                 SELECT r.security_id, r.session_date, r.split_close / r.prev_split,
-                       CASE WHEN t.security_type IN ('warrant', 'unit') THEN 'price_gap_warrant'
-                            ELSE 'price_gap_no_action' END
+                       {GAP_KIND}
                 FROM _ret r LEFT JOIN (SELECT security_id, any_value(security_type) AS security_type FROM stg_spine
                                        WHERE security_id IS NOT NULL GROUP BY 1) t USING (security_id)
                 WHERE r.prev_split > 0 AND date_diff('day', r.prev_day, r.session_date) <= {GAP_DAYS}

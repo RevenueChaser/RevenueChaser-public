@@ -313,7 +313,9 @@ def test_the_risk_set_names_each_reason(monkeypatch):
 def _gap_issues():
     from revenuechaser.rcdata import ops
     from revenuechaser.rcdata.build.prices import serving as prices_serving
-    return {i["key"] for i in ops.open_issues(prices_serving.NAME, limit=500)[1] if i["kind"] == "price_gap_no_action"}
+    # #661: a split-sized gap whose known shares do not move is named as a real move, still an issue
+    return {i["key"] for i in ops.open_issues(prices_serving.NAME, limit=500)[1]
+            if i["kind"] in ("price_gap_no_action", "price_gap_real_move")}
 
 
 def _split_unknown_to_compustat(data):
