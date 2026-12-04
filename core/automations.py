@@ -143,6 +143,12 @@ MARKET_BUILD_UNIT = "life-rc-build-market"
 # avo, 4 Dec 2026 ("her duckdb nin kendi build timerli olmali, sen option icin ayarla"): options.duckdb builds once a
 # night from what the hourly storage fetch staged as Parquet during the day; the whole-store hourly build stays off.
 OPTIONS_BUILD_UNIT = "life-rc-build-options"
+# The same for every other store DuckDB (avo, 4 Dec 2026: "her duckdb nin kendi build timerli olmali"): kind -> its
+# nightly time (Amsterdam), one after another so no two builds meet on the build lock. sec_reads needs none: RC-SEC-Read
+# builds it nightly. The units are installed switched off; avo switches each on (builder timer: his call).
+STORE_BUILD_TIMES = {"spine": "05:05", "prices": "06:05", "fundamentals": "06:35", "ownership": "07:25",
+                     "sec_forms": "08:05", "delisted": "08:35"}
+STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in STORE_BUILD_TIMES}
 # The weekly backup (avo, 8 Nov 2026): one job, every step, onto the HDD, the newest 4 copies kept. Its unit pair is
 # installed from the home-server repository, not from the Settings page (one name, one timer).
 BACKUP_WEEKLY_UNIT = "life-rc-backup-weekly"
@@ -246,6 +252,18 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "while a job lock is held or another builder runs (exit 3). Writes options.duckdb and ops.sqlite, "
                     "with its own job_runs2 row per run.",
         settings=TaskSettings(time_limit_minutes=60)),
+    *(AutomationEntry(
+        name=f"RC-Build-{kind.replace('_', '-').title()}", label=f"{kind} build (nightly)",
+        args=("-m", "revenuechaser.rcdata.build", "run", "--once", "--build-only", "--kind", kind),
+        time=at, unit_name=STORE_BUILD_UNITS[kind],
+        description=f"{kind}.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): at {at}, "
+                    f"the {kind} sources the hourly storage fetch staged as Parquet during the day are built and the "
+                    "file swapped in, then the queued requests of this kind run; no other kind is touched. During the "
+                    "day the staged Parquet is the newest copy. It does not start while a job lock is held or another "
+                    f"builder runs (exit 3). Writes {kind}.duckdb and ops.sqlite, with its own job_runs2 row per run.",
+        # the hourly builder's limit: a whole build can take this long; one longer belongs on ci-box (rules.md)
+        settings=TaskSettings(time_limit_minutes=120))
+      for kind, at in STORE_BUILD_TIMES.items()),
     AutomationEntry(
         name="RC-SEC-Read", label="SEC reads (nightly check)",
         args=("-m", "revenuechaser.rcdata.build", "run", "--once", "--dataset", "sec/reads"), time="01:10",
