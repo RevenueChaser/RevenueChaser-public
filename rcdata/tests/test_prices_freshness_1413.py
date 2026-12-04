@@ -78,8 +78,11 @@ def _gap_kind(rows: list[tuple]) -> list[str]:
     """``serving.GAP_KIND`` over rows of (symbol, type, prev_split, split_close, later_split, prev_shares, shares)."""
     con = duckdb.connect()
     con.execute("CREATE TABLE r (symbol TEXT, security_type TEXT, prev_split DOUBLE, split_close DOUBLE, "
-                "later_split DOUBLE, prev_shares DOUBLE, shares_outstanding DOUBLE, n INT)")
-    con.executemany("INSERT INTO r VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [(*row, i) for i, row in enumerate(rows)])
+                "later_split DOUBLE, prev_shares DOUBLE, shares_outstanding DOUBLE, n INT, session_date DATE, "
+                "later_day DATE)")
+    con.executemany("INSERT INTO r VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [(*row[:7], i, row[7] if len(row) > 7 else "2026-10-20", row[8] if len(row) > 8 else "2026-10-23")
+                     for i, row in enumerate(rows)])
     return [k for (k,) in con.execute(f"SELECT {prices_serving.GAP_KIND} FROM r "
                                       "JOIN (SELECT n, security_type FROM r) t USING (n) ORDER BY n").fetchall()]
 
@@ -96,5 +99,6 @@ def test_a_split_sized_gap_is_a_missed_split_only_when_the_shares_move_by_its_in
         ("MISS", "common", 10.0, 5.0, 5.1, 1e6, 2e6),             # halves, shares double: a missed split
         ("TRIP", "common", 10.0, 30.6, 30.9, None, None),         # x3, outside the split-sized band: still named
         ("NOSH", "common", 10.0, 5.0, 5.1, None, None),           # halves, shares unknown: named, never silenced
+        ("LATE", "common", 10.0, 5.0, 10.2, 1e6, 2e6, "2025-06-04", "2026-10-21"),  # "back" a year on: no spike
     ]) == ["price_gap_warrant", "price_gap_warrant", "price_gap_warrant", "price_gap_spike", "price_gap_real_move",
-           "price_gap_no_action", "price_gap_no_action", "price_gap_no_action"]
+           "price_gap_no_action", "price_gap_no_action", "price_gap_no_action", "price_gap_no_action"]

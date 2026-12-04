@@ -87,6 +87,7 @@ GAP_FACTOR = 1.9
 SPLIT_SIZED = ((0.4, 0.6), (1.6, 2.5))
 SPIKE_SESSIONS = 3
 SPIKE_BACK = 0.25                      # the close three sessions on within this share of the gap's log move
+SPIKE_DAYS = 7                         # ... and those sessions within this many days (a bar a year on is no spike)
 SHARES_INVERSE = 1.2                   # shares x price within this factor of 1, the shares moving by 1.3 or more
 SHARES_MOVE = 1.3
 #: A ticker the exchange suffix marks as a warrant, right, unit or preferred, whatever the spine types it: Nasdaq's
@@ -100,7 +101,8 @@ GAP_KIND = f"""
     CASE WHEN t.security_type IN ('warrant', 'unit')
               OR regexp_matches(coalesce(r.symbol, ''), '{DERIVATIVE_TICKER}')
          THEN 'price_gap_warrant'
-         WHEN r.later_split > 0 AND abs(ln(r.later_split / r.prev_split))
+         WHEN r.later_split > 0 AND date_diff('day', r.session_date, r.later_day) <= {SPIKE_DAYS}
+              AND abs(ln(r.later_split / r.prev_split))
               < {SPIKE_BACK} * abs(ln(r.split_close / r.prev_split))
          THEN 'price_gap_spike'
          -- #661: a split-sized gap with both share counts known and no move by its inverse is a real move, a kind
@@ -1410,7 +1412,8 @@ class PricesServing:
                    lag(b.close * coalesce(a.split_factor, 1)) OVER w AS prev_split,
                    lag(b.close * coalesce(a.tr_factor, 1)) OVER w AS prev_tr,
                    lag(b.shares_outstanding) OVER w AS prev_shares,
-                   lead(b.close * coalesce(a.split_factor, 1), {SPIKE_SESSIONS}) OVER w AS later_split
+                   lead(b.close * coalesce(a.split_factor, 1), {SPIKE_SESSIONS}) OVER w AS later_split,
+                   lead(b.session_date, {SPIKE_SESSIONS}) OVER w AS later_day
             FROM price_bar_daily b {factor_join('a', 'b.security_id', 'b.session_date')}
             WHERE b.security_id NOT LIKE 'index:%' AND b.close > 0
             WINDOW w AS (PARTITION BY b.security_id ORDER BY b.session_date)""")
