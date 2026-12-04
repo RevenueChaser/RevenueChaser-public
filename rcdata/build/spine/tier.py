@@ -53,7 +53,7 @@ from ....core.identity.types import _COMMON_LIKE, EXCLUDED_TYPES, classify_type,
 
 VERSION = 9
 # v9 (#1334 K-B, avo 4 Dec 2026 "A"): the last untyped Tier A notes and preferreds, from two sources of their own --
-# Compustat's tpci ``4`` and ``G`` and the Nasdaq fifth letters P, O, N, M, L, G and Z of an untyped name.
+# Compustat's tpci ``4`` and ``G`` and the Nasdaq fifth letters P, O, N, M, G and Z of an untyped name.
 # v6 (#1334, plan v4 step 6): K-B notes are etp (Tier B), K-G a name Compustat delisted is Tier C, and K-C links
 # more names to Compustat (so tpci, SIC and the exchange code reach them): three rules that change ``tier``.
 # TXSE (v5, avo 22 Nov 2026): the SEC file names it for Texas companies that list there beside their old exchange.
@@ -172,10 +172,10 @@ NASDAQ_FIFTH = {"W": ("warrant", "W"), "U": ("unit", "U"), "R": ("warrant", "R: 
 # only then, so GOOGL, typed common by OpenFIGI, is never read here). Measured on the live spine of 27 Nov 2026 over
 # the five-letter Nasdaq names another source typed: P 48 of 48 preferred, O 15 of 19, N 12 of 13, M 10 of 11; G 6 of
 # 6 exchange-traded notes; L 12 notes, 7 preferreds, 2 warrants, 1 common; Z 11 notes, 7 warrants, 3 preferreds.
-# Every one of them is no common share except one L, so each letter takes its largest type.
+# L is left out: it holds a common share class (GOOGL), and a name OpenFIGI has not answered yet would leave Tier A
+# (``test_a_ticker_rule_needs_its_exact_form``). The others hold no common share, so each takes its largest type.
 NASDAQ_FIFTH.update({"P": ("preferred", "P"), "O": ("preferred", "O"), "N": ("preferred", "N"),
-                     "M": ("preferred", "M"), "G": ("etp", "G: note"), "L": ("etp", "L: note"),
-                     "Z": ("etp", "Z: note")})
+                     "M": ("preferred", "M"), "G": ("etp", "G: note"), "Z": ("etp", "Z: note")})
 
 # 3. The SEC name of a product: the fund or trust itself, or for an ETN the bank that issued the note (the SEC file
 # lists BMO's MicroSectors ETNs under BANK OF MONTREAL /CAN/). A royalty trust is an operating type, whatever the
