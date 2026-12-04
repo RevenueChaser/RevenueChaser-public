@@ -1592,7 +1592,7 @@ table when that source comes back short, and the `left` row that followed was ir
 `etf` table, so a fund whose row is there and is today flagged an ETN or a CEF is the rule's answer and leaves; an
 `etf_aum` fund that vanished leaves too, because that is the AUM source's own story.
 
-**Tier rule v8** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
+**Tier rule v9** (`rcdata/build/spine/tier.py`): A = listed on Nasdaq, NYSE, Cboe or TXSE (v5) and not an excluded type
 (`core.identity.types.EXCLUDED_TYPES`; an untyped name stays); B = listed, excluded type (v6, #1334 K-B: a note or
 baby bond named by its SEC title, "notes due" / "senior notes", is `etp`); C = OTC, in the SEC file or
 (v3, #962) by the linked Compustat security's current `exchg` 19 while the SEC file still names an exchange, or
@@ -1604,8 +1604,8 @@ name the rule reads as listed; CFR, IBOC and TXCP are S&P 400 members and were T
 alone).
 So Tier A is not every listed name: listed is A and B. The type comes from `core.identity.types.classify_type` over
 OpenFIGI's types and the name (no SEC submissions); a name those leave untyped takes, in order, its ticker's type (a
-warrant, unit or right: `-WT`, `-UN`, `-RI`, or a Nasdaq fifth letter W, U, R; a right is typed warrant), Compustat's
-`tpci` of its linked security (`0` common, `F` ADR, `%` ETF; others type nothing), then `etp` from its SEC name (ETF
+warrant, unit or right: `-WT`, `-UN`, `-RI`, or a Nasdaq fifth letter W, U, R; a right is typed warrant; v9, #1334 K-B: P, O, N, M a preferred, G, L, Z an exchange-traded note), Compustat's
+`tpci` of its linked security (`0` common, `F` ADR, `%` ETF, `R` exchange-traded debt, `1` and `G` preferred, `4` unit; others type nothing), then `etp` from its SEC name (ETF
 or ETN, a commodity, currency or crypto pool, a pool sponsor's trust, a bank that issues ETNs) or from a Cboe listing;
 those two never type the issuers' or Cboe's own shares (JPM, DB, BMO, CBOE). v2 (2026-10-28) types 288 of the 480 Tier A names the first live build left with no Compustat link.
 

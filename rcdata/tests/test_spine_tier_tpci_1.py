@@ -15,4 +15,4 @@ def test_compustat_issue_type_1_is_a_preferred_share():
     assert tier.tier("Nasdaq", "preferred") == "B"
     assert tier.security_type("DTG", "DTE ENERGY CO", None, "R")[0] == "etp"     # v7 unchanged
     # the rule changed what a row's ``tier`` column says, so its version is stamped anew on every row
-    assert tier.VERSION == 8
+    assert tier.VERSION == 9
