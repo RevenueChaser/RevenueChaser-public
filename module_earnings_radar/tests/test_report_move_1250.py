@@ -109,7 +109,7 @@ def test_a_card_frozen_before_the_record_takes_its_freeze_sessions_calendar_row(
     def screener(day=None, **kw):
         asked.append(day)
         return [{"ticker": "DDD", "report_date": D, "report_session": "afterhours"},       # already heard: not it
-                {"ticker": "DDD", "report_date": REPORT, "report_session": "premarket", "report_time": None}]
+                {"ticker": "DDD", "report_date": REPORT, "report_session": "premarket", "report_time": "unknown"}]
 
     monkeypatch.setattr(report_move.market_read, "option_screener", screener)
     report_move.run(now=NOW)
@@ -117,6 +117,18 @@ def test_a_card_frozen_before_the_record_takes_its_freeze_sessions_calendar_row(
     assert asked == [D]
     assert (r["earnings_date"], r["earnings_time"], r["date_source"]) == (REPORT, "premarket", "screener")
     assert (r["anchor_session"], r["status"]) == (date(2026, 10, 6), "closed")
+
+
+def test_a_report_day_the_calendar_cannot_place_is_an_error_row_and_the_other_cards_still_get_theirs(
+        rawstore_tmp_db, no_screener):
+    write_d01(_bars("AAA") + _bars("ZZZ"))
+    _freeze("AAA", "ZZZ")
+    _record("AAA", "AMC")
+    _record("ZZZ", "AMC", earnings_date=date(2031, 1, 8))      # past the holiday table: the calendar raises
+    res = report_move.run(now=NOW)
+    assert res["status"] == {"closed": 1, "error": 1}
+    assert _row("ZZZ")["status"] == "error" and _row("ZZZ")["move_1"] is None
+    assert _row("AAA")["status"] == "closed"
 
 
 def test_no_record_and_no_calendar_row_is_no_report_date(rawstore_tmp_db, no_screener):

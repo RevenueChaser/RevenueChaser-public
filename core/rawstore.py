@@ -1227,7 +1227,7 @@ MANIFEST: dict[str, dict] = {
     # close before the report (``anchor_*``) against the first and the fifth close after it, on the D01 nominal
     # basis. Derived from the ledger, the rule record's report day and time (else the freeze session's stored UW
     # calendar row, ``date_source``) and the bars, recomputed, so a keyed upsert (``latest_cache``) like
-    # ``forecast_outcomes``. ``status`` is open / closed / no_bars / split_check / no_report_time / no_report_date.
+    # ``forecast_outcomes``. ``status`` is open / closed / no_bars / split_check / no_report_time / no_report_date / error.
     # Additive (no schema bump; the ``forecast_outcomes`` precedent). Writer: module_earnings_radar/report_move.py.
     "earnings_report_move": {
         "db": "forecast",

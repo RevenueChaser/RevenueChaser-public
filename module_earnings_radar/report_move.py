@@ -14,7 +14,9 @@ A rule about an earnings report is judged on the move over the report itself, no
 - ``status``: ``closed`` once both closes are in; ``open`` while the fifth session has not completed;
   ``no_bars`` when it has and a close is missing; ``split_check`` when the nominal series jumps like an unrecorded
   split inside the window (``outcomes``' rule); ``no_report_time`` / ``no_report_date`` when the card does not say
-  when the report is, so there is no anchor (measured 5 Dec 2026: 0 of the 43 cards then frozen).
+  when the report is, so there is no anchor (measured 5 Dec 2026: 0 of the 43 cards then frozen); ``error`` when the
+  trading calendar cannot place the report day. The report day is the one the card froze with: a report the company
+  moved later is measured on the frozen day.
 
 Derived and recomputed, so a keyed upsert like ``forecast_outcomes``; a ``closed`` row of the current
 ``MODEL_VERSION`` is final and skipped. Runs inside the RC-Forecast-Outcomes nightly, under its lock. Reads the
@@ -37,7 +39,7 @@ SOURCE = "earnings_radar"
 # Bump when a rule above changes: a closed row of an older version is recomputed by the next nightly run.
 MODEL_VERSION = "m1:trade-by-close:1-and-5-closes"
 AFTER = (1, 5)                              # the closes after the report that are measured
-NO_TIME, NO_DATE = "no_report_time", "no_report_date"
+NO_TIME, NO_DATE, ERROR = "no_report_time", "no_report_date", "error"
 # The card's report-time words (``pipeline``'s AM/PM label reads these sets).
 BEFORE_OPEN = ("premarket", "pre-market", "BMO", "before")
 AFTER_CLOSE = ("afterhours", "after-hours", "AMC", "after", "postmarket", "pm")
@@ -88,6 +90,16 @@ def move(earnings_date: date | None, earnings_time, bars: list[dict], latest_ses
     return row
 
 
+def _safe_move(card: dict, bars: list[dict], latest: date) -> dict:
+    """``move`` for one card; a day the trading calendar cannot place (it raises ValueError outside its years) is
+    that card's ``error`` row, never a failed nightly for every other card and for ``forecast_outcomes``."""
+    try:
+        return move(card["earnings_date"], card["earnings_time"], bars, latest)
+    except ValueError as exc:
+        logger.warning("report moves: %s %s: %s", card["forecast_date"], card["subject"], exc)
+        return {**_EMPTY, "status": ERROR}
+
+
 def _has(table: str) -> bool:
     return bool(rawstore.query("SELECT 1 AS x FROM information_schema.tables WHERE table_name = ?", [table],
                                db="forecast"))
@@ -130,7 +142,7 @@ def _from_screener(cards: list[dict]) -> None:
             r = rows.get(c["subject"]) if c["forecast_date"] == day and c["earnings_date"] is None else None
             if r is not None:
                 c["earnings_date"] = report_day(r.get("report_date"))
-                c["earnings_time"] = r.get("report_time") or r.get("report_session")
+                c["earnings_time"] = r.get("report_session") or r.get("report_time")   # the session is always set
                 c["date_source"] = "screener"
 
 
@@ -152,7 +164,7 @@ def run(*, now: datetime | None = None, run_id: str | None = None, full: bool = 
         for c in mine:
             row = {"forecast_date": c["forecast_date"], "subject": c["subject"], "earnings_date": c["earnings_date"],
                    "earnings_time": c["earnings_time"], "date_source": c["date_source"],
-                   **move(c["earnings_date"], c["earnings_time"], bars.get(c["subject"], []), latest),
+                   **_safe_move(c, bars.get(c["subject"], []), latest),
                    "computed_at": stamp, "model_version": MODEL_VERSION, "run_id": run_id}
             status[row["status"]] += 1
             rows.append(row)
