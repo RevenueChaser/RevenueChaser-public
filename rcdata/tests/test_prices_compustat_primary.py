@@ -499,8 +499,9 @@ def test_the_restated_count_is_in_the_build_note(whole_builds, monkeypatch):
     note = _serve_note(monkeypatch, _split_compustat_dates_apart(_data(), "2025-05-30"))
     assert ("split_only_crsp: 0 applied as wrds/crsp (the served close jumps 1.9 times or more: Compustat lacks "
             "the split, #661), 1 the same split another source dates within 7 days at the same ratio (1 of them "
-            "applied from wrds/crsp as the real ex-date, the other source's row held back), 0 named with no jump "
-            "in the served bars, 0 with no served bar on both sides within 7 days, not named") in note
+            "applied from wrds/crsp as the real ex-date, the other source's row held back), 0 counted with no jump "
+            "in the served bars (a cross-check, not an issue: #1413 P-E), 0 with no served bar on both sides "
+            "within 7 days, not named") in note
 
 
 def test_the_note_counts_a_pair_in_one_bar_gap_as_taken_but_not_moved(whole_builds, monkeypatch):
@@ -554,21 +555,23 @@ def test_a_split_only_crsp_names_the_served_jump_and_one_outside_the_served_bars
         in applied[f"{AAPL}:{JUNE[2]}"]
     assert ("split_only_crsp: 1 applied as wrds/crsp (the served close jumps 1.9 times or more: Compustat lacks the "
             "split, #661), 0 the same split another source dates within 7 days at the same ratio (0 of them "
-            "applied from wrds/crsp as the real ex-date, the other source's row held back), 0 named with no jump "
-            "in the served bars, 1 with no served bar on both sides within 7 days, not named") in note
+            "applied from wrds/crsp as the real ex-date, the other source's row held back), 0 counted with no jump "
+            "in the served bars (a cross-check, not an issue: #1413 P-E), 1 with no served bar on both sides "
+            "within 7 days, not named") in note
 
 
-def test_a_split_only_crsp_the_served_close_does_not_jump_across_is_named_as_no_jump(
+def test_a_split_only_crsp_the_served_close_does_not_jump_across_is_counted_not_raised(
         whole_builds, monkeypatch):
+    """avo, 5 Dec 2026 ("P-E evet", #1413 P-E): a CRSP factor step the served bars do not show is a cross-check with
+    nothing to do -- 615 stood open on 5 Dec as noise -- so the note counts it and no issue is raised."""
     data = _split_unknown_to_compustat(_data())
     for r in data["comp.secd"]:                       # Compustat's closes run on: no split in the served bars
         if r["gvkey"] == "001690" and r["datadate"] in JUNE[:2]:
             r["prccd"] = r["prcod"] = r["prccd"] / 2
     note = _serve_note(monkeypatch, data)
-    detail = _crsp_only_details()[f"{AAPL}:{JUNE[2]}"]
-    assert "the served close moves x1.005 from 2025-06-03 to 2025-06-04, no jump in the served bars" in detail
-    assert "Compustat lacks" not in detail
-    assert "split_only_crsp: 0 applied as wrds/crsp" in note and "1 named with no jump in the served bars" in note
+    assert not _crsp_only_details(), "a CRSP step the served bars do not show raises no issue"
+    assert "split_only_crsp: 0 applied as wrds/crsp" in note
+    assert "1 counted with no jump in the served bars (a cross-check, not an issue: #1413 P-E)" in note
     assert not _q("SELECT 1 FROM corporate_action WHERE source = ?", [wrds_history.CRSP]), \
         "a CRSP factor step the served bars do not show is never applied"
 

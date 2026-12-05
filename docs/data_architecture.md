@@ -1712,8 +1712,9 @@ the issue is decided by the served close's move across its ex-date: a jump of 1.
 this split* and the served history is wrong there, so **that split alone is applied, from CRSP, as source
 `wrds/crsp`** — the one exception to "CRSP serves nothing" (avo, 21 Nov 2026 on #661; measured on the live file that
 day: 80 of 691, e.g. TNXP's 27 Nov 2018 close served as 0.4156 where its 1:10 reverse split makes it 4.1560). One the
-served close does not jump across is a CRSP factor step the served bars do not show (611 of the 691): named only,
-never applied, because applying it would move a history that is already right. One Compustat or Alpaca **already
+served close does not jump across is a CRSP factor step the served bars do not show (611 of the 691): never
+applied, because applying it would move a history that is already right, and since 5 Dec 2026 only counted in the
+build note, not raised as an issue (avo, "P-E evet", #1413 P-E: 615 stood open as noise). One Compustat or Alpaca **already
 records at the same ratio** (within 1 %) up to 7 days away is one split the two sources date apart, not two:
 `split_crsp_restated`, applied **once** (#661; NVDA's 2-for-1 is Compustat's 12 Sep 2001, the first planned date,
 and CRSP's 17 Sep 2001, the real ex-date, and applying both made its oldest `split_factor` 1/960 where 1/480 is

@@ -44,7 +44,7 @@ def _no_jump(row):
 @pytest.fixture
 def no_split(fake, monkeypatch):
     """No Compustat split anywhere, so CRSP's split of AAPL is the cross-check's only one, and the served closes run
-    on across it (``_no_jump``), so it is named and not applied."""
+    on across it (``_no_jump``), so it is counted and not applied."""
     conn = fake[0]
     conn.data["comp.sec_split"] = []
     conn.data["comp.secd"] = [_no_jump({**r, "ajexdi": 1.0}) for r in conn.data["comp.secd"]]
@@ -59,7 +59,7 @@ def no_split(fake, monkeypatch):
 @pytest.fixture
 def december_split(fake, monkeypatch):
     """A CRSP-only 2:1 step of AAPL on 23 Dec 2024, with served bars on both sides whose closes run on across it
-    (so it is named, not applied: see ``_no_jump``)."""
+    (so it is counted, not applied and, since #1413 P-E, not raised: see ``_no_jump``)."""
     from .test_prices_wrds import _secd
     conn = fake[0]
     conn.data["comp.sec_split"] = []
@@ -73,10 +73,11 @@ def december_split(fake, monkeypatch):
                         ("2024-12-24", 99.5, 2.0))]
     _build()
     monkeypatch.setenv(dirty.WHOLE_ENV, "1")
-    _serve()
+    whole = _serve()
     monkeypatch.delenv(dirty.WHOLE_ENV)
+    assert "1 counted with no jump in the served bars" in _note(whole), _note(whole)
     assert "built on the live file" in _note(_serve())
-    assert ("split_only_crsp", "001690:01:2024-12-23") in _snapshot()["open issues"]
+    assert not [k for kind, k in _snapshot()["open issues"] if kind == "split_only_crsp"]
     return fake
 
 
@@ -243,9 +244,7 @@ def test_an_alpaca_split_days_after_a_crsp_one_resolves_its_issue(no_split, monk
     """Review S6: CRSP's split of AAPL is the cross-check's only one until Alpaca's split two days later; that
     rebuilds AAPL from its own ex-date, but the CRSP split it explains lies before it."""
     from revenuechaser.rcdata.build.prices import actions
-    crsp = [k for kind, k in _snapshot()["open issues"] if kind == "split_only_crsp"]
-    assert crsp, "the fixture has a CRSP-only split"
-    day = date.fromisoformat(crsp[0].rsplit(":", 1)[1])
+    day = date.fromisoformat(JUNE[2])         # the fixture's CRSP-only split, counted in the note since #1413 P-E
     template = stage.read_rows(actions.partition_path(2026))[0]
     split = {**_alpaca_split(template, 4.0), "ex_date": day + timedelta(days=2), "process_date": day + timedelta(days=2),
              "effective_date": day + timedelta(days=2)}
