@@ -76,13 +76,16 @@ class Registry:
 REGISTRY = Registry()
 
 
-def _escape(value: str) -> str:
-    """A label value in the exposition format: backslash, double quote and newline escaped."""
+def _label_value(value: str) -> str:
+    """A label value in Prometheus' exposition format: backslash, double quote and newline escaped.
+
+    Not an HTML escaper, so not ``html_safe.esc``: that one writes ``&quot;``, which Prometheus would read as four
+    literal characters. The exposition format wants ``\\"``."""
     return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
 def _labels(**pairs: str) -> str:
-    return "{" + ",".join(f'{k}="{_escape(v)}"' for k, v in pairs.items()) + "}"
+    return "{" + ",".join(f'{k}="{_label_value(v)}"' for k, v in pairs.items()) + "}"
 
 
 def render(registry: Registry | None = None, probes=None) -> str:
