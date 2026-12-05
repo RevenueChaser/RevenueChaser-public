@@ -245,7 +245,7 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         freshness=("forecast_ledger", "forecast_date"),
     ),
     _runlog(
-        "forecast_outcomes", "Forecast outcomes", ("forecast_outcomes",),
+        "forecast_outcomes", "Forecast outcomes", ("forecast_outcomes", "earnings_report_move"),
         "forecast", Source.derived, "RC-Forecast-Outcomes",
     ),
     _runlog(

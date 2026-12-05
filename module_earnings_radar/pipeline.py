@@ -10,7 +10,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import lean as lean_slice, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import lean as lean_slice, report_move, store_reads, stored_inputs
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -666,12 +666,8 @@ class EarningsPipeline:
             info = self.uw.ticker_info(ticker) or {}
             name = info.get("company_name") or info.get("name") or ticker
         report_time_raw = cal_raw.get("report_time") or cal_raw.get("earnings_time") or earn.get("report_time") or ""
-        if report_time_raw in ("premarket", "pre-market", "BMO", "before"):
-            report_time_label = "AM"
-        elif report_time_raw in ("afterhours", "after-hours", "AMC", "after", "postmarket", "pm"):
-            report_time_label = "PM"
-        else:
-            report_time_label = "—"
+        before_open = report_move.is_before_open(report_time_raw)
+        report_time_label = "—" if before_open is None else "AM" if before_open else "PM"
 
         rotation_quadrant = rotation_basis = ""
         if self.etf_quadrant_map:

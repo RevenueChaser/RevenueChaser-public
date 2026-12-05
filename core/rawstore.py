@@ -1223,6 +1223,28 @@ MANIFEST: dict[str, dict] = {
         "write": "append",
         "sources": [],
     },
+    # The move over the report of every frozen Earnings Radar card (#1250, plan 2026-12-04_0914 step 3): the last
+    # close before the report (``anchor_*``) against the first and the fifth close after it, on the D01 nominal
+    # basis. Derived from the ledger, the rule record's report day and time (else the freeze session's stored UW
+    # calendar row, ``date_source``) and the bars, recomputed, so a keyed upsert (``latest_cache``) like
+    # ``forecast_outcomes``. ``status`` is open / closed / no_bars / split_check / no_report_time / no_report_date.
+    # Additive (no schema bump; the ``forecast_outcomes`` precedent). Writer: module_earnings_radar/report_move.py.
+    "earnings_report_move": {
+        "db": "forecast",
+        "history_mode": "latest_cache",
+        "key": ["forecast_date", "subject"],
+        "columns": [
+            "forecast_date DATE", "subject TEXT", "earnings_date DATE", "earnings_time TEXT", "date_source TEXT",
+            "anchor_session DATE", "anchor_close DOUBLE",
+            "session_1 DATE", "close_1 DOUBLE", "move_1 DOUBLE",
+            "session_5 DATE", "close_5 DOUBLE", "move_5 DOUBLE",
+            "status TEXT", "computed_at DOUBLE", "model_version TEXT", "run_id TEXT",
+            "PRIMARY KEY (forecast_date, subject)",
+        ],
+        "kind": "tabular",
+        "write": "upsert",
+        "sources": [],
+    },
     # News board (plan 2026-11-09, DECISIONS S9/S16): its own boards/news.duckdb, one writer (module_news),
     # written incrementally: upserts by key, retired events marked, never a whole-table rewrite.
     "news_events": {

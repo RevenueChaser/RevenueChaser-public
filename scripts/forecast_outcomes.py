@@ -3,7 +3,8 @@
 ``--nightly`` recomputes every ledger pick's outcome rows that are not closed yet (chained on RC-Daily-Bars, so it
 reads tonight's D01 bars); ``--full`` recomputes every row (the first fill, or after a rule change). ``--dry-run``
 computes and counts without writing. Reads ``forecast_ledger`` and the stored bars, writes ``forecast_outcomes``
-only (``core/outcomes.py``), no network call.
+(``core/outcomes.py``) and the Earnings Radar cards' ``earnings_report_move`` (``module_earnings_radar/report_move.py``,
+#1250), no network call.
 
 One writer at a time (``job_lock`` name ``"forecast_outcomes"``, #26): a run that holds the lock makes this exit
 ``BUSY_EXIT`` with one line on stderr and no table write; ``--report`` still gets a ``{"status": "busy"}`` record, so
@@ -15,6 +16,7 @@ from __future__ import annotations
 import sys
 
 from revenuechaser.core import outcomes
+from revenuechaser.module_earnings_radar import report_move
 from revenuechaser.scripts import forecast_cli
 from revenuechaser.scripts.forecast_cli import BUSY_EXIT  # noqa: F401 - the task's documented busy exit code
 
@@ -22,7 +24,8 @@ from revenuechaser.scripts.forecast_cli import BUSY_EXIT  # noqa: F401 - the tas
 LOCK = "forecast_outcomes"
 CLI = forecast_cli.WriterCli(
     prog="forecast_outcomes", what="forecast outcomes", lock=LOCK,
-    run=lambda **kw: outcomes.run(**kw),
+    # The Earnings Radar move over the report (#1250) rides the same run, lock and bars.
+    run=lambda **kw: {**outcomes.run(**kw), "report_move": report_move.run(**kw)},
     description=__doc__, nightly_help="recompute the rows that are not closed yet", full_help="recompute every row")
 
 
