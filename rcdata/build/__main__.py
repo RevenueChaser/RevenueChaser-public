@@ -282,7 +282,7 @@ def _build_line(batch: list[dict], rows: list[dict], seconds: float) -> str | No
 
 def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
                attended_ok: bool = False, fetch_only: bool = False, lock_fetch: bool = False,
-               or_by: str | None = None, reasons: list[str] | None = None) -> int:
+               or_by: str | None = None, reasons: list[str] | None = None, own_timer: bool = False) -> int:
     """Drain the queue: one batch per turn, and **one heavy dataset per process** (#812).
 
     ``lock_fetch`` is the hourly ``--fetch-only`` pass, which holds no builder lock: each batch is run under one
@@ -294,6 +294,9 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
     in the queue and goes on with the others, so the next heavy one runs in the next pass with this process's
     gigabytes given back. A dataset named on the command line (``run --dataset X``, ``backfill``) is a person's own
     run and keeps its turn, and the attended runner (``only=...``) is untouched: nothing attended is heavy.
+
+    ``own_timer`` is a kind's own daily build (``--build-only --kind``): ``base.run_batch`` then lets a whole build
+    of that kind run, which the hourly pass leaves for a person (#1413 P-A).
     """
     worst = 0
     said = reasons if reasons is not None else []     # what the pass says it failed on (#1119)
@@ -345,7 +348,7 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
                 continue
             started = time.monotonic()
             try:
-                rows = base.run_batch(batch, attended_ok=attended_ok)
+                rows = base.run_batch(batch, attended_ok=attended_ok, own_timer=own_timer)
             except ops.BUSY_ERRORS as e:
                 # The run could not write its rows (ops.sqlite locked past busy_timeout, Redis not answering): the
                 # requests are failed when the store lets us, and the loop goes on with the next one.
@@ -663,7 +666,8 @@ def main(argv: list[str] | None = None) -> int:
         # stages them only; a person's full Fetch waits for the storage build (avo, 24 Nov 2026)
         code = max(_run_queue(args.dataset, args.once, skip=skip, only=only, by=mine,
                               fetch_only=fetch_only, lock_fetch=fetch_pass,
-                              or_by=due.REQUESTED_BY if fetch_pass else None, reasons=reasons),
+                              or_by=due.REQUESTED_BY if fetch_pass else None, reasons=reasons,
+                              own_timer=bool(kinds)),
                    due_failed)
         if code:
             _say_failed(reasons)

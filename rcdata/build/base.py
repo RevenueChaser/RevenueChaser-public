@@ -110,6 +110,11 @@ class WholeBuildByHand(SourceError):
     at once, and the live prices file stood from 20 Nov 14:05 UTC until someone pressed Fetch on 21 Nov with a
     ``skipped`` line as the only sign (the data audit of 21 Nov 2026, draft P-A). ``MARK`` is that sign, named here
     so that a screen can read it out of a check note and say what the file is waiting for.
+
+    A kind's own daily build (``run --build-only --kind prices``, the ``life-rc-build-prices`` timer of 4 Dec 2026)
+    is not the hourly pass: it has its own slot and a three-hour limit, and a whole prices build takes about half an
+    hour since the chunked build (2,257 s measured in the audit). It builds whole when the plan says so. On 5 Dec
+    2026 the 12:25 timer run was refused in 4 s with this message and the live file stayed at 3 Dec (#1413 P-A).
     """
 
     #: The part of the refusal a reader matches to know a pass was held for a person, and not skipped for some
@@ -1447,7 +1452,7 @@ def _parse_day(value) -> date:
     return value if isinstance(value, date) else date.fromisoformat(str(value))
 
 
-def run_request(req: dict, *, trigger: str = "queue", attended_ok: bool = False,
+def run_request(req: dict, *, trigger: str = "queue", attended_ok: bool = False, own_timer: bool = False,
                 sleep: Callable[[float], Any] = time.sleep,
                 clock: Callable[[], float] = time.monotonic) -> dict:
     """Run one queued request to its end and return the ``dataset_check`` row written for it.
@@ -1459,6 +1464,9 @@ def run_request(req: dict, *, trigger: str = "queue", attended_ok: bool = False,
     ``attended_ok`` says this runner is a person at a terminal (``build attended``, or a CLI command that named the
     dataset): only then does an attended dataset run whoever queued it. Without it, an attended request still runs
     when the CLI itself queued it (``requested_by`` ``ATTENDED_BY``), and is skipped otherwise.
+
+    ``own_timer`` says this runner is a kind's own daily build (``run --build-only --kind``, ``_run_queue``): its
+    requests are the schedule's, but not the hourly pass's, so a whole build is not held back (#1413 P-A).
     """
     from . import DATASETS
     ds = DATASETS.get(req["dataset"])
@@ -1467,7 +1475,7 @@ def run_request(req: dict, *, trigger: str = "queue", attended_ok: bool = False,
     ctx = RunContext(run_id=run_id, dataset=req["dataset"], trigger=trigger, sleep=sleep, clock=clock,
                      allow_shrink=params.get("allow_shrink") is True, shrink_tables=_tables(params),
                      reread=_reread(params), full=params.get("full") is True,
-                     scheduled=_scheduled(req))
+                     scheduled=_scheduled(req) and not own_timer)
     ops.start_run(run_id, req["dataset"], trigger, params)
     try:
         return _run(ctx, ds, req, params, attended_ok)
@@ -1622,7 +1630,8 @@ def _stage(ctx: RunContext, ds, req: dict, params: dict, attended_ok: bool = Fal
         return _failed(ctx, req, e), None
 
 
-def run_batch(reqs: list[dict], *, trigger: str = "queue", attended_ok: bool = False) -> list[dict]:
+def run_batch(reqs: list[dict], *, trigger: str = "queue", attended_ok: bool = False,
+              own_timer: bool = False) -> list[dict]:
     """Run the claimed requests of one kind with one build of its serving file (PR A); one check row each.
 
     Each request is fetched in turn (registry order, the caller's), exactly as ``run_request`` would. Then:
@@ -1636,7 +1645,7 @@ def run_batch(reqs: list[dict], *, trigger: str = "queue", attended_ok: bool = F
     A single request is ``run_request`` itself, so that path is unchanged.
     """
     if len(reqs) <= 1:
-        return [run_request(r, trigger=trigger, attended_ok=attended_ok) for r in reqs]
+        return [run_request(r, trigger=trigger, attended_ok=attended_ok, own_timer=own_timer) for r in reqs]
     from . import DATASETS
     rows: list[dict] = []
     ended: set[str] = set()                           # run ids whose run and request have ended
@@ -1658,7 +1667,7 @@ def run_batch(reqs: list[dict], *, trigger: str = "queue", attended_ok: bool = F
             ctx = RunContext(run_id=new_run_id(), dataset=req["dataset"], trigger=trigger,
                              allow_shrink=params.get("allow_shrink") is True, shrink_tables=_tables(params),
                              reread=_reread(params), full=params.get("full") is True,
-                             scheduled=_scheduled(req))
+                             scheduled=_scheduled(req) and not own_timer)
             ops.start_run(ctx.run_id, req["dataset"], trigger, params)
             started.append((req, ctx))
             done, note = _stage(ctx, ds, req, params, attended_ok)

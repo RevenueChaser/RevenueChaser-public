@@ -1245,6 +1245,11 @@ row. Nothing is copied, staged or swapped, so the live file is untouched and the
 pass. The reason it holds: a whole `prices` build is 86 min for the 2010+ volume and 6 h 12 min with the WRDS
 history, against a builder window of under an hour, while a build on the live copy fits it — so `prices/serving` is
 in the scheduled flow (it no longer `starts_by_hand`) and only its whole build waits for a person.
+A kind's **own daily build** (`run --build-only --kind prices`, the `life-rc-build-prices` timer) is not the hourly
+pass, even though it runs the schedule's requests: `_run_queue` passes `own_timer`, its contexts are not `scheduled`,
+and it builds whole when the plan says so (#1413 P-A). It has its own slot and a three-hour limit, and a whole prices
+build takes about half an hour since the chunked build; on 5 Dec 2026 the 12:25 timer run was refused in 4 s and the
+live file stayed at 3 Dec.
 
 **What each kind's last build did** (#446 step 8). Nothing outside the build could see whether a build had rebuilt
 its rows or carried them over: a build's rows and its time were recorded and no more. `rcdata/build/state.py`
