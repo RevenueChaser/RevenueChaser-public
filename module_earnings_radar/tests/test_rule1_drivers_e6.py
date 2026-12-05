@@ -160,6 +160,8 @@ def test_r1_is_logged_only_so_the_card_does_not_move():
     a = card_a.rule_audit["rule1_drivers"]
     assert (a["available"], a["label"], a["weight"], a["contribution"]) == (True, "Drivers", 0.0, 0.0)
     assert a["score"] == 86.7
+    # The figures behind the score ride on the audit, for the frozen rule record (#1250).
+    assert a["metrics"]["eps_trend_current"] == pytest.approx(1.05)
     b = card_b.rule_audit["rule1_drivers"]
     assert b["available"] is False and b["score"] is None
     assert with_r1.input_sources["estimates"] == {"stored": 1, "missing": 0}

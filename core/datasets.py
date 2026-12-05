@@ -239,7 +239,7 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     ),
     DatasetSpec(
         key="forecast_ledger", label="Forecast ledger",
-        tables=("forecast_ledger",),
+        tables=("forecast_ledger", "earnings_rule_record"),     # the rule record is frozen in the same step (#1250)
         db="forecast", source=Source.derived, writer=None,
         writer_note="the board's own Fetch on the dashboard; not an automations.REGISTRY entry",
         freshness=("forecast_ledger", "forecast_date"),

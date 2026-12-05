@@ -1198,6 +1198,31 @@ MANIFEST: dict[str, dict] = {
         "write": "upsert",
         "sources": [],
     },
+    # Every rule's score on every frozen Earnings Radar card (#1250, plan 2026-12-04_0914 step 1): the ledger keeps
+    # the call and nothing of what led to it, so this is the record a rule is later measured from. Written in the
+    # same freeze step as the ledger, only for the cards the ledger froze that day; ``history`` makes it append-only,
+    # first write wins, like the ledger. ``component`` is a rule (``rule1_drivers`` .. ``rule8_sentiment``) or one
+    # of the card's three results (``direction``, ``volatility_edge``, ``confidence``); a rule with no data is a row
+    # too (``available`` false, ``score`` NULL). ``metrics`` is the rule's ``raw_metrics``, the figures behind the
+    # score (avo 4 Dec 2026 09:19, "Evet, saklansın"). Additive (no schema bump; the ``forecast_outcomes``
+    # precedent). Writer: module_earnings_radar/freeze.py.
+    "earnings_rule_record": {
+        "db": "forecast",
+        "history": True,
+        "history_mode": "session_snapshot",
+        "key": ["forecast_date", "subject", "component"],
+        "columns": [
+            "forecast_date DATE", "subject TEXT", "component TEXT",
+            "earnings_date DATE", "earnings_time TEXT",
+            "score DOUBLE", "weight DOUBLE", "coverage DOUBLE", "available BOOLEAN", "contribution DOUBLE",
+            "flags JSON", "reasons JSON", "metrics JSON",
+            "model_version TEXT", "run_id TEXT", "frozen_at DOUBLE",
+            "PRIMARY KEY (forecast_date, subject, component)",
+        ],
+        "kind": "tabular",
+        "write": "append",
+        "sources": [],
+    },
     # News board (plan 2026-11-09, DECISIONS S9/S16): its own boards/news.duckdb, one writer (module_news),
     # written incrementally: upserts by key, retired events marked, never a whole-table rewrite.
     "news_events": {
