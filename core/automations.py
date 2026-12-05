@@ -98,6 +98,12 @@ class AutomationEntry:
     days: tuple[str, ...] = ()     # weekly on these days (English day names, e.g. "Saturday"); empty = daily
     after: str | None = None       # the nightly chain (#129): run only once this registry task's run of tonight exited 0
     chain_wait_minutes: int = 120  # how long a chained task waits for that run before it gives up
+    # Order only (the night builds, avo 5 Dec 2026: "birbirlerini beklesin"): the step waits for its predecessor's run
+    # of tonight to end, but any exit releases it, a predecessor that did not run tonight (switched off on the panel,
+    # timer off, skipped by its memory gate) releases it at once, and a predecessor still running when the wait is up
+    # releases it too. The step is never blocked: each store build is independent of the others' success; the chain
+    # only keeps them from meeting on the build lock, and the builder's own ``--wait`` covers any other holder.
+    chain_order_only: bool = False
     hourly: bool = False           # every hour at ``time``'s minute (its hour is ignored); never chained, no ``days``
     unit_name: str | None = None   # the systemd unit (and nothing else) under another name than ``name``
     fortnightly: bool = False      # words only: the server's timer carries the fortnight (1st and 3rd week), not this row
@@ -118,7 +124,9 @@ class AutomationEntry:
             text = f"{every} {', '.join(self.days)} {self.time} (local)"
         else:
             text = f"daily {self.time} (local)"
-        return f"{text}, after {self.after}" if self.after else text
+        if not self.after:
+            return text
+        return f"{text}, after {self.after}" + (" (order only)" if self.chain_order_only else "")
 
     @property
     def command(self) -> str:
@@ -149,6 +157,35 @@ OPTIONS_BUILD_UNIT = "life-rc-build-options"
 STORE_BUILD_TIMES = {"spine": "05:05", "prices": "06:05", "fundamentals": "06:35", "ownership": "07:25",
                      "sec_forms": "08:05", "delisted": "08:35"}
 STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in STORE_BUILD_TIMES}
+# The night chain (avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin"). Each store keeps its own timer
+# and its own panel switch; the clock time is only the earliest start, and the order is the chain: options -> spine ->
+# prices -> fundamentals -> ownership -> sec_forms -> delisted, each step waiting for the one before it to end
+# (``chain_order_only``: any exit, or no run tonight, releases it). Options heads it: it is the night's first build
+# after the US session and the late storage fetches, and its build reads no other store. Spine comes next because the
+# later kinds take their universe from spine.duckdb (``rcdata.read.universe``, ownership's
+# ``serving.open_read(common.SPINE)``). Market stays outside: it runs twice a day (00:25 and 09:25) and a chain step has
+# one daily time, so it only waits for the lock.
+NIGHT_BUILD_CHAIN = ("options", "spine", "prices", "fundamentals", "ownership", "sec_forms", "delisted")
+# How long a night build waits for the store's writer turn (another builder, a job lock, the SEC reads) before it
+# exits 3 (``rcdata.build --wait``). It was 0, so a busy store cost that night's build (avo, 5 Dec 2026: ~60 min).
+BUILD_LOCK_WAIT_S = 3600
+MARKET_LOCK_WAIT_S = 1800   # market, the short twice-a-day build, waits half an hour
+# A chain step's wait for its predecessor: the predecessor's own build time, so a slow one still goes first.
+NIGHT_CHAIN_WAIT_MIN = 120
+# A step's limit: the chain wait, the lock wait and the build's own two hours (166 builder runs peaked at 107 min).
+NIGHT_BUILD_LIMIT_MIN = NIGHT_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 120
+
+
+def _build_args(kind: str, wait_s: int = BUILD_LOCK_WAIT_S) -> tuple[str, ...]:
+    """``rcdata.build`` for one store kind, waiting ``wait_s`` for the writer turn instead of exiting 3 at once."""
+    return ("-m", "revenuechaser.rcdata.build", "run", "--once", "--build-only", "--kind", kind,
+            "--wait", str(wait_s))
+
+
+def _chained_after(kind: str) -> str | None:
+    """The registry name of the night build before ``kind``; None for the chain's head."""
+    i = NIGHT_BUILD_CHAIN.index(kind)
+    return None if i == 0 else f"RC-Build-{NIGHT_BUILD_CHAIN[i - 1].replace('_', '-').title()}"
 # The weekly backup (avo, 8 Nov 2026): one job, every step, onto the HDD, the newest 4 copies kept. Its unit pair is
 # installed from the home-server repository, not from the Settings page (one name, one timer).
 BACKUP_WEEKLY_UNIT = "life-rc-backup-weekly"
@@ -232,37 +269,45 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         settings=TaskSettings(time_limit_minutes=120)),
     AutomationEntry(
         name="RC-Build-Market", label="Market build (twice a day)",
-        args=("-m", "revenuechaser.rcdata.build", "run", "--once", "--build-only", "--kind", "market"),
+        args=_build_args("market", MARKET_LOCK_WAIT_S),
         time="09:25", unit_name=MARKET_BUILD_UNIT,
         description="market.duckdb's own build (avo, 24 Nov 2026): at 09:25 and 00:25, an hour and forty minutes after "
                     "the 07:45 and 22:45 storage fetches (so a failed fetch's retry at :45 lands first), the market sources those fetches staged as Parquet are built and "
                     "the file swapped in, then the market requests in the queue run; no other kind is touched. "
                     "About 2 minutes and 2.6 GB at its peak (measured 24 Nov 2026). The server's timer carries the "
-                    "second time (00:25). It does not start while a job lock is held or another builder runs "
-                    "(exit 3). Writes market.duckdb and ops.sqlite, with its own job_runs2 row per run.",
-        settings=TaskSettings(time_limit_minutes=30)),
+                    "second time (00:25). Outside the night chain (twice a day): while a job lock is held or another "
+                    "builder runs it waits up to 30 minutes for the writer turn (avo, 5 Dec 2026), then exits 3. "
+                    "Writes market.duckdb and ops.sqlite, with its own job_runs2 row per run.",
+        # 30 min waiting for the turn at most, then the build (about 2 minutes, 24 Nov 2026)
+        settings=TaskSettings(time_limit_minutes=60)),
     AutomationEntry(
         name="RC-Build-Options", label="Options build (nightly)",
-        args=("-m", "revenuechaser.rcdata.build", "run", "--once", "--build-only", "--kind", "options"),
+        args=_build_args("options"),
         time="01:30", unit_name=OPTIONS_BUILD_UNIT,
         description="options.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): at 01:30, "
                     "after the US session and the 22:45 to 00:45 storage fetches, the options sources those fetches staged "
                     "as Parquet during the day are built and the file swapped in, then the queued options requests run; "
-                    "no other kind is touched. During the day the staged Parquet is the newest copy. It does not start "
-                    "while a job lock is held or another builder runs (exit 3). Writes options.duckdb and ops.sqlite, "
-                    "with its own job_runs2 row per run.",
-        settings=TaskSettings(time_limit_minutes=60)),
+                    "no other kind is touched. During the day the staged Parquet is the newest copy. It heads the night "
+                    "chain (spine waits for it to end). While a job lock is held or another builder runs (the SEC "
+                    "reads, the market build) it waits up to 60 minutes for the writer turn (avo, 5 Dec 2026), then "
+                    "exits 3. Writes options.duckdb and ops.sqlite, with its own job_runs2 row per run.",
+        # 60 min waiting for the turn at most, then the build's own hour
+        settings=TaskSettings(time_limit_minutes=BUILD_LOCK_WAIT_S // 60 + 60)),
     *(AutomationEntry(
         name=f"RC-Build-{kind.replace('_', '-').title()}", label=f"{kind} build (nightly)",
-        args=("-m", "revenuechaser.rcdata.build", "run", "--once", "--build-only", "--kind", kind),
+        args=_build_args(kind),
         time=at, unit_name=STORE_BUILD_UNITS[kind],
-        description=f"{kind}.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): at {at}, "
-                    f"the {kind} sources the hourly storage fetch staged as Parquet during the day are built and the "
-                    "file swapped in, then the queued requests of this kind run; no other kind is touched. During the "
-                    "day the staged Parquet is the newest copy. It does not start while a job lock is held or another "
-                    f"builder runs (exit 3). Writes {kind}.duckdb and ops.sqlite, with its own job_runs2 row per run.",
-        # the hourly builder's limit: a whole build can take this long; one longer belongs on ci-box (rules.md)
-        settings=TaskSettings(time_limit_minutes=120))
+        description=f"{kind}.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): not "
+                    f"before {at}, the {kind} sources the hourly storage fetch staged as Parquet during the day are "
+                    "built and the file swapped in, then the queued requests of this kind run; no other kind is "
+                    "touched. During the day the staged Parquet is the newest copy. A step of the night chain (avo, "
+                    f"5 Dec 2026): it first waits for {_chained_after(kind)}'s run of tonight to end, whatever its "
+                    "exit (order only, never blocked), then waits up to 60 minutes for the writer turn while a job "
+                    "lock is held or another builder runs, and only then exits 3. Writes "
+                    f"{kind}.duckdb and ops.sqlite, with its own job_runs2 row per run.",
+        after=_chained_after(kind), chain_order_only=True, chain_wait_minutes=NIGHT_CHAIN_WAIT_MIN,
+        # the chain wait, the lock wait and the hourly builder's 2 h (a longer build belongs on ci-box, rules.md)
+        settings=TaskSettings(time_limit_minutes=NIGHT_BUILD_LIMIT_MIN))
       for kind, at in STORE_BUILD_TIMES.items()),
     AutomationEntry(
         name="RC-SEC-Read", label="SEC reads (nightly check)",
@@ -431,11 +476,13 @@ def check_chain(entries: tuple[AutomationEntry, ...]) -> None:
     """A chain step names an earlier registry entry (so no cycles) that runs daily (``chain_cutoff`` reads its time
     as a daily one, so a step after a weekly task would be blocked on every other day), is due 0 to under 12 h after
     its predecessor on the clock (a step due before it would be released by last night's run), and waits a positive
-    time shorter than its own time limit."""
+    time shorter than its own time limit. An order-only step (``chain_order_only``) needs a predecessor."""
     seen: dict[str, AutomationEntry] = {}
     for e in entries:
         if e.hourly and (e.after is not None or e.days):
             raise ValueError(f"{e.name} runs hourly; an hourly row is neither chained nor weekly")
+        if e.chain_order_only and e.after is None:
+            raise ValueError(f"{e.name} is order only but chained on nothing")
         if e.after is not None:
             if e.after == e.name:
                 raise ValueError(f"{e.name} is chained on itself")
@@ -1229,10 +1276,15 @@ def apply(name: str, action: str, sched: Scheduler | None = None) -> dict:
 # time. That run exiting 0 releases the step; any other exit (a failure, or a step blocked in
 # turn) blocks it at once; no such run within ``chain_wait_minutes`` blocks it too. A blocked
 # step does not run its command and exits ``CHAIN_BLOCKED``, so its row is red with the reason
-# in the log. The check runs when the task starts, not when it was scheduled, so a catch-up
+# in the log.
+# An order-only step (``chain_order_only``, the night builds) is never blocked: any exit of the
+# predecessor's run of tonight releases it, no such run releases it after ``ORDER_ONLY_START_GRACE_MIN``
+# (a timer that is off or a start condition that skipped it brings none), and so does the wait running out. The check runs when the task starts, not when it was scheduled, so a catch-up
 # after a sleeping night waits for the predecessor's own catch-up.
 
 CHAIN_POLL_SECONDS = 60
+#: How long an order-only step waits for a predecessor that has not started tonight before it goes on without it.
+ORDER_ONLY_START_GRACE_MIN = 5
 _START_RE = re.compile(r"^=== (\S+) start ")
 
 
@@ -1300,8 +1352,19 @@ def wait_for_chain(e: AutomationEntry, *, clock: Callable[[], datetime] | None =
         tonight = r is not None and r.start >= cutoff
         if tonight and r.rc is not None:
             line = f"{pred.name} exit {r.rc} at {r.end.isoformat() if r.end else '?'}"
+            if e.chain_order_only:
+                return True, line + " (order only: any exit releases)"
             return r.rc == RESULT_OK, line
+        if e.chain_order_only and not tonight and clock() - started >= timedelta(minutes=ORDER_ONLY_START_GRACE_MIN):
+            # The predecessor's time is earlier, so a run that has not started by now will not start tonight: its
+            # timer is off or its start condition skipped it. Order only does not wait for a run that will not come;
+            # the short grace covers two timers that fire together after a sleep.
+            return True, (f"{pred.name} has not run since {cutoff.isoformat()} "
+                          f"(waited {ORDER_ONLY_START_GRACE_MIN} min); going on (order only)")
         if clock() >= deadline:
+            if e.chain_order_only:
+                return True, (f"{pred.name} still running after {e.chain_wait_minutes} min; going on (order only, "
+                              "the writer-turn wait decides)")
             state = "still running" if tonight else "no run started"
             return False, (f"{pred.name} has not succeeded since {cutoff.isoformat()} "
                            f"(waited {e.chain_wait_minutes} min; {state})")

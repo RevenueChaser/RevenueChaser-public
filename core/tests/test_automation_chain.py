@@ -239,6 +239,65 @@ def test_a_predecessor_that_has_not_started_yet_is_waited_for(chain):
     assert ok
 
 
+# --- order only (the night builds, avo 5 Dec 2026) -------------------------------------------
+
+ORDER = A.AutomationEntry(name="RC-Order", label="order", args=("-c", "print('step ran')"), time="23:00",
+                          description="d", after="RC-Pred", chain_wait_minutes=30, chain_order_only=True)
+
+
+@pytest.fixture
+def order(monkeypatch):
+    monkeypatch.setattr(A, "_BY_NAME", {PRED.name: PRED, ORDER.name: ORDER})
+    PRED.log_path.parent.mkdir(parents=True, exist_ok=True)
+    return PRED, ORDER
+
+
+@pytest.mark.parametrize("rc", [0, 1, 3, A.CHAIN_BLOCKED])
+def test_order_only_any_exit_of_tonights_run_releases_at_once(order, rc):
+    _pred_log((_ams(2026, 10, 9, 22, 35), _ams(2026, 10, 9, 22, 40), rc))
+    c = Clock(_ams(2026, 10, 9, 23, 0))
+    ok, line = A.wait_for_chain(ORDER, clock=c, sleep=c.sleep, tz=AMS)
+    assert ok and c.sleeps == 0 and f"RC-Pred exit {rc}" in line and "order only" in line
+
+
+def test_order_only_a_running_predecessor_is_waited_for_until_it_ends(order):
+    start = _ams(2026, 10, 9, 22, 35)
+    _pred_log((start, None, None))
+
+    def fail_after_twenty_minutes(c):
+        if c.now >= _ams(2026, 10, 9, 23, 20) and A.last_run(PRED.log_path).rc is None:
+            _pred_log((start, c.now, 1))
+
+    c = Clock(_ams(2026, 10, 9, 23, 0), hook=fail_after_twenty_minutes)
+    ok, line = A.wait_for_chain(ORDER, clock=c, sleep=c.sleep, tz=AMS)
+    assert ok and c.now >= _ams(2026, 10, 9, 23, 20) and "RC-Pred exit 1" in line
+
+
+def test_order_only_no_run_tonight_goes_on_after_the_short_grace(order):
+    _pred_log((_ams(2026, 10, 8, 22, 35), _ams(2026, 10, 8, 22, 58), 0))   # last night's only
+    t0 = _ams(2026, 10, 9, 23, 0)
+    c = Clock(t0)
+    ok, line = A.wait_for_chain(ORDER, clock=c, sleep=c.sleep, tz=AMS)
+    assert ok and "has not run since" in line
+    assert timedelta(minutes=A.ORDER_ONLY_START_GRACE_MIN) <= c.now - t0 < timedelta(minutes=ORDER.chain_wait_minutes)
+
+
+def test_order_only_a_predecessor_still_running_at_the_deadline_releases(order):
+    _pred_log((_ams(2026, 10, 9, 22, 35), None, None))
+    t0 = _ams(2026, 10, 9, 23, 0)
+    c = Clock(t0)
+    ok, line = A.wait_for_chain(ORDER, clock=c, sleep=c.sleep, tz=AMS)
+    assert ok and "still running after 30 min" in line and c.now - t0 >= timedelta(minutes=30)
+
+
+def test_an_order_only_step_runs_its_command_after_a_failed_predecessor(order):
+    _pred_log((_ams(2026, 10, 9, 22, 35), _ams(2026, 10, 9, 22, 40), 1))
+    c = Clock(_ams(2026, 10, 9, 23, 0))
+    assert A.run_task(ORDER.name, clock=c, sleep=c.sleep, tz=AMS) == 0
+    text = ORDER.log_path.read_text(encoding="utf-8")
+    assert "chain: RC-Pred exit 1" in text and "step ran" in text and "blocked" not in text
+
+
 # --- run_task -------------------------------------------------------------------------------
 
 def test_a_blocked_step_does_not_run_its_command(chain, monkeypatch):
