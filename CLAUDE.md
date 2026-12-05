@@ -177,3 +177,9 @@ When an index, a HANDOVER, a plan, a brief or a folder points to several files, 
 before you summarise, plan or report; never sample, judge by title or skip. Open the reply with "read N of M" and name
 each unread file with the reason; a partial read is never presented as complete. A question over a set is answered
 over every member. Source: claude-coordinator `vault-memory/rules/rules.md` section 8, `measure-and-verify.md` 24, 26, 27.
+
+## Copy box (avo 5 Dec 2026, all repos)
+
+Every text avo may copy (a command, a value, a sentence he writes in a thread, an approval word) stands in its own
+fenced code block with one label above it (çalıştır, yapıştır or yaz); never inside a sentence, never in quotes, never
+as inline code. Source: claude-coordinator `vault-memory/rules/rules.md` section 8, `rules/communication-style.md`.
