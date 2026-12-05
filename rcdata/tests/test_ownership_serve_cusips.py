@@ -201,13 +201,18 @@ def test_a_quarters_cusips_not_on_the_13f_list_are_counted_not_dropped(monkeypat
 
 
 def _owner_dated_world(owners, tics) -> None:
-    """``owners``: ``[(gvkey, iid, cusip)]`` Compustat gives for 2026-01-01..2026-07-31 (so 30 Jun 2026); ``tics``:
+    """``owners``: ``[(gvkey, iid, cusip)]`` Compustat gives for 2026-01-01..2026-07-31 (so 30 Jun 2026), today's
+    holder from 1 Aug; ``tics``:
     ``[(gvkey, iid, symbol, valid_from)]`` open-ended ``tic`` rows in the live spine's ``security_history`` with no
     ticker, as #1562 PR 1 carries a delisted security's."""
     folder = wrds.parquet_dir(wrds.SEC_IDHIST.name) / "delta=9999-12-31"
     folder.mkdir(parents=True)
+    # Today's holder takes the CUSIP on 1 Aug (as in #278's case), so its own undated row is no second owner then.
+    today = {"594918104": ("012141", "01"), "G29183103": ("016478", "01")}
+    dated = [(g, i, c, "DATE '2026-01-01'", "DATE '2026-07-31'") for g, i, c in owners]
+    dated += [(*today[c], c, "DATE '2026-08-01'", "NULL") for c in sorted({c for _, _, c in owners})]
     rows = " UNION ALL ".join(f"SELECT '{g}' AS gvkey, '{i}' AS iid, 'CUSIP' AS item, '{c}' AS itemvalue, "
-                              f"DATE '2026-01-01' AS efffrom, DATE '2026-07-31' AS effthru" for g, i, c in owners)
+                              f"{fr} AS efffrom, {to} AS effthru" for g, i, c, fr, to in dated)
     con = duckdb.connect()
     try:
         con.execute(f"COPY ({rows}) TO {base.sql_path(folder / 'sec_idhist.parquet')} (FORMAT parquet)")
@@ -220,10 +225,10 @@ def _owner_dated_world(owners, tics) -> None:
 
 
 def test_a_refused_cusip_whose_owner_has_no_spine_row_is_named_by_the_owners_dated_symbol(store):
-    """#1562: Compustat gives MSFT's CUSIP to 123456/01 for 30 Jun 2026, a security the spine no longer lists (EQR's
+    """#1562: Compustat gives MSFT's CUSIP to 888001/01 for 30 Jun 2026, a security the spine no longer lists (EQR's
     case: $1.27T refused). Its own ``tic`` then was VAYL, which names no security today: the row is VAYL's, marked
     ``compustat/owner_dated``, and no ``cusip_owner_differs`` issue. 30 Sep stays MSFT's."""
-    _owner_dated_world([("123456", "01", "594918104")], [("123456", "01", "VAYL", date(2020, 1, 1))])
+    _owner_dated_world([("888001", "01", "594918104")], [("888001", "01", "VAYL", date(2020, 1, 1))])
     _serve(allow_shrink=True)
     assert _served("SELECT period, ticker, map_source, candidate_ticker FROM sec13f_cusip_map "
                    "WHERE cusip = '594918104' ORDER BY period") == [(Q2, "VAYL", "compustat/owner_dated", None),
@@ -233,8 +238,8 @@ def test_a_refused_cusip_whose_owner_has_no_spine_row_is_named_by_the_owners_dat
 
 
 def test_two_cusips_of_one_delisted_owner_share_its_dated_symbol(store):
-    _owner_dated_world([("123456", "01", "594918104"), ("123456", "01", "G29183103")],
-                       [("123456", "01", "VAYL", date(2020, 1, 1))])
+    _owner_dated_world([("888001", "01", "594918104"), ("888001", "01", "G29183103")],
+                       [("888001", "01", "VAYL", date(2020, 1, 1))])
     _serve(allow_shrink=True)
     assert _served("SELECT cusip, ticker, map_source FROM sec13f_cusip_map WHERE period = ? ORDER BY cusip", Q2) == [
         ("594918104", "VAYL", "compustat/owner_dated"), ("G29183103", "VAYL", "compustat/owner_dated")]
@@ -242,17 +247,17 @@ def test_two_cusips_of_one_delisted_owner_share_its_dated_symbol(store):
 
 @pytest.mark.parametrize("owners, tics", [
     # the symbol is a spine ticker today: ticker is the sum key, so it would merge two companies (Fable B2)
-    ([("123456", "01", "594918104")], [("123456", "01", "WFC", date(2020, 1, 1))]),
+    ([("888001", "01", "594918104")], [("888001", "01", "WFC", date(2020, 1, 1))]),
     # another gvkey holds the same symbol in the period: a reused ticker (#236)
-    ([("123456", "01", "594918104")], [("123456", "01", "VAYL", date(2020, 1, 1)),
+    ([("888001", "01", "594918104")], [("888001", "01", "VAYL", date(2020, 1, 1)),
                                        ("999999", "01", "VAYL", date(2026, 3, 1))]),
     # another security of the same company is named by it in the same period
-    ([("123456", "01", "594918104"), ("123456", "02", "G29183103")],
-     [("123456", "01", "VAYL", date(2020, 1, 1)), ("123456", "02", "VAYL", date(2020, 1, 1))]),
+    ([("888001", "01", "594918104"), ("888001", "02", "G29183103")],
+     [("888001", "01", "VAYL", date(2020, 1, 1)), ("888001", "02", "VAYL", date(2020, 1, 1))]),
     # ticker_history's noise: a when-issued or numbered line is no listing symbol
-    ([("123456", "01", "594918104")], [("123456", "01", "VAYL.1", date(2020, 1, 1))]),
+    ([("888001", "01", "594918104")], [("888001", "01", "VAYL.1", date(2020, 1, 1))]),
     # the symbol starts after the period
-    ([("123456", "01", "594918104")], [("123456", "01", "VAYL", date(2026, 7, 1))]),
+    ([("888001", "01", "594918104")], [("888001", "01", "VAYL", date(2026, 7, 1))]),
 ], ids=["spine-ticker", "other-gvkey", "other-iid-same-period", "noise", "not-in-force"])
 def test_a_dated_symbol_that_could_name_another_security_leaves_the_row_refused(store, owners, tics):
     _owner_dated_world(owners, tics)
