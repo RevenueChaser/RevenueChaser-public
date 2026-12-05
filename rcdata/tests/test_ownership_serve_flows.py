@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timezone
 
+import duckdb
+
 from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.ownership import finra, ibkr, sec, sec13f, serve
@@ -347,3 +349,29 @@ def test_short_interest_joins_the_newest_settled_short_interest_to_each_session(
                                                                                         ("GME", 150_000)]
     assert {r["session_date"] for r in read.shortable()} == {oct28}
     assert read.shortable(session=date(2026, 10, 27)) == []
+
+
+def test_a_listed_bank_is_no_public_company_even_through_a_line_with_no_sector(monkeypatch, http_mock):
+    """#1653, v8 after-snapshot (5 Dec 2026): ``public_companies`` ("Public Non-Finance") excludes a Financial
+    Services issuer. JPM's preferred and ETN lines carry no sector, and the rule read each spine row, so one such
+    row let the bank in. The issuer is excluded when any of its rows is Financial Services; a non-financial issuer
+    with an unclassified line stays in."""
+    _uw_ready(monkeypatch)
+    tickers = (*ox.SPINE_TICKERS, "BNK", "BNK-PA", "ACME", "ACME-W")
+    ciks = {**ox.SPINE_CIKS, "BNK": "0004000001", "BNK-PA": "0004000001", "ACME": "0004000002",
+            "ACME-W": "0004000002"}
+    ox.make_spine(tickers=tickers, ciks=ciks, sectors={"BNK": "Financial Services", "ACME": "Technology"})
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute("ALTER TABLE security ADD COLUMN sic TEXT")
+        con.execute("UPDATE security SET sic = '6020' WHERE ticker = 'BNK'")
+        con.execute("UPDATE security SET sic = '7372' WHERE ticker = 'ACME'")
+    e = ox.Edgar()
+    e.add_day("2026-10-27", [
+        _f("0004000001-26-000011", 4000001, "2026-10-27", [_h("MICROSOFT CORP", "594918104", 400_000, 1000)]),
+        _f("0004000002-26-000012", 4000002, "2026-10-27", [_h("APPLE INC", "037833100", 600_000, 3000)])])
+    e.install(http_mock)
+    _uw_institutions(http_mock, [_institution("0004000009", ["activist"])])          # files no 13F here
+    _thirteen_f(as_of="2026-10-28")
+    _serve(day="2026-11-20")
+    assert _served("SELECT cik, tag, origin FROM sec13f_filer_type WHERE tag = 'public_companies'") == [
+        ("4000002", "public_companies", "derived/13f")]
