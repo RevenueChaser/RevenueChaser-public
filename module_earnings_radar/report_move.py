@@ -67,7 +67,7 @@ def move(earnings_date: date | None, earnings_time, bars: list[dict], latest_ses
     """The move columns of one card. ``bars``: the ticker's nominal bars sorted by ``session_date``."""
     if earnings_date is None:
         return {**_EMPTY, "status": NO_DATE}
-    anchor = calendar.trade_by_date(earnings_date, is_before_open(earnings_time))
+    anchor = calendar.trade_by_date(earnings_date, True)  # MUTATION: report time ignored
     if anchor is None:
         return {**_EMPTY, "status": NO_TIME}
     by_day = {b["session_date"]: b for b in bars}
