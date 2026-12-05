@@ -111,17 +111,12 @@ def _release(con, cik: str, event: str, filed: str) -> None:
 def test_the_8k_release_day_wins_over_a_compustat_rdq_that_names_another_day_g7():
     """#1414 G-7: the 8-K 2.02 event day is the truth for a past quarter. ``rdq`` one day later (the next session)
     gives way to it and the row says ``sec/filings``; the 8-K's filing day, two days on, is not the release day."""
-    con = _con([("012141", "2025-09-30", "2025-10-30")], [])
+    con = _con([("012141", "2025-09-30", "2025-10-30"), ("012142", "2025-08-31", "2025-09-09")], [])
     _release(con, MSFT, "2025-10-29", "2025-10-31")
+    _release(con, ORCL, "2025-09-09", "2025-09-10")       # a release on the rdq day keeps the row Compustat's
     tables._report_history(con)
-    assert _served(con) == [(MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
-
-
-def test_a_release_on_the_rdq_day_keeps_the_row_compustats_g7():
-    con = _con([("012141", "2025-09-30", "2025-10-29")], [])
-    _release(con, MSFT, "2025-10-29", "2025-10-30")
-    tables._report_history(con)
-    assert _served(con) == [(MSFT, date(2025, 9, 30), date(2025, 10, 29), "012141", wrds_fund.FUNDQ.name)]
+    assert _served(con) == [(ORCL, date(2025, 8, 31), date(2025, 9, 9), "012142", wrds_fund.FUNDQ.name),
+                            (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
 
 
 def test_of_two_releases_the_one_nearest_rdq_is_served_g7():
