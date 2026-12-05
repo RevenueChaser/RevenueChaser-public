@@ -109,7 +109,6 @@ ROUTES: tuple[Route, ...] = (
         "/api/build/queue",
         "/api/build/datasets",
         "/api/build/state",
-        "/api/build/kinds",
         "/api/automations",
         "/api/jobs",
         "/api/job/{job_id}",

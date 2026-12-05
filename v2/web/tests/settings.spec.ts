@@ -1,21 +1,17 @@
-/** The browser tier for v2 Settings' Fetch and build per DuckDB (#1318): at avo's two widths, light and dark.
+/** The browser tier for v2 Settings (#1318): the screen frames Grafana's RC group, it does not redraw it.
  *
- * avo, 5 Dec 2026 14:33: "hepsi ayni yerde olmali her bolge icin" — every column in the same place for every
- * DuckDB. So the check is geometric: every cell of a column starts at its header's left edge, in every row.
+ * avo, 5 Dec 2026 14:39: "Yeniden yaratma, direk grafana dan kullan ... Tek yerden maintain etmek icin". CI has no
+ * Grafana, so the check is the frame's address and size, at avo's two widths, light and dark.
  */
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { expect, test } from '@playwright/test';
 
 const WIDTHS = [1187, 1884] as const;
 const THEMES = ['dark', 'light'] as const;
-const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
-const NOW = '2026-12-05T13:05:00Z';
 
 for (const width of WIDTHS) {
   for (const theme of THEMES) {
-    test(`settings stores panel lines up at ${width} px in ${theme}`, async ({ page }) => {
+    test(`settings frames Grafana's RC group at ${width} px in ${theme}`, async ({ page }) => {
+      await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
       await page.addInitScript((choice) => {
         try {
           if (choice === 'light') window.localStorage.setItem('rc-theme', 'light');
@@ -25,19 +21,17 @@ for (const width of WIDTHS) {
         }
       }, theme);
       await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/?now=${NOW}&view=settings&sample=1`);
-      await expect(page.locator('[data-rc="stores-panel"]')).toBeVisible();
+      await page.goto('/?view=settings');
 
-      const lefts = await page.locator('.rc-stores-row').evaluateAll((rows) =>
-        rows.map((row) => Array.from(row.children).map((cell) => Math.round(cell.getBoundingClientRect().left))),
-      );
-      expect(lefts.length).toBe(10);
-      for (const row of lefts) expect(row).toEqual(lefts[0]);
+      const frame = page.locator('[data-rc="grafana-rc"] iframe');
+      await expect(frame).toBeVisible();
+      const src = await frame.getAttribute('src');
+      expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
-
-      mkdirSync(SHOTS, { recursive: true });
-      await page.screenshot({ path: join(SHOTS, `settings-stores-${width}-${theme}.png`), fullPage: true });
+      const box = await frame.boundingBox();
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80);
+      // Nothing of ours is drawn beside it: no table, no copy of the rows.
+      await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
   }
 }

@@ -74,7 +74,7 @@ export function App() {
   const [setting, setSetting] = useState('theme');
 
   if (view === 'states') return <StateGallery nowMs={nowMs} />;
-  if (view === 'settings') return <SettingsScreen sample={new URLSearchParams(search).get('sample') === '1'} nowMs={nowMs} />;
+  if (view === 'settings') return <SettingsScreen />;
 
   const footer: FooterSpec = {
     source: SAMPLE_LAYOUT.source,
