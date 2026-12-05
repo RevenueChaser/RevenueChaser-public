@@ -114,20 +114,28 @@ def test_compustats_geographic_areas_are_asked_for_the_geographic_segments_1351(
     check = fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-27")
     assert check["result"] == "changed", check["note"]
     geo_q = fake.queries[-1]
-    assert geo_q.startswith("SELECT gvkey, datadate, srcdate, stype, sid, gareac, gareat "
+    assert geo_q.startswith("SELECT gvkey, datadate, srcdate, stype, sid, gareag, gareat "
                             "FROM comp_segments_hist_daily.seg_geo WHERE ")
     assert "stype = 'GEOSEG'" in geo_q
     snap = wrds_fund.SEGMENTS.snapshot_file("2026-10-27", "seg_geo")
-    assert fx.q(f"SELECT gvkey, stype, sid, gareac, gareat, srcdate FROM read_parquet('{snap}')") == [
+    assert fx.q(f"SELECT gvkey, stype, sid, gareag, gareat, srcdate FROM read_parquet('{snap}') ORDER BY gareag") == [
+        ("012141", "GEOSEG", "2", "CAN", "ISO", date(2025, 7, 30)),                  # one segment, two areas
         ("012141", "GEOSEG", "2", "USA", "ISO", date(2025, 8, 15))]                  # the newer source filing
 
 
-def test_an_area_column_wrds_lacks_is_read_as_empty_1351(fake):
+def test_seg_geos_area_code_is_wrds_gareag_and_a_missing_one_fails_rather_than_collapse_areas_1351(fake):
+    """5 Dec 2026: WRDS names the area code ``gareag``; asking ``gareac`` read it as empty and the key folded a
+    segment's areas into one row. The code is required now; ``gareat`` and ``srcdate`` stay optional."""
     fake.catalog = {**fx.WRDS_CATALOG,
-                    ("comp_segments_hist_daily", "seg_geo"): ["gvkey", "datadate", "stype", "sid"]}
+                    ("comp_segments_hist_daily", "seg_geo"): ["gvkey", "datadate", "stype", "sid", "gareag"]}
     check = fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-27")
     assert check["result"] == "changed", check["note"]
-    assert "comp_segments_hist_daily.seg_geo has no srcdate, gareac, gareat (read as empty)" in check["note"]
+    assert "comp_segments_hist_daily.seg_geo has no srcdate, gareat (read as empty)" in check["note"]
+    fake.catalog = {**fx.WRDS_CATALOG,
+                    ("comp_segments_hist_daily", "seg_geo"): ["gvkey", "datadate", "stype", "sid", "gareac"]}
+    check = fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-28")
+    assert check["result"] == "failed"
+    assert "comp_segments_hist_daily.seg_geo has no gareag" in check["note"]
 
 
 def test_a_snapshot_typed_before_seg_geo_still_serves_its_segments_1351(fake):

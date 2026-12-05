@@ -420,11 +420,13 @@ class WrdsSegments(WrdsFund):
                           ("ctype", "TEXT"), ("salecs", "DOUBLE"), ("stype", "TEXT"), ("sid", "TEXT")],
                          ["gvkey", "datadate", "cnms", "stype", "sid"], None, {"srcdate", "ctype", "stype", "sid"}),
         # #1351: the geographic areas of each GEOSEG segment; its sales are its ``wrds_segmerged`` row's (100 % of
-        # keys join, #1181 step E). ``gareac``/``gareat`` are the area code and type as ``seg_customer`` names them,
-        # not yet checked on ``seg_geo``, so they are optional.
+        # keys join, #1181 step E). WRDS names the area code ``gareag`` and its type ``gareat`` (ISO or REG) in every
+        # ``seg_geo`` schema of its catalog (read 5 Dec 2026); there is no ``srcdate``. The area code is part of the
+        # key and is required: one segment spans several areas, and without the code they collapse into one row
+        # (6,212 of 55,179 rows were lost that way on 5 Dec 2026, when the code asked ``gareac``).
         "seg_geo": ([("gvkey", "TEXT"), ("datadate", "DATE"), ("srcdate", "DATE"), ("stype", "TEXT"), ("sid", "TEXT"),
-                     ("gareac", "TEXT"), ("gareat", "TEXT")],
-                    ["gvkey", "datadate", "stype", "sid", "gareac"], "stype = 'GEOSEG'", {"srcdate", "gareac", "gareat"}),
+                     ("gareag", "TEXT"), ("gareat", "TEXT")],
+                    ["gvkey", "datadate", "stype", "sid", "gareag"], "stype = 'GEOSEG'", {"srcdate", "gareat"}),
     }
     STAGING = {"wrds_segmerged": "stg_wrds_segments", "seg_customer": "stg_wrds_customers",
                "seg_geo": "stg_wrds_seg_geo"}
