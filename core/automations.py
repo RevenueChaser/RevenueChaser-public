@@ -154,7 +154,7 @@ OPTIONS_BUILD_UNIT = "life-rc-build-options"
 # The same for every other store DuckDB (avo, 4 Dec 2026: "her duckdb nin kendi build timerli olmali"): kind -> its
 # nightly time (Amsterdam), one after another so no two builds meet on the build lock. sec_reads needs none: RC-SEC-Read
 # builds it nightly. The units are installed switched off; avo switches each on (builder timer: his call).
-STORE_BUILD_TIMES = {"spine": "05:05", "prices": "11:50", "fundamentals": "06:35", "ownership": "07:25",
+STORE_BUILD_TIMES = {"spine": "05:05", "prices": "12:25", "fundamentals": "06:35", "ownership": "07:25",
                      "sec_forms": "08:05", "delisted": "08:35"}
 STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in STORE_BUILD_TIMES}
 # The night chain (avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin"). Each store keeps its own timer
@@ -166,7 +166,7 @@ STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in
 # ``serving.open_read(common.SPINE)``). Market stays outside: it runs twice a day (00:25 and 09:25) and a chain step has
 # one daily time, so it only waits for the lock. Prices stays outside too (avo, 5 Dec 2026, option A of the prices
 # thread's card): wrds/prices is not due before 05:00 New York (``due.EARLIEST_NY_HOUR``, 11:00 Amsterdam), so a night
-# build could never hold the last session; it builds alone at 11:50 with the lock wait, and the board Fetches that need
+# build could never hold the last session; it builds alone at 12:25 (after the 11:45 storage fetch's ~18 min WRDS pull) with the lock wait, and the board Fetches that need
 # the new bar chain on RC-Build-Prices. Fundamentals does not need prices (its universe comes from spine).
 NIGHT_BUILD_CHAIN = ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
 # How long a night build waits for the store's writer turn (another builder, a job lock, the SEC reads) before it
@@ -177,6 +177,17 @@ MARKET_LOCK_WAIT_S = 1800   # market, the short twice-a-day build, waits half an
 NIGHT_CHAIN_WAIT_MIN = 120
 # A step's limit: the chain wait, the lock wait and the build's own two hours (166 builder runs peaked at 107 min).
 NIGHT_BUILD_LIMIT_MIN = NIGHT_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 120
+# The board Fetches wait for the day's prices build (avo, 5 Dec 2026, card "A: Prices 11:50, Fetch ardindan"): each
+# needs the prices store to hold SPY's bar of the latest complete session, which WRDS has only from 05:00 New York
+# (rcdata/build/due.py EARLIEST_NY_HOUR), so the build runs at 12:25 and a Fetch's timer is only its earliest start.
+# A Fetch runs only on the build's exit 0 (a normal chain step: a failed build would leave it nothing new to freeze).
+# The wait covers the build's own limit (the lock wait and the build); the Fetch then has an hour of its own.
+FETCH_AFTER_PRICES = "RC-Build-Prices"
+FETCH_CHAIN_WAIT_MIN = BUILD_LOCK_WAIT_S // 60 + 120
+FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
+# Earnings Radar waits for the Sector Rotation Fetch, which itself may wait that long, plus that Fetch's own run.
+EARNINGS_CHAIN_WAIT_MIN = FETCH_CHAIN_WAIT_MIN + 20
+EARNINGS_LIMIT_MIN = EARNINGS_CHAIN_WAIT_MIN + 60
 
 
 def _build_args(kind: str, wait_s: int = BUILD_LOCK_WAIT_S) -> tuple[str, ...]:
@@ -406,18 +417,21 @@ REGISTRY: tuple[AutomationEntry, ...] = (
     *(AutomationEntry(
         name=f"RC-Fetch-{label.replace(' ', '')}", label=f"{label} Fetch (nightly)",
         args=("-m", "revenuechaser.scripts.board_fetch", board), time=at, unit_name=f"life-rc-fetch-{board}",
-        description=(f"The {label} board's Fetch after the nightly prices build (avo 17 Nov 2026, choice a), so the "
-                     "forecast ledger freezes every session (#25). It asks nothing until the prices store holds SPY's "
-                     "complete bar of the latest complete New York session (exit 3). The Fetch runs in the dashboard "
+        description=(f"The {label} board's Fetch after the day's prices build (avo 17 Nov 2026, choice a; chained on "
+                     "RC-Build-Prices since 5 Dec 2026), so the forecast ledger freezes every session (#25). Not "
+                     f"before {at}, it waits for today's RC-Build-Prices run and runs only on its exit 0. It asks "
+                     "nothing until the prices store holds SPY's complete bar of the latest complete New York "
+                     "session (exit 3). The Fetch runs in the dashboard "
                      f"(POST /run/{route}, the one writer): the task only queues it and waits; with the dashboard "
                      "down it exits 1. The server's timer is installed switched off and is switched on per board once "
                      "that board's review and rule decisions are done."),
-        settings=TaskSettings(time_limit_minutes=120))
+        after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
+        settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN))
       for board, label, route, at in (
-          ("ag", "Asymmetric Growth", "module_asymmetric_growth", "05:00"),
-          ("swing", "Swing", "swing", "05:10"),
-          ("fundamentals", "Fundamentals", "module_fundamentals", "05:20"),
-          ("comovement", "Co-movement", "module_comovement", "05:30"))),
+          ("ag", "Asymmetric Growth", "module_asymmetric_growth", "12:30"),
+          ("swing", "Swing", "swing", "12:31"),
+          ("fundamentals", "Fundamentals", "module_fundamentals", "12:32"),
+          ("comovement", "Co-movement", "module_comovement", "12:33"))),
     # avo 18 Nov 2026 ("Zamanlayiciyi kur"): Sector Rotation and Earnings Radar had no schedule, only their buttons,
     # so the quadrant snapshot sat at 6 Nov. Same task as the four above, switched ON at install.
     AutomationEntry(
@@ -453,25 +467,30 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         settings=TaskSettings(time_limit_minutes=30)),
     AutomationEntry(
         name="RC-Fetch-SectorRotation", label="Sector Rotation Fetch (nightly)",
-        args=("-m", "revenuechaser.scripts.board_fetch", "rotation"), time="05:40", unit_name="life-rc-fetch-rotation",
-        description="The Sector Rotation board's Fetch after the nightly prices build (avo 18 Nov 2026), so the "
+        args=("-m", "revenuechaser.scripts.board_fetch", "rotation"), time="12:34", unit_name="life-rc-fetch-rotation",
+        description="The Sector Rotation board's Fetch after the day's prices build (avo 18 Nov 2026; chained on "
+                    "RC-Build-Prices since 5 Dec 2026: not before 12:34, it runs only on that run's exit 0), so the "
                     "quadrant snapshot Earnings Radar reads is the latest complete session's. It asks nothing until "
                     "the prices store holds SPY's complete bar of that session (exit 3). The Fetch runs in the "
                     "dashboard (POST /run/rotation, the one writer; it also queues the Money flow refresh): the task "
                     "only queues it and waits; with the dashboard down it exits 1. Stored closes only, no Unusual "
                     "Whales call.",
-        settings=TaskSettings(time_limit_minutes=120)),
+        after=FETCH_AFTER_PRICES, chain_wait_minutes=FETCH_CHAIN_WAIT_MIN,
+        settings=TaskSettings(time_limit_minutes=FETCH_LIMIT_MIN)),
     AutomationEntry(
         name="RC-Fetch-EarningsRadar", label="Earnings Radar Fetch (nightly)",
-        args=("-m", "revenuechaser.scripts.board_fetch", "earnings"), time="05:50", days=_WEEKDAYS,
+        args=("-m", "revenuechaser.scripts.board_fetch", "earnings"), time="12:35", days=_WEEKDAYS,
         unit_name="life-rc-fetch-earnings",
         description="The Earnings Radar board's Fetch of the coming New York session's earnings (avo 18 Nov 2026), "
-                    "Monday to Friday, after the Sector Rotation Fetch (05:40) stored the quadrants it reads. It asks "
-                    "nothing until the prices store holds SPY's complete bar of the last session (exit 3). The Fetch "
-                    "runs in the dashboard (POST /run/earnings with no dates: the server's today, which at 05:50 "
-                    "Amsterdam is the coming session): the task only queues it and waits; with the dashboard down it "
-                    "exits 1. The same Unusual Whales calls as one press of the board's Fetch button.",
-        settings=TaskSettings(time_limit_minutes=120)),
+                    "Monday to Friday, after the Sector Rotation Fetch stored the quadrants it reads (chained on "
+                    "RC-Fetch-SectorRotation since 5 Dec 2026: not before 12:35, it runs only on that run's exit 0). "
+                    "It asks nothing until the prices store holds SPY's complete bar of the last session (exit 3). "
+                    "The Fetch runs in the dashboard (POST /run/earnings with no dates: the server's today, which "
+                    "before the 15:30 Amsterdam open is the coming session): the task only queues it and waits; with "
+                    "the dashboard down it exits 1. The same Unusual Whales calls as one press of the board's Fetch "
+                    "button.",
+        after="RC-Fetch-SectorRotation", chain_wait_minutes=EARNINGS_CHAIN_WAIT_MIN,
+        settings=TaskSettings(time_limit_minutes=EARNINGS_LIMIT_MIN)),
 )
 _BY_NAME = {e.name: e for e in REGISTRY}
 
