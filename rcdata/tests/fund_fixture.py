@@ -404,15 +404,17 @@ SEG_CUSTOMER_ROWS = [
     {"gvkey": "012141", "datadate": "2025-06-30", "cnms": "Customer A", "ctype": "COMPANY", "salecs": "0.03372",
      "stype": "BUSSEG", "sid": "1"},
 ]
-# Compustat's areas of a geographic segment (#1351): MSFT's GEOSEG 2 is the US, from two source filings (the newer
-# one wins); a business segment's row is not asked.
+# Compustat's areas of a geographic segment (#1351): MSFT's GEOSEG 2 spans the US and Canada, the US row from two
+# source filings (the newer one wins); a business segment's row is not asked.
 SEG_GEO_ROWS = [
     {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "2",
-     "gareac": "USA", "gareat": "ISO"},
+     "gareag": "USA", "gareat": "ISO"},
     {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-08-15", "stype": "GEOSEG", "sid": "2",
-     "gareac": "USA", "gareat": "ISO"},
+     "gareag": "USA", "gareat": "ISO"},
+    {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "2",
+     "gareag": "CAN", "gareat": "ISO"},
     {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "BUSSEG", "sid": "1",
-     "gareac": "USA", "gareat": "ISO"},
+     "gareag": "USA", "gareat": "ISO"},
 ]
 
 
@@ -430,7 +432,7 @@ WRDS_CATALOG = {
     ("comp_segments_hist_daily", "seg_customer"): ["gvkey", "datadate", "cid", "cnms", "ctype", "salecs", "stype",
                                                    "sid"],
     # #1351: the area columns as ``seg_customer`` names them; not checked against WRDS's ``seg_geo``.
-    ("comp_segments_hist_daily", "seg_geo"): ["gvkey", "datadate", "srcdate", "stype", "sid", "gareac", "gareat"],
+    ("comp_segments_hist_daily", "seg_geo"): ["gvkey", "datadate", "srcdate", "stype", "sid", "gareag", "gareat"],
     ("comp", "exrt_dly"): ["fromcurd", "tocurd", "datadate", "exratd"],
     ("audit_audit_comp", "feed39_financial_restatements"): [
         "restatement_notification_key", "company_fkey", "file_date", "form_fkey", "res_begin_date", "res_end_date",
