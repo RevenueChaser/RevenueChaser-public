@@ -16,7 +16,7 @@ The FDA lane (#807) is the same pass over ``market.fda_event``: one ``news_event
 midnight Amsterdam; the day's real precision travels in ``target_precision``, so nothing reads a quarter as a time.
 An FDA row is never a day's highlight: the highlight is the economic calendar's (plan §5).
 
-No network: the builder's hourly ``uw/economic_calendar`` and ``uw/fda_calendar`` serve the rows (avo, 11 Nov
+No network: the builder's hourly ``public/economic_calendar`` and ``public/fda_calendar`` serve the rows (avo, 11 Nov
 2026: "Raw tamamen kalkmalı"; the raw ``economic_calendar`` table and its D37 sweep are retired).
 """
 from __future__ import annotations

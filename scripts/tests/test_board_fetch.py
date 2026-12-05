@@ -67,10 +67,12 @@ def test_a_failed_job_exits_1(seams, capsys):
 
 
 def test_one_registry_row_and_unit_per_board_each_running_its_own_route():
-    """One row per board, each naming the dashboard route it posts, and none of them chained."""
+    """One row per board, each naming the dashboard route it posts. Since 5 Dec 2026 the six nightly board Fetches
+    are chained on the prices build (``test_board_fetches_chain_on_the_prices_build_not_a_clock``); the rest are not."""
     for board, route in cli.ROUTES.items():
         (e,) = [e for e in automations.REGISTRY if e.args == ("-m", "revenuechaser.scripts.board_fetch", board)]
-        assert f"/run/{route}" in e.description and not e.after
+        assert f"/run/{route}" in e.description
+        assert bool(e.after) == (board in ("ag", "swing", "fundamentals", "comovement", "rotation", "earnings")), board
         # Relatedness profiling kept the unit its installed timer already had (#1255); the rest are life-rc-fetch-*.
         assert automations.system_unit(e) == ("life-rc-relatedness" if board == "relatedness"
                                              else f"life-rc-fetch-{board}")
@@ -144,3 +146,22 @@ def test_a_store_busy_all_window_postpones_the_run_instead_of_failing_it(seams, 
 def test_its_window_fits_inside_the_unit_s_four_hour_limit(seams):
     """life-rc-relatedness.service has TimeoutStartSec=4h: a longer wait would be killed mid-poll."""
     assert cli._WAIT_S < cli._BOARD_WAIT_S["relatedness"] < 4 * 3600
+
+
+# ── 5 Dec 2026: the board Fetches wait for the day's prices build ────────────
+
+def test_board_fetches_chain_on_the_prices_build_not_a_clock():
+    """avo, 5 Dec 2026 (card "A: Prices 11:50, Fetch ardindan"): WRDS has a session only from 05:00 New York, so the
+    prices build runs at 11:50 and each board Fetch waits for its run and goes only on exit 0 (Earnings Radar after
+    the Sector Rotation Fetch). The wait covers the build's whole limit, so a slow build still goes first."""
+    by = {e.name: e for e in automations.REGISTRY}
+    prices = by["RC-Build-Prices"]
+    fetches = [e for e in automations.REGISTRY if e.unit.startswith("life-rc-fetch-") and e.name.startswith("RC-Fetch-")]
+    assert len(fetches) == 6
+    for e in fetches:
+        want = "RC-Fetch-SectorRotation" if e.name == "RC-Fetch-EarningsRadar" else "RC-Build-Prices"
+        assert e.after == want, e.name
+        assert not e.chain_order_only, e.name           # a Fetch needs the new bar: a failed build blocks it
+        assert e.time > prices.time, e.name             # its timer is only the earliest start, after the build's
+        assert e.chain_wait_minutes >= prices.settings.time_limit_minutes, e.name
+    assert prices.time >= "11:00"                       # not before WRDS's 05:00 New York (due.EARLIEST_NY_HOUR)

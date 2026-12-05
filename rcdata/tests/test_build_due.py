@@ -307,6 +307,30 @@ def test_a_kind_s_build_queues_and_drains_only_that_kind(clock, ran):
         cli.main(["run", "--once", "--fetch-only", "--kind", "market"])
 
 
+def test_a_kind_s_own_build_runs_as_its_own_timer_not_as_the_hourly_pass(clock, monkeypatch):
+    """#1413 P-A: ``--build-only --kind`` is a kind's own daily timer, so its batches run with ``own_timer`` (a
+    whole build is not held for a person); the whole-store ``--build-only`` pass stays the hourly pass."""
+    from revenuechaser.rcdata.build import base
+    seen: list[bool] = []
+
+    def fake(reqs, **kw):
+        seen.append(kw.get("own_timer") is True)
+        rows = []
+        for r in reqs:
+            ops.record_check(r["dataset"], "unchanged", source_as_of="2026-10-27", next_check_due="2026-10-28")
+            ops.finish_request(r["id"], "done")
+            rows.append(ops.latest_check(r["dataset"]))
+        return rows
+    monkeypatch.setattr(base, "run_batch", fake)
+    ops.enqueue(UW, None, by=due.REQUESTED_BY)
+    assert cli.main(["run", "--once", "--build-only", "--kind", "market"]) == 0
+    assert seen and all(seen), seen
+    seen.clear()
+    ops.enqueue(UW, None, by=due.REQUESTED_BY)
+    assert cli.main(["run", "--once", "--build-only"]) == 0
+    assert seen and not any(seen), seen
+
+
 # ── A start time (avo, 24 Nov 2026: "daily ise ne zaman başlayacağını, weekly ise gün ve saat olarak") ─────────────
 
 def _ran(monkeypatch, starts: dict) -> None:

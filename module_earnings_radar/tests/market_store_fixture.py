@@ -36,52 +36,121 @@ def serve(observations: dict[str, float], *, series: str = "DGS10", as_of: date 
         ops.record_check(ms.NAME, check, run_id=RUN_ID, source_as_of=as_of.isoformat())
 
 
+#: The dataset names the two calendar fixtures write their check row under: UW's removed calendars (5 Dec 2026), as
+#: before, so a reader's freshness -- the keyless datasets' -- is not set by these fixtures.
+UW_ECON_NAME = "uw/economic_calendar"
+UW_FDA_NAME = "uw/fda_calendar"
+
+
+def _uw_partition(folder: str, day: date, schema: list, rows: list[dict], order: str) -> None:
+    """One snapshot day of UW's frozen Parquet folder (``parquet/uw/<folder>/date=<day>/part-0.parquet``), the folder
+    the keyless calendar datasets still read since UW's calendar code was removed (5 Dec 2026)."""
+    path = base.parquet_root() / "uw" / folder / f"date={day.isoformat()}" / "part-0.parquet"
+    con = base.scratch_con()
+    try:
+        base.rows_table(con, "snap", schema, rows)
+        base.write_parquet(con, f"SELECT * FROM snap ORDER BY {order}", path)
+    finally:
+        con.close()
+
+
+def _text(value) -> str | None:
+    s = None if value is None else str(value).strip()
+    return s or None
+
+
 def serve_economic(sweeps: dict, *, fetched_at: float = 1.0, check: str | None = "changed") -> None:
-    """Build ``market.economic_event`` from ``sweeps`` (snapshot day -> UW calendar items) the way the builder does: one
-    raw fetch per day written at ``fetched_at``, typed by ``uw/economic_calendar``'s own ``to_parquet_all``, then the
-    kind built and swapped in. A later call adds its days and replaces a day it names again (that day's newer fetch).
-    An item may give ``event_ts`` (epoch seconds) in place of UW's ``time`` text."""
+    """Build ``market.economic_event`` from ``sweeps`` (snapshot day -> UW calendar items): each day written as a
+    partition of UW's frozen Parquet folder, typed the way UW's removed dataset typed it, then the kind built by
+    ``public/economic_calendar`` and swapped in. A later call adds its days and replaces a day it names again. An item
+    may give ``event_ts`` (epoch seconds) in place of UW's ``time`` text."""
     from datetime import datetime, timezone
 
-    from revenuechaser.rcdata.build import uw_economic_calendar as econ
+    from revenuechaser.rcdata.build import econ_calendar_sources as econ
 
     ctx = base.RunContext(run_id=RUN_ID, dataset=econ.NAME, trigger="test", allow_shrink=True)
-    raws = []
+    days = []
     for day, items in sorted(sweeps.items()):
         day = day if isinstance(day, date) else date.fromisoformat(str(day))
-        body = [{**{k: v for k, v in i.items() if k != "event_ts"},
-                 "time": i.get("time") or datetime.fromtimestamp(float(i["event_ts"]), timezone.utc).isoformat()}
-                for i in items]
-        raw = econ.day_dir(day) / f"{int(fetched_at * 1000):015d}.json.gz"
-        raws.append(base.write_raw_json(raw, {"request": {"endpoint": econ.ENDPOINT}, "snapshot_date": day.isoformat(),
-                                              "fetched_at": fetched_at, "run_id": RUN_ID, "body": {"data": body}}))
-    econ.DATASET.to_parquet_all(ctx, raws)
+        rows, seen = [], set()
+        for i in items:
+            when = i.get("time") or datetime.fromtimestamp(float(i["event_ts"]), timezone.utc).isoformat()
+            ts, event, kind = econ.event_ts(when), _text(i.get("event")), _text(i.get("type"))
+            if ts is None or event is None or kind is None or (ts, event, kind) in seen:
+                continue
+            seen.add((ts, event, kind))
+            rows.append({"snapshot_date": day, "event_ts": ts, "event": event, "type": kind, "event_time": _text(when),
+                         "forecast": _text(i.get("forecast")), "prev": _text(i.get("prev")),
+                         "reported_period": _text(i.get("reported_period")), "source": "uw", "source_as_of": day,
+                         "fetched_at": fetched_at, "run_id": RUN_ID})
+        _uw_partition("economic_calendar", day, econ.SCHEMA, rows, "event_ts, event, type")
+        days.append(day)
     base.parquet_root().mkdir(parents=True, exist_ok=True)
     base.build_kind(ctx, econ.DATASET)
     if check:
-        ops.record_check(econ.NAME, check, run_id=RUN_ID, source_as_of=max(raws).parent.name)
+        ops.record_check(UW_ECON_NAME, check, run_id=RUN_ID, source_as_of=max(days).isoformat())
+
+
+def _uw_target(value) -> tuple[date | None, str | None]:
+    """UW's target-date text (``2027-01-15``, ``2027-Q2``, ``2027-H1``, ``2027-MID``, ``2027-LATE``) as
+    ``(day, precision)``, the first day of the span it names."""
+    import re
+
+    raw = _text(value)
+    if raw is None:
+        return None, None
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", raw)
+    if m:
+        try:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3))), "day"
+        except ValueError:
+            return None, None
+    m = re.match(r"^(\d{4})-(Q[1-4]|H[12]|MID|LATE)$", raw, re.I)
+    if not m:
+        return None, None
+    year, part = int(m.group(1)), m.group(2).upper()
+    if part.startswith("Q"):
+        return date(year, 3 * (int(part[1]) - 1) + 1, 1), "quarter"
+    if part.startswith("H"):
+        return date(year, 1 if part == "H1" else 7, 1), "half"
+    return date(year, 7 if part == "MID" else 10, 1), part.lower()
 
 
 def serve_fda(sweeps: dict, *, fetched_at: float = 1.0, check: str | None = "changed") -> None:
-    """Build ``market.fda_event`` from ``sweeps`` (snapshot day -> UW FDA calendar items) the way the builder does:
-    one raw fetch per day written at ``fetched_at``, typed by ``uw/fda_calendar``'s own ``to_parquet_all``, then the
-    kind built and swapped in. An item carries UW's own fields (``ticker``, ``drug``, ``start_date``, ``catalyst``,
-    ...); a later call adds its days and replaces a day it names again (#807)."""
-    from revenuechaser.rcdata.build import uw_fda_calendar as fda
+    """Build ``market.fda_event`` from ``sweeps`` (snapshot day -> UW FDA calendar items): each day written as a
+    partition of UW's frozen Parquet folder, typed the way UW's removed dataset typed it, then the kind built by
+    ``public/fda_calendar`` and swapped in. An item carries UW's own fields (``ticker``, ``drug``, ``start_date``,
+    ``catalyst``, ...); a later call adds its days and replaces a day it names again (#807)."""
+    from revenuechaser.rcdata.build import fda_calendar_sources as fda
 
     ctx = base.RunContext(run_id=RUN_ID, dataset=fda.NAME, trigger="test", allow_shrink=True)
-    raws = []
+    days = []
     for day, items in sorted(sweeps.items()):
         day = day if isinstance(day, date) else date.fromisoformat(str(day))
-        raw = fda.day_dir(day) / f"{int(fetched_at * 1000):015d}.json.gz"
-        raws.append(base.write_raw_json(raw, {"request": {"endpoint": fda.ENDPOINT}, "snapshot_date": day.isoformat(),
-                                              "fetched_at": fetched_at, "run_id": RUN_ID,
-                                              "body": {"data": list(items)}}))
-    fda.DATASET.to_parquet_all(ctx, raws)
+        rows, seen = [], set()
+        for i in items:
+            ticker, drug = _text(i.get("ticker")), _text(i.get("drug"))
+            target, precision = _uw_target(i.get("start_date"))
+            if target is None or ticker is None or drug is None or (target, ticker, drug) in seen:
+                continue
+            seen.add((target, ticker, drug))
+            end, _ = _uw_target(i.get("end_date"))
+            cap = _text(i.get("marketcap"))
+            rows.append({"snapshot_date": day, "target_date": target, "ticker": ticker, "drug": drug,
+                         "target_text": _text(i.get("start_date")), "target_precision": precision,
+                         "end_date": end, "end_text": _text(i.get("end_date")), "catalyst": _text(i.get("catalyst")),
+                         "application_status": _text(i.get("status")), "indication": _text(i.get("indication")),
+                         "description": _text(i.get("description")), "notes": _text(i.get("notes")),
+                         "outcome": _text(i.get("outcome")), "outcome_brief": _text(i.get("outcome_brief")),
+                         "source_link": _text(i.get("source_link")), "has_options": i.get("has_options"),
+                         "marketcap": None if cap is None else float(cap.replace(",", "")),
+                         "source": "uw", "source_as_of": day, "fetched_at": fetched_at, "run_id": RUN_ID})
+        _uw_partition("fda_calendar", day, fda.SCHEMA, rows, "target_date, ticker, drug")
+        days.append(day)
     base.parquet_root().mkdir(parents=True, exist_ok=True)
     base.build_kind(ctx, fda.DATASET)
     if check:
-        ops.record_check(fda.NAME, check, run_id=RUN_ID, source_as_of=max(raws).parent.name)
+        ops.record_check(UW_FDA_NAME, check, run_id=RUN_ID, source_as_of=max(days).isoformat())
 
 
 def serve_estimates(rows: list[dict], *, as_of: date | None = None, check: str | None = "changed") -> None:

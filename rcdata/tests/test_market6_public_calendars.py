@@ -1,4 +1,4 @@
-"""Market 6 (#1433 lane F, #1417 G-4): the economic and FDA calendars from keyless sources, beside UW's.
+"""Market 6 (#1433 lane F, #1417 G-4): the economic and FDA calendars from keyless sources, beside UW's stored days.
 
 Every source is mocked at the HTTP boundary. The rows are cut from the real answers of 23 Nov 2026 (TradingView's
 calendar, the Fed's ``calendar.json``, an EDGAR full-text search hit and its 8-K exhibit, a Federal Register
@@ -12,17 +12,12 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from revenuechaser.core import calendar
-from revenuechaser.core.providers import unusual_whales
 from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build import DATASETS, base, econ_calendar_sources as econ, fda_calendar_sources as fda
-from revenuechaser.rcdata.build import uw_economic_calendar, uw_fda_calendar
 
 pytestmark = pytest.mark.usefixtures("kinds_full")
 
 NOW = datetime(2026, 11, 23, 21, 0, tzinfo=timezone.utc)
-UW_HEADERS = {"x-uw-daily-req-count": "1", "x-uw-req-per-minute-remaining": "1000000",
-              "x-uw-req-per-minute-reset": "60000", "x-uw-token-req-limit": "100000000",
-              "content-type": "application/json"}
 TV = {"status": "ok", "result": [
     {"id": "1", "title": "Initial Jobless Claims", "country": "US", "date": "2026-11-25T13:30:00.000Z",
      "forecast": 222, "previous": 220, "actual": None, "period": "Nov/22", "importance": 0},
@@ -66,8 +61,6 @@ FEDREG = {"count": 2, "results": [
 
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
-    monkeypatch.setenv("UNUSUAL_WHALES_API_KEY", "test-key")
-    monkeypatch.setattr(unusual_whales, "BASE", "https://uw.test/api")
     monkeypatch.setattr(calendar, "_now", lambda: NOW)
 
 
@@ -109,8 +102,8 @@ def test_both_sources_land_in_economic_event_with_their_source_and_read_back(htt
 
 
 def test_a_day_with_the_keyless_sources_leaves_uws_rows_of_that_day_out_and_a_uw_only_day_reads_as_before(http_mock):
-    http_mock.add("/market/economic-calendar", {"data": [UW_CPI]}, headers=UW_HEADERS)
-    assert _run(uw_economic_calendar.NAME)["result"] == "changed"
+    from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve_economic
+    serve_economic({date(2026, 11, 23): [UW_CPI]})          # UW's frozen folder (its fetch is gone since 5 Dec)
     assert [(r["event"], r["source"]) for r in read.economic_calendar()] == [("CPI", "uw")]
     _econ_routes(http_mock)
     assert _run(econ.NAME)["result"] == "changed"
@@ -155,7 +148,7 @@ def test_pdufa_dates_from_an_8k_and_a_meeting_from_the_federal_register_land_in_
     assert set(got) == {("PRAX", "relutrigine"), ("PRAX", "ulixacaltamide"),
                         ("", "Oncologic Drugs Advisory Committee")}, "tobacco and the forward-looking text are out"
     r = got[("PRAX", "relutrigine")]
-    assert r["target_date"] == date(2026, 12, 27) and r["target_precision"] == uw_fda_calendar.DAY
+    assert r["target_date"] == date(2026, 12, 27) and r["target_precision"] == fda.DAY
     assert r["catalyst"] == "PDUFA Date" and r["application_status"] == "NDA" and r["source"] == "sec"
     assert r["source_link"].endswith("/1689548/000168954826000086/praxisq32026pr.htm")
     assert got[("PRAX", "ulixacaltamide")]["target_date"] == date(2027, 1, 29), "a month cut short is read"
@@ -166,8 +159,8 @@ def test_pdufa_dates_from_an_8k_and_a_meeting_from_the_federal_register_land_in_
 
 def test_a_day_with_the_keyless_fda_sources_leaves_uws_rows_of_that_day_out(http_mock):
     """The FDA twin of the economic rule: UW's row of a day reads only until the SEC or the Federal Register has one."""
-    http_mock.add("/market/fda-calendar", {"data": [UW_PDUFA]}, headers=UW_HEADERS)
-    assert _run(uw_fda_calendar.NAME)["result"] == "changed"
+    from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve_fda
+    serve_fda({date(2026, 11, 23): [UW_PDUFA]})             # UW's frozen folder (its fetch is gone since 5 Dec)
     assert [(r["ticker"], r["source"]) for r in read.fda_calendar()] == [("IOVA", "uw")]
     _fda_routes(http_mock)
     assert _run(fda.NAME)["result"] == "changed"
@@ -263,11 +256,11 @@ def test_the_product_a_sentence_names(sentence, name):
 
 def test_market_6_keys_both_calendars_with_their_source_and_registers_the_two_new_datasets():
     assert serving.SERVING_SCHEMA_VERSION["market"] == 6
-    assert "source" in uw_economic_calendar.KEY and "source" in uw_fda_calendar.KEY
-    for ds in (econ.DATASET, fda.DATASET):
-        assert DATASETS[ds.name] is ds and ds.kind == "market" and ds.cadence == "hourly" and ds.tables == ()
+    assert "source" in econ.KEY and "source" in fda.KEY
+    for ds, table in ((econ.DATASET, econ.TABLE), (fda.DATASET, fda.TABLE)):
+        assert DATASETS[ds.name] is ds and ds.kind == "market" and ds.cadence == "hourly"
+        assert ds.tables == (table,), "the keyless dataset builds its table since UW's was removed (5 Dec 2026)"
         assert ds.starts_by_hand, "a new dataset starts by hand (decision F4)"
-    assert econ.DATASET.feeds == (uw_economic_calendar.TABLE,) and fda.DATASET.feeds == (uw_fda_calendar.TABLE,)
 
 
 def test_spx_gammas_week_calendar_reads_the_store_and_not_uw(http_mock):

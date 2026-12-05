@@ -7,12 +7,13 @@ name: tests
 #   - a pull request whose base is `main` (the daily batch PR, or a gated PR: see CLAUDE.md, PR granularity);
 #   - a push to `main` (the backstop for semantic conflicts).
 # A push to a work branch or to a `batch/*` branch runs nothing until that PR to `main` exists.
-# Docs-only changes skip CI too. The filter lists every path that may run tests, then drops
-# Markdown, .hermes/ and .claude/, then adds back the Markdown files a unit test reads
-# (the list is _MARKDOWN_READ_BY_TESTS in core/tests/test_doc_constants.py, which fails when this file leaves one
-# out) and the workflow files. Order matters: a later pattern
-# overrides an earlier one. Any other file, code or data, runs CI. A skipped run leaves no check
-# on the PR: that is expected for a docs-only PR, not a missing CI.
+# A pull request always runs, so every PR head gets a `merge-gate` check, a docs-only one too (the pinned-merge rule
+# on homesrv needs that check). A PR that changes only docs (Markdown no test reads, .hermes/, .claude/; the rule is
+# docs_only in scripts/select_tests.py, its list MARKDOWN_READ_BY_TESTS) is mode DOCS: no test job runs and
+# merge-gate is green, whatever the labels. A push to `main` keeps a path filter: it lists every path that may run
+# tests, then drops Markdown, .hermes/ and .claude/, then adds back the Markdown files a unit test reads (the same
+# list; core/tests/test_doc_constants.py fails when this file leaves one out) and the workflow files. Order matters:
+# a later pattern overrides an earlier one.
 #
 # Three tiers: `unit` and `e2e` are pytest, `web` is the v2 web app (Node: licences, typecheck, Vitest, build,
 # Playwright). The web job runs for a change under `v2/web/` and for every FULL run; `scripts/select_tests.py`
@@ -38,19 +39,7 @@ on:
     branches: [main]
     # `labeled` is here for `full-ci`; any other label starts a run that tests nothing and keeps the head's merge-gate.
     types: [opened, synchronize, reopened, labeled]
-    paths:
-      - "**"
-      - "!**.md"
-      - "!.hermes/**"
-      - "!.claude/**"
-      - "docs/data_architecture.md"
-      - "docs/data_health.md"
-      - "docs/data_retrieval.md"
-      - "docs/module_earnings_radar/00_overview.md"
-      - "docs/module_earnings_radar/redesign.md"
-      - "docs/v2/door.md"
-      - "module_spx_gamma/tests/golden/position_map.base.md"
-      - ".github/**"
+    # No path filter: a docs-only PR runs too, as mode DOCS (header above).
   push:
     branches: [main]
     paths:
@@ -128,17 +117,19 @@ jobs:
             || (contains(github.event.pull_request.labels.*.name, 'full-ci') && 'the PR is labelled full-ci' || '') }}
           BASE: origin/${{ github.base_ref || 'main' }}
           TESTED: ${{ steps.green.outputs.tested }}
+          # A pull request may be DOCS (docs only: nothing to test, merge-gate green).
+          PR_FLAG: ${{ github.event_name == 'pull_request' && '--pr' || '' }}
         run: |
           echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
           if [ -n "$TESTED" ]; then
             echo "mode=SKIP" >> "$GITHUB_OUTPUT"
             printf '## Test selection: SKIP\n\n%s\n' "$TESTED" >> "$GITHUB_STEP_SUMMARY"; exit 0
           fi
-          python scripts/select_tests.py "$BASE" ${FULL_REASON:+--full "$FULL_REASON"}
+          python scripts/select_tests.py "$BASE" ${PR_FLAG} ${FULL_REASON:+--full "$FULL_REASON"}
 
   unit:
     needs: plan
-    if: needs.plan.outputs.mode != 'SKIP'
+    if: needs.plan.outputs.mode == 'FULL' || needs.plan.outputs.mode == 'SELECTIVE'
     name: unit (${{ needs.plan.outputs.mode }}) ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
     # The unit tier is ~11.3k tests. As one job under `-n auto` it took 24 min (run 42709712743) and was the whole
@@ -201,7 +192,7 @@ jobs:
 
   e2e:
     needs: plan
-    if: needs.plan.outputs.mode != 'SKIP'
+    if: needs.plan.outputs.mode == 'FULL' || needs.plan.outputs.mode == 'SELECTIVE'
     name: e2e (${{ needs.plan.outputs.mode }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -318,7 +309,11 @@ jobs:
     # not gate: merge-gate does not need it and no ruleset requires it (avo 8 Nov 2026: no required check).
     # A pure refactor or a regression test for behaviour that already works is expected to be red here; say so in
     # the PR.
-    if: github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
+    # A docs-only PR (mode DOCS) adds no test, so there is nothing to report.
+    needs: plan
+    if: >-
+      github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci')
+      && needs.plan.outputs.mode != 'DOCS'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -362,7 +357,8 @@ jobs:
     # (`unlabeled` is not a trigger above).
     needs: [plan, unit, e2e, web]
     if: >-
-      always() && github.event_name == 'pull_request' && needs.plan.outputs.mode == 'FULL'
+      always() && github.event_name == 'pull_request'
+      && (needs.plan.outputs.mode == 'FULL' || needs.plan.outputs.mode == 'DOCS')
       && contains(github.event.pull_request.labels.*.name, 'full-ci')
       && needs.unit.result != 'cancelled' && needs.e2e.result != 'cancelled'
       && needs.web.result != 'cancelled'
@@ -379,7 +375,8 @@ jobs:
         run: gh api -X DELETE "repos/$REPO/issues/$PR/labels/full-ci" || echo "::warning::could not remove full-ci"
 
   merge-gate:
-    # The one check that means "merge-ready": green only for a FULL run whose unit and e2e both passed.
+    # The one check that means "merge-ready": green only for a FULL run whose unit and e2e both passed, or for a
+    # docs-only PR (mode DOCS: no file a test can read changed, so nothing to test).
     # A SELECTIVE run fails here on purpose, so an all-green unlabelled PR does not read as gated.
     # always(): a skipped check counts as passed, so when plan failed the gate runs and fails.
     # A label other than full-ci starts a run that tests nothing: its gate repeats the latest completed merge-gate
@@ -409,6 +406,7 @@ jobs:
           fi
           if [ "$PLAN" != success ]; then echo "::error::plan $PLAN: this run tested nothing (plan failed)."; exit 1; fi
           if [ "$MODE" = SKIP ]; then echo "A PR's FULL run already tested this tree green; nothing new to test."; exit 0; fi
+          if [ "$MODE" = DOCS ]; then echo "Docs only: no file a test can read changed; nothing to test."; exit 0; fi
           if [ "$MODE" != FULL ]; then echo "::error::SELECTIVE run: not a merge gate. Label the PR full-ci for a FULL run on this head."; exit 1; fi
           # The web job is skipped only when the selector said so; a FULL run always runs it.
           [ "$UNIT" = success ] && [ "$E2E" = success ] || { echo "::error::FULL run: unit=$UNIT, e2e=$E2E"; exit 1; }

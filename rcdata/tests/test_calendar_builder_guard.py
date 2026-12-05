@@ -1,10 +1,9 @@
 """The keyless calendars must never lose the dataset that builds their table (Market thread, 3 Dec 2026).
 
-``public/economic_calendar`` and ``public/fda_calendar`` only stage Parquet: their ``build`` is empty and the served
-table is built by ``uw/economic_calendar`` / ``uw/fda_calendar``, which read the public folder too. The UW fetch is
-switched off and UW ends 6 Dec 2026; a PR that removed those two datasets would leave both calendars with no builder,
-and they would freeze without an error. Moving the build to the public datasets belongs to that PR, so until then
-this test turns it red.
+Until 5 Dec 2026 ``public/economic_calendar`` and ``public/fda_calendar`` only staged Parquet and the served table was
+built by ``uw/economic_calendar`` / ``uw/fda_calendar``. Those two datasets were removed that day and the build moved
+to the public datasets in the same PR; this test keeps one builder per table that reads the public Parquet, so a
+later change cannot leave a calendar with no builder, frozen without an error.
 """
 import pytest
 

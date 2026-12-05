@@ -37,7 +37,7 @@ def _shrunk_build(where: str):
     con.execute(f"CREATE TABLE price_bar_daily AS SELECT * FROM l.price_bar_daily WHERE NOT ({where})")
     con.execute("DETACH l")
     con.execute("CREATE TABLE _gvkey_alias (gid TEXT, security_id TEXT)")
-    con.execute("CREATE TABLE stg_spine (security_id TEXT, cik TEXT, ticker TEXT)")      # the re-key rule reads it
+    con.execute("CREATE TABLE stg_spine (security_id TEXT, cik TEXT, ticker TEXT, composite_figi TEXT)")  # re-key rules
     return con
 
 
@@ -315,7 +315,7 @@ def test_a_re_keyed_id_moves_to_its_spine_id_and_is_not_served_twice(live):
     build = _shrunk_build(f"security_id IN ('{OLD_AAPL}', 'cik:1:GONECO') "
                           f"OR (security_id = '{AAPL}' AND session_date = '{first}')")
     try:
-        build.execute("INSERT INTO stg_spine VALUES (?, '320193', 'AAPL')", [AAPL])
+        build.execute("INSERT INTO stg_spine (security_id, cik, ticker) VALUES (?, '320193', 'AAPL')", [AAPL])
         ctx = base.RunContext(run_id="t", dataset=prices_serving.NAME)
         prices_serving._refuse_shrink(ctx, build)
         assert build.execute("SELECT count(*) FROM price_bar_daily WHERE security_id = ?",
@@ -328,6 +328,41 @@ def test_a_re_keyed_id_moves_to_its_spine_id_and_is_not_served_twice(live):
                              ).fetchone()[0] > 0                            # the un-re-keyed id is carried
     finally:
         build.close()
+
+
+OLD_AAPL_FIGI = "figi:BBG000B9XRY4"     # AAPL's composite FIGI in the fixture spine
+FLG_FIGI = "figi:BBG000BWBX65"          # FLG's spine row has no gvkey: its FIGI id is its spine id
+
+
+def test_a_figi_id_the_spine_now_keys_to_a_gvkey_moves_and_is_not_served_twice(live, monkeypatch):
+    """#1601: FWONA and FWONK were served under ``figi:BBG01HLMB809`` / ``figi:BBG01HLMBCG3`` (Compustat bars frozen
+    on 19 Nov 2026) beside ``027187:01`` / ``027187:03``, because the re-key guard moved only ``cik:`` ids. The pair
+    is found by the composite FIGI the spine row holds, never by ticker, and the target is the spine's own id: a
+    name whose spine row has no ``gvkey`` (FLG) keeps its FIGI id. A build on the live copy holds every served id in
+    ``_universe``, so the FIGI id must be rebuilt for the move to happen there too."""
+    import duckdb
+    con = duckdb.connect(str(serving.live_path("prices")))
+    try:
+        aapl = sorted(r[0] for r in con.execute(
+            "SELECT session_date FROM price_bar_daily WHERE security_id = ?", [AAPL]).fetchall())
+        # The live file serves AAPL's oldest session under its FIGI id, as FWONA's figi: id held sessions on 5 Dec.
+        # A move, not a copy, so the row count stays and the swap's own shrink guard has nothing to say.
+        con.execute(f"UPDATE price_bar_daily SET security_id = '{OLD_AAPL_FIGI}' "
+                    "WHERE security_id = ? AND session_date = ?", [AAPL, aapl[0]])
+        con.execute("INSERT INTO build_identity (what, key, security_id, how) VALUES ('universe', NULL, ?, NULL)",
+                    [OLD_AAPL_FIGI])
+        flg = con.execute("SELECT count(*) FROM price_bar_daily WHERE security_id = ?", [FLG_FIGI]).fetchone()[0]
+    finally:
+        con.close()
+    row = _serve()
+    assert "built on the live file" in _note(row), _note(row)
+    assert not _q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [OLD_AAPL_FIGI]), "served twice"
+    assert sorted(r["session_date"] for r in _q("SELECT session_date FROM price_bar_daily WHERE security_id = ?",
+                                                [AAPL])) == aapl    # the oldest session moved back
+    assert f"{OLD_AAPL_FIGI} -> {AAPL}" in _note(row), _note(row)
+    assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [FLG_FIGI])) == flg
+    assert FLG_FIGI + " ->" not in _note(row), _note(row)
+    _same_as_whole(monkeypatch, row)
 
 
 NEWF_FIGI = "figi:BBG00NEWF0X1"
