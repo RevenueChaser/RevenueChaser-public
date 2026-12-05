@@ -105,6 +105,10 @@ ARCA_BATS = {17: ("NYSE Arca", 7_500_000), 21: ("BATS BZX", 1_700_000)}
 EARLY_LAST_YEAR = 2009
 CRSP_LAST_YEAR = 2025                                    # the CRSP subscription's last year
 REFRESH_YEARS = 2
+# #1413 P-B: the daily refresh asked the last two years whole every day (median 31.5 minutes; 18 minutes on 5 Dec
+# 2026). A year before the current one is asked again only once its partition is this many days old, and always in
+# January, when the last sessions of December are still arriving into that year's partition.
+OLDER_YEAR_REFRESH_DAYS = 28
 SNAPSHOT_DAYS = 30
 # CRSP's ``shrout`` is in thousands of shares (CRSP's documentation; not read from WRDS here).
 CRSP_SHARES_UNIT = 1000
@@ -265,6 +269,17 @@ def partition_path(table: str, year: int) -> Path:
     return base.parquet_root() / "wrds" / "prices" / table / f"year={year}" / "part-0.parquet"
 
 
+def _older_year_due(table: str, year: int, as_of: date) -> bool:
+    """A year before ``as_of``'s is refreshed in January, when its partition is missing, or once the partition is
+    ``OLDER_YEAR_REFRESH_DAYS`` old (#1413 P-B): monthly, not daily, for a year that no longer gains sessions."""
+    if as_of.month == 1:
+        return True
+    path = partition_path(table, year)
+    if not path.is_file():
+        return True
+    return (as_of - date.fromtimestamp(path.stat().st_mtime)).days >= OLDER_YEAR_REFRESH_DAYS
+
+
 def snapshot_path(table: str, as_of: date) -> Path:
     return base.parquet_root() / "wrds" / "prices" / table / f"snapshot={as_of.isoformat()}" / "part-0.parquet"
 
@@ -393,6 +408,7 @@ class WrdsPrices:
             frozen = {t for t in lo if TABLES[t]["last_year"] and TABLES[t]["last_year"] < as_of.year}
             lo = {t: [y for y in ys[-REFRESH_YEARS:] if t not in frozen or not partition_path(t, y).is_file()]
                   for t, ys in lo.items()}
+            lo = {t: [y for y in ys if y >= as_of.year or _older_year_due(t, y, as_of)] for t, ys in lo.items()}
         every = sorted({y for ys in lo.values() for y in ys}, reverse=True)
         return [(t, y) for y in every for t in YEARLY if y in lo[t]]
 
@@ -456,7 +472,8 @@ class WrdsPrices:
                                        f"(it has {', '.join(sorted(columns))}); nothing was asked")
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        """The monthly run: the snapshots when due, then the last ``REFRESH_YEARS`` years of each table again."""
+        """The daily run: the snapshots when due, then the current year of each table again, and the year before it
+        when ``_older_year_due`` says so (``REFRESH_YEARS``)."""
         run = {"refused": [], "checked": False}
         out = [self._held_snapshot(t, as_of) or self._ask_or_skip(ctx, t, None, as_of, run)
                for t in SNAPSHOTS if self._snapshot_due(t, as_of)]

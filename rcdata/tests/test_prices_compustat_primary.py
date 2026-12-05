@@ -6,7 +6,7 @@ a 1.00 dividend ex 5 Jun 2025, CRSP's 3 Jun close 202.1 against Compustat's 202.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import duckdb
 import pytest
@@ -941,6 +941,35 @@ def test_the_daily_refresh_asks_no_crsp_year_that_cannot_change():
     assert plan == [("secd", 2026), ("sec_divid", 2026), ("secd", 2025), ("sec_divid", 2025)]
     wrds_history.partition_path("dsf", 2025).unlink()
     assert ("dsf", 2025) in wrds_history.WrdsPrices._plan(date(2026, 11, 3), None, refresh=True)
+
+
+def test_the_daily_refresh_asks_last_year_only_when_its_partition_is_old_or_in_january():
+    """#1413 P-B: two whole years asked every day was a 31.5-minute median pull. Last year's partition is asked again
+    once it is ``OLDER_YEAR_REFRESH_DAYS`` old (monthly), when it is missing, and every day of January, while the
+    last December sessions still land in it. The current year is asked every day."""
+    import os
+    as_of = date(2026, 11, 3)
+
+    def touch(table: str, year: int, days_old: int, ref: date = as_of) -> None:
+        path = wrds_history.partition_path(table, year)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+        when = datetime.combine(ref - timedelta(days=days_old), datetime.min.time()).timestamp()
+        os.utime(path, (when, when))
+    for table in ("secd", "sec_divid"):
+        touch(table, 2025, 3)
+        touch(table, 2026, 0)
+    for y in (2024, 2025):
+        touch("dsf", y, 3)
+    assert wrds_history.WrdsPrices._plan(as_of, None, refresh=True) == [("secd", 2026), ("sec_divid", 2026)]
+    touch("secd", 2025, wrds_history.OLDER_YEAR_REFRESH_DAYS)
+    assert wrds_history.WrdsPrices._plan(as_of, None, refresh=True) == [
+        ("secd", 2026), ("sec_divid", 2026), ("secd", 2025)]
+    january = date(2027, 1, 5)
+    for table in ("secd", "sec_divid"):
+        touch(table, 2026, 1, ref=january)                   # fresh, and still asked: December's last sessions
+        touch(table, 2027, 0, ref=january)
+    assert ("secd", 2026) in wrds_history.WrdsPrices._plan(january, None, refresh=True)
 
 
 def test_a_crsp_only_securitys_split_alpaca_also_knows_applies_once(monkeypatch, http_mock):

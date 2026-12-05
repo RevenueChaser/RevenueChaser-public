@@ -949,11 +949,17 @@ def test_the_difference_report_counts_close_and_return_differences(whole_builds,
 
 
 def test_the_monthly_refresh_keeps_the_values_it_replaces_as_revisions(whole_builds, built):
+    import os
     conn, _ = built
     conn.queries.clear()
     for r in conn.data["comp.secd"]:
         if r["gvkey"] == "001690" and r["datadate"] == "2025-06-03":
             r["prccd"] = 202.5
+    # A month on: last year's partitions are OLDER_YEAR_REFRESH_DAYS old, so this run asks 2025 again (#1413 P-B).
+    month = datetime(2026, 10, 27).timestamp()
+    for table in ("secd", "sec_divid"):
+        if wrds_history.partition_path(table, 2025).is_file():          # a missing one is asked anyway
+            os.utime(wrds_history.partition_path(table, 2025), (month, month))
     row = base.run_request({"dataset": wrds_history.NAME, "requested_by": "cli",
                             "params": {"as_of": "2026-11-27"}})
     assert row["result"] == "changed", row
