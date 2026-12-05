@@ -78,6 +78,21 @@ def test_answers_are_counted_by_route_method_and_status(client):
     assert s['rc_door_requests_total{route="/api/v1/health",method="POST",status="405"}'] == 1
     assert s['rc_door_request_duration_seconds_count{route="/api/v1/version"}'] == 2
     assert s['rc_door_request_duration_seconds_sum{route="/api/v1/version"}'] >= 0
+    assert s['rc_door_request_duration_seconds_bucket{route="/api/v1/version",le="+Inf"}'] == 2
+
+
+def test_latency_is_a_cumulative_histogram():
+    """The v2 performance plan reads p50/p95 per route from these buckets (histogram_quantile)."""
+    reg = metrics.Registry()
+    for seconds in (0.001, 0.02, 0.3, 20.0):
+        reg.observe("/api/v1/boards/{board}", "GET", 200, seconds)
+    s = _series(metrics.render(reg, probes={}))
+    b = {k.split('le="', 1)[1].split('"', 1)[0]: v for k, v in s.items()
+         if k.startswith("rc_door_request_duration_seconds_bucket")}
+    assert b["0.005"] == 1 and b["0.025"] == 2 and b["0.5"] == 3 and b["10"] == 3 and b["+Inf"] == 4
+    values = [b[f"{edge:g}"] for edge in metrics.BUCKETS] + [b["+Inf"]]
+    assert values == sorted(values), "buckets must be cumulative"
+    assert s['rc_door_request_duration_seconds_count{route="/api/v1/boards/{board}"}'] == 4
 
 
 def test_made_up_paths_add_no_series(client):

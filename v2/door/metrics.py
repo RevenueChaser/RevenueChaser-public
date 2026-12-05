@@ -18,6 +18,11 @@ from revenuechaser.v2.door import boards, config, health
 
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
+# Latency buckets, in seconds. A histogram rather than a sum and a count, so p50 and p95 per route come out of
+# Prometheus (``histogram_quantile``): the v2 performance plan's acceptance table measures the door's latency from
+# this page. The edges cover a cached envelope (a few ms) up to the proxy's slow presses.
+BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
+
 
 def route_label(path: str) -> str:
     """The route template a path belongs to: the label every request series carries.
@@ -46,6 +51,7 @@ class Registry:
         self._count: dict[tuple[str, str, int], int] = {}
         self._seconds: dict[str, float] = {}
         self._timed: dict[str, int] = {}
+        self._buckets: dict[str, list[int]] = {}
 
     def observe(self, route: str, method: str, status: int, seconds: float) -> None:
         key = (route, method.upper(), int(status))
@@ -53,10 +59,18 @@ class Registry:
             self._count[key] = self._count.get(key, 0) + 1
             self._seconds[route] = self._seconds.get(route, 0.0) + max(0.0, seconds)
             self._timed[route] = self._timed.get(route, 0) + 1
+            row = self._buckets.setdefault(route, [0] * len(BUCKETS))
+            for i, edge in enumerate(BUCKETS):
+                if seconds <= edge:
+                    row[i] += 1                     # cumulative, as the exposition format counts ``le``
 
     def snapshot(self) -> tuple[dict, dict, dict]:
         with self._lock:
             return dict(self._count), dict(self._seconds), dict(self._timed)
+
+    def buckets(self) -> dict[str, list[int]]:
+        with self._lock:
+            return {route: list(row) for route, row in self._buckets.items()}
 
 
 REGISTRY = Registry()
@@ -114,8 +128,12 @@ def render(registry: Registry | None = None, probes=None) -> str:
         out.append(f"rc_door_requests_total{_labels(route=route, method=method, status=str(status))} {n}")
 
     out += ["# HELP rc_door_request_duration_seconds Time from the request reaching the door to its answer.",
-            "# TYPE rc_door_request_duration_seconds summary"]
+            "# TYPE rc_door_request_duration_seconds histogram"]
+    rows = reg.buckets()
     for route in sorted(timed):
+        for edge, n in zip(BUCKETS, rows.get(route, [0] * len(BUCKETS))):
+            out.append(f"rc_door_request_duration_seconds_bucket{_labels(route=route, le=f'{edge:g}')} {n}")
+        out.append(f"rc_door_request_duration_seconds_bucket{_labels(route=route, le='+Inf')} {timed[route]}")
         out.append(f"rc_door_request_duration_seconds_sum{_labels(route=route)} {seconds[route]:.6f}")
         out.append(f"rc_door_request_duration_seconds_count{_labels(route=route)} {timed[route]}")
     return "\n".join(out) + "\n"
