@@ -238,7 +238,9 @@ ISSUE_KINDS = {
                         "it**: a CRSP factor step the served bars do not show, named as the cross-check of "
                         "Compustat's splits and never applied. One the served close jumps GAP_FACTOR or more across "
                         "is a split Compustat lacks and is applied instead of named, as source wrds/crsp "
-                        "(key: security:session; review M6 of #382, avo 21 Nov 2026 on #661)"),
+                        "(key: security:session; review M6 of #382, avo 21 Nov 2026 on #661). **No longer raised** "
+                        "(avo 5 Dec 2026, #1413 P-E): such a step is counted in the build note; the kind stays here "
+                        "so the sync resolves the ones still open"),
     "split_applied_crsp": ("a ``split_only_crsp`` candidate the served close jumps GAP_FACTOR or more across, so "
                            "Compustat lacks the split and the served history was wrong there: it is **applied** "
                            "from CRSP as source wrds/crsp, the one CRSP row that is served, and stays named so the "
@@ -1163,12 +1165,10 @@ class PricesServing:
                           f"ratio {ratio:.4f}, no Compustat or Alpaca split within {SPLIT_SAME_DAYS} days; the "
                           f"served close jumped x{move:.3f} from {before} to {after}, so Compustat lacks this "
                           "split (#661)"))
-        for sid, day, aid, ratio, move, before, after in con.execute(
-                "SELECT security_id, ex_date, action_id, new_rate, served_move, day_before, day_after "
-                f"FROM _crsp_only_split WHERE NOT ({jump}) ORDER BY 1, 2").fetchall():
-            found.append(("split_only_crsp", f"{sid}:{day}", f"PERMNO {aid.split(':')[2]}: CRSP's dlycumfacpr has a "
-                          f"split of ratio {ratio:.4f}, no Compustat or Alpaca split within {SPLIT_SAME_DAYS} days; "
-                          f"the served close moves x{move:.3f} from {before} to {after}, no jump in the served bars"))
+        # A CRSP factor step the served bars do not show is counted in the note and raises no issue (avo, 5 Dec 2026,
+        # "P-E evet", #1413 P-E): the served history is already right there, so there is nothing to do about one,
+        # and 615 of them stood open on 5 Dec as noise. ``split_only_crsp`` stays a kind of ``ISSUE_KINDS`` so the
+        # sync resolves the ones still open.
         # One split the two sources date apart: the detail says which of the two days is applied and why. The
         # served bars decide -- the basis changed inside (day_before, day_after], and a date outside that gap is
         # not the day it changed (avo, 22 Nov 2026: the real ex-date wins).
@@ -1197,7 +1197,8 @@ class PricesServing:
                              f"{GAP_FACTOR} times or more: Compustat lacks the split, #661), {restated} the same "
                              f"split another source dates within {SPLIT_SAME_RATIO_DAYS} days at the same ratio "
                              f"({moved_n} of them applied from {wrds_history.CRSP} as the real ex-date, the other "
-                             f"source's row held back), {named} named with no jump in the served bars, {outside} "
+                             f"source's row held back), {named} counted with no jump in the served bars (a "
+                             f"cross-check, not an issue: #1413 P-E), {outside} "
                              f"with no served bar on both sides within {GAP_DAYS} days, not named")
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _act_typed AS
             SELECT a.*, CASE WHEN action_type IN ('forward_split', 'reverse_split') THEN 'split'
