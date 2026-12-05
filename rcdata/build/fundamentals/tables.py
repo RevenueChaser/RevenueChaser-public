@@ -208,7 +208,8 @@ STAGED: dict[str, list[tuple[str, str]]] = {
 # names the row and drops nothing. Only annual rows are compared, and only to the fiscal year next to them.
 FACT_JUMP_FACTOR = 100.0
 FACT_JUMP_FIELDS = ("revenue", "total_assets")
-# ... and an EPS over this many dollars a share is a per-share figure tagged in the wrong unit (343 rows that day).
+# ... and an EPS over this many dollars a share is not a per-share figure: the filer tagged a share count or a dollar
+# total under an EPS concept, with the correct ``USD/shares`` unit (#1414 G-5, the EDGAR read of 26 Nov 2026).
 # Berkshire's A share earns some 20,000 dollars a share, so the bound is well above any real one and this kind is a
 # flag, never a drop.
 FACT_EPS_MAX = 1000.0
@@ -226,9 +227,10 @@ ISSUE_KINDS: dict[str, str] = {
                         "neighbouring fiscal year's, either way: a unit or tag error in the source, not a company "
                         "that grew (key: cik:field:fiscal_year; #1333 draft G-5, KIDZ 2024 1.07 bn -> 3.7 m, "
                         "UPC 2023 40 m -> 32.3 bn)"),
-    "eps_over_1000": ("an EPS fact over FACT_EPS_MAX dollars a share, either way: a per-share figure tagged in "
-                      "whole dollars or in the wrong unit (key: cik:field:fiscal_year; #1333 draft G-5, 343 rows "
-                      "on the live file 21 Nov 2026)"),
+    "eps_over_1000": ("an EPS fact over FACT_EPS_MAX dollars a share, either way: a figure that is not a per-share "
+                      "amount, usually a share count or a dollar total, tagged by the filer under an EPS concept with "
+                      "the correct USD/shares unit; named, not dropped (key: cik:field:fiscal_year; #1414 G-5: "
+                      "10-Q/A 0000093556-22-000006 tags six share counts as diluted EPS beside four real ones)"),
     "duplicate_key": ("a served table holds more than one row for its ``TABLE_KEYS`` key (key: the table; #1414 "
                       "G-12): named, not dropped"),
 }
@@ -436,50 +438,67 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "earnings_reported")
 
 
-#: A Compustat quarter with no ``rdq`` takes the company's first 8-K item 2.02 filed within this many days after the
-#: quarter's end (avo 1 Dec 2026, "UW den cikmak icin bir yol daha"). shortcut: a day window, not a match of the
-#: release to its quarter; a release more than 120 days late is missed, and one for the next quarter would need a
-#: company reporting within 120 days of the prior quarter's end with none for this one -- read the release if that bites.
+#: An 8-K item 2.02 dates a quarter when its release day falls within this many days after the quarter's end (avo
+#: 1 Dec 2026, "UW den cikmak icin bir yol daha"). shortcut: a day window, not a match of the release to its quarter;
+#: a release more than 120 days late is missed. The same bound marks a Compustat ``rdq`` as not a release day: an
+#: ``rdq`` past it is the 10-K's filing day (#1414 G-7, measured 4 Dec 2026: 839 such pairs, 62 % of them Q4).
 SEC_REPORT_DAYS = 120
 
 
 def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
-    """``earnings_report_history``: Compustat's ``rdq`` per company and quarter, and the frozen UW report day
-    (``uw_frozen``) for a quarter Compustat has no date for. Both sources are reloaded whole by every build, so the
-    table is too.
+    """``earnings_report_history``: the day each past quarter was reported (#1414 G-7, measured 4 Dec 2026).
 
-    Two Compustat companies of one CIK that hold the same quarter: the earlier ``rdq`` is kept (the day the
-    results were first public), then the lower gvkey. A Compustat quarter with no ``rdq`` takes the company's first
-    8-K item 2.02 filed within ``SEC_REPORT_DAYS`` after it (``filing_item``, source ``sec/filings``; measured 1 Dec
-    2026: 299 of 15,640 such quarters, 7,092 of them foreign 6-K filers with no 8-K; where UW also had the quarter,
-    the two days agree within a day on 68%). An Alpha Vantage quarter (``alphavantage/earnings``: its
-    ``fiscalDateEnding`` and ``reportedDate``) is a fill only when no row of those two ends within
-    ``wrds_fund.PERIOD_DAYS`` of it (#1649, the UW exit: it covers the new quarters Compustat has not dated yet), and
-    a UW quarter only when none of the three does, because the sources write a 52/53-week year's end differently."""
+    **The 8-K item 2.02 release day is the truth for a past quarter**: its event day (``filing_item.report_date``),
+    not its filing day, which lags it in 18 % of the 155k item 2.02 rows. Per Compustat quarter (``wrds/fundq``):
+    the 2.02 release within ``SEC_REPORT_DAYS`` after the quarter's end that lies nearest Compustat's ``rdq`` (the
+    first one when there is no ``rdq``) is served as ``sec/filings``; with no such release, ``rdq`` is served as
+    ``wrds/fundq``, unless it is more than ``SEC_REPORT_DAYS`` after the quarter's end (then it is the 10-K's day,
+    not the release's, and the quarter is left to the fills below). Where the release and ``rdq`` name the same day
+    the row stays Compustat's (94 % of pairs).
+
+    Two Compustat companies of one CIK that hold the same quarter: the earlier usable ``rdq`` is kept (the day the
+    results were first public), then the lower gvkey. An Alpha Vantage quarter (``alphavantage/earnings``) is a
+    fill only when no Compustat-dated row ends within ``wrds_fund.PERIOD_DAYS`` of it (#1649), and a frozen UW
+    quarter (``uw_frozen``) only when none of those does, and **never with a day on or before its own quarter's
+    end** (10,112 of UW's 276,517 rows: a placeholder, not a report day), because the sources write a 52/53-week
+    year's end differently. Every source is reloaded whole by every build, so the table is too."""
     _clear(con, "earnings_report_history", ciks, "true")
     con.execute(f"""
         INSERT INTO earnings_report_history
-        WITH w AS (
-            SELECT c.cik, s.datadate AS period_end, s.rdq AS report_date, s.gvkey,
-                   '{wrds_fund.FUNDQ.name}' AS source, s.source_as_of, s.fetched_at, s.run_id,
-                   s.fyearq AS fiscal_year, s.fqtr AS fiscal_quarter
+        WITH k AS (
+            SELECT cik, coalesce(report_date, filing_date) AS day, any_value(source_as_of) AS source_as_of,
+                   any_value(fetched_at) AS fetched_at, any_value(run_id) AS run_id
+            FROM filing_item WHERE item = '{EARNINGS_8K_ITEM}' AND form LIKE '8-K%'
+              AND coalesce(report_date, filing_date) IS NOT NULL
+            GROUP BY cik, coalesce(report_date, filing_date)),
+        q AS (
+            SELECT c.cik, s.datadate AS period_end, s.gvkey, s.source_as_of, s.fetched_at, s.run_id,
+                   s.fyearq AS fiscal_year, s.fqtr AS fiscal_quarter,
+                   CASE WHEN s.rdq <= s.datadate + INTERVAL {SEC_REPORT_DAYS} DAY THEN s.rdq END AS rdq
             FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
-            WHERE s.rdq IS NOT NULL AND s.datadate IS NOT NULL
-            QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY s.rdq, s.gvkey) = 1),
-        e AS (
-            SELECT c.cik, s.datadate AS period_end, min(f.filing_date) AS report_date, NULL AS gvkey,
-                   '{filings.NAME}' AS source, any_value(f.source_as_of) AS source_as_of,
-                   any_value(f.fetched_at) AS fetched_at, any_value(f.run_id) AS run_id,
-                   any_value(s.fyearq) AS fiscal_year, any_value(s.fqtr) AS fiscal_quarter
-            FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
-            JOIN filing_item f ON f.cik = c.cik AND f.item = '2.02' AND f.form LIKE '8-K%'
-                              AND f.filing_date > s.datadate
-                              AND f.filing_date <= s.datadate + INTERVAL {SEC_REPORT_DAYS} DAY
-            WHERE s.rdq IS NULL AND s.datadate IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM w WHERE w.cik = c.cik
-                              AND abs(date_diff('day', w.period_end, s.datadate)) <= {wrds_fund.PERIOD_DAYS})
-            GROUP BY c.cik, s.datadate),
-        we AS (SELECT cik, period_end FROM w UNION ALL SELECT cik, period_end FROM e),
+            WHERE s.datadate IS NOT NULL
+            QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY rdq NULLS LAST, s.gvkey) = 1),
+        r AS (
+            SELECT q.*, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
+            FROM q LEFT JOIN k ON k.cik = q.cik AND k.day > q.period_end
+                               AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
+            QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
+                                       ORDER BY abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day))
+                                                NULLS LAST, k.day) = 1),
+        we AS (
+            SELECT cik, period_end, coalesce(day, rdq) AS report_date,
+                   CASE WHEN day IS NULL OR day = rdq THEN gvkey END AS gvkey,
+                   CASE WHEN day IS NULL OR day = rdq THEN '{wrds_fund.FUNDQ.name}' ELSE '{filings.NAME}' END AS source,
+                   CASE WHEN day IS NULL OR day = rdq THEN source_as_of ELSE k_as_of END AS source_as_of,
+                   CASE WHEN day IS NULL OR day = rdq THEN fetched_at ELSE k_fetched END AS fetched_at,
+                   CASE WHEN day IS NULL OR day = rdq THEN run_id ELSE k_run END AS run_id,
+                   fiscal_year, fiscal_quarter, rdq
+            FROM r WHERE coalesce(day, rdq) IS NOT NULL),
+        w AS (
+            SELECT * EXCLUDE (rdq) FROM we x
+            WHERE x.rdq IS NOT NULL OR x.source = '{filings.NAME}' AND NOT EXISTS (
+                SELECT 1 FROM we y WHERE y.cik = x.cik AND y.rdq IS NOT NULL AND y.period_end <> x.period_end
+                AND abs(date_diff('day', y.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS})),
         a AS (
             SELECT x.cik, x.period_end, x.report_date, NULL AS gvkey, '{av_earnings.NAME}' AS source,
                    x.source_as_of, x.fetched_at, x.run_id, NULL::INTEGER AS fiscal_year,
@@ -487,12 +506,10 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             FROM {av_earnings.STAGING} x
             WHERE x.cik IN (SELECT cik FROM fundamental_company) AND x.report_date IS NOT NULL
               AND x.period_end IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM we k WHERE k.cik = x.cik
+              AND NOT EXISTS (SELECT 1 FROM w k WHERE k.cik = x.cik
                               AND abs(date_diff('day', k.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS})),
-        known AS (SELECT cik, period_end FROM we UNION ALL SELECT cik, period_end FROM a)
+        known AS (SELECT cik, period_end FROM w UNION ALL SELECT cik, period_end FROM a)
         SELECT * FROM w
-        UNION ALL
-        SELECT * FROM e
         UNION ALL
         SELECT * FROM a
         UNION ALL
@@ -500,7 +517,7 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                NULL::INTEGER, NULL::INTEGER
         FROM {uw_frozen.STAGING} u
         WHERE u.cik IN (SELECT cik FROM fundamental_company) AND u.report_date IS NOT NULL
-          AND u.period_end IS NOT NULL
+          AND u.period_end IS NOT NULL AND u.report_date > u.period_end
           AND NOT EXISTS (SELECT 1 FROM known k WHERE k.cik = u.cik
                           AND abs(date_diff('day', k.period_end, u.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
     return common.count(con, "earnings_report_history")

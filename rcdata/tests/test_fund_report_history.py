@@ -102,6 +102,52 @@ def test_the_first_8k_202_after_the_quarter_fills_a_compustat_quarter_with_no_rd
                             (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
 
 
+def _release(con, cik: str, event: str, filed: str) -> None:
+    """An 8-K item 2.02 whose release (event) day and filing day differ."""
+    con.execute("INSERT INTO filing_item (cik, accession, form, filing_date, report_date, kind, item, source) "
+                "VALUES (?, ?, '8-K', ?, ?, 'item', '2.02', 'sec/filings')", [cik, f"acc-{event}", filed, event])
+
+
+def test_the_8k_release_day_wins_over_a_compustat_rdq_that_names_another_day_g7():
+    """#1414 G-7: the 8-K 2.02 event day is the truth for a past quarter. ``rdq`` one day later (the next session)
+    gives way to it and the row says ``sec/filings``; the 8-K's filing day, two days on, is not the release day."""
+    con = _con([("012141", "2025-09-30", "2025-10-30"), ("012142", "2025-08-31", "2025-09-09")], [])
+    _release(con, MSFT, "2025-10-29", "2025-10-31")
+    _release(con, ORCL, "2025-09-09", "2025-09-10")       # a release on the rdq day keeps the row Compustat's
+    tables._report_history(con)
+    assert _served(con) == [(ORCL, date(2025, 8, 31), date(2025, 9, 9), "012142", wrds_fund.FUNDQ.name),
+                            (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
+
+
+def test_of_two_releases_the_one_nearest_rdq_is_served_g7():
+    """A preliminary 2.02 early in the window and the results release later: the one nearest ``rdq`` is the quarter's."""
+    con = _con([("012141", "2025-09-30", "2025-10-31")], [])
+    _release(con, MSFT, "2025-10-06", "2025-10-06")
+    _release(con, MSFT, "2025-10-30", "2025-10-30")
+    tables._report_history(con)
+    assert _served(con) == [(MSFT, date(2025, 9, 30), date(2025, 10, 30), None, "sec/filings")]
+
+
+def test_an_rdq_past_the_window_is_the_10k_day_and_is_not_served_g7():
+    """An ``rdq`` more than ``SEC_REPORT_DAYS`` after the quarter's end is the annual report's filing day. With no
+    release the quarter falls to the next source (Alpha Vantage here), not to the 10-K's day."""
+    late = date(2025, 12, 31).toordinal() + tables.SEC_REPORT_DAYS + 5
+    con = _con([("012141", "2025-12-31", date.fromordinal(late).isoformat())], [])
+    con.execute(f"INSERT INTO {av_earnings.STAGING} (cik, ticker, period_end, report_date, eps_reported, source, "
+                "source_as_of, fetched_at, run_id) VALUES (?, 'MSFT', '2025-12-31', '2026-01-28', 1.0, ?, ?, 3.0, "
+                "'a1')", [MSFT, av_earnings.NAME, AS_OF])
+    tables._report_history(con)
+    assert _served(con) == [(MSFT, date(2025, 12, 31), date(2026, 1, 28), None, av_earnings.NAME)]
+
+
+def test_a_uw_day_on_or_before_its_quarters_end_is_not_a_report_day_g7():
+    """10,112 of UW's rows carry a day on or before the quarter's end: a placeholder, never served."""
+    con = _con([], [(MSFT, "2025-09-30", "2025-09-30"), (MSFT, "2025-06-30", "2025-06-01"),
+                    (MSFT, "2025-03-31", "2025-04-24")])
+    tables._report_history(con)
+    assert _served(con) == [(MSFT, date(2025, 3, 31), date(2025, 4, 24), None, uw_frozen.NAME)]
+
+
 def test_alpha_vantage_fills_a_new_quarter_before_uw_and_uw_keeps_the_rest():
     """#1649, the UW exit: a quarter Compustat has not dated yet takes Alpha Vantage's day before UW's; a quarter
     Compustat dates stays Compustat's; UW keeps a quarter neither has."""
