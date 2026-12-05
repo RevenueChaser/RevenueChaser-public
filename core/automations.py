@@ -236,9 +236,10 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         args=("-m", "revenuechaser.scripts.forecast_outcomes", "--nightly"), time="23:35",
         description="Recomputes the 30- and 90-day outcome (reference open, "
                     "MFE, MAE, open/closed) of every frozen pick not closed yet, from the stored bars; no calls "
-                    "(#380 S0). 23:35 is its own trigger (avo, #620). A busy forecast-outcomes lock exits 3, and nothing was "
+                    "(#380 S0), and the move over the report of every frozen Earnings Radar card (#1250). 23:35 is "
+                    "its own trigger (avo, #620). A busy forecast-outcomes lock exits 3, and nothing was "
                     "written.",
-        tables_written=("forecast_outcomes",)),
+        tables_written=("forecast_outcomes", "earnings_report_move")),
     AutomationEntry(
         name="RC-Forecast-Baselines", label="Forecast baselines",
         args=("-m", "revenuechaser.scripts.forecast_baselines", "--nightly"), time="23:50",

@@ -174,6 +174,8 @@ POPULATION: dict[str, str] = {
     "forecast_baselines": "core/tests/test_baselines_numbers_25.py::test_a_baselines_run_populates_forecast_baselines",
     "earnings_rule_record":
         "module_earnings_radar/tests/test_rule_record_1250.py::test_one_frozen_card_gives_eleven_rows_with_its_rule_audit",
+    "earnings_report_move":
+        "module_earnings_radar/tests/test_report_move_1250.py::test_after_the_close_the_move_runs_from_the_report_days_close",
     "news_events": "module_news/tests/test_calendar.py::test_first_build_upserts_every_event_into_the_board_file",
     "news_earnings": "module_news/tests/test_earnings_886.py::test_the_pass_writes_one_row_a_watch_list_name_reporting_next_week",
     "news_highlight": "module_news/tests/test_calendar.py::test_the_highlight_is_the_most_important_live_event_earliest_on_a_tie",

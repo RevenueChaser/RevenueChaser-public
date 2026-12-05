@@ -86,7 +86,11 @@ def board_score(card) -> float:
 
 
 def _report_date(card) -> date | None:
-    value = getattr(card, "earnings_date", None)
+    return report_day(getattr(card, "earnings_date", None))
+
+
+def report_day(value) -> date | None:
+    """A report day from a ``date``, a ``datetime`` or ISO text; None when unreadable."""
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
