@@ -923,6 +923,8 @@ class EarningsPipeline:
                 "contribution": (result.score * wt / max(active_weight_sum, 0.01)) if result.available and result.score is not None else None,
                 "reasons": result.reasons,
                 "flags": result.flags,
+                # The figures behind the score, for the frozen rule record (#1250); the drawer does not read them.
+                "metrics": result.raw_metrics,
             }
 
         # R4 is not a direction rule (0% weight, excluded from rule_results), so
@@ -938,6 +940,7 @@ class EarningsPipeline:
                 "contribution": None,
                 "reasons": r4.reasons,
                 "flags": r4.flags or [],
+                "metrics": r4.raw_metrics,
             }
         if r6 is not None and r6.available:
             rule_audit["rule6_macro"] = {
