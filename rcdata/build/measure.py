@@ -3,8 +3,9 @@ zaman kuruluyor?"): one JSON line per dataset run, appended to ``<folder>/datase
 
 Each line: when the run ended, the timer job that ran it (``LIFE_JOB``, set by home-server's jobrun), the dataset and
 its kind, the result, the seconds per step (fetch, parquet, build, check), the Parquet files it wrote (count, rows,
-bytes, seconds, their folders), the DuckDB build (seconds, spill peak) and the serving file's size after it. The
-timer runs themselves (start, end, exit) are jobrun's ``timers-<date>.jsonl`` in the same folder.
+bytes, seconds, their folders), the DuckDB build (seconds, spill peak per dataset), the whole store build's spill
+peak in bytes (``spill_peak_bytes``) and the serving file's size after it. The timer runs themselves (start, end,
+exit) are jobrun's ``timers-<date>.jsonl`` in the same folder.
 
 Append-only and never pruned here: a week is a few MB, and avo asked for at least a week. Every write is best
 effort: a log that cannot be written never fails a run.
@@ -82,7 +83,8 @@ def _finish(ctx, req: dict, check: dict, status: str, duckdb_bytes: int | None) 
             "requested_by": req.get("requested_by"), "params": req.get("params") or {}, "status": status,
             "result": check.get("result"), "note": (check.get("note") or "")[:200], "rows": check.get("rows"),
             "calls": check.get("calls"), "steps_s": steps, "fetch_s": steps.get("fetch") or steps.get("backfill"),
-            "parquet": m.get("parquet"), "build": m.get("build"), "duckdb_bytes": duckdb_bytes}
+            "parquet": m.get("parquet"), "build": m.get("build"), "duckdb_bytes": duckdb_bytes,
+            "spill_peak_bytes": getattr(ctx, "spill_peak_bytes", None)}
     write("datasets", line)
 
 

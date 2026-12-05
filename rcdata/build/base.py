@@ -358,6 +358,9 @@ class RunContext:
     # its class (#1119): "start" before the first one, then "fetch", "parquet" or "backfill", then "build",
     # "check" and "swap". A step sets it before it runs, never after, because what names it is the failure.
     step: str = "start"
+    #: The largest size, in bytes, the DuckDB spill folder of the store build this run took part in reached, from
+    #: the build file's opening to its swap (``_whole_spill_peak``); None when the run reached no build.
+    spill_peak_bytes: int | None = None
     pending: dict[str, Any] = field(default_factory=dict)          # a build's results for its after_swap step
     # #446: the Parquet files changed since the live file was built (``dirty.plan``; None: not known), and the plan
     # of a build made on the live copy (None: a whole build, every table made from the whole Parquet tree).
@@ -1343,6 +1346,27 @@ def spill_peak(folder: Path, every: float = 2.0):
         peak[0] = max(peak[0], _dir_bytes(folder))
 
 
+@contextlib.contextmanager
+def _whole_spill_peak(folder: Path, whole: list[int], members: list, kind: str, mode: str, started: float):
+    """The spill peak of one store build, from the build file's opening to its swap (dell tuning plan, step L1b).
+
+    The per-dataset peaks (``spill_peak`` around each ``d.build``) miss what the audit, the checks and the swap
+    spill, so one more sampler spans the whole build; ``whole`` already holds the largest per-dataset peak, because
+    a peak whose last sample came after DuckDB freed the folder would otherwise read lower than its own datasets'.
+    The result is kept on every member's context (``RunContext.spill_peak_bytes``) even when the build fails, so the
+    run row and the runner's log line of a failed build carry it too, and is logged once per build, in bytes.
+    """
+    peak = [0]
+    try:
+        with spill_peak(folder) as peak:
+            yield
+    finally:
+        whole[0] = max(whole[0], peak[0])
+        for c in members:
+            c.spill_peak_bytes = whole[0]
+        logger.info("build %s (%s): %.1f s, spill peak %d bytes", kind, mode, time.monotonic() - started, whole[0])
+
+
 #: One lock per serving kind (avo, 1 Dec 2026: "parquetler store bazinda bekleyebilir, ama bir duckdb kurulumu
 #: varsa diger duckdb kurulumlari bunu beklemeli"). A build holds its kind's lock while it builds and swaps, on top
 #: of ``BUILDER_LOCK`` (which still keeps DuckDB builds to one at a time). A reader that needs one moment's Parquet
@@ -1394,7 +1418,10 @@ def _build_kind_many(kind: str, members: list[tuple[Dataset, RunContext]], *, le
             raise WholeBuildByHand(
                 f"a whole {kind} build {WholeBuildByHand.MARK} ({', '.join(held)}): {why}; "
                 f"press Fetch on the Settings board, or run it from the CLI on the server")
-    with serving.build(kind, base="live" if on_the_live_copy else "fresh") as b:
+    whole = [0]                                     # the build's spill peak, kept on every member (L1b)
+    build_started = time.monotonic()
+    with serving.build(kind, base="live" if on_the_live_copy else "fresh") as b, \
+            _whole_spill_peak(serving.spill_dir(b.path), whole, every, kind, b.mode, build_started):
         on_live = b.mode == "live"
         for c in every:
             c.incremental = plan if on_live else None
@@ -1413,6 +1440,7 @@ def _build_kind_many(kind: str, members: list[tuple[Dataset, RunContext]], *, le
             started = time.monotonic()
             with spill_peak(serving.spill_dir(b.path)) as peak:
                 counts.update(d.build(own, b.con))
+            whole[0] = max(whole[0], peak[0])
             own.step = WAITING
             # What a dataset costs, so a chunked or SSD-spilling build is decided from a measure (#654 review).
             measure.build(own.run_id, kind, time.monotonic() - started, peak[0])
@@ -1734,11 +1762,17 @@ def _finish(ctx: RunContext, req: dict, check: dict, status: str, error: str | N
     # v3, #136), so no schema bump. A run that ended without reaching a step records only the steps it reached.
     # The note rides along: the check row keeps only the newest and the request row only the last 20, so a
     # run's own "N left for the next run" was unreadable a day later (debt.note, 25 Nov 2026).
-    ops.finish_run(ctx.run_id, status, error, {"steps": ctx.step_times(), "note": notes})
+    counts = {"steps": ctx.step_times(), "note": notes}
+    if ctx.spill_peak_bytes is not None:
+        counts["spill_peak_bytes"] = ctx.spill_peak_bytes
+    ops.finish_run(ctx.run_id, status, error, counts)
     if req.get("id") is not None:
         ops.finish_request(req["id"], {"ok": "done", "skipped": "skipped"}.get(status, "failed"), note=notes)
     out = ops.latest_check(ctx.dataset)
-    logger.info(format_check(out))
+    line = format_check(out)
+    if ctx.spill_peak_bytes is not None:
+        line += f" spill_peak={ctx.spill_peak_bytes}"
+    logger.info(line)
     measure.finish(ctx, req, {**check, **(out or {})}, status, _served_bytes(ctx.dataset))
     return out
 

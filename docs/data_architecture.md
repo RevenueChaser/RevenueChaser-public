@@ -1071,6 +1071,9 @@ instance per path, so the setting one connection makes is read by every connecti
 cap, a whole-row checksum that does not fit is taken in parts (`backup.CHECKSUM_PARTS`, 64 then 256, split by
 `rowid % n`); the sum is the same number, so a stored fingerprint stays comparable with a new one. Each dataset's build logs one line with its seconds and
 its spill peak (`base.spill_peak`, sampled every 2 s), the measure for moving the spill to the SSD or chunking a kind.
+The whole store build, from the build file's opening to its swap, has its own peak in bytes: one log line per build
+(`build <kind> (<mode>): ... spill peak N bytes`), `spill_peak=N` at the end of each run's check line,
+`spill_peak_bytes` in the run's `job_runs2.counts` and in its measurement line, kept on a failed build too.
 
 **Files.** Serving kinds: `market`, `spine`, `prices`, `delisted`, `ownership`, `fundamentals`, `options`, `sec_forms`, `sec_reads`. Each kind is one
 file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema version `12`), is described under
