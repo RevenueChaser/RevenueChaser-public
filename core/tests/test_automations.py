@@ -205,7 +205,7 @@ def test_the_night_builds_are_one_order_only_chain_from_options_to_delisted():
         assert e.schedule.endswith(f"after {e.after} (order only)")
     assert A.entry("RC-Build-Market").after is None, "market runs twice a day: outside the chain"
     prices = _kind_row("prices")   # avo, 5 Dec 2026 (A): after wrds/prices is due (05:00 New York), alone
-    assert prices.time == "11:50" and prices.after is None and not prices.chain_order_only
+    assert prices.time == "12:25" and prices.after is None and not prices.chain_order_only
     assert prices.settings.limit_minutes == 180
     assert all(not e.chain_order_only for e in A.REGISTRY if not e.name.startswith("RC-Build-"))
 
