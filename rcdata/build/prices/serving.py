@@ -590,6 +590,21 @@ REKEYED_SQL = """
     GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1"""
 
 
+# A live ``figi:<X>`` id whose spine row of the same composite FIGI now carries a stronger id this build serves: the
+# spine linked the name to its Compustat series after the bars were keyed by FIGI, and no source keys the FIGI id
+# any more (#1601: FWONA ``figi:BBG01HLMB809`` and FWONK ``figi:BBG01HLMBCG3`` frozen on 19 Nov beside ``027187:01``
+# and ``027187:03``, measured 5 Dec 2026). The evidence is the pair (old FIGI id, the spine row that holds that
+# FIGI), never a ticker: a reused ticker would pull a dead name's history onto a new one. The target is the spine's
+# own id (``SPINE_ID``), so a name whose spine row has no ``gvkey`` keeps its FIGI id and nothing moves.
+FIGI_REKEYED_SQL = """
+    SELECT l.security_id AS old_id, any_value(s.security_id) AS new_id
+    FROM (SELECT unnest(?) AS security_id) l
+    JOIN stg_spine s ON s.composite_figi = substr(l.security_id, 6)
+    WHERE s.security_id <> l.security_id
+      AND s.security_id IN (SELECT DISTINCT security_id FROM price_bar_daily)
+    GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1"""
+
+
 # A live id the Yahoo fetch saw (``sym:T``, ``figi:X``, ``cik:C:T``) whose Yahoo rows this build serves under another
 # id: Compustat or the spine picked the name up, or the name was renamed and its old ticker file now keys to the
 # spine's current id (``yahoo_bars.ID``, ``yahoo_bars.RENAMED_SQL``). Yahoo is not asked for the old name any more,
@@ -611,13 +626,17 @@ def _has(con: duckdb.DuckDBPyConnection, *names: str) -> bool:
 
 
 def _move_rekeyed(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, live: dict[str, int]) -> set[str]:
-    """C3 option (a), #1413: a re-keyed id is **moved**, not lost and not served twice. The new id takes the old
+    """C3 option (a), #1413: a re-keyed id (``cik:``, and ``figi:`` since #1601) is **moved**, not lost and not
+    served twice. The new id takes the old
     id's live bars for every session it has none of (its own bar wins a session both hold), and the old id is not
     carried back by ``_refuse_shrink``. Without this the build served the name under both ids, two rows a session in
     ``price_bars_daily``. The old id's rows leave the served file with it: avo's word (C3), so the build that first
     does it is a whole build with a backup."""
     old = sorted(sid for sid in live if sid.startswith("cik:"))
     pairs = dict(con.execute(REKEYED_SQL, [old]).fetchall()) if old else {}
+    figi = sorted(sid for sid in live if sid.startswith("figi:"))
+    if figi:
+        pairs |= dict(con.execute(FIGI_REKEYED_SQL, [figi]).fetchall())
     if _has(con, yahoo_bars.STAGING, "_etf_tic_series", "_yahoo_rekey", "stg_spine"):
         pairs |= dict(con.execute(YAHOO_REKEYED_SQL, [sorted(set(live) - set(pairs))]).fetchall())
     if pairs:

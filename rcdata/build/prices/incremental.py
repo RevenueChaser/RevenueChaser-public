@@ -274,6 +274,12 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     add(con.execute(f"""
         SELECT DISTINCT y.security_id FROM {yahoo_bars.STAGING} y {yahoo_bars.JOIN}
         WHERE y.security_id <> {yahoo_bars.ID} AND y.security_id IN {served}""").fetchall())
+    # A ``figi:`` id the spine now keys to a stronger id (#1601): the live file holds it in ``_universe`` as every
+    # served id, so nothing above rebuilds it; rebuilt, it comes out empty and ``serving._move_rekeyed`` moves its
+    # live bars to the spine's id instead of the build keeping it beside that id.
+    figi = [r[0] for r in con.execute(f"SELECT security_id FROM {served} WHERE security_id LIKE 'figi:%'").fetchall()]
+    if figi:
+        add([(old_id,) for old_id, _ in con.execute(s.FIGI_REKEYED_SQL, [figi]).fetchall()])
     # The issuer behind each served cap; a security the issuer rule cannot place has none, before and now.
     con.execute(f"CREATE OR REPLACE TEMP TABLE _issuer AS SELECT DISTINCT security_id, cik FROM ({s.ISSUER_SQL})")
     issuer = con.execute("""
