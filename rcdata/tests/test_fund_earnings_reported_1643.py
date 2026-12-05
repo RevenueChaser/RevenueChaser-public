@@ -60,6 +60,22 @@ def test_alpha_vantage_wins_then_yahoo_matched_to_a_report_day_then_uw(con):
         (ORCL, "ORCL", date(2026, 8, 31), 1.70, av_earnings.NAME)]
 
 
+def test_an_eps_no_company_reports_is_not_served_and_the_quarter_falls_through(con):
+    """5 Dec 2026 build: Yahoo scales a reverse-split name's EPS by the split product (TOPS 4.65e14) and UW wrote
+    +-999,999.9999 placeholders. Beyond ``EPS_REPORTED_MAX`` a row is not served: ORCL 2026-05-31's Yahoo row gives
+    way to UW's real one; MSFT 2026-06-30 has only a UW placeholder and stays empty; Berkshire-sized 20,000 stays."""
+    con.execute("INSERT INTO earnings_report_history (cik, period_end, report_date, source) VALUES "
+                f"('{ORCL}', DATE '2026-05-31', DATE '2026-06-11', 'wrds/fundq')")
+    con.execute(f"INSERT INTO {yf_earnings.STAGING} (cik, ticker, report_date, eps_reported, source_as_of, "
+                f"fetched_at, run_id) VALUES ('{ORCL}', 'ORCL', DATE '2026-06-11', 4.65e14, DATE '2026-12-01', 1.0, 'y')")
+    _quarter(con, uw_frozen.STAGING, ORCL, "2026-05-31", "2026-06-11", 1.60, uw_frozen.NAME)
+    _quarter(con, uw_frozen.STAGING, MSFT, "2026-06-30", "2026-07-29", -999999.9999, uw_frozen.NAME)
+    _quarter(con, av_earnings.STAGING, MSFT, "2026-09-30", "2026-10-29", 20000.0, av_earnings.NAME)
+    tables._earnings_reported(con)
+    assert _served(con) == [(ORCL, "ORCL", date(2026, 5, 31), 1.60, uw_frozen.NAME),
+                            (MSFT, "MSFT", date(2026, 9, 30), 20000.0, av_earnings.NAME)]
+
+
 def test_a_yahoo_row_no_dated_quarter_matches_is_not_served(con):
     con.execute(f"INSERT INTO {yf_earnings.STAGING} (cik, ticker, report_date, eps_reported, source_as_of, "
                 f"fetched_at, run_id) VALUES ('{MSFT}', 'MSFT', DATE '2026-10-28', 3.1, DATE '2026-12-01', 1.0, 'y')")

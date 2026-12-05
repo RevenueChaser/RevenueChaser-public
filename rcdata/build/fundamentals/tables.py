@@ -400,6 +400,13 @@ def _earnings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "earnings_event")
 
 
+#: A reported EPS beyond this many dollars a share, either way, is not served in ``earnings_reported``: no company
+#: reports one (Berkshire's A share is some 20,000). Measured on the 5 Dec 2026 build: Yahoo's EPS for a name with
+#: large reverse splits comes scaled by the split product (TOPS 4.65e14, ASTI -5.8e12, NUWE, WHLR), and UW wrote a
+#: placeholder of +-999,999.9999 (205 rows, 18 companies). The quarter falls to the next source, or stays empty.
+EPS_REPORTED_MAX = 100_000.0
+
+
 def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``earnings_reported``: the reported EPS per company and quarter, its consensus and its surprise as the source
     serves them (#1643, UW exit): Alpha Vantage's (``alphavantage/earnings``) first, then Yahoo's
@@ -415,19 +422,20 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     cols = "cik, ticker, period_end, report_date, eps_reported, eps_estimate, surprise_pct, source, source_as_of, " \
            "fetched_at, run_id"
     near = f"abs(date_diff('day', h.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}"
+    sane = f"eps_reported IS NOT NULL AND abs(eps_reported) <= {EPS_REPORTED_MAX}"
     con.execute(f"""
         INSERT INTO earnings_reported
-        WITH a AS (SELECT {cols} FROM {av_earnings.STAGING} WHERE eps_reported IS NOT NULL),
+        WITH a AS (SELECT {cols} FROM {av_earnings.STAGING} WHERE {sane}),
         y AS (SELECT y.cik, y.ticker, h.period_end, y.report_date, y.eps_reported, y.eps_estimate, y.surprise_pct,
                      '{yf_earnings.NAME}' AS source, y.source_as_of, y.fetched_at, y.run_id
               FROM {yf_earnings.STAGING} y JOIN earnings_report_history h ON h.cik = y.cik
                    AND abs(date_diff('day', h.report_date, y.report_date)) <= {yf_earnings.MATCH_DAYS}
-              WHERE y.eps_reported IS NOT NULL
+              WHERE y.{sane}
               QUALIFY row_number() OVER (PARTITION BY y.cik, h.period_end
                                          ORDER BY abs(date_diff('day', h.report_date, y.report_date)),
                                                   y.report_date) = 1),
         y2 AS (SELECT * FROM y x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
-        u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE eps_reported IS NOT NULL
+        u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE {sane}
               AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})
               AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND {near})),
         allrows AS (SELECT * FROM a UNION ALL SELECT * FROM y2 UNION ALL SELECT * FROM u)
