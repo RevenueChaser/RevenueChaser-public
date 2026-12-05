@@ -28,8 +28,12 @@ A change that reaches any other conftest selects every test below that conftest'
 whatever the test imports. The e2e conftest starts the dashboard, so most changes reach every e2e test; a change that
 stays inside board folders is narrowed to those boards' e2e files by ``E2E_BY_BOARD``.
 
-Usage: ``python scripts/select_tests.py BASE_REF [--full REASON]`` diffs against the merge-base with BASE_REF
-and prints the selection as JSON; under GitHub Actions it also writes the job outputs and the step summary.
+DOCS (no test job runs, ``merge-gate`` green) for a pull request whose changed files are all docs (``docs_only``):
+Markdown no test reads, ``.hermes/``, ``.claude/``. The full-ci label does not change that: there is nothing to test.
+
+Usage: ``python scripts/select_tests.py BASE_REF [--full REASON] [--pr]`` diffs against the merge-base with BASE_REF
+and prints the selection as JSON; under GitHub Actions it also writes the job outputs and the step summary. ``--pr``
+marks a pull request, the only run that may be DOCS.
 """
 from __future__ import annotations
 
@@ -54,6 +58,18 @@ _FULL_NAMES = {"conftest.py", "pytest.ini", "setup.py", "setup.cfg", "pyproject.
 _FULL_PREFIXES = (".github/", "scripts/select_tests.py")
 _FIXTURE_DIRS = {"tests", "fixtures", "e2e"}
 _IGNORED_PREFIXES = (".hermes/", ".claude/")
+# Every Markdown file a test reads by path. A change to one is never docs-only (``docs_only``), and tests.yml's push
+# trigger adds each back after dropping ``**.md``. core/tests/test_doc_constants.py keeps this list in step with the
+# tests and with the workflow.
+MARKDOWN_READ_BY_TESTS = (
+    "docs/data_architecture.md",        # test_doc_constants.py, test_store_schema_refuse.py:36, test_rawstore_history.py:595
+    "docs/data_health.md",             # test_doc_constants.py:179, test_automation_chain.py:125
+    "docs/data_retrieval.md",          # test_doc_constants.py:56
+    "docs/module_earnings_radar/00_overview.md",       # module_earnings_radar/tests/test_confidence_wording_df06.py:62
+    "docs/module_earnings_radar/redesign.md",          # module_earnings_radar/tests/test_cleanup_199.py:13-15
+    "docs/v2/door.md",                          # test_door_deployment.py (port, probe budget), test_door_proxy.py (the route table)
+    "module_spx_gamma/tests/golden/position_map.base.md",   # module_spx_gamma/tests/test_autoescape_175.py:106
+)
 
 # The root conftest's autouse ``isolate_board_artifacts`` imports ``app.runners`` only to repoint path attributes on it
 # and on these boards' config modules (``conftest.BOARD_ARTIFACT_PAIRS``, named there by f-string, so the graph cannot
@@ -102,7 +118,7 @@ E2E_HARNESS = ("test_cdp_browser.py", "test_chrome_timeout.py", "test_harness_en
 
 @dataclass
 class Selection:
-    mode: str  # "FULL" or "SELECTIVE"
+    mode: str  # "FULL", "SELECTIVE" or "DOCS" (a pull request that changes only docs: nothing to test)
     reason: str
     unit: list[str] = field(default_factory=list)
     e2e: list[str] = field(default_factory=list)
@@ -220,6 +236,20 @@ def _texts(root: Path) -> dict[str, str]:
         except (UnicodeDecodeError, OSError):
             pass
     return out
+
+
+def docs_only(changed: list[str]) -> bool:
+    """True when a pull request changes only files no test can read: the rule tests.yml's push filter writes as paths.
+
+    Markdown, ``.hermes/`` and ``.claude/`` count as docs; a Markdown file a test reads (``MARKDOWN_READ_BY_TESTS``),
+    one in a tests/fixtures/e2e folder (read by glob) and anything under ``.github/`` do not. Such a PR still gets a
+    green ``merge-gate`` (mode DOCS), so the pinned-merge rule, which needs that check, can merge it.
+    """
+    rest = [c for c in changed if not c.startswith(_IGNORED_PREFIXES)]
+    return bool(changed) and all(
+        c.endswith(".md") and c not in MARKDOWN_READ_BY_TESTS and not c.startswith(".github/")
+        and not _FIXTURE_DIRS & set(c.split("/")[:-1])
+        for c in rest)
 
 
 def select(changed: list[str], root: Path = REPO) -> Selection:
@@ -381,7 +411,14 @@ def main(argv: list[str]) -> int:
     base = argv[0] if argv else "origin/main"
     full = argv[argv.index("--full") + 1] if "--full" in argv else ""
     changed: list[str] = []
-    if full:
+    if "--pr" in argv:  # a pull request: a docs-only one is DOCS, the full-ci label too (nothing to test)
+        try:
+            changed = changed_files(base)
+        except (subprocess.CalledProcessError, OSError):
+            changed = []
+    if changed and docs_only(changed):
+        sel = Selection("DOCS", f"docs only: {len(changed)} changed files, none read by a test")
+    elif full:
         sel = Selection("FULL", full, web=True)
     else:
         try:

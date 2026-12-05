@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 
 from revenuechaser.core import config, rawstore
+from revenuechaser.scripts.select_tests import MARKDOWN_READ_BY_TESTS as _MARKDOWN_READ_BY_TESTS
+from revenuechaser.scripts.select_tests import docs_only as _docs_only
 
 _REPO = Path(__file__).resolve().parents[2]
 
@@ -190,19 +192,10 @@ def test_data_health_lookup_line_names_the_500_case_and_the_served_files():
     assert "500" in block and "serving read failed" in block and "404" in block
     assert "/api/settings/ticker/<t>` is gone" in block
 
-# Every Markdown file a test reads by path. tests.yml drops ``**.md``, so each one has to be added back to the
-# path filter of both triggers, or a docs-only PR that edits it skips CI and cannot go red against its test.
-# Keep this list in step with the tests (grep them for ``.md``); the test below also fails on a ``.md`` fixture
-# that lives under a ``tests`` directory and is missing here.
-_MARKDOWN_READ_BY_TESTS = (
-    "docs/data_architecture.md",        # test_doc_constants.py, test_store_schema_refuse.py:36, test_rawstore_history.py:595
-    "docs/data_health.md",             # test_doc_constants.py:179, test_automation_chain.py:125
-    "docs/data_retrieval.md",          # test_doc_constants.py:56
-    "docs/module_earnings_radar/00_overview.md",       # module_earnings_radar/tests/test_confidence_wording_df06.py:62
-    "docs/module_earnings_radar/redesign.md",          # module_earnings_radar/tests/test_cleanup_199.py:13-15
-    "docs/v2/door.md",                          # test_door_deployment.py (port, probe budget), test_door_proxy.py (the route table)
-    "module_spx_gamma/tests/golden/position_map.base.md",   # module_spx_gamma/tests/test_autoescape_175.py:106
-)
+# Every Markdown file a test reads by path: scripts/select_tests.py owns the list. A change to one is never docs-only
+# there (a docs-only PR runs no test), and tests.yml's push filter, which drops ``**.md``, adds each one back.
+# Keep it in step with the tests (grep them for ``.md``); the test below also fails on a ``.md`` fixture that lives
+# under a ``tests`` directory and is missing from it.
 
 
 def _trigger_path_lists() -> dict[str, list[str]]:
@@ -210,17 +203,26 @@ def _trigger_path_lists() -> dict[str, list[str]]:
     lists: dict[str, list[str]] = {}
     for trigger in ("pull_request", "push"):
         block = re.search(rf"^  {trigger}:\n(?:    .*\n)+", wf, re.M).group(0)
-        lists[trigger] = re.findall(r'^      - "([^"]+)"$', block, re.M)
+        if found := re.findall(r'^      - "([^"]+)"$', block, re.M):
+            lists[trigger] = found
     return lists
 
 
 def test_ci_paths_list_every_markdown_file_a_unit_test_reads():
-    """#358 B1: tests.yml drops **.md, so a doc a test reads must be added back to both path lists, after the drop."""
-    for trigger, paths in _trigger_path_lists().items():
-        assert "!**.md" in paths, trigger
-        after_drop = paths[paths.index("!**.md") + 1:]
-        missing = [d for d in _MARKDOWN_READ_BY_TESTS if d not in after_drop]
-        assert not missing, f"tests.yml {trigger}.paths does not add back (after !**.md): {missing}"
+    """#358 B1: the push filter drops **.md, so a doc a test reads must be added back, after the drop."""
+    paths = _trigger_path_lists()["push"]
+    assert "!**.md" in paths
+    after_drop = paths[paths.index("!**.md") + 1:]
+    missing = [d for d in _MARKDOWN_READ_BY_TESTS if d not in after_drop]
+    assert not missing, f"tests.yml push.paths does not add back (after !**.md): {missing}"
+
+
+def test_a_pull_request_always_runs_ci_and_a_doc_a_test_reads_is_never_docs_only():
+    """A docs-only PR must still get a merge-gate result, so pull_request has no path filter (the selector's DOCS
+    mode stands in for it), and no doc a test reads may pass as docs-only there."""
+    assert "pull_request" not in _trigger_path_lists()
+    for doc in _MARKDOWN_READ_BY_TESTS:
+        assert not _docs_only([doc]), doc
 
 
 def test_every_markdown_the_tests_read_exists_and_every_test_fixture_markdown_is_listed():
