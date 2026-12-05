@@ -901,12 +901,19 @@ def test_the_reporting_currency_is_the_majority_of_the_annual_money_facts_105():
     assert facts.reporting_currency(half) is None
     # A share count is not a money fact, and a quarter is not an annual report: neither decides the currency.
     quarterly = _foreign_gaap()
-    quarterly["facts"]["us-gaap"]["Revenues"]["units"]["CAD"][0]["form"] = "6-K"
-    quarterly["facts"]["us-gaap"]["Assets"]["units"]["CAD"][0]["form"] = "6-K"
-    quarterly["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["CAD"][0]["form"] = "6-K"
-    quarterly["facts"]["us-gaap"]["CashAndCashEquivalentsAtCarryingValue"]["units"]["CAD"][0]["form"] = "6-K"
+    for concept in ("Revenues", "Assets", "NetIncomeLoss", "CashAndCashEquivalentsAtCarryingValue"):
+        quarterly["facts"]["us-gaap"][concept]["units"]["CAD"][0].update(form="6-K", fp="Q3")
     del quarterly["facts"]["us-gaap"]["EarningsPerShareDiluted"]
     assert facts.reporting_currency(quarterly) is None
+
+
+def test_a_filer_whose_annual_statements_are_on_a_6k_is_served_in_usd_105():
+    # Canadian National Railway (5 Dec 2026): every us-gaap fact on form 6-K, in CAD, its year at fp FY over 364
+    # days. The currency count read annual forms only, found none, and the CAD year was never converted.
+    filer = _foreign_gaap("CAD", "6-K")
+    assert facts.reporting_currency(filer) == "CAD"
+    rows, company, _ = facts.fact_rows(filer, "4", _cad_rates())
+    assert _by_key(rows)[("revenue", "annual", date(2025, 12, 31))]["value"] == pytest.approx(7_500)
 
 
 def test_an_ifrs_filers_conversion_is_unchanged_by_the_us_gaap_one_105():
