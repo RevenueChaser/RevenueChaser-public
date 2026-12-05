@@ -1,4 +1,5 @@
-"""``earnings_reported`` off UW (#1643): Alpha Vantage's new quarters first, Yahoo's history second, UW last.
+"""``earnings_reported`` off UW (#1643): Alpha Vantage's new quarters first, Yahoo's history second, the frozen UW
+rows (``uw_frozen``, never fetched again since 5 Dec 2026) last.
 
 The rule is tested on the staging tables directly; the two sources' parsers and Alpha Vantage's due rule on plain
 inputs. No network: nothing here asks a provider."""
@@ -12,7 +13,7 @@ import pytest
 
 from revenuechaser.rcdata.build import ticker_history
 from revenuechaser.rcdata.build.base import SourceError
-from revenuechaser.rcdata.build.fundamentals import av_earnings, tables, uw_earnings, yf_earnings
+from revenuechaser.rcdata.build.fundamentals import av_earnings, tables, uw_frozen, yf_earnings
 
 ORCL, MSFT = "1341439", "789019"
 
@@ -43,9 +44,9 @@ def test_alpha_vantage_wins_then_yahoo_matched_to_a_report_day_then_uw(con):
     # ORCL 2026-08-31: all three; AV is served. 2026-05-31: Yahoo and UW; Yahoo is served, its quarter from the report
     # day it matches (2 days apart). 2026-02-28: UW alone.
     _quarter(con, av_earnings.STAGING, ORCL, "2026-08-31", "2026-09-09", 1.70, av_earnings.NAME)
-    _quarter(con, uw_earnings.STAGING, ORCL, "2026-08-31", "2026-09-09", 1.69, uw_earnings.NAME)
-    _quarter(con, uw_earnings.STAGING, ORCL, "2026-05-31", "2026-06-11", 1.60, uw_earnings.NAME)
-    _quarter(con, uw_earnings.STAGING, ORCL, "2026-02-28", "2026-03-10", 1.40, uw_earnings.NAME)
+    _quarter(con, uw_frozen.STAGING, ORCL, "2026-08-31", "2026-09-09", 1.69, uw_frozen.NAME)
+    _quarter(con, uw_frozen.STAGING, ORCL, "2026-05-31", "2026-06-11", 1.60, uw_frozen.NAME)
+    _quarter(con, uw_frozen.STAGING, ORCL, "2026-02-28", "2026-03-10", 1.40, uw_frozen.NAME)
     con.execute("INSERT INTO earnings_report_history (cik, period_end, report_date, source) VALUES "
                 f"('{ORCL}', DATE '2026-05-31', DATE '2026-06-11', 'wrds/fundq')")
     con.execute(f"INSERT INTO {yf_earnings.STAGING} (cik, ticker, report_date, eps_reported, eps_estimate, "
@@ -54,7 +55,7 @@ def test_alpha_vantage_wins_then_yahoo_matched_to_a_report_day_then_uw(con):
                 f"('{ORCL}', 'ORCL', DATE '2026-12-15', NULL, 1.8, NULL, DATE '2026-12-01', 1.0, 'y')")
     tables._earnings_reported(con)
     assert _served(con) == [
-        (ORCL, "ORCL", date(2026, 2, 28), 1.40, uw_earnings.NAME),
+        (ORCL, "ORCL", date(2026, 2, 28), 1.40, uw_frozen.NAME),
         (ORCL, "ORCL", date(2026, 5, 31), 1.62, yf_earnings.NAME),
         (ORCL, "ORCL", date(2026, 8, 31), 1.70, av_earnings.NAME)]
 

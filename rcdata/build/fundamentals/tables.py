@@ -16,7 +16,7 @@ from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
 from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, fsds, transcripts,
-               uw_earnings, wrds_fund, yf_earnings)
+               uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
 
@@ -53,8 +53,9 @@ EARNINGS_EVENT = [("cik", "TEXT NOT NULL"), ("ticker", "TEXT"), ("report_date", 
                   ("currency", "TEXT"), ("confirmed", "BOOLEAN NOT NULL"), ("accession", "TEXT"),
                   ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
-# One row per company and reported quarter: the EPS the company itself reported, as Unusual Whales serves it
-# (``uw/earnings``), with UW's own consensus and surprise of that quarter. **Not** a ``fundamental_fact`` row: it has
+# One row per company and reported quarter: the EPS the company itself reported, as its source serves it (Alpha
+# Vantage, then Yahoo, then the frozen Unusual Whales rows of ``uw_frozen``), with that source's consensus and
+# surprise of the quarter. **Not** a ``fundamental_fact`` row: it has
 # no filing behind it, and ``fundamental_fact`` is the SEC's values with the filing each came from. Its basis is
 # usually the company's adjusted (non-GAAP) figure, so it is never comparable with ``eps_diluted`` without saying so
 # -- which is why ``source`` is on the row (avo, 5 Nov 2026).
@@ -64,8 +65,9 @@ EARNINGS_REPORTED = [("cik", "TEXT NOT NULL"), ("ticker", "TEXT"), ("period_end"
                      ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
 # One row per company and fiscal quarter: the day the quarter's results were first made public. Compustat's ``rdq``
-# (``wrds/fundq``) wherever it has one (F3, and avo's "WRDS'e gecelim tamamen" of 20 Nov 2026); UW's report day
-# (``uw/earnings``) for a quarter Compustat has no date for within ``wrds_fund.PERIOD_DAYS`` of the same period end.
+# (``wrds/fundq``) wherever it has one (F3, and avo's "WRDS'e gecelim tamamen" of 20 Nov 2026); the frozen UW report day
+# (``uw_frozen``, never fetched again since 5 Dec 2026) for a quarter no other source dates within
+# ``wrds_fund.PERIOD_DAYS`` of the same period end.
 # ``source`` says which on every row, and ``gvkey`` is the Compustat company the date came from (NULL on a UW row).
 # Measured on homesrv, 20 Nov 2026 (#1181): the two agree to the day on 92.5% of 128,710 matched quarters, and
 # ``rdq`` is empty on 9.12% of the linked companies' quarters.
@@ -184,7 +186,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     transcripts.STAGING: transcripts.SCHEMA,
     **{d.revision_staging: wrds_fund.REVISION for d in wrds_fund.DATASETS if d.revisions},
     wrds_fund.FUNDQ.staging: wrds_fund.FUNDQ.schema + wrds_fund.PROVENANCE,
-    uw_earnings.STAGING: uw_earnings.SCHEMA,
+    uw_frozen.STAGING: uw_frozen.SCHEMA,
     av_earnings.STAGING: av_earnings.SCHEMA,
     yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
@@ -400,8 +402,9 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``earnings_reported``: the reported EPS per company and quarter, its consensus and its surprise as the source
     serves them (#1643, UW exit): Alpha Vantage's (``alphavantage/earnings``) first, then Yahoo's
     (``yfinance/earnings``, its report day matched to ``earnings_report_history``'s within
-    ``yf_earnings.MATCH_DAYS``, which gives it its quarter), then UW's (``uw/earnings``) for a quarter neither has
-    within ``wrds_fund.PERIOD_DAYS``. ``source`` says which on every row.
+    ``yf_earnings.MATCH_DAYS``, which gives it its quarter), then the frozen UW rows (``uw_frozen``, source
+    ``uw/earnings``, never fetched again since 5 Dec 2026) for a quarter neither has within ``wrds_fund.PERIOD_DAYS``.
+    ``source`` says which on every row.
 
     Named by :func:`_company_ticker`'s ticker and not by the symbol a source wrote (#1545). Built after
     ``earnings_report_history``, whose quarters Yahoo's rows need."""
@@ -422,7 +425,7 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                                          ORDER BY abs(date_diff('day', h.report_date, y.report_date)),
                                                   y.report_date) = 1),
         y2 AS (SELECT * FROM y x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
-        u AS (SELECT {cols} FROM {uw_earnings.STAGING} x WHERE eps_reported IS NOT NULL
+        u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE eps_reported IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})
               AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND {near})),
         allrows AS (SELECT * FROM a UNION ALL SELECT * FROM y2 UNION ALL SELECT * FROM u)
@@ -441,8 +444,9 @@ SEC_REPORT_DAYS = 120
 
 
 def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
-    """``earnings_report_history``: Compustat's ``rdq`` per company and quarter, and UW's report day for a quarter
-    Compustat has no date for. Both sources are reloaded whole by every build, so the table is too.
+    """``earnings_report_history``: Compustat's ``rdq`` per company and quarter, and the frozen UW report day
+    (``uw_frozen``) for a quarter Compustat has no date for. Both sources are reloaded whole by every build, so the
+    table is too.
 
     Two Compustat companies of one CIK that hold the same quarter: the earlier ``rdq`` is kept (the day the
     results were first public), then the lower gvkey. A Compustat quarter with no ``rdq`` takes the company's first
@@ -494,7 +498,7 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         UNION ALL
         SELECT u.cik, u.period_end, u.report_date, NULL, u.source, u.source_as_of, u.fetched_at, u.run_id,
                NULL::INTEGER, NULL::INTEGER
-        FROM {uw_earnings.STAGING} u
+        FROM {uw_frozen.STAGING} u
         WHERE u.cik IN (SELECT cik FROM fundamental_company) AND u.report_date IS NOT NULL
           AND u.period_end IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM known k WHERE k.cik = u.cik
@@ -917,6 +921,7 @@ class FundamentalsTables:
         return dirty_set.ALL
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
+        uw_frozen.stage(con)                       # no dataset stages the frozen UW rows any more (5 Dec 2026)
         _ensure_staging(con)
         ciks = common.dirty_ciks(ctx, con)
         if ciks is not None:
