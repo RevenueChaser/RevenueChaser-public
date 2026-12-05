@@ -444,3 +444,10 @@ def test_the_doc_states_the_prefix_and_the_timeout_the_code_owns():
     assert f"{config.UPSTREAM_TIMEOUT_S:g} s" in _DOC.replace("**", "")
     for variable in ("RC_DOOR_UPSTREAM", "RC_DOOR_WRITE_LOG"):
         assert variable in _DOC, variable
+
+
+def test_the_settings_stores_panel_reads_are_proxied_as_read():
+    """v2 Settings' Fetch and build per DuckDB (#1318) reads the file fetch hours and the timers, with no login."""
+    for path in ("/api/build/kinds", "/api/automations"):
+        decision = proxy.decide("GET", path, {})
+        assert decision.allowed and decision.klass is proxy.RouteClass.READ, path

@@ -30,6 +30,7 @@ import {
 } from './components';
 import { PanelFromSpec } from './screen/BoardScreen';
 import { StateGallery } from './screen/StateGallery';
+import { SettingsScreen } from './settings/SettingsScreen';
 import {
   SAMPLE_BOARDS,
   SAMPLE_BUILD,
@@ -73,6 +74,7 @@ export function App() {
   const [setting, setSetting] = useState('theme');
 
   if (view === 'states') return <StateGallery nowMs={nowMs} />;
+  if (view === 'settings') return <SettingsScreen sample={new URLSearchParams(search).get('sample') === '1'} nowMs={nowMs} />;
 
   const footer: FooterSpec = {
     source: SAMPLE_LAYOUT.source,
