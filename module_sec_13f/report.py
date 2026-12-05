@@ -1141,6 +1141,37 @@ def short_pressure_view(data: dict) -> dict:
             "halves": halves}
 
 
+# A fund whose swap notional on one stock reaches this share of its net assets is "levered" to it (avo 4 Dec 2026,
+# on the mock of #1448: "OK." to the cut at 50 %): the single-stock 2x funds sit near 100 %, an index fund's
+# replication swap beside the stock is a fraction of a percent.
+LEVERED_SHARE = 0.5
+
+
+def swaps_view(rows: list[dict], top: int = 8) -> dict:
+    """A ticker's registered-fund swap exposure for the row's detail (#1448, avo 4 Dec 2026: a card per stock, levered
+    funds apart from the others): total-return swaps only (a credit or rate swap is not exposure to the stock),
+    ``levered`` the lines at ``LEVERED_SHARE`` of the fund's net assets or more and ``other`` the rest, each with its
+    long and short notional and its fund count, and the ``top`` lines by absolute notional with the fund's name, net
+    assets and share. ``report_date`` is the newest report among them; N-PORT is public about 60 days after it."""
+    lines = [r for r in rows if r.get("swap_kind") == "total_return" and r.get("notional_usd") is not None]
+
+    def group(sel: list[dict]) -> dict:
+        return {"long": sum(r["notional_usd"] for r in sel if r["notional_usd"] > 0),
+                "short": -sum(r["notional_usd"] for r in sel if r["notional_usd"] < 0),
+                "funds": len({r.get("series_id") for r in sel})}
+
+    lev = [r for r in lines if (r.get("share_of_net_assets") or 0) >= LEVERED_SHARE]
+    other = [r for r in lines if (r.get("share_of_net_assets") or 0) < LEVERED_SHARE]
+    order = sorted(lines, key=lambda r: (-abs(r["notional_usd"]), r.get("series_id") or ""))
+    dates = [str(r["report_date"]) for r in lines if r.get("report_date")]
+    return {"levered": group(lev), "other": group(other), "lines": len(lines),
+            "report_date": max(dates) if dates else None, "quarter": next((r.get("quarter") for r in lines), None),
+            "rows": [{"fund": r.get("series_name") or r.get("series_id"), "net_assets": r.get("net_assets"),
+                      "notional": r["notional_usd"], "share": r.get("share_of_net_assets"),
+                      "levered": (r.get("share_of_net_assets") or 0) >= LEVERED_SHARE,
+                      "report_date": r.get("report_date")} for r in order[:top]]}
+
+
 def owners_view(rows: list[dict], top: int = 10) -> dict:
     """A ticker's holders of 5 % or more from Schedule 13D and 13G (avo 2 Dec 2026, #1423), for the row's detail:
     each filer's newest filing, its largest reporting person (a group files one line per member, the largest is
@@ -2032,6 +2063,23 @@ EXTRAS_JS = r"""<script>
     sec.appendChild(node('p', 'dx-note', 'Reg SHO threshold list: a security with persistent fails to deliver (5 settlement days in a row, 10,000+ shares and 0.5% of shares). Fails to deliver: the SEC publishes them twice a month, about two weeks late, so they support the list flag rather than stand alone. A spike is a half-month peak of 0.5% of the shares or more, the list’s own level; quarter-end and index days can cause one across large caps.'));
     host.appendChild(sec);
   }
+  function swaps(host, w){
+    var sec = node('section'); sec.appendChild(node('h3', '', 'Fund swaps (N-PORT)'));
+    function line(label, g){ var parts = []; if(g.long){ parts.push(money(g.long) + ' long'); } if(g.short){ parts.push(money(g.short) + ' short'); }
+      return label + ': ' + (parts.length ? parts.join(', ') : 'none') + (g.funds ? ' (' + g.funds + (g.funds === 1 ? ' fund' : ' funds') + ')' : '') + '.'; }
+    var cap = node('p', 'dx-cap', line('Levered funds, swap at 50% of net assets or more', w.levered) + ' ' + line('Other funds', w.other));
+    if(w.levered.funds){ cap.appendChild(node('span', 'dx-tag', 'levered')); }
+    sec.appendChild(cap);
+    sec.appendChild(row('prn head', [node('span', '', 'Fund'), node('span', '', 'Swap notional'), node('span', 'n', 'Of net assets')]));
+    w.rows.forEach(function(r){
+      var f = cell(r.fund || '', r.net_assets ? 'net assets ' + money(r.net_assets) : null);
+      if(r.levered){ f.appendChild(node('span', 'dx-tag', 'levered')); }
+      sec.appendChild(row('prn', [f, cell(money(Math.abs(r.notional)) + (r.notional < 0 ? ' short' : ' long'), r.report_date || null),
+                                  cell((r.share === null || r.share === undefined) ? '—' : (100 * r.share).toFixed(1) + '%', null, 'n')]));
+    });
+    sec.appendChild(node('p', 'dx-note', 'Total-return swaps of registered funds (mutual funds and ETFs, not hedge funds) on this one stock, from each fund’s newest N-PORT report in the quarter' + (w.report_date ? ' (newest ' + w.report_date + ')' : '') + '. Public about 60 days after the report date, so this is size and trend, not today’s position. Index swaps (SOXL, TQQQ) are not counted, because they name no single stock. A levered fund rebalances daily in the direction of the move.'));
+    host.appendChild(sec);
+  }
   function owners(host, o){
     var sec = node('section'); sec.appendChild(node('h3', '', '5% owners (13D / 13G)'));
     sec.appendChild(node('p', 'dx-cap', o.total + (o.total === 1 ? ' holder' : ' holders') + ' of 5% or more by their newest filing in three years' + (o.total > o.rows.length ? ', largest ' + o.rows.length + ' shown.' : '.')));
@@ -2050,10 +2098,12 @@ EXTRAS_JS = r"""<script>
       if(!d || !d.ok || !td.isConnected){ return; }
       var has = d.options.filers > 0, hasP = d.prn.rows.length > 0, hasO = !!(d.owners && d.owners.rows.length);
       var hasS = !!(d.pressure && (d.pressure.regsho.seen || d.pressure.halves.length));
-      if(!has && !hasP && !hasO && !hasS){ return; }
+      var hasW = !!(d.swaps && d.swaps.lines);
+      if(!has && !hasP && !hasO && !hasS && !hasW){ return; }
       var box = node('div', 'dx');
       if(hasO){ owners(box, d.owners); }
       if(hasS){ pressure(box, d.pressure); }
+      if(hasW){ swaps(box, d.swaps); }
       if(has){ options(box, d.options); }
       if(hasP){ prn(box, d.prn); }
       td.appendChild(box);
