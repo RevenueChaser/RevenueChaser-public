@@ -1,4 +1,4 @@
-"""The FastAPI wiring of the v2 door: four read routes, the guards around them, and the static v2 web files.
+"""The FastAPI wiring of the v2 door: five read routes (the fifth, ``/metrics``, is #1592), the guards around them, and the static v2 web files.
 
 Run plan row 6 (#1264, epic #1238). Everything the routes decide lives in :mod:`v2.door.boards` and
 :mod:`v2.door.health`; this module is the HTTP surface and the guards, so a change to a rule is a change to a
@@ -25,7 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
 from revenuechaser.core import v2_envelope
-from revenuechaser.v2.door import boards, config, health, proxy, writelog
+from revenuechaser.v2.door import boards, config, health, metrics, proxy, writelog
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -69,7 +69,8 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def read_only(request: Request, call_next):
-        """405 for anything but a read, and the door's headers on every answer."""
+        """405 for anything but a read, and the door's headers on every answer; every answer is counted (#1592)."""
+        started = time.monotonic()
         if request.method.upper() not in READ_METHODS and not request.url.path.startswith(f"{PROXY_PREFIX}/"):
             response: Response = JSONResponse(
                 {"detail": f"only {PROXY_PREFIX} takes a write; every other route of the door is read-only"},
@@ -79,6 +80,8 @@ def create_app() -> FastAPI:
         response.headers["Content-Security-Policy"] = content_security_policy()
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
+        metrics.REGISTRY.observe(metrics.route_label(request.url.path), request.method, response.status_code,
+                                 time.monotonic() - started)
         return response
 
     _routes(app)
@@ -101,6 +104,11 @@ def _routes(app: FastAPI) -> None:
         result = health.run()
         return JSONResponse(result, status_code=200 if result["status"] == "ok" else 503,
                             headers={"Cache-Control": "no-store"})
+
+    @app.get(f"{api}/metrics")
+    def get_metrics() -> Response:
+        """The Prometheus scrape page (#1592): answers by route and status, latency, the probes, the envelopes."""
+        return Response(metrics.render(), media_type=metrics.CONTENT_TYPE, headers={"Cache-Control": "no-store"})
 
     @app.get(f"{api}/version")
     def get_version() -> Response:
