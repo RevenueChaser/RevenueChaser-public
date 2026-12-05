@@ -60,6 +60,29 @@ RENAMED_SQL = f"""
     WHERE s.security_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM stg_spine o WHERE o.ticker = y.ticker)
     GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1"""
+#: ``_yahoo_rekey``'s second part (#1600): a fund of the spine's ``etf`` table that its ``security`` table does not
+#: hold, whose ``etf`` row has a composite FIGI, is served under ``figi:<FIGI>`` -- the id the spine implies
+#: (``serving.SPINE_ID``) -- and not under the ``sym:<ticker>`` the fetch minted for a name with no ``security`` row
+#: (DVAL, ``sym:DVAL`` with ``figi:BBG01B8C7YW2`` implied, measured 27 Nov and 5 Dec 2026). The link is the fund's
+#: own row, ticker and FIGI, never a CIK: a fund's CIK is its trust's, shared by every fund of the trust, so a
+#: trust CIK would put one issuer cap over all of them (``ISSUER_SQL``) and break the ``cik IS NOT DISTINCT FROM``
+#: joins. A ticker the spine's ``security`` table holds keeps its spine row's id, and a Compustat series that claims
+#: the ticker still wins (``ID``'s order). The old ``sym:`` id is then moved by the re-key guard
+#: (``serving._move_rekeyed``, ``YAHOO_REKEYED_SQL``).
+ETF_FIGI_SQL = f"""
+    SELECT f.ticker, 'figi:' || any_value(f.composite_figi) AS security_id
+    FROM stg_etf f
+    WHERE nullif(f.composite_figi, '') IS NOT NULL
+      AND f.ticker IN (SELECT DISTINCT ticker FROM {STAGING})
+      AND NOT EXISTS (SELECT 1 FROM stg_spine s WHERE s.ticker = f.ticker)
+    GROUP BY 1 HAVING count(DISTINCT f.composite_figi) = 1"""
+#: ``_yahoo_rekey``: a renamed name's old ticker (:data:`RENAMED_SQL`), and a fund only the ``etf`` table holds
+#: (:data:`ETF_FIGI_SQL`); one row per ticker, the rename first.
+REKEY_SQL = f"""
+    WITH renamed AS ({RENAMED_SQL})
+    SELECT ticker, security_id FROM renamed
+    UNION ALL
+    SELECT e.ticker, e.security_id FROM ({ETF_FIGI_SQL}) e WHERE e.ticker NOT IN (SELECT ticker FROM renamed)"""
 SERVED = f"{ID} NOT LIKE 'class:%'"
 SCHEMA = [("ticker", "TEXT"), ("cik", "TEXT"), ("security_id", "TEXT"), ("session_date", "DATE"),
           ("open", "DOUBLE"), ("high", "DOUBLE"), ("low", "DOUBLE"), ("close", "DOUBLE"), ("volume", "DOUBLE"),

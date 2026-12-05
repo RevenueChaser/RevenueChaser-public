@@ -461,7 +461,7 @@ def _spine(con: duckdb.DuckDBPyConnection) -> int:
                 "gvkey TEXT, iid TEXT, composite_figi TEXT, security_id TEXT, cusip TEXT, is_etf BOOLEAN, "
                 "inception DATE)")
     con.execute("CREATE OR REPLACE TEMP TABLE stg_etf (ticker TEXT, aum DOUBLE, is_etn BOOLEAN, is_cef BOOLEAN, "
-                "gvkey TEXT, iid TEXT)")
+                "gvkey TEXT, iid TEXT, composite_figi TEXT)")
     con.execute(f"CREATE OR REPLACE TEMP TABLE stg_{universe.MY_UNIVERSE_TABLE} (ticker TEXT, kind TEXT)")
     live = serving.live_path("spine")
     if not live.exists():
@@ -489,9 +489,13 @@ def _spine(con: duckdb.DuckDBPyConnection) -> int:
                     f"nullif(s.cusip, '') AS cusip, e.etf_ticker IS NOT NULL AS is_etf, e.inception "
                     f"FROM live_spine.security s {etf})")
         if has_etf:
-            # By name: the universe rule reads aum/is_etn/is_cef; gvkey/iid feed only the identity check (#1585).
-            con.execute("INSERT INTO stg_etf (ticker, aum, is_etn, is_cef, gvkey, iid) SELECT ticker, aum, is_etn, "
-                        f"is_cef, {'gvkey, iid' if etf_ids else 'NULL, NULL'} FROM live_spine.etf")
+            # By name: the universe rule reads aum/is_etn/is_cef; gvkey/iid feed only the identity check (#1585);
+            # composite_figi is the id of a fund the security table lacks (#1600, ``yahoo_bars.ETF_FIGI_SQL``).
+            figi = con.execute("SELECT count(*) FROM duckdb_columns() WHERE database_name = 'live_spine' "
+                               "AND table_name = 'etf' AND column_name = 'composite_figi'").fetchone()[0]
+            con.execute("INSERT INTO stg_etf (ticker, aum, is_etn, is_cef, gvkey, iid, composite_figi) SELECT ticker, "
+                        f"aum, is_etn, is_cef, {'gvkey, iid' if etf_ids else 'NULL, NULL'}, "
+                        f"{'composite_figi' if figi else 'NULL'} FROM live_spine.etf")
         has_mine = con.execute("SELECT count(*) FROM duckdb_tables() WHERE database_name = 'live_spine' "
                                "AND table_name = ?", [universe.MY_UNIVERSE_TABLE]).fetchone()[0]
         if has_mine:
@@ -536,7 +540,8 @@ def _universe(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> int:
     _etf_own_start(con)
     con.execute(f"CREATE OR REPLACE TEMP TABLE _etf_tic_series AS {universe.ETF_TIC_SERIES_SQL}")
     con.execute("CREATE OR REPLACE TEMP TABLE _yahoo_rekey AS "
-                + (yahoo_bars.RENAMED_SQL if _has(con, yahoo_bars.STAGING)
+                + (yahoo_bars.REKEY_SQL if _has(con, yahoo_bars.STAGING, "stg_etf")
+                   else yahoo_bars.RENAMED_SQL if _has(con, yahoo_bars.STAGING)
                    else "SELECT NULL AS ticker, NULL AS security_id WHERE false"))
     con.execute(f"CREATE OR REPLACE TEMP TABLE _universe AS {universe.UNIVERSE_SQL}")
     # A fund only Yahoo prices (no spine row, no Alpaca bar, no Compustat series) is in the universe by its ticker,
