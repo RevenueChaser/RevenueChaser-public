@@ -233,6 +233,8 @@ def test_the_merge_gate_check_is_green_only_for_a_full_run_that_passed():
         ("skipped", "", "skipped", "skipped", "skipped"): 1,
         ("failure", "", "skipped", "skipped", "skipped"): 1,
         ("success", "SKIP", "skipped", "skipped", "skipped"): 0,
+        # A docs-only PR: nothing to test, the gate is green so the pinned merge can take it.
+        ("success", "DOCS", "skipped", "skipped", "skipped"): 0,
     }.items():
         env = {**os.environ, "PLAN": plan, "MODE": mode, "UNIT": unit, "E2E": e2e, "WEB": web}
         assert subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True).returncode == code, plan
@@ -396,7 +398,9 @@ def test_a_push_to_main_skips_only_on_a_green_note_for_its_own_tree():
     assert 'echo "::notice title=tested-tree::tested-tree $TREE"' in gate
     for job in ("unit", "e2e"):
         body = wf.split(f"\n  {job}:\n", 1)[1]
-        assert body.split("\n", 2)[1] == "    if: needs.plan.outputs.mode != 'SKIP'", job
+        # SKIP (a tree a PR already tested) and DOCS (a docs-only PR) run no test job.
+        assert body.split("\n", 2)[1] == (
+            "    if: needs.plan.outputs.mode == 'FULL' || needs.plan.outputs.mode == 'SELECTIVE'"), job
 
 
 # --- the v2 web tier (#1242, review F14): v2/web is Node, not pytest ---------------------------------------
@@ -487,3 +491,64 @@ def test_the_v2_stack_adr_names_the_rules_the_code_follows():
     adr = (_REPO / "v2" / "README.md").read_text(encoding="utf-8")
     for claim in ("AGPL", "No CDN", "TypeScript", "1187", "1884", "select_tests"):
         assert claim in adr, claim
+
+
+# --- docs-only pull requests (mode DOCS): a merge-gate result with nothing to test -------------------------------
+
+@pytest.mark.parametrize("changed", [
+    ["CLAUDE.md"],
+    ["AGENTS.md", "docs/dashboard_ui.md"],
+    [".claude/skills/x/SKILL.md", ".hermes/plans/p.txt"],
+    ["README.md", ".hermes/notes.json"],
+])
+def test_a_pull_request_that_changes_only_docs_is_docs_only(changed):
+    assert mod.docs_only(changed)
+
+
+@pytest.mark.parametrize("changed", [
+    [],
+    ["CLAUDE.md", "core/offpeak.py"],
+    ["docs/data_retrieval.md"],
+    ["module_spx_gamma/tests/golden/position_map.base.md"],
+    ["module_x/tests/fixtures/sample.md"],
+    [".github/pull_request_template.md"],
+    ["docs/notes.txt"],
+])
+def test_code_a_doc_a_test_reads_a_fixture_or_a_workflow_is_never_docs_only(changed):
+    assert not mod.docs_only(changed)
+
+
+def _main_mode(monkeypatch, capsys, changed, argv):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(mod, "changed_files", lambda base: changed)
+    assert mod.main(argv) == 0
+    return re.search(r'"mode": "(\w+)"', capsys.readouterr().out).group(1)
+
+
+def test_a_docs_only_pull_request_is_docs_even_with_the_full_ci_label(monkeypatch, capsys):
+    assert _main_mode(monkeypatch, capsys, ["CLAUDE.md"], ["origin/main", "--pr"]) == "DOCS"
+    assert _main_mode(monkeypatch, capsys, ["CLAUDE.md"],
+                      ["origin/main", "--pr", "--full", "the PR is labelled full-ci"]) == "DOCS"
+
+
+def test_docs_mode_is_only_for_a_pull_request_and_only_for_docs(monkeypatch, capsys):
+    # A push or a manual dispatch (no --pr) stays FULL; a code change in a PR stays FULL under the label.
+    assert _main_mode(monkeypatch, capsys, ["CLAUDE.md"], ["origin/main", "--full", "push event"]) == "FULL"
+    assert _main_mode(monkeypatch, capsys, ["CLAUDE.md", "core/offpeak.py"],
+                      ["origin/main", "--pr", "--full", "the PR is labelled full-ci"]) == "FULL"
+
+
+def test_the_workflow_runs_every_pull_request_and_passes_docs_to_the_gate():
+    wf = (_REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    trigger = wf.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)[0]
+    assert "paths:" not in trigger, "a path filter on pull_request leaves a docs-only PR with no merge-gate"
+    plan = wf.split("\n  plan:\n", 1)[1].split("\n  unit:\n", 1)[0]
+    assert "PR_FLAG: ${{ github.event_name == 'pull_request' && '--pr' || '' }}" in plan
+    assert 'select_tests.py "$BASE" ${PR_FLAG}' in plan
+    red = wf.split("\n  red-on-base:\n", 1)[1].split("\n  earlier-gate:\n", 1)[0]
+    assert "needs.plan.outputs.mode != 'DOCS'" in red
+    once = wf.split("\n  full-ci-once:\n", 1)[1].split("\n  merge-gate:\n", 1)[0]
+    assert "needs.plan.outputs.mode == 'DOCS'" in once
+    env = {**os.environ, "PLAN": "success", "MODE": "DOCS", "UNIT": "skipped", "E2E": "skipped", "WEB": "skipped"}
+    assert subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True).returncode == 0
