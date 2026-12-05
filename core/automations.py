@@ -154,18 +154,21 @@ OPTIONS_BUILD_UNIT = "life-rc-build-options"
 # The same for every other store DuckDB (avo, 4 Dec 2026: "her duckdb nin kendi build timerli olmali"): kind -> its
 # nightly time (Amsterdam), one after another so no two builds meet on the build lock. sec_reads needs none: RC-SEC-Read
 # builds it nightly. The units are installed switched off; avo switches each on (builder timer: his call).
-STORE_BUILD_TIMES = {"spine": "05:05", "prices": "06:05", "fundamentals": "06:35", "ownership": "07:25",
+STORE_BUILD_TIMES = {"spine": "05:05", "prices": "11:50", "fundamentals": "06:35", "ownership": "07:25",
                      "sec_forms": "08:05", "delisted": "08:35"}
 STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in STORE_BUILD_TIMES}
 # The night chain (avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin"). Each store keeps its own timer
 # and its own panel switch; the clock time is only the earliest start, and the order is the chain: options -> spine ->
-# prices -> fundamentals -> ownership -> sec_forms -> delisted, each step waiting for the one before it to end
+# fundamentals -> ownership -> sec_forms -> delisted, each step waiting for the one before it to end
 # (``chain_order_only``: any exit, or no run tonight, releases it). Options heads it: it is the night's first build
 # after the US session and the late storage fetches, and its build reads no other store. Spine comes next because the
 # later kinds take their universe from spine.duckdb (``rcdata.read.universe``, ownership's
 # ``serving.open_read(common.SPINE)``). Market stays outside: it runs twice a day (00:25 and 09:25) and a chain step has
-# one daily time, so it only waits for the lock.
-NIGHT_BUILD_CHAIN = ("options", "spine", "prices", "fundamentals", "ownership", "sec_forms", "delisted")
+# one daily time, so it only waits for the lock. Prices stays outside too (avo, 5 Dec 2026, option A of the prices
+# thread's card): wrds/prices is not due before 05:00 New York (``due.EARLIEST_NY_HOUR``, 11:00 Amsterdam), so a night
+# build could never hold the last session; it builds alone at 11:50 with the lock wait, and the board Fetches that need
+# the new bar chain on RC-Build-Prices. Fundamentals does not need prices (its universe comes from spine).
+NIGHT_BUILD_CHAIN = ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
 # How long a night build waits for the store's writer turn (another builder, a job lock, the SEC reads) before it
 # exits 3 (``rcdata.build --wait``). It was 0, so a busy store cost that night's build (avo, 5 Dec 2026: ~60 min).
 BUILD_LOCK_WAIT_S = 3600
@@ -183,7 +186,9 @@ def _build_args(kind: str, wait_s: int = BUILD_LOCK_WAIT_S) -> tuple[str, ...]:
 
 
 def _chained_after(kind: str) -> str | None:
-    """The registry name of the night build before ``kind``; None for the chain's head."""
+    """The registry name of the night build before ``kind``; None for the chain's head and a kind outside it."""
+    if kind not in NIGHT_BUILD_CHAIN:
+        return None
     i = NIGHT_BUILD_CHAIN.index(kind)
     return None if i == 0 else f"RC-Build-{NIGHT_BUILD_CHAIN[i - 1].replace('_', '-').title()}"
 # The weekly backup (avo, 8 Nov 2026): one job, every step, onto the HDD, the newest 4 copies kept. Its unit pair is
@@ -300,14 +305,18 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         description=f"{kind}.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): not "
                     f"before {at}, the {kind} sources the hourly storage fetch staged as Parquet during the day are "
                     "built and the file swapped in, then the queued requests of this kind run; no other kind is "
-                    "touched. During the day the staged Parquet is the newest copy. A step of the night chain (avo, "
-                    f"5 Dec 2026): it first waits for {_chained_after(kind)}'s run of tonight to end, whatever its "
-                    "exit (order only, never blocked), then waits up to 60 minutes for the writer turn while a job "
-                    "lock is held or another builder runs, and only then exits 3. Writes "
-                    f"{kind}.duckdb and ops.sqlite, with its own job_runs2 row per run.",
-        after=_chained_after(kind), chain_order_only=True, chain_wait_minutes=NIGHT_CHAIN_WAIT_MIN,
-        # the chain wait, the lock wait and the hourly builder's 2 h (a longer build belongs on ci-box, rules.md)
-        settings=TaskSettings(time_limit_minutes=NIGHT_BUILD_LIMIT_MIN))
+                    "touched. During the day the staged Parquet is the newest copy. "
+                    + (f"A step of the night chain (avo, 5 Dec 2026): it first waits for {_chained_after(kind)}'s run "
+                       "of tonight to end, whatever its exit (order only, never blocked), then"
+                       if _chained_after(kind) else
+                       "Outside the night chain (avo, 5 Dec 2026): it")
+                    + " waits up to 60 minutes for the writer turn while a job lock is held or another builder runs, "
+                    f"and only then exits 3. Writes {kind}.duckdb and ops.sqlite, with its own job_runs2 row per run.",
+        after=_chained_after(kind), chain_order_only=_chained_after(kind) is not None,
+        chain_wait_minutes=NIGHT_CHAIN_WAIT_MIN,
+        # the chain wait (a chained step), the lock wait and the hourly builder's 2 h (longer belongs on ci-box)
+        settings=TaskSettings(time_limit_minutes=NIGHT_BUILD_LIMIT_MIN if _chained_after(kind)
+                              else BUILD_LOCK_WAIT_S // 60 + 120))
       for kind, at in STORE_BUILD_TIMES.items()),
     AutomationEntry(
         name="RC-SEC-Read", label="SEC reads (nightly check)",

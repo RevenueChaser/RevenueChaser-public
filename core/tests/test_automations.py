@@ -185,7 +185,7 @@ def _kind_row(kind: str):
 
 def test_every_store_build_waits_for_the_writer_turn_instead_of_exiting_3_at_once():
     """avo, 5 Dec 2026: a busy build lock cost the night's build (exit 3, no --wait); each build now waits for it."""
-    for kind in A.NIGHT_BUILD_CHAIN:
+    for kind in (*A.NIGHT_BUILD_CHAIN, "prices"):
         e = _kind_row(kind)
         assert e.args[-2:] == ("--wait", "3600"), kind
         assert e.settings.limit_minutes > 60 + (e.chain_wait_minutes if e.after else 0), kind
@@ -195,8 +195,7 @@ def test_every_store_build_waits_for_the_writer_turn_instead_of_exiting_3_at_onc
 
 def test_the_night_builds_are_one_order_only_chain_from_options_to_delisted():
     """avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin": own timer and switch, order by the chain."""
-    assert A.NIGHT_BUILD_CHAIN == ("options", "spine", "prices", "fundamentals", "ownership", "sec_forms",
-                                   "delisted")
+    assert A.NIGHT_BUILD_CHAIN == ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
     head = _kind_row("options")
     assert head.after is None and not head.chain_order_only
     for before, kind in zip(A.NIGHT_BUILD_CHAIN, A.NIGHT_BUILD_CHAIN[1:]):
@@ -205,6 +204,9 @@ def test_the_night_builds_are_one_order_only_chain_from_options_to_delisted():
         assert e.unit_name == A.STORE_BUILD_UNITS[kind], "each store keeps its own unit (its own timer and switch)"
         assert e.schedule.endswith(f"after {e.after} (order only)")
     assert A.entry("RC-Build-Market").after is None, "market runs twice a day: outside the chain"
+    prices = _kind_row("prices")   # avo, 5 Dec 2026 (A): after wrds/prices is due (05:00 New York), alone
+    assert prices.time == "11:50" and prices.after is None and not prices.chain_order_only
+    assert prices.settings.limit_minutes == 180
     assert all(not e.chain_order_only for e in A.REGISTRY if not e.name.startswith("RC-Build-"))
 
 
