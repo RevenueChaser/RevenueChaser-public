@@ -2509,7 +2509,9 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
     """Per company the newest answer to ``question`` (``sec.read``), one each; a company with none is absent.
 
     An answer is current whoever wrote it, so every writer's rows are read: an answer under the question's current
-    prompt version wins over any other, then the newest filing, then the newest asked. In a process that has not
+    prompt version wins over any other, then a complete ``ok`` answer over a ``partial`` one (#1555: avo, 5 Dec 2026,
+    a newer partial read must not hide an older complete one), then the newest filing, then the newest asked. A
+    company whose only answers are ``partial`` still gets its newest. In a process that has not
     registered the question the prompt version is not known and the newest filing decides. ``provider`` / ``model`` narrow the read to
     one writer (a comparison). ``answer`` is the parsed JSON; only ``ok`` and ``partial`` rows are
     answers. ``statuses`` widens the read to other rows (``no_text``: the service found no text to read).
@@ -2532,8 +2534,9 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
             sql += f" AND {col} = ?"
             params.append(str(value))
     # The current prompt's row first, even over a newer filing read under an older prompt (an imported or rolled
-    # back row); bound last, as the QUALIFY is last in the SQL.
-    sql += (" QUALIFY row_number() OVER (PARTITION BY cik ORDER BY (prompt_version = ?) DESC, "
+    # back row); bound last, as the QUALIFY is last in the SQL. Within it ``ok`` before ``partial`` (#1555): a
+    # partial read misses chunks, and a year-older complete description is the better profile.
+    sql += (" QUALIFY row_number() OVER (PARTITION BY cik ORDER BY (prompt_version = ?) DESC, (status = 'ok') DESC, "
             "filing_date DESC NULLS LAST, fetched_at DESC) = 1 ORDER BY cik")
     params.append(q.prompt_version if q else "")
     rows = _rows("read_answer", sql, params)

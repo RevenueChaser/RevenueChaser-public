@@ -522,8 +522,8 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
     fetch (the board reads the store only, ``_stored_ciks``' docstring). Both share classes of one CIK get the
     answer; ``build_edges`` then keeps one of them (#408).
 
-    Every answer the service serves is a profile: ``read.sec_reads`` already returns the newest ``ok`` or
-    ``partial`` row per company, and a ``partial`` one is a profile here because the board has always had them —
+    Every answer the service serves is a profile: ``read.sec_reads`` returns one row per company, an ``ok`` one before
+    a newer ``partial`` one (#1555), and a ``partial`` one is a profile here because the board has always had them —
     the Relatedness table this read replaces stores a partial answer too (``module_relatedness/engine.py``), so
     dropping them would lose edges the board serves today. An answer with no accession simply carries none, as a
     stored profile without one did (plan v31 step 1(d)).
