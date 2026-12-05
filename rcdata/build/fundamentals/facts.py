@@ -237,6 +237,17 @@ def _money_unit(unit: str) -> str:
     return cur if len(cur) == 3 and cur.isupper() else ""
 
 
+#: A foreign filer that furnishes its annual statements on a 6-K rather than in the 40-F itself (#105, measured
+#: 5 Dec 2026: Canadian National Railway tags all 7,028 of its us-gaap facts on 6-K, its year at ``fp: "FY"``).
+_ANNUAL_6K_FORMS = frozenset({"6-K", "6-K/A"})
+
+
+def _annual_report_fact(f: dict) -> bool:
+    """True for a fact an annual report carries: one on an annual form, or one a 6-K stamps ``fp: "FY"``."""
+    form = f.get("form")
+    return form in _ANNUAL_FORMS or (form in _ANNUAL_6K_FORMS and f.get("fp") == "FY")
+
+
 def reporting_currency(facts: dict) -> str | None:
     """The currency the filer's us-gaap statements are in, when that is not USD; else None (#105, 21 Nov 2026).
 
@@ -256,7 +267,7 @@ def reporting_currency(facts: dict) -> str | None:
             if not cur:
                 continue
             for f in items or []:
-                if f.get("form") in _ANNUAL_FORMS:
+                if _annual_report_fact(f):
                     counts[cur] = counts.get(cur, 0) + 1
     if not counts:
         return None
