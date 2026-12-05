@@ -1,0 +1,17 @@
+                                                                                                                             Filing ID #20016116
+
+                         P erioDic t ranSaction r ePort
+          Clerk of the House of Representatives • Legislative Resource Center • 135 Cannon building • Washington, DC 20515
+
+
+tranSactionS
+iD        owner asset                                        transaction Date                  notification amount                  cap.
+                                                             type                              Date                                 gains >
+                                                                                                                                    $200?
+
+                     Denny's Corporation (DENN) [sT] s                         02/12/2020 02/12/2020             $1,001 - $15,000      g
+                                                                                                                                       f
+                                                                                                                                       e
+                     FIlINg sTaTus: New
+
+* For the complete list of asset type abbreviations, please visit https://fd.house.gov/reference/asset-type-codes.aspx.
