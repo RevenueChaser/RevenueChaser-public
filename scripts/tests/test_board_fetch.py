@@ -144,3 +144,22 @@ def test_a_store_busy_all_window_postpones_the_run_instead_of_failing_it(seams, 
 def test_its_window_fits_inside_the_unit_s_four_hour_limit(seams):
     """life-rc-relatedness.service has TimeoutStartSec=4h: a longer wait would be killed mid-poll."""
     assert cli._WAIT_S < cli._BOARD_WAIT_S["relatedness"] < 4 * 3600
+
+
+# ── 5 Dec 2026: the board Fetches wait for the day's prices build ────────────
+
+def test_board_fetches_chain_on_the_prices_build_not_a_clock():
+    """avo, 5 Dec 2026 (card "A: Prices 11:50, Fetch ardindan"): WRDS has a session only from 05:00 New York, so the
+    prices build runs at 11:50 and each board Fetch waits for its run and goes only on exit 0 (Earnings Radar after
+    the Sector Rotation Fetch). The wait covers the build's whole limit, so a slow build still goes first."""
+    by = {e.name: e for e in automations.REGISTRY}
+    prices = by["RC-Build-Prices"]
+    fetches = [e for e in automations.REGISTRY if e.unit.startswith("life-rc-fetch-") and e.name.startswith("RC-Fetch-")]
+    assert len(fetches) == 6
+    for e in fetches:
+        want = "RC-Fetch-SectorRotation" if e.name == "RC-Fetch-EarningsRadar" else "RC-Build-Prices"
+        assert e.after == want, e.name
+        assert not e.chain_order_only, e.name           # a Fetch needs the new bar: a failed build blocks it
+        assert e.time > prices.time, e.name             # its timer is only the earliest start, after the build's
+        assert e.chain_wait_minutes >= prices.settings.time_limit_minutes, e.name
+    assert prices.time >= "11:00"                       # not before WRDS's 05:00 New York (due.EARLIEST_NY_HOUR)
