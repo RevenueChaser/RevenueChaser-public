@@ -508,7 +508,7 @@ def test_the_economic_calendar_shrinks_by_choice_because_its_window_rolls():
     against 126 live (-9.5 %), because a snapshot day's partition is replaced whole by that day's newest fetch and
     events have rolled out of UW's "this week and next" window since. One refused swap fails the whole ``market``
     kind (one file, one swap), so the guard cannot be left to a retry."""
-    from revenuechaser.rcdata.build import uw_economic_calendar as econ
+    from revenuechaser.rcdata.build import econ_calendar_sources as econ
     assert econ.TABLE in serving.SHRINKS_BY_CHOICE
 
 
