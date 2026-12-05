@@ -182,6 +182,17 @@ def test_above_the_share_cap_the_whole_matrix_is_scored(monkeypatch):
     assert engine._incremental_peers(profiles, {}, vectors, {}, reuse) is None
 
 
+def test_a_refresh_with_half_the_board_changed_still_scores_incrementally(monkeypatch):
+    # #1163: measured on the live board copy, the incremental path stays ~40x cheaper than the full matrix at every
+    # share, so the shipped cap must not send a large change to the 35-minute path.
+    profiles, vectors = _board(10, 6)
+    before, _ = _full(profiles, vectors)
+    reuse = {"as_of": "2026-11-19T00:00:00+00:00", "companies": [{"ticker": t} for t in profiles],
+             "peers": _as_saved(before), "score_quantiles": [0.0, 1.0], "similarity": "embedding"}
+    monkeypatch.setattr(engine, "_changed_since", lambda *a: (set(list(profiles)[:5]), set()))
+    assert engine._incremental_peers(profiles, {}, vectors, {}, reuse) is not None
+
+
 def test_an_unreadable_payload_date_scores_the_whole_matrix():
     profiles, vectors = _board(4, 7)
     reuse = {"as_of": "not a date", "companies": [], "peers": {}}

@@ -90,8 +90,11 @@ PEER_MIN_SHARED = 2
 
 # Incremental scoring of a whole-board Refresh (#1132, the code half of #884). The rows a Refresh actually scores
 # are the changed profiles plus every profile whose stored top list named one (``incremental.rows_to_rescore``).
-# Above this share of the board the bookkeeping buys nothing and the full matrix is scored instead.
-INCREMENTAL_MAX_SHARE = 0.2
+# Above this share of the board the full matrix is scored instead. Measured on homesrv, 5 Dec 2026, on a copy of the
+# live board (5,036 profiles, #1163): the incremental path costs 15-21 s at 10 changed profiles and 50-58 s even when
+# every row is rescored, against 35 min 27 s for the full matrix (``blended_peer_lists``). There is no crossover, so
+# the cap is the whole board; the weekly ``--score`` still scores the full matrix and renews the score grid.
+INCREMENTAL_MAX_SHARE = 1.0
 # The size of the score grid a full run saves in the payload (``score_quantiles``), so an incremental run can rank a
 # new peer's percentile without the whole upper triangle: 1,001 points = 0.1-percentile resolution. A saved payload
 # without the grid (one written before #1132) sends a Refresh through the full matrix once.
