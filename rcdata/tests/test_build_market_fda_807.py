@@ -38,9 +38,12 @@ def _routes(http_mock):
 
 
 def test_the_keyless_run_builds_the_table_and_its_check_counts_it(http_mock):
+    """The keyless dataset's check is the table's own now: it compares the build with the live file (rows added and
+    removed), where the staging-only check before 5 Dec counted its own sources and reported nothing added."""
     _routes(http_mock)
     row = _run()
     assert row["result"] == "changed" and row["rows"] == 3, row
+    assert (row["added"], row["removed"]) == (3, 0), row
     assert {r["source"] for r in read.fda_calendar()} == {"sec", "federalregister"}
 
 

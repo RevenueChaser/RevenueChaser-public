@@ -18,7 +18,7 @@ from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve
 from revenuechaser.rcdata import ops, read, serving
 from revenuechaser.rcdata.build import DATASETS, base, due, econ_calendar_sources as econ
 from revenuechaser.rcdata.build import fda_calendar_sources as fda
-from revenuechaser.rcdata.tests.test_market6_public_calendars import FED, TV
+from revenuechaser.rcdata.tests.test_market6_public_calendars import EFTS, EXHIBIT, FED, FEDREG, TV
 
 pytestmark = pytest.mark.usefixtures("kinds_full")
 
@@ -41,6 +41,12 @@ def _run(name: str = econ.NAME) -> dict:
 def _econ_routes(http_mock):
     http_mock.add("/events", TV)
     http_mock.add("/json/calendar.json", FED)
+
+
+def _fda_routes(http_mock):
+    http_mock.add("/LATEST/search-index", EFTS)
+    http_mock.add("/Archives/edgar/data/1689548/000168954826000086/praxisq32026pr.htm", EXHIBIT)
+    http_mock.add("/api/v1/documents.json", FEDREG)
 
 
 # ── UW's calendars are gone, their stored days stay (5 Dec 2026) ────────────────────────────────────────────────
@@ -68,17 +74,26 @@ def test_uws_stored_economic_days_stay_served_after_a_keyless_build(http_mock):
     row = _run()
     assert row["result"] == "changed", row
     with serving.open_read("market") as con:
+        total = con.execute("SELECT count(*) FROM economic_event").fetchone()[0]
+    assert row["rows"] == total, "the keyless check counts the whole table, UW's stored day included"
+    with serving.open_read("market") as con:
         after = dict(con.execute("SELECT source, count(*) FROM economic_event GROUP BY 1").fetchall())
         uw = con.execute("SELECT snapshot_date, event, forecast FROM economic_event WHERE source = 'uw'").fetchall()
     assert after["uw"] == 1 and uw == [(date(2026, 11, 12), "CPI", "0.3%")], "UW's frozen day is kept as it was"
     assert after["tradingview"] > 0 and after["fed"] > 0
 
 
-def test_uws_stored_fda_days_stay_served_after_a_build():
+def test_uws_stored_fda_days_stay_served_after_a_keyless_build(http_mock):
     serve_fda({date(2026, 11, 20): [UW_PDUFA]})
+    _fda_routes(http_mock)
+    row = _run(fda.NAME)
+    assert row["result"] == "changed", row
     with serving.open_read("market") as con:
-        rows = con.execute("SELECT snapshot_date, ticker, target_date, target_precision, source FROM fda_event").fetchall()
-    assert rows == [(date(2026, 11, 20), "IOVA", date(2026, 12, 4), fda.DAY, "uw")]
+        uw = con.execute("SELECT snapshot_date, ticker, target_date, target_precision FROM fda_event "
+                         "WHERE source = 'uw'").fetchall()
+        total = con.execute("SELECT count(*) FROM fda_event").fetchone()[0]
+    assert uw == [(date(2026, 11, 20), "IOVA", date(2026, 12, 4), fda.DAY)], "UW's frozen day is kept as it was"
+    assert row["rows"] == total == 4, "the keyless check counts the whole table, UW's stored day included"
 
 
 def test_a_keyless_build_on_the_live_copy_reloads_only_its_own_folder(http_mock):
