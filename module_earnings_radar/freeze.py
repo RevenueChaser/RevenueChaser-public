@@ -178,8 +178,7 @@ def record_rules(cards: list, forecast_date: date) -> int:
     rows, seen = [], set()
     for card in cards:
         subject = str(getattr(card, "ticker", "") or "").strip().upper()
-        if subject not in seen:  # MUTATION: frozen-set filter removed
-            frozen.setdefault(subject, {**next(iter(frozen.values())), "subject": subject})
+        if subject in frozen and subject not in seen:
             seen.add(subject)
             rows.extend(record_rows(card, frozen[subject]))
     if rows:
