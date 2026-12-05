@@ -213,7 +213,7 @@ def economic_calendar(snapshot_date=None) -> list[dict]:
 
 def economic_events(fetched_after: float | None = None) -> list[dict]:
     """Every held snapshot day of the economic calendar, oldest fetch first; ``fetched_after`` (epoch seconds) keeps
-    only the rows of newer fetches. Each snapshot day holds that day's newest fetch (``uw/economic_calendar``).
+    only the rows of newer fetches. Each snapshot day holds that day's newest fetch (``public/economic_calendar``).
 
     A file built before market 3 has no ``economic_event``: that reads as no rows, not an error."""
     sql, params = f"SELECT * FROM economic_event WHERE {_ECON_PREFERRED}", []
@@ -247,7 +247,7 @@ def fda_calendar(snapshot_date=None) -> list[dict]:
 
 def fda_events(fetched_after: float | None = None) -> list[dict]:
     """Every held snapshot day of the FDA calendar, oldest fetch first; ``fetched_after`` (epoch seconds) keeps only
-    the rows of newer fetches. Each snapshot day holds that day's newest fetch (``uw/fda_calendar``).
+    the rows of newer fetches. Each snapshot day holds that day's newest fetch (``public/fda_calendar``).
 
     A file built before market 5 has no ``fda_event``: that reads as no rows, not an error."""
     sql, params = f"SELECT * FROM fda_event WHERE {_FDA_PREFERRED}", []

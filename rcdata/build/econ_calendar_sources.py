@@ -1,8 +1,11 @@
 """The economic calendar without Unusual Whales (#1433 lane F, #1417 G-4): TradingView's calendar and the Fed's own.
 
-``public/economic_calendar`` asks two keyless sources in one run and stages their rows in ``economic_event``'s own
-shape; ``uw/economic_calendar`` builds the served table from UW's folder and this one, keyed with ``source``, so they
-stand side by side while UW still answers, and ``rcdata.read`` prefers these rows for a snapshot day that has them.
+``public/economic_calendar`` asks two keyless sources in one run, stages their rows in ``economic_event``'s shape and
+**builds the served table** (Market thread, 5 Dec 2026; avo 09:28 Amsterdam: "evet, market threadi bu ise baksin. UW
+kodu sonrasinda silinsin"). Until then ``uw/economic_calendar`` built it; that dataset and its code are gone, and UW's
+fetch had been off since 26 Nov. **UW's own Parquet folder is still read** (``parquet/uw/economic_calendar``, frozen:
+nothing writes it any more), so the snapshot days UW served stay in the table exactly as they were, keyed with
+``source = 'uw'``, and ``rcdata.read`` still prefers the keyless rows for a day that has both.
 
 - **TradingView** (``source = 'tradingview'``): ``GET economic-calendar.tradingview.com/events`` for the United States,
   the window UW was asked for (``DAYS_BACK`` / ``DAYS_AHEAD``). Every row is a release (``type = 'report'``). Measured
@@ -37,9 +40,23 @@ import duckdb
 from ...core import calendar
 from . import base
 from . import dirty as dirty_set
-from .uw_economic_calendar import DAYS_AHEAD, DAYS_BACK, SCHEMA, TABLE, event_ts
+from . import partitions
 
 NAME = "public/economic_calendar"
+TABLE = "economic_event"
+SCHEMA = [("snapshot_date", "DATE"), ("event_ts", "DOUBLE"), ("event", "TEXT"), ("type", "TEXT"),
+          ("event_time", "TEXT"), ("forecast", "TEXT"), ("prev", "TEXT"), ("reported_period", "TEXT"),
+          ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+# Market 6 (#1433): ``source`` is in the key, so two sources' rows of one event stand side by side.
+KEY = ("snapshot_date", "event_ts", "event", "type", "source")
+#: The Parquet folders the table is built from (``parquet/<folder>/economic_calendar``) and the ``source`` values
+#: each one holds. ``uw`` is the frozen folder of the removed UW dataset: read, never written.
+FOLDERS = {"public": ("tradingview", "fed"), "uw": ("uw",)}
+COMPARE = [c for c, _ in SCHEMA if c not in ("fetched_at", "run_id", "source_as_of")]
+#: The window kept around the snapshot's New York day: the days a reaction join reads behind it, and three weeks
+#: ahead (the window UW was asked for, #1235).
+DAYS_BACK = 7
+DAYS_AHEAD = 21
 SOURCES = ("tradingview", "fed")
 NY = ZoneInfo("America/New_York")
 TRADINGVIEW_BASE = "https://economic-calendar.tradingview.com"
@@ -55,6 +72,18 @@ def _text(value) -> str | None:
         return None
     s = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html.unescape(str(value)))).strip()
     return s or None
+
+
+def event_ts(value) -> float | None:
+    """A UTC time text (``2026-10-16 12:30:00+00:00`` or ``...Z``) as epoch seconds; None when unreadable."""
+    raw = None if value is None else str(value).strip()
+    if not raw:
+        return None
+    try:
+        t = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).timestamp()
 
 
 def day_dir(day: date) -> Path:
@@ -139,8 +168,8 @@ class PublicEconomicCalendar:
     name = NAME
     kind = "market"
     providers = SOURCES
-    tables: tuple[str, ...] = ()
-    feeds = (TABLE,)                     # ``uw/economic_calendar`` builds the table from this dataset's Parquet
+    tables = (TABLE,)
+    parquet_reads = ("uw/economic_calendar",)     # the frozen UW folder: its days stay served
     cadence = "hourly"
     starts_by_hand = True                # a new dataset starts by hand (decision F4)
     backfill_needs_from = False
@@ -199,17 +228,37 @@ class PublicEconomicCalendar:
         raise base.SourceError(f"{NAME} has no history: a day's row is what the sources said on that day")
 
     def dirty(self, ctx: base.RunContext):
-        return dirty_set.CLEAN           # builds no table: its Parquet is the calendar dataset's dirty set
+        if getattr(ctx, "changed", None) is None:
+            return dirty_set.ALL
+        keys = {f"{folder}/{day}" for folder in FOLDERS
+                for day in dirty_set.keys_of(ctx.changed, _source_dir(folder), "date")}
+        return dirty_set.Dirty(keys=frozenset(keys)) if keys else dirty_set.CLEAN
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return {}                        # the table is ``uw/economic_calendar``'s to build
+        parts = {f"{folder}/{p.parent.name.split('=', 1)[1]}": p
+                 for folder in FOLDERS for p in _source_dir(folder).glob("date=*/part-0.parquet")}
+        return partitions.load(ctx, con, NAME, TABLE, SCHEMA, KEY, parts, _where)
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
-        marks = ", ".join("?" for _ in SOURCES)
-        rows = int(con.execute(f"SELECT count(*) FROM {TABLE} WHERE source IN ({marks})", list(SOURCES)).fetchone()[0])
+        added, removed = partitions.compare(ctx, con, self.kind, NAME, TABLE, COMPARE, _where)
+        rows = int(con.execute(f"SELECT count(*) FROM {TABLE}").fetchone()[0])
         as_of = ctx.as_of or self.default_as_of()
-        return {"dataset": NAME, "result": "changed" if rows else "unchanged",
-                "source_as_of": as_of.isoformat(), "rows": rows, "added": 0, "removed": 0, "coverage": None}
+        return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
+                "source_as_of": as_of.isoformat(), "rows": rows, "added": added, "removed": removed,
+                "coverage": None}
+
+
+def _source_dir(folder: str) -> Path:
+    return base.parquet_root() / folder / "economic_calendar"
+
+
+def _where(key: str) -> str:
+    """The served rows of partition ``<folder>/<snapshot day>``: that folder's sources on that day."""
+    folder, day = key.split("/")
+    if folder not in FOLDERS:
+        raise ValueError(f"not an economic_event folder: {folder!r}")
+    sources = ", ".join(f"'{s}'" for s in FOLDERS[folder])
+    return f"source IN ({sources}) AND snapshot_date = DATE '{date.fromisoformat(day).isoformat()}'"
 
 
 DATASET = PublicEconomicCalendar()
