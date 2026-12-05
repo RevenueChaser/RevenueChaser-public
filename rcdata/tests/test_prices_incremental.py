@@ -393,6 +393,47 @@ def test_a_yahoo_name_the_spine_picks_up_moves_to_its_new_id(live, monkeypatch):
     assert f"sym:NEWF -> {NEWF_FIGI}" in _note(row), _note(row)
     _same_as_whole(monkeypatch, row)
 
+DVAL_FIGI = "figi:BBG00DVAL0X1"
+
+
+def _spine_etf_with_figi(rows) -> None:
+    """The live spine's ``etf`` table with ``(ticker, aum, composite_figi)`` rows (the columns #1600 reads)."""
+    import duckdb
+    con = duckdb.connect(str(serving.live_path("spine")))
+    try:
+        con.execute("CREATE TABLE etf (ticker TEXT, aum DOUBLE, is_etn BOOLEAN, is_cef BOOLEAN, inception DATE, "
+                    "composite_figi TEXT)")
+        for ticker, aum, figi in rows:
+            con.execute("INSERT INTO etf VALUES (?, ?, NULL, NULL, NULL, ?)", [ticker, aum, figi])
+    finally:
+        con.close()
+
+
+def test_a_fund_only_the_etf_table_holds_is_served_under_its_figi_id(live, monkeypatch):
+    """#1600: DVAL is a fund of the spine's ``etf`` table with no ``security`` row, so the fetch keyed its Yahoo rows
+    ``sym:DVAL`` though the spine implies ``figi:BBG01B8C7YW2`` (measured 27 Nov and 5 Dec 2026). Its Yahoo rows are
+    now served under the FIGI of its own ``etf`` row -- never its trust's CIK -- and the old ``sym:`` id's bars move
+    there, as the re-key guard moves any id nothing keys any more."""
+    from revenuechaser.rcdata.build.prices import yahoo_bars
+
+    from .test_prices_wrds import _spine_etf_table
+    days = ["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27"]
+    answer = [{"date": d, "open": 6.0, "high": 6.0, "low": 6.0, "close": 6.0, "volume": 800.0, "split": 0}
+              for d in days]
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [dict(r) for r in answer])
+    _spine_etf_table([("DVAL", 5e9)])                       # no FIGI on the fund's row yet: served as the fetch saw it
+    row = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["DVAL"]}})
+    assert row["result"] != "failed", row
+    assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = 'sym:DVAL'")) == len(days)
+    _respine(SPINE)                                         # the security table still has no DVAL row
+    _spine_etf_with_figi([("DVAL", 5e9, DVAL_FIGI[5:])])
+    row = _serve()
+    assert not _q("SELECT 1 FROM price_bar_daily WHERE security_id = 'sym:DVAL'"), "the sym: id is still served"
+    assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [DVAL_FIGI])) == len(days)
+    assert f"sym:DVAL -> {DVAL_FIGI}" in _note(row), _note(row)
+    _same_as_whole(monkeypatch, row)
+
+
 RNMF_CIK = "7770001"
 
 
