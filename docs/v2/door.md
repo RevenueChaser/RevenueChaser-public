@@ -20,6 +20,7 @@ by the app itself, in front of every route it has: step 7 opened one prefix for 
 | `GET /api/v1/version` | `door_version`, the `build_sha` the image was built from, `envelope_schema_version`, the board keys |
 | `GET /api/v1/boards` | one row per board: `present`, `run_id`, `data_asof`, `built_at`, `renderer`, `private`, sizes — never a board's rows |
 | `GET /api/v1/boards/{board}` | that board's envelope, gzip as stored; `404` for an unknown board and `404` for a known board whose job has not run |
+| `GET /api/v1/metrics` | the Prometheus scrape page (#1592), text format 0.0.4, no client library: `rc_door_build_info`, `rc_door_health_ok` and `rc_door_probe_ok{check}` (the probes below, run on each scrape; one not configured is absent, not 0), `rc_door_envelope_present{board}`, and `rc_door_requests_total{route,method,status}` with `rc_door_request_duration_seconds` by route. A label carries the route's template, never the path asked for, so made-up paths add no series. Scraped by home-server's Prometheus job `rc-door` |
 
 A board is named by the key `app/dashboard.TABS` and `core/v2_envelope.BOARDS` already use (`module_relatedness`),
 so the door, the schemas and the Android app share one name for each board.
