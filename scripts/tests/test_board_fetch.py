@@ -67,10 +67,12 @@ def test_a_failed_job_exits_1(seams, capsys):
 
 
 def test_one_registry_row_and_unit_per_board_each_running_its_own_route():
-    """One row per board, each naming the dashboard route it posts, and none of them chained."""
+    """One row per board, each naming the dashboard route it posts. Since 5 Dec 2026 the six nightly board Fetches
+    are chained on the prices build (``test_board_fetches_chain_on_the_prices_build_not_a_clock``); the rest are not."""
     for board, route in cli.ROUTES.items():
         (e,) = [e for e in automations.REGISTRY if e.args == ("-m", "revenuechaser.scripts.board_fetch", board)]
-        assert f"/run/{route}" in e.description and not e.after
+        assert f"/run/{route}" in e.description
+        assert bool(e.after) == (board in ("ag", "swing", "fundamentals", "comovement", "rotation", "earnings")), board
         # Relatedness profiling kept the unit its installed timer already had (#1255); the rest are life-rc-fetch-*.
         assert automations.system_unit(e) == ("life-rc-relatedness" if board == "relatedness"
                                              else f"life-rc-fetch-{board}")
