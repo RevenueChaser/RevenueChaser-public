@@ -103,6 +103,7 @@ def test_a_day_the_ledger_refuses_gives_no_record(store):
 def test_a_second_freeze_of_the_day_adds_nothing(store):
     freeze.freeze_cards([_card("AAA")], run_id="one", now=POST_CLOSE)
     before = _record()
+    assert len(before) == 11
     out = freeze.freeze_cards([_card("AAA", direction=-50.0), _card("BBB")], run_id="two", now=POST_CLOSE)
     assert out.frozen == 0
     assert _record() == before
