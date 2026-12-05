@@ -151,3 +151,31 @@ def test_a_backfill_types_a_stored_year_again_without_asking_for_it(src, monkeyp
     part = house.parquet_dir() / "year=2026" / "part-0.parquet"
     assert duckdb.sql(f"SELECT DISTINCT status FROM read_parquet('{part}') WHERE doc_id = '20035757'").fetchall() == [
         ("no_transaction",)]
+
+
+def test_a_2020_report_whose_font_writes_the_sell_in_lower_case_is_read(fixture_text):
+    """#1635: 13 reports of 2020 read as no transaction. Their font writes the type letter ``s`` and the asset code
+    ``[sT]`` in lower case (the report's own text, 20016116)."""
+    got = house.parse_ptr(fixture_text("house/ptr_20016116.txt"))
+    assert [(t["source_symbol"], t["asset_type"], t["txn_type"], t["txn_type_raw"], t["transaction_date"],
+             t["amount_min"], t["amount_max"]) for t in got] == [
+        ("DENN", "ST", "sell", "s", date(2020, 2, 12), 1001.0, 15000.0)]
+    assert got[0]["asset_name"] == "Denny's Corporation"
+
+
+def test_a_2020_report_keeps_its_sells_beside_its_buys_and_reads_its_mixed_case_tickers(fixture_text):
+    """#1635: in 36 reports of 2020 the upper-case ``P`` lines parsed and the lower-case ``s`` lines (275) were
+    dropped; tickers such as ``(aaPl)`` and ``(MsFT)`` gave no symbol (2,309 rows of 2020). The first two lines are
+    20014991's text; the buy and the partial sell are written in the same layout."""
+    got = house.parse_ptr(fixture_text("house/ptr_2020_mixed.txt"))
+    assert [(t["owner"], t["source_symbol"], t["asset_type"], t["txn_type"], t["transaction_date"]) for t in got] == [
+        ("self", "AM", "ST", "sell", date(2020, 1, 8)), ("self", "UBER", "ST", "sell", date(2020, 1, 21)),
+        ("joint", "AAPL", "ST", "buy", date(2020, 1, 22)), ("self", "MSFT", "ST", "sell_partial", date(2020, 1, 23))]
+    assert (got[0]["amount_min"], got[0]["amount_max"]) == (15001.0, 50000.0)
+    assert got[2]["comment"] == "This stock was inherited on 11/29/2019"
+
+
+@pytest.mark.parametrize("word", ["(Fund)", "(Nasdaq)", "(also)"])
+def test_a_bracketed_word_is_no_ticker(word):
+    """#1635: the font's lower-case letters are a, g, l, o, s and u only; any other, or no capital, is a word."""
+    assert not house._TICKER.findall(f"Some Fund {word}")

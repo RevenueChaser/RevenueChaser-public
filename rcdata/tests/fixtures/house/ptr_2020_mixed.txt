@@ -1,0 +1,22 @@
+                                                                                                                             Filing ID #20014991
+
+                         P erioDic t ranSaction r ePort
+
+
+tranSactionS
+iD        owner asset                                        transaction Date                  notification amount                  cap.
+                                                             type                              Date                                 gains >
+                                                                                                                                    $200?
+
+                     antero Midstream Corporation            s                 01/08/2020 01/08/2020             $15,001 -             g
+                     (aM) [sT]                                                                                   $50,000
+                     FIlINg sTaTus: New
+                     uber Technologies, Inc. (uBER)          s                 01/21/2020 01/21/2020             $1,001 - $15,000      e
+                     [sT]
+                     FIlINg sTaTus: New
+          JT         apple Inc. (aaPl) [sT]                  P                 01/22/2020 01/22/2020             $1,001 - $15,000
+                     FIlINg sTaTus: New
+                     DEsCRIPTIoN: This stock was inherited on 11/29/2019
+                     Microsoft Corporation (MsFT) [sT]       s (partial)       01/23/2020 01/23/2020             $1,001 - $15,000
+
+* For the complete list of asset type abbreviations, please visit https://fd.house.gov/reference/asset-type-codes.aspx.

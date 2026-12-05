@@ -138,7 +138,7 @@ def pdf_text(body: bytes) -> str:
 #   "SP Apple Inc. - Common Stock (AAPL) [ST] S (partial) 03/19/2026 04/07/2026 $1,001 - $15,000"
 # i.e. [owner] asset-text TYPE transaction-date notification-date [amount]; the asset and amount often wrap.
 _TXN = re.compile(
-    r"^(?:(?P<owner>SP|JT|DC)\s+)?(?P<asset>.*?)\s*\b(?P<type>S \(partial\)|S \(full\)|P|S|E)\s+"
+    r"^(?:(?P<owner>SP|JT|DC)\s+)?(?P<asset>.*?)\s*\b(?P<type>[Ss] \(partial\)|[Ss] \(full\)|P|[Ss]|E)\s+"
     r"(?P<tdate>\d{1,2}/\d{1,2}/\d{4})\s+(?P<ndate>\d{1,2}/\d{1,2}/\d{4})\s*(?P<rest>.*)$")
 # The label font has no lower-case glyphs in the text layer: "Filing Status:" reads "F S :", "Subholding Of:" "S O :".
 # The reports of 2020 to 2022 carry another font: the labels in capitals ("FILING STATUS:", "SUbHOLDING OF:"), the
@@ -148,8 +148,13 @@ _NOISE = re.compile(r"^(ID Owner Asset|Type Date Gains|\$200\?|Filing ID #|[a-z]
 _HEAD = re.compile(r"^ID Owner Asset", re.I)
 METAS = {"SO": "account", "SUBHOLDINGOF": "account", "D": "comment", "DESCRIPTION": "comment"}
 _END = re.compile(r"^(\* For the complete list|I CERTIFY|Digitally Signed)")
-_TICKER = re.compile(r"\(([A-Z][A-Z0-9]{0,5}(?:[.\-/$][A-Z0-9]{1,3})?)\)")
-_ASSET_CODE = re.compile(r"\[([A-Z0-9]{2})\]")
+# #1635: the 2020-2022 font also writes a few letters in lower case inside the table: the sell type ("s",
+# "s (partial)"), the asset code ("[sT]") and tickers ("(aaPl)", "(MsFT)", "(gOOgl)", "(Bgg)"). The letters it lowers,
+# measured over the 13 reports of 2020 that read as no transaction, are a, g, l, o, s and u; a bracketed word with any
+# other lower-case letter ("(Fund)", "(Nasdaq)"), or none in capitals ("(also)"), is no ticker.
+_FONT_LOWER = "aglosu"
+_TICKER = re.compile(rf"\((?=[^)]*[A-Z0-9])([A-Z{_FONT_LOWER}][A-Z0-9{_FONT_LOWER}]{{0,5}}(?:[.\-/$][A-Z0-9{_FONT_LOWER}]{{1,3}})?)\)")
+_ASSET_CODE = re.compile(r"\[([A-Za-z0-9]{2})\]")
 _AMOUNT_BITS = re.compile(r"(?:Over\s+)?\$[\d,]+(?:\.\d+)?(?:\s*-)?|^-$")
 _AMOUNT = re.compile(r"(Over\s+)?\$\s*([\d,]+(?:\.\d+)?)(?:\s*(-)\s*(?:\$\s*([\d,]+(?:\.\d+)?))?|\s*(\+))?", re.I)
 OWNERS = {"SP": "spouse", "JT": "joint", "DC": "dependent", "": "self"}
@@ -194,9 +199,9 @@ def parse_ptr(text: str) -> list[dict]:
         amount, lo, hi = parse_amount(" ".join(cur["amount"]))
         txns.append({"owner": OWNERS.get(cur["owner"], cur["owner"].lower()),
                      "asset_name": re.sub(r"\s+", " ", name).strip(" -") or None,
-                     "asset_type": code.group(1) if code else None,
-                     "source_symbol": tickers[-1] if tickers else None,
-                     "txn_type": TYPES.get(cur["type"]), "txn_type_raw": cur["type"],
+                     "asset_type": code.group(1).upper() if code else None,
+                     "source_symbol": tickers[-1].upper() if tickers else None,
+                     "txn_type": TYPES.get(cur["type"][:1].upper() + cur["type"][1:]), "txn_type_raw": cur["type"],
                      "transaction_date": _day(cur["tdate"]), "notification_date": _day(cur["ndate"]),
                      "amount_range": amount, "amount_min": lo, "amount_max": hi,
                      "account": cur["account"] or None, "comment": cur["comment"] or None})
