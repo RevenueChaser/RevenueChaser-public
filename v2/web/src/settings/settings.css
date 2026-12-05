@@ -1,0 +1,4 @@
+/* v2 Settings (#1318): Grafana's RC group framed, full width, no chrome of ours around it. Tokens only. */
+.rc-settings-screen { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); }
+.rc-grafana { overflow: hidden; }
+.rc-grafana-frame { display: block; width: 100%; height: calc(100vh - 2 * var(--sp-4)); min-height: 560px; border: 0; background: var(--bg); }
