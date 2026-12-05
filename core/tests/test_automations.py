@@ -162,14 +162,14 @@ def test_the_storage_build_runs_every_hour_at_05_and_the_storage_fetch_at_45():
     assert e.args == ("-m", "revenuechaser.rcdata.build", "run", "--once", "--build-only")
     assert e.hourly and e.time == "00:05" and e.schedule == "hourly at :05 (local)"
     m = A.entry("RC-Build-Market")
-    assert m.args[-3:] == ("--build-only", "--kind", "market") and m.unit_name == A.MARKET_BUILD_UNIT
+    assert m.args[-5:-2] == ("--build-only", "--kind", "market") and m.unit_name == A.MARKET_BUILD_UNIT
     assert m.time == "09:25" and not m.hourly
     o = A.entry("RC-Build-Options")  # avo, 4 Dec 2026: options.duckdb once a night, its own unit
-    assert o.args[-3:] == ("--build-only", "--kind", "options") and o.unit_name == A.OPTIONS_BUILD_UNIT
+    assert o.args[-5:-2] == ("--build-only", "--kind", "options") and o.unit_name == A.OPTIONS_BUILD_UNIT
     assert o.time == "01:30" and not o.hourly and A.OPTIONS_BUILD_UNIT == "life-rc-build-options"
     s = A.entry("RC-Build-Sec-Forms")  # avo, 4 Dec 2026: every store its own nightly build unit
-    assert s.args[-3:] == ("--build-only", "--kind", "sec_forms") and s.unit_name == "life-rc-build-sec-forms"
-    assert {A.entry(f"RC-Build-{k.replace('_', '-').title()}").args[-1] for k in A.STORE_BUILD_TIMES} \
+    assert s.args[-5:-2] == ("--build-only", "--kind", "sec_forms") and s.unit_name == "life-rc-build-sec-forms"
+    assert {A.entry(f"RC-Build-{k.replace('_', '-').title()}").args[-3] for k in A.STORE_BUILD_TIMES} \
         == {"spine", "prices", "fundamentals", "ownership", "sec_forms", "delisted"}
     times = sorted([*A.STORE_BUILD_TIMES.values(), "01:30", "00:25", "09:25"])
     assert len(set(times)) == len(times), "two builds at the same minute would meet on the build lock"
@@ -177,6 +177,44 @@ def test_the_storage_build_runs_every_hour_at_05_and_the_storage_fetch_at_45():
     assert e.tables_written == (), "it writes the market store, never the old one: no job_runs row (job_runs2 instead)"
     assert e.after is None and not e.default_install
     assert e.unit_name == "life-rc-builder"
+
+
+def _kind_row(kind: str):
+    return A.entry(f"RC-Build-{kind.replace('_', '-').title()}")
+
+
+def test_every_store_build_waits_for_the_writer_turn_instead_of_exiting_3_at_once():
+    """avo, 5 Dec 2026: a busy build lock cost the night's build (exit 3, no --wait); each build now waits for it."""
+    for kind in (*A.NIGHT_BUILD_CHAIN, "prices"):
+        e = _kind_row(kind)
+        assert e.args[-2:] == ("--wait", "3600"), kind
+        assert e.settings.limit_minutes > 60 + (e.chain_wait_minutes if e.after else 0), kind
+    m = A.entry("RC-Build-Market")
+    assert m.args[-2:] == ("--wait", "1800") and m.settings.limit_minutes == 60
+
+
+def test_the_night_builds_are_one_order_only_chain_from_options_to_delisted():
+    """avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin": own timer and switch, order by the chain."""
+    assert A.NIGHT_BUILD_CHAIN == ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
+    head = _kind_row("options")
+    assert head.after is None and not head.chain_order_only
+    for before, kind in zip(A.NIGHT_BUILD_CHAIN, A.NIGHT_BUILD_CHAIN[1:]):
+        e = _kind_row(kind)
+        assert e.after == _kind_row(before).name and e.chain_order_only, kind
+        assert e.unit_name == A.STORE_BUILD_UNITS[kind], "each store keeps its own unit (its own timer and switch)"
+        assert e.schedule.endswith(f"after {e.after} (order only)")
+    assert A.entry("RC-Build-Market").after is None, "market runs twice a day: outside the chain"
+    prices = _kind_row("prices")   # avo, 5 Dec 2026 (A): after wrds/prices is due (05:00 New York), alone
+    assert prices.time == "11:50" and prices.after is None and not prices.chain_order_only
+    assert prices.settings.limit_minutes == 180
+    assert all(not e.chain_order_only for e in A.REGISTRY if not e.name.startswith("RC-Build-"))
+
+
+def test_an_order_only_row_must_name_a_predecessor():
+    bad = A.AutomationEntry(name="RC-X", label="x", args=("-c", "pass"), time="01:00", description="d",
+                            chain_order_only=True)
+    with pytest.raises(ValueError, match="order only but chained on nothing"):
+        A.check_chain(A.REGISTRY + (bad,))
 
 
 def test_the_weekly_backup_row_runs_sunday_0330_every_step_for_at_most_60_minutes():
