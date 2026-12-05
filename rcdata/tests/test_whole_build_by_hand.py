@@ -187,6 +187,20 @@ def test_a_fetch_press_of_the_same_dataset_is_not_refused(refusing, monkeypatch)
     assert seen == [False] and row["result"] == "changed", (seen, row)
 
 
+def test_a_kind_s_own_timer_is_not_the_hourly_pass(refusing, monkeypatch):
+    """#1413 P-A: the 12:25 prices timer of 5 Dec 2026 (``run --build-only --kind prices``) was refused in 4 s, and
+    the live file stayed at 3 Dec. A kind's own daily build runs the schedule's requests, but it is not the hourly
+    pass: its context is not ``scheduled``, so the gate lets its whole build run."""
+    seen: list[bool] = []
+    monkeypatch.setattr(base, "build_kind", lambda ctx, ds: seen.append(ctx.scheduled) or
+                        {"dataset": ds.name, "result": "changed"})
+    row = base.run_request(_schedule(refusing[0].name), own_timer=True)
+    assert seen == [False] and row["result"] == "changed", (seen, row)
+    seen.clear()
+    base.run_batch([_schedule(refusing[1].name)], own_timer=True)
+    assert seen == [False], seen
+
+
 def test_a_refused_pass_is_a_skipped_check_row_not_a_failure(refusing):
     row = base.run_request(_schedule(refusing[0].name))
     assert row["result"] == "skipped", row
