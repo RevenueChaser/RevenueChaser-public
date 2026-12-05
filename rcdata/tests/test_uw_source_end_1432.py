@@ -36,9 +36,9 @@ def clock(monkeypatch):
 
 
 def test_uw_has_no_end_while_the_weekly_key_works():
-    """avo, 4 Dec 2026: UW stays open through a weekly free account, so neither UW dataset has a fixed end and a
-    failed check (a lapsed key) is due again, like any other source."""
-    assert NAME not in due.SOURCE_ENDS and "uw/screener_analysts" not in due.SOURCE_ENDS
+    """avo, 4 Dec 2026: UW stays open through a weekly free account, so the UW dataset has no fixed end and a
+    failed check (a lapsed key) is due again, like any other source. (``uw/screener_analysts`` is gone, 5 Dec 2026.)"""
+    assert NAME not in due.SOURCE_ENDS
 
 
 def _built_then_failed() -> None:

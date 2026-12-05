@@ -227,7 +227,8 @@ def test_no_uw_dataset_counts_its_own_calls():
         text = path.read_text(encoding="utf-8")
         # Every spelling the review of #519 (finding 10) found the old ``"ctx.count(PROVIDER, calls=" in text`` let
         # through: the provider written out in either quote, a positional count, a module whose PROVIDER is written
-        # with single quotes. The behavioural guard is ``test_fund_uw_earnings_fetch`` (one answer is one call).
+        # with single quotes. The behavioural guard was ``test_fund_uw_earnings_fetch``, removed with UW's
+        # fundamentals code (5 Dec 2026).
         names = [r"""["']uw["']"""]
         if re.search(r"""^PROVIDER\s*=\s*["']uw["']""", text, flags=re.M):
             names.append("PROVIDER")

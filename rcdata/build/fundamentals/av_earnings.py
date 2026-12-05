@@ -18,7 +18,8 @@ kept, asked again next run (the rule of ``transcripts.py``).
 
 Raw: ``raw/alphavantage/earnings/<ticker>/<as-of>.json.gz`` with a ``.meta.json``. Parquet:
 ``parquet/alphavantage/earnings/ticker=<t>/part-0.parquet``, the newest answer's quarters. Staging:
-``stg_av_earnings`` in ``uw_earnings.SCHEMA``'s shape, so ``fundamentals/tables`` reads both alike.
+``stg_av_earnings`` in ``SCHEMA``'s shape, which ``yfinance/earnings``' rows and the frozen UW rows (``uw_frozen``)
+share, so ``fundamentals/tables`` reads them alike.
 """
 from __future__ import annotations
 
@@ -33,14 +34,17 @@ from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
 from .. import base
 from .. import dirty as dirty_set
-from . import KIND, common, transcripts, uw_earnings
+from . import KIND, common, transcripts
 
 NAME = "alphavantage/earnings"
 PROVIDER = "alphavantage"
 KEY = "alphavantage"
 FUNCTION = "EARNINGS"
 STAGING = "stg_av_earnings"
-SCHEMA = uw_earnings.SCHEMA
+#: One row per company and reported quarter: the source's three numbers as it serves them, and the day it reported.
+SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("period_end", "DATE"), ("report_date", "DATE"),
+          ("eps_reported", "DOUBLE"), ("eps_estimate", "DOUBLE"), ("surprise_pct", "DOUBLE"),
+          ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 RECENT_DAYS = 10
 
 

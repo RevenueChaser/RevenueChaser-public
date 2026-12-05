@@ -129,7 +129,6 @@ DATASETS: dict[str, DatasetCard] = {
     'spine/security': DatasetCard('Identity spine (security, tiers, history)', coverage_target=0.98, step=7, role='build',
                                   about='Link, type, tier, index vote, ETF identity, my_universe.',
                                   short='Spine build'),
-    'uw/earnings': DatasetCard('Reported EPS and its surprise (Unusual Whales)', step=9, role='fills'),
     'uw/option_list': DatasetCard('Options of SPX and the option list (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/far_contracts': DatasetCard('Far-dated contracts and their next-day open interest (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/option_screener': DatasetCard('Earnings options: calendar, screener and earnings set (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
@@ -146,11 +145,6 @@ DATASETS: dict[str, DatasetCard] = {
                                        'committee meetings (Federal Register)', step=11, role='first'),
     'uw/institutions': DatasetCard('Every 13F institution, its tags and its successions (Unusual Whales)',
                                   cadence='quarterly', step=10, role='only source'),
-    'uw/screener_analysts': DatasetCard("Dated analyst ratings and price targets, delisted names included "
-                                        '(Unusual Whales; read once before 6 Dec 2026)', cadence='quarterly',
-                                        step=9, role='only source',
-                                        about="Every rating event UW serves: action, recommendation, price "
-                                              'target, the analyst and the firm.', short='UW analyst ratings'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'wrds/audit': DatasetCard('Restatements, late filings and officer changes (WRDS: Audit Analytics)', step=9,
                                role='only source'),

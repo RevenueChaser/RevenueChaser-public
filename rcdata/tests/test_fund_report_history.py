@@ -1,8 +1,8 @@
 """``earnings_report_history``: the day each past quarter was reported (#1181, step A of the WRDS plan).
 
-Compustat's ``rdq`` wherever it has one (F3; avo, 20 Nov 2026: "WRDS'e gecelim tamamen"), UW's report day only for a
-quarter Compustat has no date for. The rule is tested on the two staging tables directly, then once through the
-real build against the fake WRDS worker (never WRDS).
+Compustat's ``rdq`` wherever it has one (F3; avo, 20 Nov 2026: "WRDS'e gecelim tamamen"), the frozen UW report day
+(``uw_frozen``, no UW fetch since 5 Dec 2026) only for a quarter no other source dates. The rule is tested on the
+staging tables directly, then once through the real build against the fake WRDS worker (never WRDS).
 """
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import read, serving
-from revenuechaser.rcdata.build.fundamentals import (av_earnings, companyfacts, tables, uw_earnings,
+from revenuechaser.rcdata.build.fundamentals import (av_earnings, companyfacts, tables, uw_frozen,
                                                      wrds_fund)
+from revenuechaser.rcdata.build import DATASETS
 from revenuechaser.rcdata.build.spine import wrds as spine_wrds
 from revenuechaser.rcdata.needs import catalog
 
@@ -42,12 +43,12 @@ def _con(fundq: list[tuple], uw: list[tuple], links: list[tuple] | None = None) 
     tables.create(con, "filing_item")
     cols = ", ".join(f'"{c}" {t}' for c, t in av_earnings.SCHEMA)
     con.execute(f"CREATE TEMP TABLE {av_earnings.STAGING} ({cols})")
-    cols = ", ".join(f'"{c}" {t}' for c, t in uw_earnings.SCHEMA)
-    con.execute(f"CREATE TEMP TABLE {uw_earnings.STAGING} ({cols})")
+    cols = ", ".join(f'"{c}" {t}' for c, t in uw_frozen.SCHEMA)
+    con.execute(f"CREATE TEMP TABLE {uw_frozen.STAGING} ({cols})")
     for cik, period_end, report_date in uw:
-        con.execute(f"INSERT INTO {uw_earnings.STAGING} (cik, ticker, period_end, report_date, eps_reported, source, "
+        con.execute(f"INSERT INTO {uw_frozen.STAGING} (cik, ticker, period_end, report_date, eps_reported, source, "
                     "source_as_of, fetched_at, run_id) VALUES (?, 'X', ?, ?, 1.0, ?, ?, 2.0, 'u1')",
-                    [cik, period_end, report_date, uw_earnings.NAME, AS_OF])
+                    [cik, period_end, report_date, uw_frozen.NAME, AS_OF])
     return con
 
 
@@ -76,9 +77,9 @@ def test_uw_fills_a_quarter_compustat_has_no_date_for():
                [(MSFT, "2025-09-30", "2025-10-29"), (MSFT, "2015-09-30", "2015-10-22")])
     tables._report_history(con)
     assert _served(con) == [
-        (MSFT, date(2015, 9, 30), date(2015, 10, 22), None, uw_earnings.NAME),      # older than the ten years
+        (MSFT, date(2015, 9, 30), date(2015, 10, 22), None, uw_frozen.NAME),      # older than the ten years
         (MSFT, date(2025, 6, 30), date(2025, 7, 30), "012141", wrds_fund.FUNDQ.name),
-        (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, uw_earnings.NAME)]
+        (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, uw_frozen.NAME)]
 
 
 
@@ -97,7 +98,7 @@ def test_the_first_8k_202_after_the_quarter_fills_a_compustat_quarter_with_no_rd
     _item_202(con, MSFT, "2025-11-03", form="8-K/A")
     _item_202(con, ORCL, "2026-01-16")                     # 138 days on: beyond the window
     tables._report_history(con)
-    assert _served(con) == [(ORCL, date(2025, 8, 31), date(2025, 9, 9), None, uw_earnings.NAME),
+    assert _served(con) == [(ORCL, date(2025, 8, 31), date(2025, 9, 9), None, uw_frozen.NAME),
                             (MSFT, date(2025, 9, 30), date(2025, 10, 29), None, "sec/filings")]
 
 
@@ -113,7 +114,7 @@ def test_alpha_vantage_fills_a_new_quarter_before_uw_and_uw_keeps_the_rest():
                     [MSFT, period_end, report_date, av_earnings.NAME, AS_OF])
     tables._report_history(con)
     assert _served(con) == [
-        (MSFT, date(2015, 9, 30), date(2015, 10, 22), None, uw_earnings.NAME),
+        (MSFT, date(2015, 9, 30), date(2015, 10, 22), None, uw_frozen.NAME),
         (MSFT, date(2026, 6, 30), date(2026, 7, 29), "012141", wrds_fund.FUNDQ.name),
         (MSFT, date(2026, 9, 30), date(2026, 10, 29), None, av_earnings.NAME)]
 
@@ -158,7 +159,7 @@ def test_the_table_is_declared_everywhere_a_served_table_has_to_be():
     assert need.reader is read.earnings_report_history
     assert "earnings_report_history" in wrds_fund.FUNDQ.feeds
     assert "earnings_report_history" not in wrds_fund.FUNDA.feeds              # the annual table has no ``rdq``
-    assert "earnings_report_history" in uw_earnings.DATASET.feeds
+    assert uw_frozen.NAME not in DATASETS                                   # frozen: staged by the table build
 
 
 @pytest.fixture
