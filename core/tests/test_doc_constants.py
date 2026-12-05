@@ -371,6 +371,8 @@ def test_the_prices_section_states_what_the_code_owns():
     assert "wrds" not in caps.DAY_CAPS and "`wrds` has no day cap" in section
     words = {1: "one", 2: "two", 3: "three"}
     assert f"the last {words[wrds_history.REFRESH_YEARS]} years again" in " ".join(section.split())
+    assert (f"only once its partition is {wrds_history.OLDER_YEAR_REFRESH_DAYS} days old"
+            in " ".join(section.split()))
     assert f"{newdata.COVERAGE_TARGET['alpaca/bars']:.0%}" in section
     assert f"at most {read.LATEST_WITHIN_DAYS} days before the store's newest session" in " ".join(section.split())
     assert f"each at its newest cap at most {serving.ISSUER_WITHIN_DAYS} days old" in section
