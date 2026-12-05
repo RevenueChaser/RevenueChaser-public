@@ -272,9 +272,9 @@ def _debt_notes(ciks) -> dict[str, dict]:
     answer with its ``accession``. No ``sec_reads.duckdb`` reads as no answer. Whether an answer may be used for a
     record is ``module_fundamentals.debt.note_debt``'s.
 
-    The read asks for ``ok`` rows alone, because ``read.sec_reads`` keeps one row a company -- the newest filing --
-    whatever its status: with ``partial`` read as well, a newer ``partial`` is that one row and hides the company's
-    older ``ok`` answer, which the layer then serves no note for at all (#1545, finding G2)."""
+    The read asks for ``ok`` rows alone (#1545, finding G2): a ``partial`` debt note carries no usable number. Since
+    #1555 ``read.sec_reads`` also ranks an ``ok`` answer over a newer ``partial`` one, so the two agree; the filter
+    stays because a company whose only answer is ``partial`` must get no note here."""
     from ..rcdata import read, sec_debt_note
     out = {}
     for r in read.sec_reads(ciks, "debt.note", statuses=("ok",)):

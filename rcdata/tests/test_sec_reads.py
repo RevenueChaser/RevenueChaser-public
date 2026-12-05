@@ -111,6 +111,27 @@ def test_a_read_answer_keeps_its_own_status_not_the_datasets_freshness(http_mock
     run()
     assert [r["status"] for r in read.sec_reads(["789019"], "test.products", statuses=("ok",))] == ["ok"]
 
+def test_a_newer_partial_read_does_not_hide_an_older_complete_one(http_mock):
+    # #1555 (avo, 5 Dec 2026): a company whose newest filing was read ``partial`` keeps its older ``ok`` answer; a
+    # company with only a ``partial`` answer still gets it. Measured live that day: 3 of 5,129 companies.
+    def reply(req):
+        text = json.loads(req.content)["messages"][-1]["content"]
+        return 200, json.dumps(chat('{"products": []}' if "BAD" in text else '{"products": ["x"]}')), {}
+
+    http_mock.add("/chat/completions", reply)
+    question(ciks=("789019",))                             # the 2026-02-01 filing, read whole: ok
+    run()
+    questions.QUESTIONS.clear()
+    newer = "good " * 12 + "BAD " * 12                      # chunks of good text answer, the BAD ones do not
+    question(ciks=("789019", "320193"), chunk_chars=30, inputs=lambda wanted: {
+        c: questions.Input(f"acc2-{c}", f"{c}-2.htm", date(2026, 11, 2), newer, "ours-2") for c in wanted})
+    run()
+    assert rows("SELECT cik, status FROM read_answer ORDER BY cik, filing_date") == [
+        ("320193", "partial"), ("789019", "ok"), ("789019", "partial")]
+    got = {r["cik"]: (r["status"], r["accession"]) for r in read.sec_reads(["789019", "320193"], "test.products")}
+    assert got == {"789019": ("ok", "acc-789019"), "320193": ("partial", "acc2-320193")}
+
+
 def test_a_new_text_or_prompt_version_is_a_new_key(http_mock):
     http_mock.add("/chat/completions", chat('{"products": ["x"]}'))
     question(ciks=("789019",))
