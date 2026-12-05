@@ -342,13 +342,15 @@ def test_a_figi_id_the_spine_now_keys_to_a_gvkey_moves_and_is_not_served_twice(l
     ``_universe``, so the FIGI id must be rebuilt for the move to happen there too."""
     import duckdb
     con = duckdb.connect(str(serving.live_path("prices")))
-    try:                    # the live file serves AAPL under its FIGI id too, every session, as FWONA on 5 Dec
-        con.execute(f"INSERT INTO price_bar_daily BY NAME SELECT * REPLACE ('{OLD_AAPL_FIGI}' AS security_id) "
-                    "FROM price_bar_daily WHERE security_id = ?", [AAPL])
-        con.execute("INSERT INTO build_identity (what, key, security_id, how) VALUES ('universe', NULL, ?, NULL)",
-                    [OLD_AAPL_FIGI])
+    try:
         aapl = sorted(r[0] for r in con.execute(
             "SELECT session_date FROM price_bar_daily WHERE security_id = ?", [AAPL]).fetchall())
+        # The live file serves AAPL's oldest session under its FIGI id, as FWONA's figi: id held sessions on 5 Dec.
+        # A move, not a copy, so the row count stays and the swap's own shrink guard has nothing to say.
+        con.execute(f"UPDATE price_bar_daily SET security_id = '{OLD_AAPL_FIGI}' "
+                    "WHERE security_id = ? AND session_date = ?", [AAPL, aapl[0]])
+        con.execute("INSERT INTO build_identity (what, key, security_id, how) VALUES ('universe', NULL, ?, NULL)",
+                    [OLD_AAPL_FIGI])
         flg = con.execute("SELECT count(*) FROM price_bar_daily WHERE security_id = ?", [FLG_FIGI]).fetchone()[0]
     finally:
         con.close()
@@ -356,7 +358,7 @@ def test_a_figi_id_the_spine_now_keys_to_a_gvkey_moves_and_is_not_served_twice(l
     assert "built on the live file" in _note(row), _note(row)
     assert not _q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [OLD_AAPL_FIGI]), "served twice"
     assert sorted(r["session_date"] for r in _q("SELECT session_date FROM price_bar_daily WHERE security_id = ?",
-                                                [AAPL])) == aapl
+                                                [AAPL])) == aapl    # the oldest session moved back
     assert f"{OLD_AAPL_FIGI} -> {AAPL}" in _note(row), _note(row)
     assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [FLG_FIGI])) == flg
     assert FLG_FIGI + " ->" not in _note(row), _note(row)
