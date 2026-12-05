@@ -1371,9 +1371,12 @@ class OwnershipServe:
                            LEFT JOIN f ON f.cik = k.bare LEFT JOIN a a1 ON a1.crd = f.crd
                            LEFT JOIN by_sec s ON s.sec_number = f.sec_number LEFT JOIN by_cik c ON c.cik = k.bare)
                 SELECT DISTINCT cik, tag, '{ORIGIN_ADV}' FROM ({flags}) x(cik, tag)""")
+        # Per issuer, not per spine row: a bank's preferred, ETN or note line carries no sector, and one such row let
+        # JPM, BAC, GS and BMO through (26 filers, $5.70T of the tag's $6.02T on 2026-06-30, v8 after-snapshot).
         con.execute(f"""INSERT INTO _tag_src
             SELECT DISTINCT k.cik, 'public_companies', '{ORIGIN_13F}' FROM {filers} k
-            JOIN _sp_issuer i ON i.cik = k.bare WHERE coalesce(i.sector, '') <> '{PUBLIC_EXCLUDED}'""")
+            JOIN (SELECT cik FROM _sp_issuer GROUP BY cik
+                  HAVING NOT bool_or(coalesce(sector, '') = '{PUBLIC_EXCLUDED}')) i ON i.cik = k.bare""")
         sics = ", ".join(f"'{s}'" for s in BIOTECH_SIC)
         con.execute(f"""INSERT INTO _tag_src
             WITH last AS (SELECT cik, max(period) AS period FROM _held GROUP BY cik),
