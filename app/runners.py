@@ -1194,8 +1194,8 @@ def run_news(uw=None) -> Path:
     the IBKR Gateway (every name of avo's own, the stock and the News watch lists), then the page.
 
     The calendar reads ``market.economic_event`` and ``market.fda_event`` (the builder's hourly
-    ``uw/economic_calendar`` and ``uw/fda_calendar``, #807). The headlines are two gateway
-    requests a name and no UW call; a gateway that is down is a job note, never a failed Fetch.
+    ``public/economic_calendar`` and ``public/fda_calendar``; UW's calendars removed 5 Dec 2026). The headlines are
+    two gateway requests a name and no UW call; a gateway that is down is a job note, never a failed Fetch.
     """
     from revenuechaser.module_news import calendar, earnings, report
     rid = run_id()

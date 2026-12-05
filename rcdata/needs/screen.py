@@ -129,28 +129,18 @@ DATASETS: dict[str, DatasetCard] = {
     'spine/security': DatasetCard('Identity spine (security, tiers, history)', coverage_target=0.98, step=7, role='build',
                                   about='Link, type, tier, index vote, ETF identity, my_universe.',
                                   short='Spine build'),
-    'uw/earnings': DatasetCard('Reported EPS and its surprise (Unusual Whales)', step=9, role='fills'),
     'uw/option_list': DatasetCard('Options of SPX and the option list (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/far_contracts': DatasetCard('Far-dated contracts and their next-day open interest (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/option_screener': DatasetCard('Earnings options: calendar, screener and earnings set (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/spot_expiry_strike': DatasetCard('SPX expiry-strike (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     # shortcut: the hourly dataset's card (#643) says daily, so the screen reads it late after a day without a run,
     # not an hour; an "hourly" card cadence needs newdata's CYCLE_DAYS to learn it first.
-    'uw/economic_calendar': DatasetCard('Economic calendar, this week and next (Unusual Whales; builds the table)',
-                                        step=11, role='build'),
     'public/economic_calendar': DatasetCard('Economic calendar: US releases (TradingView) and Fed speeches, FOMC and '
                                             'the Beige Book (Fed)', step=11, role='first'),
-    'uw/fda_calendar': DatasetCard('FDA calendar: PDUFA dates, advisory meetings and decisions (Unusual Whales; '
-                                   'builds the table)', step=11, role='build'),
     'public/fda_calendar': DatasetCard("FDA calendar: PDUFA dates from the companies' 8-Ks (SEC) and advisory "
                                        'committee meetings (Federal Register)', step=11, role='first'),
     'uw/institutions': DatasetCard('Every 13F institution, its tags and its successions (Unusual Whales)',
                                   cadence='quarterly', step=10, role='only source'),
-    'uw/screener_analysts': DatasetCard("Dated analyst ratings and price targets, delisted names included "
-                                        '(Unusual Whales; read once before 6 Dec 2026)', cadence='quarterly',
-                                        step=9, role='only source',
-                                        about="Every rating event UW serves: action, recommendation, price "
-                                              'target, the analyst and the firm.', short='UW analyst ratings'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'wrds/audit': DatasetCard('Restatements, late filings and officer changes (WRDS: Audit Analytics)', step=9,
                                role='only source'),
@@ -366,10 +356,8 @@ NO_TIER_WORDS: dict[str, str] = {
 NO_TIER_DATASET_WORDS: dict[str, str] = {
     "alphavantage/earnings_calendar": "one call brings the whole calendar, every name at once.",
     "sec/fsds": "one file a quarter holds every filer at once.",
-    "uw/economic_calendar": "one call brings the whole calendar, no names.",
     "public/economic_calendar": "two calls bring both calendars, no names.",
     "public/fda_calendar": "one full-text search brings every 8-K that names a PDUFA date, no names asked.",
-    "uw/fda_calendar": "one call brings the whole calendar, no names.",
     "sec/ncen": "one file a quarter holds every fund at once.",
 }
 #: A hand-run (attended) dataset is never filled by tier.

@@ -170,3 +170,10 @@ When the owner wants problems or improvements collected (standing rule, all repo
 5. **Build.** One branch, one pull request, one commit per step. Tests seen red first. A design mock first for anything new.
 6. **Phone friendly.** Every UI works on a phone and in light and dark: single column, full-width cards, 44 px touch targets, charts scale to their container, tables stack instead of scrolling sideways.
 7. **Hourly.** Scheduled jobs and monitors refresh hourly unless the owner says otherwise.
+
+## No shortcut (avo 5 Dec 2026, all repos)
+
+When an index, a HANDOVER, a plan, a brief or a folder points to several files, read every file in full, one by one,
+before you summarise, plan or report; never sample, judge by title or skip. Open the reply with "read N of M" and name
+each unread file with the reason; a partial read is never presented as complete. A question over a set is answered
+over every member. Source: claude-coordinator `vault-memory/rules/rules.md` section 8, `measure-and-verify.md` 24, 26, 27.

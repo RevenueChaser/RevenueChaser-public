@@ -213,7 +213,7 @@ def economic_calendar(snapshot_date=None) -> list[dict]:
 
 def economic_events(fetched_after: float | None = None) -> list[dict]:
     """Every held snapshot day of the economic calendar, oldest fetch first; ``fetched_after`` (epoch seconds) keeps
-    only the rows of newer fetches. Each snapshot day holds that day's newest fetch (``uw/economic_calendar``).
+    only the rows of newer fetches. Each snapshot day holds that day's newest fetch (``public/economic_calendar``).
 
     A file built before market 3 has no ``economic_event``: that reads as no rows, not an error."""
     sql, params = f"SELECT * FROM economic_event WHERE {_ECON_PREFERRED}", []
@@ -247,7 +247,7 @@ def fda_calendar(snapshot_date=None) -> list[dict]:
 
 def fda_events(fetched_after: float | None = None) -> list[dict]:
     """Every held snapshot day of the FDA calendar, oldest fetch first; ``fetched_after`` (epoch seconds) keeps only
-    the rows of newer fetches. Each snapshot day holds that day's newest fetch (``uw/fda_calendar``).
+    the rows of newer fetches. Each snapshot day holds that day's newest fetch (``public/fda_calendar``).
 
     A file built before market 5 has no ``fda_event``: that reads as no rows, not an error."""
     sql, params = f"SELECT * FROM fda_event WHERE {_FDA_PREFERRED}", []
@@ -1443,7 +1443,7 @@ def beneficial_ownership(tickers: Iterable[str], start=None, end=None) -> list[d
 DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamental_fact": None, "earnings_event": None, "estimate_latest": "yfinance/estimates",
                          "filing_item": "sec/filings", "segment_revenue": None, "customer_share": None,
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
-                         "earnings_reported": "uw/earnings", "earnings_report_history": None,
+                         "earnings_reported": None, "earnings_report_history": None,
                          "earnings_transcript": "alphavantage/earnings_transcripts",
                          "audit_flag": "wrds/audit"})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
@@ -1516,7 +1516,7 @@ def statements_many(ciks: Iterable, annual_years: int, quarters: int) -> list[di
 
 def earnings_reported(cik=None) -> list[dict]:
     """``earnings_reported`` rows (of ``cik``, or every company) by company and quarter: the EPS a company reported
-    as UW serves it, with UW's own consensus and surprise of that quarter.
+    as its source serves it (Alpha Vantage, Yahoo, or the frozen UW rows), with that source's consensus and surprise.
 
     Not the SEC's GAAP EPS, which is ``fundamental_fact``'s ``eps_diluted``. A reported EPS is usually the
     company's adjusted figure, so the two are comparable only when the difference is stated; ``source`` is on
@@ -1567,7 +1567,7 @@ def earnings_report_history(cik=None, start=None, end=None) -> list[dict]:
     """``earnings_report_history`` rows (of ``cik``, or every company) with ``start <= report_date <= end``, by
     company and quarter: the day each past quarter's results were made public.
 
-    Compustat's ``rdq`` where it has one, UW's report day where it has none; ``source`` on every row says which.
+    Compustat's ``rdq`` where it has one, else the 8-K, Alpha Vantage's or the frozen UW day; ``source`` says which.
     A past date only: a coming report is ``earnings_event``. A file built before the table existed answers []."""
     sql, params = "SELECT * FROM earnings_report_history WHERE true", []
     if cik is not None:

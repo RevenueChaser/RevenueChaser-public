@@ -67,7 +67,7 @@ FDA_MEDIUM_PHRASES = (
 def fda_importance(catalyst, status=None) -> int:
     """The level of one FDA calendar row (#807) from its ``catalyst`` text and, failing that, its ``status``.
 
-    UW's FDA calendar has no importance field either (``rcdata/build/uw_fda_calendar.py``), so the level comes from
+    The FDA calendar has no importance field either (``rcdata/build/fda_calendar_sources.py``), so the level comes from
     the words of the catalyst: a PDUFA date or an advisory-committee meeting is a date the market trades, a trial
     read-out or an application is medium, anything else low. First cut of #807; the lists above are the owner's to
     edit, like ``HIGH_PHRASES``.

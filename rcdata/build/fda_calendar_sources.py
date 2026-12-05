@@ -1,8 +1,11 @@
 """The FDA calendar without Unusual Whales (#1433 lane F; avo's option A of 23 Nov 2026: "SEC 8-K + Federal Register").
 
-``public/fda_calendar`` asks two keyless sources in one run and stages their rows in ``fda_event``'s own shape;
-``uw/fda_calendar`` builds the served table from UW's folder and this one, keyed with ``source``. No model reads
-anything: the dates come from fixed patterns, and a text no pattern reads is left out and counted.
+``public/fda_calendar`` asks two keyless sources in one run, stages their rows in ``fda_event``'s shape and **builds
+the served table** (Market thread, 5 Dec 2026; avo 09:28 Amsterdam: "UW kodu sonrasinda silinsin"). Until then
+``uw/fda_calendar`` built it; that dataset and its code are gone. **UW's own Parquet folder is still read**
+(``parquet/uw/fda_calendar``, frozen: nothing writes it), so the snapshot days UW served stay in the table as they
+were, keyed with ``source = 'uw'``. No model reads anything: the dates come from fixed patterns, and a text no
+pattern reads is left out and counted.
 
 - **PDUFA dates from the companies' own 8-Ks** (``source = 'sec'``). EDGAR full-text search
   (``efts.sec.gov/LATEST/search-index``) lists the 8-K documents of the last :data:`LOOKBACK_DAYS` that say "PDUFA"
@@ -36,10 +39,32 @@ import duckdb
 from ...core import calendar
 from . import base
 from . import dirty as dirty_set
+from . import partitions
 from .fundamentals import common
-from .uw_fda_calendar import DAY, HALF, LATE, MID, QUARTER, SCHEMA, TABLE
 
 NAME = "public/fda_calendar"
+TABLE = "fda_event"
+SCHEMA = [("snapshot_date", "DATE"), ("target_date", "DATE"), ("ticker", "TEXT"), ("drug", "TEXT"),
+          ("target_text", "TEXT"), ("target_precision", "TEXT"), ("end_date", "DATE"), ("end_text", "TEXT"),
+          # ``application_status``, not ``status``: ``rcdata.read`` stamps every row it hands back with a ``status``
+          # of its own (the dataset's freshness), so a served column of that name never reaches a reader.
+          ("catalyst", "TEXT"), ("application_status", "TEXT"), ("indication", "TEXT"), ("description", "TEXT"),
+          ("notes", "TEXT"), ("outcome", "TEXT"), ("outcome_brief", "TEXT"), ("source_link", "TEXT"),
+          ("has_options", "BOOLEAN"), ("marketcap", "DOUBLE"),
+          ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+# Market 6 (#1433): ``source`` is in the key, so two sources' rows of one catalyst stand side by side.
+KEY = ("snapshot_date", "target_date", "ticker", "drug", "source")
+#: The Parquet folders the table is built from (``parquet/<folder>/fda_calendar``) and the ``source`` values each
+#: one holds. ``uw`` is the frozen folder of the removed UW dataset: read, never written.
+FOLDERS = {"public": ("sec", "federalregister"), "uw": ("uw",)}
+COMPARE = [c for c, _ in SCHEMA if c not in ("fetched_at", "run_id", "source_as_of")]
+#: What a target date's text says (``target_precision``): a day, or the first day of the span a quarter, a half
+#: year, "mid" (July) or "late" (October) names, so a reader can tell "15 Jan 2027" from "some time in Q1 2027".
+DAY = "day"
+QUARTER = "quarter"
+HALF = "half"
+MID = "mid"
+LATE = "late"
 SOURCES = ("sec", "federalregister")
 EFTS_BASE = "https://efts.sec.gov"
 FEDREG_BASE = "https://www.federalregister.gov"
@@ -237,8 +262,8 @@ class PublicFdaCalendar:
     name = NAME
     kind = "market"
     providers = SOURCES
-    tables: tuple[str, ...] = ()
-    feeds = (TABLE,)                     # ``uw/fda_calendar`` builds the table from this dataset's Parquet
+    tables = (TABLE,)
+    parquet_reads = ("uw/fda_calendar",)          # the frozen UW folder: its days stay served
     cadence = "hourly"
     starts_by_hand = True                # a new dataset starts by hand (decision F4)
     backfill_needs_from = False
@@ -337,17 +362,37 @@ class PublicFdaCalendar:
         raise base.SourceError(f"{NAME} has no history: a day's row is what the sources said on that day")
 
     def dirty(self, ctx: base.RunContext):
-        return dirty_set.CLEAN           # builds no table: its Parquet is the calendar dataset's dirty set
+        if getattr(ctx, "changed", None) is None:
+            return dirty_set.ALL
+        keys = {f"{folder}/{day}" for folder in FOLDERS
+                for day in dirty_set.keys_of(ctx.changed, _source_dir(folder), "date")}
+        return dirty_set.Dirty(keys=frozenset(keys)) if keys else dirty_set.CLEAN
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return {}                        # the table is ``uw/fda_calendar``'s to build
+        parts = {f"{folder}/{p.parent.name.split('=', 1)[1]}": p
+                 for folder in FOLDERS for p in _source_dir(folder).glob("date=*/part-0.parquet")}
+        return partitions.load(ctx, con, NAME, TABLE, SCHEMA, KEY, parts, _where)
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
-        marks = ", ".join("?" for _ in SOURCES)
-        rows = int(con.execute(f"SELECT count(*) FROM {TABLE} WHERE source IN ({marks})", list(SOURCES)).fetchone()[0])
+        added, removed = partitions.compare(ctx, con, self.kind, NAME, TABLE, COMPARE, _where)
+        rows = int(con.execute(f"SELECT count(*) FROM {TABLE}").fetchone()[0])
         as_of = ctx.as_of or self.default_as_of()
-        return {"dataset": NAME, "result": "changed" if rows else "unchanged",
-                "source_as_of": as_of.isoformat(), "rows": rows, "added": 0, "removed": 0, "coverage": None}
+        return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
+                "source_as_of": as_of.isoformat(), "rows": rows, "added": added, "removed": removed,
+                "coverage": None}
+
+
+def _source_dir(folder: str) -> Path:
+    return base.parquet_root() / folder / "fda_calendar"
+
+
+def _where(key: str) -> str:
+    """The served rows of partition ``<folder>/<snapshot day>``: that folder's sources on that day."""
+    folder, day = key.split("/")
+    if folder not in FOLDERS:
+        raise ValueError(f"not an fda_event folder: {folder!r}")
+    sources = ", ".join(f"'{s}'" for s in FOLDERS[folder])
+    return f"source IN ({sources}) AND snapshot_date = DATE '{date.fromisoformat(day).isoformat()}'"
 
 
 DATASET = PublicFdaCalendar()

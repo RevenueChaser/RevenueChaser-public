@@ -9,7 +9,7 @@ The ownership store's datasets (PR 16) are their own block, added after the spin
 from __future__ import annotations
 
 from .. import serving
-from . import econ_calendar_sources, fda_calendar_sources, market_series, uw_economic_calendar, uw_fda_calendar, uw_greek_expiry_strike
+from . import econ_calendar_sources, fda_calendar_sources, market_series, uw_greek_expiry_strike
 from . import uw_spot_expiry_strike
 from .ownership import adv, finra, form4, ftd, gleif, house, ibkr, nport, senate, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
 from .ownership import uw_institutions
@@ -18,8 +18,7 @@ from .spine import av_listing, etf_holdings as spine_etf_holdings, funds, ncen, 
 
 DATASETS = {d.name: d for d in (uw_spot_expiry_strike.DATASET, uw_greek_expiry_strike.DATASET,
                                 market_series.DATASET, econ_calendar_sources.DATASET,
-                                uw_economic_calendar.DATASET,
-                                fda_calendar_sources.DATASET, uw_fda_calendar.DATASET,
+                                fda_calendar_sources.DATASET,
                                 sec_tickers.DATASET,
                                 sec_tickers_mf.DATASET, wrds.SEC_IDHIST, wrds.CO_HGIC, wrds.IDXCST_HIS, openfigi_map.DATASET, funds.DATASET,
                                 spine_etf_holdings.DATASET, av_listing.DATASET, ncen.DATASET, security.DATASET)}
@@ -62,16 +61,13 @@ from .fundamentals import filings as fundamentals_filings  # noqa: E402
 from .fundamentals import fsds as fundamentals_fsds  # noqa: E402
 from .fundamentals import tables as fundamentals_tables  # noqa: E402
 from .fundamentals import transcripts as fundamentals_transcripts  # noqa: E402
-from .fundamentals import uw_analysts as fundamentals_uw_analysts  # noqa: E402
-from .fundamentals import uw_earnings as fundamentals_uw_earnings  # noqa: E402
 from .fundamentals import av_earnings as fundamentals_av_earnings  # noqa: E402
 from .fundamentals import yf_earnings as fundamentals_yf_earnings  # noqa: E402
 from .fundamentals import wrds_fund as fundamentals_wrds  # noqa: E402
 from .fundamentals import fx_rates as fundamentals_fx  # noqa: E402
 
 DATASETS.update({d.name: d for d in (fundamentals_companyfacts.DATASET, fundamentals_filings.DATASET,
-                                     fundamentals_earnings.DATASET, fundamentals_uw_earnings.DATASET,
-                                     fundamentals_uw_analysts.DATASET,
+                                     fundamentals_earnings.DATASET,
                                      fundamentals_estimates.DATASET, fundamentals_fx.DATASET, fundamentals_fsds.DATASET,
                                      fundamentals_transcripts.DATASET,
                                      fundamentals_av_earnings.DATASET, fundamentals_yf_earnings.DATASET,

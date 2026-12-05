@@ -165,12 +165,13 @@ _NEEDS = (
     Need("market.spx_greek_expiry_strike", "spx_greek_expiry_strike", "spx_greek_expiry_strike", "session_date",
          "expiry", 1, providers=("uw",)),
     # #643: the economic calendar, fetched hourly; a day is its newest snapshot. A day old is late. Market 6 (#1433):
-    # TradingView and the Fed stand beside UW, and ``read`` prefers them for a day that has them.
+    # TradingView and the Fed; UW's calendar was removed 5 Dec 2026 and its stored days are served as they were.
     Need("market.economic_calendar", "economic_calendar", "economic_event", "snapshot_date", "event", 1,
-         max_lag_unit=DAYS, providers=("tradingview", "fed", "uw")),
-    # #807: UW's FDA calendar, fetched hourly beside the economic one; a day is its newest snapshot. A day old is late.
+         max_lag_unit=DAYS, providers=("tradingview", "fed")),
+    # #807: the FDA calendar, fetched hourly beside the economic one; a day is its newest snapshot. A day old is late.
+    # The SEC's 8-Ks and the Federal Register since market 6; UW's was removed 5 Dec 2026, its stored days kept.
     Need("market.fda_calendar", "fda_calendar", "fda_event", "snapshot_date", "ticker", 1,
-         max_lag_unit=DAYS, providers=("sec", "federalregister", "uw")),
+         max_lag_unit=DAYS, providers=("sec", "federalregister")),
     # ── The delisted history (serving kind ``delisted``, #1219) ─────────────────────────────────────────────────
     # Served through the needs layer so its readers are visible in the registry and on Settings (avo's shape of
     # 20 Nov 2026). **No live board reads them**: the measuring paths only (forecast-ledger hit rate, AG-score
@@ -212,13 +213,15 @@ _NEEDS = (
     # Alpha Vantage's calendar and the 8-K item 2.02 fill it (fundamentals/tables.py `_earnings`); no UW row.
     Need("fundamentals.earnings_event", "earnings_events", "earnings_event", "report_date", "cik", 1,
          providers=("sec", "alphavantage")),
-    # Alpha Vantage's new quarters, Yahoo's history, UW's until it ends on 6 Dec 2026 (#1643).
+    # Alpha Vantage's new quarters, Yahoo's history (#1643); UW's rows up to 30 Nov 2026 stay frozen, never fetched
+    # again (avo 5 Dec 2026), so UW is no provider of this need.
     Need("fundamentals.earnings_reported", "earnings_reported", "earnings_reported", "period_end", "cik", 95,
-         providers=("alphavantage", "yfinance", "uw")),
-    # The day each past quarter was reported: Compustat's ``rdq`` first, UW's day where Compustat has none (#1181).
+         providers=("alphavantage", "yfinance")),
+    # The day each past quarter was reported: Compustat's ``rdq`` first, then the 8-K item 2.02 and Alpha Vantage's
+    # day, the frozen UW day last (#1181, #1649; no UW fetch since 5 Dec 2026).
     # 95 days like ``earnings_reported``: the newest row is a quarter end, so it is up to a quarter old by design.
     Need("fundamentals.report_history", "earnings_report_history", "earnings_report_history", "period_end", "cik",
-         95, providers=("wrds", "uw")),
+         95, providers=("wrds", "sec", "alphavantage")),
     # Audit Analytics' restatements, late filings and officer changes (#1181 step C). The feeds end about two
     # months before the monthly pull, so the newest row is up to a quarter old by design: 95, as the two above.
     Need("fundamentals.audit_flags", "audit_flags", "audit_flag", "file_date", "cik", 95, providers=("wrds",)),
