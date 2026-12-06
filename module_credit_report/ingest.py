@@ -1,9 +1,13 @@
 """One pass over the inbox: each weekly PDF and its reading into ``boards/credit_report.duckdb`` (#63).
 
-The report's identity is the sha256 of its bytes, so a PDF dropped twice (or renamed) is one report. A PDF with no
+A file's identity is the sha256 of its bytes, so a PDF dropped twice (or renamed) is one row; the sha256 is the
+stored key because a PDF waiting for its reading has no date yet. The report's key on the board is its date, which
+``extract.check`` reads from the PDF's own page, and the board orders reports by it. A PDF with no
 ``<sha256>.extract.json`` beside it is stored as ``waiting``; one with a reading is checked cell by cell
-(``extract.check``) and stored as ``ok`` (every cell passed) or ``issues``. A reading is read again only when its
-own bytes change (``extract_sha256``), and then its cells replace the report's earlier cells in one transaction.
+(``extract.check``) and stored as ``ok`` (every cell passed) or ``issues``, or as ``other_layout`` or ``unreadable``
+with the reason. A reading is read again when its own bytes change (``extract_sha256``), and then its cells replace
+the report's earlier cells in one transaction; an ``unreadable`` report is read again on every pass. A file changed
+in the last ``SETTLE_SECONDS`` is left for the next pass, so a PDF still being copied in is never hashed half-way.
 
 Page text comes from ``pdftotext -layout`` (poppler), the reader step 0b measured on homesrv; no Python PDF library
 is added. The job writes only this board's file and reads nothing else of the store.
@@ -23,6 +27,7 @@ DB = "credit_report"
 REPORTS, FIELDS = "credit_report_reports", "credit_report_fields"
 INBOX_PARTS = ("inbox", "credit_report", "01_kredi_haftalik")
 WAITING, OK, ISSUES, UNREADABLE = "waiting", "ok", "issues", "unreadable"
+SETTLE_SECONDS = 60   # a file changed this recently may still be copying in; the next pass takes it
 OTHER_LAYOUT = "other_layout"   # read, but not the numbered layout Slice 1 reads: listed, never shown as values
 
 
@@ -51,14 +56,20 @@ def _known() -> dict[str, dict]:
 def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
     """Store every PDF of ``folder`` not yet stored as it is now; returns counts per status of this pass."""
     folder = Path(folder) if folder is not None else inbox()
-    counts = {WAITING: 0, OK: 0, ISSUES: 0, UNREADABLE: 0, OTHER_LAYOUT: 0, "unchanged": 0}
+    counts = {WAITING: 0, OK: 0, ISSUES: 0, UNREADABLE: 0, OTHER_LAYOUT: 0, "unchanged": 0, "settling": 0}
     if not folder.is_dir():
         return counts
     known = _known()
     run_id, now = rawstore.writer_run_id(), time.time()
     for pdf in sorted(folder.glob("*.pdf")):
+        if now - pdf.stat().st_mtime < SETTLE_SECONDS:
+            counts["settling"] += 1
+            continue
         sha = _sha256(pdf)
         reading = folder / f"{sha}.extract.json"
+        if reading.is_file() and now - reading.stat().st_mtime < SETTLE_SECONDS:
+            counts["settling"] += 1
+            continue
         before = known.get(sha) or {}
         report = {"sha256": sha, "file_name": pdf.name, "run": None, "report_date": None, "pages": None,
                   "status": WAITING, "cells": 0, "rejected": 0, "reason": None, "extract_sha256": None,
@@ -72,7 +83,8 @@ def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
                 counts[WAITING] += 1
             continue
         report["extract_sha256"] = _sha256(reading)
-        if before.get("extract_sha256") == report["extract_sha256"]:
+        # An unreadable report is read again on every pass: the cause (a missing pdftotext, a timeout) may be gone.
+        if before.get("extract_sha256") == report["extract_sha256"] and before.get("status") != UNREADABLE:
             counts["unchanged"] += 1
             continue
         rows: list[dict] = []
@@ -84,7 +96,7 @@ def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
             report["status"] = OK if rows and not report["rejected"] else ISSUES
         except extract.OtherLayout as exc:
             report.update(status=OTHER_LAYOUT, reason=str(exc)[:500])
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        except (ValueError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as exc:
             report.update(status=UNREADABLE, reason=f"{type(exc).__name__}: {exc}"[:500])
         cells = [dict(r, sha256=sha, seq=i, run_id=run_id, run_at=now) for i, r in enumerate(rows)]
 
