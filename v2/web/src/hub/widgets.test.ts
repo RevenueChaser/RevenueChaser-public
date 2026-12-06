@@ -97,6 +97,13 @@ describe('each widget ranks by the figure it names', () => {
     expect(media?.cells.mcap).toBe(0);
   });
 
+  it('Relatedness: reads the counted themes of its part the same as the companies of the whole board', () => {
+    const part = { themes: [{ theme: 'Healthcare', count: 953, mcap: 7.9e12 }, { theme: 'Banks', count: 379, mcap: null }] };
+    const body = widget('rel-themes').select(part);
+    expect(body.rows.map((row) => row.id)).toEqual(['Healthcare', 'Banks']);
+    expect(body.rows[1].cells.mcap).toBe(0);
+  });
+
   it('sinks a row whose ranking figure is missing, rather than reading it as zero', () => {
     const data = { rows: [{ ticker: 'NONE', ro40: null }, { ticker: 'NEG', ro40: -5 }] };
     expect(ids('fund-top', data)).toEqual(['NEG', 'NONE']);

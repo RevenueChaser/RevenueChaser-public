@@ -1,9 +1,10 @@
 /** The six Dashboard widgets of the prototype (#1792), one per board the door serves today.
  *
  * Each widget is a **slice** of its board: `select` turns the board's `data` into the small table the panel
- * draws. It runs inside the hub's worker (#1789), so the main thread never parses a whole board — it receives
- * a dozen rows. Rule R2 of the plan wants the board job to write that slice itself (#1788); until it does, the
- * worker computes it, and the prototype measures what that costs.
+ * draws. It runs inside the hub's worker (#1789). The board job writes that slice beside its envelope as a part
+ * keyed by the widget id (#1788, `core/v2_widget_parts.py`), in the board's own shape cut to the rows the widget
+ * ranks first, so `select` reads a part and a whole board the same way; the worker falls back to the whole board
+ * while a board has not written its part yet.
  *
  * Field names are the boards' own, read from the live envelopes on 6 Dec 2026; a field a board does not carry
  * prints "—" in its own place (contract §11), it never breaks the panel.
@@ -14,6 +15,8 @@ export type Widget = {
   id: string;
   /** The door's board key, `GET /api/v1/boards/{board}`. */
   board: string;
+  /** The board part the job writes for this widget (#1788, `core/v2_widget_parts.py`): the widget's id. */
+  part: string;
   title: string;
   scope: string;
   /** The panel's sentence and honest scope (contract §7). */
@@ -86,6 +89,7 @@ const MCAP: ColumnSpec = { key: 'mcap', label: 'Market cap', kind: 'currency', s
 export const WIDGETS: readonly Widget[] = [
   {
     id: 'ag-top',
+    part: 'ag-top',
     board: 'module_asymmetric_growth',
     title: 'Asymmetric Growth',
     scope: 'TOP 12 BY POINTS',
@@ -115,6 +119,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'swing-top',
+    part: 'swing-top',
     board: 'module_swing_potential',
     title: 'Swing Potential',
     scope: 'TOP 12 BY RS',
@@ -142,6 +147,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'fund-top',
+    part: 'fund-top',
     board: 'module_fundamentals',
     title: 'Fundamentals',
     scope: 'TOP 12 BY RULE OF 40',
@@ -169,6 +175,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'rel-themes',
+    part: 'rel-themes',
     board: 'module_relatedness',
     title: 'Relatedness',
     scope: 'LARGEST THEMES',
@@ -176,6 +183,11 @@ export const WIDGETS: readonly Widget[] = [
     honestScope: 'Coarse themes only; a company counts once, under its own coarse theme.',
     select: (data) => {
       const themes = new Map<string, { count: number; mcap: number }>();
+      // The board job's part (#1788) carries the themes already counted; the whole board carries the companies.
+      for (const theme of list(obj(data).themes).map(obj)) {
+        const name = text(theme.theme);
+        if (name !== null) themes.set(name, { count: num(theme.count) ?? 0, mcap: num(theme.mcap) ?? 0 });
+      }
       for (const company of list(obj(data).companies).map(obj)) {
         const theme = text(company.theme_coarse);
         if (theme === null) continue;
@@ -201,6 +213,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'comove-top',
+    part: 'comove-top',
     board: 'module_comovement',
     title: 'Co-movement',
     scope: 'TIGHTEST CLUSTERS',
@@ -234,6 +247,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: '13f-value',
+    part: '13f-value',
     board: 'module_sec_13f',
     title: 'SEC 13F',
     scope: 'TOP 12 BY VALUE HELD',
@@ -319,9 +333,10 @@ export const PRICE_WIDGET: ChartWidget = {
 /** Every Dashboard widget: the six board slices, then the price history. */
 export const ALL_WIDGETS: readonly (Widget | ChartWidget)[] = [...WIDGETS, PRICE_WIDGET];
 
-/** What the hub fetches for a widget: its board, or one part of it. The worker answers under the same name. */
+/** What the hub fetches for a widget: one part of its board (every widget names one since #1788). The worker answers
+ * under the same name; a table widget falls back to its whole board in the hub. */
 export function topicOf(widget: Widget | ChartWidget): string {
-  return 'part' in widget ? `${widget.board}/part/${widget.part}` : widget.board;
+  return `${widget.board}/part/${widget.part}`;
 }
 
 /** The boards the widgets read, each once, in widget order. */
