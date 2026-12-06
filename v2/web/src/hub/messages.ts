@@ -1,0 +1,29 @@
+/** What the hub and its worker say to each other (#1787, #1789). Types only. */
+import type { TableBody } from '../board/envelope';
+
+export type ToWorker = { board: string; url: string };
+
+export type FromWorker =
+  | {
+      kind: 'ready';
+      board: string;
+      runId: string;
+      asof: string | null;
+      /** Widget id → its slice. */
+      views: Record<string, unknown>;
+      fetchMs: number;
+      parseMs: number;
+      selectMs: number;
+      /** Request sent → first byte, from resource timing: the door's latency as the browser saw it. */
+      doorMs: number;
+      /** 0 on a 304 served from the cache. */
+      wireBytes: number;
+      jsonBytes: number;
+    }
+  | { kind: 'down'; board: string; detail: string; fetchMs: number };
+
+/** One widget's state, as a panel reads it. */
+export type WidgetState =
+  | { status: 'loading' }
+  | { status: 'ready'; body: TableBody; asof: string | null; runId: string }
+  | { status: 'down'; detail: string };

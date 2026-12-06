@@ -44,6 +44,17 @@ def test_a_by_hand_source_staged_once_by_a_person_is_due_for_the_fetch(stager, m
     assert due.is_due(stager, "full")[1] == due.BY_HAND_WHY             # a build still waits for a person's build
 
 
+def test_a_later_day_cap_skip_does_not_hide_the_first_stage(stager, monkeypatch):  # noqa: F811
+    """#1323: ``alphavantage/earnings_transcripts`` was staged on 5 Dec 2026 10:46, then a Fetch at 12:30 met the
+    Alpha Vantage day cap and wrote its own ``skipped`` row; the pass read only that newest row and held the source
+    as "starts by hand" for good."""
+    from revenuechaser.rcdata import ops
+    monkeypatch.setattr(type(stager), "starts_by_hand", True, raising=False)
+    base.run_request({"dataset": stager.name, "params": {"no_duckdb": True}})
+    ops.record_check(stager.name, "skipped", note="day cap reached: alphavantage 25/25")
+    assert due.is_due(stager, "parquet")[1] != due.BY_HAND_WHY
+
+
 def test_an_hourly_source_is_due_for_the_fetch_after_a_build(stager, monkeypatch):  # noqa: F811
     """Review of #1483: the :05 build's check made the :45 fetch read "40 min ago" and skip every second hour."""
     from revenuechaser.rcdata import ops

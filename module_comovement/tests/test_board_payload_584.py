@@ -19,8 +19,8 @@ from revenuechaser.module_comovement.tests.test_page_pack_379 import _payload
 def test_the_served_page_fetches_its_groups():
     payload = _payload()
     html, data = report.render_comovement_board(payload)
-    assert data["schema"] == report.PAYLOAD_SCHEMA == 1
-    assert data == {"schema": 1, **report._pack_rows(report._member_rows(payload, applied=True))}
+    assert data["schema"] == report.PAYLOAD_SCHEMA == 2
+    assert data == {"schema": 2, **report._pack_rows(report._member_rows(payload, applied=True))}
     assert "C </script>" not in html and '"AAA"' not in html          # no name record rides in the page
     assert "var FETCH = true;" in html and "rcPayload(" in html and "Loading the groups" in html
 
@@ -69,4 +69,4 @@ def test_a_refresh_writes_the_payload_file(out, monkeypatch):
     pp = rc.payload_path(runners.COMOVEMENT_LATEST)
     import gzip
     import json
-    assert json.loads(gzip.decompress(pp.read_bytes()))["schema"] == 1
+    assert json.loads(gzip.decompress(pp.read_bytes()))["schema"] == report.PAYLOAD_SCHEMA == 2
