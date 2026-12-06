@@ -69,4 +69,4 @@ def test_a_refresh_writes_the_payload_file(out, monkeypatch):
     pp = rc.payload_path(runners.COMOVEMENT_LATEST)
     import gzip
     import json
-    assert json.loads(gzip.decompress(pp.read_bytes()))["schema"] == 1
+    assert json.loads(gzip.decompress(pp.read_bytes()))["schema"] == report.PAYLOAD_SCHEMA == 2
