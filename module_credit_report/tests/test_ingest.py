@@ -26,10 +26,10 @@ def _pages(_pdf):
     return PAGES
 
 
-def _cell(printed="301"):
+def _cell(printed="301", **kw):
     return {"section": "credit_spreads", "item": "Yüksek getirili risk primi", "column": "2 Oca kesiti",
             "printed": printed, "unit": "bp", "asof_date": "2026-01-02", "page": 2,
-            "snippet": "Yüksek getirili risk primi 301 bp"}
+            "snippet": "Yüksek getirili risk primi 301 bp", **kw}
 
 
 def _drop(folder, name="R1.pdf", data=b"%PDF-1.4 invented report one"):
