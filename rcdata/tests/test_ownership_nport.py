@@ -86,7 +86,7 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
     ctx, out = _run()
     assert [str(r.url).rsplit("/", 1)[1] for r in sets.calls(FOLDER)] == [NEW]
     assert (nport.raw_dir() / NEW).exists() and not (nport.raw_dir() / (NEW + ".tmp")).exists()
-    assert nport.typed(NEW) and len(out) == 3
+    assert nport.typed(NEW) and len(out) == 4
     assert _read("fund.parquet", "SELECT quarter, cik, registrant, series_id, form, filed, report_date, total_assets, "
                                  "net_assets, run_id FROM {t}") == [
         ("2026q3", "36405", "VANGUARD INDEX FUNDS", "S000002848", "NPORT-P", date(2026, 8, 28),
@@ -204,6 +204,58 @@ def test_a_quarter_typed_before_the_swaps_gets_them_without_its_holdings_typed_a
     ctx, out = _run()
     assert out == [folder / "swaps.parquet"] and (folder / "holdings.parquet").stat().st_mtime_ns == held
     assert nport.typed(NEW)
+
+
+# ── #1674: private shares, the fair-value level and the restricted mark (avo, 6 Dec 2026, option B) ─────────────
+
+PRIVATE_TABLES = {**TABLES, "FUND_REPORTED_HOLDING": TABLES["FUND_REPORTED_HOLDING"]
+                  + ("IS_RESTRICTED_SECURITY", "FAIR_VALUE_LEVEL")}
+
+
+def _private_rows() -> dict:
+    """Microsoft level 1, not restricted (out); a cash line with no marks (out); Anthropic level 3 and restricted;
+    a level-3 share with no restricted mark; a restricted level-2 share; a lower-case "y"."""
+    base_rows = ROWS["FUND_REPORTED_HOLDING"]
+    hold = ("100", "NS", "USD", "1000", "0.1", "Long", "EP", "CORP", "US")
+    return {**ROWS, "FUND_REPORTED_HOLDING": [
+        base_rows[0] + ("N", "1"), base_rows[1] + ("", ""),
+        ("0000001-26-000001", "31", "ANTHROPIC PBC", "N/A", "Anthropic PBC SER F-1 CVT PFD PP", "N/A", *hold,
+         "Y", "3"),
+        ("0000001-26-000001", "32", "OPENAI GROUP PBC", "N/A", "OpenAI Group", "N/A", *hold, "N", "3"),
+        ("0000001-26-000001", "33", "Restricted Co", "N/A", "Restricted Co", "N/A", *hold, "Y", "2"),
+        ("0000001-26-000001", "34", "Lower Co", "N/A", "Lower Co", "N/A", *hold, "y", "")]}
+
+
+def test_a_typed_quarter_keeps_each_level_3_or_restricted_holdings_marks_beside_its_holdings(sets):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(PRIVATE_TABLES, _private_rows()), 200, {}))
+    ctx, out = _run()
+    folder = nport.parquet_dir() / "quarter=2026q3"
+    assert folder / "private.parquet" in out and nport.typed(NEW)
+    assert _read("private.parquet", "SELECT quarter, accession, holding_id, fair_value_level, is_restricted "
+                                    "FROM {t} ORDER BY holding_id") == [
+        ("2026q3", "0000001-26-000001", "31", "3", True),
+        ("2026q3", "0000001-26-000001", "32", "3", False),
+        ("2026q3", "0000001-26-000001", "33", "2", True),
+        ("2026q3", "0000001-26-000001", "34", None, True)]
+
+
+def test_a_set_without_the_two_marks_types_an_empty_private_file(sets):
+    _run()
+    assert _read("private.parquet", "SELECT count(*) FROM {t}") == [(0,)] and nport.typed(NEW)
+
+
+def test_a_quarter_typed_before_the_private_file_gets_it_without_its_holdings_or_swaps_typed_again(sets):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(PRIVATE_TABLES, _private_rows()), 200, {}))
+    _run()
+    folder = nport.parquet_dir() / "quarter=2026q3"
+    (folder / "private.parquet").unlink()
+    assert not nport.typed(NEW)
+    held = {f: (folder / f).stat().st_mtime_ns for f in ("holdings.parquet", "swaps.parquet", "fund.parquet")}
+    ctx, out = _run()
+    assert out == [folder / "private.parquet"] and nport.typed(NEW)
+    assert {f: (folder / f).stat().st_mtime_ns for f in held} == held
+    assert _read("private.parquet", "SELECT count(*) FROM {t}") == [(4,)]
+    assert any("4 level-3 or restricted holdings" in n for n in ctx.notes)
 
 
 # ── C7: the older quarters (avo, 22 Nov 2026) ──────────────────────────────────────────────────────────────────
