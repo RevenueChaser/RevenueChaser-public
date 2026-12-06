@@ -158,7 +158,8 @@ class AlphaVantageEarnings:
 
     def _read_one(self, ctx: base.RunContext, cik: str, ticker: str, key: str, as_of: date) -> Path | None:
         url = f"{transcripts.base_url()}/query"
-        r = common.get(ctx, PROVIDER, url, keyed=True, params={"function": FUNCTION, "symbol": ticker, "apikey": key})
+        r = common.get(ctx, PROVIDER, url, keyed=True, spacing=transcripts.av_pacer(ctx),
+                       params={"function": FUNCTION, "symbol": ticker, "apikey": key})
         if r is None:
             return None
         try:
