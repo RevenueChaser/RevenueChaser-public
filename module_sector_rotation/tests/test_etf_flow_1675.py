@@ -1,0 +1,66 @@
+"""#1675: net creations from the daily share count, dated one session back, with the agreed null rules."""
+from datetime import date, timedelta
+
+from revenuechaser.module_sector_rotation import etf_flow
+from revenuechaser.module_sector_rotation.report import _flow_cells
+
+DAYS = [date(2026, 1, 1) + timedelta(days=i) for i in range(30)]
+
+
+def _rows(shares, close=10.0, split=None):
+    split = split or {}
+    return [{"session_date": d, "shares_outstanding": s, "close": close, "split_factor": split.get(i, 1.0)}
+            for i, (d, s) in enumerate(zip(DAYS, shares))]
+
+
+def test_flow_of_d_is_next_count_minus_this_count_times_close_of_d():
+    flows = etf_flow.daily_flows(_rows([100, 110, 105]), DAYS[:3])
+    assert [(d, f) for d, f, _ in flows] == [(DAYS[0], 100.0), (DAYS[1], -50.0)]
+    assert flows[0][2] == 1000.0
+
+
+def test_missing_session_breaks_the_flow():
+    rows = [r for r in _rows([100, 110, 120]) if r["session_date"] != DAYS[1]]
+    assert etf_flow.daily_flows(rows, DAYS[:3]) == []
+
+
+def test_split_day_null_and_jump_next_to_split_null():
+    # split between day 1 and day 2 (factor changes), and a 2x jump the session after it
+    rows = _rows([100, 100, 200, 400, 400], split={0: 2.0, 1: 2.0})
+    flows = {d: f for d, f, _ in etf_flow.daily_flows(rows, DAYS[:5])}
+    assert flows[DAYS[1]] is None                     # the split session
+    assert flows[DAYS[2]] is None                     # |Δln| > 0.3 within one session of the split
+    assert flows[DAYS[3]] == 0.0
+
+
+def test_round_trip_null_but_one_way_jump_kept():
+    trip = {d: f for d, f, _ in etf_flow.daily_flows(_rows([100, 200, 100, 100]), DAYS[:4])}
+    assert trip[DAYS[0]] is None and trip[DAYS[1]] is None
+    one_way = {d: f for d, f, _ in etf_flow.daily_flows(_rows([100, 200, 200]), DAYS[:3])}
+    assert one_way[DAYS[0]] == 1000.0
+
+
+def test_zero_count_is_null():
+    flows = {d: f for d, f, _ in etf_flow.daily_flows(_rows([100, 0, 100]), DAYS[:3])}
+    assert flows[DAYS[0]] is None and flows[DAYS[1]] is None
+
+
+def test_window_pct_over_aum_at_window_start():
+    flows = etf_flow.daily_flows(_rows([1000 + i for i in range(7)]), DAYS[:7])
+    w = etf_flow.window_pct(flows, 5)
+    # last 5 flow days start on day 1 (count 1001): 5 creations of 1 share at 10 = 50 $ on 10,010 $ AUM
+    assert w["days"] == 5 and abs(w["pct"] - 100 * 50 / 10010) < 1e-9
+    assert etf_flow.window_pct(flows, 21) is None
+
+
+def test_sparse_fund_shows_no_number(monkeypatch):
+    monkeypatch.setattr(etf_flow, "SPARSE_CHANGES", 3)
+    out = etf_flow.fund_flows({"FLAT": _rows([100] * 10), "MOVES": _rows([100 + i for i in range(10)])})
+    assert out["FLAT"] == {"sparse": True}
+    assert out["MOVES"]["sparse"] is False and out["MOVES"]["1w"]["pct"] > 0
+    assert "sparse" in _flow_cells(out["FLAT"]) and "%" not in _flow_cells(out["FLAT"])
+    assert _flow_cells(None).count("—") == 2
+
+
+def test_read_skips_non_equity_groups_without_reading():
+    assert etf_flow.read_fund_flows(["TLT", "EEM"], {"TLT": "bond", "EEM": "region"}) == {}
