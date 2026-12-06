@@ -166,10 +166,12 @@ def test_the_doc_states_the_values_the_code_owns():
 
 def test_every_repository_module_the_door_imports_is_copied_into_the_image():
     """A door module importing a sibling the Dockerfile does not copy passes CI and dies at start on the box (#1764)."""
-    copied = DOCKERFILE_STEPS
+    copied, seen = DOCKERFILE_STEPS, set()
     for f in sorted((REPO / "v2" / "door").glob("*.py")):
         src = f.read_text(encoding="utf-8")
         for dots, mod in re.findall(r"^from\s+(\.\.+)([a-z_][a-z0-9_.]*)\s+import", src, re.M):
             assert len(dots) == 2, f"{f.name}: only ..<pkg> relative imports are understood here"
             path = "v2/" + mod.replace(".", "/") + ".py"
             assert path in copied, f"{f.name} imports {path}, which the image does not copy"
+            seen.add(path)
+    assert "v2/live/ingest.py" in seen       # the quotes route's import; the scan would pass vacuously without it
