@@ -210,3 +210,27 @@ def test_hashed_web_assets_are_immutable_and_the_index_is_not(tmp_path, monkeypa
         index = c.get("/")
     assert asset.status_code == 200 and "immutable" in asset.headers["Cache-Control"]
     assert index.status_code == 200 and "immutable" not in index.headers.get("Cache-Control", "")
+
+
+def test_a_hashed_asset_travels_as_its_prebuilt_gzip_and_plain_to_a_client_without_gzip(tmp_path, monkeypatch):
+    """#1757 / plan A5: the shell's JS is sent compressed, from the `.gz` the image's web stage wrote beside it."""
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+    plain = b"export const a = 1;\n" * 200
+    (dist / "assets" / "index-abc123.js").write_bytes(plain)
+    (dist / "assets" / "index-abc123.js.gz").write_bytes(gzip.compress(plain, mtime=0))
+    (dist / "assets" / "only-plain-def456.css").write_bytes(b"a{}")
+    monkeypatch.setattr(door_app, "WEB_DIST", dist)
+    monkeypatch.setenv("RC_DOOR_HOSTS", HOST)
+    with fastapi_testclient.TestClient(door_app.create_app(), base_url=BASE) as c:
+        packed = c.get("/assets/index-abc123.js", headers={"Accept-Encoding": "gzip"})
+        bare = c.get("/assets/index-abc123.js", headers={"Accept-Encoding": "identity"})
+        no_gz = c.get("/assets/only-plain-def456.css", headers={"Accept-Encoding": "gzip"})
+    assert packed.headers["content-encoding"] == "gzip"
+    assert int(packed.headers["content-length"]) < len(plain)
+    assert packed.content == plain                      # the client decodes it back to the same file
+    assert "javascript" in packed.headers["content-type"]
+    assert "immutable" in packed.headers["cache-control"] and packed.headers["vary"] == "Accept-Encoding"
+    assert "content-encoding" not in bare.headers and bare.content == plain
+    assert "content-encoding" not in no_gz.headers and no_gz.content == b"a{}"

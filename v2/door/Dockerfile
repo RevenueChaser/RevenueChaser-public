@@ -15,6 +15,9 @@ COPY v2/web/package.json v2/web/package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY v2/web/ ./
 RUN npm run build
+# The door sends these instead of the plain files to every client that accepts gzip (#1757, plan A5): compressed
+# once here, never per request. `-k` keeps the plain file for a client that does not.
+RUN find dist/assets -type f \( -name '*.js' -o -name '*.css' \) -exec gzip -9 -k -n {} +
 
 # ── the door ────────────────────────────────────────────────────────────────────────────────────────────────────
 FROM python:3.14-alpine AS door
