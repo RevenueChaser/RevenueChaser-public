@@ -145,6 +145,8 @@ ISSUE_KINDS = {
                                       "name share no word beyond legal forms: kept, a warning only"),
     "ticker_link_cik_differs": ("an unlinked name whose ticker an active US Compustat security carries under "
                                 "another company CIK: refused, not linked (K-C)"),
+    "compustat_renamed": ("an SEC ticker whose Compustat security now trades under another ticker the SEC file "
+                          "lists under the same CIK: the link went to the new ticker, this row has none (#1750)"),
     "tier_a_compustat_inactive": ("a name the SEC file lists that would be Tier A, whose linked Compustat security "
                                   "is inactive with a deletion date on or before the SEC file's day: Tier C (K-G)"),
     "wrds_snapshot_not_armed": ("the newest wrds/sec_idhist snapshot is no whole snapshot from FRESH_SNAPSHOT_FROM "
@@ -648,8 +650,26 @@ class SpineSecurity:
         for s in _rows(con, "SELECT * FROM stg_wrds_security"):
             securities[s["gvkey"]].append(s)
         tickers_of_cik: dict[str, int] = defaultdict(int)
+        sec_tickers_of_cik: dict[str, set[str]] = defaultdict(set)
         for r in sec:
             tickers_of_cik[r["cik"]] += 1
+            sec_tickers_of_cik[r["cik"]].add(r["ticker"])
+        # #1750: a security's newest Compustat ticker (its open ``TIC`` period) stands in for ``comp.security.tic``
+        # when the SEC file lists it under the company's CIK too, so the link follows the rename. Compustat had
+        # opened AVZO and VESI on 23 Nov 2026 while ``tic`` still said RLYB and BKHA, and the SEC file listed both:
+        # AVZO and VESI were Tier A rows with no gvkey beside the old tickers that held it.
+        renamed: dict[str, tuple[str, str, str, str]] = {}          # old SEC ticker -> (cik, gvkey, iid, new)
+        for gk, ii, tic in con.execute(
+                "SELECT gvkey, iid, arg_max(itemvalue, efffrom) FROM stg_wrds_idhist WHERE upper(item) = 'TIC' "
+                f"AND itemvalue IS NOT NULL AND (effthru IS NULL OR effthru >= DATE '{OPEN_EFFTHRU}') "
+                "GROUP BY gvkey, iid").fetchall():
+            new, cik = compustat_ticker(tic), cik_of_gvkey.get(gk)
+            for s in securities.get(gk, []):
+                old = compustat_ticker(s.get("tic"))
+                if s["iid"] == ii and new != old and new in sec_tickers_of_cik.get(cik, ()):
+                    s["tic"] = tic
+                    if old in sec_tickers_of_cik[cik]:
+                        renamed[old] = (cik, gk, ii, new)
         figi = {r["cusip"]: r for r in _rows(con, "SELECT * FROM stg_figi")}
         # The ticker lane: the answer for a name with no CUSIP, so no ``ID_CUSIP`` job could ever answer for it
         # (``openfigi_map``, the our-universe plan of 2026-11-04 item 1).
@@ -689,6 +709,10 @@ class SpineSecurity:
                                          sec_names, r.get("name") or "")
             if problem:
                 found.append((problem, r["cik"], f"CIK {r['cik']}: {len(gvkeys_of_cik[r['cik']])} companies"))
+            if sec_row is None and renamed.get(r["ticker"], ("",))[0] == r["cik"]:
+                _, gk, ii, new = renamed[r["ticker"]]
+                found.append(("compustat_renamed", r["ticker"], f"Compustat gvkey {gk} iid {ii} trades as {new} "
+                              f"now, which the SEC file lists under CIK {r['cik']} too: linked to {new}"))
             if sec_row is None and armed:
                 sec_row, by_tic_issues = link_by_ticker(r["ticker"], r["cik"], by_tic)
                 how = "tic_nocik" if sec_row else None
