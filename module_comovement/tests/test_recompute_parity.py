@@ -159,7 +159,9 @@ def _seed(ret: pd.DataFrame) -> list[str]:
 
 
 def _strip(p: dict) -> dict:
-    out = {k: v for k, v in p.items() if k not in ("as_of", "generated_at")}
+    # #583 adds ``neighbours``, a cut of the same matrix; the golden predates it, and the clustering it guards is
+    # unchanged (``test_neighbours_583`` covers the list).
+    out = {k: v for k, v in p.items() if k not in ("as_of", "generated_at", "neighbours")}
     return json.loads(json.dumps(out, default=str))
 
 

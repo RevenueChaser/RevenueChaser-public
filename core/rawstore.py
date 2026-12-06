@@ -749,6 +749,9 @@ MANIFEST: dict[str, dict] = {
             # ``_reconcile_table`` (ALTER TABLE ADD COLUMN), no schema bump;
             # older runs read NULL.
             "run_id TEXT", "session_date DATE", "dropped_json TEXT",
+            # #583: the run's "moves with" lists {ticker: [[neighbour, r], ...]}, NULL on a run that carries
+            # none (any but 252 sessions / 1-day / SPY applied). Additive ALTER, no schema bump.
+            "neighbours_json TEXT",
         ],
         "kind": "tabular",
         "write": "replace",
