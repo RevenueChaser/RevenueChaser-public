@@ -34,8 +34,9 @@ export const DEFAULT_LAYOUT: Layout = [
     minW: 3,
     minH: 4,
   })),
-  // The price history (#1762) under the six, the whole width: a 43-year line needs the room.
-  { i: 'price-history', x: 0, y: Math.ceil(WIDGETS.length / 2) * 12, w: 12, h: 10, minW: 4, minH: 6 },
+  // The price history (#1762) under the six, the whole width: a 43-year line needs the room. Eight rows hold its
+  // 220 px chart, legend and method line with no empty band below (measured on the 1187 px screen).
+  { i: 'price-history', x: 0, y: Math.ceil(WIDGETS.length / 2) * 12, w: 12, h: 8, minW: 4, minH: 6 },
 ];
 
 /** Plan section 3 budgets the status bar compares against (R10). */
