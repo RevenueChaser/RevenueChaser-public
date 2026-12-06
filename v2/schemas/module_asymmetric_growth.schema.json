@@ -99,13 +99,7 @@
         },
         "rows": {
           "type": "array",
-          "items": {
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "description": "one per card; null where the card is kept whole in odd"
+          "description": "one per card, each an array in keys order, or null where the card is kept whole in odd"
         },
         "odd": {
           "type": "object",
