@@ -192,6 +192,11 @@ test('the Dashboard grid fills the 1884 px work area and is one column at 411 px
 
   await openAt(page, 'light', 411, '&view=dashboard');
   await expect(page.locator('[data-widget]')).toHaveCount(6);
+  // The grid measures its width after mount and its items move there with a 200 ms transition: wait for one column.
+  const lefts = () => page.locator('[data-widget]').evaluateAll((items) =>
+    new Set(items.map((item) => Math.round(item.getBoundingClientRect().left))).size);
+  await expect.poll(lefts, { timeout: 5_000 }).toBe(1);
+  await page.waitForTimeout(400);
   const boxes = await page.locator('[data-widget]').evaluateAll((items) =>
     items.map((item) => item.getBoundingClientRect()).map((r) => ({ left: r.left, top: r.top, bottom: r.bottom })),
   );
