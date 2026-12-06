@@ -742,20 +742,21 @@ def private_marks(edges: list[dict]) -> tuple[list[dict], list[dict]]:
     """``edges`` with the private-company chip (#1674) on each unresolved counterparty that earns one, and the
     names the funds hold that still wait for avo's mark.
 
-    Read when the board is served, through the need ``ownership.fund_private_marks``: ``chain_mentions`` does not
+    Read when the board is served, from ``rcdata.read.fund_private_marks`` (the need ``ownership.fund_private_marks``,
+    in this board's planned reads until it migrates to the needs API): ``chain_mentions`` does not
     change, so no Value Chain sync. An edge gets ``private_mark`` when its ``dst_name``'s company key is one the funds
     hold, is on ``config.PRIVATE_ALLOWED`` and not on ``config.PRIVATE_DENIED``, the mark is at least
     ``config.PRIVATE_MIN_USD``, and the quote names the counterparty: the first word of ``dst_name`` is in the
     snippet (Grok xReview round 3 C1; row 5, CRGO's "Anthropic" whose quote never names it). A held key off the allow
     list is returned in the second list with its pairs, never chipped.
     """
-    from revenuechaser.rcdata import needs, private_names
+    from revenuechaser.rcdata import private_names, read
 
     keys = {e.get("dst_name"): private_names.company_key(e.get("dst_name")) for e in edges if not e.get("dst_ticker")}
     wanted = sorted({k for k in keys.values() if k and k not in config.PRIVATE_DENIED})
     if not wanted:
         return edges, []
-    marks = {r["company_key"]: r for r in needs.ask("ownership.fund_private_marks", keys=wanted).rows
+    marks = {r["company_key"]: r for r in read.fund_private_marks(wanted)
              if (r.get("value_usd") or 0) >= config.PRIVATE_MIN_USD}
     out, review = [], {}
     for e in edges:
