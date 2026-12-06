@@ -1,9 +1,10 @@
 /** The six Dashboard widgets of the prototype (#1792), one per board the door serves today.
  *
  * Each widget is a **slice** of its board: `select` turns the board's `data` into the small table the panel
- * draws. It runs inside the hub's worker (#1789), so the main thread never parses a whole board — it receives
- * a dozen rows. Rule R2 of the plan wants the board job to write that slice itself (#1788); until it does, the
- * worker computes it, and the prototype measures what that costs.
+ * draws. It runs inside the hub's worker (#1789). The board job writes that slice beside its envelope as a part
+ * keyed by the widget id (#1788, `core/v2_widget_parts.py`), in the board's own shape cut to the rows the widget
+ * ranks first, so `select` reads a part and a whole board the same way; the worker falls back to the whole board
+ * while a board has not written its part yet.
  *
  * Field names are the boards' own, read from the live envelopes on 6 Dec 2026; a field a board does not carry
  * prints "—" in its own place (contract §11), it never breaks the panel.
@@ -164,6 +165,11 @@ export const WIDGETS: readonly Widget[] = [
     honestScope: 'Coarse themes only; a company counts once, under its own coarse theme.',
     select: (data) => {
       const themes = new Map<string, { count: number; mcap: number }>();
+      // The board job's part (#1788) carries the themes already counted; the whole board carries the companies.
+      for (const theme of list(obj(data).themes).map(obj)) {
+        const name = text(theme.theme);
+        if (name !== null) themes.set(name, { count: num(theme.count) ?? 0, mcap: num(theme.mcap) ?? 0 });
+      }
       for (const company of list(obj(data).companies).map(obj)) {
         const theme = text(company.theme_coarse);
         if (theme === null) continue;

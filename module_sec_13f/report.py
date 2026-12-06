@@ -23,7 +23,7 @@ import math
 from datetime import datetime
 from pathlib import Path
 
-from revenuechaser.core import universe
+from revenuechaser.core import universe, v2_widget_parts
 from revenuechaser.core.config import OUTPUT_DIR, PLOTLY_CDN_URL
 from revenuechaser.core.gics_map import UNCLASSIFIED, canonical_sector, sector_or_unclassified
 from revenuechaser.core.html_safe import esc, fill, script_json
@@ -2343,4 +2343,6 @@ def export_sec13f_dashboard(totals: dict, meta: dict, enrichment: dict = None, f
                                          arriving(totals, quarters), quarter_status(totals, quarters)), payload,
                        # The v2 envelope's as-of (#1241): the newest quarter on the board. The payload itself is
                        # ``{cols, rows, fields}`` and carries no date.
-                       asof=(quarters[-1] if quarters else None))
+                       asof=(quarters[-1] if quarters else None),
+                       # The Dashboard widget's slice beside the envelope (#1788): twelve rows, not 3.5 MB.
+                       extras=None if payload is None else v2_widget_parts.sec_13f(payload))

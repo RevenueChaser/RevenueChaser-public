@@ -1,7 +1,8 @@
 /** What the hub and its worker say to each other (#1787, #1789). Types only. */
 import type { TableBody } from '../board/envelope';
 
-export type ToWorker = { board: string; url: string };
+/** `url` is the widget's part (#1788); `fallback` the whole board, read only when the part is not there yet. */
+export type ToWorker = { board: string; url: string; fallback: string };
 
 export type FromWorker =
   | {

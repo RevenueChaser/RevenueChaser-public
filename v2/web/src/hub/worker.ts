@@ -14,11 +14,13 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = async (event: MessageEvent<ToWorker>) => {
-  const { board, url } = event.data;
+  const { board, url, fallback } = event.data;
   const started = performance.now();
   let answer: FromWorker;
   try {
-    const response = await fetch(url);
+    let response = await fetch(url);
+    // A board that has not written its widget part since the deploy (#1788): read the whole board, as before.
+    if (response.status === 404) response = await fetch(fallback);
     const fetched = performance.now();
     if (!response.ok) {
       answer = { kind: 'down', board, detail: `door answered ${response.status} for ${board}`, fetchMs: fetched - started };

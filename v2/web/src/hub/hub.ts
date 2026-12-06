@@ -111,7 +111,10 @@ export class Hub {
     }
     this.inFlight.add(board);
     this.requests += 1;
-    worker.postMessage({ board, url: new URL(`${API}/boards/${board}`, window.location.href).href });
+    const widget = WIDGETS.find((item) => item.board === board);
+    const base = new URL(`${API}/boards/${board}`, window.location.href).href;
+    // One widget per board today, so one part per board; a second widget on a board would add its own part.
+    worker.postMessage({ board, url: widget === undefined ? base : `${base}/part/${widget.id}`, fallback: base });
   }
 
   private async poll(): Promise<void> {
