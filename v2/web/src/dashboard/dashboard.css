@@ -1,0 +1,16 @@
+/* The Dashboard prototype (#1792): the grid's items and the library's colours, in our tokens only. */
+/* The grid places items absolutely; one measured a frame before a scrollbar appears must not scroll the page
+ * sideways (contract §11). */
+.rc-dashboard { min-width: 0; overflow-x: clip; }
+
+/* A grid item has a fixed height, so the panel fills it and its body scrolls inside: nothing on the page moves
+ * when rows arrive (plan rule R4, fixed geometry). */
+.rc-dashboard-item { display: flex; min-width: 0; }
+.rc-dashboard-item > .rc-panel { flex: 1; min-height: 0; }
+.rc-dashboard-item .rc-panel-body { overflow: auto; }
+.rc-dashboard-item .rc-panel-head { cursor: grab; }
+.react-draggable-dragging .rc-panel-head { cursor: grabbing; }
+
+/* react-grid-layout's sheet paints the drop placeholder red and the resize handle black: ours instead. */
+.react-grid-item.react-grid-placeholder { background: var(--accent-soft); border: 1px dashed var(--accent); border-radius: var(--r-md); opacity: 1; }
+.react-grid-item > .react-resizable-handle::after { border-color: var(--muted); }

@@ -1,0 +1,265 @@
+/** The six Dashboard widgets of the prototype (#1792), one per board the door serves today.
+ *
+ * Each widget is a **slice** of its board: `select` turns the board's `data` into the small table the panel
+ * draws. It runs inside the hub's worker (#1789), so the main thread never parses a whole board — it receives
+ * a dozen rows. Rule R2 of the plan wants the board job to write that slice itself (#1788); until it does, the
+ * worker computes it, and the prototype measures what that costs.
+ *
+ * Field names are the boards' own, read from the live envelopes on 6 Dec 2026; a field a board does not carry
+ * prints "—" in its own place (contract §11), it never breaks the panel.
+ */
+import type { ColumnSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
+
+export type Widget = {
+  id: string;
+  /** The door's board key, `GET /api/v1/boards/{board}`. */
+  board: string;
+  title: string;
+  scope: string;
+  /** The panel's sentence and honest scope (contract §7). */
+  description: string;
+  honestScope: string;
+  /** The board's `data` → the rows this panel draws. */
+  select: (data: unknown) => TableBody;
+};
+
+/** How many rows a widget draws. Contract §7: 11-13 rows visible in a panel. */
+export const TOP = 12;
+
+type Obj = Record<string, unknown>;
+
+function obj(value: unknown): Obj {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Obj) : {};
+}
+
+function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/** A fraction as the percent the table prints (`0.24` → `24`). */
+function percent(value: unknown): number | null {
+  const n = num(value);
+  return n === null ? null : n * 100;
+}
+
+/** Highest first; a missing value sinks (contract §11), the same rule the table's own sort follows. */
+function topBy<T>(items: readonly T[], key: (item: T) => number | null, n = TOP): T[] {
+  return [...items]
+    .sort((a, b) => {
+      const x = key(a);
+      const y = key(b);
+      if (x === null && y === null) return 0;
+      if (x === null) return 1;
+      if (y === null) return -1;
+      return y - x;
+    })
+    .slice(0, n);
+}
+
+function tickerRow(ticker: string, cells: Record<string, Value | PriceCell>): Row {
+  return { id: ticker, symbol: ticker, cells };
+}
+
+const NAME: ColumnSpec = { key: 'name', label: 'Name', kind: 'text', detailKey: 'ticker' };
+const MCAP: ColumnSpec = { key: 'mcap', label: 'Market cap', kind: 'currency', symbol: '$' };
+
+export const WIDGETS: readonly Widget[] = [
+  {
+    id: 'ag-top',
+    board: 'module_asymmetric_growth',
+    title: 'Asymmetric Growth',
+    scope: 'TOP 12 BY POINTS',
+    description: 'The twelve names with the most Asymmetric Growth points, with revenue growth and price to sales.',
+    honestScope: 'From the board build, not live; ties keep the board order.',
+    select: (data) => ({
+      kind: 'table',
+      sort: { key: 'points', direction: 'desc' },
+      columns: [
+        NAME,
+        { key: 'points', label: 'Points', kind: 'number' },
+        { key: 'growth', label: 'Rev growth', kind: 'percent', precision: 1 },
+        { key: 'ps', label: 'P/S', kind: 'number', precision: 1 },
+        MCAP,
+      ],
+      rows: topBy(list(obj(data).cards).map(obj), (c) => num(c.total_points)).map((c) =>
+        tickerRow(String(c.ticker), {
+          name: text(c.name),
+          ticker: text(c.ticker),
+          points: num(c.total_points),
+          growth: percent(c.rev_growth),
+          ps: num(c.ps_ratio),
+          mcap: num(c.market_cap),
+        }),
+      ),
+    }),
+  },
+  {
+    id: 'swing-top',
+    board: 'module_swing_potential',
+    title: 'Swing Potential',
+    scope: 'TOP 12 BY RS',
+    description: 'The twelve strongest Swing Potential names by relative strength, with the price and its 1D and 1W change.',
+    honestScope: 'Prices from the last nightly build, not live quotes.',
+    select: (data) => ({
+      kind: 'table',
+      sort: { key: 'rs', direction: 'desc' },
+      columns: [
+        NAME,
+        { key: 'quote', label: 'Price', kind: 'price', symbol: '$' },
+        { key: 'rs', label: 'RS', kind: 'number', precision: 1 },
+        { key: 'rr', label: 'R/R', kind: 'number', precision: 1 },
+      ],
+      rows: topBy(list(obj(data).rows).map(obj), (r) => num(r.rs_rating)).map((r) =>
+        tickerRow(String(r.ticker), {
+          name: text(r.name),
+          ticker: text(r.ticker),
+          quote: { price: num(r.price), d1: percent(r.change_pct), w1: percent(r.change_1w) },
+          rs: num(r.rs_rating),
+          rr: num(r.rr),
+        }),
+      ),
+    }),
+  },
+  {
+    id: 'fund-top',
+    board: 'module_fundamentals',
+    title: 'Fundamentals',
+    scope: 'TOP 12 BY RULE OF 40',
+    description: 'The twelve names with the highest Rule of 40 score, with the free cash flow margin behind it.',
+    honestScope: 'Each row is the period the board names for that company; periods differ between rows.',
+    select: (data) => ({
+      kind: 'table',
+      sort: { key: 'ro40', direction: 'desc' },
+      columns: [
+        NAME,
+        { key: 'ro40', label: 'Rule of 40', kind: 'number', precision: 1 },
+        { key: 'fcf', label: 'FCF margin', kind: 'percent', precision: 1 },
+        MCAP,
+      ],
+      rows: topBy(list(obj(data).rows).map(obj), (r) => num(r.ro40)).map((r) =>
+        tickerRow(String(r.ticker), {
+          name: text(r.name),
+          ticker: text(r.ticker),
+          ro40: num(r.ro40),
+          fcf: percent(r.fcf_margin),
+          mcap: num(r.market_cap),
+        }),
+      ),
+    }),
+  },
+  {
+    id: 'rel-themes',
+    board: 'module_relatedness',
+    title: 'Relatedness',
+    scope: 'LARGEST THEMES',
+    description: 'The twelve broadest themes of the Relatedness board, by how many companies carry them.',
+    honestScope: 'Coarse themes only; a company counts once, under its own coarse theme.',
+    select: (data) => {
+      const themes = new Map<string, { count: number; mcap: number }>();
+      for (const company of list(obj(data).companies).map(obj)) {
+        const theme = text(company.theme_coarse);
+        if (theme === null) continue;
+        const entry = themes.get(theme) ?? { count: 0, mcap: 0 };
+        entry.count += 1;
+        entry.mcap += num(company.market_cap) ?? 0;
+        themes.set(theme, entry);
+      }
+      return {
+        kind: 'table',
+        sort: { key: 'count', direction: 'desc' },
+        columns: [
+          { key: 'theme', label: 'Theme', kind: 'text' },
+          { key: 'count', label: 'Companies', kind: 'number' },
+          { key: 'mcap', label: 'Market cap', kind: 'currency', symbol: '$' },
+        ],
+        rows: topBy([...themes], ([, entry]) => entry.count).map(([theme, entry]) => ({
+          id: theme,
+          cells: { theme, count: entry.count, mcap: entry.mcap },
+        })),
+      };
+    },
+  },
+  {
+    id: 'comove-top',
+    board: 'module_comovement',
+    title: 'Co-movement',
+    scope: 'TIGHTEST CLUSTERS',
+    description: 'The twelve significant clusters whose members move together most, with the last residual move.',
+    honestScope: 'Significant clusters only; the catch-all cluster of each cut is left out.',
+    select: (data) => ({
+      kind: 'table',
+      sort: { key: 'corr', direction: 'desc' },
+      columns: [
+        { key: 'label', label: 'Cluster', kind: 'text', detailKey: 'cut' },
+        { key: 'n', label: 'Members', kind: 'number' },
+        { key: 'corr', label: 'Mean corr', kind: 'number', precision: 2 },
+        { key: 'residual', label: 'Last residual', kind: 'percent', precision: 2 },
+      ],
+      rows: topBy(
+        Object.values(obj(obj(data).groups))
+          .map(obj)
+          .filter((g) => g.significant === true && g.catchall !== true),
+        (g) => num(g.mean_corr),
+      ).map((g) => ({
+        id: String(g.cluster_id),
+        cells: {
+          label: text(g.cluster_label),
+          cut: text(g.cut) === null ? null : `${String(g.cut)}-day cut`,
+          n: num(g.cluster_n),
+          corr: num(g.mean_corr),
+          residual: num(g.last_residual_pct),
+        },
+      })),
+    }),
+  },
+  {
+    id: '13f-value',
+    board: 'module_sec_13f',
+    title: 'SEC 13F',
+    scope: 'TOP 12 BY VALUE HELD',
+    description: 'The twelve names institutions hold the most of by value, with their holders and net flow of shares.',
+    // Ranked by value, not net flow: on 6 Dec 2026 the board's net flow put ADRs first at +359,781,262 %
+    // (AMBEV), a share-count artefact of the board, not a buying signal.
+    honestScope: 'The last complete 13F quarter; filers report 45 days after it ends.',
+    select: (data) => {
+      const board = obj(data);
+      const cols = list(board.cols).map(String);
+      const at = (name: string) => cols.indexOf(name);
+      const [value, holders, netflow] = [at('value'), at('holders'), at('netflow')];
+      // A row is [ticker, name, sector, cells, history, flag]; a cell is [text, number, tone, detail?].
+      const figure = (cells: unknown[], index: number) => (index < 0 ? null : num(list(cells[index])[1]));
+      const rows = list(board.rows).map(list);
+      return {
+        kind: 'table',
+        sort: { key: 'value', direction: 'desc' },
+        columns: [
+          NAME,
+          { key: 'value', label: 'Value', kind: 'currency', symbol: '$' },
+          { key: 'holders', label: 'Holders', kind: 'number' },
+          { key: 'flow', label: 'Net flow', kind: 'percent', precision: 2 },
+        ],
+        rows: topBy(rows, (row) => figure(list(row[3]), value)).map((row) => {
+          const cells = list(row[3]);
+          return tickerRow(String(row[0]), {
+            name: text(row[1]),
+            ticker: text(row[0]),
+            flow: figure(cells, netflow),
+            holders: figure(cells, holders),
+            value: figure(cells, value),
+          });
+        }),
+      };
+    },
+  },
+];
+
+/** The boards the widgets read, each once, in widget order. */
+export const WIDGET_BOARDS: readonly string[] = [...new Set(WIDGETS.map((widget) => widget.board))];
