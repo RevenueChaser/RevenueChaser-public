@@ -31,12 +31,12 @@ def _ownership_schemas() -> dict[str, list[tuple[str, str]]]:
 
     Each provider module names its served columns (``SERVED``: the raw schema with ``ticker`` and ``source`` added),
     and only those modules know them, so they are read from there rather than restated. A module that serves more
-    than one table (``uw/institutions``: the institution map and its successions) names them in ``SCHEMAS``.
+    than one table (``uw_frozen``: UW's frozen institution map and its successions, F31) names them in ``SCHEMAS``.
     """
     from .build.ownership import finra, form4, ftd, gleif, house, ibkr, nport, senate, regsho, sched13dg, sec13f, sec13f_listing, serve
-    from .build.ownership import uw_institutions
+    from .build.ownership import uw_frozen
     out = {t: list(s) for t, s in serve.SCHEMAS.items()}
-    for mod in (finra, ibkr, regsho, ftd, form4, sched13dg, sec13f, sec13f_listing, uw_institutions, nport, house, senate, gleif):
+    for mod in (finra, ibkr, regsho, ftd, form4, sched13dg, sec13f, sec13f_listing, uw_frozen, nport, house, senate, gleif):
         for table, columns in (getattr(mod, "SCHEMAS", None) or {mod.TABLE: mod.SERVED}).items():
             out[table] = list(columns)
     return out
