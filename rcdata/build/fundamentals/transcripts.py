@@ -155,6 +155,22 @@ def wanted(rows: list[dict], tickers: dict[str, list[str]]) -> list[tuple[str, s
     return sorted((t, q) for t, (_, q) in best.items())
 
 
+def by_next_report(pairs: list[tuple[str, str]], events: list[dict]) -> list[tuple[str, str]]:
+    """``pairs`` ordered by each ticker's next report day, soonest first; a ticker with no coming report on the
+    calendar goes after them, alphabetically (avo, 6 Dec 2026: "earnings takvimi önümüzdekilere bakalım, en kısa
+    zamandan en uzuna"). The day cap buys ~22 calls a day, so the order is which companies R8 can read first."""
+    nxt: dict[str, date] = {}
+    for e in events:
+        t, day = norm_ticker(e.get("ticker") or ""), e.get("report_date")
+        if t and isinstance(day, date) and (t not in nxt or day < nxt[t]):
+            nxt[t] = day
+    return sorted(pairs, key=lambda p: (p[0] not in nxt, nxt.get(p[0], date.max), p))
+
+
+#: How far ahead the calendar is read for the order. Alpha Vantage's calendar covers three months.
+CALENDAR_DAYS = 120
+
+
 #: How far back a reported quarter may be and still be the one R8 reads. A company reports every quarter, so a
 #: newest labelled quarter older than this means the label source is behind, not that the call is the current one.
 HISTORY_DAYS = 400
@@ -188,7 +204,8 @@ class EarningsTranscripts:
             pairs = [(t, q) for t, q in pairs if t in asked]
             if not pairs:
                 ctx.notes.append(f"no reported quarter for {ctx.scope.text()}")
-        return [(t, q) for t, q in pairs if not held(t, q)]
+        events = read.earnings_events(start=as_of, end=as_of + timedelta(days=CALENDAR_DAYS))
+        return by_next_report([(t, q) for t, q in pairs if not held(t, q)], events)
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         due = self._due(ctx, as_of)
