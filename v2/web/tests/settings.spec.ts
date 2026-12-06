@@ -117,6 +117,9 @@ const FLOW = {
     edges: { srcTab: [['Prices|Tiingo', 'bars'], ['Prices|SEC', 'filings']], fileBoard: [['prices.duckdb', 'Swing'], ['fundamentals.duckdb', '13F']] },
   },
   board_cards: [],
+  built_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+  stale: true,
+  error: 'OSError: locked',
 };
 
 test('data flow: three columns, and a press lights what a box is tied to', async ({ page }) => {
@@ -127,6 +130,8 @@ test('data flow: three columns, and a press lights what a box is tied to', async
   const flow = page.locator('[data-rc="settings-flow"]');
   await expect(flow.getByRole('group', { name: 'Sources' })).toContainText('Tiingo');
   await expect(flow.getByRole('group', { name: 'Served files' })).toContainText('1/1 fresh');
+  await expect(flow.locator('[data-rc="flow-age"]')).toContainText('5m ago');
+  await expect(flow.locator('[data-rc="flow-age"]')).toContainText('Stale: the last rebuild failed (OSError: locked)');
   const height = (await flow.locator('.rc-flow-body').boundingBox())?.height;
 
   await flow.getByRole('button', { name: /prices\.duckdb/ }).click();

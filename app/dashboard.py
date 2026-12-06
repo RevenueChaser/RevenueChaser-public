@@ -1390,45 +1390,56 @@ def api_settings_tickers():
     return jsonify({"ok": True, "tickers": tickers})
 
 
-#: ``/api/settings/flow``'s last model, when it was built, and the thread rebuilding it. The model costs one page
+#: ``/api/settings/flow``'s last model, when it was built, and the last rebuild's error. The model costs one page
 #: render of v1 Settings (3.9 s measured on the box under load, 6 Dec 2026), so only the first request after a start
 #: waits for it: a later one answers the model it has at once and, when that is over a minute old, rebuilds it
-#: behind the answer.
-_FLOW_CACHE: dict = {"at": 0.0, "model": None, "thread": None}
+#: behind the answer. ``_FLOW_LOCK`` is held by whoever builds, so there is never more than one build at a time.
+_FLOW_CACHE: dict = {"at": 0.0, "model": None, "built_at": None, "error": None, "thread": None}
+_FLOW_LOCK = threading.Lock()
 FLOW_CACHE_S = 60.0
 
 
 def _flow_build() -> None:
+    from datetime import datetime, timezone
+
     from revenuechaser.module_settings import report
 
-    _FLOW_CACHE.update(model=report.flow_model(), at=time.monotonic())
+    _FLOW_CACHE.update(model=report.flow_model(), at=time.monotonic(), error=None,
+                       built_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
 def _flow_rebuild() -> None:
+    """The background rebuild; its caller took ``_FLOW_LOCK``. A failure keeps the last good model and is named."""
     try:
         _flow_build()
     except Exception as exc:  # noqa: BLE001 - the last good model stays; the next request tries again
         logger.warning("settings flow could not be rebuilt: %s", exc)
+        _FLOW_CACHE["error"] = f"{type(exc).__name__}: {exc}"[:300]
+    finally:
+        _FLOW_LOCK.release()
 
 
 @app.route("/api/settings/flow")
 def api_settings_flow():
     """The Database tab's Data flow as JSON, for v2 Settings (#1318): sources, served files, boards, board files.
 
-    Read-only (``report.flow_model``): no job, no provider, no write. With no model yet, one that cannot be built
-    is a 503 with its reason, never an empty picture.
+    Read-only (``report.flow_model``): no job, no provider, no write. ``built_at`` says how old the model is;
+    ``stale`` with ``error`` says the last rebuild failed and this is the model from before it. With no model yet,
+    one that cannot be built is a 503 with its reason, never an empty picture.
     """
     if _FLOW_CACHE["model"] is None:
-        try:
-            _flow_build()
-        except Exception as exc:  # noqa: BLE001 - an unreadable ops file is said, not a traceback
-            logger.warning("settings flow could not be built: %s", exc)
-            return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
-    elif (time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S
-          and not (_FLOW_CACHE["thread"] and _FLOW_CACHE["thread"].is_alive())):
+        with _FLOW_LOCK:
+            if _FLOW_CACHE["model"] is None:
+                try:
+                    _flow_build()
+                except Exception as exc:  # noqa: BLE001 - an unreadable ops file is said, not a traceback
+                    logger.warning("settings flow could not be built: %s", exc)
+                    return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
+    elif time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S and _FLOW_LOCK.acquire(blocking=False):
         _FLOW_CACHE["thread"] = threading.Thread(target=_flow_rebuild, name="settings-flow", daemon=True)
         _FLOW_CACHE["thread"].start()
-    return jsonify({"ok": True, **_FLOW_CACHE["model"]})
+    return jsonify({"ok": True, **_FLOW_CACHE["model"], "built_at": _FLOW_CACHE["built_at"],
+                    "stale": _FLOW_CACHE["error"] is not None, "error": _FLOW_CACHE["error"]})
 
 
 @app.route("/api/settings/sample/<table>")

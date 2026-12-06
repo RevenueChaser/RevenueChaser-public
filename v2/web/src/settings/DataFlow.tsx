@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { Notice, SkeletonRows } from '../components';
+import { age, amsterdamTime, parseAsof } from '../format/format';
 import { boardId, fileId, linked, readFlow, sourceId, type Flow, type FlowState } from './flow';
 
 function Node({ id, picked, lit, onPick, title, about }: { id: string; picked: string | null; lit: Set<string> | null; onPick: (id: string) => void; title: string; about?: string }) {
@@ -80,6 +81,12 @@ export function DataFlow() {
         {state.status === 'failed' && <Notice tone="neg" detail={state.detail}>The data flow could not be read.</Notice>}
         {state.status === 'ready' && <Columns flow={state.flow} />}
       </div>
+      {state.status === 'ready' && (
+        <p className="rc-setting-about" data-rc="flow-age">
+          Data age: built {amsterdamTime(parseAsof(state.builtAt))} Amsterdam, {age(parseAsof(state.builtAt), Date.now())}.
+          {state.staleError !== null && ` Stale: the last rebuild failed (${state.staleError}).`}
+        </p>
+      )}
     </section>
   );
 }

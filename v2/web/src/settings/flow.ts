@@ -15,7 +15,8 @@ export type Flow = {
 
 export type FlowState =
   | { status: 'loading' }
-  | { status: 'ready'; flow: Flow }
+  /** `builtAt`: when the dashboard built this model; `staleError`: its last rebuild failed, and this is the one before. */
+  | { status: 'ready'; flow: Flow; builtAt: string | null; staleError: string | null }
   /** The dashboard behind the door did not answer in time: the door's 504, no door, or our own time limit. */
   | { status: 'down'; detail: string }
   | { status: 'failed'; detail: string };
@@ -29,11 +30,11 @@ export async function readFlow(get: typeof fetch = fetch, timeoutMs = FLOW_TIMEO
   try {
     const response = await get('/api/v1/proxy/api/settings/flow', { cache: 'no-store', signal: limit.signal });
     if (response.status === 504) return { status: 'down', detail: 'The dashboard behind the door did not answer.' };
-    const body = (await response.json()) as { flow?: Flow; error?: string };
+    const body = (await response.json()) as { flow?: Flow; error?: string | null; built_at?: string | null; stale?: boolean };
     if (!response.ok || body.flow === undefined) {
       return { status: 'failed', detail: body.error ?? `The data flow could not be read (HTTP ${response.status}).` };
     }
-    return { status: 'ready', flow: body.flow };
+    return { status: 'ready', flow: body.flow, builtAt: body.built_at ?? null, staleError: body.stale ? (body.error ?? 'unknown error') : null };
   } catch {
     return { status: 'down', detail: limit.signal.aborted ? `No answer in ${Math.round(timeoutMs / 1000)} s.` : 'The door did not answer.' };
   } finally {

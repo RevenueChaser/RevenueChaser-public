@@ -34,13 +34,17 @@ describe('linked', () => {
 describe('readFlow', () => {
   it('reads the flow through the door proxy', async () => {
     let asked = '';
-    const get = (async (url: string) => { asked = url; return new Response(JSON.stringify({ ok: true, flow: FLOW })); }) as unknown as typeof fetch;
-    expect(await readFlow(get)).toEqual({ status: 'ready', flow: FLOW });
+    const get = (async (url: string) => { asked = url; return new Response(JSON.stringify({ ok: true, flow: FLOW, built_at: '2026-12-06T23:00:00+00:00', stale: false, error: null })); }) as unknown as typeof fetch;
+    expect(await readFlow(get)).toEqual({ status: 'ready', flow: FLOW, builtAt: '2026-12-06T23:00:00+00:00', staleError: null });
     expect(asked).toBe('/api/v1/proxy/api/settings/flow');
   });
   it('a dashboard that is busy or away is "down", and a model that could not be built is "failed" with its reason', async () => {
     expect((await readFlow(answer(504, { detail: 'the dashboard did not answer' }))).status).toBe('down');
     expect(await readFlow(answer(503, { ok: false, error: 'IOException: locked' }))).toEqual({ status: 'failed', detail: 'IOException: locked' });
+  });
+  it('a model whose rebuild failed is still drawn, marked stale with the error', async () => {
+    const state = await readFlow(answer(200, { ok: true, flow: FLOW, built_at: '2026-12-06T23:00:00+00:00', stale: true, error: 'OSError: locked' }));
+    expect(state).toMatchObject({ status: 'ready', staleError: 'OSError: locked' });
   });
   it('a read that hangs is cut at the time limit and reads "down", never a spinner for ever', async () => {
     const hangs = ((_: string, init: RequestInit) => new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))))) as unknown as typeof fetch;
