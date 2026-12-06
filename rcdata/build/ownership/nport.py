@@ -34,6 +34,9 @@ restricted, keyed by accession and holding id; a quarter typed before it gets th
 and ``holdings.parquet`` is not written again). ``heavy``: one run at a time per builder process (#812). Starts by
 hand.
 
+Served, fourth table (#1674): ``fund_private_holding``, the private companies two or more registered funds hold in
+the newest quarter that has ``private.parquet``, one row per company key (``Nport._private_holding``).
+
 Served, third table (#1448): ``fund_swap_exposure``, every registered fund's single-name swaps in the newest
 quarter that has ``swaps.parquet`` (``Nport._swap_exposure``).
 
@@ -74,7 +77,7 @@ import duckdb
 import httpx
 
 from ....core import calendar
-from ... import serving
+from ... import private_names, serving
 from .. import base, dirty
 from ..spine import ncen
 from ..spine.etf import nport_reports
@@ -99,7 +102,15 @@ SWAPS_SERVED = [("quarter", "TEXT"), ("report_date", "DATE"), ("series_id", "TEX
                 ("net_assets", "DOUBLE"), ("accession", "TEXT"), ("holding_id", "TEXT"), ("cusip", "TEXT"),
                 ("isin", "TEXT"), ("ticker", "TEXT"), ("notional_usd", "DOUBLE"), ("swap_kind", "TEXT"),
                 ("side", "TEXT"), ("share_of_net_assets", "DOUBLE")]
-SCHEMAS = {TABLE: SERVED, HISTORY: HISTORY_SERVED, SWAPS: SWAPS_SERVED}
+# #1674 (avo, 6 Dec 2026, option B "özel şirket çipi"): the private companies registered funds hold, per company, so
+# the Value Chain board can say beside a private customer or supplier what funds mark it at.
+PRIVATE = "fund_private_holding"
+PRIVATE_SERVED = [("quarter", "TEXT"), ("company_key", "TEXT"), ("company_name", "TEXT"), ("funds", "INTEGER"),
+                  ("value_usd", "DOUBLE"), ("period_from", "DATE"), ("period_to", "DATE"), ("filed_last", "DATE"),
+                  ("lines", "INTEGER"), ("issuer_names", "TEXT")]
+#: A company two or more fund series hold; one fund's mark alone is not shown (TickerInside's rule too).
+PRIVATE_MIN_FUNDS = 2
+SCHEMAS = {TABLE: SERVED, HISTORY: HISTORY_SERVED, SWAPS: SWAPS_SERVED, PRIVATE: PRIVATE_SERVED}
 #: The swap members, typed into ``swaps.parquet`` beside the quarter's holdings (they are 10 and 12 MB, so a quarter
 #: typed before #1448 gets its swaps without reading its holdings zip member again).
 SWAP_MEMBERS = ("NONFOREIGN_EXCHANGE_SWAP", "DESC_REF_OTHER")
@@ -490,7 +501,7 @@ class Nport:
     name = NAME
     kind = KIND
     providers = (sec.PROVIDER,)
-    tables = (TABLE, HISTORY, SWAPS)
+    tables = (TABLE, HISTORY, SWAPS, PRIVATE)
     feeds: tuple[str, ...] = ()       # it serves its own table; no 13F table is built from its rows
     cadence = "monthly"
     backfill_needs_from = False
@@ -702,11 +713,15 @@ class Nport:
         swaps = self._swap_exposure(con, max(with_swaps, key=first_day)) if with_swaps else \
             common.create_table(con, SWAPS, SWAPS_SERVED)
         ctx.notes.append(f"{SWAPS}: {swaps} single-name swap lines of registered funds")
+        with_private = [f for f in held if (f / "private.parquet").exists()]
+        private = self._private_holding(con, max(with_private, key=first_day)) if with_private else \
+            common.create_table(con, PRIVATE, PRIVATE_SERVED)
+        ctx.notes.append(f"{PRIVATE}: {private} private companies two or more registered funds hold")
         con.execute("DROP TABLE _np_etf; DROP TABLE _np_etf_hist; DROP TABLE _np_cusip; DROP TABLE _np_cusip_at; "
                     "DROP TABLE _np_isin; DROP TABLE _np_isin_at")
         quarters, mapped = con.execute(f"SELECT count(DISTINCT quarter), count(ticker) FROM {HISTORY}").fetchone()
         ctx.notes.append(f"{HISTORY}: {hist} holdings over {quarters} quarters ({hist - mapped} without a spine ticker)")
-        counts = {TABLE: n, HISTORY: hist, SWAPS: swaps}
+        counts = {TABLE: n, HISTORY: hist, SWAPS: swaps, PRIVATE: private}
         _refuse_shrink(ctx, con, counts)
         return counts
 
@@ -755,6 +770,56 @@ class Nport:
             ORDER BY ticker, abs(s.notional) DESC, f.series_id, s.holding_id""")
 
     @staticmethod
+    def _private_holding(con: duckdb.DuckDBPyConnection, q: Path) -> int:
+        """``fund_private_holding`` (#1674) from quarter ``q``: each fund series' newest report (as
+        ``_swap_exposure``), its holdings marked fair-value level 3 in ``private.parquet``, equity or other
+        (``EC``, ``EP``, ``OTHER``: Anthropic's convertible preferred is filed under ``OTHER`` too), restricted or
+        with "PP" in the name or title, summed per company key (``private_names.company_key``). A company two or more
+        series hold (:data:`PRIVATE_MIN_FUNDS`) and that no holding of these reports names as a spine-listed share
+        (by CUSIP) under the same key. ``company_name`` is the issuer name that carries the most value;
+        ``issuer_names`` lists every spelling, so a wrong key can be seen."""
+        funds, holds, marks = (base.sql_path(q / n) for n in ("fund.parquet", "holdings.parquet", "private.parquet"))
+        con.execute(f"""
+            CREATE OR REPLACE TEMP TABLE _np_newest AS
+            SELECT series_id, report_date, filed, accession FROM read_parquet({funds}, union_by_name = true)
+            WHERE series_id IS NOT NULL
+            QUALIFY row_number() OVER (PARTITION BY series_id
+                                       ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1""")
+        con.execute(f"""
+            CREATE OR REPLACE TEMP TABLE _np_private AS
+            SELECT f.series_id, f.report_date, f.filed, h.issuer_name, h.currency_value
+            FROM _np_newest f JOIN read_parquet({holds}) h ON h.accession = f.accession
+            JOIN read_parquet({marks}) m ON m.accession = h.accession AND m.holding_id = h.holding_id
+            WHERE m.fair_value_level = '3' AND h.asset_cat IN ('EC', 'EP', 'OTHER')
+              AND (m.is_restricted OR h.issuer_title ILIKE '% PP%' OR h.issuer_name ILIKE '% PP%')""")
+        names = [r[0] for r in con.execute("SELECT DISTINCT issuer_name FROM _np_private "
+                                           "WHERE issuer_name IS NOT NULL").fetchall()]
+        listed = [r[0] for r in con.execute(f"""
+            SELECT DISTINCT h.issuer_name FROM _np_newest f
+            JOIN read_parquet({holds}) h ON h.accession = f.accession
+            JOIN _np_cusip c ON c.cusip = h.cusip WHERE h.issuer_name IS NOT NULL""").fetchall()]
+        listed_keys = {k for k in map(private_names.company_key, listed) if k}
+        common.temp_rows(con, "_np_pkey", [("issuer_name", "TEXT"), ("company_key", "TEXT")],
+                         [{"issuer_name": n, "company_key": k} for n in names
+                          if (k := private_names.company_key(n)) and k not in listed_keys])
+        n = common.create_table(con, PRIVATE, PRIVATE_SERVED, f"""
+            WITH by_name AS (SELECT k.company_key, p.issuer_name, sum(p.currency_value) AS v
+                             FROM _np_private p JOIN _np_pkey k USING (issuer_name) GROUP BY 1, 2)
+            SELECT '{q.name[8:]}' AS quarter, k.company_key,
+                   (SELECT arg_max(b.issuer_name, b.v) FROM by_name b WHERE b.company_key = k.company_key)
+                       AS company_name,
+                   CAST(count(DISTINCT p.series_id) AS INTEGER) AS funds, sum(p.currency_value) AS value_usd,
+                   min(p.report_date) AS period_from, max(p.report_date) AS period_to, max(p.filed) AS filed_last,
+                   CAST(count(*) AS INTEGER) AS lines,
+                   string_agg(DISTINCT p.issuer_name, ' | ' ORDER BY p.issuer_name) AS issuer_names
+            FROM _np_private p JOIN _np_pkey k USING (issuer_name)
+            GROUP BY k.company_key
+            HAVING count(DISTINCT p.series_id) >= {PRIVATE_MIN_FUNDS}
+            ORDER BY value_usd DESC NULLS LAST, k.company_key""")
+        con.execute("DROP TABLE _np_newest; DROP TABLE _np_private; DROP TABLE _np_pkey")
+        return n
+
+    @staticmethod
     def _history_quarter(q: Path) -> str:
         funds, holds = base.sql_path(q / "fund.parquet"), base.sql_path(q / "holdings.parquet")
         return f"""
@@ -789,7 +854,8 @@ class Nport:
         diffs = [base.compare_with_live(con, KIND, TABLE, ["etf_ticker", "accession", "cusip"]),
                  base.compare_with_live(con, KIND, HISTORY, ["etf_ticker", "quarter", "accession", "cusip", "isin",
                                                              "issuer_name", "balance"]),
-                 base.compare_with_live(con, KIND, SWAPS, ["accession", "holding_id", "ticker", "notional_usd"])]
+                 base.compare_with_live(con, KIND, SWAPS, ["accession", "holding_id", "ticker", "notional_usd"]),
+                 base.compare_with_live(con, KIND, PRIVATE, ["company_key", "funds", "value_usd"])]
         added, removed = sum(d[0] for d in diffs), sum(d[1] for d in diffs)
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (ctx.as_of or self.default_as_of()).isoformat(),

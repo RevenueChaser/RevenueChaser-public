@@ -240,6 +240,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'sec13f_filer_style': 'period',
     'sec13f_filer_type': 'as_of',
     'fund_swap_exposure': 'report_date',
+    'fund_private_holding': 'period_to',
     'sec13f_filings': 'filed',
     'sec13f_late_reveals': 'period',
     'sec13f_option_exposure': 'period',

@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 6, "spine": 12, "ownership": 8}
+SERVING_SCHEMA_VERSION = {"market": 6, "spine": 12, "ownership": 9}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -47,6 +47,9 @@ SERVING_SCHEMA_VERSION = {"market": 6, "spine": 12, "ownership": 8}
 # ownership 8: ``sec13f_filer_type``, each 13F filer's types with their origin: UW's frozen tags and our own labels
 #              from Form ADV, the 13F book, the spine and Schedule 13D (#1653); the type tables take both. The same
 #              bump takes ``fund_swap_exposure``, registered funds' single-name swaps from N-PORT C.11 (#1448).
+# ownership 9: ``fund_private_holding``, the private companies two or more registered funds hold in the newest N-PORT
+#              quarter, per company key, from the fair-value level and restricted mark of ``private.parquet`` (#1674,
+#              avo's option B of 6 Dec 2026, the Value Chain board's private-company chip).
 # spine 2: ``fund``, the SEC fund file's share classes and the ETF rule (``build/spine/sec_tickers_mf.py``).
 # spine 3: ``etf_holdings``, the rotation board's ETFs read whole (``build/spine/etf_holdings.py``).
 # spine 4: ``etf``, the ETF universe from Alpha Vantage and N-CEN (``build/spine/etf.py``, #346).
