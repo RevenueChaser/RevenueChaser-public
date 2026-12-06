@@ -8,7 +8,6 @@ of its own, which is what keeps a board added later from needing an edit here.
 from __future__ import annotations
 
 import gzip
-import duckdb  # MUTATION (#1770): must turn test_door_no_duckdb red; reverted in the next commit
 import hashlib
 import json
 from pathlib import Path
