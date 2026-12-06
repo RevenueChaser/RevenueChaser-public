@@ -7,7 +7,7 @@
  * Step 8 wires no board: the first is Settings, at step 9. So the work area draws the sample layout of
  * `screen/fixture.ts`, every panel of it carrying the contract's `sample` banner.
  */
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 
 import type { FooterSpec, SortDirection } from './board/envelope';
 import { sortFromSearch, searchWithSort } from './state/url';
@@ -39,6 +39,9 @@ import {
   SAMPLE_WIDGETS,
   SETTINGS_GROUPS,
 } from './screen/fixture';
+
+// The Dashboard prototype and its grid library arrive only with that view (plan rule R8, #1792).
+const DashboardScreen = lazy(() => import('./dashboard/DashboardScreen'));
 
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
@@ -75,6 +78,13 @@ export function App() {
 
   if (view === 'states') return <StateGallery nowMs={nowMs} />;
   if (view === 'settings') return <SettingsScreen />;
+  if (view === 'dashboard') {
+    return (
+      <Suspense fallback={null}>
+        <DashboardScreen />
+      </Suspense>
+    );
+  }
 
   const footer: FooterSpec = {
     source: SAMPLE_LAYOUT.source,

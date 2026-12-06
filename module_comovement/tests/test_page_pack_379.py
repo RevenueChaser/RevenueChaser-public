@@ -57,6 +57,11 @@ def test_the_page_sends_each_group_and_each_name_once():
     assert len(packed["names"]) == 4                                 # AAA..DDD, once each across both cuts
     assert packed["keys"] == list(rows[0])
     assert all(len(m) == 3 for m in packed["members"])
+    # #1761: a name is an array of name_keys, and a repeated value sits once in vocab
+    assert all(len(n) == len(packed["name_keys"]) for n in packed["names"])
+    assert "core" not in packed["name_keys"] and "cut" not in packed["name_keys"]
+    assert packed["vocab"].count("t1") == 1 and "Semiconductors" in packed["vocab"]
+    assert len({json.dumps(v) for v in packed["vocab"]}) == len(packed["vocab"])
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
@@ -75,7 +80,7 @@ def test_the_page_rebuilds_the_rows_it_used_to_get(tmp_path, applied):
 def test_an_empty_board_still_renders(tmp_path):
     payload = _report_payload(clusters={}, cuts=[])
     html = report.render_comovement_dashboard(payload)
-    assert _packed(html) == {"keys": [], "groups": {}, "names": [], "members": []}
+    assert _packed(html) == {"keys": [], "groups": {}, "name_keys": [], "vocab": [], "names": [], "members": []}
     assert "No clusters yet" in html and _run_board_js_probe(html, tmp_path, "DATA") == []
 
 

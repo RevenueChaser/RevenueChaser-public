@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import threading
 
+from revenuechaser.core import v2_envelope
 from revenuechaser.v2.door import boards, config, health
 
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
@@ -124,6 +125,19 @@ def render(registry: Registry | None = None, probes=None) -> str:
         out += ["# HELP rc_door_envelope_present 1 when a board's v2 envelope is on disk for the door to serve.",
                 "# TYPE rc_door_envelope_present gauge"]
         out += [f"rc_door_envelope_present{_labels(board=row['board'])} {1 if row['present'] else 0}" for row in rows]
+        # #1758: the size budget read on the built envelopes, where the real ones are (CI has only fixtures).
+        present = [row for row in rows if row["present"]]
+        out += ["# HELP rc_door_envelope_bytes A present envelope's size: gzip as stored, and its data as JSON text.",
+                "# TYPE rc_door_envelope_bytes gauge"]
+        for row in present:
+            out.append(f"rc_door_envelope_bytes{_labels(board=row['board'], form='gzip')} {row['stored_bytes']}")
+            out.append(f"rc_door_envelope_bytes{_labels(board=row['board'], form='text')} {row['data_bytes']}")
+        out += ["# HELP rc_door_envelope_budget A present envelope against its size budget: 0 ok, 1 warn, 2 fail.",
+                "# TYPE rc_door_envelope_budget gauge"]
+        for row in present:
+            level = v2_envelope.size_verdict(row["board"], row["stored_bytes"], row["data_bytes"])
+            out.append(f"rc_door_envelope_budget{_labels(board=row['board'])} "
+                       f"{v2_envelope.BUDGET_LEVELS.index(level)}")
 
     out += ["# HELP rc_door_requests_total Answers the door gave, by route template, method and status.",
             "# TYPE rc_door_requests_total counter"]

@@ -1,0 +1,643 @@
+{
+ "_source": "Real rows from the six live v2 envelopes the door served on 6 Dec 2026 18:24 Amsterdam (run ids e167bbc2e1f6, a3ce78b61e6a, e5494df69099, 749ec20f3686, 79ea64dd80eb, 00113499adf5), cut to the fields the widgets read.",
+ "module_asymmetric_growth": {
+  "cards": [
+   {
+    "ticker": "ZS",
+    "name": "ZSCALER, INC.",
+    "total_points": 8,
+    "rev_growth": 0.24016931660638302,
+    "ps_ratio": 13.870265549185952,
+    "market_cap": 48736465260.0
+   },
+   {
+    "ticker": "ETON",
+    "name": "ETON PHARMACEUTICALS, INC.",
+    "total_points": 7,
+    "rev_growth": 1.0494219579093076,
+    "ps_ratio": 26.031753846153848,
+    "market_cap": 2081238720.0
+   },
+   {
+    "ticker": "TGTX",
+    "name": "TG THERAPEUTICS, INC.",
+    "total_points": 7,
+    "rev_growth": 0.8731899916110443,
+    "ps_ratio": 17.285633219587627,
+    "market_cap": 10652911040.0
+   }
+  ]
+ },
+ "module_swing_potential": {
+  "rows": [
+   {
+    "ticker": "ETON",
+    "name": "Eton Pharmaceuticals, Inc.",
+    "price": 72.16,
+    "change_pct": 0.06919543636094239,
+    "change_1w": 0.07894736842105265,
+    "rs_rating": 99.55,
+    "rr": 2.0
+   },
+   {
+    "ticker": "LIND",
+    "name": "LINDBLAD EXPEDITIONS HOLDINGS, INC.",
+    "price": 40.43,
+    "change_pct": 0.0004949269982679194,
+    "change_1w": 0.2443828870421667,
+    "rs_rating": 99.16,
+    "rr": 2.0
+   },
+   {
+    "ticker": "REPL",
+    "name": "Replimune Group, Inc.",
+    "price": 26.62,
+    "change_pct": 0.036200856364344114,
+    "change_1w": 0.18363717207647867,
+    "rs_rating": 98.32,
+    "rr": 2.0
+   }
+  ]
+ },
+ "module_fundamentals": {
+  "rows": [
+   {
+    "ticker": "PLTR",
+    "name": "Palantir Technologies Inc.",
+    "ro40": 142.68560023035442,
+    "fcf_margin": 0.5562309796851375,
+    "market_cap": 410408953600.0
+   },
+   {
+    "ticker": "ETON",
+    "name": "Eton Pharmaceuticals, Inc.",
+    "ro40": 117.68891248886698,
+    "fcf_margin": 0.1274671669793621,
+    "market_cap": 2081238720.0
+   },
+   {
+    "ticker": "ARQT",
+    "name": "Arcutis Biotherapeutics, Inc.",
+    "ro40": 89.6662076010207,
+    "fcf_margin": -0.016781361015975663,
+    "market_cap": 3775946300.0
+   }
+  ]
+ },
+ "module_relatedness": {
+  "companies": [
+   {
+    "ticker": "A",
+    "name": "AGILENT TECHNOLOGIES, INC.",
+    "market_cap": 51964500130.0,
+    "theme_coarse": "Biopharmaceutical And Healthcare"
+   },
+   {
+    "ticker": "AA",
+    "name": "Alcoa Corp",
+    "market_cap": 9814404600.0,
+    "theme_coarse": "Industrials and Materials"
+   },
+   {
+    "ticker": "AACG",
+    "name": "ATA Creativity Global",
+    "market_cap": null,
+    "theme_coarse": "Technology Media and Telecom"
+   },
+   {
+    "ticker": "AAL",
+    "name": "American Airlines Group Inc.",
+    "market_cap": 8123696680.0,
+    "theme_coarse": "Travel, Leisure and Hospitality"
+   }
+  ]
+ },
+ "module_comovement": {
+  "groups": {
+   "60:23": {
+    "cut": "60",
+    "cluster_id": "60:23",
+    "cluster_label": "Cluster 23",
+    "cluster_n": 940,
+    "mean_corr": 0.01724492435973398,
+    "significant": true,
+    "catchall": false,
+    "last_residual_pct": -0.826402987660721
+   },
+   "60:25": {
+    "cut": "60",
+    "cluster_id": "60:25",
+    "cluster_label": "Cluster 25",
+    "cluster_n": 447,
+    "mean_corr": 0.04674460624067627,
+    "significant": true,
+    "catchall": false,
+    "last_residual_pct": -1.6931111409131987
+   },
+   "60:14": {
+    "cut": "60",
+    "cluster_id": "60:14",
+    "cluster_label": "Pharmaceuticals, Biotechnology & Life Sciences 99%, ×7.0",
+    "cluster_n": 237,
+    "mean_corr": 0.23448065556940487,
+    "significant": true,
+    "catchall": false,
+    "last_residual_pct": 0.9136436110154726
+   }
+  }
+ },
+ "module_sec_13f": {
+  "cols": [
+   "sh_2025-03-31",
+   "sh_2025-06-30",
+   "sh_2025-09-30",
+   "sh_2025-12-31",
+   "sh_2026-03-31",
+   "sh_2026-06-30",
+   "sh_2026-09-30",
+   "ch_2025-06-30",
+   "ch_2025-09-30",
+   "ch_2025-12-31",
+   "ch_2026-03-31",
+   "ch_2026-06-30",
+   "ch_2026-09-30",
+   "value",
+   "pct_out",
+   "holders",
+   "new_exit",
+   "breadth",
+   "top10",
+   "hhi",
+   "netflow",
+   "streak",
+   "accel",
+   "price_delta",
+   "short",
+   "insider_buys"
+  ],
+  "rows": [
+   [
+    "NVDA",
+    "NVIDIA CORP",
+    "Technology",
+    [
+     [
+      "15.96B",
+      15963800491.0,
+      "zero",
+      "15,963,800,491 shares"
+     ],
+     [
+      "16.35B",
+      16349579896.0,
+      "zero",
+      "16,349,579,896 shares"
+     ],
+     [
+      "16.44B",
+      16440054181.0,
+      "zero",
+      "16,440,054,181 shares"
+     ],
+     [
+      "16.78B",
+      16778355549.0,
+      "zero",
+      "16,778,355,549 shares"
+     ],
+     [
+      "16.33B",
+      16325340083.0,
+      "zero",
+      "16,325,340,083 shares"
+     ],
+     [
+      "16.80B",
+      16799442910.0,
+      "zero",
+      "16,799,442,910 shares"
+     ],
+     [
+      "16.49B",
+      16490493913.0,
+      "zero",
+      "16,490,493,913 shares"
+     ],
+     [
+      "+2.3%",
+      2.272879074628898,
+      "pos"
+     ],
+     [
+      "+0.5%",
+      0.4711517700011555,
+      "pos"
+     ],
+     [
+      "+1.7%",
+      1.6546375586177338,
+      "pos"
+     ],
+     [
+      "-3.4%",
+      -3.3774905560132873,
+      "neg"
+     ],
+     [
+      "+2.9%",
+      2.899154115650353,
+      "pos"
+     ],
+     [
+      "—",
+      null,
+      "zero"
+     ],
+     [
+      "$3.36T",
+      3355318673080.0,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "69.7%",
+      69.70723199170125,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "6020",
+      6020,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "+216/−121",
+      95,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "68.19% (+1.31)",
+      68.1921,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "48.5%",
+      48.5,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "358.5",
+      358.5,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "+1.95%",
+      1.9527984481327803,
+      "pos",
+      "as of 2026 Q2; +470,624,426 shares"
+     ],
+     [
+      "1",
+      1,
+      "zero"
+     ],
+     [
+      "+6.3pp",
+      6.27664467166364,
+      "pos"
+     ],
+     [
+      "+110.7%",
+      110.72153533862337,
+      "pos"
+     ],
+     [
+      "1.3%",
+      1.266914049792531,
+      "zero",
+      "FINRA short interest, settlement 2026-11-13; of shares outstanding"
+     ],
+     [
+      "—",
+      null,
+      "zero",
+      "no open-market insider buy (Form 4 code P) in the last 90 days"
+     ]
+    ]
+   ],
+   [
+    "AAPL",
+    "Apple Inc.",
+    "Technology",
+    [
+     [
+      "9.39B",
+      9388132253.0,
+      "zero",
+      "9,388,132,253 shares"
+     ],
+     [
+      "9.54B",
+      9544079943.0,
+      "zero",
+      "9,544,079,943 shares"
+     ],
+     [
+      "9.46B",
+      9460664587.0,
+      "zero",
+      "9,460,664,587 shares"
+     ],
+     [
+      "9.69B",
+      9691201232.0,
+      "zero",
+      "9,691,201,232 shares"
+     ],
+     [
+      "9.49B",
+      9490398307.0,
+      "zero",
+      "9,490,398,307 shares"
+     ],
+     [
+      "9.70B",
+      9700447685.0,
+      "zero",
+      "9,700,447,685 shares"
+     ],
+     [
+      "9.47B",
+      9472415586.0,
+      "zero",
+      "9,472,415,586 shares"
+     ],
+     [
+      "+1.6%",
+      1.6041193350382,
+      "pos"
+     ],
+     [
+      "-0.9%",
+      -0.9006731036610255,
+      "neg"
+     ],
+     [
+      "+2.0%",
+      2.029263178848184,
+      "pos"
+     ],
+     [
+      "-2.6%",
+      -2.5774210570638707,
+      "neg"
+     ],
+     [
+      "+2.3%",
+      2.3067334361079013,
+      "pos"
+     ],
+     [
+      "—",
+      null,
+      "zero"
+     ],
+     [
+      "$2.80T",
+      2802450970133.0,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "66.8%",
+      66.75148773253734,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "6175",
+      6175,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "+104/−103",
+      1,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "69.95% (+0.28)",
+      69.9479,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "48.0%",
+      48.02,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "367.0",
+      367.0,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "+1.50%",
+      1.5007101755262906,
+      "pos",
+      "as of 2026 Q2; +218,085,934 shares"
+     ],
+     [
+      "1",
+      1,
+      "zero"
+     ],
+     [
+      "+4.9pp",
+      4.884154493171772,
+      "pos"
+     ],
+     [
+      "+49.9%",
+      49.92121730518164,
+      "pos"
+     ],
+     [
+      "1.0%",
+      0.9872645897223142,
+      "zero",
+      "FINRA short interest, settlement 2026-11-13; of shares outstanding"
+     ],
+     [
+      "—",
+      null,
+      "zero",
+      "no open-market insider buy (Form 4 code P) in the last 90 days"
+     ]
+    ]
+   ],
+   [
+    "AMZN",
+    "AMAZON COM INC",
+    "Consumer Cyclical",
+    [
+     [
+      "6.73B",
+      6733949897.0,
+      "zero",
+      "6,733,949,897 shares"
+     ],
+     [
+      "6.91B",
+      6911832528.0,
+      "zero",
+      "6,911,832,528 shares"
+     ],
+     [
+      "6.95B",
+      6954657848.0,
+      "zero",
+      "6,954,657,848 shares"
+     ],
+     [
+      "7.21B",
+      7209184647.0,
+      "zero",
+      "7,209,184,647 shares"
+     ],
+     [
+      "6.99B",
+      6992344566.0,
+      "zero",
+      "6,992,344,566 shares"
+     ],
+     [
+      "7.25B",
+      7246803187.0,
+      "zero",
+      "7,246,803,187 shares"
+     ],
+     [
+      "7.13B",
+      7134661447.0,
+      "zero",
+      "7,134,661,447 shares"
+     ],
+     [
+      "+2.5%",
+      2.511982572601835,
+      "pos"
+     ],
+     [
+      "+0.5%",
+      0.5235900152242353,
+      "pos"
+     ],
+     [
+      "+3.3%",
+      3.279418314114986,
+      "pos"
+     ],
+     [
+      "-3.6%",
+      -3.5613443181113444,
+      "neg"
+     ],
+     [
+      "+3.9%",
+      3.900697136390456,
+      "pos"
+     ],
+     [
+      "—",
+      null,
+      "zero"
+     ],
+     [
+      "$1.73T",
+      1725872510203.0,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "67.0%",
+      67.01850084520689,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "6188",
+      6188,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "+209/−99",
+      110,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "70.10% (+1.53)",
+      70.0952,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "43.2%",
+      43.24,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "295.8",
+      295.8,
+      "zero",
+      "as of 2026 Q2"
+     ],
+     [
+      "+2.50%",
+      2.5044331843026,
+      "pos",
+      "as of 2026 Q2; +270,807,824 shares"
+     ],
+     [
+      "1",
+      1,
+      "zero"
+     ],
+     [
+      "+7.5pp",
+      7.462041454501801,
+      "pos"
+     ],
+     [
+      "+31.0%",
+      30.952380952380953,
+      "pos"
+     ],
+     [
+      "0.9%",
+      0.935909290495669,
+      "zero",
+      "FINRA short interest, settlement 2026-11-13; of shares outstanding"
+     ],
+     [
+      "—",
+      null,
+      "zero",
+      "no open-market insider buy (Form 4 code P) in the last 90 days"
+     ]
+    ]
+   ]
+  ]
+ }
+}
