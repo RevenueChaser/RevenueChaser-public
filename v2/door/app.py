@@ -26,7 +26,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
 from revenuechaser.core import v2_envelope, v2_parts
-from revenuechaser.v2.door import boards, config, health, metrics, proxy, writelog
+from revenuechaser.v2.door import boards, config, health, metrics, proxy, quotes, writelog
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -148,6 +148,8 @@ def _routes(app: FastAPI) -> None:
                              # {board: run_id}: a client polls this and refetches only a board whose run moved (#1757).
                              "run_ids": boards.run_ids()},
                             headers={"Cache-Control": "no-store"})
+
+    quotes.register(app, api)  # GET /quotes?since= (#1764): the live lane, logic in v2/door/quotes.py
 
     @app.get(f"{api}/boards")
     def get_boards() -> Response:

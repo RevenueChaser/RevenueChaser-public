@@ -215,7 +215,7 @@ def test_the_merge_gate_check_is_green_only_for_a_full_run_that_passed():
     """Review of #383: without it every check of an unlabelled PR is green and reads like the gate."""
     wf = (_REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     gate = wf.split("\n  merge-gate:\n", 1)[1]
-    assert "needs: [plan, unit, e2e, web, earlier-gate]" in gate
+    assert "needs: [plan, unit, e2e, web, android, earlier-gate]" in gate
     # Delta review of #383: a skipped check counts as passed, so the gate runs (and fails) when plan did not succeed.
     # Only a label run with no earlier gate on the head skips it (review 9 Nov 2026, F7).
     assert "\n    if: always() && (needs.earlier-gate.result == 'skipped' || needs.earlier-gate.outputs.last != '')\n" in gate
@@ -236,8 +236,19 @@ def test_the_merge_gate_check_is_green_only_for_a_full_run_that_passed():
         # A docs-only PR: nothing to test, the gate is green so the pinned merge can take it.
         ("success", "DOCS", "skipped", "skipped", "skipped"): 0,
     }.items():
-        env = {**os.environ, "PLAN": plan, "MODE": mode, "UNIT": unit, "E2E": e2e, "WEB": web}
+        env = {**os.environ, "PLAN": plan, "MODE": mode, "UNIT": unit, "E2E": e2e, "WEB": web, "ANDROID": "skipped"}
         assert subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True).returncode == code, plan
+
+
+@pytest.mark.parametrize("mode, android, code", [
+    # The android job runs only when v2/android changed (#1766); when it ran, a red one blocks every mode.
+    # A green or skipped android job is the table above (ANDROID "skipped" there).
+    ("FULL", "failure", 1), ("FULL", "cancelled", 1), ("DOCS", "failure", 1),
+])
+def test_the_merge_gate_holds_a_red_android_job(mode, android, code):
+    env = {**os.environ, "PLAN": "success", "MODE": mode, "UNIT": "success" if mode == "FULL" else "skipped",
+           "E2E": "success" if mode == "FULL" else "skipped", "WEB": "skipped", "ANDROID": android}
+    assert subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True).returncode == code
 
 
 def _gate_script() -> str:
@@ -259,7 +270,8 @@ def test_a_label_other_than_full_ci_keeps_the_heads_earlier_gate_result(earlier,
     assert "checks: read" in lookup and "check_name=merge-gate" in lookup and '.conclusion != "skipped"' in lookup
     assert "if: github.event.action == 'labeled' && github.event.label.name != 'full-ci'" in lookup
     env = {**os.environ, "OTHER_LABEL": "true", "last": earlier,
-           "PLAN": "skipped", "MODE": "", "UNIT": "skipped", "E2E": "skipped", "WEB": "skipped"}
+           "PLAN": "skipped", "MODE": "", "UNIT": "skipped", "E2E": "skipped", "WEB": "skipped",
+           "ANDROID": "skipped"}
     assert subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True).returncode == code
 
 
@@ -550,5 +562,6 @@ def test_the_workflow_runs_every_pull_request_and_passes_docs_to_the_gate():
     assert "needs.plan.outputs.mode != 'DOCS'" in red
     once = wf.split("\n  full-ci-once:\n", 1)[1].split("\n  merge-gate:\n", 1)[0]
     assert "needs.plan.outputs.mode == 'DOCS'" in once
-    env = {**os.environ, "PLAN": "success", "MODE": "DOCS", "UNIT": "skipped", "E2E": "skipped", "WEB": "skipped"}
+    env = {**os.environ, "PLAN": "success", "MODE": "DOCS", "UNIT": "skipped", "E2E": "skipped", "WEB": "skipped",
+           "ANDROID": "skipped"}
     assert subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True).returncode == 0
