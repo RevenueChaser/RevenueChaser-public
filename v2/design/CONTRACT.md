@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 2
+    contract_version: 3
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -36,6 +36,9 @@ not hex"), then quoted here.
 **Amendments so far.** `contract_version 2` (21 Nov 2026, step 8 / #1316): §5.1 gained a second, **named**
 touch-target exception, and §9's `column-sort` row and §11's stacked-cell rule now say the same thing as it.
 Nothing else changed: no token, state or component was added or removed, and §9 still holds the same 39 rows.
+`contract_version 3` (6 Dec 2026, the Dashboard prototype / #1792): the status bar (§6, §9 `status-bar`) may
+carry the screen's own **cost** after its three items — requests, the door's latency, worker time, JS heap — each
+marked amber over its budget (plan rule R10, #1790). No other row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -246,7 +249,7 @@ Eight rows in the reference terminal; v2 keeps seven and drops one (spec §2). B
 | Screen toolbar | every board carries it, same button order: name · state · item count · scope · LAYOUTS · COMPACT · REFRESH · ADD · SAVE · RESET | one row of the same actions in the same order, the tail behind an overflow menu |
 | Ticker tape | **off.** Our data is hourly; a moving tape would lie | not present |
 | Work area | a draggable panel grid with saved layouts, plus one fixed rail per board (freshness, running jobs, today's alerts, next earnings, market hours) | the panels stacked in one column; the rail's five items become the first card |
-| Status bar | rows, the build or job that produced them, and the as-of | the same line under the content, 36 dp |
+| Status bar | rows, the build or job that produced them, and the as-of; then, where a screen measures it, its cost (requests, door latency, worker time, JS heap), amber over budget | the same line under the content, 36 dp |
 | Ask-Claude bubble | a floating round button, bottom right, on every screen | a FAB, bottom right |
 
 ## 7. The panel
@@ -305,7 +308,7 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `nav-group-sheet` | `BoardMenu` | `RcNavGroupSheet` | the menu a grouped bottom-bar destination opens **upward** (§5.2); the web's overflow menu is its counterpart |
 | `document-tabs` | `DocumentTabs` | `RcOpenPagesSheet` | the phone has no split view; the back stack carries it |
 | `screen-toolbar` | `ScreenToolbar` | `RcScreenToolbar` | same action order, tail in an overflow menu |
-| `status-bar` | `StatusLine` | `RcStatusLine` | rows · build/job · as-of |
+| `status-bar` | `StatusLine` | `RcStatusLine` | rows · build/job · as-of · the screen's cost where it is measured (§6) |
 | `detail-rail` | `DetailRail` | `RcDetailSheet` | a row opens it; `ModalBottomSheet` on the phone |
 | `panel` | `Panel` | `RcPanel` | the four parts of §7 |
 | `panel-footer` | `PanelFooter` | `RcPanelFooter` | the §7 footer line, exactly |
