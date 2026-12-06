@@ -110,3 +110,32 @@ def test_all_four_parts_on_stored_rows_stay_under_the_widget_line(tmp_path):
                    extras=parts)
     for key in parts:
         assert env.part_verdict(key, len(v2_parts.part_path(html, key).read_bytes())) == env.OK, key
+
+
+# ── step 5: the economic calendar, from the News board's file ────────────────────────────────────────────────────
+
+def _events(now, rows):
+    rawstore.write_rows("news_events", [
+        {"event_ts": now + h * 3600.0, "event": e, "type": t, "importance": 2, "forecast": None, "prev": None,
+         "reported_period": None, "first_seen": 1.0, "last_seen": 1.0, "retired_at": r, "run_id": "t", "run_at": now}
+        for h, e, t, r in rows])
+
+
+def test_the_calendar_part_is_the_next_live_releases_without_fda_dates():
+    now = 1_765_000_000.0
+    _events(now, [(-1, "Already out", "report", None), (2, "CPI, Y/Y%", "report", None),
+                  (3, "FOMC press conference", "fomc", None), (4, "PDUFA date", "fda", None),
+                  (5, "Retired release", "report", 1.0), (24 * 8, "Next week+", "report", None)])
+    part = widgets.calendar_part(now)
+    assert [e["event"] for e in part["events"]] == ["CPI, Y/Y%", "FOMC press conference"]
+    assert "Board members only" in part["note"]
+
+
+def test_no_news_board_is_no_calendar_part():
+    assert widgets.calendar_part(1_765_000_000.0) is None
+
+
+def test_the_calendar_is_capped():
+    now = 1_765_000_000.0
+    _events(now, [(1 + i / 10, f"Release {i:02d}", "report", None) for i in range(widgets.CALENDAR_LIMIT + 5)])
+    assert len(widgets.calendar_part(now)["events"]) == widgets.CALENDAR_LIMIT
