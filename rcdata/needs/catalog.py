@@ -292,6 +292,11 @@ _NEEDS = (
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
     Need("ownership.insider", "insider_transactions", "insider_transactions", "filed", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
+    # The private companies registered funds hold (#1674, Value Chain's chip). N-PORT is quarterly and public about
+    # 60 days after the quarter, and the table keeps the newest quarter only, so its newest report is routinely 90 to
+    # 150 days old; 150 days reads "stale" once a whole quarter is missed.
+    Need("ownership.fund_private_marks", "fund_private_marks", "fund_private_holding", "period_to", "company_key", 150,
+         max_lag_unit=DAYS, ask_param="keys", providers=("sec",)),
     Need("ownership.beneficial", "beneficial_ownership", "beneficial_ownership", "filed", "ticker", 5,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
     # ── Options ─────────────────────────────────────────────────────────────────────────────────────────────────

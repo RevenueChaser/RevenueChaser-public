@@ -58,6 +58,7 @@ input[type=text]{flex:1;min-width:200px}
 .count{color:var(--muted);font-size:12px;margin-left:auto;white-space:nowrap}
 .chip{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:20px;padding:1px 9px;font-size:11px;color:var(--muted)}
 .chip.warn{background:rgba(241,196,15,.12);border-color:rgba(241,196,15,.4);color:var(--amber)}
+.chip.fund{background:rgba(155,89,182,.12);border-color:rgba(155,89,182,.4);color:var(--text)}
 .chip.share{background:rgba(14,165,233,.12);border-color:rgba(14,165,233,.4);color:var(--accent);font-weight:700}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media (max-width:1000px){.grid{grid-template-columns:1fr}}
@@ -349,6 +350,20 @@ function shareText(l){
   if(!hasShare(l)) return "";
   return l.share_pct + "% of " + l.src + "'s " + (l.relation === "supplier" ? "purchases" : "sales");
 }
+// #1674: the registered funds' own mark of a private counterparty (engine.private_marks). It is the funds' value
+// of their stake, never the size of the relationship, so the chip says whose number it is and the hover says
+// what it is not.
+function usd(v){
+  return v >= 1e9 ? "$" + (v / 1e9).toFixed(1) + "bn" : "$" + Math.round(v / 1e6) + "m";
+}
+function fundText(m){
+  return "Registered funds: " + usd(m.value_usd) + " · " + m.funds + " funds";
+}
+function fundTitle(m){
+  var period = m.period_from && m.period_from !== m.period_to ? m.period_from + " to " + m.period_to : m.period_to;
+  return "Registered funds' own mark: " + usd(m.value_usd) + ", " + m.funds + " funds, reports " + period +
+    ", filed " + m.filed_last + ". Not a revenue share. As the funds write it: " + m.issuer_names;
+}
 function render(){
   rebuildOptions();
   if(!FOCAL){
@@ -454,9 +469,10 @@ function drawSankey(focal, links){
   } else {
     note.textContent = ""; note.hidden = true;
   }
-  var nodes = [focal], idx = {}; idx[focal] = 0;
+  var nodes = [focal], idx = {}, hover = {}; idx[focal] = 0;
   links.forEach(function(l){
     [l.src, l.dst].forEach(function(n){ if(!(n in idx)){ idx[n] = nodes.length; nodes.push(n); } });
+    if(l.private_mark) hover[l.dst] = l.dst + "<br>" + fundText(l.private_mark);
   });
   var src = links.map(function(l){ return idx[l.src]; });
   var dst = links.map(function(l){ return idx[l.dst]; });
@@ -469,7 +485,7 @@ function drawSankey(focal, links){
     return "#1a1f2b";
   });
   var data = [{ type: "sankey", orientation: "h", arrangement: "snap",
-    node: { label: nodes.map(nodeLabel), customdata: nodes,
+    node: { label: nodes.map(nodeLabel), customdata: nodes.map(function(n){ return hover[n] || n; }),
             hovertemplate: "%{customdata}<extra></extra>",
             pad: 12, thickness: 14, color: nodeColors,
             font: { color: "#d7dce5", size: 11 } },
@@ -501,9 +517,11 @@ function edgeRows(links){
     var why = suspicious(l);
     var flag = why ? ' <span class="chip warn">⚠ ' + why + '</span>' : '';
     var share = hasShare(l) ? ' <span class="chip share">' + rcEsc(shareText(l)) + '</span>' : '';
+    var fund = l.private_mark ? ' <span class="chip fund" title="' + rcEsc(fundTitle(l.private_mark)) + '">' +
+      rcEsc(fundText(l.private_mark)) + '</span>' : '';
     var rel = focalRelation(l);
     return '<div class="edge"><div><span class="rel r-'+rcEsc(rel)+'">'+rcEsc(rel)+'</span>' +
-      '<span class="sentence">'+rcEsc(sentence(l))+'</span>' + share +
+      '<span class="sentence">'+rcEsc(sentence(l))+'</span>' + share + fund +
       (l.hop === 2 ? ' <span class="chip">2-hop</span>' : '') + flag + '</div>' +
       '<div class="snip">“'+rcEsc(l.snippet)+'”</div>' +
       '<div class="meta">'+(l.source === "profile" ? "from the company profile (LLM reading)"
