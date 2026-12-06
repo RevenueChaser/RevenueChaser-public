@@ -28,8 +28,11 @@ and ``000000000`` for none). Columns a set lacks are added empty (``sec13f_sets.
 Raw: ``raw/sec/nport/<zip>`` with a ``.meta.json`` sidecar. Parquet: ``parquet/sec/nport/quarter=<set>/fund.parquet``
 (one row per filing and series), ``holdings.parquet`` (one row per reported holding) and ``swaps.parquet`` (each
 swap holding with exactly one reference, ``NONFOREIGN_EXCHANGE_SWAP`` and ``DESC_REF_OTHER``, #1448; a quarter typed
-before it gets this file alone, from the two small members, without its holdings being typed again). ``heavy``: one run at a time
-per builder process (#812). Starts by hand.
+before it gets this file alone, from the two small members, without its holdings being typed again) and
+``private.parquet`` (#1674: the fair-value level and the restricted mark of every holding that is level 3 or
+restricted, keyed by accession and holding id; a quarter typed before it gets this file alone, from the holdings member,
+and ``holdings.parquet`` is not written again). ``heavy``: one run at a time per builder process (#812). Starts by
+hand.
 
 Served, third table (#1448): ``fund_swap_exposure``, every registered fund's single-name swaps in the newest
 quarter that has ``swaps.parquet`` (``Nport._swap_exposure``).
@@ -103,6 +106,11 @@ SWAP_MEMBERS = ("NONFOREIGN_EXCHANGE_SWAP", "DESC_REF_OTHER")
 SWAP_OPTIONAL = {"NONFOREIGN_EXCHANGE_SWAP": ("NOTIONAL_AMOUNT", "CURRENCY_CODE", "FIXED_OR_FLOATING_RECEIPT",
                                               "FIXED_OR_FLOATING_PAYMENT", "UNREALIZED_APPRECIATION"),
                  "DESC_REF_OTHER": ("ISSUER_NAME", "CUSIP", "ISIN", "TICKER")}
+#1674 (avo, 6 Dec 2026, option B "özel şirket çipi"): the two holding columns that tell a private share apart,
+#: typed into ``private.parquet`` beside the quarter's holdings, so a quarter typed before them is not typed again.
+PRIVATE_OPTIONAL = {"FUND_REPORTED_HOLDING": ("FAIR_VALUE_LEVEL", "IS_RESTRICTED_SECURITY")}
+#: The side files a typed quarter carries beside ``holdings.parquet``; ``fund.parquet`` is written last as the mark.
+SIDE_FILES = ("swaps.parquet", "private.parquet")
 # A fund's stock list: long equity lines only (shorts, bonds, derivatives and cash stay in Parquet).
 LONG_EQUITY = "h.asset_cat = 'EC' AND h.payoff_profile = 'Long'"
 INDEX_ENV = "RC_NPORT_INDEX_URL"
@@ -159,7 +167,7 @@ def quarter_of(name: str) -> str:
 
 def typed(name: str) -> bool:
     folder = parquet_dir() / f"quarter={quarter_of(name)}"
-    return all((folder / f).exists() for f in ("fund.parquet", "holdings.parquet", "swaps.parquet"))
+    return all((folder / f).exists() for f in ("fund.parquet", "holdings.parquet", *SIDE_FILES))
 
 
 def _download(ctx: base.RunContext, pacer: sec.Pacer, name: str, url: str) -> Path:
@@ -394,6 +402,21 @@ def _swaps_sql(quarter: str, holdings: Path) -> str:
         ORDER BY h.accession, holding_id"""
 
 
+def _private_sql(quarter: str) -> str:
+    """One row per holding the fund marks at fair-value level 3 or calls restricted (#1674): the two marks, keyed by
+    accession and holding id, so a reader joins ``holdings.parquet`` for the name, title, category and value. Every
+    other holding stays out, which keeps the file small (level 1 and 2 are most of the 5.6M rows)."""
+    return f"""
+        SELECT * FROM (
+            SELECT '{quarter}' AS quarter, trim(ACCESSION_NUMBER) AS accession, trim(HOLDING_ID) AS holding_id,
+                   {_text('FAIR_VALUE_LEVEL')} AS fair_value_level,
+                   CASE upper({_text('IS_RESTRICTED_SECURITY')}) WHEN 'Y' THEN true WHEN 'N' THEN false END
+                       AS is_restricted
+            FROM z_fund_reported_holding)
+        WHERE fair_value_level = '3' OR is_restricted
+        ORDER BY accession, holding_id"""
+
+
 def _swap_kind(receipt: str, payment: str) -> str:
     """SQL: what a swap is by its legs (measured on 2026q3, the plan of #1448): a ``FIXED`` leg is a credit or rate
     swap; one ``OTHER`` and one ``FLOATING`` leg is a total-return swap; anything else is neither."""
@@ -529,7 +552,7 @@ class Nport:
         quarter = quarter_of(raw.name)
         folder = parquet_dir() / f"quarter={quarter}"
         if (folder / "fund.parquet").exists() and (folder / "holdings.parquet").exists():
-            return [self._swaps(ctx, raw, folder)]        # a quarter typed before #1448: its swaps only
+            return self._side_files(ctx, raw, folder)     # typed before #1448 or #1674: the missing side files only
         meta = sec13f_sets._meta(raw)
         info = base.read_raw_json(meta) if meta.exists() else {}
         with tempfile.TemporaryDirectory(dir=serving.scratch_dir(raw.parent.name, raw.parent),
@@ -538,14 +561,17 @@ class Nport:
             try:
                 con.execute("SET threads = 2")
                 sec13f_sets._load(con, raw, Path(tmp), raw.name, ctx.notes, MEMBERS + SWAP_MEMBERS,
-                                  {**OPTIONAL, **SWAP_OPTIONAL}, LABEL)
+                                  {**OPTIONAL, **SWAP_OPTIONAL,
+                                   "FUND_REPORTED_HOLDING": OPTIONAL["FUND_REPORTED_HOLDING"]
+                                   + PRIVATE_OPTIONAL["FUND_REPORTED_HOLDING"]}, LABEL)
                 # The fund file last: it is the "typed" mark (``typed``), so a run killed between the two types again.
                 out = [base.write_parquet(con, _holdings_sql(quarter), folder / "holdings.parquet")]
                 out.append(base.write_parquet(con, _swaps_sql(quarter, out[0]), folder / "swaps.parquet"))
+                out.append(base.write_parquet(con, _private_sql(quarter), folder / "private.parquet"))
                 out += [base.write_parquet(con, _fund_sql(quarter, info.get("fetched_at") or raw.stat().st_mtime,
                                                          info.get("run_id") or ctx.run_id), folder / "fund.parquet")]
                 n_fund, n_hold, no_cusip = con.execute(
-                    f"SELECT (SELECT count(*) FROM read_parquet({base.sql_path(out[2])})), count(*), "
+                    f"SELECT (SELECT count(*) FROM read_parquet({base.sql_path(out[3])})), count(*), "
                     f"count(*) FILTER (WHERE cusip IS NULL) FROM read_parquet({base.sql_path(out[0])})").fetchone()
             finally:
                 con.close()
@@ -554,19 +580,33 @@ class Nport:
         return out
 
     @staticmethod
-    def _swaps(ctx: base.RunContext, raw: Path, folder: Path) -> Path:
-        """``swaps.parquet`` of a quarter whose holdings are typed already: the two swap members only (#1448)."""
+    def _side_files(ctx: base.RunContext, raw: Path, folder: Path) -> list[Path]:
+        """The side files a quarter whose holdings are typed already lacks: ``swaps.parquet`` from the two swap
+        members (#1448), ``private.parquet`` from the holdings member (#1674). ``holdings.parquet`` is not written
+        again, and a side file already there is kept."""
+        quarter = quarter_of(raw.name)
+        want = [f for f in SIDE_FILES if not (folder / f).exists()]
+        if not want:
+            return []
+        members = (SWAP_MEMBERS if "swaps.parquet" in want else ()) + \
+            (("FUND_REPORTED_HOLDING",) if "private.parquet" in want else ())
+        out = []
         with tempfile.TemporaryDirectory(dir=serving.scratch_dir(raw.parent.name, raw.parent),
                                          prefix=sec13f_sets.SCRATCH) as tmp:
-            con = serving.connect_scratch_file(Path(tmp) / "swaps.duckdb", MEMORY_LIMIT)
+            con = serving.connect_scratch_file(Path(tmp) / "side.duckdb", MEMORY_LIMIT)
             try:
-                sec13f_sets._load(con, raw, Path(tmp), raw.name, ctx.notes, SWAP_MEMBERS, SWAP_OPTIONAL, LABEL)
-                out = base.write_parquet(con, _swaps_sql(quarter_of(raw.name), folder / "holdings.parquet"),
-                                         folder / "swaps.parquet")
-                n = con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(out)})").fetchone()[0]
+                con.execute("SET threads = 2")
+                sec13f_sets._load(con, raw, Path(tmp), raw.name, ctx.notes, members,
+                                  {**SWAP_OPTIONAL, **PRIVATE_OPTIONAL}, LABEL)
+                for f in want:
+                    sql = _swaps_sql(quarter, folder / "holdings.parquet") if f == "swaps.parquet" \
+                        else _private_sql(quarter)
+                    out.append(base.write_parquet(con, sql, folder / f))
+                    n = con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(out[-1])})").fetchone()[0]
+                    ctx.notes.append(f"{LABEL} data set {raw.name}: {n} " + (
+                        "single-reference swaps" if f == "swaps.parquet" else "level-3 or restricted holdings"))
             finally:
                 con.close()
-        ctx.notes.append(f"{LABEL} data set {raw.name}: {n} single-reference swaps")
         return out
 
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:

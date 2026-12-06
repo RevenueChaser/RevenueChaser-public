@@ -124,10 +124,16 @@ def test_every_member_the_parser_names_is_in_the_real_set(name):
     assert not missing, f"{name}: {', '.join(missing)} not in {ZIPS[name]}"
 
 
-@pytest.mark.parametrize("member", sorted({**nport.OPTIONAL, **nport.SWAP_OPTIONAL}))
+# Every column ``nport`` reads beyond a member's keys: holdings, swaps and the two private marks (#1674).
+NPORT_COLUMNS = {**nport.OPTIONAL, **nport.SWAP_OPTIONAL,
+                 "FUND_REPORTED_HOLDING": nport.OPTIONAL["FUND_REPORTED_HOLDING"]
+                 + nport.PRIVATE_OPTIONAL["FUND_REPORTED_HOLDING"]}
+
+
+@pytest.mark.parametrize("member", sorted(NPORT_COLUMNS))
 def test_the_columns_the_nport_loader_reads_are_in_the_real_set(member):
     header = _header("nport", f"{member}.tsv")
-    missing = [c for c in {**nport.OPTIONAL, **nport.SWAP_OPTIONAL}[member] if c not in header]
+    missing = [c for c in NPORT_COLUMNS[member] if c not in header]
     assert not missing, f"N-PORT {member}: {', '.join(missing)}"
 
 
