@@ -58,8 +58,11 @@ def test_a_board_that_keeps_its_page_is_never_in_both_sets():
 def test_apply_drops_a_droppable_board_and_leaves_everything_else(cache, capsys):
     boards = mod.droppable_boards()
     assert "module_relatedness" in boards                       # a store-only board, as the fixture assumes
-    victims = [p for html in boards.values() for p in _write_board(html)]
-    kept = [p for html in mod.kept_boards().values() for p in _write_board(html)]
+    for html in boards.values():
+        _write_board(html)
+    victims = [p for html in boards.values() for p in mod.dropped_at_start(html)]
+    envelopes = [p for html in boards.values() for p in mod.artifacts_of(html) if p not in mod.dropped_at_start(html)]
+    kept = [p for html in mod.kept_boards().values() for p in _write_board(html)] + envelopes
     bystanders = [
         _write(cache / "relatedness_20261121T101500.html"),     # a timestamped archive
         _write(cache / "sec_13f" / "0001067983-26-000011.zip"), # a downloaded filing
@@ -77,6 +80,18 @@ def test_apply_drops_a_droppable_board_and_leaves_everything_else(cache, capsys)
     out = capsys.readouterr().out
     assert "module_earnings_radar" in out                       # the report names what it kept and why
     assert f"dropped {len(victims)}" in out
+
+
+def test_a_restart_keeps_every_v2_envelope_so_the_door_never_404s_after_a_deploy(cache):
+    """#1772: the start-up cut dropped the envelope too, and the door answered 404 until a v1 page was opened."""
+    from revenuechaser.core.v2_envelope import envelope_path
+    envelopes = [_write(envelope_path(html)) for html in mod.droppable_boards().values()]
+    pages = [_write(html) for html in mod.droppable_boards().values()]
+
+    assert mod.main(["--apply"]) == 0
+
+    assert all(p.exists() for p in envelopes), [p.name for p in envelopes if not p.exists()]
+    assert [p for p in pages if p.exists()] == []
 
 
 def test_report_only_removes_nothing(cache, capsys):
