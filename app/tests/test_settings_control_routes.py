@@ -157,6 +157,59 @@ def test_the_lookup_names_come_from_their_own_route(client, monkeypatch):
     assert r.status_code == 503 and r.get_json()["ok"] is False
 
 
+def test_the_data_flow_is_served_as_json_and_built_once_a_minute(client, monkeypatch):
+    """#1318: v2 Settings reads the flow the v1 page draws; a failed build is a 503, and it is never cached."""
+    from revenuechaser.app import dashboard
+    from revenuechaser.module_settings import report
+    monkeypatch.setattr(dashboard, "_FLOW_CACHE", {"at": 0.0, "model": None})
+    calls = []
+
+    def broken():
+        calls.append("broken")
+        raise RuntimeError("the new data system was not read")
+
+    monkeypatch.setattr(report, "flow_model", broken)
+    r = client.get("/api/settings/flow")
+    assert r.status_code == 503 and "not read" in r.get_json()["error"]
+
+    def model():
+        calls.append("built")
+        return {"flow": {"files": []}, "board_cards": []}
+
+    monkeypatch.setattr(report, "flow_model", model)
+    for _ in range(2):
+        assert client.get("/api/settings/flow").get_json() == {"ok": True, "flow": {"files": []}, "board_cards": []}
+    assert calls == ["broken", "built"], "the model was rebuilt inside the minute, or a failure was cached"
+
+
+def test_the_flow_model_makes_no_housekeeping_write(monkeypatch):
+    """The door forwards the route as a Read, so it must not run the page render's ``fail_dead_requests``."""
+    from revenuechaser.module_settings import newdata, report
+    from revenuechaser.rcdata import ops
+    monkeypatch.setattr(ops, "fail_dead_requests", lambda: (_ for _ in ()).throw(AssertionError("a write")))
+    monkeypatch.setattr(newdata, "collect", lambda: {"marker": 1})
+    monkeypatch.setattr(report, "_control_view", lambda nd, payload: {"flow": nd, "board_cards": [], "error": None})
+    assert report.flow_model() == {"flow": {"marker": 1}, "board_cards": []}
+    monkeypatch.setattr(report, "_control_view", lambda nd, payload: {"error": "KeyError: x"})
+    try:
+        report.flow_model()
+    except RuntimeError as exc:
+        assert "KeyError" in str(exc)
+    else:
+        raise AssertionError("an unbuilt model answered")
+
+
+def test_reading_the_flow_leaves_the_build_queue_as_it_was(client, market_roots, monkeypatch):
+    """The real model, read through the route: the queue reads the same before and after (no housekeeping write)."""
+    from revenuechaser.app import dashboard
+    from revenuechaser.rcdata import ops
+    monkeypatch.setattr(dashboard, "_FLOW_CACHE", {"at": 0.0, "model": None})
+    ops.enqueue("market_series", None, by="cli")
+    before = ops.read_queue(finished=20)
+    assert client.get("/api/settings/flow").status_code in (200, 503)
+    assert ops.read_queue(finished=20) == before
+
+
 # --- #338: every served table the board draws the button for answers it, none is "unknown table" ---------------
 
 from revenuechaser.rcdata.build import DATASETS as _DATASETS  # noqa: E402

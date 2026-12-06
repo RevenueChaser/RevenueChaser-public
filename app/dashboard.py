@@ -1390,6 +1390,32 @@ def api_settings_tickers():
     return jsonify({"ok": True, "tickers": tickers})
 
 
+#: ``/api/settings/flow``'s last answer and when it was built. The model costs one page render of v1 Settings, so
+#: a v2 page that is reloaded does not rebuild it more than once a minute.
+_FLOW_CACHE: dict = {"at": 0.0, "model": None}
+FLOW_CACHE_S = 60.0
+
+
+@app.route("/api/settings/flow")
+def api_settings_flow():
+    """The Database tab's Data flow as JSON, for v2 Settings (#1318): sources, served files, boards, board files.
+
+    Read-only (``report.flow_model``): no job, no provider, no write. A model that cannot be built is a 503 with
+    its reason, never an empty picture.
+    """
+    from revenuechaser.module_settings import report
+
+    now = time.monotonic()
+    if _FLOW_CACHE["model"] is None or now - _FLOW_CACHE["at"] > FLOW_CACHE_S:
+        try:
+            model = report.flow_model()
+        except Exception as exc:  # noqa: BLE001 - an unreadable ops file is said, not a traceback
+            logger.warning("settings flow could not be built: %s", exc)
+            return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
+        _FLOW_CACHE.update(at=now, model=model)
+    return jsonify({"ok": True, **_FLOW_CACHE["model"]})
+
+
 @app.route("/api/settings/sample/<table>")
 def api_settings_sample(table: str):
     """The control board's **Refresh the example rows**: five rows of one serving table, read again (design v28).

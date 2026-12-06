@@ -104,3 +104,48 @@ test('picking Light on Appearance turns the page and the Grafana frame light', a
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
+
+const FLOW = {
+  ok: true,
+  flow: {
+    sourceGroups: [{ group: 'Prices', items: [{ name: 'Tiingo', what: 'Daily bars' }, { name: 'SEC', what: 'Filings' }] }],
+    files: [
+      { name: 'prices.duckdb', tables: ['bars'], health: { fresh: 1, total: 1, state: 'ok' }, note: '' },
+      { name: 'fundamentals.duckdb', tables: ['filings'], health: { fresh: 0, total: 1, state: 'stale' }, note: '' },
+    ],
+    boardGroups: [{ group: 'Flow', boards: [{ name: 'Swing' }, { name: '13F' }] }],
+    edges: { srcTab: [['Prices|Tiingo', 'bars'], ['Prices|SEC', 'filings']], fileBoard: [['prices.duckdb', 'Swing'], ['fundamentals.duckdb', '13F']] },
+  },
+  board_cards: [],
+};
+
+test('data flow: three columns, and a press lights what a box is tied to', async ({ page }) => {
+  await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+
+  const flow = page.locator('[data-rc="settings-flow"]');
+  await expect(flow.getByRole('group', { name: 'Sources' })).toContainText('Tiingo');
+  await expect(flow.getByRole('group', { name: 'Served files' })).toContainText('1/1 fresh');
+  const height = (await flow.locator('.rc-flow-body').boundingBox())?.height;
+
+  await flow.getByRole('button', { name: /prices\.duckdb/ }).click();
+  await expect(flow.getByRole('button', { name: /Tiingo/ })).toHaveAttribute('data-dim', 'false');
+  await expect(flow.getByRole('button', { name: 'Swing' })).toHaveAttribute('data-dim', 'false');
+  await expect(flow.getByRole('button', { name: /SEC/ })).toHaveAttribute('data-dim', 'true');
+  await expect(flow.getByRole('button', { name: '13F' })).toHaveAttribute('data-dim', 'true');
+  expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height);
+});
+
+test('data flow: a dashboard that is building and does not answer reads "Upstream down: dashboard"', async ({ page }) => {
+  // the door cuts a wedged upstream at its own limit and answers 504; the delay stands for that wait
+  await page.route('**/api/v1/proxy/api/settings/flow', async (route) => {
+    await new Promise((done) => setTimeout(done, 1_500));
+    await route.fulfill({ status: 504, json: { detail: 'the dashboard did not answer' } });
+  });
+  await page.goto('/?view=settings&page=data');
+  const flow = page.locator('[data-rc="settings-flow"]');
+  await expect(flow.locator('[data-rc="skeleton"]')).toBeVisible(); // waiting is shown, and the lookup above still works
+  await expect(page.locator('[data-rc="settings-lookup"]').getByLabel('Ticker')).toBeEditable();
+  await expect(flow.locator('[data-rc="notice"]')).toContainText('Upstream down: dashboard');
+});

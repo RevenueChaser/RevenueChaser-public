@@ -106,6 +106,7 @@ ROUTES: tuple[Route, ...] = (
         "/api/settings/tickers",
         "/api/settings/lookup/{ticker}",
         "/api/settings/sample/{table}",
+        "/api/settings/flow",
         "/api/build/queue",
         "/api/build/datasets",
         "/api/build/state",

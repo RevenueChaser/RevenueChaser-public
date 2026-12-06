@@ -2770,6 +2770,21 @@ def _control_view(nd: dict | None, payload: dict) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}"[:300], "read_at": datetime.now().strftime("%H:%M")}
 
 
+def flow_model() -> dict:
+    """The Data flow's data as JSON for v2 Settings (#1318): ``{"flow", "board_cards"}``, exactly what this page draws.
+
+    Reads only: ``newdata.collect`` and the control model, without ``_collect_newdata``'s housekeeping write
+    (``ops.fail_dead_requests``), because the door forwards this as a Read. A model that could not be built raises
+    with its own line, so the route can say so instead of answering an empty picture.
+    """
+    from revenuechaser.module_settings import newdata
+
+    view = _control_view(newdata.collect(), {})
+    if view.get("error"):
+        raise RuntimeError(view["error"])
+    return {"flow": view["flow"], "board_cards": view["board_cards"]}
+
+
 def _collect_newdata() -> dict:
     """The section's data, read now; an error is a line on the page, never a blank board."""
     from revenuechaser.module_settings import newdata

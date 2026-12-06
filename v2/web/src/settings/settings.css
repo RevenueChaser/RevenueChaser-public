@@ -12,5 +12,17 @@
 .rc-grafana-frame { display: block; width: 100%; height: calc(100vh - 2 * var(--sp-4)); min-height: 560px; border: 0; background: var(--bg); }
 .rc-lookup-form { display: grid; grid-template-columns: 200px max-content; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 /* A fixed answer box (R4): the page does not jump between the notice, the skeleton and the table. */
-.rc-lookup-answer { height: 420px; margin-top: var(--sp-3); overflow-y: auto; }
+.rc-lookup-answer { height: max(420px, calc(100vh - 280px)); margin-top: var(--sp-3); overflow-y: auto; }
 .rc-lookup-identity { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.rc-settings-stack { display: grid; gap: var(--sp-4); }
+/* The data flow (R4): three columns of one fixed height, each scrolling on its own. */
+.rc-flow-body { height: 440px; margin-top: var(--sp-3); }
+.rc-flow-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); height: 100%; }
+.rc-flow-column { display: flex; flex-direction: column; min-height: 0; }
+.rc-flow-nodes { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: var(--sp-2); align-content: start; }
+.rc-flow-group { margin: var(--sp-2) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-xs); }
+.rc-flow-node { display: grid; width: 100%; min-height: var(--touch); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-1); text-align: left; background: var(--card-2); color: var(--fg); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.rc-flow-node:hover { background: var(--hover); }
+.rc-flow-node[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--bright); }
+.rc-flow-node[data-dim='true'] { opacity: 0.4; }
+.rc-flow-node-about { color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
