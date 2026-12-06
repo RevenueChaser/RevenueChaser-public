@@ -1,53 +1,100 @@
-/** The v2 Settings screen (#1318), at `?view=settings`: two tabs, no tab inside a tab.
+/** The v2 Settings screen (#1318), at `?view=settings`: the settings rail (contract §9) and the chosen page.
  *
- * avo, 6 Dec 2026 23:32: "Logs a ihtiaycim yok, suanlik iki tane sekme" — Database and Fetch/Health.
- * Fetch/Health is Grafana's own RC group, framed and never redrawn (avo, 5 Dec 2026 14:39). The Database
- * tab's parts (ticker lookup, the two data flows, LLM writers) arrive with their own steps, read through the hub.
+ * avo, 6 Dec 2026 23:32-23:34: two pages of data for now, Database and Fetch/Health ("Logs a ihtiaycim yok"); the
+ * theme and the number formats belong here too; and the shape is Fincept Terminal's Settings page — a rail with a
+ * search box and grouped rows on the left, the page on the right, each row a label with a dim explanation and its
+ * control at the far edge (`docs/v2/fincept/live-walk-2026-11-21.md` §4, §23).
+ *
+ * Fetch/Health is Grafana's own RC group, framed and never redrawn (avo, 5 Dec 2026 14:39). The Database page's
+ * parts (ticker lookup, the two data flows, LLM writers) arrive with their own steps, read through the hub.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
-import { Notice, SegmentedControl } from '../components';
+import { FormatPreview, Notice, SettingsRail, ThemeSwitch } from '../components';
+import type { SettingsGroup } from '../components/catalogue';
 import { GrafanaFrame } from './GrafanaFrame';
 import './settings.css';
 
-export const SETTINGS_TABS = [
-  { id: 'data', label: 'Database' },
-  { id: 'health', label: 'Fetch/Health' },
-] as const;
+export const SETTINGS_PAGES: readonly SettingsGroup[] = [
+  {
+    name: 'Data',
+    items: [
+      { id: 'data', label: 'Database' },
+      { id: 'health', label: 'Fetch/Health' },
+    ],
+  },
+  {
+    name: 'Shell',
+    items: [
+      { id: 'appearance', label: 'Appearance' },
+      { id: 'formats', label: 'Currency and number format' },
+    ],
+  },
+];
 
-type TabId = (typeof SETTINGS_TABS)[number]['id'];
+/** The page a first visit opens: the Grafana Jobs frame, until the Database page has its parts. */
+export const FIRST_PAGE = 'health';
 
-/** The tab a first visit opens: the Grafana Jobs frame, until the Database tab has its parts. */
-export const FIRST_TAB: TabId = 'health';
-
-function tabFromSearch(search: string): TabId {
-  const asked = new URLSearchParams(search).get('tab');
-  return SETTINGS_TABS.find((tab) => tab.id === asked)?.id ?? FIRST_TAB;
+function pageFromSearch(search: string): string {
+  const asked = new URLSearchParams(search).get('page') ?? '';
+  return SETTINGS_PAGES.some((group) => group.items.some((item) => item.id === asked)) ? asked : FIRST_PAGE;
 }
 
-function TabBody({ id }: { id: TabId }) {
+/** One setting: its label, a dim line saying what it does, and the control at the far edge. */
+function SettingRow({ label, about, children }: { label: string; about: string; children: ReactNode }) {
+  return (
+    <div className="rc-setting-row">
+      <div>
+        <div className="rc-setting-label">{label}</div>
+        <div className="rc-setting-about">{about}</div>
+      </div>
+      <div className="rc-setting-control">{children}</div>
+    </div>
+  );
+}
+
+function Page({ id }: { id: string }) {
   if (id === 'data') {
     return (
       <Notice detail="Ticker lookup, the storage and board data flows, and LLM writers are built next (#1318).">
-        The Database tab is not built yet.
+        The Database page is not built yet.
       </Notice>
+    );
+  }
+  if (id === 'appearance') {
+    return (
+      <section className="rc-panel rc-settings-page" data-rc="settings-appearance">
+        <h2 className="rc-settings-heading">Theme</h2>
+        <SettingRow label="Colour theme" about="Dark, light, or the same as this device. Kept in this browser.">
+          <ThemeSwitch />
+        </SettingRow>
+      </section>
+    );
+  }
+  if (id === 'formats') {
+    return (
+      <section className="rc-panel rc-settings-page" data-rc="settings-formats">
+        <h2 className="rc-settings-heading">Currency and number format</h2>
+        <SettingRow
+          label="How figures are written"
+          about="A price keeps its own currency and its market's precision; a code shows only where two currencies share a symbol."
+        >
+          <FormatPreview rules={{ currency: 'USD', alsoInView: ['CAD'], precision: 2 }} />
+        </SettingRow>
+      </section>
     );
   }
   return <GrafanaFrame />;
 }
 
 export function SettingsScreen() {
-  const [tab, setTab] = useState<TabId>(() => tabFromSearch(window.location.search));
-  const selected = SETTINGS_TABS.find((entry) => entry.id === tab)?.label ?? '';
+  const [page, setPage] = useState(() => pageFromSearch(window.location.search));
   return (
     <main className="rc-settings-screen" data-rc="settings-screen">
-      <SegmentedControl
-        label="Settings tabs"
-        options={SETTINGS_TABS.map((entry) => entry.label)}
-        selected={selected}
-        onSelect={(label) => setTab(SETTINGS_TABS.find((entry) => entry.label === label)?.id ?? FIRST_TAB)}
-      />
-      <TabBody id={tab} />
+      <SettingsRail groups={SETTINGS_PAGES} active={page} onSelect={setPage} />
+      <div className="rc-settings-content">
+        <Page id={page} />
+      </div>
     </main>
   );
 }

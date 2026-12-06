@@ -29,24 +29,31 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80);
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 340); // the settings rail (240 px) stands left of it
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
   }
 }
 
-test('two tabs: Database and Fetch/Health; a first visit opens the Grafana frame', async ({ page }) => {
+test('the rail: Database and Fetch/Health under Data, Appearance and formats under Shell', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings');
 
-  const tabs = page.locator('[data-rc="settings-screen"] [data-rc="segmented"] button');
-  await expect(tabs).toHaveText(['Database', 'Fetch/Health']);
-  await expect(tabs.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  const rows = page.locator('[data-rc="settings-rail"] button');
+  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Appearance', 'Currency and number format']);
+  // a first visit opens the Grafana frame
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
 
-  await tabs.nth(0).click();
+  await rows.nth(0).click();
   await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
   await expect(page.locator('[data-rc="notice"]')).toContainText('not built yet');
+
+  await rows.nth(2).click();
+  await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
+
+  await page.goto('/?view=settings&page=formats');
+  await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
 });
