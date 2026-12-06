@@ -64,7 +64,7 @@ read as a press refused here. A body over 64 KiB is `413`.
 Class **Read**, what Settings shows:
 
 `/api/settings/status` · `/api/settings/requests` · `/api/settings/tickers` · `/api/settings/lookup/{ticker}` ·
-`/api/settings/sample/{table}` · `/api/build/queue` · `/api/build/datasets` · `/api/build/state` ·
+`/api/settings/sample/{table}` · `/api/settings/flow` · `/api/build/queue` · `/api/build/datasets` · `/api/build/state` ·
 `/api/automations` · `/api/jobs` · `/api/job/{job_id}` · `/api/idle` · `/api/logs` · `/api/runs` ·
 `/api/data_asof/{mod}` · `/api/watchlists`
 

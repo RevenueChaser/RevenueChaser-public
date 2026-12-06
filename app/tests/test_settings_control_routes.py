@@ -157,6 +157,129 @@ def test_the_lookup_names_come_from_their_own_route(client, monkeypatch):
     assert r.status_code == 503 and r.get_json()["ok"] is False
 
 
+def _fresh_flow_cache(monkeypatch):
+    import threading
+
+    from revenuechaser.app import dashboard
+    monkeypatch.setattr(dashboard, "_FLOW_CACHE", {"at": 0.0, "model": None, "built_at": None, "error": None,
+                                                    "thread": None})
+    monkeypatch.setattr(dashboard, "_FLOW_LOCK", threading.Lock())
+    return dashboard
+
+
+def _flow(client):
+    body = client.get("/api/settings/flow").get_json()
+    return body["flow"], body["stale"], body["error"]
+
+
+def test_the_data_flow_is_served_as_json_and_only_the_first_request_waits_for_it(client, monkeypatch):
+    """#1318: v2 Settings reads the flow the v1 page draws. A first build that fails is a 503 and is never cached;
+    after that a request answers the model in hand and an old one is rebuilt behind the answer."""
+    from revenuechaser.module_settings import report
+    dashboard = _fresh_flow_cache(monkeypatch)
+    calls = []
+
+    def broken():
+        calls.append("broken")
+        raise RuntimeError("the new data system was not read")
+
+    monkeypatch.setattr(report, "flow_model", broken)
+    r = client.get("/api/settings/flow")
+    assert r.status_code == 503 and "not read" in r.get_json()["error"]
+
+    def model():
+        calls.append("built")
+        return {"flow": {"files": []}, "board_cards": []}
+
+    monkeypatch.setattr(report, "flow_model", model)
+    for _ in range(2):
+        body = client.get("/api/settings/flow").get_json()
+        assert body["ok"] is True and body["flow"] == {"files": []} and body["board_cards"] == []
+        assert body["stale"] is False and body["error"] is None
+        assert body["built_at"].endswith("+00:00"), "the panel writes the data's age from built_at"
+    assert calls == ["broken", "built"], "the model was rebuilt inside the minute, or a failure was cached"
+
+    # over a minute old: the request answers the model it has at once and rebuilds behind the answer
+    dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
+    import threading
+    go = threading.Event()   # the rebuild is held until the request has answered, so the order is not a race
+    monkeypatch.setattr(report, "flow_model",
+                        lambda: go.wait(timeout=10) and {"flow": {"files": ["new"]}, "board_cards": []})
+    assert _flow(client)[0] == {"files": []}
+    go.set()
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    assert _flow(client) == ({"files": ["new"]}, False, None)
+
+
+def test_a_rebuild_that_fails_keeps_the_old_model_and_says_stale_with_the_error(client, monkeypatch):
+    from revenuechaser.module_settings import report
+    dashboard = _fresh_flow_cache(monkeypatch)
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"files": ["good"]}, "board_cards": []})
+    assert _flow(client) == ({"files": ["good"]}, False, None)
+    built_at = dashboard._FLOW_CACHE["built_at"]
+
+    dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
+    monkeypatch.setattr(report, "flow_model", lambda: (_ for _ in ()).throw(OSError("locked")))
+    assert client.get("/api/settings/flow").status_code == 200
+    dashboard._FLOW_CACHE["thread"].join(timeout=5)
+    flow, stale, error = _flow(client)
+    assert flow == {"files": ["good"]} and stale is True and error == "OSError: locked"
+    assert dashboard._FLOW_CACHE["built_at"] == built_at, "the age is the good model's, not the failed rebuild's"
+    dashboard._FLOW_CACHE["thread"].join(timeout=5)   # the request above started the next try; let it end
+
+
+def test_twenty_requests_on_an_old_model_start_one_rebuild(client, monkeypatch):
+    import threading
+
+    from revenuechaser.module_settings import report
+    dashboard = _fresh_flow_cache(monkeypatch)
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"n": 0}, "board_cards": []})
+    _flow(client)
+
+    go, builds = threading.Event(), []
+
+    def slow():
+        builds.append(1)
+        assert go.wait(timeout=10)
+        return {"flow": {"n": len(builds)}, "board_cards": []}
+
+    monkeypatch.setattr(report, "flow_model", slow)
+    dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
+    for _ in range(20):
+        assert _flow(client)[0] == {"n": 0}, "a request waited for the rebuild"
+    go.set()
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    assert builds == [1], f"{len(builds)} rebuilds for 20 requests"
+    assert _flow(client)[0] == {"n": 1}
+
+
+def test_the_flow_model_makes_no_housekeeping_write(monkeypatch):
+    """The door forwards the route as a Read, so it must not run the page render's ``fail_dead_requests``."""
+    from revenuechaser.module_settings import newdata, report
+    from revenuechaser.rcdata import ops
+    monkeypatch.setattr(ops, "fail_dead_requests", lambda: (_ for _ in ()).throw(AssertionError("a write")))
+    monkeypatch.setattr(newdata, "collect", lambda: {"marker": 1})
+    monkeypatch.setattr(report, "_control_view", lambda nd, payload: {"flow": nd, "board_cards": [], "error": None})
+    assert report.flow_model() == {"flow": {"marker": 1}, "board_cards": []}
+    monkeypatch.setattr(report, "_control_view", lambda nd, payload: {"error": "KeyError: x"})
+    try:
+        report.flow_model()
+    except RuntimeError as exc:
+        assert "KeyError" in str(exc)
+    else:
+        raise AssertionError("an unbuilt model answered")
+
+
+def test_reading_the_flow_leaves_the_build_queue_as_it_was(client, market_roots, monkeypatch):
+    """The real model, read through the route: the queue reads the same before and after (no housekeeping write)."""
+    from revenuechaser.rcdata import ops
+    _fresh_flow_cache(monkeypatch)
+    ops.enqueue("market_series", None, by="cli")
+    before = ops.read_queue(finished=20)
+    assert client.get("/api/settings/flow").status_code in (200, 503)
+    assert ops.read_queue(finished=20) == before
+
+
 # --- #338: every served table the board draws the button for answers it, none is "unknown table" ---------------
 
 from revenuechaser.rcdata.build import DATASETS as _DATASETS  # noqa: E402
