@@ -205,13 +205,47 @@ def test_a_zero_padded_empty_or_blank_compustat_cik_is_empty_too(built, monkeypa
 
 
 def test_a_ticker_hit_whose_compustat_cik_differs_is_refused(built, monkeypatch):
-    """AGLT and XTLB's case (13 names on 21 Nov 2026): Compustat's company has a CIK, and it is another one, so
-    the security is another issuer's that carries the ticker. Compared with ``norm_cik`` on both sides."""
-    _with(monkeypatch, [[4000002, "AGLX CO", "AGLX", "Nasdaq"]], [_co("050002", "AGLX OTHER", "0004999999")],
-          [_security("050002", "AGLX", "00100X101")])
+    """WQEY's case (13 names on 21 Nov 2026): Compustat's company has a CIK, and it is another one the SEC file
+    still lists, so the security is another issuer's that carries the ticker. Compared with ``norm_cik`` on both
+    sides."""
+    _with(monkeypatch, [[4000002, "AGLX CO", "AGLX", "Nasdaq"], [4999999, "AGLX OTHER", "AGLY", "OTC"]],
+          [_co("050002", "AGLX OTHER", "0004999999")], [_security("050002", "AGLX", "00100X101")])
     _wrds_snapshot(ARMED_DAY)
     assert _sec("AGLX")["gvkey"] is None
     assert ("ticker_link_cik_differs", "AGLX") in _issues() and ("linked_by_ticker", "AGLX") not in _issues()
+    assert ("linked_cik_moved", "AGLX") not in _issues()
+
+
+#: #1601's refusals beside the moved link: (SEC row, company rows, security rows).
+NOT_MOVED = [
+    # the names share no word
+    ([4000033, "PLAIN WIDGETS INC", "MOVB", "Nasdaq"], [_co("050033", "OTHER THING CORP", "0004999933")],
+     [_security("050033", "MOVB", "00100X133")]),
+    # the SEC CIK has a Compustat company of its own
+    ([4000034, "MOVC ROBOTICS INC", "MOVC", "Nasdaq"],
+     [_co("050034", "MOVC ROBOTICS -OLD", "0004999934"), _co("050035", "MOVC ROBOTICS INC", "0004000034")],
+     [_security("050034", "MOVC", "00100X134")]),
+]
+
+
+def test_a_company_that_moved_to_a_new_cik_is_linked_by_its_ticker(built, monkeypatch):
+    """AGLT's case (#1601): Agility Robotics re-domiciled out of its SPAC and files under a new CIK (2074973)
+    while Compustat keeps the SPAC's CIK (1727116) on gvkey 075052, so the spine row had no gvkey and prices
+    served the name under two ids. The old CIK is in no SEC row, the new one has no Compustat company and the
+    names share a word: linked, ``tic_cikmoved``."""
+    _with(monkeypatch, [[4000031, "Agility Robotics, Inc.", "MOVA", "Nasdaq"]] + [r[0] for r in NOT_MOVED],
+          [_co("050031", "AGILITY ROBOTICS INC -REDH", "0004999931")] + [c for r in NOT_MOVED for c in r[1]],
+          [_security("050031", "MOVA", "00847X106")] + [x for r in NOT_MOVED for x in r[2]])
+    _wrds_snapshot(ARMED_DAY)
+    row = _sec("MOVA")
+    assert (row["gvkey"], row["iid"], row["link_source"], row["cusip"]) == ("050031", "01", "tic_cikmoved",
+                                                                             "00847X106")
+    assert row["tier"] == "A" and ("linked_cik_moved", "MOVA") in _issues()
+    assert ("ticker_link_cik_differs", "MOVA") not in _issues() and ("tier_a_no_wrds_link", "MOVA") not in _issues()
+    for r in NOT_MOVED:
+        t = r[0][2]
+        assert _sec(t)["gvkey"] is None and ("linked_cik_moved", t) not in _issues(), t
+        assert ("ticker_link_cik_differs", t) in _issues(), t
 
 
 def test_the_rule_is_version_6_and_every_row_says_so(built):
