@@ -43,9 +43,11 @@ MAX_SNIPPET = 400
 OK, REJECTED = "ok", "rejected"
 LAYOUT = "numbered"   # the only layout Slice 1 reads
 
-# Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign; after it: no digit, and no
-# separator followed by a digit. So "11" is not found in "+11", nor "0,25" in "%0,25", nor "30" in "301".
-_BEFORE = r"(?<![\d.,+\-−–%])"
+# Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, and no digit or sign followed
+# by a space (a space thousands group "1 234", a spaced sign "- 11"); after it: no digit, and no separator followed by
+# a digit. So "11" is not found in "+11" or "- 11", nor "0,25" in "%0,25", nor "30" in "301", nor "234" in "1 234".
+# A real neighbouring number one space away is rejected too: a false "rejected" is the safe side (Brain, 6 Dec 2026).
+_BEFORE = r"(?<![\d.,+\-\u2212\u2013%])(?<![\d+\-\u2212\u2013%][ \u00a0])"
 _AFTER = r"(?!\d|[.,]\d)"
 
 _MONTHS = {m: i for i, m in enumerate(("ocak", "şubat", "mart", "nisan", "mayis", "haziran", "temmuz", "ağustos",
