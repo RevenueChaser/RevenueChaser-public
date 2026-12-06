@@ -65,7 +65,9 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "insider_transactions": "sec/form4", "beneficial_ownership": "sec/13dg",
                          "uw_institution": "ownership/serve",                 # frozen since F31 (uw_frozen)
                          "uw_institution_succession": "ownership/serve", "etf_holdings_nport": "sec/nport",
-                         "etf_holdings_nport_history": "sec/nport", "fund_swap_exposure": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
+                         "etf_holdings_nport_history": "sec/nport", "fund_swap_exposure": "sec/nport",
+                         "fund_private_holding": "sec/nport", "mf_holdings_nport": "sec/nport",
+                         "mf_ticker_ownership": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
                          "gleif_isin_lei": "gleif/lei"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
@@ -80,6 +82,7 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "insider_transactions", "beneficial_ownership",
                                                "uw_institution", "uw_institution_succession",
                                                "etf_holdings_nport", "etf_holdings_nport_history", "fund_swap_exposure",
+                                               "fund_private_holding", "mf_holdings_nport", "mf_ticker_ownership",
                                                "house_ptr", "senate_ptr",
                                                "gleif_isin_lei")})
 
@@ -669,11 +672,15 @@ def etf_tickers(tickers: Iterable[str]) -> set[str]:
     return {r["ticker"] for r in _rows("etf", sql, wanted)}
 
 
-def etf_holding_tickers(etfs: Iterable[str]) -> dict[str, set[str]]:
-    """The holding tickers of each of ``etfs`` (upper-cased) on the day :func:`_holdings_day` picks, the
-    whole lists ``funds/etf_holdings`` serves. A fund with no line, or no spine file at all, is an empty set; a line
-    with no ticker (a foreign listing) is no holding. Relatedness reads this (D4 of the 9 Nov 2026 review, E1 #342).
+def etf_holding_tickers(etfs: Iterable[str] | None = None) -> dict[str, set[str]]:
+    """The holding tickers of each of ``etfs`` (upper-cased; every fund the spine holds when None) on the day
+    :func:`_holdings_day` picks, the whole lists ``funds/etf_holdings`` serves. A fund with no line, or no spine
+    file at all, is an empty set; a line with no ticker (a foreign listing) is no holding. Relatedness reads this
+    (D4 of the 9 Nov 2026 review, E1 #342; every fund for the peers' ETF co-holding, #1673).
     """
+    if etfs is None:
+        etfs = [r["etf"] for r in _rows("etf_holdings", "SELECT DISTINCT etf FROM etf_holdings", [],
+                                        missing_table_ok=True)]
     wanted = sorted({str(e).strip().upper() for e in etfs if str(e or "").strip()})
     out: dict[str, set[str]] = {e: set() for e in wanted}
     if not wanted:
@@ -1275,6 +1282,41 @@ def fund_swap_exposure(tickers: Iterable[str]) -> list[dict]:
     return _rows("fund_swap_exposure", f"SELECT * FROM fund_swap_exposure WHERE ticker IN "
                  f"({', '.join('?' * len(wanted))}) ORDER BY ticker, abs(notional_usd) DESC, series_id", wanted,
                  missing_table_ok=True)
+
+
+def fund_private_marks(keys: Iterable[str] | None = None) -> list[dict]:
+    """``fund_private_holding`` rows (#1674): the private companies two or more registered funds hold in the newest
+    typed N-PORT quarter, one per company key (``rcdata.private_names.company_key``), biggest value first. ``keys``
+    names company keys; None is every row. A store built before the table existed gives no rows."""
+    if keys is None:
+        return _rows("fund_private_holding", "SELECT * FROM fund_private_holding ORDER BY value_usd DESC NULLS LAST, "
+                     "company_key", [], missing_table_ok=True)
+    wanted = sorted({str(k).strip() for k in keys if str(k or "").strip()})
+    if not wanted:
+        return []
+    return _rows("fund_private_holding", f"SELECT * FROM fund_private_holding WHERE company_key IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY value_usd DESC NULLS LAST, company_key", wanted,
+                 missing_table_ok=True)
+
+
+def mf_ownership(tickers: Iterable[str]) -> list[dict]:
+    """``mf_ticker_ownership`` rows of ``tickers`` (#1679): per stock and kind (``index``, ``active``, ``unknown``),
+    how many mutual fund series hold it and their shares and value in the newest typed N-PORT quarter. A store built
+    before the table existed gives no rows."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("mf_ticker_ownership", f"SELECT * FROM mf_ticker_ownership WHERE ticker IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY ticker, kind", wanted, missing_table_ok=True)
+
+
+def mf_holders(ticker: str, limit: int = 10) -> list[dict]:
+    """The ``limit`` largest mutual fund holders of ``ticker`` by value (#1679), from ``mf_holdings_nport``."""
+    t = str(ticker or "").strip().upper()
+    if not t:
+        return []
+    return _rows("mf_holdings_nport", "SELECT * FROM mf_holdings_nport WHERE ticker = ? "
+                 "ORDER BY value_usd DESC NULLS LAST, series_id LIMIT ?", [t, int(limit)], missing_table_ok=True)
 
 
 def institution_tags(cik: str) -> list[str]:

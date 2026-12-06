@@ -11,9 +11,11 @@ would make a correct deployment look broken.
 """
 from __future__ import annotations
 
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
-from revenuechaser.v2.door import boards, config
+from revenuechaser.v2.door import boards, config, proxy
 
 # A probe whose ``ok`` is ``False`` makes the route answer 503. ``redis`` is not among them: the read side reads
 # files, and step 7's write side is what will need the queue (its own PR adds the requirement here).
@@ -49,7 +51,21 @@ def probe_redis() -> tuple[bool | None, str]:
         client.close()
 
 
-PROBES = {"artifacts": probe_artifacts, "redis": probe_redis}
+def probe_dashboard() -> tuple[bool | None, str]:
+    """The dashboard behind the proxy answers ``/api/idle`` (#1318): what Settings' lookup and presses go through.
+
+    Not required: the boards are read from files and stay up without it. Any HTTP answer is an answer, a 4xx or
+    5xx too; only a dashboard that does not answer (or an unsafe ``RC_DOOR_UPSTREAM``) raises and reads red.
+    """
+    url = f"{proxy.upstream_base()}/api/idle"
+    try:
+        with urllib.request.urlopen(url, timeout=config.PROBE_BUDGET_S) as answer:  # noqa: S310 - loopback, checked
+            return True, f"HTTP {answer.status}"
+    except urllib.error.HTTPError as answer:
+        return True, f"HTTP {answer.code}"
+
+
+PROBES = {"artifacts": probe_artifacts, "redis": probe_redis, "dashboard": probe_dashboard}
 
 
 def run(probes=None, budget_s: float | None = None) -> dict:

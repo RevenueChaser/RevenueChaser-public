@@ -1,19 +1,22 @@
 /** The six Dashboard widgets of the prototype (#1792), one per board the door serves today.
  *
  * Each widget is a **slice** of its board: `select` turns the board's `data` into the small table the panel
- * draws. It runs inside the hub's worker (#1789), so the main thread never parses a whole board — it receives
- * a dozen rows. Rule R2 of the plan wants the board job to write that slice itself (#1788); until it does, the
- * worker computes it, and the prototype measures what that costs.
+ * draws. It runs inside the hub's worker (#1789). The board job writes that slice beside its envelope as a part
+ * keyed by the widget id (#1788, `core/v2_widget_parts.py`), in the board's own shape cut to the rows the widget
+ * ranks first, so `select` reads a part and a whole board the same way; the worker falls back to the whole board
+ * while a board has not written its part yet.
  *
  * Field names are the boards' own, read from the live envelopes on 6 Dec 2026; a field a board does not carry
  * prints "—" in its own place (contract §11), it never breaks the panel.
  */
-import type { ColumnSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
+import type { ChartBody, ColumnSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
 
 export type Widget = {
   id: string;
   /** The door's board key, `GET /api/v1/boards/{board}`. */
   board: string;
+  /** The board part the job writes for this widget (#1788, `core/v2_widget_parts.py`): the widget's id. */
+  part: string;
   title: string;
   scope: string;
   /** The panel's sentence and honest scope (contract §7). */
@@ -68,12 +71,25 @@ function tickerRow(ticker: string, cells: Record<string, Value | PriceCell>): Ro
   return { id: ticker, symbol: ticker, cells };
 }
 
+/** Asymmetric Growth's cards, from either payload form: 1 `{cards}`, or 2 packed rows (#1815, `report.pack_cards`).
+ * Only plain fields are read here, so a packed row is zipped with `keys`; a card kept whole sits in `odd`. */
+function agCards(data: unknown): Obj[] {
+  const d = obj(data);
+  if (d.schema !== 2) return list(d.cards).map(obj);
+  const keys = list(d.keys).map(String);
+  const odd = obj(d.odd);
+  return list(d.rows).map((row, i) =>
+    Array.isArray(row) ? Object.fromEntries(keys.map((k, j) => [k, row[j]])) : obj(odd[String(i)]),
+  );
+}
+
 const NAME: ColumnSpec = { key: 'name', label: 'Name', kind: 'text', detailKey: 'ticker' };
 const MCAP: ColumnSpec = { key: 'mcap', label: 'Market cap', kind: 'currency', symbol: '$' };
 
 export const WIDGETS: readonly Widget[] = [
   {
     id: 'ag-top',
+    part: 'ag-top',
     board: 'module_asymmetric_growth',
     title: 'Asymmetric Growth',
     scope: 'TOP 12 BY POINTS',
@@ -89,7 +105,7 @@ export const WIDGETS: readonly Widget[] = [
         { key: 'ps', label: 'P/S', kind: 'number', precision: 1 },
         MCAP,
       ],
-      rows: topBy(list(obj(data).cards).map(obj), (c) => num(c.total_points)).map((c) =>
+      rows: topBy(agCards(data), (c) => num(c.total_points)).map((c) =>
         tickerRow(String(c.ticker), {
           name: text(c.name),
           ticker: text(c.ticker),
@@ -103,6 +119,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'swing-top',
+    part: 'swing-top',
     board: 'module_swing_potential',
     title: 'Swing Potential',
     scope: 'TOP 12 BY RS',
@@ -130,6 +147,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'fund-top',
+    part: 'fund-top',
     board: 'module_fundamentals',
     title: 'Fundamentals',
     scope: 'TOP 12 BY RULE OF 40',
@@ -157,6 +175,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'rel-themes',
+    part: 'rel-themes',
     board: 'module_relatedness',
     title: 'Relatedness',
     scope: 'LARGEST THEMES',
@@ -164,6 +183,11 @@ export const WIDGETS: readonly Widget[] = [
     honestScope: 'Coarse themes only; a company counts once, under its own coarse theme.',
     select: (data) => {
       const themes = new Map<string, { count: number; mcap: number }>();
+      // The board job's part (#1788) carries the themes already counted; the whole board carries the companies.
+      for (const theme of list(obj(data).themes).map(obj)) {
+        const name = text(theme.theme);
+        if (name !== null) themes.set(name, { count: num(theme.count) ?? 0, mcap: num(theme.mcap) ?? 0 });
+      }
       for (const company of list(obj(data).companies).map(obj)) {
         const theme = text(company.theme_coarse);
         if (theme === null) continue;
@@ -189,6 +213,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'comove-top',
+    part: 'comove-top',
     board: 'module_comovement',
     title: 'Co-movement',
     scope: 'TIGHTEST CLUSTERS',
@@ -222,6 +247,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: '13f-value',
+    part: '13f-value',
     board: 'module_sec_13f',
     title: 'SEC 13F',
     scope: 'TOP 12 BY VALUE HELD',
@@ -262,6 +288,56 @@ export const WIDGETS: readonly Widget[] = [
     },
   },
 ];
+
+/** A widget drawn from one **part** of a board (`core/v2_parts`, #1788) rather than from the whole board. */
+export type ChartWidget = Omit<Widget, 'select'> & {
+  /** The part key, `GET /api/v1/boards/{board}/part/{part}`. */
+  part: string;
+  select: (data: unknown) => ChartBody;
+};
+
+/** The ticker the price-history widget shows until the widget has a ticker picker (ADD is not built yet). AAPL
+ * because it is one of the longest histories on avo's lists: 10,818 daily closes from 30 Dec 1983 (6 Dec 2026). */
+export const PRICE_TICKER = 'AAPL';
+
+/** `close-<ticker>`, as `module_watchlists/series.part_key` writes it: lower case, a dot as `-`. */
+export function pricePartKey(ticker: string): string {
+  return `close-${ticker.toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`;
+}
+
+/** One ticker's whole daily close history (#1762), in column form: the part's `t` and `c` go to the chart as the
+ * arrays they arrived as, never split into pairs. */
+export const PRICE_WIDGET: ChartWidget = {
+  id: 'price-history',
+  board: 'module_swing_potential',
+  part: pricePartKey(PRICE_TICKER),
+  title: 'Price history',
+  scope: `${PRICE_TICKER} · DAILY CLOSE`,
+  description: `Every daily close of ${PRICE_TICKER} the prices store holds, on the split basis.`,
+  honestScope: 'Splits applied, dividends not; from the nightly prices build, not live.',
+  select: (data) => {
+    const part = obj(data);
+    const t = list(part.t).map((value) => num(value) ?? 0);
+    const c = list(part.c).map(num);
+    return {
+      kind: 'chart',
+      xKind: 'time',
+      yLabel: 'Close, $',
+      t,
+      series: [{ name: `${text(part.ticker) ?? PRICE_TICKER} close`, c }],
+      method: 'Daily close on the split basis (splits applied, dividends not), from the prices store, written by the Swing board job.',
+    };
+  },
+};
+
+/** Every Dashboard widget: the six board slices, then the price history. */
+export const ALL_WIDGETS: readonly (Widget | ChartWidget)[] = [...WIDGETS, PRICE_WIDGET];
+
+/** What the hub fetches for a widget: one part of its board (every widget names one since #1788). The worker answers
+ * under the same name; a table widget falls back to its whole board in the hub. */
+export function topicOf(widget: Widget | ChartWidget): string {
+  return `${widget.board}/part/${widget.part}`;
+}
 
 /** The boards the widgets read, each once, in widget order. */
 export const WIDGET_BOARDS: readonly string[] = [...new Set(WIDGETS.map((widget) => widget.board))];

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import gzip
 import time
+from mimetypes import guess_type
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -25,7 +26,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
 from revenuechaser.core import v2_envelope, v2_parts
-from revenuechaser.v2.door import boards, config, health, metrics, proxy, writelog
+from revenuechaser.v2.door import boards, config, health, metrics, proxy, quotes, writelog
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -65,12 +66,26 @@ class WebFiles(StaticFiles):
     """The built web shell; Vite's hashed files under ``assets/`` never change, so they are ``immutable`` (#1757).
 
     ``index.html`` keeps the default revalidation: it is the one file that names the new hashes after a deploy.
+
+    An asset with a ``.gz`` beside it (the image's web stage writes one per ``.js`` and ``.css``) is sent as that file,
+    ``Content-Encoding: gzip``, to a client that accepts gzip: the shell's 323 kB of JS travel as 108 kB (plan A5),
+    compressed once at build and never per request. A client without gzip gets the plain file.
     """
 
     def file_response(self, full_path, stat_result, scope, status_code=200):
-        response = super().file_response(full_path, stat_result, scope, status_code)
-        if Path(full_path).parent.name == "assets":
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        path = Path(full_path)
+        if path.parent.name != "assets":
+            return super().file_response(full_path, stat_result, scope, status_code)
+        packed = path.with_name(path.name + ".gz")
+        accepts = any(k == b"accept-encoding" and b"gzip" in v for k, v in scope.get("headers", []))
+        if accepts and packed.is_file():
+            response = super().file_response(packed, packed.stat(), scope, status_code)
+            response.headers["Content-Encoding"] = "gzip"
+            response.headers["Content-Type"] = guess_type(path.name)[0] or "application/octet-stream"
+        else:
+            response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        response.headers["Vary"] = "Accept-Encoding"
         return response
 
 
@@ -133,6 +148,8 @@ def _routes(app: FastAPI) -> None:
                              # {board: run_id}: a client polls this and refetches only a board whose run moved (#1757).
                              "run_ids": boards.run_ids()},
                             headers={"Cache-Control": "no-store"})
+
+    quotes.register(app, api)  # GET /quotes?since= (#1764): the live lane, logic in v2/door/quotes.py
 
     @app.get(f"{api}/boards")
     def get_boards() -> Response:

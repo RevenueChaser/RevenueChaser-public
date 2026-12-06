@@ -29,9 +29,78 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80);
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 340); // the settings rail (240 px) stands left of it
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
   }
 }
+
+test('the rail: Database and Fetch/Health under Data, Appearance and formats under Shell', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings');
+
+  const rows = page.locator('[data-rc="settings-rail"] button');
+  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Appearance', 'Currency and number format']);
+  // a first visit opens the Grafana frame
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
+
+  await rows.nth(0).click();
+  await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
+  await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
+
+  await rows.nth(2).click();
+  await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
+
+  await page.goto('/?view=settings&page=formats');
+  await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
+});
+
+test('ticker lookup: the served files for a name, an unknown name, and a dashboard that is down', async ({ page }) => {
+  const data = {
+    ok: true, ticker: 'AAPL', name: 'Apple Inc.', cik: '320193', security_id: null, figi: null, cusip: null, isin: null, sector: 'Technology', industry: null,
+    files: [
+      { kind: 'prices', name: 'prices.duckdb', title: 'Prices and shares', looked_at: 3, error: null, tables: [{ table: 'bars', rows: 2500, first: '2016-01-04', last: '2026-12-04' }] },
+      { kind: 'options', name: 'options.duckdb', title: 'Options', looked_at: 2, error: null, tables: [] },
+    ],
+    errors: [],
+  };
+  await page.route('**/api/v1/proxy/api/settings/lookup/AAPL', (route) => route.fulfill({ json: data }));
+  await page.route('**/api/v1/proxy/api/settings/lookup/ZZZZ', (route) => route.fulfill({ status: 404, json: { ok: false } }));
+  await page.route('**/api/v1/proxy/api/settings/lookup/MSFT', (route) => route.fulfill({ status: 504, json: { detail: 'the dashboard did not answer' } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+
+  const box = page.locator('[data-rc="settings-lookup"]');
+  const answer = box.locator('.rc-lookup-answer');
+  const height = (await answer.boundingBox())?.height;
+  await box.getByLabel('Ticker').fill('aapl');
+  await box.getByRole('button', { name: 'Look up' }).click();
+  await expect(box.getByRole('table')).toContainText('prices');
+  await expect(box.getByRole('table')).toContainText('2016-01-04');
+  await expect(box).toContainText('Apple Inc.');
+  await expect(box).toContainText('options.duckdb: nothing stored, 2 tables asked');
+  expect((await answer.boundingBox())?.height).toBe(height); // R4: the box keeps its height
+
+  await box.getByLabel('Ticker').fill('ZZZZ');
+  await box.getByLabel('Ticker').press('Enter');
+  await expect(box.locator('[data-rc="notice"]')).toContainText('No served file holds a row for ZZZZ');
+
+  await box.getByLabel('Ticker').fill('MSFT');
+  await box.getByLabel('Ticker').press('Enter');
+  await expect(box.locator('[data-rc="notice"]')).toContainText('not available right now');
+  await expect(box.locator('[data-rc="notice"]')).toContainText('dashboard behind the door did not answer');
+});
+
+test('picking Light on Appearance turns the page and the Grafana frame light', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.goto('/?view=settings&page=appearance');
+  await page.locator('[data-rc="theme-switch"]').getByText('Light', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.locator('[data-rc="settings-rail"] button', { hasText: 'Fetch/Health' }).click();
+  await expect(page.locator('[data-rc="grafana-rc"] iframe')).toHaveAttribute('src', /theme=light/);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});

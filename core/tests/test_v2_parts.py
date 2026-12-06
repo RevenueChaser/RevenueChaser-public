@@ -84,3 +84,16 @@ def test_a_restart_keeps_the_parts_as_it_keeps_the_envelope(tmp_path):
     rc.write_board(html, "<html></html>", PAYLOAD, run_id="run-1", extras={"top": TOP})
     dropped = drop_board_artifacts.dropped_at_start(html)
     assert v2_parts.part_path(html, "top") not in dropped
+
+
+def test_a_series_part_over_its_line_turns_the_e2e_tier_red_and_writes_nothing(tmp_path, monkeypatch):
+    """#1758: ``build_all`` checks each part's gzip size before any file of the board is written."""
+    monkeypatch.setenv("RC_E2E", "1")
+    monkeypatch.setattr(env, "FAIL_SERIES_PART_GZIP_BYTES", 10)
+    html = _html(tmp_path)
+    rc.write_board(html, "<html></html>", PAYLOAD, run_id="run-1", extras={"top": TOP})
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(env.EnvelopeTooLarge, match="close-aapl: fail"):
+        rc.write_board(html, "<html></html>", PAYLOAD, run_id="run-2",
+                       extras={"close-aapl": {"t": [1], "c": [2.0]}})
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before

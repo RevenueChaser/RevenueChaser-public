@@ -749,6 +749,9 @@ MANIFEST: dict[str, dict] = {
             # ``_reconcile_table`` (ALTER TABLE ADD COLUMN), no schema bump;
             # older runs read NULL.
             "run_id TEXT", "session_date DATE", "dropped_json TEXT",
+            # #583: the run's "moves with" lists {ticker: [[neighbour, r], ...]}, NULL on a run that carries
+            # none (any but 252 sessions / 1-day / SPY applied). Additive ALTER, no schema bump.
+            "neighbours_json TEXT",
         ],
         "kind": "tabular",
         "write": "replace",
@@ -1342,6 +1345,17 @@ MANIFEST: dict[str, dict] = {
         "columns": [
             "job TEXT PRIMARY KEY", "last_status TEXT", "last_finished_at DOUBLE", "last_ok_at DOUBLE",
             "last_failed_at DOUBLE", "last_error TEXT", "run_id TEXT", "run_at DOUBLE",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
+    },
+    # One row per session: the market's breadth over the board universe's operating companies (#1820), the
+    # counts behind the Dashboard's breadth widget. Upserted for the newest ``SPARK_DAYS`` sessions on each Fetch.
+    "welcome_breadth": {
+        "key": ["session_date"],
+        "columns": [
+            "session_date DATE PRIMARY KEY", "universe INTEGER", "names INTEGER", "advancers INTEGER",
+            "decliners INTEGER", "above_50d INTEGER", "above_50d_of INTEGER", "near_high INTEGER",
+            "near_high_of INTEGER", "run_id TEXT", "run_at DOUBLE",
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
     },

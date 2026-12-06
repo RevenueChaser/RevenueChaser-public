@@ -70,3 +70,54 @@ def test_a_missing_artifacts_root_is_red(monkeypatch, tmp_path):
 def test_the_budget_the_run_plan_asked_for_is_the_default():
     assert config.PROBE_BUDGET_S == 2.0
     assert health.run({"artifacts": lambda: (True, "fine")})["budget_s"] == 2.0
+
+
+# ── the dashboard behind the proxy (#1318) ──────────────────────────────────────────────────────────────────────
+
+class _Answer:
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_the_dashboard_probe_asks_the_upstream_within_the_budget(monkeypatch):
+    asked = {}
+
+    def urlopen(url, timeout):
+        asked.update(url=url, timeout=timeout)
+        return _Answer()
+
+    monkeypatch.setenv("RC_DOOR_UPSTREAM", "http://127.0.0.1:8000")
+    monkeypatch.setattr(health.urllib.request, "urlopen", urlopen)
+    assert health.probe_dashboard() == (True, "HTTP 200")
+    assert asked == {"url": "http://127.0.0.1:8000/api/idle", "timeout": config.PROBE_BUDGET_S}
+
+
+def test_a_dashboard_that_answers_an_error_is_still_answering(monkeypatch):
+    def urlopen(url, timeout):
+        raise health.urllib.error.HTTPError(url, 503, "busy", None, None)
+
+    monkeypatch.setattr(health.urllib.request, "urlopen", urlopen)
+    assert health.probe_dashboard() == (True, "HTTP 503")
+
+
+def test_a_dashboard_that_is_away_is_red_and_the_door_stays_ok(monkeypatch):
+    def urlopen(url, timeout):
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(health.urllib.request, "urlopen", urlopen)
+    result = health.run({"artifacts": lambda: (True, "fine"), "dashboard": health.probe_dashboard})
+    check = {c["check"]: c for c in result["checks"]}["dashboard"]
+    assert check["ok"] is False and "ConnectionRefusedError" in check["detail"]
+    assert result["status"] == "ok", "the boards are read from files; the dashboard is not required"
+
+
+def test_the_dashboard_probe_never_leaves_loopback(monkeypatch):
+    monkeypatch.setenv("RC_DOOR_UPSTREAM", "http://example.com")
+    monkeypatch.setattr(health.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked")))
+    check = health.run({"dashboard": health.probe_dashboard})["checks"][0]
+    assert check["ok"] is False and "UnsafeUpstream" in check["detail"]

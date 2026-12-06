@@ -75,7 +75,9 @@ def test_the_chart_survives_long_names_and_a_pair_stated_both_ways():
     # A short label on the node, the full name on hover, and the evidence row keeps the name in full either way.
     assert "var NODE_LABEL_MAX = 18;" in html
     assert "function nodeLabel(name){" in html
-    assert "label: nodes.map(nodeLabel), customdata: nodes," in html
+    # The hover is the full name; a private counterparty's adds the funds' mark under it (#1674).
+    assert "label: nodes.map(nodeLabel), customdata: nodes.map(function(n){ return hover[n] || n; })," in html
+    assert 'hover[l.dst] = l.dst + "<br>" + fundText(l.private_mark);' in html
     assert 'hovertemplate: "%{customdata}<extra></extra>",' in html
     # A pair stated both ways is drawn once, so no link loops under the chart.
     assert "function dropReverseDuplicates(links){" in html

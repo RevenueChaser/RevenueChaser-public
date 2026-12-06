@@ -12,7 +12,7 @@ from pathlib import Path
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-from revenuechaser.core import job_lock, ledger
+from revenuechaser.core import job_lock, ledger, v2_widget_parts
 from .jobs import GAPS, JobMessage, run_id
 
 logger = logging.getLogger(__name__)
@@ -55,14 +55,28 @@ def _run_asof(payload) -> str | None:
     return v2_envelope.data_asof(payload)
 
 
-def _write_board(path: Path, html: str, data, asof=None) -> Path:
+def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None) -> Path:
     """Write a board's HTML, its K10 payload file and its v2 envelope (``reporting_common.write_board``).
 
     ``data=None`` drops both files. ``asof`` is the board's own as-of word for the envelope (#1241): the K10
-    payload holds the rows only, so the date lives in the run payload the caller still has in hand.
+    payload holds the rows only, so the date lives in the run payload the caller still has in hand. ``extras`` are
+    the board's v2 parts (``core/v2_parts``, #1788); ``parts`` is the board's ``core/v2_widget_parts`` function, the
+    Dashboard widget's slice of ``data``, added to them.
     """
     from revenuechaser.core.reporting_common import write_board
-    return write_board(path, html, data, asof=asof)
+    if parts is not None and data is not None:
+        extras = {**(extras or {}), **parts(data)}
+    return write_board(path, html, data, asof=asof, extras=extras)
+
+
+def _price_parts() -> dict:
+    """The watch lists' price-history parts (#1762) for the Swing envelope. A failure costs the charts, not the board."""
+    from revenuechaser.module_watchlists import series
+    try:
+        return series.parts()
+    except Exception:                     # noqa: BLE001 - the board is written without parts and says why in the log
+        logger.exception("price-history parts (#1762) not built; the Swing board is written without them")
+        return {}
 
 
 def _write_empty_board(path: Path, title: str, message: str, hint: str = "") -> Path:
@@ -900,7 +914,8 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
     """
     import json
     from revenuechaser.module_asymmetric_growth.engine import run_asymmetric_growth_hunter
-    from revenuechaser.module_asymmetric_growth.report import board_payload, render_asymmetric_growth_hunter_html
+    from revenuechaser.module_asymmetric_growth.report import (board_payload, payload_cards,
+                                                                 render_asymmetric_growth_hunter_html)
     from revenuechaser.core import ticker_store
     from revenuechaser.core.reporting_common import write_board
 
@@ -920,8 +935,11 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
         result = run_asymmetric_growth_hunter(uw, refresh_universe=refresh_universe, no_fetch=False, run_id=run)
     _write_output("asymmetric_growth", json.dumps(result, ensure_ascii=False, default=str), "latest", ext="json")
     # The page and its cards (S7, K10 #383 C6a): the cards go to the gzip payload file next to the page.
+    ag_payload = board_payload(result)
+    # The payload is packed (#1815); the Dashboard widget's part (#1788) ranks the cards, so it gets them unpacked.
     write_board(ASYMMETRIC_GROWTH_LATEST, render_asymmetric_growth_hunter_html(result),
-                board_payload(result), asof=_run_asof(result))
+                ag_payload, asof=_run_asof(result),
+                extras=v2_widget_parts.asymmetric_growth({"cards": payload_cards(ag_payload)}))
     if not no_fetch:
         # Only a Fetch rewrites the durable per-ticker table; a Refresh renders and leaves it alone (#145 D5).
         ticker_store.write_from_cards(result["cards"], result.get("asof"))
@@ -960,7 +978,8 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
-    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload))
+    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload), extras=_price_parts(),
+                 parts=v2_widget_parts.swing)
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
@@ -981,7 +1000,8 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
-    _write_board(FUNDAMENTALS_LATEST, *render_fundamental_board(payload), asof=_run_asof(payload))
+    _write_board(FUNDAMENTALS_LATEST, *render_fundamental_board(payload), asof=_run_asof(payload),
+                 parts=v2_widget_parts.fundamentals)
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
@@ -1016,7 +1036,8 @@ def run_comovement(uw=None, no_fetch: bool = False,
     payload = engine.run(no_fetch=no_fetch, horizon=horizon, benchmark=benchmark,
                          window=window, **({} if no_fetch else {"run_id": run}))
     _write_to(COMOVEMENT_JSON, json.dumps(payload, ensure_ascii=False, default=str))
-    _write_board(COMOVEMENT_LATEST, *report.render_comovement_board(payload), asof=_run_asof(payload))
+    _write_board(COMOVEMENT_LATEST, *report.render_comovement_board(payload), asof=_run_asof(payload),
+                 parts=v2_widget_parts.comovement)
     if no_fetch:
         return COMOVEMENT_LATEST
     if not payload.get("clusters"):
@@ -1073,7 +1094,11 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
 
     payload = engine.run(no_fetch=no_fetch, run_id=None if no_fetch else _freeze_run_id())
     _write_to(VALUE_CHAIN_JSON, json.dumps(payload, ensure_ascii=False, default=str))
-    _write_to(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload))
+    # v2 (#1796, #1769): the page, the board envelope (the company list) and one part per shard of companies, each
+    # graph with its preset positions; the v1 page still embeds its own list and fetches a graph per pick.
+    from revenuechaser.module_value_chain import layout
+    _write_board(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload), report.board_payload(payload),
+                 asof=_run_asof(payload), extras=layout.graph_parts(payload))
     fetch = payload.get("fetch") or {}
     if not no_fetch and fetch.get("corpus") == "layer":
         raise JobMessage(_value_chain_layer_message(payload))
@@ -1150,7 +1175,10 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     _write_to(RELATEDNESS_JSON, json.dumps(payload, ensure_ascii=False, default=str))
     # Peers first, so a page loaded from the new HTML never asks for a list that is not written yet.
     _write_relatedness_peers(payload.get("peers") or {})
-    _write_board(RELATEDNESS_LATEST, *report.render_relatedness_board(payload), asof=_run_asof(payload))
+    _write_board(RELATEDNESS_LATEST, *report.render_relatedness_board(payload), asof=_run_asof(payload),
+                 # #1760: the board's detail parts, beside its default view; #1788: the Dashboard widget's themes,
+                 # counted from the run's companies (the default view no longer carries their themes).
+                 extras={**report.detail_parts(payload), **v2_widget_parts.relatedness(payload)})
     # A Fetch that stopped early (peak, missing key, auth, the worker-pool stop)
     # or left work pending is not a silent success: say what is done and what waits.
     # A Refresh is a GET that writes nothing and must never raise (C-F6), so the

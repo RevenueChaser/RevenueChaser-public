@@ -15,6 +15,9 @@ COPY v2/web/package.json v2/web/package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY v2/web/ ./
 RUN npm run build
+# The door sends these instead of the plain files to every client that accepts gzip (#1757, plan A5): compressed
+# once here, never per request. `-k` keeps the plain file for a client that does not.
+RUN find dist/assets -type f \( -name '*.js' -o -name '*.css' \) -exec gzip -9 -k -n {} +
 
 # ── the door ────────────────────────────────────────────────────────────────────────────────────────────────────
 FROM python:3.14-alpine AS door
@@ -39,6 +42,8 @@ COPY __init__.py ./
 COPY core/__init__.py core/config.py core/v2_envelope.py core/v2_parts.py core/
 COPY v2/__init__.py v2/
 COPY v2/door/ v2/door/
+# The live lane's feed rules and want keys (#1764, #1765: the quotes route reads and marks through them).
+COPY v2/live/__init__.py v2/live/ingest.py v2/live/wants.py v2/live/
 COPY --from=web /build/dist/ v2/web/dist/
 
 # Not root. The door only ever reads, and the artifacts and store mounts are read-only in compose, so the

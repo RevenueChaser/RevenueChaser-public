@@ -138,6 +138,7 @@ details.about>summary{cursor:pointer;padding:12px 14px;min-height:44px;box-sizin
 .alert b{color:var(--text)}
 .warn{background:var(--amber-soft);border:1px solid var(--amber);color:var(--amber);border-radius:10px;padding:9px 14px;margin-bottom:10px;font-size:12.5px;display:none}
 .strip{background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:7px 12px;margin-bottom:10px;font-size:12.5px;display:none}
+.strip .co{margin-top:4px;overflow-wrap:anywhere}
 .oos{font-size:12.5px;color:var(--muted);margin:0 0 10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;position:relative}
 .oos[hidden]{display:none}
 .count{color:var(--muted);font-size:12px;white-space:nowrap;align-self:center}
@@ -328,27 +329,56 @@ _GROUP_KEYS = ("cut", "cluster_id", "cluster_label", "cluster_n", "mean_corr", "
                "persist", "no_shared", "catchall", "catchall_pct", "last_residual_pct")
 
 
-def _pack_rows(rows: list[dict]) -> dict:
+# The name fields whose values repeat across names (#1761): written once in ``vocab``, referenced by index.
+_VOCAB_KEYS = ("sector", "industry", "gics", "theme_ids", "index")
+
+
+def _pack_rows(rows: list[dict], neighbours: dict | None = None) -> dict:
     """``_member_rows`` as the page gets them (#379 COM-3): ``rcUnpackRows`` rebuilds the same rows in the browser.
 
     Each group's fields once (``groups``, keyed by ``cluster_id``), each distinct name record once (``names``: a
     name sits in every cut), one ``[cluster_id, name index, core]`` triple per member, and the row ``keys`` in
     their order. The rows used to repeat all of it once per (cut, member).
+
+    #1761: a name is an array in ``name_keys`` order, and each value of a ``_VOCAB_KEYS`` field (or each item of
+    one that is a list) is an index into ``vocab``, which holds each distinct value once. Spelled out per name,
+    the 5,163 live names were 2.39 MB of JSON text (6 Dec 2026), over the 1.5 MB v2 budget.
     """
     groups: dict[str, dict] = {}
-    names: list[dict] = []
+    names: list[list] = []
     index: dict[str, int] = {}
+    vocab: list = []
+    vocab_at: dict[str, int] = {}
+    name_keys = [k for k in (rows[0] if rows else ()) if k not in _GROUP_KEYS and k != "core"]
+
+    def code(v):
+        if v is None:
+            return None
+        key = json.dumps(v, sort_keys=True, default=str)
+        if key not in vocab_at:
+            vocab_at[key] = len(vocab)
+            vocab.append(v)
+        return vocab_at[key]
+
     members = []
     for r in rows:
         gid = r["cluster_id"]
         groups.setdefault(gid, {k: r[k] for k in _GROUP_KEYS})
-        name = {k: v for k, v in r.items() if k not in _GROUP_KEYS and k != "core"}
-        key = json.dumps(name, sort_keys=True, default=str)
+        key = json.dumps([r[k] for k in name_keys], default=str)
         if key not in index:
             index[key] = len(names)
-            names.append(name)
+            names.append([([code(x) for x in r[k]] if isinstance(r[k], list) else code(r[k]))
+                          if k in _VOCAB_KEYS else r[k] for k in name_keys])
         members.append([gid, index[key], r["core"]])
-    return {"keys": list(rows[0]) if rows else [], "groups": groups, "names": names, "members": members}
+    out = {"keys": list(rows[0]) if rows else [], "groups": groups, "name_keys": name_keys, "vocab": vocab,
+           "names": names, "members": members}
+    if neighbours is not None and rows:
+        # #583: ``co`` = one ``[name, neighbour, r x 1000, neighbour, r x 1000, ...]`` array per listed name, by name
+        # index (``rcCo`` rebuilds it); absent when the run carries no list.
+        at = {n[name_keys.index("ticker")]: i for i, n in enumerate(names)}
+        out["co"] = [[at[t], *[x for c, r in lst if c in at for x in (at[c], round(r * 1000))]]
+                     for t, lst in neighbours.items() if t in at]
+    return out
 
 
 def _n(v) -> str:
@@ -513,7 +543,7 @@ def _about(payload: dict, horizon: int, benchmark: str, applied: bool,
 
 # The K10 payload's version (#584): bump it when the packed shape changes, so a reader (the page, the phone app) can
 # tell an old file from a new one.
-PAYLOAD_SCHEMA = 1
+PAYLOAD_SCHEMA = 2       # 2: names as arrays plus a vocab (#1761)
 
 
 def render_comovement_dashboard(payload: dict) -> str:
@@ -690,13 +720,36 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     )
 
     JS = PAYLOAD_JS + r"""
+var VOCAB_KEYS = __VOCAB_KEYS__;
 function rcUnpackRows(P){
+  function word(x){ return x === null ? null : P.vocab[x]; }
+  CO = rcCo(P);
+  var names = P.names.map(function(a){
+    var n = {};
+    P.name_keys.forEach(function(k, i){
+      var v = a[i];
+      n[k] = VOCAB_KEYS.indexOf(k) < 0 ? v : (Array.isArray(v) ? v.map(word) : word(v));
+    });
+    return n;
+  });
   return P.members.map(function(m){
-    var g = P.groups[m[0]], n = P.names[m[1]], r = {};
+    var g = P.groups[m[0]], n = names[m[1]], r = {};
     P.keys.forEach(function(k){ r[k] = k === "core" ? m[2] : (Object.prototype.hasOwnProperty.call(g, k) ? g[k] : n[k]); });
     return r;
   });
 }
+// #583: the "moves with" lists, {ticker: [[neighbour, r], ...]}; null when this run carries none.
+function rcCo(P){
+  if(!P || !P.co) return null;
+  var k = P.name_keys.indexOf("ticker"), m = {};
+  P.co.forEach(function(a){
+    var l = [];
+    for(var i = 1; i < a.length; i += 2) l.push([P.names[a[i]][k], a[i + 1] / 1000]);
+    m[P.names[a[0]][k]] = l;
+  });
+  return m;
+}
+var CO = null;
 var DATA = rcUnpackRows(__DATA__);
 var FETCH = __FETCH__;
 var CUTS = __CUTS__;
@@ -944,6 +997,13 @@ function render(){
   if(sn && ss){ sn.textContent = fmt(nn); ss.style.display = filtered ? "" : "none"; }
   renderOos();
 }
+function coHtml(t){
+  if(!CO) return '<div class="co">Moves with: listed only for the 1y window, 1d horizon, S&amp;P 500 removed.</div>';
+  var l = CO[t];
+  if(!l) return '<div class="co">Moves with: <b>No reliable co-movers</b> (fewer than __CO_MIN_N__ names at r ≥ __CO_MIN_R__).</div>';
+  return '<div class="co">Moves with (r ≥ __CO_MIN_R__, up to __CO_TOP__): ' + l.map(function(x){
+    return '<b>' + rcEsc(x[0]) + '</b> <span class="num">' + x[1].toFixed(2) + '</span>'; }).join(' · ') + '</div>';
+}
 function jumpTo(r){
   HIT = r.ticker;
   render();
@@ -953,6 +1013,7 @@ function jumpTo(r){
   var g = DATA.filter(function(x){ return x.cut === BOARD.cut && x.cluster_id === r.cluster_id; });
   strip.style.display = "block";
   strip.innerHTML = '<b>' + rcEsc(r.ticker) + '</b> (' + rcEsc(r.name || r.ticker) + ') is in <b>' + rcEsc(r.cluster_label) + '</b> at the ' + rcEsc(cutWord(BOARD.cut)) + ' level, with ' + plural(Math.max(0, g.length - 1), "other name") + '.'
+    + coHtml(r.ticker)
     + rcWatchRow(r.ticker);       // the found name's watch-list pair (PR 4); a chip is itself a button
   if(card){
     var d = card.querySelector('.chip[data-t="' + r.ticker.replace(/"/g, "") + '"]').closest("details");
@@ -1032,10 +1093,11 @@ function rcBoot(){
 
     # One pass, and JSON with < > & escaped: a label holding "<!--<script>" or
     # spelling another placeholder cannot break the script (F3, #144).
-    packed = _pack_rows(members)
+    packed = _pack_rows(members, payload.get("neighbours"))
     data = {"schema": PAYLOAD_SCHEMA, **packed} if members else None
     fetch = data is not None and not inline          # inline or empty: the rows (or none) ride in the page
     JS = fill(JS, {"__DATA__": script_json(_pack_rows([]) if fetch else packed),
+                   "__VOCAB_KEYS__": script_json(list(_VOCAB_KEYS)),
                    "__FETCH__": "true" if fetch else "false",
                    "__CUTS__": script_json(cuts),
                    "__CUT_WORDS__": script_json(cut_words),
@@ -1047,7 +1109,10 @@ function rcBoot(){
                    "__APPLIED__": "true" if applied else "false",
                    "__OOS__": script_json(payload.get("oos") or {}),
                    "__META__": script_json(meta),
-                   "__ETF__": script_json(used)})
+                   "__ETF__": script_json(used),
+                   "__CO_MIN_R__": f"{config.NEIGHBOUR_MIN_R:.2f}",
+                   "__CO_MIN_N__": str(config.NEIGHBOUR_MIN_N),
+                   "__CO_TOP__": str(config.NEIGHBOUR_TOP)})
 
     oos_info = control_html(
         "oos", "", "", "Out-of-sample",
