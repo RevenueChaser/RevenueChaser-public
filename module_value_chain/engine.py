@@ -756,8 +756,11 @@ def private_marks(edges: list[dict]) -> tuple[list[dict], list[dict]]:
     wanted = sorted({k for k in keys.values() if k and k not in config.PRIVATE_DENIED})
     if not wanted:
         return edges, []
+    # A company that has since listed (Anthropic, avo 6 Dec 2026 23:03: "antropic borsaya girdi yeni") is no private
+    # company any more, whatever the funds' last quarter says: a key the spine's own names reach gets no chip.
+    listed = {private_names.company_key(r.get("name")) for r in read.identity()}
     marks = {r["company_key"]: r for r in read.fund_private_marks(wanted)
-             if (r.get("value_usd") or 0) >= config.PRIVATE_MIN_USD}
+             if (r.get("value_usd") or 0) >= config.PRIVATE_MIN_USD and r["company_key"] not in listed}
     out, review = [], {}
     for e in edges:
         mark = None if e.get("dst_ticker") else marks.get(keys.get(e.get("dst_name")))

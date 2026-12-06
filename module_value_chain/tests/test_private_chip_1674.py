@@ -105,3 +105,17 @@ def test_the_focal_graph_carries_the_mark_to_the_page():
 def test_no_store_means_no_chip():
     edges, review = engine.private_marks([_edge("BNAI", "Anthropic", "such as Anthropic")])
     assert "private_mark" not in edges[0] and review == []
+
+
+def test_a_company_that_has_listed_gets_no_chip():
+    """avo, 6 Dec 2026 23:03: "antropic borsaya girdi yeni". Once the spine names the company, the funds' last
+    private mark is no private-company figure any more, even before the edge itself resolves to the ticker."""
+    _store()
+    scaffold.create_empty("spine")
+    con = duckdb.connect(str(serving.live_path("spine")))
+    con.execute("INSERT INTO security (ticker, cik, name) VALUES ('ANTH', '0000000001', 'Anthropic, PBC')")
+    con.close()
+    edges, review = engine.private_marks([_edge("BNAI", "Anthropic", "models from providers such as Anthropic"),
+                                          _edge("GSUN", "Douyin", "platforms, such as Douyin")])
+    assert "private_mark" not in edges[0] and review == []
+    assert edges[1]["private_mark"]["company_key"] == "bytedance", "an unlisted company keeps its chip"
