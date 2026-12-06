@@ -19,6 +19,7 @@ PAGE_2 = """1  Kredi Risk Primleri
    Yatırım yapılabilir prim     87 bp           92 bp                 -5 bp
    Yüksek getirili              %1,75'e geriledi ve 123,456 milyar
    Faiz beklentisi -%0,25 oldu; oran %4.125 ve kat 1.250
+   Toplam ihraç 1 234 bps ve 1\u00a0567 bps; fark - 11 bp
 """
 PAGES = [PAGE_1, PAGE_2]
 REPORT = {"run": "X9", "report_date": "2026-01-03", "layout": "numbered", "date_page": 1,
@@ -65,6 +66,16 @@ def test_a_token_that_drops_the_pages_sign_is_rejected(printed, snippet, unit):
     row = extract.check_cell(_cell(printed=printed, snippet=snippet, unit=unit), PAGES)
     assert row["status"] == extract.REJECTED and row["value"] is None
     assert row["reason"] == f"token {printed!r} not in its snippet"
+
+
+@pytest.mark.parametrize("printed, snippet", [
+    ("234", "ihraç 1 234 bps"),                 # a space thousands group: 234 is the tail of 1 234
+    ("567", "ve 1\u00a0567 bps"),               # the same with a no-break space
+    ("11", "fark - 11 bp"),                     # a sign with a space before the number
+])
+def test_a_token_after_a_digit_or_sign_and_a_space_is_rejected(printed, snippet):
+    row = extract.check_cell(_cell(printed=printed, snippet=snippet), PAGES)
+    assert row["status"] == extract.REJECTED and row["reason"] == f"token {printed!r} not in its snippet"
 
 
 @pytest.mark.parametrize("printed", ["9", "3", "2026"])
