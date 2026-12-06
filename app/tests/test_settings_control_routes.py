@@ -161,7 +161,7 @@ def test_the_data_flow_is_served_as_json_and_built_once_a_minute(client, monkeyp
     """#1318: v2 Settings reads the flow the v1 page draws; a failed build is a 503, and it is never cached."""
     from revenuechaser.app import dashboard
     from revenuechaser.module_settings import report
-    monkeypatch.setattr(dashboard, "_FLOW_CACHE", {"at": 0.0, "model": None})
+    monkeypatch.setattr(dashboard, "_FLOW_CACHE", {"at": 0.0, "model": None, "thread": None})
     calls = []
 
     def broken():
@@ -180,6 +180,19 @@ def test_the_data_flow_is_served_as_json_and_built_once_a_minute(client, monkeyp
     for _ in range(2):
         assert client.get("/api/settings/flow").get_json() == {"ok": True, "flow": {"files": []}, "board_cards": []}
     assert calls == ["broken", "built"], "the model was rebuilt inside the minute, or a failure was cached"
+
+    # over a minute old: the request answers the model it has at once and rebuilds behind the answer
+    dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"files": ["new"]}, "board_cards": []})
+    assert client.get("/api/settings/flow").get_json()["flow"] == {"files": []}
+    dashboard._FLOW_CACHE["thread"].join(timeout=5)
+    assert client.get("/api/settings/flow").get_json()["flow"] == {"files": ["new"]}
+    # a rebuild that fails keeps the last good model
+    dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
+    monkeypatch.setattr(report, "flow_model", broken)
+    assert client.get("/api/settings/flow").status_code == 200
+    dashboard._FLOW_CACHE["thread"].join(timeout=5)
+    assert client.get("/api/settings/flow").get_json()["flow"] == {"files": ["new"]}
 
 
 def test_the_flow_model_makes_no_housekeeping_write(monkeypatch):
@@ -203,7 +216,7 @@ def test_reading_the_flow_leaves_the_build_queue_as_it_was(client, market_roots,
     """The real model, read through the route: the queue reads the same before and after (no housekeeping write)."""
     from revenuechaser.app import dashboard
     from revenuechaser.rcdata import ops
-    monkeypatch.setattr(dashboard, "_FLOW_CACHE", {"at": 0.0, "model": None})
+    monkeypatch.setattr(dashboard, "_FLOW_CACHE", {"at": 0.0, "model": None, "thread": None})
     ops.enqueue("market_series", None, by="cli")
     before = ops.read_queue(finished=20)
     assert client.get("/api/settings/flow").status_code in (200, 503)

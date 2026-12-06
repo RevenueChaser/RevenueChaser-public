@@ -1390,29 +1390,44 @@ def api_settings_tickers():
     return jsonify({"ok": True, "tickers": tickers})
 
 
-#: ``/api/settings/flow``'s last answer and when it was built. The model costs one page render of v1 Settings, so
-#: a v2 page that is reloaded does not rebuild it more than once a minute.
-_FLOW_CACHE: dict = {"at": 0.0, "model": None}
+#: ``/api/settings/flow``'s last model, when it was built, and the thread rebuilding it. The model costs one page
+#: render of v1 Settings (3.9 s measured on the box under load, 6 Dec 2026), so only the first request after a start
+#: waits for it: a later one answers the model it has at once and, when that is over a minute old, rebuilds it
+#: behind the answer.
+_FLOW_CACHE: dict = {"at": 0.0, "model": None, "thread": None}
 FLOW_CACHE_S = 60.0
+
+
+def _flow_build() -> None:
+    from revenuechaser.module_settings import report
+
+    _FLOW_CACHE.update(model=report.flow_model(), at=time.monotonic())
+
+
+def _flow_rebuild() -> None:
+    try:
+        _flow_build()
+    except Exception as exc:  # noqa: BLE001 - the last good model stays; the next request tries again
+        logger.warning("settings flow could not be rebuilt: %s", exc)
 
 
 @app.route("/api/settings/flow")
 def api_settings_flow():
     """The Database tab's Data flow as JSON, for v2 Settings (#1318): sources, served files, boards, board files.
 
-    Read-only (``report.flow_model``): no job, no provider, no write. A model that cannot be built is a 503 with
-    its reason, never an empty picture.
+    Read-only (``report.flow_model``): no job, no provider, no write. With no model yet, one that cannot be built
+    is a 503 with its reason, never an empty picture.
     """
-    from revenuechaser.module_settings import report
-
-    now = time.monotonic()
-    if _FLOW_CACHE["model"] is None or now - _FLOW_CACHE["at"] > FLOW_CACHE_S:
+    if _FLOW_CACHE["model"] is None:
         try:
-            model = report.flow_model()
+            _flow_build()
         except Exception as exc:  # noqa: BLE001 - an unreadable ops file is said, not a traceback
             logger.warning("settings flow could not be built: %s", exc)
             return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
-        _FLOW_CACHE.update(at=now, model=model)
+    elif (time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S
+          and not (_FLOW_CACHE["thread"] and _FLOW_CACHE["thread"].is_alive())):
+        _FLOW_CACHE["thread"] = threading.Thread(target=_flow_rebuild, name="settings-flow", daemon=True)
+        _FLOW_CACHE["thread"].start()
     return jsonify({"ok": True, **_FLOW_CACHE["model"]})
 
 
