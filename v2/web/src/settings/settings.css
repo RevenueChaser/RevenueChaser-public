@@ -10,3 +10,7 @@
 .rc-setting-control > .rc-format-preview { width: 260px; }
 .rc-grafana { overflow: hidden; }
 .rc-grafana-frame { display: block; width: 100%; height: calc(100vh - 2 * var(--sp-4)); min-height: 560px; border: 0; background: var(--bg); }
+.rc-lookup-form { display: grid; grid-template-columns: 200px max-content; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+/* A fixed answer box (R4): the page does not jump between the notice, the skeleton and the table. */
+.rc-lookup-answer { height: 420px; margin-top: var(--sp-3); overflow-y: auto; }
+.rc-lookup-identity { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }

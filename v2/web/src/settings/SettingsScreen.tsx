@@ -5,14 +5,15 @@
  * search box and grouped rows on the left, the page on the right, each row a label with a dim explanation and its
  * control at the far edge (`docs/v2/fincept/live-walk-2026-11-21.md` §4, §23).
  *
- * Fetch/Health is Grafana's own RC group, framed and never redrawn (avo, 5 Dec 2026 14:39). The Database page's
- * parts (ticker lookup, the two data flows, LLM writers) arrive with their own steps, read through the hub.
+ * Fetch/Health is Grafana's own RC group, framed and never redrawn (avo, 5 Dec 2026 14:39). The Database page
+ * has its ticker lookup; the two data flows and LLM writers arrive with their own steps.
  */
 import { useState, type ReactNode } from 'react';
 
-import { FormatPreview, Notice, SettingsRail, ThemeSwitch } from '../components';
+import { FormatPreview, SettingsRail, ThemeSwitch } from '../components';
 import type { SettingsGroup } from '../components/catalogue';
 import { GrafanaFrame } from './GrafanaFrame';
+import { TickerLookup } from './TickerLookup';
 import './settings.css';
 
 export const SETTINGS_PAGES: readonly SettingsGroup[] = [
@@ -54,13 +55,7 @@ function SettingRow({ label, about, children }: { label: string; about: string; 
 }
 
 function Page({ id }: { id: string }) {
-  if (id === 'data') {
-    return (
-      <Notice detail="Ticker lookup, the storage and board data flows, and LLM writers are built next (#1318).">
-        The Database page is not built yet.
-      </Notice>
-    );
-  }
+  if (id === 'data') return <TickerLookup />;
   if (id === 'appearance') {
     return (
       <section className="rc-panel rc-settings-page" data-rc="settings-appearance">
