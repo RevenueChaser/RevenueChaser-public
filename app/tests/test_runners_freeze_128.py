@@ -71,6 +71,7 @@ def freezers(monkeypatch, order):
 
     monkeypatch.setattr(sw_freeze, "freeze_payload", spy("swing", "freeze_payload"))
     monkeypatch.setattr(fu_freeze, "freeze_payload", spy("fund", "freeze_payload"))
+    monkeypatch.setattr(fu_freeze, "freeze_turnaround", spy("fund_turn", "freeze_turnaround"))   # #67
     monkeypatch.setattr(ag_freeze, "freeze_result", spy("ag", "freeze_result"))
     return seen
 
@@ -86,8 +87,9 @@ def test_run_swing_fetch_freezes_last_with_the_payload(order, freezers):
 
 def test_run_fundamentals_fetch_freezes_last_with_the_payload(order, freezers):
     runners.run_fundamentals(None)
-    assert order == ["fund.scan", "fund.save", "fund.render", "fundamentals.write", "fund.freeze"]
+    assert order == ["fund.scan", "fund.save", "fund.render", "fundamentals.write", "fund.freeze", "fund_turn.freeze"]
     assert freezers["fund"]["payload"] is FUND_PAYLOAD
+    assert freezers["fund_turn"]["payload"] is FUND_PAYLOAD          # #67: its own source, the same payload
 
 
 def test_run_asymmetric_growth_fetch_freezes_last_with_the_result(order, freezers):
