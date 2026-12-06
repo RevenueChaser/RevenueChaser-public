@@ -162,3 +162,14 @@ def test_the_doc_states_the_values_the_code_owns():
     assert config.API_PREFIX in DOC
     port = re.search(r'"--port", "(\d+)"', DOCKERFILE).group(1)
     assert f"127.0.0.1:{port}" in DOC, f"the doc does not name the port the image binds ({port})"
+
+
+def test_every_repository_module_the_door_imports_is_copied_into_the_image():
+    """A door module importing a sibling the Dockerfile does not copy passes CI and dies at start on the box (#1764)."""
+    copied = DOCKERFILE_STEPS
+    for f in sorted((REPO / "v2" / "door").glob("*.py")):
+        src = f.read_text(encoding="utf-8")
+        for dots, mod in re.findall(r"^from\s+(\.\.+)([a-z_][a-z0-9_.]*)\s+import", src, re.M):
+            assert len(dots) == 2, f"{f.name}: only ..<pkg> relative imports are understood here"
+            path = "v2/" + mod.replace(".", "/") + ".py"
+            assert path in copied, f"{f.name} imports {path}, which the image does not copy"

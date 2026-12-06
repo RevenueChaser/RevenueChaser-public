@@ -91,3 +91,43 @@ def test_a_refused_symbol_is_named(lane):
     ing.step(T0)
     got = quotes.frame(r, 0, T0 + 0.5, prefix=p)
     assert "101" in got["feed"]["not_live"]["B"] and "A" not in got["feed"]["not_live"]
+
+
+fastapi_testclient = pytest.importorskip("fastapi.testclient")
+
+
+@pytest.fixture
+def door(lane, monkeypatch):
+    from revenuechaser.v2.door import app as door_app
+    r, p, src, ing, lists = lane
+    monkeypatch.setenv("RC_DOOR_HOSTS", "127.0.0.1")
+    monkeypatch.setattr(quotes, "PREFIX", p)
+    with fastapi_testclient.TestClient(door_app.create_app(), base_url="http://127.0.0.1:8100") as c:
+        yield c, lane
+
+
+def test_the_route_answers_a_frame_then_204_and_a_down_feed_always(door, monkeypatch):
+    c, (r, p, src, ing, lists) = door
+    lists[:] = ["AAPL"]
+    ing.step(T0)
+    src.push(("quote", "AAPL", {"last": 101.5}))
+    ing.step(T0 + 1)
+    monkeypatch.setattr(quotes, "now", lambda: T0 + 1.2)
+    got = c.get("/api/v1/quotes", params={"since": 0})
+    assert got.status_code == 200 and got.headers["cache-control"] == "no-store"
+    body = got.json()
+    assert body["quotes"]["AAPL"]["last"] == 101.5 and body["feed"]["state"] == "live"
+    assert c.get("/api/v1/quotes", params={"since": body["seq"]}).status_code == 204
+    src.drop("gateway restart")
+    src.down = True
+    ing.step(T0 + 1.1)
+    again = c.get("/api/v1/quotes", params={"since": body["seq"]})
+    assert again.status_code == 200 and again.json()["feed"]["state"] == "down"
+
+
+def test_the_route_is_503_without_a_live_lane_and_refuses_a_bad_since(door, monkeypatch):
+    c, _ = door
+    assert c.get("/api/v1/quotes", params={"since": -1}).status_code == 422
+    monkeypatch.delenv("RC_REDIS_URL")
+    assert c.get("/api/v1/quotes").status_code == 503
+    assert c.post("/api/v1/quotes").status_code == 405

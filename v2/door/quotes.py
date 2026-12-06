@@ -13,10 +13,12 @@ on a line to ``<p>:symbols``. The door reads Redis only: no ``?symbols=``, no ca
 from __future__ import annotations
 
 import json
+import time
 
 from ..live.ingest import feed_status
 
 FEED_FIELDS = ("since", "lines_used", "last_error")
+PREFIX = "rc"                # the ingest's key prefix; tests point it at their own
 
 
 def _numbers(q: dict) -> dict:
@@ -37,3 +39,42 @@ def frame(r, since: int, now: float, *, prefix: str = "rc") -> dict | None:
     if not quotes and feed["state"] == "live" and since:
         return None
     return {"seq": seq, "feed": feed, "quotes": quotes}
+
+
+_CLIENT: dict[str, object] = {}
+
+
+def _redis(url: str):
+    """One client per URL for the door's life; the import is here so a door without a live lane needs no redis."""
+    if url not in _CLIENT:
+        import redis
+        _CLIENT[url] = redis.Redis.from_url(url, decode_responses=True, socket_timeout=1.0, socket_connect_timeout=1.0)
+    return _CLIENT[url]
+
+
+def now() -> float:
+    """The door's clock for the feed's staleness; a seam so a test can set it."""
+    return time.time()
+
+
+def register(app, api: str) -> None:
+    """``GET {api}/quotes?since=<seq>``: 200 with a frame, 204 when nothing moved, 503 when there is no live lane."""
+    from fastapi import Query, Response
+    from fastapi.responses import JSONResponse
+
+    from . import config
+
+    @app.get(f"{api}/quotes")
+    def get_quotes(since: int = Query(0, ge=0)) -> Response:
+        headers = {"Cache-Control": "no-store"}
+        url = config.redis_url()
+        if not url:
+            return JSONResponse({"detail": "no live lane: RC_REDIS_URL is not set"}, status_code=503, headers=headers)
+        try:
+            got = frame(_redis(url), since, now(), prefix=PREFIX)
+        except Exception as e:  # Redis away is the feed being down for the client, not a door crash
+            return JSONResponse({"detail": f"live lane unreachable: {type(e).__name__}"}, status_code=503,
+                                headers=headers)
+        if got is None:
+            return Response(status_code=204, headers=headers)
+        return JSONResponse(got, headers=headers)
