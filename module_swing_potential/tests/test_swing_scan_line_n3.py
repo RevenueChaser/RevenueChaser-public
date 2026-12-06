@@ -35,4 +35,6 @@ def test_the_empty_state_says_threshold_not_met():
 def test_no_funnel_means_no_line():
     p = _payload()
     p["funnel_steps"] = None
-    assert 'id="swing-scan-line"' not in render_swing_dashboard(p)
+    html = render_swing_dashboard(p)
+    assert 'id="swing-scan-line"' not in html
+    assert "not that the market had no activity" in html     # the empty state stands without the line
