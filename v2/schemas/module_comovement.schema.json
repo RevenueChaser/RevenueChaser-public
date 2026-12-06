@@ -61,6 +61,8 @@
         "schema",
         "keys",
         "groups",
+        "name_keys",
+        "vocab",
         "names",
         "members"
       ],
@@ -77,10 +79,21 @@
         "groups": {
           "type": "object"
         },
+        "name_keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "the order of a name array's values (#1761)"
+        },
+        "vocab": {
+          "type": "array",
+          "description": "each distinct value of the sector, industry, gics, theme_ids and index fields once; a name refers to it by index (#1761)"
+        },
         "names": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "array"
           }
         },
         "members": {

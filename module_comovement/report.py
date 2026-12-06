@@ -328,27 +328,49 @@ _GROUP_KEYS = ("cut", "cluster_id", "cluster_label", "cluster_n", "mean_corr", "
                "persist", "no_shared", "catchall", "catchall_pct", "last_residual_pct")
 
 
+# The name fields whose values repeat across names (#1761): written once in ``vocab``, referenced by index.
+_VOCAB_KEYS = ("sector", "industry", "gics", "theme_ids", "index")
+
+
 def _pack_rows(rows: list[dict]) -> dict:
     """``_member_rows`` as the page gets them (#379 COM-3): ``rcUnpackRows`` rebuilds the same rows in the browser.
 
     Each group's fields once (``groups``, keyed by ``cluster_id``), each distinct name record once (``names``: a
     name sits in every cut), one ``[cluster_id, name index, core]`` triple per member, and the row ``keys`` in
     their order. The rows used to repeat all of it once per (cut, member).
+
+    #1761: a name is an array in ``name_keys`` order, and each value of a ``_VOCAB_KEYS`` field (or each item of
+    one that is a list) is an index into ``vocab``, which holds each distinct value once. Spelled out per name,
+    the 5,163 live names were 2.39 MB of JSON text (6 Dec 2026), over the 1.5 MB v2 budget.
     """
     groups: dict[str, dict] = {}
-    names: list[dict] = []
+    names: list[list] = []
     index: dict[str, int] = {}
+    vocab: list = []
+    vocab_at: dict[str, int] = {}
+    name_keys = [k for k in (rows[0] if rows else ()) if k not in _GROUP_KEYS and k != "core"]
+
+    def code(v):
+        if v is None:
+            return None
+        key = json.dumps(v, sort_keys=True, default=str)
+        if key not in vocab_at:
+            vocab_at[key] = len(vocab)
+            vocab.append(v)
+        return vocab_at[key]
+
     members = []
     for r in rows:
         gid = r["cluster_id"]
         groups.setdefault(gid, {k: r[k] for k in _GROUP_KEYS})
-        name = {k: v for k, v in r.items() if k not in _GROUP_KEYS and k != "core"}
-        key = json.dumps(name, sort_keys=True, default=str)
+        key = json.dumps([r[k] for k in name_keys], default=str)
         if key not in index:
             index[key] = len(names)
-            names.append(name)
+            names.append([([code(x) for x in r[k]] if isinstance(r[k], list) else code(r[k]))
+                          if k in _VOCAB_KEYS else r[k] for k in name_keys])
         members.append([gid, index[key], r["core"]])
-    return {"keys": list(rows[0]) if rows else [], "groups": groups, "names": names, "members": members}
+    return {"keys": list(rows[0]) if rows else [], "groups": groups, "name_keys": name_keys, "vocab": vocab,
+            "names": names, "members": members}
 
 
 def _n(v) -> str:
@@ -513,7 +535,7 @@ def _about(payload: dict, horizon: int, benchmark: str, applied: bool,
 
 # The K10 payload's version (#584): bump it when the packed shape changes, so a reader (the page, the phone app) can
 # tell an old file from a new one.
-PAYLOAD_SCHEMA = 1
+PAYLOAD_SCHEMA = 2       # 2: names as arrays plus a vocab (#1761)
 
 
 def render_comovement_dashboard(payload: dict) -> str:
@@ -690,9 +712,19 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     )
 
     JS = PAYLOAD_JS + r"""
+var VOCAB_KEYS = __VOCAB_KEYS__;
 function rcUnpackRows(P){
+  function word(x){ return x === null ? null : P.vocab[x]; }
+  var names = P.names.map(function(a){
+    var n = {};
+    P.name_keys.forEach(function(k, i){
+      var v = a[i];
+      n[k] = VOCAB_KEYS.indexOf(k) < 0 ? v : (Array.isArray(v) ? v.map(word) : word(v));
+    });
+    return n;
+  });
   return P.members.map(function(m){
-    var g = P.groups[m[0]], n = P.names[m[1]], r = {};
+    var g = P.groups[m[0]], n = names[m[1]], r = {};
     P.keys.forEach(function(k){ r[k] = k === "core" ? m[2] : (Object.prototype.hasOwnProperty.call(g, k) ? g[k] : n[k]); });
     return r;
   });
@@ -1036,6 +1068,7 @@ function rcBoot(){
     data = {"schema": PAYLOAD_SCHEMA, **packed} if members else None
     fetch = data is not None and not inline          # inline or empty: the rows (or none) ride in the page
     JS = fill(JS, {"__DATA__": script_json(_pack_rows([]) if fetch else packed),
+                   "__VOCAB_KEYS__": script_json(list(_VOCAB_KEYS)),
                    "__FETCH__": "true" if fetch else "false",
                    "__CUTS__": script_json(cuts),
                    "__CUT_WORDS__": script_json(cut_words),
