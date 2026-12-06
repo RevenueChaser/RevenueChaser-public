@@ -29,9 +29,25 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80);
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 320); // the settings rail (220 px) stands left of it
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
   }
 }
+
+test('the rail opens the Logs frame and the Shell items', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings');
+
+  await page.getByRole('button', { name: 'Logs', exact: true }).click();
+  await expect(page.locator('[data-rc="grafana-rc"] iframe')).toHaveAttribute('src', /\/d\/logs\/logs\?theme=dark&part=rc&kiosk$/);
+
+  await page.getByRole('button', { name: 'Theme', exact: true }).click();
+  await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
+  await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
+
+  await page.goto('/?view=settings&item=formats');
+  await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
+});
