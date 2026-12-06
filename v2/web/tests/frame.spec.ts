@@ -179,3 +179,25 @@ test('the Dashboard prototype draws its six widgets on a drag grid, and says so 
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: join(SHOTS, 'dashboard-1187-light-no-door.png'), fullPage: true });
 });
+
+test('the Dashboard grid fills the 1884 px work area and is one column at 411 px (#1812)', async ({ page }) => {
+  await openAt(page, 'light', 1884, '&view=dashboard');
+  await expect(page.locator('[data-widget]')).toHaveCount(6);
+  const work = await page.locator('[data-rc="work-area"]').boundingBox();
+  const grid = await page.locator('[data-rc="dashboard"]').boundingBox();
+  // The work area's padding aside, the grid takes all of it, not one of the two columns of `.rc-work-panels`.
+  expect((grid?.width ?? 0) / (work?.width ?? 1)).toBeGreaterThan(0.95);
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: join(SHOTS, 'dashboard-1884-light-no-door.png'), fullPage: true });
+
+  await openAt(page, 'light', 411, '&view=dashboard');
+  await expect(page.locator('[data-widget]')).toHaveCount(6);
+  const boxes = await page.locator('[data-widget]').evaluateAll((items) =>
+    items.map((item) => item.getBoundingClientRect()).map((r) => ({ left: r.left, top: r.top, bottom: r.bottom })),
+  );
+  // One column: every widget starts at the same left edge and none overlaps the next one down.
+  expect(new Set(boxes.map((box) => Math.round(box.left))).size).toBe(1);
+  const byTop = [...boxes].sort((a, b) => a.top - b.top);
+  for (let i = 1; i < byTop.length; i++) expect(byTop[i].top).toBeGreaterThanOrEqual(byTop[i - 1].bottom - 1);
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+});
