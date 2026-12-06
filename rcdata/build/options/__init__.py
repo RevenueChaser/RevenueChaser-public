@@ -13,6 +13,8 @@ Four datasets, all daily and started by hand the first time:
   day's volume became open interest. Not in ``uw_calls_a_session``: about 420 to 435 calls of its own a session.
 - ``ibkr/far_contracts`` (``ibkr_far_contracts.py``, #746 step 6): an evening snapshot of every far-dated contract
   of the IBKR contract list (open interest and the day's volume); it builds ``option_far_contract`` since 6 Dec 2026.
+- ``ibkr/earnings_straddle`` (``ibkr_earnings_straddle.py``, #1640 part 2): the at-the-money straddle of each name
+  reporting in the next two sessions, read before the close, and its expected move; Parquet only until it is served.
 - ``ibkr/iv_history`` (``ibkr_iv.py``): one year of IBKR's 30-day implied volatility, once per list name.
 
 The tables are in ``tables.py``, the reads in ``rcdata/read.py``.
