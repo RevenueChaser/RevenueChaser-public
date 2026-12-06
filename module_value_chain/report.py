@@ -232,7 +232,7 @@ def board_payload(payload: dict) -> dict:
             row["gics_codes"] = gics[2:]
         else:
             row["gics"] = gics
-        row["theme_ids"] = ([t[len(theme_run) + 1:] for t in r["theme_ids"]] if theme_run
+        row["theme_ids"] = ([t.removeprefix(theme_run + ":") for t in r["theme_ids"]] if theme_run
                             else r["theme_ids"])
         rows.append(row)
     return {"as_of": payload.get("as_of"), "companies": rows, "index_sets": [list(k) for k in sets],

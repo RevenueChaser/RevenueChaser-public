@@ -92,6 +92,6 @@ def graph_parts(payload: dict) -> dict[str, dict]:
         graph = engine.focal_graph(edges, ticker, index=index)
         if not graph["links"]:
             continue
-        shard = parts.setdefault(graph_part_key(ticker), {"tickers": {}})
+        shard = parts.setdefault(graph_part_key(graph["ticker"]), {"tickers": {}})   # the key the screen hashes
         shard["tickers"][graph["ticker"]] = {"links": graph["links"], "positions": positions(graph)}
     return parts
