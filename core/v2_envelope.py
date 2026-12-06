@@ -56,6 +56,7 @@ BOARDS: dict[str, str] = {
     "module_relatedness": "relatedness_latest",
     "module_sec_13f": "sec_13f_latest",
     "module_swing_potential": "swing_potential_latest",
+    "module_value_chain": "value_chain_latest",         # #1796: company list; each graph is a board part (#1769)
 }
 _BY_STEM = {stem: board for board, stem in BOARDS.items()}
 

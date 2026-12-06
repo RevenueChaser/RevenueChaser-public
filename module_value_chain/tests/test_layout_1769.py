@@ -58,3 +58,37 @@ def test_graph_shard_is_fnv1a():
     # Reference values of 32-bit FNV-1a, so the screen's copy of the hash can be checked against the same numbers.
     assert layout.graph_shard("") == 0x811C9DC5 % 256
     assert layout.graph_shard("a") == 0xE40C292C % 256
+
+
+def _filing(ticker, index=(), themes=()):
+    return {"ticker": ticker, "name": f"{ticker} Inc", "sector": "Healthcare",
+            "industry": "Semiconductors", "index": list(index), "theme_ids": list(themes)}
+
+
+def test_board_payload_is_compact_and_validates_as_a_v2_envelope(tmp_path):
+    import gzip
+    import json
+    from pathlib import Path
+
+    from revenuechaser.core import reporting_common as rc
+    from revenuechaser.core import v2_envelope as env
+    from revenuechaser.module_value_chain import report
+    from revenuechaser.v2 import validate
+
+    run = "emb-2026-11-17T15:21:26+00:00"
+    filings = [_filing("AAPL", ["S&P 500"], [f"{run}:c4"]), _filing("TSM", ["S&P 500"]), _filing("ZZZZ")]
+    data = report.board_payload({"as_of": "2026-12-06", "edges": EDGES, "filings": filings})
+    by = {c["ticker"]: c for c in data["companies"]}
+    assert "ZZZZ" not in by                                   # no edge, no pick
+    assert data["index_sets"][by["AAPL"]["index_set"]] == ["S&P 500"]
+    assert by["AAPL"]["index_set"] == by["TSM"]["index_set"]
+    assert data["theme_run"] == run and by["AAPL"]["theme_ids"] == ["c4"]
+    assert "index" not in by["AAPL"] and "gics" not in by["AAPL"]
+    assert data["graph_shards"] == layout.GRAPH_SHARDS
+
+    html = tmp_path / f"{env.BOARDS['module_value_chain']}.html"
+    rc.write_board(html, "", data, run_id="r1", extras=layout.graph_parts({"edges": EDGES}))
+    written = json.loads(gzip.decompress(env.envelope_path(html).read_bytes()).decode("utf-8"))
+    schema = json.loads((Path(validate.__file__).parent / "schemas" / "module_value_chain.schema.json").read_text())
+    assert validate.errors(written, schema) == []
+    assert v2_parts.existing(html).keys() == layout.graph_parts({"edges": EDGES}).keys()
