@@ -141,8 +141,6 @@ DATASETS: dict[str, DatasetCard] = {
                                             'the Beige Book (Fed)', step=11, role='first'),
     'public/fda_calendar': DatasetCard("FDA calendar: PDUFA dates from the companies' 8-Ks (SEC) and advisory "
                                        'committee meetings (Federal Register)', step=11, role='first'),
-    'uw/institutions': DatasetCard('Every 13F institution, its tags and its successions (Unusual Whales)',
-                                  cadence='quarterly', step=10, role='only source'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'wrds/audit': DatasetCard('Restatements, late filings and officer changes (WRDS: Audit Analytics)', step=9,
                                role='only source'),

@@ -58,6 +58,17 @@ SNAP_UNTIL = dtime(23, 45)      # New York, same evening
 CONTRACTS_ENV = "RC_IBKR_CONTRACTS"
 RETYPE_SESSIONS = 2             # the newest sessions typed again every run (a pending row can turn stale)
 STATUSES = ("pending", "matched", "stale", "missing")
+#: Refusals that are about one contract: the record is written (the contract was read, the gateway does not know it),
+#: so the list can still end ``done``. Any other refusal with no value beside it (10197 while avo's live user is
+#: logged in, 354 not subscribed, ...) is the gateway's, not the contract's: the record is not written and the
+#: contract stays due for the next run (#1778 review note 1).
+CONTRACT_ERRORS = frozenset({200})
+
+
+def refused(quote: dict) -> bool:
+    """A quote that is only a gateway-side refusal: an error that is not about the contract, and no value."""
+    return (quote.get("error") is not None and quote["error"] not in CONTRACT_ERRORS
+            and all(quote.get(k) is None for k in ("volume", "oi", "close")))
 
 
 def contracts_file() -> Path:
@@ -189,14 +200,27 @@ class IBKRFarContracts:
                     quotes = client.option_quotes(req, part, WAIT_S)
                     req += len(part)
                     at = datetime.now(calendar.NY).isoformat(timespec="seconds")
+                    kept = [c for c in part if not refused(quotes[c.con_id])]
+                    if not kept:
+                        # A whole batch refused by the gateway: nothing usable was read, so nothing is written and
+                        # the run stops; the contracts stay due and the session cannot end ``done`` on refusals.
+                        code = quotes[part[0].con_id]["error"]
+                        if not state["read"]:
+                            raise base.SourceDown(f"IBKR gateway {host}:{port} refused market data (IBKR {code})")
+                        state["stopped"] = f"the gateway refused a whole batch (IBKR {code}): {len(todo) - i} left"
+                        return
+                    state["refused"] = state.get("refused", 0) + len(part) - len(kept)
                     with gzip.open(snapshot_path(session), "at") as f:
-                        for c in part:
+                        for c in kept:
                             q = quotes[c.con_id]
                             f.write(json.dumps({"at": at, "conId": c.con_id, "symbol": c.symbol,
                                                 "tradingClass": c.trading_class, "expiry": c.expiry,
                                                 "right": c.right, "strike": c.strike, **q}) + "\n")
-                    state["read"] += len(part)
+                    state["read"] += len(kept)
                     state["written"].add(session)
+            if state.get("refused"):
+                state["stopped"] = f"{state['refused']} contracts refused by the gateway stay due for the next run"
+                return
             base.write_raw_json(done_path(session), {"session_date": session.isoformat(), "done_at": time.time(),
                                                      "run_id": ctx.run_id})
         except base.CapReached as e:
