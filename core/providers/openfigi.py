@@ -21,6 +21,10 @@ with a ``warning`` ("No identifier found.") is 'absent'. A job answered with an 
 ``max_requests``: 400 per run, avo's cap for #207 (typed 2026-10-14). The run stops at the cap or at the first
 failed request. The CUSIPs it did not ask are returned in ``unasked``, never guessed.
 
+**Spend.** Every HTTP request is one call on the day's ledger under ``openfigi``, the builder's name for the same
+key (``rcdata/build/spine/openfigi_map.py``); a 429 is also one ``http_429``, and a request that ends the run
+(a transport error, the 429 ladder spent, a 5xx or a 403) one failure (``providers/spend.py``).
+
 Base URL: ``RC_OPENFIGI_BASE`` (default ``https://api.openfigi.com``), read at call time so tests and the e2e harness
 can redirect it. The client does no store I/O; :mod:`core.identity_cusip` writes the answers.
 """
@@ -32,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
 from revenuechaser.core import credentials, sec_throttle
+from revenuechaser.core.providers import spend
 from revenuechaser.core.providers.result import ProviderHealth
 
 PROVIDER = "openfigi"
@@ -186,20 +191,25 @@ def map_cusips(cusips: Iterable[str], *, key: str | None = None, max_requests: i
             if not pace() and res.requests:
                 _sleep(REQUEST_GAP_S)
             res.requests += 1
+            spend.count(PROVIDER, calls=1)
             try:
                 resp = _post(url, jobs, headers)
             except Exception as exc:  # noqa: BLE001 - the run ends here, reported, never raised
+                spend.count(PROVIDER, failures=1)
                 if health is not None:
                     health.call(error=_redact(f"{type(exc).__name__}: {exc}", key), endpoint=ENDPOINT)
                 return _stop(i, f"OpenFIGI request failed: {type(exc).__name__}: {exc}")
             if resp.status_code != 429:
                 break
             res.rate_limited += 1
+            spend.count(PROVIDER, http_429=1)
             if health is not None:
                 health.call(error="HTTP 429", endpoint=ENDPOINT)
             if attempt < MAX_ATTEMPTS - 1:
                 _sleep(_wait_seconds(resp))
         if resp.status_code != 200:
+            if resp.status_code == 429 or resp.status_code == 403 or resp.status_code >= 500:
+                spend.count(PROVIDER, failures=1)
             if resp.status_code != 429 and health is not None:
                 health.call(error=f"HTTP {resp.status_code}", endpoint=ENDPOINT)
             return _stop(i, f"OpenFIGI HTTP {resp.status_code}")

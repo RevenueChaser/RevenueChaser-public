@@ -6,6 +6,10 @@ and ``sec_edgar.py`` makes the same choice), and matches sponsors against a
 SEC filer name through :mod:`core.biotech.sponsor`.
 
 Scope: fetch + parse + sponsor-name matching only. No storage, no job, no UI.
+
+Spend: every HTTP try is one call on the day's ledger under ``fda`` (``providers/spend.py``), a 429 one
+``http_429``, and a request that fails for good (a transport error or a 429/5xx with the retries spent, or a
+403) one failure. Any other 4xx is an answer and counts no failure, as in the builder (#1304).
 """
 from __future__ import annotations
 
@@ -19,11 +23,13 @@ from datetime import date, datetime
 
 import httpx
 
+from . import spend
 from .result import ProviderResult
 from ..biotech.sponsor import _STATE_SUFFIX_RE, normalise_sponsor
 
 logger = logging.getLogger(__name__)
 
+PROVIDER = "fda"
 OOPD_BASE = os.getenv("RC_FDA_OOPD_BASE") or "https://www.accessdata.fda.gov/scripts/opdlisting/oopd"
 FDA_USER_AGENT_DEFAULT = "RevenueChaser research"
 
@@ -88,6 +94,7 @@ def _do_request(method: str, url: str, client: httpx.Client, counter: list, **kw
     for attempt in range(_MAX_RETRIES):
         _throttle()
         counter[0] += 1
+        spend.count(PROVIDER, calls=1)
         try:
             r = getattr(client, method)(url, headers=_headers(), follow_redirects=True, **kwargs)
         except httpx.TransportError as exc:
@@ -95,10 +102,15 @@ def _do_request(method: str, url: str, client: httpx.Client, counter: list, **kw
             if attempt < _MAX_RETRIES - 1:
                 time.sleep(_RETRY_BASE ** attempt)
                 continue
+            spend.count(PROVIDER, failures=1)
             raise
+        if r.status_code == 429:
+            spend.count(PROVIDER, http_429=1)
         if _is_retryable_status(r.status_code) and attempt < _MAX_RETRIES - 1:
             time.sleep(_retry_delay(r, attempt))
             continue
+        if _is_retryable_status(r.status_code) or r.status_code == 403:
+            spend.count(PROVIDER, failures=1)
         r.raise_for_status()
         return r
     raise last_exc or RuntimeError(f"FDA OOPD request failed: {url}")  # pragma: no cover

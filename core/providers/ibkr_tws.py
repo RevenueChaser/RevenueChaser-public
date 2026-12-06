@@ -37,6 +37,13 @@ the two below. Its framing was read off ``ib_async`` 2.1.0:
 
 Every message is NUL-terminated fields behind a 4-byte big-endian length. Pacing (IBKR allows 60 historical requests
 in 10 minutes) is the caller's (``rcdata/build/options/ibkr_iv.py``).
+
+**Spend** (ops logging plan step 5): every request id sent is one call on the day's ledger under ``ibkr``, the
+builder's name (``providers/spend.py``): ``history``, ``con_id`` and ``news`` one each, ``subscribe_news`` one, and
+``option_quotes`` one per contract. A cancel sends no new request id and is not one. Only requests are counted, not
+the market-data lines a subscription holds (that is step 6, measured first), and no failure is booked: a refusal's
+code says nothing yet about whose trouble it is. The builder's IBKR jobs count with ``ctx.count`` and run this client
+inside ``spend.owned_by_caller``.
 """
 from __future__ import annotations
 
@@ -47,11 +54,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from .. import ibkr_login
+from . import spend
 
 # The socket seam: the tests replace it with a fake gateway, so the suite opens no socket.
 CONNECT = socket.create_connection
 # This client's id on the gateway. A second API client with the same id is refused (326), so it is a fixed id no
 # other RevenueChaser code uses.
+PROVIDER = "ibkr"
 CLIENT_ID = 73
 CONNECT_TIMEOUT_S = 5.0
 # A year of daily bars comes back in a second or two; a minute leaves room for a busy historical farm.
@@ -142,6 +151,11 @@ def _text(value) -> str:
     return str(value)
 
 
+def _spent(requests: int) -> None:
+    """Book ``requests`` request ids on the day's ledger, before they are sent: a request cut off was still made."""
+    spend.count(PROVIDER, calls=requests)
+
+
 def encode(*fields) -> bytes:
     body = "".join(f"{_text(f)}\0" for f in fields).encode()
     return struct.pack(">I", len(body)) + body
@@ -211,6 +225,7 @@ class TWSClient:
     def history(self, req_id: int, contract: Contract, *, duration: str = "1 Y", bar_size: str = "1 day",
                 what: str = "OPTION_IMPLIED_VOLATILITY", use_rth: bool = True) -> list[dict]:
         """The daily bars of ``contract`` up to now: ``[{date, open, high, low, close}]``, oldest first."""
+        _spent(1)
         self._sock.sendall(encode(REQ_HISTORICAL_DATA, req_id, *contract.fields(), False, "", bar_size, duration,
                                   use_rth, what, 1, False, ""))
         while True:
@@ -235,6 +250,7 @@ class TWSClient:
         fields = [REQ_CONTRACT_DETAILS, 8, req_id, *contract.fields(), False, "", ""]
         if (self.server_version or 0) >= 176:
             fields.append("")                                   # issuerId
+        _spent(1)
         self._sock.sendall(encode(*fields))
         found = None
         at = 12 if (self.server_version or 0) >= 164 else 13
@@ -254,6 +270,7 @@ class TWSClient:
         ``start`` and ``end`` are ``yyyy-MM-dd HH:mm:ss.0`` (UTC), or empty; ``providers`` joined with ``+``. The
         gateway reads ``start`` as the newest time to return (measured 11 Nov on NVDA: ``start`` = a day ago gave
         nothing newer than a day ago), so pass ``""`` for the newest ``total`` and cut older ones yourself."""
+        _spent(1)
         self._sock.sendall(encode(REQ_HISTORICAL_NEWS, req_id, con_id, providers, start, end, total, ""))
         out = []
         while True:
@@ -272,6 +289,7 @@ class TWSClient:
 
     def subscribe_news(self, req_id: int, contract: Contract) -> None:
         """Start the headlines of a broad-tape ``contract`` (``news_contract``); they arrive through ``next_news``."""
+        _spent(1)
         self._send(encode(REQ_MKT_DATA, 11, req_id, *contract.fields(), False, "mdoff,292", False, False, ""))
 
     def cancel_news(self, req_id: int) -> None:
@@ -284,6 +302,7 @@ class TWSClient:
         ids = {first_req_id + i: c for i, c in enumerate(contracts)}
         out = {c.con_id: {"volume": None, "oi": None, "close": None, "error": None} for c in contracts}
         for rid, c in ids.items():
+            _spent(1)
             self._send(encode(REQ_MKT_DATA, 11, rid, *c.fields(), False, "101", False, False, ""))
         deadline = time.monotonic() + wait_s
         while (left := deadline - time.monotonic()) > 0:

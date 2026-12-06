@@ -311,7 +311,8 @@ so instead of drawing zeros. Its first row, "Boards read", says the boards read 
 #715 step 2; the rest are the older cards): the queue (queued and running requests, then the last 20 finished), spend (F6: calls per
 provider for the New York day and the week from Monday, from `provider_calls_daily`, against the day caps of
 `rcdata/caps.py`. Since #166 that counter holds the dashboard's own Fetches as well as the builder's runs
-(`core/providers/spend.py` writes it from the UW, EDGAR and Yahoo clients; `RC_APP_SPEND=0` stops those writes),
+(`core/providers/spend.py` writes it from the UW, EDGAR and Yahoo clients, and since ops logging step 5 from both OpenFIGI
+clients, the FDA OOPD search, FRED, EVREN and the IBKR TWS client, one call per request id there; `RC_APP_SPEND=0` stops those writes),
 so the figures are what this machine spent and not half of it. The unit is the provider's: a request for `uw` and
 `sec`, a Yahoo read for `yfinance`, both halves alike. **One call is counted by one side only:** a caller that keeps
 its own book in that row says so — the builder installs `UWClient`'s observers, and a builder dataset that reads
