@@ -13,8 +13,9 @@ from __future__ import annotations
 import re
 
 _MINUS = "-−"
+_SIGN = "[+" + re.escape(_MINUS) + "]?"   # escaped: a bare "+-−" in a class is a range that holds the digits
 _TOKEN = re.compile(
-    r"(?P<sign>[+" + _MINUS + r"]?)(?P<pct>%?)(?P<sign2>[+" + _MINUS + r"]?)"
+    r"(?P<sign>" + _SIGN + r")(?P<pct>%?)(?P<sign2>" + _SIGN + r")"
     r"(?P<body>\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?)"
 )
 _SUFFIX = re.compile(r"['’][^\W\d_]+$")
