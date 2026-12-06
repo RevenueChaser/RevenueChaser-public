@@ -6,6 +6,7 @@ envelope went from 362 kB gzip / 3.8 MB of JSON text to 151 kB / 1.16 MB; the pa
 from __future__ import annotations
 
 import math
+import re
 
 from revenuechaser.core.tests.board_js import run_board_js
 from revenuechaser.module_relatedness import graph_layout, report
@@ -16,7 +17,7 @@ _PAGE_KEYS = ("ticker", "name", "sector", "industry", "market_cap", "earnings_da
 
 def _company(t, **over):
     c = {"ticker": t, "name": f"Name {t}", "sector": "Technology", "industry": "Software",
-         "market_cap": 1234567.8, "earnings_date": None, "index": ["S&P 500", "Russell 1000"],
+         "market_cap": 1999999999.6, "earnings_date": None, "index": ["S&P 500", "Russell 1000"],
          "gics": ["Technology", "Software", "451030", "45103010"], "theme_ids": ["c1", "m2"],
          "theme_coarse": "Cloud", "theme_medium": "SaaS", "theme_fine": "CRM", "stale": False, "also": [],
          "source": {"cik": "1", "form": "10-K"}, "writer": "w/main", "weights": {"x": 1.0}, "profile": {"p": ["x"]}}
@@ -41,7 +42,6 @@ def _payload():
 
 def _expected(c):
     row = {k: c.get(k) for k in _PAGE_KEYS if k in c}       # a key the page leaves undefined is absent
-    row["market_cap"] = None if c["market_cap"] is None else round(c["market_cap"])
     return row
 
 
@@ -53,7 +53,7 @@ def test_the_default_view_drops_the_profile_keys_and_shares_the_index_lists():
     a, b, c, d, e = data["companies"]
     for key in ("source", "theme_ids", "theme_coarse", "weights", "profile", "index", "writer", "stale"):
         assert key not in a, key
-    assert a["gics_codes"] == ["451030", "45103010"] and a["market_cap"] == 1234568
+    assert a["gics_codes"] == ["451030", "45103010"] and a["market_cap"] == 1999999999.6
     assert b["writer"] == "w/other" and b["stale"] is True and "market_cap" not in b
     assert c["gics_codes"] == [] and c["writer"] is None
     assert d["gics"] == [] and "gics_codes" not in d
@@ -70,7 +70,7 @@ def test_the_page_restores_every_row_it_reads(tmp_path):
 def test_the_detail_parts_hold_the_profiles_and_one_peer_list_per_focal_with_its_graph():
     p = _payload()
     parts = report.detail_parts(p)
-    assert sorted(parts) == ["peers-AAA", "peers-BBB", "profiles"]
+    assert sorted(parts) == ["peers-aaa", "peers-bbb", "profiles"]
     prof = parts["profiles"]
     assert prof["companies"]["AAA"] == {"source": {"cik": "1", "form": "10-K"}, "theme_ids": ["c1", "m2"],
                                         "theme_coarse": "Cloud", "theme_medium": "SaaS", "theme_fine": "CRM"}
@@ -79,6 +79,16 @@ def test_the_detail_parts_hold_the_profiles_and_one_peer_list_per_focal_with_its
     assert aaa["peers"] == p["peers"]["AAA"]
     assert [n["id"] for n in aaa["graph"]["nodes"]] == ["AAA", "BBB", "CCC", "DDD"]
     assert report.detail_parts({"companies": [], "peers": {}}) == {}
+
+
+def test_a_part_key_is_one_the_door_accepts_and_a_clash_drops_only_the_second():
+    key = r"[a-z0-9][a-z0-9_-]{0,63}"                            # core/v2_parts.KEY (#1788)
+    for t, want in (("BRK-B", "peers-brk-b"), ("BF.B", "peers-bf_b"), ("A", "peers-a")):
+        assert report.peers_part_key(t) == want and re.fullmatch(key, want)
+    p = _payload()
+    p["peers"] = {"BF.B": [{"peer": "AAA", "score": 0.5}], "BF_B": [{"peer": "BBB", "score": 0.5}]}
+    parts = report.detail_parts(p)
+    assert parts["peers-bf_b"]["ticker"] == "BF.B" and len(parts) == 2
 
 
 def test_the_layout_puts_the_focal_in_the_centre_and_a_better_peer_nearer():

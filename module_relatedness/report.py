@@ -10,6 +10,8 @@ residual-vs-SPY correlation.
 from __future__ import annotations
 
 import html as _html
+import logging
+import re
 from datetime import datetime, timezone
 
 from revenuechaser.core.html_safe import fill, script_json
@@ -27,6 +29,8 @@ from revenuechaser.core.reporting_common import (
     provider_health_html,
     watchlist_html,
 )
+
+logger = logging.getLogger(__name__)
 
 CSS = """
 :root{--bg:#05111F;--panel:#12161e;--panel2:#1a1f2b;--border:#232a38;
@@ -117,7 +121,7 @@ def _summary_html(payload: dict) -> str:
 # old form was 362 kB / 3.8 MB for 5,036 companies). A company carries only the keys the page and its filter bar
 # read, written sparse: ``index`` is an id into ``index_sets`` (about 1,000 distinct lists for 5,000 names),
 # ``gics_codes`` is the GICS path without the sector and industry the row already names, and a key at its common
-# value (no earnings date, not stale, no other share class, the run's main writer) is left out. ``expandCompanies``
+# value (no earnings date, no market cap, not stale, no other share class, the run's main writer) is left out. ``expandCompanies``
 # in the page script restores the full rows. The rest of a company (its filing and its themes) is the ``profiles``
 # detail part. The term weights and the raw profile never reach the board (REL-4, #388).
 _PROFILE_KEYS = ("source", "theme_ids", "theme_coarse", "theme_medium", "theme_fine")
@@ -135,7 +139,8 @@ def _main_writer(companies: list[dict]) -> str | None:
 def _embed_companies(companies: list[dict]) -> dict:
     """``{"companies": [...], "index_sets": [[...]], "writer": main}``: the default view's sparse company rows.
 
-    The caller's companies are not touched. ``market_cap`` is rounded to whole dollars.
+    The caller's companies are not touched. ``market_cap`` is not rounded: a rounded value moves a name across a
+    market-cap bucket edge of the filter bar.
     """
     writer = _main_writer(companies)
     sets: dict[tuple, int] = {}
@@ -144,7 +149,7 @@ def _embed_companies(companies: list[dict]) -> dict:
         sector, industry = c.get("sector"), c.get("industry")
         row = {"ticker": c.get("ticker"), "name": c.get("name"), "sector": sector, "industry": industry}
         if c.get("market_cap") is not None:
-            row["market_cap"] = round(c["market_cap"])
+            row["market_cap"] = c["market_cap"]
         if c.get("earnings_date") is not None:
             row["earnings_date"] = c["earnings_date"]
         row["index_set"] = sets.setdefault(tuple(c.get("index") or ()), len(sets))
@@ -174,7 +179,10 @@ PEERS_PART_PREFIX = "peers-"
 
 
 def peers_part_key(ticker: str) -> str:
-    return PEERS_PART_PREFIX + ticker
+    """The part key of one focal ticker: lower case, and any character a part key refuses (``core/v2_parts.KEY``:
+    ``[a-z0-9][a-z0-9_-]{0,63}``) as ``_``. ``BRK-B`` is ``peers-brk-b``, ``BF.B`` is ``peers-bf_b``. The v2
+    screen spells it the same way."""
+    return PEERS_PART_PREFIX + re.sub(r"[^a-z0-9-]", "_", ticker.lower())
 
 
 def detail_parts(payload: dict) -> dict[str, dict]:
@@ -188,7 +196,13 @@ def detail_parts(payload: dict) -> dict[str, dict]:
         "companies": {c["ticker"]: {k: c.get(k) for k in _PROFILE_KEYS} for c in companies if c.get("ticker")},
         "theme_catalog": payload.get("theme_catalog")}}
     for ticker, rows in sorted((payload.get("peers") or {}).items()):
-        parts[peers_part_key(ticker)] = {"ticker": ticker, "peers": rows, "graph": ego_layout(ticker, rows)}
+        key = peers_part_key(ticker)
+        if key in parts:
+            # Two tickers that differ only in case or punctuation: the first keeps the key, the board still writes.
+            logger.warning("relatedness: part key %s of %s is taken by %s; no part for it", key, ticker,
+                           parts[key]["ticker"])
+            continue
+        parts[key] = {"ticker": ticker, "peers": rows, "graph": ego_layout(ticker, rows)}
     return parts
 
 
