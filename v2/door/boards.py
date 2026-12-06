@@ -12,7 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from revenuechaser.core import v2_envelope
+from revenuechaser.core import v2_envelope, v2_parts
 
 # The metadata keys of an envelope that the board list repeats. ``data`` is deliberately absent: the list is read
 # on every screen load and a board's rows are tens of thousands of them.
@@ -59,6 +59,21 @@ def stored_bytes(board: str) -> bytes:
         return path.read_bytes()
     except FileNotFoundError as exc:
         raise NoEnvelope(board) from exc
+
+
+def part_path(board: str, key: str) -> Path:
+    """The part file of ``key`` for ``board`` (``core/v2_parts``, #1788). Raises :class:`UnknownBoard` or
+    ``v2_parts.BadPartKey`` before the filesystem is touched."""
+    return v2_parts.part_path(envelope_path(board).with_name(f"{v2_envelope.BOARDS[board]}.html"), key)
+
+
+def stored_part_bytes(board: str, key: str) -> bytes:
+    """A part exactly as it sits on disk (gzip); :class:`NoEnvelope` when this board has no such part now."""
+    path = part_path(board, key)
+    try:
+        return path.read_bytes()
+    except FileNotFoundError as exc:
+        raise NoEnvelope(f"{board}/part/{key}") from exc
 
 
 def etag(raw: bytes) -> str:

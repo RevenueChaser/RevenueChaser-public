@@ -132,6 +132,7 @@ DATASETS: dict[str, DatasetCard] = {
     'uw/option_list': DatasetCard('Options of SPX and the option list (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/far_contracts': DatasetCard('Far-dated contracts and their next-day open interest (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'ibkr/far_contracts': DatasetCard('Far-dated contracts: evening open interest and volume (IBKR)', coverage_target=0.95, step=11, role='first'),
+    'ibkr/earnings_straddle': DatasetCard('Earnings straddle: expected move of the coming reporters (IBKR)', coverage_target=0.95, step=11, role='first'),
     'uw/option_screener': DatasetCard('Earnings options: calendar, screener and earnings set (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/spot_expiry_strike': DatasetCard('SPX expiry-strike (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     # shortcut: the hourly dataset's card (#643) says daily, so the screen reads it late after a day without a run,
@@ -140,8 +141,6 @@ DATASETS: dict[str, DatasetCard] = {
                                             'the Beige Book (Fed)', step=11, role='first'),
     'public/fda_calendar': DatasetCard("FDA calendar: PDUFA dates from the companies' 8-Ks (SEC) and advisory "
                                        'committee meetings (Federal Register)', step=11, role='first'),
-    'uw/institutions': DatasetCard('Every 13F institution, its tags and its successions (Unusual Whales)',
-                                  cadence='quarterly', step=10, role='only source'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'wrds/audit': DatasetCard('Restatements, late filings and officer changes (WRDS: Audit Analytics)', step=9,
                                role='only source'),

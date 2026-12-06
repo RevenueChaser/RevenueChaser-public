@@ -36,7 +36,7 @@ RUN pip install --no-cache-dir -r /tmp/door-requirements.txt && rm /tmp/door-req
 # rcdata build, no dashboard and no test harness in this image.
 WORKDIR /srv/revenuechaser
 COPY __init__.py ./
-COPY core/__init__.py core/config.py core/v2_envelope.py core/
+COPY core/__init__.py core/config.py core/v2_envelope.py core/v2_parts.py core/
 COPY v2/__init__.py v2/
 COPY v2/door/ v2/door/
 COPY --from=web /build/dist/ v2/web/dist/

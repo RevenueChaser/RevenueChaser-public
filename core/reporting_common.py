@@ -15,7 +15,7 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from revenuechaser.core import v2_envelope
+from revenuechaser.core import v2_envelope, v2_parts
 from revenuechaser.core.html_safe import ESC_JS
 
 # ── Job poller, shared by the Settings board and its control panel ──
@@ -732,7 +732,7 @@ def payload_path(html_path) -> Path:
 
 def write_board(html_path, html_text: str, payload=None, *, board: str | None = None,
                 run_id: str | None = None, renderer: str = v2_envelope.GENERIC, private: bool = False,
-                layout=None, asof: str | None = None) -> Path:
+                layout=None, asof: str | None = None, extras: dict | None = None) -> Path:
     """Write a board's HTML and, with ``payload``, its payload file (K10) and its v2 envelope; without one, drop both.
 
     The payload goes first, so a page loaded from the new HTML never fetches the old rows. ``mtime=0`` keeps the
@@ -743,6 +743,10 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
     payload's own options, so the two files hold the same data byte for byte. The keyword arguments are the
     envelope's metadata: ``board`` defaults to the board the artifact path names, ``run_id`` to the store writer's
     run (the dashboard job), and ``renderer`` / ``private`` / ``layout`` / ``asof`` to the contract's defaults.
+
+    ``extras`` is ``{key: payload}`` of the board's parts (``core/v2_parts``, #1788): small side envelopes of the same
+    run the door serves at ``/api/v1/boards/{board}/part/{key}``. They are built in memory with the rest, written
+    before the envelope, and a key the board no longer writes is removed once the new files are in place.
     """
     pp, ep = payload_path(html_path), v2_envelope.envelope_path(html_path)
     if payload is not None:
@@ -753,10 +757,14 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
         envelope = v2_envelope.build(board or v2_envelope.board_of(html_path), payload,
                                      run_id=run_id or _writer_run_id(), renderer=renderer,
                                      private=private, layout=layout, asof=asof)
+        part_files = v2_parts.build_all(html_path, envelope, extras or {})
         envelope_gz = gzip.compress(json.dumps(envelope, **v2_envelope.JSON_ARGS).encode("utf-8"),
                                     compresslevel=6, mtime=0)
         _write_atomic(pp, gzip.compress(data, compresslevel=6, mtime=0))
+        for part, part_gz in part_files.items():
+            _write_atomic(part, part_gz)
         _write_atomic(ep, envelope_gz)
+        v2_parts.drop_stale(html_path, keep=set(extras or {}))
     path = write_artifact(html_path, html_text)
     if payload is None:
         drop_board_data(html_path)
@@ -780,3 +788,4 @@ def drop_board_data(html_path) -> None:
     """
     payload_path(html_path).unlink(missing_ok=True)
     v2_envelope.envelope_path(html_path).unlink(missing_ok=True)
+    v2_parts.drop_stale(html_path, keep=())

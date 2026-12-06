@@ -886,7 +886,6 @@
  "rcdata/tests/test_ownership_serve.py": 279.9,
  "rcdata/tests/test_ownership_serve_cusips.py": 333.2,
  "rcdata/tests/test_ownership_serve_filings.py": 373.8,
- "rcdata/tests/test_ownership_uw_institutions.py": 84.9,
  "rcdata/tests/test_pr220_review_gaps.py": 4.7,
  "rcdata/tests/test_prices_bars.py": 3.9,
  "rcdata/tests/test_prices_chunked.py": 136.7,

@@ -124,6 +124,66 @@ def test_a_gateway_down_is_a_skip_that_stays_due(gateway, contracts):
     assert row["result"] == "skipped" and "IBKR gateway" in row["note"]
 
 
+LIVE_LOGIN = (10197, "No market data during competing live session")
+
+
+def test_a_gateway_wide_refusal_writes_nothing_and_the_session_stays_due(gateway, contracts):
+    """#1778 review note 1: a 10197 on every contract is not a read; the session must not end ``done`` on it."""
+    contracts([(11, "NVDA", FAR_EXPIRY, "C", 110), (12, "NVDA", FAR_EXPIRY, "P", 90)])
+    gateway.option_refusals = {11: LIVE_LOGIN, 12: LIVE_LOGIN}
+    row = run()
+    assert row["result"] == "skipped" and "10197" in row["note"]
+    assert far.read_snapshot(SESSION) == {} and not far.done_path(SESSION).exists()
+    gateway.option_refusals = {}
+    gateway.option_ticks = {11: {"volume": 5, "oi": 1}, 12: {"volume": 3, "oi": 2}}
+    assert run()["result"] != "failed"
+    assert set(far.read_snapshot(SESSION)) == {11, 12} and far.done_path(SESSION).exists(), "read on the next run"
+
+
+def test_a_contract_the_gateway_refused_stays_due_while_the_rest_is_written(gateway, contracts):
+    contracts([(11, "NVDA", FAR_EXPIRY, "C", 110), (12, "NVDA", FAR_EXPIRY, "P", 90), (13, "GONE", FAR_EXPIRY, "C", 1)])
+    gateway.option_ticks = {11: {"volume": 5, "oi": 1}}
+    gateway.option_refusals = {12: (354, "Requested market data is not subscribed")}
+    row = run()
+    assert row["result"] != "failed" and "refused" in row["note"]
+    assert set(far.read_snapshot(SESSION)) == {11, 13}, "an unknown contract (200) is a read; a 354 is not"
+    assert not far.done_path(SESSION).exists(), "a refused contract keeps the session open"
+    gateway.option_refusals = {}
+    gateway.option_ticks[12] = {"volume": 0, "oi": 7}
+    run()
+    assert far.done_path(SESSION).exists() and set(far.read_snapshot(SESSION)) == {11, 12, 13}
+    assert [f[3] for f in gateway.sent if f[0] == "1"][-1:] == ["12"], "the second run asks only the refused one"
+
+
+# ── one session, one source ────────────────────────────────────────────────────────────────────────────────────
+
+def _uw_row(session: date, symbol: str, ticker: str = "NVDA") -> dict:
+    from revenuechaser.rcdata.build.options import tables
+    row = {c: None for c in tables.OPTION_FAR_CONTRACT.columns}
+    row.update({"session_date": session, "option_symbol": symbol, "ticker": ticker, "option_type": "call",
+                "expiry": date(2028, 1, 21), "strike": 110.0, "volume": 900, "open_interest": 5, "premium": 1e6,
+                "oi_status": "pending", "source": "uw", "source_as_of": session, "fetched_at": 9e9,
+                "run_id": "uw-run", "observed": True})
+    return row
+
+
+def test_a_session_ibkr_read_is_served_from_ibkr_alone(gateway, contracts):
+    """#1778 review note 2: both sources share the key; a UW row of an IBKR session (even a newer one) is not served,
+    and a session only UW holds stays."""
+    from revenuechaser.rcdata.build.options import tables
+    older = date(2026, 10, 23)
+    tables.upsert(tables.FAR_CONTRACT_SOURCE, tables.OPTION_FAR_CONTRACT,
+                  [_uw_row(SESSION, "NVDA280121C00110000"), _uw_row(SESSION, "UWONLY280121C00010000", "UWONLY"),
+                   _uw_row(older, "NVDA280121C00110000")])
+    contracts([(11, "NVDA", FAR_EXPIRY, "C", 110)])
+    gateway.option_ticks = {11: {"volume": 50, "oi": 10}}
+    assert run()["result"] != "failed"
+    got = rows_of(SESSION)
+    assert set(got) == {"NVDA280121C00110000"}, "the UW-only contract of an IBKR session is not served"
+    assert got["NVDA280121C00110000"]["source"] == "ibkr", "IBKR wins its session even against a newer fetched_at"
+    assert [r["source"] for r in rows_of(older).values()] == ["uw"], "a UW-only session stays as UW's"
+
+
 # ── the rows: #746's rule, unchanged ───────────────────────────────────────────────────────────────────────────
 
 def two_evenings(gateway, contracts, monkeypatch, first: dict, second: dict, rows) -> None:
