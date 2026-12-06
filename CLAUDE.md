@@ -61,8 +61,10 @@ Code, comments, commit messages, issues and docs are written in **English**.
 - **Tests run only in GitHub Actions** (avo, 9 Nov 2026: "asla ve asla claude yerel makinasinda test kosma"). No
   Claude session runs pytest, not in a cloud container, not on homesrv, not one file, not "just to check": a local
   run is not deterministic and repeats what CI does. Push, open a **draft** PR into `main` at the first push (no PR,
-  no CI), and read CI on the head SHA. Rendering a page in Chromium for screenshots is not a test and stays allowed;
-  avo's screenshot approval gates "ready for review", not the draft.
+  no CI), and read CI on the head SHA. Rendering a page in Chromium for screenshots is not a test and stays allowed.
+  No screenshot approval gates a board or UI change (avo, 6 Dec 2026 20:51: "ekran olmus mu uyarisina gerek
+  yok, merge et herseyi bekleme"): the builder checks its own screenshots, a green CI with no blocker means a
+  merge pinned to the head SHA and a deploy, and the screenshots go to the chat with the result.
 - **Unit suite:** `python -m pytest -q`.
 - **End-to-end tier:** `RC_E2E=1 python -m pytest module_testing/e2e -m e2e`.
 - **Both are offline by construction.** The root `conftest.py` replaces the socket primitives and raises
