@@ -4,7 +4,8 @@ fetches a whole board for twelve rows (plan 1151 rule R2; budget 50 kB gzip a pa
 One function per board, keyed by the widget id the web app uses (``v2/web/src/hub/widgets.ts``). A part's ``data``
 has the board's own shape cut to the rows the widget ranks first, so the widget's ``select`` reads a part and a whole
 board the same way; Relatedness is the one exception, because its widget counts companies per theme: its part holds
-the counted themes. The ranking here is the widget's ranking: highest first, a missing figure sinks.
+the counted themes, and its runner passes the run's payload, since the board's default view (#1760) no longer
+carries each company's theme. The ranking here is the widget's ranking: highest first, a missing figure sinks.
 
 Cache only (Brain, 6 Dec 2026 18:46): these functions read the payload the job already holds and nothing else.
 """

@@ -55,7 +55,7 @@ def _run_asof(payload) -> str | None:
     return v2_envelope.data_asof(payload)
 
 
-def _write_board(path: Path, html: str, data, asof=None, parts=None) -> Path:
+def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None) -> Path:
     """Write a board's HTML, its K10 payload file and its v2 envelope (``reporting_common.write_board``).
 
     ``data=None`` drops both files. ``asof`` is the board's own as-of word for the envelope (#1241): the K10
@@ -63,7 +63,8 @@ def _write_board(path: Path, html: str, data, asof=None, parts=None) -> Path:
     the board's ``core/v2_widget_parts`` function: the Dashboard widget slices written beside the envelope (#1788).
     """
     from revenuechaser.core.reporting_common import write_board
-    extras = parts(data) if parts is not None and data is not None else None
+    if parts is not None and data is not None:
+        extras = {**(extras or {}), **parts(data)}
     return write_board(path, html, data, asof=asof, extras=extras)
 
 
@@ -1156,7 +1157,9 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     # Peers first, so a page loaded from the new HTML never asks for a list that is not written yet.
     _write_relatedness_peers(payload.get("peers") or {})
     _write_board(RELATEDNESS_LATEST, *report.render_relatedness_board(payload), asof=_run_asof(payload),
-                 parts=v2_widget_parts.relatedness)
+                 # #1760: the board's detail parts, beside its default view; #1788: the Dashboard widget's themes,
+                 # counted from the run's companies (the default view no longer carries their themes).
+                 extras={**report.detail_parts(payload), **v2_widget_parts.relatedness(payload)})
     # A Fetch that stopped early (peak, missing key, auth, the worker-pool stop)
     # or left work pending is not a silent success: say what is done and what waits.
     # A Refresh is a GET that writes nothing and must never raise (C-F6), so the
