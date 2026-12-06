@@ -10,10 +10,10 @@
  */
 import { useSyncExternalStore } from 'react';
 
-import type { TableBody } from '../board/envelope';
+import type { ChartBody, TableBody } from '../board/envelope';
 import type { FromWorker, WidgetState } from './messages';
 import { changedBoards, p95, type Sample } from './stats';
-import { WIDGETS } from './widgets';
+import { ALL_WIDGETS, topicOf } from './widgets';
 
 const API = '/api/v1';
 export const VERSION_POLL_MS = 15_000;
@@ -51,7 +51,7 @@ export class Hub {
   start(): void {
     if (this.running) return;
     this.running = true;
-    for (const board of new Set(WIDGETS.map((widget) => widget.board))) this.load(board);
+    for (const topic of new Set(ALL_WIDGETS.map(topicOf))) this.load(topic);
     this.timer = setInterval(() => void this.poll(), VERSION_POLL_MS);
     document.addEventListener('visibilitychange', this.onVisible);
   }
@@ -68,7 +68,7 @@ export class Hub {
 
   /** REFRESH: every board again; the door answers 304 where nothing changed. */
   refreshAll(): void {
-    for (const board of new Set(WIDGETS.map((widget) => widget.board))) this.load(board);
+    for (const topic of new Set(ALL_WIDGETS.map(topicOf))) this.load(topic);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -82,14 +82,14 @@ export class Hub {
 
   stats = (): HubStats => {
     if (this.statsCache === null) {
-      const ready = WIDGETS.map((widget) => this.widget(widget.id)).filter((state) => state.status === 'ready');
+      const ready = ALL_WIDGETS.map((widget) => this.widget(widget.id)).filter((state) => state.status === 'ready');
       const asofs = ready.map((state) => (state.status === 'ready' ? state.asof : null)).filter((a): a is string => a !== null);
       this.statsCache = {
         requests: this.requests,
         doorP95Ms: p95(this.samples, performance.now()),
         oldestAsof: asofs.length === 0 ? null : asofs.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)),
         ready: ready.length,
-        total: WIDGETS.length,
+        total: ALL_WIDGETS.length,
         workerMs: this.workerMs,
         wireBytes: this.wireBytes,
       };
@@ -121,7 +121,10 @@ export class Hub {
       const response = await fetch(`${API}/version`, { cache: 'no-store' });
       if (!response.ok) return;
       const body = (await response.json()) as { run_ids?: Record<string, string | null> };
-      for (const board of changedBoards(this.loaded, body.run_ids ?? {})) this.load(board);
+      // A part is the same run as its board (`core/v2_parts`), so a part topic is checked against its board's run.
+      const runIds = body.run_ids ?? {};
+      const byTopic = Object.fromEntries([...this.loaded.keys()].map((topic) => [topic, runIds[topic.split('/')[0]] ?? null]));
+      for (const topic of changedBoards(this.loaded, byTopic)) this.load(topic);
     } catch {
       // The door is away; the panels keep what they drew, and the next poll tries again.
     } finally {
@@ -132,13 +135,13 @@ export class Hub {
   private receive(message: FromWorker): void {
     this.inFlight.delete(message.board);
     const now = performance.now();
-    for (const widget of WIDGETS) {
-      if (widget.board !== message.board) continue;
+    for (const widget of ALL_WIDGETS) {
+      if (topicOf(widget) !== message.board) continue;
       const before = this.states.get(widget.id);
       if (message.kind === 'ready') {
         this.states.set(widget.id, {
           status: 'ready',
-          body: message.views[widget.id] as TableBody,
+          body: message.views[widget.id] as TableBody | ChartBody,
           asof: message.asof,
           runId: message.runId,
         });
@@ -155,7 +158,7 @@ export class Hub {
       this.workerMs += message.parseMs + message.selectMs;
       this.wireBytes += message.wireBytes;
     }
-    if (WIDGETS.every((widget) => this.states.get(widget.id)?.status === 'ready') && performance.getEntriesByName('rc:all-panels').length === 0) {
+    if (ALL_WIDGETS.every((widget) => this.states.get(widget.id)?.status === 'ready') && performance.getEntriesByName('rc:all-panels').length === 0) {
       performance.mark('rc:all-panels');
     }
     this.emit();

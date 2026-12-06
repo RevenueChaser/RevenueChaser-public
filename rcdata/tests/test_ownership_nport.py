@@ -97,7 +97,7 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
                     ("12", None, None, None, 1.0, 5.0, 0.01, "STIV"),              # N/A is no CUSIP
                     ("13", None, "DE0000000001", None, None, None, None, "EC")]    # nor all zeros; "x" no number
     assert any("3 holdings (2 without a CUSIP)" in n for n in ctx.notes)
-    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS)
+    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS, nport.PRIVATE, nport.MF, nport.MF_TICKER)
 
 
 def test_a_held_set_is_not_asked_again_and_one_not_typed_is_typed(sets):
@@ -146,7 +146,7 @@ def test_no_spine_gives_an_empty_table_not_a_failed_build(sets, monkeypatch):
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [])
     con = duckdb.connect()
     assert nport.DATASET.build(base.RunContext(run_id="b2", dataset=nport.NAME), con) == {
-        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0}
+        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0, nport.PRIVATE: 0, nport.MF: 0, nport.MF_TICKER: 0}
 
 
 # ── #1448: single-name swaps (avo, 4 Dec 2026) ──────────────────────────────────────────────────────────────────
@@ -256,6 +256,125 @@ def test_a_quarter_typed_before_the_private_file_gets_it_without_its_holdings_or
     assert {f: (folder / f).stat().st_mtime_ns for f in held} == held
     assert _read("private.parquet", "SELECT count(*) FROM {t}") == [(4,)]
     assert any("4 level-3 or restricted holdings" in n for n in ctx.notes)
+
+
+def _two_funds_private() -> dict:
+    """Two series. Series 1 files two monthly reports (only the newer counts); each newest report holds Anthropic
+    under another spelling; one fund alone holds Waymo; both hold a "Microsoft PP" line that a listed Microsoft
+    share keys the same; a level-2 restricted line and a level-3 bond stay out."""
+    a1, a1_old, a2 = "0000001-26-000001", "0000001-26-000009", "0000002-26-000001"
+    pv = ("NS", "USD")
+
+    def h(acc, hid, name, title, cusip, value, cat, restricted, level):
+        return (acc, hid, name, "N/A", title, cusip, "1", *pv, value, "0.1", "Long", cat, "CORP", "US",
+                restricted, level)
+    return {**ROWS,
+            "SUBMISSION": [(a1, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "31-JUL-2026"),
+                           (a1_old, "28-JUL-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026"),
+                           (a2, "20-AUG-2026", "NPORT-P", "31-MAR-2027", "30-JUN-2026")],
+            "REGISTRANT": [(a1, "36405", "FUND ONE"), (a1_old, "36405", "FUND ONE"), (a2, "777", "FUND TWO")],
+            "FUND_REPORTED_INFO": [(a1, "Growth One", "S000000001", "100", "100"),
+                                   (a1_old, "Growth One", "S000000001", "100", "100"),
+                                   (a2, "Growth Two", "S000000002", "100", "100")],
+            "FUND_REPORTED_HOLDING": [
+                h(a1, "1", "ANTHROPIC PBC", "Anthropic PBC", "N/A", "300", "EC", "Y", "3"),
+                h(a1, "2", "Anthropic PBC SER F-1 CVT PFD PP", "Anthropic PBC SER F-1 CVT PFD PP", "N/A", "50",
+                  "OTHER", "N", "3"),
+                h(a1_old, "3", "ANTHROPIC PBC", "Anthropic PBC", "N/A", "999", "EC", "Y", "3"),
+                h(a2, "4", "Anthropic PBC", "Anthropic PBC SER E PP", "N/A", "200", "EP", "N", "3"),
+                h(a1, "5", "WAYMO LLC", "Waymo LLC SER A-2 CVT PFD UNITS PP", "N/A", "80", "EP", "Y", "3"),
+                h(a1, "6", "MICROSOFT CORP PP", "Microsoft PP", "N/A", "10", "EC", "Y", "3"),
+                h(a2, "7", "MICROSOFT CORP PP", "Microsoft PP", "N/A", "10", "EC", "Y", "3"),
+                h(a2, "8", "Microsoft Corp", "Microsoft Corp", "594918104", "4000", "EC", "N", "1"),
+                h(a2, "9", "Restricted Co", "Restricted Co", "N/A", "70", "EC", "Y", "2"),
+                h(a1, "10", "Bond Co", "Bond Co PP", "N/A", "70", "DBT", "Y", "3"),
+                h(a2, "11", "Bond Co", "Bond Co PP", "N/A", "70", "DBT", "Y", "3")],
+            "IDENTIFIERS": []}
+
+
+def _built_private(sets, monkeypatch) -> duckdb.DuckDBPyConnection:
+    sets.routes.insert(0, (FOLDER + NEW, _zip(PRIVATE_TABLES, _two_funds_private()), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("GRW", "S000000001")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="p1", dataset=nport.NAME), con)
+    return con
+
+
+def test_a_private_company_is_served_per_company_key_from_each_series_newest_report(sets, monkeypatch):
+    """Anthropic: two spellings and two series summed, the older report of series 1 left out (300 + 50 + 200).
+    Waymo: one fund only, out. Microsoft PP: keyed like a listed Microsoft share, out. Level 2 and a bond: out."""
+    con = _built_private(sets, monkeypatch)
+    assert con.execute(f"SELECT quarter, company_key, company_name, funds, value_usd, period_from, period_to, "
+                       f"filed_last, lines, issuer_names FROM {nport.PRIVATE}").fetchall() == [
+        ("2026q3", "anthropic", "ANTHROPIC PBC", 2, 550.0, date(2026, 6, 30), date(2026, 7, 31),
+         date(2026, 8, 28), 3, "ANTHROPIC PBC | Anthropic PBC | Anthropic PBC SER F-1 CVT PFD PP")]
+    assert nport.PRIVATE in nport.DATASET.tables
+
+
+def test_a_quarter_without_the_private_file_serves_an_empty_private_table(sets, monkeypatch):
+    _run()
+    (nport.parquet_dir() / "quarter=2026q3" / "private.parquet").unlink()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+    con = duckdb.connect()
+    counts = nport.DATASET.build(base.RunContext(run_id="p2", dataset=nport.NAME), con)
+    assert counts[nport.PRIVATE] == 0 and con.execute(f"SELECT count(*) FROM {nport.PRIVATE}").fetchone() == (0,)
+
+
+# ── #1679: the mutual funds' side of a stock (avo, 6 Dec 2026 "1678 ve 1679 başlasın") ───────────────────────────
+
+def _mf_rows() -> dict:
+    """Five series, each one report holding Microsoft: S1 an index fund on two lines, S2 an active fund, S3 a spine
+    ETF, S4 a money market fund by N-CEN, S5 no N-CEN row with a report a year older than the newest (stale), S6
+    no N-CEN row and current. S2 also holds a bond and a short, which stay out."""
+    acc = {s: f"000000{s}-26-000001" for s in range(1, 7)}
+    sub_day = {1: "31-JUL-2026", 2: "30-JUN-2026", 3: "31-JUL-2026", 4: "31-JUL-2026", 5: "31-JUL-2025",
+               6: "30-JUN-2026"}
+
+    def h(s, hid, shares, value, profile="Long", cat="EC"):
+        return (acc[s], hid, "Microsoft Corp", "N/A", "Microsoft Corp", "594918104", shares, "NS", "USD", value,
+                "1.0", profile, cat, "CORP", "US")
+    return {"SUBMISSION": [(acc[s], "20-AUG-2026", "NPORT-P", "31-DEC-2026", sub_day[s]) for s in acc],
+            "REGISTRANT": [(acc[s], str(s), f"TRUST {s}") for s in acc],
+            "FUND_REPORTED_INFO": [(acc[s], f"Fund {s}", f"S00000000{s}", "100", "100") for s in acc],
+            "FUND_REPORTED_HOLDING": [h(1, "1", "10", "4000"), h(1, "2", "5", "2000"), h(2, "3", "7", "2800"),
+                                      h(2, "4", "9", "900", cat="DBT"), h(2, "5", "3", "1200", profile="Short"),
+                                      h(3, "6", "50", "20000"), h(4, "7", "1", "400"), h(5, "8", "2", "800"),
+                                      h(6, "9", "4", "1600")],
+            "IDENTIFIERS": []}
+
+
+def _mf_ncen() -> None:
+    folder = ncen.parquet_dir() / "quarter=2026q3"
+    folder.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute("CREATE TABLE t (series_id TEXT, ticker TEXT, is_etf BOOLEAN, is_index BOOLEAN, "
+                "is_money_market BOOLEAN, is_fund_of_fund BOOLEAN, filing_date DATE, accession TEXT)")
+    con.executemany("INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, DATE '2026-03-01', ?)", [
+        ("S000000001", None, False, True, False, False, "n1"), ("S000000002", None, False, False, False, False, "n2"),
+        ("S000000003", "GRW", True, True, False, False, "n3"), ("S000000004", None, False, False, True, False, "n4")])
+    con.execute(f"COPY t TO '{folder / 'part-0.parquet'}' (FORMAT parquet)")
+    con.close()
+
+
+def test_mutual_funds_are_served_by_kind_without_etfs_money_market_or_stale_reports(sets, monkeypatch):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(TABLES, _mf_rows()), 200, {}))
+    _run()
+    _mf_ncen()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("GRW", "S000000003")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+    con = duckdb.connect()
+    counts = nport.DATASET.build(base.RunContext(run_id="m1", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT series_id, kind, ticker, shares, value_usd, lines FROM {nport.MF} "
+                       f"ORDER BY series_id").fetchall() == [
+        ("S000000001", "index", "MSFT", 15.0, 6000.0, 2), ("S000000002", "active", "MSFT", 7.0, 2800.0, 1),
+        ("S000000006", "unknown", "MSFT", 4.0, 1600.0, 1)]
+    assert con.execute(f"SELECT ticker, kind, funds, shares, value_usd FROM {nport.MF_TICKER}").fetchall() == [
+        ("MSFT", "active", 1, 7.0, 2800.0), ("MSFT", "index", 1, 15.0, 6000.0), ("MSFT", "unknown", 1, 4.0, 1600.0)]
+    assert counts[nport.MF] == 3 and counts[nport.MF_TICKER] == 3
+    assert {nport.MF, nport.MF_TICKER} <= set(nport.DATASET.tables)
 
 
 # ── C7: the older quarters (avo, 22 Nov 2026) ──────────────────────────────────────────────────────────────────
