@@ -666,7 +666,7 @@ class SpineSecurity:
             new, cik = compustat_ticker(tic), cik_of_gvkey.get(gk)
             for s in securities.get(gk, []):
                 old = compustat_ticker(s.get("tic"))
-                if s["iid"] == ii and new != old and new in sec_tickers_of_cik.get(cik, ()):
+                if s["iid"] == ii and new != old:  # MUTATION #1750: guard dropped
                     s["tic"] = tic
                     if old in sec_tickers_of_cik[cik]:
                         renamed[old] = (cik, gk, ii, new)
