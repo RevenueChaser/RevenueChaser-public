@@ -55,14 +55,14 @@ def _run_asof(payload) -> str | None:
     return v2_envelope.data_asof(payload)
 
 
-def _write_board(path: Path, html: str, data, asof=None) -> Path:
+def _write_board(path: Path, html: str, data, asof=None, extras=None) -> Path:
     """Write a board's HTML, its K10 payload file and its v2 envelope (``reporting_common.write_board``).
 
     ``data=None`` drops both files. ``asof`` is the board's own as-of word for the envelope (#1241): the K10
     payload holds the rows only, so the date lives in the run payload the caller still has in hand.
     """
     from revenuechaser.core.reporting_common import write_board
-    return write_board(path, html, data, asof=asof)
+    return write_board(path, html, data, asof=asof, extras=extras)
 
 
 def _write_empty_board(path: Path, title: str, message: str, hint: str = "") -> Path:
@@ -1150,7 +1150,8 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     _write_to(RELATEDNESS_JSON, json.dumps(payload, ensure_ascii=False, default=str))
     # Peers first, so a page loaded from the new HTML never asks for a list that is not written yet.
     _write_relatedness_peers(payload.get("peers") or {})
-    _write_board(RELATEDNESS_LATEST, *report.render_relatedness_board(payload), asof=_run_asof(payload))
+    _write_board(RELATEDNESS_LATEST, *report.render_relatedness_board(payload), asof=_run_asof(payload),
+                 extras=report.detail_parts(payload))       # #1760: the board's parts, beside its default view
     # A Fetch that stopped early (peak, missing key, auth, the worker-pool stop)
     # or left work pending is not a silent success: say what is done and what waits.
     # A Refresh is a GET that writes nothing and must never raise (C-F6), so the
