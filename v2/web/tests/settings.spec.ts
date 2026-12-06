@@ -154,3 +154,18 @@ test('data flow: a dashboard that is building and does not answer reads "Upstrea
   await expect(page.locator('[data-rc="settings-lookup"]').getByLabel('Ticker')).toBeEditable();
   await expect(flow.locator('[data-rc="notice"]')).toContainText('Upstream down: dashboard');
 });
+
+test('LLM writers: one row a job, and the paid ones named above the table', async ({ page }) => {
+  const jobs = [
+    { job: 'profiles', label: 'Company profiles', where: 'Value Chain', provider: 'evren', model: 'evren-large', paid: false },
+    { job: 'notes', label: 'Filing notes', where: 'SEC 13F', provider: 'deepseek', model: 'deepseek-chat', paid: true },
+  ];
+  await page.route('**/api/v1/proxy/api/settings/llm-writers', (route) => route.fulfill({ json: { ok: true, jobs } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+  const box = page.locator('[data-rc="settings-llm"]');
+  await expect(box.getByRole('table')).toContainText('Company profiles');
+  await expect(box.getByRole('table')).toContainText('paid · off-peak');
+  await expect(box.locator('[data-rc="chip"]')).toContainText('1 on a paid writer');
+  await expect(box.locator('[data-rc="chip"]')).toContainText('Filing notes');
+});

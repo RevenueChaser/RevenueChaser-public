@@ -26,3 +26,5 @@
 .rc-flow-node[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--bright); }
 .rc-flow-node[data-dim='true'] { opacity: 0.4; }
 .rc-flow-node-about { color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* LLM writers (R4): a fixed box; a longer list scrolls inside it. */
+.rc-llm-body { height: 320px; margin-top: var(--sp-3); overflow-y: auto; }
