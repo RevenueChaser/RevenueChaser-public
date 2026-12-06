@@ -57,6 +57,27 @@ BOARDS: dict[str, str] = {
 }
 _BY_STEM = {stem: board for board, stem in BOARDS.items()}
 
+# ── The size budget of an envelope (#1758, plan acceptance A4) ──
+# A board's default view should be at most 300 kB gzip and 1.5 MB as JSON text (the browser parses it on the main
+# thread); above 2 MB gzip it fails (#584's cap). Decimal units, as the plan writes them.
+WARN_GZIP_BYTES = 300_000
+WARN_TEXT_BYTES = 1_500_000
+FAIL_GZIP_BYTES = 2_000_000
+# A board over the fail line that only warns until it is split into a default and detail envelopes. avo, 6 Dec 2026
+# 11:44 Amsterdam (card on #1758, "A: Uyarı, 13F bölünene kadar"): 13F's envelope is 3.52 MB gzip today (P0, #1756).
+WARN_ONLY_UNTIL_SPLIT = frozenset({"module_sec_13f"})
+OK, WARN, FAIL = "ok", "warn", "fail"
+BUDGET_LEVELS = (OK, WARN, FAIL)
+
+
+def size_verdict(board: str, gzip_bytes: int, text_bytes: int) -> str:
+    """``ok``, ``warn`` or ``fail`` for one envelope's two sizes; a board in ``WARN_ONLY_UNTIL_SPLIT`` never fails."""
+    if gzip_bytes > FAIL_GZIP_BYTES and board not in WARN_ONLY_UNTIL_SPLIT:
+        return FAIL
+    if gzip_bytes > WARN_GZIP_BYTES or text_bytes > WARN_TEXT_BYTES:
+        return WARN
+    return OK
+
 # In this order, first non-empty wins. ``data_as_of`` is the data's own date where a board has one (Swing,
 # Fundamentals); ``as_of`` is the run's session (Co-movement, Relatedness); ``generated_at`` is the fallback for a
 # payload that only knows when it was built.
