@@ -192,10 +192,40 @@ def _empty_payload(tickers, fetch, dropped, n, cuts, horizon, benchmark,
         "theme_catalog": {}, "funnel": {}, "funnel_steps": [], "source": _source(eff),
         "prices_through": prices_through, "benchmark_status": benchmark_status,
         "window_end": window_end, "no_prices": no_prices, "n_factors": n_factors,
-        "flat_prints": flat_prints or [], "oos": {},
+        "flat_prints": flat_prints or [], "oos": {}, "neighbours": None,
         "provider_health": _provider_health(fetch),
         **_settings_keys(eff),
     }
+
+
+def neighbours(corr: pd.DataFrame) -> dict[str, list[list]]:
+    """#583: each name's "moves with" list, cut from the run's correlation matrix.
+
+    ``{ticker: [[neighbour, r], ...]}``, strongest first: at most ``NEIGHBOUR_TOP`` neighbours with
+    ``r >= NEIGHBOUR_MIN_R``. A name with fewer than ``NEIGHBOUR_MIN_N`` is left out (the board shows "no reliable
+    co-movers" for it). ``r`` is rounded to 3 decimals.
+    """
+    cols = list(corr.columns)
+    m = corr.to_numpy(dtype=float, copy=True)
+    np.fill_diagonal(m, np.nan)
+    m = np.where(np.isnan(m), -np.inf, m)
+    k = min(config.NEIGHBOUR_TOP, len(cols) - 1)
+    if k < 1:
+        return {}
+    top = np.argpartition(-m, k - 1, axis=1)[:, :k]
+    out: dict[str, list[list]] = {}
+    for i, t in enumerate(cols):
+        js = sorted(top[i], key=lambda j: (-m[i, j], cols[j]))
+        row = [[cols[j], round(float(m[i, j]), 3)] for j in js if m[i, j] >= config.NEIGHBOUR_MIN_R]
+        if len(row) >= config.NEIGHBOUR_MIN_N:
+            out[t] = row
+    return out
+
+
+def _neighbour_run(eff, horizon: int, benchmark: str, benchmark_status: str | None) -> bool:
+    """Only the run the #583 measurement validated carries a list: 252 sessions, 1-day, SPY removed as asked."""
+    return (eff.window == config.NEIGHBOUR_WINDOW and horizon == config.NEIGHBOUR_HORIZON
+            and benchmark == config.NEIGHBOUR_BENCHMARK and benchmark_status == "applied")
 
 
 def _significant(mean_corr, baseline_r) -> bool | None:
@@ -821,6 +851,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                               window_end=window_end, no_prices=no_prices,
                               n_factors=n_factors, flat_prints=flat_prints, eff=eff)
     _Z, labels, corr, groups = result
+    nbrs = neighbours(corr) if _neighbour_run(eff, horizon, benchmark, benchmark_status) else None
     chash = config_hash(eff.window, config.LINKAGE, cuts, horizon, benchmark,
                         min_obs=eff.min_obs, oos_holdout=eff.oos_holdout,
                         winsor_k=eff.winsor_k, min_periods=eff.min_periods,
@@ -911,7 +942,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                  window_start=window_start, oos_start=oos_start, funnel=funnel,
                  run_id=run_id or ledger.new_run_id(),
                  dropped={"dropped": dropped, "no_prices": no_prices,
-                          "flat_prints": flat_prints})
+                          "flat_prints": flat_prints}, neighbours=nbrs)
     return {
         "as_of": as_of, "generated_at": as_of, "universe_total": len(tickers),
         "eligible": n, "dropped": dropped, "cuts": list(cuts),
@@ -924,7 +955,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         "funnel_steps": funnel_steps(funnel),
         "verdicts_from": verdicts_from, "source": _source(eff),
         "window_end": window_end, "no_prices": no_prices, "n_factors": n_factors,
-        "flat_prints": flat_prints, "oos": oos,
+        "flat_prints": flat_prints, "oos": oos, "neighbours": nbrs,
         "oos_note": (f"Not evaluated: a {eff.window}-session window is too short "
                      "for the out-of-sample persistence test.")
         if eff.short_window else None,
@@ -967,7 +998,8 @@ def _persist(as_of: str, chash: str, n: int, nodes: list[dict],
              oos_start: str | None = None,
              funnel: dict | None = None,
              run_id: str | None = None,
-             dropped: dict | None = None) -> None:
+             dropped: dict | None = None,
+             neighbours: dict | None = None) -> None:
     # One transaction: the run header, its clusters and its members land
     # together or not at all. The explicit DELETEs also clear a re-run whose
     # new batch is empty (write_rows' "replace" only clears groups it sees).
@@ -985,6 +1017,7 @@ def _persist(as_of: str, chash: str, n: int, nodes: list[dict],
             "funnel_json": json.dumps(funnel) if funnel else None,
             "run_id": run_id, "session_date": _session_date(as_of),
             "dropped_json": json.dumps(dropped) if dropped is not None else None,
+            "neighbours_json": json.dumps(neighbours) if neighbours is not None else None,
         }])
         for table in sr.RUN_TABLES:
             tx.ensure_table(table)
@@ -1073,6 +1106,7 @@ def load_payload(as_of: str | None = None, horizon: int | None = None,
         "prices_through": rr.get("prices_through"),
         "n_factors": rr.get("n_factors"),
         "oos": _loads_or_empty(rr.get("oos_json")),
+        "neighbours": json.loads(rr["neighbours_json"]) if rr.get("neighbours_json") else None,
         "window_start": rr.get("window_start"), "oos_start": rr.get("oos_start"),
         "funnel": {**persisted_funnel, **universe_mod.universe_counts()},
         # steps come from the run's own persisted counts, so they add up exactly
