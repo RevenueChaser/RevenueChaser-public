@@ -22,6 +22,14 @@ def test_a_line_with_no_ticker_is_no_holding_and_an_unheld_fund_is_an_empty_set(
 def test_no_spine_file_is_every_fund_empty_not_an_error():
     assert read.etf_holding_tickers(["SMH"]) == {"SMH": set()}
     assert read.etf_holding_tickers([]) == {}
+    assert read.etf_holding_tickers() == {}
+
+
+def test_no_fund_named_is_every_fund_the_spine_holds():
+    """#1673: Relatedness's co-holding column reads every fund, each on its own day."""
+    fx.write_etf_holdings({"SMH": ["NVDA", "INTC"], "XBI": ["VRTX"]}, as_of="2026-11-05")
+    fx.write_etf_holdings({"SMH": ["NVDA", "TSM"]}, as_of="2026-11-07")
+    assert read.etf_holding_tickers() == {"SMH": {"NVDA", "TSM"}, "XBI": {"VRTX"}}
 
 
 # ── ``read.etf_holdings``: the lines themselves, ticker, name and weight (#642 F9) ──────────────────────────────

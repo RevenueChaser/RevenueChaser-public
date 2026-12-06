@@ -672,11 +672,15 @@ def etf_tickers(tickers: Iterable[str]) -> set[str]:
     return {r["ticker"] for r in _rows("etf", sql, wanted)}
 
 
-def etf_holding_tickers(etfs: Iterable[str]) -> dict[str, set[str]]:
-    """The holding tickers of each of ``etfs`` (upper-cased) on the day :func:`_holdings_day` picks, the
-    whole lists ``funds/etf_holdings`` serves. A fund with no line, or no spine file at all, is an empty set; a line
-    with no ticker (a foreign listing) is no holding. Relatedness reads this (D4 of the 9 Nov 2026 review, E1 #342).
+def etf_holding_tickers(etfs: Iterable[str] | None = None) -> dict[str, set[str]]:
+    """The holding tickers of each of ``etfs`` (upper-cased; every fund the spine holds when None) on the day
+    :func:`_holdings_day` picks, the whole lists ``funds/etf_holdings`` serves. A fund with no line, or no spine
+    file at all, is an empty set; a line with no ticker (a foreign listing) is no holding. Relatedness reads this
+    (D4 of the 9 Nov 2026 review, E1 #342; every fund for the peers' ETF co-holding, #1673).
     """
+    if etfs is None:
+        etfs = [r["etf"] for r in _rows("etf_holdings", "SELECT DISTINCT etf FROM etf_holdings", [],
+                                        missing_table_ok=True)]
     wanted = sorted({str(e).strip().upper() for e in etfs if str(e or "").strip()})
     out: dict[str, set[str]] = {e: set() for e in wanted}
     if not wanted:

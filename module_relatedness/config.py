@@ -87,6 +87,10 @@ VISIBLE_PEERS = 10
 # hides true peers because the idf lowers the cosine scale.
 PEER_MIN_SCORE = 0.0
 PEER_MIN_SHARED = 2
+# ETF co-holding on the peer row (#1673): only spine funds with at most this many holdings count. Measured 6 Dec 2026
+# on the hand sets (issue #1673 comment, claude-coordinator PR 2468): narrow-fund Jaccard AUC 0.94 vs the score's
+# 0.81; over every fund 0.90, broad funds blur it.
+COHOLD_MAX_HOLDINGS = 100
 
 # Incremental scoring of a whole-board Refresh (#1132, the code half of #884). The rows a Refresh actually scores
 # are the changed profiles plus every profile whose stored top list named one (``incremental.rows_to_rescore``).
