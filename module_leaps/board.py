@@ -131,7 +131,8 @@ def payload(session_date=None) -> dict | None:
     days = [s["session_date"] for s in sessions]
     chosen = session_date if session_date in days else days[0]
     info = sessions[days.index(chosen)]
-    measured = sum(1 for s in sessions if s["matched"])
+    # #746 step 6 (avo 5 Dec 2026): the 20 count IBKR sessions only; UW's stay visible but are another source.
+    measured = sum(1 for s in sessions if s.get("ibkr_matched"))
     rows = sorted((row_of(r) for r in read.far_contracts(chosen)),
                   key=lambda x: (-(x["prem"] or 0), x["t"], x["sym"]))
     # The spine's word on a fund (``etf_class``, #1031): a ticker it classifies is an ETF whatever UW's field says

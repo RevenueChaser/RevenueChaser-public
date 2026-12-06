@@ -87,8 +87,8 @@ CHECK_DATES = {"sec/nport": ((1, 15), (4, 15), (7, 15), (10, 15))}
 #: stand, instead of a dead endpoint being called on every pass (a failed check is due again at once) and the Settings
 #: row reading "stale" for ever (#1432). Kept here rather than on the dataset for the reason :data:`CHECK_DATES` is.
 #: Empty since 4 Dec 2026: Unusual Whales stays open through a weekly free account (avo, 4 Dec 2026, "haftada bir
-#: free account alacağım"), so ``uw/institutions`` is fetched while the key works (``uw/screener_analysts`` was
-#: removed with the rest of UW's fundamentals code, avo 5 Dec 2026) --
+#: free account alacağım"); ``uw/institutions`` is gone since F31 (its last snapshots are frozen Parquet) and
+#: ``uw/screener_analysts`` was removed with the rest of UW's fundamentals code (avo 5 Dec 2026) --
 #: avo swaps the key each week -- and a refused key is a failed check, not an end.
 SOURCE_ENDS: dict[str, date] = {}
 #: Why such a dataset is not due, and why its Settings row is not stale. One sentence, one home.

@@ -160,7 +160,7 @@ from ....core.gics_map import UNCLASSIFIED
 from ... import ops, serving
 from .. import base, dirty, ticker_history
 from ..spine import openfigi_map, wrds
-from . import KIND, adv, common, sec13f, sec13f_extras, sec13f_list, sec13f_listing, uw_institutions
+from . import KIND, adv, common, sec13f, sec13f_extras, sec13f_list, sec13f_listing, uw_frozen
 
 NAME = "ownership/serve"
 SPINE = "spine"
@@ -219,7 +219,7 @@ ALL_TYPE = "all"                         # every filer, whatever UW tags it
 # Thresholds were grid-searched against UW's tags on 2 Dec 2026 (derive-results.md), so they are starting points.
 FILER_TYPE_TABLE = "sec13f_filer_type"
 FILER_TYPE = [("cik", "TEXT"), ("tag", "TEXT"), ("origin", "TEXT"), ("as_of", "DATE")]
-ORIGIN_UW, ORIGIN_ADV, ORIGIN_13F, ORIGIN_13D = "uw/frozen", "sec/adv", "derived/13f", "derived/13d"
+ORIGIN_UW, ORIGIN_ADV, ORIGIN_13F, ORIGIN_13D = uw_frozen.ORIGIN, "sec/adv", "derived/13f", "derived/13d"
 #: Form ADV Schedule D 7.B.(1) flag (``adv.FLAGS``) to our tag: the adviser runs at least one such private fund.
 ADV_TAGS = {"hedge": "hedge_fund", "private_equity": "private_equity", "venture": "venture_capital",
             "real_estate": "real_estate_funds", "securitized": "securitized", "liquidity": "liquidity"}
@@ -559,14 +559,14 @@ _PAIRS = f"""
 
 def _successions(con: duckdb.DuckDBPyConnection) -> None:
     """``_succ`` (TEMP): ``predecessor`` and ``successor`` (13F CIKs, as filed) and the ``period`` the successor
-    took over its reporting, from UW's newest succession snapshot (``uw/institutions``, #775).
+    took over its reporting, from UW's newest succession snapshot (frozen since F31, ``uw_frozen``; #775).
 
     A pair counts only when the filings say the same: the predecessor has a holdings report in the quarter before
     and none in ``period``, and the successor has one in ``period``. A succession whose date does not line up with
     the stop stays a stop, so a real exit and a mis-dated hand-over are never merged silently (#776). Without the
     table (UW not read yet) the set is empty and every stop stays a stop."""
     _empty(con, "_succ", [("predecessor", "TEXT"), ("successor", "TEXT"), ("period", "DATE")])
-    table = uw_institutions.SUCCESSION_TABLE
+    table = uw_frozen.SUCCESSION_TABLE
     if not common.has_table(con, table):
         return
     con.execute(f"""INSERT INTO _succ
@@ -758,8 +758,9 @@ class OwnershipServe:
     providers: tuple[str, ...] = ()
     # The spine Parquet it reads (_owners, _figi): dirty.read_dirs packs and tracks it (rc-github-rebuild, 18 Nov 2026).
     parquet_reads = ("wrds/sec_idhist", "openfigi/map")
-    tables = TABLES
+    tables = TABLES + uw_frozen.TABLES      # and UW's frozen institution map (F31)
     feeds: tuple[str, ...] = ()       # it builds every 13F table itself
+    frozen = uw_frozen.TABLES         # served from frozen Parquet, fed by no source (F31)
     cadence = "daily"
     backfill_needs_from = False
     starts_by_hand = True             # the first run is the server thread's, after a backup
@@ -792,6 +793,9 @@ class OwnershipServe:
         # #1573: a pass is led by its first request, so a FINRA run can carry a sec/13f file whose quarters the
         # manifest then marks as built; those quarters are derived whoever leads.
         derive = ctx.dataset in (NAME, sec13f.NAME) or self._filed(ctx) or self._recoded()
+        # F31: UW's institution map is frozen Parquet; its two tables are loaded first, as the gone ``uw/institutions``
+        # built them before this dataset, so the tags and successions below read them as before.
+        frozen = uw_frozen.build(con)
         counts = None
         if not derive:
             counts = self._kept(con) if on_live else self._carry_over(con)
@@ -814,7 +818,7 @@ class OwnershipServe:
             counts = self._derive(ctx, con)
         for view, sql in VIEWS.items():
             con.execute(f"CREATE OR REPLACE VIEW {view} AS {sql}")
-        return counts
+        return {**counts, **frozen} if counts is not None else counts
 
     def _recoded(self) -> bool:
         """This dataset's own build code differs from what the live file was built by. Without it a pass led by
@@ -883,7 +887,7 @@ class OwnershipServe:
                 days.add(date.fromisoformat(parts[3][4:]))
         con.execute(f"ATTACH {base.sql_path(serving.live_path(KIND))} AS own_live (READ_ONLY)")
         try:
-            for table in (uw_institutions.TABLE, uw_institutions.SUCCESSION_TABLE):
+            for table in (uw_frozen.TABLE, uw_frozen.SUCCESSION_TABLE):
                 snaps = []
                 for db in (con.execute("SELECT current_database()").fetchone()[0], "own_live"):
                     held = common.count(con, "duckdb_tables()", f"database_name = '{db}' AND table_name = '{table}'")
@@ -1403,7 +1407,7 @@ class OwnershipServe:
         the type tables carry as before."""
         _empty(con, "_tag_src", [("cik", "TEXT"), ("tag", "TEXT"), ("origin", "TEXT")])
         filers = "(SELECT DISTINCT cik, ltrim(cik, '0') AS bare FROM sec13f_filer_period)"
-        table, snapshot = uw_institutions.TABLE, None
+        table, snapshot = uw_frozen.TABLE, None
         if common.has_table(con, table):
             snapshot = con.execute(f"SELECT max(snapshot_date) FROM {table}").fetchone()[0]
         if snapshot is not None:

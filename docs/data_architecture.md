@@ -1553,7 +1553,7 @@ first build, and a first attempt that failed is not retried every hour.
 
 | Table | Rows |
 |---|---|
-| `security` | one per ticker of the newest SEC file: CIK, name, exchange, `tier` and `tier_rule`, `security_type` and its source, the Compustat link (`gvkey`, `iid`, `link_source`), `cusip`, `isin` and `isin_source` (Compustat's own `ISIN` item of the period in force, derived from the CUSIP only where Compustat has none; #1561), the FIGI fields, the current GICS codes, the bridge `sector` / `industry`, Compustat's company `sic` (spine 6), `country` and `country_source` (spine 10: where the business is, ISO 3166-1 alpha-2 — Compustat's own `comp.company.loc` where the row links to a company, else the SEC submissions header's business address; NULL is unknown, never "not US"), each with its source, and the SEC file's provenance |
+| `security` | one per ticker of the newest SEC file: CIK, name, exchange, `tier` and `tier_rule`, `security_type` and its source, the Compustat link (`gvkey`, `iid`, `link_source`; an unlinked `etp` row with no composite FIGI takes its `etf` row's Compustat series, link source `etf_series`, #1334 K-A), `cusip`, `isin` and `isin_source` (Compustat's own `ISIN` item of the period in force, derived from the CUSIP only where Compustat has none; #1561), the FIGI fields, the current GICS codes, the bridge `sector` / `industry`, Compustat's company `sic` (spine 6), `country` and `country_source` (spine 10: where the business is, ISO 3166-1 alpha-2 — Compustat's own `comp.company.loc` where the row links to a company, else the SEC submissions header's business address; NULL is unknown, never "not US"), each with its source, and the SEC file's provenance |
 | `security_history` | the SEC file's `cik`, `name`, `exchange` per ticker over the stored snapshots; Compustat's identifier history of the linked securities; and the `cusip` and `tic` periods of every other Compustat security, with `ticker` NULL, so ownership can name a 13F CUSIP's period owner that is no listed name today (#1562) |
 | `gics_history` | Compustat's GICS periods of the linked companies |
 | `index_membership` | the fund-file members (source `funds/index_holdings`) and Compustat's constituents (source `wrds/idxcst_his`, the check) |
@@ -1639,7 +1639,9 @@ and a period's CIK is that of the snapshot its last day's lines matched. Compust
 (`ops.sync_issues`: found again stays open, gone is resolved). Kinds: `source_never_run`, `tier_a_no_wrds_link`,
 `etf_cik_conflict` and `etf_category_unmapped` (spine 11, below), `etf_label_not_a_fund` (a fund label on a ticker `security` types a non-fund, with no SEC fund record: no `etf` row; the `etf` row above), `etf_ticker_sources_disagree` (key: the series; the SEC fund file renames an N-CEN series and Compustat still prices N-CEN's ticker and not the file's: N-CEN's ticker kept), `etf_series_id_shared` (key: the series; two `etf` rows carry one series, `my_universe` keeps one: a hand-added row, else the one with a `gvkey`, else the fund file's ticker), `etf_series_file_disagrees` (an `etf` row's series is none the fund file lists for its ticker as an ETF and the series rule cannot settle it: kept; the rule — newest N-PORT wins, else the file's series where the CUSIP issuer code changed after N-CEN's period under another CIK, else a fund silent 150 days with no Compustat series is dead and takes no AUM — names each row it settles in a build note), `linked_by_ticker` and `ticker_link_cik_differs` (K-C: a name linked by its ticker alone, link source `tic_nocik`, to
 the one active US Compustat security of that ticker whose company has no CIK; one whose company CIK is another is
-refused), `linked_by_ticker_name_differs` (such a link whose SEC name and Compustat `conm` share no word once legal
+refused), `linked_cik_moved` (#1601: the exception to that refusal, link source `tic_cikmoved`: the one other-CIK
+candidate links when its CIK is in no row of the SEC file, the SEC row's CIK has no Compustat company and the names
+share a word, as a re-domiciled de-SPAC whose new CIK Compustat has not taken yet: AGLT), `linked_by_ticker_name_differs` (such a link whose SEC name and Compustat `conm` share no word once legal
 forms and 1-character tokens are dropped: the link stays, the issue is a warning; 18 of 208 on 23 Nov 2026), `tier_a_compustat_inactive` (K-G), `compustat_renamed` (#1750: the SEC ticker of a security whose open Compustat `TIC` period is another ticker the SEC file lists under the same CIK; the link goes to that newer ticker's row, as RLYB to AVZO and BKHA to VESI on 23 Nov 2026, and this row keeps none), `wrds_snapshot_not_armed` (K-C and K-G run only when the newest
 `snapshot=` partition of `wrds/sec_idhist` is whole and as of `FRESH_SNAPSHOT_FROM`, 23 Nov 2026, or later; otherwise
 they do nothing and this one issue says so),
@@ -2014,7 +2016,6 @@ never writes it. Nothing here writes `raw.duckdb`: the old 13F, short and inside
 | `sec/13f_sets_listed` | daily (asks only while a set is awaited) | The SEC's Form 13F data-set page: which sets are published, read once a day from the day after a filing deadline until a listed set covers it (#732); nothing is downloaded | `sec13f_data_sets` |
 | `sec/form4` | daily | The SEC's Insider Transactions data sets (the first fill), then Form 4 and 4/A through the EDGAR daily index | `insider_transactions` |
 | `sec/13dg` | daily | Schedules 13D and 13G, old (`SC 13G`) and new (`SCHEDULE 13G`, XML since 2024-12-18) names | `beneficial_ownership` |
-| `uw/institutions` | quarterly | Unusual Whales' `GET /institutions` without a name: every 13F institution by value, 500 to a page (18 pages, 8,875 CIKs on 12 Nov 2026), with its tags, `is_hedge_fund` and its succession | `uw_institution`, `uw_institution_succession` |
 | `sec/13f_list` | quarterly (a held quarter is not asked again) | The SEC's Official List of Section 13(f) Securities, one text file per quarter since 2020 Q1 (`13flist<yyyy>q<n>.txt`, fixed width; a `*D*` row was deleted), typed to `parquet/sec/13f_list/part-0.parquet` (#926) | none: `ownership/serve` reads the Parquet for the `cusip_not_listed` issue |
 | `sec/nport` | monthly, newest listed quarter only (a held set is not asked again) | The SEC's Form N-PORT data sets (`<yyyy>q<n>_nport.zip`, about 440 MB, streamed to disk): every fund's series and holdings, typed to `parquet/sec/nport/quarter=<set>/` (`fund.parquet`, `holdings.parquet`) (#354). **What the one held quarter says about the ETF set (#354 C6, measured 21 Nov 2026, read-only, 3.6 s):** the ETF review's five rules together (`my_universe`; equity ≥ 80 % of net assets; not leveraged/inverse, option-income, fund-of-funds or money-market; ≤ 250 lines with one sector ≥ half the equity weight, or ≤ 60 equity names; `adv_usd_20d` ≥ 25 M) pass **133** of 2,857 universe ETFs — 204 at a 10 M floor, 89 at 50 M, 59 at 100 M — with ADV the binding rule (383 removed alone), narrowness next (204) and the structure rule removing 5. Counted **under a GICS reading** of the sector rule, the review naming Morningstar sectors we do not hold; the review's "150 to 300" was an estimate and is superseded. 444 universe ETFs have no report in 2026q3 and so fail by absence (SPY, QQQ, DIA, MDY among them, as unit trusts with no `series_id`). Only 2026q3 is held, so the set's quarter-to-quarter churn is unmeasured (#354 C7). **D3 is set and it asks Unusual Whales for nothing (avo, 22 Nov 2026):** a fund with no issuer file is read from this Parquet and the older quarters are downloaded too (#354 C7), so the counts above select nothing and stay a measurement, and `RC_ETF_HOLDINGS_SWEEP` stays off for good (removing its code belongs to the UW migration, #1283). The 28 funds UW served are read from TickerInside instead (#1365), and behind that a fund whose daily list is missing falls back to its newest N-PORT report (`read.etf_holdings` → `etf_holdings_nport`, #354 C5), so the reading order is the fund's own issuer file, then TickerInside's file for it, then this Parquet | `etf_holdings_nport` (the spine ETFs' newest report, long-equity positions whose CUSIP is a spine ticker), `etf_holdings_nport_history` (every typed quarter, every long-equity holding, #1441) |
 | `house/ptr` | daily (at most 150 reports a run) | The House Clerk's year index (`<year>FD.zip`) and each electronic Periodic Transaction Report (`ptr-pdfs/<year>/<DocID>.pdf`), read with `pdftotext -layout`; the parser is adapted from anabolic-capital/congress-trades (MIT); paper filings are listed, never asked (#1616) | `house_ptr` |
@@ -2049,8 +2050,10 @@ first 13F day is not served; `filing_deadline` (period end + 45 days, rolled pas
 Birthday) says when a quarter is complete; `exited_confidential` and `exited_no_filing` count the exits that may not
 be sales.
 
-**The institution map** (`uw/institutions`, #775; owner's decisions A and B of 12 Nov 2026: UW's tags may be stored,
-and the read is quarterly). The key is the CIK, which `sec13f_filer_period` already carries per quarter, so an
+**The institution map** (frozen since F31, avo 5 Dec 2026: the `uw/institutions` dataset and its fetch are gone; its
+last snapshots stay as Parquet under `parquet/uw/institutions/` and `ownership/serve` loads them into `uw_institution` and
+`uw_institution_succession` on every build, `rcdata/build/ownership/uw_frozen.py`. As it was read: #775; owner's decisions
+A and B of 12 Nov 2026: UW's tags may be stored, and the read was quarterly). The key is the CIK, which `sec13f_filer_period` already carries per quarter, so an
 investor-type slice of a 13F metric needs no per-ticker provider call. Each read is kept whole as its own snapshot
 (`snapshot_date`), so a slice can say which snapshot it rests on. Paging is by `limit=500` and `page=N` until a
 short or empty page; UW orders the list by value, so a CIK on two pages is kept once (its first row) and counted in
@@ -2342,7 +2345,23 @@ CLI or Settings):
   equals the sweep's `open_interest`; a name UW has not updated yet is asked again by the next run, and a chain that
   breaks its filter or is refused fails that name only. About 420 to
   435 UW calls a session (10 for the sweep, one or two a ticker). The rule is the module doc of
-  `rcdata/build/options/uw_far_contracts.py`.
+  `rcdata/build/options/uw_far_contracts.py`. Since #746 step 6 it only adds its Parquet: `option_far_contract` is
+  built by `ibkr/far_contracts`, from both folders.
+- `ibkr/far_contracts` (#746 step 6, avo 5 Dec 2026 "hepsi ibkr den olsun"): on a session's evening after the close
+  (16:15 to 23:45 New York), `reqMktData` with generic tick 101 for every contract of the IBKR contract list
+  (`RC_IBKR_CONTRACTS`, default `options_contracts/contracts_all.csv` beside the market raw root) that expires 183
+  days or more after the session, 90 at a time, read-only, client id 93. Each contract's open interest (the start of
+  the session) and the session's volume go to `raw/ibkr/far_contracts/<D>/snapshot.jsonl.gz`, resumable. A session's
+  `option_far_contract` rows (volume > 0) read the next session's snapshot for `oi_next`; source `ibkr`. Only these
+  sessions count toward the LEAPS board's 20. The rule is the module doc of
+  `rcdata/build/options/ibkr_far_contracts.py`.
+- `ibkr/earnings_straddle` (#1640 part 2): on a session between 15:00 and 15:50 New York (live quotes, before the
+  close), for every name reporting in the next two sessions (`earnings_event`), the stock's quote and the call and
+  put at the strike nearest the spot in the first expiry that holds the report's move, from the IBKR contract list;
+  read-only, client id 94. Expected move = (call mid + put mid) / spot. Raw
+  `raw/ibkr/earnings_straddle/<D>/straddles.jsonl.gz`, resumable; Parquet `er_straddle` under
+  `parquet/ibkr/earnings_straddle/`. Not served yet: the served table and Earnings Radar's read of it are #1640
+  part 3b. The rule is the module doc of `rcdata/build/options/ibkr_earnings_straddle.py`.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
   `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and

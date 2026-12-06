@@ -289,7 +289,9 @@ class UWFarContracts:
     name = NAME
     kind = KIND
     providers = ("uw",)
-    tables = OWNED
+    # #746 step 6: ``option_far_contract`` is built by ``ibkr/far_contracts`` since 6 Dec 2026, from both folders;
+    # this dataset only adds its Parquet (UW's sessions stay in the table as source ``uw``).
+    tables = ()
     starts_by_hand = True
 
     def default_as_of(self) -> date:
@@ -490,7 +492,7 @@ class UWFarContracts:
         return tables.full_rebuild_reason(ctx)
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return tables.build_tables(con, OWNED, ctx)
+        return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()

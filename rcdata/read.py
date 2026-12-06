@@ -63,8 +63,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "finra_short_interest": "finra/short_interest", "ibkr_shortable": "ibkr/shortable",
                          "regsho_threshold": "regsho/threshold", "sec_ftd": "sec/ftd",
                          "insider_transactions": "sec/form4", "beneficial_ownership": "sec/13dg",
-                         "uw_institution": "uw/institutions",
-                         "uw_institution_succession": "uw/institutions", "etf_holdings_nport": "sec/nport",
+                         "uw_institution": "ownership/serve",                 # frozen since F31 (uw_frozen)
+                         "uw_institution_succession": "ownership/serve", "etf_holdings_nport": "sec/nport",
                          "etf_holdings_nport_history": "sec/nport", "fund_swap_exposure": "sec/nport",
                          "fund_private_holding": "sec/nport", "mf_holdings_nport": "sec/nport",
                          "mf_ticker_ownership": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
@@ -1921,7 +1921,7 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                                                           "option_daily", "option_print", "iv_daily")},
                          **{t: "uw/option_screener" for t in ("option_screener_daily", "er_options",
                                                               "option_far_print", "earnings_tape")},
-                         "option_far_contract": "uw/far_contracts"})
+                         "option_far_contract": "ibkr/far_contracts"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract")})
@@ -2038,6 +2038,20 @@ def option_screener(session_date=None, passing_only: bool = False) -> list[dict]
                         f"SELECT * FROM option_screener_daily WHERE {where} ORDER BY ticker", params)
 
 
+# #746 step 6: ``option_far_contract`` holds UW's sessions (source ``uw``) and IBKR's (``ibkr``); each row's status is
+# its own source's dataset's newest check, not only the table's builder's.
+_FAR_DATASET_OF_SOURCE = {"uw": "uw/far_contracts", "ibkr": "ibkr/far_contracts"}
+
+
+def _far_status(rows: list[dict]) -> list[dict]:
+    seen: dict[str, str] = {}
+    for r in rows:
+        ds = _FAR_DATASET_OF_SOURCE.get(str(r.get("source") or ""))
+        if ds is not None:
+            r["status"] = seen[ds] if ds in seen else seen.setdefault(ds, dataset_status(ds))
+    return rows
+
+
 def far_contracts(session_date=None, *, start=None, end=None, tickers: Iterable[str] | None = None) -> list[dict]:
     """``option_far_contract`` (#746): the market's far-dated contracts (183 days or more, $50k premium or more), one
     row per contract and session, with the next session's open interest and ``opened_share`` once ``oi_status`` is
@@ -2062,8 +2076,8 @@ def far_contracts(session_date=None, *, start=None, end=None, tickers: Iterable[
         sql += f" AND ticker IN ({', '.join('?' * len(names))})"
         params += names
     # A live file built before options 3 has no such table: "no rows yet", not a 500.
-    return _rows("option_far_contract", sql + " ORDER BY session_date, ticker, option_symbol", params,
-                 missing_table_ok=True)
+    return _far_status(_rows("option_far_contract", sql + " ORDER BY session_date, ticker, option_symbol", params,
+                             missing_table_ok=True))
 
 
 def far_prints(session_date=None, *, start=None, end=None, tickers: Iterable[str] | None = None,
@@ -2100,13 +2114,15 @@ def far_prints(session_date=None, *, start=None, end=None, tickers: Iterable[str
 def far_contract_sessions() -> list[dict]:
     """Per session of ``option_far_contract``: the contracts swept and how many have each ``oi_status``, newest
     first; what a board says while it is collecting."""
-    return _rows("option_far_contract",
-                 "SELECT session_date, count(*) AS contracts, count(DISTINCT ticker) AS tickers, "
+    return _far_status(_rows("option_far_contract",
+                 "SELECT session_date, max(source) AS source, count(*) AS contracts, count(DISTINCT ticker) AS tickers, "
                  "count(*) FILTER (WHERE oi_status = 'matched') AS matched, "
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
-                 "count(*) FILTER (WHERE oi_status = 'missing') AS missing "
-                 "FROM option_far_contract GROUP BY session_date ORDER BY session_date DESC", [], missing_table_ok=True)
+                 "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
+                 # #746 step 6: only IBKR sessions count toward the 20 (UW's are another source)
+                 "count(*) FILTER (WHERE oi_status = 'matched' AND source = 'ibkr') AS ibkr_matched "
+                 "FROM option_far_contract GROUP BY session_date ORDER BY session_date DESC", [], missing_table_ok=True))
 
 
 def earnings_options(start=None, end=None, tickers: Iterable[str] | None = None) -> list[dict]:

@@ -1150,26 +1150,40 @@ LEVERED_SHARE = 0.5
 def swaps_view(rows: list[dict], top: int = 8) -> dict:
     """A ticker's registered-fund swap exposure for the row's detail (#1448, avo 4 Dec 2026: a card per stock, levered
     funds apart from the others): total-return swaps only (a credit or rate swap is not exposure to the stock),
-    ``levered`` the lines at ``LEVERED_SHARE`` of the fund's net assets or more and ``other`` the rest, each with its
-    long and short notional and its fund count, and the ``top`` lines by absolute notional with the fund's name, net
-    assets and share. ``report_date`` is the newest report among them; N-PORT is public about 60 days after it."""
+    one line per fund (its swaps with every counterparty summed: avo 6 Dec 2026 "fon toplamına göre", after a 2x fund
+    showed as four swaps of 44 %, 43 %, 29 % and 7 %, none of them levered), ``levered`` the funds whose net swap
+    notional is ``LEVERED_SHARE`` of their net assets or more and ``other`` the rest, each with its long and short
+    notional and its fund count, and the ``top`` funds by absolute net notional with the fund's name, net assets and
+    share. ``report_date`` is the newest report among them; N-PORT is public about 60 days after it."""
     lines = [r for r in rows if r.get("swap_kind") == "total_return" and r.get("notional_usd") is not None]
+    funds: dict = {}
+    for r in lines:
+        key = r.get("series_id") or r.get("series_name")
+        f = funds.setdefault(key, {"series_id": r.get("series_id"), "fund": r.get("series_name") or r.get("series_id"),
+                                   "net_assets": r.get("net_assets"), "notional": 0.0, "share": 0.0,
+                                   "report_date": None})
+        f["notional"] += r["notional_usd"]
+        f["share"] += (r.get("share_of_net_assets") or 0) * (1 if r["notional_usd"] >= 0 else -1)
+        f["net_assets"] = f["net_assets"] or r.get("net_assets")
+        day = str(r["report_date"]) if r.get("report_date") else None
+        f["report_date"] = max(filter(None, (f["report_date"], day)), default=None)
+    for f in funds.values():
+        f["share"] = abs(f["notional"]) / f["net_assets"] if f["net_assets"] else abs(f["share"])
+        f["levered"] = f["share"] >= LEVERED_SHARE
 
     def group(sel: list[dict]) -> dict:
-        return {"long": sum(r["notional_usd"] for r in sel if r["notional_usd"] > 0),
-                "short": -sum(r["notional_usd"] for r in sel if r["notional_usd"] < 0),
-                "funds": len({r.get("series_id") for r in sel})}
+        return {"long": sum(f["notional"] for f in sel if f["notional"] > 0),
+                "short": -sum(f["notional"] for f in sel if f["notional"] < 0),
+                "funds": len(sel)}
 
-    lev = [r for r in lines if (r.get("share_of_net_assets") or 0) >= LEVERED_SHARE]
-    other = [r for r in lines if (r.get("share_of_net_assets") or 0) < LEVERED_SHARE]
-    order = sorted(lines, key=lambda r: (-abs(r["notional_usd"]), r.get("series_id") or ""))
-    dates = [str(r["report_date"]) for r in lines if r.get("report_date")]
-    return {"levered": group(lev), "other": group(other), "lines": len(lines),
+    every = list(funds.values())
+    order = sorted(every, key=lambda f: (-abs(f["notional"]), f["series_id"] or ""))
+    dates = [f["report_date"] for f in every if f["report_date"]]
+    return {"levered": group([f for f in every if f["levered"]]),
+            "other": group([f for f in every if not f["levered"]]), "lines": len(lines),
             "report_date": max(dates) if dates else None, "quarter": next((r.get("quarter") for r in lines), None),
-            "rows": [{"fund": r.get("series_name") or r.get("series_id"), "net_assets": r.get("net_assets"),
-                      "notional": r["notional_usd"], "share": r.get("share_of_net_assets"),
-                      "levered": (r.get("share_of_net_assets") or 0) >= LEVERED_SHARE,
-                      "report_date": r.get("report_date")} for r in order[:top]]}
+            "rows": [{k: f[k] for k in ("fund", "net_assets", "notional", "share", "levered", "report_date")}
+                     for f in order[:top]]}
 
 
 def owners_view(rows: list[dict], top: int = 10) -> dict:
@@ -1977,7 +1991,8 @@ EXTRAS_CSS = """<style>
 .inv-x{margin-top:var(--sp-4);display:grid;gap:var(--sp-4)}
 .inv-x input[type=search]{width:100%;min-height:var(--touch);margin-bottom:var(--sp-2)}
 @media (max-width:720px){.dx{grid-template-columns:minmax(0,1fr)}.dx-row,.dx-row.prn{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-  .dx-row>span:first-child{grid-column:1/-1}.dx-row .n{text-align:left}.dx-row.head{display:none}}
+  .dx-row>span:first-child{grid-column:1/-1}.dx-row .n{text-align:left}.dx-row.head{display:none}
+  .dx-row.prn .n{text-align:right}}
 </style>"""
 
 EXTRAS_INV_HTML = ('<div class="inv-x">'

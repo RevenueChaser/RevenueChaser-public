@@ -1281,6 +1281,13 @@ def feeds(ds) -> tuple[str, ...]:
     return tuple(getattr(ds, "feeds", ()))
 
 
+def frozen(ds) -> tuple[str, ...]:
+    """The tables ``ds`` serves from a snapshot that no provider will ever write again (F31: UW's institution map,
+    ``ownership.uw_frozen``). No source feeds them, by design: their rows cannot change, so there is no outage a
+    relaxed shrink check would have to let through. The declaration names tables ``ds`` builds itself."""
+    return tuple(getattr(ds, "frozen", ()))
+
+
 def _reread(params: dict) -> bool | tuple[str, ...]:
     """A request's ``"reread"``: ``true``, or a list of question ids; anything else is no word at all."""
     named = params.get("reread")

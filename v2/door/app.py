@@ -1,4 +1,4 @@
-"""The FastAPI wiring of the v2 door: five read routes (the fifth, ``/metrics``, is #1592), the guards around them, and the static v2 web files.
+"""The FastAPI wiring of the v2 door: six read routes (the fifth, ``/metrics``, is #1592; the sixth, a board part, #1788), the guards around them, and the static v2 web files.
 
 Run plan row 6 (#1264, epic #1238). Everything the routes decide lives in :mod:`v2.door.boards` and
 :mod:`v2.door.health`; this module is the HTTP surface and the guards, so a change to a rule is a change to a
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import gzip
 import time
+from mimetypes import guess_type
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -24,7 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 
-from revenuechaser.core import v2_envelope
+from revenuechaser.core import v2_envelope, v2_parts
 from revenuechaser.v2.door import boards, config, health, metrics, proxy, writelog
 
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -65,12 +66,26 @@ class WebFiles(StaticFiles):
     """The built web shell; Vite's hashed files under ``assets/`` never change, so they are ``immutable`` (#1757).
 
     ``index.html`` keeps the default revalidation: it is the one file that names the new hashes after a deploy.
+
+    An asset with a ``.gz`` beside it (the image's web stage writes one per ``.js`` and ``.css``) is sent as that file,
+    ``Content-Encoding: gzip``, to a client that accepts gzip: the shell's 323 kB of JS travel as 108 kB (plan A5),
+    compressed once at build and never per request. A client without gzip gets the plain file.
     """
 
     def file_response(self, full_path, stat_result, scope, status_code=200):
-        response = super().file_response(full_path, stat_result, scope, status_code)
-        if Path(full_path).parent.name == "assets":
-            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        path = Path(full_path)
+        if path.parent.name != "assets":
+            return super().file_response(full_path, stat_result, scope, status_code)
+        packed = path.with_name(path.name + ".gz")
+        accepts = any(k == b"accept-encoding" and b"gzip" in v for k, v in scope.get("headers", []))
+        if accepts and packed.is_file():
+            response = super().file_response(packed, packed.stat(), scope, status_code)
+            response.headers["Content-Encoding"] = "gzip"
+            response.headers["Content-Type"] = guess_type(path.name)[0] or "application/octet-stream"
+        else:
+            response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        response.headers["Vary"] = "Accept-Encoding"
         return response
 
 
@@ -153,6 +168,23 @@ def _routes(app: FastAPI) -> None:
             return JSONResponse({"detail": f"unknown board: {board}"}, status_code=404)
         except boards.NoEnvelope:
             return JSONResponse({"detail": f"no envelope for {board} yet"}, status_code=404)
+        return _stored(raw, request)
+
+    @app.get(f"{api}/boards/{{board}}/part/{{key}}")
+    def get_board_part(board: str, key: str, request: Request) -> Response:
+        """One part of a board (``core/v2_parts``, #1788): a side envelope of the same run, served like the board's."""
+        try:
+            raw = boards.stored_part_bytes(board, key)
+        except boards.UnknownBoard:
+            return JSONResponse({"detail": f"unknown board: {board}"}, status_code=404)
+        except v2_parts.BadPartKey:
+            return JSONResponse({"detail": "a part key is [a-z0-9][a-z0-9_-]{0,63}"}, status_code=404)
+        except boards.NoEnvelope:
+            return JSONResponse({"detail": f"no part {key} for {board} now"}, status_code=404)
+        return _stored(raw, request)
+
+    def _stored(raw: bytes, request: Request) -> Response:
+        """Stored gzip bytes with their ETag: 304 on a match, gzip as stored, or decompressed for a client that asks."""
         tag = boards.etag(raw)
         headers = {"Cache-Control": "no-cache", "Vary": "Accept-Encoding", "ETag": tag}
         if tag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:

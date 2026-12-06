@@ -30,8 +30,9 @@ def _served(kind: str) -> set[str]:
 
 
 def _derived(kind: str) -> set[str]:
-    """The served tables of ``kind`` built by a dataset that fetches nothing (``prices/serving`` and its kin)."""
-    return {t for d in _of(kind) if not tuple(d.providers) for t in d.tables}
+    """The served tables of ``kind`` built by a dataset that fetches nothing (``prices/serving`` and its kin), less
+    the ones it serves from a frozen snapshot (:func:`base.frozen`), which no source feeds by design."""
+    return {t for d in _of(kind) if not tuple(d.providers) for t in d.tables if t not in base.frozen(d)}
 
 
 def _sources(kind: str) -> list:
@@ -72,6 +73,19 @@ def test_every_derived_table_is_fed_by_at_least_one_source(kind):
     fed = {t for d in _of(kind) if tuple(d.providers) for t in (*d.tables, *base.feeds(d))}
     orphans = sorted(_derived(kind) - fed)
     assert orphans == [], f"{kind}: no dataset says it feeds {orphans}"
+
+
+def test_a_frozen_table_is_built_by_its_declarer_and_by_nothing_that_fetches():
+    """F31: a frozen table is exempt from the safety net above only because nothing can write its rows again. So the
+    dataset that declares it builds it and fetches nothing, and no source of the kind builds or feeds it; a frozen
+    table a provider still reached would hide a real orphan."""
+    declared = {t: d for d in DATASETS.values() for t in base.frozen(d)}
+    assert {"uw_institution", "uw_institution_succession"} <= set(declared)
+    for table, d in declared.items():
+        assert table in d.tables, f"{d.name} declares {table} frozen but does not build it"
+        assert not tuple(d.providers), f"{d.name} fetches, so {table} is not frozen"
+        reached = {t for s in _sources(d.kind) for t in (*s.tables, *base.feeds(s))}
+        assert table not in reached, f"{table} is declared frozen but a source of {d.kind} reaches it"
 
 
 @pytest.mark.parametrize("kind", SOURCELESS_KINDS)

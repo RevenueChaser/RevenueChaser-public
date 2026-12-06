@@ -166,3 +166,16 @@ test('a phone-width page stays readable, which is the floor and not a design rou
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   // No screenshot: contract §5.1 — no v2 web screen is drawn, shot or approved at a phone width.
 });
+
+test('the Dashboard prototype draws its six widgets on a drag grid, and says so when the door is away', async ({ page }) => {
+  // CI has no door: every widget must land in its own "upstream down" notice, never a spinner that never ends
+  // (contract §8), and the frame must still fit 1187 px.
+  await openAt(page, 'light', 1187, '&view=dashboard');
+  await expect(page.locator('[data-rc="dashboard"]')).toBeVisible();
+  await expect(page.locator('[data-widget]')).toHaveCount(6);
+  await expect(page.locator('[data-widget] [data-rc="notice"]')).toHaveCount(6);
+  await expect(page.locator('[data-rc="status-cost"]')).toHaveCount(4);
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: join(SHOTS, 'dashboard-1187-light-no-door.png'), fullPage: true });
+});
