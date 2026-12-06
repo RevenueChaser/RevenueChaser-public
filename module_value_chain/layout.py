@@ -48,3 +48,49 @@ def positions(graph: dict) -> dict[str, dict[str, float]]:
         for i, node in enumerate(nodes):
             out[node] = {"x": col, "y": i - mid}
     return out
+
+
+# Board parts (#1769 on #1788's ``write_board(..., extras=...)``): every company's graph with its positions, so the
+# v2 screen reads a stored part instead of the per-request ``/api/value_chain/graph/<ticker>``. Sharded like
+# Relatedness's peers (#1760): one part per ticker made the write step 8x slower there (5,037 files, 3.3 -> 26.7 s).
+# Measured on a copy of the live payload (Dell, 6 Dec 2026, 3,906 companies with edges): 256 parts, 8.3 kB gzip
+# median, 22.9 kB max, 2.25 MB in all; the graphs and positions take 0.21 s to build.
+GRAPH_PART_PREFIX = "graph-"
+GRAPH_SHARDS = 256
+
+
+def graph_shard(ticker: str) -> int:
+    """32-bit FNV-1a of the ticker's UTF-8 bytes modulo ``GRAPH_SHARDS``: the screen computes the same number.
+
+    shortcut: the same hash as ``module_relatedness.report.peers_shard`` (#1760), kept here until both are merged;
+    then one shared helper.
+    """
+    h = 0x811C9DC5
+    for byte in ticker.encode("utf-8"):
+        h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return h % GRAPH_SHARDS
+
+
+def graph_part_key(ticker: str) -> str:
+    """The part key that holds ``ticker``'s graph: ``graph-`` and its shard as two hex digits (``graph-3f``)."""
+    return f"{GRAPH_PART_PREFIX}{graph_shard(ticker):02x}"
+
+
+def graph_parts(payload: dict) -> dict[str, dict]:
+    """``{key: {"tickers": {TICKER: {"links": [...], "positions": {...}}}}}`` for every company with an edge.
+
+    A company with no supplier or customer edge has no entry: the screen draws it alone at (0, 0). A shard no
+    ticker falls into has no part.
+    """
+    from . import engine
+    edges = (payload or {}).get("edges") or []
+    index = engine.edge_index(edges)
+    tickers = {e["src"] for e in edges} | {e["dst_ticker"] for e in edges if e.get("dst_ticker")}
+    parts: dict[str, dict] = {}
+    for ticker in sorted(tickers):
+        graph = engine.focal_graph(edges, ticker, index=index)
+        if not graph["links"]:
+            continue
+        shard = parts.setdefault(graph_part_key(ticker), {"tickers": {}})
+        shard["tickers"][graph["ticker"]] = {"links": graph["links"], "positions": positions(graph)}
+    return parts
