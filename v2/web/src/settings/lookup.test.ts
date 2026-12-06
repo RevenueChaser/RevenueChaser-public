@@ -44,7 +44,7 @@ describe('the answer as rows', () => {
   it('is one row a table, and an unreadable table is marked partial', () => {
     const rows = lookupRows(DATA);
     expect(rows.map((row) => row.id)).toEqual(['prices.bars', 'prices.splits']);
-    expect(rows[0].cells).toEqual({ file: 'prices.duckdb', table: 'bars', rows: 2500, first: '2016-01-04', last: '2026-12-04' });
+    expect(rows[0].cells).toEqual({ file: 'prices', table: 'bars', rows: 2500, first: '2016-01-04', last: '2026-12-04' });
     expect(rows[1].partial).toEqual(['rows']);
   });
   it('names each file that holds nothing, with why', () => {

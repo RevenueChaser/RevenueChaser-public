@@ -62,7 +62,7 @@ export function lookupRows(data: Lookup): Row[] {
   return data.files.flatMap((file) =>
     file.tables.map((table) => ({
       id: `${file.kind}.${table.table}`,
-      cells: { file: file.name, table: table.table, rows: table.rows, first: table.first, last: table.last },
+      cells: { file: file.kind, table: table.table, rows: table.rows, first: table.first, last: table.last },
       partial: table.error === undefined ? undefined : ['rows'],
     })),
   );

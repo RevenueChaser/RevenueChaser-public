@@ -78,7 +78,7 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   const height = (await answer.boundingBox())?.height;
   await box.getByLabel('Ticker').fill('aapl');
   await box.getByRole('button', { name: 'Look up' }).click();
-  await expect(box.getByRole('table')).toContainText('prices.duckdb');
+  await expect(box.getByRole('table')).toContainText('prices');
   await expect(box.getByRole('table')).toContainText('2016-01-04');
   await expect(box).toContainText('Apple Inc.');
   await expect(box).toContainText('options.duckdb: nothing stored, 2 tables asked');
