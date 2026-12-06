@@ -217,18 +217,20 @@ OWNERS_DAYS = 3 * 365     # a Schedule 13D/G older than this says nothing about 
 def sec13f_ticker_extras(ticker: str) -> dict:
     """What one ticker's 13F lines say beside the long book, for the row's detail (#1447, #1450): ``options`` (its
     ``sec13f_option_holders`` rows) and ``prn`` (its ``sec13f_prn_holders`` rows), each in its newest quarter, and
-    ``owners``, its Schedule 13D/13G rows of the last ``OWNERS_DAYS`` (avo 2 Dec 2026, #1423), dates as ISO strings.
+    ``owners``, its Schedule 13D/13G rows of the last ``OWNERS_DAYS`` (avo 2 Dec 2026, #1423), and ``swaps``, the
+    registered funds' single-name swaps on it in the newest N-PORT quarter (#1448), dates as ISO strings.
     Empty lists and a warning when the store cannot be read."""
     from revenuechaser.rcdata import read as rcread
 
     from datetime import timedelta
 
-    out: dict = {"options": [], "prn": [], "owners": []}
+    out: dict = {"options": [], "prn": [], "owners": [], "swaps": []}
     try:
         out["options"] = [_iso_row(r) for r in rcread.option_holders_13f(ticker)]
         out["prn"] = [_iso_row(r) for r in rcread.prn_holders_13f(ticker)]
         out["owners"] = [_iso_row(r) for r in rcread.beneficial_ownership(
             [ticker], start=date.today() - timedelta(days=OWNERS_DAYS))]
+        out["swaps"] = [_iso_row(r) for r in rcread.fund_swap_exposure([ticker])]
     except Exception as exc:                      # noqa: BLE001 - an empty detail, never a failed board
         logger.warning("13F extras of %s unreadable: %s", ticker, exc)
     return out
