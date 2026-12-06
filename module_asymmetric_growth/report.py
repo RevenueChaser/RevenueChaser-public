@@ -72,13 +72,13 @@ def _pack_signals(card: dict, shapes: list, shape_at: dict):
         subs = g.get("subs") if isinstance(g, dict) else None
         if not isinstance(subs, list) or set(g) != _GROUP_KEYS:
             return None
-        if (g["passed"], g["known"]) != (sum(1 for s in subs if isinstance(s, dict) and s.get("passed") is True),
-                                         sum(1 for s in subs if isinstance(s, dict) and s.get("passed") is not None)):
+        if not (_same(g["passed"], sum(1 for s in subs if isinstance(s, dict) and s.get("passed") is True))
+                and _same(g["known"], sum(1 for s in subs if isinstance(s, dict) and s.get("passed") is not None))):
             return None
         rules = []
         for s in subs:
             if not isinstance(s, dict) or "value" not in s or "passed" not in s \
-                    or not isinstance(s["passed"], (bool, type(None))):
+                    or not isinstance(s["passed"], (bool, type(None))) or not isinstance(s.get("param"), (str, type(None))):
                 return None
             optional = [k for k in _SUB_DYNAMIC[2:] if k in s]
             rules.append({"rule": {k: v for k, v in s.items() if k not in _SUB_DYNAMIC}, "optional": optional})
@@ -598,7 +598,7 @@ function rcAgCards(P) {{
   return P.rows.map(function(row, r) {{
     if (row === null) return P.odd[String(r)];
     var c = {{}};
-    K.forEach(function(k, j) {{ if (j !== at) c[k] = V[k] ? V[k][row[j]] : row[j]; }});
+    K.forEach(function(k, j) {{ if (j !== at) c[k] = Object.prototype.hasOwnProperty.call(V, k) ? V[k][row[j]] : row[j]; }});
     if (at >= 0) c.signals = signals(row[at], c);
     return c;
   }});

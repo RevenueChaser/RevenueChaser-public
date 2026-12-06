@@ -68,9 +68,11 @@ def test_a_card_in_another_shape_is_kept_whole():
     odd_keys.pop("index")                                          # other keys than the first card
     wrong_count = json.loads(json.dumps(cards[2]))
     wrong_count["signals"][0]["passed"] = 0 if wrong_count["signals"][0]["passed"] else 1
-    cards = [cards[0], odd_keys, wrong_count, cards[3]]
+    bool_count = json.loads(json.dumps(cards[3]))
+    bool_count["signals"][1]["known"] = float(bool_count["signals"][1]["known"])   # equal in Python, not the same JSON
+    cards = [cards[0], odd_keys, wrong_count, bool_count]
     packed = report.pack_cards(cards)
-    assert sorted(packed["odd"]) == ["1", "2"] and packed["rows"][1] is None and packed["rows"][2] is None
+    assert sorted(packed["odd"]) == ["1", "2", "3"] and packed["rows"][0] is not None
     assert report.unpack_cards(packed) == cards
 
 
