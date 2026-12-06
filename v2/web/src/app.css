@@ -283,6 +283,9 @@ body {
   font-size: var(--fs-sm);
 }
 .rc-statusbar-running { color: var(--amber); }
+.rc-statusbar-spacer { flex: 1; }
+.rc-statusbar-cost { font-size: var(--fs-xs); }
+.rc-statusbar-cost[data-over='true'] { color: var(--amber); }
 
 /* ---- the state gallery ------------------------------------------------------------------------------- */
 
