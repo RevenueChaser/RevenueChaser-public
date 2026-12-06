@@ -311,7 +311,7 @@ _NEEDS = (
          providers=("uw",)),
     # #746: the market's far-dated contracts and their next-session open interest; the LEAPS board's one read.
     Need("options.far_contracts", "far_contracts", "option_far_contract", "session_date", "ticker", 1,
-         providers=("uw",)),
+         providers=("uw", "ibkr")),
     Need("earnings.options", "earnings_options", "er_options", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("uw",)),
     # #644: the ``/earnings/{ticker}`` tape the earnings set's evening fetch stores — the print history and the

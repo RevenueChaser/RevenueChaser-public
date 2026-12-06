@@ -1898,7 +1898,7 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                                                           "option_daily", "option_print", "iv_daily")},
                          **{t: "uw/option_screener" for t in ("option_screener_daily", "er_options",
                                                               "option_far_print", "earnings_tape")},
-                         "option_far_contract": "uw/far_contracts"})
+                         "option_far_contract": "ibkr/far_contracts"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract")})
@@ -2082,7 +2082,9 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'matched') AS matched, "
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
-                 "count(*) FILTER (WHERE oi_status = 'missing') AS missing "
+                 "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
+                 # #746 step 6: only IBKR sessions count toward the 20 (UW's are another source)
+                 "count(*) FILTER (WHERE oi_status = 'matched' AND source = 'ibkr') AS ibkr_matched "
                  "FROM option_far_contract GROUP BY session_date ORDER BY session_date DESC", [], missing_table_ok=True)
 
 

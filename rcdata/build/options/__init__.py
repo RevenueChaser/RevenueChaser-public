@@ -11,6 +11,8 @@ Four datasets, all daily and started by hand the first time:
 - ``uw/far_contracts`` (``uw_far_contracts.py``, #746): the market's far-dated contracts of a session (the contract
   screener) and, the next morning, each one's next-session open interest from its name's chain: what share of the
   day's volume became open interest. Not in ``uw_calls_a_session``: about 420 to 435 calls of its own a session.
+- ``ibkr/far_contracts`` (``ibkr_far_contracts.py``, #746 step 6): an evening snapshot of every far-dated contract
+  of the IBKR contract list (open interest and the day's volume); it builds ``option_far_contract`` since 6 Dec 2026.
 - ``ibkr/iv_history`` (``ibkr_iv.py``): one year of IBKR's 30-day implied volatility, once per list name.
 
 The tables are in ``tables.py``, the reads in ``rcdata/read.py``.

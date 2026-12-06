@@ -78,11 +78,12 @@ DATASETS.update({d.name: d for d in (fundamentals_companyfacts.DATASET, fundamen
 from .options import ibkr_iv as _options_ibkr_iv, uw_list as _options_uw_list  # noqa: E402
 from .options import uw_iv_history as _options_uw_iv_history  # noqa: E402
 from .options import uw_far_contracts as _options_uw_far_contracts  # noqa: E402
+from .options import ibkr_far_contracts as _options_ibkr_far_contracts  # noqa: E402
 from .options import uw_screener as _options_uw_screener  # noqa: E402
 
 DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_screener.DATASET,
                                      _options_uw_far_contracts.DATASET, _options_ibkr_iv.DATASET,
-                                     _options_uw_iv_history.DATASET)})
+                                     _options_uw_iv_history.DATASET, _options_ibkr_far_contracts.DATASET)})
 
 # The SEC form reader (#757, serving kind ``sec_forms``): one dataset, cutting what ``sec/filings`` already stored.
 from .sec_forms import forms as sec_forms_forms  # noqa: E402

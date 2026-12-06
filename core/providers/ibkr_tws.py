@@ -24,6 +24,12 @@ the two below. Its framing was read off ``ib_async`` 2.1.0:
   regulatorySnapshot, options]``, ``client.py`` ``reqMktData``; contract ``secType=NEWS``, symbol ``<code>:<code>_ALL``,
   exchange ``<code>``), answered by ``TICK_NEWS`` (84: ``[84, req id, time ms, providerCode, articleId, headline,
   extraData]``, ``decoder.py`` ``tickNews``). Headlines only, as above; the News board's market lane (#673);
+- ``reqMktData`` on an option (``[1, 11, req id, <option contract>, deltaNeutral, "101", snapshot, regulatorySnapshot,
+  options]``), answered by ``TICK_SIZE`` (2: ``[2, version, req id, tick type, size]``, ``decoder.py`` ``tickSize``)
+  and ``TICK_PRICE`` (1: ``[1, version, req id, tick type, price, size, attrMask]``, ``decoder.py``
+  ``priceSizeTick``). Read: the day's volume (tick 8), the close (9) and the option open interest of generic tick 101
+  (27 for a call, 28 for a put). The far-dated open-interest snapshot of #746 (``rcdata/build/options/
+  ibkr_far_contracts.py``); cancelled with ``cancelMktData`` after the wait;
 - ``reqHistoricalData`` (``[20, req id, <contract>, includeExpired, endDateTime, barSize, duration, useRTH,
   whatToShow, formatDate, keepUpToDate, chartOptions]``, ``client.py`` ``reqHistoricalData``), answered by
   ``HISTORICAL_DATA`` (17: ``[17, req id, start, end, n, then per bar date, open, high, low, close, volume, average,
@@ -36,6 +42,7 @@ from __future__ import annotations
 
 import socket
 import struct
+import time
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -55,6 +62,9 @@ CANCEL_MKT_DATA = 2
 NEXT_VALID_ID, ERR_MSG, HISTORICAL_DATA = "9", "4", "17"
 CONTRACT_DATA, CONTRACT_DATA_END, HISTORICAL_NEWS, HISTORICAL_NEWS_END = "10", "52", "86", "87"
 TICK_NEWS = "84"
+TICK_PRICE, TICK_SIZE = "1", "2"
+# TWS tick types read off an option's market data: the day's volume, the close, and generic tick 101's open interest.
+TICK_VOLUME, TICK_CLOSE, TICK_CALL_OI, TICK_PUT_OI = 8, 9, 27, 28
 # Error codes the gateway sends as notices (farm connection status and the like), never a request's failure.
 NOTICE_CODES = range(2100, 2200)
 # "Connectivity restored, data lost": the gateway forgot every market data subscription; the caller resubscribes.
@@ -88,6 +98,22 @@ class Contract:
         """The contract as ``reqHistoricalData`` sends it: conId, symbol, secType, lastTradeDateOrContractMonth,
         strike, right, multiplier, exchange, primaryExchange, currency, localSymbol, tradingClass."""
         return [0, self.symbol, self.sec_type, "", 0.0, "", "", self.exchange, "", self.currency, "", ""]
+
+
+@dataclass(frozen=True)
+class OptionContract:
+    """One listed option by its gateway contract id (cached from the contract list, so no lookup is made)."""
+    con_id: int
+    symbol: str
+    expiry: str                 # YYYYMMDD
+    strike: float
+    right: str                  # "C" or "P"
+    trading_class: str = ""
+    multiplier: str = "100"
+
+    def fields(self) -> list:
+        return [self.con_id, self.symbol, "OPT", self.expiry, self.strike, self.right, self.multiplier, "SMART", "",
+                "USD", "", self.trading_class]
 
 
 # Index names the gateway knows as an index on its own exchange; everything else is a stock or ETF routed SMART.
@@ -252,6 +278,42 @@ class TWSClient:
         """Stop a ``subscribe_news`` subscription (``cancelMktData``, ``[2, 2, req id]``)."""
         self._send(encode(CANCEL_MKT_DATA, 2, req_id))
 
+    def option_quotes(self, first_req_id: int, contracts: list[OptionContract], wait_s: float) -> dict[int, dict]:
+        """``{con_id: {volume, oi, close, error}}`` of ``contracts``: all subscribed at once, read for ``wait_s``
+        seconds, then cancelled. A value the gateway did not send stays None; ``error`` is a refusal's code."""
+        ids = {first_req_id + i: c for i, c in enumerate(contracts)}
+        out = {c.con_id: {"volume": None, "oi": None, "close": None, "error": None} for c in contracts}
+        for rid, c in ids.items():
+            self._send(encode(REQ_MKT_DATA, 11, rid, *c.fields(), False, "101", False, False, ""))
+        deadline = time.monotonic() + wait_s
+        while (left := deadline - time.monotonic()) > 0:
+            self._sock.settimeout(left)
+            try:
+                got = self._read()
+            except TWSError as e:
+                if isinstance(e.__cause__, TimeoutError):      # the wait is over
+                    break
+                raise
+            rid = int(got[2]) if len(got) >= 5 and got[2].lstrip("-").isdigit() else None
+            c = ids.get(rid)
+            if c is None:
+                continue
+            q = out[c.con_id]
+            if got[0] == ERR_MSG and int(got[3] or 0) not in NOTICE_CODES:
+                q["error"] = int(got[3])
+            elif got[0] == TICK_SIZE:
+                tick, size = int(got[3]), _number(got[4])
+                if tick == TICK_VOLUME:
+                    q["volume"] = size
+                elif tick == (TICK_CALL_OI if c.right == "C" else TICK_PUT_OI):
+                    q["oi"] = size
+            elif got[0] == TICK_PRICE and int(got[3]) == TICK_CLOSE:
+                q["close"] = _number(got[4])
+        self._sock.settimeout(self.timeout)
+        for rid in ids:
+            self._send(encode(CANCEL_MKT_DATA, 2, rid))
+        return out
+
     def _send(self, data: bytes) -> None:
         try:
             self._sock.sendall(data)
@@ -277,6 +339,15 @@ class TWSClient:
             return {"req_id": int(got[1]), "time_ms": got[2], "provider": got[3], "article_id": got[4],
                     "headline": got[5]}
         return None
+
+
+def _number(text: str) -> float | None:
+    """A tick's value; the gateway's "no value" (empty, negative, not a number) is None."""
+    try:
+        v = float(text)
+    except (TypeError, ValueError):
+        return None
+    return None if v != v or v < 0 else v
 
 
 def _bars(fields: list[str]) -> list[dict]:

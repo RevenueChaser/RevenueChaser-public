@@ -2339,7 +2339,16 @@ CLI or Settings):
   equals the sweep's `open_interest`; a name UW has not updated yet is asked again by the next run, and a chain that
   breaks its filter or is refused fails that name only. About 420 to
   435 UW calls a session (10 for the sweep, one or two a ticker). The rule is the module doc of
-  `rcdata/build/options/uw_far_contracts.py`.
+  `rcdata/build/options/uw_far_contracts.py`. Since #746 step 6 it only adds its Parquet: `option_far_contract` is
+  built by `ibkr/far_contracts`, from both folders.
+- `ibkr/far_contracts` (#746 step 6, avo 5 Dec 2026 "hepsi ibkr den olsun"): on a session's evening after the close
+  (16:15 to 23:45 New York), `reqMktData` with generic tick 101 for every contract of the IBKR contract list
+  (`RC_IBKR_CONTRACTS`, default `options_contracts/contracts_all.csv` beside the market raw root) that expires 183
+  days or more after the session, 90 at a time, read-only, client id 93. Each contract's open interest (the start of
+  the session) and the session's volume go to `raw/ibkr/far_contracts/<D>/snapshot.jsonl.gz`, resumable. A session's
+  `option_far_contract` rows (volume > 0) read the next session's snapshot for `oi_next`; source `ibkr`. Only these
+  sessions count toward the LEAPS board's 20. The rule is the module doc of
+  `rcdata/build/options/ibkr_far_contracts.py`.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
   `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and
