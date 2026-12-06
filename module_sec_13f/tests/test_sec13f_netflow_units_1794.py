@@ -16,9 +16,9 @@ def _q(shares, buy, sell):
 
 
 def _board():
-    """PCT has shares outstanding (+50 of 2,000 = +2.50 %); RAW has none, and a net flow of 359.78M shares."""
+    """PCT has shares outstanding (+50 of 2,000 = +2.50 %); RAW has none, and holds 359,781,262 more shares (the net flow)."""
     totals = {"PCT": {"2025-03-31": _q(100.0, None, None), "2025-06-30": _q(150.0, 60.0, 10.0)},
-              "RAW": {"2025-03-31": _q(1e9, None, None), "2025-06-30": _q(1.36e9, 359_781_262.0, 0.0)}}
+              "RAW": {"2025-03-31": _q(1e9, None, None), "2025-06-30": _q(1_359_781_262.0, 359_781_262.0, 0.0)}}
     meta = {"PCT": {"name": "Pct Co", "sector": "Technology"}, "RAW": {"name": "Raw Co", "sector": "Energy"}}
     enrich = {"PCT": {"price": {"2025-03-31": 10.0, "2025-06-30": 12.0}, "shares_outstanding": 2000.0}}
     payload = report.board_payload(totals, meta, enrich)
