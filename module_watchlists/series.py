@@ -48,15 +48,16 @@ def columns(frame) -> dict[str, dict]:
     out: dict[str, dict] = {}
     if not len(frame):
         return out
-    for ticker, rows in frame.sort_values("session_date").groupby("ticker", sort=False):
-        t, c = [], []
-        for day, close in zip(rows["session_date"], rows["close"]):
-            if close is None or close != close:          # NaN
-                continue
-            t.append(int(day.timestamp()))               # a naive midnight reads as UTC
-            c.append(float(f"{float(close):.{SIGNIFICANT}g}"))
-        if t:
-            out[str(ticker)] = {"ticker": str(ticker), "t": t, "c": c}
+    # Column-wise, not a Python loop over two million pandas rows (measured: 8.4 s per row loop on the 6 Dec copy).
+    frame = frame.loc[frame["close"].notna(), ["ticker", "session_date", "close"]].sort_values(["ticker", "session_date"])
+    seconds = (frame["session_date"].astype("datetime64[s]").astype("int64")).tolist()   # a naive midnight is UTC
+    closes = [float(f"{x:.{SIGNIFICANT}g}") for x in frame["close"].astype(float).tolist()]
+    tickers = frame["ticker"].astype(str).tolist()
+    start = 0
+    for end in range(1, len(tickers) + 1):
+        if end == len(tickers) or tickers[end] != tickers[start]:
+            out[tickers[start]] = {"ticker": tickers[start], "t": seconds[start:end], "c": closes[start:end]}
+            start = end
     return out
 
 
