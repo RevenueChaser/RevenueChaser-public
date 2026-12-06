@@ -46,6 +46,15 @@ def test_outside_the_mode_is_none():
     assert turnaround.signals(flat, 1e9) is None                              # no signal fires
 
 
+def test_fcf_is_unknown_without_capex_or_with_a_negative_one():
+    no_capex = _turning(capex=None)
+    s = turnaround.signals(no_capex, 1e9)
+    assert (s["fcf_turn"], s["ro40_up10"], s["ro40_change"]) == (False, False, None)   # margin alone fires
+    neg = _turning(ocf=-1 * M, capex=-3 * M)            # ocf - capex would read +2M, a false turn
+    s = turnaround.signals(neg, 1e9)
+    assert (s["fcf_turn"], s["ro40_up10"]) == (False, False)
+
+
 def test_one_off_flags():
     assert turnaround.signals(_turning(revenue=160 * M), 1e9)["flags"] == ["base"]             # growth > 50 %
     assert "fyshift" in turnaround.signals(_turning(end="2025-09-30"), 1e9)["flags"]           # 273-day FY0
