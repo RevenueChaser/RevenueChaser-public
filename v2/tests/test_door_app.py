@@ -157,3 +157,56 @@ def test_the_root_says_the_web_files_are_not_built_rather_than_failing_to_start(
     r = client.get("/")
     assert r.status_code == 200
     assert "not built" in r.text
+
+
+# ── #1757: ETag, the run_id map, immutable hashed assets ─────────────────────────────────────────────────────────
+
+def test_a_board_answers_304_on_the_same_bytes_and_200_once_they_change(client):
+    """ETag is the hash of the stored bytes, so identical bytes revalidate and changed bytes do not (A2)."""
+    _write(client.artifacts)
+    first = client.get("/api/v1/boards/module_relatedness", headers={"Accept-Encoding": "gzip"})
+    tag = first.headers["ETag"]
+    assert first.status_code == 200 and first.headers["Cache-Control"] == "no-cache"
+
+    same = client.get("/api/v1/boards/module_relatedness", headers={"If-None-Match": tag})
+    assert same.status_code == 304 and same.content == b""
+    assert same.headers["ETag"] == tag
+
+    _write(client.artifacts, payload={"as_of": "2026-11-21", "rows": [{"ticker": "MSFT"}]})
+    moved = client.get("/api/v1/boards/module_relatedness", headers={"If-None-Match": tag})
+    assert moved.status_code == 200 and moved.headers["ETag"] != tag
+
+
+def test_the_same_bytes_from_another_run_still_revalidate(client):
+    """Not ``run_id``: a rebuild that writes byte-identical envelopes must still answer 304."""
+    assert boards.etag(b"abc") == boards.etag(b"abc") != boards.etag(b"abd")
+
+
+def test_version_carries_each_boards_run_id_and_none_where_there_is_no_envelope(client):
+    _write(client.artifacts)
+    run_ids = client.get("/api/v1/version").json()["run_ids"]
+    assert set(run_ids) == set(boards.board_keys())
+    assert run_ids["module_relatedness"] == "run-1"
+    assert run_ids["module_sec_13f"] is None
+
+
+def test_the_run_id_map_follows_a_rewritten_envelope(client):
+    html = client.artifacts / f"{env.BOARDS['module_relatedness']}.html"
+    rc.write_board(html, "<html></html>", {"as_of": "2026-11-20", "rows": []}, run_id="run-1")
+    assert boards.run_ids()["module_relatedness"] == "run-1"
+    rc.write_board(html, "<html></html>", {"as_of": "2026-11-21", "rows": [1]}, run_id="run-2")
+    assert boards.run_ids()["module_relatedness"] == "run-2"
+
+
+def test_hashed_web_assets_are_immutable_and_the_index_is_not(tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html></html>", encoding="utf-8")
+    (dist / "assets" / "index-abc123.js").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(door_app, "WEB_DIST", dist)
+    monkeypatch.setenv("RC_DOOR_HOSTS", HOST)
+    with fastapi_testclient.TestClient(door_app.create_app(), base_url=BASE) as c:
+        asset = c.get("/assets/index-abc123.js")
+        index = c.get("/")
+    assert asset.status_code == 200 and "immutable" in asset.headers["Cache-Control"]
+    assert index.status_code == 200 and "immutable" not in index.headers.get("Cache-Control", "")

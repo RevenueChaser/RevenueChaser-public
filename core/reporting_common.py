@@ -746,13 +746,17 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
     """
     pp, ep = payload_path(html_path), v2_envelope.envelope_path(html_path)
     if payload is not None:
+        # Both files are built in memory before either is written (#1757, A16): a job that fails while building the
+        # envelope leaves the previous payload, envelope and run_id in place instead of a new payload beside an
+        # old envelope.
         data = json.dumps(payload, **v2_envelope.JSON_ARGS).encode("utf-8")
-        _write_atomic(pp, gzip.compress(data, compresslevel=6, mtime=0))
         envelope = v2_envelope.build(board or v2_envelope.board_of(html_path), payload,
                                      run_id=run_id or _writer_run_id(), renderer=renderer,
                                      private=private, layout=layout, asof=asof)
-        _write_atomic(ep, gzip.compress(json.dumps(envelope, **v2_envelope.JSON_ARGS).encode("utf-8"),
-                                       compresslevel=6, mtime=0))
+        envelope_gz = gzip.compress(json.dumps(envelope, **v2_envelope.JSON_ARGS).encode("utf-8"),
+                                    compresslevel=6, mtime=0)
+        _write_atomic(pp, gzip.compress(data, compresslevel=6, mtime=0))
+        _write_atomic(ep, envelope_gz)
     path = write_artifact(html_path, html_text)
     if payload is None:
         drop_board_data(html_path)
