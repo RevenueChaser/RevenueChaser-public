@@ -63,8 +63,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "finra_short_interest": "finra/short_interest", "ibkr_shortable": "ibkr/shortable",
                          "regsho_threshold": "regsho/threshold", "sec_ftd": "sec/ftd",
                          "insider_transactions": "sec/form4", "beneficial_ownership": "sec/13dg",
-                         "uw_institution": "uw/institutions",
-                         "uw_institution_succession": "uw/institutions", "etf_holdings_nport": "sec/nport",
+                         "uw_institution": "ownership/serve",                 # frozen since F31 (uw_frozen)
+                         "uw_institution_succession": "ownership/serve", "etf_holdings_nport": "sec/nport",
                          "etf_holdings_nport_history": "sec/nport", "fund_swap_exposure": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
                          "gleif_isin_lei": "gleif/lei"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",

@@ -8,7 +8,6 @@ half does.
 
 from __future__ import annotations
 
-import json
 from datetime import date, datetime, timezone
 
 import duckdb
@@ -18,6 +17,7 @@ from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.ownership import finra, ibkr, sec, sec13f, serve
 
 from . import ownership_fixture as ox
+from . import uw_frozen_fixture
 from . import prices_store
 from .ownership_serve_world import (
     Q2, Q3, _book, _book_day, _f, _h, _issues, _serve, _served, _thirteen_f
@@ -37,16 +37,8 @@ def _uw_ready(monkeypatch) -> None:
 
 
 def _uw_institutions(http_mock, rows: list[dict]) -> None:
-    """UW's ``/institutions`` answering ``rows`` on its first page, read once as of 12 Nov 2026."""
-    from revenuechaser.rcdata.build.ownership import uw_institutions as uwi
-
-    def answer(request):
-        page = request.url.query.decode()
-        return 200, json.dumps({"data": rows if "page=" not in page or "page=0" in page else []}), \
-            {"content-type": "application/json"}
-    http_mock.add("/institutions", answer)
-    assert base.run_request({"dataset": uwi.NAME, "params": {"as_of": "2026-11-12"}},
-                            sleep=lambda s: None)["result"] == "changed"
+    """UW's institution map as its last read left it, the snapshot of 12 Nov 2026 (frozen Parquet since F31)."""
+    uw_frozen_fixture.write_snapshot(date(2026, 11, 12), rows)
 
 
 def _institution(cik: str, tags: list[str], predecessors: list[dict] = ()) -> dict:
