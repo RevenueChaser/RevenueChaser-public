@@ -732,7 +732,8 @@ def payload_path(html_path) -> Path:
 
 def write_board(html_path, html_text: str, payload=None, *, board: str | None = None,
                 run_id: str | None = None, renderer: str = v2_envelope.GENERIC, private: bool = False,
-                layout=None, asof: str | None = None, extras: dict | None = None) -> Path:
+                layout=None, asof: str | None = None, extras: dict | None = None,
+                envelope_data=None) -> Path:
     """Write a board's HTML and, with ``payload``, its payload file (K10) and its v2 envelope; without one, drop both.
 
     The payload goes first, so a page loaded from the new HTML never fetches the old rows. ``mtime=0`` keeps the
@@ -747,6 +748,10 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
     ``extras`` is ``{key: payload}`` of the board's parts (``core/v2_parts``, #1788): small side envelopes of the same
     run the door serves at ``/api/v1/boards/{board}/part/{key}``. They are built in memory with the rest, written
     before the envelope, and a key the board no longer writes is removed once the new files are in place.
+
+    ``envelope_data`` (#1814) puts a different ``data`` in the envelope than in the payload file: a board too big for
+    the envelope's size line (SEC 13F) hands its default view here and its full rows as ``extras``, while the v1 page
+    keeps reading every row from the payload file. Left out, the envelope's ``data`` is the payload, byte for byte.
     """
     pp, ep = payload_path(html_path), v2_envelope.envelope_path(html_path)
     if payload is not None:
@@ -754,7 +759,8 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
         # envelope leaves the previous payload, envelope and run_id in place instead of a new payload beside an
         # old envelope.
         data = json.dumps(payload, **v2_envelope.JSON_ARGS).encode("utf-8")
-        envelope = v2_envelope.build(board or v2_envelope.board_of(html_path), payload,
+        envelope = v2_envelope.build(board or v2_envelope.board_of(html_path),
+                                     payload if envelope_data is None else envelope_data,
                                      run_id=run_id or _writer_run_id(), renderer=renderer,
                                      private=private, layout=layout, asof=asof)
         part_files = v2_parts.build_all(html_path, envelope, extras or {})

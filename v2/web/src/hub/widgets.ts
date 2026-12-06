@@ -9,12 +9,14 @@
  * Field names are the boards' own, read from the live envelopes on 6 Dec 2026; a field a board does not carry
  * prints "—" in its own place (contract §11), it never breaks the panel.
  */
-import type { ColumnSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
+import type { ChartBody, ColumnSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
 
 export type Widget = {
   id: string;
   /** The door's board key, `GET /api/v1/boards/{board}`. */
   board: string;
+  /** The board part the job writes for this widget (#1788, `core/v2_widget_parts.py`): the widget's id. */
+  part: string;
   title: string;
   scope: string;
   /** The panel's sentence and honest scope (contract §7). */
@@ -75,6 +77,7 @@ const MCAP: ColumnSpec = { key: 'mcap', label: 'Market cap', kind: 'currency', s
 export const WIDGETS: readonly Widget[] = [
   {
     id: 'ag-top',
+    part: 'ag-top',
     board: 'module_asymmetric_growth',
     title: 'Asymmetric Growth',
     scope: 'TOP 12 BY POINTS',
@@ -104,6 +107,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'swing-top',
+    part: 'swing-top',
     board: 'module_swing_potential',
     title: 'Swing Potential',
     scope: 'TOP 12 BY RS',
@@ -131,6 +135,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'fund-top',
+    part: 'fund-top',
     board: 'module_fundamentals',
     title: 'Fundamentals',
     scope: 'TOP 12 BY RULE OF 40',
@@ -158,6 +163,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'rel-themes',
+    part: 'rel-themes',
     board: 'module_relatedness',
     title: 'Relatedness',
     scope: 'LARGEST THEMES',
@@ -195,6 +201,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: 'comove-top',
+    part: 'comove-top',
     board: 'module_comovement',
     title: 'Co-movement',
     scope: 'TIGHTEST CLUSTERS',
@@ -228,6 +235,7 @@ export const WIDGETS: readonly Widget[] = [
   },
   {
     id: '13f-value',
+    part: '13f-value',
     board: 'module_sec_13f',
     title: 'SEC 13F',
     scope: 'TOP 12 BY VALUE HELD',
@@ -268,6 +276,55 @@ export const WIDGETS: readonly Widget[] = [
     },
   },
 ];
+
+/** A widget drawn from one **part** of a board (`core/v2_parts`, #1788) rather than from the whole board. */
+export type ChartWidget = Omit<Widget, 'select'> & {
+  /** The part key, `GET /api/v1/boards/{board}/part/{part}`. */
+  part: string;
+  select: (data: unknown) => ChartBody;
+};
+
+/** The ticker the price-history widget shows until the widget has a ticker picker (ADD is not built yet). AAPL
+ * because it is one of the longest histories on avo's lists: 10,818 daily closes from 30 Dec 1983 (6 Dec 2026). */
+export const PRICE_TICKER = 'AAPL';
+
+/** `close-<ticker>`, as `module_watchlists/series.part_key` writes it: lower case, a dot as `-`. */
+export function pricePartKey(ticker: string): string {
+  return `close-${ticker.toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`;
+}
+
+/** One ticker's whole daily close history (#1762), in column form: the part's `t` and `c` go to the chart as the
+ * arrays they arrived as, never split into pairs. */
+export const PRICE_WIDGET: ChartWidget = {
+  id: 'price-history',
+  board: 'module_swing_potential',
+  part: pricePartKey(PRICE_TICKER),
+  title: 'Price history',
+  scope: `${PRICE_TICKER} · DAILY CLOSE`,
+  description: `Every daily close of ${PRICE_TICKER} the prices store holds, on the split basis.`,
+  honestScope: 'Splits applied, dividends not; from the nightly prices build, not live.',
+  select: (data) => {
+    const part = obj(data);
+    const t = list(part.t).map((value) => num(value) ?? 0);
+    const c = list(part.c).map(num);
+    return {
+      kind: 'chart',
+      xKind: 'time',
+      yLabel: 'Close, $',
+      t,
+      series: [{ name: `${text(part.ticker) ?? PRICE_TICKER} close`, c }],
+      method: 'Daily close on the split basis (splits applied, dividends not), from the prices store, written by the Swing board job.',
+    };
+  },
+};
+
+/** Every Dashboard widget: the six board slices, then the price history. */
+export const ALL_WIDGETS: readonly (Widget | ChartWidget)[] = [...WIDGETS, PRICE_WIDGET];
+
+/** What the hub fetches for a widget: its board, or one part of it. The worker answers under the same name. */
+export function topicOf(widget: Widget | ChartWidget): string {
+  return 'part' in widget ? `${widget.board}/part/${widget.part}` : widget.board;
+}
 
 /** The boards the widgets read, each once, in widget order. */
 export const WIDGET_BOARDS: readonly string[] = [...new Set(WIDGETS.map((widget) => widget.board))];

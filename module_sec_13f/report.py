@@ -28,6 +28,7 @@ from revenuechaser.core.config import OUTPUT_DIR, PLOTLY_CDN_URL
 from revenuechaser.core.gics_map import UNCLASSIFIED, canonical_sector, sector_or_unclassified
 from revenuechaser.core.html_safe import esc, fill, script_json
 from revenuechaser.module_sec_13f import engine
+from revenuechaser.module_sec_13f import v2_split
 
 
 def _row_sector(raw) -> str:
@@ -2347,5 +2348,9 @@ def export_sec13f_dashboard(totals: dict, meta: dict, enrichment: dict = None, f
                        # The v2 envelope's as-of (#1241): the newest quarter on the board. The payload itself is
                        # ``{cols, rows, fields}`` and carries no date.
                        asof=(quarters[-1] if quarters else None),
-                       # The Dashboard widget's slice beside the envelope (#1788): twelve rows, not 3.5 MB.
-                       extras=None if payload is None else v2_widget_parts.sec_13f(payload))
+                       # #1814: the v2 envelope holds the top rows by value, every row in full goes to the
+                       # ``rows-<xx>`` parts; the payload file (the v1 page) keeps every row as before.
+                       envelope_data=v2_split.default_view(payload) if payload else None,
+                       # #1788: beside them, the Dashboard widget's twelve rows, ranked over every row.
+                       extras={**v2_split.detail_parts(payload), **v2_widget_parts.sec_13f(payload)}
+                       if payload else None)

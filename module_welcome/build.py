@@ -9,7 +9,8 @@ store restored from a backup — re-reads nothing and the drift is permanent, wh
 next pass. The table is left in place rather than dropped here, because dropping a board table is a store change
 that carries its own backup and rollback.
 
-- **Snapshot**: the last stored close of SPX, VIX, MOVE and the US 10-year yield, with the change on the session
+- **Snapshot**: the last stored close of SPX, VIX, MOVE and the US 10-year yield (and, for the Dashboard's macro
+  widgets, the series of ``WIDGET_SERIES``, #1820), with the change on the session
   before and a 20-session line. A row is written only for a session newer than the series' stored one, or when the
   stored session's close changed. All four come from the builder's ``market.duckdb`` through their needs
   (#643 PR 5): the old ``prices.index_levels_daily``, ``raw.vol_index_daily`` and ``raw.macro_series`` reads are
@@ -23,6 +24,10 @@ that carries its own backup and rollback.
   ledger ``job_runs2`` in ops (``rcdata.ops.builder_runs_since``), not from the dashboard's job rows: the old
   ``raw.job_runs`` went with #860 too. A file's row carries its last finished run, the last that ended well and the
   last that failed, so a file that has stopped building is on the card instead of missing from it.
+- **Breadth** (#1820): per session, over the board universe's operating companies (``core.universe``), the names
+  with a bar, how many rose and fell against their previous bar, how many closed above their 50-session average and
+  within ``NEAR_HIGH`` of their 252-session high. Read from the prices store (``rcdata.read.ticker_bars``, split
+  basis) in chunks; the newest ``SPARK_DAYS`` sessions are upserted on each pass, so a corrected bar converges.
 
 No network, no provider call. The calendar card reads ``boards/news.duckdb`` at render time and copies nothing.
 """
@@ -48,7 +53,7 @@ NY = ZoneInfo("America/New_York")
 #: this module has been their home since S16 and ``report.py``, the tests and ``app/runners.py`` reach them
 #: through it. ``META`` is the table the plan designed for the incremental marks and nothing writes; see this
 #: module's docstring and the reader's.
-SNAPSHOT, EARNINGS, FRESHNESS, META = sr.SNAPSHOT, sr.EARNINGS, sr.FRESHNESS, sr.META
+SNAPSHOT, EARNINGS, FRESHNESS, BREADTH, META = sr.SNAPSHOT, sr.EARNINGS, sr.FRESHNESS, sr.BREADTH, sr.META
 SPARK_DAYS = 20
 
 #: series -> (need, its id in ``market_series``). The four share one table in ``market.duckdb``, so each is asked
@@ -59,6 +64,18 @@ SERIES = {
     "VIX": ("market.vix", "VIX"),
     "MOVE": ("market.series", "MOVE"),
     "US10Y": ("macro.dgs10", "DGS10"),
+}
+#: The Dashboard's macro widgets (#1820): more series of the same table, kept the same way (newest close, change,
+#: 20-session line) under their own ``market_series`` id. The v1 page draws only ``SERIES``; these feed the parts in
+#: ``widgets.py``. The curve is the Treasury's par curve (``UST_PAR_*``), the VIX family Cboe's index term structure
+#: (not futures: no source), the rest FRED's and Yahoo's series the market store already fetches. No new fetch.
+CURVE_TENORS = ("1M", "1.5M", "2M", "3M", "4M", "6M", "1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "20Y", "30Y")
+WIDGET_SERIES = {
+    **{f"UST_PAR_{t}": ("market.series", f"UST_PAR_{t}") for t in CURVE_TENORS},
+    "T10Y2Y": ("market.series", "T10Y2Y"),
+    **{v: ("market.vix", v) for v in ("VIX9D", "VIX3M", "VIX6M", "VIX1Y", "VVIX")},
+    **{f: ("market.series", f) for f in ("DGS2", "DGS30", "T10YIE", "BAMLH0A0HYM2", "BAMLC0A0CM", "MORTGAGE30US",
+                                         "WALCL", "RRPONTSYD", "DCOILWTICO")},
 }
 #: The stored ``report_session`` of a screener row, from the one timing vocabulary the repository keeps
 #: (``core.reaction_anchor.timing_kind``): a provider spelling we do not know is ``unknown``, never guessed.
@@ -84,6 +101,14 @@ FRESHNESS_LOOKBACK_DAYS = 30
 #: Calendar days read back to hold ``SPARK_DAYS`` sessions: 20 sessions are 4 weeks, and a holiday or a provider's
 #: gap makes them longer. The reader has no row limit, so the window is the bound.
 SPARK_LOOKBACK_DAYS = 60
+
+#: Breadth (#1820): the average and the high it is measured against, in sessions, and how close to the high counts
+#: as "near". The read goes back far enough for the 252-session high of the oldest of the ``SPARK_DAYS`` sessions.
+MA_SESSIONS = 50
+HIGH_SESSIONS = 252
+NEAR_HIGH = 0.05
+BREADTH_LOOKBACK_DAYS = 420
+BREADTH_CHUNK = 500
 
 
 def ny_day(ts: float):
@@ -133,7 +158,7 @@ def _snapshot(now: float, run_id: str) -> int:
     stored = sr.stored_snapshot_closes()
     day = ny_day(now)
     rows = []
-    for series, (need, series_id) in SERIES.items():
+    for series, (need, series_id) in {**SERIES, **WIDGET_SERIES}.items():
         got = _observations(need, series_id, day)
         old = stored.get(series)
         # A newer session, or a corrected close for the session already held (a revision, a later fetch).
@@ -283,11 +308,58 @@ def _freshness(now: float, run_id: str) -> int:
     return len(rows)
 
 
+def breadth_counts(frame, universe: int, sessions: int = SPARK_DAYS) -> list[dict]:
+    """The breadth rows of the newest ``sessions`` sessions of ``frame`` (``ticker``, ``session_date``, ``close``).
+
+    A name counts on a session only where it has a bar that day; "above the average" and "near the high" count only
+    names with the full ``MA_SESSIONS`` / ``HIGH_SESSIONS`` of bars, and each row says how many those were, so a
+    percentage is never taken over names that could not qualify.
+    """
+    if frame is None or frame.empty:
+        return []
+    wide = frame.pivot_table(index="session_date", columns="ticker", values="close", aggfunc="last").sort_index()
+    avg = wide.rolling(MA_SESSIONS, min_periods=MA_SESSIONS).mean()
+    high = wide.rolling(HIGH_SESSIONS, min_periods=HIGH_SESSIONS).max()
+    prev = wide.shift(1)
+    out = []
+    for d in wide.index[-sessions:]:
+        close, p, a, h = wide.loc[d], prev.loc[d], avg.loc[d], high.loc[d]
+        has = close.notna()
+        out.append({"session_date": d.date() if hasattr(d, "date") else d, "universe": int(universe),
+                    "names": int(has.sum()), "advancers": int((close > p).sum()), "decliners": int((close < p).sum()),
+                    "above_50d": int((close > a).sum()), "above_50d_of": int((has & a.notna()).sum()),
+                    "near_high": int((close >= (1 - NEAR_HIGH) * h).sum()),
+                    "near_high_of": int((has & h.notna()).sum())})
+    return out
+
+
+def _breadth(now: float, run_id: str) -> int:
+    """The newest ``SPARK_DAYS`` sessions of breadth, upserted. An unreadable store writes nothing, as elsewhere."""
+    try:
+        import pandas as pd
+
+        from revenuechaser.core import universe as universe_mod
+        from revenuechaser.rcdata import read
+        tickers = sorted(universe_mod.classification_universe(operating_only=True))
+        start = ny_day(now) - timedelta(days=BREADTH_LOOKBACK_DAYS)
+        frames = [read.ticker_bars(tickers[i:i + BREADTH_CHUNK], start=start, basis="split")
+                  for i in range(0, len(tickers), BREADTH_CHUNK)]
+        frames = [f for f in frames if f is not None and not f.empty]
+        frame = pd.concat(frames, ignore_index=True) if frames else None
+    except Exception as exc:  # noqa: BLE001 - breadth not answering must not stop the other parts
+        logger.warning("welcome breadth: the prices store could not be read: %s", exc)
+        return 0
+    rows = [{**r, "run_id": run_id, "run_at": now} for r in breadth_counts(frame, len(tickers))]
+    rawstore.write_rows(BREADTH, rows)
+    return len(rows)
+
+
 def build(now: float | None = None, run_id: str | None = None) -> dict:
-    """One incremental pass. Returns counts: ``snapshot``, ``earnings``, ``freshness``."""
+    """One incremental pass. Returns counts: ``snapshot``, ``earnings``, ``freshness``, ``breadth``."""
     now = time.time() if now is None else now
     run_id = run_id or f"welcome-{int(now)}"
     snap = _snapshot(now, run_id)
     earn = _earnings(now, run_id)
     fresh = _freshness(now, run_id)
-    return {"snapshot": snap, "earnings": earn, "freshness": fresh}
+    breadth = _breadth(now, run_id)
+    return {"snapshot": snap, "earnings": earn, "freshness": fresh, "breadth": breadth}
