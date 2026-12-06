@@ -3,12 +3,17 @@
 A Fable session writes the file; this module trusts none of it. Contract (``SCHEMA`` = 1)::
 
     {"schema": 1,
-     "report": {"run": "R33", "report_date": "2026-11-21"},
+     "report": {"report_date": "2026-11-21", "layout": "numbered", "run": "R33"},
      "cells": [{"section": "credit_spreads", "item": "<row label as printed>", "column": "<column as printed>",
                 "printed": "<number token exactly as printed>", "unit": "bp",
                 "asof_date": "2026-11-20", "page": 3, "snippet": "<a short span of that page's text>"},
                {"section": "week_diff", "item": "...", "column": "Ne değişti", "text": "<prose as printed>",
                 "page": 15, "snippet": "..."}]}
+
+The report is keyed on its date, never on its issue number: the number is printed five ways or not at all (step 0b,
+part 2), so ``run`` is only the label as printed, when there is one. ``layout`` is the reading's word for the report's
+shape. Slice 1 reads only the numbered-section layout (Brain, 6 Dec 2026, claude-coordinator PR 2525); any other
+(the old 19 Aug shape, the 10 Sep mid-week cut) raises ``OtherLayout`` and the report is listed, unread, as such.
 
 A cell carries either ``printed`` (a number) or ``text`` (prose). Every cell names its page; the page is read from
 the PDF here, never from the file. A cell is ``rejected`` (stored, with no value and a reason) when its page is not
@@ -30,6 +35,11 @@ UNITS = ("bp", "pct", "usd_bn", "usd_mn", "thousand", "index", "ratio", "count")
 MAX_SNIPPET = 400
 
 OK, REJECTED = "ok", "rejected"
+LAYOUT = "numbered"   # the only layout Slice 1 reads
+
+
+class OtherLayout(ValueError):
+    """The reading says the report is not in the numbered-section layout."""
 
 
 def _squash(text: str) -> str:
@@ -102,5 +112,13 @@ def check(extract: dict, pages: list[str]) -> tuple[dict, list[dict]]:
     cells = extract.get("cells")
     if not isinstance(cells, list):
         raise ValueError("extract file has no cells list")
-    return ({"run": report.get("run"), "report_date": _day(report.get("report_date"))},
+    if report.get("layout") != LAYOUT:
+        raise OtherLayout(f"different layout: {report.get('layout')!r}")
+    try:
+        day = _day(report.get("report_date"))
+    except (TypeError, ValueError):
+        day = None
+    if day is None:
+        raise ValueError("the reading states no report_date (yyyy-mm-dd), the report's key")
+    return ({"run": report.get("run"), "report_date": day},
             [check_cell(c if isinstance(c, dict) else {}, pages) for c in cells])

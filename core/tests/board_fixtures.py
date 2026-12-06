@@ -379,7 +379,8 @@ def _credit_report(tmp_path, monkeypatch):
             "unit": "bp", "asof_date": date(2026, 1, 5), "page": 3, "status": "ok", "reason": None}
     latest = {"sha256": "a" * 64, "file_name": H("file_name"), "run": H("run"), "report_date": date(2026, 1, 6),
               "status": "issues", "cells": 2, "rejected": 1, "reason": None}
-    return board.render_html({"reports": [latest], "latest": latest,
+    other = dict(latest, sha256="b" * 64, file_name=H("other_file"), status="other_layout", reason=H("layout"))
+    return board.render_html({"reports": [latest, other], "latest": latest,
                               "cells": [cell, dict(cell, status="rejected", reason=H("reason"))]})
 
 

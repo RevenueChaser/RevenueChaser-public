@@ -6,8 +6,10 @@ Claude session, avo's choice of 6 Dec 2026: "Sen oku, fable ile") reads it and w
 that file against the PDF's own page text (``extract.py``) and writes ``boards/credit_report.duckdb``; ``board.py``
 renders it on load.
 
-Slice 1 (Brain, 6 Dec 2026, after step 0b): the R29-R33 report format, three sections: credit spreads (Bölüm 1),
-treasury and curve (Bölüm 2 and 3), and "Geçen Haftadan Farklar". The report's own thresholds, scenarios and
+Slice 1 (Brain, 6 Dec 2026, after step 0b and its part 2): the numbered-section layout that ten of the twelve
+reports share, three sections: credit spreads (Bölüm 1), treasury and curve (Bölüm 2 and 3), and "Geçen Haftadan
+Farklar". A report is keyed on its date, never on its issue number. A report in another layout (the old 19 Aug shape,
+the 10 Sep mid-week cut) is listed as unread, never shown as values. The report's own thresholds, scenarios and
 calibration ledger are later slices. Nothing from a real report (PDF, text, number) ever goes into this repository.
 """
 

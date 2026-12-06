@@ -81,13 +81,25 @@ def test_a_prose_cell_must_stand_on_its_page():
 
 
 def test_the_file_states_its_report_and_every_cell_becomes_a_row():
-    report, rows = extract.check({"schema": 1, "report": {"run": "R1", "report_date": "2026-01-03"},
+    report, rows = extract.check({"schema": 1, "report": {"run": "R1", "report_date": "2026-01-03",
+                                                         "layout": "numbered"},
                                   "cells": [_cell(), _cell(printed="302"), "not a cell"]}, [PAGE_1, PAGE_2])
     assert report == {"run": "R1", "report_date": date(2026, 1, 3)}
     assert [r["status"] for r in rows] == [extract.OK, extract.REJECTED, extract.REJECTED]
 
 
-@pytest.mark.parametrize("bad", [None, [], {"schema": 2, "cells": []}, {"schema": 1}, {"schema": 1, "cells": {}}])
+def test_a_report_in_another_layout_is_refused_as_such():
+    with pytest.raises(extract.OtherLayout, match="old_shape"):
+        extract.check({"schema": 1, "report": {"report_date": "2026-01-03", "layout": "old_shape"}, "cells": []},
+                      [PAGE_1])
+
+
+_NUMBERED = {"layout": "numbered"}
+
+
+@pytest.mark.parametrize("bad", [None, [], {"schema": 2, "cells": []}, {"schema": 1}, {"schema": 1, "cells": {}},
+                                 {"schema": 1, "report": _NUMBERED, "cells": []},
+                                 {"schema": 1, "report": dict(_NUMBERED, report_date="3 Oca"), "cells": []}])
 def test_a_file_that_is_not_a_reading_is_refused(bad):
     with pytest.raises(ValueError):
         extract.check(bad, [PAGE_1])

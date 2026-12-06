@@ -23,6 +23,7 @@ DB = "credit_report"
 REPORTS, FIELDS = "credit_report_reports", "credit_report_fields"
 INBOX_PARTS = ("inbox", "credit_report", "01_kredi_haftalik")
 WAITING, OK, ISSUES, UNREADABLE = "waiting", "ok", "issues", "unreadable"
+OTHER_LAYOUT = "other_layout"   # read, but not the numbered layout Slice 1 reads: listed, never shown as values
 
 
 def inbox() -> Path:
@@ -50,7 +51,7 @@ def _known() -> dict[str, dict]:
 def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
     """Store every PDF of ``folder`` not yet stored as it is now; returns counts per status of this pass."""
     folder = Path(folder) if folder is not None else inbox()
-    counts = {WAITING: 0, OK: 0, ISSUES: 0, UNREADABLE: 0, "unchanged": 0}
+    counts = {WAITING: 0, OK: 0, ISSUES: 0, UNREADABLE: 0, OTHER_LAYOUT: 0, "unchanged": 0}
     if not folder.is_dir():
         return counts
     known = _known()
@@ -81,6 +82,8 @@ def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
             report.update(meta, pages=len(pages), cells=len(rows),
                           rejected=sum(r["status"] != extract.OK for r in rows))
             report["status"] = OK if rows and not report["rejected"] else ISSUES
+        except extract.OtherLayout as exc:
+            report.update(status=OTHER_LAYOUT, reason=str(exc)[:500])
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             report.update(status=UNREADABLE, reason=f"{type(exc).__name__}: {exc}"[:500])
         cells = [dict(r, sha256=sha, seq=i, run_id=run_id, run_at=now) for i, r in enumerate(rows)]

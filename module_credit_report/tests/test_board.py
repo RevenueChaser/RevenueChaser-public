@@ -15,7 +15,7 @@ def _store_one(cells):
     (folder / "R1.pdf").write_bytes(b"%PDF-1.4 invented")
     sha = ingest._sha256(folder / "R1.pdf")
     (folder / f"{sha}.extract.json").write_text(json.dumps(
-        {"schema": 1, "report": {"run": "R1", "report_date": "2026-01-03"}, "cells": cells}), encoding="utf-8")
+        {"schema": 1, "report": {"run": "R1", "report_date": "2026-01-03", "layout": "numbered"}, "cells": cells}), encoding="utf-8")
     ingest.ingest(read_pages=lambda _pdf: PAGES)
 
 
@@ -34,7 +34,7 @@ def test_the_newest_read_report_shows_its_values_and_its_rejected_cells_reason(r
     page = board.render_html(board.payload(), today=date(2026, 1, 5))
     assert "<td>301 " in page and "<td>999" not in page
     assert "not shown: token &#x27;999&#x27; not on page 2" in page
-    assert "Last report: R1 2026-01-03, 2 days ago" in page
+    assert "Last report: 2026-01-03 (R1), 2 days ago" in page
     assert "This section is not in the reading." in page            # the two sections the reading does not cover
     assert "1 of 2 cells rejected" in page
 

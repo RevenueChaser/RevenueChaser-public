@@ -28,9 +28,10 @@ def _drop(folder, name="R1.pdf", data=b"%PDF-1.4 invented report one"):
     return ingest._sha256(folder / name)
 
 
-def _read(folder, sha, cells):
+def _read(folder, sha, cells, **report):
+    report = {"run": "R1", "report_date": "2026-01-03", "layout": "numbered", **report}
     (folder / f"{sha}.extract.json").write_text(json.dumps(
-        {"schema": 1, "report": {"run": "R1", "report_date": "2026-01-03"}, "cells": cells}), encoding="utf-8")
+        {"schema": 1, "report": report, "cells": cells}), encoding="utf-8")
 
 
 def _reports():
@@ -97,6 +98,24 @@ def test_a_reading_that_cannot_be_parsed_is_unreadable_with_its_reason(rawstore_
     assert ingest.ingest(read_pages=_pages)["unreadable"] == 1
     report = _reports()[sha]
     assert report["status"] == ingest.UNREADABLE and report["reason"].startswith("JSONDecodeError")
+
+
+def test_a_report_in_another_layout_is_listed_unread_with_no_cells(rawstore_tmp_db):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _read(folder, sha, [_cell()], layout="midweek_cut")
+    assert ingest.ingest(read_pages=_pages)[ingest.OTHER_LAYOUT] == 1
+    report = _reports()[sha]
+    assert report["status"] == ingest.OTHER_LAYOUT and "midweek_cut" in report["reason"]
+    assert _fields(sha) == []
+
+
+def test_a_reading_without_a_report_date_is_unreadable_because_the_date_is_the_key(rawstore_tmp_db):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _read(folder, sha, [_cell()], report_date=None)
+    assert ingest.ingest(read_pages=_pages)["unreadable"] == 1
+    assert "report_date" in _reports()[sha]["reason"] and _fields(sha) == []
 
 
 def test_pdftotext_pages_drop_the_trailing_form_feed(monkeypatch, tmp_path):

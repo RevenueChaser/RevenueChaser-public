@@ -59,8 +59,9 @@ def _age_line(latest: dict | None, today: date) -> str:
     d = latest["report_date"]
     days = (today - d).days if isinstance(d, date) else None
     late = days is not None and days > STALE_DAYS
-    said = f"{d}, {days} days ago" if days is not None else "date not stated"
-    return (f'<div class="{"cr-late" if late else "k"}">Last report: {esc(latest["run"] or "")} {esc(said)}'
+    run = f' ({latest["run"]})' if latest["run"] else ""   # the date is the key; the issue label only as printed
+    said = f"{d}{run}, {days} days ago" if days is not None else "date not stated"
+    return (f'<div class="{"cr-late" if late else "k"}">Last report: {esc(said)}'
             f'{" — a weekly report is overdue" if late else ""}</div>')
 
 
@@ -68,7 +69,8 @@ def _status_list(reports: list[dict]) -> str:
     if not reports:
         return ""
     words = {ingest.WAITING: "waiting for its reading", ingest.OK: "read, every cell checked",
-             ingest.ISSUES: "read, some cells rejected", ingest.UNREADABLE: "reading could not be checked"}
+             ingest.ISSUES: "read, some cells rejected", ingest.UNREADABLE: "reading could not be checked",
+             ingest.OTHER_LAYOUT: "unreadable: a different layout, not read in this slice"}
     items = []
     for r in reports:
         line = f'{esc(r["file_name"])}: {esc(words.get(r["status"], r["status"]))}'
