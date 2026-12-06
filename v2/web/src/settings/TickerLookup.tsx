@@ -1,5 +1,5 @@
 /** The Database page's first part (#1318, S2): type a ticker, see what every served file holds for it. */
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 
 import { Chip, DataTable, Notice, SkeletonRows } from '../components';
 import { cleanTicker, emptyFiles, LOOKUP_COLUMNS, lookupRows, lookupTicker, type Lookup, type LookupState } from './lookup';
@@ -46,16 +46,21 @@ function Answer({ state }: { state: LookupState }) {
 export function TickerLookup() {
   const [typed, setTyped] = useState('');
   const [state, setState] = useState<LookupState>({ status: 'idle' });
+  const inFlight = useRef<AbortController | null>(null);
 
   function submit(event: FormEvent) {
     event.preventDefault();
     const ticker = cleanTicker(typed);
     if (ticker === null) {
+      inFlight.current?.abort();
       setState({ status: 'unknown', ticker: typed.trim() || 'that name' });
       return;
     }
+    // One read at a time, asked on submit and never per key: a new press cancels the one still in flight.
+    inFlight.current?.abort();
+    const mine = (inFlight.current = new AbortController());
     setState({ status: 'loading', ticker });
-    void lookupTicker(ticker).then(setState);
+    lookupTicker(ticker, fetch, mine.signal).then(setState, () => undefined);
   }
 
   return (

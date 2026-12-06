@@ -2,6 +2,8 @@
  *
  * Read through the door's proxy (`/api/settings/lookup/<ticker>`, a READ route), from this one file: the hub
  * carries board envelopes and has no topic for a name the reader types.
+ * When the hub grows a query for such a read, this read moves there (Brain, 6 Dec 2026): `lookupTicker` is the one
+ * function to change.
  */
 import type { ColumnSpec, Row } from '../board/envelope';
 
@@ -36,11 +38,13 @@ export function cleanTicker(typed: string): string | null {
   return /^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$/.test(ticker) && ticker.length <= 12 ? ticker : null;
 }
 
-export async function lookupTicker(ticker: string, get: typeof fetch = fetch): Promise<LookupState> {
+/** `signal` cancels the read; a cancelled read rejects with the abort, so the caller drops it. */
+export async function lookupTicker(ticker: string, get: typeof fetch = fetch, signal?: AbortSignal): Promise<LookupState> {
   let response: Response;
   try {
-    response = await get(`/api/v1/proxy/api/settings/lookup/${encodeURIComponent(ticker)}`, { cache: 'no-store' });
-  } catch {
+    response = await get(`/api/v1/proxy/api/settings/lookup/${encodeURIComponent(ticker)}`, { cache: 'no-store', signal });
+  } catch (error) {
+    if (signal?.aborted) throw error;
     return { status: 'down', detail: 'The door did not answer.' };
   }
   if (response.status === 404 || response.status === 400) return { status: 'unknown', ticker };

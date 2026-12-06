@@ -38,6 +38,13 @@ describe('lookupTicker', () => {
     const noDoor = (async () => { throw new TypeError('network'); }) as unknown as typeof fetch;
     expect((await lookupTicker('AAPL', noDoor)).status).toBe('down');
   });
+  it('a cancelled read rejects instead of answering "down"', async () => {
+    const stop = new AbortController();
+    const get = ((_: string, init: RequestInit) => new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))))) as unknown as typeof fetch;
+    const read = lookupTicker('AAPL', get, stop.signal);
+    stop.abort();
+    await expect(read).rejects.toThrow('aborted');
+  });
 });
 
 describe('the answer as rows', () => {
