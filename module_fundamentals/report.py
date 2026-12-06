@@ -119,6 +119,38 @@ footer{color:var(--muted);font-size:11px;margin-top:28px;border-top:1px solid va
 .rule .th{color:var(--muted);font-size:11px}
 .rule .act{color:var(--text);font-variant-numeric:tabular-nums;text-align:right}
 .close{margin-top:12px;width:100%}
+/* #67: the Turnaround tab, a table that stacks on a phone */
+.views{margin-bottom:14px}
+.tab{background:none;border:0;border-right:1px solid var(--border);font-family:inherit}
+.turn-note{color:var(--muted);font-size:12.5px;margin-bottom:10px}
+.turn{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:10px;font-size:13px}
+.turn th{color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;padding:8px 10px;border-bottom:1px solid var(--border);text-align:center;white-space:nowrap}
+.turn td{padding:7px 10px;border-top:1px solid var(--panel2);text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+.turn th:first-child,.turn td:first-child{text-align:left}
+.turn th:last-child,.turn td:last-child{text-align:right}
+.turn td.tk{display:flex;align-items:center;gap:6px}
+.turn td.tk .rc-watch{margin:0}
+.turn .yes{color:var(--green);font-weight:700}
+.turn .no{color:var(--muted)}
+.turn .neg{color:var(--red)}
+.turn tr.pool td{color:var(--muted)}
+.turn .st-sel{color:var(--green);font-weight:700}
+.turn .st-pool{color:var(--amber)}
+.turn td:last-child{white-space:normal;max-width:200px}
+.pool-btn{margin-top:10px;height:44px;padding:0 14px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;font:600 13px/1 inherit;cursor:pointer}
+.b-comm{background:var(--panel2);color:var(--amber);margin-left:4px}
+@media (max-width:760px){
+  .tab{height:28px;line-height:28px;padding:0 10px}
+  .pool-btn{height:28px;width:100%}
+  .turn,.turn tbody{display:block;width:100%}
+  .turn thead{display:none}
+  .turn tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px;border-top:1px solid var(--border);padding:6px 10px}
+  .turn td{display:flex;justify-content:space-between;gap:8px;border:0;padding:2px 0;text-align:right;min-width:0;white-space:normal}
+  .turn td.tk,.turn td:last-child{grid-column:1 / -1}
+  .turn td::before{content:attr(data-label);color:var(--muted);font-size:11px;text-transform:uppercase;text-align:left}
+  .turn td.tk::before{content:none}
+  .turn td.tk{justify-content:flex-start;font-size:14px}
+}
 """
 
 
@@ -302,7 +334,9 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     else:
         cards = '<div class="empty">Loading the scan…</div>'
 
-    data = {"rows": rows} if rows else None
+    # #67: the turnaround list and its pool ride in the same payload file.
+    turn = {"turnaround": payload.get("turnaround") or [], "turnaround_pool": payload.get("turnaround_pool") or []}
+    data = {"rows": rows, **turn} if rows or turn["turnaround"] or turn["turnaround_pool"] else None
     # Inline: the rows ride in the page. No rows: an empty boot, so the page keeps its message and fetches nothing.
     boot = (data or {"rows": []}) if (inline or data is None) else None     # None: the page fetches the payload
 
@@ -508,12 +542,62 @@ function render(){
     ? out.map(cardHtml).join("")
     : '<div class="empty">No names match the current filters.</div>';
 }
+// #67: the Turnaround tab (the fiscal-year turn list; selected names first, then the pool with its reasons).
+var TURN = [], TURN_POOL = [], TURN_SHOW_POOL = false;
+var TURN_WHY = {base: "growth base", event: "8-K 2.01", fyshift: "FY change", oneoff: "one-off",
+                ebit_floor: "EBIT under -30%", no_ebit: "no EBIT"};
+function yn(v){ return v ? '<span class="yes">&#10003;</span>' : '<span class="no">&mdash;</span>'; }
+function pts(v){ return v == null ? "&mdash;" : (v >= 0 ? "+" : "") + Number(v).toFixed(1); }
+function turnRow(c, pool){
+  var m = c.ebit_margin_fy0;
+  var watch = rcWatchButtons(c.ticker);
+  var status = pool
+    ? '<span class="st-pool">Pool &middot; ' + (c.reasons || []).map(function(r){ return rcEsc(TURN_WHY[r] || r); }).join(", ") + '</span>'
+    : '<span class="st-sel">Selected</span>';
+  function td(label, v){ return '<td data-label="' + label + '">' + v + '</td>'; }
+  return '<tr' + (pool ? ' class="pool"' : '') + '><td class="tk">' + (watch || '') + '<b>' + rcEsc(c.ticker) + '</b></td>'
+    + td("Mkt cap", usd(c.market_cap))
+    + td("Sector", rcEsc(c.sector || "—") + (c.commodity ? '<span class="badge b-comm" title="Energy or Basic Materials: the turn may be the cycle\'s">commodity</span>' : ''))
+    + td("FCF turns +", yn(c.fcf_turn)) + td("Margin +3 pts", yn(c.margin_up3)) + td("Ro40 +10", yn(c.ro40_up10))
+    + td("FY0 EBIT margin", m == null ? "&mdash;" : '<span' + (m < 0 ? ' class="neg"' : '') + '>' + fmtPct(m) + '</span>')
+    + td("Ro40 change", pts(c.ro40_change))
+    + td("FY0", c.fy0 == null ? "&mdash;" : "FY" + rcEsc(c.fy0))
+    + td("Status", status) + '</tr>';
+}
+function renderTurn(){
+  var box = document.getElementById("turn-table");
+  if(!TURN.length && !TURN_POOL.length){
+    box.innerHTML = '<div class="empty">No turnaround list yet: run a Fetch.</div>';
+    return;
+  }
+  box.innerHTML = '<table class="turn"><thead><tr><th>Ticker</th><th>Mkt cap</th><th>Sector</th>'
+    + '<th>FCF turns +</th><th>Margin +3 pts</th><th>Ro40 +10</th><th>FY0 EBIT margin</th><th>Ro40 change</th>'
+    + '<th>FY0</th><th>Status</th></tr></thead><tbody>'
+    + TURN.map(function(c){ return turnRow(c, false); }).join("")
+    + (TURN_SHOW_POOL ? TURN_POOL.map(function(c){ return turnRow(c, true); }).join("") : "")
+    + '</tbody></table>'
+    + (TURN_POOL.length ? '<button class="pool-btn" onclick="togglePool()">' + (TURN_SHOW_POOL ? 'Hide' : 'Show')
+       + ' the pool (' + TURN_POOL.length + ')</button>' : '');
+}
+function togglePool(){ TURN_SHOW_POOL = !TURN_SHOW_POOL; renderTurn(); }
+function setView(v){
+  var turn = v === "turn";
+  document.getElementById("board-view").hidden = turn;
+  document.getElementById("turn-view").hidden = !turn;
+  document.getElementById("tab-board").classList.toggle("on", !turn);
+  document.getElementById("tab-turn").classList.toggle("on", turn);
+  document.getElementById("tab-board").setAttribute("aria-selected", String(!turn));
+  document.getElementById("tab-turn").setAttribute("aria-selected", String(turn));
+  if(turn) renderTurn();
+}
 function init(){
   RCF = RCFilters.mount({root: "#rc-filters", rows: DATA, meta: META, onChange: function(){ render(); }});
   render();
 }
 function boot(d){
   DATA = (d && d.rows) || [];
+  TURN = (d && d.turnaround) || [];
+  TURN_POOL = (d && d.turnaround_pool) || [];
   GATES = {};
   PERIODS = {};
   ANCHORS = {};
@@ -604,6 +688,17 @@ function start(){
     <div class="stat"><div class="v">{distorted_count or 0}</div><div class="l">DISTORTED</div><div class="d">manual review</div></div>
   </div>
 
+  <div class="views tabs" role="tablist">
+    <button class="tab on" id="tab-board" role="tab" aria-selected="true" onclick="setView('board')">Quality-growth <span class="cnt">{len(candidates):,}</span></button>
+    <button class="tab" id="tab-turn" role="tab" aria-selected="false" onclick="setView('turn')">Turnaround <span class="cnt">{len(payload.get("turnaround") or []):,}</span></button>
+  </div>
+
+  <div id="turn-view" hidden>
+    <div class="turn-note">Fiscal year FY0 against FY-1, market cap $300M-$5B. <b>Selected</b>: at least 2 of the 3 signals, no one-off flag, FY0 EBIT margin at or above -30%. <b>Pool</b>: enough signals, but flagged or under the floor. Momentum is not read.</div>
+    <div id="turn-table"></div>
+  </div>
+
+  <div id="board-view">
   <div class="controls">
     {rules_row}
     <div class="frow">
@@ -615,6 +710,7 @@ function start(){
   {filters_bar_html("rc-filters")}
 
   <div class="grid" id="grid">{cards}</div>
+  </div>
 
   <footer>
     <span>Fundamentals: {statements_foot} · Price: the prices layer (daily bars) · No SA confirmation. For information only, not financial advice.</span>
