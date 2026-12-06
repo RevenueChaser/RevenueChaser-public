@@ -201,9 +201,13 @@ def test_the_data_flow_is_served_as_json_and_only_the_first_request_waits_for_it
 
     # over a minute old: the request answers the model it has at once and rebuilds behind the answer
     dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
-    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"files": ["new"]}, "board_cards": []})
+    import threading
+    go = threading.Event()   # the rebuild is held until the request has answered, so the order is not a race
+    monkeypatch.setattr(report, "flow_model",
+                        lambda: go.wait(timeout=10) and {"flow": {"files": ["new"]}, "board_cards": []})
     assert _flow(client)[0] == {"files": []}
-    dashboard._FLOW_CACHE["thread"].join(timeout=5)
+    go.set()
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
     assert _flow(client) == ({"files": ["new"]}, False, None)
 
 
