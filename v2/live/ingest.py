@@ -119,6 +119,7 @@ class Ingest:
         if self.connected:
             self._sync(now)
             self._events(now)
+        self._write_symbols()
         self._write_feed(now)
 
     def _wanted(self, now: float) -> list[str]:
@@ -149,11 +150,13 @@ class Ingest:
             self.source.subscribe(sym)
             self.subscribed.add(sym)
         self.over_cap = new[room:]
-        served = [s for s in order if s in self.subscribed]
-        pipe = self.r.pipeline()                 # the set the door serves: the symbols on a line, nothing else
+
+    def _write_symbols(self) -> None:
+        """The set the door serves: the symbols on a line after this step's refusals, nothing else."""
+        pipe = self.r.pipeline()
         pipe.delete(f"{self.p}:symbols")
-        if served:
-            pipe.sadd(f"{self.p}:symbols", *served)
+        if self.subscribed:
+            pipe.sadd(f"{self.p}:symbols", *sorted(self.subscribed))
         pipe.execute()
 
     def _events(self, now: float) -> None:
@@ -177,6 +180,8 @@ class Ingest:
                         self.source.subscribe(s)
                     self._up(now)
                 elif sym:
+                    if sym in self.subscribed:      # cancel what the Gateway may still hold, then never ask again
+                        self.source.unsubscribe(sym)
                     self.subscribed.discard(sym)
                     self.refused[sym] = f"{code} {text}"
                     self.last_error = f"{sym}: {code} {text}"
