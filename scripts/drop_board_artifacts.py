@@ -13,9 +13,9 @@ until someone pressed Fetch, which is the provider call the issue picked this op
 artifacts comes from the dashboard itself rather than from a glob, and a board that cannot rebuild itself is kept
 and named in the report.
 
-The three files per board are the ones the dashboard's own Refresh drops: the page, the rows the page fetches
-(``core/reporting_common.payload_path``) and the v2 door's envelope (``core/v2_envelope.envelope_path``). Nothing
-else in the cache root is touched -- not the timestamped archives, the PNGs, the downloaded SEC zips, each
+Two files per board are dropped: the page and the rows the page fetches (``core/reporting_common.payload_path``).
+The v2 door's envelope (``core/v2_envelope.envelope_path``), the third file the dashboard's own Refresh replaces, is
+kept, so the door never loses a board to a restart (#1772). Nothing else in the cache root is touched -- not the timestamped archives, the PNGs, the downloaded SEC zips, each
 module's ``<module>/<module>_latest.json`` snapshot (``uw_interaction``'s is the last answer of a provider call,
 not a re-render) or the dashboard's logs.
 
@@ -76,11 +76,23 @@ def artifacts_of(html_path) -> list[Path]:
     return [p, payload_path(p), envelope_path(p)]
 
 
+def dropped_at_start(html_path) -> list[Path]:
+    """The page and its rows only: the v2 envelope survives a restart (#1772, avo 6 Dec 2026 11:44 "Zarf kalsın").
+
+    The v2 door serves the stored envelope and nothing else, so dropping it at start made the door answer 404 for a
+    board until someone opened its v1 page. The door now keeps serving the last good envelope; a change in the
+    envelope's shape is carried by its own ``schema_version`` (``core/v2_envelope.ENVELOPE_SCHEMA_VERSION``), not by
+    deleting the file.
+    """
+    page, rows, _envelope = artifacts_of(html_path)
+    return [page, rows]
+
+
 def present_artifacts() -> list[Path]:
-    """Every droppable artifact that is actually on disk now, sorted."""
+    """Every artifact the start-up cut drops that is actually on disk now, sorted."""
     out = []
     for html in droppable_boards().values():
-        out.extend(p for p in artifacts_of(html) if p.exists())
+        out.extend(p for p in dropped_at_start(html) if p.exists())
     return sorted(out)
 
 
