@@ -1,9 +1,10 @@
 """A dataset whose provider stops answering is not due for ever after (#1432, UW migration lane E).
 
-avo's Unusual Whales plan ends 6 December 2026, and ``uw/institutions`` is the only ownership dataset that reads
-it. Its rows are already ours -- the 13F type slices read the newest ``uw_institution`` snapshot of our own
-ownership file -- so the dataset must simply stop being asked for, instead of failing on every pass and reading
-"stale" on the Settings board for ever. No provider call: every test stops at ``is_due`` or ``status_of``.
+Written for ``uw/institutions`` when avo's Unusual Whales plan was to end on 6 December 2026: a dataset whose
+source has ended must simply stop being asked for, instead of failing on every pass and reading "stale" on the
+Settings board for ever. That dataset is gone since F31 (its last snapshots are frozen Parquet, ``uw_frozen``), so
+the gate is shown on another quarterly ownership dataset. No provider call: every test stops at ``is_due`` or
+``status_of``.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from revenuechaser.module_settings import newdata
 
 pytestmark = pytest.mark.usefixtures("kinds_full")
 
-NAME = "uw/institutions"
+NAME = "sec/13f_list"
 #: 12:00 New York on the last day UW answers, and on the day after the plan ends.
 LAST_DAY = datetime(2026, 12, 4, 17, 0, tzinfo=timezone.utc)
 AFTER_END = datetime(2026, 12, 7, 17, 0, tzinfo=timezone.utc)
@@ -36,9 +37,11 @@ def clock(monkeypatch):
 
 
 def test_uw_has_no_end_while_the_weekly_key_works():
-    """avo, 4 Dec 2026: UW stays open through a weekly free account, so the UW dataset has no fixed end and a
-    failed check (a lapsed key) is due again, like any other source. (``uw/screener_analysts`` is gone, 5 Dec 2026.)"""
-    assert NAME not in due.SOURCE_ENDS
+    """avo, 4 Dec 2026: UW stays open through a weekly free account, so no UW dataset has a fixed end and a
+    failed check (a lapsed key) is due again, like any other source. (``uw/screener_analysts`` is gone, 5 Dec 2026;
+    ``uw/institutions`` since F31.)"""
+    assert not [n for n in due.SOURCE_ENDS if "uw" in getattr(DATASETS.get(n), "providers", ())]
+    assert "uw/institutions" not in DATASETS
 
 
 def _built_then_failed() -> None:

@@ -110,6 +110,9 @@ class Table:
     key: tuple[str, ...]
     sources: tuple[str, ...]          # the Parquet folders (under parquet/) whose partitions it unions
     window: int | None = None         # sessions served (newest first); None serves every one
+    #: The row ``source`` that owns a session: where a session holds a row of it, the other sources' rows of that
+    #: session are not served, so two sources never mix in one session (#1778 review note 2).
+    owner: str | None = None
 
     @property
     def columns(self) -> list[str]:
@@ -224,7 +227,9 @@ OPTION_FAR_CONTRACT = Table(
        ("opened_share", "DOUBLE"), ("out_of_range", "BOOLEAN"), ("roll", "BOOLEAN"), ("roll_partner", "TEXT"),
        ("oi_fetched_at", "DOUBLE")]
     + PROVENANCE,
-    ("session_date", "option_symbol"), (FAR_CONTRACT_SOURCE, IBKR_FAR_CONTRACT_SOURCE))
+    ("session_date", "option_symbol"), (FAR_CONTRACT_SOURCE, IBKR_FAR_CONTRACT_SOURCE),
+    # #746 step 6: a session IBKR read is IBKR's whole; UW keeps only the sessions IBKR has none of.
+    owner="ibkr")
 
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,
@@ -325,13 +330,18 @@ def _has(con: duckdb.DuckDBPyConnection, table: str) -> bool:
 
 
 def _load(con: duckdb.DuckDBPyConnection, t: Table, parts: list[Path], sessions: list[str] | None = None) -> None:
-    """Insert ``parts``' rows into ``t``, one per key (the newest ``fetched_at``); only ``sessions`` when given."""
+    """Insert ``parts``' rows into ``t``, one per key (the newest ``fetched_at``); only ``sessions`` when given. A
+    table with an ``owner`` serves a session the owner holds rows of from the owner alone."""
     files = ", ".join(base.sql_path(p) for p in parts)
     names_sql = ", ".join(f'"{c}"' for c in t.columns)
     keys = ", ".join(f'"{k}"' for k in t.key)
     where = "WHERE session_date IN (SELECT unnest(?::DATE[])) " if sessions is not None else ""
     # A column no partition holds yet (added after the Parquet was written) is read as NULL.
     src = base.with_all(con, t.schema, f"read_parquet([{files}], union_by_name = true)")
+    if t.owner is not None:
+        own = t.owner.replace("'", "''")
+        src = (f"(SELECT * FROM {src} WHERE source = '{own}' OR session_date NOT IN "
+               f"(SELECT session_date FROM {src} WHERE source = '{own}'))")
     con.execute(f'INSERT INTO "{t.name}" SELECT {names_sql} FROM {src} '
                 f"{where}QUALIFY row_number() OVER (PARTITION BY {keys} ORDER BY fetched_at DESC) = 1",
                 (sessions,) if sessions is not None else None)

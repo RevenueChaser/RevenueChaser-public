@@ -9,8 +9,6 @@ Each source dataset fetches raw files, types them to Parquet and builds its own 
 - ``sec/ftd``: the SEC's fails-to-deliver data, one file per half month;
 - ``sec/13f``, ``sec/form4``, ``sec/13dg``: Form 13F, Form 4 and Schedules 13D and 13G as they arrive, walked
   through the EDGAR daily index (``edgar.Feed``), each request paced for the SEC (``sec.Pacer``);
-- ``uw/institutions``: Unusual Whales' map of every 13F institution and its tags, keyed by CIK, once a quarter,
-  with the predecessor and successor pairs of that map in a second table (#775);
 - ``house/ptr``: the trades members of the House report on their Periodic Transaction Reports (G1 of #1435);
 - ``senate/ptr``: the same for senators, from the Senate's eFD search through the VPN proxy;
 - ``gleif/lei``: GLEIF's ISIN-to-LEI map and each LEI's Level 1 legal name, weekly (#1596);
@@ -18,7 +16,9 @@ Each source dataset fetches raw files, types them to Parquet and builds its own 
   (#1653).
 
 ``ownership/serve`` is built last: the 13F totals per ticker and quarter, each CUSIP named through the spine, and
-the views under the old table names (``sec13f_totals``, ``short_interest``).
+the views under the old table names (``sec13f_totals``, ``short_interest``). It also serves UW's institution map as
+its last snapshots left it (frozen Parquet, ``uw_frozen``; the ``uw/institutions`` fetch is gone since F31, avo
+5 Dec 2026).
 
 A symbol a source writes is named by the spine (``common.symbol_tickers``): the ticker itself when the live
 ``security`` table holds it, else the one ticker that squashes to it (``BFA`` -> ``BF-A``), else none; an issuer by

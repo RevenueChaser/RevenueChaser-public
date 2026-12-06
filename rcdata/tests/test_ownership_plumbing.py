@@ -26,6 +26,6 @@ def test_the_ownership_datasets_build_in_order_and_start_by_hand():
     from revenuechaser.rcdata.build import DATASETS
     names = [n for n, d in DATASETS.items() if d.kind == "ownership"]
     assert names == ["finra/short_interest", "regsho/threshold", "ibkr/shortable", "sec/ftd", "sec/13f",
-                     "sec/13f_sets_listed", "sec/13f_list", "sec/form4", "sec/13dg", "uw/institutions", "sec/nport",
+                     "sec/13f_sets_listed", "sec/13f_list", "sec/form4", "sec/13dg", "sec/nport",
                      "house/ptr", "senate/ptr", "gleif/lei", "sec/adv", "ownership/serve"]
     assert all(DATASETS[n].starts_by_hand for n in names)
