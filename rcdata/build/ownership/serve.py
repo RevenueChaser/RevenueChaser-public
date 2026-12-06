@@ -223,6 +223,12 @@ ORIGIN_UW, ORIGIN_ADV, ORIGIN_13F, ORIGIN_13D = "uw/frozen", "sec/adv", "derived
 #: Form ADV Schedule D 7.B.(1) flag (``adv.FLAGS``) to our tag: the adviser runs at least one such private fund.
 ADV_TAGS = {"hedge": "hedge_fund", "private_equity": "private_equity", "venture": "venture_capital",
             "real_estate": "real_estate_funds", "securitized": "securitized", "liquidity": "liquidity"}
+#: ``hedge_fund`` only where private funds are the adviser's business (avo, 6 Dec 2026 "Tamam daraltalım"): an
+#: exempt reporting adviser (it advises private funds only), or private funds' gross assets at least this share of
+#: its 5F(2)(c) regulatory assets. Any one hedge fund let UBS AM ($549B), First Trust, Clearbridge, Focus Partners,
+#: Harris and Artisan in beside Citadel and Point72 (v8 after-snapshot, 5 Dec 2026). A RAUM that is not given (or 0)
+#: does not cut. Hedge only: the other ADV types stay as they are.
+HEDGE_PRIVATE_SHARE = 0.5
 BIOTECH_SIC = ("2834", "2835", "2836", "8731")
 BIOTECH_SHARE = 0.5                      # of the filer's mapped long equity in its newest quarter (P 0.13, R 0.94)
 BIOTECH_NAMES = 10
@@ -1409,8 +1415,10 @@ class OwnershipServe:
                 WHERE u.tag IS NOT NULL AND u.tag <> '{ALL_TYPE}'""", [snapshot])
         if adv.adviser_path().exists() and adv.filer_path().exists():
             # The filer's adviser: by the CRD on its cover page, else its SEC number there, else the ADV's CIK#.
-            flags = " UNION ALL ".join(f"SELECT m.cik, '{tag}' FROM m JOIN a ON a.crd = m.crd WHERE a.{flag}"
-                                       for flag, tag in ADV_TAGS.items())
+            narrow = {"hedge": f" AND (coalesce(a.exempt, false) OR coalesce(a.raum, 0) = 0 "
+                               f"OR coalesce(a.private_gav, 0) >= {HEDGE_PRIVATE_SHARE} * a.raum)"}
+            flags = " UNION ALL ".join(f"SELECT m.cik, '{tag}' FROM m JOIN a ON a.crd = m.crd "
+                                       f"WHERE a.{flag}{narrow.get(flag, '')}" for flag, tag in ADV_TAGS.items())
             con.execute(f"""INSERT INTO _tag_src
                 WITH a AS (SELECT * FROM read_parquet({base.sql_path(adv.adviser_path())})),
                      f AS (SELECT * FROM read_parquet({base.sql_path(adv.filer_path())})),
