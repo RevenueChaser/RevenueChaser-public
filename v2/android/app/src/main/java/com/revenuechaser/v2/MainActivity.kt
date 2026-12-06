@@ -1,0 +1,171 @@
+package com.revenuechaser.v2
+
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
+import com.revenuechaser.v2.data.Door
+import com.revenuechaser.v2.data.FileStore
+import com.revenuechaser.v2.data.Repository
+import com.revenuechaser.v2.data.Snapshot
+import com.revenuechaser.v2.ui.BoardScreen
+import com.revenuechaser.v2.ui.FundBoard
+import com.revenuechaser.v2.ui.LocalRc
+import com.revenuechaser.v2.ui.NATIVE_BOARDS
+import com.revenuechaser.v2.ui.RcTheme
+import com.revenuechaser.v2.ui.RcTopBar
+import com.revenuechaser.v2.ui.ThemePref
+import com.revenuechaser.v2.ui.WatchList
+import com.revenuechaser.v2.ui.WatchListScreen
+import com.revenuechaser.v2.ui.parseFundamentals
+import com.revenuechaser.v2.ui.parseWatchLists
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+/** How often an open screen asks again: the door answers 304 while the bytes are the same (plan section 3.3). */
+private const val RECHECK_MS = 15_000L
+
+/** One stored-then-checked read and its parsed form. Parses only when the bytes changed. */
+class Lane<T>(private val parse: (ByteArray) -> T?) {
+    val snapshot = MutableStateFlow<Snapshot?>(null)
+    val parsed = MutableStateFlow<T?>(null)
+    val refreshing = MutableStateFlow(false)
+    private var parsedFrom: ByteArray? = null
+
+    suspend fun run(repo: Repository, key: String, path: String) {
+        refreshing.value = true
+        repo.load(key, path).collect { s ->
+            if (s.body != null && s.body !== parsedFrom) {
+                parsed.value = withContext(Dispatchers.Default) { parse(s.body) }
+                parsedFrom = s.body
+            }
+            snapshot.value = s
+        }
+        refreshing.value = false
+    }
+}
+
+class RcViewModel(app: Application) : AndroidViewModel(app) {
+    private val cm = app.getSystemService(ConnectivityManager::class.java)
+    private val repo = Repository(
+        FileStore(app.filesDir.resolve("door")),
+        Door(BuildConfig.DOOR_BASE.toHttpUrl(), vpnUp = {
+            cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        }),
+    )
+    val board = Lane(::parseFundamentals)
+    val lists = Lane(::parseWatchLists)
+
+    fun refreshBoard(key: String) = viewModelScope.launch { board.run(repo, key, "api/v1/boards/$key") }
+    fun refreshLists() = viewModelScope.launch { lists.run(repo, "watchlists", "api/v1/proxy/api/watchlists") }
+}
+
+class MainActivity : ComponentActivity() {
+    private val vm: RcViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // `adb shell am start -e theme light` sets the stored theme (the screenshot runs use it).
+        intent.getStringExtra("theme")?.let { ThemePref.set(this, it) }
+        enableEdgeToEdge()
+        setContent { App(vm) }
+    }
+}
+
+@Composable
+fun App(vm: RcViewModel) {
+    val context = LocalContext.current
+    var theme by remember { mutableStateOf(ThemePref.get(context)) }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var board by rememberSaveable { mutableStateOf("module_fundamentals") }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    // Back from a destination goes to the first one; back from the first closes the app (contract §5.2).
+    BackHandler(enabled = tab != 0) { tab = 0 }
+
+    // Re-check only while the app is on screen: stopped on ON_STOP (screen off included).
+    LaunchedEffect(tab, board) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                if (tab == 0) vm.refreshLists().join() else if (board in NATIVE_BOARDS) vm.refreshBoard(board).join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
+    RcTheme(theme) {
+        val c = LocalRc.current
+        val snap by (if (tab == 0) vm.lists.snapshot else vm.board.snapshot).collectAsState()
+        Box(Modifier.fillMaxSize().background(c.bg)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                val dot = when {
+                    snap?.problem != null -> c.amber
+                    snap?.checked == true -> c.pos
+                    else -> c.muted
+                }
+                RcTopBar(dot, when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" }) {
+                    theme = ThemePref.next(theme).also { ThemePref.set(context, it) }
+                }
+                Box(Modifier.weight(1f)) {
+                    if (tab == 0) {
+                        val lists by vm.lists.parsed.collectAsState()
+                        val busy by vm.lists.refreshing.collectAsState()
+                        WatchListScreen(snap, lists, now, busy) { vm.refreshLists() }
+                    } else {
+                        val parsed by vm.board.parsed.collectAsState()
+                        val busy by vm.board.refreshing.collectAsState()
+                        BoardScreen(board, { board = it }, snap, parsed as FundBoard?, now, busy) { vm.refreshBoard(board) }
+                    }
+                }
+                NavigationBar(containerColor = c.sidebar) {
+                    listOf("Watch lists", "Screeners").forEachIndexed { i, label ->
+                        NavigationBarItem(
+                            selected = tab == i, onClick = { tab = i },
+                            icon = {}, label = { Text(label, fontSize = 12.5.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedTextColor = c.accent, unselectedTextColor = c.muted, indicatorColor = c.accentSoft,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
