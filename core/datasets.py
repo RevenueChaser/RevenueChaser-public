@@ -317,8 +317,8 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         freshness=("news_headlines", "fetched_at"),
     ),
     DatasetSpec(
-        key="welcome", label="Welcome: market closes, earnings and builder-file freshness",
-        tables=("welcome_snapshot", "welcome_earnings", "welcome_freshness", "welcome_meta"),
+        key="welcome", label="Welcome: market closes, earnings, builder-file freshness and market breadth",
+        tables=("welcome_snapshot", "welcome_earnings", "welcome_freshness", "welcome_breadth", "welcome_meta"),
         db="welcome", source=Source.derived, writer=None,
         writer_note=("built incrementally by module_welcome/build.py on the Welcome board's Fetch, from the "
                      "builder's market series, its options screener and its run ledger in ops (#643 PR 5b, PR 6); "
