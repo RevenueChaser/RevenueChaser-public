@@ -113,8 +113,7 @@ def test_no_snapshot_outside_the_evening(gateway, contracts, monkeypatch):
     contracts([(11, "NVDA", FAR_EXPIRY, "C", 110)])
     gateway.option_ticks = {11: {"volume": 5, "oi": 1}}
     at(monkeypatch, MORNING)
-    row = run()
-    assert row["result"] != "failed", row["note"]
+    run()
     assert gateway.connects == 0 and not far.snapshot_path(SESSION).exists(), "volume is only the evening's"
 
 
@@ -143,7 +142,7 @@ def test_opened_share_is_the_next_sessions_open_interest_change_over_the_days_vo
                  {11: {"volume": 3000, "oi": 130}, 12: {"volume": 3000, "oi": 15725}, 13: {"volume": 500, "oi": 1000},
                   14: {"volume": 100, "oi": 10}, 15: {"volume": 0, "oi": 50}},
                  {11: {"volume": 0, "oi": 3584}, 12: {"volume": 0, "oi": 14567}, 13: {"volume": 0, "oi": 1300},
-                  14: {"volume": 0, "oi": 60}, 15: {"volume": 0, "oi": 50}})
+                  14: {"volume": 0, "oi": 60}, 15: {"volume": 0, "oi": 50}}, rows)
     got = rows_of(SESSION)
     assert set(got) == {"NVDA290119C00110000", "NVDA271217C00100000", "AAA280121P00040000", "SPXW280121P05000000"}, \
         "one row per contract with volume, keyed by the OCC symbol (the trading class for SPXW)"

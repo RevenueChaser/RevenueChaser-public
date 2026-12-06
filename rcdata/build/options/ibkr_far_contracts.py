@@ -221,8 +221,8 @@ class IBKRFarContracts:
     # ── type ──
     def session_rows(self, ctx: base.RunContext, session: date) -> list[dict]:
         nxt_day = calendar.next_trading_day(session)
-        files = [p for p in (snapshot_path(session), snapshot_path(nxt_day), done_path(nxt_day)) if p.exists()]
-        prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": max(p.stat().st_mtime for p in files),
+        # The time of the typing: a re-typed session (pending turned stale or matched) wins its keys in the Parquet.
+        prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),
                 "run_id": ctx.run_id, "observed": True}
         return contract_rows(session, read_snapshot(session), read_snapshot(nxt_day), done_path(nxt_day).exists(),
                              calendar.now_ny() >= evening(nxt_day)[1], prov)

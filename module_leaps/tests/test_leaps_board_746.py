@@ -121,7 +121,7 @@ def test_an_unknown_session_falls_back_to_the_newest(stored):
 
 def test_the_page_says_collecting_and_carries_the_session(stored):
     page = board.render_html(board.payload())
-    assert "Collecting" in page and "1 / 20 sessions" in page
+    assert "Collecting" in page and "0 / 20 sessions" in page, "a UW session does not count (#746 step 6)"
     assert f'<option value="{SESSION.isoformat()}" selected>' in page
     assert _data_of(page)["rows"][0]["t"] == "NVDA"
     assert 'rcWatchInit("leaps");' in page, "the shared watch-list pair, under the board's old panel name"
@@ -151,7 +151,7 @@ def test_the_tab_serves_the_board_once_a_session_is_stored(stored):
     from revenuechaser.app import dashboard
     c = dashboard.app.test_client()
     body = c.get("/view/module_leaps").get_data(as_text=True)
-    assert "No data yet" not in body and "1 / 20 sessions" in body
+    assert "No data yet" not in body and "0 / 20 sessions" in body
     assert _data_of(body)["session"] == SESSION.isoformat()
     picked = c.get("/view/module_leaps?session=not-a-date").get_data(as_text=True)
     assert _data_of(picked)["session"] == SESSION.isoformat(), "an unknown session shows the newest"
