@@ -56,7 +56,8 @@ def signals(annual: list[dict], market_cap) -> dict | None:
     eb = [_num(y.get("ebit")) for y in (y2, y1, y0)]
     if not (r[1] and r[2] and r[1] > 0 and r[2] > 0):
         return None
-    fcf = [(o[i] - (c[i] or 0.0)) if o[i] is not None else None for i in range(3)]
+    # The board's rule (``pipeline._ttm_metrics``): FCF needs both figures, and a negative capex is an artefact.
+    fcf = [o[i] - c[i] if o[i] is not None and c[i] is not None and c[i] >= 0 else None for i in range(3)]
     fcf_turn = fcf[1] is not None and fcf[2] is not None and fcf[1] < 0 < fcf[2]
     margin_up3 = eb[1] is not None and eb[2] is not None and eb[2] / r[2] - eb[1] / r[1] >= config.TURN_MARGIN_UP
     ro = [None, None, None]
