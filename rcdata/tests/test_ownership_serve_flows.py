@@ -264,6 +264,28 @@ def test_our_own_labels_join_uws_tags_with_their_origin(monkeypatch, http_mock):
     assert read.institution_tags("4000002") == ["hedge_fund (sec/adv)", "value_investor"]
 
 
+def test_hedge_fund_needs_private_funds_to_be_the_advisers_business(monkeypatch, http_mock):
+    """avo, 6 Dec 2026 ("Tamam daraltalım"): one hedge fund beside a large registered book (UBS AM, First Trust) is no
+    hedge fund manager. 4000001's private funds are a tenth of its RAUM: out; 4000002's are most of it and
+    4000003 is an exempt reporting adviser: in. The other ADV types are not narrowed."""
+    _uw_ready(monkeypatch)
+    ox.make_spine()
+    e = ox.Edgar()
+    e.add_day("2026-10-27", [
+        _f("0004000001-26-000011", 4000001, "2026-10-27", [_h("MICROSOFT CORP", "594918104", 400_000, 1000)]),
+        _f("0004000002-26-000012", 4000002, "2026-10-27", [_h("APPLE INC", "037833100", 600_000, 3000)]),
+        _f("0004000003-26-000013", 4000003, "2026-10-27", [_h("APPLE INC", "037833100", 300_000, 1500)])])
+    e.install(http_mock)
+    _adv([{"crd": "201", "hedge": True, "private_equity": True, "exempt": False, "raum": 1000.0, "private_gav": 100.0},
+          {"crd": "202", "hedge": True, "exempt": False, "raum": 1000.0, "private_gav": 900.0},
+          {"crd": "203", "hedge": True, "exempt": True, "private_gav": 50.0}],
+         [{"cik": "4000001", "crd": "201"}, {"cik": "4000002", "crd": "202"}, {"cik": "4000003", "crd": "203"}])
+    _thirteen_f(as_of="2026-10-28")
+    _serve(day="2026-11-20")
+    assert _served("SELECT cik, tag FROM sec13f_filer_type WHERE origin = 'sec/adv' ORDER BY cik, tag") == [
+        ("4000001", "private_equity"), ("4000002", "hedge_fund"), ("4000003", "hedge_fund")]
+
+
 def test_a_split_between_two_quarters_is_not_a_buy(monkeypatch, http_mock):
     """#253 (owner's decision E, 16 Nov 2026): the quarter before is put on the quarter's share basis with the
     prices store's split factor before the buy or sell is taken. Before, 4000001's 100 -> 200 read as a buy of 100
