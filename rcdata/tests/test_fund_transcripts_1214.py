@@ -233,3 +233,41 @@ def test_a_run_asks_in_calendar_order(av, monkeypatch):
     av.add("av.test/query", MEASURED)
     fx.run(transcripts.NAME, "2026-10-28")
     assert [r.url.params.get("symbol") for r in av.requests][:1] == ["MSFT"]     # HEI sorts first by name
+
+
+# ── Several keys, one exit IP each (avo, 7 Dec 2026) ───────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def four_keys(av, monkeypatch):
+    from revenuechaser.rcdata.build.fundamentals import av_keys
+    for n in (2, 3, 4):
+        monkeypatch.setenv(f"ALPHAVANTAGE_API_KEY_{n}", f"{KEY}-{n}")
+    monkeypatch.setattr(av_keys, "proxy_up", lambda url: not url.endswith(":8891"))     # key 4's container is down
+    return av
+
+
+def test_each_key_is_used_in_turn_and_a_key_whose_proxy_is_down_is_not_used(four_keys):
+    four_keys.add("av.test/query", MEASURED)
+    check = fx.run(transcripts.NAME, "2026-10-28")
+    used = [r.url.params.get("apikey") for r in four_keys.requests]
+    assert used == [KEY, f"{KEY}-2"], used                       # two companies, two keys in turn
+    assert f"{KEY}-4" not in used and "alphavantage-4: its proxy" in (check["note"] or ""), check["note"]
+
+
+def test_a_proxied_key_goes_only_through_its_own_proxy():
+    from revenuechaser.rcdata.build.fundamentals import av_keys
+    assert dict((c, p) for c, _, p in av_keys.KEYS) == {
+        "alphavantage": None, "alphavantage-2": "http://127.0.0.1:8889",
+        "alphavantage-3": "http://127.0.0.1:8890", "alphavantage-4": "http://127.0.0.1:8891"}
+
+
+def test_each_key_keeps_its_own_day_cap(four_keys, monkeypatch):
+    """Key 1 spent for the day does not stop the run: the others still have their own 25."""
+    from revenuechaser.rcdata import caps
+    assert caps.cap_for("alphavantage-3") == caps.DAY_CAPS["alphavantage"]
+    for _ in range(caps.DAY_CAPS["alphavantage"]):
+        ops.count_calls("alphavantage")
+    four_keys.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    used = [r.url.params.get("apikey") for r in four_keys.requests]
+    assert KEY not in used and len(used) == 2, used

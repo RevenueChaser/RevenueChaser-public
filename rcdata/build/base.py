@@ -1195,7 +1195,7 @@ def cap_problem(ds: Dataset) -> str | None:
     """Why the whole dataset is skipped: every one of its providers is at its day cap. One capped provider of
     several (FRED among the market series) is refused call by call instead (``RunContext.check_cap``)."""
     refused = []
-    for provider in ds.providers:
+    for provider in getattr(ds, "cap_providers", ds.providers):
         at, used, cap = caps.at_cap(provider)
         if not at:
             return None
