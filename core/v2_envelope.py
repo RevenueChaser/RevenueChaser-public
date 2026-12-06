@@ -58,6 +58,7 @@ BOARDS: dict[str, str] = {
     "module_relatedness": "relatedness_latest",
     "module_sec_13f": "sec_13f_latest",
     "module_swing_potential": "swing_potential_latest",
+    "module_value_chain": "value_chain_latest",         # #1796: company list; each graph is a board part (#1769)
     # Welcome (#1820): its envelope is a small index; the macro and market widgets read its parts.
     "module_welcome": "welcome_latest",
 }

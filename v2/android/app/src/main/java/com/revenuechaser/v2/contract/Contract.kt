@@ -159,6 +159,32 @@ data class SwingPotentialEnvelope(
     @SerialName("data") val data: SwingPotentialData,
 )
 
+/** Value Chain (v2 envelope): `data` of module_value_chain.schema.json. */
+@Serializable
+data class ValueChainData(
+    @SerialName("as_of") val asOf: String? = null,
+    @SerialName("companies") val companies: List<JsonObject>,
+    @SerialName("index_sets") val indexSets: List<JsonArray>,
+    @SerialName("theme_run") val themeRun: String? = null,
+    @SerialName("default_focal") val defaultFocal: String? = null,
+    @SerialName("graph_part_prefix") val graphPartPrefix: String,
+    @SerialName("graph_shards") val graphShards: Long,
+)
+
+/** The picker's companies and the default focal company (module_value_chain/report.board_payload, #1796). Each company's graph and its preset positions are board parts graph-<nn> (module_value_chain/layout.graph_parts, #1769). */
+@Serializable
+data class ValueChainEnvelope(
+    @SerialName("schema_version") val schemaVersion: Int,
+    @SerialName("board") val board: String,
+    @SerialName("run_id") val runId: String,
+    @SerialName("data_asof") val dataAsof: String,
+    @SerialName("built_at") val builtAt: String,
+    @SerialName("private") val isPrivate: Boolean,
+    @SerialName("renderer") val renderer: String,
+    @SerialName("layout") val layout: JsonObject? = null,
+    @SerialName("data") val data: ValueChainData,
+)
+
 /** Welcome (v2 envelope): `data` of module_welcome.schema.json. */
 @Serializable
 data class WelcomeData(
@@ -181,4 +207,4 @@ data class WelcomeEnvelope(
 )
 
 /** Every board key a schema exists for, in file order. */
-val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_welcome")
+val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_value_chain", "module_welcome")
