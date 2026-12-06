@@ -1280,6 +1280,21 @@ def fund_swap_exposure(tickers: Iterable[str]) -> list[dict]:
                  missing_table_ok=True)
 
 
+def fund_private_marks(keys: Iterable[str] | None = None) -> list[dict]:
+    """``fund_private_holding`` rows (#1674): the private companies two or more registered funds hold in the newest
+    typed N-PORT quarter, one per company key (``rcdata.private_names.company_key``), biggest value first. ``keys``
+    names company keys; None is every row. A store built before the table existed gives no rows."""
+    if keys is None:
+        return _rows("fund_private_holding", "SELECT * FROM fund_private_holding ORDER BY value_usd DESC NULLS LAST, "
+                     "company_key", [], missing_table_ok=True)
+    wanted = sorted({str(k).strip() for k in keys if str(k or "").strip()})
+    if not wanted:
+        return []
+    return _rows("fund_private_holding", f"SELECT * FROM fund_private_holding WHERE company_key IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY value_usd DESC NULLS LAST, company_key", wanted,
+                 missing_table_ok=True)
+
+
 def mf_ownership(tickers: Iterable[str]) -> list[dict]:
     """``mf_ticker_ownership`` rows of ``tickers`` (#1679): per stock and kind (``index``, ``active``, ``unknown``),
     how many mutual fund series hold it and their shares and value in the newest typed N-PORT quarter. A store built

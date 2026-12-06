@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -689,7 +690,7 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
             unnamed.setdefault(e.get("src"), set()).add(aliases._key(e["dst_name"]))
         else:
             served.append(e)
-    edges = served
+    edges, private_review = private_marks(served)
     universe = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_value_chain"])
     universe_total = len(universe)
     # Universe tickers with no filing row that are known not to be fetchable:
@@ -727,7 +728,53 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
         "precision": precision_mod.gate(served=edges),
         # The Theme facet's vocabulary: the pinned theme run (#383 C1b), a store read.
         "theme_catalog": theme_catalog(),
+        # #1674: private names the funds hold that wait for avo's mark before they get a chip (round 4 P1).
+        "private_review": private_review,
     }
+
+
+def _first_word(name: str) -> str:
+    words = re.sub(r"[^a-z0-9]+", " ", (name or "").lower()).split()
+    return words[0] if words else ""
+
+
+def private_marks(edges: list[dict]) -> tuple[list[dict], list[dict]]:
+    """``edges`` with the private-company chip (#1674) on each unresolved counterparty that earns one, and the
+    names the funds hold that still wait for avo's mark.
+
+    Read when the board is served, through the need ``ownership.fund_private_marks``: ``chain_mentions`` does not
+    change, so no Value Chain sync. An edge gets ``private_mark`` when its ``dst_name``'s company key is one the funds
+    hold, is on ``config.PRIVATE_ALLOWED`` and not on ``config.PRIVATE_DENIED``, the mark is at least
+    ``config.PRIVATE_MIN_USD``, and the quote names the counterparty: the first word of ``dst_name`` is in the
+    snippet (Grok xReview round 3 C1; row 5, CRGO's "Anthropic" whose quote never names it). A held key off the allow
+    list is returned in the second list with its pairs, never chipped.
+    """
+    from revenuechaser.rcdata import needs, private_names
+
+    keys = {e.get("dst_name"): private_names.company_key(e.get("dst_name")) for e in edges if not e.get("dst_ticker")}
+    wanted = sorted({k for k in keys.values() if k and k not in config.PRIVATE_DENIED})
+    if not wanted:
+        return edges, []
+    marks = {r["company_key"]: r for r in needs.ask("ownership.fund_private_marks", keys=wanted).rows
+             if (r.get("value_usd") or 0) >= config.PRIVATE_MIN_USD}
+    out, review = [], {}
+    for e in edges:
+        mark = None if e.get("dst_ticker") else marks.get(keys.get(e.get("dst_name")))
+        word = _first_word(e.get("dst_name"))
+        if mark and word and re.search(rf"\b{re.escape(word)}\b", e.get("snippet") or "", re.I):
+            if mark["company_key"] in config.PRIVATE_ALLOWED:
+                e = {**e, "private_mark": {c: mark.get(c) for c in _MARK_COLUMNS}}
+            else:
+                item = review.setdefault(mark["company_key"], {**{c: mark.get(c) for c in _MARK_COLUMNS},
+                                                               "pairs": []})
+                item["pairs"].append({c: e.get(c) for c in ("src", "dst_name", "relation", "snippet")})
+        out.append(e)
+    return out, sorted(review.values(), key=lambda r: -(r.get("value_usd") or 0))
+
+
+#: What a chip shows of a ``fund_private_holding`` row.
+_MARK_COLUMNS = ("company_key", "company_name", "funds", "value_usd", "period_from", "period_to", "filed_last",
+                 "issuer_names")
 
 
 def run(no_fetch: bool = False, tickers: list[str] | None = None,
@@ -864,6 +911,8 @@ def focal_graph(edges: list[dict], ticker: str, depth: int = 2,
                       "focal_relation": _INVERSE.get(e["relation"], e["relation"]) if incoming else e["relation"],
                       "snippet": e.get("snippet") or "",
                       "share_pct": e.get("share_pct"), "hop": hop, "incoming": incoming,
+                      # #1674: the registered funds' mark of a private counterparty, when it earned a chip.
+                      **({"private_mark": e["private_mark"]} if e.get("private_mark") else {}),
                       # #410: the edge's source; absent on an edge stored before the column.
                       **({"source": e["source"]} if e.get("source") else {})})
 
