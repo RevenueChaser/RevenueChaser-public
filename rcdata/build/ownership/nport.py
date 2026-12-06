@@ -852,12 +852,18 @@ class Nport:
         several lines). The second table sums it per ticker and kind. ``(holding rows, distinct tickers)``."""
         funds, holds = base.sql_path(q / "fund.parquet"), base.sql_path(q / "holdings.parquet")
         ncen_files = [f for _, f in partitions(ncen.parquet_dir(), "quarter")]
-        ncen_sql = (f"SELECT series_id, is_etf, is_index, is_money_market, is_fund_of_fund "
-                    f"FROM read_parquet([{', '.join(base.sql_path(f) for f in ncen_files)}], union_by_name = true) "
-                    f"WHERE series_id IS NOT NULL QUALIFY row_number() OVER (PARTITION BY series_id "
-                    f"ORDER BY filing_date DESC NULLS LAST, accession DESC) = 1") if ncen_files else \
-            ("SELECT NULL::TEXT AS series_id, NULL::BOOLEAN AS is_etf, NULL::BOOLEAN AS is_index, "
-             "NULL::BOOLEAN AS is_money_market, NULL::BOOLEAN AS is_fund_of_fund WHERE false")
+        flags = ("is_etf", "is_index", "is_money_market", "is_fund_of_fund")
+        if ncen_files:
+            src = f"read_parquet([{', '.join(base.sql_path(f) for f in ncen_files)}], union_by_name = true)"
+            # a quarter typed before a flag was read lacks its column: NULL there, never a failed build
+            have = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {src}").fetchall()}
+            cols = ", ".join(c if c in have else f"NULL::BOOLEAN AS {c}" for c in flags)
+            ncen_sql = (f"SELECT series_id, {cols} FROM {src} WHERE series_id IS NOT NULL "
+                        f"QUALIFY row_number() OVER (PARTITION BY series_id "
+                        f"ORDER BY filing_date DESC NULLS LAST, accession DESC) = 1")
+        else:
+            ncen_sql = ("SELECT NULL::TEXT AS series_id, " + ", ".join(f"NULL::BOOLEAN AS {c}" for c in flags)
+                        + " WHERE false")
         n = common.create_table(con, MF, MF_SERVED, f"""
             WITH f AS (SELECT * FROM read_parquet({funds}, union_by_name = true) WHERE series_id IS NOT NULL
                        QUALIFY row_number() OVER (PARTITION BY series_id
