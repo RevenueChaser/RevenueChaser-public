@@ -80,6 +80,10 @@
             "null"
           ],
           "description": "the writer of every company that names none of its own"
+        },
+        "peers_shards": {
+          "type": "integer",
+          "description": "a focal ticker's peers are in part peers-<FNV-1a(ticker) % peers_shards, two hex digits>"
         }
       }
     }

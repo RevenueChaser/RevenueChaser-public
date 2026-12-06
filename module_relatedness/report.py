@@ -10,8 +10,6 @@ residual-vs-SPY correlation.
 from __future__ import annotations
 
 import html as _html
-import logging
-import re
 from datetime import datetime, timezone
 
 from revenuechaser.core.html_safe import fill, script_json
@@ -29,8 +27,6 @@ from revenuechaser.core.reporting_common import (
     provider_health_html,
     watchlist_html,
 )
-
-logger = logging.getLogger(__name__)
 
 CSS = """
 :root{--bg:#05111F;--panel:#12161e;--panel2:#1a1f2b;--border:#232a38;
@@ -137,7 +133,8 @@ def _main_writer(companies: list[dict]) -> str | None:
 
 
 def _embed_companies(companies: list[dict]) -> dict:
-    """``{"companies": [...], "index_sets": [[...]], "writer": main}``: the default view's sparse company rows.
+    """``{"companies": [...], "index_sets": [[...]], "writer": main, "peers_shards": n}``: the default view's sparse
+    company rows, and the shard count the screen needs to find a ticker's peers part (``peers_part_key``).
 
     The caller's companies are not touched. ``market_cap`` is not rounded: a rounded value moves a name across a
     market-cap bucket edge of the filter bar.
@@ -168,25 +165,43 @@ def _embed_companies(companies: list[dict]) -> dict:
         if c.get("writer") != writer:
             row["writer"] = c.get("writer")
         rows.append(row)
-    return {"companies": rows, "index_sets": [list(k) for k in sets], "writer": writer}
+    return {"companies": rows, "index_sets": [list(k) for k in sets], "writer": writer,
+            "peers_shards": PEERS_SHARDS}
 
 
 # Detail parts (#1760): what the default view leaves out, each prebuilt by the same job and fetched one at a time on
-# a user action. ``profiles`` is every company's filing and themes; ``peers-<TICKER>`` is one focal company's peer
-# list with its preset graph positions (``graph_layout``), so the screen never runs a force layout on open.
+# a user action. ``profiles`` is every company's filing and themes. ``peers-<nn>`` holds the peer lists, each with
+# its preset graph positions (``graph_layout``, so the screen never runs a force layout on open), of the focal
+# tickers whose shard is ``nn``. Sharded, not one part per ticker: ``write_board`` syncs every part file to disk, and
+# 5,037 parts took the job's write step from 3.3 s to 26.7 s on the Dell (6 Dec 2026, a copy of the live payload).
 PROFILES_PART = "profiles"
 PEERS_PART_PREFIX = "peers-"
+# 256 shards: about 20 tickers and 45 kB gzip a part for 5,036 names, written in about a second.
+PEERS_SHARDS = 256
+
+
+def peers_shard(ticker: str) -> int:
+    """The shard of a focal ticker: 32-bit FNV-1a of its UTF-8 bytes, modulo ``PEERS_SHARDS``.
+
+    The v2 screen computes the same number to know which part to fetch; FNV-1a is a few lines in any language.
+    """
+    h = 0x811C9DC5
+    for byte in ticker.encode("utf-8"):
+        h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return h % PEERS_SHARDS
 
 
 def peers_part_key(ticker: str) -> str:
-    """The part key of one focal ticker: lower case, and any character a part key refuses (``core/v2_parts.KEY``:
-    ``[a-z0-9][a-z0-9_-]{0,63}``) as ``_``. ``BRK-B`` is ``peers-brk-b``, ``BF.B`` is ``peers-bf_b``. The v2
-    screen spells it the same way."""
-    return PEERS_PART_PREFIX + re.sub(r"[^a-z0-9-]", "_", ticker.lower())
+    """The part key that holds ``ticker``'s peers: ``peers-`` and its shard as two hex digits (``peers-3f``)."""
+    return f"{PEERS_PART_PREFIX}{peers_shard(ticker):02x}"
 
 
 def detail_parts(payload: dict) -> dict[str, dict]:
-    """``{key: part}`` for the run's detail envelopes; empty when no company was profiled."""
+    """``{key: part}`` for the run's detail envelopes; empty when no company was profiled.
+
+    A peers part is ``{"tickers": {TICKER: {"peers": [...], "graph": {...}}}}``; a shard no ticker falls into has
+    no part.
+    """
     from .graph_layout import ego_layout
     payload = payload or {}
     companies = payload.get("companies") or []
@@ -196,13 +211,8 @@ def detail_parts(payload: dict) -> dict[str, dict]:
         "companies": {c["ticker"]: {k: c.get(k) for k in _PROFILE_KEYS} for c in companies if c.get("ticker")},
         "theme_catalog": payload.get("theme_catalog")}}
     for ticker, rows in sorted((payload.get("peers") or {}).items()):
-        key = peers_part_key(ticker)
-        if key in parts:
-            # Two tickers that differ only in case or punctuation: the first keeps the key, the board still writes.
-            logger.warning("relatedness: part key %s of %s is taken by %s; no part for it", key, ticker,
-                           parts[key]["ticker"])
-            continue
-        parts[key] = {"ticker": ticker, "peers": rows, "graph": ego_layout(ticker, rows)}
+        shard = parts.setdefault(peers_part_key(ticker), {"tickers": {}})
+        shard["tickers"][ticker] = {"peers": rows, "graph": ego_layout(ticker, rows)}
     return parts
 
 
