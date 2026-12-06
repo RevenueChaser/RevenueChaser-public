@@ -21,8 +21,10 @@ def test_importing_every_door_module_does_not_import_duckdb():
     """A fresh interpreter: the test process itself may already hold duckdb through other tests."""
     imports = "; ".join(f"import revenuechaser.v2.door.{m}" for m in DOOR_MODULES)
     code = f"import sys; {imports}; print('duckdb' in sys.modules)"
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=dict(os.environ),
-                         timeout=120)
+    # The child gets the parent's import path: pytest makes `revenuechaser` importable through its rootdir, which a
+    # bare interpreter does not see (the first CI run failed on ModuleNotFoundError, not on duckdb).
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120)
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.strip().splitlines()[-1] == "False", f"a door module imports duckdb: {DOOR_MODULES}"
 
