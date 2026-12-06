@@ -1,6 +1,7 @@
 """#63: a reading's cells are checked against the PDF's own page text; nothing in the reading is trusted.
 
-The page texts here are invented, shaped like ``pdftotext -layout`` output of the R29-R33 format (step 0b).
+The page texts here are invented, shaped like ``pdftotext -layout`` output of the numbered-section layout (step 0b).
+The report label (``X9``) and every value are invented.
 """
 from __future__ import annotations
 
@@ -10,13 +11,18 @@ import pytest
 
 from revenuechaser.module_credit_report import extract
 
-PAGE_1 = "Kapak\nRapor tarihi 3 Ocak 2026\n"
+PAGE_1 = "Kapak\nRapor X9\nRapor tarihi 3 Ocak 2026\n"
 PAGE_2 = """1  Kredi Risk Primleri
    Seri                         2 Oca kesiti    Son rapor (26 Ara)    Değişim
    Yüksek getirili risk primi   301 bp          290 bp                +11 bp
-   CCC risk primi               1.012 bp        998 bp                +14 bp
-   Yüksek getirili              %4,25'e geriledi ve 412,375 milyar
+   CCC risk primi               1.012 bp        998 bp                −14 bp
+   Yatırım yapılabilir prim     87 bp           92 bp                 -5 bp
+   Yüksek getirili              %1,75'e geriledi ve 123,456 milyar
+   Faiz beklentisi -%0,25 oldu; oran %4.125 ve kat 1.250
 """
+PAGES = [PAGE_1, PAGE_2]
+REPORT = {"run": "X9", "report_date": "2026-01-03", "layout": "numbered", "date_page": 1,
+          "date_printed": "3 Ocak 2026"}
 
 
 def _cell(**kw):
@@ -28,22 +34,77 @@ def _cell(**kw):
 
 
 def test_a_cell_on_its_page_is_stored_with_its_value():
-    row = extract.check_cell(_cell(), [PAGE_1, PAGE_2])
+    row = extract.check_cell(_cell(), PAGES)
     assert row["status"] == extract.OK and row["reason"] is None
     assert row["value"] == 301.0 and row["asof_date"] == date(2026, 1, 2) and row["col"] == "2 Oca kesiti"
 
 
 def test_a_dot_thousands_value_is_found_and_read():
-    row = extract.check_cell(_cell(item="CCC risk primi", printed="1.012", snippet="CCC risk primi 1.012 bp"),
-                             [PAGE_1, PAGE_2])
+    row = extract.check_cell(_cell(item="CCC risk primi", printed="1.012", snippet="CCC risk primi 1.012 bp"), PAGES)
     assert row["status"] == extract.OK and row["value"] == 1012.0
 
 
+@pytest.mark.parametrize("printed, snippet", [
+    ("+11", "290 bp +11 bp"),
+    ("−14", "998 bp −14 bp"),
+    ("-5", "92 bp -5 bp"),
+])
+def test_a_signed_change_is_read_with_its_sign(printed, snippet):
+    row = extract.check_cell(_cell(printed=printed, snippet=snippet), PAGES)
+    assert row["status"] == extract.OK and row["value"] == float(printed.replace("−", "-"))
+
+
+@pytest.mark.parametrize("printed, snippet, unit", [
+    ("11", "290 bp +11 bp", "bp"),            # the sign the page prints is not dropped
+    ("14", "998 bp −14 bp", "bp"),
+    ("5", "92 bp -5 bp", "bp"),
+    ("%0,25", "Faiz beklentisi -%0,25 oldu", "pct"),
+    ("0,25", "Faiz beklentisi -%0,25 oldu", "pct"),
+])
+def test_a_token_that_drops_the_pages_sign_is_rejected(printed, snippet, unit):
+    row = extract.check_cell(_cell(printed=printed, snippet=snippet, unit=unit), PAGES)
+    assert row["status"] == extract.REJECTED and row["value"] is None
+    assert row["reason"] == f"token {printed!r} not in its snippet"
+
+
+@pytest.mark.parametrize("printed", ["9", "3", "2026"])
+def test_a_value_found_on_the_page_but_outside_its_snippet_is_rejected(printed):
+    # "9" stands in the report label X9, "3" and "2026" in the date: on the page, never in the quoted row.
+    row = extract.check_cell(_cell(printed=printed), PAGES)
+    assert row["status"] == extract.REJECTED and row["reason"] == f"token {printed!r} not in its snippet"
+
+
 @pytest.mark.parametrize("change, reason", [
-    ({"printed": "302"}, "token '302' not on page 2"),
-    ({"printed": "30"}, "token '30' not on page 2"),            # part of 301 is not the token
-    ({"printed": "99"}, "token '99' not on page 2"),            # digits inside 998 are not a token
-    ({"printed": "412"}, "token '412' not on page 2"),          # 412,375 is one number
+    ({"printed": "%1,75", "unit": "bp", "snippet": "Yüksek getirili %1,75'e geriledi"},
+     "unit 'bp' does not fit a percent token"),
+    ({"unit": "pct"}, "unit 'pct' needs a percent token"),
+    ({"printed": "%4.125", "unit": "pct", "snippet": "oran %4.125 ve"}, "a dot group in a pct token is ambiguous"),
+    ({"printed": "1.250", "unit": "ratio", "snippet": "kat 1.250"}, "a dot group in a ratio token is ambiguous"),
+])
+def test_a_unit_that_does_not_fit_the_token_is_rejected(change, reason):
+    row = extract.check_cell(_cell(**change), PAGES)
+    assert row["status"] == extract.REJECTED and row["reason"] == reason
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"snippet": 5}, "snippet is not a string"),
+    ({"snippet": ["a"]}, "snippet is not a string"),
+    ({"printed": 301}, "printed is not a string"),
+    ({"printed": None, "unit": None, "text": 7}, "text is not a string"),
+    ({"printed": None, "unit": None, "text": "   "}, "text is empty"),
+    ({"unit": ["bp"]}, "unknown unit ['bp']"),
+    ({"asof_date": 20260102}, "asof_date 20260102 is not yyyy-mm-dd"),
+])
+def test_a_cell_of_the_wrong_type_is_rejected_not_raised(change, reason):
+    row = extract.check_cell(_cell(**change), PAGES)
+    assert row["status"] == extract.REJECTED and row["reason"] == reason
+
+
+@pytest.mark.parametrize("change, reason", [
+    ({"printed": "302"}, "token '302' not in its snippet"),
+    ({"printed": "30"}, "token '30' not in its snippet"),       # part of 301 is not the token
+    ({"printed": "123", "unit": "usd_bn", "snippet": "geriledi ve 123,456 milyar"},
+     "token '123' not in its snippet"),                          # 123,456 is one number
     ({"page": 1}, "snippet not on page 1"),
     ({"page": 3}, "page 3 is not in the PDF (2 pages)"),
     ({"page": "2"}, "page '2' is not in the PDF (2 pages)"),
@@ -56,50 +117,72 @@ def test_a_dot_thousands_value_is_found_and_read():
     ({"printed": None}, "cell has neither printed nor text"),
 ])
 def test_a_cell_that_fails_a_check_keeps_its_reason_and_no_value(change, reason):
-    row = extract.check_cell(_cell(**change), [PAGE_1, PAGE_2])
+    row = extract.check_cell(_cell(**change), PAGES)
     assert row["status"] == extract.REJECTED and row["value"] is None
     assert row["reason"] == reason
 
 
+def test_a_snippet_cut_inside_a_longer_number_does_not_pass():
+    # "01 bp" is on the page only as the tail of 301: the token's boundary is read on the page, not the snippet.
+    row = extract.check_cell(_cell(printed="01", snippet="01 bp"), PAGES)
+    assert row["status"] == extract.REJECTED
+
+
 def test_a_token_with_a_case_suffix_on_the_page_still_counts():
-    row = extract.check_cell(_cell(printed="%4,25", unit="pct", snippet="Yüksek getirili %4,25'e geriledi"),
-                             [PAGE_1, PAGE_2])
-    assert row["status"] == extract.OK and row["value"] == 4.25
+    row = extract.check_cell(_cell(printed="%1,75", unit="pct", snippet="Yüksek getirili %1,75'e geriledi"), PAGES)
+    assert row["status"] == extract.OK and row["value"] == 1.75
 
 
 def test_a_snippet_wrapped_over_lines_matches_with_whitespace_collapsed():
-    row = extract.check_cell(_cell(snippet="Değişim\n   Yüksek getirili risk primi"), [PAGE_1, PAGE_2])
+    row = extract.check_cell(_cell(snippet="Değişim\n   Yüksek getirili risk primi   301 bp"), PAGES)
     assert row["status"] == extract.OK
 
 
 def test_a_prose_cell_must_stand_on_its_page():
     good = _cell(section="week_diff", column="Ne değişti", printed=None, unit=None, text="geriledi ve",
-                 snippet="geriledi ve 412,375 milyar")
-    assert extract.check_cell(good, [PAGE_1, PAGE_2])["status"] == extract.OK
+                 snippet="geriledi ve 123,456 milyar")
+    assert extract.check_cell(good, PAGES)["status"] == extract.OK
     bad = dict(good, text="yükseldi")
-    assert extract.check_cell(bad, [PAGE_1, PAGE_2])["reason"] == "text not on page 2"
+    assert extract.check_cell(bad, PAGES)["reason"] == "text not on page 2"
 
 
 def test_the_file_states_its_report_and_every_cell_becomes_a_row():
-    report, rows = extract.check({"schema": 1, "report": {"run": "R1", "report_date": "2026-01-03",
-                                                         "layout": "numbered"},
-                                  "cells": [_cell(), _cell(printed="302"), "not a cell"]}, [PAGE_1, PAGE_2])
-    assert report == {"run": "R1", "report_date": date(2026, 1, 3)}
+    report, rows = extract.check({"schema": 1, "report": REPORT,
+                                  "cells": [_cell(), _cell(printed="302"), "not a cell"]}, PAGES)
+    assert report == {"run": "X9", "report_date": date(2026, 1, 3)}
     assert [r["status"] for r in rows] == [extract.OK, extract.REJECTED, extract.REJECTED]
+
+
+@pytest.mark.parametrize("printed", ["3 Ocak 2026", "03.01.2026", "2026-01-03"])
+def test_the_report_date_is_read_from_the_pdfs_own_page(printed):
+    page_1 = f"Kapak\nRapor tarihi {printed}\n"
+    report, _ = extract.check({"schema": 1, "report": dict(REPORT, date_printed=printed), "cells": []},
+                              [page_1, PAGE_2])
+    assert report["report_date"] == date(2026, 1, 3)
+
+
+@pytest.mark.parametrize("change, match", [
+    ({"date_printed": "4 Ocak 2026"}, "not on page 1"),                         # not printed there
+    ({"report_date": "2026-01-10"}, "does not match"),                          # printed, but another day
+    ({"date_page": 2}, "not on page 2"),
+    ({"date_page": 9}, "not in the PDF"),
+    ({"date_printed": None}, "date_printed"),
+    ({"date_printed": "Ocak"}, "not a date"),
+])
+def test_a_report_date_the_pdf_does_not_print_is_refused(change, match):
+    with pytest.raises(ValueError, match=match):
+        extract.check({"schema": 1, "report": dict(REPORT, **change), "cells": []}, PAGES)
 
 
 def test_a_report_in_another_layout_is_refused_as_such():
     with pytest.raises(extract.OtherLayout, match="old_shape"):
-        extract.check({"schema": 1, "report": {"report_date": "2026-01-03", "layout": "old_shape"}, "cells": []},
-                      [PAGE_1])
-
-
-_NUMBERED = {"layout": "numbered"}
+        extract.check({"schema": 1, "report": dict(REPORT, layout="old_shape"), "cells": []}, PAGES)
 
 
 @pytest.mark.parametrize("bad", [None, [], {"schema": 2, "cells": []}, {"schema": 1}, {"schema": 1, "cells": {}},
-                                 {"schema": 1, "report": _NUMBERED, "cells": []},
-                                 {"schema": 1, "report": dict(_NUMBERED, report_date="3 Oca"), "cells": []}])
+                                 {"schema": 1, "report": ["not", "a", "dict"], "cells": []},
+                                 {"schema": 1, "report": {"layout": "numbered"}, "cells": []},
+                                 {"schema": 1, "report": dict(REPORT, report_date="3 Oca"), "cells": []}])
 def test_a_file_that_is_not_a_reading_is_refused(bad):
     with pytest.raises(ValueError):
-        extract.check(bad, [PAGE_1])
+        extract.check(bad, PAGES)

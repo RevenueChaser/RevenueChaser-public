@@ -5,11 +5,21 @@ The PDFs are invented bytes and their page text comes from a fake reader: no rea
 from __future__ import annotations
 
 import json
+import os
+import time
+
+import pytest
 
 from revenuechaser.core import rawstore
 from revenuechaser.module_credit_report import ingest
 
-PAGES = ["Kapak", "Seri  2 Oca kesiti\nYüksek getirili risk primi   301 bp   +11 bp\n"]
+PAGES = ["Kapak\nRapor tarihi 3 Ocak 2026\n", "Seri  2 Oca kesiti\nYüksek getirili risk primi   301 bp   +11 bp\n"]
+
+
+@pytest.fixture(autouse=True)
+def _no_settle(monkeypatch):
+    """The files here are written a moment before the pass; the settle wait has its own test."""
+    monkeypatch.setattr(ingest, "SETTLE_SECONDS", 0)
 
 
 def _pages(_pdf):
@@ -19,7 +29,7 @@ def _pages(_pdf):
 def _cell(printed="301"):
     return {"section": "credit_spreads", "item": "Yüksek getirili risk primi", "column": "2 Oca kesiti",
             "printed": printed, "unit": "bp", "asof_date": "2026-01-02", "page": 2,
-            "snippet": "Yüksek getirili risk primi"}
+            "snippet": "Yüksek getirili risk primi 301 bp"}
 
 
 def _drop(folder, name="R1.pdf", data=b"%PDF-1.4 invented report one"):
@@ -29,7 +39,8 @@ def _drop(folder, name="R1.pdf", data=b"%PDF-1.4 invented report one"):
 
 
 def _read(folder, sha, cells, **report):
-    report = {"run": "R1", "report_date": "2026-01-03", "layout": "numbered", **report}
+    report = {"run": "X1", "report_date": "2026-01-03", "layout": "numbered", "date_page": 1,
+              "date_printed": "3 Ocak 2026", **report}
     (folder / f"{sha}.extract.json").write_text(json.dumps(
         {"schema": 1, "report": report, "cells": cells}), encoding="utf-8")
 
@@ -65,7 +76,7 @@ def test_a_reading_is_checked_and_stored_and_a_rejected_cell_marks_the_report(ra
     _read(folder, sha, [_cell(), _cell(printed="302")])
     assert ingest.ingest(read_pages=_pages)["issues"] == 1
     report = _reports()[sha]
-    assert (report["status"], report["cells"], report["rejected"], report["run"]) == (ingest.ISSUES, 2, 1, "R1")
+    assert (report["status"], report["cells"], report["rejected"], report["run"]) == (ingest.ISSUES, 2, 1, "X1")
     assert [(f["status"], f["value"]) for f in _fields(sha)] == [("ok", 301.0), ("rejected", None)]
 
 
@@ -116,6 +127,52 @@ def test_a_reading_without_a_report_date_is_unreadable_because_the_date_is_the_k
     _read(folder, sha, [_cell()], report_date=None)
     assert ingest.ingest(read_pages=_pages)["unreadable"] == 1
     assert "report_date" in _reports()[sha]["reason"] and _fields(sha) == []
+
+
+def test_an_unreadable_report_is_tried_again_on_the_next_pass(rawstore_tmp_db):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _read(folder, sha, [_cell()])
+
+    def broken(_pdf):
+        raise OSError("pdftotext missing")
+
+    assert ingest.ingest(read_pages=broken)["unreadable"] == 1
+    assert ingest.ingest(read_pages=_pages)["ok"] == 1            # same reading bytes, read again
+    assert _reports()[sha]["status"] == ingest.OK and len(_fields(sha)) == 1
+
+
+@pytest.mark.parametrize("reading", [
+    {"schema": 1, "report": ["not", "a", "dict"], "cells": []},
+    {"schema": 1, "report": "X1", "cells": []},
+])
+def test_a_reading_of_the_wrong_shape_is_unreadable_and_the_pass_goes_on(rawstore_tmp_db, reading):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    other = _drop(folder, name="R2.pdf", data=b"%PDF-1.4 invented report two")
+    (folder / f"{sha}.extract.json").write_text(json.dumps(reading), encoding="utf-8")
+    _read(folder, other, [_cell()])
+    counts = ingest.ingest(read_pages=_pages)
+    assert counts["unreadable"] == 1 and counts["ok"] == 1
+
+
+def test_cells_of_the_wrong_type_are_rejected_and_the_report_is_stored(rawstore_tmp_db):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _read(folder, sha, [_cell(), _cell(snippet=5), _cell(printed=None, unit=None, text=["x"]), _cell(printed=301)])
+    assert ingest.ingest(read_pages=_pages)["issues"] == 1
+    assert [f["status"] for f in _fields(sha)] == ["ok", "rejected", "rejected", "rejected"]
+
+
+def test_a_file_still_being_copied_is_left_for_the_next_pass(rawstore_tmp_db, monkeypatch):
+    monkeypatch.setattr(ingest, "SETTLE_SECONDS", 60)
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    counts = ingest.ingest(read_pages=_pages)
+    assert counts["settling"] == 1 and _reports() == {}
+    old = time.time() - 120
+    os.utime(folder / "R1.pdf", (old, old))
+    assert ingest.ingest(read_pages=_pages)["waiting"] == 1 and sha in _reports()
 
 
 def test_pdftotext_pages_drop_the_trailing_form_feed(monkeypatch, tmp_path):
