@@ -1,7 +1,8 @@
 /** The Database page's first part (#1318, S2): type a ticker, see what every served file holds for it. */
 import { useRef, useState, type FormEvent } from 'react';
 
-import { Chip, DataTable, Notice, SkeletonRows } from '../components';
+import { Chip, Notice, SkeletonRows } from '../components';
+import { PlainTable } from './PlainTable';
 import { cleanTicker, emptyFiles, LOOKUP_COLUMNS, lookupRows, lookupTicker, type Lookup, type LookupState } from './lookup';
 
 function Identity({ data }: { data: Lookup }) {
@@ -35,7 +36,7 @@ function Answer({ state }: { state: LookupState }) {
         <>
           <Identity data={state.data} />
           {state.data.errors.length > 0 && <Notice tone="amber" detail={state.data.errors.join(' · ')}>Some files could not be read.</Notice>}
-          <DataTable columns={LOOKUP_COLUMNS} rows={lookupRows(state.data)} density="compact" caption={`Rows for ${state.data.ticker}, by served file and table`} />
+          <PlainTable columns={LOOKUP_COLUMNS} rows={lookupRows(state.data)} caption={`Rows for ${state.data.ticker}, by served file and table`} />
           {empty.length > 0 && <p className="rc-setting-about">Nothing for this name in: {empty.join(' · ')}</p>}
         </>
       );

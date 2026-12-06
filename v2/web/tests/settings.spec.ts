@@ -62,7 +62,7 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   const data = {
     ok: true, ticker: 'AAPL', name: 'Apple Inc.', cik: '320193', security_id: null, figi: null, cusip: null, isin: null, sector: 'Technology', industry: null,
     files: [
-      { kind: 'prices', name: 'prices.duckdb', title: 'Prices and shares', looked_at: 3, error: null, tables: [{ table: 'bars', rows: 2500, first: '2016-01-04', last: '2026-12-04' }] },
+      { kind: 'prices', name: 'prices.duckdb', title: 'Prices and shares', looked_at: 3, error: null, tables: [{ table: 'shares_outstanding_history', rows: 2500, first: '2016-01-04', last: '2026-12-04' }] },
       { kind: 'options', name: 'options.duckdb', title: 'Options', looked_at: 2, error: null, tables: [] },
     ],
     errors: [],
@@ -79,6 +79,7 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   await box.getByLabel('Ticker').fill('aapl');
   await box.getByRole('button', { name: 'Look up' }).click();
   await expect(box.getByRole('table')).toContainText('prices');
+  await expect(box.getByRole('table')).toContainText('shares_outstanding_history'); // a name is written whole, never cut
   await expect(box.getByRole('table')).toContainText('2016-01-04');
   await expect(box).toContainText('Apple Inc.');
   await expect(box).toContainText('options.duckdb: nothing stored, 2 tables asked');
@@ -157,7 +158,7 @@ test('data flow: a dashboard that is building and does not answer reads "Upstrea
 
 test('LLM writers: one row a job, and the paid ones named above the table', async ({ page }) => {
   const jobs = [
-    { job: 'profiles', label: 'Company profiles', where: 'Value Chain', provider: 'evren', model: 'evren-large', paid: false },
+    { job: 'profiles', label: 'Company profiles', where: 'Value Chain', provider: 'evren', model: 'evren-deepseek-v4.1-flash', paid: false },
     { job: 'notes', label: 'Filing notes', where: 'SEC 13F', provider: 'deepseek', model: 'deepseek-chat', paid: true },
   ];
   await page.route('**/api/v1/proxy/api/settings/llm-writers', (route) => route.fulfill({ json: { ok: true, jobs } }));
@@ -165,6 +166,7 @@ test('LLM writers: one row a job, and the paid ones named above the table', asyn
   await page.goto('/?view=settings&page=data');
   const box = page.locator('[data-rc="settings-llm"]');
   await expect(box.getByRole('table')).toContainText('Company profiles');
+  await expect(box.getByRole('table')).toContainText('evren-deepseek-v4.1-flash');
   await expect(box.getByRole('table')).toContainText('paid · off-peak');
   await expect(box.locator('[data-rc="chip"]')).toContainText('1 on a paid writer');
   await expect(box.locator('[data-rc="chip"]')).toContainText('Filing notes');

@@ -6,7 +6,8 @@
 import { useEffect, useState } from 'react';
 
 import type { ColumnSpec, Row } from '../board/envelope';
-import { Chip, DataTable, Notice, SkeletonRows } from '../components';
+import { Chip, Notice, SkeletonRows } from '../components';
+import { PlainTable } from './PlainTable';
 
 export type LlmJob = { job: string; label: string; where: string; provider: string; model: string; paid: boolean };
 export type WritersState = { status: 'loading' } | { status: 'ready'; jobs: LlmJob[] } | { status: 'down' } | { status: 'failed'; detail: string };
@@ -66,7 +67,7 @@ export function LlmWriters() {
                 <Chip tone="amber" label={`${paid.length} on a paid writer`} value={paid.map((job) => job.label).join(', ')} />
               )}
             </div>
-            <DataTable columns={WRITER_COLUMNS} rows={writerRows(state.jobs)} density="compact" caption="LLM jobs and the writer each runs on" />
+            <PlainTable columns={WRITER_COLUMNS} rows={writerRows(state.jobs)} caption="LLM jobs and the writer each runs on" />
           </>
         )}
       </div>
