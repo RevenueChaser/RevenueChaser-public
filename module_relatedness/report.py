@@ -113,14 +113,83 @@ def _summary_html(payload: dict) -> str:
     ])
 
 
-# Company keys the page script never reads (REL-4, #388): the term weights and the raw profile were about a third of
-# the page. The engine payload, relatedness_latest.json and the result history keep them.
-_EMBED_SKIP = frozenset({"weights", "profile"})
+# The default view (#1760, plan A4: ≤ 300 kB gzip and ≤ 1.5 MB of JSON text; measured on the Dell 6 Dec 2026 the
+# old form was 362 kB / 3.8 MB for 5,036 companies). A company carries only the keys the page and its filter bar
+# read, written sparse: ``index`` is an id into ``index_sets`` (about 1,000 distinct lists for 5,000 names),
+# ``gics_codes`` is the GICS path without the sector and industry the row already names, and a key at its common
+# value (no earnings date, not stale, no other share class, the run's main writer) is left out. ``expandCompanies``
+# in the page script restores the full rows. The rest of a company (its filing and its themes) is the ``profiles``
+# detail part. The term weights and the raw profile never reach the board (REL-4, #388).
+_PROFILE_KEYS = ("source", "theme_ids", "theme_coarse", "theme_medium", "theme_fine")
 
 
-def _embed_companies(companies: list[dict]) -> list[dict]:
-    """The companies as the page embeds them: every key but ``_EMBED_SKIP`` (the caller's payload is not touched)."""
-    return [{k: v for k, v in c.items() if k not in _EMBED_SKIP} for c in companies]
+def _main_writer(companies: list[dict]) -> str | None:
+    """The writer most companies carry, so only the others name theirs."""
+    counts: dict[str, int] = {}
+    for c in companies:
+        if c.get("writer"):
+            counts[c["writer"]] = counts.get(c["writer"], 0) + 1
+    return max(sorted(counts), key=counts.__getitem__) if counts else None
+
+
+def _embed_companies(companies: list[dict]) -> dict:
+    """``{"companies": [...], "index_sets": [[...]], "writer": main}``: the default view's sparse company rows.
+
+    The caller's companies are not touched. ``market_cap`` is rounded to whole dollars.
+    """
+    writer = _main_writer(companies)
+    sets: dict[tuple, int] = {}
+    rows = []
+    for c in companies:
+        sector, industry = c.get("sector"), c.get("industry")
+        row = {"ticker": c.get("ticker"), "name": c.get("name"), "sector": sector, "industry": industry}
+        if c.get("market_cap") is not None:
+            row["market_cap"] = round(c["market_cap"])
+        if c.get("earnings_date") is not None:
+            row["earnings_date"] = c["earnings_date"]
+        row["index_set"] = sets.setdefault(tuple(c.get("index") or ()), len(sets))
+        # No ``gics`` at all stays absent: the filter kit then falls back to the sector and industry itself.
+        gics = c.get("gics")
+        if gics is not None:
+            gics = list(gics)
+            if len(gics) >= 2 and gics[:2] == [sector, industry]:
+                row["gics_codes"] = gics[2:]
+            else:
+                row["gics"] = gics
+        if c.get("stale"):
+            row["stale"] = True
+        if c.get("also"):
+            row["also"] = c["also"]
+        if c.get("writer") != writer:
+            row["writer"] = c.get("writer")
+        rows.append(row)
+    return {"companies": rows, "index_sets": [list(k) for k in sets], "writer": writer}
+
+
+# Detail parts (#1760): what the default view leaves out, each prebuilt by the same job and fetched one at a time on
+# a user action. ``profiles`` is every company's filing and themes; ``peers-<TICKER>`` is one focal company's peer
+# list with its preset graph positions (``graph_layout``), so the screen never runs a force layout on open.
+PROFILES_PART = "profiles"
+PEERS_PART_PREFIX = "peers-"
+
+
+def peers_part_key(ticker: str) -> str:
+    return PEERS_PART_PREFIX + ticker
+
+
+def detail_parts(payload: dict) -> dict[str, dict]:
+    """``{key: part}`` for the run's detail envelopes; empty when no company was profiled."""
+    from .graph_layout import ego_layout
+    payload = payload or {}
+    companies = payload.get("companies") or []
+    if not companies:
+        return {}
+    parts: dict[str, dict] = {PROFILES_PART: {
+        "companies": {c["ticker"]: {k: c.get(k) for k in _PROFILE_KEYS} for c in companies if c.get("ticker")},
+        "theme_catalog": payload.get("theme_catalog")}}
+    for ticker, rows in sorted((payload.get("peers") or {}).items()):
+        parts[peers_part_key(ticker)] = {"ticker": ticker, "peers": rows, "graph": ego_layout(ticker, rows)}
+    return parts
 
 
 MODULE = "module_relatedness"
@@ -135,7 +204,8 @@ def render_relatedness_dashboard(payload: dict) -> str:
 
 
 def render_relatedness_board(payload: dict) -> tuple[str, dict | None]:
-    """The served page and its K10 payload (``{"companies": [...]}``), or ``None`` when no company was profiled.
+    """The served page and its K10 payload (``_embed_companies``: the default view, #1760), or ``None`` when no
+    company was profiled.
 
     The HTML holds no company and no peer: it fetches the companies from ``/view/module_relatedness/payload.json``
     and each focal ticker's peers from ``PEERS_URL`` on pick. With no company the empty message needs no fetch.
@@ -306,8 +376,20 @@ function loadPeers(t){
     .then(function(d){ PEERS[t] = d.peers || []; }, function(){ PEERS[t] = null; })
     .then(function(){ LOADING[t] = false; if(FOCAL === t) render(); });
 }
+// The payload's sparse rows (#1760, report._embed_companies) back to the full rows the filter bar reads.
+function expandCompanies(data){
+  var sets = data.index_sets || [], w = data.writer || null;
+  return (data.companies || []).map(function(c){
+    return {ticker: c.ticker, name: c.name, sector: c.sector, industry: c.industry,
+      market_cap: c.market_cap == null ? null : c.market_cap,
+      earnings_date: c.earnings_date == null ? null : c.earnings_date,
+      index: c.index_set == null ? [] : (sets[c.index_set] || []),
+      gics: c.gics !== undefined ? c.gics : (c.gics_codes ? [c.sector, c.industry].concat(c.gics_codes) : undefined),
+      stale: !!c.stale, also: c.also || [], writer: c.writer === undefined ? w : c.writer};
+  });
+}
 function boot(data){
-  DATA = data.companies || [];
+  DATA = expandCompanies(data);
   if(data.peers){ PEERS = data.peers; INLINE = true; }
   BY = {}; DATA.forEach(function(c){ BY[c.ticker] = c; });
   init();
@@ -330,7 +412,7 @@ function init(){
 }
 """
 
-    embedded = {"companies": _embed_companies(companies)}
+    embedded = _embed_companies(companies)
     # Inline: the whole board in the page. Served: no row in the page, unless there is none to fetch.
     boot = {**embedded, "peers": peers} if inline else (None if companies else embedded)
     JS = fill(JS, {"__BEYOND_H__": str(int(comov_config.DEFAULT_HORIZON)),

@@ -63,9 +63,23 @@
       "properties": {
         "companies": {
           "type": "array",
+          "description": "sparse rows (#1760): index_set points into index_sets, gics_codes follow sector and industry, a key at its common value is left out",
           "items": {
             "type": "object"
           }
+        },
+        "index_sets": {
+          "type": "array",
+          "items": {
+            "type": "array"
+          }
+        },
+        "writer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the writer of every company that names none of its own"
         }
       }
     }
