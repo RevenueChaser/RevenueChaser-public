@@ -35,10 +35,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
-import com.revenuechaser.v2.data.Door
-import com.revenuechaser.v2.data.FileStore
-import com.revenuechaser.v2.data.Repository
-import com.revenuechaser.v2.data.Snapshot
+import com.revenuechaser.v2.repo.Door
+import com.revenuechaser.v2.repo.FileStore
+import com.revenuechaser.v2.repo.Repository
+import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.FundBoard
 import com.revenuechaser.v2.ui.LocalRc

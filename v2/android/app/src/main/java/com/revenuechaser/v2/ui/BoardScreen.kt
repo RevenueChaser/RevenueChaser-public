@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.BuildConfig
 import com.revenuechaser.v2.contract.ENVELOPE_SCHEMA_VERSION
 import com.revenuechaser.v2.contract.FundamentalsEnvelope
-import com.revenuechaser.v2.data.Snapshot
+import com.revenuechaser.v2.repo.Snapshot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull

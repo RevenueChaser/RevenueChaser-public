@@ -6,7 +6,7 @@ Native Kotlin/Compose, reading the same `/api/v1` envelopes as the web (plan
 - `tools/gen_contract.py` writes `contract/Contract.kt` (from `v2/schemas/*.json`) and `contract/RcTokens.kt` (from
   `v2/web/src/theme/tokens.css`). Re-run it after a schema or token change; `v2/tests/test_android_contract.py` fails
   a stale copy.
-- `data/`: `FileStore` (last body + ETag as files), `Door` (OkHttp, one conditional GET, tailnet-off vs server-down),
+- `repo/`: `FileStore` (last body + ETag as files), `Door` (OkHttp, one conditional GET, tailnet-off vs server-down),
   `Repository` (paint the stored copy, then revalidate).
 - Screens: Watch lists (through the door's read proxy) and Screeners (Fundamentals drawn natively; the other boards
   say "open on the web").
