@@ -9,7 +9,8 @@ store restored from a backup — re-reads nothing and the drift is permanent, wh
 next pass. The table is left in place rather than dropped here, because dropping a board table is a store change
 that carries its own backup and rollback.
 
-- **Snapshot**: the last stored close of SPX, VIX, MOVE and the US 10-year yield, with the change on the session
+- **Snapshot**: the last stored close of SPX, VIX, MOVE and the US 10-year yield (and, for the Dashboard's macro
+  widgets, the series of ``WIDGET_SERIES``, #1820), with the change on the session
   before and a 20-session line. A row is written only for a session newer than the series' stored one, or when the
   stored session's close changed. All four come from the builder's ``market.duckdb`` through their needs
   (#643 PR 5): the old ``prices.index_levels_daily``, ``raw.vol_index_daily`` and ``raw.macro_series`` reads are
@@ -63,6 +64,18 @@ SERIES = {
     "VIX": ("market.vix", "VIX"),
     "MOVE": ("market.series", "MOVE"),
     "US10Y": ("macro.dgs10", "DGS10"),
+}
+#: The Dashboard's macro widgets (#1820): more series of the same table, kept the same way (newest close, change,
+#: 20-session line) under their own ``market_series`` id. The v1 page draws only ``SERIES``; these feed the parts in
+#: ``widgets.py``. The curve is the Treasury's par curve (``UST_PAR_*``), the VIX family Cboe's index term structure
+#: (not futures: no source), the rest FRED's and Yahoo's series the market store already fetches. No new fetch.
+CURVE_TENORS = ("1M", "1.5M", "2M", "3M", "4M", "6M", "1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "20Y", "30Y")
+WIDGET_SERIES = {
+    **{f"UST_PAR_{t}": ("market.series", f"UST_PAR_{t}") for t in CURVE_TENORS},
+    "T10Y2Y": ("market.series", "T10Y2Y"),
+    **{v: ("market.vix", v) for v in ("VIX9D", "VIX3M", "VIX6M", "VIX1Y", "VVIX")},
+    **{f: ("market.series", f) for f in ("DGS2", "DGS30", "T10YIE", "BAMLH0A0HYM2", "BAMLC0A0CM", "MORTGAGE30US",
+                                         "WALCL", "RRPONTSYD", "DCOILWTICO")},
 }
 #: The stored ``report_session`` of a screener row, from the one timing vocabulary the repository keeps
 #: (``core.reaction_anchor.timing_kind``): a provider spelling we do not know is ``unknown``, never guessed.
@@ -145,7 +158,7 @@ def _snapshot(now: float, run_id: str) -> int:
     stored = sr.stored_snapshot_closes()
     day = ny_day(now)
     rows = []
-    for series, (need, series_id) in SERIES.items():
+    for series, (need, series_id) in {**SERIES, **WIDGET_SERIES}.items():
         got = _observations(need, series_id, day)
         old = stored.get(series)
         # A newer session, or a corrected close for the session already held (a revision, a later fetch).

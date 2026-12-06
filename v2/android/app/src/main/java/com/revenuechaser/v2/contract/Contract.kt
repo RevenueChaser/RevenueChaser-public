@@ -125,11 +125,13 @@ data class RelatednessEnvelope(
 @Serializable
 data class Sec13fData(
     @SerialName("cols") val cols: List<String>,
-    @SerialName("rows") val rows: List<JsonObject>,
-    @SerialName("fields") val fields: JsonObject,
+    @SerialName("rows") val rows: List<JsonArray>,
+    @SerialName("row_count") val rowCount: Long,
+    @SerialName("order") val order: String,
+    @SerialName("parts") val parts: JsonObject,
 )
 
-/** The cells as data plus the filter rows (module_sec_13f/report._payload). */
+/** SEC 13F default view (module_sec_13f/v2_split.default_view, #1814): the top rows by value held; every row in full is in the rows-<xx> parts. */
 @Serializable
 data class Sec13fEnvelope(
     @SerialName("schema_version") val schemaVersion: Int,

@@ -9,9 +9,33 @@ Store-only: every part is read from the board's own file through ``store_reads``
 """
 from __future__ import annotations
 
+import json
+
 from revenuechaser.module_welcome import build, store_reads
 
 BREADTH = "macro-breadth"
+CURVE = "macro-curve"
+VIX = "macro-vix"
+SERIES = "macro-series"
+
+#: Tenor -> months, for the curve's x position.
+_MONTHS = {t: (float(t[:-1]) * (12 if t.endswith("Y") else 1)) for t in build.CURVE_TENORS}
+#: The VIX index term structure in days to expiry, Cboe's own horizons. Not the futures curve.
+VIX_DAYS = (("VIX9D", 9), ("VIX", 30), ("VIX3M", 93), ("VIX6M", 183), ("VIX1Y", 365))
+#: The macro tiles: snapshot key, label, unit, source. ``US10Y`` and ``MOVE`` are the v1 tiles' own rows.
+TILES = (
+    ("DGS2", "US 2-year yield", "%", "FRED DGS2"),
+    ("US10Y", "US 10-year yield", "%", "FRED DGS10"),
+    ("DGS30", "US 30-year yield", "%", "FRED DGS30"),
+    ("T10YIE", "10-year breakeven inflation", "%", "FRED T10YIE"),
+    ("BAMLH0A0HYM2", "High-yield OAS", "%", "FRED BAMLH0A0HYM2 (held from 2023-10-30)"),
+    ("BAMLC0A0CM", "Investment-grade OAS", "%", "FRED BAMLC0A0CM (held from 2023-10-30)"),
+    ("MORTGAGE30US", "30-year mortgage rate", "%", "FRED MORTGAGE30US (weekly)"),
+    ("WALCL", "Fed balance sheet", "USD mn", "FRED WALCL (weekly)"),
+    ("RRPONTSYD", "Overnight reverse repo", "USD bn", "FRED RRPONTSYD"),
+    ("DCOILWTICO", "WTI crude", "USD", "FRED DCOILWTICO"),
+    ("MOVE", "MOVE (bond volatility)", "", "Yahoo ^MOVE"),
+)
 
 
 def _pct(n: int, of: int) -> float | None:
@@ -40,12 +64,76 @@ def breadth_part(rows: list[dict]) -> dict | None:
     }
 
 
+def _tile(row: dict | None) -> dict | None:
+    """One stored snapshot row as a widget value: newest close, change, its session and the 20-session line."""
+    if not row:
+        return None
+    return {"value": row["close"], "change": row.get("change"), "as_of": str(row["session_date"]),
+            "line": json.loads(row["spark"]) if row.get("spark") else []}
+
+
+def curve_part(latest: dict[str, dict]) -> dict | None:
+    """The par curve on its newest session (tenors of an older session are left out and counted), 2s10s, 3m10y."""
+    rows = {t: latest.get(f"UST_PAR_{t}") for t in build.CURVE_TENORS}
+    held = [r["session_date"] for r in rows.values() if r]
+    if not held:
+        return None
+    day = max(held)
+    tenors = [{"tenor": t, "months": _MONTHS[t], "value": r["close"]} for t, r in rows.items()
+              if r and r["session_date"] == day]
+    ten, three = rows.get("10Y"), rows.get("3M")
+    m3y10 = None
+    if ten and three and ten["session_date"] == three["session_date"]:
+        a, b = json.loads(ten["spark"] or "[]"), json.loads(three["spark"] or "[]")
+        m3y10 = {"value": round(ten["close"] - three["close"], 4), "as_of": str(ten["session_date"]),
+                 "source": "UST_PAR_10Y - UST_PAR_3M, same session",
+                 "line": [round(x - y, 4) for x, y in zip(a, b)] if len(a) == len(b) else []}
+    s2s10 = _tile(latest.get("T10Y2Y"))
+    if s2s10:
+        s2s10["source"] = "FRED T10Y2Y"
+    return {"as_of": str(day), "source": "US Treasury daily par yield curve (par, not CMT)", "unit": "%",
+            "tenors": tenors, "tenors_older": len(held) - len(tenors),
+            "spreads": {"2s10s": s2s10, "3m10y": m3y10}}
+
+
+def vix_part(latest: dict[str, dict]) -> dict | None:
+    """Cboe's VIX index term structure on its newest session, with VVIX. Not the futures curve."""
+    rows = [(k, d, latest.get(k)) for k, d in VIX_DAYS]
+    held = [r["session_date"] for _, _, r in rows if r]
+    if not held:
+        return None
+    day = max(held)
+    curve = [{"series": k, "days": d, "value": r["close"], "change": r.get("change")}
+             for k, d, r in rows if r and r["session_date"] == day]
+    by = {c["series"]: c["value"] for c in curve}
+    ratio = round(by["VIX3M"] / by["VIX"], 4) if by.get("VIX") and by.get("VIX3M") else None
+    return {"as_of": str(day), "source": "Cboe volatility indices (index term structure, not futures)",
+            "curve": curve, "vix3m_over_vix": ratio, "vvix": _tile(latest.get("VVIX"))}
+
+
+def series_part(latest: dict[str, dict]) -> dict | None:
+    """The macro tiles, each with its own session and source; a series not stored is left out."""
+    tiles = []
+    for key, label, unit, source in TILES:
+        t = _tile(latest.get(key))
+        if t:
+            tiles.append({"series": key, "label": label, "unit": unit, "source": source, **t})
+    if not tiles:
+        return None
+    return {"as_of": max(t["as_of"] for t in tiles), "source": "market store (FRED, Yahoo)", "tiles": tiles}
+
+
 def parts() -> dict[str, dict]:
     """``{key: payload}`` of every widget part the board has data for; a widget with nothing stored has no part."""
     out = {}
     breadth = breadth_part(store_reads.breadth_rows(build.SPARK_DAYS))
     if breadth is not None:
         out[BREADTH] = breadth
+    latest = store_reads.latest_snapshot_by_series()
+    for key, make in ((CURVE, curve_part), (VIX, vix_part), (SERIES, series_part)):
+        part = make(latest)
+        if part is not None:
+            out[key] = part
     return out
 
 
