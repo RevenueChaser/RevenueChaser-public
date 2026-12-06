@@ -333,9 +333,10 @@ export const PRICE_WIDGET: ChartWidget = {
 /** Every Dashboard widget: the six board slices, then the price history. */
 export const ALL_WIDGETS: readonly (Widget | ChartWidget)[] = [...WIDGETS, PRICE_WIDGET];
 
-/** What the hub fetches for a widget: its board, or one part of it. The worker answers under the same name. */
+/** What the hub fetches for a widget: one part of its board (every widget names one since #1788). The worker answers
+ * under the same name; a table widget falls back to its whole board in the hub. */
 export function topicOf(widget: Widget | ChartWidget): string {
-  return 'part' in widget ? `${widget.board}/part/${widget.part}` : widget.board;
+  return `${widget.board}/part/${widget.part}`;
 }
 
 /** The boards the widgets read, each once, in widget order. */
