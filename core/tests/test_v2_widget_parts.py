@@ -54,3 +54,15 @@ def test_every_part_is_inside_the_widget_budget():
         for key, data in fn(FIXTURE[board]).items():
             size = len(gzip.compress(json.dumps(data, **v2_envelope.JSON_ARGS).encode()))
             assert v2_envelope.part_verdict(key, size) == v2_envelope.OK, (key, size)
+
+
+def test_ag_part_from_the_packed_payload_ranks_the_same_cards():
+    """The runner writes the AG payload packed (#1815), which has no ``cards`` list, so it hands the part the
+    unpacked cards (``payload_cards``); read raw, the packed payload would give an empty widget."""
+    from revenuechaser.module_asymmetric_growth import report
+    cards = FIXTURE["module_asymmetric_growth"]["cards"]
+    packed = {"schema": report.PAYLOAD_SCHEMA, "asof": "", **report.pack_cards(cards)}
+    assert wp.asymmetric_growth(packed)["ag-top"]["cards"] == []
+    tickers = [c["ticker"] for c in wp.asymmetric_growth({"cards": report.payload_cards(packed)})["ag-top"]["cards"]]
+    assert tickers == [c["ticker"] for c in wp.asymmetric_growth({"cards": cards})["ag-top"]["cards"]]
+    assert tickers[0] == "ZS"
