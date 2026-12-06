@@ -165,6 +165,20 @@ def test_the_run_stops_at_the_day_cap_and_says_what_is_left_for_the_next_one(av,
     assert len(av.requests) == 1              # one of the two companies, then the cap
 
 
+def test_the_calls_are_paced_so_the_free_key_does_not_refuse_a_burst(av, monkeypatch):
+    """#1323, measured 6 Dec 2026: 25 unpaced calls in 3.7 s drew ~20 ``Information`` refusals, so a run kept 3
+    calls of its 25. The run waits between calls instead (the window is made one call wide here to see the wait)."""
+    monkeypatch.setattr(transcripts, "AV_PACE", (1, 60.0))
+    now, waits = [0.0], []
+
+    def sleep(s):
+        waits.append(s)
+        now[0] += s
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28", sleep=sleep, clock=lambda: now[0])
+    assert len(av.requests) == 2 and waits and sum(waits) >= 59.0, waits
+
+
 # ── The served table ─────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_whole_build_creates_the_table_rather_than_assuming_the_live_file_has_it():

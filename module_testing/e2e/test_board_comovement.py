@@ -96,8 +96,14 @@ def _packed(dashboard) -> dict:
     return r.json()
 
 
+def _names(dashboard) -> list[dict]:
+    """The packed names as records: ``name_keys`` gives the order of each name array (#1761)."""
+    packed = _packed(dashboard)
+    return [dict(zip(packed["name_keys"], n)) for n in packed["names"]]
+
+
 def _tickers(dashboard) -> set[str]:
-    return {n["ticker"] for n in _packed(dashboard)["names"]}
+    return {n["ticker"] for n in _names(dashboard)}
 
 
 @dataclass
@@ -145,7 +151,7 @@ class TestFetch:
         html = fetched.dashboard.view("module_comovement").text
         assert '"A1"' not in html and "Loading the groups" in html
         packed = _packed(fetched.dashboard)
-        assert packed["schema"] == 1 and packed["members"] and packed["keys"]
+        assert packed["schema"] == 2 and packed["members"] and packed["keys"] and packed["vocab"]
 
     @SHARED
     def test_the_board_names_each_group_by_its_industry(self, fetched):
@@ -153,8 +159,8 @@ class TestFetch:
         # At the broad cut the four banks are one group, named after their shared industry text (#266).
         # (The four semiconductor names are not a group on this seed, and the finer cuts leave single names.)
         assert any(g["cluster_label"] == "Banks - Diversified 100%, ×4.0" and g["cluster_n"] == 4 for g in groups)
-        names = _packed(fetched.dashboard)["names"]
-        assert not any("sub_industry" in n or "industry_group" in n for n in names)
+        names = _names(fetched.dashboard)
+        assert names and not any("sub_industry" in n or "industry_group" in n for n in names)
 
 
 
