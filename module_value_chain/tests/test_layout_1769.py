@@ -92,3 +92,14 @@ def test_board_payload_is_compact_and_validates_as_a_v2_envelope(tmp_path):
     schema = json.loads((Path(validate.__file__).parent / "schemas" / "module_value_chain.schema.json").read_text())
     assert validate.errors(written, schema) == []
     assert v2_parts.existing(html).keys() == layout.graph_parts({"edges": EDGES}).keys()
+
+
+def test_the_board_job_writes_the_envelope_and_the_graph_parts(monkeypatch):
+    from revenuechaser.app import runners
+    from revenuechaser.core import v2_envelope as env
+
+    payload = {"as_of": "2026-12-06", "edges": EDGES, "filings": [_filing("AAPL")], "fetch": {}}
+    monkeypatch.setattr(engine, "run", lambda no_fetch=False, **kw: payload)
+    assert runners.run_value_chain(None, no_fetch=True) == runners.VALUE_CHAIN_LATEST
+    assert env.envelope_path(runners.VALUE_CHAIN_LATEST).exists()
+    assert set(v2_parts.existing(runners.VALUE_CHAIN_LATEST)) == set(layout.graph_parts(payload))

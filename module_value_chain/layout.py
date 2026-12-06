@@ -83,7 +83,8 @@ def graph_parts(payload: dict) -> dict[str, dict]:
     ticker falls into has no part.
     """
     from . import engine
-    edges = (payload or {}).get("edges") or []
+    # Only the edges a graph draws (``focal_graph`` follows nothing else); this also skips a malformed row.
+    edges = [e for e in (payload or {}).get("edges") or [] if e.get("relation") in ("supplier", "customer")]
     index = engine.edge_index(edges)
     tickers = {e["src"] for e in edges} | {e["dst_ticker"] for e in edges if e.get("dst_ticker")}
     parts: dict[str, dict] = {}
