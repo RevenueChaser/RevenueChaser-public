@@ -2351,6 +2351,13 @@ CLI or Settings):
   `option_far_contract` rows (volume > 0) read the next session's snapshot for `oi_next`; source `ibkr`. Only these
   sessions count toward the LEAPS board's 20. The rule is the module doc of
   `rcdata/build/options/ibkr_far_contracts.py`.
+- `ibkr/earnings_straddle` (#1640 part 2): on a session between 15:00 and 15:50 New York (live quotes, before the
+  close), for every name reporting in the next two sessions (`earnings_event`), the stock's quote and the call and
+  put at the strike nearest the spot in the first expiry that holds the report's move, from the IBKR contract list;
+  read-only, client id 94. Expected move = (call mid + put mid) / spot. Raw
+  `raw/ibkr/earnings_straddle/<D>/straddles.jsonl.gz`, resumable; Parquet `er_straddle` under
+  `parquet/ibkr/earnings_straddle/`. Not served yet: the served table and Earnings Radar's read of it are #1640
+  part 3b. The rule is the module doc of `rcdata/build/options/ibkr_earnings_straddle.py`.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
   `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and

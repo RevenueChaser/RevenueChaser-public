@@ -42,6 +42,8 @@ class FakeGateway:
         # Option market data (#746 step 6): conId -> {"volume", "oi", "close"} answered to reqMktData; an unknown
         # conId gets error 200. Once one is asked, an empty socket reads as a timeout (the client's wait ends).
         self.option_ticks: dict[int, dict] = {}
+        # Stock market data (#1640 part 2): symbol -> {"bid", "ask", "last", "close"}; an unknown one gets error 200.
+        self.stock_ticks: dict[str, dict] = {}
         self.streaming = False
         self._out = b""
         self._in = b""
@@ -102,6 +104,19 @@ class FakeGateway:
                 self._out += frame(2, 6, req_id, 27 if right == "C" else 28, t["oi"])
             if t.get("close") is not None:
                 self._out += frame(1, 6, req_id, 9, t["close"], 0, 0)
+            for key, tick in (("bid", 1), ("ask", 2)):
+                if t.get(key) is not None:
+                    self._out += frame(1, 6, req_id, tick, t[key], 1, 0)
+        elif msg == "1" and fields[5] in ("STK", "IND"):   # reqMktData on a stock: [1, 11, req id, 0, symbol, STK, ...]
+            self.streaming = True
+            req_id, symbol = fields[2], fields[4]
+            t = self.stock_ticks.get(symbol)
+            if t is None:
+                self._out += frame(4, 2, req_id, 200, "No security definition has been found", "")
+                return
+            for key, tick in (("bid", 1), ("ask", 2), ("last", 4), ("close", 9)):
+                if t.get(key) is not None:
+                    self._out += frame(1, 6, req_id, tick, t[key], 1, 0)
         elif msg == "20":                          # reqHistoricalData
             req_id, symbol = fields[1], fields[3]
             if symbol in self.errors:
