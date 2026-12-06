@@ -146,7 +146,7 @@ def test_no_spine_gives_an_empty_table_not_a_failed_build(sets, monkeypatch):
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [])
     con = duckdb.connect()
     assert nport.DATASET.build(base.RunContext(run_id="b2", dataset=nport.NAME), con) == {
-        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0}
+        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0, nport.PRIVATE: 0}
 
 
 # ── #1448: single-name swaps (avo, 4 Dec 2026) ──────────────────────────────────────────────────────────────────
