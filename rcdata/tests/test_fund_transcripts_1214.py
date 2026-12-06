@@ -200,3 +200,17 @@ def test_a_whole_build_creates_the_table_rather_than_assuming_the_live_file_has_
         assert con.execute("SELECT count(*) FROM earnings_transcript").fetchone()[0] == 0
     finally:
         con.close()
+
+
+def test_no_two_alpha_vantage_calls_go_in_the_same_second():
+    """#1323, the provider's own refusal text (7 Dec 2026): "1 request per second ... the per-second burst limit".
+    A 5-a-minute window let five calls go at once and four of them were refused."""
+    now, sent = [0.0], []
+
+    def sleep(s):
+        now[0] += s
+    pacer = base.Pacer(*transcripts.AV_PACE, clock=lambda: now[0], sleep=sleep)
+    for _ in range(6):
+        pacer.wait()
+        sent.append(now[0])
+    assert all(b - a >= 1.0 for a, b in zip(sent, sent[1:])), sent
