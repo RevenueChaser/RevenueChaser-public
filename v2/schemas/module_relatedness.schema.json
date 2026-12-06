@@ -83,7 +83,7 @@
         },
         "peers_shards": {
           "type": "integer",
-          "description": "a focal ticker's peers are in part peers-<FNV-1a(ticker) % peers_shards, two hex digits>"
+          "description": "a ticker's peers, graph and profile are in part peers-<FNV-1a(ticker) % peers_shards, three hex digits>"
         }
       }
     }

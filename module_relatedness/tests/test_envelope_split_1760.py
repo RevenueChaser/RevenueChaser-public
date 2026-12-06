@@ -67,31 +67,32 @@ def test_the_page_restores_every_row_it_reads(tmp_path):
     assert got == [_expected(c) for c in p["companies"]]
 
 
-def test_the_detail_parts_hold_the_profiles_and_each_focals_peers_with_its_graph_in_its_shard():
+def test_the_detail_parts_hold_each_tickers_peers_graph_and_profile_in_its_shard():
     p = _payload()
     parts = report.detail_parts(p)
-    aaa_key, bbb_key = report.peers_part_key("AAA"), report.peers_part_key("BBB")
-    assert set(parts) == {"profiles", aaa_key, bbb_key}
-    prof = parts["profiles"]
-    assert prof["companies"]["AAA"] == {"source": {"cik": "1", "form": "10-K"}, "theme_ids": ["c1", "m2"],
-                                        "theme_coarse": "Cloud", "theme_medium": "SaaS", "theme_fine": "CRM"}
-    assert prof["theme_catalog"] == {"c1": {"label": "Cloud"}}
-    aaa = parts[aaa_key]["tickers"]["AAA"]
+    keys = {report.peers_part_key(t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE")}
+    assert set(parts) == {"themes"} | keys
+    assert parts["themes"] == {"theme_catalog": {"c1": {"label": "Cloud"}}}
+    aaa = parts[report.peers_part_key("AAA")]["tickers"]["AAA"]
     assert aaa["peers"] == p["peers"]["AAA"]
     assert [n["id"] for n in aaa["graph"]["nodes"]] == ["AAA", "BBB", "CCC", "DDD"]
+    assert aaa["profile"] == {"source": {"cik": "1", "form": "10-K"}, "theme_ids": ["c1", "m2"],
+                              "theme_coarse": "Cloud", "theme_medium": "SaaS", "theme_fine": "CRM"}
+    ccc = parts[report.peers_part_key("CCC")]["tickers"]["CCC"]      # a company with no peer list
+    assert ccc["peers"] == [] and ccc["graph"]["nodes"] == [{"id": "CCC", "x": 0.0, "y": 0.0}]
     assert report.detail_parts({"companies": [], "peers": {}}) == {}
 
 
 def test_the_shard_is_fnv1a_so_the_screen_can_compute_it_and_every_key_is_one_the_door_accepts():
     # FNV-1a 32-bit test vectors: "" -> 0x811c9dc5, "a" -> 0xe40c292c.
-    assert report.PEERS_SHARDS == 256
-    assert report.peers_shard("") == 0x811C9DC5 % 256 and report.peers_shard("a") == 0xE40C292C % 256
-    assert report.peers_part_key("a") == "peers-2c"
-    keys = {report.peers_part_key(f"T{i}") for i in range(2000)}
+    assert report.PEERS_SHARDS == 512
+    assert report.peers_shard("") == 0x811C9DC5 % 512 and report.peers_shard("a") == 0xE40C292C % 512
+    assert report.peers_part_key("a") == "peers-12c"
+    keys = {report.peers_part_key(f"T{i}") for i in range(4000)}
     assert all(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", k) for k in keys)     # core/v2_parts.KEY (#1788)
-    assert len(keys) > 200                                                    # the tickers spread over the shards
+    assert len(keys) > 400                                                    # the tickers spread over the shards
     _, data = report.render_relatedness_board(_payload())
-    assert data["peers_shards"] == 256
+    assert data["peers_shards"] == 512
 
 
 def test_the_layout_puts_the_focal_in_the_centre_and_a_better_peer_nearer():
@@ -114,7 +115,7 @@ def test_equal_scores_and_no_peers_still_lay_out():
     assert graph_layout.ego_layout("F", []) == {"nodes": [{"id": "F", "x": 0.0, "y": 0.0}], "edges": []}
 
 
-def test_the_runner_writes_the_parts_and_a_later_run_drops_a_focal_it_no_longer_scores(tmp_path, monkeypatch):
+def test_the_runner_writes_the_parts_and_a_later_run_drops_the_shards_it_no_longer_fills(tmp_path, monkeypatch):
     from revenuechaser.app import runners
     from revenuechaser.core import v2_parts
     from revenuechaser.module_relatedness import engine
@@ -125,11 +126,10 @@ def test_the_runner_writes_the_parts_and_a_later_run_drops_a_focal_it_no_longer_
     p = _payload()
     monkeypatch.setattr(engine, "run", lambda **k: p)
     runners.run_relatedness(None, no_fetch=True)
-    aaa, bbb = report.peers_part_key("AAA"), report.peers_part_key("BBB")
-    assert aaa != bbb                                   # the test needs two shards to see one dropped
-    assert set(v2_parts.existing(html)) == {"profiles", aaa, bbb}
+    keys = {report.peers_part_key(t) for t in ("AAA", "BBB", "CCC", "DDD", "EEE")}
+    assert set(v2_parts.existing(html)) == {"themes"} | keys
 
-    smaller = {**p, "peers": {"AAA": p["peers"]["AAA"]}}
+    smaller = {**p, "companies": p["companies"][:1], "peers": {"AAA": p["peers"]["AAA"]}}
     monkeypatch.setattr(engine, "run", lambda **k: smaller)
     runners.run_relatedness(None, no_fetch=True)
-    assert set(v2_parts.existing(html)) == {"profiles", aaa}
+    assert set(v2_parts.existing(html)) == {"themes", report.peers_part_key("AAA")}

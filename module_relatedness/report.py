@@ -117,9 +117,9 @@ def _summary_html(payload: dict) -> str:
 # old form was 362 kB / 3.8 MB for 5,036 companies). A company carries only the keys the page and its filter bar
 # read, written sparse: ``index`` is an id into ``index_sets`` (about 1,000 distinct lists for 5,000 names),
 # ``gics_codes`` is the GICS path without the sector and industry the row already names, and a key at its common
-# value (no earnings date, no market cap, not stale, no other share class, the run's main writer) is left out. ``expandCompanies``
-# in the page script restores the full rows. The rest of a company (its filing and its themes) is the ``profiles``
-# detail part. The term weights and the raw profile never reach the board (REL-4, #388).
+# value (no earnings date, no market cap, not stale, no other share class, the run's main writer) is left out.
+# ``expandCompanies`` in the page script restores the full rows. The rest of a company (its filing and its themes)
+# rides its ``peers-<nnn>`` detail part. The term weights and the raw profile never reach the board (REL-4, #388).
 _PROFILE_KEYS = ("source", "theme_ids", "theme_coarse", "theme_medium", "theme_fine")
 
 
@@ -170,14 +170,15 @@ def _embed_companies(companies: list[dict]) -> dict:
 
 
 # Detail parts (#1760): what the default view leaves out, each prebuilt by the same job and fetched one at a time on
-# a user action. ``profiles`` is every company's filing and themes. ``peers-<nn>`` holds the peer lists, each with
-# its preset graph positions (``graph_layout``, so the screen never runs a force layout on open), of the focal
-# tickers whose shard is ``nn``. Sharded, not one part per ticker: ``write_board`` syncs every part file to disk, and
-# 5,037 parts took the job's write step from 3.3 s to 26.7 s on the Dell (6 Dec 2026, a copy of the live payload).
-PROFILES_PART = "profiles"
+# a user action. ``peers-<nnn>`` holds, for the focal tickers whose shard is ``nnn``, each one's peer list with its
+# preset graph positions (``graph_layout``, so the screen never runs a force layout on open) and its profile fields
+# (filing source, themes); ``themes`` is the run's theme catalog. Sharded, not one part per ticker: ``write_board``
+# syncs every part file to disk, and 5,037 parts took the job's write step from 3.3 s to 26.7 s on the Dell (6 Dec
+# 2026, a copy of the live payload). 512 shards keep every part under the 50 kB gzip warning line of #1758
+# (``v2_envelope.WARN_PART_GZIP_BYTES``): about 10 tickers and 28 kB at most a part for 5,036 names.
+THEMES_PART = "themes"
 PEERS_PART_PREFIX = "peers-"
-# 256 shards: about 20 tickers and 45 kB gzip a part for 5,036 names, written in about a second.
-PEERS_SHARDS = 256
+PEERS_SHARDS = 512
 
 
 def peers_shard(ticker: str) -> int:
@@ -192,27 +193,29 @@ def peers_shard(ticker: str) -> int:
 
 
 def peers_part_key(ticker: str) -> str:
-    """The part key that holds ``ticker``'s peers: ``peers-`` and its shard as two hex digits (``peers-3f``)."""
-    return f"{PEERS_PART_PREFIX}{peers_shard(ticker):02x}"
+    """The part key that holds ``ticker``'s detail: ``peers-`` and its shard as three hex digits (``peers-13f``)."""
+    return f"{PEERS_PART_PREFIX}{peers_shard(ticker):03x}"
 
 
 def detail_parts(payload: dict) -> dict[str, dict]:
     """``{key: part}`` for the run's detail envelopes; empty when no company was profiled.
 
-    A peers part is ``{"tickers": {TICKER: {"peers": [...], "graph": {...}}}}``; a shard no ticker falls into has
-    no part.
+    A peers part is ``{"tickers": {TICKER: {"peers": [...], "graph": {...}, "profile": {...}}}}`` for every company
+    and every focal ticker of the run (a company with no peer list has ``peers: []``); a shard no ticker falls into
+    has no part.
     """
     from .graph_layout import ego_layout
     payload = payload or {}
     companies = payload.get("companies") or []
     if not companies:
         return {}
-    parts: dict[str, dict] = {PROFILES_PART: {
-        "companies": {c["ticker"]: {k: c.get(k) for k in _PROFILE_KEYS} for c in companies if c.get("ticker")},
-        "theme_catalog": payload.get("theme_catalog")}}
-    for ticker, rows in sorted((payload.get("peers") or {}).items()):
+    peers = payload.get("peers") or {}
+    profiles = {c["ticker"]: {k: c.get(k) for k in _PROFILE_KEYS} for c in companies if c.get("ticker")}
+    parts: dict[str, dict] = {THEMES_PART: {"theme_catalog": payload.get("theme_catalog")}}
+    for ticker in sorted(set(profiles) | set(peers)):
+        rows = peers.get(ticker) or []
         shard = parts.setdefault(peers_part_key(ticker), {"tickers": {}})
-        shard["tickers"][ticker] = {"peers": rows, "graph": ego_layout(ticker, rows)}
+        shard["tickers"][ticker] = {"peers": rows, "graph": ego_layout(ticker, rows), "profile": profiles.get(ticker)}
     return parts
 
 
