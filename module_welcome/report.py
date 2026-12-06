@@ -20,12 +20,12 @@ from pathlib import Path
 from revenuechaser.core import calendar as mcal
 from revenuechaser.core import rawstore
 from revenuechaser.core.config import OUTPUT_DIR
-from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html, write_artifact
+from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html, write_board
 from revenuechaser.module_news import store_reads as news_reads
 from revenuechaser.module_news.calendar import AMS, local_day
 from revenuechaser.module_news.report import (WEEKDAYS, _head_li, day_label, dots_html, esc, hm, long_date,
                                               vals_html)
-from revenuechaser.module_welcome import store_reads
+from revenuechaser.module_welcome import store_reads, widgets
 from revenuechaser.module_welcome.build import FILE_LABELS, NY, UNKNOWN_SESSION, earnings_days
 from revenuechaser.rcdata import read
 
@@ -385,5 +385,13 @@ def render_html(now: float | None = None, *, watchlist: set[str]) -> str:
 
 
 def render(now: float | None = None, *, watchlist: set[str]) -> Path:
-    """Write the board file ``.cache/welcome_latest.html`` and return its path."""
-    return write_artifact(Path(OUTPUT_DIR) / FILENAME, render_html(now, watchlist=watchlist))
+    """Write the board file ``.cache/welcome_latest.html`` and return its path.
+
+    With it, the v2 envelope and the macro widget parts (#1820): the page itself reads neither, so it is unchanged.
+    """
+    now = time.time() if now is None else now
+    built = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    parts = widgets.parts()
+    asof = max((str(p["as_of"]) for p in parts.values() if p.get("as_of")), default=built)
+    return write_board(Path(OUTPUT_DIR) / FILENAME, render_html(now, watchlist=watchlist),
+                       widgets.payload(parts, built), board="module_welcome", asof=asof, extras=parts)
