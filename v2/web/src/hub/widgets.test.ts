@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import fixture from './widgets.fixture.json';
-import { TOP, WIDGET_BOARDS, WIDGETS } from './widgets';
+import { ALL_WIDGETS, PRICE_WIDGET, pricePartKey, TOP, topicOf, WIDGET_BOARDS, WIDGETS } from './widgets';
 
 /** The widget slices of the Dashboard prototype (#1792), over real rows of the six live envelopes (the fixture
  * says which runs). The order a widget draws is the rule it names; a missing figure prints "—", never a zero. */
@@ -88,5 +88,33 @@ describe('each widget ranks by the figure it names', () => {
   it('sinks a row whose ranking figure is missing, rather than reading it as zero', () => {
     const data = { rows: [{ ticker: 'NONE', ro40: null }, { ticker: 'NEG', ro40: -5 }] };
     expect(ids('fund-top', data)).toEqual(['NEG', 'NONE']);
+  });
+});
+
+/** #1762: the price history reads one part of the Swing board, `close-<ticker>`, and draws its columns as they are.
+ * The values are AAPL's real split-basis closes of 2-4 Dec 2026 (6 Dec weekly copy of the prices store). */
+describe('the price-history widget', () => {
+  const part = { ticker: 'AAPL', t: [1796169600, 1796256000, 1796342400], c: [350.95, 346.85, 345.87] };
+
+  it('asks the hub for one part of the Swing board, so the seven widgets make seven requests', () => {
+    expect(topicOf(PRICE_WIDGET)).toBe('module_swing_potential/part/close-aapl');
+    expect(new Set(ALL_WIDGETS.map(topicOf)).size).toBe(7);
+  });
+
+  it('spells the part key as the producer does', () => {
+    expect(pricePartKey('BRK.B')).toBe('close-brk-b');
+  });
+
+  it('draws a time chart from the part columns, named by the ticker', () => {
+    const body = PRICE_WIDGET.select(part);
+    expect(body.xKind).toBe('time');
+    expect(body.t).toEqual(part.t);
+    expect(body.series).toEqual([{ name: 'AAPL close', c: part.c }]);
+  });
+
+  it('gives an empty chart, not an error, before the part is in', () => {
+    const body = PRICE_WIDGET.select(null);
+    expect(body.t).toEqual([]);
+    expect(body.series[0]).toMatchObject({ c: [] });
   });
 });

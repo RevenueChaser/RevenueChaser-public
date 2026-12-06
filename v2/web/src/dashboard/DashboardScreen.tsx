@@ -17,22 +17,26 @@ import type { FooterSpec, PanelSpec } from '../board/envelope';
 import { AppBar, CommandBox, ScreenToolbar, Shell, StatusLine } from '../components';
 import { age, num, parseAsof } from '../format/format';
 import { hub, useHubStats, useWidget } from '../hub/hub';
-import { WIDGETS, type Widget } from '../hub/widgets';
+import { ALL_WIDGETS, WIDGETS, type ChartWidget, type Widget } from '../hub/widgets';
 import { PanelFromSpec } from '../screen/BoardScreen';
 import './dashboard.css';
 
 const LAYOUT_KEY = 'rc-dashboard-layout';
 
 /** Two across, three down: each widget half the work area and tall enough for its twelve rows. */
-export const DEFAULT_LAYOUT: Layout = WIDGETS.map((widget, index) => ({
-  i: widget.id,
-  x: (index % 2) * 6,
-  y: Math.floor(index / 2) * 12,
-  w: 6,
-  h: 12,
-  minW: 3,
-  minH: 4,
-}));
+export const DEFAULT_LAYOUT: Layout = [
+  ...WIDGETS.map((widget, index) => ({
+    i: widget.id,
+    x: (index % 2) * 6,
+    y: Math.floor(index / 2) * 12,
+    w: 6,
+    h: 12,
+    minW: 3,
+    minH: 4,
+  })),
+  // The price history (#1762) under the six, the whole width: a 43-year line needs the room.
+  { i: 'price-history', x: 0, y: Math.ceil(WIDGETS.length / 2) * 12, w: 12, h: 10, minW: 4, minH: 6 },
+];
 
 /** Plan section 3 budgets the status bar compares against (R10). */
 const BUDGET = { doorP95Ms: 50, heapMb: 300 };
@@ -47,7 +51,7 @@ function savedLayout(): Layout {
     const raw = window.localStorage.getItem(LAYOUT_KEY);
     const parsed = raw === null ? null : (JSON.parse(raw) as Layout);
     // A saved layout that does not name every widget is an old one: start again from the default.
-    if (Array.isArray(parsed) && WIDGETS.every((widget) => parsed.some((item) => item.i === widget.id))) return parsed;
+    if (Array.isArray(parsed) && ALL_WIDGETS.every((widget) => parsed.some((item) => item.i === widget.id))) return parsed;
   } catch {
     // no site data in this browser: the default layout, nothing remembered
   }
@@ -68,7 +72,7 @@ function heapMb(): number | null {
   return memory === undefined ? null : memory.usedJSHeapSize / 1_048_576;
 }
 
-function WidgetPanel({ widget, nowMs }: { widget: Widget; nowMs: number }) {
+function WidgetPanel({ widget, nowMs }: { widget: Widget | ChartWidget; nowMs: number }) {
   const state = useWidget(widget.id);
   // The empty slice gives the real columns, so the skeleton is the table's own shape (contract §8).
   const empty = useMemo(() => widget.select(null), [widget]);
@@ -123,7 +127,7 @@ export default function DashboardScreen() {
 
   const rows = WIDGETS.reduce((total, widget) => {
     const state = hub.widget(widget.id);
-    return total + (state.status === 'ready' ? state.body.rows.length : 0);
+    return total + (state.status === 'ready' && state.body.kind === 'table' ? state.body.rows.length : 0);
   }, 0);
   const oldest = parseAsof(stats.oldestAsof);
 
@@ -144,7 +148,7 @@ export default function DashboardScreen() {
         <ScreenToolbar
           name="Dashboard"
           state="prototype"
-          count={WIDGETS.length}
+          count={ALL_WIDGETS.length}
           scope="SIX BOARDS"
           disabled={['LAYOUTS', 'COMPACT', 'ADD', 'SAVE']}
           onAction={(action) => {
@@ -190,7 +194,7 @@ export default function DashboardScreen() {
               saveLayout(next);
             }}
           >
-            {WIDGETS.map((widget) => (
+            {ALL_WIDGETS.map((widget) => (
               <div key={widget.id} className="rc-dashboard-item" data-widget={widget.id}>
                 <WidgetPanel widget={widget} nowMs={nowMs} />
               </div>
