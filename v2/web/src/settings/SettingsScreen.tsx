@@ -1,67 +1,53 @@
-/** The v2 Settings screen (#1318), at `?view=settings`: the settings rail (contract §9) and the chosen item.
+/** The v2 Settings screen (#1318), at `?view=settings`: two tabs, no tab inside a tab.
  *
- * Jobs and Logs are Grafana's own RC groups, framed and never redrawn (avo, 5 Dec 2026 14:39). No item here reads
- * the door: the reads of the Database and Sources items arrive with their own steps, through the hub.
+ * avo, 6 Dec 2026 23:32: "Logs a ihtiaycim yok, suanlik iki tane sekme" — Database and Fetch/Health.
+ * Fetch/Health is Grafana's own RC group, framed and never redrawn (avo, 5 Dec 2026 14:39). The Database
+ * tab's parts (ticker lookup, the two data flows, LLM writers) arrive with their own steps, read through the hub.
  */
 import { useState } from 'react';
 
-import { FormatPreview, SettingsRail, ThemeSwitch } from '../components';
-import type { SettingsGroup } from '../components/catalogue';
+import { Notice, SegmentedControl } from '../components';
 import { GrafanaFrame } from './GrafanaFrame';
 import './settings.css';
 
-export const SETTINGS_ITEMS: readonly SettingsGroup[] = [
-  {
-    name: 'Shell',
-    items: [
-      { id: 'theme', label: 'Theme' },
-      { id: 'formats', label: 'Numbers and currencies' },
-    ],
-  },
-  {
-    name: 'Data',
-    items: [
-      { id: 'jobs', label: 'Jobs and schedules' },
-      { id: 'logs', label: 'Logs' },
-    ],
-  },
-];
+export const SETTINGS_TABS = [
+  { id: 'data', label: 'Database' },
+  { id: 'health', label: 'Fetch/Health' },
+] as const;
 
-/** The item a first visit opens: the Grafana Jobs frame, which is what this address showed before the rail. */
-export const FIRST_ITEM = 'jobs';
+type TabId = (typeof SETTINGS_TABS)[number]['id'];
 
-function itemFromSearch(search: string): string {
-  const asked = new URLSearchParams(search).get('item') ?? '';
-  return SETTINGS_ITEMS.some((group) => group.items.some((item) => item.id === asked)) ? asked : FIRST_ITEM;
+/** The tab a first visit opens: the Grafana Jobs frame, until the Database tab has its parts. */
+export const FIRST_TAB: TabId = 'health';
+
+function tabFromSearch(search: string): TabId {
+  const asked = new URLSearchParams(search).get('tab');
+  return SETTINGS_TABS.find((tab) => tab.id === asked)?.id ?? FIRST_TAB;
 }
 
-function Item({ id }: { id: string }) {
-  if (id === 'logs') return <GrafanaFrame board="logs" title="Job run logs (Grafana, RC group)" />;
-  if (id === 'theme') {
+function TabBody({ id }: { id: TabId }) {
+  if (id === 'data') {
     return (
-      <section className="rc-panel rc-settings-item-panel" data-rc="settings-theme">
-        <ThemeSwitch />
-      </section>
-    );
-  }
-  if (id === 'formats') {
-    return (
-      <section className="rc-panel rc-settings-item-panel" data-rc="settings-formats">
-        <FormatPreview rules={{ currency: 'USD', alsoInView: ['CAD'], precision: 2 }} />
-      </section>
+      <Notice detail="Ticker lookup, the storage and board data flows, and LLM writers are built next (#1318).">
+        The Database tab is not built yet.
+      </Notice>
     );
   }
   return <GrafanaFrame />;
 }
 
 export function SettingsScreen() {
-  const [item, setItem] = useState(() => itemFromSearch(window.location.search));
+  const [tab, setTab] = useState<TabId>(() => tabFromSearch(window.location.search));
+  const selected = SETTINGS_TABS.find((entry) => entry.id === tab)?.label ?? '';
   return (
     <main className="rc-settings-screen" data-rc="settings-screen">
-      <SettingsRail groups={SETTINGS_ITEMS} active={item} onSelect={setItem} />
-      <div className="rc-settings-content">
-        <Item id={item} />
-      </div>
+      <SegmentedControl
+        label="Settings tabs"
+        options={SETTINGS_TABS.map((entry) => entry.label)}
+        selected={selected}
+        onSelect={(label) => setTab(SETTINGS_TABS.find((entry) => entry.label === label)?.id ?? FIRST_TAB)}
+      />
+      <TabBody id={tab} />
     </main>
   );
 }

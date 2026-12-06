@@ -1,7 +1,7 @@
-/** The RC group of a Grafana board (Jobs by default, Logs), framed: kept in one place, Grafana (#1318). */
+/** The RC group of Grafana's Jobs board, framed: the one place fetch and build per DuckDB are kept (#1318). */
 import { useEffect, useState } from 'react';
 
-import { grafanaAddress, JOBS_BOARD } from './grafana';
+import { grafanaAddress } from './grafana';
 import './settings.css';
 
 function pageTheme(): 'dark' | 'light' {
@@ -10,9 +10,7 @@ function pageTheme(): 'dark' | 'light' {
   return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
-export type GrafanaFrameProps = { board?: string; title?: string };
-
-export function GrafanaFrame({ board = JOBS_BOARD, title = 'Fetch and build per DuckDB (Grafana, RC group)' }: GrafanaFrameProps) {
+export function GrafanaFrame() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => pageTheme());
 
   useEffect(() => {
@@ -25,8 +23,8 @@ export function GrafanaFrame({ board = JOBS_BOARD, title = 'Fetch and build per 
     <section className="rc-panel rc-grafana" data-rc="grafana-rc">
       <iframe
         className="rc-grafana-frame"
-        title={title}
-        src={grafanaAddress(window.location, theme, board)}
+        title="Fetch and build per DuckDB (Grafana, RC group)"
+        src={grafanaAddress(window.location, theme)}
         loading="lazy"
       />
     </section>

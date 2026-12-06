@@ -29,25 +29,24 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 320); // the settings rail (220 px) stands left of it
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80);
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
   }
 }
 
-test('the rail opens the Logs frame and the Shell items', async ({ page }) => {
+test('two tabs: Database and Fetch/Health; a first visit opens the Grafana frame', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings');
 
-  await page.getByRole('button', { name: 'Logs', exact: true }).click();
-  await expect(page.locator('[data-rc="grafana-rc"] iframe')).toHaveAttribute('src', /\/d\/logs\/logs\?theme=dark&part=rc&kiosk$/);
+  const tabs = page.locator('[data-rc="settings-screen"] [data-rc="segmented"] button');
+  await expect(tabs).toHaveText(['Database', 'Fetch/Health']);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Theme', exact: true }).click();
-  await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
+  await tabs.nth(0).click();
   await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
-
-  await page.goto('/?view=settings&item=formats');
-  await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
+  await expect(page.locator('[data-rc="notice"]')).toContainText('not built yet');
 });

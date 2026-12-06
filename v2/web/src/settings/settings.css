@@ -1,6 +1,5 @@
 /* v2 Settings (#1318): Grafana's RC group framed, full width, no chrome of ours around it. Tokens only. */
-.rc-settings-screen { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-4); align-items: start; }
-.rc-settings-content { min-width: 0; }
-.rc-settings-item-panel { padding: var(--sp-4); max-width: 480px; }
+.rc-settings-screen { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); align-items: stretch; }
+.rc-settings-screen > .rc-segmented { align-self: flex-start; }
 .rc-grafana { overflow: hidden; }
-.rc-grafana-frame { display: block; width: 100%; height: calc(100vh - 2 * var(--sp-4)); min-height: 560px; border: 0; background: var(--bg); }
+.rc-grafana-frame { display: block; width: 100%; height: calc(100vh - 2 * var(--sp-4) - 48px); min-height: 560px; border: 0; background: var(--bg); }
