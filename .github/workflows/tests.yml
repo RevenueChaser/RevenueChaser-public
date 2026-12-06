@@ -81,6 +81,7 @@ jobs:
       unit: ${{ steps.select.outputs.unit }}
       e2e: ${{ steps.select.outputs.e2e }}
       web: ${{ steps.select.outputs.web }}
+      android: ${{ steps.android.outputs.android }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -126,6 +127,15 @@ jobs:
             printf '## Test selection: SKIP\n\n%s\n' "$TESTED" >> "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           python scripts/select_tests.py "$BASE" ${PR_FLAG} ${FULL_REASON:+--full "$FULL_REASON"}
+      - id: android
+        # The Android app (#1766): its Gradle job runs only for a pull request that touches v2/android/
+        # (avo 6 Dec 2026 19:20 Amsterdam, typed in the APK thread: "tests.yml'e Android Gradle job'unu ekle").
+        if: github.event_name == 'pull_request'
+        working-directory: revenuechaser
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          if git diff --name-only "$BASE"...HEAD | grep -q '^v2/android/'; then echo "android=true" >> "$GITHUB_OUTPUT"; fi
 
   unit:
     needs: plan
@@ -303,6 +313,38 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  android:
+    # The v2 Android app (v2/android): Kotlin unit tests and a debug build. No signing here; an APK is made only
+    # after avo approves the emulator screenshots (claude-coordinator vault-memory/rules/android-apps.md).
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: revenuechaser/v2/android
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: revenuechaser
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: unit tests and a debug build
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: keep the test report when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-report
+          path: revenuechaser/v2/android/app/build/reports/tests/
+          retention-days: 14
+
   red-on-base:
     # A test the PR adds that already passes on the merge-base proves nothing about the change
     # (scripts/red_on_base.py; plan home-server/2026-11-08_review-llm-coder-llm-plan.md step 3). It reports, it does
@@ -382,7 +424,7 @@ jobs:
     # A label other than full-ci starts a run that tests nothing: its gate repeats the latest completed merge-gate
     # on the same head (job earlier-gate), so a triage label after a green FULL run does not turn the head red;
     # with no earlier gate it is skipped.
-    needs: [plan, unit, e2e, web, earlier-gate]
+    needs: [plan, unit, e2e, web, android, earlier-gate]
     if: always() && (needs.earlier-gate.result == 'skipped' || needs.earlier-gate.outputs.last != '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -396,6 +438,7 @@ jobs:
           UNIT: ${{ needs.unit.result }}
           E2E: ${{ needs.e2e.result }}
           WEB: ${{ needs.web.result }}
+          ANDROID: ${{ needs.android.result }}
           TREE: ${{ needs.plan.outputs.tree }}
           OTHER_LABEL: ${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' }}
           last: ${{ needs.earlier-gate.outputs.last }}
@@ -405,6 +448,8 @@ jobs:
             echo "::error::A label other than full-ci tests nothing, and this head has no earlier green merge-gate (latest: ${last:-none})."; exit 1
           fi
           if [ "$PLAN" != success ]; then echo "::error::plan $PLAN: this run tested nothing (plan failed)."; exit 1; fi
+          # The Android job runs only when v2/android changed; when it ran it must pass, whatever the mode.
+          [ "$ANDROID" = success ] || [ "$ANDROID" = skipped ] || { echo "::error::android=$ANDROID"; exit 1; }
           if [ "$MODE" = SKIP ]; then echo "A PR's FULL run already tested this tree green; nothing new to test."; exit 0; fi
           if [ "$MODE" = DOCS ]; then echo "Docs only: no file a test can read changed; nothing to test."; exit 0; fi
           if [ "$MODE" != FULL ]; then echo "::error::SELECTIVE run: not a merge gate. Label the PR full-ci for a FULL run on this head."; exit 1; fi

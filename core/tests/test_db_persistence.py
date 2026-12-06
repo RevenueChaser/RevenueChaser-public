@@ -198,6 +198,7 @@ POPULATION: dict[str, str] = {
     "wl_change": "module_watchlists/tests/test_watchlist_store_786.py::test_every_add_and_remove_leaves_a_change_row",
     "welcome_earnings":
         "module_welcome/tests/test_build.py::test_the_earnings_card_is_written_from_the_screeners_newest_session",
+    "welcome_breadth": "module_welcome/tests/test_build.py::test_breadth_counts_each_session_over_the_universe",
     "welcome_freshness":
         "module_welcome/tests/test_build.py::test_the_freshness_rows_are_the_builder_files_not_the_dashboard_jobs",
 }
