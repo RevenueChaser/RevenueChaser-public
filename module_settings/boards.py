@@ -301,6 +301,9 @@ BOARD_INPUTS: list[dict] = [
     _board("module_financials", "Financials",
            [],
            lambda: _json("financials", "financials_latest.json")),
+    # #63: rendered in memory from its own board file on every load, like Hit Rate.
+    _board("module_credit_report", "Credit Report", ["credit_report_reports", "credit_report_fields"],
+           _credit_report_latest),
     _board("module_comovement", "Co-movement",
            # The engine reads the daily price bars since #379 (module_comovement/ohlc.py) and the universe from
            # the spine (#642 PR 6), both served. It does read its *own* dated runs back, which this record used
@@ -349,9 +352,6 @@ BOARD_INPUTS: list[dict] = [
            funnel="funnel_steps",
            price_basis="daily price bars: levels nominal, returns adjusted",
            params=_fundamentals_params, settings=_fundamentals_settings),
-    # #63: rendered in memory from its own board file on every load, like Hit Rate.
-    _board("module_credit_report", "Credit Report", ["credit_report_reports", "credit_report_fields"],
-           _credit_report_latest),
     # #25: rendered in memory from the forecast store on every load, like LEAPS.
     _board("module_hit_rate", "Hit Rate", ["forecast_ledger", "forecast_outcomes", "forecast_baselines"],
            _hit_rate_latest),

@@ -41,8 +41,8 @@ def _fields(sha):
     return rawstore.query(f"SELECT * FROM {ingest.FIELDS} WHERE sha256 = ? ORDER BY seq", [sha], db=ingest.DB)
 
 
-def test_the_inbox_is_the_weekly_folder_under_the_store(isolate_rawstore):
-    assert ingest.inbox() == isolate_rawstore / "inbox" / "credit_report" / "01_kredi_haftalik"
+def test_the_inbox_is_the_weekly_folder_under_the_store(rawstore_tmp_db):
+    assert ingest.inbox() == rawstore_tmp_db / "inbox" / "credit_report" / "01_kredi_haftalik"
 
 
 def test_no_inbox_folder_is_an_empty_pass_and_writes_nothing(isolate_rawstore):
@@ -50,7 +50,7 @@ def test_no_inbox_folder_is_an_empty_pass_and_writes_nothing(isolate_rawstore):
     assert not rawstore.board_db_path(ingest.DB).exists()
 
 
-def test_a_pdf_without_its_reading_waits(isolate_rawstore):
+def test_a_pdf_without_its_reading_waits(rawstore_tmp_db):
     folder = ingest.inbox()
     sha = _drop(folder)
     assert ingest.ingest(read_pages=_pages)["waiting"] == 1
@@ -58,7 +58,7 @@ def test_a_pdf_without_its_reading_waits(isolate_rawstore):
     assert ingest.ingest(read_pages=_pages)["unchanged"] == 1
 
 
-def test_a_reading_is_checked_and_stored_and_a_rejected_cell_marks_the_report(isolate_rawstore):
+def test_a_reading_is_checked_and_stored_and_a_rejected_cell_marks_the_report(rawstore_tmp_db):
     folder = ingest.inbox()
     sha = _drop(folder)
     _read(folder, sha, [_cell(), _cell(printed="302")])
@@ -68,7 +68,7 @@ def test_a_reading_is_checked_and_stored_and_a_rejected_cell_marks_the_report(is
     assert [(f["status"], f["value"]) for f in _fields(sha)] == [("ok", 301.0), ("rejected", None)]
 
 
-def test_the_same_pdf_twice_is_one_report_and_an_unchanged_reading_is_not_read_again(isolate_rawstore):
+def test_the_same_pdf_twice_is_one_report_and_an_unchanged_reading_is_not_read_again(rawstore_tmp_db):
     folder = ingest.inbox()
     sha = _drop(folder)
     _drop(folder, name="copy of R1.pdf")
@@ -80,7 +80,7 @@ def test_the_same_pdf_twice_is_one_report_and_an_unchanged_reading_is_not_read_a
     assert len(calls) == 1
 
 
-def test_a_changed_reading_replaces_the_reports_cells(isolate_rawstore):
+def test_a_changed_reading_replaces_the_reports_cells(rawstore_tmp_db):
     folder = ingest.inbox()
     sha = _drop(folder)
     _read(folder, sha, [_cell(), _cell(printed="302")])
@@ -90,7 +90,7 @@ def test_a_changed_reading_replaces_the_reports_cells(isolate_rawstore):
     assert _reports()[sha]["status"] == ingest.OK and len(_fields(sha)) == 1
 
 
-def test_a_reading_that_cannot_be_parsed_is_unreadable_with_its_reason(isolate_rawstore):
+def test_a_reading_that_cannot_be_parsed_is_unreadable_with_its_reason(rawstore_tmp_db):
     folder = ingest.inbox()
     sha = _drop(folder)
     (folder / f"{sha}.extract.json").write_text("{not json", encoding="utf-8")

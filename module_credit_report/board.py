@@ -15,8 +15,9 @@ from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
 from revenuechaser.module_credit_report import extract, ingest
 
 TITLE = "Credit Report"
-SECTION_TITLES = {"credit_spreads": "Credit spreads (Bölüm 1)", "treasury_curve": "Treasury and curve (Bölüm 2-3)",
-                  "week_diff": "Geçen Haftadan Farklar"}
+# The page's own words are English (core/tests/test_board_text_is_english.py); the report's section numbers stay.
+SECTION_TITLES = {"credit_spreads": "Credit spreads (section 1)", "treasury_curve": "Treasury and curve (sections 2-3)",
+                  "week_diff": "Changes from last week"}
 STALE_DAYS = 8   # a weekly report older than this is overdue
 
 
@@ -84,7 +85,7 @@ def render_html(data: dict, today: date | None = None) -> str:
     today = today or date.today()
     sections = "".join(_section(k, data["cells"]) for k in extract.SECTIONS) if data["latest"] else ""
     return f"""<!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{TITLE}</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}</style></head>
 <body><main class="cr">
 <header><h1>{TITLE}</h1><span class="sub">The weekly US credit report, as printed, each value checked against the

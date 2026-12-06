@@ -24,12 +24,12 @@ def _cell(printed):
             "unit": "bp", "asof_date": "2026-01-02", "page": 2, "snippet": "Yüksek getirili risk primi"}
 
 
-def test_no_report_is_an_explicit_empty_state(isolate_rawstore):
+def test_no_report_is_an_explicit_empty_state(rawstore_tmp_db):
     page = board.render_html(board.payload(), today=date(2026, 1, 5))
     assert "No report has been read yet." in page and "<table" not in page
 
 
-def test_the_newest_read_report_shows_its_values_and_its_rejected_cells_reason(isolate_rawstore):
+def test_the_newest_read_report_shows_its_values_and_its_rejected_cells_reason(rawstore_tmp_db):
     _store_one([_cell("301"), _cell("999")])
     page = board.render_html(board.payload(), today=date(2026, 1, 5))
     assert "<td>301 " in page and "<td>999" not in page
@@ -39,6 +39,6 @@ def test_the_newest_read_report_shows_its_values_and_its_rejected_cells_reason(i
     assert "1 of 2 cells rejected" in page
 
 
-def test_a_late_report_says_so(isolate_rawstore):
+def test_a_late_report_says_so(rawstore_tmp_db):
     _store_one([_cell("301")])
     assert "a weekly report is overdue" in board.render_html(board.payload(), today=date(2026, 1, 20))
