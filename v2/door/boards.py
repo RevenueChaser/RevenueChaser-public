@@ -61,6 +61,45 @@ def stored_bytes(board: str) -> bytes:
         raise NoEnvelope(board) from exc
 
 
+def etag(raw: bytes) -> str:
+    """The ``ETag`` of an envelope: the hash of its stored bytes (#1757).
+
+    Not the ``run_id``: a rebuild that writes the same bytes must still give a 304, and a rebuild that changes them
+    must not, whatever run wrote them.
+    """
+    return '"' + hashlib.sha256(raw).hexdigest() + '"'
+
+
+# ``{board: (mtime_ns, size, run_id)}``: the version pointer reads each envelope's ``run_id`` once per file
+# version, not on every poll. ``summary`` gunzips every envelope and the list route takes 1.8 s on the Dell (P0,
+# #1756); the pointer is polled every 15 s and must not inherit that.
+_RUN_IDS: dict[str, tuple[int, int, str | None]] = {}
+
+
+def run_ids() -> dict[str, str | None]:
+    """``{board: run_id}`` for every board the door serves; ``None`` for a board with no envelope yet."""
+    out = {}
+    for board in board_keys():
+        path = envelope_path(board)
+        try:
+            st = path.stat()
+        except FileNotFoundError:
+            _RUN_IDS.pop(board, None)
+            out[board] = None
+            continue
+        cached = _RUN_IDS.get(board)
+        if cached is None or cached[:2] != (st.st_mtime_ns, st.st_size):
+            try:
+                run_id = json.loads(gzip.decompress(path.read_bytes())).get("run_id")
+            except FileNotFoundError:
+                out[board] = None
+                continue
+            cached = (st.st_mtime_ns, st.st_size, run_id)
+            _RUN_IDS[board] = cached
+        out[board] = cached[2]
+    return out
+
+
 def read(board: str) -> dict:
     """The envelope as a dict. Raises :class:`UnknownBoard` or :class:`NoEnvelope`, never a gzip error silently."""
     return json.loads(gzip.decompress(stored_bytes(board)))

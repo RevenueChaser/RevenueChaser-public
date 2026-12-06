@@ -165,3 +165,19 @@ def test_js_rc_payload_fetches_the_route(tmp_path):
     assert got["miss"] == "payload 404"
     assert got["calls"][0][0] == "/view/module_ok/payload.json"
     assert got["calls"][0][1]["cache"] == "no-cache", "revalidate: an unchanged payload answers 304"
+
+
+def test_a_job_that_fails_while_building_the_envelope_leaves_every_previous_file(tmp_path, monkeypatch):
+    """#1757 (A16): no new payload beside an old envelope, no moved run_id, when the envelope cannot be built."""
+    from revenuechaser.core import v2_envelope
+    html = tmp_path / "x_latest.html"
+    rc.write_board(html, "<html>1</html>", PAYLOAD, run_id="run-1")
+    before = {p: p.read_bytes() for p in (rc.payload_path(html), v2_envelope.envelope_path(html))}
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("envelope build failed")
+    monkeypatch.setattr(v2_envelope, "build", broken)
+    with pytest.raises(RuntimeError):
+        rc.write_board(html, "<html>2</html>", {"rows": [], "n": 0}, run_id="run-2")
+
+    assert {p: p.read_bytes() for p in before} == before

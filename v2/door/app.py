@@ -61,6 +61,19 @@ def content_security_policy() -> str:
     ])
 
 
+class WebFiles(StaticFiles):
+    """The built web shell; Vite's hashed files under ``assets/`` never change, so they are ``immutable`` (#1757).
+
+    ``index.html`` keeps the default revalidation: it is the one file that names the new hashes after a deploy.
+    """
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        if Path(full_path).parent.name == "assets":
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 def create_app() -> FastAPI:
     """The door's app. Built by a function, not at import, so a test can build one per environment."""
     app = FastAPI(title="RevenueChaser v2 door", version=config.DOOR_VERSION,
@@ -86,7 +99,7 @@ def create_app() -> FastAPI:
 
     _routes(app)
     if WEB_DIST.is_dir():
-        app.mount("/", StaticFiles(directory=str(WEB_DIST), html=True), name="web")
+        app.mount("/", WebFiles(directory=str(WEB_DIST), html=True), name="web")
     else:
         @app.get("/", include_in_schema=False)
         def no_web() -> Response:
@@ -116,7 +129,9 @@ def _routes(app: FastAPI) -> None:
         return JSONResponse({"door_version": config.DOOR_VERSION,
                              "build_sha": config.build_sha(),
                              "envelope_schema_version": v2_envelope.ENVELOPE_SCHEMA_VERSION,
-                             "boards": list(boards.board_keys())},
+                             "boards": list(boards.board_keys()),
+                             # {board: run_id}: a client polls this and refetches only a board whose run moved (#1757).
+                             "run_ids": boards.run_ids()},
                             headers={"Cache-Control": "no-store"})
 
     @app.get(f"{api}/boards")
@@ -138,7 +153,10 @@ def _routes(app: FastAPI) -> None:
             return JSONResponse({"detail": f"unknown board: {board}"}, status_code=404)
         except boards.NoEnvelope:
             return JSONResponse({"detail": f"no envelope for {board} yet"}, status_code=404)
-        headers = {"Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+        tag = boards.etag(raw)
+        headers = {"Cache-Control": "no-cache", "Vary": "Accept-Encoding", "ETag": tag}
+        if tag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
+            return Response(status_code=304, headers=headers)      # unchanged bytes: the client keeps its copy
         if "gzip" in request.headers.get("accept-encoding", ""):
             headers["Content-Encoding"] = "gzip"
             return Response(raw, media_type="application/json", headers=headers)
