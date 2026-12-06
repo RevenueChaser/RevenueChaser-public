@@ -51,3 +51,62 @@ def test_the_written_part_is_under_the_widget_line_and_the_envelope_indexes_it(t
     envelope = json.loads(gzip.decompress(env.envelope_path(html).read_bytes()))
     assert envelope["board"] == "module_welcome"
     assert envelope["data"]["parts"] == {widgets.BREADTH: "2026-11-26"}
+
+
+# ── steps 2-4: the curve, the VIX term structure and the macro tiles, from the snapshot rows ──────────────────────
+
+def _snap(series, day, close, spark=None, change=0.01):
+    return {"series": series, "session_date": day, "close": close, "prev_close": close - change, "change": change,
+            "change_pct": None, "spark": json.dumps(spark if spark is not None else [close - 0.1, close]),
+            "run_id": "r", "run_at": 1.0}
+
+
+D, OLD = date(2026, 12, 3), date(2026, 12, 2)
+
+
+def test_the_curve_is_the_newest_session_and_3m10y_is_par_minus_par_on_one_session():
+    rows = [_snap(f"UST_PAR_{t}", D, 3.5 + i / 10) for i, t in enumerate(wb.CURVE_TENORS)]
+    rows[0] = _snap("UST_PAR_1M", OLD, 3.4)                           # one tenor a session behind
+    rows.append(_snap("T10Y2Y", OLD, 0.55))
+    rawstore.write_rows(wb.SNAPSHOT, rows)
+    part = widgets.parts()[widgets.CURVE]
+    assert part["as_of"] == "2026-12-03" and "par" in part["source"]
+    assert [t["tenor"] for t in part["tenors"]] == list(wb.CURVE_TENORS[1:]) and part["tenors_older"] == 1
+    ten = 3.5 + wb.CURVE_TENORS.index("10Y") / 10
+    three = 3.5 + wb.CURVE_TENORS.index("3M") / 10
+    assert part["spreads"]["3m10y"]["value"] == round(ten - three, 4)
+    assert part["spreads"]["2s10s"]["value"] == 0.55 and part["spreads"]["2s10s"]["source"] == "FRED T10Y2Y"
+
+
+def test_no_3m10y_when_the_two_tenors_are_on_different_sessions():
+    rawstore.write_rows(wb.SNAPSHOT, [_snap("UST_PAR_10Y", D, 4.1), _snap("UST_PAR_3M", OLD, 3.9)])
+    assert widgets.parts()[widgets.CURVE]["spreads"]["3m10y"] is None
+
+
+def test_the_vix_part_is_the_index_term_structure_with_the_3m_ratio():
+    rawstore.write_rows(wb.SNAPSHOT, [_snap("VIX9D", D, 14.0), _snap("VIX", D, 16.0), _snap("VIX3M", D, 18.0),
+                                      _snap("VIX1Y", OLD, 20.0), _snap("VVIX", D, 90.0)])
+    part = widgets.parts()[widgets.VIX]
+    assert [c["series"] for c in part["curve"]] == ["VIX9D", "VIX", "VIX3M"]        # VIX1Y is a session behind
+    assert part["vix3m_over_vix"] == round(18.0 / 16.0, 4) and "not futures" in part["source"]
+    assert part["vvix"]["value"] == 90.0
+
+
+def test_the_macro_tiles_carry_their_own_session_and_source():
+    rawstore.write_rows(wb.SNAPSHOT, [_snap("DGS2", D, 3.9), _snap("WALCL", OLD, 6_500_000.0)])
+    part = widgets.parts()[widgets.SERIES]
+    assert [(t["series"], t["as_of"]) for t in part["tiles"]] == [("DGS2", "2026-12-03"), ("WALCL", "2026-12-02")]
+    assert part["as_of"] == "2026-12-03" and all(t["source"] for t in part["tiles"])
+
+
+def test_all_four_parts_on_stored_rows_stay_under_the_widget_line(tmp_path):
+    rawstore.write_rows(wb.BREADTH, _rows())
+    rawstore.write_rows(wb.SNAPSHOT, [_snap(k, D, 4.0, spark=[4.0] * wb.SPARK_DAYS)
+                                      for k in list(wb.WIDGET_SERIES) + ["US10Y", "MOVE", "VIX"]])
+    parts = widgets.parts()
+    assert set(parts) == {widgets.BREADTH, widgets.CURVE, widgets.VIX, widgets.SERIES}
+    html = tmp_path / "welcome_latest.html"
+    rc.write_board(html, "<html></html>", widgets.payload(parts, "t"), board="module_welcome", asof="t",
+                   extras=parts)
+    for key in parts:
+        assert env.part_verdict(key, len(v2_parts.part_path(html, key).read_bytes())) == env.OK, key
