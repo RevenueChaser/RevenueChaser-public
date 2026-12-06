@@ -68,3 +68,25 @@ MISS_RETRY_DAYS = 7
 # Co-movement and Relatedness read the same ticker set (core/universe.py). SEED
 # remains an explicit override for tests/demos.
 USE_SHARED_UNIVERSE = True
+
+# ── The private-company chip (#1674, avo 6 Dec 2026, option B "özel şirket çipi") ───────────────────────────────
+# An unresolved counterparty whose company key (``rcdata.private_names.company_key``) two or more registered funds
+# hold gets a chip with the funds' own mark. The rule was argued with Grok (claude-coordinator
+# ``board_value_chain/reviews/2026-12-06_0826_vc1674-xreview``, rounds 2-4, AGREED) and measured on the 70 served
+# pairs of ``board_value_chain/notes/2026-12-06_1348_vc1674-m6-precision-pairs.md`` (the "row" numbers below).
+#
+#: Keys that show a chip. A key the funds hold but that is not here is listed for avo to mark, not chipped (round 4
+#: P1, avo's card 6 Dec 2026 20:51 Amsterdam: "Evet, onay listesi"). The start is the 28 keys marked right.
+PRIVATE_ALLOWED = frozenset({
+    "anduril industries", "anthropic", "applied intuition", "bytedance", "canva", "cellares", "crusoe", "databricks",
+    "deverra therapeutics", "epic games", "fanatics", "hologic", "mirati therapeutics", "moloco", "openai", "plaid",
+    "prognomiq", "rappi", "relativity space", "sifive", "spacex", "stripe", "talon capital sponsor", "third arc bio",
+    "ursa major technologies", "vast data", "waymo", "wugen",
+})
+#: Keys marked wrong: never a chip, whatever the allow list says.
+PRIVATE_DENIED = {
+    "brain": "row 10: PHVS's BRAIN is BRAIN Biotech AG, the funds hold Brain Corp",
+    "tcs": "row 64: NMIH's TCS is Tata Consultancy Services, the funds hold TCS Group Holding (Tinkoff)",
+}
+#: Below this the funds' mark says nothing (taken-private stubs and CVRs at $0, rows 17, 22-25, 35, 37).
+PRIVATE_MIN_USD = 1_000_000

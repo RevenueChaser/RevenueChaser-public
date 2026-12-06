@@ -42,6 +42,18 @@ describe('each widget ranks by the figure it names', () => {
     expect(ids('ag-top')[0]).toBe('ZS');
   });
 
+  it('Asymmetric Growth: the packed payload (#1815) ranks the same as the cards it packs', () => {
+    const cards = (DATA.module_asymmetric_growth as { cards: Record<string, unknown>[] }).cards;
+    const keys = Object.keys(cards[0]);
+    const packed = {
+      schema: 2,
+      keys,
+      rows: cards.map((card, i) => (i === 1 ? null : keys.map((key) => card[key]))),
+      odd: { '1': cards[1] },
+    };
+    expect(ids('ag-top', packed)).toEqual(ids('ag-top'));
+  });
+
   it('Swing Potential: highest relative strength first, and the price carries 1D and 1W in percent', () => {
     const body = widget('swing-top').select(DATA.module_swing_potential);
     expect(body.rows.map((row) => row.id)).toEqual(['ETON', 'LIND', 'REPL']);

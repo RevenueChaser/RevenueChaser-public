@@ -42,6 +42,8 @@ import {
 
 // The Dashboard prototype and its grid library arrive only with that view (plan rule R8, #1792).
 const DashboardScreen = lazy(() => import('./dashboard/DashboardScreen'));
+// The live screen and its poller arrive only with that view (#1765).
+const LiveScreen = lazy(() => import('./live/LiveScreen'));
 
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
@@ -78,6 +80,13 @@ export function App() {
 
   if (view === 'states') return <StateGallery nowMs={nowMs} />;
   if (view === 'settings') return <SettingsScreen />;
+  if (view === 'live') {
+    return (
+      <Suspense fallback={null}>
+        <LiveScreen />
+      </Suspense>
+    );
+  }
   if (view === 'dashboard') {
     return (
       <Suspense fallback={null}>

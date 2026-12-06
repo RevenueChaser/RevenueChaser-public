@@ -1,0 +1,100 @@
+"""#1765 (Brain, 6 Dec 2026 19:15): the live set is what the screens want — the open list first, then the board on screen,
+each in its own order, cut at 90 by the ingest; nothing open, nothing live. Real Redis (CI runs one)."""
+from __future__ import annotations
+
+import json
+import os
+import uuid
+
+import pytest
+
+from revenuechaser.v2.live import ingest, wants
+from revenuechaser.v2.live.fake import FakeSource
+
+T0 = 1_800_000_000.0
+LISTS = {"big": [f"L{i:03d}" for i in range(140)], "small": ["NVDA", "AAPL"]}
+
+
+def test_lists_by_id_keeps_each_lists_order_once():
+    payload = {"lists": [{"id": "a", "tickers": ["nvda", "AAPL", "NVDA", ""]}, {"id": "b", "tickers": []}]}
+    assert wants.lists_by_id(payload) == {"a": ["NVDA", "AAPL"], "b": []}
+
+
+def test_tickers_in_walks_a_board_envelope_in_row_order():
+    data = {"as_of": "x", "rows": [{"ticker": "msft", "peers": [{"ticker": "AAPL"}]}, {"ticker": "MSFT"}, {"name": "-"}]}
+    assert wants.tickers_in(data) == ["MSFT", "AAPL"]
+
+
+def test_a_bad_want_key_is_refused():
+    with pytest.raises(ValueError):
+        wants.mark(None, "list", "../etc")
+    with pytest.raises(ValueError):
+        wants.mark(None, "screen", "x")
+
+
+needs_redis = pytest.mark.skipif(not os.getenv("RC_REDIS_URL"), reason="needs a Redis at RC_REDIS_URL (CI runs one)")
+
+
+@pytest.fixture
+def r():
+    import redis
+    client = redis.Redis.from_url(os.environ["RC_REDIS_URL"], decode_responses=True)
+    prefix = f"rc:test:wants:{uuid.uuid4().hex[:12]}"
+    yield client, prefix
+    for key in client.scan_iter(f"{prefix}:*"):
+        client.delete(key)
+
+
+def make(r, boards=None):
+    client, p = r
+    calls = {"lists": 0, "board": 0}
+
+    def lists():
+        calls["lists"] += 1
+        return LISTS
+
+    def board(key):
+        calls["board"] += 1
+        return (boards or {}).get(key, [])
+
+    clock = {"t": 0.0}
+    w = wants.Wants(client, prefix=p, lists=lists, board=board, clock=lambda: clock["t"])
+    return client, p, w, calls, clock
+
+
+@needs_redis
+def test_nothing_open_means_an_empty_set_and_no_line(r):
+    client, p, w, calls, _ = make(r)
+    src = FakeSource()
+    ing = ingest.Ingest(src, client, w, prefix=p)
+    for t in range(30):
+        ing.step(T0 + t)
+    assert w() == [] and src.subscribe_calls == 0 and calls["lists"] == 0   # no need: not even a read of the lists
+
+
+@needs_redis
+def test_the_open_list_comes_first_then_the_board_and_a_long_list_keeps_its_own_first_90(r):
+    client, p, w, calls, _ = make(r, boards={"module_swing_potential": ["AAPL", "TSLA"]})
+    wants.mark(client, "board", "module_swing_potential", prefix=p)
+    wants.mark(client, "list", "big", prefix=p)
+    assert w() == LISTS["big"] + ["AAPL", "TSLA"]
+    src = FakeSource()
+    ing = ingest.Ingest(src, client, w, prefix=p)
+    ing.step(T0)
+    assert src.subscribed == set(LISTS["big"][:ingest.MAX_LINES])
+    not_live = json.loads(client.hget(f"{p}:feed", "not_live"))
+    assert set(not_live) == set(LISTS["big"][ingest.MAX_LINES:]) | {"AAPL", "TSLA"}   # named, never dropped silently
+
+
+@needs_redis
+def test_a_want_lapses_without_a_poll_and_the_http_reads_are_cached(r):
+    client, p, w, calls, clock = make(r)
+    wants.mark(client, "list", "small", prefix=p)
+    assert 0 < client.ttl(f"{p}:want:list:small") <= wants.WANT_TTL_S
+    assert w() == ["NVDA", "AAPL"] and w() == ["NVDA", "AAPL"]
+    assert calls["lists"] == 1                                            # one dashboard read per LISTS_EVERY_S
+    clock["t"] = wants.LISTS_EVERY_S
+    w()
+    assert calls["lists"] == 2
+    client.delete(f"{p}:want:list:small")                                  # what the TTL does when the screen closes
+    assert w() == []

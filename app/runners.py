@@ -1091,7 +1091,11 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
 
     payload = engine.run(no_fetch=no_fetch, run_id=None if no_fetch else _freeze_run_id())
     _write_to(VALUE_CHAIN_JSON, json.dumps(payload, ensure_ascii=False, default=str))
-    _write_to(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload))
+    # v2 (#1796, #1769): the page, the board envelope (the company list) and one part per shard of companies, each
+    # graph with its preset positions; the v1 page still embeds its own list and fetches a graph per pick.
+    from revenuechaser.module_value_chain import layout
+    _write_board(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload), report.board_payload(payload),
+                 asof=_run_asof(payload), extras=layout.graph_parts(payload))
     fetch = payload.get("fetch") or {}
     if not no_fetch and fetch.get("corpus") == "layer":
         raise JobMessage(_value_chain_layer_message(payload))

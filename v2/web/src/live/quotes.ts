@@ -1,0 +1,155 @@
+/** The live quotes, kept outside React (#1765, plan section 4 rule 7).
+ *
+ * One poller asks the door `GET /api/v1/quotes?since=<seq>&list=<id>&board=<key>` once a second (#1764): the
+ * answer is the quotes that moved since `seq`, or 204. The poll also tells the door what this screen needs live
+ * (Brain, 6 Dec 2026 19:15): the ingest builds the set from it, so there is no subscribe call and nothing to
+ * replay on reconnect. Frames land in a buffer and are applied once per animation frame; each price cell
+ * subscribes to its own symbol (`useSyncExternalStore`), so a quote that moved repaints its row and nothing else.
+ */
+import { useSyncExternalStore } from 'react';
+
+export interface Quote {
+  last?: number;
+  bid?: number;
+  ask?: number;
+  vol?: number;
+  ts: number; // the ingest's receipt time, seconds
+  seq: number;
+}
+
+export interface Feed {
+  state: 'live' | 'down' | 'stale';
+  since: string;
+  lines_used: string;
+  last_error: string;
+  not_live: Record<string, string>;
+}
+
+export interface Frame {
+  seq: number;
+  feed: Feed;
+  quotes: Record<string, Quote>;
+}
+
+export const POLL_MS = 1_000;
+const NO_FEED: Feed = { state: 'down', since: '', lines_used: '', last_error: '', not_live: {} };
+
+type Listener = () => void;
+
+export class QuoteStore {
+  seq = 0;
+  feed: Feed = NO_FEED;
+  /** `true` once the door answered at all; before that the screen says it is connecting, not that the feed is down. */
+  reached = false;
+  private quotes = new Map<string, Quote>();
+  private bySymbol = new Map<string, Set<Listener>>();
+  private feedListeners = new Set<Listener>();
+  private pending: Frame[] = [];
+  private scheduled = false;
+
+  constructor(private readonly schedule: (flush: () => void) => void = defaultSchedule) {}
+
+  quote(sym: string): Quote | undefined {
+    return this.quotes.get(sym);
+  }
+
+  /** A frame from the door; applied on the next animation frame together with any others that arrived. */
+  push(frame: Frame): void {
+    this.pending.push(frame);
+    if (!this.scheduled) {
+      this.scheduled = true;
+      this.schedule(() => this.flush());
+    }
+  }
+
+  flush(): void {
+    this.scheduled = false;
+    const frames = this.pending;
+    this.pending = [];
+    if (frames.length === 0) return;
+    const moved = new Set<string>();
+    for (const frame of frames) {
+      if (frame.seq < this.seq && Object.keys(frame.quotes).length === 0) continue; // an old, empty answer
+      this.seq = Math.max(this.seq, frame.seq);
+      this.feed = frame.feed;
+      for (const [sym, q] of Object.entries(frame.quotes)) {
+        const old = this.quotes.get(sym);
+        if (old !== undefined && old.seq >= q.seq) continue; // never step a cell back to an older quote
+        this.quotes.set(sym, q);
+        moved.add(sym);
+      }
+    }
+    this.reached = true;
+    for (const sym of moved) this.bySymbol.get(sym)?.forEach((fn) => fn());
+    this.feedListeners.forEach((fn) => fn());
+  }
+
+  subscribe(sym: string, fn: Listener): () => void {
+    let set = this.bySymbol.get(sym);
+    if (set === undefined) this.bySymbol.set(sym, (set = new Set()));
+    set.add(fn);
+    return () => {
+      set.delete(fn);
+    };
+  }
+
+  subscribeFeed(fn: Listener): () => void {
+    this.feedListeners.add(fn);
+    return () => {
+      this.feedListeners.delete(fn);
+    };
+  }
+}
+
+function defaultSchedule(flush: () => void): void {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(flush);
+  else setTimeout(flush, 0);
+}
+
+export function useQuote(store: QuoteStore, sym: string): Quote | undefined {
+  return useSyncExternalStore(
+    (fn) => store.subscribe(sym, fn),
+    () => store.quote(sym),
+  );
+}
+
+export function useFeed(store: QuoteStore): { feed: Feed; reached: boolean } {
+  const feed = useSyncExternalStore(
+    (fn) => store.subscribeFeed(fn),
+    () => store.feed,
+  );
+  return { feed, reached: store.reached };
+}
+
+/** The URL one poll asks: the store's `seq`, and what this screen needs live. */
+export function quotesUrl(seq: number, need: { list?: string | null; board?: string | null }): string {
+  const q = new URLSearchParams({ since: String(seq) });
+  if (need.list) q.set('list', need.list);
+  if (need.board) q.set('board', need.board);
+  return `/api/v1/quotes?${q.toString()}`;
+}
+
+/** Poll until `stop()`. One request at a time; a failed one is the feed being away for this screen, not a crash. */
+export function startPolling(
+  store: QuoteStore,
+  need: () => { list?: string | null; board?: string | null },
+  fetchFn: typeof fetch = fetch,
+): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tick = async () => {
+    try {
+      const resp = await fetchFn(quotesUrl(store.seq, need()), { cache: 'no-store' });
+      if (resp.status === 200) store.push((await resp.json()) as Frame);
+      else if (resp.status !== 204) store.push({ seq: store.seq, feed: { ...NO_FEED, last_error: `door ${resp.status}` }, quotes: {} });
+    } catch {
+      store.push({ seq: store.seq, feed: { ...NO_FEED, last_error: 'door unreachable' }, quotes: {} });
+    }
+    if (!stopped) timer = setTimeout(tick, POLL_MS);
+  };
+  void tick();
+  return () => {
+    stopped = true;
+    if (timer !== undefined) clearTimeout(timer);
+  };
+}

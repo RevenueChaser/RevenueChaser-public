@@ -57,7 +57,9 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
     # ``sec.read`` (#894 step 4): the company profiles an edge can come from are the SEC reading service's
     # ``company.profile`` answers, not the Relatedness board's own table any more.
     "module_value_chain": ("identity.universe", "identity.security", "fundamentals.companies",
-                           "sec.business", "fundamentals.segments", "fundamentals.customers", "sec.read"),
+                           "sec.business", "fundamentals.segments", "fundamentals.customers", "sec.read",
+                           # #1674: the private-company chip on an unresolved counterparty.
+                           "ownership.fund_private_marks"),
     # #642 PR 4: the industry tree reads the shared universe (spine names/sectors, prices-store caps) and the theme
     # rows the spine's whole ETF holdings.
     # #1675: the Net creations column reads ``prices.security_ids`` and ``prices.bars`` (basis "nominal").

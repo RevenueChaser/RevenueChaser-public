@@ -73,8 +73,8 @@ def test_the_payload_is_the_stored_card_shape_with_the_filter_fields(rawstore_tm
     cards = [_card("AAA"), _card("BBB", points=5)]
     payload = report.board_payload(_result(cards))
     assert payload["asof"] == "2026-10-15T22:05:00+00:00"
-    assert [c["ticker"] for c in payload["cards"]] == ["AAA", "BBB"]
-    shown = payload["cards"][0]
+    assert [c["ticker"] for c in report.payload_cards(payload)] == ["AAA", "BBB"]
+    shown = report.payload_cards(payload)[0]
     assert isinstance(shown.pop("gics"), list) and isinstance(shown.pop("theme_ids"), list)
     assert shown == ticker_store.card_view(cards[0])
     json.dumps(payload)                                       # JSON-ready, as the gzip file stores it
@@ -101,7 +101,7 @@ def test_a_fetch_writes_the_html_and_the_payload_next_to_it(out, monkeypatch):
     path = runners.run_asymmetric_growth(None)
     assert path == runners.ASYMMETRIC_GROWTH_LATEST and path.exists()
     assert "AAA" not in path.read_text(encoding="utf-8")
-    assert [c["ticker"] for c in _stored_payload()["cards"]] == ["AAA", "BBB"]
+    assert [c["ticker"] for c in report.payload_cards(_stored_payload())] == ["AAA", "BBB"]
 
 
 def test_a_refresh_rewrites_the_payload_from_the_stored_rows(out, monkeypatch):
@@ -110,12 +110,12 @@ def test_a_refresh_rewrites_the_payload_from_the_stored_rows(out, monkeypatch):
     # A later Fetch wrote other rows (no header of its own): the Refresh shows them, not the old payload.
     ticker_store.write_from_cards([_card("ZZZ", points=9)], asof="2026-10-16T22:05:00+00:00")
     runners.run_asymmetric_growth(None, no_fetch=True)
-    assert [c["ticker"] for c in _stored_payload()["cards"]] == ["ZZZ"]     # its as-of lived in raw.duckdb (#860)
+    assert [c["ticker"] for c in report.payload_cards(_stored_payload())] == ["ZZZ"]     # its as-of lived in raw.duckdb (#860)
 
 
 def test_a_refresh_with_no_stored_scan_writes_an_empty_payload(out):
     runners.run_asymmetric_growth(None, no_fetch=True)
-    assert _stored_payload()["cards"] == []
+    assert report.payload_cards(_stored_payload()) == []
     assert "No stored scan yet" in runners.ASYMMETRIC_GROWTH_LATEST.read_text(encoding="utf-8")
 
 
@@ -136,7 +136,7 @@ def test_card_f_a_whole_universe_view_stays_under_2_mb(out, monkeypatch):
     assert data.headers["Content-Encoding"] == "gzip"
     total = len(page.data) + len(data.data)
     assert total < LIMIT, f"one AG view downloads {total:,} bytes"
-    assert len(json.loads(gzip.decompress(data.data))["cards"]) == 4500
+    assert len(report.payload_cards(json.loads(gzip.decompress(data.data)))) == 4500
 
 
 def test_the_page_renders_the_cards_it_loads(tmp_path, rawstore_tmp_db):

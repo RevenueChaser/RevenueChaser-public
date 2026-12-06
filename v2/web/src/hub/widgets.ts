@@ -71,6 +71,18 @@ function tickerRow(ticker: string, cells: Record<string, Value | PriceCell>): Ro
   return { id: ticker, symbol: ticker, cells };
 }
 
+/** Asymmetric Growth's cards, from either payload form: 1 `{cards}`, or 2 packed rows (#1815, `report.pack_cards`).
+ * Only plain fields are read here, so a packed row is zipped with `keys`; a card kept whole sits in `odd`. */
+function agCards(data: unknown): Obj[] {
+  const d = obj(data);
+  if (d.schema !== 2) return list(d.cards).map(obj);
+  const keys = list(d.keys).map(String);
+  const odd = obj(d.odd);
+  return list(d.rows).map((row, i) =>
+    Array.isArray(row) ? Object.fromEntries(keys.map((k, j) => [k, row[j]])) : obj(odd[String(i)]),
+  );
+}
+
 const NAME: ColumnSpec = { key: 'name', label: 'Name', kind: 'text', detailKey: 'ticker' };
 const MCAP: ColumnSpec = { key: 'mcap', label: 'Market cap', kind: 'currency', symbol: '$' };
 
@@ -93,7 +105,7 @@ export const WIDGETS: readonly Widget[] = [
         { key: 'ps', label: 'P/S', kind: 'number', precision: 1 },
         MCAP,
       ],
-      rows: topBy(list(obj(data).cards).map(obj), (c) => num(c.total_points)).map((c) =>
+      rows: topBy(agCards(data), (c) => num(c.total_points)).map((c) =>
         tickerRow(String(c.ticker), {
           name: text(c.name),
           ticker: text(c.ticker),
