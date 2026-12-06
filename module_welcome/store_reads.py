@@ -26,7 +26,7 @@ The writes stay with the build that produces the rows — a write is not a query
 from here, so a rename is still one file. Nothing here fetches, and nothing here raises on an empty store: a
 missing table reads as no rows (``rawstore.query`` swallows ``CatalogException`` on a read).
 
-The four tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md`` the contract):
+The five tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md`` the contract):
 
 - ``welcome_snapshot`` one row per ``(series, session_date)``: the stored close, its change against the session
   before, and the 20-session line the tile draws.
@@ -35,6 +35,8 @@ The four tables (``core/rawstore.py`` owns their columns, ``docs/data_architectu
   ``retired_at`` and is never deleted.
 - ``welcome_freshness`` one row per builder file (avo's D2 of 10 Nov 2026): its last finished run, the last that
   ended well and the last that failed.
+- ``welcome_breadth`` one row per session: the board universe's operating companies with a bar that day, how many
+  rose and fell, how many closed above their 50-session average and within 5 % of their 252-session high (#1820).
 - ``welcome_meta`` the table the plan designed for an incremental mark. **Nothing writes it** (#643): the build
   compares the rows it already holds instead, which converges where a drifted mark never would. It is named here
   so a reader of the manifest finds the explanation and a test can hold that no build writes it.
@@ -51,6 +53,7 @@ DB = "welcome"
 SNAPSHOT = "welcome_snapshot"
 EARNINGS = "welcome_earnings"
 FRESHNESS = "welcome_freshness"
+BREADTH = "welcome_breadth"
 META = "welcome_meta"
 
 #: The newest stored session of each series. The table keeps one row per ``(series, session_date)`` — every
@@ -111,3 +114,14 @@ def listed_earnings_rows(days) -> list[dict]:
 def freshness_rows() -> list[dict]:
     """One row per builder file, unfiltered: the card decides which files it labels and what counts as quiet."""
     return _query(f"SELECT * FROM {FRESHNESS}")
+
+
+def breadth_rows(limit: int) -> list[dict]:
+    """The newest ``limit`` sessions of market breadth, oldest first (the order a line is drawn in)."""
+    return list(reversed(_query(f"SELECT * FROM {BREADTH} ORDER BY session_date DESC LIMIT {int(limit)}")))
+
+
+def newest_breadth_session():
+    """The newest session the breadth table holds, or ``None``."""
+    rows = _query(f"SELECT max(session_date) AS d FROM {BREADTH}")
+    return rows[0]["d"] if rows else None

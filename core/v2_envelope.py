@@ -47,7 +47,7 @@ ENVELOPE_SUFFIX = ".v2.json.gz"
 GENERIC, BESPOKE = "generic", "bespoke"
 RENDERERS = (GENERIC, BESPOKE)
 
-# The six boards that write a K10 payload today: the dashboard's module key -> its artifact file stem
+# The boards that write a K10 payload: the dashboard's module key -> its artifact file stem
 # (``app/runners.py`` constants, served by ``app/dashboard._module_file``). One schema per entry lives in
 # ``v2/schemas/<board>.schema.json``; ``v2/tests/test_v2_schemas.py`` fails an entry without one, and
 # ``core/tests/test_v2_envelope.py`` fails a stem the dashboard does not serve.
@@ -58,6 +58,8 @@ BOARDS: dict[str, str] = {
     "module_relatedness": "relatedness_latest",
     "module_sec_13f": "sec_13f_latest",
     "module_swing_potential": "swing_potential_latest",
+    # Welcome (#1820): its envelope is a small index; the macro and market widgets read its parts.
+    "module_welcome": "welcome_latest",
 }
 _BY_STEM = {stem: board for board, stem in BOARDS.items()}
 

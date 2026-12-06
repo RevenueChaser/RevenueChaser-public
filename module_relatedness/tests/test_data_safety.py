@@ -161,7 +161,8 @@ def test_report_shows_stale_badge():
                "fields": list(config.PROFILE_FIELDS)}
     html = report.render_relatedness_dashboard(payload)
     assert "staleBadge(FOCAL)" in html and "staleBadge(p.peer)" in html
-    assert '"stale": true' in html and '"stale": false' in html
+    # #1760: the page payload writes the flag only where it is set (``expandCompanies`` restores ``false``).
+    assert html.count('"stale": true') == 1 and '"stale": false' not in html
 
 
 def test_payload_marks_stale(rawstore_tmp_db, monkeypatch):
