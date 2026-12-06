@@ -129,7 +129,8 @@ def series_part(latest: dict[str, dict]) -> dict | None:
 
 
 def calendar_part(now: float) -> dict | None:
-    """The next ``CALENDAR_LIMIT`` economic releases of the coming ``CALENDAR_DAYS`` days, from the News board's file.
+    """The ``CALENDAR_LIMIT`` most important economic releases of the coming ``CALENDAR_DAYS`` days, in time order,
+    from the News board's file.
 
     The News board's own reader (#217), the same rows the v1 calendar card shows; FDA dates are that board's other
     calendar and are left out. ``None`` when the News board is not built.
@@ -139,8 +140,11 @@ def calendar_part(now: float) -> dict | None:
     from revenuechaser.module_news.calendar import FDA_TYPE
     if not rawstore.board_db_path("news").exists():
         return None
-    rows = [e for e in news_reads.live_events_in_window(now, now + CALENDAR_DAYS * 86400)
-            if e.get("type") != FDA_TYPE][:CALENDAR_LIMIT]
+    live = [e for e in news_reads.live_events_in_window(now, now + CALENDAR_DAYS * 86400) if e.get("type") != FDA_TYPE]
+    # The most important releases of the window, earliest first on a tie, then shown in time order: the first 12
+    # by time were all importance-1 Treasury auctions on the live store (6 Dec 2026).
+    keep = sorted(live, key=lambda e: -(e.get("importance") or 1))[:CALENDAR_LIMIT]
+    rows = sorted(keep, key=lambda e: (e["event_ts"], e["event"]))
     return {"as_of": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
             "source": "News board calendar (TradingView, Federal Reserve Board)",
             "note": "Fed: Board members only; regional Fed presidents' speeches have no source",

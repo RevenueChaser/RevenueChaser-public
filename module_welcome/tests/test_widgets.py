@@ -114,9 +114,9 @@ def test_all_four_parts_on_stored_rows_stay_under_the_widget_line(tmp_path):
 
 # ── step 5: the economic calendar, from the News board's file ────────────────────────────────────────────────────
 
-def _events(now, rows):
+def _events(now, rows, importance=2):
     rawstore.write_rows("news_events", [
-        {"event_ts": now + h * 3600.0, "event": e, "type": t, "importance": 2, "forecast": None, "prev": None,
+        {"event_ts": now + h * 3600.0, "event": e, "type": t, "importance": importance, "forecast": None, "prev": None,
          "reported_period": None, "first_seen": 1.0, "last_seen": 1.0, "retired_at": r, "run_id": "t", "run_at": now}
         for h, e, t, r in rows])
 
@@ -139,3 +139,15 @@ def test_the_calendar_is_capped():
     now = 1_765_000_000.0
     _events(now, [(1 + i / 10, f"Release {i:02d}", "report", None) for i in range(widgets.CALENDAR_LIMIT + 5)])
     assert len(widgets.calendar_part(now)["events"]) == widgets.CALENDAR_LIMIT
+
+
+def test_the_calendar_keeps_the_most_important_releases_in_time_order():
+    """Live 6 Dec 2026: the first 12 releases by time were importance-1 auctions; the part keeps the big ones."""
+    now = 1_765_000_000.0
+    _events(now, [(1 + i / 10, f"Auction {i:02d}", "report", None) for i in range(widgets.CALENDAR_LIMIT + 3)],
+            importance=1)
+    _events(now, [(48, "Nonfarm Payrolls", "report", None), (30, "CPI, Y/Y%", "report", None)], importance=3)
+    events = [e["event"] for e in widgets.calendar_part(now)["events"]]
+    assert len(events) == widgets.CALENDAR_LIMIT
+    assert events[-2:] == ["CPI, Y/Y%", "Nonfarm Payrolls"]
+    assert events[:10] == [f"Auction {i:02d}" for i in range(10)]
