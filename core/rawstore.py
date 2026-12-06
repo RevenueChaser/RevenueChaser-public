@@ -1345,6 +1345,17 @@ MANIFEST: dict[str, dict] = {
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
     },
+    # One row per session: the market's breadth over the board universe's operating companies (#1820), the
+    # counts behind the Dashboard's breadth widget. Upserted for the newest ``SPARK_DAYS`` sessions on each Fetch.
+    "welcome_breadth": {
+        "key": ["session_date"],
+        "columns": [
+            "session_date DATE PRIMARY KEY", "universe INTEGER", "names INTEGER", "advancers INTEGER",
+            "decliners INTEGER", "above_50d INTEGER", "above_50d_of INTEGER", "near_high INTEGER",
+            "near_high_of INTEGER", "run_id TEXT", "run_at DOUBLE",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
+    },
     "welcome_meta": {
         "key": ["key"],
         "columns": ["key TEXT PRIMARY KEY", "value TEXT", "run_at DOUBLE"],

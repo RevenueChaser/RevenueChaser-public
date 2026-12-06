@@ -1558,8 +1558,11 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
         if netflow_pct is not None:     # as % of shares outstanding (decision B); shares where there is no count
             cells.append(_cell(_f(netflow_pct, 2), netflow_pct, _sign_class(netflow_pct),
                                f"{of}; {netflow:+,.0f} shares" if of else f"{netflow:+,.0f} shares"))
+        elif netflow is not None:       # a share count shows, but sorts and filters as missing: the column's sort
+            why = f"{netflow:+,.0f} shares; no shares-outstanding count, so it sorts as missing"    # is % only (#1794)
+            cells.append(_cell(_fmt_shares(netflow), None, _sign_class(netflow), f"{of}; {why}" if of else why))
         else:
-            cells.append(_cell(_fmt_shares(netflow), netflow, _sign_class(netflow), of))
+            cells.append(_cell("—", None, "zero", of))
         cells.append(_cell(str(e["streak"]) if e["streak"] is not None else "—", e["streak"], "zero"))
         cells.append(_cell(_f(e["accel"], 1, "pp"), e["accel"], _sign_class(e["accel"])))
         cells.append(_cell(_f(e["price_delta"]), e["price_delta"], _sign_class(e["price_delta"])))
@@ -2296,7 +2299,7 @@ before it; as of quarter-end, filed up to 45 days later.
 <b>Top10%/HHI</b> = concentration among the 13F filers' own holdings (the top 10 filers' share of the 13F
 total, and its Herfindahl index), not of all shares outstanding.
 <b>Net flow</b> = the change in shares of the filers that reported in both quarters, as % of shares outstanding
-(in shares where there is no count). <b>Streak</b> = consecutive quarters with a positive Δ%.
+(in shares where there is no count; those sort as missing). <b>Streak</b> = consecutive quarters with a positive Δ%.
 <b>Accel</b> = Δ%(latest) − Δ%(prior). <b>Short%</b> = FINRA short interest (twice a month, newest settlement)
 ÷ the same shares outstanding as % Out; the cell names its settlement day.
 <b>Insider buys 90d</b> = open-market purchases (Form 4 code P) by officers, directors and 10% owners in the last

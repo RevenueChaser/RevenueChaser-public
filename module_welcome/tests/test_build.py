@@ -243,3 +243,54 @@ def test_the_build_module_holds_no_mark_reader_or_writer_and_writes_no_mark_row(
     _screener([_screener_row("AAA", TUE)])
     wb.build(now=NOW)
     assert rawstore.count(wb.META) == 0
+
+
+# ── #1820: market breadth ─────────────────────────────────────────────────────────────────────────────────────────
+
+def _breadth_frame():
+    """Three names over 260 sessions: AAA rises every day, BBB falls every day, CCC has only its last 30 bars."""
+    import pandas as pd
+    days = pd.bdate_range("2025-11-03", periods=260)
+    rows = [("AAA", d, 100.0 + i) for i, d in enumerate(days)]
+    rows += [("BBB", d, 400.0 - i) for i, d in enumerate(days)]
+    rows += [("CCC", d, 50.0 + ((i + 1) % 2)) for i, d in enumerate(days[-30:])]
+    return pd.DataFrame(rows, columns=["ticker", "session_date", "close"]), days
+
+
+def test_breadth_counts_each_session_over_the_universe(monkeypatch):
+    from revenuechaser.core import universe as universe_mod
+    from revenuechaser.rcdata import read
+    frame, days = _breadth_frame()
+    monkeypatch.setattr(universe_mod, "classification_universe", lambda **kw: ["AAA", "BBB", "CCC", "DDD"])
+    asked = []
+
+    def bars(tickers, start=None, end=None, basis="split"):
+        asked.append((list(tickers), basis))
+        return frame[frame["ticker"].isin(tickers)]
+    monkeypatch.setattr(read, "ticker_bars", bars)
+    out = wb.build(now=NOW)
+    assert out["breadth"] == wb.SPARK_DAYS
+    assert asked and all(basis == "split" for _, basis in asked)
+    rows = {r["session_date"]: r for r in rawstore.query(f"SELECT * FROM {wb.BREADTH}", db="welcome")}
+    assert len(rows) == wb.SPARK_DAYS
+    last = rows[days[-1].date()]
+    # DDD has no bar: in the universe, not among the names. CCC (30 bars) can be neither above its 50-session
+    # average nor near its 252-session high, and is not counted in either denominator.
+    assert (last["universe"], last["names"]) == (4, 3)
+    assert (last["advancers"], last["decliners"]) == (1, 2)        # AAA up; BBB down; CCC 51 -> 50 on the last day
+    assert (last["above_50d"], last["above_50d_of"]) == (1, 2)
+    assert (last["near_high"], last["near_high_of"]) == (1, 2)
+
+
+def test_breadth_that_cannot_be_read_writes_nothing_and_keeps_the_other_parts(monkeypatch):
+    from revenuechaser.rcdata import read
+
+    def broken(*a, **kw):
+        raise RuntimeError("no prices file")
+    monkeypatch.setattr(read, "ticker_bars", broken)
+    from revenuechaser.core import universe as universe_mod
+    monkeypatch.setattr(universe_mod, "classification_universe", lambda **kw: ["AAA"])
+    _prices(SESSIONS)
+    out = wb.build(now=NOW)
+    assert out["breadth"] == 0 and out["snapshot"] >= 1
+    assert rawstore.count(wb.BREADTH) == 0
