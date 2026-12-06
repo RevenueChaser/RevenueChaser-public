@@ -42,6 +42,8 @@ class FakeGateway:
         # Option market data (#746 step 6): conId -> {"volume", "oi", "close"} answered to reqMktData; an unknown
         # conId gets error 200. Once one is asked, an empty socket reads as a timeout (the client's wait ends).
         self.option_ticks: dict[int, dict] = {}
+        # conId -> (code, message): a refusal answered instead of ticks (10197 while the live user is logged in).
+        self.option_refusals: dict[int, tuple[int, str]] = {}
         self.streaming = False
         self._out = b""
         self._in = b""
@@ -92,6 +94,10 @@ class FakeGateway:
         elif msg == "1" and fields[5] == "OPT":     # reqMktData on an option: [1, 11, req id, conId, symbol, OPT, ...]
             self.streaming = True
             req_id, con_id, right = fields[2], int(fields[3]), fields[8]
+            if con_id in self.option_refusals:
+                code, text = self.option_refusals[con_id]
+                self._out += frame(4, 2, req_id, code, text, "")
+                return
             t = self.option_ticks.get(con_id)
             if t is None:
                 self._out += frame(4, 2, req_id, 200, "No security definition has been found", "")
