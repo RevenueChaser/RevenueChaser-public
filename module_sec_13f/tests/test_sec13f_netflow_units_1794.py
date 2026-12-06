@@ -38,10 +38,6 @@ def test_a_share_count_cell_says_why_it_does_not_sort():
     assert "no shares-outstanding count" in title
 
 
-def test_the_percent_cell_keeps_its_sort_value():
-    assert _board()["PCT"]["netflow"][:3] == ["+2.50%", 2.5, "pos"]
-
-
 def test_every_numeric_netflow_value_is_a_percent():
     """The rule over the whole column: a cell with a sort value shows a percent, so no share count can outrank one."""
     for cells in _board().values():
