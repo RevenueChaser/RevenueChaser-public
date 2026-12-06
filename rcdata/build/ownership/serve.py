@@ -118,8 +118,10 @@ interest published before it and that session's IBKR borrow fee, rebate and shar
 
 **When it derives.** A run of any ownership dataset builds the whole kind. The 13F tables are derived on a run of
 ``sec/13f`` or of this dataset (a spine change reaches them through this dataset's own daily run), or on any run
-whose pass brought a ``sec/13f`` file (#1573: the pass is led by its first request), and carried over from the live
-file otherwise, so a FINRA or IBKR run does not read millions of holdings again.
+whose pass brought a ``sec/13f`` file (#1573: the pass is led by its first request), or on any run after this
+dataset's own build code changed since the live file was built (``_recoded``: a deploy of this file reaches the
+store on the next pass, whoever leads it), and carried over from the live file otherwise, so a FINRA or IBKR run
+does not read millions of holdings again.
 
 **Per quarter** (avo, 23 Nov 2026: the whole derive spilled 57 GB and filled the SSD): a ``sec/13f`` run on the
 live copy derives again only the quarters its changed filing days reach (``_quarters``) and keeps every other
@@ -783,7 +785,7 @@ class OwnershipServe:
         on_live = getattr(ctx, "incremental", None) is not None
         # #1573: a pass is led by its first request, so a FINRA run can carry a sec/13f file whose quarters the
         # manifest then marks as built; those quarters are derived whoever leads.
-        derive = ctx.dataset in (NAME, sec13f.NAME) or self._filed(ctx)
+        derive = ctx.dataset in (NAME, sec13f.NAME) or self._filed(ctx) or self._recoded()
         # F31: UW's institution map is frozen Parquet; its two tables are loaded first, as the gone ``uw/institutions``
         # built them before this dataset, so the tags and successions below read them as before.
         frozen = uw_frozen.build(con)
@@ -810,6 +812,14 @@ class OwnershipServe:
         for view, sql in VIEWS.items():
             con.execute(f"CREATE OR REPLACE VIEW {view} AS {sql}")
         return {**counts, **frozen} if counts is not None else counts
+
+    def _recoded(self) -> bool:
+        """This dataset's own build code differs from what the live file was built by. Without it a pass led by
+        another source carried the 13F tables over unchanged after a deploy of this file and then wrote the new
+        fingerprint, so the fix never reached the store (5 Dec 2026: #1741 and #1729 deployed, a fresh build at
+        18:46 kept every 13F quarter in 4.8 s). A live file with no fingerprints reads as not recoded."""
+        held = dirty.live_rules(KIND)
+        return held is not None and held.get(NAME) != dirty.dataset_fingerprint(self)
 
     @staticmethod
     def _filed(ctx: base.RunContext) -> bool:
