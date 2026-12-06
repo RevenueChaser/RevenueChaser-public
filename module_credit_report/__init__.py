@@ -12,4 +12,4 @@ calibration ledger are later slices. Nothing from a real report (PDF, text, numb
 """
 
 # The board reads no need (``rcdata/needs/boards.py``): its only input is the inbox folder.
-READS: tuple[str, ...] = ()
+READS = ()
