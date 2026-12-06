@@ -226,8 +226,8 @@ export const WIDGETS: readonly Widget[] = [
     title: 'SEC 13F',
     scope: 'TOP 12 BY VALUE HELD',
     description: 'The twelve names institutions hold the most of by value, with their holders and net flow of shares.',
-    // Ranked by value, not net flow: on 6 Dec 2026 the board's net flow put ADRs first at +359,781,262 %
-    // (AMBEV), a share-count artefact of the board, not a buying signal.
+    // Ranked by value, not net flow: the board's net-flow cell is a percent of shares outstanding where it knows
+    // them and a raw share count where it does not (2,735 of 13,509 rows on 6 Dec 2026), so one column mixes units.
     honestScope: 'The last complete 13F quarter; filers report 45 days after it ends.',
     select: (data) => {
       const board = obj(data);
@@ -236,6 +236,8 @@ export const WIDGETS: readonly Widget[] = [
       const [value, holders, netflow] = [at('value'), at('holders'), at('netflow')];
       // A row is [ticker, name, sector, cells, history, flag]; a cell is [text, number, tone, detail?].
       const figure = (cells: unknown[], index: number) => (index < 0 ? null : num(list(cells[index])[1]));
+      // Net flow only where the board wrote a percent; a share count is another unit and prints "—" here.
+      const flow = (cells: unknown[]) => (String(list(cells[netflow])[0] ?? '').endsWith('%') ? figure(cells, netflow) : null);
       const rows = list(board.rows).map(list);
       return {
         kind: 'table',
@@ -251,7 +253,7 @@ export const WIDGETS: readonly Widget[] = [
           return tickerRow(String(row[0]), {
             name: text(row[1]),
             ticker: text(row[0]),
-            flow: figure(cells, netflow),
+            flow: flow(cells),
             holders: figure(cells, holders),
             value: figure(cells, value),
           });

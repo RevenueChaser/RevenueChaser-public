@@ -69,6 +69,14 @@ describe('each widget ranks by the figure it names', () => {
     expect(row.cells.flow).toBeCloseTo(1.95, 2);
   });
 
+  it('SEC 13F: prints net flow only where the board wrote a percent, never a share count as one', () => {
+    const board = DATA.module_sec_13f as { cols: string[]; rows: unknown[][] };
+    const at = board.cols.indexOf('netflow');
+    const row = structuredClone(board.rows[0]);
+    (row[3] as unknown[])[at] = ['359.78M', 359781262.0, 'pos', 'as of 2026 Q2'];
+    expect(widget('13f-value').select({ ...board, rows: [row] }).rows[0].cells.flow).toBeNull();
+  });
+
   it('Relatedness: counts companies per coarse theme, and a missing market cap adds nothing', () => {
     const body = widget('rel-themes').select(DATA.module_relatedness);
     expect(body.rows).toHaveLength(4);
