@@ -128,3 +128,25 @@ def test_a_label_value_is_escaped():
     count, _, _ = reg.snapshot()
     assert count == {('a"b\\c\nd', "GET", 200): 1}
     assert metrics._labels(route='a"b\\c\nd') == '{route="a\\"b\\\\c\\nd"}'
+
+
+def test_a_present_envelope_reports_its_sizes_and_budget_level(client):
+    """#1758: the real envelopes live on the box, so the door's scrape page carries their budget verdict."""
+    rc.write_board(client.artifacts / f"{env.BOARDS['module_relatedness']}.html", "<html></html>",
+                   {"as_of": "2026-11-20", "rows": []}, run_id="run-1")
+    raw = (client.artifacts / f"{env.BOARDS['module_relatedness']}{env.ENVELOPE_SUFFIX}").read_bytes()
+    s = _series(client.get("/api/v1/metrics").text)
+    assert s['rc_door_envelope_bytes{board="module_relatedness",form="gzip"}'] == len(raw)
+    assert s['rc_door_envelope_bytes{board="module_relatedness",form="text"}'] > 0
+    assert s['rc_door_envelope_budget{board="module_relatedness"}'] == 0
+    assert not any(k.startswith("rc_door_envelope_budget") and "module_sec_13f" in k for k in s)   # absent: no file
+
+
+def test_the_budget_series_reads_two_for_a_failing_envelope(client, monkeypatch):
+    monkeypatch.delenv("RC_E2E", raising=False)
+    monkeypatch.setattr(env, "FAIL_GZIP_BYTES", 10)
+    monkeypatch.setattr(env, "WARN_GZIP_BYTES", 5)
+    rc.write_board(client.artifacts / f"{env.BOARDS['module_relatedness']}.html", "<html></html>",
+                   {"as_of": "2026-11-20", "rows": []}, run_id="run-1")
+    s = _series(client.get("/api/v1/metrics").text)
+    assert s['rc_door_envelope_budget{board="module_relatedness"}'] == 2

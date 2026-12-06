@@ -13,6 +13,8 @@ import gzip
 import hashlib
 import json
 
+import pytest
+
 from revenuechaser.core import reporting_common as rc
 from revenuechaser.core import v2_envelope as env
 
@@ -152,3 +154,52 @@ def test_a_board_schema_refuses_an_envelope_with_no_as_of():
     assert written["data_asof"] is None
     assert validate.errors(written, generic) == []        # the contract allows null
     assert validate.errors(written, board) != []          # a board's own schema does not
+
+
+# ── #1758: the size budget (plan acceptance A4) ──
+
+def _incompressible(n_bytes: int) -> str:
+    """Base64 of seeded random bytes: gzip cannot shrink it below ~3/4 of its length, so the size is known."""
+    import base64
+    import random
+    return base64.b64encode(random.Random(1758).randbytes(n_bytes)).decode("ascii")
+
+
+@pytest.mark.parametrize("board, gz, text, want", [
+    ("module_relatedness", 300_000, 1_500_000, env.OK),         # on the lines is inside them
+    ("module_relatedness", 300_001, 10, env.WARN),
+    ("module_relatedness", 10, 1_500_001, env.WARN),
+    ("module_relatedness", 2_000_000, 10, env.WARN),
+    ("module_relatedness", 2_000_001, 10, env.FAIL),
+    ("module_sec_13f", 3_520_000, 21_400_000, env.WARN),         # avo 6 Dec 11:44: 13F warns until it is split
+])
+def test_size_verdict_lines(board, gz, text, want):
+    assert env.size_verdict(board, gz, text) == want
+
+
+def test_an_oversized_envelope_turns_the_e2e_tier_red_and_keeps_the_old_files(tmp_path, monkeypatch):
+    """The mutation check of #1758: a real > 2 MB gzip envelope is refused under ``RC_E2E=1``, before any write."""
+    monkeypatch.setenv("RC_E2E", "1")
+    html = tmp_path / "relatedness_latest.html"
+    rc.write_board(html, "", PAYLOAD, run_id="good")
+    before = env.envelope_path(html).read_bytes(), rc.payload_path(html).read_bytes()
+    with pytest.raises(env.EnvelopeTooLarge, match="module_relatedness: fail"):
+        rc.write_board(html, "", {"blob": _incompressible(2_200_000)}, run_id="big")
+    assert (env.envelope_path(html).read_bytes(), rc.payload_path(html).read_bytes()) == before
+    assert _read(env.envelope_path(html))["run_id"] == "good"
+
+
+def test_on_the_box_an_oversized_envelope_is_written_with_a_warning(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("RC_E2E", raising=False)
+    html = tmp_path / "relatedness_latest.html"
+    rc.write_board(html, "", {"blob": _incompressible(2_200_000)}, run_id="big")
+    assert _read(env.envelope_path(html))["run_id"] == "big"
+    assert "v2 envelope module_relatedness: fail" in capsys.readouterr().err
+
+
+def test_13f_over_the_fail_line_only_warns_in_the_e2e_tier(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RC_E2E", "1")
+    html = tmp_path / "sec_13f_latest.html"
+    rc.write_board(html, "", {"blob": _incompressible(2_200_000)}, run_id="big")
+    assert _read(env.envelope_path(html))["run_id"] == "big"
+    assert "v2 envelope module_sec_13f: warn" in capsys.readouterr().err

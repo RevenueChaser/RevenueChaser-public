@@ -31,6 +31,8 @@ Why each key:
 from __future__ import annotations
 
 import json
+import os
+import sys
 import time
 from pathlib import Path
 
@@ -77,6 +79,28 @@ def size_verdict(board: str, gzip_bytes: int, text_bytes: int) -> str:
     if gzip_bytes > WARN_GZIP_BYTES or text_bytes > WARN_TEXT_BYTES:
         return WARN
     return OK
+
+
+class EnvelopeTooLarge(ValueError):
+    """An envelope over its fail line, refused where the budget is enforced (the e2e tier, ``RC_E2E=1``)."""
+
+
+def enforce_budget(board: str, gzip_bytes: int, text_bytes: int) -> str:
+    """The verdict, raised as :class:`EnvelopeTooLarge` for ``fail`` in CI's e2e tier, else warned on stderr.
+
+    CI is the only place a ``fail`` stops a write (#1758, avo 6 Dec 2026 11:44): every board the e2e tier builds goes
+    through ``write_board``, so one over its line turns the run red. On the box a board job never loses its envelope
+    for its size; the door's ``/metrics`` (``rc_door_envelope_budget``) carries the verdict of the real ones.
+    """
+    level = size_verdict(board, gzip_bytes, text_bytes)
+    if level == OK:
+        return level
+    line = (f"v2 envelope {board}: {level}, {gzip_bytes:,} B gzip (warn {WARN_GZIP_BYTES:,}, fail "
+            f"{FAIL_GZIP_BYTES:,}), {text_bytes:,} B JSON text (warn {WARN_TEXT_BYTES:,})")
+    if level == FAIL and os.environ.get("RC_E2E") == "1":
+        raise EnvelopeTooLarge(line)
+    print(line, file=sys.stderr)
+    return level
 
 # In this order, first non-empty wins. ``data_as_of`` is the data's own date where a board has one (Swing,
 # Fundamentals); ``as_of`` is the run's session (Co-movement, Relatedness); ``generated_at`` is the fallback for a
