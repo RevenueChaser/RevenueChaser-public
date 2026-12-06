@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
 from ....core import job_lock, offpeak
-from ....core.providers import deepseek, evren
+from ....core.providers import deepseek, evren, spend
 from ... import ops
 from .. import base
 from .questions import Input, Question
@@ -230,8 +230,9 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
         try:
             with lock:
                 ctx.check_cap(q.provider)
-            reply = client.complete(q.system, chunk, model=q.writer_model, max_tokens=q.max_tokens,
-                                    use_cache=False, cik=job.cik, prompt_version=q.prompt_version, usage=usage)
+            with spend.owned_by_caller():       # this loop books the call with ctx.count below: one row, once
+                reply = client.complete(q.system, chunk, model=q.writer_model, max_tokens=q.max_tokens,
+                                        use_cache=False, cik=job.cik, prompt_version=q.prompt_version, usage=usage)
         except (base.Paused, base.CapReached, *_STOP) as e:
             if not isinstance(e, (base.Paused, base.CapReached, deepseek.PeakHoursError,
                                   deepseek.BudgetSpentError)):                              # these sent nothing

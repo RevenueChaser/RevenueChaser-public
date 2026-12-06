@@ -7,6 +7,10 @@ Ingestion only. No board reads this module: the Earnings board takes its 10-year
 What was here before: ``fred_daily_map`` (the board's own FRED read for R6 yield beta) and the weekly pair
 ``_fred_weekly`` / ``_yf_weekly`` behind ``macro_weekly_closes`` (the RRG's old macro plot). The market build
 (``rcdata/build/market_series.py``) fetches both the daily and the weekly series now, so all four are gone.
+
+Spend: the request is one call on the day's ledger under ``fred``, the builder's name for the same key
+(``rcdata/build/sources/fred.py``); a transport error, a 429, a 403 or a 5xx is also one failure, and a 429 one
+``http_429`` (``core/providers/spend.py``).
 """
 from __future__ import annotations
 
@@ -15,10 +19,12 @@ import os
 import re
 
 from revenuechaser.core.config import FRED_API_KEY
+from revenuechaser.core.providers import spend
 from revenuechaser.core.providers.result import ProviderResult
 
 logger = logging.getLogger(__name__)
 
+_PROVIDER = "fred"          # the spend ledger's name, not a reader of its own (scripts/providers_report.py)
 _API_KEY_QS = re.compile(rb"api_key=[^&\s]+")
 
 
@@ -51,6 +57,7 @@ def fred_daily_result(series_id: str, api_key: str = None, limit: int = 80) -> P
     if not key:
         return ProviderResult("failed", [], {"error": "missing_key", "attempts": 0}, series_id)
     import httpx
+    spend.count(_PROVIDER, calls=1)
     try:
         r = httpx.get(FRED_BASE, params={
             "series_id": series_id, "api_key": key,
@@ -64,8 +71,13 @@ def fred_daily_result(series_id: str, api_key: str = None, limit: int = 80) -> P
             return ProviderResult("failed", [], _not_json_diagnostic(r), series_id)
         obs = payload.get("observations", [])
     except httpx.HTTPStatusError as exc:
-        return ProviderResult("failed", [], {"error": f"HTTP {exc.response.status_code}", "attempts": 1}, series_id)
+        status = exc.response.status_code
+        spend.count(_PROVIDER, failures=1 if status in (403, 429) or status >= 500 else 0,
+                    http_429=1 if status == 429 else 0)
+        return ProviderResult("failed", [], {"error": f"HTTP {status}", "attempts": 1}, series_id)
     except Exception as exc:  # noqa: BLE001 - transport or body; the type only (its text can hold the URL)
+        if isinstance(exc, httpx.TransportError):
+            spend.count(_PROVIDER, failures=1)
         return ProviderResult("failed", [], {"error": type(exc).__name__, "attempts": 1}, series_id)
     rows = []
     for o in obs:

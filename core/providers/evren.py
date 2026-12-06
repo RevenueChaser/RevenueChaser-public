@@ -9,6 +9,12 @@ end-to-end harness can point them at a mock.
 One call may take :data:`DEFAULT_TIMEOUT_S` seconds (``RC_EVREN_TIMEOUT_S``). Retries follow ``core.providers.deepseek`` (D2): one retry, only when the request is known not to have run (HTTP 429
 and the errors raised before it left the machine); a 5xx is final. The error classes are DeepSeek's subclasses, so
 ``module_relatedness.engine`` stops a run on them exactly as it does for DeepSeek (``auth`` / ``transient``).
+
+Spend: every HTTP request sent is one call on the day's ledger under ``evren`` (``providers/spend.py``), the name
+the SEC reader tool counts its asks under; each 429 is one ``http_429``, and a request that ends in
+``EvrenTransientError`` or a 403 one failure (``rcdata/build/base.counts_as_failure``). The builder's asker books its
+own calls and runs this client inside ``spend.owned_by_caller`` so the row is not written twice. ``calls()`` stays
+the CLI's per-process total.
 """
 from __future__ import annotations
 
@@ -25,7 +31,7 @@ import httpx
 
 from .. import rawstore
 from ..credentials import key_for
-from . import deepseek
+from . import deepseek, spend
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +111,12 @@ def _count() -> None:
     global _calls
     with _calls_lock:
         _calls += 1
+    spend.count(PROVIDER, calls=1)
+
+
+def _failed() -> None:
+    """One request that failed for good, on the day's ledger (a transport error, a spent 429 ladder, a 5xx, a 403)."""
+    spend.count(PROVIDER, failures=1)
 
 
 def base_url() -> str:
@@ -180,10 +192,14 @@ def complete(system: str, user: str, *, thinking: bool = False,
                 if attempt - capacity < MAX_ATTEMPTS:
                     _sleep(deepseek._retry_delay(None, attempt))
                     continue
+                _failed()
                 raise EvrenTransientError(f"EVREN request failed: {_scrub(str(exc), api_key)}") from exc
             except httpx.HTTPError as exc:      # the request may have run: never replayed
+                _failed()
                 raise EvrenTransientError(f"EVREN request failed: {_scrub(str(exc), api_key)}") from exc
             text = _scrub((r.text or "")[:300], api_key)
+            if r.status_code == 429:
+                spend.count(PROVIDER, http_429=1)
             if r.status_code == 429 and _over_limit(r.text or "") and capacity < CAPACITY_ATTEMPTS:
                 # The account's concurrency or fair share is full (measured 15 Nov 2026 11:15 with 4 workers): wait
                 # for Retry-After or the reset like a capacity 503, not the two-second 429 retry.
@@ -194,14 +210,18 @@ def complete(system: str, user: str, *, thinking: bool = False,
                 if attempt - capacity < MAX_ATTEMPTS:
                     _sleep(deepseek._retry_delay(r, attempt))
                     continue
+                _failed()
                 raise EvrenTransientError(f"EVREN HTTP 429: {text}")
             if r.status_code == 503 and _CAPACITY_CODE in (r.text or "") and capacity < CAPACITY_ATTEMPTS:
                 capacity += 1
                 _sleep(_capacity_wait(r))
                 continue
             if 500 <= r.status_code < 600:
+                _failed()
                 raise EvrenTransientError(f"EVREN HTTP {r.status_code}: {text}")
             if r.status_code in (401, 403):
+                if r.status_code == 403:
+                    _failed()
                 raise EvrenAuthError(f"EVREN rejected the API key (HTTP {r.status_code}). "
                                      f"Check LITELLM_RC_KEY (the gate key) in /etc/life/secrets.env and re-run.")
             if r.status_code >= 400:
