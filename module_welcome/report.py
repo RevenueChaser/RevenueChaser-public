@@ -391,7 +391,9 @@ def render(now: float | None = None, *, watchlist: set[str]) -> Path:
     """
     now = time.time() if now is None else now
     built = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
-    parts = widgets.parts()
-    asof = max((str(p["as_of"]) for p in parts.values() if p.get("as_of")), default=built)
+    parts = widgets.parts(now)
+    # The data's own newest session; the calendar's as-of is the build time, not a market session.
+    asof = max((str(p["as_of"]) for k, p in parts.items() if p.get("as_of") and k != widgets.CALENDAR),
+               default=built)
     return write_board(Path(OUTPUT_DIR) / FILENAME, render_html(now, watchlist=watchlist),
                        widgets.payload(parts, built), board="module_welcome", asof=asof, extras=parts)
