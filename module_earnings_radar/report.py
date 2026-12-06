@@ -1975,6 +1975,13 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
         excluded_items = [(c.ticker, (nrc_results or {}).get(c.ticker, {}), c) for c in excluded_cards]
         _render_section(excluded_items, "⛔ Excluded by Filters", "st-I excluded-section")
 
+    if not cards:
+        # NorthStar N3 (#1834): an empty board means no name passed the gates, not that no company reports.
+        checked = (filter_stats or {}).get("total") or 0
+        body = ('<div class="formula" id="er-empty">No card in this Fetch: '
+                + (f"none of the {checked:,} calendar names passed the filter gates. " if checked else "")
+                + "The thresholds were not met; that does not mean no company reports.</div>")
+
     # Same >= 12 line the Bias badge uses (classify_bias), so header counts match the badges (DF11).
     biases = [classify_bias(c.direction_score) for c in cards]
     bulls = biases.count("BULLISH_LEAN")
