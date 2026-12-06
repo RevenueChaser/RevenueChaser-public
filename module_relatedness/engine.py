@@ -324,6 +324,39 @@ def _attach_peer_market(peers: dict) -> None:
                 p["cluster"] = same
 
 
+def _attach_peer_coholding(peers: dict) -> None:
+    """Attach ``etf_coheld`` (how many narrow spine ETFs hold both) and ``etf_jaccard`` (that count over the narrow
+    funds holding either) to every focal's peers (#1673, a column only: the score does not read it).
+
+    Narrow is at most ``config.COHOLD_MAX_HOLDINGS`` holdings. Read-only from the spine's ``etf_holdings``; a pair
+    no narrow fund holds together gets neither key (a carried row loses stale ones), like ``move`` with no
+    overlap. A failed read leaves the rows as they are.
+    """
+    if not peers:
+        return
+    from revenuechaser.rcdata import read
+    try:
+        held = read.etf_holding_tickers()
+    except Exception:  # noqa: BLE001 - optional enrichment, never fatal
+        return
+    funds_of: dict[str, set[str]] = {}
+    for etf, tickers in held.items():
+        if 0 < len(tickers) <= config.COHOLD_MAX_HOLDINGS:
+            for t in tickers:
+                funds_of.setdefault(t, set()).add(etf)
+    for focal, entries in peers.items():
+        a = funds_of.get(focal) or set()
+        for p in entries:
+            b = funds_of.get(p.get("peer"))
+            n = len(a & b) if b else 0
+            if n:
+                p["etf_coheld"] = n
+                p["etf_jaccard"] = round(n / len(a | b), 4)
+            else:
+                p.pop("etf_coheld", None)
+                p.pop("etf_jaccard", None)
+
+
 def _changed_since(as_of, profiles: dict[str, dict], stored: set[str]) -> tuple[set[str], set[str]] | None:
     """``(changed, gone)`` against a saved payload's ``as_of``: the profiles stored since it (plus the names new to
     the board) and the names the payload scored that are no longer profiled. ``None`` when ``as_of`` is unreadable."""
@@ -495,6 +528,8 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
     # Market stats for every focal's peers, computed pair-only (never N x N); incrementally, for this run's own
     # pairs only.
     _attach_peer_market(scored)
+    # Holdings move daily and the pass is a set intersection per row, so every peer row, carried ones included.
+    _attach_peer_coholding(peers)
 
     payload = {
         "as_of": _now(),
