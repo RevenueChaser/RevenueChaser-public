@@ -203,3 +203,20 @@ def test_13f_over_the_fail_line_only_warns_in_the_e2e_tier(tmp_path, monkeypatch
     rc.write_board(html, "", {"blob": _incompressible(2_200_000)}, run_id="big")
     assert _read(env.envelope_path(html))["run_id"] == "big"
     assert "v2 envelope module_sec_13f: warn" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("key, gz, want", [
+    ("top", 50_000, env.OK), ("top", 50_001, env.WARN), ("top", 2_000_001, env.FAIL),       # widget part
+    ("close-aapl", 62_000, env.OK), ("close-aapl", 100_001, env.WARN),                        # series part
+    ("close-aapl", 300_000, env.WARN), ("close-aapl", 300_001, env.FAIL),
+])
+def test_part_verdict_lines(key, gz, want):
+    assert env.part_verdict(key, gz) == want
+
+
+def test_a_series_part_over_its_line_is_refused_in_the_e2e_tier(monkeypatch):
+    monkeypatch.setenv("RC_E2E", "1")
+    with pytest.raises(env.EnvelopeTooLarge, match="module_swing_potential/close-aapl: fail"):
+        env.enforce_part_budget("module_swing_potential", "close-aapl", 300_001)
+    monkeypatch.delenv("RC_E2E")
+    assert env.enforce_part_budget("module_swing_potential", "close-aapl", 300_001) == env.FAIL

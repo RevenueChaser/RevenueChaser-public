@@ -81,6 +81,25 @@ def size_verdict(board: str, gzip_bytes: int, text_bytes: int) -> str:
     return OK
 
 
+# Board parts (#1788, side envelopes beside the main one): a widget part warns over 50 kB gzip; a price-series part
+# (column form ``{t, c}``, key ``close-<ticker>``, #1762) warns over 100 kB and fails over 300 kB gzip (Brain via the
+# coordinator, 6 Dec 2026 19:01 Amsterdam; the largest series part was 62 kB that day). A widget part fails on the
+# envelope's own 2 MB line.
+WARN_PART_GZIP_BYTES = 50_000
+WARN_SERIES_PART_GZIP_BYTES = 100_000
+FAIL_SERIES_PART_GZIP_BYTES = 300_000
+SERIES_PART_PREFIXES = ("close-",)
+
+
+def part_verdict(key: str, gzip_bytes: int) -> str:
+    """``ok``, ``warn`` or ``fail`` for one board part, by its key: a series part has its own two lines."""
+    if key.startswith(SERIES_PART_PREFIXES):
+        warn, fail = WARN_SERIES_PART_GZIP_BYTES, FAIL_SERIES_PART_GZIP_BYTES
+    else:
+        warn, fail = WARN_PART_GZIP_BYTES, FAIL_GZIP_BYTES
+    return FAIL if gzip_bytes > fail else WARN if gzip_bytes > warn else OK
+
+
 class EnvelopeTooLarge(ValueError):
     """An envelope over its fail line, refused where the budget is enforced (the e2e tier, ``RC_E2E=1``)."""
 
@@ -93,10 +112,19 @@ def enforce_budget(board: str, gzip_bytes: int, text_bytes: int) -> str:
     for its size; the door's ``/metrics`` (``rc_door_envelope_budget``) carries the verdict of the real ones.
     """
     level = size_verdict(board, gzip_bytes, text_bytes)
+    return _enforce(level, f"v2 envelope {board}: {level}, {gzip_bytes:,} B gzip (warn {WARN_GZIP_BYTES:,}, fail "
+                           f"{FAIL_GZIP_BYTES:,}), {text_bytes:,} B JSON text (warn {WARN_TEXT_BYTES:,})")
+
+
+def enforce_part_budget(board: str, key: str, gzip_bytes: int) -> str:
+    """:func:`enforce_budget` for one board part; the parts writer (``core/v2_parts``, #1788) calls it per part."""
+    level = part_verdict(key, gzip_bytes)
+    return _enforce(level, f"v2 part {board}/{key}: {level}, {gzip_bytes:,} B gzip")
+
+
+def _enforce(level: str, line: str) -> str:
     if level == OK:
         return level
-    line = (f"v2 envelope {board}: {level}, {gzip_bytes:,} B gzip (warn {WARN_GZIP_BYTES:,}, fail "
-            f"{FAIL_GZIP_BYTES:,}), {text_bytes:,} B JSON text (warn {WARN_TEXT_BYTES:,})")
     if level == FAIL and os.environ.get("RC_E2E") == "1":
         raise EnvelopeTooLarge(line)
     print(line, file=sys.stderr)
