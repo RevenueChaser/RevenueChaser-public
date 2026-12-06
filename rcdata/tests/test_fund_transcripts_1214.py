@@ -218,7 +218,7 @@ def test_no_two_alpha_vantage_calls_go_in_the_same_second():
 
 
 def test_the_company_reporting_soonest_is_asked_first():
-    """avo, 6 Dec 2026: the calendar's coming reports, soonest first; a name with no coming report goes last."""
+    """avo, 7 Dec 2026 00:30 Amsterdam: the calendar's coming reports, soonest first; a name with no coming report goes last."""
     pairs = [("AAA", "2026Q3"), ("MMM", "2026Q3"), ("ZZZ", "2026Q3"), ("BBB", "2026Q3")]
     events = [{"ticker": "ZZZ", "report_date": date(2026, 12, 8)},
               {"ticker": "MMM", "report_date": date(2027, 1, 20)},

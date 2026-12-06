@@ -157,7 +157,7 @@ def wanted(rows: list[dict], tickers: dict[str, list[str]]) -> list[tuple[str, s
 
 def by_next_report(pairs: list[tuple[str, str]], events: list[dict]) -> list[tuple[str, str]]:
     """``pairs`` ordered by each ticker's next report day, soonest first; a ticker with no coming report on the
-    calendar goes after them, alphabetically (avo, 6 Dec 2026: "earnings takvimi önümüzdekilere bakalım, en kısa
+    calendar goes after them, alphabetically (avo, 7 Dec 2026 00:30 Amsterdam: "earnings takvimi önümüzdekilere bakalım, en kısa
     zamandan en uzuna"). The day cap buys ~22 calls a day, so the order is which companies R8 can read first."""
     nxt: dict[str, date] = {}
     for e in events:
