@@ -144,6 +144,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "senate/ptr": "one search a year of every senator's reports",
         "gleif/lei": "two bulk files for every ISIN there is",
         "sec/adv": "two SEC adviser files for every adviser at once",
+        "tickerinside/ownership": "one ledger file a day for every stock at once",
         "spine/security": "builds the spine, and its tiers, itself",
         "alphavantage/earnings": "the companies that just reported (earnings_event), not a scope",
         "uw/option_list": "UW's own list of optionable names",
