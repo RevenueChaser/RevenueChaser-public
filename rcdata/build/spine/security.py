@@ -25,7 +25,9 @@ an open ``comp.sec_idhist`` period, which Compustat ends on 2900-01-01, is NULL 
 whose ticker (``tic``, ``BRK.B`` -> ``BRK-B``) is the SEC ticker is the link (``link_source`` ``tic``). With no ticker
 match, a CIK with one SEC ticker and one active US security takes that one (``only_security``). A name still unlinked
 is linked to the one active US security of its ticker whose Compustat company has no CIK at all (``tic_nocik``,
-#1334 K-C, :func:`link_by_ticker`); one under another company CIK is refused. A ticker link whose SEC name and
+#1334 K-C, :func:`link_by_ticker`); one under another company CIK is refused, unless the company moved to a new
+CIK (``tic_cikmoved``, #1601: the old CIK is gone from the SEC file, the new one has no Compustat company, the names
+share a word -- a re-domiciled de-SPAC such as AGLT). A ticker link whose SEC name and
 Compustat ``conm`` share no word (:func:`names_share_word`) stays, and is named. That scan, and the delisted rule
 (K-G), run only on a fresh whole Compustat snapshot (:data:`FRESH_SNAPSHOT_FROM`). Otherwise there is no link, and
 no CUSIP.
@@ -145,6 +147,9 @@ ISSUE_KINDS = {
                                       "name share no word beyond legal forms: kept, a warning only"),
     "ticker_link_cik_differs": ("an unlinked name whose ticker an active US Compustat security carries under "
                                 "another company CIK: refused, not linked (K-C)"),
+    "linked_cik_moved": ("a name linked by its ticker to the one active US Compustat security of that ticker whose "
+                         "company carries an older CIK the SEC file no longer lists, while the SEC CIK has no "
+                         "Compustat company and the names share a word (#1601, link_source tic_cikmoved)"),
     "compustat_renamed": ("an SEC ticker whose Compustat security now trades under another ticker the SEC file "
                           "lists under the same CIK: the link went to the new ticker, this row has none (#1750)"),
     "tier_a_compustat_inactive": ("a name the SEC file lists that would be Tier A, whose linked Compustat security "
@@ -433,9 +438,10 @@ def names_share_word(a, b) -> bool:
     return bool(words(a) & words(b))
 
 
-def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str | None]]]
-                   ) -> tuple[dict | None, list[tuple[str, str, str]]]:
-    """K-C (#1334, plan v4 S6c): ``(security row, issues)`` for an SEC ticker :func:`link` left unlinked.
+def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str | None]]],
+                   sec_ciks=frozenset(), has_company: bool = True, name: str = "", conm=None,
+                   ) -> tuple[dict | None, str | None, list[tuple[str, str, str]]]:
+    """K-C (#1334, plan v4 S6c): ``(security row, link_source, issues)`` for an SEC ticker :func:`link` left unlinked.
 
     A second scan, not an edit of :func:`link`'s CIK loop: a company whose Compustat CIK is empty never enters
     ``gvkeys_of_cik``, so that loop cannot see it. ``by_tic`` holds the active US Compustat securities (``secstat``
@@ -443,19 +449,32 @@ def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str
     CIK through ``norm_cik`` (None when empty). The one candidate whose company has **no** CIK is the link; two or
     more is no link. A candidate whose company CIK is filled and is not the SEC row's (``norm_cik`` on both sides:
     Compustat pads it) is another issuer's that carries the ticker, so it is refused and named, and no link is
-    made beside it (AGLT, XTLB: 13 names on 21 Nov 2026)."""
+    made beside it (13 names on 21 Nov 2026).
+
+    #1601: the one exception is a company that moved to a new CIK. A de-SPAC that re-domiciles files under a new
+    CIK (Agility Robotics: SEC 2074973) while Compustat keeps the SPAC's (1727116) on the same gvkey. The single
+    other-CIK candidate links (``tic_cikmoved``) when its CIK is in none of ``sec_ciks`` (the SEC file's CIKs, so
+    no listed issuer owns it), the SEC row's CIK has no Compustat company (``has_company`` False) and the SEC name
+    shares a word with the candidate's ``conm`` (``conm``: gvkey -> name). WISeQey (WQEY) stays refused: the
+    SEC file still lists its old CIK (11 linked of 22 refused on the 22 Nov snapshot)."""
     own = norm_cik(cik)
     cands = by_tic.get(ticker) or []
     empty = [sr for sr, c in cands if not c]
     other = [(sr, c) for sr, c in cands if c and c != own]
+    if not empty and len(other) == 1 and not has_company:
+        sr, c = other[0]
+        if c not in sec_ciks and names_share_word(name, (conm or {}).get(sr["gvkey"])):
+            return sr, "tic_cikmoved", [("linked_cik_moved", ticker,
+                                         f"gvkey {sr['gvkey']} iid {sr['iid']}: Compustat CIK {c} is in no SEC row, "
+                                         f"the SEC file says {own}: linked as the same company")]
     found = [("ticker_link_cik_differs", ticker,
               f"Compustat gvkey {sr['gvkey']} iid {sr['iid']} carries the ticker under CIK {c}, the SEC file "
               f"says {own}: refused") for sr, c in other]
     if len(empty) == 1 and not other:
         sr = empty[0]
-        return sr, found + [("linked_by_ticker", ticker, f"gvkey {sr['gvkey']} iid {sr['iid']}: its Compustat "
+        return sr, "tic_nocik", found + [("linked_by_ticker", ticker, f"gvkey {sr['gvkey']} iid {sr['iid']}: its Compustat "
                                                          "company has no CIK, linked by the ticker alone")]
-    return None, found
+    return None, None, found
 
 
 # ── Periods ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -704,6 +723,7 @@ class SpineSecurity:
         sec_country = sec_country_by_cik(con)
         rows, linked = [], {}
         sec_names = {r["ticker"]: r.get("name") for r in sec}
+        sec_ciks = {norm_cik(r["cik"]) for r in sec}
         for r in sec:
             sec_row, how, problem = link(r["ticker"], r["cik"], gvkeys_of_cik, securities, tickers_of_cik,
                                          sec_names, r.get("name") or "")
@@ -714,8 +734,9 @@ class SpineSecurity:
                 found.append(("compustat_renamed", r["ticker"], f"Compustat gvkey {gk} iid {ii} trades as {new} "
                               f"now, which the SEC file lists under CIK {r['cik']} too: linked to {new}"))
             if sec_row is None and armed:
-                sec_row, by_tic_issues = link_by_ticker(r["ticker"], r["cik"], by_tic)
-                how = "tic_nocik" if sec_row else None
+                sec_row, how, by_tic_issues = link_by_ticker(
+                    r["ticker"], r["cik"], by_tic, sec_ciks, bool(gvkeys_of_cik.get(norm_cik(r["cik"]))),
+                    r.get("name") or "", conm)
                 found += by_tic_issues
                 if sec_row and not names_share_word(r["name"], conm.get(sec_row["gvkey"])):
                     found.append(("linked_by_ticker_name_differs", r["ticker"],
