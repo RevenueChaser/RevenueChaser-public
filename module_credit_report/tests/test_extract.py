@@ -59,7 +59,7 @@ def test_a_signed_change_is_read_with_its_sign(printed, snippet):
     ("14", "998 bp −14 bp", "bp"),
     ("5", "92 bp -5 bp", "bp"),
     ("%0,25", "Faiz beklentisi -%0,25 oldu", "pct"),
-    ("0,25", "Faiz beklentisi -%0,25 oldu", "pct"),
+    ("0,25", "Faiz beklentisi -%0,25 oldu", "ratio"),   # the percent sign is part of the token too
 ])
 def test_a_token_that_drops_the_pages_sign_is_rejected(printed, snippet, unit):
     row = extract.check_cell(_cell(printed=printed, snippet=snippet, unit=unit), PAGES)
