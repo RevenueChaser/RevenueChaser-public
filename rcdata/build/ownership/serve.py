@@ -754,6 +754,7 @@ class OwnershipServe:
     parquet_reads = ("wrds/sec_idhist", "openfigi/map")
     tables = TABLES + uw_frozen.TABLES      # and UW's frozen institution map (F31)
     feeds: tuple[str, ...] = ()       # it builds every 13F table itself
+    frozen = uw_frozen.TABLES         # served from frozen Parquet, fed by no source (F31)
     cadence = "daily"
     backfill_needs_from = False
     starts_by_hand = True             # the first run is the server thread's, after a backup
