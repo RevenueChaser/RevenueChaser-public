@@ -1,8 +1,11 @@
 """The LEAPS board (#746): far-dated contracts, every name, and how much of a day's volume opened positions.
 
-One session at a time, read from ``option_far_contract`` (``rcdata.read.far_contracts``), the table the
-``uw/far_contracts`` dataset builds: contracts 183 days or more from expiry with $50k premium or more on the day.
-For each the board shows the day's volume and premium, open interest before and after, and the **opened share**:
+One session at a time, read from ``option_far_contract`` (``rcdata.read.far_contracts``). Since 7 Dec 2026 the
+``ibkr/far_contracts`` dataset builds it from IBKR's evening snapshot: every contract 183 days or more from expiry
+with volume on the day (#746 step 6, avo 5 Dec 2026 "Tamam, hepsi ibkr den olsun"). The sessions before it are
+Unusual Whales' (``uw/far_contracts``, $50k premium or more, until 30 Nov 2026) and stay as source ``uw``; a session
+is one source's alone (``tables.Table.owner``), and the board names it (``SOURCES``, #1779). For each contract the
+board shows the day's volume (and UW's premium), open interest before and after, and the **opened share**:
 
     (next session's open interest - open interest) / the day's volume
 
@@ -41,6 +44,14 @@ PRINT_FLOORS = (100_000, 250_000, 1_000_000)
 INDEX_ROOTS = frozenset({"SPX", "SPXW", "RUT", "RUTW", "VIX", "VIXW", "NDX", "NDXP", "XSP", "DJX", "OEX", "XEO"})
 _OCC = re.compile(r"^(?P<root>[A-Z0-9.]{1,6})(?P<y>\d{2})(?P<m>\d{2})(?P<d>\d{2})(?P<cp>[CP])(?P<k>\d{8})$")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+#: How the board names a session's source (#1779): the picker's short tag, the counts line, the header's scope and
+#: when the open interest of the next session is read.
+SOURCES = {
+    "ibkr": {"tag": "IBKR", "line": "Source: IBKR, read each evening",
+             "scope": "183+ days · every contract with volume · every name"},
+    "uw": {"tag": "UW", "line": "Source: Unusual Whales (ended 6 Dec 2026)",
+           "scope": "183+ days · $50k+ premium · every name"},
+}
 
 
 def product_of(ticker, issue_type) -> str:
@@ -133,8 +144,11 @@ def payload(session_date=None) -> dict | None:
     info = sessions[days.index(chosen)]
     # #746 step 6 (avo 5 Dec 2026): the 20 count IBKR sessions only; UW's stay visible but are another source.
     measured = sum(1 for s in sessions if s.get("ibkr_matched"))
+    source = info.get("source") if info.get("source") in SOURCES else "uw"
+    # IBKR gives no premium (#1778): its sessions list the largest volume first.
+    big = "vol" if source == "ibkr" else "prem"
     rows = sorted((row_of(r) for r in read.far_contracts(chosen)),
-                  key=lambda x: (-(x["prem"] or 0), x["t"], x["sym"]))
+                  key=lambda x: (-(x[big] or 0), x["t"], x["sym"]))
     # The spine's word on a fund (``etf_class``, #1031): a ticker it classifies is an ETF whatever UW's field says
     # (BRZU and BSOL came as stocks, 17 Nov 2026), and a leveraged, option-income or synthetic one is marked so the
     # page hides it until its filter is switched on (avo's B). No spine row: UW's group stands.
@@ -147,9 +161,10 @@ def payload(session_date=None) -> dict | None:
     return {
         # A session counts once its open interest is read: a sweep alone (pending) or a read that all went stale
         # holds no opened share.
-        "session": chosen.isoformat(), "stored": measured, "min_sessions": MIN_SESSIONS,
+        "session": chosen.isoformat(), "source": source, "source_line": SOURCES[source]["line"], "stored": measured, "min_sessions": MIN_SESSIONS,
         "collecting": measured < MIN_SESSIONS, "tested": TESTED,
-        "sessions": [{"date": s["session_date"].isoformat(), "contracts": s["contracts"]} for s in sessions],
+        "sessions": [{"date": s["session_date"].isoformat(), "contracts": s["contracts"],
+                      "source": s.get("source") if s.get("source") in SOURCES else "uw"} for s in sessions],
         "counts": {"contracts": info["contracts"], "names": info["tickers"], "matched": info["matched"],
                    "pending": info["pending"], "stale": info["stale"] + info["missing"]},
         "rows": rows, "prints": prints, "print_default": PRINT_DEFAULT,
@@ -167,22 +182,26 @@ HELP = help_html(
     "<p><b>Opened share</b> = (next session's open interest − open interest) ÷ the day's volume. +1: the volume "
     "became new positions. 0: positions changed hands. −1: positions were closed. Beyond ±1, open interest moved "
     "more than the day's volume, which trading alone cannot do: an exercise, an adjustment or a data error.</p>"
-    "<p>Contracts 183 days or more from expiry with $50k premium or more on the day, every name, from Unusual "
-    "Whales. Open interest is read the next trading morning from 07:30 New York; <b>stale</b> means that read "
-    "did not line up with this session, so no share is shown. A <b>possible roll</b> pairs a closing contract "
-    "with an opening one of the same name and side on the same day, by volume alone: two legs of a spread can "
-    "look the same.</p>"
-    "<p><b>At ask</b> and <b>at bid</b> are the shares of the day's volume UW put at the ask and at the bid; the "
-    "rest traded between them. <b>Names</b> folds a name's contracts into sums: premium, volume and open "
-    "interest change. <b>My lists</b> shows only names on your watch lists; the store keeps every name.</p>"
+    "<p><b>From 7 Dec 2026, IBKR:</b> every contract 183 days or more from expiry with volume on the day, every "
+    "name on the IBKR contract list. Each session's open interest and volume are read that evening from 16:15 New "
+    "York; the next session's evening read gives the open interest after it. <b>Stale</b> means that read did not "
+    "come in time, <b>missing</b> that it came without the contract, so no share is shown. IBKR gives no premium, "
+    "no side and no multi-leg split, so those cells show –, and the list is ordered by volume.</p>"
+    "<p><b>Before, Unusual Whales</b> (the session picker marks each session UW or IBKR): contracts with $50k "
+    "premium or more, open interest read the next trading morning. UW ended on 6 Dec 2026; its sessions stay as "
+    "an archive and do not count toward the 20.</p>"
+    "<p>A <b>possible roll</b> pairs a closing contract with an opening one of the same name and side on the same "
+    "day, by volume alone: two legs of a spread can look the same.</p>"
+    "<p><b>At ask</b> and <b>at bid</b> (UW sessions only) are the shares of the day's volume UW put at the ask and "
+    "at the bid; the rest traded between them. <b>Names</b> folds a name's contracts into sums: premium, volume and "
+    "open interest change. <b>My lists</b> shows only names on your watch lists; the store keeps every name.</p>"
     "<p>Not answered here: who traded, and whether the opener bought or sold. Until 20 sessions are stored "
     "and tested the board shows raw numbers only, with no ranking or label.</p>"
     "<p><b>Prints</b> lists the session's single trades of these far-dated contracts, $100k premium and up, "
-    "largest first, from Unusual Whales. <b>At ask</b> / <b>at bid</b> / <b>mid</b> is UW's side tag: an estimate, "
-    "not who bought. When UW ends the stored sessions stay as an archive.</p>"
-    "<p>There is no <b>Fetch</b> on this tab: the builder sweeps each session after the New York close and reads "
-    "its open interest the next morning, on its own schedule. <b>Refresh</b> redraws the page from the stored "
-    "table; it calls no provider.</p>")
+    "largest first, from Unusual Whales, so only for UW's sessions (up to 30 Nov 2026). <b>At ask</b> / <b>at "
+    "bid</b> / <b>mid</b> is UW's side tag: an estimate, not who bought.</p>"
+    "<p>There is no <b>Fetch</b> on this tab: the builder reads each session on its evening, hourly, on its own "
+    "schedule. <b>Refresh</b> redraws the page from the stored table; it calls no provider.</p>")
 
 _CSS = """
 body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs-base)/1.4 var(--font-sans);font-variant-numeric:tabular-nums}
@@ -293,7 +312,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs-base)/1.4 var(-
 """
 
 _JS = r"""
-var LP = {view: 'contracts', product: 'stocks', side: 'all', sort: 'premium', q: '', list: '', lev: false, shown: PAGE_ROWS,
+var LP = {view: 'contracts', product: 'stocks', side: 'all', sort: LP_DATA.source === 'ibkr' ? 'volume' : 'premium', q: '', list: '', lev: false, shown: PAGE_ROWS,
           min: LP_DATA.print_default || 250000};
 var LP_AT = {ask: 'At ask', bid: 'At bid', mid: 'Mid'};
 function lpPrintCard(p){
@@ -314,7 +333,15 @@ function lpPct(v){ return v == null ? '–' : Math.round(v * 100) + '%'; }
 function lpShare(v){ return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2); }
 function lpBar(v){ var c = Math.max(-1, Math.min(1, v)), w = Math.abs(c) * 50;
   return 'left:' + (c >= 0 ? 50 : 50 - w) + '%;width:' + w + '%'; }
-var LP_NOTES = {pending: ['', 'Open interest is read the next trading morning from 07:30 New York.', 'Read next morning, 07:30 NY'],
+// When and where the next session's open interest is read depends on the session's source (#1779).
+var LP_IBKR = LP_DATA.source === 'ibkr';
+var LP_NOTES = LP_IBKR ? {
+  pending: ['', 'Open interest is read on the next session\'s evening, from 16:15 New York (IBKR).', 'Read next evening, 16:15 NY'],
+  stale: ['warn', 'Stale: the next session\'s evening passed without reading this contract, so no share is shown.', 'Stale: not read in time'],
+  missing: ['warn', 'Missing: the next evening\'s snapshot finished without this contract, so no share is shown.', 'Missing from next read'],
+  noshare: ['', 'Open interest was read, but the day has no volume to divide by, so no share is shown.', 'No volume: no share'],
+  unread: ['', 'The next evening\'s snapshot had the contract without an open interest, so no share is shown.', 'Open interest not read']} : {
+  pending: ['', 'Open interest is read the next trading morning from 07:30 New York (UW).', 'Read next morning, 07:30 NY'],
   stale: ['warn', 'Stale: the next-morning read did not line up with this session, so no share is shown.', 'Stale: read did not match'],
   missing: ['warn', 'Missing: the contract was not in the next-morning chain, so no share is shown.', 'Missing from next chain'],
   noshare: ['', 'Open interest was read, but the day has no volume to divide by, so no share is shown.', 'No volume: no share'],
@@ -330,7 +357,7 @@ function lpCard(r){
     mid = '<div class="note ' + n[0] + '" title="' + e(n[1]) + '"><i aria-hidden="true"></i><span>' + e(n[2]) +
       '</span></div>';
   }
-  var oiSub = r.st === 'matched' && r.chg != null ? lpSigned(r.chg) : (r.st === 'pending' ? 'next morning' : '?');
+  var oiSub = r.st === 'matched' && r.chg != null ? lpSigned(r.chg) : (r.st === 'pending' ? (LP_IBKR ? 'next evening' : 'next morning') : '?');
   var stats = [['Volume', lpInt(r.vol), ''], ['Open int.', r.st === 'matched' && r.next != null ? lpInt(r.next) : lpInt(r.oi), oiSub,
                 'Open interest before: ' + lpInt(r.oi)],
                ['At ask', lpPct(r.ask), ''], ['At bid', lpPct(r.bid), ''], ['Multi-leg', lpPct(r.multi), '']];
@@ -360,7 +387,8 @@ function lpSided(r){ return (LP.side === 'all' || r.side === LP.side) && (!LP.q 
   && (LP.lev || LP.q || !r.lev); }
 function lpSorted(rows){
   // Prints are always largest premium first: the sorts of the contracts do not apply to a single trade.
-  var key = LP_SORTS[LP.view === 'prints' || (LP.view === 'names' && LP.sort === 'share') ? 'premium' : LP.sort]
+  var key = LP_SORTS[LP.view === 'prints' ? 'premium' : LP.view === 'names' && LP.sort === 'share'
+                     ? (LP_IBKR ? 'volume' : 'premium') : LP.sort]
             || LP_SORTS.premium;
   return rows.map(function(r, i){ return [key(r), i, r]; }).sort(function(a, b){
     return a[0] - b[0] || a[1] - b[1]; }).map(function(x){ return x[2]; });
@@ -373,9 +401,11 @@ function lpNames(rows){
   var by = {}, out = [];
   rows.forEach(function(r){
     var g = by[r.t];
-    if(!g){ g = by[r.t] = {t: r.t, n: 0, prem: 0, vol: 0, chg: null, read: 0, calls: 0, puts: 0, out: 0, roll: 0};
+    if(!g){ g = by[r.t] = {t: r.t, n: 0, prem: 0, vol: 0, chg: null, read: 0, calls: 0, puts: 0, cvol: 0, pvol: 0,
+                           out: 0, roll: 0};
             out.push(g); }
     g.n++; g.prem += r.prem || 0; g.vol += r.vol || 0; g[r.side === 'C' ? 'calls' : 'puts'] += r.prem || 0;
+    g[r.side === 'C' ? 'cvol' : 'pvol'] += r.vol || 0;
     if(r.st === 'matched' && r.chg != null){ g.chg = (g.chg || 0) + r.chg; g.read++; }
     if(r.out) g.out++; if(r.roll) g.roll++;
   });
@@ -391,7 +421,8 @@ function lpNameCard(g){
     '<div class="c-n"><button type="button" class="lp-open" data-t="' + e(g.t) + '" title="Show the contracts of ' +
     e(g.t) + '">' + e(g.t) + ' ›</button><span>' + g.n + (g.n === 1 ? ' contract' : ' contracts') + '</span></div>' +
     '<div class="c-p" title="Premium, all contracts"><b>' + lpMoney(g.prem) + '</b></div>' +
-    '<div class="c-s"><div class="note"><span>Calls ' + lpMoney(g.calls) + ' · Puts ' + lpMoney(g.puts) +
+    '<div class="c-s"><div class="note"><span>Calls ' + (LP_IBKR ? lpInt(g.cvol) : lpMoney(g.calls)) + ' · Puts ' +
+    (LP_IBKR ? lpInt(g.pvol) : lpMoney(g.puts)) +
     '</span></div></div><div class="c-x three">' + stats.map(function(s){ return '<div><small>' + s[0] +
       '</small><b>' + e(s[1]) + '</b><em>' + e(s[2]) + '</em></div>'; }).join('') + '</div>' +
     (flags ? '<div class="c-f">' + flags + '</div>' : '') + '</article>';
@@ -410,7 +441,7 @@ function lpCounts(rows){
   if(LP.view === 'prints'){
     rows.forEach(function(r){ names[r.t] = 1; });
     document.getElementById('lp-counts').innerHTML = '<span><b>' + lpInt(rows.length) + '</b> prints</span><span><b>' +
-      lpInt(Object.keys(names).length) + '</b> names</span><span>Source: Unusual Whales</span>';
+      lpInt(Object.keys(names).length) + '</b> names</span><span>Source: Unusual Whales (ended 6 Dec 2026)</span>';
     return;
   }
   rows.forEach(function(r){ names[r.t] = 1; var k = r.st === 'missing' ? 'stale' : r.st; st[k] = (st[k] || 0) + 1; });
@@ -418,7 +449,7 @@ function lpCounts(rows){
     [st.matched, 'matched'], [st.pending, 'waiting for open interest'], [st.stale, 'stale or missing', st.stale]]
     .filter(function(c){ return c[1] !== 'waiting for open interest' || c[0]; })
     .map(function(c){ return '<span' + (c[2] ? ' class="warn"' : '') + '><b>' + lpInt(c[0]) + '</b> ' + c[1] + '</span>'; })
-    .join('');
+    .join('') + '<span>' + rcEsc(LP_DATA.source_line || '') + '</span>';
 }
 function lpDraw(){
   var rows = lpVisible(), box = document.getElementById('lp-rows');
@@ -437,7 +468,8 @@ function lpDraw(){
   document.getElementById('lp-sort').hidden = prints;
   box.innerHTML = rows.length ? rows.slice(0, LP.shown).map(prints ? lpPrintCard : names ? lpNameCard : lpCard).join('')
     : '<div class="lp-empty">' + (LP.q || LP.list ? 'Nothing matches the search or the list in this group.'
-                                                   : prints ? 'No print this large in this group for this session.'
+                                                   : prints ? (LP_IBKR ? 'Prints came from Unusual Whales and end with its last session (30 Nov 2026); IBKR sessions have none.'
+                                                                       : 'No print this large in this group for this session.')
                                                    : 'No contract in this group for this session.') + '</div>';
   var more = document.getElementById('lp-more');
   more.hidden = rows.length <= LP.shown;
@@ -502,7 +534,9 @@ def render_html(data: dict) -> str:
     c = data["counts"]
     options = "".join(
         f'<option value="{e(s["date"])}"{" selected" if s["date"] == data["session"] else ""}>'
-        f'{e(_session_label(s["date"]))} · {s["contracts"]:,} contracts</option>' for s in data["sessions"])
+        f'{e(_session_label(s["date"]))} · {s["contracts"]:,} contracts · {SOURCES[s.get("source", "uw")]["tag"]}'
+        f'</option>' for s in data["sessions"])
+    src = SOURCES[data.get("source", "uw")]
     stored, need = data["stored"], data["min_sessions"]
     if data["collecting"]:
         state = (f'<div class="lp-collect" title="Raw numbers only until {need} sessions are stored and tested.">'
@@ -518,7 +552,7 @@ def render_html(data: dict) -> str:
         for n, label, cls in ((c["contracts"], "contracts", ""), (c["names"], "names", ""),
                               (c["matched"], "matched", ""), (c["pending"], "waiting for open interest", ""),
                               (c["stale"], "stale or missing", ' class="warn"' if c["stale"] else ""))
-        if label != "waiting for open interest" or n)
+        if label != "waiting for open interest" or n) + f'<span>{e(src["line"])}</span>'
     # Nothing is ranked by the measure itself until it is collected and tested (#746 step 6).
     floors = "".join(f'<option value="{v}"{" selected" if v == data.get("print_default") else ""}>'
                      f'Prints: ${v // 1_000_000}M and up</option>' if v >= 1_000_000 else
@@ -530,7 +564,7 @@ def render_html(data: dict) -> str:
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LEAPS</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}</style></head>
 <body><main class="lp">
-<header class="lp-top"><h1>LEAPS</h1><span class="sub">183+ days · $50k+ premium · every name</span>{state}</header>
+<header class="lp-top"><h1>LEAPS</h1><span class="sub">{e(src["scope"])}</span>{state}</header>
 <div class="lp-controls">
 <select id="lp-session" aria-label="Session">{options}</select>
 <div class="lp-seg lp-view" role="group" aria-label="View">
@@ -544,7 +578,7 @@ def render_html(data: dict) -> str:
 <div class="lp-pick"><select id="lp-side" aria-label="Side"><option value="all">Calls and puts</option>
 <option value="C">Calls</option><option value="P">Puts</option></select>
 <select id="lp-sort" aria-label="Sort"><option value="premium">Sort: premium</option>
-{share_sort}<option value="volume">Sort: volume</option>
+{share_sort}<option value="volume"{" selected" if data.get("source") == "ibkr" else ""}>Sort: volume</option>
 <option value="change">Sort: open interest rise</option></select>
 <select id="lp-list" aria-label="My lists"><option value="">All names</option>
 <option value="*">On any of my lists</option></select>

@@ -331,3 +331,52 @@ def test_only_ibkr_sessions_count_toward_the_twenty(monkeypatch):
     data = board.payload()
     assert (data["stored"], data["collecting"], len(data["sessions"])) == (2, True, 3)
     assert "2 / 20" in board.render_html(data)
+
+
+# ── #1779: the board names each session's source ──────────────────────────────────────────────────────────────
+
+def _two_sources(monkeypatch):
+    """An IBKR session (7 Dec 2026, no premium) and a UW one before it; rows have volume only, as IBKR's do."""
+    from datetime import date as d
+    sessions = [dict(session_date=d(2026, 12, 7), source="ibkr", contracts=2, tickers=2, matched=0, pending=2,
+                     stale=0, missing=0, ibkr_matched=0),
+                dict(session_date=d(2026, 11, 30), source="uw", contracts=2, tickers=2, matched=2, pending=0,
+                     stale=0, missing=0, ibkr_matched=0)]
+    rows = [dict(ticker="AAA", option_symbol="AAA280121C00010000", option_type="call", expiry=d(2028, 1, 21),
+                 strike=10.0, volume=50, open_interest=5, oi_status="pending", premium=None),
+            dict(ticker="ZZZ", option_symbol="ZZZ280121P00010000", option_type="put", expiry=d(2028, 1, 21),
+                 strike=10.0, volume=900, open_interest=5, oi_status="pending", premium=None)]
+    monkeypatch.setattr(board.read, "far_contract_sessions", lambda: sessions)
+    monkeypatch.setattr(board.read, "far_contracts", lambda *_a, **_k: rows)
+    monkeypatch.setattr(board.read, "far_prints", lambda *_a, **_k: [])
+    monkeypatch.setattr(board.read, "etf_class", lambda *_a, **_k: [])
+
+
+def test_an_ibkr_session_says_ibkr_its_evening_read_and_lists_by_volume(monkeypatch):
+    _two_sources(monkeypatch)
+    data = board.payload(date(2026, 12, 7))
+    assert data["source"] == "ibkr" and data["source_line"] == "Source: IBKR, read each evening"
+    assert [r["t"] for r in data["rows"]] == ["ZZZ", "AAA"], "no premium from IBKR: the largest volume first"
+    page = board.render_html(data)
+    assert "every contract with volume" in page and "$50k+ premium" not in page.split("</header>")[0]
+    assert "Mon 7 Dec 2026 · 2 contracts · IBKR</option>" in page and "Mon 30 Nov 2026 · 2 contracts · UW</option>" in page
+    assert "Source: IBKR, read each evening" in _counts_of(page)
+    assert '<option value="volume" selected>Sort: volume</option>' in page
+    assert "16:15 New York" in page and "From 7 Dec 2026, IBKR" in page, "the help names IBKR's evening read"
+    assert "Read next evening, 16:15 NY" in board._JS and "LP_DATA.source === 'ibkr'" in board._JS
+
+
+def test_a_uw_session_keeps_its_premium_floor_and_says_uw_ended(monkeypatch):
+    _two_sources(monkeypatch)
+    data = board.payload(date(2026, 11, 30))
+    page = board.render_html(data)
+    assert data["source"] == "uw" and "183+ days · $50k+ premium · every name" in page
+    assert "Source: Unusual Whales (ended 6 Dec 2026)" in _counts_of(page)
+    assert '<option value="volume">Sort: volume</option>' in page, "UW's sessions still start on premium"
+    assert "Source: Unusual Whales (ended 6 Dec 2026)" in board._JS, "the Prints view's footer"
+
+
+def test_the_help_no_longer_calls_every_session_unusual_whales(monkeypatch):
+    _two_sources(monkeypatch)
+    page = board.render_html(board.payload())
+    assert "every name, from Unusual Whales. Open interest is read the next trading morning" not in page
