@@ -294,3 +294,14 @@ def test_breadth_that_cannot_be_read_writes_nothing_and_keeps_the_other_parts(mo
     out = wb.build(now=NOW)
     assert out["breadth"] == 0 and out["snapshot"] >= 1
     assert rawstore.count(wb.BREADTH) == 0
+
+
+def test_the_widget_series_are_kept_like_the_tiles_under_their_own_id():
+    """#1820: a par-curve tenor the market store holds gets a snapshot row of its own; the v1 tiles are unchanged."""
+    _series("UST_PAR_10Y", SESSIONS, [4.0 + i / 100 for i in range(len(SESSIONS))])
+    _prices(SESSIONS)
+    wb.build(now=NOW)
+    snap = _snap()
+    assert snap["UST_PAR_10Y"]["session_date"] == SESSIONS[-1]
+    assert len(json.loads(snap["UST_PAR_10Y"]["spark"])) == wb.SPARK_DAYS
+    assert "SPX" in snap

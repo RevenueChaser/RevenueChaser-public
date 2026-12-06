@@ -8,6 +8,8 @@ Run plan row 3 (claude-coordinator ``plans/2026-11-21_0230_revenuechaser_v2-run-
 ``data`` is the payload, unchanged and serialised exactly as the payload file serialises it, so the two files
 always agree: ``sha256(data_bytes(envelope)) == sha256(gzip.decompress(payload_file))`` is the step's proof of
 done and a test in ``core/tests/test_v2_envelope.py``.
+The exception is a board in ``DEFAULT_VIEW_BOARDS`` (SEC 13F, #1814): its envelope carries a smaller default view
+and its detail parts, while the payload file keeps every row for the v1 page.
 
 Why each key:
 
@@ -68,8 +70,12 @@ WARN_GZIP_BYTES = 300_000
 WARN_TEXT_BYTES = 1_500_000
 FAIL_GZIP_BYTES = 2_000_000
 # A board over the fail line that only warns until it is split into a default and detail envelopes. avo, 6 Dec 2026
-# 11:44 Amsterdam (card on #1758, "A: Uyarı, 13F bölünene kadar"): 13F's envelope is 3.52 MB gzip today (P0, #1756).
-WARN_ONLY_UNTIL_SPLIT = frozenset({"module_sec_13f"})
+# 11:44 Amsterdam (card on #1758, "A: Uyarı, 13F bölünene kadar"): 13F's envelope was 3.52 MB gzip (P0, #1756); it
+# left this set when #1814 split it (272 kB gzip default view on the 6 Dec live rows). Empty now.
+WARN_ONLY_UNTIL_SPLIT: frozenset = frozenset()
+# Boards whose envelope ``data`` is a default view, not the payload file the v1 page reads (#1814,
+# ``write_board(..., envelope_data=...)``): for these the "data hash equals payload hash" proof does not hold.
+DEFAULT_VIEW_BOARDS = frozenset({"module_sec_13f"})
 OK, WARN, FAIL = "ok", "warn", "fail"
 BUDGET_LEVELS = (OK, WARN, FAIL)
 

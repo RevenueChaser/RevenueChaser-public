@@ -19,6 +19,7 @@ import { age, num, parseAsof } from '../format/format';
 import { hub, useHubStats, useWidget } from '../hub/hub';
 import { ALL_WIDGETS, WIDGETS, type ChartWidget, type Widget } from '../hub/widgets';
 import { PanelFromSpec } from '../screen/BoardScreen';
+import { NARROW_PX, stacked } from './layout';
 import './dashboard.css';
 
 const LAYOUT_KEY = 'rc-dashboard-layout';
@@ -131,6 +132,7 @@ export default function DashboardScreen() {
     return total + (state.status === 'ready' && state.body.kind === 'table' ? state.body.rows.length : 0);
   }, 0);
   const oldest = parseAsof(stats.oldestAsof);
+  const narrow = width < NARROW_PX;
 
   return (
     <Shell
@@ -187,10 +189,11 @@ export default function DashboardScreen() {
         {mounted && (
           <GridLayout
             width={width}
-            layout={layout}
+            layout={narrow ? stacked(layout) : layout}
             gridConfig={{ cols: 12, rowHeight: 44, margin: [12, 12], containerPadding: [0, 0] }}
             dragConfig={{ handle: '.rc-panel-head', cancel: 'button, summary, input, a' }}
             onLayoutChange={(next) => {
+              if (narrow) return; // the one-column view is drawn from the saved layout, never saved over it
               setLayout(next);
               saveLayout(next);
             }}
