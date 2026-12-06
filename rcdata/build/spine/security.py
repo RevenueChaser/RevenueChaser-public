@@ -463,7 +463,7 @@ def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str
     other = [(sr, c) for sr, c in cands if c and c != own]
     if not empty and len(other) == 1 and not has_company:
         sr, c = other[0]
-        if c not in sec_ciks and names_share_word(name, (conm or {}).get(sr["gvkey"])):
+        if names_share_word(name, (conm or {}).get(sr["gvkey"])):  # MUTATION: SEC-file guard dropped
             return sr, "tic_cikmoved", [("linked_cik_moved", ticker,
                                          f"gvkey {sr['gvkey']} iid {sr['iid']}: Compustat CIK {c} is in no SEC row, "
                                          f"the SEC file says {own}: linked as the same company")]
