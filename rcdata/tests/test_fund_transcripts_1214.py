@@ -48,6 +48,7 @@ def av(monkeypatch, http_mock):
     # source is given directly rather than by building the whole fundamentals file for it.
     from revenuechaser.rcdata import read
     monkeypatch.setattr(read, "earnings_report_history", lambda **kw: list(HISTORY))
+    monkeypatch.setattr(read, "earnings_events", lambda **kw: [])
     return http_mock
 
 
@@ -200,3 +201,35 @@ def test_a_whole_build_creates_the_table_rather_than_assuming_the_live_file_has_
         assert con.execute("SELECT count(*) FROM earnings_transcript").fetchone()[0] == 0
     finally:
         con.close()
+
+
+def test_no_two_alpha_vantage_calls_go_in_the_same_second():
+    """#1323, the provider's own refusal text (7 Dec 2026): "1 request per second ... the per-second burst limit".
+    A 5-a-minute window let five calls go at once and four of them were refused."""
+    now, sent = [0.0], []
+
+    def sleep(s):
+        now[0] += s
+    pacer = base.Pacer(*transcripts.AV_PACE, clock=lambda: now[0], sleep=sleep)
+    for _ in range(6):
+        pacer.wait()
+        sent.append(now[0])
+    assert all(b - a >= 1.0 for a, b in zip(sent, sent[1:])), sent
+
+
+def test_the_company_reporting_soonest_is_asked_first():
+    """avo, 7 Dec 2026 00:30 Amsterdam: the calendar's coming reports, soonest first; a name with no coming report goes last."""
+    pairs = [("AAA", "2026Q3"), ("MMM", "2026Q3"), ("ZZZ", "2026Q3"), ("BBB", "2026Q3")]
+    events = [{"ticker": "ZZZ", "report_date": date(2026, 12, 8)},
+              {"ticker": "MMM", "report_date": date(2027, 1, 20)},
+              {"ticker": "MMM", "report_date": date(2026, 12, 15)}]
+    assert transcripts.by_next_report(pairs, events) == [
+        ("ZZZ", "2026Q3"), ("MMM", "2026Q3"), ("AAA", "2026Q3"), ("BBB", "2026Q3")]
+
+
+def test_a_run_asks_in_calendar_order(av, monkeypatch):
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(read, "earnings_events", lambda **kw: [{"ticker": "MSFT", "report_date": date(2026, 10, 29)}])
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert [r.url.params.get("symbol") for r in av.requests][:1] == ["MSFT"]     # HEI sorts first by name
