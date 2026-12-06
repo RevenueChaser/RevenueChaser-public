@@ -6,12 +6,12 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
 1. **Connection.** While the source is down it tries again with a doubling backoff (1, 2, 4 ... 60 s), so the
    Gateway's daily restart is survived without a manual step and the whole set is re-subscribed within 5 min (A14).
    Meanwhile ``feed.state`` is ``down`` and ``feed.since`` says since when.
-2. **Symbol set** (Brain, 6 Dec 2026 18:56: the set lives in the ingest, nobody opens DuckDB). Once a minute the
-   ingest reads the watch lists from the dashboard's ``GET /api/watchlists`` (loopback, read only; ``symbols``
-   callable), keeps the first ``MAX_LINES`` and writes them to ``<p>:symbols``, the set the door serves. A symbol
-   is released ``RELEASE_S`` after the first read that no longer names it; a client never allocates or frees a line, so
-   scrolling cannot. Over the cap, a symbol is named in ``feed.not_live`` and gets a line when one frees up. The
-   symbols of the board on screen are a second step (the ingest adds the envelope's tickers); first only the lists.
+2. **Symbol set** (Brain, 6 Dec 2026 19:15: what the screens want; nobody opens DuckDB). Every
+   ``SYMBOLS_EVERY_S`` the ingest calls ``symbols`` — in the real ingest ``wants.Wants``: the open watch lists and
+   boards the door marked as ``<p>:want:*``, lists first, each in its own order — keeps the first ``MAX_LINES`` and
+   writes the symbols on a line to ``<p>:symbols``, the set the door serves. A symbol is released ``RELEASE_S``
+   after the first read that no longer names it; a client never allocates or frees a line, so scrolling cannot. Over
+   the cap, a symbol is named in ``feed.not_live`` and gets a line when one frees up. No screen open: empty set.
 3. **Errors.** A line-limit (101) or pacing (100) error, or any other refusal of one symbol, is recorded in
    ``feed.last_error`` and ``feed.not_live`` and is **not retried** while the symbol stays wanted (A15): no loop.
    1100 / 2103 (connectivity or market-data farm lost) mark the feed down; 1101 (restored, data lost) re-subscribes
@@ -33,7 +33,7 @@ from typing import Callable, Protocol
 
 MAX_LINES = 90               # of IBKR's 100 default lines; 10 stay for TWS (avo's answer Q1 = A)
 RELEASE_S = 60               # a symbol no read named for this long gives its line back
-SYMBOLS_EVERY_S = 60         # how often the watch lists are read
+SYMBOLS_EVERY_S = 2          # how often the wanted set is read (Redis keys; the HTTP reads are cached in wants)
 WATCHLISTS_URL = "http://127.0.0.1:8000/api/watchlists"
 STALE_S = 5                  # a heartbeat older than this means the ingest itself stopped (A8)
 BACKOFF_MAX_S = 60           # 1+2+4+...+60 keeps a reconnect well inside A14's 5 min once the Gateway is back

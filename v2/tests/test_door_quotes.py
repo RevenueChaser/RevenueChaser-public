@@ -131,3 +131,14 @@ def test_the_route_is_503_without_a_live_lane_and_refuses_a_bad_since(door, monk
     monkeypatch.delenv("RC_REDIS_URL")
     assert c.get("/api/v1/quotes").status_code == 503
     assert c.post("/api/v1/quotes").status_code == 405
+
+
+def test_the_route_marks_the_open_list_and_board_and_refuses_an_unknown_one(door):
+    from revenuechaser.v2.live import wants
+    c, (r, p, src, ing, lists) = door
+    assert c.get("/api/v1/quotes", params={"list": "1-buyume-motoru", "board": "module_swing_potential"}).status_code == 200
+    assert 0 < r.ttl(f"{p}:want:list:1-buyume-motoru") <= wants.WANT_TTL_S
+    assert 0 < r.ttl(f"{p}:want:board:module_swing_potential") <= wants.WANT_TTL_S
+    assert c.get("/api/v1/quotes", params={"board": "module_nope"}).status_code == 404
+    assert c.get("/api/v1/quotes", params={"list": "../x"}).status_code == 422
+    assert not list(r.scan_iter(f"{p}:want:board:module_nope"))
