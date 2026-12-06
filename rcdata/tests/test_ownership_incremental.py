@@ -375,3 +375,49 @@ def test_a_13f_file_in_a_pass_another_source_leads_derives_its_quarters(history,
     assert "13F derived for 9 quarter(s) (2024-09-30..2026-09-30)" in _note(rows[0]), _note(rows[0])
     _same_as_whole(monkeypatch, rows[0])
     assert _rows("SELECT count(*) FROM sec13f_filer_period WHERE cik = '1000004'") == [(1,)]
+
+
+def _as_built_by_old_serve_code() -> int:
+    """The live file as an older ``serve.py`` left it: another fingerprint for this dataset, and one 13F row its
+    rule did not serve. Returns how many ``sec13f_ticker_period`` rows the current rule serves."""
+    with duckdb.connect(str(serving.live_path(KIND))) as con:
+        want = con.execute("SELECT count(*) FROM sec13f_ticker_period").fetchone()[0]
+        con.execute(f"UPDATE {dirty.RULES_TABLE} SET fingerprint = 'old' WHERE dataset = ?", [serve.NAME])
+        con.execute("DELETE FROM sec13f_ticker_period WHERE rowid = (SELECT min(rowid) FROM sec13f_ticker_period)")
+    return want
+
+
+def test_a_source_led_pass_after_a_serve_deploy_derives_the_13f_tables_on_the_live_copy(history, monkeypatch):
+    """5 Dec 2026: #1741 and #1729 changed ``serve.py``, the next pass was led by another source, the 13F tables
+    were kept as the old code served them, and the new fingerprint was written, so the fix never reached the store."""
+    want = _as_built_by_old_serve_code()
+    _finra("2026-10-31", {"MSFT": 120})
+    monkeypatch.setattr(finra.FinraShortInterest, "fetch", lambda self, ctx, as_of: [])
+    row = base.run_request({"dataset": finra.NAME, "params": {"as_of": "2026-10-28"}})
+    assert "13F derived whole: its build code changed" in _note(row), _note(row)
+    assert _rows("SELECT count(*) FROM sec13f_ticker_period") == [(want,)]
+    _same_as_whole(monkeypatch, row)
+
+
+def test_a_fresh_source_led_build_after_a_serve_deploy_derives_instead_of_carrying_over(history, monkeypatch):
+    """The 18:46 build of 5 Dec was fresh: its 13F tables were copied from the live file (``_carry_over``)."""
+    want = _as_built_by_old_serve_code()
+    monkeypatch.setattr(finra.FinraShortInterest, "fetch", lambda self, ctx, as_of: [])
+    monkeypatch.setenv(dirty.WHOLE_ENV, "1")
+    row = base.run_request({"dataset": finra.NAME, "params": {"as_of": "2026-10-28"}})
+    assert row["result"] != "failed" and "built whole" in _note(row), _note(row)
+    assert _rows("SELECT count(*) FROM sec13f_ticker_period") == [(want,)]
+    with duckdb.connect(str(serving.live_path(KIND)), read_only=True) as con:
+        held = dict(con.execute(f"SELECT dataset, fingerprint FROM {dirty.RULES_TABLE}").fetchall())
+    assert held[serve.NAME] == dirty.dataset_fingerprint(serve.DATASET)
+
+
+def test_a_source_led_pass_with_serve_code_unchanged_still_carries_the_13f_tables(history, monkeypatch):
+    with duckdb.connect(str(serving.live_path(KIND))) as con:
+        con.execute("DELETE FROM sec13f_ticker_period WHERE rowid = (SELECT min(rowid) FROM sec13f_ticker_period)")
+        kept = con.execute("SELECT count(*) FROM sec13f_ticker_period").fetchone()[0]
+    _finra("2026-10-31", {"MSFT": 120})
+    monkeypatch.setattr(finra.FinraShortInterest, "fetch", lambda self, ctx, as_of: [])
+    row = base.run_request({"dataset": finra.NAME, "params": {"as_of": "2026-10-28"}})
+    assert "built on the live file" in _note(row) and "13F derived" not in _note(row), _note(row)
+    assert _rows("SELECT count(*) FROM sec13f_ticker_period") == [(kept,)]
