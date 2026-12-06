@@ -801,7 +801,7 @@ class Nport:
         listed_keys = {k for k in map(private_names.company_key, listed) if k}
         common.temp_rows(con, "_np_pkey", [("issuer_name", "TEXT"), ("company_key", "TEXT")],
                          [{"issuer_name": n, "company_key": k} for n in names
-                          if (k := private_names.company_key(n))])
+                          if (k := private_names.company_key(n)) and k not in listed_keys])
         n = common.create_table(con, PRIVATE, PRIVATE_SERVED, f"""
             WITH by_name AS (SELECT k.company_key, p.issuer_name, sum(p.currency_value) AS v
                              FROM _np_private p JOIN _np_pkey k USING (issuer_name) GROUP BY 1, 2)
