@@ -436,7 +436,10 @@
 }
 .rc-th-sub { min-height: var(--sp-4); text-transform: none; }
 .rc-th-button:hover, .rc-th-sub:hover { color: var(--bright); }
-.rc-th-label { white-space: nowrap; }
+.rc-th-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A header never runs into the next column's (contract §11; seen at 411 px, #1812): the cell clips, the label ends in … */
+.rc-th-cell, .rc-th { overflow: hidden; }
+.rc-th-button { max-width: 100%; min-width: 0; }
 .rc-th-caret { color: var(--accent); }
 .rc-th-second { display: inline-flex; align-items: center; color: var(--muted); font-size: var(--fs-xs); }
 .rc-th-split { width: 1px; height: var(--sp-3); margin: 0 var(--sp-1); background: var(--border); }

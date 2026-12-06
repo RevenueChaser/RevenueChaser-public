@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://revenuechaser.local/v2/schemas/module_sec_13f.schema.json",
   "title": "SEC 13F (v2 envelope)",
-  "description": "The cells as data plus the filter rows (module_sec_13f/report._payload).",
+  "description": "SEC 13F default view (module_sec_13f/v2_split.default_view, #1814): the top rows by value held; every row in full is in the rows-<xx> parts.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -56,11 +56,13 @@
     },
     "data": {
       "type": "object",
-      "description": "the board's payload, exactly as /view/<board>/payload.json serves it",
+      "description": "the default view, not the payload file: the top rows by value held, cells [text, val] or [text, val, tone]; the v1 page's payload file keeps every row",
       "required": [
         "cols",
         "rows",
-        "fields"
+        "row_count",
+        "order",
+        "parts"
       ],
       "properties": {
         "cols": {
@@ -72,11 +74,35 @@
         "rows": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "array",
+            "description": "[ticker, name, sector, cells, break_mark]"
           }
         },
-        "fields": {
-          "type": "object"
+        "row_count": {
+          "type": "integer",
+          "description": "the board's full row count; the parts hold them all"
+        },
+        "order": {
+          "type": "string"
+        },
+        "parts": {
+          "type": "object",
+          "required": [
+            "prefix",
+            "buckets",
+            "hash"
+          ],
+          "properties": {
+            "prefix": {
+              "type": "string"
+            },
+            "buckets": {
+              "type": "integer"
+            },
+            "hash": {
+              "type": "string"
+            }
+          }
         }
       }
     }
