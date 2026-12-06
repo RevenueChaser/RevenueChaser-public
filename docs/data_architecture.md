@@ -1553,7 +1553,7 @@ first build, and a first attempt that failed is not retried every hour.
 
 | Table | Rows |
 |---|---|
-| `security` | one per ticker of the newest SEC file: CIK, name, exchange, `tier` and `tier_rule`, `security_type` and its source, the Compustat link (`gvkey`, `iid`, `link_source`), `cusip`, `isin` and `isin_source` (Compustat's own `ISIN` item of the period in force, derived from the CUSIP only where Compustat has none; #1561), the FIGI fields, the current GICS codes, the bridge `sector` / `industry`, Compustat's company `sic` (spine 6), `country` and `country_source` (spine 10: where the business is, ISO 3166-1 alpha-2 — Compustat's own `comp.company.loc` where the row links to a company, else the SEC submissions header's business address; NULL is unknown, never "not US"), each with its source, and the SEC file's provenance |
+| `security` | one per ticker of the newest SEC file: CIK, name, exchange, `tier` and `tier_rule`, `security_type` and its source, the Compustat link (`gvkey`, `iid`, `link_source`; an unlinked `etp` row with no composite FIGI takes its `etf` row's Compustat series, link source `etf_series`, #1334 K-A), `cusip`, `isin` and `isin_source` (Compustat's own `ISIN` item of the period in force, derived from the CUSIP only where Compustat has none; #1561), the FIGI fields, the current GICS codes, the bridge `sector` / `industry`, Compustat's company `sic` (spine 6), `country` and `country_source` (spine 10: where the business is, ISO 3166-1 alpha-2 — Compustat's own `comp.company.loc` where the row links to a company, else the SEC submissions header's business address; NULL is unknown, never "not US"), each with its source, and the SEC file's provenance |
 | `security_history` | the SEC file's `cik`, `name`, `exchange` per ticker over the stored snapshots; Compustat's identifier history of the linked securities; and the `cusip` and `tic` periods of every other Compustat security, with `ticker` NULL, so ownership can name a 13F CUSIP's period owner that is no listed name today (#1562) |
 | `gics_history` | Compustat's GICS periods of the linked companies |
 | `index_membership` | the fund-file members (source `funds/index_holdings`) and Compustat's constituents (source `wrds/idxcst_his`, the check) |
@@ -2352,6 +2352,13 @@ CLI or Settings):
   `option_far_contract` rows (volume > 0) read the next session's snapshot for `oi_next`; source `ibkr`. Only these
   sessions count toward the LEAPS board's 20. The rule is the module doc of
   `rcdata/build/options/ibkr_far_contracts.py`.
+- `ibkr/earnings_straddle` (#1640 part 2): on a session between 15:00 and 15:50 New York (live quotes, before the
+  close), for every name reporting in the next two sessions (`earnings_event`), the stock's quote and the call and
+  put at the strike nearest the spot in the first expiry that holds the report's move, from the IBKR contract list;
+  read-only, client id 94. Expected move = (call mid + put mid) / spot. Raw
+  `raw/ibkr/earnings_straddle/<D>/straddles.jsonl.gz`, resumable; Parquet `er_straddle` under
+  `parquet/ibkr/earnings_straddle/`. Not served yet: the served table and Earnings Radar's read of it are #1640
+  part 3b. The rule is the module doc of `rcdata/build/options/ibkr_earnings_straddle.py`.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
   `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and

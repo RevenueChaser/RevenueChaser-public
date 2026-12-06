@@ -106,6 +106,9 @@ BY_HAND_WHY = "starts by hand: not due until a first run from the CLI or a Fetch
 #: The stage notes a partial run leaves (``base.skip_note``), by the modes whose run they complete: a raw + Parquet
 #: run also completes a raw-only mode, a raw-only run does not complete a raw + Parquet one.
 STAGE_DONE = {"raw": (base.NO_PARQUET_NOTE, base.NO_DUCKDB_NOTE), "parquet": (base.NO_DUCKDB_NOTE,)}
+# shortcut: a stage older than this many check rows no longer counts as the first run; at one skip an hour that is
+# over a week of skips, so upgrade to an "ever staged" ops query only if a source sits skipped that long.
+STAGE_LOOKBACK = 200
 #: The longest a dataset's data stays collected but not built (avo, 25 Nov 2026, the build-lock split, option A,
 #: Q1: "24 saat"). Past it ``stage_overdue`` holds, and the pass queues the build of what was staged whatever the
 #: source's automation mode says -- without the ceiling a source under ``raw`` or ``parquet`` automation staged
@@ -242,9 +245,12 @@ def is_due(ds, mode: str = "full") -> tuple[bool, str]:
     if ended is not None and calendar.today_ny() > ended:
         return False, SOURCE_ENDED_WHY.format(day=ended.isoformat())
     if getattr(ds, "starts_by_hand", False) and not ops.ever_built(ds.name) \
-            and not (mode in STAGE_DONE and _stage_done(ops.latest_check(ds.name) or {"result": None}, mode)):
+            and not (mode in STAGE_DONE and any(_stage_done(c, mode)
+                                                for c in ops.recent_checks(ds.name, STAGE_LOOKBACK))):
         # Under a partial mode a person's first staged run is its first run: the storage fetch builds nothing, so
-        # waiting for a build would keep the source off the hourly fetch for good (avo, 24 Nov 2026).
+        # waiting for a build would keep the source off the hourly fetch for good (avo, 24 Nov 2026). Any stage in
+        # the recent rows, not only the newest: a later Fetch that met the day cap writes a ``skipped`` row of its
+        # own, which hid the 5 Dec stage of ``alphavantage/earnings_transcripts`` and held it off the pass (#1323).
         return False, BY_HAND_WHY
     schedule = ops.schedule_get(ds.name) or {}
     if schedule.get("paused_at") is not None:

@@ -65,6 +65,8 @@ TICK_NEWS = "84"
 TICK_PRICE, TICK_SIZE = "1", "2"
 # TWS tick types read off an option's market data: the day's volume, the close, and generic tick 101's open interest.
 TICK_VOLUME, TICK_CLOSE, TICK_CALL_OI, TICK_PUT_OI = 8, 9, 27, 28
+# The quote's bid, ask and last trade price (#1640 part 2: the ATM straddle's mids and the stock's spot).
+TICK_BID, TICK_ASK, TICK_LAST = 1, 2, 4
 # Error codes the gateway sends as notices (farm connection status and the like), never a request's failure.
 NOTICE_CODES = range(2100, 2200)
 # "Connectivity restored, data lost": the gateway forgot every market data subscription; the caller resubscribes.
@@ -278,11 +280,14 @@ class TWSClient:
         """Stop a ``subscribe_news`` subscription (``cancelMktData``, ``[2, 2, req id]``)."""
         self._send(encode(CANCEL_MKT_DATA, 2, req_id))
 
-    def option_quotes(self, first_req_id: int, contracts: list[OptionContract], wait_s: float) -> dict[int, dict]:
+    def option_quotes(self, first_req_id: int, contracts: list[OptionContract], wait_s: float, *,
+                      bid_ask: bool = False) -> dict[int, dict]:
         """``{con_id: {volume, oi, close, error}}`` of ``contracts``: all subscribed at once, read for ``wait_s``
-        seconds, then cancelled. A value the gateway did not send stays None; ``error`` is a refusal's code."""
+        seconds, then cancelled. A value the gateway did not send stays None; ``error`` is a refusal's code.
+        ``bid_ask`` adds the quote's ``bid`` and ``ask`` (#1640 part 2)."""
         ids = {first_req_id + i: c for i, c in enumerate(contracts)}
-        out = {c.con_id: {"volume": None, "oi": None, "close": None, "error": None} for c in contracts}
+        out = {c.con_id: {"volume": None, "oi": None, "close": None, "error": None,
+                          **({"bid": None, "ask": None} if bid_ask else {})} for c in contracts}
         for rid, c in ids.items():
             self._send(encode(REQ_MKT_DATA, 11, rid, *c.fields(), False, "101", False, False, ""))
         deadline = time.monotonic() + wait_s
@@ -309,9 +314,36 @@ class TWSClient:
                     q["oi"] = size
             elif got[0] == TICK_PRICE and int(got[3]) == TICK_CLOSE:
                 q["close"] = _number(got[4])
+            elif bid_ask and got[0] == TICK_PRICE and int(got[3]) in (TICK_BID, TICK_ASK):
+                q["bid" if int(got[3]) == TICK_BID else "ask"] = _number(got[4])
         self._sock.settimeout(self.timeout)
         for rid in ids:
             self._send(encode(CANCEL_MKT_DATA, 2, rid))
+        return out
+
+    def stock_quote(self, req_id: int, contract: Contract, wait_s: float) -> dict:
+        """``{bid, ask, last, close, error}`` of one stock or index (``contract_for``): subscribed, read for
+        ``wait_s`` seconds, then cancelled. Market data only, like ``option_quotes``."""
+        out = {"bid": None, "ask": None, "last": None, "close": None, "error": None}
+        names = {TICK_BID: "bid", TICK_ASK: "ask", TICK_LAST: "last", TICK_CLOSE: "close"}
+        self._send(encode(REQ_MKT_DATA, 11, req_id, *contract.fields(), False, "", False, False, ""))
+        deadline = time.monotonic() + wait_s
+        while (left := deadline - time.monotonic()) > 0:
+            self._sock.settimeout(left)
+            try:
+                got = self._read()
+            except TWSError as e:
+                if isinstance(e.__cause__, TimeoutError):
+                    break
+                raise
+            if len(got) < 5 or got[2] != str(req_id):
+                continue
+            if got[0] == ERR_MSG and int(got[3] or 0) not in NOTICE_CODES:
+                out["error"] = int(got[3])
+            elif got[0] == TICK_PRICE and int(got[3]) in names:
+                out[names[int(got[3])]] = _number(got[4])
+        self._sock.settimeout(self.timeout)
+        self._send(encode(CANCEL_MKT_DATA, 2, req_id))
         return out
 
     def _send(self, data: bytes) -> None:

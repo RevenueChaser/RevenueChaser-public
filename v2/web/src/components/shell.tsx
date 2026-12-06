@@ -227,16 +227,24 @@ export type StatusLineProps = {
   asof: string;
   /** What is running, repeated here from a loading panel's strip (contract §8). */
   running?: string;
+  /** The screen's own cost (contract §6, plan rule R10): an item over its budget is marked amber. */
+  cost?: ReadonlyArray<{ label: string; value: string; over?: boolean }>;
 };
 
 /** `status-bar`. */
-export function StatusLine({ rows, build, asof, running }: StatusLineProps) {
+export function StatusLine({ rows, build, asof, running, cost = [] }: StatusLineProps) {
   return (
     <footer className="rc-statusbar" data-rc="status-bar">
       <span>{rows.toLocaleString('en-US')} rows</span>
       <span>{build}</span>
       <span>as of {asof}</span>
       {running !== undefined && <span className="rc-statusbar-running">{running}</span>}
+      {cost.length > 0 && <span className="rc-statusbar-spacer" />}
+      {cost.map((item) => (
+        <span className="rc-statusbar-cost" data-rc="status-cost" data-over={item.over === true} key={item.label}>
+          {item.label} {item.value}
+        </span>
+      ))}
     </footer>
   );
 }

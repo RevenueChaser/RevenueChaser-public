@@ -27,7 +27,9 @@ match, a CIK with one SEC ticker and one active US security takes that one (``on
 is linked to the one active US security of its ticker whose Compustat company has no CIK at all (``tic_nocik``,
 #1334 K-C, :func:`link_by_ticker`); one under another company CIK is refused, unless the company moved to a new
 CIK (``tic_cikmoved``, #1601: the old CIK is gone from the SEC file, the new one has no Compustat company, the names
-share a word -- a re-domiciled de-SPAC such as AGLT). A ticker link whose SEC name and
+share a word -- a re-domiciled de-SPAC such as AGLT). Last, an ``etp`` row still unlinked and with no composite
+FIGI takes the Compustat series its ``etf`` row resolved (``etf_series``, #1334 K-A, :func:`link_funds`). A ticker
+link whose SEC name and
 Compustat ``conm`` share no word (:func:`names_share_word`) stays, and is named. That scan, and the delisted rule
 (K-G), run only on a fresh whole Compustat snapshot (:data:`FRESH_SNAPSHOT_FROM`). Otherwise there is no link, and
 no CUSIP.
@@ -477,6 +479,30 @@ def link_by_ticker(ticker: str, cik: str, by_tic: dict[str, list[tuple[dict, str
     return None, None, found
 
 
+FUND_LINK = "etf_series"
+
+
+def link_funds(con: duckdb.DuckDBPyConnection) -> int:
+    """#1334 K-A (avo, 6 Dec 2026 "A"): an ``etp`` row :func:`link` and :func:`link_by_ticker` left unlinked takes
+    the Compustat series its ``etf`` row resolved by ticker (:func:`etf.etf_series`), ``link_source``
+    :data:`FUND_LINK`. Compustat's company CIK is empty for these funds and their ``exchg`` is no
+    :data:`US_EXCHG` code (17 and 21 on the rows measured), so they stayed unlinked: their spine id was ``cik:``,
+    while prices serves their bars under that ``gvkey:iid`` (79 of 79 ``my_universe`` trusts and ETFs checked one
+    by one, 6 Dec 2026: same ticker, CUSIP and name, the CRSP PERMNO agreeing).
+
+    Only a row with no composite FIGI: a FIGI id (FGDL, BTA) is where prices keeps such a fund's bars today, so it
+    stays. Not when another ``security`` row already carries the series, or two ``etf`` rows claim it. Returns the
+    number of rows linked."""
+    where = f"""s.security_type = 'etp' AND s.gvkey IS NULL AND s.composite_figi IS NULL
+                AND e.ticker = s.ticker AND e.gvkey IS NOT NULL AND e.iid IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM security o WHERE o.gvkey = e.gvkey AND o.iid = e.iid)
+                AND (SELECT count(*) FROM {etf.TABLE} x WHERE x.gvkey = e.gvkey AND x.iid = e.iid) = 1"""
+    n = con.execute(f"SELECT count(*) FROM security s, {etf.TABLE} e WHERE {where}").fetchone()[0]
+    con.execute(f"UPDATE security s SET gvkey = e.gvkey, iid = e.iid, link_source = '{FUND_LINK}' "
+                f"FROM {etf.TABLE} e WHERE {where}")
+    return n
+
+
 # ── Periods ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 def sec_history(snapshots: list[dict], fields=("cik", "name", "exchange")) -> list[dict]:
@@ -883,6 +909,8 @@ class SpineSecurity:
         counts[etf_class.TABLE] = _create(con, etf_class.TABLE, classes)
         counts[etf_class.CHANGES] = _create(con, etf_class.CHANGES, class_changes)
         counts[etf_class.THEME] = _create(con, etf_class.THEME, etf_class.themes(ctx, con, classes))
+        # Last, so ``my_universe`` and ``etf_class`` read the rows exactly as before; only the id changes.
+        ctx.notes.append(f"fund link: {link_funds(con)} etp rows took their etf row's Compustat series")
         views.create(con)
         ctx.pending[NAME] = found
         return counts
