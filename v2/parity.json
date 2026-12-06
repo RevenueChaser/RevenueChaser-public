@@ -1,5 +1,5 @@
 {
-  "contract_version": 2,
+  "contract_version": 3,
   "contract": "v2/design/CONTRACT.md",
   "seeded": "2026-11-21",
   "why": "Seeded from section 9 of the design contract, not from finished web screens (avo, 21 Nov 2026 16:56, card answer A). A component with no Android counterpart is a contract gap, visible before the APK is written. Step 18 fails on any web-only row; `web` and `android` are the component names each surface builds, and `status` is `planned` until that surface has it.",
@@ -64,7 +64,7 @@
       "id": "status-bar",
       "web": "StatusLine",
       "android": "RcStatusLine",
-      "note": "rows \u00b7 build/job \u00b7 as-of",
+      "note": "rows \u00b7 build/job \u00b7 as-of \u00b7 the screen's cost where it is measured (\u00a76)",
       "web_status": "built",
       "android_status": "planned"
     },

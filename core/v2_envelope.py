@@ -31,6 +31,8 @@ Why each key:
 from __future__ import annotations
 
 import json
+import os
+import sys
 import time
 from pathlib import Path
 
@@ -56,6 +58,77 @@ BOARDS: dict[str, str] = {
     "module_swing_potential": "swing_potential_latest",
 }
 _BY_STEM = {stem: board for board, stem in BOARDS.items()}
+
+# ── The size budget of an envelope (#1758, plan acceptance A4) ──
+# A board's default view should be at most 300 kB gzip and 1.5 MB as JSON text (the browser parses it on the main
+# thread); above 2 MB gzip it fails (#584's cap). Decimal units, as the plan writes them.
+WARN_GZIP_BYTES = 300_000
+WARN_TEXT_BYTES = 1_500_000
+FAIL_GZIP_BYTES = 2_000_000
+# A board over the fail line that only warns until it is split into a default and detail envelopes. avo, 6 Dec 2026
+# 11:44 Amsterdam (card on #1758, "A: Uyarı, 13F bölünene kadar"): 13F's envelope is 3.52 MB gzip today (P0, #1756).
+WARN_ONLY_UNTIL_SPLIT = frozenset({"module_sec_13f"})
+OK, WARN, FAIL = "ok", "warn", "fail"
+BUDGET_LEVELS = (OK, WARN, FAIL)
+
+
+def size_verdict(board: str, gzip_bytes: int, text_bytes: int) -> str:
+    """``ok``, ``warn`` or ``fail`` for one envelope's two sizes; a board in ``WARN_ONLY_UNTIL_SPLIT`` never fails."""
+    if gzip_bytes > FAIL_GZIP_BYTES and board not in WARN_ONLY_UNTIL_SPLIT:
+        return FAIL
+    if gzip_bytes > WARN_GZIP_BYTES or text_bytes > WARN_TEXT_BYTES:
+        return WARN
+    return OK
+
+
+# Board parts (#1788, side envelopes beside the main one): a widget part warns over 50 kB gzip; a price-series part
+# (column form ``{t, c}``, key ``close-<ticker>``, #1762) warns over 100 kB and fails over 300 kB gzip (Brain via the
+# coordinator, 6 Dec 2026 19:01 Amsterdam; the largest series part was 62 kB that day). A widget part fails on the
+# envelope's own 2 MB line.
+WARN_PART_GZIP_BYTES = 50_000
+WARN_SERIES_PART_GZIP_BYTES = 100_000
+FAIL_SERIES_PART_GZIP_BYTES = 300_000
+SERIES_PART_PREFIXES = ("close-",)
+
+
+def part_verdict(key: str, gzip_bytes: int) -> str:
+    """``ok``, ``warn`` or ``fail`` for one board part, by its key: a series part has its own two lines."""
+    if key.startswith(SERIES_PART_PREFIXES):
+        warn, fail = WARN_SERIES_PART_GZIP_BYTES, FAIL_SERIES_PART_GZIP_BYTES
+    else:
+        warn, fail = WARN_PART_GZIP_BYTES, FAIL_GZIP_BYTES
+    return FAIL if gzip_bytes > fail else WARN if gzip_bytes > warn else OK
+
+
+class EnvelopeTooLarge(ValueError):
+    """An envelope over its fail line, refused where the budget is enforced (the e2e tier, ``RC_E2E=1``)."""
+
+
+def enforce_budget(board: str, gzip_bytes: int, text_bytes: int) -> str:
+    """The verdict, raised as :class:`EnvelopeTooLarge` for ``fail`` in CI's e2e tier, else warned on stderr.
+
+    CI is the only place a ``fail`` stops a write (#1758, avo 6 Dec 2026 11:44): every board the e2e tier builds goes
+    through ``write_board``, so one over its line turns the run red. On the box a board job never loses its envelope
+    for its size; the door's ``/metrics`` (``rc_door_envelope_budget``) carries the verdict of the real ones.
+    """
+    level = size_verdict(board, gzip_bytes, text_bytes)
+    return _enforce(level, f"v2 envelope {board}: {level}, {gzip_bytes:,} B gzip (warn {WARN_GZIP_BYTES:,}, fail "
+                           f"{FAIL_GZIP_BYTES:,}), {text_bytes:,} B JSON text (warn {WARN_TEXT_BYTES:,})")
+
+
+def enforce_part_budget(board: str, key: str, gzip_bytes: int) -> str:
+    """:func:`enforce_budget` for one board part; the parts writer (``core/v2_parts``, #1788) calls it per part."""
+    level = part_verdict(key, gzip_bytes)
+    return _enforce(level, f"v2 part {board}/{key}: {level}, {gzip_bytes:,} B gzip")
+
+
+def _enforce(level: str, line: str) -> str:
+    if level == OK:
+        return level
+    if level == FAIL and os.environ.get("RC_E2E") == "1":
+        raise EnvelopeTooLarge(line)
+    print(line, file=sys.stderr)
+    return level
 
 # In this order, first non-empty wins. ``data_as_of`` is the data's own date where a board has one (Swing,
 # Fundamentals); ``as_of`` is the run's session (Co-movement, Relatedness); ``generated_at`` is the fallback for a

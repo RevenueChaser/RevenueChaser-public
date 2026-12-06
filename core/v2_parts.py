@@ -82,7 +82,9 @@ def build_all(html_path, envelope: dict, parts: dict) -> dict[Path, bytes]:
     out = {}
     for key, payload in parts.items():
         text = json.dumps(build(envelope, key, payload), **v2_envelope.JSON_ARGS).encode("utf-8")
-        out[part_path(html_path, key)] = gzip.compress(text, compresslevel=6, mtime=0)
+        gz = gzip.compress(text, compresslevel=6, mtime=0)
+        v2_envelope.enforce_part_budget(envelope["board"], key, len(gz))   # #1758: refused before any write
+        out[part_path(html_path, key)] = gz
     return out
 
 

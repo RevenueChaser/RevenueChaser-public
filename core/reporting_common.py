@@ -758,8 +758,10 @@ def write_board(html_path, html_text: str, payload=None, *, board: str | None = 
                                      run_id=run_id or _writer_run_id(), renderer=renderer,
                                      private=private, layout=layout, asof=asof)
         part_files = v2_parts.build_all(html_path, envelope, extras or {})
-        envelope_gz = gzip.compress(json.dumps(envelope, **v2_envelope.JSON_ARGS).encode("utf-8"),
-                                    compresslevel=6, mtime=0)
+        envelope_text = json.dumps(envelope, **v2_envelope.JSON_ARGS).encode("utf-8")
+        envelope_gz = gzip.compress(envelope_text, compresslevel=6, mtime=0)
+        # #1758: before any file is written, so a refused envelope leaves the previous files in place (A16).
+        v2_envelope.enforce_budget(envelope["board"], len(envelope_gz), len(envelope_text))
         _write_atomic(pp, gzip.compress(data, compresslevel=6, mtime=0))
         for part, part_gz in part_files.items():
             _write_atomic(part, part_gz)
