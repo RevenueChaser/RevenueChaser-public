@@ -128,3 +128,22 @@ def test_the_source_enum_is_read_and_not_mistaken_for_the_provider_list():
     assert {"uw", "sec", "yfinance"} <= set(enum)
     assert len(enum) < inv["totals"]["providers_in_code"]
     assert "derived" in inv["source_enum_not_a_provider"]
+
+
+def test_who_counts_each_provider_is_read_from_the_counting_calls():
+    """Ops logging plan step 5: ``counted`` says which half writes a provider's calls to ``provider_calls_daily``."""
+    inv = providers_report.inventory()
+    counted = {p["provider"]: p["counted"] for p in inv["providers"]}
+    assert counted["ibkr"] == "both"               # the IBKR option jobs, and the TWS client for the News board
+    assert counted["openfigi"] == "both"           # openfigi/map, and the dashboard's two OpenFIGI clients
+    assert counted["uw"] == "both" and counted["sec"] == "both"
+    assert counted["fda"] == "dashboard"           # a dashboard client with no builder of its own is still listed
+    assert counted["wrds"] == "builder"
+    assert set(counted.values()) <= {"builder", "dashboard", "both", "none"}
+    assert any(c.startswith("rcdata/build/sec_reads/asker.py:") for c in inv["counted_at_run_time"])
+    assert "| Counted |" in providers_report.markdown(inv)
+
+
+def test_a_tuple_constant_names_its_provider():
+    tree = ast.parse('SOURCE, DATASET_DIR = "fred", "series"\nPROVIDER = "x"\nlower = "y"\n')
+    assert providers_report._all_constants(tree) == {"SOURCE": "fred", "DATASET_DIR": "series", "PROVIDER": "x"}
