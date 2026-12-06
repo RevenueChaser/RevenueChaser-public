@@ -323,6 +323,60 @@ def test_a_quarter_without_the_private_file_serves_an_empty_private_table(sets, 
     assert counts[nport.PRIVATE] == 0 and con.execute(f"SELECT count(*) FROM {nport.PRIVATE}").fetchone() == (0,)
 
 
+# ── #1679: the mutual funds' side of a stock (avo, 6 Dec 2026 "1678 ve 1679 başlasın") ───────────────────────────
+
+def _mf_rows() -> dict:
+    """Five series, each one report holding Microsoft: S1 an index fund on two lines, S2 an active fund, S3 a spine
+    ETF, S4 a money market fund by N-CEN, S5 no N-CEN row with a report a year older than the newest (stale), S6
+    no N-CEN row and current. S2 also holds a bond and a short, which stay out."""
+    acc = {s: f"000000{s}-26-000001" for s in range(1, 7)}
+    sub_day = {1: "31-JUL-2026", 2: "30-JUN-2026", 3: "31-JUL-2026", 4: "31-JUL-2026", 5: "31-JUL-2025",
+               6: "30-JUN-2026"}
+
+    def h(s, hid, shares, value, profile="Long", cat="EC"):
+        return (acc[s], hid, "Microsoft Corp", "N/A", "Microsoft Corp", "594918104", shares, "NS", "USD", value,
+                "1.0", profile, cat, "CORP", "US")
+    return {"SUBMISSION": [(acc[s], "20-AUG-2026", "NPORT-P", "31-DEC-2026", sub_day[s]) for s in acc],
+            "REGISTRANT": [(acc[s], str(s), f"TRUST {s}") for s in acc],
+            "FUND_REPORTED_INFO": [(acc[s], f"Fund {s}", f"S00000000{s}", "100", "100") for s in acc],
+            "FUND_REPORTED_HOLDING": [h(1, "1", "10", "4000"), h(1, "2", "5", "2000"), h(2, "3", "7", "2800"),
+                                      h(2, "4", "9", "900", cat="DBT"), h(2, "5", "3", "1200", profile="Short"),
+                                      h(3, "6", "50", "20000"), h(4, "7", "1", "400"), h(5, "8", "2", "800"),
+                                      h(6, "9", "4", "1600")],
+            "IDENTIFIERS": []}
+
+
+def _mf_ncen() -> None:
+    folder = ncen.parquet_dir() / "quarter=2026q3"
+    folder.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute("CREATE TABLE t (series_id TEXT, ticker TEXT, is_etf BOOLEAN, is_index BOOLEAN, "
+                "is_money_market BOOLEAN, is_fund_of_fund BOOLEAN, filing_date DATE, accession TEXT)")
+    con.executemany("INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, DATE '2026-03-01', ?)", [
+        ("S000000001", None, False, True, False, False, "n1"), ("S000000002", None, False, False, False, False, "n2"),
+        ("S000000003", "GRW", True, True, False, False, "n3"), ("S000000004", None, False, False, True, False, "n4")])
+    con.execute(f"COPY t TO '{folder / 'part-0.parquet'}' (FORMAT parquet)")
+    con.close()
+
+
+def test_mutual_funds_are_served_by_kind_without_etfs_money_market_or_stale_reports(sets, monkeypatch):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(TABLES, _mf_rows()), 200, {}))
+    _run()
+    _mf_ncen()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("GRW", "S000000003")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+    con = duckdb.connect()
+    counts = nport.DATASET.build(base.RunContext(run_id="m1", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT series_id, kind, ticker, shares, value_usd, lines FROM {nport.MF} "
+                       f"ORDER BY series_id").fetchall() == [
+        ("S000000001", "index", "MSFT", 15.0, 6000.0, 2), ("S000000002", "active", "MSFT", 7.0, 2800.0, 1),
+        ("S000000006", "unknown", "MSFT", 4.0, 1600.0, 1)]
+    assert con.execute(f"SELECT ticker, kind, funds, shares, value_usd FROM {nport.MF_TICKER}").fetchall() == [
+        ("MSFT", "active", 1, 7.0, 2800.0), ("MSFT", "index", 1, 15.0, 6000.0), ("MSFT", "unknown", 1, 4.0, 1600.0)]
+    assert counts[nport.MF] == 3 and counts[nport.MF_TICKER] == 3
+    assert {nport.MF, nport.MF_TICKER} <= set(nport.DATASET.tables)
+
+
 # ── C7: the older quarters (avo, 22 Nov 2026) ──────────────────────────────────────────────────────────────────
 
 def _backfill(start, end=date(2026, 11, 22)) -> base.RunContext:

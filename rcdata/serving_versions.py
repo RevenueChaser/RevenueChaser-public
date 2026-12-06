@@ -50,6 +50,8 @@ SERVING_SCHEMA_VERSION = {"market": 6, "spine": 12, "ownership": 9}
 # ownership 9: ``fund_private_holding``, the private companies two or more registered funds hold in the newest N-PORT
 #              quarter, per company key, from the fair-value level and restricted mark of ``private.parquet`` (#1674,
 #              avo's option B of 6 Dec 2026, the Value Chain board's private-company chip).
+#              The same bump takes ``mf_holdings_nport`` and ``mf_ticker_ownership``, the mutual funds' long equity by
+#              kind, index or active (#1679, avo 6 Dec 2026 "1678 ve 1679 başlasın"; one whole v9 build with #1674).
 # spine 2: ``fund``, the SEC fund file's share classes and the ETF rule (``build/spine/sec_tickers_mf.py``).
 # spine 3: ``etf_holdings``, the rotation board's ETFs read whole (``build/spine/etf_holdings.py``).
 # spine 4: ``etf``, the ETF universe from Alpha Vantage and N-CEN (``build/spine/etf.py``, #346).
