@@ -5,6 +5,7 @@
  * not drawn in v2 yet (contract §2.3, §14): this module refuses it in words rather than cycling a hue, and the
  * day those six tokens land, `CATEGORICAL_TOKENS` is filled and `seriesTokens` needs no other change.
  */
+import type { ChartBody } from '../board/envelope';
 
 /** One or two series: `--data-1` then `--data-2` (contract §10). */
 export const SERIES_TOKENS = ['--data-1', '--data-2'] as const;
@@ -41,4 +42,49 @@ export function foldToOther<T>(
 ): T[] {
   if (items.length <= limit) return [...items];
   return [...items.slice(0, limit - 1), fold(items.slice(limit - 1))];
+}
+
+/** A column-form chart that does not line up is refused in words: a column one value short would shift every
+ * point after the gap onto the wrong date, and the chart would look right. */
+export class SeriesShapeError extends Error {
+  constructor(detail: string) {
+    super(`This chart cannot be drawn: ${detail}`);
+    this.name = 'SeriesShapeError';
+  }
+}
+
+/** uPlot's aligned data, `[x, y1, y2 …]`, from either form of `ChartBody`.
+ *
+ * The column form (`{t:[…], c:[…]}`, #1762) goes in as it arrived: no copy, no split, which is what keeps a
+ * ten-thousand-point history cheap on the main thread. The row form (`points: [[x, y], …]`) is split here, as
+ * before; it is for short series. Every series reads the chart's one x-axis.
+ */
+export function alignedData(body: Pick<ChartBody, 't' | 'series'>): Array<Array<number | null>> {
+  if (body.series.length === 0) return [];
+  if (body.series.some((series) => 'c' in series)) {
+    const t = body.t;
+    if (t === undefined) throw new SeriesShapeError('it sends column series without the t array they share.');
+    return [
+      t,
+      ...body.series.map((series) => {
+        if (!('c' in series)) throw new SeriesShapeError(`"${series.name}" is in row form beside column series; one chart takes one form.`);
+        if (series.c.length !== t.length) {
+          throw new SeriesShapeError(`"${series.name}" has ${series.c.length} values for ${t.length} times.`);
+        }
+        return series.c;
+      }),
+    ];
+  }
+  const first = body.series[0];
+  const xs = 'points' in first ? first.points.map(([x]) => x) : [];
+  return [xs, ...body.series.map((series) => ('points' in series ? series.points.map(([, y]) => y) : []))];
+}
+
+/** A series' last drawn value, for the legend: the newest entry that is not a gap. */
+export function lastValue(column: ArrayLike<number | null>): number | null {
+  for (let index = column.length - 1; index >= 0; index -= 1) {
+    const value = column[index];
+    if (value !== null) return value;
+  }
+  return null;
 }
