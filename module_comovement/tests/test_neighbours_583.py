@@ -118,11 +118,7 @@ def test_the_payload_carries_the_lists_by_name_index():
     assert data["names"][row[0]][k] == "AAA"
     assert [data["names"][i][k] for i in row[1::2]] == ["BBB", "CCC", "DDD"]
     assert row[2::2] == [512, 400, 351]
-
-
-def test_a_run_with_no_list_sends_none():
-    _html, data = report.render_comovement_board(_payload())
-    assert "co" not in data
+    assert "co" not in report.render_comovement_board(_payload())[1]        # a run with no list sends none
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
