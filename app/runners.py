@@ -55,14 +55,25 @@ def _run_asof(payload) -> str | None:
     return v2_envelope.data_asof(payload)
 
 
-def _write_board(path: Path, html: str, data, asof=None) -> Path:
+def _write_board(path: Path, html: str, data, asof=None, extras: dict | None = None) -> Path:
     """Write a board's HTML, its K10 payload file and its v2 envelope (``reporting_common.write_board``).
 
     ``data=None`` drops both files. ``asof`` is the board's own as-of word for the envelope (#1241): the K10
-    payload holds the rows only, so the date lives in the run payload the caller still has in hand.
+    payload holds the rows only, so the date lives in the run payload the caller still has in hand. ``extras`` are
+    the board's v2 parts (``core/v2_parts``, #1788).
     """
     from revenuechaser.core.reporting_common import write_board
-    return write_board(path, html, data, asof=asof)
+    return write_board(path, html, data, asof=asof, extras=extras)
+
+
+def _price_parts() -> dict:
+    """The watch lists' price-history parts (#1762) for the Swing envelope. A failure costs the charts, not the board."""
+    from revenuechaser.module_watchlists import series
+    try:
+        return series.parts()
+    except Exception:                     # noqa: BLE001 - the board is written without parts and says why in the log
+        logger.exception("price-history parts (#1762) not built; the Swing board is written without them")
+        return {}
 
 
 def _write_empty_board(path: Path, title: str, message: str, hint: str = "") -> Path:
@@ -960,7 +971,7 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
-    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload))
+    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload), extras=_price_parts())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())

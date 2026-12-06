@@ -17,7 +17,7 @@ import type { ChartBody } from '../board/envelope';
 import { amsterdamTime, num, parseAsof } from '../format/format';
 import { Legend } from './panel';
 import { SegmentedControl } from './primitives';
-import { CategoricalChartBlocked, seriesTokens } from './series';
+import { alignedData, CategoricalChartBlocked, lastValue, SeriesShapeError, seriesTokens } from './series';
 
 /** The token's resolved value, because a canvas takes a colour string and not a `var()`. */
 function resolved(token: string, host: Element): string {
@@ -45,11 +45,22 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     }
   }, [body.series.length]);
 
+  // Either series form, as one `[x, y1, y2 …]`; a column chart that does not line up is refused in words.
+  const shape = useMemo(() => {
+    try {
+      return { data: alignedData(body), broken: null as string | null };
+    } catch (error) {
+      if (error instanceof SeriesShapeError) return { data: [], broken: error.message };
+      throw error;
+    }
+  }, [body]);
+  const blocked = tokens.blocked ?? shape.broken;
+
   const asofMs = parseAsof(dataAsof);
 
   useEffect(() => {
     const element = host.current;
-    if (element === null || tokens.blocked !== null || body.series.length === 0) return;
+    if (element === null || blocked !== null || body.series.length === 0) return;
     // A canvas-less environment (the unit tier's jsdom) still renders the legend, the method line and the
     // controls; only the drawing is skipped. The browser tier is what proves the drawing.
     let context: unknown = null;
@@ -60,11 +71,8 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     }
     if (context === null) return;
 
-    const xs = body.series[0].points.map(([x]) => x);
-    const data: uPlot.AlignedData = [
-      xs,
-      ...body.series.map((series) => series.points.map(([, y]) => y)),
-    ];
+    // The column form's arrays are handed over as they came (#1762); uPlot reads null as a gap.
+    const data = shape.data as uPlot.AlignedData;
     const range: uPlot.Scale['range'] =
       axis === 'fixed' && body.fixedRange !== undefined ? [body.fixedRange[0], body.fixedRange[1]] : undefined;
 
@@ -110,19 +118,18 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
       window.removeEventListener('resize', resize);
       chart?.destroy();
     };
-  }, [axis, body, height, tokens]);
+  }, [axis, blocked, body, height, shape, tokens]);
 
-  if (tokens.blocked !== null) {
+  if (blocked !== null) {
     return (
       <div className="rc-chart" data-rc="chart-block" data-blocked="true">
-        <p className="rc-chart-blocked">{tokens.blocked}</p>
+        <p className="rc-chart-blocked">{blocked}</p>
       </div>
     );
   }
 
   const legend = body.series.map((series, index) => {
-    const points = series.points.filter(([, y]) => y !== null);
-    const last = points.length === 0 ? null : points[points.length - 1][1];
+    const last = lastValue(shape.data[index + 1] ?? []);
     return { name: series.name, token: tokens.names[index], value: last === null ? undefined : num(last, 2) };
   });
 

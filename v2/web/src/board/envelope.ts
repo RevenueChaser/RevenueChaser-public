@@ -73,16 +73,22 @@ export type TileBody = { kind: 'tiles'; tiles: TileSpec[] };
 export type SeriesSpec = {
   /** The legend names every series in words (contract §10). */
   name: string;
-  points: Array<[number, number | null]>;
   /** A partial series is drawn as partial, never as a finished line (contract §10). */
   partialFrom?: number;
-};
+} & (
+  | { points: Array<[number, number | null]> }
+  /** Column form (#1762): one value per entry of the chart's `t`. A long series comes this way, so uPlot reads the
+   * arrays as they are and nothing splits ten thousand pairs on the main thread. */
+  | { c: Array<number | null> }
+);
 
 export type ChartBody = {
   kind: 'chart';
   /** 'time' draws the as-of rule on the chart; 'value' puts `data_asof` in the method line (contract §10). */
   xKind: 'time' | 'value';
   yLabel: string;
+  /** The shared x values of the column form (#1762), `{t:[…], c:[…]}`; absent when every series carries `points`. */
+  t?: number[];
   series: SeriesSpec[];
   /** The full sentence naming the rule that produced the line (contract §10). */
   method: string;

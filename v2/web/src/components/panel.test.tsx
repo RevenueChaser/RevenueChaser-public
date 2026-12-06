@@ -156,6 +156,30 @@ describe('the chart block (contract §10)', () => {
     expect(container.querySelector('.rc-legend')).toBeNull();
   });
 
+  it('draws the column form (#1762) with the same legend, its last value skipping a gap', () => {
+    const body = {
+      ...twoSeries,
+      t: [0, 1, 2],
+      series: [
+        { name: 'First series', c: [100, 104, 107] },
+        { name: 'Second series', c: [100, 99, null] },
+      ],
+    };
+    const { container } = render(<ChartBlock body={body} dataAsof={null} label="Two series" />);
+    const names = [...container.querySelectorAll('.rc-legend-name')].map((entry) => entry.textContent);
+    expect(names).toEqual(['First series', 'Second series']);
+    const values = [...container.querySelectorAll('.rc-legend-value')].map((entry) => entry.textContent);
+    expect(values).toEqual(['107.00', '99.00']);
+  });
+
+  it('refuses in words a column chart that does not line up', () => {
+    const body = { ...twoSeries, t: [0, 1, 2], series: [{ name: 'First series', c: [100, 104] }] };
+    const { container } = render(<ChartBlock body={body} dataAsof={null} label="Short column" />);
+    expect(container.querySelector('[data-blocked="true"]')).toBeTruthy();
+    expect(container.textContent).toContain('2 values for 3 times');
+    expect(container.querySelector('.rc-legend')).toBeNull();
+  });
+
   it('offers Fixed | Fit only where the chart has a fixed range', () => {
     const { container } = render(<ChartBlock body={twoSeries} dataAsof={null} label="Two series" />);
     expect(container.querySelector('.rc-chart-axis')).toBeNull();

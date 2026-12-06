@@ -1,0 +1,73 @@
+"""Price-history parts for the v2 chart (#1762): each watch-list ticker's daily closes, in column form.
+
+The Swing board job writes them beside its envelope (``write_board(extras=...)``, ``core/v2_parts``, #1788), the door
+serves ``GET /api/v1/boards/module_swing_potential/part/close-<ticker>``, and the web chart hands ``t`` and ``c`` to
+uPlot as they are (``v2/web/src/components/series.ts``), so ten thousand closes are never split into pairs.
+
+- **Which tickers:** the ``us_equity`` symbols of avo's own lists (``wl_list.feeds`` empty); not the job lists and
+  not the universe (Brain, 6 Dec 2026 18:55). On the 6 Dec copies: 373 tickers with bars, 71 of them over 10,000.
+- **What:** the prices store's split-basis close (``read.ticker_bars``, one read for every ticker), every session it
+  holds, oldest first. ``t`` is the session's midnight UTC in epoch seconds (uPlot's time scale); ``c`` the close to
+  six significant figures, which no chart can tell from the stored float and which keeps the largest part
+  (AAPL, 10,818 closes) at 62 kB gzip.
+- **Why the Swing job:** a part belongs to a board, and Swing is the board job that already reads the prices store's
+  daily bars every night. Nothing here writes a store: the parts are cache files next to the Swing envelope.
+"""
+from __future__ import annotations
+
+import re
+
+from revenuechaser.core import v2_parts
+from revenuechaser.module_watchlists import store
+from revenuechaser.rcdata import read
+
+PREFIX = "close-"
+SIGNIFICANT = 6
+
+
+def part_key(ticker: str) -> str | None:
+    """``close-<ticker>``, lower case, a dot as ``-`` (``BRK.B`` → ``close-brk-b``); None when it cannot be a key."""
+    key = PREFIX + re.sub(r"[^a-z0-9_-]", "-", str(ticker).lower())
+    return key if v2_parts.KEY.fullmatch(key) else None
+
+
+def tickers() -> list[str]:
+    """The ``us_equity`` tickers of avo's own lists, each once, sorted."""
+    out = set()
+    for row in store.lists():
+        if row.get("feeds"):
+            continue                       # a job list, not one of avo's
+        for item in store.items(row["list_id"]):
+            if item.get("coverage") == "us_equity" and item.get("ticker"):
+                out.add(str(item["ticker"]))
+    return sorted(out)
+
+
+def columns(frame) -> dict[str, dict]:
+    """``{ticker: {"ticker", "t", "c"}}`` from a ``read.ticker_bars`` frame, oldest first; a close-less bar is left out."""
+    out: dict[str, dict] = {}
+    if not len(frame):
+        return out
+    for ticker, rows in frame.sort_values("session_date").groupby("ticker", sort=False):
+        t, c = [], []
+        for day, close in zip(rows["session_date"], rows["close"]):
+            if close is None or close != close:          # NaN
+                continue
+            t.append(int(day.timestamp()))               # a naive midnight reads as UTC
+            c.append(float(f"{float(close):.{SIGNIFICANT}g}"))
+        if t:
+            out[str(ticker)] = {"ticker": str(ticker), "t": t, "c": c}
+    return out
+
+
+def parts() -> dict[str, dict]:
+    """``{part key: {"ticker", "t", "c"}}`` for every watch-list ticker the prices store has a bar of."""
+    names = tickers()
+    if not names:
+        return {}
+    out = {}
+    for ticker, body in columns(read.ticker_bars(names, basis="split")).items():
+        key = part_key(ticker)
+        if key is not None:
+            out[key] = body
+    return out
