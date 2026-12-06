@@ -25,14 +25,19 @@ def r():
         client.delete(key)
 
 
+LISTS: list[str] = []
+
+
 def make(r, **kw):
     client, prefix = r
     src = FakeSource(**kw)
-    return src, ingest.Ingest(src, client, prefix=prefix), client, prefix
+    LISTS.clear()
+    return src, ingest.Ingest(src, client, lambda: list(LISTS), prefix=prefix), client, prefix
 
 
 def want(client, prefix, now, *syms):
-    client.zadd(f"{prefix}:want", {s: now for s in syms})
+    """What the watch lists name from now on (the ingest reads them once a minute)."""
+    LISTS[:] = syms
 
 
 def feed(client, prefix):
@@ -130,7 +135,7 @@ def test_at_most_90_lines_and_a_freed_line_goes_to_the_next_symbol(r):
     over = json.loads(feed(c, p)["not_live"])
     assert len(over) == 5 and all("cap" in why for why in over.values())
     # S000 stops being needed; the rest keep being needed. After RELEASE_S its line goes to an over-cap symbol.
-    for t in range(int(T0) + 1, int(T0) + ingest.RELEASE_S + 3):
+    for t in range(int(T0) + 1, int(T0) + ingest.RELEASE_S + ingest.SYMBOLS_EVERY_S + 2):
         want(c, p, t, *syms[1:])
         ing.step(t)
     assert "S000" not in src.subscribed and len(src.subscribed) == ingest.MAX_LINES
@@ -164,3 +169,36 @@ def test_connectivity_notices_mark_down_and_up_and_data_lost_resubscribes(r):
     src.push(("error", None, 2104, "Market data farm connection is OK:usfarm"))
     ing.step(T0 + 4)
     assert ingest.feed_status(feed(c, p), T0 + 4) == "live"
+
+
+def test_the_door_set_is_the_symbols_on_a_line_and_a_dashboard_restart_keeps_them(r):
+    src, ing, c, p = make(r, max_lines=2)
+    want(c, p, T0, "A", "B", "C")
+    ing.step(T0)
+    assert c.smembers(f"{p}:symbols") == {"A", "B"}                     # C was refused, so the door does not serve it
+
+    def down():
+        raise OSError("connection refused")
+    ing.symbols = down
+    for t in range(1, 400):
+        ing.step(T0 + t)
+    assert src.subscribed == {"A", "B"} and "watch lists" in feed(c, p)["last_error"]
+
+
+def test_a_symbol_off_the_lists_is_released_about_a_minute_after_the_read_that_drops_it(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    want(c, p, T0, "A")
+    for t in range(1, ingest.SYMBOLS_EVERY_S + 1):                       # the read at +60 no longer names B
+        ing.step(T0 + t)
+    assert "B" in src.subscribed
+    for t in range(ingest.SYMBOLS_EVERY_S + 1, ingest.SYMBOLS_EVERY_S + ingest.RELEASE_S + 1):
+        ing.step(T0 + t)
+    assert src.subscribed == {"A"} and c.smembers(f"{p}:symbols") == {"A"}
+
+
+def test_tickers_come_from_every_list_in_menu_order_once():
+    payload = {"ok": True, "lists": [{"id": "own1", "tickers": ["nvda", "AAPL"]},
+                                     {"id": "jobs.stock", "tickers": ["AAPL", "MSFT", ""]}]}
+    assert ingest.tickers_from(payload) == ["NVDA", "AAPL", "MSFT"]

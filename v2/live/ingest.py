@@ -6,10 +6,12 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
 1. **Connection.** While the source is down it tries again with a doubling backoff (1, 2, 4 ... 60 s), so the
    Gateway's daily restart is survived without a manual step and the whole set is re-subscribed within 5 min (A14).
    Meanwhile ``feed.state`` is ``down`` and ``feed.since`` says since when.
-2. **Symbol set.** The wanted symbols are the members of ``<p>:want`` (a sorted set, symbol -> last time a client
-   needed it; the door writes it, #1764) seen in the last ``RELEASE_S``. A symbol is released 60 s after nothing needs
-   it; the set changes only when a list or a board is opened, never per scrolled row. At most ``MAX_LINES``; the rest
-   are named in ``feed.not_live`` as over the cap and get a line when one frees up.
+2. **Symbol set** (Brain, 6 Dec 2026 18:56: the set lives in the ingest, nobody opens DuckDB). Once a minute the
+   ingest reads the watch lists from the dashboard's ``GET /api/watchlists`` (loopback, read only; ``symbols``
+   callable), keeps the first ``MAX_LINES`` and writes them to ``<p>:symbols``, the set the door serves. A symbol
+   is released ``RELEASE_S`` after the first read that no longer names it; a client never allocates or frees a line, so
+   scrolling cannot. Over the cap, a symbol is named in ``feed.not_live`` and gets a line when one frees up. The
+   symbols of the board on screen are a second step (the ingest adds the envelope's tickers); first only the lists.
 3. **Errors.** A line-limit (101) or pacing (100) error, or any other refusal of one symbol, is recorded in
    ``feed.last_error`` and ``feed.not_live`` and is **not retried** while the symbol stays wanted (A15): no loop.
    1100 / 2103 (connectivity or market-data farm lost) mark the feed down; 1101 (restored, data lost) re-subscribes
@@ -26,10 +28,13 @@ Nothing is written to a store. Redis keeps latest values only, no history and no
 from __future__ import annotations
 
 import json
-from typing import Protocol
+import urllib.request
+from typing import Callable, Protocol
 
 MAX_LINES = 90               # of IBKR's 100 default lines; 10 stay for TWS (avo's answer Q1 = A)
-RELEASE_S = 60               # a symbol nobody needed for this long gives its line back
+RELEASE_S = 60               # a symbol no read named for this long gives its line back
+SYMBOLS_EVERY_S = 60         # how often the watch lists are read
+WATCHLISTS_URL = "http://127.0.0.1:8000/api/watchlists"
 STALE_S = 5                  # a heartbeat older than this means the ingest itself stopped (A8)
 BACKOFF_MAX_S = 60           # 1+2+4+...+60 keeps a reconnect well inside A14's 5 min once the Gateway is back
 QUOTE_TTL_S = 4 * 24 * 3600  # long enough to show Friday's last quote, marked closed, on Monday morning
@@ -48,6 +53,18 @@ class Source(Protocol):
     def poll(self) -> list[tuple]: ...
 
 
+def tickers_from(payload: dict) -> list[str]:
+    """The watch lists' tickers in the menu's order (avo's own lists first), each once."""
+    seen = dict.fromkeys(str(t).strip().upper() for row in payload.get("lists") or [] for t in row.get("tickers") or [])
+    return [t for t in seen if t]
+
+
+def dashboard_watchlists(url: str = WATCHLISTS_URL) -> list[str]:
+    """The ``symbols`` callable of the real ingest: one read-only GET of the dashboard on loopback."""
+    with urllib.request.urlopen(url, timeout=5) as resp:
+        return tickers_from(json.load(resp))
+
+
 def feed_status(feed: dict, now: float) -> str:
     """``live``, ``down`` or ``stale`` for a ``<p>:feed`` hash. A quiet symbol never makes the feed stale."""
     if not feed or feed.get("state") != "up":
@@ -58,8 +75,11 @@ def feed_status(feed: dict, now: float) -> str:
 
 
 class Ingest:
-    def __init__(self, source: Source, r, *, prefix: str = "rc"):
-        self.source, self.r, self.p = source, r, prefix
+    def __init__(self, source: Source, r, symbols: Callable[[], list[str]], *, prefix: str = "rc"):
+        self.source, self.r, self.p, self.symbols = source, r, prefix, symbols
+        self.seen: dict[str, float] = {}       # symbol -> the last read that named it
+        self.order: list[str] = []
+        self.next_read = 0.0
         self.connected = False
         self.state, self.since = "down", None
         self.last_error = ""
@@ -101,23 +121,40 @@ class Ingest:
             self._events(now)
         self._write_feed(now)
 
-    def _wanted(self, now: float) -> set[str]:
-        key = f"{self.p}:want"
-        self.r.zremrangebyscore(key, "-inf", f"({now - RELEASE_S}")
-        return set(self.r.zrangebyscore(key, now - RELEASE_S, "+inf"))
+    def _wanted(self, now: float) -> list[str]:
+        """The symbols that want a line, in list order; a failed read keeps the last set and says why."""
+        if now >= self.next_read:
+            self.next_read = now + SYMBOLS_EVERY_S
+            try:
+                fresh = self.symbols()
+            except Exception as e:  # the dashboard restarting is not a reason to drop every line
+                self.last_error = f"watch lists: {e}"
+                self.seen.update(dict.fromkeys(self.order, now))
+            else:
+                self.seen.update(dict.fromkeys(fresh, now))
+                self.order = list(dict.fromkeys(fresh + self.order))
+        self.order = [s for s in self.order if now - self.seen[s] < RELEASE_S + SYMBOLS_EVERY_S]
+        return self.order
 
     def _sync(self, now: float) -> None:
-        wanted = self._wanted(now)
+        order = self._wanted(now)
+        wanted = set(order)
         for sym in sorted(self.subscribed - wanted):
             self.source.unsubscribe(sym)
             self.subscribed.discard(sym)
         self.refused = {s: why for s, why in self.refused.items() if s in wanted}
-        new = sorted(wanted - self.subscribed - self.refused.keys())
+        new = [s for s in order if s not in self.subscribed and s not in self.refused]
         room = max(MAX_LINES - len(self.subscribed), 0)
         for sym in new[:room]:
             self.source.subscribe(sym)
             self.subscribed.add(sym)
         self.over_cap = new[room:]
+        served = [s for s in order if s in self.subscribed]
+        pipe = self.r.pipeline()                 # the set the door serves: the symbols on a line, nothing else
+        pipe.delete(f"{self.p}:symbols")
+        if served:
+            pipe.sadd(f"{self.p}:symbols", *served)
+        pipe.execute()
 
     def _events(self, now: float) -> None:
         for ev in self.source.poll():
