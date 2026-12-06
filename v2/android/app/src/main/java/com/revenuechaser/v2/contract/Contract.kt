@@ -5,6 +5,7 @@ package com.revenuechaser.v2.contract
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** The schema_version this app reads (envelope.schema.json `schema_version.const`). */
@@ -51,7 +52,9 @@ data class ComovementData(
     @SerialName("schema") val schema: Long,
     @SerialName("keys") val keys: List<String>,
     @SerialName("groups") val groups: JsonObject,
-    @SerialName("names") val names: List<JsonObject>,
+    @SerialName("name_keys") val nameKeys: List<String>,
+    @SerialName("vocab") val vocab: List<JsonElement>,
+    @SerialName("names") val names: List<JsonArray>,
     @SerialName("members") val members: List<JsonArray>,
 )
 

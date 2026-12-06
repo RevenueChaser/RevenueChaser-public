@@ -241,9 +241,9 @@ def test_the_merge_gate_check_is_green_only_for_a_full_run_that_passed():
 
 
 @pytest.mark.parametrize("mode, android, code", [
-    ("FULL", "success", 0), ("FULL", "skipped", 0), ("FULL", "failure", 1), ("FULL", "cancelled", 1),
     # The android job runs only when v2/android changed (#1766); when it ran, a red one blocks every mode.
-    ("DOCS", "failure", 1), ("DOCS", "success", 0),
+    # A green or skipped android job is the table above (ANDROID "skipped" there).
+    ("FULL", "failure", 1), ("FULL", "cancelled", 1), ("DOCS", "failure", 1),
 ])
 def test_the_merge_gate_holds_a_red_android_job(mode, android, code):
     env = {**os.environ, "PLAN": "success", "MODE": mode, "UNIT": "success" if mode == "FULL" else "skipped",

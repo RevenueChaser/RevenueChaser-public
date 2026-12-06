@@ -56,8 +56,9 @@ def kotlin_type(prop: dict) -> str:
     }.get(t)
     if t == "array":
         item = prop.get("items", {}).get("type")
+        # No `items`: values of mixed kinds, read as plain JSON.
         base = {"string": "List<String>", "object": "List<JsonObject>", "array": "List<JsonArray>",
-                "integer": "List<Long>", "number": "List<Double>"}.get(item)
+                "integer": "List<Long>", "number": "List<Double>", None: "List<JsonElement>"}.get(item)
     if base is None:
         raise SystemExit(f"gen_contract: no Kotlin type for {prop!r}")
     return base + ("?" if nullable else "")
@@ -86,7 +87,8 @@ def contract_kt() -> str:
     envelope = json.loads((SCHEMAS / "envelope.schema.json").read_text())
     out = [HEADER.format(src="v2/schemas/*.json"), f"package {PACKAGE}", "",
            "import kotlinx.serialization.SerialName", "import kotlinx.serialization.Serializable",
-           "import kotlinx.serialization.json.JsonArray", "import kotlinx.serialization.json.JsonObject", "",
+           "import kotlinx.serialization.json.JsonArray", "import kotlinx.serialization.json.JsonElement",
+           "import kotlinx.serialization.json.JsonObject", "",
            "/** The schema_version this app reads (envelope.schema.json `schema_version.const`). */",
            f"const val ENVELOPE_SCHEMA_VERSION = {envelope['properties']['schema_version']['const']}", ""]
     out += envelope_class("Envelope", envelope["properties"], "JsonObject", envelope["title"]) + [""]
