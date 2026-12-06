@@ -39,6 +39,10 @@ class FakeGateway:
         self.errors: dict[str, tuple[int, str]] = {}    # symbol -> (code, message) answered instead of bars
         self.extra_bars: dict[str, list[tuple[date, float]]] = {}
         self.down = False
+        # Option market data (#746 step 6): conId -> {"volume", "oi", "close"} answered to reqMktData; an unknown
+        # conId gets error 200. Once one is asked, an empty socket reads as a timeout (the client's wait ends).
+        self.option_ticks: dict[int, dict] = {}
+        self.streaming = False
         self._out = b""
         self._in = b""
 
@@ -47,7 +51,7 @@ class FakeGateway:
         if self.down:
             raise ConnectionRefusedError(111, "Connection refused")
         self.connects += 1
-        self._out, self._in, self.handshake = b"", b"", None
+        self._out, self._in, self.handshake, self.streaming = b"", b"", None, False
         return self
 
     def settimeout(self, t):
@@ -74,6 +78,8 @@ class FakeGateway:
             self._answer(fields)
 
     def recv(self, n: int) -> bytes:
+        if not self._out and self.streaming:
+            raise TimeoutError("timed out")
         out, self._out = self._out[:n], self._out[n:]
         return out
 
@@ -83,6 +89,19 @@ class FakeGateway:
         if msg == "71":                            # startApi
             self._out += frame(15, 1, ACCOUNT_PLACEHOLDER) + frame(9, 1, 1)
             self._out += frame(4, 2, -1, 2104, "Market data farm connection is OK:usfarm", "")
+        elif msg == "1" and fields[5] == "OPT":     # reqMktData on an option: [1, 11, req id, conId, symbol, OPT, ...]
+            self.streaming = True
+            req_id, con_id, right = fields[2], int(fields[3]), fields[8]
+            t = self.option_ticks.get(con_id)
+            if t is None:
+                self._out += frame(4, 2, req_id, 200, "No security definition has been found", "")
+                return
+            if t.get("volume") is not None:
+                self._out += frame(2, 6, req_id, 8, t["volume"])
+            if t.get("oi") is not None:
+                self._out += frame(2, 6, req_id, 27 if right == "C" else 28, t["oi"])
+            if t.get("close") is not None:
+                self._out += frame(1, 6, req_id, 9, t["close"], 0, 0)
         elif msg == "20":                          # reqHistoricalData
             req_id, symbol = fields[1], fields[3]
             if symbol in self.errors:

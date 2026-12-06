@@ -246,7 +246,7 @@ def _no_cache(resp):
 # to reload when the job completes.
 jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"])
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
-# ``option_far_contract`` (#746), which the builder's ``uw/far_contracts`` dataset fills on its own schedule, so the
+# ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for
 # it, so no Fetch button, no ``POST /run/module_leaps`` and no scheduled call can start the old scan.
 # The old scan's code is gone too (#746 plan step 4); only the 409 below is left for old bookmarks.
@@ -718,8 +718,8 @@ def _view_leaps() -> str:
         "empty_board.html.j2", title="LEAPS",
         message="No data yet: the first session is still being collected.",
         hint=("This board reads far-dated contracts (183 days or more, $50k premium or more) from the builder's "
-              "uw/far_contracts dataset, which sweeps each session after the New York close and reads its open "
-              "interest the next morning. The first session appears once that sweep has run. Issue #746."),
+              "ibkr/far_contracts dataset, which reads each session's open interest and volume from IBKR after "
+              "the New York close. The first session appears once that sweep has run. Issue #746."),
         stamp=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
@@ -897,7 +897,7 @@ def run_earnings():
 
 #: Why the LEAPS Fetch answers 409 instead of starting a scan (#730).
 LEAPS_OFF = ("LEAPS has no Fetch: the old scan is switched off (#730), and the board is filled by the builder's "
-             "uw/far_contracts dataset (#746), which runs on its own schedule.")
+             "ibkr/far_contracts dataset (#746), which runs on its own schedule.")
 
 
 @app.route("/run/module_leaps", methods=["POST"])

@@ -90,7 +90,8 @@ def test_nothing_stored_is_no_payload():
 def test_one_stored_session_is_collecting_with_its_counts(stored):
     data = board.payload()
     assert data["session"] == SESSION.isoformat()
-    assert (data["stored"], data["min_sessions"], data["collecting"]) == (1, 20, True)
+    # #746 step 6 (avo 5 Dec 2026): a UW session is shown but does not count toward the 20; only IBKR's do.
+    assert (data["stored"], data["min_sessions"], data["collecting"]) == (0, 20, True)
     assert data["counts"] == {"contracts": 6, "names": 5, "matched": 5, "pending": 0, "stale": 1}
     assert [r["t"] for r in data["rows"]] == ["NVDA", "SPX", "NVDA", "SPY", "AAA", "BBB"], "premium, largest first"
 
@@ -120,7 +121,7 @@ def test_an_unknown_session_falls_back_to_the_newest(stored):
 
 def test_the_page_says_collecting_and_carries_the_session(stored):
     page = board.render_html(board.payload())
-    assert "Collecting" in page and "1 / 20 sessions" in page
+    assert "Collecting" in page and "0 / 20 sessions" in page, "a UW session does not count (#746 step 6)"
     assert f'<option value="{SESSION.isoformat()}" selected>' in page
     assert _data_of(page)["rows"][0]["t"] == "NVDA"
     assert 'rcWatchInit("leaps");' in page, "the shared watch-list pair, under the board's old panel name"
@@ -150,7 +151,7 @@ def test_the_tab_serves_the_board_once_a_session_is_stored(stored):
     from revenuechaser.app import dashboard
     c = dashboard.app.test_client()
     body = c.get("/view/module_leaps").get_data(as_text=True)
-    assert "No data yet" not in body and "1 / 20 sessions" in body
+    assert "No data yet" not in body and "0 / 20 sessions" in body
     assert _data_of(body)["session"] == SESSION.isoformat()
     picked = c.get("/view/module_leaps?session=not-a-date").get_data(as_text=True)
     assert _data_of(picked)["session"] == SESSION.isoformat(), "an unknown session shows the newest"
@@ -173,9 +174,12 @@ def test_twenty_sessions_not_yet_tested_offer_no_share_sort(stored):
 def test_a_session_with_no_open_interest_read_does_not_count_as_stored(monkeypatch):
     """A sweep waiting for its open interest, or a read that all went stale, holds no opened share."""
     from datetime import date as d
-    sessions = [dict(session_date=d(2026, 11, 17), contracts=3, tickers=2, matched=0, pending=3, stale=0, missing=0),
-                dict(session_date=d(2026, 11, 16), contracts=3, tickers=2, matched=0, pending=0, stale=3, missing=0),
-                dict(session_date=d(2026, 11, 13), contracts=3, tickers=2, matched=2, pending=0, stale=1, missing=0)]
+    sessions = [dict(session_date=d(2026, 11, 17), contracts=3, tickers=2, matched=0, pending=3, stale=0, missing=0,
+                     ibkr_matched=0),
+                dict(session_date=d(2026, 11, 16), contracts=3, tickers=2, matched=0, pending=0, stale=3, missing=0,
+                     ibkr_matched=0),
+                dict(session_date=d(2026, 11, 13), contracts=3, tickers=2, matched=2, pending=0, stale=1, missing=0,
+                     ibkr_matched=2)]
     monkeypatch.setattr(board.read, "far_contract_sessions", lambda: sessions)
     monkeypatch.setattr(board.read, "far_contracts", lambda *_a, **_k: [])
     data = board.payload()
@@ -310,3 +314,20 @@ def test_the_prints_view_lists_the_sessions_large_far_prints(stored, monkeypatch
     assert '<button type="button" data-view="prints" aria-pressed="false">Prints</button>' in page
     assert 'id="lp-min"' in page and '<option value="250000" selected>Prints: $250k and up</option>' in page
     assert "Source: Unusual Whales" in board._JS and "an estimate" in page
+
+
+def test_only_ibkr_sessions_count_toward_the_twenty(monkeypatch):
+    """#746 step 6 (avo 5 Dec 2026 15:02, "Tamam, hepsi ibkr den olsun"): the count restarts on IBKR; a UW session
+    with matched rows stays on the board but is not one of the 20."""
+    from datetime import date as d
+    sessions = [dict(session_date=d(2026, 12, 8), contracts=3, tickers=2, matched=3, pending=0, stale=0, missing=0,
+                     ibkr_matched=3),
+                dict(session_date=d(2026, 12, 7), contracts=3, tickers=2, matched=1, pending=0, stale=2, missing=0,
+                     ibkr_matched=1),
+                dict(session_date=d(2026, 11, 30), contracts=3, tickers=2, matched=3, pending=0, stale=0, missing=0,
+                     ibkr_matched=0)]
+    monkeypatch.setattr(board.read, "far_contract_sessions", lambda: sessions)
+    monkeypatch.setattr(board.read, "far_contracts", lambda *_a, **_k: [])
+    data = board.payload()
+    assert (data["stored"], data["collecting"], len(data["sessions"])) == (2, True, 3)
+    assert "2 / 20" in board.render_html(data)

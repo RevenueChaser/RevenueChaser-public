@@ -29,6 +29,7 @@ SCREENER_SOURCE = "uw/option_screener"
 IBKR_SOURCE = "ibkr/iv_history"
 UW_IV_SOURCE = "uw/iv_history"           # UW's interpolated IV of past sessions (uw_iv_history.py)
 FAR_CONTRACT_SOURCE = "uw/far_contracts"
+IBKR_FAR_CONTRACT_SOURCE = "ibkr/far_contracts"   # #746 step 6: the same table from the IBKR evening snapshot
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
@@ -223,7 +224,7 @@ OPTION_FAR_CONTRACT = Table(
        ("opened_share", "DOUBLE"), ("out_of_range", "BOOLEAN"), ("roll", "BOOLEAN"), ("roll_partner", "TEXT"),
        ("oi_fetched_at", "DOUBLE")]
     + PROVENANCE,
-    ("session_date", "option_symbol"), (FAR_CONTRACT_SOURCE,))
+    ("session_date", "option_symbol"), (FAR_CONTRACT_SOURCE, IBKR_FAR_CONTRACT_SOURCE))
 
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,

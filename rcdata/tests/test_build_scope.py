@@ -149,6 +149,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "alphavantage/earnings": "the companies that just reported (earnings_event), not a scope",
         "uw/option_list": "UW's own list of optionable names",
         "uw/option_screener": "UW's screener pages the whole market",
+        "ibkr/far_contracts": "the IBKR contract list, whatever names the contract build holds (#746, avo's universe A)",
         "uw/far_contracts": "UW's contract screener pages the whole market (#746, avo's universe A)",
         "uw/greek_expiry_strike": "SPX only",
         "uw/spot_expiry_strike": "SPX only",
