@@ -28,8 +28,14 @@ data class Envelope(
 /** Asymmetric Growth (v2 envelope): `data` of module_asymmetric_growth.schema.json. */
 @Serializable
 data class AsymmetricGrowthData(
+    @SerialName("schema") val schema: Int,
     @SerialName("asof") val asof: String,
-    @SerialName("cards") val cards: List<JsonObject>,
+    @SerialName("keys") val keys: List<String>,
+    @SerialName("vocab") val vocab: JsonObject,
+    @SerialName("signal_shapes") val signalShapes: List<JsonArray>,
+    @SerialName("signal_copies") val signalCopies: JsonObject,
+    @SerialName("rows") val rows: List<JsonElement>,
+    @SerialName("odd") val odd: JsonObject,
 )
 
 /** The board's cards outside its HTML (module_asymmetric_growth/report.board_payload). */
