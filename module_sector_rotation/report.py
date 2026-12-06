@@ -132,7 +132,7 @@ tbody tr.on{background:#1a1a2e;outline:1px solid #1f6feb}
 @media (max-width:760px){
  body{padding:12px}
  .quadrant-panel,.table-panel,.moneyflow-panel{min-width:0;max-width:none;flex-basis:100%}
- .c-1w,.c-rot,.c-price,.c-own{display:none}
+ .c-1w,.c-rot,.c-price,.c-own,.c-flow{display:none}
  td{white-space:normal}
  /* The fund table on a phone (avo, 18 Nov 2026): no sideways scroll. Each row is a grid of ticker, quadrant, RS 1M
     and RS 3M, with the name and its data label on a second line under them. */
@@ -143,7 +143,7 @@ tbody tr.on{background:#1a1a2e;outline:1px solid #1f6feb}
  .table-panel tr[data-group]>td{border-bottom:0;display:flex;align-items:center;gap:3px}
  .table-panel tr[data-group]>td.center{justify-content:center}
  .table-panel tr[data-group]>td.num{justify-content:flex-end}
- .table-panel tr[data-group]>td.c-1w,.table-panel tr[data-group]>td.c-rot,.table-panel tr[data-group]>td.c-price,.table-panel tr[data-group]>td.c-own{display:none}
+ .table-panel tr[data-group]>td.c-1w,.table-panel tr[data-group]>td.c-rot,.table-panel tr[data-group]>td.c-price,.table-panel tr[data-group]>td.c-own,.table-panel tr[data-group]>td.c-flow{display:none}
  .table-panel tr[data-group]>td:nth-child(2){grid-row:2;grid-column:1/-1;padding-top:0}
  .table-panel tr[data-group]>td:nth-child(2) .by-data{display:inline}
  .table-panel tr[data-group]>td:nth-child(2){display:block}
@@ -336,6 +336,27 @@ def _etf_owners(tickers: list[str]) -> dict[str, dict]:
     except Exception as exc:  # noqa: BLE001 - no 13F rows is "no owner columns", never a failed board
         logger.warning("rotation 13F owners unread, the columns stay empty: %s: %s", type(exc).__name__, exc)
         return {}
+
+
+def _flow_cells(row: Optional[dict]) -> str:
+    """The two net-creation cells of a fund (#1675): 1W and 4W flow as a % of its size; "sparse" for a fund whose
+    share count seldom moves, a dash where there is none (a macro series, a bond, region or commodity fund)."""
+    out = ""
+    for key in ("1w", "4w"):
+        w = (row or {}).get(key)
+        if row and row.get("sparse"):
+            out += ('<td class="num td-g3 c-flow" data-col="flow_' + key + '" data-val="" title="The share count moved'
+                    ' on fewer than 100 sessions last year: too sparse to read as flow" style="color:#8b949e">sparse</td>')
+            continue
+        if not w:
+            out += f'<td class="num td-g3 c-flow" data-col="flow_{key}" data-val="">—</td>'
+            continue
+        pct, usd = w["pct"], w["usd"]
+        title = (f"{usd / 1e6:+,.0f}M $ net creations, {w['start']} to {w['end']}"
+                 + (f", {w['days']} of {w['of']} days counted" if w["days"] < w["of"] else ""))
+        out += (f'<td class="num td-g3 c-flow {_rs_color(pct)}" data-col="flow_{key}" data-val="{pct}" '
+                f'title="{esc(title)}">{pct:+.2f}%</td>')
+    return out
 
 
 def _owner_cells(row: Optional[dict]) -> str:
@@ -1038,6 +1059,8 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
     from revenuechaser.module_watchlists.board import class_labels
     data_labels = class_labels([s.ticker for s in snapshots_sorted if s.ticker not in MACRO_SERIES])
     owners = _etf_owners([s.ticker for s in snapshots_sorted if s.ticker not in MACRO_SERIES])
+    from .etf_flow import read_fund_flows
+    flows = read_fund_flows([s.ticker for s in snapshots_sorted], {s.ticker: s.group_name for s in snapshots_sorted})
     rows = ""
     for s in snapshots_sorted:
         info = rotation_reference.rotation_etfs().get(s.ticker, {})
@@ -1060,6 +1083,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
         rows += _z_cell("rs_ratio_z", s.rs_ratio_z)
         rows += _z_cell("rs_momentum_z", s.rs_momentum_z)
         rows += f'<td class="num td-g1 c-price" data-col="close">{_format_close(s.ticker, s.close_price)}</td>'
+        rows += _flow_cells(flows.get(s.ticker))
         rows += _owner_cells(owners.get(s.ticker))
         rows += f'</tr>'
 
@@ -1152,12 +1176,14 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <th class="group th-g2" colspan="3">Return vs {benchmark}</th>
 <th class="group th-g3 c-rot" colspan="2">Rotation</th>
 <th class="group th-g1 c-price" colspan="1">Price</th>
+<th class="group th-g3 c-flow" colspan="2" title="Change in the fund's shares outstanding times its price, as a % of its size at the window's start (Compustat daily count, one session behind the issuer)">Net creations</th>
 <th class="group th-g2 c-own" colspan="2">13F owners</th>
 </tr><tr>
 <th class="th-g1">Ticker</th><th class="th-g1">Name</th><th class="th-g1 center">Quadrant</th>
 <th class="th-g2 num c-1w">RS 1W</th><th class="th-g2 num">RS 1M</th><th class="th-g2 num">RS 3M</th>
 <th class="th-g3 num c-rot">RS-Ratio</th><th class="th-g3 num c-rot">RS-Mom</th>
 <th class="th-g1 num c-price">Price</th>
+<th class="th-g3 num c-flow" title="Last 5 sessions">1W</th><th class="th-g3 num c-flow" title="Last 21 sessions">4W</th>
 <th class="th-g2 num c-own" title="Institutions holding it in the newest settled 13F quarter, change on the quarter before">Holders</th><th class="th-g2 num c-own" title="Dollars those institutions hold, change on the quarter before; no % for an ETF, whose units change daily">$ held</th>
 </tr></thead><tbody>{rows}</tbody></table>
 </div></div>
@@ -1168,13 +1194,13 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 
 <div class="grid">
 <div class="moneyflow-panel" id="mf-panel">
-<h2 onclick="toggleMoneyFlow()">Money Flow — Top Inflows / Outflows (21d) <span class="mf-toggle">▾</span> <span id="mf-asof" style="font-size:11px;font-weight:400;color:#8b949e"></span></h2>
+<h2 onclick="toggleMoneyFlow()">Up-volume share — Top / Bottom (21d) <span class="mf-toggle">▾</span> <span id="mf-asof" style="font-size:11px;font-weight:400;color:#8b949e"></span></h2>
 <div class="mf-grid">
-  <div class="mf-card" id="mf-inflows"><div class="mf-head" style="color:#34D399">Top Inflows</div><div class="mf-body">Loading…</div></div>
-  <div class="mf-card" id="mf-outflows"><div class="mf-head" style="color:#F87171">Top Outflows</div><div class="mf-body">Loading…</div></div>
+  <div class="mf-card" id="mf-inflows"><div class="mf-head" style="color:#34D399">Most up-volume</div><div class="mf-body">Loading…</div></div>
+  <div class="mf-card" id="mf-outflows"><div class="mf-head" style="color:#F87171">Most down-volume</div><div class="mf-body">Loading…</div></div>
 </div>
 <div style="font-size:11px;color:#8b949e;margin-top:10px;line-height:1.6">
-<b style="color:#c9d1d9">What the score means</b> — a 21-day rolling "Net Directional Dollar Flow" score in the range ≈ −100 to +100.<br>
+<b style="color:#c9d1d9">What the score means</b> — not money into or out of the fund (that is Net creations in the table above): a 21-day rolling up-volume share in the range ≈ −100 to +100.<br>
 On each day: <b>up-day</b> dollar volume (Close × Volume) counts positive, <b>down-day</b> counts negative.<br>
 <b>Score = (Σ up-day $Vol − Σ down-day $Vol) ÷ Σ total $Vol × 100</b> — i.e. the net share of traded dollars that pushed price in the winning direction.<br>
 <b>+52.6</b> ≈ 76.3% of traded dollars were up-day flow (net of down-day selling) over the last 21 trading days; <b>−52.6</b> would mean the opposite.<br>

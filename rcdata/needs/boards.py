@@ -60,8 +60,9 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
                            "sec.business", "fundamentals.segments", "fundamentals.customers", "sec.read"),
     # #642 PR 4: the industry tree reads the shared universe (spine names/sectors, prices-store caps) and the theme
     # rows the spine's whole ETF holdings.
+    # #1675: the Net creations column reads ``prices.security_ids`` and ``prices.bars`` (basis "nominal").
     "module_sector_rotation": ("identity.membership", "identity.universe", "identity.etf_holdings", "prices.bars",
-                               "prices.latest", "market.series"),
+                               "prices.latest", "market.series", "prices.security_ids"),
     # #481: the 13F share's split factor reads ``prices.security_ids`` and ``prices.bars`` (basis "split").
     # #646: the shares outstanding of the institutional share are the 13F board's reader (``prices.latest``,
     # ``prices.shares``).
