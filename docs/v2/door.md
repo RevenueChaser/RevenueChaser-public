@@ -136,6 +136,7 @@ and the others still answer, so a monitor learns *which* dependency is at fault.
 
 The second word of that row is the one that bit on the first deploy: the root can be *there* and still not be *readable*. The image runs as its own `door` user, whose uid exists only inside the image, and the artifacts root belongs to the user the dashboard's jobs run as with mode `2770`. The container joins that gid as a supplementary group (`group_add` in `docker-compose.yml`, `RC_ARTIFACTS_GID`); without it the probe is red, `/api/v1/health` answers 503 and `/api/v1/boards` fails, while `/api/v1/version` still answers, because that route reads no file.
 | `redis` | `RC_REDIS_URL` is set and `PING` does not come back | no |
+| `dashboard` | the dashboard behind the proxy (`RC_DOOR_UPSTREAM`) does not answer `/api/idle`; its own 4xx or 5xx is an answer | no |
 
 `redis` with no URL set is `null`, not red: the read side reads files and is complete without a queue. Step 7's
 write side did **not** make it required either, and that is the honest answer rather than an oversight: the proxy
