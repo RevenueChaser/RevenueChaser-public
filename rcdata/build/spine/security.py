@@ -493,7 +493,7 @@ def link_funds(con: duckdb.DuckDBPyConnection) -> int:
     Only a row with no composite FIGI: a FIGI id (FGDL, BTA) is where prices keeps such a fund's bars today, so it
     stays. Not when another ``security`` row already carries the series, or two ``etf`` rows claim it. Returns the
     number of rows linked."""
-    where = f"""s.security_type = 'etp' AND s.gvkey IS NULL AND s.composite_figi IS NULL
+    where = f"""s.security_type = 'etp' AND s.gvkey IS NULL
                 AND e.ticker = s.ticker AND e.gvkey IS NOT NULL AND e.iid IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM security o WHERE o.gvkey = e.gvkey AND o.iid = e.iid)
                 AND (SELECT count(*) FROM {etf.TABLE} x WHERE x.gvkey = e.gvkey AND x.iid = e.iid) = 1"""
