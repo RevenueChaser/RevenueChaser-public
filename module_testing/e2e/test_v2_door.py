@@ -158,7 +158,8 @@ def test_the_board_list_shows_what_is_present_and_what_is_not(door):
 
 @pytest.mark.parametrize("board", sorted(SERVED))
 def test_the_doors_data_hash_equals_the_dashboards_payload_file(door, board):
-    """The deploy's proof, over a real socket: one equal pair per board served."""
+    """The deploy's proof, over a real socket: one equal pair per board served (not a ``DEFAULT_VIEW_BOARDS`` one)."""
+    assert board not in env.DEFAULT_VIEW_BOARDS, "a default-view board's envelope is not its payload (#1814)"
     _, headers, body = _get(f"{door.base}/api/v1/boards/{board}", {"Accept-Encoding": "gzip"})
     assert headers.get("content-encoding") == "gzip", "the stored bytes are served as stored"
     envelope = json.loads(gzip.decompress(body))
