@@ -1,0 +1,97 @@
+"""One pass over the inbox: each weekly PDF and its reading into ``boards/credit_report.duckdb`` (#63).
+
+The report's identity is the sha256 of its bytes, so a PDF dropped twice (or renamed) is one report. A PDF with no
+``<sha256>.extract.json`` beside it is stored as ``waiting``; one with a reading is checked cell by cell
+(``extract.check``) and stored as ``ok`` (every cell passed) or ``issues``. A reading is read again only when its
+own bytes change (``extract_sha256``), and then its cells replace the report's earlier cells in one transaction.
+
+Page text comes from ``pdftotext -layout`` (poppler), the reader step 0b measured on homesrv; no Python PDF library
+is added. The job writes only this board's file and reads nothing else of the store.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import time
+from pathlib import Path
+
+from revenuechaser.core import rawstore
+from revenuechaser.module_credit_report import extract
+
+DB = "credit_report"
+REPORTS, FIELDS = "credit_report_reports", "credit_report_fields"
+INBOX_PARTS = ("inbox", "credit_report", "01_kredi_haftalik")
+WAITING, OK, ISSUES, UNREADABLE = "waiting", "ok", "issues", "unreadable"
+
+
+def inbox() -> Path:
+    """``<RC_STORE_DIR>/inbox/credit_report/01_kredi_haftalik`` (Brain, 6 Dec 2026: this folder only)."""
+    return Path(rawstore.STORE_DIR).joinpath(*INBOX_PARTS)
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def page_texts(pdf: Path) -> list[str]:
+    """The PDF's text, one string per page (``pdftotext`` ends every page with a form feed)."""
+    out = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", str(pdf), "-"],
+                         capture_output=True, check=True, timeout=120).stdout.decode("utf-8")
+    pages = out.split("\f")
+    return pages[:-1] if pages and not pages[-1].strip() else pages
+
+
+def _known() -> dict[str, dict]:
+    rows = rawstore.query(f"SELECT sha256, status, extract_sha256 FROM {REPORTS}", db=DB)
+    return {r["sha256"]: r for r in rows}
+
+
+def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
+    """Store every PDF of ``folder`` not yet stored as it is now; returns counts per status of this pass."""
+    folder = Path(folder) if folder is not None else inbox()
+    counts = {WAITING: 0, OK: 0, ISSUES: 0, UNREADABLE: 0, "unchanged": 0}
+    if not folder.is_dir():
+        return counts
+    known = _known()
+    run_id, now = rawstore.writer_run_id(), time.time()
+    for pdf in sorted(folder.glob("*.pdf")):
+        sha = _sha256(pdf)
+        reading = folder / f"{sha}.extract.json"
+        before = known.get(sha) or {}
+        report = {"sha256": sha, "file_name": pdf.name, "run": None, "report_date": None, "pages": None,
+                  "status": WAITING, "cells": 0, "rejected": 0, "reason": None, "extract_sha256": None,
+                  "run_id": run_id, "run_at": now}
+        if not reading.is_file():
+            if before:
+                counts["unchanged"] += 1
+            else:
+                rawstore.write_rows(REPORTS, [report])
+                known[sha] = report
+                counts[WAITING] += 1
+            continue
+        report["extract_sha256"] = _sha256(reading)
+        if before.get("extract_sha256") == report["extract_sha256"]:
+            counts["unchanged"] += 1
+            continue
+        rows: list[dict] = []
+        try:
+            pages = read_pages(pdf)
+            meta, rows = extract.check(json.loads(reading.read_text(encoding="utf-8")), pages)
+            report.update(meta, pages=len(pages), cells=len(rows),
+                          rejected=sum(r["status"] != extract.OK for r in rows))
+            report["status"] = OK if rows and not report["rejected"] else ISSUES
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            report.update(status=UNREADABLE, reason=f"{type(exc).__name__}: {exc}"[:500])
+        cells = [dict(r, sha256=sha, seq=i, run_id=run_id, run_at=now) for i, r in enumerate(rows)]
+
+        def write(tx, report=report, cells=cells, sha=sha):
+            tx.execute(f"DELETE FROM {FIELDS} WHERE sha256 = ?", [sha])
+            if cells:
+                tx.write_rows(FIELDS, cells)
+            tx.write_rows(REPORTS, [report])
+
+        rawstore.atomic(write, db=DB)
+        known[sha] = report   # the same bytes under a second name are this report, not a new one
+        counts[report["status"]] += 1
+    return counts

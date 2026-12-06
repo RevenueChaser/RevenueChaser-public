@@ -1510,3 +1510,16 @@ def run_uw_interaction(uw: UWClient, **params) -> Path:
     from revenuechaser.module_uw_interaction.config import UW_STATE_JSON as _st
     return _st
 
+
+
+def run_credit_report(uw=None) -> None:
+    """The Credit report board's Fetch (#63): store the weekly PDFs and their readings that arrived in the inbox.
+
+    Store-only: it reads ``<RC_STORE_DIR>/inbox/credit_report/01_kredi_haftalik/`` and writes
+    ``boards/credit_report.duckdb``; no provider is called and no model runs (a Fable session writes the readings).
+    The page is rendered on each load, so this writes no artifact.
+    """
+    from revenuechaser.module_credit_report import ingest
+    counts = ingest.ingest()
+    said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
+    ledger.add_note(f"Credit report: {said or 'no report files in the inbox'}")

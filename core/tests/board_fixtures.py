@@ -371,6 +371,18 @@ def _leaps(tmp_path, monkeypatch):
                               "rows": [row]})
 
 
+def _credit_report(tmp_path, monkeypatch):
+    """The Credit report board (#63): one read report with a passed and a rejected cell, every free-text value hostile."""
+    from datetime import date
+    from revenuechaser.module_credit_report import board
+    cell = {"section": "credit_spreads", "item": H("item"), "col": H("col"), "printed": H("printed"), "text": None,
+            "unit": "bp", "asof_date": date(2026, 1, 5), "page": 3, "status": "ok", "reason": None}
+    latest = {"sha256": "a" * 64, "file_name": H("file_name"), "run": H("run"), "report_date": date(2026, 1, 6),
+              "status": "issues", "cells": 2, "rejected": 1, "reason": None}
+    return board.render_html({"reports": [latest], "latest": latest,
+                              "cells": [cell, dict(cell, status="rejected", reason=H("reason"))]})
+
+
 def _hit_rate(tmp_path, monkeypatch):
     """The Hit Rate board (#25): a readable line and a dirty record, every free-text value hostile."""
     from datetime import date, timedelta
@@ -615,6 +627,7 @@ BOARDS: dict[str, Board] = {
     "module_leaps": Board(_leaps),
     "module_watchlists": Board(_watchlists),
     "module_hit_rate": Board(_hit_rate),
+    "module_credit_report": Board(_credit_report),
     # Executes nothing, but "<!--<script>" in a name still breaks its script.
     "module_settings": Board(_settings),
     # Not a data board: the dashboard's own log files, whose request lines carry attacker-chosen paths.

@@ -312,6 +312,9 @@ jobs.register("news_x_follow", runners.run_news_x_follow, [], requires_uw=False)
 jobs.register("news_reading", runners.run_news_reading, [], requires_uw=False)
 # Welcome (decision A): store-only; builds boards/welcome.duckdb from stored inputs, then renders.
 jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], requires_uw=False)
+# Credit report (#63): store-only; checks the inbox's weekly PDFs and their readings into boards/credit_report.duckdb.
+# Produces nothing: the page is rendered from the board file on each load.
+jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False)
 
 TABS = [
     # The opening screen (decision A, avo 9 Nov 2026 17:26: "welcome gelsin").
@@ -327,6 +330,9 @@ TABS = [
     {"type": "tab", "key": "module_spx_gamma", "label": "SPX Gamma", "url": "/view/module_spx_gamma", "sub": True},
     {"type": "tab", "key": "module_oipd", "label": "Implied Probability", "url": "/view/module_oipd", "sub": True},
     {"type": "tab", "key": "module_financials", "label": "Financials", "url": "/view/module_financials", "sub": True},
+    # #63: the weekly US credit report, checked against its PDF, read from its board file on every load.
+    {"type": "tab", "key": "module_credit_report", "label": "Credit Report", "url": "/view/module_credit_report",
+     "sub": True},
     {"type": "header", "label": "Classification"},
     {"type": "tab", "key": "module_comovement", "label": "Co-movement", "url": "/view/module_comovement", "sub": True},
     {"type": "tab", "key": "module_value_chain", "label": "Value Chain", "url": "/view/module_value_chain", "sub": True},
@@ -394,6 +400,7 @@ NAV_ICONS = {
     "module_asymmetric_growth": "M3 17l6-6 4 4 8-8M15 7h6v6",
     "module_swing_potential": "M3 14l4-6 4 8 4-10 4 6 2-2",
     "module_fundamentals": "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3",
+    "module_credit_report": "M6 3h9l4 4v14H6zM9 10h7M9 14h7M9 18h4",
     "module_hit_rate": "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 12h.01",
     "module_sec_13f": "M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6",
     "module_leaps": "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
@@ -473,6 +480,8 @@ def view(mod: str):
         return _view_watchlists()
     if mod == "module_hit_rate":       # #25: read from the forecast store on every load; no Fetch, no artifact
         return _view_hit_rate()
+    if mod == "module_credit_report":  # #63: read from its board file on every load; its Fetch writes no artifact
+        return _view_credit_report()
     if mod == "logs":
         return logview.render_page(logview.page_payload())
     if mod == "runs":
@@ -723,6 +732,12 @@ def _view_leaps() -> str:
         stamp=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
+def _view_credit_report() -> str:
+    """The Credit report board (#63), rendered from ``boards/credit_report.duckdb`` on each load."""
+    from revenuechaser.module_credit_report import board as cr_board
+    return _memo_render("module_credit_report", None, lambda: cr_board.render_html(cr_board.payload()))
+
+
 def _view_hit_rate() -> str:
     """The Hit Rate board (#25), rendered in memory from the forecast store like LEAPS (``_memo_render``)."""
     from revenuechaser.module_hit_rate import board as hr_board
@@ -908,6 +923,15 @@ def run_leaps():
     sentence rather than a blank wall. The job is not registered either, so nothing else can start it.
     """
     return jsonify({"ok": False, "error": LEAPS_OFF}), 409
+
+
+@app.route("/run/credit_report", methods=["POST"])
+def run_credit_report():
+    """The Credit report board's Fetch (#63). One pass at a time."""
+    refused = _busy(("credit_report",), "A Credit report pass is already queued or running.")
+    if refused:
+        return refused
+    return _submit("credit_report", {})
 
 
 @app.route("/run/module_news", methods=["POST"])
