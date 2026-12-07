@@ -145,6 +145,11 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
         out.append({"field": name, "value": value[:MAX_VALUE], "quote": quote[:MAX_QUOTE], "headline_id": hid,
                     "source": headline.get("source") or headline.get("provider"),
                     "published_at": headline.get("published_at")})
+    if not out and not unsourced:
+        # Nothing kept and nothing dropped: say what came back, or the note reads "0 of 7" with no reason (#1916).
+        other = sorted(str(k) for k in body if k not in FIELDS)
+        unsourced.append(f"the reply named none of the form's fields; its keys: {', '.join(other)[:200]}" if other
+                         else "the model left every field out")
     return out, unsourced
 
 
