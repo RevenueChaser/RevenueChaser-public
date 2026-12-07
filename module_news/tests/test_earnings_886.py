@@ -80,9 +80,12 @@ def test_a_monday_fetch_keeps_the_week_the_sunday_pass_wrote(lists, served):
     assert len(earnings.stored(NOW)[0]) == 3
 
 
-def test_the_weekend_tab_says_next_week(lists, served):
+def test_the_heading_says_this_week_on_a_weekday_and_next_week_at_the_weekend(lists, served):
     earnings.build(now=SATURDAY)
     assert "Next week · 23–27 November" in report.render_html(now=SATURDAY)
+    earnings.build(now=NOW)
+    page = report.render_html(now=NOW)
+    assert "This week · 23–27 November" in page and "Next week ·" not in page
 
 
 def test_the_pass_writes_one_row_a_watch_list_name_reporting_next_week(lists, served):
