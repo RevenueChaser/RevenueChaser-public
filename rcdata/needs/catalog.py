@@ -143,6 +143,15 @@ _NEEDS = (
          filter_values=("VIX", "VIX9D", "VIX3M", "VIX6M", "VIX1Y", "VVIX"), providers=("cboe",)),
     Need("market.cot", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
          filter_prefix="cftc:tff:13874A:", providers=("cftc",)),
+    # #64: the cross-asset stress block on Welcome. Leveraged money in the TFF report's 2-year, 10-year and bond
+    # futures (the rates leg) and managed money in the Disaggregated report's WTI (the energy leg), long and short
+    # only. Named one by one, because the four contracts share no prefix; the same 10 sessions as ``market.cot``.
+    Need("market.cot_stress", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
+         filter_values=(*(f"cftc:tff:{c}:lev_money_positions_{s}" for c in ("042601", "043602", "020601")
+                          for s in ("long", "short")),
+                        "cftc:disagg:067651:m_money_positions_long_all",
+                        "cftc:disagg:067651:m_money_positions_short_all"),
+         providers=("cftc",)),
     # CFTC's release schedule (#227): days from each COT report to its release, keyed on the report. The page lists
     # the whole year at once, so its newest row is a report weeks ahead and the lag reads 0 until the stored year runs
     # out: the 14 days catch that, not a missed weekly fetch (the builder's own check row reports that one).

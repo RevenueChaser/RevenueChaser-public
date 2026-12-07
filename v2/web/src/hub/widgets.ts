@@ -330,8 +330,53 @@ export const PRICE_WIDGET: ChartWidget = {
   },
 };
 
-/** Every Dashboard widget: the six board slices, then the price history. */
-export const ALL_WIDGETS: readonly (Widget | ChartWidget)[] = [...WIDGETS, PRICE_WIDGET];
+/** The cross-asset derivatives stress block (RC-public #64): the Welcome job's `macro-stress` part. Not one of the
+ * six board slices: Welcome is not a board screen of the prototype, so it has no whole board to fall back to. The
+ * composite is withheld as `DEGRADED` when a leg is stale; each leg keeps its own positions date. */
+export const STRESS_WIDGET: Widget = {
+  id: 'macro-stress',
+  board: 'module_welcome',
+  part: 'macro-stress',
+  title: 'Derivatives stress',
+  scope: 'CFTC · RATES + ENERGY',
+  description:
+    'How crowded speculative futures positioning is against its own last 104 weeks: rates and energy legs, one regime.',
+  honestScope: 'Weekly CFTC positions (Tuesday, published Friday); size of positioning, not direction; not a signal.',
+  select: (data) => {
+    const part = obj(data);
+    const legRows = list(part.legs).map(obj).map((leg) => ({
+      id: text(leg.leg) ?? '',
+      cells: { leg: text(leg.label), what: text(leg.what), z: num(leg.z), regime: null, why: null, asof: text(leg.as_of) },
+      partial: leg.stale === true ? ['asof'] : [],
+    }));
+    const reasons = list(part.degraded_reasons).map(String);
+    const composite: Row = {
+      id: 'composite',
+      cells: {
+        leg: 'Composite',
+        what: `rules ${text(part.rules_version) ?? '—'}, ${legRows.length} legs weighted`,
+        z: num(part.composite),
+        regime: text(part.regime),
+        why: reasons.length > 0 ? reasons.join('; ') : null,
+        asof: text(part.as_of),
+      },
+      partial: reasons.length > 0 ? ['regime'] : [],
+    };
+    return {
+      kind: 'table',
+      columns: [
+        { key: 'leg', label: 'Leg', kind: 'text', detailKey: 'what', sortable: false },
+        { key: 'z', label: 'Stress z', kind: 'number', precision: 2, sortable: false },
+        { key: 'regime', label: 'Regime', kind: 'text', detailKey: 'why', sortable: false },
+        { key: 'asof', label: 'Positions', kind: 'date', sortable: false },
+      ],
+      rows: data === null || data === undefined ? [] : [...legRows, composite],
+    };
+  },
+};
+
+/** Every Dashboard widget: the six board slices, the stress block, then the price history. */
+export const ALL_WIDGETS: readonly (Widget | ChartWidget)[] = [...WIDGETS, STRESS_WIDGET, PRICE_WIDGET];
 
 /** What the hub fetches for a widget: one part of its board (every widget names one since #1788). The worker answers
  * under the same name; a table widget falls back to its whole board in the hub. */

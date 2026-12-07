@@ -5,20 +5,23 @@ a board of their own. Each part is a job-computed slice, small (``v2_envelope.WA
 as-of date and source; no long history goes into a part (at most the ``SPARK_DAYS`` line the Welcome tiles draw).
 The part key is the web widget's id, as for the six board widgets (#1788).
 
-Store-only: every part is read from the board's own file through ``store_reads``; nothing here fetches.
+Store-only: every part is read from the board's own file through ``store_reads``, except the stress block
+(``stress.py``, #64), which reads its CFTC rows from the market serving file through its need; nothing here fetches.
 """
 from __future__ import annotations
 
 import json
 import time
 
-from revenuechaser.module_welcome import build, store_reads
+from revenuechaser.module_welcome import build, store_reads, stress
 
 BREADTH = "macro-breadth"
 CURVE = "macro-curve"
 VIX = "macro-vix"
 SERIES = "macro-series"
 CALENDAR = "macro-calendar"
+#: The cross-asset derivatives stress block (#64 slice 2): CFTC positioning, rates and energy legs, one regime.
+STRESS = "macro-stress"
 #: The calendar part: the next releases from now, at most this many, over this many days.
 CALENDAR_DAYS = 7
 CALENDAR_LIMIT = 12
@@ -169,6 +172,9 @@ def parts(now: float | None = None) -> dict[str, dict]:
     calendar = calendar_part(now)
     if calendar is not None:
         out[CALENDAR] = calendar
+    stressed = stress.part(build.ny_day(now))
+    if stressed is not None:
+        out[STRESS] = stressed
     return out
 
 
