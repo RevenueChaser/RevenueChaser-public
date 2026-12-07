@@ -89,7 +89,8 @@ def sec_spacing(ctx: base.RunContext) -> Spacing:
 
 def get(ctx: base.RunContext, provider: str, url: str, *, params: dict | None = None, headers: dict | None = None,
         spacing: Spacing | None = None, missing: Iterable[int] = (), missing_object: bool = False,
-        keyed: bool = False, http: httpx.Client | None = None) -> httpx.Response | None:
+        keyed: bool = False, http: httpx.Client | None = None,
+        attempts: int | None = None) -> httpx.Response | None:
     """GET with ``base.http_get``'s retry ladder and counting; a status in ``missing`` returns None (nothing there:
     a holiday's daily index, a company with no XBRL facts). Raises ``SourceError`` like ``http_get``.
 
@@ -102,10 +103,15 @@ def get(ctx: base.RunContext, provider: str, url: str, *, params: dict | None = 
     ``params`` and ``headers`` may hold a key: neither is ever logged. ``keyed``: the request carries the provider's
     key (Alpha Vantage's ``apikey``), so a 403 points at the key and not at ``RC_HTTP_CONTACT``. A raise spends a
     ``failures`` count only for what ``base.counts_as_failure`` calls provider trouble (#1304).
+
+    ``attempts`` lengthens the ladder for one call (``base.HTTP_ATTEMPTS`` by default), as ``base.http_get``'s does.
+    The ``SourceError`` carries the last attempt's ``status`` and ``transport``, so a caller can tell a transient
+    failure (a 5xx, a 429, a dropped connection) from a refusal (``SourceError.transient``, #1923).
     """
     missing = set(missing)
-    last, status = "", None
-    for attempt in range(1, base.HTTP_ATTEMPTS + 1):
+    tries = attempts or base.HTTP_ATTEMPTS
+    last, status, transport = "", None, False
+    for attempt in range(1, tries + 1):
         ctx.check_cap(provider)
         if spacing is not None:
             spacing.wait()
@@ -113,7 +119,7 @@ def get(ctx: base.RunContext, provider: str, url: str, *, params: dict | None = 
         try:
             r = (http or ctx.http).get(url, params=params, headers=headers)
         except httpx.HTTPError as e:
-            last, status = type(e).__name__, None
+            last, status, transport = type(e).__name__, None, True
         else:
             if r.status_code in missing or (missing_object and base.is_missing(r)):
                 return None
@@ -122,21 +128,22 @@ def get(ctx: base.RunContext, provider: str, url: str, *, params: dict | None = 
             if r.status_code < 400:
                 return r
             last = f"HTTP {r.status_code}" + (base.refusal_note(keyed) if r.status_code == 403 else "")
-            status = r.status_code
+            status, transport = r.status_code, False
             if not (r.status_code == 429 or r.status_code >= 500):
                 break
-        if attempt < base.HTTP_ATTEMPTS:
+        if attempt < tries:
             ctx.sleep(base.HTTP_BACKOFF_S * 2 ** (attempt - 1))
     if base.counts_as_failure(status):
         ctx.count(provider, failures=1)
-    raise base.SourceError(f"{provider} {url}: {last}")
+    raise base.SourceError(f"{provider} {url}: {last}", status=status, transport=transport)
 
 
 def sec_get(ctx: base.RunContext, url: str, *, missing: Iterable[int] = (),
-            missing_object: bool = False) -> httpx.Response | None:
-    """``get`` for an SEC URL: the SEC's User-Agent and pace, and a 403 that points at ``RC_HTTP_CONTACT``."""
+            missing_object: bool = False, attempts: int | None = None) -> httpx.Response | None:
+    """``get`` for an SEC URL: the SEC's User-Agent and pace, and a 403 that points at ``RC_HTTP_CONTACT``. Every
+    retry takes its own token of the SEC bucket, so a longer ladder never sends faster than the SEC's pace."""
     return get(ctx, SEC, url, headers=sec_headers(), spacing=sec_spacing(ctx), missing=missing,
-               missing_object=missing_object)
+               missing_object=missing_object, attempts=attempts)
 
 
 # ── The companies ─────────────────────────────────────────────────────────────────────────────────────────────
