@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import fixture from './widgets.fixture.json';
-import { ALL_WIDGETS, PRICE_WIDGET, pricePartKey, STRESS_WIDGET, TOP, topicOf, WIDGET_BOARDS, WIDGETS } from './widgets';
+import { ALL_WIDGETS, asofOf, PRICE_WIDGET, pricePartKey, STRESS_WIDGET, TOP, topicOf, WIDGET_BOARDS, WIDGETS } from './widgets';
 
 /** The widget slices of the Dashboard prototype (#1792), over real rows of the six live envelopes (the fixture
  * says which runs). The order a widget draws is the rule it names; a missing figure prints "—", never a zero. */
@@ -176,5 +176,19 @@ describe('the derivatives stress widget', () => {
     const body = STRESS_WIDGET.select(null);
     expect(body.columns.map((column) => column.key)).toEqual(['leg', 'z', 'regime', 'asof']);
     expect(body.rows).toEqual([]);
+  });
+});
+
+/** #64 follow-up: the stress block's footer said Welcome's run date (4 Dec) instead of the CFTC positions date (1 Dec),
+ * measured on the live door on 7 Dec 2026. A part that states its own `as_of` is dated by it. */
+describe('the as-of a panel footer shows', () => {
+  it('is a part\'s own as_of when it states one', () => {
+    expect(asofOf({ part: 'macro-stress', data_asof: '2026-12-04', data: { as_of: '2026-12-01' } })).toBe('2026-12-01');
+  });
+
+  it('is the board\'s data_asof for a part without one, and for a whole board', () => {
+    expect(asofOf({ part: 'ag-top', data_asof: '2026-12-04T00:00:00Z', data: { cards: [] } })).toBe('2026-12-04T00:00:00Z');
+    expect(asofOf({ data_asof: '2026-12-04', data: { as_of: '2026-12-01' } })).toBe('2026-12-04');
+    expect(asofOf({ data: null })).toBeNull();
   });
 });

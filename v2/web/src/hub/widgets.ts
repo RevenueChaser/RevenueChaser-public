@@ -375,6 +375,14 @@ export const STRESS_WIDGET: Widget = {
   },
 };
 
+/** The as-of a panel's footer shows: a part that states its own `as_of` (the Welcome parts: the stress block's CFTC
+ * positions date, #64) is dated by it; anything else by its board's `data_asof`, which a part only copies. */
+export function asofOf(envelope: Record<string, unknown>): string | null {
+  const own = obj(envelope.data).as_of;
+  if (typeof envelope.part === 'string' && typeof own === 'string' && own !== '') return own;
+  return typeof envelope.data_asof === 'string' ? envelope.data_asof : null;
+}
+
 /** Every Dashboard widget: the six board slices, the stress block, then the price history. */
 export const ALL_WIDGETS: readonly (Widget | ChartWidget)[] = [...WIDGETS, STRESS_WIDGET, PRICE_WIDGET];
 
