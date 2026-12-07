@@ -1225,6 +1225,7 @@ def run_news(uw=None) -> Path:
     The calendar reads ``market.economic_event`` and ``market.fda_event`` (the builder's hourly
     ``public/economic_calendar`` and ``public/fda_calendar``; UW's calendars removed 5 Dec 2026). The headlines are
     two gateway requests a name and no UW call; a gateway that is down is a job note, never a failed Fetch.
+    Queued hourly at :15 by ``RC-News-Fetch-Hourly`` (#1836), so Welcome's :35 rebuild reads a fresh calendar.
     """
     from revenuechaser.module_news import calendar, earnings, report
     rid = run_id()
