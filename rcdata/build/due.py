@@ -284,6 +284,14 @@ def is_due(ds, mode: str = "full") -> tuple[bool, str]:
     if waits is not None:
         return waits
     if cadence == "daily":
+        if mode in STAGE_DONE and not _stage_done(check, mode):
+            # Under a partial mode the day is the fetch's: the nightly build of what was staged writes its own check
+            # with the next day's due date, and read as the day's run it held the morning fetch until tomorrow,
+            # every day (#1323: the 06:35 fundamentals build, then the 06:45 fetch skipped transcripts on 7 Dec).
+            staged = next((c for c in ops.recent_checks(ds.name, STAGE_LOOKBACK) if _stage_done(c, mode)), None)
+            if staged is None:
+                return True, "daily: the newest check is a build and no fetch is staged since"
+            check = staged
         nxt = check.get("next_check_due")
         as_of = ds.default_as_of().isoformat()
         if not nxt:
