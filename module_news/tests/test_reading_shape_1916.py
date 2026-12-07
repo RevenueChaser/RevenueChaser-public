@@ -29,3 +29,16 @@ def test_an_empty_reply_object_says_the_model_left_every_field_out(monkeypatch):
     out = reading.run(now=NOW)
     assert out["stored"] == 0
     assert out["unsourced"] == ["the model left every field out"]
+
+
+# measured (Dell, 7 Dec 2026): both cached replies of news.reading.v1 were the empty object ``{}`` (completion 241
+# and 281 tokens, 238 and 278 of them reasoning) for windows of 3 and 1 headlines, because the form told the model
+# that leaving a field out is always correct. The tape's tone and the name it mentions most can always be read from
+# one headline, so those two are asked for whenever the window holds one; the other five may still be left out.
+def test_the_form_asks_for_tone_and_most_named_whenever_there_is_a_headline():
+    assert reading.REQUIRED == ("tone", "most_named")
+    for name in reading.REQUIRED:
+        assert name in reading.FIELDS
+        assert f"- {name} (always answer)" in reading.prompt([], 0, 3600)
+    assert "always" in reading.SYSTEM.lower()
+    assert reading.PROMPT_VERSION != "news.reading.v1"     # a new form is a new cache key and a new stamp

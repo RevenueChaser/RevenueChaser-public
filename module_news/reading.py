@@ -40,7 +40,7 @@ from revenuechaser.module_news import store_reads
 
 #: The LLM job id; its ``(provider, model)`` pair is the Settings choice (``core.llm_jobs``), EVREN by default.
 JOB = "news.reading"
-PROMPT_VERSION = "news.reading.v1"
+PROMPT_VERSION = "news.reading.v2"
 #: The window: the clock hour that has just finished.
 WINDOW_S = 3600
 #: At most this many headlines go into one call, newest first (an hour of the broad tape runs to a few hundred).
@@ -61,13 +61,20 @@ FIELDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "watch": ("what to watch in the next hours, from these headlines alone", ()),
 }
 
+#: Fields the form asks for whenever the window holds a headline (#1916): the tape's tone ("quiet" when little moves)
+#: and the name it mentions most can be read from one headline. Measured 7 Dec 2026: with "an omitted field is a
+#: correct answer" alone, EVREN answered ``{}`` for windows of 3 and 1 headlines, and nothing was stored.
+REQUIRED = ("tone", "most_named")
+
 SYSTEM = (
     "You read a market news tape and fill a fixed form. You never add a field, never write a sentence of your "
     "own as evidence, and never guess. Answer with one JSON object whose keys are the form's field names. Each "
     "value is an object with three keys: \"value\" (your short answer), \"headline_id\" (the id of the one "
     "headline that shows it) and \"quote\" (that headline's own words, copied exactly, nothing added and nothing "
-    "paraphrased). Leave a field out entirely when no headline in the list supports it — an omitted field is a "
-    "correct answer, an unsupported one is not."
+    "paraphrased). Always answer the fields marked (always answer) when the list holds at least one headline: "
+    "tone is \"quiet\" when little moves, and most_named is the ticker the headlines name most, as a symbol, quoted "
+    "from a headline that names it. Leave any other field out entirely when no headline in the list supports it — "
+    "an omitted field is a correct answer there, an unsupported one is not."
 )
 
 
@@ -80,7 +87,8 @@ def window(now: float | None = None) -> tuple[float, float]:
 def _form() -> str:
     lines = []
     for name, (asks, choices) in FIELDS.items():
-        lines.append(f"- {name}: {asks}" + (f"; value is one of {', '.join(choices)}" if choices else ""))
+        mark = " (always answer)" if name in REQUIRED else ""
+        lines.append(f"- {name}{mark}: {asks}" + (f"; value is one of {', '.join(choices)}" if choices else ""))
     return "\n".join(lines)
 
 
