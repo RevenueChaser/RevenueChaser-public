@@ -557,7 +557,7 @@ function turnRow(c, pool){
   function td(label, v){ return '<td data-label="' + label + '">' + v + '</td>'; }
   return '<tr' + (pool ? ' class="pool"' : '') + '><td class="tk">' + (watch || '') + '<b>' + rcEsc(c.ticker) + '</b></td>'
     + td("Mkt cap", usd(c.market_cap))
-    + td("Sector", rcEsc(c.sector || "—") + (c.commodity ? '<span class="badge b-comm" title="Energy or Basic Materials: the turn may be the cycle\'s">commodity</span>' : ''))
+    + td("Sector", '<span>' + rcEsc(c.sector || "—") + (c.commodity ? '<span class="badge b-comm" title="Energy or Basic Materials: the turn may be the cycle\'s">commodity</span>' : '') + '</span>')
     + td("FCF turns +", yn(c.fcf_turn)) + td("Margin +3 pts", yn(c.margin_up3)) + td("Ro40 +10", yn(c.ro40_up10))
     + td("FY0 EBIT margin", m == null ? "&mdash;" : '<span' + (m < 0 ? ' class="neg"' : '') + '>' + fmtPct(m) + '</span>')
     + td("Ro40 change", pts(c.ro40_change))
