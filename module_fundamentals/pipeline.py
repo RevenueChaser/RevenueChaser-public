@@ -897,7 +897,8 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "top_n": len(candidates),
         },
         "candidates": candidates,
-        "country_summary": countries.board_summary(geo),
+        # #1351: present only when some card has a country block (a store without segments adds no key).
+        **({"country_summary": countries.board_summary(geo)} if geo else {}),
         # #67: the turnaround mode (``turnaround``: selected, frozen as its own ledger source; the pool; counts).
         **turnaround.build(results),
     }
