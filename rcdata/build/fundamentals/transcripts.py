@@ -206,6 +206,30 @@ CALENDAR_DAYS = 120
 #: newest labelled quarter older than this means the label source is behind, not that the call is the current one.
 HISTORY_DAYS = 400
 
+#: avo, 7 Dec 2026 11:23 Amsterdam: "Butun hepsini toplamaya gerek yok, benim watchlistimdekiler ile test yapabiliriz.
+#: 500 transcript yeterli ilk test icin"; 11:27 "sen benim dedigimi yap". Only the names on his watch lists are asked
+#: (``watch_tickers``); each one's newest call, then the call before it until the lists hold this many calls.
+PILOT_CALLS = 500
+
+
+def watch_tickers() -> set[str]:
+    """avo's watch lists (his own lists, the stock and the option job lists); empty when none can be read, and then
+    the run asks the whole universe as before."""
+    from ... import read
+    out: set[str] = set()
+    for get in (read.picked, lambda: read.watched("option")):
+        try:
+            out |= {norm_ticker(t) for t in get() if norm_ticker(t)}
+        except Exception:                       # noqa: BLE001 - an unreadable list narrows nothing
+            continue
+    return out
+
+
+def held_calls(tickers) -> int:
+    """How many calls are on disk for ``tickers``."""
+    return sum(len(list((common.raw_dir(NAME) / t).glob("*.json.gz"))) for t in tickers)
+
+
 #: The kinds a later run that asks the same ``"<ticker> <quarter>"`` again closes (#1423 G-13): a refusal (the day
 #: cap's ``Note``, a premium ``Information``) is asked again while the quarter is due.
 RETRIED_KINDS = ("source",)
@@ -227,12 +251,23 @@ class EarningsTranscripts:
         return calendar.today_ny()
 
     def _due(self, ctx: base.RunContext, as_of: date) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-        """``([(ticker, label)] missing, [(cik, ticker)] whose EARNINGS answer is asked first)``, soonest report first."""
+        """``([(ticker, label)] missing, [(cik, ticker)] whose EARNINGS answer is asked first)``, soonest report
+        first."""
         from ... import read                  # the live serving copy, as ``common.universe`` reads it
         from . import av_earnings
         rows = read.earnings_report_history(start=as_of - timedelta(days=HISTORY_DAYS), end=as_of)
         by_cik = common.tickers_by_cik(common.universe())
+        watch = watch_tickers()
+        if watch:
+            by_cik = {c: kept for c, ts in by_cik.items() if (kept := [t for t in ts if norm_ticker(t) in watch])}
         pairs, ask = wanted(rows, by_cik, av_earnings.fiscal_of)
+        if watch:
+            # The call before the newest, for the first test's pairs, until the lists hold ``PILOT_CALLS`` calls.
+            room = PILOT_CALLS - held_calls({t for ts in by_cik.values() for t in ts})
+            missing = sum(1 for t, q in pairs if not held(t, q))
+            prev = [(t, f["previous_label"]) for t, _ in pairs
+                    if (f := av_earnings.fiscal_of(t)) and f.get("previous_label") and not held(t, f["previous_label"])]
+            ctx.pending["_transcript_previous"] = prev[:max(room - missing, 0)]
         if not pairs and not ask:
             ctx.notes.append("no reported quarter yet (no fundamentals file, or no report dates)")
         if ctx.scope and ctx.scope.names:
@@ -247,7 +282,9 @@ class EarningsTranscripts:
         cik_of = {norm_ticker(ts[0]): cik for cik, ts in by_cik.items() if ts}
         events = read.earnings_events(start=as_of, end=as_of + timedelta(days=CALENDAR_DAYS))
         ctx.pending["_transcript_events"] = events
-        return (by_next_report([(t, q) for t, q in pairs if not held(t, q)], events),
+        newest = by_next_report([(t, q) for t, q in pairs if not held(t, q)], events)
+        previous = by_next_report(ctx.pending.get("_transcript_previous") or [], events)
+        return (newest + previous,
                 [(cik_of[t], t) for t, _ in by_next_report([(t, "") for t in ask if t in cik_of], events)])
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:

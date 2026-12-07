@@ -86,7 +86,8 @@ def test_the_label_is_alpha_vantages_own_from_its_earnings_answer():
     import json
     cal = av_earnings.fiscal(json.dumps(EARNINGS))
     assert cal == {"fiscal_year_end_month": 6, "latest_period_end": date(2024, 9, 30),
-                   "latest_report_date": date(2024, 10, 30), "latest_label": "2025Q1"}
+                   "latest_report_date": date(2024, 10, 30), "latest_label": "2025Q1",
+                   "previous_label": "2024Q4"}
 
 
 def test_a_fiscal_year_ending_january_to_may_is_named_by_the_year_it_ends():
@@ -392,3 +393,19 @@ def test_a_key_whose_day_is_over_is_dropped_and_the_next_key_asks_the_same_quart
     used = [r.url.params.get("apikey") for r in four_keys.requests]
     assert used == [KEY, f"{KEY}-2", f"{KEY}-3"], used           # key 1 once, then 2 and 3 take both companies
     assert transcripts.held("HEI", "2024Q4") and transcripts.held("MSFT", "2025Q1")
+
+
+def test_only_the_watch_lists_are_asked_newest_first_then_the_call_before_until_500(av, monkeypatch):
+    """avo, 7 Dec 2026 11:23-11:27 Amsterdam: his watch lists only, 500 calls for the first test."""
+    fiscal = {"MSFT": {**FISCAL["MSFT"], "previous_label": "2024Q4"}, "HEI": FISCAL["HEI"]}
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: fiscal.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    asked = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests]
+    assert asked == [("MSFT", "2025Q1"), ("MSFT", "2024Q4")], asked          # HEI is not on a list
+    av.requests.clear()
+    monkeypatch.setattr(transcripts, "PILOT_CALLS", 1)
+    fiscal["MSFT"] = {**fiscal["MSFT"], "previous_label": "2024Q3"}
+    fx.run(transcripts.NAME, "2026-10-29")
+    assert av.requests == []                                                  # the lists already hold their calls

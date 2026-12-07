@@ -59,7 +59,8 @@ SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("period_end", "DATE"), ("report_
 RECENT_DAYS = 10
 FISCAL = "alphavantage/earnings_fiscal"
 FISCAL_STAGING = "stg_av_fiscal"
-#: One row per company: Alpha Vantage's fiscal year end month and its newest reported quarter, with that quarter's label.
+#: One row per company: Alpha Vantage's fiscal year end month and its newest reported quarter, with that quarter's
+#: label.
 FISCAL_SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("fiscal_year_end_month", "INTEGER"),
                  ("latest_period_end", "DATE"), ("latest_report_date", "DATE"), ("latest_label", "TEXT"),
                  ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
@@ -145,9 +146,11 @@ def fiscal(text: str) -> dict | None:
     if not months or not reported:
         return None
     end = Counter(months).most_common(1)[0][0]
-    latest = max(reported, key=lambda q: q["period_end"])
+    ordered = sorted(reported, key=lambda q: q["period_end"], reverse=True)
+    latest, previous = ordered[0], (ordered[1] if len(ordered) > 1 else None)
     return {"fiscal_year_end_month": end, "latest_period_end": latest["period_end"],
-            "latest_report_date": latest["report_date"], "latest_label": label_of(latest["period_end"], end)}
+            "latest_report_date": latest["report_date"], "latest_label": label_of(latest["period_end"], end),
+            "previous_label": label_of(previous["period_end"], end) if previous else None}
 
 
 def fiscal_of(ticker: str) -> dict | None:
