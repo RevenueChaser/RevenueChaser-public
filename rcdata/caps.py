@@ -20,6 +20,8 @@ from . import ops
 # UW has no day cap: the owner removed it (avo 2026-11-10, "UW icin sinir koyma, siniri tamamen kaldir").
 DAY_CAPS: dict[str, int] = {
     # shared by the earnings calendar (one a run) and the spine's listing status (two a run, #346)
+    # A key's requests a day: the free tier's 25 (avo, 7 Dec 2026 11:13 Amsterdam: "25 taneydi AV de"). A key whose
+    # answer says its day is over ("per day") is dropped for the run (``transcripts.refuse``).
     "alphavantage": 25,  # free tier requests a day: https://www.alphavantage.co/support/#api-key
 }
 

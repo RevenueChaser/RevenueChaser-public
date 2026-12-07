@@ -1487,11 +1487,13 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
                          "earnings_reported": None, "earnings_report_history": None,
                          "earnings_transcript": "alphavantage/earnings_transcripts",
+                         "fiscal_calendar": "alphavantage/earnings",
                          "audit_flag": "wrds/audit"})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
+                                                  "fiscal_calendar",
                                                   "audit_flag")})
 
 
@@ -1569,6 +1571,18 @@ def earnings_reported(cik=None) -> list[dict]:
         sql += " AND cik = ?"
         params.append(str(cik))
     return _rows("earnings_reported", sql + " ORDER BY cik, period_end", params, missing_table_ok=True)
+
+
+def fiscal_calendar(tickers: Iterable = ()) -> list[dict]:
+    """Alpha Vantage's fiscal calendar of each company (``earnings.fiscal_calendar``, #1870): the month its fiscal
+    year ends, its newest reported quarter and that quarter's ``YYYYQn`` label as Alpha Vantage names it. Every
+    company when ``tickers`` is empty."""
+    names = sorted({str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()})
+    if names:
+        marks = ", ".join("?" for _ in names)
+        return _rows("fiscal_calendar", f"SELECT * FROM fiscal_calendar WHERE ticker IN ({marks}) ORDER BY ticker",
+                     names, missing_table_ok=True)
+    return _rows("fiscal_calendar", "SELECT * FROM fiscal_calendar ORDER BY ticker", [], missing_table_ok=True)
 
 
 def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text: bool = True) -> list[dict]:
