@@ -10,8 +10,12 @@ for one call, titles ``Analyst``, ``CEO``, ``CFO``, ``Operator`` and ``Vice Pres
 answers the call whose prepared remarks open "we are off to a solid start to our fiscal year" and report $65.6bn of
 revenue -- Microsoft's fiscal Q1, the quarter that ended in September). So the label cannot be derived from a date
 alone: it comes from ``earnings_report_history.fiscal_year`` and ``.fiscal_quarter``, which carry Compustat's
-``fyearq`` and ``fqtr`` for the quarters Compustat dates. A company with no such row is **not asked about** -- its
-transcript would need a guessed label -- and R8 abstains for it.
+``fyearq`` and ``fqtr`` for the quarters Compustat dates. **Alpha Vantage names the fiscal year by the calendar year
+it ends in; Compustat's ``fyearq`` is one lower when the fiscal year ends January-May** (#1870, measured 7 Dec 2026:
+NVDA ``2027Q3`` is "the third quarter of fiscal 2027", the Nov 2026 call; 20 of the first 56 stored calls were a year
+old because ``fyearq`` was asked as is). So ``av_label`` adds one year for those companies. A quarter with no
+Compustat label is labelled from the company's own fiscal year end, read off one of its labelled quarters; a company
+with none is **not asked about** -- its transcript would need a guessed label -- and R8 abstains for it.
 
 **One request per (ticker, fiscal quarter), and a raw file is the resume marker.** A past quarter's call does not
 change, so a quarter already on disk is never fetched again; the free tier's 25 requests a day
@@ -34,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -87,6 +92,56 @@ def quarter_label(fiscal_year, fiscal_quarter) -> str | None:
     return f"{year}Q{quarter}" if 1900 <= year <= 2200 and 1 <= quarter <= 4 else None
 
 
+def _month(period_end: date) -> date:
+    """A 52/53-week quarter that ends in a month's first week belongs to the month before (Compustat's rule)."""
+    return period_end - timedelta(days=7) if period_end.day <= 7 else period_end
+
+
+def fiscal_year_end_month(period_end: date, fiscal_quarter) -> int | None:
+    """The calendar month the company's fiscal year ends in, read off one labelled quarter."""
+    try:
+        q = int(fiscal_quarter)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= q <= 4 or not isinstance(period_end, date):
+        return None
+    return (_month(period_end).month - 1 + 3 * (4 - q)) % 12 + 1
+
+
+def av_label(fiscal_year, fiscal_quarter, period_end) -> str | None:
+    """Alpha Vantage's ``YYYYQn`` for a Compustat (``fyearq``, ``fqtr``) quarter: the year plus one when the fiscal
+    year ends January-May (#1870); ``None`` when the pair or the period end is missing."""
+    label, end = quarter_label(fiscal_year, fiscal_quarter), fiscal_year_end_month(period_end, fiscal_quarter)
+    if label is None or end is None:
+        return None
+    return quarter_label(int(fiscal_year) + (1 if end <= 5 else 0), fiscal_quarter)
+
+
+def derived_label(period_end: date, end_month: int) -> str | None:
+    """Alpha Vantage's label for a quarter Compustat has not labelled, from the company's fiscal year end month."""
+    if not isinstance(period_end, date) or not 1 <= int(end_month or 0) <= 12:
+        return None
+    d = _month(period_end)
+    after = (d.month - end_month) % 12 or 12                     # months from the fiscal year's start to this end
+    return quarter_label(d.year + (1 if d.month > end_month else 0), (after - 1) // 3 + 1)
+
+
+#: "third quarter of fiscal 2027", "second quarter 2026", "fiscal year 2025 fourth quarter": what a call says it is.
+SPOKEN = re.compile(r"\b(first|second|third|fourth)[- ]quarter(?:\s+of)?(?:\s+fiscal)?(?:\s+year)?\s+(20\d\d)\b"
+                    r"|\bfiscal(?:\s+year)?\s+(20\d\d)\s+(first|second|third|fourth)[- ]quarter\b", re.I)
+ORDINAL = {"first": 1, "second": 2, "third": 3, "fourth": 4}
+
+
+def spoken_label(turns: list[dict], first: int = 4) -> str | None:
+    """The ``YYYYQn`` a call names for itself in its first turns, or None when it names none."""
+    for t in turns[:first]:
+        m = SPOKEN.search(str(t.get("content") or ""))
+        if m:
+            word, year = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+            return quarter_label(year, ORDINAL[word.lower()])
+    return None
+
+
 def raw_path(ticker: str, quarter: str) -> Path:
     return common.raw_dir(NAME) / str(ticker) / f"{quarter}.json.gz"
 
@@ -132,24 +187,32 @@ def _num(value) -> float | None:
 
 
 def wanted(rows: list[dict], tickers: dict[str, list[str]]) -> list[tuple[str, str]]:
-    """``[(ticker, quarter label)]``: the last labelled reported quarter of each company we hold a ticker for.
+    """``[(ticker, Alpha Vantage quarter label)]``: the last reported quarter of each company we hold a ticker for.
 
     ``rows`` are ``earnings_report_history`` rows (keyed by CIK, which is why ``tickers`` -- the universe's
     ``{cik: [ticker]}`` -- is passed in; the table carries no ticker and the provider asks by symbol). The newest
-    ``period_end`` of a company wins among the quarters that **have** a fiscal label: an unlabelled quarter cannot
-    be asked for at all, so the one before it is the only thing on offer and is still the company's own words
-    about a reported quarter. A company with no labelled quarter is left out, and R8 abstains for it.
+    ``period_end`` of a company wins. Its label is Compustat's pair moved to Alpha Vantage's year (``av_label``), or,
+    for a quarter Compustat has not labelled yet, derived from the company's fiscal year end month read off any of
+    its labelled quarters (``derived_label``). A company with no labelled quarter at all is left out, and R8 abstains.
     """
+    end_month: dict[str, int] = {}
+    for r in rows:
+        cik = common.norm_cik(r.get("cik"))
+        m = fiscal_year_end_month(r.get("period_end"), r.get("fiscal_quarter"))
+        if cik and m and quarter_label(r.get("fiscal_year"), r.get("fiscal_quarter")):
+            end_month.setdefault(cik, m)
     best: dict[str, tuple[date, str]] = {}
     for r in rows:
         cik = common.norm_cik(r.get("cik"))
-        label = quarter_label(r.get("fiscal_year"), r.get("fiscal_quarter"))
         period_end = r.get("period_end")
         held_tickers = tickers.get(cik or "") or []
-        if not cik or label is None or not held_tickers or not isinstance(period_end, date):
+        if not cik or not held_tickers or not isinstance(period_end, date):
             continue
+        label = av_label(r.get("fiscal_year"), r.get("fiscal_quarter"), period_end)
+        if label is None and cik in end_month:
+            label = derived_label(period_end, end_month[cik])
         ticker = norm_ticker(held_tickers[0])
-        if not ticker:
+        if label is None or not ticker:
             continue
         if ticker not in best or period_end > best[ticker][0]:
             best[ticker] = (period_end, label)
@@ -276,8 +339,13 @@ class EarningsTranscripts:
             # A real answer with no turns: the call is not published. Nothing is kept, so a later run asks again.
             ctx.notes.append(f"{ticker} {quarter}: no turns in the answer")
             return None
+        # What the call says it is, kept beside the file for the serve-time date check (#1872). Not compared here:
+        # measured over 113 calls on 7 Dec 2026, retailers name a fiscal year by the year it starts (OLLI's Aug 2025
+        # call is "second quarter of fiscal 2025", Alpha Vantage's 2026Q2) and an opening that compares with last
+        # year names the other quarter, so a plain mismatch flagged 11 of 94 right calls.
+        spoken = spoken_label(turns)
         raw = raw_path(ticker, quarter)
-        base.write_raw_json(common.meta_path(raw), {"ticker": ticker, "quarter": quarter,
+        base.write_raw_json(common.meta_path(raw), {"ticker": ticker, "quarter": quarter, "spoken": spoken,
                                                    "as_of": as_of.isoformat(), "fetched_at": time.time(),
                                                    "run_id": ctx.run_id, "url": url, "turns": len(turns)})
         return base.write_raw(raw, r.content)

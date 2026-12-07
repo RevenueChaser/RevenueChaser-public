@@ -77,6 +77,45 @@ def test_a_company_with_no_fiscal_label_is_never_asked_about():
     assert transcripts.quarter_label("", 1) is None
 
 
+def test_a_fiscal_year_ending_january_to_may_is_asked_one_year_up():
+    """#1870, measured 7 Dec 2026: Alpha Vantage names the fiscal year by the calendar year it ends in, Compustat's
+    ``fyearq`` is one lower for a January-May year end. NVDA's Oct 2026 quarter is ``2027Q3`` ("the third quarter of
+    fiscal 2027"); LULU's Aug 2025 quarter (a 52-week year, period end 3 Aug) is ``2026Q2``; CASY (April year end)
+    ``2026Q1``. MSFT (June) and a December year stay as Compustat labels them."""
+    assert transcripts.av_label(2026, 3, date(2026, 10, 26)) == "2027Q3"
+    assert transcripts.av_label(2025, 2, date(2025, 8, 3)) == "2026Q2"
+    assert transcripts.av_label(2025, 1, date(2025, 7, 31)) == "2026Q1"
+    assert transcripts.av_label(2025, 1, date(2024, 9, 30)) == "2025Q1"
+    assert transcripts.av_label(2026, 3, date(2026, 9, 30)) == "2026Q3"
+    rows = [{"cik": "1045810", "period_end": date(2026, 10, 26), "fiscal_year": 2026, "fiscal_quarter": 3}]
+    assert transcripts.wanted(rows, {"1045810": ["NVDA"]}) == [("NVDA", "2027Q3")]
+
+
+def test_a_quarter_compustat_has_not_labelled_gets_its_label_from_the_companys_year_end():
+    """NVDA's newest quarter arrived with no fiscal pair (a frozen UW row): its label comes from the January year
+    end read off a labelled quarter, never guessed for a company with none."""
+    rows = [{"cik": "1045810", "period_end": date(2026, 7, 27), "fiscal_year": 2026, "fiscal_quarter": 2},
+            {"cik": "1045810", "period_end": date(2026, 10, 26), "fiscal_year": None, "fiscal_quarter": None}]
+    assert transcripts.wanted(rows, {"1045810": ["NVDA"]}) == [("NVDA", "2027Q3")]
+    assert transcripts.derived_label(date(2024, 9, 30), 6) == "2025Q1"           # MSFT
+    assert transcripts.derived_label(date(2026, 12, 31), 12) == "2026Q4"
+
+
+def test_what_a_call_says_it_is_is_read_from_its_first_turns():
+    turns = [{"content": "Good afternoon."}, {"content": "Welcome to the third quarter of fiscal 2027 call."}]
+    assert transcripts.spoken_label(turns) == "2027Q3"
+    assert transcripts.spoken_label([{"content": "Results for fiscal year 2025 second quarter."}]) == "2025Q2"
+    assert transcripts.spoken_label([{"content": "Thank you all for joining."}]) is None
+
+
+def test_what_the_call_says_it_is_is_kept_beside_the_file(av):
+    av.add("av.test/query", call([("Op", "Operator", "Welcome."),
+                                  ("CEO", "CEO", "Our first quarter of fiscal 2025 was solid.")]))
+    fx.run(transcripts.NAME, "2026-10-28")
+    from revenuechaser.rcdata.build.fundamentals import common
+    assert base.read_raw_json(common.meta_path(transcripts.raw_path("MSFT", "2025Q1")))["spoken"] == "2025Q1"
+
+
 def test_a_company_we_hold_no_ticker_for_is_left_out():
     assert transcripts.wanted(HISTORY, {}) == []
 
