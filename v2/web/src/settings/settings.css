@@ -74,3 +74,19 @@
 .rc-plain-head, .rc-plain-cell { min-height: var(--sp-6); padding: var(--sp-1) var(--sp-4) var(--sp-1) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; font-size: var(--fs-sm); }
 .rc-plain-head { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-plain-head:not([data-kind='text']), .rc-plain-cell:not([data-kind='text']) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The phone: the menu stands above its page and a table stacks, one labelled line a value. 760, not 640: avo's
+   phone browser reports about 720 CSS px (claude-coordinator ui-design.md "a phone rule covers at least 760 px"). */
+@media (max-width: 760px) {
+  /* a phone control is 28 px high with 6 px between two of them (ui-design.md "Phone first") */
+  .rc-settings-screen { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); --touch: 28px; }
+  .rc-settings-group { gap: 6px; }
+  .rc-setting-row { flex-wrap: wrap; }
+  .rc-setting-control { min-width: 0; justify-content: flex-start; }
+  .rc-lookup-form { grid-template-columns: minmax(0, 1fr) max-content; }
+  .rc-plain-table { grid-template-columns: minmax(0, 1fr) !important; justify-content: stretch; }
+  .rc-plain-head { display: none; }
+  .rc-plain-cell { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--sp-2); padding-right: 0; border-bottom: 0; min-height: 0; text-align: left !important; white-space: normal !important; }
+  .rc-plain-cell::before { content: attr(data-label); color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+  .rc-plain-cell:last-child { border-bottom: 1px solid var(--border); padding-bottom: var(--sp-2); margin-bottom: var(--sp-2); }
+}

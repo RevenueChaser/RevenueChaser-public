@@ -92,6 +92,7 @@ export function AppBar({ command, freshness, nowMs, account }: AppBarProps) {
       <span className="rc-appbar-clock" data-rc="clock">
         {amsterdamTime(nowMs)} Amsterdam
       </span>
+      <a className="rc-appbar-link" data-rc="settings-link" href="?view=settings">Settings</a>
       <span className="rc-appbar-account">{account}</span>
     </header>
   );

@@ -58,6 +58,26 @@ test('the rail: Database and Fetch/Health under Data, Appearance and formats und
   await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
 });
 
+test('the app bar has a Settings link that opens the screen', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.goto('/');
+  await page.locator('[data-rc="settings-link"]').click();
+  await expect(page.locator('[data-rc="settings-screen"]')).toBeVisible();
+});
+
+test('on a phone the rail stands above the page, which keeps the full width', async ({ page }) => {
+  for (const width of [412, 720]) {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/?view=settings&page=formats');
+  const rail = (await page.locator('[data-rc="settings-rail"]').boundingBox())!;
+  const content = (await page.locator('.rc-settings-content').boundingBox())!;
+  expect(content.y).toBeGreaterThanOrEqual(rail.y + rail.height);
+  expect(content.width).toBeGreaterThan(width - 52);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
 test('ticker lookup: the served files for a name, an unknown name, and a dashboard that is down', async ({ page }) => {
   const data = {
     ok: true, ticker: 'AAPL', name: 'Apple Inc.', cik: '320193', security_id: null, figi: null, cusip: null, isin: null, sector: 'Technology', industry: null,
@@ -214,4 +234,10 @@ test('LLM writers: one row a job, and the paid ones named above the table', asyn
   await expect(box.getByRole('table')).toContainText('paid · off-peak');
   await expect(box.locator('[data-rc="chip"]')).toContainText('1 on a paid writer');
   await expect(box.locator('[data-rc="chip"]')).toContainText('Filing notes');
+
+  // on a phone the table stacks, one labelled line a value: it never scrolls sideways
+  await page.setViewportSize({ width: 412, height: 900 });
+  const table = box.getByRole('table');
+  expect(await table.evaluate((x) => x.scrollWidth <= x.clientWidth)).toBe(true);
+  await expect(table.getByRole('cell').first()).toHaveAttribute('data-label', /.+/);
 });
