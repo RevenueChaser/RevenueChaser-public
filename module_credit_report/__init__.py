@@ -13,5 +13,5 @@ shape, a mid-week cut) is listed as unread, never shown as values. The report's 
 calibration ledger are later slices. Nothing from a real report (PDF, text, number) ever goes into this repository.
 """
 
-# The board reads no need (``rcdata/needs/boards.py``): its only input is the inbox folder.
-READS = ()
+# The weekly report's only input is the inbox folder; the AI debt section (#1753) reads the market's credit spreads.
+READS = ("market.series",)

@@ -1476,10 +1476,12 @@ def run_credit_report(uw=None) -> None:
     """The Credit report board's Fetch (#63): store the weekly PDFs and their readings that arrived in the inbox.
 
     Store-only: it reads ``<RC_STORE_DIR>/inbox/credit_report/01_kredi_haftalik/`` and writes
-    ``boards/credit_report.duckdb``; no provider is called and no model runs (a Fable session writes the readings).
-    The page is rendered on each load, so this writes no artifact.
+    ``boards/credit_report.duckdb``; no model runs (a Fable session writes the readings). It also reads TickerInside's
+    AI infrastructure debt file and its history (#1753), two requests. The page is rendered on each load, so this
+    writes no artifact.
     """
-    from revenuechaser.module_credit_report import ingest
+    from revenuechaser.module_credit_report import ai_debt, ingest
     counts = ingest.ingest()
     said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
     ledger.add_note(f"Credit report: {said or 'no report files in the inbox'}")
+    ledger.add_note(ai_debt.fetch())

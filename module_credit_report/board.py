@@ -12,7 +12,7 @@ from datetime import date
 from revenuechaser.core import rawstore
 from revenuechaser.core.html_safe import esc
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
-from revenuechaser.module_credit_report import extract, ingest
+from revenuechaser.module_credit_report import ai_debt, extract, ingest
 
 TITLE = "Credit Report"
 # The page's own words are English (core/tests/test_board_text_is_english.py); the report's section numbers stay.
@@ -32,7 +32,7 @@ def payload() -> dict:
         cells = rawstore.query(
             f"SELECT section, item, col, printed, text, unit, asof_date, page, status, reason FROM {ingest.FIELDS} "
             "WHERE sha256 = ? ORDER BY seq", [read[0]["sha256"]], db=ingest.DB)
-    return {"reports": reports, "latest": read[0] if read else None, "cells": cells}
+    return {"reports": reports, "latest": read[0] if read else None, "cells": cells, "ai_debt": ai_debt.payload()}
 
 
 def _cell(c: dict) -> str:
@@ -88,13 +88,14 @@ def render_html(data: dict, today: date | None = None) -> str:
     sections = "".join(_section(k, data["cells"]) for k in extract.SECTIONS) if data["latest"] else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{TITLE}</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}</style></head>
+<title>{TITLE}</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}{ai_debt.CSS}</style></head>
 <body><main class="cr">
 <header><h1>{TITLE}</h1><span class="sub">The weekly US credit report, as printed, each value checked against the
 report's own page.</span>{_age_line(data["latest"], today)}</header>
 {_HELP}
 {sections}
 {_status_list(data["reports"])}
+{ai_debt.render(data.get("ai_debt"))}
 </main></body></html>"""
 
 
@@ -103,7 +104,9 @@ _HELP = help_html(
     "checked against the text of the page it came from; a value that is not on its page is not shown, and the reason "
     "is. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences. "
     "<b>Fetch</b> stores the reports and readings that arrived since the last pass; <b>Refresh</b> re-reads the "
-    "stored rows. Nothing here is a forecast or advice. Issue #63.")
+    "stored rows. Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file "
+    "(CC BY 4.0, read on Fetch), beside the high-yield and investment-grade spreads of the market store (#1753). "
+    "Nothing here is a forecast or advice. Issue #63.")
 
 _CSS = """
 .cr{max-width:960px;margin:0 auto;padding:16px}
