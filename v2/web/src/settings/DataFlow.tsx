@@ -46,8 +46,8 @@ export function DataFlow() {
       <FlowPanel rc="settings-flow" title="Data flow: storage" state={state} about="source → SSD file → board → board file · a press lights its lines · ▸ opens a file's tables · a board says what it reads and writes · a faint dashed line is a board reading another board's file">
         {flow && <FlowDiagram flow={flow} title="Where the data comes from, which file holds it, which board reads it and which file the board writes" info />}
       </FlowPanel>
-      <FlowPanel rc="settings-board-flow" title="Data flow: board DuckDBs" state={state} about="board that writes → board file → boards that read it · a press lights its lines · ▸ opens a file's tables · the badge is the file's size on disk">
-        {boards && <FlowDiagram flow={boards} title="Which board writes each board DuckDB file, its tables, and which boards read it" />}
+      <FlowPanel rc="settings-board-flow" title="Data flow: board DuckDBs" state={state} about="store DuckDB and provider call → board DuckDB → board · what each board DuckDB is made from · a press lights its lines · ▸ opens a file's tables · the badge is the file's size on disk">
+        {boards && <FlowDiagram flow={boards} title="Which store DuckDB files and provider calls each board DuckDB file is made from, its tables, and its boards" />}
       </FlowPanel>
     </>
   );

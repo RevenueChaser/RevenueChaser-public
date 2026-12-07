@@ -15,6 +15,7 @@ const FLOW: Flow = {
     tabBoard: [['bars', 'Swing'], ['filings', '13F'], ['bars', '13F', 'planned']],
     boardOwn: [['Swing', 'swing.duckdb'], ['13F', 'sec_13f.duckdb']],
     boardRead: [['13F', 'swing.duckdb']],
+    boardProv: [['Swing', 'Unusual Whales'], ['13F', 'SEC EDGAR']],
   },
 };
 
@@ -47,10 +48,15 @@ describe('flowGraph.lit (v1 rules)', () => {
 
 describe('boardFlow', () => {
   const B = boardFlow(FLOW, [{ name: 'swing.duckdb', owner: 'Swing', readers: ['13F'], tables: [], bytes: 1_200_000_000, written_at: null }]);
-  it('writer board → board file → reader boards, the badge the size on disk', () => {
-    expect(B.sourceGroups).toEqual([{ group: 'Flow', items: [{ name: 'Swing', color: undefined }, { name: '13F', color: undefined }] }]);
+  it('store DuckDB and provider call → board DuckDB → board, the badge the size on disk', () => {
+    expect(B.sourceGroups.map((g) => [g.group, g.items.map((i) => i.name)])).toEqual([
+      ['Store DuckDB', ['prices.duckdb', 'fundamentals.duckdb']],
+      ['Provider call', ['SEC EDGAR', 'Unusual Whales']],
+    ]);
     expect(B.files.map((f) => [f.name, f.health.label])).toEqual([['swing.duckdb', '1.2 GB'], ['sec_13f.duckdb', 'no file']]);
-    expect(lit(B, 'file:swing.duckdb').filter((id) => !id.startsWith('tab:'))).toEqual(['bd:13F', 'bd:Swing', 'file:swing.duckdb', 'src:Flow|Swing']);
+    // swing.duckdb is made from what Swing reads and calls; 13F reads prices too (planned), so its file hangs on both stores
+    expect(lit(B, 'file:swing.duckdb').filter((x) => x.startsWith('src:'))).toEqual(['src:Provider call|Unusual Whales', 'src:Store DuckDB|prices.duckdb']);
+    expect(lit(B, 'file:sec_13f.duckdb').filter((x) => x.startsWith('src:'))).toEqual(['src:Provider call|SEC EDGAR', 'src:Store DuckDB|fundamentals.duckdb', 'src:Store DuckDB|prices.duckdb']);
   });
   it('the same table name in two files stays two tables, each labelled by its own name', () => {
     const metas = B.files.flatMap((f) => f.tables).filter((t) => tableLabel(t) === 'meta');

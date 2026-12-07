@@ -43,6 +43,8 @@ function draw(svg: SVGSVGElement, D: Flow, onPicks: (picks: Picks) => void): { c
   const BFC: Record<string, string | undefined> = {};
   for (const f of boardFiles) BFC[f.name] = f.color;
   for (const f of D.files) HUE[f.name] = f.line;
+  const SRC: Record<string, string | undefined> = {};
+  for (const g of D.sourceGroups) for (const it of g.items) SRC[`${g.group}|${it.name}`] = it.color;
   const open: Record<string, boolean> = {};
   let picks = noPicks();
   const srcW1 = new Map<string, number>();
@@ -159,7 +161,7 @@ function draw(svg: SVGSVGElement, D: Flow, onPicks: (picks: Picks) => void): { c
     };
     for (const e of D.edges.srcTab) {
       const f = G.fileOf[e[1]];
-      add(`src:${e[0]}`, open[f] ? `tab:${e[1]}` : `file:${f}`, '#8a9a6a', `src:${e[0]}`, `tab:${e[1]}`);
+      add(`src:${e[0]}`, open[f] ? `tab:${e[1]}` : `file:${f}`, (D.srcLines && SRC[e[0]]) || '#8a9a6a', `src:${e[0]}`, `tab:${e[1]}`);
     }
     for (const e of D.edges.tabBoard ?? []) {
       const f = G.fileOf[e[0]];

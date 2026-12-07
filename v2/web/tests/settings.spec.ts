@@ -116,7 +116,7 @@ const FLOW = {
     ],
     boardGroups: [{ group: 'Flow', boards: [{ name: 'Swing', color: '#6d7585' }, { name: '13F', color: '#6d7585' }] }],
     boardFiles: [{ name: 'swing.duckdb', tables: ['picks'], owner: 'Swing', color: '#7a5ea8' }],
-    edges: { srcTab: [['Prices|Tiingo', 'bars'], ['Prices|SEC', 'filings']], tabBoard: [['bars', 'Swing'], ['filings', '13F']], boardOwn: [['Swing', 'swing.duckdb']], boardRead: [['13F', 'swing.duckdb']] },
+    edges: { srcTab: [['Prices|Tiingo', 'bars'], ['Prices|SEC', 'filings']], tabBoard: [['bars', 'Swing'], ['filings', '13F']], boardOwn: [['Swing', 'swing.duckdb']], boardRead: [['13F', 'swing.duckdb']], boardProv: [['Swing', 'Unusual Whales']] },
     boardInfo: { Swing: { needs: ['prices.daily'], declared: true } },
   },
   board_cards: [{ name: 'swing.duckdb', owner: 'Swing', readers: ['13F'], tables: [{ name: 'picks' }], bytes: 1_200_000_000, written_at: null }],
@@ -159,16 +159,18 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height); // R4: the box keeps its height
 });
 
-test('board DuckDB flow: writer board, the file with its size, reader boards, in the same drawing', async ({ page }) => {
+test('board DuckDB flow: the store DuckDB and the provider call a board file is made from, in the same drawing', async ({ page }) => {
   await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings&page=data');
   const flow = page.locator('[data-rc="settings-board-flow"]');
-  await expect(flow.locator('svg text.fh')).toHaveText(['Board that writes it', 'Board file · ▸ opens its tables', 'Board that reads it']);
+  await expect(flow.locator('svg text.fh')).toHaveText(['Made from', 'Board DuckDB · ▸ opens its tables', 'Board']);
+  await expect(flow.locator('svg text.grph')).toContainText(['Store DuckDB', 'Provider call']);
   await expect(flow.locator('.flow-hb[data-file="swing.duckdb"]')).toContainText('1.2 GB');
   await flow.locator('[data-node="file:swing.duckdb"] > rect.box').click();
-  await expect(flow.locator('[data-node="src:Flow|Swing"]')).not.toHaveClass(/dim/);
-  await expect(flow.locator('[data-node="bd:13F"]')).not.toHaveClass(/dim/);
+  await expect(flow.locator('[data-node="src:Store DuckDB|prices.duckdb"]')).not.toHaveClass(/dim/);
+  await expect(flow.locator('[data-node="src:Provider call|Unusual Whales"]')).not.toHaveClass(/dim/);
+  await expect(flow.locator('[data-node="bd:Swing"]')).not.toHaveClass(/dim/);
 });
 
 test('data flow: a dashboard that is building and does not answer reads "Upstream down: dashboard"', async ({ page }) => {

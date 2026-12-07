@@ -55,6 +55,11 @@ def test_the_flow_has_board_files_and_no_plan_step():
     assert owned.get("Relatedness") == "relatedness.duckdb"
     # a dashed read is never a board's own file
     assert not any(owned.get(b) == f for b, f in flow["edges"]["boardRead"])
+    # the provider calls a board makes itself, from its imports of core.providers; a helper module is no provider
+    calls = flow["edges"]["boardProv"]
+    assert ["Relatedness", "DeepSeek"] in calls and ["Relatedness", "EVREN"] in calls
+    assert {p for _, p in calls} <= set(control.PROVIDER_MODULES.values())
+    assert all(b in owned or b in {x["name"] for g in flow["boardGroups"] for x in g["boards"]} for b, _ in calls)
 
 
 def test_board_files_follow_the_manifest():

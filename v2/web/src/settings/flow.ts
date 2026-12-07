@@ -19,10 +19,14 @@ export type Flow = {
     fileBoard?: [string, string][];
     boardOwn?: [string, string][];
     boardRead?: [string, string][];
+    /** [board, provider]: a provider the board calls itself. */
+    boardProv?: [string, string][];
   };
   boardInfo?: Record<string, { needs?: string[]; note?: string; declared?: boolean }>;
   /** The column headers, when they are not the storage flow's own. */
   headers?: string[];
+  /** A source's line takes the source's own colour (the board DuckDB flow), not v1's one source green. */
+  srcLines?: boolean;
 };
 
 /** One board DuckDB file: the board that writes it, the boards that read it, its tables, size and last write. */
@@ -137,32 +141,47 @@ export function fileSize(bytes: number | null | undefined): string {
   return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-/** The board DuckDBs as a flow of their own, in the storage flow's model: the board that writes a file, the file
- *  (it opens its tables, its badge is its size on disk), the boards that read it. */
+/** The board DuckDBs as a flow of their own (avo, 7 Dec 2026: "which store DuckDB and provider call it is made from"),
+ *  in the storage flow's model: the store files its board reads and the providers its board calls → the board file
+ *  (it opens its tables, its badge is its size on disk) → the board that writes it and the boards that read it. */
 export function boardFlow(flow: Flow, cards: readonly BoardCard[]): Flow {
+  const STORE = 'Store DuckDB';
+  const CALL = 'Provider call';
   const files = flow.boardFiles ?? [];
   const size = new Map(cards.map((card) => [card.name, card.bytes]));
-  const groupOf = new Map(flow.boardGroups.flatMap((g) => g.boards.map((b) => [b.name, g.group] as const)));
   const id = (file: string, table: string) => `${file}\u0000${table}`;
-  const owners = new Set((flow.edges.boardOwn ?? []).map((e) => e[0]));
+  const storeOf = new Map(flow.files.flatMap((f) => f.tables.map((t) => [t, f.name] as const)));
+  // board → the store files it reads (a planned read counts) and the providers it calls
+  const made = new Map<string, Set<string>>();
+  const add = (board: string, source: string) => made.set(board, (made.get(board) ?? new Set()).add(source));
+  for (const [table, board] of flow.edges.tabBoard ?? []) if (storeOf.has(table)) add(board, `${STORE}|${storeOf.get(table)}`);
+  for (const [file, board] of flow.edges.fileBoard ?? []) add(board, `${STORE}|${file}`);
+  for (const [board, provider] of flow.edges.boardProv ?? []) add(board, `${CALL}|${provider}`);
   const srcTab: [string, string][] = [];
   const tabBoard: [string, string][] = [];
+  const used = new Set<string>();
   // shortcut: the lines hang on tables, as in v1, so a file with no table yet has no line; give it a file-level line when one matters
   for (const f of files) {
     for (const [board, file] of flow.edges.boardOwn ?? []) {
       if (file !== f.name) continue;
       for (const t of f.tables) {
-        srcTab.push([`${groupOf.get(board) ?? ''}|${board}`, id(f.name, t)]);
         tabBoard.push([id(f.name, t), board]);
+        for (const source of made.get(board) ?? []) {
+          srcTab.push([source, id(f.name, t)]);
+          used.add(source);
+        }
       }
     }
     for (const [board, file] of flow.edges.boardRead ?? []) if (file === f.name) for (const t of f.tables) tabBoard.push([id(f.name, t), board]);
   }
+  const providers = [...new Set((flow.edges.boardProv ?? []).map((e) => e[1]))].filter((p) => used.has(`${CALL}|${p}`)).sort();
   return {
-    headers: ['Board that writes it', 'Board file · ▸ opens its tables', 'Board that reads it'],
-    sourceGroups: flow.boardGroups
-      .map((g) => ({ group: g.group, items: g.boards.filter((b) => owners.has(b.name)).map((b) => ({ name: b.name, color: b.color })) }))
-      .filter((g) => g.items.length > 0),
+    headers: ['Made from', 'Board DuckDB · ▸ opens its tables', 'Board'],
+    srcLines: true,
+    sourceGroups: [
+      { group: STORE, items: flow.files.filter((f) => used.has(`${STORE}|${f.name}`)).map((f) => ({ name: f.name, color: f.line })) },
+      { group: CALL, items: providers.map((name) => ({ name, color: '#6f7b32' })) },
+    ].filter((g) => g.items.length > 0),
     files: files.map((f) => ({
       name: f.name,
       tables: f.tables.map((t) => id(f.name, t)),
