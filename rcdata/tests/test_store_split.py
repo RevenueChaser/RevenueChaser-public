@@ -55,6 +55,19 @@ def test_a_later_day_cap_skip_does_not_hide_the_first_stage(stager, monkeypatch)
     assert due.is_due(stager, "parquet")[1] != due.BY_HAND_WHY
 
 
+def test_a_daily_source_is_due_for_the_fetch_after_the_nightly_build(stager, monkeypatch):  # noqa: F811
+    """#1323, 7 Dec 2026: the 06:35 build wrote "next check tomorrow" and the 06:45 fetch skipped the day."""
+    from revenuechaser.rcdata import ops
+    ops.record_check(stager.name, "skipped", note=base.NO_DUCKDB_NOTE, source_as_of="2026-10-27",
+                     next_check_due="2026-10-28")                                  # yesterday's fetch
+    ops.record_check(stager.name, "changed", source_as_of="2026-10-28", next_check_due="2026-10-29")  # the build
+    assert due.is_due(stager, "parquet") == (True, "next check 2026-10-28 reached")
+    assert due.is_due(stager, "full") == (False, "next check 2026-10-29")          # a whole run: the build counts
+    ops.record_check(stager.name, "skipped", note=base.NO_DUCKDB_NOTE, source_as_of="2026-10-28",
+                     next_check_due="2026-10-29")                                  # today's fetch
+    assert due.is_due(stager, "parquet") == (False, "next check 2026-10-29")
+
+
 def test_an_hourly_source_is_due_for_the_fetch_after_a_build(stager, monkeypatch):  # noqa: F811
     """Review of #1483: the :05 build's check made the :45 fetch read "40 min ago" and skip every second hour."""
     from revenuechaser.rcdata import ops
