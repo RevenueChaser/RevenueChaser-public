@@ -88,7 +88,6 @@ no downloaded state worth re-deriving, so they keep a "click Fetch" empty state.
 | Earnings Radar | `/run/earnings` | `start`, `end` (ISO) | **live-only** |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
-| UW Interaction (lab) | `/run/uw` | `tool` (required) + tool params | **live-only** — board renders from its stored `.cache/uw_interaction/` payload |
 | Co-movement | `/run/module_comovement` | `no_fetch` | model-only; writes .cache only (runs persist on Fetch) |
 | Value Chain | `/run/module_value_chain` | `no_fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
 | Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `no_fetch` | model-only (reads the filings in `edgar.duckdb`, or on the fundamentals layer the annual report text in `fundamentals.duckdb`, and the `relatedness_*` profiles in `raw.duckdb`). Fetch also downloads missing filings from SEC and calls DeepSeek off-peak for new profiles; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`) |

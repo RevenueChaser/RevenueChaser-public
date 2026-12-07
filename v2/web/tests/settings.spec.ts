@@ -58,6 +58,26 @@ test('the rail: Database and Fetch/Health under Data, Appearance and formats und
   await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
 });
 
+test('the app bar has a Settings link that opens the screen', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.goto('/');
+  await page.locator('[data-rc="settings-link"]').click();
+  await expect(page.locator('[data-rc="settings-screen"]')).toBeVisible();
+});
+
+test('on a phone the rail stands above the page, which keeps the full width', async ({ page }) => {
+  for (const width of [412, 720]) {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/?view=settings&page=formats');
+  const rail = (await page.locator('[data-rc="settings-rail"]').boundingBox())!;
+  const content = (await page.locator('.rc-settings-content').boundingBox())!;
+  expect(content.y).toBeGreaterThanOrEqual(rail.y + rail.height);
+  expect(content.width).toBeGreaterThan(width - 52);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
 test('ticker lookup: the served files for a name, an unknown name, and a dashboard that is down', async ({ page }) => {
   const data = {
     ok: true, ticker: 'AAPL', name: 'Apple Inc.', cik: '320193', security_id: null, figi: null, cusip: null, isin: null, sector: 'Technology', industry: null,
@@ -127,10 +147,20 @@ const FLOW = {
 
 test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ opens a file', async ({ page }) => {
   await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  // the door serves the page with style-src 'self' (v2/door/app.py): a style attribute is dropped there
+  await page.route(/\/\?view=settings/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': "style-src 'self'" } });
+  });
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings&page=data');
 
   const flow = page.locator('[data-rc="settings-flow"]');
+  // the colours come from the data and survive the door's CSP: a source box, a file's border, a health badge
+  const paint = (selector: string, property: 'fill' | 'stroke') => flow.locator(selector).first().evaluate((node, name) => getComputedStyle(node)[name as 'fill'], property);
+  expect(await paint('[data-node="src:Prices|Tiingo"] rect.sbox', 'fill')).toBe('rgb(111, 123, 50)');
+  expect(await paint('[data-node="file:prices.duckdb"] rect.box', 'stroke')).toBe('rgb(47, 111, 176)');
+  expect(await paint('.flow-hb[data-file="prices.duckdb"] rect', 'fill')).toBe('rgb(26, 127, 55)');
   await expect(flow.locator('svg text.fh')).toHaveText(['Source', 'SSD file · ▸ opens its tables', 'Board that reads it', 'Board file · what it writes']);
   await expect(flow.locator('path.flow-edge')).toHaveCount(6); // 2 source, 2 board, 1 own, 1 read (dashed)
   await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4');
@@ -157,6 +187,30 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   await flow.getByRole('button', { name: 'Open the 1 tables of prices.duckdb' }).click();
   await expect(node('tab:bars')).toBeVisible();
   expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height); // R4: the box keeps its height
+});
+
+test('on a phone each file has its own picture in a swiped strip, as in v1', async ({ page }) => {
+  await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  await page.setViewportSize({ width: 412, height: 900 });
+  await page.goto('/?view=settings&page=data');
+  const panel = page.locator('[data-rc="settings-flow"]');
+  await expect(panel.locator('[data-rc="phone-flow"]')).toBeVisible();
+  await expect(panel.locator('.rc-flowwrap')).toBeHidden();
+  const slides = panel.locator('[data-rc="phone-flow-slide"]');
+  await expect(slides).toHaveCount(2);
+  await expect(slides.nth(0)).toContainText('prices.duckdb');
+  await expect(slides.nth(0)).toContainText('Tiingo');
+  await expect(slides.nth(0)).toContainText('Swing');
+  // one picture to a screen: a slide is as wide as the strip, and the page itself does not scroll sideways
+  expect(await slides.nth(0).evaluate((x) => x.getBoundingClientRect().width <= x.parentElement!.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  await panel.getByRole('button', { name: 'fundamentals.duckdb' }).click();
+  await expect(panel.getByRole('button', { name: 'fundamentals.duckdb' })).toHaveAttribute('aria-pressed', 'true');
+
+  // a wide screen keeps the diagram and never shows the strip
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await expect(panel.locator('[data-rc="phone-flow"]')).toBeHidden();
+  await expect(panel.locator('.rc-flowwrap')).toBeVisible();
 });
 
 test('board DuckDB flow: the store DuckDB and the provider call a board file is made from, in the same drawing', async ({ page }) => {
@@ -204,4 +258,10 @@ test('LLM writers: one row a job, and the paid ones named above the table', asyn
   await expect(box.getByRole('table')).toContainText('paid · off-peak');
   await expect(box.locator('[data-rc="chip"]')).toContainText('1 on a paid writer');
   await expect(box.locator('[data-rc="chip"]')).toContainText('Filing notes');
+
+  // on a phone the table stacks, one labelled line a value: it never scrolls sideways
+  await page.setViewportSize({ width: 412, height: 900 });
+  const table = box.getByRole('table');
+  expect(await table.evaluate((x) => x.scrollWidth <= x.clientWidth)).toBe(true);
+  await expect(table.getByRole('cell').first()).toHaveAttribute('data-label', /.+/);
 });

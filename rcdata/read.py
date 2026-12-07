@@ -35,6 +35,7 @@ STATUS_UNKNOWN = "status_unknown"
 DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike": "uw/spot_expiry_strike",
                     "spx_greek_expiry_strike": "uw/greek_expiry_strike",
                     "economic_event": "public/economic_calendar", "fda_event": "public/fda_calendar",
+                    "ai_debt": "tickerinside/ai_debt",
                     "security": "spine/security", "security_history": "spine/security",
                     "gics_history": "spine/security", "index_membership": "funds/index_holdings",
                     "fund": "sec/company_tickers_mf", "etf_holdings": "funds/etf_holdings", "etf": "spine/security",
@@ -43,7 +44,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
                     "etf_theme": "spine/security"}
 KIND_OF_TABLE = {"market_series": "market", "spx_gamma_expiry_strike": "market",
                  "spx_greek_expiry_strike": "market", "economic_event": "market",
-                 "fda_event": "market",
+                 "fda_event": "market", "ai_debt": "market",
                  "security": "spine", "security_history": "spine", "gics_history": "spine",
                  "index_membership": "spine", "fund": "spine", "etf_holdings": "spine", "etf": "spine",
                  "my_universe": "spine", "my_universe_changes": "spine",
@@ -67,7 +68,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "uw_institution_succession": "ownership/serve", "etf_holdings_nport": "sec/nport",
                          "etf_holdings_nport_history": "sec/nport", "fund_swap_exposure": "sec/nport",
                          "fund_private_holding": "sec/nport", "mf_holdings_nport": "sec/nport",
-                         "mf_ticker_ownership": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
+                         "mf_ticker_ownership": "sec/nport",
+                         "etf_passive_ownership": "tickerinside/ownership", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
                          "gleif_isin_lei": "gleif/lei"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
@@ -83,6 +85,7 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "uw_institution", "uw_institution_succession",
                                                "etf_holdings_nport", "etf_holdings_nport_history", "fund_swap_exposure",
                                                "fund_private_holding", "mf_holdings_nport", "mf_ticker_ownership",
+                                               "etf_passive_ownership",
                                                "house_ptr", "senate_ptr",
                                                "gleif_isin_lei")})
 
@@ -258,6 +261,12 @@ def fda_events(fetched_after: float | None = None) -> list[dict]:
         sql, params = sql + " AND fetched_at > ?", [float(fetched_after)]
     return _rows("fda_event", sql + " ORDER BY fetched_at, target_date, ticker, drug", params,
                  missing_table_ok=True)
+
+
+def ai_debt() -> list[dict]:
+    """Every data set of TickerInside's AI infrastructure debt (#1753): its ``total``, ``kind`` and ``borrower`` rows,
+    by data set. A file built before market 7 has no ``ai_debt``: that reads as no rows, not an error."""
+    return _rows("ai_debt", "SELECT * FROM ai_debt ORDER BY dataset, row_kind, row_key", [], missing_table_ok=True)
 
 
 def spx_expiry_strike(session_date, min_dte: int = 0, max_dte: int = 1) -> list[dict]:
@@ -1310,6 +1319,18 @@ def mf_ownership(tickers: Iterable[str]) -> list[dict]:
                  f"({', '.join('?' * len(wanted))}) ORDER BY ticker, kind", wanted, missing_table_ok=True)
 
 
+def passive_ownership(tickers: Iterable[str]) -> list[dict]:
+    """``etf_passive_ownership`` rows of ``tickers`` (#1678): TickerInside's lower-bound percent of each stock held by
+    the covered US ETFs (``pct_etf``), the funds counted and the basis (``company``, or ``class``: of that class's
+    shares only). A screen that shows it links ``https://tickerinside.com`` (CC BY 4.0). A store built before the
+    table existed gives no rows."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("etf_passive_ownership", f"SELECT * FROM etf_passive_ownership WHERE ticker IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY ticker", wanted, missing_table_ok=True)
+
+
 def mf_holders(ticker: str, limit: int = 10) -> list[dict]:
     """The ``limit`` largest mutual fund holders of ``ticker`` by value (#1679), from ``mf_holdings_nport``."""
     t = str(ticker or "").strip().upper()
@@ -1487,11 +1508,13 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
                          "earnings_reported": None, "earnings_report_history": None,
                          "earnings_transcript": "alphavantage/earnings_transcripts",
+                         "fiscal_calendar": "alphavantage/earnings",
                          "audit_flag": "wrds/audit"})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
+                                                  "fiscal_calendar",
                                                   "audit_flag")})
 
 
@@ -1571,6 +1594,18 @@ def earnings_reported(cik=None) -> list[dict]:
     return _rows("earnings_reported", sql + " ORDER BY cik, period_end", params, missing_table_ok=True)
 
 
+def fiscal_calendar(tickers: Iterable = ()) -> list[dict]:
+    """Alpha Vantage's fiscal calendar of each company (``earnings.fiscal_calendar``, #1870): the month its fiscal
+    year ends, its newest reported quarter and that quarter's ``YYYYQn`` label as Alpha Vantage names it. Every
+    company when ``tickers`` is empty."""
+    names = sorted({str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()})
+    if names:
+        marks = ", ".join("?" for _ in names)
+        return _rows("fiscal_calendar", f"SELECT * FROM fiscal_calendar WHERE ticker IN ({marks}) ORDER BY ticker",
+                     names, missing_table_ok=True)
+    return _rows("fiscal_calendar", "SELECT * FROM fiscal_calendar ORDER BY ticker", [], missing_table_ok=True)
+
+
 def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text: bool = True) -> list[dict]:
     """The turns of an earnings call (``earnings.transcript``), in the order spoken.
 
@@ -1603,6 +1638,15 @@ def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text
                f"WHERE ticker IN ({marks}) ORDER BY ticker, seq")
         params = params * 2
     return _rows("earnings_transcript", sql, params, missing_table_ok=True)
+
+
+def earnings_transcript_calls() -> list[dict]:
+    """Every stored earnings call, one row each: ``ticker``, ``quarter``, ``source_as_of``, ``turns`` and ``chars``
+    (``earnings.transcript`` without its words), by ticker and quarter. The call reader's scope (#1915)."""
+    return _rows("earnings_transcript",
+                 "SELECT ticker, quarter, max(source_as_of) AS source_as_of, count(*) AS turns, "
+                 "sum(length(coalesce(content, ''))) AS chars FROM earnings_transcript GROUP BY ticker, quarter "
+                 "ORDER BY ticker, quarter", [], missing_table_ok=True)
 
 
 def earnings_report_history(cik=None, start=None, end=None) -> list[dict]:
@@ -1764,6 +1808,23 @@ def segments(cik, axis: str | None = None, source: str | None = None) -> list[di
             sql += f" AND {col} = ?"
             params.append(str(value))
     return _rows("segment_revenue", sql + " ORDER BY period_end DESC, source, axis, value DESC", params)
+
+
+def segments_many(ciks: Iterable, axis: str | None = None) -> list[dict]:
+    """``segment_revenue`` rows of several companies at once (a board's batch; ``axis`` optional), by company, newest
+    period first, then source and the biggest value first. A Compustat geographic segment with one area carries
+    that area's member (``country:US``, as the annual report's own; ``region:<code>`` for a Compustat region),
+    #1351."""
+    wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
+    if not wanted:
+        return []
+    sql, params = f"SELECT * FROM segment_revenue WHERE cik IN ({', '.join('?' * len(wanted))})", list(wanted)
+    if axis is not None:
+        sql += " AND axis = ?"
+        params.append(str(axis))
+    # A board's batch: a file without the table (a partial build, a test's store) answers no rows, not a 500.
+    return _rows("segment_revenue", sql + " ORDER BY cik, period_end DESC, source, value DESC", params,
+                 missing_table_ok=True)
 
 
 def segment_sets(rows: Iterable[dict], total: float | None, tolerance: float = 0.02) -> list[dict]:

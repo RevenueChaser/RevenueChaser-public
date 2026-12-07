@@ -74,3 +74,43 @@
 .rc-plain-head, .rc-plain-cell { min-height: var(--sp-6); padding: var(--sp-1) var(--sp-4) var(--sp-1) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; font-size: var(--fs-sm); }
 .rc-plain-head { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-plain-head:not([data-kind='text']), .rc-plain-cell:not([data-kind='text']) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The phone's flow deck (v1 control.css, #715): hidden on a wide screen, shown instead of the diagram on a phone. */
+.rc-flow-phone { display: none; }
+.rc-pftabs { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 var(--sp-2); scrollbar-width: none; }
+.rc-pftabs::-webkit-scrollbar { display: none; }
+.rc-pftab { flex: none; min-height: 28px; padding: 0 var(--sp-3); border: 1px solid var(--border); border-left-width: 3px; border-radius: 999px; background: var(--card); color: var(--fg); font: 12px ui-monospace, Menlo, Consolas, monospace; cursor: pointer; }
+.rc-pftab[aria-pressed='true'] { background: var(--accent-soft); }
+.rc-pfdeck { display: flex; gap: var(--sp-3); overflow-x: auto; scroll-snap-type: x mandatory; align-items: flex-start; scrollbar-width: none; }
+.rc-pfdeck::-webkit-scrollbar { display: none; }
+.rc-pfslide { flex: 0 0 100%; scroll-snap-align: start; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
+.rc-pfhead { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-3); font-size: var(--fs-sm); }
+.rc-pfhead i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; flex: none; }
+.rc-pfhead b { font: 600 12.5px ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.rc-pfhead span { color: var(--muted); font-size: var(--fs-xs); margin-left: auto; white-space: nowrap; }
+.rc-pflow { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; padding: 0 0 var(--sp-3); }
+.rc-pflow .pt { fill: var(--fg); font: 11px var(--font-sans); }
+.rc-pflow .ptf { fill: var(--fg); font: 600 11.5px ui-monospace, Menlo, Consolas, monospace; text-anchor: middle; }
+.rc-pflow .psrc, .rc-pflow .pbd { fill: var(--bg); stroke: var(--border); }
+.rc-pflow .pbd.off { stroke-dasharray: 3 3; }
+.rc-pflow .pfn { fill: var(--card); stroke-width: 2; }
+.rc-pflow .pe { fill: none; stroke-width: 1.5; opacity: .55; }
+
+/* The phone: the menu stands above its page and a table stacks, one labelled line a value. 760, not 640: avo's
+   phone browser reports about 720 CSS px (claude-coordinator ui-design.md "a phone rule covers at least 760 px"). */
+@media (max-width: 760px) {
+  /* a phone control is 28 px high with 6 px between two of them (ui-design.md "Phone first") */
+  .rc-settings-screen { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); --touch: 28px; }
+  .rc-settings-group { gap: 6px; }
+  .rc-setting-row { flex-wrap: wrap; }
+  .rc-setting-control { min-width: 0; justify-content: flex-start; }
+  .rc-lookup-form { grid-template-columns: minmax(0, 1fr) max-content; }
+  .rc-flowwrap, .rc-flowlegend { display: none; }
+  .rc-flow-phone { display: block; }
+  .rc-flow-body { height: auto !important; overflow: visible; }
+  .rc-plain-table { grid-template-columns: minmax(0, 1fr) !important; justify-content: stretch; }
+  .rc-plain-head { display: none; }
+  .rc-plain-cell { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--sp-2); padding-right: 0; border-bottom: 0; min-height: 0; text-align: left !important; white-space: normal !important; }
+  .rc-plain-cell::before { content: attr(data-label); color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+  .rc-plain-cell:last-child { border-bottom: 1px solid var(--border); padding-bottom: var(--sp-2); margin-bottom: var(--sp-2); }
+}

@@ -31,7 +31,7 @@ stored fact.
 | `platform-app` | The dashboard process: tabs, routes, the job queue, Fetch vs Refresh, logs | `app/` (`dashboard.py`, `jobs.py`, `runners.py`, `logview.py`), `templates/` (the shell, the logs page, and the empty / error / locked pages), `app/static/`, `core/job_control.py`, `core/job_lock.py`, `app.sh` | #50 |
 | `providers` | Network clients, and the credential and cost gates in front of them | `core/providers/`, `core/credentials.py`, `core/offpeak.py`, `scripts/cloud_llm_call.py`, `.env.example`, `docs/openapi.yaml` (the UW endpoint contract) | #51 |
 | `classification` | Which sector, industry, theme and index a ticker carries, and the three boards built on that cut | `module_comovement/`, `module_relatedness/`, `module_value_chain/`, `core/universe.py`, `core/gics_map.py`, `core/taxonomy.py`, `core/index_registry.py` | #55 |
-| `market` | Index-greeks, options-probability, sector-rotation and UW-tool boards | `module_spx_gamma/`, `module_oipd/`, `module_sector_rotation/`, `module_uw_interaction/`, `module_financials/` *(unclear — see below)* | #57 |
+| `market` | Index-greeks, options-probability and sector-rotation boards | `module_spx_gamma/`, `module_oipd/`, `module_sector_rotation/`, `module_financials/` *(unclear — see below)* | #57 |
 | `screeners` | Per-ticker scans over the universe | `module_asymmetric_growth/`, `module_swing_potential/`, `module_fundamentals/`, `core/screen_common.py`, `core/scan_quality.py`, `core/tristate.py`, `core/info_fallback.py`, `module_asymmetric_growth/sector_rules.py`, `module_swing_potential/ohlc_cache.py` | #56 |
 | `ownership` | 13F holders, and the LEAPS watchlist that reads their meta | `module_sec_13f/`, `module_leaps/`, `core/ownership.py` | #59 |
 | `earnings` | The Earnings Radar rules and the stored inputs they read | `module_earnings_radar/`, `core/nightly_inputs.py`, `core/reaction_anchor.py`, `core/vol_metrics.py`, `scripts/nightly_inputs.py`, `docs/module_earnings_radar/` | #58 |
@@ -99,7 +99,7 @@ flowchart LR
 
     subgraph jobs["Jobs (POST /run/&lt;module&gt;, async, one worker)"]
         UNI["Universe / identity / index lists"]
-        MKT["SPX Gamma · OIPD · Rotation · UW Interaction"]
+        MKT["SPX Gamma · OIPD · Rotation"]
         SCR["Screeners (AG · Swing · Fundamentals)<br/>+ freeze (forecast_ledger)"]
         ERN["Earnings Radar · Financials"]
         OWN["SEC 13F · LEAPS · EDGAR sync"]
@@ -127,7 +127,7 @@ flowchart LR
         B_CLASS["Co-movement · Value Chain · Relatedness"]
         B_SCREEN["Sector Rotation · Asymmetric Growth · Swing Potential · Fundamentals"]
         B_OWN["SEC 13F · LEAPS"]
-        B_OPS["Settings · UW Interaction · Logs"]
+        B_OPS["Settings · Logs"]
     end
 
     UW --> MKT & SCR & ERN & OWN & UNI
@@ -165,8 +165,8 @@ Notes the diagram simplifies:
   (`docs/data_retrieval.md`). The boards above are the `.cache/*_latest.html` artifacts.
 - **Result history.** `core/history.record_run` writes one header row and its run-keyed rows to
   `history.duckdb` per run; the "Recorded sessions" block reads them (`core/reporting_common.py`).
-  The file appears with the first recorded run. Every board module except `module_spx_gamma`,
-  `module_uw_interaction` and `module_settings` has a `history.py` that calls it; those three record
+  The file appears with the first recorded run. Every board module except `module_spx_gamma`
+  and `module_settings` has a `history.py` that calls it; those two record
   nothing.
 - **The forecast ledger.** `core/ledger.py` freezes each board's shown picks into
   `raw.duckdb.forecast_ledger` (append-only, `"history": True`, #286); `core/outcomes.py` derives

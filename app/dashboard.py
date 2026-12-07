@@ -3,7 +3,7 @@
 Run:  python -m revenuechaser.app.dashboard   ->  http://localhost:8000
 
 Tabs (grouped): Research (Earnings Radar, SPX Gamma,
-Financials, UW Interaction), Screeners (Sector Rotation, Asymmetric Growth,
+Financials), Screeners (Sector Rotation, Asymmetric Growth,
 Swing Potential, Fundamentals), Ownership (SEC 13F, LEAPS), TradeWhisperer.
 Each tab is an iframe serving the module's latest generated HTML
 (regenerated on demand via /run/* routes).
@@ -28,7 +28,7 @@ from pathlib import Path
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_from_directory
 from markupsafe import Markup
 
-from revenuechaser.core import rawstore, reporting_common, templating
+from revenuechaser.core import config, rawstore, reporting_common, templating
 from revenuechaser.core.calendar import today_ny
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
@@ -273,7 +273,6 @@ jobs.register("swing", runners.run_swing, ["module_swing_potential"],
               requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_fundamentals", runners.run_fundamentals,
               ["module_fundamentals"], requires_uw=False, lane="long", cancellable=True)
-jobs.register("uw", runners.run_uw_interaction, ["module_uw_interaction"])
 jobs.register("module_comovement", runners.run_comovement, ["module_comovement"], requires_uw=False)
 jobs.register("comovement_recompute", runners.run_comovement_recompute,
               ["module_comovement", "module_settings"], requires_uw=False)
@@ -351,8 +350,6 @@ TABS = [
      "sub": True},
     {"type": "header", "label": "Ops"},
     {"type": "tab", "key": "module_settings", "label": "Settings", "url": "/view/module_settings", "sub": True},
-    # A raw UW API console, not a research board: Ops beside Settings (avo 18 Nov 2026).
-    {"type": "tab", "key": "module_uw_interaction", "label": "UW Interaction (lab)", "url": "/view/module_uw_interaction", "sub": True},
 ]
 
 
@@ -391,7 +388,6 @@ NAV_ICONS = {
     "module_spx_gamma": "M3 12c3-6 6-6 9 0s6 6 9 0",
     "module_oipd": "M3 19h18M4 18c3 0 4-12 8-12s5 12 8 12",
     "module_financials": "M5 20V10M10 20V4M15 20v-8M20 20v-5",
-    "module_uw_interaction": "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",
     "module_comovement": "M3 16l5-5 4 3 9-8M3 20l5-4 4 2 9-6",
     "module_value_chain": "M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0",
     "module_relatedness": "M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 18a2 2 0 1 0 4 0"
@@ -470,8 +466,6 @@ def view_payload(mod: str):
 def view(mod: str):
     if mod == "module_spx_gamma":
         return _view_spxgamma()
-    if mod == "module_uw_interaction":
-        return _view_uw_interaction()
     if mod == "activity":   # closed 11 Nov 2026 (avo): its jobs, logs and watch lists are on Settings' Fetch/Health tab
         return redirect("/view/module_settings")
     if mod == "module_leaps":          # #746: from the rcdata layer; never the old board cached on disk (#730)
@@ -823,19 +817,6 @@ def _spxgamma_latest_payload() -> dict | None:
     return runners.spxgamma_latest()
 
 
-def _view_uw_interaction():
-    """Serve the UW Interaction (lab) board from its stored payload.
-
-    The board is its own console: it renders the tool form plus the last run's
-    rows directly from the regenerable JSON under ``.cache/`` — zero network and
-    no credentials needed to view. Running a tool is a separate async job
-    (``/run/uw``); the page polls and reloads itself on completion.
-    """
-    from revenuechaser.module_uw_interaction.config import load_state
-    from revenuechaser.module_uw_interaction.report import render_board
-    return render_board(load_state())
-
-
 _TAB_LABELS = {t["key"]: t["label"] for t in TABS if t["type"] == "tab"}
 
 
@@ -1008,6 +989,17 @@ def api_news_ticker(ticker):
     return jsonify({"ok": True, **headlines.ticker_rows(ticker)})
 
 
+@app.route("/api/news/call/<ticker>")
+def api_news_call(ticker):
+    """One name's newest earnings call read, as the card under "News for one stock" (#1915; store read, no model)."""
+    from revenuechaser.module_news import call_card
+    ticker = ticker.strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify({"ok": False, "error": "ticker must be a symbol such as NVDA"}), 400
+    c = call_card.card(ticker)
+    return jsonify({"ok": True, "ticker": ticker, "state": c["state"], "card": call_card.blocks(c)})
+
+
 @app.route("/api/news/headlines")
 def api_news_headlines():
     """The News page's 2 s poll and the Welcome page's (#673): headlines newer than ``since`` (epoch seconds).
@@ -1068,27 +1060,6 @@ def run_module_sec_13f():
     if refused:
         return refused
     return _submit("module_sec_13f", {})
-
-
-@app.route("/run/uw", methods=["POST"])
-def run_uw():
-    """Run a single UW Interaction (lab) tool with its query params.
-
-    The form fields are the catalog tool key (``tool``) plus one entry per
-    declared param; the engine validates them against the schema before any
-    network call. Standard async job: returns 202 + a job id to poll.
-    """
-    from revenuechaser.module_uw_interaction.catalog import get_tool
-
-    tool = (request.form.get("tool") or "").strip()
-    if not tool:
-        return jsonify({"ok": False, "error": "tool required"}), 400
-    # Only the tool's declared params: every forwarded key becomes a keyword of
-    # ``runner(uw, **params)``, so a form key ``uw`` was a TypeError (M12).
-    names = {p["name"] for p in (get_tool(tool) or {}).get("params", [])}
-    params = {k: v for k, v in request.form.items() if k in names}
-    params["tool"] = tool
-    return _submit("uw", params)
 
 
 @app.route("/run/rotation", methods=["POST"])
@@ -1415,12 +1386,16 @@ def api_settings_tickers():
 
 
 #: ``/api/settings/flow``'s last model, when it was built, and the last rebuild's error. The model costs one page
-#: render of v1 Settings (3.9 s measured on the box under load, 6 Dec 2026), so only the first request after a start
-#: waits for it: a later one answers the model it has at once and, when that is over a minute old, rebuilds it
-#: behind the answer. ``_FLOW_LOCK`` is held by whoever builds, so there is never more than one build at a time.
+#: render of v1 Settings (3.9 s measured on the box under load, 6 Dec 2026; 2.6-3.2 s at load 3, 7 Dec), over the
+#: 2 s a request may take, so no request waits for it but the first one this cache directory ever sees: a request
+#: answers the model it has at once and, when that is over a minute old, rebuilds it behind the answer. A build
+#: also saves the model to ``_FLOW_FILE``, so the first request after a restart answers that one, with its own
+#: ``built_at``, and rebuilds behind it. ``_FLOW_LOCK`` is held by whoever builds: never more than one build.
 _FLOW_CACHE: dict = {"at": 0.0, "model": None, "built_at": None, "error": None, "thread": None}
 _FLOW_LOCK = threading.Lock()
 FLOW_CACHE_S = 60.0
+#: The saved model: a regenerable cache file, not store data.
+_FLOW_FILE = config.OUTPUT_DIR / "settings_flow.json"
 
 
 def _flow_build() -> None:
@@ -1430,6 +1405,27 @@ def _flow_build() -> None:
 
     _FLOW_CACHE.update(model=report.flow_model(), at=time.monotonic(), error=None,
                        built_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    try:  # the model for the first request after a restart; a failed save costs that request its wait, no more
+        tmp = _FLOW_FILE.with_suffix(".tmp")
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({"model": _FLOW_CACHE["model"], "built_at": _FLOW_CACHE["built_at"]}),
+                       encoding="utf-8")
+        os.replace(tmp, _FLOW_FILE)
+    except (OSError, TypeError, ValueError) as exc:
+        logger.warning("settings flow could not be saved: %s", exc)
+
+
+def _flow_load() -> bool:
+    """Take the model the last process saved, already due a rebuild. False: none, or one that cannot be read."""
+    try:
+        saved = json.loads(_FLOW_FILE.read_text(encoding="utf-8"))
+        model, built_at = saved["model"], saved["built_at"]
+        if not (isinstance(model, dict) and "flow" in model and "board_cards" in model and isinstance(built_at, str)):
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    _FLOW_CACHE.update(model=model, built_at=built_at, error=None, at=time.monotonic() - FLOW_CACHE_S - 1)
+    return True
 
 
 def _flow_rebuild() -> None:
@@ -1448,19 +1444,20 @@ def _flow_rebuild() -> None:
 def api_settings_flow():
     """The Database tab's Data flow as JSON, for v2 Settings (#1318): sources, served files, boards, board files.
 
-    Read-only (``report.flow_model``): no job, no provider, no write. ``built_at`` says how old the model is;
+    Read-only (``report.flow_model``): no job, no provider, no store write; the model is kept in a cache file.
+    ``built_at`` says how old the model is;
     ``stale`` with ``error`` says the last rebuild failed and this is the model from before it. With no model yet,
     one that cannot be built is a 503 with its reason, never an empty picture.
     """
     if _FLOW_CACHE["model"] is None:
         with _FLOW_LOCK:
-            if _FLOW_CACHE["model"] is None:
+            if _FLOW_CACHE["model"] is None and not _flow_load():
                 try:
                     _flow_build()
                 except Exception as exc:  # noqa: BLE001 - an unreadable ops file is said, not a traceback
                     logger.warning("settings flow could not be built: %s", exc)
                     return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
-    elif time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S and _FLOW_LOCK.acquire(blocking=False):
+    if time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S and _FLOW_LOCK.acquire(blocking=False):
         _FLOW_CACHE["thread"] = threading.Thread(target=_flow_rebuild, name="settings-flow", daemon=True)
         _FLOW_CACHE["thread"].start()
     return jsonify({"ok": True, **_FLOW_CACHE["model"], "built_at": _FLOW_CACHE["built_at"],
@@ -2157,7 +2154,7 @@ def api_build_kinds():
     for kind in ops.FILE_KINDS:
         try:
             slot, source = due.fetch_slot(kind)
-            hours, schedule = slot.hours, slot.words()
+            hours, schedule = slot.hours, ("every hour" if source == "every hour" else slot.words())
             nxt, error = due.next_fetch(kind).isoformat(), None
         except ValueError as exc:                    # a row that does not parse: named, never shown as hourly
             hours, schedule, source, nxt, error = None, None, "kind_fetch_hours", None, str(exc)

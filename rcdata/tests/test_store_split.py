@@ -234,3 +234,21 @@ def test_the_next_fetch_follows_the_slot(monkeypatch):
     ops.fetch_hours_set("market", "hourly :00")
     assert due.next_fetch("market", datetime(2026, 12, 7, 22, 1, tzinfo=due.AMS)) == \
         datetime(2026, 12, 7, 23, 0, tzinfo=due.AMS)
+
+
+def test_a_kind_with_no_row_takes_only_the_45_tick(stager, monkeypatch):  # noqa: F811
+    """Brain, 7 Dec 2026: with the fetch timer at every quarter hour, a kind with no row was taken at each tick, four
+    fetches an hour (uw/far_contracts, failing 401, four times as often). It keeps the old timer's :45."""
+    from datetime import datetime
+    from revenuechaser.core import calendar
+    monkeypatch.setattr(due, "NO_ROW_MINUTE", due.FETCH_MINUTE)     # the live value; the conftest takes any tick
+
+    def at(minute):
+        monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 12, 7, 9, minute, 20, tzinfo=due.AMS))
+        return due._pass_mode(stager, "full", "fetch")[1]
+    for minute in (0, 15, 30):
+        assert at(minute) == "market is fetched hourly :45 (every hour)", minute
+    assert at(45) is None and at(59) is None
+    assert due.fetch_hours("market") == (None, "every hour")
+    assert due.next_fetch("market", datetime(2026, 12, 7, 9, 46, tzinfo=due.AMS)) == \
+        datetime(2026, 12, 7, 10, 45, tzinfo=due.AMS)

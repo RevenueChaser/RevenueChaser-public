@@ -65,6 +65,6 @@ def test_the_shell_sends_the_header_from_fetch_tab_and_cancel_job(tmp_path):
     prelude = ("var ACTIVE = 'module_leaps', ACTIVE_JOBS = [];"
                "function syncOverlay(){} function startPolling(){} function renderStatus(){}\n")
     funcs = function_source(script, "fetchTab") + "\n" + function_source(script, "cancelJob")
-    tail = ("fetchTab('/run/uw', 'tool=x'); fetchTab('/run/swing', null); cancelJob('j1');")
+    tail = ("fetchTab('/run/quick', 'ticker=X'); fetchTab('/run/swing', null); cancelJob('j1');")
     calls = _run("<script>" + prelude + funcs + "</script>", tail, tmp_path)
-    _assert_all_post_with_the_header(calls, ["/run/uw", "/run/swing", "/api/job/j1/cancel"])
+    _assert_all_post_with_the_header(calls, ["/run/quick", "/run/swing", "/api/job/j1/cancel"])

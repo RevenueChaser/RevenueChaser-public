@@ -4,13 +4,17 @@ The lists that stood here until 7 Dec 2026 were not the Master Dictionary: POSIT
 NEGATIVE a-d, LITIGIOUS a-l, and words such as "continue", "customer", "just" and "demand" were counted as positive or
 litigious (measured over 56 stored calls; #1868). R8's text half was a near-constant because of it.
 
-The file is the authors' own ``Loughran-McDonald_MasterDictionary_1993-2025.csv`` (https://sraf.nd.edu, "Master
-Dictionary"). It is **not** kept in this public repository: the authors ask for a licence for commercial use, so the
-words stay on the box, at ``RC_LM_DICTIONARY`` or ``<RC_MARKET_DIR>/reference/loughran_mcdonald/master_dictionary.csv``.
-Without the file the lists are ``None`` and R8's text metrics are unavailable -- never a guessed list.
+The file is a Master Dictionary CSV in the authors' layout (https://sraf.nd.edu). It is **not** kept in this public
+repository: the authors ask for a licence for commercial use, so the words stay on the box, at ``RC_LM_DICTIONARY``
+or ``<RC_MARKET_RAW_DIR>/reference/loughran_mcdonald/master_dictionary.csv``, with a ``SOURCE.txt`` beside it naming
+the edition and where it came from. Without the file the lists are ``None`` and R8's text metrics are unavailable --
+never a guessed list.
 
-A category column holds the year a word was added, and a negative year when it was taken out again; only a positive
-year counts.
+Two editions are read (7 Dec 2026). The current one (1993-2025) has ``Strong_Modal`` and ``Weak_Modal`` columns; the
+older one shipped in the ``pysentiment2`` package (LM edition with words dated up to 2014; avo's "Ok" of 7 Dec 2026
+to take it while the authors' Google Drive answered "quota exceeded") has one ``Modal`` column, 1 = strong and
+3 = weak. The five sentiment columns are required in both. A category column holds the year a word was added, and
+a negative year when it was taken out again; only a positive year counts.
 """
 from __future__ import annotations
 
@@ -23,13 +27,16 @@ from typing import Optional
 from revenuechaser.core import config
 
 ENV = "RC_LM_DICTIONARY"
-#: The Master Dictionary's sentiment columns, by the name R8 uses.
+#: The Master Dictionary's sentiment columns, by the name R8 uses; every edition has them.
 CATEGORIES = {"negative": "Negative", "positive": "Positive", "uncertainty": "Uncertainty", "litigious": "Litigious",
-              "constraining": "Constraining", "weak_modal": "Weak_Modal", "strong_modal": "Strong_Modal"}
+              "constraining": "Constraining"}
+#: The modal lists: their own columns in the current edition, else the older edition's ``Modal`` strength (1 / 3).
+MODALS = {"strong_modal": ("Strong_Modal", "1"), "weak_modal": ("Weak_Modal", "3")}
 
 
 def path() -> Path:
-    return Path(os.getenv(ENV) or Path(config.MARKET_DIR) / "reference" / "loughran_mcdonald" / "master_dictionary.csv")
+    default = Path(config.MARKET_RAW_DIR) / "reference" / "loughran_mcdonald" / "master_dictionary.csv"
+    return Path(os.getenv(ENV) or default)
 
 
 def lists() -> Optional[dict[str, frozenset[str]]]:
@@ -46,8 +53,15 @@ def _load(where: str) -> Optional[dict[str, frozenset[str]]]:
         rows = list(csv.DictReader(fh))
     if not rows or "Word" not in rows[0] or any(col not in rows[0] for col in CATEGORIES.values()):
         return None
-    return {name: frozenset(r["Word"].strip().lower() for r in rows if _added(r.get(col)))
-            for name, col in CATEGORIES.items()}
+    out = {name: frozenset(r["Word"].strip().lower() for r in rows if _added(r.get(col)))
+           for name, col in CATEGORIES.items()}
+    for name, (col, strength) in MODALS.items():
+        if col in rows[0]:
+            out[name] = frozenset(r["Word"].strip().lower() for r in rows if _added(r.get(col)))
+        elif "Modal" in rows[0]:
+            out[name] = frozenset(r["Word"].strip().lower() for r in rows
+                                  if str(r.get("Modal") or "").strip() == strength)
+    return out
 
 
 def _added(cell) -> bool:

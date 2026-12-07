@@ -25,7 +25,9 @@ BY_NAME = {"RC-SPX-Gamma-Fetch": "module_spx_gamma", "RC-ValueChain-Sync": "modu
            # list: "use sub groups according to revenue chaser organization and order of the dashboards")
            "RC-Fetch-AsymmetricGrowth": "module_asymmetric_growth", "RC-Fetch-Swing": "module_swing_potential",
            "RC-Fetch-Fundamentals": "module_fundamentals", "RC-Fetch-Co-movement": "module_comovement",
-           "RC-Fetch-SectorRotation": "module_sector_rotation", "RC-Fetch-EarningsRadar": "module_earnings_radar"}
+           "RC-Fetch-SectorRotation": "module_sector_rotation", "RC-Fetch-EarningsRadar": "module_earnings_radar",
+           # the News board's hourly Fetch (#1836): Welcome reads news_events too, but the job is the News board's
+           "RC-News-Fetch-Hourly": "module_news"}
 #: The builder, the backup and the checks: they serve every board, so they are System, whatever they write.
 SYSTEM_JOBS = frozenset({"RC-Build", "RC-Store-Fetch", "RC-Backup-Weekly", "RC-Backup-Watchlists-Daily", "RC-IBKR-Login-Check",
                          "RC-SEC-Read"})

@@ -26,6 +26,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, common
@@ -34,6 +35,8 @@ NAME = "yfinance/estimates"
 PROVIDER = "yfinance"
 WEEK_DAYS = 7
 FAIL_STREAK = 5
+#: The kinds a later run that asks the same ticker again closes (#1423 G-13): a failed ticker is due again at once.
+RETRIED_KINDS = ("fetch_failed",)
 STAGING = "stg_yf_estimates"
 
 
@@ -157,11 +160,13 @@ class Estimates:
             # As in ``fx_rates``: counted once, here, not again inside the provider module (#1277).
             with yf_provider.spend_owned_by_caller():
                 res = yf_provider.get_earnings_trend(ticker)
+            retried_issues.tried(ctx, ticker)
             if res.status != "ok":
                 ctx.count(PROVIDER, failures=1)
                 failed.append(ticker)
                 streak += 1
-                ctx.issue("fetch_failed", ticker, f"yfinance earningsTrend: {(res.error or {}).get('error')}")
+                retried_issues.issue(ctx, "fetch_failed", ticker,
+                                     f"yfinance earningsTrend: {(res.error or {}).get('error')}")
                 continue
             streak = 0
             out.append(base.write_raw_json(raw, {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(),
@@ -172,6 +177,7 @@ class Estimates:
         if failed and not out:
             raise base.SourceError(f"yfinance estimates: every request failed ({len(failed)}, first {failed[0]})"
                                    + (f"; {FAIL_STREAK} in a row, {not_asked} not asked" if not_asked else ""))
+        retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         ctx.notes.append(f"{len(out)} companies read, {len(failed)} failed"
                          + (f"; {FAIL_STREAK} failures in a row, {not_asked} not asked" if not_asked else "")
                          + (f"; {len(companies()) - len(due)} read within {WEEK_DAYS} days" if due else

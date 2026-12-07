@@ -24,6 +24,14 @@ def market_roots(tmp_path, monkeypatch):
     return ssd, hdd
 
 
+@pytest.fixture(autouse=True)
+def fetch_any_tick(monkeypatch):
+    """A kind with no fetch row takes only the :45 tick (``due.NO_ROW_MINUTE``); the fetch-pass tests that do not pin
+    the clock run at any minute, so here every tick takes it. The :45 rule has its own test (test_store_split)."""
+    from revenuechaser.rcdata.build import due
+    monkeypatch.setattr(due, "NO_ROW_MINUTE", None, raising=False)
+
+
 @pytest.fixture(scope="session")
 def job_lists_file(tmp_path_factory):
     """A ``watchlists.duckdb`` holding the two job lists, both empty, made once per process through the store."""

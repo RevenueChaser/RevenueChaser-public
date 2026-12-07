@@ -46,6 +46,7 @@ Both are why `dirty.full_rebuild_reason` exists and why a dataset may declare on
 | `spx_greek_expiry_strike` | cumulative | `session_date` range | `uw_greek_expiry_strike.py`, same shape |
 | `economic_event` | snapshot per day, **chosen list** | `snapshot_date` | `econ_calendar_sources.py` (UW's `uw_economic_calendar.py` until 5 Dec 2026; its frozen folder is still read): one partition per snapshot day and folder, replaced whole by that day's newest fetch. UW served a forward window ("this week and next"), so a day's newest fetch holds fewer events than its first one once some have rolled out: the count is the source's choice, and the table is in `serving.SHRINKS_BY_CHOICE` (14 Nov 2026) |
 | `fda_event` | snapshot per day, **chosen list** | `snapshot_date` | `fda_calendar_sources.py` (`uw_fda_calendar.py`, #807, until 5 Dec 2026; its frozen folder is still read): the same rule as the economic calendar. One partition per snapshot day, replaced whole by that day's newest fetch; UW's answer is the calendar as it stands, so a catalyst it drops leaves the day it was fetched on and the table is in `serving.SHRINKS_BY_CHOICE` |
+| `ai_debt` | restated per data set, **chosen list** | `dataset` | `tickerinside_ai_debt.py` (#1753): one partition per TickerInside data set, replaced whole by the newest read; the newest history file restates every old set, so a borrower TickerInside drops leaves it and the table is in `serving.SHRINKS_BY_CHOICE` |
 
 ## spine
 

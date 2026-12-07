@@ -18,7 +18,7 @@ export function PlainTable({ columns, rows, caption }: { columns: readonly Colum
       {rows.map((row) => (
         <div className="rc-plain-row" role="row" key={row.id}>
           {columns.map((column) => (
-            <span className="rc-plain-cell" role="cell" data-kind={column.kind} key={column.key}>{cellText(column, row.cells[column.key] ?? null)}</span>
+            <span className="rc-plain-cell" role="cell" data-kind={column.kind} data-label={column.label} key={column.key}>{cellText(column, row.cells[column.key] ?? null)}</span>
           ))}
         </div>
       ))}

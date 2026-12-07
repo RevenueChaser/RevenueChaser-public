@@ -354,6 +354,10 @@ FETCH_MINUTE = 45
 #: ticks at each of them once home-server's ``life-rc-store-fetch.timer`` is ``*:00/15``; until then only :45 fires,
 #: and a row at another minute is never taken (``next_fetch`` still says when it would be).
 FETCH_MINUTES = (0, 15, 30, 45)
+#: The tick a kind with no row is fetched at. With home-server's quarter-hour timer every tick took such a kind, four
+#: fetches an hour (Brain's read of #1876 and home-server #784, 7 Dec 2026), so it keeps the old timer's :45. None
+#: takes every tick: rcdata/tests/conftest.py sets that for the tests that do not pin the clock.
+NO_ROW_MINUTE: int | None = FETCH_MINUTE
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _FORM = re.compile(r"(?:hourly :(\d\d)|daily (\d\d):(\d\d)|weekly (Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d\d):(\d\d))",
                    re.ASCII)
@@ -415,12 +419,12 @@ def parse_slot(text) -> FetchSlot:
 
 
 def fetch_slot(kind: str) -> tuple[FetchSlot, str]:
-    """``(slot, source)``: the kind's row, else every hour at :45. A row that does not parse raises: a fetch must never
+    """``(slot, source)``: the kind's row, else every hour at ``NO_ROW_MINUTE``. A row that does not parse raises: a fetch must never
     fall back to every hour because its row was unreadable."""
     row = ops.fetch_hours_get(kind)
     if row is not None:
         return parse_slot(row["hours"]), "kind_fetch_hours"
-    return FetchSlot(), "every hour"
+    return FetchSlot(NO_ROW_MINUTE), "every hour"
 
 
 def fetch_hours(kind: str) -> tuple[tuple[int, ...] | None, str]:

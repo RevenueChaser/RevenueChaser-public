@@ -15,6 +15,7 @@ from ... import ops
 from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
+from ..spine import iso3166
 from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, fsds, transcripts,
                uw_frozen, wrds_fund, yf_earnings)
 
@@ -85,6 +86,13 @@ EARNINGS_REPORT_HISTORY = [("cik", "TEXT NOT NULL"), ("period_end", "DATE NOT NU
 # the boundary and the reader's caller splits there
 # (``module_earnings_radar/rules/transcript_split.py``). ``provider_sentiment`` is the provider's own per-turn
 # number, kept as it came and read by nothing: R8 measures Loughran-McDonald rates over our own tokenizer.
+# One row per company: Alpha Vantage's fiscal year end month and its newest reported quarter with Alpha Vantage's own
+# ``YYYYQn`` label, read off the free ``EARNINGS`` answer (``av_earnings.fiscal``; #1870). What ``OVERVIEW``'s
+# ``FiscalYearEnd`` and ``LatestQuarter`` would say, which is premium on our keys.
+FISCAL_CALENDAR = [("cik", "TEXT"), ("ticker", "TEXT NOT NULL"), ("fiscal_year_end_month", "INTEGER"),
+                   ("latest_period_end", "DATE"), ("latest_report_date", "DATE"), ("latest_label", "TEXT"),
+                   ("previous_label", "TEXT"), ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+
 EARNINGS_TRANSCRIPT = [("ticker", "TEXT NOT NULL"), ("quarter", "TEXT NOT NULL"), ("seq", "INTEGER NOT NULL"),
                        ("speaker", "TEXT"), ("title", "TEXT"), ("content", "TEXT"),
                        ("provider_sentiment", "DOUBLE"), ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"),
@@ -146,6 +154,7 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "earnings_reported": EARNINGS_REPORTED,
     "earnings_report_history": EARNINGS_REPORT_HISTORY,
     "earnings_transcript": EARNINGS_TRANSCRIPT,
+    "fiscal_calendar": FISCAL_CALENDAR,
     "audit_flag": AUDIT_FLAG,
     "fundamental_revision": REVISION,
     "segment_revenue": SEGMENT_REVENUE,
@@ -188,6 +197,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     wrds_fund.FUNDQ.staging: wrds_fund.FUNDQ.schema + wrds_fund.PROVENANCE,
     uw_frozen.STAGING: uw_frozen.SCHEMA,
     av_earnings.STAGING: av_earnings.SCHEMA,
+    av_earnings.FISCAL_STAGING: av_earnings.FISCAL_SCHEMA,
     yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
     fsds.STAGING: fsds.SCHEMA,
@@ -553,6 +563,20 @@ def _transcripts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "earnings_transcript")
 
 
+def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``fiscal_calendar``: one row per company, from its newest ``EARNINGS`` answer (#1870). Keyed by ticker, so
+    it is made again whole from the staging, as ``earnings_transcript`` is."""
+    _clear(con, "fiscal_calendar", ciks, "true")
+    con.execute(f"""
+        INSERT INTO fiscal_calendar
+        SELECT cik, ticker, fiscal_year_end_month, latest_period_end, latest_report_date, latest_label,
+               previous_label, '{av_earnings.NAME}' AS source, source_as_of, fetched_at, run_id
+        FROM {av_earnings.FISCAL_STAGING}
+        WHERE ticker IS NOT NULL
+        QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
+    return common.count(con, "fiscal_calendar")
+
+
 def _audit_flags(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     """``audit_flag``: the three Audit Analytics feeds' rows of our companies, one row per event. The newest
     snapshot is reloaded whole by every build, so the table is made again whole too."""
@@ -574,21 +598,54 @@ def _revisions(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "fundamental_revision")
 
 
+#: #1351: the member a Compustat geographic segment is served under when ``seg_geo`` gives it exactly one area. An
+#: ISO area (alpha-3, ``USA``) becomes the annual report's own country member, ``country:US``, so the two sources
+#: pair on ``member``; a Compustat region code (``REG``, ``EUROPE``) becomes ``region:EUROPE``, kept for the region
+#: mapping that is still avo's decision. A segment that spans several areas, or has none, keeps ``GEOSEG <sid>``:
+#: its sales cannot be split between its areas.
+ISO_PREFIX, REGION_PREFIX = "country:", "region:"
+
+
+def _geo_members(con: duckdb.DuckDBPyConnection) -> str:
+    """The TEMP table ``(gvkey, datadate, sid, member)`` of the single-area geographic segments (:data:`ISO_PREFIX`)."""
+    seg = wrds_fund.SEGMENTS
+    # A TEMP table, so nothing of it lands in the served file; the codes are a published list of letters only.
+    pairs = ", ".join(f"('{a3}', '{a2}')" for a3, a2 in sorted(iso3166.codes().items())
+                      if a3.isalpha() and a2.isalpha())
+    con.execute(f"CREATE OR REPLACE TEMP TABLE _seg_iso AS SELECT * FROM (VALUES {pairs}) t(a3, a2)")
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE _seg_geo_member AS
+        SELECT g.gvkey, g.datadate, g.sid,
+               CASE WHEN any_value(g.gareat) = 'ISO' AND any_value(i.a2) IS NOT NULL
+                    THEN '{ISO_PREFIX}' || any_value(i.a2)
+                    WHEN any_value(g.gareat) = 'REG' THEN '{REGION_PREFIX}' || upper(trim(any_value(g.gareag))) END
+               AS member
+        FROM {seg.STAGING['seg_geo']} g LEFT JOIN _seg_iso i ON i.a3 = upper(trim(g.gareag))
+        WHERE g.stype = 'GEOSEG' AND g.gareag IS NOT NULL AND trim(g.gareag) <> ''
+        GROUP BY g.gvkey, g.datadate, g.sid
+        HAVING count(DISTINCT upper(trim(g.gareag))) = 1""")
+    return "_seg_geo_member"
+
+
 def _segments(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
-    """``segment_revenue``: the annual report's segments and Compustat's (business and geographic)."""
+    """``segment_revenue``: the annual report's segments and Compustat's (business and geographic). A Compustat
+    geographic segment with one area is served under that area's member (:data:`ISO_PREFIX`, #1351)."""
     seg = wrds_fund.SEGMENTS
     _clear(con, "segment_revenue", ciks, f"source = '{filings.NAME}' AND cik IN {DIRTY}", f"source <> '{filings.NAME}'")
     axis = " ".join(f"WHEN '{t}' THEN '{a}'" for t, a in sorted(wrds_fund.SEGMENT_TYPES.items()))
+    geo = _geo_members(con)
     con.execute(f"""
         INSERT INTO segment_revenue
         SELECT cik, period_end, period_start, axis, segment, member, concept, value, unit, accession, form,
                filing_date, '{filings.NAME}', source_as_of, fetched_at, run_id, report_tables
         FROM {filings.STAGING['segments']} WHERE period_end IS NOT NULL AND value IS NOT NULL
         UNION ALL
-        SELECT c.cik, w.datadate, NULL, CASE w.stype {axis} END, w.snms, w.stype || ' ' || w.sid, 'sales',
+        SELECT c.cik, w.datadate, NULL, CASE w.stype {axis} END, w.snms,
+               coalesce(CASE WHEN w.stype = 'GEOSEG' THEN a.member END, w.stype || ' ' || w.sid), 'sales',
                w.sales * {wrds_fund.MILLION}, 'USD', NULL, NULL, w.srcdate, '{seg.name}', w.source_as_of,
                w.fetched_at, w.run_id, NULL
         FROM {seg.STAGING['wrds_segmerged']} w JOIN {_links()} c ON c.gvkey = w.gvkey
+        LEFT JOIN {geo} a ON a.gvkey = w.gvkey AND a.datadate = w.datadate AND a.sid = w.sid
         WHERE w.datadate IS NOT NULL AND w.sales IS NOT NULL AND w.stype IN
               ({", ".join(f"'{t}'" for t in sorted(wrds_fund.SEGMENT_TYPES))})""")
     return common.count(con, "segment_revenue")
@@ -958,6 +1015,7 @@ class FundamentalsTables:
         counts["earnings_report_history"] = _report_history(con, ciks)
         counts["earnings_reported"] = _earnings_reported(con, ciks)   # reads the report days just built
         counts["earnings_transcript"] = _transcripts(con, ciks)
+        counts["fiscal_calendar"] = _fiscal_calendar(con, ciks)
         counts["audit_flag"] = _audit_flags(con, ciks)
         counts["fundamental_revision"] = _revisions(con, ciks)
         counts["segment_revenue"] = _segments(con, ciks)

@@ -80,7 +80,9 @@ body {
 }
 .rc-appbar-mark { color: var(--bright); font-size: var(--fs-md); white-space: nowrap; }
 .rc-appbar-command { flex: 1; min-width: 0; max-width: 520px; }
-.rc-appbar-clock, .rc-appbar-account { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.rc-appbar-clock, .rc-appbar-account, .rc-appbar-link { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.rc-appbar-link { text-decoration: none; }
+.rc-appbar-link:hover, .rc-appbar-link:focus-visible { color: var(--bright); }
 
 .rc-freshness { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); }
 .rc-freshness-dot { width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--muted); }

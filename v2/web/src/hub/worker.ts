@@ -4,7 +4,7 @@
  * dozen rows per widget and the timings. The browser's HTTP cache works in a worker as on the page, so the door's
  * ETag (#1757) turns a repeat into a 304 without any code here.
  */
-import { ALL_WIDGETS, topicOf } from './widgets';
+import { ALL_WIDGETS, asofOf, topicOf } from './widgets';
 import type { FromWorker, ToWorker } from './messages';
 
 // The tsconfig carries the DOM lib, not the webworker one (the two clash); this is all of the worker scope used.
@@ -35,7 +35,7 @@ scope.onmessage = async (event: MessageEvent<ToWorker>) => {
         kind: 'ready',
         board,
         runId: String(envelope.run_id ?? ''),
-        asof: typeof envelope.data_asof === 'string' ? envelope.data_asof : null,
+        asof: asofOf(envelope),
         views,
         fetchMs: fetched - started,
         parseMs: parsed - fetched,
