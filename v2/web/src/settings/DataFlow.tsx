@@ -1,66 +1,33 @@
-/** The Database page's storage data flow (#1318, S3): three columns, and a press lights what a node is tied to. */
+/** The Database page's two data flows (#1318): v1's diagram as it is for storage, and the same drawing for the board DuckDBs. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { Notice, SkeletonRows } from '../components';
 import { age, amsterdamTime, parseAsof } from '../format/format';
-import { boardId, fileId, linked, readFlow, sourceId, type Flow, type FlowState } from './flow';
+import { FlowDiagram } from './FlowDiagram';
+import { boardFlow, readFlow, type FlowState } from './flow';
 
-function Node({ id, picked, lit, onPick, title, about }: { id: string; picked: string | null; lit: Set<string> | null; onPick: (id: string) => void; title: string; about?: string }) {
+function FlowPanel({ rc, title, about, state, children }: { rc: string; title: string; about: string; state: FlowState; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      className="rc-flow-node"
-      aria-pressed={picked === id}
-      data-dim={lit !== null && !lit.has(id)}
-      onClick={() => onPick(id)}
-    >
-      <span className="rc-flow-node-title">{title}</span>
-      {about !== undefined && about !== '' && <span className="rc-flow-node-about">{about}</span>}
-    </button>
+    <section className="rc-panel rc-settings-page" data-rc={rc}>
+      <h2 className="rc-settings-heading">{title}</h2>
+      <p className="rc-setting-about rc-flow-about">{about}</p>
+      <div className="rc-flow-body">
+        {state.status === 'loading' && <SkeletonRows widths={['30%', '30%', '30%']} rows={8} running="Reading the data flow" />}
+        {state.status === 'down' && <Notice tone="amber" detail={state.detail}>Upstream down: dashboard.</Notice>}
+        {state.status === 'failed' && <Notice tone="neg" detail={state.detail}>The data flow could not be read.</Notice>}
+        {state.status === 'ready' && children}
+      </div>
+      {state.status === 'ready' && (
+        <p className="rc-setting-about" data-rc="flow-age">
+          Data age: built {amsterdamTime(parseAsof(state.builtAt))} Amsterdam, {age(parseAsof(state.builtAt), Date.now())}.
+          {state.staleError !== null && ` Stale: the last rebuild failed (${state.staleError}).`}
+        </p>
+      )}
+    </section>
   );
 }
 
-function Column({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="rc-flow-column" role="group" aria-label={title}>
-      <h3 className="rc-settings-heading">{title}</h3>
-      <div className="rc-flow-nodes">{children}</div>
-    </div>
-  );
-}
-
-function Columns({ flow }: { flow: Flow }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  const lit = useMemo(() => (picked === null ? null : linked(flow, picked)), [flow, picked]);
-  const pick = (id: string) => setPicked((current) => (current === id ? null : id));
-  const node = { picked, lit, onPick: pick };
-  return (
-    <div className="rc-flow-columns">
-      <Column title="Sources">
-        {flow.sourceGroups.map((group) => (
-          <div key={group.group}>
-            <div className="rc-flow-group">{group.group}</div>
-            {group.items.map((item) => <Node key={item.name} id={sourceId(group.group, item.name)} title={item.name} about={item.what} {...node} />)}
-          </div>
-        ))}
-      </Column>
-      <Column title="Served files">
-        {flow.files.map((file) => (
-          <Node key={file.name} id={fileId(file.name)} title={file.name} about={`${file.tables.length} tables · ${file.health.fresh}/${file.health.total} fresh${file.note ? ` · ${file.note}` : ''}`} {...node} />
-        ))}
-      </Column>
-      <Column title="Boards">
-        {flow.boardGroups.map((group) => (
-          <div key={group.group}>
-            <div className="rc-flow-group">{group.group}</div>
-            {group.boards.map((board) => <Node key={board.name} id={boardId(board.name)} title={board.name} {...node} />)}
-          </div>
-        ))}
-      </Column>
-    </div>
-  );
-}
-
+/** Both flows of the Database page, from one read of `/api/settings/flow`. */
 export function DataFlow() {
   const [state, setState] = useState<FlowState>({ status: 'loading' });
   useEffect(() => {
@@ -70,23 +37,18 @@ export function DataFlow() {
       live = false;
     };
   }, []);
+  const flow = state.status === 'ready' ? state.flow : null;
+  const cards = state.status === 'ready' ? state.cards : null;
+  const boards = useMemo(() => (flow && cards ? boardFlow(flow, cards) : null), [flow, cards]);
 
   return (
-    <section className="rc-panel rc-settings-page" data-rc="settings-flow">
-      <h2 className="rc-settings-heading">Data flow: storage</h2>
-      <p className="rc-setting-about">Which source fills which served file, and which boards read it. Press a box to light what it is tied to.</p>
-      <div className="rc-flow-body">
-        {state.status === 'loading' && <SkeletonRows widths={['30%', '30%', '30%']} rows={8} running="Reading the data flow" />}
-        {state.status === 'down' && <Notice tone="amber" detail={state.detail}>Upstream down: dashboard.</Notice>}
-        {state.status === 'failed' && <Notice tone="neg" detail={state.detail}>The data flow could not be read.</Notice>}
-        {state.status === 'ready' && <Columns flow={state.flow} />}
-      </div>
-      {state.status === 'ready' && (
-        <p className="rc-setting-about" data-rc="flow-age">
-          Data age: built {amsterdamTime(parseAsof(state.builtAt))} Amsterdam, {age(parseAsof(state.builtAt), Date.now())}.
-          {state.staleError !== null && ` Stale: the last rebuild failed (${state.staleError}).`}
-        </p>
-      )}
-    </section>
+    <>
+      <FlowPanel rc="settings-flow" title="Data flow: storage" state={state} about="source → SSD file → board → board file · a press lights its lines · ▸ opens a file's tables · a board says what it reads and writes · a faint dashed line is a board reading another board's file">
+        {flow && <FlowDiagram flow={flow} title="Where the data comes from, which file holds it, which board reads it and which file the board writes" info />}
+      </FlowPanel>
+      <FlowPanel rc="settings-board-flow" title="Data flow: board DuckDBs" state={state} about="board that writes → board file → boards that read it · a press lights its lines · ▸ opens a file's tables · the badge is the file's size on disk">
+        {boards && <FlowDiagram flow={boards} title="Which board writes each board DuckDB file, its tables, and which boards read it" />}
+      </FlowPanel>
+    </>
   );
 }

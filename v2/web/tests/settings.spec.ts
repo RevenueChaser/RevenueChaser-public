@@ -109,38 +109,64 @@ test('picking Light on Appearance turns the page and the Grafana frame light', a
 const FLOW = {
   ok: true,
   flow: {
-    sourceGroups: [{ group: 'Prices', items: [{ name: 'Tiingo', what: 'Daily bars' }, { name: 'SEC', what: 'Filings' }] }],
+    sourceGroups: [{ group: 'Prices', items: [{ name: 'Tiingo', color: '#6f7b32' }, { name: 'SEC', color: '#6f7b32' }] }],
     files: [
-      { name: 'prices.duckdb', tables: ['bars'], health: { fresh: 1, total: 1, state: 'ok' }, note: '' },
-      { name: 'fundamentals.duckdb', tables: ['filings'], health: { fresh: 0, total: 1, state: 'stale' }, note: '' },
+      { name: 'prices.duckdb', tables: ['bars'], health: { fresh: 1, total: 1, state: 'ok' }, line: '#2f6fb0', tables_color: ['#2f6fb0'] },
+      { name: 'fundamentals.duckdb', tables: ['filings'], health: { fresh: 0, total: 1, state: 'old' }, line: '#a0522d', tables_color: ['#a0522d'] },
     ],
-    boardGroups: [{ group: 'Flow', boards: [{ name: 'Swing' }, { name: '13F' }] }],
-    edges: { srcTab: [['Prices|Tiingo', 'bars'], ['Prices|SEC', 'filings']], fileBoard: [['prices.duckdb', 'Swing'], ['fundamentals.duckdb', '13F']] },
+    boardGroups: [{ group: 'Flow', boards: [{ name: 'Swing', color: '#6d7585' }, { name: '13F', color: '#6d7585' }] }],
+    boardFiles: [{ name: 'swing.duckdb', tables: ['picks'], owner: 'Swing', color: '#7a5ea8' }],
+    edges: { srcTab: [['Prices|Tiingo', 'bars'], ['Prices|SEC', 'filings']], tabBoard: [['bars', 'Swing'], ['filings', '13F']], boardOwn: [['Swing', 'swing.duckdb']], boardRead: [['13F', 'swing.duckdb']] },
+    boardInfo: { Swing: { needs: ['prices.daily'], declared: true } },
   },
-  board_cards: [],
+  board_cards: [{ name: 'swing.duckdb', owner: 'Swing', readers: ['13F'], tables: [{ name: 'picks' }], bytes: 1_200_000_000, written_at: null }],
   built_at: new Date(Date.now() - 5 * 60_000).toISOString(),
   stale: true,
   error: 'OSError: locked',
 };
 
-test('data flow: three columns, and a press lights what a box is tied to', async ({ page }) => {
+test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ opens a file', async ({ page }) => {
   await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings&page=data');
 
   const flow = page.locator('[data-rc="settings-flow"]');
-  await expect(flow.getByRole('group', { name: 'Sources' })).toContainText('Tiingo');
-  await expect(flow.getByRole('group', { name: 'Served files' })).toContainText('1/1 fresh');
+  await expect(flow.locator('svg text.fh')).toHaveText(['Source', 'SSD file · ▸ opens its tables', 'Board that reads it', 'Board file · what it writes']);
+  await expect(flow.locator('path.flow-edge')).toHaveCount(6); // 2 source, 2 board, 1 own, 1 read (dashed)
+  await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4');
+  await expect(flow.locator('.flow-hb[data-file="prices.duckdb"]')).toContainText('1/1');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('5m ago');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('Stale: the last rebuild failed (OSError: locked)');
   const height = (await flow.locator('.rc-flow-body').boundingBox())?.height;
 
-  await flow.getByRole('button', { name: /prices\.duckdb/ }).click();
-  await expect(flow.getByRole('button', { name: /Tiingo/ })).toHaveAttribute('data-dim', 'false');
-  await expect(flow.getByRole('button', { name: 'Swing' })).toHaveAttribute('data-dim', 'false');
-  await expect(flow.getByRole('button', { name: /SEC/ })).toHaveAttribute('data-dim', 'true');
-  await expect(flow.getByRole('button', { name: '13F' })).toHaveAttribute('data-dim', 'true');
-  expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height);
+  const node = (id: string) => flow.locator(`[data-node="${id}"]`);
+  await node('bd:Swing').click();
+  await expect(node('bd:Swing')).toHaveAttribute('aria-pressed', 'true');
+  await expect(node('src:Prices|Tiingo')).not.toHaveClass(/dim/);
+  await expect(node('bf:swing.duckdb')).not.toHaveClass(/dim/);
+  await expect(node('src:Prices|SEC')).toHaveClass(/dim/);
+  await expect(node('bd:13F')).toHaveClass(/dim/);
+  await expect(flow.locator('path.flow-edge.flow-on')).toHaveCount(3);
+  await expect(flow.locator('.rc-bdinfo')).toContainText('reads these files');
+  await expect(flow.locator('.rc-bdinfo')).toContainText('prices.daily');
+  await flow.getByRole('button', { name: 'Clear picks (1)' }).click();
+  await expect(flow.locator('.flow-node.dim')).toHaveCount(0);
+
+  await flow.getByRole('button', { name: 'Open the 1 tables of prices.duckdb' }).click();
+  await expect(node('tab:bars')).toBeVisible();
+  expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height); // R4: the box keeps its height
+});
+
+test('board DuckDB flow: writer board, the file with its size, reader boards, in the same drawing', async ({ page }) => {
+  await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+  const flow = page.locator('[data-rc="settings-board-flow"]');
+  await expect(flow.locator('svg text.fh')).toHaveText(['Board that writes it', 'Board file · ▸ opens its tables', 'Board that reads it']);
+  await expect(flow.locator('.flow-hb[data-file="swing.duckdb"]')).toContainText('1.2 GB');
+  await flow.locator('[data-node="file:swing.duckdb"] > rect.box').click();
+  await expect(flow.locator('[data-node="src:Flow|Swing"]')).not.toHaveClass(/dim/);
+  await expect(flow.locator('[data-node="bd:13F"]')).not.toHaveClass(/dim/);
 });
 
 test('data flow: a dashboard that is building and does not answer reads "Upstream down: dashboard"', async ({ page }) => {
