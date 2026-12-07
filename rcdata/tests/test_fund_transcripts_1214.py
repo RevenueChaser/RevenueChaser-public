@@ -258,7 +258,12 @@ def test_a_proxied_key_goes_only_through_its_own_proxy():
     from revenuechaser.rcdata.build.fundamentals import av_keys
     assert dict((c, p) for c, _, p in av_keys.KEYS) == {
         "alphavantage": None, "alphavantage-2": "http://127.0.0.1:8889",
-        "alphavantage-3": "http://127.0.0.1:8890", "alphavantage-4": "http://127.0.0.1:8891"}
+        "alphavantage-3": "http://127.0.0.1:8890", "alphavantage-4": "http://127.0.0.1:8891",
+        "alphavantage-5": "http://127.0.0.1:8892", "alphavantage-6": "http://127.0.0.1:8893",
+        "alphavantage-7": "http://127.0.0.1:8894", "alphavantage-8": "http://127.0.0.1:8895",
+        "alphavantage-9": "http://127.0.0.1:8896", "alphavantage-10": "http://127.0.0.1:8897"}
+    from revenuechaser.rcdata import caps
+    assert {c for c, _, _ in av_keys.KEYS[1:]} == set(caps.KEY_COUNTERS)     # every extra key has its own day cap
 
 
 def test_each_key_keeps_its_own_day_cap(four_keys, monkeypatch):
