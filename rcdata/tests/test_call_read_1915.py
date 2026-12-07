@@ -1,0 +1,205 @@
+"""The question ``earnings.call`` (#1915): the message, the parse, the check against the text, the pairing of the
+release, the inputs, and the asker running the check.
+
+No model is called: the parse and the check are fed replies, the inputs read monkeypatched rows, and the one run
+through the asker answers from the HTTP mock.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from revenuechaser.core.providers import deepseek, evren
+from revenuechaser.rcdata import call_read as cr, read, serving
+from revenuechaser.rcdata.build.sec_reads import earnings_call, questions, reads
+
+from . import fund_fixture as fx
+
+TURNS = [
+    {"quarter": "2026Q2", "speaker": "Operator", "title": "Operator", "content": "Welcome to the call."},
+    {"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO",
+     "content": "We now expect Q3 EPS of $0.93 to $0.98. Recovery is not factored into our outlook."},
+    {"quarter": "2026Q2", "speaker": "Bob Analyst", "title": "Analyst",
+     "content": "You cut the dividend by 50%. What gives you confidence Q3 is the trough?"},
+    {"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO", "content": "It is too early to share that."},
+]
+RELEASE = {"accession": "0001-26-9", "document": "ex991.htm", "filing_date": date(2026, 9, 4),
+           "text": "ACME lowers full-year guidance.\n\nTariff refunds added 560 basis points to gross margin."}
+
+
+def message(release=RELEASE) -> str:
+    return cr.build_user("ACME", "2026Q2", TURNS, release)
+
+
+def item(**over) -> dict:
+    return {"metric": "EPS", "period": "Q3", "low": 0.93, "high": 0.98, "unit": "USD", "basis": "adjusted",
+            "currency": "USD", "source": "T1", "quote": "Q3 EPS of $0.93 to $0.98", **over}
+
+
+def answer(**fields) -> dict:
+    body = {f: [] for f in cr.LIST_FIELDS}
+    body.update(guide_direction={"value": "none"}, call_format={"prepared_separately": False})
+    body.update(fields)
+    return cr.check(cr.parse(json.dumps(body)), message())
+
+
+# ── the message ────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_the_message_numbers_release_paragraphs_and_turns_with_their_roles():
+    src = cr.sources(message())
+    assert src["R1"] == ("release", "ACME lowers full-year guidance.")
+    assert src["R2"][0] == "release" and "560 basis points" in src["R2"][1]
+    assert [src[f"T{i}"][0] for i in range(4)] == ["operator", "management", "analyst", "management"]
+    assert "Release: 0001-26-9" in message()
+
+
+def test_a_call_without_a_release_says_so_and_has_no_release_sources():
+    msg = message(release=None)
+    assert "Release: none stored" in msg and not any(k.startswith("R") for k in cr.sources(msg))
+
+
+def test_a_turn_with_no_title_is_unknown_never_management():
+    assert cr.role_of("", "Someone") == "unknown"
+    assert cr.role_of("Vice President of Investor Relations", "X") == "ir"
+
+
+# ── the parse ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_reply_that_is_not_an_object_is_unusable():
+    assert cr.parse("not json") is None and cr.parse("[1, 2]") is None and cr.parse('{"x": 1}') is None
+
+
+def test_a_malformed_item_is_dropped_with_its_reason_not_the_whole_reply():
+    got = cr.parse(json.dumps({"guide": [item(), item(low="0.93", high=None)], "guide_direction": {}}))
+    assert len(got["guide"]) == 1
+    assert got["dropped"] == [{"field": "guide", "index": 1, "why": "a number is not a number"}]
+
+
+# ── the check ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_a_guide_quoted_from_its_turn_with_its_numbers_is_kept():
+    got = answer(guide=[item()])
+    assert got["guide"][0]["low"] == 0.93 and got["guide"][0]["from"] == "call"
+    assert got["checked"]["kept"] == 1 and got["checked"]["dropped"] == 0
+
+
+def test_a_quote_that_is_not_in_its_source_is_dropped():
+    got = answer(guide=[item(quote="Q3 EPS of $1.10 to $1.20", low=1.10, high=1.20)])
+    assert got["guide"] == [] and got["dropped"][0]["why"] == "quote not in its source"
+
+
+def test_a_number_the_quote_does_not_write_is_dropped():
+    got = answer(guide=[item(high=1.05)])
+    assert got["guide"] == [] and got["dropped"][0]["why"] == "a number is not in the quote"
+
+
+def test_a_quote_from_another_turn_is_dropped():
+    got = answer(guide=[item(source="T3")])
+    assert got["guide"] == [] and got["dropped"][0]["why"] == "quote not in its source"
+
+
+def test_an_analyst_figure_must_come_from_an_analyst_turn():
+    fig = {"figure": "dividend cut", "value": 50, "unit": "%", "source": "T2", "quote": "cut the dividend by 50%"}
+    assert answer(analyst_figures=[fig])["analyst_figures"][0]["value"] == 50
+    got = answer(analyst_figures=[{**fig, "source": "T1", "quote": "Q3 EPS"}])
+    assert got["analyst_figures"] == [] and got["dropped"][0]["why"] == "source is management"
+
+
+def test_an_unanswered_question_is_asked_by_an_analyst_and_answered_by_management():
+    q = {"topic": "trough", "question_source": "T2", "question_quote": "What gives you confidence Q3 is the trough?",
+         "answer_source": "T3", "answer_quote": "too early to share"}
+    assert len(answer(unanswered=[q])["unanswered"]) == 1
+    swapped = {**q, "question_source": "T3", "answer_source": "T2"}
+    assert answer(unanswered=[swapped])["unanswered"] == []
+
+
+def test_a_release_item_is_marked_from_the_release_and_an_ellipsis_quote_is_read_in_parts():
+    one = {"item": "tariff refunds", "amount": 560, "unit": "bp", "source": "R2",
+           "quote": "Tariff refunds ... 560 basis points"}
+    got = answer(one_offs=[one])
+    assert got["one_offs"][0]["from"] == "release" and got["checked"]["release"] is True
+
+
+def test_the_guide_direction_needs_its_quote_unless_it_is_none():
+    got = answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers full-year guidance"})
+    assert got["guide_direction"]["value"] == "cut"
+    got = answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises full-year guidance"})
+    assert got["guide_direction"]["value"] == "" and got["dropped"][0]["field"] == "guide_direction"
+    assert answer()["guide_direction"] == {"value": "none", "source": "", "quote": ""}
+
+
+def test_a_call_with_prepared_remarks_published_separately_takes_its_guide_from_the_release_only():
+    fmt = {"prepared_separately": True, "source": "T0", "quote": "Welcome to the call."}
+    got = answer(call_format=fmt, guide=[item()])
+    assert got["call_format"]["prepared_separately"] is True
+    assert got["guide"] == [] and "release only" in got["dropped"][0]["why"]
+
+
+def test_an_unsupported_call_format_is_unknown_not_true():
+    got = answer(call_format={"prepared_separately": True, "source": "T0", "quote": "Prepared remarks were posted"})
+    assert got["call_format"]["prepared_separately"] is None
+
+
+# ── the release pairing and the inputs ─────────────────────────────────────────────────────────────────────────
+
+CAL = {"latest_label": "2026Q2", "latest_report_date": date(2026, 9, 3)}
+
+
+def test_the_release_is_paired_only_for_the_calls_own_quarter_and_report():
+    assert earnings_call.pair_release("2026Q2", CAL, RELEASE) is RELEASE
+    assert earnings_call.pair_release("2026Q1", CAL, RELEASE) is None            # an older call
+    assert earnings_call.pair_release("2026Q2", CAL, {**RELEASE, "filing_date": date(2026, 12, 3)}) is None
+    assert earnings_call.pair_release("2026Q2", None, RELEASE) is None           # no calendar: call alone
+
+
+def test_inputs_carry_the_call_and_its_release_and_name_why_a_company_has_none(monkeypatch):
+    monkeypatch.setattr(earnings_call, "_ready", lambda: None)
+    monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": "ACME", "quarter": "2026Q2"}])
+    monkeypatch.setattr(read, "fundamental_companies", lambda t: [{"cik": "0000000042", "ticker": "ACME"}])
+    monkeypatch.setattr(read, "earnings_transcript", lambda t: TURNS)
+    monkeypatch.setattr(read, "fiscal_calendar", lambda t: [CAL])
+    monkeypatch.setattr(read, "form_release", lambda c: [RELEASE])
+    got, whys = earnings_call.inputs(["42", "77"])
+    inp = got["42"]
+    assert inp.accession == "ACME:2026Q2+0001-26-9" and inp.kind == "call+release"
+    assert inp.messages == (message(),) and inp.report_date == date(2026, 9, 3)
+    assert whys == {"77": earnings_call.NO_CALL}
+
+
+def test_a_call_too_long_for_one_message_is_not_sent(monkeypatch):
+    monkeypatch.setattr(cr, "MAX_CHARS", 100)
+    assert earnings_call._input("ACME", TURNS, CAL, RELEASE) == earnings_call.TOO_LONG
+
+
+# ── the asker runs the check ───────────────────────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def asker_env(monkeypatch):
+    monkeypatch.setenv("LITELLM_RC_KEY", "sentinel-gate")
+    monkeypatch.setenv("RC_EVREN_BASE", "https://evren.test/v1")
+    monkeypatch.setattr(evren, "_sleep", lambda s: None)
+    monkeypatch.setattr(deepseek, "peak_blocked", lambda now=None: False)
+    monkeypatch.setattr(questions, "QUESTIONS", {})
+    monkeypatch.setattr(reads, "QUESTIONS", questions.QUESTIONS)
+
+
+def test_the_asker_stores_the_checked_answer_not_the_raw_claims(asker_env, http_mock):
+    body = {f: [] for f in cr.LIST_FIELDS}
+    body["guide"] = [item(), item(source="T3")]                                   # the second is not in T3
+    http_mock.add("/chat/completions", {"choices": [{"message": {"content": json.dumps(body)}}],
+                                        "usage": {"total_tokens": 3}})
+    questions.register(questions.Question(
+        id="test.call", owner="test", system=cr.system_prompt(), prompt_version="t1", scope=lambda: ["42"],
+        inputs=lambda ciks: {"42": questions.Input("ACME:2026Q2", "", None, message(), messages=(message(),))},
+        parse=cr.parse, check=cr.check, chunk_chars=cr.MAX_CHARS))
+    fx.run(reads.NAME, reread=True)
+    con = serving.open_read("sec_reads")
+    try:
+        status, stored = con.execute("SELECT status, answer FROM read_answer WHERE question = 'test.call'").fetchone()
+    finally:
+        con.close()
+    stored = json.loads(stored)
+    assert status == "ok" and len(stored["guide"]) == 1
+    assert stored["dropped"] == [{"field": "guide", "index": 1, "why": "quote not in its source"}]

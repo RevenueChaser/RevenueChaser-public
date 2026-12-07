@@ -1619,6 +1619,15 @@ def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text
     return _rows("earnings_transcript", sql, params, missing_table_ok=True)
 
 
+def earnings_transcript_calls() -> list[dict]:
+    """Every stored earnings call, one row each: ``ticker``, ``quarter``, ``source_as_of``, ``turns`` and ``chars``
+    (``earnings.transcript`` without its words), by ticker and quarter. The call reader's scope (#1915)."""
+    return _rows("earnings_transcript",
+                 "SELECT ticker, quarter, max(source_as_of) AS source_as_of, count(*) AS turns, "
+                 "sum(length(coalesce(content, ''))) AS chars FROM earnings_transcript GROUP BY ticker, quarter "
+                 "ORDER BY ticker, quarter", [], missing_table_ok=True)
+
+
 def earnings_report_history(cik=None, start=None, end=None) -> list[dict]:
     """``earnings_report_history`` rows (of ``cik``, or every company) with ``start <= report_date <= end``, by
     company and quarter: the day each past quarter's results were made public.

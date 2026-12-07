@@ -1,0 +1,400 @@
+"""The question ``earnings.call`` (#1915): an earnings call read into fixed fields, each with its source sentence.
+
+This is the pure half: the message, the prompt, the parse and the check against the text. The SEC reading service
+asks it (``rcdata/build/sec_reads/earnings_call.py``); the company and News pages, the R8 pilot's H6 (guide against
+what happened) and, after a measured test, Earnings Radar read the answer. Like ``sec_debt_note`` it imports nothing
+but the standard library, so a reader of :data:`PROMPT_VERSION` does not pay for the builder.
+
+**Why.** avo, 7 Dec 2026 14:46 Amsterdam: "çağrı okuma işini aç". The Fable and Grok reviews of 7 Dec
+(claude-coordinator ``board_earnings_radar/reviews/2026-12-07_0230_r8-transcripts_fable-r1.md`` §2 step 4 and §4,
+``2026-12-07_0300_r8-transcripts_grok-round1-answer.md`` §4 and §7.4) found that word counts catch none of what moved
+the calls they read: the guide and its direction, one-offs, segment misses, questions left unanswered and figures
+only an analyst states. A model reads them into fixed fields; every item names where it came from.
+
+**The message** numbers every source: the call's earnings release (the 8-K EX-99.1 of the same quarter, when it is
+stored) paragraph by paragraph as ``[R1]``, ``[R2]`` ..., then every turn of the call as ``[T0]``, ``[T1]`` ... with
+its role (operator, ir, management, analyst) and speaker. Release first: a headline guide is in the release, often
+before the call.
+
+**Nothing is taken on trust** (:func:`check`). An item is kept only when its ``quote`` is in the text of the source it
+names (case and spacing aside), every number it carries is written in that quote, and its source has the role the
+field needs (an analyst figure from an analyst turn, an unanswered question asked by an analyst and answered by
+management). A failed item is dropped with its reason, never repaired; a field the text does not support stays
+empty. When the call's prepared remarks were published separately (a Q&A-only call, CPB), a guide item must come
+from the release.
+
+**Not shown before the audit.** 30 calls, seeded, are checked against their text by a Claude session; more than 5 %
+wrong numbers and no board shows the answers (issue #1915, "Rules").
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import unicodedata
+
+PROMPT_VERSION = "earnings.call-1"
+
+#: One call is one message: the fields cannot be merged across chunks, so a longer call is skipped, never split.
+MAX_CHARS = 160_000
+#: The release is cut at a paragraph boundary past this length (a release's tail is tables and safe harbor).
+RELEASE_MAX_CHARS = 40_000
+#: The most items one field keeps; a longer list is cut, in the order the model gave it.
+MAX_ITEMS = 12
+
+ROLES = ("operator", "ir", "management", "analyst", "unknown")
+BASES = ("gaap", "adjusted", "unspecified")
+DIRECTIONS = ("raise", "cut", "reaffirm", "withdraw", "mixed", "initiate", "none")
+KPI_DIRECTIONS = ("beat", "miss", "above_plan", "below_plan", "up", "down", "flat")
+CHANGES = ("departure", "appointment", "interim", "transition")
+CAPITAL_KINDS = ("dividend", "buyback", "debt", "m_and_a", "other")
+#: The list fields, in the order the answer holds them.
+LIST_FIELDS = ("guide", "not_in_guide", "one_offs", "segment_kpis", "unanswered", "analyst_figures",
+               "management_change", "capital_actions")
+
+SYSTEM = (
+    "You read one company's earnings call and its earnings release and return ONE JSON object of fixed fields.\n"
+    "Read only the text you are given; never use what you know about the company. Every source is numbered: [R<n>] "
+    "is a paragraph of the release, [T<n>] a turn of the call, with its role in brackets (operator, ir, management, "
+    "analyst) and the speaker.\n"
+    "Every item names its source (\"R3\" or \"T12\") and a quote: words copied EXACTLY from that one source, at most "
+    "300 characters, containing every number of the item. Write numbers as the quote writes them (0.93, 560, 26.6); "
+    "put the scale in unit (\"USD\", \"USD million\", \"USD billion\", \"%\", \"bp\"). Never compute, convert or "
+    "estimate a number. Leave a field empty when the text does not state it.\n"
+    "Fields:\n"
+    "  guide: list of the company's forward guidance: {metric (revenue, EPS, operating margin, ...), period "
+    "(\"Q3 FY2026\", \"FY2026\"), low, high (numbers; equal for a point guide; null when not stated), unit, basis "
+    "(\"gaap\", \"adjusted\" or \"unspecified\"), currency (ISO code or \"\"), source, quote}. Release first, then "
+    "management turns.\n"
+    "  guide_direction: {value, source, quote}: the guide against the previous guide, value one of raise, cut, "
+    "reaffirm, withdraw, mixed (one metric up, another down), initiate (a first guide), none (no guide). An explicit "
+    "verb in the release wins (\"raises\", \"lowers\", \"reaffirms\", \"withdraws\"); \"none\" takes no quote.\n"
+    "  not_in_guide: list of what management says the guide leaves out: {item, source, quote}.\n"
+    "  one_offs: list of one-time items in the quarter (tariff refunds, accrual reversals, proxy costs, "
+    "impairments): {item, amount (number or null), unit, source, quote}.\n"
+    "  segment_kpis: list of segment or KPI beats and misses named: {name, direction (beat, miss, above_plan, "
+    "below_plan, up, down, flat), value (number or null), unit, source, quote}.\n"
+    "  unanswered: list of analyst questions management did not answer (no number, no date, deflected): {topic, "
+    "question_source (an analyst turn), question_quote, answer_source (the management turn that answered), "
+    "answer_quote}.\n"
+    "  analyst_figures: list of figures only an analyst states that management does not rebut: {figure, value "
+    "(number or null), unit, source (an analyst turn), quote}.\n"
+    "  management_change: list of CEO, CFO or other officer changes: {role, change (departure, appointment, "
+    "interim, transition), person, effective (date or text as stated, or \"\"), source, quote}.\n"
+    "  capital_actions: list of dividend, buyback, debt, credit line or M&A capacity actions: {kind (dividend, "
+    "buyback, debt, m_and_a, other), item, amount (number or null), unit, source, quote}.\n"
+    "  call_format: {prepared_separately (true when the call says its prepared remarks were published separately and "
+    "only Q&A follows), moderated (true when a moderator reads the questions), source, quote (for a true value)}.\n"
+    "Return JSON only."
+)
+
+_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
+_SOURCE = re.compile(r"^[RT]\d{1,4}$")
+_LINE = re.compile(r"^\[([RT]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
+_NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
+_SPACE = re.compile(r"\s+")
+_FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
+                       "−": "-", " ": " "})
+
+
+def system_prompt() -> str:
+    return f"{SYSTEM}\n\nPrompt version: {PROMPT_VERSION}."
+
+
+def role_of(title, speaker) -> str:
+    """A turn's role from the provider's title (``Analyst``, ``CEO``, ``Operator``, ``Vice President of Investor
+    Relations``); a turn with no title is ``unknown``, never guessed management."""
+    t = f" {str(title or '').strip().lower()} "
+    s = str(speaker or "").strip().lower()
+    if "analyst" in t:
+        return "analyst"
+    if "operator" in t or s == "operator" or "moderator" in t:
+        return "operator"
+    if "investor relations" in t or " ir " in t:
+        return "ir"
+    return "management" if t.strip() else "unknown"
+
+
+def _one_line(text) -> str:
+    return _SPACE.sub(" ", str(text or "")).strip()
+
+
+def release_paragraphs(text: str) -> list[str]:
+    """The release cut into paragraphs (blank lines, else lines), each on one line, cut past
+    :data:`RELEASE_MAX_CHARS` at a paragraph boundary."""
+    raw = str(text or "")
+    parts = re.split(r"\n\s*\n", raw) if "\n\n" in raw.replace("\r", "") else raw.splitlines()
+    out, size = [], 0
+    for p in parts:
+        line = _one_line(p)
+        if not line:
+            continue
+        if out and size + len(line) > RELEASE_MAX_CHARS:
+            break
+        out.append(line)
+        size += len(line)
+    return out
+
+
+def build_user(ticker: str, quarter: str, turns: list[dict], release: dict | None = None) -> str:
+    """The one message: a header, the release's numbered paragraphs (when one is paired), the call's numbered turns.
+
+    ``turns`` are ``earnings_transcript`` rows in the order spoken (``speaker``, ``title``, ``content``); ``release``
+    is ``{accession, filing_date, text}`` of the same quarter's EX-99.1, or None."""
+    head = [f"Ticker: {ticker}", f"Call: {quarter} (fiscal quarter as the provider labels it)"]
+    if release:
+        head.append(f"Release: {release.get('accession') or ''} filed {release.get('filing_date') or ''}")
+    else:
+        head.append("Release: none stored for this quarter")
+    parts = head + [""]
+    if release:
+        parts.append("=== RELEASE ===")
+        parts += [f"[R{i + 1}] {p}" for i, p in enumerate(release_paragraphs(release.get("text") or ""))]
+        parts.append("")
+    parts.append("=== CALL ===")
+    for i, t in enumerate(turns):
+        content = _one_line(t.get("content"))
+        if not content:
+            continue
+        speaker = _one_line(t.get("speaker")) or "unknown"
+        parts.append(f"[T{i}] ({role_of(t.get('title'), t.get('speaker'))}) {speaker}: {content}")
+    return "\n".join(parts) + "\n"
+
+
+def sources(message: str) -> dict[str, tuple[str, str]]:
+    """``{source id: (role, text)}`` of a message :func:`build_user` wrote; a release paragraph's role is
+    ``release``."""
+    out: dict[str, tuple[str, str]] = {}
+    for line in str(message or "").splitlines():
+        m = _LINE.match(line)
+        if m:
+            sid, role, text = m.group(1), m.group(2), m.group(3)
+            out[sid] = ("release" if sid.startswith("R") else (role or "unknown"), text)
+    return out
+
+
+# ── the parse: the reply's shape ─────────────────────────────────────────────────────────────────────────────────
+
+def _num(v):
+    """A finite number, None for null; ``False`` for anything else."""
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return False
+    return float(v)
+
+
+def _text(v, n: int = 300) -> str:
+    return _one_line(v)[:n] if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ""
+
+
+def _source(v) -> str:
+    s = str(v or "").strip().upper().strip("[]")
+    return s if _SOURCE.match(s) else ""
+
+
+def _choice(v, allowed) -> str:
+    s = str(v or "").strip().lower().replace("&", "_and_").replace("-", "_").replace(" ", "_")
+    return s if s in allowed else ""
+
+
+def _shape(field: str, item) -> tuple[dict | None, str]:
+    """One item of a list field in its stored shape, or ``(None, why)``."""
+    if not isinstance(item, dict):
+        return None, "not an object"
+    out = {"source": _source(item.get("source")), "quote": _text(item.get("quote"))}
+    nums: dict = {}
+    if field == "guide":
+        out.update(metric=_text(item.get("metric"), 80), period=_text(item.get("period"), 40),
+                   unit=_text(item.get("unit"), 40), basis=_choice(item.get("basis"), BASES) or "unspecified",
+                   currency=_text(item.get("currency"), 3).upper())
+        nums = {"low": _num(item.get("low")), "high": _num(item.get("high"))}
+        if not out["metric"] or not out["period"]:
+            return None, "no metric or period"
+        if nums["low"] is None and nums["high"] is None:
+            return None, "no number"
+    elif field == "not_in_guide":
+        out["item"] = _text(item.get("item"), 200)
+    elif field == "one_offs":
+        out.update(item=_text(item.get("item"), 200), unit=_text(item.get("unit"), 40))
+        nums = {"amount": _num(item.get("amount"))}
+    elif field == "segment_kpis":
+        out.update(name=_text(item.get("name"), 120), direction=_choice(item.get("direction"), KPI_DIRECTIONS),
+                   unit=_text(item.get("unit"), 40))
+        nums = {"value": _num(item.get("value"))}
+        if not out["direction"]:
+            return None, "unknown direction"
+    elif field == "unanswered":
+        out = {"topic": _text(item.get("topic"), 200),
+               "question_source": _source(item.get("question_source")),
+               "question_quote": _text(item.get("question_quote")),
+               "answer_source": _source(item.get("answer_source")), "answer_quote": _text(item.get("answer_quote"))}
+        if not all(out[k] for k in ("question_source", "question_quote", "answer_source", "answer_quote")):
+            return None, "no question or answer source"
+        return out, ""
+    elif field == "analyst_figures":
+        out.update(figure=_text(item.get("figure"), 200), unit=_text(item.get("unit"), 40))
+        nums = {"value": _num(item.get("value"))}
+    elif field == "management_change":
+        out.update(role=_text(item.get("role"), 40), change=_choice(item.get("change"), CHANGES),
+                   person=_text(item.get("person"), 80), effective=_text(item.get("effective"), 40))
+        if not out["change"]:
+            return None, "unknown change"
+    elif field == "capital_actions":
+        out.update(kind=_choice(item.get("kind"), CAPITAL_KINDS) or "other", item=_text(item.get("item"), 200),
+                   unit=_text(item.get("unit"), 40))
+        nums = {"amount": _num(item.get("amount"))}
+    if any(v is False for v in nums.values()):
+        return None, "a number is not a number"
+    out.update(nums)
+    if not out["source"] or not out["quote"]:
+        return None, "no source or quote"
+    return out, ""
+
+
+def parse(raw) -> dict | None:
+    """The reply in its stored shape, or None when it cannot be used (never raises).
+
+    Only the shape is checked here: a JSON object, each list item with its fields, known choices, numbers that are
+    numbers. A malformed item is dropped with its reason; a malformed whole is None. Whether the quotes are in the
+    text is :func:`check`'s, which has the message.
+    """
+    if isinstance(raw, str):
+        raw = _FENCE.sub("", raw.strip())
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(data, dict) or not any(k in data for k in (*LIST_FIELDS, "guide_direction")):
+        return None
+    out: dict = {"prompt_version": PROMPT_VERSION, "dropped": []}
+    for field in LIST_FIELDS:
+        items = data.get(field) or []
+        if not isinstance(items, list):
+            return None
+        kept = []
+        for i, item in enumerate(items[:MAX_ITEMS]):
+            shaped, why = _shape(field, item)
+            if shaped is None:
+                out["dropped"].append({"field": field, "index": i, "why": why})
+            else:
+                kept.append(shaped)
+        out[field] = kept
+    d = data.get("guide_direction") if isinstance(data.get("guide_direction"), dict) else {}
+    out["guide_direction"] = {"value": _choice(d.get("value"), DIRECTIONS), "source": _source(d.get("source")),
+                              "quote": _text(d.get("quote"))}
+    f = data.get("call_format") if isinstance(data.get("call_format"), dict) else {}
+    out["call_format"] = {"prepared_separately": f.get("prepared_separately") is True,
+                          "moderated": f.get("moderated") is True, "source": _source(f.get("source")),
+                          "quote": _text(f.get("quote"))}
+    return out
+
+
+# ── the check: every item against the text it names ─────────────────────────────────────────────────────────────
+
+def _fold(s: str) -> str:
+    return _SPACE.sub(" ", unicodedata.normalize("NFKC", str(s or "")).translate(_FOLD)).strip().lower()
+
+
+def quoted(quote: str, text: str) -> bool:
+    """Whether ``quote`` is in ``text``, case, spacing, curly quotes and dash kinds aside; an ellipsis splits a
+    quote into parts that must each be there, in order."""
+    hay = _fold(text)
+    at = 0
+    for part in re.split(r"\s*(?:\.\.\.|…)\s*", _fold(quote)):
+        if not part:
+            continue
+        found = hay.find(part, at)
+        if found < 0:
+            return False
+        at = found + len(part)
+    return bool(_fold(quote).strip(". …"))
+
+
+def numbers_in(text: str) -> list[float]:
+    return [float(n.replace(",", "")) for n in _NUMBER.findall(str(text or ""))]
+
+
+def numbers_written(values, quote: str) -> bool:
+    """Every number of ``values`` (None skipped) is written in ``quote``; a sign is the words' business
+    ("down 12%"), so the absolute value is what must be there."""
+    have = numbers_in(quote)
+    return all(any(abs(abs(v) - h) <= 1e-9 * max(1.0, h) for h in have) for v in values if v is not None)
+
+
+#: The roles a field's source may have.
+_ROLES = {"guide": ("release", "management"), "guide_direction": ("release", "management"),
+          "not_in_guide": ("release", "management"), "one_offs": ("release", "management"),
+          "segment_kpis": ("release", "management"), "analyst_figures": ("analyst",),
+          "management_change": ("release", "management", "operator", "ir"),
+          "capital_actions": ("release", "management"), "call_format": ("operator", "ir", "management", "release")}
+_NUMS = {"guide": ("low", "high"), "one_offs": ("amount",), "segment_kpis": ("value",),
+         "analyst_figures": ("value",), "capital_actions": ("amount",)}
+
+
+def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_separately: bool) -> str:
+    """Why ``item`` is not supported by the text, or "" when it is."""
+    if field == "unanswered":
+        q, a = src.get(item["question_source"]), src.get(item["answer_source"])
+        if q is None or a is None:
+            return "unknown source"
+        if q[0] != "analyst" or a[0] != "management":
+            return "question not from an analyst or answer not from management"
+        if not quoted(item["question_quote"], q[1]) or not quoted(item["answer_quote"], a[1]):
+            return "quote not in its source"
+        return ""
+    s = src.get(item["source"])
+    if s is None:
+        return "unknown source"
+    if s[0] not in _ROLES[field]:
+        return f"source is {s[0]}"
+    if field == "guide" and prepared_separately and s[0] != "release":
+        return "prepared remarks not in the call: guide from the release only"
+    if not quoted(item["quote"], s[1]):
+        return "quote not in its source"
+    if not numbers_written([item.get(k) for k in _NUMS.get(field, ())], item["quote"]):
+        return "a number is not in the quote"
+    return ""
+
+
+def check(answer: dict | None, message: str) -> dict | None:
+    """``answer`` (:func:`parse`'s) with every item the text does not support moved to ``dropped``.
+
+    The call format is checked first, because a call whose prepared remarks were published separately takes its
+    guide from the release only. ``checked`` counts what was kept and dropped, so the audit and a page can say it.
+    """
+    if answer is None:
+        return None
+    src = sources(message)
+    out = dict(answer)
+    dropped = list(answer.get("dropped") or [])
+    fmt = dict(answer.get("call_format") or {})
+    if fmt.get("prepared_separately") or fmt.get("moderated"):
+        s = src.get(fmt.get("source") or "")
+        if s is None or not quoted(fmt.get("quote") or "", s[1]):
+            dropped.append({"field": "call_format", "index": 0,
+                            "why": "unknown source" if s is None else "quote not in its source"})
+            fmt = {"prepared_separately": None, "moderated": None, "source": "", "quote": ""}
+    out["call_format"] = fmt
+    for field in LIST_FIELDS:
+        kept = []
+        for i, item in enumerate(answer.get(field) or []):
+            why = _why_not(field, item, src, bool(fmt.get("prepared_separately")))
+            if why:
+                dropped.append({"field": field, "index": i, "why": why})
+            else:
+                kept.append({**item, "from": "release" if item.get("source", "").startswith("R") else "call"})
+        out[field] = kept
+    d = dict(answer.get("guide_direction") or {})
+    if d.get("value") and d["value"] != "none":
+        why = _why_not("guide_direction", d, src, False)
+        if why:
+            dropped.append({"field": "guide_direction", "index": 0, "why": why})
+            d = {"value": "", "source": "", "quote": ""}
+    elif d.get("value") == "none":
+        d = {"value": "none", "source": "", "quote": ""}
+    out["guide_direction"] = d
+    out["dropped"] = dropped
+    out["checked"] = {"kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None)),
+                      "dropped": len(dropped), "release": any(k.startswith("R") for k in src)}
+    return out

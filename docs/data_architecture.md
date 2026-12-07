@@ -2540,7 +2540,9 @@ companies (`scope`), their text (`inputs`), the system prompt and its `prompt_ve
 board adds one entry and reads the answers through `rcdata.read.sec_reads(ciks, question)` or the need `sec.read`.
 `rcdata/build/__init__.py` registers the questions, and registration order is run order: `business.locate` and
 `company.profile` (`sec_reads/company_profile.py`), then `debt.note` (#737; `sec_reads/debt_note.py`, prompt and parse
-in `rcdata/sec_debt_note.py`), which the Fundamentals board reads through `core/fundamentals_layer.py`. The Value
+in `rcdata/sec_debt_note.py`), which the Fundamentals board reads through `core/fundamentals_layer.py`. Then `earnings.call` (#1915; `sec_reads/earnings_call.py`, prompt, parse and check in
+`rcdata/call_read.py`): the newest stored earnings call and its quarter's release, read into fixed fields whose every
+item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. The Value
 Chain board reads `company.profile` the same way (#894 step 4, `module_value_chain/engine._service_profiles`),
 keyed by the CIK its own corpus row states, so both share classes of one issuer see one answer. Each further
 question is its own change. **Each is written by its own chosen writer** (`core/llm_jobs.py`, jobs `sec_reads.*`, #404), read once per
