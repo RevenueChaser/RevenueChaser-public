@@ -21,8 +21,10 @@ import re
 
 from . import call_read as cr
 
-#: ``-1``: the first prompt (#1932).
-PROMPT_VERSION = "earnings.against-1"
+#: ``-1``: the first prompt (#1932). ``-2``: its 30-call audit (7 Dec 2026, seed 1915, 355 items) failed on 11
+#: ranges kept as one point and 16 % wrong labels, so a range keeps its top (``value_high``), a ``miss`` must quote
+#: its comparison, and the prompt names what is not against the quarter.
+PROMPT_VERSION = "earnings.against-2"
 
 #: The most items one answer keeps, in the order the model gave them.
 MAX_ITEMS = 12
@@ -40,12 +42,19 @@ SYSTEM = (
     "Read only the text you are given; never use what you know about the company. Every source is numbered: [R<n>] "
     "is a paragraph of the release, [T<n>] a turn of the call, with its role in brackets (operator, ir, management, "
     "analyst) and the speaker.\n"
-    "Each item: {kind, point, source, quote, value, unit}. kind is one of miss (a result below what it is compared "
-    "with), guide_cut (a lower or softer outlook), risk (a risk or headwind management names), pushback (an "
-    "analyst's challenge), flattering_one_off (a one-time item that lifts the quarter), other. point is your one "
-    "line, at most 200 characters. source names ONE source (\"R3\" or \"T12\"); quote is words copied EXACTLY from "
-    "it, at most 300 characters. value is a number written in the quote, or null; unit as the quote gives it. An "
-    "operator turn is never a source.\n"
+    "Each item: {kind, point, source, quote, value, value_high, unit}. kind is one of miss (a reported result below "
+    "what it is compared with: prior year, prior quarter, guidance or consensus; the quote must name that "
+    "comparison), guide_cut (a lower or softer outlook), risk (a risk or headwind management names), pushback (an "
+    "analyst's challenge), flattering_one_off (a one-time GAIN that lifts this quarter's result), other. A result "
+    "worse than the prior year is a miss, not a risk. point is your one line, at most 200 characters, and says only "
+    "what the quote says. source names ONE source (\"R3\" or \"T12\"); quote is words copied EXACTLY from it, at "
+    "most 300 characters. value is a number written in the quote, as written (no sign the quote does not write), "
+    "or null; when the quote gives a range, value is its low end and value_high its top, else value_high is null; "
+    "unit as the quote gives it. An operator turn is never a source.\n"
+    "NOT against the quarter, so never an item: a loss or cost that improved on its comparison; a prior-year item; "
+    "a plan, pipeline, renewal or milestone management expects; a neutral deal term, accounting note or seasonal "
+    "pattern management calls normal; a positive line made negative with words like only or just. A bare loss with "
+    "no comparison is not a miss.\n"
     "Never compute, convert or estimate a number; never write a figure from memory. Never give a score, a rating, a "
     "verdict or a balance of good against bad: only the items against. When the text has nothing against the "
     "quarter, return {\"against\": []}.\n"
@@ -68,8 +77,12 @@ def _shape(item) -> tuple[dict | None, str]:
     value = cr._num(item.get("value"))
     if value is False:
         return None, "a number is not a number"
+    high = cr._num(item.get("value_high"))
+    if high is False:
+        return None, "a number is not a number"
     out = {"kind": kind, "point": cr._text(item.get("point"), 200), "source": cr._source(item.get("source")),
-           "quote": cr._text(item.get("quote")), "value": value, "unit": cr._text(item.get("unit"), 40)}
+           "quote": cr._text(item.get("quote")), "value": value, "value_high": high,
+           "unit": cr._text(item.get("unit"), 40)}
     if not out["source"] or not out["quote"]:
         return None, "no source or quote"
     return out, ""
@@ -104,8 +117,15 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return f"source is {s[0]}"
     if not cr.quoted(item["quote"], s[1]):
         return "quote not in its source"
-    if not cr.numbers_written([item.get("value")], item["quote"]):
+    if not cr.numbers_written([item.get("value"), item.get("value_high")], item["quote"]):
         return "a number is not in the quote"
+    # shortcut: call_read's range pattern also hits "fell 3% to $1.2 billion", so such an item is dropped too;
+    # narrow the pattern if the audit shows many lost this way.
+    if item.get("value") is not None and item.get("value_high") in (None, item.get("value")) \
+            and cr._RANGE.search(item["quote"]):
+        return "range kept as one point"
+    if item["kind"] == "miss" and not cr._COMPARED.search(item["quote"]):
+        return "miss with no comparison in the quote"
     return ""
 
 

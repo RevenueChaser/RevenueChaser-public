@@ -23,9 +23,9 @@ def _read(items):
 
 
 def test_an_item_quoted_from_its_turn_is_kept_with_its_kind():
-    out = _read([{"kind": "miss", "point": "North America down", "source": "T1",
-                  "quote": "North America revenue fell 12%"}])
-    assert [i["kind"] for i in out["against"]] == ["miss"] and out["checked"]["kept"] == 1
+    out = _read([{"kind": "guide_cut", "point": "Softer second half", "source": "T1",
+                  "quote": "we now expect a softer second half"}])
+    assert [i["kind"] for i in out["against"]] == ["guide_cut"] and out["checked"]["kept"] == 1
 
 
 def test_a_quote_not_in_its_source_or_an_unknown_source_is_dropped():
