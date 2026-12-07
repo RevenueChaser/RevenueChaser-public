@@ -255,7 +255,7 @@ def test_the_product_a_sentence_names(sentence, name):
 # ── market 6 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_market_6_keys_both_calendars_with_their_source_and_registers_the_two_new_datasets():
-    assert serving.SERVING_SCHEMA_VERSION["market"] == 6
+    assert serving.SERVING_SCHEMA_VERSION["market"] >= 6      # 7 since #1753: ``ai_debt``
     assert "source" in econ.KEY and "source" in fda.KEY
     for ds, table in ((econ.DATASET, econ.TABLE), (fda.DATASET, fda.TABLE)):
         assert DATASETS[ds.name] is ds and ds.kind == "market" and ds.cadence == "hourly"
