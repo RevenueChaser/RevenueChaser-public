@@ -84,17 +84,22 @@ def _kind_of(member: str) -> str:
     return "no_peer"
 
 
-def _region_peer(member: str, end: date, theirs: dict[str, float], listed: set[str]) -> tuple[float | None, tuple]:
+def _region_peer(member: str, end: date, theirs: dict[str, float], listed: set[str],
+                 nested: bool = False) -> tuple[float | None, tuple]:
     """Compustat's figure for one of our mapped region rows: its region code's segment, plus Compustat's own
     single-country segments inside that region that our report does not list on a row of its own. Compustat often
     splits a filer's region into a country and the rest (FTNT: ``country:US`` and ``AMERICAS`` = "Other Americas",
-    against the filer's whole Americas). No code row: no peer. Returns (figure, countries added)."""
+    against the filer's whole Americas). No code row: no peer. Returns (figure, countries added).
+
+    ``nested``: our report's rows overlap (they add up to more than Compustat's whole geographic total), so a
+    region of ours also holds the countries it lists on rows of their own (FTNT: United States $1.93B and Americas
+    $2.70B, the Americas including the US). Then a country we list is added too."""
     code = next((REGION + c for c in REGION_CODES[member] if REGION + c in theirs), None)
     if code is None:
         return None, ()
     have = {m[len(COUNTRY):] for m in theirs if m.startswith(COUNTRY)}
     inside = regions.members(member, end, have) or frozenset()
-    added = tuple(sorted(c for c in inside if COUNTRY + c in theirs and COUNTRY + c not in listed))
+    added = tuple(sorted(c for c in inside if COUNTRY + c in theirs and (nested or COUNTRY + c not in listed)))
     return theirs[code] + sum(theirs[COUNTRY + c] for c in added), added
 
 
@@ -108,12 +113,18 @@ def company(rows: list[dict]) -> dict | None:
     end = max(_day(r["period_end"]) for r in ours)
     ours = [r for r in ours if _day(r["period_end"]) == end]
     theirs: dict[str, float] = {}
+    whole = 0.0                                   # Compustat's geographic total of the year, every segment
     for r in rows:
         day, member = _day(r.get("period_end")), str(r.get("member") or "")
         if (r.get("source") == COMPUSTAT and day and abs((day - end).days) <= PERIOD_DAYS
-                and member.startswith((COUNTRY, REGION)) and r.get("value") is not None):
-            theirs[member] = theirs.get(member, 0.0) + float(r["value"])
+                and r.get("value") is not None):
+            whole += float(r["value"])
+            if member.startswith((COUNTRY, REGION)):
+                theirs[member] = theirs.get(member, 0.0) + float(r["value"])
     listed = {str(r.get("member") or "") for r in ours}
+    # US states sit inside the US row by design, so they do not count toward the overlap test.
+    ours_sum = sum(float(r["value"]) for r in ours if not str(r.get("member") or "").startswith(STATE))
+    nested = whole > 0 and ours_sum > (1 + BAND) * whole
     out = []
     summary = {"areas": 0, "compared": 0, "agree": 0, "regions_compared": 0, "regions_agree": 0,
                **{k: 0 for k in NOT_COMPARED}}
@@ -126,7 +137,7 @@ def company(rows: list[dict]) -> dict | None:
             if kind == "country":
                 cs = theirs.get(member)
             else:
-                cs, added = _region_peer(member, end, theirs, listed)
+                cs, added = _region_peer(member, end, theirs, listed, nested)
             if cs is None:
                 kind = "no_compustat"
             else:
