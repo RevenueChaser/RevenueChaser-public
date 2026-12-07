@@ -1792,7 +1792,9 @@ def segments_many(ciks: Iterable, axis: str | None = None) -> list[dict]:
     if axis is not None:
         sql += " AND axis = ?"
         params.append(str(axis))
-    return _rows("segment_revenue", sql + " ORDER BY cik, period_end DESC, source, value DESC", params)
+    # A board's batch: a file without the table (a partial build, a test's store) answers no rows, not a 500.
+    return _rows("segment_revenue", sql + " ORDER BY cik, period_end DESC, source, value DESC", params,
+                 missing_table_ok=True)
 
 
 def segment_sets(rows: Iterable[dict], total: float | None, tolerance: float = 0.02) -> list[dict]:
