@@ -107,8 +107,13 @@ def test_an_answer_between_two_skips_starts_the_count_again(sec, monkeypatch):
     assert filings._doc_path(MSFT, fx.PROXY).exists()
 
 
-def test_a_refusal_still_stops_the_run(sec):
-    _fail(sec, "/msft-10k.htm", status=403, body=REFUSED_PAGE, headers=REFUSED_HEADERS)
+def test_a_refusal_after_a_skip_still_stops_the_run(sec):
+    """Only a transient failure is skipped: the SEC's refusal page (a plain 403) stops the run as before, and the
+    5xx skipped before it is still on the book."""
+    _fail(sec, "/msft-10k.htm", status=502)
+    _fail(sec, f"/{fx.RELEASE_EXHIBIT}", status=403, body=REFUSED_PAGE, headers=REFUSED_HEADERS)
     check = fx.run(filings.NAME, mode="backfill", to="2026-10-28")
     assert check["result"] == "failed"
-    assert _fetch_failed() == []
+    assert "refused" in check["note"], check["note"]
+    assert _fetch_failed() == [f"{MSFT}:{fx.K25}"]
+    assert len(sec.calls(f"/{fx.RELEASE_EXHIBIT}")) == 1, "a refusal is not retried"
