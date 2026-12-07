@@ -48,6 +48,32 @@ _AUTH_PROBE = "/stock/AAPL/info"
 _VERIFY_TTL_S = 60.0
 _VERIFIED_OK: dict[str, float] = {}
 
+# A rejected key (401/403 credentials) is remembered across runs for an hour (7 Dec 2026): a revoked key otherwise
+# goes back to UW on every quarter-hourly store fetch, one 401 per endpoint. While the marker is fresh no request is
+# sent; ``verify()`` still probes once and clears it on success, so a new key works at the next dashboard check.
+# shortcut: one marker for any key, not per key (no key or key hash is stored); a new key waits at most an hour unless
+# verify() runs or the file is removed.
+_REJECTED_MARKER = _config.OUTPUT_DIR / "uw_key_rejected"
+_REJECTED_TTL_S = 3600.0
+
+
+def _rejected_recently() -> bool:
+    try:
+        return time.time() - _REJECTED_MARKER.stat().st_mtime < _REJECTED_TTL_S
+    except OSError:
+        return False
+
+
+def _mark_rejected(rejected: bool) -> None:
+    try:
+        if rejected:
+            _REJECTED_MARKER.parent.mkdir(parents=True, exist_ok=True)
+            _REJECTED_MARKER.touch()
+        else:
+            _REJECTED_MARKER.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("UW: could not update the rejected-key marker", exc_info=True)
+
 # Retry policy (PL1, the shape the SPX Gamma module used before it moved onto this client): 429, 5xx,
 # timeouts and connect errors are retried with exponential backoff and full
 # jitter (a random fraction of the step, so a job's parallel workers do not retry
@@ -249,6 +275,9 @@ class UWClient:
                 self._skipped += 1
         if skip:
             return self._failed_result(ep, None, "breaker_open", 0)
+        if self.key and _rejected_recently():
+            self.auth_error = self.auth_error or {"status": 401, "endpoint": ep, "detail": "key rejected within the hour"}
+            return self._failed_result(ep, 401, "key rejected within the hour (no request sent)", 0)
         attempts = 0
         while True:
             attempts += 1
@@ -311,6 +340,8 @@ class UWClient:
                 # market.
                 first = self.auth_error is None
                 self.auth_error = {"status": status, "endpoint": ep, "detail": body}
+                if self.key:
+                    _mark_rejected(True)
                 if first:
                     # No key sent is the ordinary 401 of a hand-run command, not an expired key (#388).
                     logger.error(credentials.rejected_message("unusual_whales", status) if self.key
@@ -406,11 +437,13 @@ class UWClient:
         if r.status_code in (401, 403):
             body = (r.text or "")[:200].replace("\n", " ")
             self.auth_error = {"status": r.status_code, "endpoint": _AUTH_PROBE, "detail": body}
+            _mark_rejected(True)
             self._verified = (False, credentials.rejected_message(
                 "unusual_whales", r.status_code))
             return self._verified
         self._verified = (True, None)
         _VERIFIED_OK[self.key] = _time.time()
+        _mark_rejected(False)
         return self._verified
 
     def close(self) -> None:

@@ -183,6 +183,13 @@ def golden_dir(fixtures_dir: Path) -> Path:
 
 
 @pytest.fixture(autouse=True)
+def isolate_uw_rejected_marker(tmp_path, monkeypatch):
+    """A 401 in one test must not make the next test's UW client skip its calls."""
+    from revenuechaser.core.providers import unusual_whales
+    monkeypatch.setattr(unusual_whales, "_REJECTED_MARKER", tmp_path / "uw_key_rejected")
+
+
+@pytest.fixture(autouse=True)
 def isolate_rawstore(tmp_path):
     """Point the store directory (the board files, ``boards/<board>.duckdb``) at a per-test temp dir — for EVERY test.
 
