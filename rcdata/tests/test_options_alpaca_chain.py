@@ -1,0 +1,257 @@
+"""``alpaca/option_chain`` (#1947, F34): the nightly chain of every ``my_universe`` name from Alpaca's indicative feed,
+with our own IV, delta and gamma. Alpaca is answered at the HTTP boundary (``http_mock``) in the documented shapes,
+**not recorded from the real source** (a cloud thread has no key); ``my_universe`` is a patched ``read.my_universe``."""
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from revenuechaser.core import calendar
+from revenuechaser.rcdata import caps
+from revenuechaser.module_oipd.opd_math import black76_price
+from revenuechaser.rcdata import read
+from revenuechaser.rcdata.build import DATASETS, base
+from revenuechaser.rcdata.build.options import alpaca_chain as ac
+
+# Monday 26 Oct 2026; New York is UTC-4 until 1 Nov 2026, so 16:35 New York is 20:35Z.
+SESSION = date(2026, 10, 26)
+EVENING = datetime(2026, 10, 26, 22, 0, tzinfo=timezone.utc)        # 18:00 New York: the window is open
+AFTERNOON = datetime(2026, 10, 26, 19, 0, tzinfo=timezone.utc)      # 15:00 New York: before it
+EXPIRY = "2026-11-20"
+
+
+def at(monkeypatch, when: datetime) -> None:
+    monkeypatch.setattr(calendar, "_now", lambda: when)
+
+
+@pytest.fixture(autouse=True)
+def env(monkeypatch):
+    monkeypatch.setenv("ALPACA_API_KEY_ID", "test-key-id")
+    monkeypatch.setenv("ALPACA_API_SECRET_KEY", "test-secret")
+    monkeypatch.setenv("RC_ALPACA_BASE", "https://data.alpaca.test")
+    monkeypatch.setenv(ac.TRADING_BASE_ENV, "https://paper.alpaca.test")
+    monkeypatch.setattr(read, "my_universe", lambda kinds=(): [
+        {"ticker": "AAA", "kind": "stock"}, {"ticker": "SPY", "kind": "etf"}, {"ticker": "ZZZ", "kind": "stock"}])
+    at(monkeypatch, EVENING)
+
+
+def occ(root: str, right: str, strike: float) -> str:
+    return f"{root}261120{right}{round(strike * 1000):08d}"
+
+
+def contract(root: str, right: str, strike: float, oi="120") -> dict:
+    return {"symbol": occ(root, right, strike), "underlying_symbol": root, "root_symbol": root,
+            "expiration_date": EXPIRY, "type": "call" if right == "C" else "put", "strike_price": str(strike),
+            "open_interest": oi, "open_interest_date": "2026-10-23", "close_price": "5.1",
+            "close_price_date": "2026-10-23", "status": "active"}
+
+
+CONTRACTS = {"AAA": [contract("AAA", "C", 100), contract("AAA", "P", 100), contract("AAA", "C", 110, oi="")],
+             "SPY": [contract("SPY", "C", 600)]}
+
+
+def snap(bid, ask, quote_t, bar_t="2026-10-26T04:00:00Z", volume=300) -> dict:
+    return {"latestQuote": {"bp": bid, "ap": ask, "bs": 12, "as": 10, "t": quote_t},
+            "latestTrade": {"p": ask, "s": 1, "t": "2026-10-26T19:55:00Z"},
+            "dailyBar": {"t": bar_t, "o": bid, "h": ask, "l": bid, "c": ask, "v": volume, "n": 7, "vw": bid},
+            "greeks": {"delta": 0.9}, "impliedVolatility": 9.9}
+
+
+SNAPS = {
+    "AAA": [
+        {occ("AAA", "C", 100): snap(5.0, 5.2, "2026-10-26T19:59:58.123456789Z"),
+         occ("AAA", "P", 100): snap(3.8, 4.0, "2026-10-26T19:59:59Z")},
+        {occ("AAA", "C", 110): snap(1.0, 1.2, "2026-10-26T19:20:00Z", bar_t="2026-10-22T04:00:00Z"),
+         # in the snapshot, not in the contract list: a stale ghost (M31's NVDA 2024 contracts)
+         occ("AAA", "C", 999): snap(0.01, 0.05, "2024-06-10T19:59:00Z")}],
+    "SPY": [{occ("SPY", "C", 600): snap(8.0, 8.4, "2026-10-26T20:14:00Z")}],
+}
+
+
+def contracts_answer(request):
+    q = {k: v[0] for k, v in parse_qs(urlparse(str(request.url)).query).items()}
+    rows = [c for s in q["underlying_symbols"].split(",") for c in CONTRACTS.get(s, [])]
+    page = int(q.get("page_token") or 0)
+    body = {"option_contracts": rows[page * 2:(page + 1) * 2],
+            "next_page_token": str(page + 1) if (page + 1) * 2 < len(rows) else None}
+    return 200, json.dumps(body).encode(), {"content-type": "application/json"}
+
+
+def bars_answer(request):
+    q = {k: v[0] for k, v in parse_qs(urlparse(str(request.url)).query).items()}
+    close = {"AAA": 101.0, "SPY": 605.0}
+    body = {"bars": {s: [{"t": "2026-10-26T04:00:00Z", "o": c, "h": c, "l": c, "c": c, "v": 1, "n": 1, "vw": c}]
+                     for s, c in close.items() if s in q["symbols"].split(",")}, "next_page_token": None}
+    return 200, json.dumps(body).encode(), {"content-type": "application/json"}
+
+
+def snapshots_answer(request):
+    url = urlparse(str(request.url))
+    name = url.path.rsplit("/", 1)[1]
+    q = {k: v[0] for k, v in parse_qs(url.query).items()}
+    pages = SNAPS.get(name, [])
+    page = int(q.get("page_token") or 0)
+    body = {"snapshots": pages[page] if page < len(pages) else {},
+            "next_page_token": str(page + 1) if page + 1 < len(pages) else None}
+    return 200, json.dumps(body).encode(), {"content-type": "application/json"}
+
+
+@pytest.fixture
+def alpaca(http_mock):
+    http_mock.add("/v2/options/contracts", contracts_answer)
+    http_mock.add("/v2/stocks/bars", bars_answer)
+    http_mock.add("/v1beta1/options/snapshots/", snapshots_answer)
+    return http_mock
+
+
+def run(session: date = SESSION):
+    ctx = base.RunContext(run_id="r1", dataset=ac.NAME, sleep=lambda s: None)
+    out = ac.DATASET.to_parquet_all(ctx, ac.DATASET.fetch(ctx, session))
+    return ctx, out
+
+
+def rows(session: date = SESSION) -> dict[str, dict]:
+    con = base.scratch_con()
+    try:
+        folder = ac.parquet_path(session, "x").parent
+        cur = con.execute(f"SELECT * FROM read_parquet({base.sql_path(folder / '*.parquet')})")
+        cols = [d[0] for d in cur.description]
+        return {r["contract"]: r for r in (dict(zip(cols, row)) for row in cur.fetchall())}
+    finally:
+        con.close()
+
+
+# ── pure rules ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_our_black76_finds_the_vol_its_price_was_made_with():
+    at_ = datetime(2026, 10, 26, 16, 0, tzinfo=calendar.NY)
+    t = (datetime(2026, 11, 20, 16, 0, tzinfo=calendar.NY) - at_).total_seconds() / (365 * 86400)
+    f = 100 * 2.718281828459045 ** (ac.R * t)
+    for right in "CP":
+        price = black76_price(f, 105, t, ac.R, 0.3, right)
+        g, why = ac.ours(100.0, 105.0, date(2026, 11, 20), right, price, at_)
+        assert why is None and g["iv"] == pytest.approx(0.3, abs=1e-5)
+        assert g["gamma"] > 0
+    call, _ = ac.ours(100.0, 105.0, date(2026, 11, 20), "C", black76_price(f, 105, t, ac.R, 0.3, "C"), at_)
+    put, _ = ac.ours(100.0, 105.0, date(2026, 11, 20), "P", black76_price(f, 105, t, ac.R, 0.3, "P"), at_)
+    assert 0 < call["delta"] < 1 and put["delta"] == pytest.approx(call["delta"] - 1, abs=1e-4)
+
+
+def test_alpacas_nanosecond_times_keep_their_zone():
+    t = ac.parse_time("2026-10-26T19:59:58.123456789Z")
+    assert t == datetime(2026, 10, 26, 19, 59, 58, 123456, tzinfo=timezone.utc)
+    assert ac.parse_time("2026-10-26T19:59:59Z").tzinfo is not None and ac.parse_time(None) is None
+
+
+def test_no_greeks_without_a_spot_a_mid_or_time_left():
+    at_ = datetime(2026, 11, 20, 16, 30, tzinfo=calendar.NY)
+    assert ac.ours(100.0, 100.0, date(2026, 11, 20), "C", 1.0, at_) == (None, "expired at the quote time")
+    assert ac.ours(None, 100.0, date(2026, 11, 20), "C", 1.0, at_)[1] == "no spot"
+    assert ac.ours(100.0, 100.0, date(2026, 11, 20), "C", None, at_)[1] == "no bid and ask"
+    assert ac.mid(1.0, 1.2) == pytest.approx(1.1) and ac.mid(0, 1.2) is None and ac.mid(1.3, 1.2) is None
+
+
+def test_the_window_runs_from_after_the_etf_close_to_the_next_morning(monkeypatch):
+    start, end = ac.window(SESSION)
+    assert start == datetime(2026, 10, 26, 16, 35, tzinfo=calendar.NY)
+    assert end == datetime(2026, 10, 27, 9, 15, tzinfo=calendar.NY)
+    assert ac.session_now(datetime(2026, 10, 26, 16, 40, tzinfo=calendar.NY)) == SESSION
+    assert ac.session_now(datetime(2026, 10, 27, 8, 0, tzinfo=calendar.NY)) == SESSION
+    assert ac.session_now(datetime(2026, 10, 31, 12, 0, tzinfo=calendar.NY)) == date(2026, 10, 30), "a Saturday"
+    at(monkeypatch, AFTERNOON)
+    assert not ac.window_open(SESSION)
+
+
+def test_the_pace_stays_under_half_of_alpacas_limit():
+    assert ac.PACE_LIMIT * 2 <= caps.WINDOWS["alpaca"][0]
+
+
+def test_registered_parquet_only_and_started_by_hand():
+    ds = DATASETS[ac.NAME]
+    assert ds is ac.DATASET and ds.tables == () and ds.starts_by_hand and ds.providers == ("alpaca",)
+
+
+# ── the read ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_nothing_is_asked_outside_the_window(alpaca, monkeypatch):
+    at(monkeypatch, AFTERNOON)
+    ctx, out = run()
+    assert alpaca.calls() == [] and out == []
+    assert "outside the reading window" in ctx.pending[ac.NAME]["stopped"]
+
+
+def test_no_key_fails_before_any_request(alpaca, monkeypatch):
+    monkeypatch.delenv("ALPACA_API_SECRET_KEY")
+    with pytest.raises(base.SourceError, match="ALPACA_API_SECRET_KEY"):
+        run()
+    assert alpaca.calls() == []
+
+
+def test_a_night_reads_the_list_the_spot_and_every_page_of_each_chain(alpaca):
+    ctx, out = run()
+    lst = alpaca.calls("/v2/options/contracts")
+    assert len(lst) == 2, "one batch of three names, two pages"
+    q = {k: v[0] for k, v in parse_qs(urlparse(str(lst[0].url)).query).items()}
+    assert q["underlying_symbols"] == "AAA,SPY,ZZZ" and q["status"] == "active"
+    assert q["expiration_date_lte"] > "2030" and str(lst[0].url).startswith("https://paper.alpaca.test/")
+    assert lst[0].headers["APCA-API-KEY-ID"] == "test-key-id" and "test-secret" not in str(lst[0].url)
+    snaps = alpaca.calls("/v1beta1/options/snapshots/")
+    assert sorted(urlparse(str(r.url)).path.rsplit("/", 1)[1] for r in snaps) == ["AAA", "AAA", "SPY"], \
+        "every page of AAA, one of SPY, nothing for ZZZ (no contract listed)"
+    sq = {k: v[0] for k, v in parse_qs(urlparse(str(snaps[0].url)).query).items()}
+    assert sq["feed"] == "indicative" and sq["limit"] == "1000"
+    root = ac.session_root(SESSION)
+    assert (root / "contracts" / "b0000.json.gz").exists() and ac.snapshot_path(SESSION, "AAA").exists()
+    assert len(ac.read_pages(ac.snapshot_path(SESSION, "AAA"))) == 2, "the raw pages are kept as they came"
+    assert ac.done_path(SESSION).exists() and len(out) == 2
+    assert ctx.calls["alpaca"][0] == 2 + 1 + 3
+
+
+def test_the_rows_keep_the_rules_of_m31_and_a2(alpaca):
+    ctx, _ = run()
+    got = rows()
+    assert occ("AAA", "C", 999) not in got, "a contract the list does not hold is dropped"
+    assert ctx.pending[ac.NAME]["dropped"] == {"AAA": 1}
+    c = got[occ("AAA", "C", 100)]
+    assert c["day_volume"] == 300 and c["bar_date"] == SESSION
+    assert c["open_interest"] == 120 and c["oi_date"] == date(2026, 10, 23), "OI keeps its own date"
+    assert c["spot"] == 101.0 and c["mid"] == pytest.approx(5.1)
+    assert c["greeks_by"] == "ours" and 0 < c["delta"] < 1 and c["iv"] != 9.9, "ours, not Alpaca's"
+    assert c["quote_stale"] is False and c["quote_age_s"] == pytest.approx(1.877, abs=0.01)
+    old_bar = got[occ("AAA", "C", 110)]
+    assert old_bar["day_volume"] == 0 and old_bar["day_close"] is None and old_bar["bar_date"] == date(2026, 10, 22)
+    assert old_bar["quote_stale"] is True, "40 minutes before the close"
+    assert old_bar["open_interest"] is None
+    spy = got[occ("SPY", "C", 600)]
+    assert spy["quote_age_s"] == pytest.approx(60.0) and spy["quote_stale"] is False, "an ETF closes at 16:15"
+
+
+def test_a_quote_of_another_day_gets_no_greeks(alpaca, monkeypatch):
+    monkeypatch.setitem(SNAPS, "SPY", [{occ("SPY", "C", 600): snap(8.0, 8.4, "2026-10-23T20:14:00Z")}])
+    run()
+    r = rows()[occ("SPY", "C", 600)]
+    assert r["iv"] is None and r["greeks_note"] == "quote not of the session" and r["quote_stale"] is True
+
+
+def test_a_stopped_night_goes_on_where_it_stopped(alpaca):
+    run()
+    ac.snapshot_path(SESSION, "SPY").unlink()
+    ac.done_path(SESSION).unlink()
+    before = len(alpaca.requests)
+    ctx, out = run()
+    again = alpaca.requests[before:]
+    assert [urlparse(str(r.url)).path for r in again] == ["/v1beta1/options/snapshots/SPY"]
+    assert len(out) == 1, "only the name read again is typed again"
+    assert ac.done_path(SESSION).exists()
+
+
+def test_the_check_note_is_the_nights_report(alpaca):
+    ctx, _ = run()
+    res = ac.DATASET.check(ctx, None)
+    assert res["result"] == "changed" and res["coverage"] == pytest.approx(round(2 / 3, 4))
+    assert "names 3, with a chain 2, contracts 4" in res["note"] and "(done)" in res["note"]
+    assert "calls 6" in res["note"] and "quoted 100.0 %" in res["note"]
+    assert res["next_check_due"] == (SESSION + timedelta(days=1)).isoformat()

@@ -1,0 +1,552 @@
+"""``alpaca/option_chain``: every night after the US close, the whole option chain of every name in ``my_universe``
+from Alpaca's free ``indicative`` feed, with our own implied volatility, delta and gamma (#1947; decision F34, avo
+7 Dec 2026 13:13 Amsterdam: "evet, gecelik zincir Alpaca'dan, greek ve IV bizim hesaplamamız"; 13:14 "sonra butun
+evrene cikartiriz"; built on avo's "Alpaca zincirini kur", 7 Dec 2026 22:53).
+
+Measured before it was built (claude-coordinator ``repos/revenuechaser/store_options/nightly_chain/logs/``): M31, 235
+names and 318,512 contracts in 474 calls and 334 s with no 429; M32 (A2), the same session against IBKR.
+
+**The window of session D**: from ``READ_FROM`` New York on D (ETF options trade to 16:15 and Alpaca's trades are 15
+minutes late, so the day bar is whole only after 16:30) to ``READ_UNTIL`` on the next session's morning (before its
+quotes move). Outside it nothing is asked.
+
+**The read**, paced at ``PACE_LIMIT`` calls a minute (under half of Alpaca's 200, ``caps.WINDOWS``), in three steps,
+each resumable because every answer is kept as it came:
+
+1. The contract list, ``GET {trading host}/v2/options/contracts`` (the paper host answers our key; M30), ``BATCH``
+   names a call, every page: which contracts exist, and each one's open interest and close price **with their own
+   dates** (the open interest is one session late: on D's evening it is dated D-1; M31 section 6).
+2. The spot, ``GET {data host}/v2/stocks/bars`` (SIP, daily, raw), ``BATCH`` names a call: D's 16:00 close.
+3. The chain, ``GET {data host}/v1beta1/options/snapshots/{name}?feed=indicative&limit=1000``, every page, only for
+   the names the contract list holds a contract of.
+
+Raw: ``raw/alpaca/option_chain/<D>/`` holds ``plan.json.gz`` (the names, fixed at the first run of the session, so
+the batches do not move), ``contracts/b<NNNN>.json.gz`` and ``stocks/b<NNNN>.json.gz`` (a list of the pages of one
+batch), ``snapshots/<NAME>.json.gz`` (a list of one name's pages), ``progress.json.gz`` (calls and seconds so far)
+and ``done.json.gz`` once every step is done.
+
+**The rows of D** (``ALPACA_OPTION_CHAIN``, one Parquet file per name under ``date=<D>/``):
+
+- a contract of the snapshot that is not in the contract list is dropped (the 310 NVDA contracts with 2024 quotes
+  of M31: a stale ghost) and counted in the name's check note;
+- ``dailyBar`` is the last day the contract traded, not D (M31): its volume and prices are D's only when its New
+  York date is D, else the day's volume is 0 and ``bar_date`` keeps the bar's own date;
+- ``quote_age_s`` is how long before the name's close (16:00, or 16:15 for an ETF in ``my_universe``) the quote was
+  made; ``quote_stale`` when it is older than ``STALE_S`` or not of D (thin names: 6 to 75 minutes, M32);
+- ``iv``, ``delta``, ``gamma``: **ours** (``greeks_by = 'ours'``), Black-76 on the forward ``F = S e^{rT}`` from the
+  bid/ask mid (``module_oipd.opd_math.implied_vol_black76``), ``R`` 4 %, no dividend, expiry 16:00 New York, ``T``
+  from the quote's time; only for a quote of D with a bid and an ask above zero and a spot; ``greeks_note`` says why
+  a row has none. Alpaca's own greeks stay in the raw pages only (filled on 62.5 %, stamped at the pull time; M31).
+
+**Known limits, not fixed here** (``docs/data_architecture.md``): delta within 0.02 of IBKR's on about 81-88 % (IBKR
+uses its own IV, not the mid; with IBKR's IV the same formula gives 94-95 %); 0DTE IV is not comparable with IBKR's
+(IBKR's expiry clock is about 16:15-16:22 New York); volume is checked against the UW tape (98.1 % within 5 %, never
+larger on 4 Dec), not against IBKR, which over-counts small contracts; the quote is a free derivative of OPRA, not
+the NBBO; SPX and SPXW are not on Alpaca.
+
+Not served yet (``tables = ()``): no board reads it. It ``starts_by_hand``; after its first run the hourly pass
+runs it under the options automation, and a run stopped by its budget resumes on the next pass the same night.
+"""
+from __future__ import annotations
+
+import math
+import os
+import time
+from datetime import date, datetime, timedelta
+from datetime import time as dtime
+from pathlib import Path
+
+import duckdb
+
+from ....core import calendar
+from .. import base
+from ..sources import alpaca
+from . import KIND, tables
+
+NAME = "alpaca/option_chain"
+SOURCE = NAME
+PROVIDER = "alpaca"
+ROW_SOURCE = "alpaca"
+TABLE_NAME = "alpaca_option_chain"
+
+READ_FROM = dtime(16, 35)       # New York on D: the ETF close (16:15) + Alpaca's 15-minute trade delay + a margin
+READ_UNTIL = dtime(9, 15)       # New York on the next session, before its quotes move
+CLOSE = dtime(16, 0)            # a stock's close, and the expiry time of our Black-76
+ETF_CLOSE = dtime(16, 15)       # an ETF's options trade 15 minutes longer
+PACE_LIMIT = 95                 # calls a minute: under half of Alpaca's 200 (avo's brief)
+BATCH = 100                     # names a call of the contract list and of the stock bars
+SNAPSHOT_LIMIT = 1000           # Alpaca's largest snapshot page
+CONTRACTS_LIMIT = 10_000        # Alpaca's largest contract-list page
+CONTRACT_YEARS = 5              # expiration_date_lte: Alpaca's default stops at the next weekend
+STALE_S = 15 * 60               # a quote older than this before the close is stale
+RUN_BUDGET_S = 40 * 60          # a run stops asking here; the next pass of the night goes on
+R = 0.04                        # flat rate, as C9 and A2
+TRADING_BASE_ENV = "RC_ALPACA_TRADING_BASE"
+DEFAULT_TRADING_BASE = "https://paper-api.alpaca.markets"
+
+ALPACA_OPTION_CHAIN = tables.Table(
+    TABLE_NAME,
+    [("session_date", "DATE"), ("ticker", "TEXT"), ("contract", "TEXT"), ("expiry", "DATE"), ("right", "TEXT"),
+     ("strike", "DOUBLE"),
+     ("bid", "DOUBLE"), ("ask", "DOUBLE"), ("bid_size", "DOUBLE"), ("ask_size", "DOUBLE"), ("mid", "DOUBLE"),
+     ("quote_at", "TEXT"), ("quote_age_s", "DOUBLE"), ("quote_stale", "BOOLEAN"),
+     ("last_price", "DOUBLE"), ("last_size", "DOUBLE"), ("last_at", "TEXT"),
+     ("bar_date", "DATE"), ("day_open", "DOUBLE"), ("day_high", "DOUBLE"), ("day_low", "DOUBLE"),
+     ("day_close", "DOUBLE"), ("day_volume", "BIGINT"), ("day_trades", "BIGINT"), ("day_vwap", "DOUBLE"),
+     ("open_interest", "BIGINT"), ("oi_date", "DATE"), ("close_price", "DOUBLE"), ("close_price_date", "DATE"),
+     ("spot", "DOUBLE"), ("iv", "DOUBLE"), ("delta", "DOUBLE"), ("gamma", "DOUBLE"), ("greeks_by", "TEXT"),
+     ("greeks_note", "TEXT")]
+    + tables.PROVENANCE,
+    ("session_date", "contract"), (SOURCE,))
+
+
+# ── where things are ──
+
+def trading_base() -> str:
+    return (os.getenv(TRADING_BASE_ENV) or DEFAULT_TRADING_BASE).strip().rstrip("/")
+
+
+def session_root(session: date) -> Path:
+    return base.raw_root() / "alpaca" / "option_chain" / session.isoformat()
+
+
+def plan_path(session: date) -> Path:
+    return session_root(session) / "plan.json.gz"
+
+
+def done_path(session: date) -> Path:
+    return session_root(session) / "done.json.gz"
+
+
+def progress_path(session: date) -> Path:
+    return session_root(session) / "progress.json.gz"
+
+
+def contracts_path(session: date, i: int) -> Path:
+    return session_root(session) / "contracts" / f"b{i:04d}.json.gz"
+
+
+def stocks_path(session: date, i: int) -> Path:
+    return session_root(session) / "stocks" / f"b{i:04d}.json.gz"
+
+
+def snapshot_path(session: date, name: str) -> Path:
+    return session_root(session) / "snapshots" / f"{name}.json.gz"
+
+
+def parquet_path(session: date, name: str) -> Path:
+    return tables.source_root(SOURCE) / TABLE_NAME / f"date={session.isoformat()}" / f"{name}.parquet"
+
+
+# ── the window ──
+
+def window(session: date) -> tuple[datetime, datetime]:
+    return (datetime.combine(session, READ_FROM, tzinfo=calendar.NY),
+            datetime.combine(calendar.next_trading_day(session), READ_UNTIL, tzinfo=calendar.NY))
+
+
+def window_open(session: date) -> bool:
+    start, end = window(session)
+    return calendar.is_trading_day(session) and start <= calendar.now_ny() < end
+
+
+def session_now(now: datetime | None = None) -> date:
+    """The session whose window is open or last opened: today once ``READ_FROM`` has passed on a trading day,
+    else the trading day before."""
+    ny = (now or calendar.now_ny()).astimezone(calendar.NY)
+    d = ny.date()
+    if calendar.is_trading_day(d) and ny.time() >= READ_FROM:
+        return d
+    return calendar.previous_trading_day(d - timedelta(days=1))
+
+
+# ── small rules ──
+
+def alpaca_symbol(ticker: str) -> str:
+    """The spine's ticker as Alpaca writes it (``BRK-B`` -> ``BRK.B``): the prices store's rule."""
+    from ..prices import alpaca_symbol as rule
+    return rule(ticker)
+
+
+def spine_ticker(symbol: str) -> str:
+    """Alpaca's symbol as the spine writes it (``BRK.B`` -> ``BRK-B``): the ``ticker`` column, as the boards read."""
+    from ..prices import sec_ticker
+    return sec_ticker(symbol)
+
+
+def ny_date(ts: str | None) -> date | None:
+    """The New York date of an Alpaca RFC-3339 time (a daily bar's ``t`` is midnight New York, in UTC)."""
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone(calendar.NY).date()
+    except ValueError:
+        return None
+
+
+def parse_time(ts: str | None) -> datetime | None:
+    if not ts:
+        return None
+    s = str(ts).replace("Z", "+00:00")
+    if "." in s:            # Alpaca writes nanoseconds; Python reads at most six digits
+        head, _, rest = s.partition(".")
+        n = 0
+        while n < len(rest) and rest[n].isdigit():
+            n += 1
+        digits, tz = rest[:n], rest[n:]
+        s = f"{head}.{digits[:6]}{tz}"
+    try:
+        return datetime.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def num(v) -> float | None:
+    """Alpaca writes the contract list's numbers as strings; '' and None are no value."""
+    if v is None or v == "":
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(x) else x
+
+
+def mid(bid, ask) -> float | None:
+    return (bid + ask) / 2 if bid and ask and bid > 0 and ask > 0 and ask >= bid else None
+
+
+def _n(x: float) -> float:
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def ours(spot: float | None, strike: float, expiry: date, right: str, price: float | None,
+         at: datetime | None) -> tuple[dict | None, str | None]:
+    """Our Black-76 ``{iv, delta, gamma}`` from an option price, or ``(None, why)``. ``F = S e^{RT}``, no dividend,
+    expiry 16:00 New York, ``T`` in years of 365 days from ``at``. Delta is the spot delta ``N(d1)`` (call) or
+    ``N(d1) - 1`` (put); gamma ``phi(d1) / (S sigma sqrt T)``."""
+    from ....module_oipd.opd_math import implied_vol_black76
+    if not spot or spot <= 0:
+        return None, "no spot"
+    if price is None:
+        return None, "no bid and ask"
+    if at is None:
+        return None, "no quote time"
+    exp = datetime.combine(expiry, CLOSE, tzinfo=calendar.NY)
+    t = (exp - at).total_seconds() / (365 * 86400)
+    if t <= 0:
+        return None, "expired at the quote time"
+    f = spot * math.exp(R * t)
+    sig = implied_vol_black76(f, strike, t, R, price, right)
+    if not sig:
+        return None, "no implied volatility for the mid"
+    d1 = (math.log(f / strike) + 0.5 * sig * sig * t) / (sig * math.sqrt(t))
+    delta = _n(d1) if right == "C" else _n(d1) - 1
+    gamma = math.exp(-0.5 * d1 * d1) / math.sqrt(2 * math.pi) / (spot * sig * math.sqrt(t))
+    return {"iv": sig, "delta": delta, "gamma": gamma}, None
+
+
+def close_of(session: date, etf: bool) -> datetime:
+    return datetime.combine(session, ETF_CLOSE if etf else CLOSE, tzinfo=calendar.NY)
+
+
+# ── raw reads ──
+
+def read_pages(path: Path) -> list:
+    if not path.exists():
+        return []
+    return base.read_raw_json(path)
+
+
+def read_plan(session: date) -> dict | None:
+    return base.read_raw_json(plan_path(session)) if plan_path(session).exists() else None
+
+
+def batches(names: list[str]) -> list[list[str]]:
+    return [names[i:i + BATCH] for i in range(0, len(names), BATCH)]
+
+
+def listed_contracts(session: date, plan: dict) -> dict[str, dict]:
+    """``{OCC symbol: contract}`` of every contract-list page of ``session`` read so far."""
+    out: dict[str, dict] = {}
+    for i in range(len(batches(plan["names"]))):
+        for page in read_pages(contracts_path(session, i)):
+            for c in page or []:
+                if c.get("symbol"):
+                    out[c["symbol"]] = c
+    return out
+
+
+def spot_closes(session: date, plan: dict) -> dict[str, float]:
+    """``{Alpaca symbol: D's close}`` from the stock-bar pages of ``session``."""
+    out: dict[str, float] = {}
+    for i in range(len(batches(plan["names"]))):
+        for page in read_pages(stocks_path(session, i)):
+            for sym, bars in (page or {}).items():
+                for b in bars or []:
+                    if ny_date(b.get("t")) == session and b.get("c"):
+                        out[sym] = float(b["c"])
+    return out
+
+
+# ── rows ──
+
+def rows_of(session: date, name: str, pages: list, listed: dict[str, dict], spot: float | None, etf: bool,
+            prov: dict) -> tuple[list[dict], int]:
+    """The rows of one name from its snapshot pages, and the count of contracts dropped as not listed."""
+    snaps: dict[str, dict] = {}
+    for page in pages:
+        snaps.update(page or {})
+    rows, dropped = [], 0
+    close = close_of(session, etf)
+    for occ, s in sorted(snaps.items()):
+        c = listed.get(occ)
+        if c is None:
+            dropped += 1
+            continue
+        q, tr, bar = s.get("latestQuote") or {}, s.get("latestTrade") or {}, s.get("dailyBar") or {}
+        bid, ask = num(q.get("bp")), num(q.get("ap"))
+        m = mid(bid, ask)
+        qat = parse_time(q.get("t"))
+        age = (close - qat).total_seconds() if qat else None
+        q_day = qat.astimezone(calendar.NY).date() if qat else None
+        stale = qat is None or q_day != session or (age is not None and age > STALE_S)
+        bar_date = ny_date(bar.get("t"))
+        of_d = bar_date == session
+        expiry = date.fromisoformat(c["expiration_date"])
+        right = "C" if str(c.get("type", "")).lower().startswith("c") else "P"
+        strike = num(c.get("strike_price"))
+        g, why = (None, "quote not of the session") if q_day != session else \
+            ours(spot, strike, expiry, right, m, qat)
+        rows.append({
+            "session_date": session, "ticker": spine_ticker(name), "contract": occ, "expiry": expiry, "right": right,
+            "strike": strike, "bid": bid, "ask": ask, "bid_size": num(q.get("bs")), "ask_size": num(q.get("as")),
+            "mid": m, "quote_at": q.get("t"), "quote_age_s": age, "quote_stale": stale,
+            "last_price": num(tr.get("p")), "last_size": num(tr.get("s")), "last_at": tr.get("t"),
+            "bar_date": bar_date,
+            "day_open": num(bar.get("o")) if of_d else None, "day_high": num(bar.get("h")) if of_d else None,
+            "day_low": num(bar.get("l")) if of_d else None, "day_close": num(bar.get("c")) if of_d else None,
+            "day_volume": int(num(bar.get("v")) or 0) if of_d else 0,
+            "day_trades": int(num(bar.get("n")) or 0) if of_d else 0,
+            "day_vwap": num(bar.get("vw")) if of_d else None,
+            "open_interest": None if num(c.get("open_interest")) is None else int(num(c.get("open_interest"))),
+            "oi_date": date.fromisoformat(c["open_interest_date"]) if c.get("open_interest_date") else None,
+            "close_price": num(c.get("close_price")),
+            "close_price_date": date.fromisoformat(c["close_price_date"]) if c.get("close_price_date") else None,
+            "spot": spot, "iv": g["iv"] if g else None, "delta": g["delta"] if g else None,
+            "gamma": g["gamma"] if g else None, "greeks_by": "ours" if g else None, "greeks_note": why, **prov})
+    return rows, dropped
+
+
+# ── the dataset ──
+
+class AlpacaOptionChain:
+    name = NAME
+    kind = KIND
+    providers = (PROVIDER,)
+    tables = ()                       # Parquet only: no board reads it yet
+    starts_by_hand = True
+
+    def default_as_of(self) -> date:
+        return session_now()
+
+    # ── fetch ──
+    def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
+        state = ctx.pending.setdefault(NAME, {"stopped": None, "calls": 0, "names_read": 0})
+        if not done_path(as_of).exists():
+            if window_open(as_of):
+                self._read(ctx, as_of, state)
+            else:
+                state["stopped"] = (f"outside the reading window ({READ_FROM:%H:%M} New York to {READ_UNTIL:%H:%M} "
+                                    "of the next session): nothing read")
+        folder = session_root(as_of) / "snapshots"
+        return sorted(folder.glob("*.json.gz")) if folder.is_dir() else []
+
+    def _names(self) -> tuple[list[str], list[str]]:
+        """``my_universe``'s tickers, and its ETFs, each as Alpaca writes it."""
+        from ... import read
+        rows = read.my_universe()
+        if not rows:
+            raise base.NothingInScope("my_universe holds no names: nothing to ask")
+        names = sorted({alpaca_symbol(r["ticker"]) for r in rows if r.get("ticker")})
+        etfs = sorted({alpaca_symbol(r["ticker"]) for r in rows if r.get("ticker")
+                       and str(r.get("kind") or "").lower() == "etf"})
+        return names, etfs
+
+    def _read(self, ctx: base.RunContext, session: date, state: dict) -> None:
+        plan = read_plan(session)
+        if plan is None:
+            names, etfs = self._names()
+            plan = {"session_date": session.isoformat(), "names": names, "etfs": etfs}
+            base.write_raw_json(plan_path(session), plan)
+        own = base.Pacer(PACE_LIMIT, 60.0, clock=ctx.clock, sleep=ctx.sleep)
+        shared = alpaca.pacer(ctx)
+        start = ctx.clock()
+        progress = base.read_raw_json(progress_path(session)) if progress_path(session).exists() else \
+            {"calls": 0, "seconds": 0.0}
+        auth = alpaca.headers()
+
+        def over() -> bool:
+            return ctx.clock() - start >= RUN_BUDGET_S or calendar.now_ny() >= window(session)[1]
+
+        def pages(url: str, params: dict, key: str) -> list:
+            out, token = [], None
+            for _ in range(alpaca.MAX_PAGES):
+                own.wait()
+                shared.wait()
+                r = base.http_get(ctx, PROVIDER, url, params={**params, **({"page_token": token} if token else {})},
+                                  headers=auth, keyed=True)
+                state["calls"] += 1
+                try:
+                    body = r.json()
+                except ValueError as e:
+                    raise base.SourceError(f"alpaca {url}: the answer is not JSON") from e
+                if not isinstance(body, dict) or key not in body:
+                    raise base.SourceError(f"alpaca {url}: no {key!r} in the answer")
+                out.append(body.get(key))
+                token = body.get("next_page_token")
+                if not token:
+                    return out
+            raise base.SourceError(f"alpaca {url}: {alpaca.MAX_PAGES} pages without an end; not stored")
+
+        def keep(path: Path, obj) -> None:
+            base.write_raw_json(path, obj)
+
+        try:
+            groups = batches(plan["names"])
+            lte = (session + timedelta(days=365 * CONTRACT_YEARS)).isoformat()
+            for i, group in enumerate(groups):                    # 1. the contract list
+                if contracts_path(session, i).exists():
+                    continue
+                if over():
+                    state["stopped"] = f"contract list: {len(groups) - i} batches left for the next run"
+                    return
+                keep(contracts_path(session, i), pages(
+                    trading_base() + "/v2/options/contracts",
+                    {"underlying_symbols": ",".join(group), "status": "active", "expiration_date_gte":
+                     session.isoformat(), "expiration_date_lte": lte, "limit": CONTRACTS_LIMIT}, "option_contracts"))
+            start_t = datetime.combine(session, dtime(0, 0), tzinfo=calendar.NY)
+            end_t = datetime.combine(session, CLOSE, tzinfo=calendar.NY)
+            for i, group in enumerate(groups):                    # 2. the spot
+                if stocks_path(session, i).exists():
+                    continue
+                if over():
+                    state["stopped"] = f"spot: {len(groups) - i} batches left for the next run"
+                    return
+                keep(stocks_path(session, i), pages(
+                    alpaca.base_url() + "/v2/stocks/bars",
+                    {"symbols": ",".join(group), "timeframe": "1Day", "adjustment": "raw", "feed": "sip",
+                     "start": start_t.isoformat(), "end": end_t.isoformat(), "limit": 10_000}, "bars"))
+            with_chain = sorted({c.get("underlying_symbol") or c.get("root_symbol")
+                                 for c in listed_contracts(session, plan).values()} - {None})
+            todo = [n for n in with_chain if not snapshot_path(session, n).exists()]
+            for k, n in enumerate(todo):                           # 3. the chain
+                if over():
+                    state["stopped"] = f"chain: {len(todo) - k} names left for the next run"
+                    return
+                keep(snapshot_path(session, n), pages(
+                    alpaca.base_url() + f"/v1beta1/options/snapshots/{n}",
+                    {"feed": "indicative", "limit": SNAPSHOT_LIMIT}, "snapshots"))
+                state["names_read"] += 1
+            base.write_raw_json(done_path(session), {"session_date": session.isoformat(), "done_at": time.time(),
+                                                     "run_id": ctx.run_id, "names": len(plan["names"]),
+                                                     "with_chain": len(with_chain)})
+        except base.CapReached as e:
+            state["stopped"] = str(e)
+        finally:
+            progress = {"calls": progress["calls"] + state["calls"],
+                        "seconds": round(progress["seconds"] + (ctx.clock() - start), 1)}
+            if session_root(session).exists():
+                base.write_raw_json(progress_path(session), progress)
+
+    # ── type ──
+    def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
+        out: list[Path] = []
+        by_session: dict[date, list[Path]] = {}
+        for p in raws:
+            by_session.setdefault(date.fromisoformat(p.parent.parent.name), []).append(p)
+        for session, paths in sorted(by_session.items()):
+            plan = read_plan(session)
+            if plan is None:
+                continue
+            listed = listed_contracts(session, plan)
+            spots = spot_closes(session, plan)
+            etfs = set(plan.get("etfs") or ())
+            dropped = ctx.pending.setdefault(NAME, {}).setdefault("dropped", {})
+            prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(), "run_id": ctx.run_id,
+                    "observed": True}
+            for raw in sorted(paths):
+                name = raw.name.removesuffix(".json.gz")
+                final = parquet_path(session, name)
+                if final.exists() and final.stat().st_mtime >= raw.stat().st_mtime:
+                    continue                  # typed since its raw file was written
+                rows, gone = rows_of(session, name, read_pages(raw), listed, spots.get(name), name in etfs, prov)
+                if gone:
+                    dropped[name] = gone
+                if rows:
+                    out.append(base.upsert_partition(rows, ALPACA_OPTION_CHAIN.schema,
+                                                     list(ALPACA_OPTION_CHAIN.key), final))
+        return out
+
+    def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
+        return self.to_parquet_all(ctx, [raw])
+
+    def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
+        ctx.notes.append("no backfill: Alpaca's snapshot is the chain as it stands now")
+
+    # ── build and check ──
+    def dirty(self, ctx: base.RunContext):
+        from .. import dirty
+        return dirty.keyed(ctx, self, "date")
+
+    def full_rebuild_reason(self, ctx: base.RunContext) -> str | None:
+        return tables.full_rebuild_reason(ctx)
+
+    def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
+        return {}
+
+    def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
+        as_of = ctx.as_of or self.default_as_of()
+        state = ctx.pending.get(NAME) or {}
+        note = [night_report(as_of)]
+        if state.get("dropped"):
+            note.append(f"dropped as not in the contract list: {sum(state['dropped'].values())} "
+                        f"({', '.join(f'{k} {v}' for k, v in sorted(state['dropped'].items())[:5])})")
+        if state.get("stopped"):
+            note.append(f"stopped: {state['stopped']}")
+        plan = read_plan(as_of)
+        names = len(plan["names"]) if plan else 0
+        read_n = len(list((session_root(as_of) / "snapshots").glob("*.json.gz"))) \
+            if (session_root(as_of) / "snapshots").is_dir() else 0
+        again = window_open(as_of) and not done_path(as_of).exists()
+        return {"dataset": NAME, "result": "changed" if state.get("calls") else "unchanged",
+                "source_as_of": as_of.isoformat(), "rows": read_n, "added": state.get("names_read", 0),
+                "removed": 0, "coverage": round(read_n / names, 4) if names else None,
+                "next_check_due": as_of.isoformat() if again else base.next_due(as_of), "note": "; ".join(note)}
+
+
+def night_report(session: date) -> str:
+    """The night's report: names, names with a chain, contracts, calls, seconds and the share of contracts with a
+    bid and an ask (read from the session's Parquet files and its progress file)."""
+    plan = read_plan(session)
+    if plan is None:
+        return f"{session}: not started"
+    progress = base.read_raw_json(progress_path(session)) if progress_path(session).exists() else {}
+    folder = parquet_path(session, "x").parent
+    contracts = quoted = stale = greeks = 0
+    files = sorted(folder.glob("*.parquet")) if folder.is_dir() else []
+    if files:
+        con = base.scratch_con()
+        try:
+            contracts, quoted, stale, greeks = con.execute(
+                "SELECT count(*), count(mid), count(*) FILTER (WHERE quote_stale), count(iv) FROM read_parquet(["
+                + ", ".join(base.sql_path(f) for f in files) + "])").fetchone()
+        finally:
+            con.close()
+    share = lambda x: f"{100 * x / contracts:.1f} %" if contracts else "-"  # noqa: E731
+    return (f"{session}: names {len(plan['names'])}, with a chain {len(files)}, contracts {contracts:,}, "
+            f"calls {progress.get('calls', 0):,}, seconds {progress.get('seconds', 0):,.0f}, quoted {share(quoted)}, "
+            f"stale {share(stale)}, our IV {share(greeks)}" + (" (done)" if done_path(session).exists() else ""))
+
+
+DATASET = AlpacaOptionChain()
