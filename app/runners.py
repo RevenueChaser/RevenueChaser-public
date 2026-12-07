@@ -1230,7 +1230,7 @@ def run_news(uw=None) -> Path:
     from revenuechaser.module_news import calendar, earnings, report
     rid = run_id()
     out = calendar.build(run_id=rid)
-    weeks = earnings.build(run_id=rid)       # next week's watch-list earnings too, so a Fetch is never a week late
+    weeks = earnings.build(run_id=rid)       # the tab week's watch-list earnings too (this week on weekdays, avo 7 Dec 2026)
     ledger.add_note(f"News earnings: {weeks['names']} watch-list names report in the week of {weeks['week_start']}")
     ledger.add_note(f"News calendar: {out['read']} raw rows read, {out['upserted']} events upserted, "
                     f"{out['retired']} retired, {out['highlights']} day highlights")

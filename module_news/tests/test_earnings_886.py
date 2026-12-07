@@ -17,7 +17,9 @@ from revenuechaser.module_news import calendar as cal, earnings, report
 from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build.fundamentals import tables
 
-NOW = datetime(2026, 11, 20, 13, 48, tzinfo=cal.AMS).timestamp()      # Fri 20 Nov 13:48 Amsterdam
+NOW = datetime(2026, 11, 23, 13, 48, tzinfo=cal.AMS).timestamp()      # Mon 23 Nov 13:48 Amsterdam
+FRIDAY = datetime(2026, 11, 20, 13, 48, tzinfo=cal.AMS).timestamp()   # the Friday before it
+SATURDAY = datetime(2026, 11, 21, 10, 0, tzinfo=cal.AMS).timestamp()
 SUNDAY = datetime(2026, 11, 22, 9, 0, tzinfo=cal.AMS).timestamp()     # the weekly pass's own hour
 NEXT_MONDAY, NEXT_FRIDAY = date(2026, 11, 23), date(2026, 11, 27)
 
@@ -61,9 +63,29 @@ def served():
             {"cik": "0000001", "ticker": "ZM", "report_date": date(2026, 12, 7), "report_time": "post-market"}])
 
 
-def test_next_week_is_the_week_after_this_one_and_a_sunday_pass_writes_tomorrow_s():
-    assert earnings.week(NOW) == (NEXT_MONDAY, NEXT_FRIDAY)
-    assert earnings.week(SUNDAY) == (NEXT_MONDAY, NEXT_FRIDAY), "Sunday belongs to the week it is leaving"
+def test_a_weekday_shows_this_week_and_the_weekend_the_coming_one():
+    """avo 7 Dec 2026, choice B: the tab shows this week, Monday to Friday. Before it a weekday showed the week after,
+    and the first hourly News Fetch of every Monday moved the tab off the week that had just begun."""
+    assert earnings.week(NOW) == (NEXT_MONDAY, NEXT_FRIDAY), "Monday keeps the week it opens"
+    assert earnings.week(FRIDAY) == (date(2026, 11, 16), date(2026, 11, 20)), "Friday is still its own week"
+    assert earnings.week(SATURDAY) == (NEXT_MONDAY, NEXT_FRIDAY), "the weekend looks ahead"
+    assert earnings.week(SUNDAY) == (NEXT_MONDAY, NEXT_FRIDAY), "the Sunday pass writes the week starting tomorrow"
+    assert earnings.is_this_week(NOW) and earnings.is_this_week(FRIDAY)
+    assert not earnings.is_this_week(SATURDAY) and not earnings.is_this_week(SUNDAY)
+
+
+def test_a_monday_fetch_keeps_the_week_the_sunday_pass_wrote(lists, served):
+    """The 7 Dec 2026 case: Sunday's pass wrote the coming week, and Monday's hourly Fetch must write the same one."""
+    assert earnings.build(now=SUNDAY)["week_start"] == earnings.build(now=NOW)["week_start"] == "2026-11-23"
+    assert len(earnings.stored(NOW)[0]) == 3
+
+
+def test_the_heading_says_this_week_on_a_weekday_and_next_week_at_the_weekend(lists, served):
+    earnings.build(now=SATURDAY)
+    assert "Next week · 23–27 November" in report.render_html(now=SATURDAY)
+    earnings.build(now=NOW)
+    page = report.render_html(now=NOW)
+    assert "This week · 23–27 November" in page and "Next week ·" not in page
 
 
 def test_the_pass_writes_one_row_a_watch_list_name_reporting_next_week(lists, served):
@@ -110,8 +132,8 @@ def test_the_tab_lists_monday_to_friday_with_the_refresh_line(lists, served):
     earnings.build(now=NOW)
     page = report.render_html(now=NOW)
     assert '>Earnings <span class="n">3</span>' in page
-    assert "Next week · 23–27 November" in page and "3 names from your watch lists" in page
-    assert "Your watch lists only · refreshed every Sunday · last refresh Friday 20 November 13:48" in page
+    assert "This week · 23–27 November" in page and "3 names from your watch lists" in page
+    assert "Your watch lists only · refreshed with every News Fetch · last refresh Monday 23 November 13:48" in page
     for day in ("Monday 23 November", "Tuesday 24 November", "Wednesday 25 November", "Thursday 26 November",
                 "Friday 27 November"):
         assert day in page
@@ -133,7 +155,7 @@ def test_an_empty_watch_list_and_an_empty_week_both_say_so(monkeypatch, served):
     monkeypatch.setattr(read, "job_list", lambda feeds: [])
     assert earnings.build(now=NOW) == {"week_start": "2026-11-23", "names": 0}
     page = report.render_html(now=NOW)
-    assert "No watch-list name reports next week." in page
+    assert "No watch-list name reports this week." in page
     assert "add a name on any board to see its report day here" in page
 
 
