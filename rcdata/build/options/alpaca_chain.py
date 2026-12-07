@@ -190,8 +190,10 @@ def parse_time(ts: str | None) -> datetime | None:
     s = str(ts).replace("Z", "+00:00")
     if "." in s:            # Alpaca writes nanoseconds; Python reads at most six digits
         head, _, rest = s.partition(".")
-        digits = "".join(ch for ch in rest if ch.isdigit())
-        tz = rest[len(digits):]
+        n = 0
+        while n < len(rest) and rest[n].isdigit():
+            n += 1
+        digits, tz = rest[:n], rest[n:]
         s = f"{head}.{digits[:6]}{tz}"
     try:
         return datetime.fromisoformat(s)

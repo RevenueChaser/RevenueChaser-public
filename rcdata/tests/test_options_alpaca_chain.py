@@ -140,6 +140,12 @@ def test_our_black76_finds_the_vol_its_price_was_made_with():
     assert 0 < call["delta"] < 1 and put["delta"] == pytest.approx(call["delta"] - 1, abs=1e-4)
 
 
+def test_alpacas_nanosecond_times_keep_their_zone():
+    t = ac.parse_time("2026-10-26T19:59:58.123456789Z")
+    assert t == datetime(2026, 10, 26, 19, 59, 58, 123456, tzinfo=timezone.utc)
+    assert ac.parse_time("2026-10-26T19:59:59Z").tzinfo is not None and ac.parse_time(None) is None
+
+
 def test_no_greeks_without_a_spot_a_mid_or_time_left():
     at_ = datetime(2026, 11, 20, 16, 30, tzinfo=calendar.NY)
     assert ac.ours(100.0, 100.0, date(2026, 11, 20), "C", 1.0, at_) == (None, "expired at the quote time")
