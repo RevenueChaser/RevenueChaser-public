@@ -13,5 +13,6 @@ shape, a mid-week cut) is listed as unread, never shown as values. The report's 
 calibration ledger are later slices. Nothing from a real report (PDF, text, number) ever goes into this repository.
 """
 
-# The weekly report's only input is the inbox folder; the AI debt section (#1753) reads the market's credit spreads.
-READS = ("market.series",)
+# The weekly report's only input is the inbox folder; the AI debt section (#1753) reads TickerInside's file as the
+# builder serves it, and the market's credit spreads.
+READS = ("market.ai_debt", "market.series")

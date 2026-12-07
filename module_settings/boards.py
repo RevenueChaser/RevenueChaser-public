@@ -302,8 +302,7 @@ BOARD_INPUTS: list[dict] = [
            [],
            lambda: _json("financials", "financials_latest.json")),
     # #63: rendered in memory from its own board file on every load, like Hit Rate.
-    _board("module_credit_report", "Credit Report", ["credit_report_reports", "credit_report_fields",
-                                                     "credit_report_ai_debt"],
+    _board("module_credit_report", "Credit Report", ["credit_report_reports", "credit_report_fields"],
            _credit_report_latest),
     _board("module_comovement", "Co-movement",
            # The engine reads the daily price bars since #379 (module_comovement/ohlc.py) and the universe from

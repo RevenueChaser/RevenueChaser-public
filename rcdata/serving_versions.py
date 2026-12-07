@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 6, "spine": 12, "ownership": 9}
+SERVING_SCHEMA_VERSION = {"market": 7, "spine": 12, "ownership": 9}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -18,6 +18,9 @@ SERVING_SCHEMA_VERSION = {"market": 6, "spine": 12, "ownership": 9}
 # market 6: ``economic_event``'s key gains ``source``: TradingView's and the Fed's calendars
 #           (``build/econ_calendar_sources.py``) stand beside UW's before UW ends on 6 Dec 2026 (#1433 lane F,
 #           #1417 G-4). A primary key cannot be altered in place, so the file is built whole once.
+# market 7: ``ai_debt``, TickerInside's AI infrastructure debt held by US registered funds, one partition a data set
+#           (``build/tickerinside_ai_debt.py``); #1753, avo 7 Dec 2026 "Builder fetches, board only reads". The
+#           history file restates old data sets, so the table is in ``SHRINKS_BY_CHOICE``.
 # ownership 2: ``sec13f_ticker_period`` gains ``started_filers``, ``started_shares`` and ``stopped_shares``, its flows
 #              and new/exited holders count only the filers that reported both quarters, and ``sec13f_filer_breaks``
 #              lists the filers that started or stopped reporting; ``sec13f_data_sets`` (the SEC's 13F data sets
@@ -147,7 +150,9 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #     snapshot day's partition is replaced whole by that day's newest fetch, so a catalyst UW dropped or that has
 #     passed out of its answer is gone from the day it was fetched on. Same reason as ``economic_event``, listed
 #     with it when the table was added (#807).
+#   ``ai_debt``: every data set is replaced by TickerInside's newest history file, which restates old sets: a
+#     borrower it moves out of the list is gone from every set it was in, by the source's choice (#1753).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
-SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "etf_class")
+SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "etf_class")

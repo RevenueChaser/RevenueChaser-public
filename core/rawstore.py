@@ -1385,13 +1385,6 @@ MANIFEST: dict[str, dict] = {
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
     },
-    # Credit report board, AI infrastructure debt (#1753): TickerInside's file and its history as received, one row
-    # per TickerInside data set; the same data set read again replaces its row. Internal only (F34).
-    "credit_report_ai_debt": {
-        "key": ["dataset"],
-        "columns": ["dataset TEXT PRIMARY KEY", "fetched_at DOUBLE", "snapshot TEXT", "history TEXT", "run_id TEXT"],
-        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
-    },
     # SPX Gamma board (SPX Gamma review 9 Nov 2026, D1-D5): its own file boards/spx_gamma.duckdb, written only by
     # module_spx_gamma/store.py. A raw day and its answers land in one transaction; UW serves no history, so they
     # cannot be fetched again.

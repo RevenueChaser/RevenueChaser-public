@@ -318,7 +318,7 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     ),
     DatasetSpec(
         key="credit_report", label="Credit report: the weekly US credit report's reading, checked against its PDF",
-        tables=("credit_report_reports", "credit_report_fields", "credit_report_ai_debt"),
+        tables=("credit_report_reports", "credit_report_fields"),
         db="credit_report", source=Source.manual, writer=None,
         writer_note=("module_credit_report/ingest.py, started by POST /run/credit_report: avo drops the weekly PDF in "
                      "the inbox folder, a Fable session writes its reading beside it, and the pass checks every cell "

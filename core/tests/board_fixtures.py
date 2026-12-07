@@ -386,7 +386,7 @@ def _credit_report(tmp_path, monkeypatch):
                                 "convertible_share": 0.5, "typical_rate": 7.0}], "borrowers": [b]}
     sets = [{"dataset": H("set"), "value_usd": 2.0e9, "borrower_kinds": [{"borrower_kind_key": "gpu",
                                                                         "value_usd": 2.0e9}]}]
-    ai = {"snapshot": snap, "sets": sets, "history_lags": True, "prev": {}, "prev_total": 1.0e9,
+    ai = {"snapshot": snap, "sets": sets, "prev": {}, "prev_total": 1.0e9,
           "year_total": None, "spreads": {}}
     return board.render_html({"reports": [latest, other], "latest": latest, "ai_debt": ai,
                               "cells": [cell, dict(cell, status="rejected", reason=H("reason"))]})

@@ -1,12 +1,17 @@
 """#1753: the AI infrastructure debt section. Every borrower, number and data set here is invented (F34: nothing
-read from TickerInside goes into this public repository)."""
+read from TickerInside goes into this public repository).
+
+The section reads the builder's ``ai_debt`` rows through ``market.ai_debt``; these tests hand it the rows the
+builder's own ``rows_of`` makes from an invented file, so the board is tested against the shape the builder serves.
+"""
 from __future__ import annotations
 
-import json
 from datetime import date
 
-from revenuechaser.core import rawstore
+import pytest
+
 from revenuechaser.module_credit_report import ai_debt, board
+from revenuechaser.rcdata.build import tickerinside_ai_debt as builder
 
 
 def _snap(dataset="2031q2", total=3.0e9, alpha=2.0e9, beta=1.0e9):
@@ -34,45 +39,39 @@ def _hist(dataset="2031q2"):
     return {"data_sets": old + [q1, now]}
 
 
-def _get(snap, hist):
-    def get(url):
-        return json.dumps(hist if url.endswith("history.json") else snap).encode()
-    return get
+def _served(snap, hist) -> list[dict]:
+    """What ``ai_debt`` serves for these files: a data set's snapshot rows where it has them, else its history's."""
+    out = []
+    for label, by_source in builder.rows_of(snap, hist).items():
+        source = "snapshot" if "snapshot" in by_source else "history"
+        out += [{"dataset": label, **r, "source": source} for r in by_source[source]]
+    return out
 
 
-def _held():
-    return rawstore.query("SELECT dataset FROM credit_report_ai_debt ORDER BY dataset", db="credit_report")
+@pytest.fixture
+def serve(monkeypatch):
+    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
+
+    def _serve(rows):
+        monkeypatch.setattr(ai_debt, "_rows", lambda today: rows)
+    return _serve
 
 
-def test_fetch_keeps_one_row_a_data_set_and_a_reread_replaces_it(rawstore_tmp_db):
-    assert ai_debt.fetch(_get(_snap(), _hist())) == "AI debt: data set 2031q2, 2 borrowers"
-    ai_debt.fetch(_get(_snap(total=3.5e9), _hist()))
-    ai_debt.fetch(_get(_snap("2031q3"), _hist("2031q3")))
-    assert [r["dataset"] for r in _held()] == ["2031q2", "2031q3"]
-    assert ai_debt.payload(date(2031, 9, 1))["snapshot"]["dataset"] == "2031q3"
+def _html():
+    return ai_debt.render(ai_debt.payload(date(2031, 9, 1)))
 
 
-def test_a_file_of_another_shape_is_a_note_and_the_row_held_stays(rawstore_tmp_db):
-    ai_debt.fetch(_get(_snap(), _hist()))
-    bad = _snap("2031q3")
-    del bad["borrowers"][0]["value_usd"]
-    note = ai_debt.fetch(_get(bad, _hist("2031q3")))
-    assert note.startswith("AI debt: not read (ValueError") and [r["dataset"] for r in _held()] == ["2031q2"]
+def _row(html, name):
+    cut = html[html.index(f"<b>{name}</b>"):]
+    return cut[:cut.index("</tr>")]
 
 
-def test_a_failed_request_is_a_note_never_a_raise(rawstore_tmp_db):
-    def get(url):
-        raise OSError("refused")
-    assert ai_debt.fetch(get) == "AI debt: not read (OSError: refused)" and _held() == []
-
-
-def test_the_section_splits_straight_from_convertible_and_says_q_q(rawstore_tmp_db, monkeypatch):
+def test_the_section_splits_straight_from_convertible_and_says_q_q(serve, monkeypatch):
+    serve(_served(_snap(), _hist()))
     monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: {"value": 3.5, "date": date(2031, 8, 29),
                                                                "low": 2.5, "high": 3.75} if sid == "BAMLH0A0HYM2" else None)
-    ai_debt.fetch(_get(_snap(), _hist()))
-    html = ai_debt.render(ai_debt.payload(date(2031, 9, 1)))
-    alpha = html[html.index("<b>Alpha Compute</b>"):]
-    alpha = alpha[:alpha.index("</tr>")]
+    html = _html()
+    alpha = _row(html, "Alpha Compute")
     assert "$2.00B" in alpha and "+100%" in alpha                        # held, and against 2031q1
     assert ">$1.50B<" in alpha and ">$500M<" in alpha                    # straight and convertible apart
     beta = html[html.index("<b>Beta Racks</b>"):]
@@ -84,9 +83,16 @@ def test_the_section_splits_straight_from_convertible_and_says_q_q(rawstore_tmp_
     assert 'href="https://tickerinside.com/ai-infrastructure-debt/"' in html and "CC BY 4.0" in html
 
 
-def test_the_board_page_shows_the_empty_state_before_the_first_fetch(rawstore_tmp_db):
+def test_nothing_served_is_the_empty_state(serve, rawstore_tmp_db):
+    serve([])
     page = board.render_html(board.payload(), today=date(2031, 9, 1))
-    assert "AI infrastructure debt" in page and "Not read yet" in page
+    assert "AI infrastructure debt" in page and "Not built yet" in page
+
+
+def test_only_history_rows_are_not_a_section_yet(serve):
+    rows = [r for r in _served(_snap(), _hist()) if r["source"] == "history"]
+    serve(rows)
+    assert ai_debt.payload(date(2031, 9, 1)) is None
 
 
 def test_change_words():
@@ -95,41 +101,41 @@ def test_change_words():
     assert ai_debt.change(0.5, 1.0) == ("-50%", "neg")
 
 
-def test_y_y_and_q_q_are_picked_by_label_and_a_missing_quarter_is_a_dash(rawstore_tmp_db, monkeypatch):
-    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
+def test_y_y_and_q_q_are_picked_by_label_and_a_missing_quarter_is_a_dash(serve):
     hist = _hist()
     hist["data_sets"] = [s for s in hist["data_sets"] if s["dataset"] != "2031q1"]   # one quarter not published
-    ai_debt.fetch(_get(_snap(), hist))
-    html = ai_debt.render(ai_debt.payload(date(2031, 9, 1)))
+    serve(_served(_snap(), hist))
+    html = _html()
     assert "— q/q · +200% y/y" in html                                    # 2030q2 is still four quarters back
-    alpha = html[html.index("<b>Alpha Compute</b>"):]
-    assert ">—</span>" in alpha[:alpha.index("</tr>")]                     # no earlier set: a dash, not "new"
+    assert ">—</span>" in _row(html, "Alpha Compute")                     # no earlier set: a dash, not "new"
 
 
-def test_a_borrower_absent_a_quarter_back_is_new(rawstore_tmp_db, monkeypatch):
-    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
+def test_a_borrower_absent_a_quarter_back_is_new(serve):
     hist = _hist()
     hist["data_sets"][3]["by_borrower"] = [{"slug": "beta", "value_usd": 1.0e9}]
-    ai_debt.fetch(_get(_snap(), hist))
-    alpha = ai_debt.render(ai_debt.payload(date(2031, 9, 1)))
-    alpha = alpha[alpha.index("<b>Alpha Compute</b>"):]
-    assert ">new</span>" in alpha[:alpha.index("</tr>")]
+    serve(_served(_snap(), hist))
+    assert ">new</span>" in _row(_html(), "Alpha Compute")
 
 
-def test_a_history_behind_the_snapshot_says_so(rawstore_tmp_db, monkeypatch):
-    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
+def test_the_chart_has_a_bar_for_the_snapshot_set_even_when_the_history_ends_before_it(serve):
     hist = _hist()
     hist["data_sets"] = hist["data_sets"][:-1]
-    ai_debt.fetch(_get(_snap(), hist))
-    assert "The history file ends before data set 2031q2" in ai_debt.render(ai_debt.payload(date(2031, 9, 1)))
+    serve(_served(_snap(), hist))
+    assert ">31q2</text>" in _html()
 
 
-def test_a_row_of_an_unforeseen_shape_costs_the_section_not_the_page(rawstore_tmp_db, monkeypatch):
-    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
-    snap = _snap()
-    snap["borrowers"][0]["funds"] = None
-    snap["borrower_kinds"] = "not a list"
-    ai_debt.fetch(_get(snap, _hist()))
+def test_a_row_of_an_unforeseen_shape_costs_the_section_not_the_page(serve, rawstore_tmp_db):
+    rows = _served(_snap(), _hist())
+    next(r for r in rows if r["dataset"] == "2031q2" and r["row_kind"] == "total")["value_usd"] = "not a number"
+    serve(rows)
+    page = board.render_html(board.payload(), today=date(2031, 9, 1))
+    assert "The stored file could not be drawn" in page and "No report has been read yet." in page
+
+
+def test_a_read_that_fails_costs_the_section_not_the_page(monkeypatch, rawstore_tmp_db):
+    def boom(today):
+        raise RuntimeError("market file unreadable")
+    monkeypatch.setattr(ai_debt, "_rows", boom)
     page = board.render_html(board.payload(), today=date(2031, 9, 1))
     assert "The stored file could not be drawn" in page and "No report has been read yet." in page
 

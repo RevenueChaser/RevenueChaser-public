@@ -105,7 +105,7 @@ _HELP = help_html(
     "is. Three sections for now: credit spreads, Treasury yields and the curve, and the week-over-week differences. "
     "<b>Fetch</b> stores the reports and readings that arrived since the last pass; <b>Refresh</b> re-reads the "
     "stored rows. Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file "
-    "(CC BY 4.0, read on Fetch), beside the high-yield and investment-grade spreads of the market store (#1753). "
+    "(CC BY 4.0, fetched by the builder), beside the high-yield and investment-grade spreads of the market store (#1753). "
     "Nothing here is a forecast or advice. Issue #63.")
 
 _CSS = """

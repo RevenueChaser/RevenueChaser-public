@@ -181,6 +181,9 @@ _NEEDS = (
     # The SEC's 8-Ks and the Federal Register since market 6; UW's was removed 5 Dec 2026, its stored days kept.
     Need("market.fda_calendar", "fda_calendar", "fda_event", "snapshot_date", "ticker", 1,
          max_lag_unit=DAYS, providers=("sec", "federalregister")),
+    # #1753: AI infrastructure debt held by US registered funds, TickerInside's quarterly data sets. No day column:
+    # a data set comes once a quarter on a day nobody announces, so the need is present or absent, never stale.
+    Need("market.ai_debt", "ai_debt", "ai_debt", None, "row_key", 0, providers=("tickerinside",)),
     # ── The delisted history (serving kind ``delisted``, #1219) ─────────────────────────────────────────────────
     # Served through the needs layer so its readers are visible in the registry and on Settings (avo's shape of
     # 20 Nov 2026). **No live board reads them**: the measuring paths only (forecast-ledger hit rate, AG-score
