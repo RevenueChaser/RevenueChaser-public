@@ -52,7 +52,9 @@ already has a request queued or running gets no second one, whoever queued the f
 """
 from __future__ import annotations
 
+import re
 import sys
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -343,11 +345,42 @@ def is_due(ds, mode: str = "full") -> tuple[bool, str]:
 
 #: The minute of the storage fetch timer (home-server ``life-rc-store-fetch.timer``, ``*:45`` Europe/Amsterdam).
 #: Which of those ticks take a kind's sources is the kind's own row in ``ops.kind_fetch_hours``, set from Grafana
-#: (avo, 24 Nov 2026: "fetch timer duckdb bazli olmali"); a kind with no row is fetched every hour. There is no
-#: second, code-side table of hours: market's ``(7, 22)`` lived in a ``FETCH_HOURS`` constant here until its row was
-#: seeded live on 25 Nov 2026, and a kind's hours now have one home. A fetch that failed tries once more the next
-#: hour, before that kind's build.
+#: (avo, 24 Nov 2026: "fetch timer duckdb bazli olmali"); a kind with no row is fetched every hour at this minute.
+#: There is no second, code-side table of hours: market's ``(7, 22)`` lived in a ``FETCH_HOURS`` constant here until
+#: its row was seeded live on 25 Nov 2026, and a kind's hours now have one home. A fetch that failed tries once more
+#: an hour after its slot, before that kind's build.
 FETCH_MINUTE = 45
+#: The quarter hours a row may name (G1, avo 7 Dec 2026: "hourly, daily, weekly ... saatine ve dk sina"). The timer
+#: ticks at each of them once home-server's ``life-rc-store-fetch.timer`` is ``*:00/15``; until then only :45 fires,
+#: and a row at another minute is never taken (``next_fetch`` still says when it would be).
+FETCH_MINUTES = (0, 15, 30, 45)
+DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_FORM = re.compile(r"(?:hourly :(\d\d)|daily (\d\d):(\d\d)|weekly (Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d\d):(\d\d))",
+                   re.ASCII)
+
+
+@dataclass(frozen=True)
+class FetchSlot:
+    """When the storage fetch takes a kind: ``hours`` None is every hour, ``day`` None is every day. ``minute`` None
+    is a kind with no row: every tick takes it, as every :45 did, and ``is_due`` decides."""
+    minute: int | None = None
+    hours: tuple[int, ...] | None = None
+    day: int | None = None
+
+    def takes(self, tick: datetime) -> bool:
+        return ((self.minute is None or tick.minute == self.minute) and (self.hours is None or tick.hour in self.hours)
+                and (self.day is None or tick.weekday() == self.day))
+
+    def words(self) -> str:
+        """The row's own text form, as Grafana shows and sets it."""
+        if self.minute is None:
+            return "every hour"
+        if self.hours is None:
+            return f"hourly :{self.minute:02d}"
+        if len(self.hours) > 1:
+            return ",".join(str(h) for h in self.hours)
+        at = f"{self.hours[0]:02d}:{self.minute:02d}"
+        return f"weekly {DAYS[self.day]} {at}" if self.day is not None else f"daily {at}"
 
 
 def parse_hours(text) -> tuple[int, ...]:
@@ -364,48 +397,86 @@ def parse_hours(text) -> tuple[int, ...]:
     return tuple(sorted(set(hours)))
 
 
-def fetch_hours(kind: str) -> tuple[tuple[int, ...] | None, str]:
-    """``(hours, source)``: the kind's row, else ``(None, "every hour")``. A row that does not parse raises: a fetch
-    must never fall back to every hour because its hours were unreadable."""
+def parse_slot(text) -> FetchSlot:
+    """A row's text: the hours form (``"7,22"``, at :45) or one of three forms matched whole, ``hourly :MM``,
+    ``daily HH:MM``, ``weekly Ddd HH:MM``, with MM one of ``FETCH_MINUTES``. ValueError for anything else."""
+    if isinstance(text, str):
+        m = _FORM.fullmatch(text)
+        if m:
+            g = m.groups()
+            minute, hour = (int(g[0]), None) if g[0] else (int(g[2]), int(g[1])) if g[1] else (int(g[5]), int(g[4]))
+            if minute not in FETCH_MINUTES or (hour is not None and hour > 23):
+                raise ValueError(f"{text!r}: the minute is one of "
+                                 + ", ".join(f":{x:02d}" for x in FETCH_MINUTES) + " and the hour 00-23")
+            return FetchSlot(minute, None if hour is None else (hour,), DAYS.index(g[3]) if g[3] else None)
+        if text[:1].isalpha():
+            raise ValueError(f"{text!r}: one of hourly :MM, daily HH:MM, weekly Ddd HH:MM, or hours like 7,22")
+    return FetchSlot(FETCH_MINUTE, parse_hours(text))
+
+
+def fetch_slot(kind: str) -> tuple[FetchSlot, str]:
+    """``(slot, source)``: the kind's row, else every hour at :45. A row that does not parse raises: a fetch must never
+    fall back to every hour because its row was unreadable."""
     row = ops.fetch_hours_get(kind)
     if row is not None:
-        return parse_hours(row["hours"]), "kind_fetch_hours"
-    return None, "every hour"
+        return parse_slot(row["hours"]), "kind_fetch_hours"
+    return FetchSlot(), "every hour"
+
+
+def fetch_hours(kind: str) -> tuple[tuple[int, ...] | None, str]:
+    """``(hours, source)``: the hours of the kind's row (None: every hour), else ``(None, "every hour")``."""
+    slot, source = fetch_slot(kind)
+    return slot.hours, source
+
+
+def _tick(at: datetime) -> datetime:
+    """The quarter hour ``at`` falls in, on the Amsterdam clock."""
+    at = at.astimezone(AMS)
+    return at.replace(minute=at.minute - at.minute % 15, second=0, microsecond=0)
 
 
 def next_fetch(kind: str, now: datetime | None = None) -> datetime:
-    """The next storage fetch (``*:45`` Amsterdam) at or after ``now`` that takes ``kind``, by ``fetch_hours``.
+    """The next storage fetch tick at or after ``now`` that takes ``kind``, by ``fetch_slot``.
     shortcut: the one retry the hour after a failed fetch is a dataset's, not shown here; add it if the board needs it."""
-    hours, _ = fetch_hours(kind)
+    slot, _ = fetch_slot(kind)
+    # shortcut: a kind with no row shows the next :45, the old timer's only tick; show the timer's own next tick
+    # once home-server's fetch timer ticks every quarter hour
+    slot = FetchSlot(FETCH_MINUTE) if slot.minute is None else slot
     at = (now or calendar._now()).astimezone(AMS)
-    p = at.replace(minute=FETCH_MINUTE, second=0, microsecond=0)
-    p = p if p >= at else p + timedelta(hours=1)
-    while hours is not None and p.hour not in hours:
-        p += timedelta(hours=1)
-    return p
+    p = _tick(at)
+    p = p if p >= at else p + timedelta(minutes=15)
+    for _ in range(8 * 24 * 4):                  # a weekly slot is at most 7 days away
+        if slot.takes(p):
+            return p
+        p = (p + timedelta(minutes=15)).astimezone(AMS)
+    raise ValueError(f"{kind}: no fetch tick within 8 days")
 
 
 def _fetch_hour(ds) -> str | None:
-    """Why the storage fetch leaves ``ds`` for a later hour, or None."""
-    hours, source = fetch_hours(ds.kind)
-    if hours is None:
-        return None
-    hour = calendar._now().astimezone(AMS).hour
-    if hour in hours:
+    """Why the storage fetch leaves ``ds`` for a later tick, or None."""
+    slot, source = fetch_slot(ds.kind)
+    tick = _tick(calendar._now())
+    if slot.minute is None or slot.takes(tick):
         return None
     check = ops.latest_check(ds.name)
-    if (hour - 1) % 24 in hours and check is not None and check["result"] == "failed":
-        return None                           # the one retry of a failed fetch
-    return f"{ds.kind} is fetched at " + " and ".join(f"{h:02d}:{FETCH_MINUTE}" for h in hours) + f" ({source})"
+    if slot.takes(_tick(tick - timedelta(hours=1))) and check is not None and check["result"] == "failed":
+        return None                           # the one retry of a failed fetch, an hour after its slot
+    if slot.hours is not None and slot.day is None:
+        return f"{ds.kind} is fetched at " + " and ".join(f"{h:02d}:{slot.minute:02d}" for h in slot.hours) + f" ({source})"
+    return f"{ds.kind} is fetched {slot.words()} ({source})"
 
 
 def _hour_gate_words(ds, stage: str | None) -> str:
-    """What let ``ds`` through the fetch's hour gate, for its due line ("" when no gate applies): the source is named, so
+    """What let ``ds`` through the fetch's gate, for its due line ("" when no row applies): the source is named, so
     a live 07:45 tick shows whether the row or the code's table let market in (review of the per-DuckDB fetch plan)."""
     if stage != "fetch":
         return ""
-    hours, source = fetch_hours(ds.kind)
-    return "" if hours is None else f"; hour gate {source} " + ",".join(f"{h:02d}" for h in hours)
+    slot, source = fetch_slot(ds.kind)
+    if source != "kind_fetch_hours":
+        return ""
+    if slot.hours is not None and slot.day is None and slot.minute == FETCH_MINUTE:
+        return f"; hour gate {source} " + ",".join(f"{h:02d}" for h in slot.hours)
+    return f"; gate {source} {slot.words()}"
 
 
 def _pass_mode(ds, mode: str, stage: str | None) -> tuple[str, str | None]:
