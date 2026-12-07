@@ -229,3 +229,45 @@ def parse_funds(data: bytes) -> dict[str, dict]:
                 er = None
             out[t] = {"expense_ratio": er, "category": (str(f.get("cat_id") or "").strip() or None), "layer": layer}
     return out
+
+
+def ownership_url() -> str:
+    """The ETF ownership ledger (method ``ti-ownership/1``): each stock's lower-bound percent held by the covered US
+    ETFs, in one file a night. A snapshot, CC BY 4.0, a nightly copy allowed (#1678)."""
+    return BASE + "/ownership.json"
+
+
+#: The ``basis`` values ``ownership.json`` writes: of the company's shares (every class) or of the ticker's class.
+OWNERSHIP_BASES = ("company", "class")
+
+
+def parse_ownership(data: bytes) -> dict:
+    """``ownership.json`` as ``{"as_of", "method", "stocks": [...], "refused": {reason: count}}``.
+
+    Each stock is ``[ticker, percent, funds counted, basis]`` (live shape of 4 Dec 2026, the file's own ``note``
+    says so), most held first; a row of another shape, a percent that is no number, or a basis outside
+    :data:`OWNERSHIP_BASES` is dropped and counted in ``skipped``. ``ticker`` is ``served_ticker`` of the key
+    (``BRK.B`` -> ``BRK-B``; a foreign or preferred key gets None) and ``ticker_raw`` the key itself. Raises
+    ``ValueError`` without ``as_of`` or ``stocks``."""
+    try:
+        doc = json.loads(data)
+        as_of, rows = str(doc["as_of"]).strip(), doc["stocks"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise ValueError(f"tickerinside: ownership.json has no as_of or stocks ({type(e).__name__})") from e
+    if not as_of or not isinstance(rows, list):
+        raise ValueError("tickerinside: ownership.json's as_of is empty or its stocks is not a list")
+    stocks, skipped = [], 0
+    for row in rows:
+        try:
+            key, pct, funds, basis = row[0], float(row[1]), int(row[2]), str(row[3])
+        except (TypeError, ValueError, IndexError):
+            skipped += 1
+            continue
+        if basis not in OWNERSHIP_BASES or not str(key or "").strip():
+            skipped += 1
+            continue
+        raw = str(key).strip().upper()
+        stocks.append({"ticker_raw": raw, "ticker": served_ticker(raw), "pct": pct, "funds": funds, "basis": basis})
+    refused = doc.get("refused") if isinstance(doc.get("refused"), dict) else {}
+    return {"as_of": as_of, "method": str(doc.get("method") or "") or None, "stocks": stocks, "skipped": skipped,
+            "refused": {str(k): int(v) for k, v in refused.items() if isinstance(v, int)}}

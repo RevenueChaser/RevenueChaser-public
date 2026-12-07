@@ -68,7 +68,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "uw_institution_succession": "ownership/serve", "etf_holdings_nport": "sec/nport",
                          "etf_holdings_nport_history": "sec/nport", "fund_swap_exposure": "sec/nport",
                          "fund_private_holding": "sec/nport", "mf_holdings_nport": "sec/nport",
-                         "mf_ticker_ownership": "sec/nport", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
+                         "mf_ticker_ownership": "sec/nport",
+                         "etf_passive_ownership": "tickerinside/ownership", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
                          "gleif_isin_lei": "gleif/lei"})
 KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_periods", "sec13f_cusip_map",
                                                "sec13f_filer_breaks", "sec13f_type_holdings",
@@ -84,6 +85,7 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "uw_institution", "uw_institution_succession",
                                                "etf_holdings_nport", "etf_holdings_nport_history", "fund_swap_exposure",
                                                "fund_private_holding", "mf_holdings_nport", "mf_ticker_ownership",
+                                               "etf_passive_ownership",
                                                "house_ptr", "senate_ptr",
                                                "gleif_isin_lei")})
 
@@ -1315,6 +1317,18 @@ def mf_ownership(tickers: Iterable[str]) -> list[dict]:
         return []
     return _rows("mf_ticker_ownership", f"SELECT * FROM mf_ticker_ownership WHERE ticker IN "
                  f"({', '.join('?' * len(wanted))}) ORDER BY ticker, kind", wanted, missing_table_ok=True)
+
+
+def passive_ownership(tickers: Iterable[str]) -> list[dict]:
+    """``etf_passive_ownership`` rows of ``tickers`` (#1678): TickerInside's lower-bound percent of each stock held by
+    the covered US ETFs (``pct_etf``), the funds counted and the basis (``company``, or ``class``: of that class's
+    shares only). A screen that shows it links ``https://tickerinside.com`` (CC BY 4.0). A store built before the
+    table existed gives no rows."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("etf_passive_ownership", f"SELECT * FROM etf_passive_ownership WHERE ticker IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY ticker", wanted, missing_table_ok=True)
 
 
 def mf_holders(ticker: str, limit: int = 10) -> list[dict]:
