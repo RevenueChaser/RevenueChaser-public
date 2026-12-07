@@ -242,7 +242,7 @@ def test_a_kpi_direction_is_marked_compared_only_when_the_quote_says_against_wha
 
 def test_the_prompt_says_ranges_stay_whole_and_capital_actions_are_actions():
     text = cr.system_prompt()
-    assert "earnings.call-3" in text and "Never keep one end of a range" in text
+    assert cr.PROMPT_VERSION in text and "Never keep one end of a range" in text
     assert "Never a balance, a cash level, available capacity" in text
 
 

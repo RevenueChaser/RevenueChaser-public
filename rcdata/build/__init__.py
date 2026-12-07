@@ -109,3 +109,7 @@ _debt_note.register_all()
 from .sec_reads import earnings_call as _earnings_call  # noqa: E402
 
 _earnings_call.register_all()
+# ``earnings.against`` (#1932): the evidence against the same quarter, read from the same call, right after it.
+from .sec_reads import earnings_against as _earnings_against  # noqa: E402
+
+_earnings_against.register_all()

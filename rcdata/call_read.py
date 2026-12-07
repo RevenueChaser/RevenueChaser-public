@@ -40,7 +40,14 @@ import unicodedata
 #: 1.6 % wrong numbers, all a range kept as one point; 4.4 % wrong labels): ranges kept whole (``spread``,
 #: ``value_high``, ``words``), a direction only with its comparison, capital actions are actions, not balances, a
 #: one-off is this quarter's, a KPI is a result, ``reported`` only from a release; IR turns may carry the guide.
-PROMPT_VERSION = "earnings.call-3"
+#: ``-4`` (#1931, the TradingAgents review of 7 Dec 2026: its real runs estimated a prior-year figure and called a
+#: beat a miss when the release was missing): a call with no paired release says so in the message
+#: (:data:`NO_RELEASE_NOTE`) and the prompt, so reported numbers and a beat or miss never come from memory.
+PROMPT_VERSION = "earnings.call-4"
+
+#: The line a message carries when no release is paired (#1931). It is not a numbered source, so nothing cites it.
+NO_RELEASE_NOTE = ("Note: no release is given for this quarter. Leave reported and reconciliation empty; never "
+                   "write a reported figure, a prior-year figure or a beat or miss from memory.")
 
 #: One call is one message: the fields cannot be merged across chunks, so a longer call is skipped, never split.
 MAX_CHARS = 160_000
@@ -114,6 +121,8 @@ SYSTEM = (
     "dropped, not_mentioned), source, quote}; not_mentioned takes no source or quote.\n"
     "  call_format: {prepared_separately (true when the call says its prepared remarks were published separately and "
     "only Q&A follows), moderated (true when a moderator reads the questions), source, quote (for a true value)}.\n"
+    "When no release is given, reported and reconciliation stay empty, and no reported, prior-year or consensus "
+    "figure and no beat or miss comes from memory: only what a call turn says, quoted.\n"
     "Return JSON only."
 )
 
@@ -186,7 +195,7 @@ def build_user(ticker: str, quarter: str, turns: list[dict], release: dict | Non
     if release:
         head.append(f"Release: {release.get('accession') or ''} filed {release.get('filing_date') or ''}")
     else:
-        head.append("Release: none stored for this quarter")
+        head += ["Release: none stored for this quarter", NO_RELEASE_NOTE]
     parts = head + [""]
     if release:
         parts.append("=== RELEASE ===")
