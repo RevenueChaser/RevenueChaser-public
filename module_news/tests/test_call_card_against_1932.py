@@ -50,3 +50,12 @@ def test_an_against_read_of_another_call_is_not_shown(store, monkeypatch):
     monkeypatch.setattr(call_card, "AUDITED_AGAINST", frozenset({"earnings.against-1"}))
     store["against"] = {**store["against"], "accession": "ACME:2026Q2+0000000001-26-000000"}
     assert "Against the quarter" not in _titles(call_card.card("ACME"))
+
+
+def test_an_against_range_shows_both_ends(store, monkeypatch):
+    monkeypatch.setattr(call_card, "AUDITED_AGAINST", frozenset({"earnings.against-1"}))
+    item = {"kind": "guide_cut", "point": "Softer guide", "source": "T1", "quote": "$20 to $24 million",
+            "value": 20, "value_high": 24, "unit": "$M"}
+    store["against"] = {**store["against"], "answer": {"against": [item]}}
+    sec = [s for s in call_card.blocks(call_card.card("ACME"))["sections"] if s["title"] == "Against the quarter"][0]
+    assert [p["t"] for p in sec["rows"][0]["parts"]] == ["Softer guide", "20–24 $M"]
