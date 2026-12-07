@@ -18,7 +18,7 @@ build of every store (#1694, reverted by #1697). This module lies outside the bu
 """
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from . import ops
 
