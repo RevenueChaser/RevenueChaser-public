@@ -23,8 +23,10 @@ from . import call_read as cr
 
 #: ``-1``: the first prompt (#1932). ``-2``: its 30-call audit (7 Dec 2026, seed 1915, 355 items) failed on 11
 #: ranges kept as one point and 16 % wrong labels, so a range keeps its top (``value_high``), a ``miss`` must quote
-#: its comparison, and the prompt names what is not against the quarter.
-PROMPT_VERSION = "earnings.against-2"
+#: its comparison, and the prompt names what is not against the quarter. ``-3``: the -2 audit (273 items) had the
+#: numbers right but 22 % wrong labels, so a point carries only its quote's numbers, the role fits the kind
+#: (an analyst turn is a pushback and only it), a reaffirmed outlook is no cut, and a compared decline is a miss.
+PROMPT_VERSION = "earnings.against-3"
 
 #: The most items one answer keeps, in the order the model gave them.
 MAX_ITEMS = 12
@@ -44,23 +46,31 @@ SYSTEM = (
     "analyst) and the speaker.\n"
     "Each item: {kind, point, source, quote, value, value_high, unit}. kind is one of miss (a reported result below "
     "what it is compared with: prior year, prior quarter, guidance or consensus; the quote must name that "
-    "comparison), guide_cut (a lower or softer outlook), risk (a risk or headwind management names), pushback (an "
-    "analyst's challenge), flattering_one_off (a one-time GAIN that lifts this quarter's result), other. A result "
-    "worse than the prior year is a miss, not a risk. point is your one line, at most 200 characters, and says only "
-    "what the quote says. source names ONE source (\"R3\" or \"T12\"); quote is words copied EXACTLY from it, at "
+    "comparison), guide_cut (an outlook lower than before; a reaffirmed or unchanged outlook is never a cut), risk "
+    "(a future risk or headwind management names, not a reported result), pushback (an analyst's challenge; an "
+    "analyst turn is always pushback and only an analyst turn is), flattering_one_off (a one-time GAIN that lifts "
+    "this quarter's result), other. A reported result that is down, lower or worse than a prior period is a miss, "
+    "never risk or other. point is your one line, at most 200 characters, built only from its quote: no number, "
+    "fact or comparison from another source. source names ONE source (\"R3\" or \"T12\"); quote is words copied "
+    "EXACTLY from it, at "
     "most 300 characters. value is a number written in the quote, as written (no sign the quote does not write), "
     "or null; when the quote gives a range, value is its low end and value_high its top, else value_high is null; "
     "unit as the quote gives it. An operator turn is never a source.\n"
     "NOT against the quarter, so never an item: a loss or cost that improved on its comparison; a prior-year item; "
-    "a plan, pipeline, renewal or milestone management expects; a neutral deal term, accounting note or seasonal "
-    "pattern management calls normal; a positive line made negative with words like only or just. A bare loss with "
-    "no comparison is not a miss.\n"
+    "a plan, pipeline, renewal, investment or milestone management expects or reaffirms; hiring or spending plans; a "
+    "neutral deal term, tax rate or accounting note; a seasonal pattern or lumpiness management calls normal; a flat "
+    "or growing result; a positive line made negative with words like only or just. A bare loss with no comparison "
+    "is not a miss.\n"
     "Never compute, convert or estimate a number; never write a figure from memory. Never give a score, a rating, a "
     "verdict or a balance of good against bad: only the items against. When the text has nothing against the "
     "quarter, return {\"against\": []}.\n"
     "Return JSON only."
 )
 
+#: A reaffirmed or unchanged outlook (the -2 audit's HEI "not a cut" items).
+_REAFFIRM = re.compile(r"\b(?:reaffirm\w*|reiterat\w*|unchanged|maintain\w*)\b", re.IGNORECASE)
+#: Period and year labels a point may name without its quote writing them ("Q3", "FY2026", "2026").
+_PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 
 
@@ -126,6 +136,12 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "range kept as one point"
     if item["kind"] == "miss" and not cr._COMPARED.search(item["quote"]):
         return "miss with no comparison in the quote"
+    if (s[0] == "analyst") != (item["kind"] == "pushback"):
+        return "an analyst's turn is a pushback" if s[0] == "analyst" else "a pushback is an analyst's turn"
+    if item["kind"] == "guide_cut" and _REAFFIRM.search(item["quote"]):
+        return "a reaffirmed outlook is not a cut"
+    if not cr.numbers_written(cr.numbers_in(_PERIOD.sub(" ", item.get("point") or "")), item["quote"]):
+        return "a number in the point is not in the quote"
     return ""
 
 
