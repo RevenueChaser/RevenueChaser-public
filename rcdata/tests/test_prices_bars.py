@@ -209,7 +209,7 @@ def test_the_backfill_reads_one_window_per_five_sessions(http_mock, monkeypatch)
 
 
 def _refused_open() -> list[str]:
-    return [i["key"] for i in ops.open_issues(bars.NAME, limit=10)[1] if i["kind"] == "symbol_refused"]
+    return sorted(i["key"] for i in ops.open_issues(bars.NAME, limit=10)[1] if i["kind"] == "symbol_refused")
 
 
 def test_a_refused_symbol_asked_again_and_answered_closes_its_rows(http_mock):
@@ -225,8 +225,11 @@ def test_a_refused_symbol_asked_again_and_answered_closes_its_rows(http_mock):
     assert "GAPX" in _parquet(TUE)
 
 
-def test_a_symbol_refused_again_keeps_every_row_open(http_mock):
-    http_mock.add("/v2/stocks/bars", _answer(refuse={"GAPX"}))
+def test_a_symbol_refused_again_keeps_every_row_open_while_an_answered_one_closes(http_mock):
+    http_mock.add("/v2/stocks/bars", _answer(refuse={"GAPX", "FLG"}))
     _run()
-    _run("again")                                                         # asked again, refused again
-    assert _refused_open() == ["GAPX"] * 4                                # nothing closed, one row a run as before
+    assert _refused_open() == ["FLG", "FLG", "GAPX", "GAPX"]
+    http_mock.routes.clear()
+    http_mock.add("/v2/stocks/bars", _answer(refuse={"GAPX"}))
+    _run("again")                                                         # GAPX refused again, FLG answered
+    assert _refused_open() == ["GAPX"] * 4                                # nothing of GAPX closed, one row a run
