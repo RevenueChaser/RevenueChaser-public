@@ -481,13 +481,12 @@ TRANSCRIPT_DATASET = "alphavantage/earnings_transcripts"
 
 
 def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
-    """``({ticker: {prepared, qa, quarter, turns}}, note)``: each name's last reported earnings call, split into
-    prepared remarks and Q&A (R8's text half, #1214).
+    """``({ticker: {prepared, qa, quarter, turns, split, boundary}}, note)``: each name's last reported earnings
+    call, management's words before and from the Q&A boundary (R8's text half, #1214; management only since #1868).
 
-    The provider sends a flat list of turns with no prepared-remarks / Q&A field, so the split is the **first
-    analyst turn** (``rules/transcript_split.py``, measured 21 Nov 2026). A call with no analyst turn has no Q&A
-    half and ``qa`` is None: R8 then scores its single-argument branch instead of a ``tone_delta`` whose "Q&A" is
-    really more prepared remarks.
+    The provider sends a flat list of turns with no prepared-remarks / Q&A field, so the boundary is the first
+    analyst turn or the operator's hand-over to the questions (``rules/transcript_split.management_halves``). A call
+    with no boundary has no Q&A half and ``qa`` is None, never a ``tone_delta`` whose "Q&A" is more prepared remarks.
 
     **The stored call is a reported quarter's, by construction.** The fetch picks its quarters from
     ``earnings_report_history``, which holds only quarters that have been reported and dated, so the words can
@@ -521,12 +520,13 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
     no_analyst = 0
     for ticker, rows_of in turns.items():
         ordered = sorted(rows_of, key=lambda r: int(r.get("seq") or 0))
-        prepared, qa = transcript_split.split_at_first_analyst(ordered)
+        prepared, qa, meta = transcript_split.management_halves(ordered)
         if prepared is None and qa is None:
             continue
         if qa is None:
             no_analyst += 1
-        out[ticker] = {"prepared": prepared, "qa": qa, "quarter": quarters.get(ticker, ""), "turns": len(ordered)}
+        out[ticker] = {"prepared": prepared, "qa": qa, "quarter": quarters.get(ticker, ""), "turns": len(ordered),
+                       "split": meta["split"], "boundary": meta["boundary"]}
     if not out:
         return {}, _missing("the earnings call transcripts", None, None, source=TRANSCRIPT_SOURCE, status=status)
     return out, {"stored": True,

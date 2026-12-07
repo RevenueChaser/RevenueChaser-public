@@ -106,8 +106,8 @@ GOLDEN_CONFIG = {
              "WATCH_DIRECTION": 12, "WATCH_CONFIDENCE": 50, "OPTIONS_DIRECTION": 25, "OPTIONS_VOL_EDGE": 50,
              "SHARES_DIRECTION": 18},
 }
-GOLDEN_VERSION = "1"                    # 1: the first frozen Earnings Radar board (#580)
-GOLDEN_MODEL_VERSION = "1+3bf74da7"
+GOLDEN_VERSION = "2"                    # 1: the first frozen board (#580); 2: R8 text is shadow only (#1868)
+GOLDEN_MODEL_VERSION = "2+3bf74da7"
 
 
 def test_the_effective_config_is_the_golden_config():

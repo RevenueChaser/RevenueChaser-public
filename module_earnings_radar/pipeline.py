@@ -1884,18 +1884,21 @@ def _score_accounting(records: list) -> RuleResult:
 
 
 def _score_sentiment(flow: dict, halves: dict | None = None) -> RuleResult:
-    """R8: the last reported call's tone, and retail call share from flow-recent.
+    """R8: retail call share from flow-recent votes; the last reported call's tone is stored in shadow only.
 
-    ``halves`` is one name's entry from ``store_reads.transcript_halves``: the prepared remarks and the Q&A of
-    its last reported earnings call, already split at the first analyst turn (#1214). Passing both halves is what
-    lets R8 vote **negative** at all -- on retail share alone it can only score +20 or 0 (review finding G2).
-    A name with no stored call passes None and scores exactly as before, so coverage climbing over the days
-    changes no other name's card.
+    ``halves`` is one name's entry from ``store_reads.transcript_halves``: management's prepared remarks and Q&A
+    answers of its last reported call. Their Loughran-McDonald rates go into ``raw_metrics["text_shadow"]`` (with the
+    quarter and how the call was split), so the frozen rule record keeps them for the test (#1873, #1874), and they do
+    **not** reach the score: the word lists R8 counted until 7 Dec 2026 were not Loughran-McDonald and the
+    thresholds were never measured (#1868, avo's "B" of 7 Dec 2026). A name with or without a stored call scores the
+    same.
     """
     retail_call = float(flow.get("retail_call", 0) or 0)
     inst_call = float(flow.get("inst_call", 0) or 0)
     total_call = retail_call + inst_call
     share = retail_call / total_call if total_call > 0 else None
-    prepared = (halves or {}).get("prepared")
-    qa = (halves or {}).get("qa")
-    return rule8_sentiment.score(prepared_remarks=prepared, qa_section=qa, retail_call_share=share)
+    result = rule8_sentiment.score(retail_call_share=share)
+    shadow = rule8_sentiment.text_metrics((halves or {}).get("prepared"), (halves or {}).get("qa"))
+    if shadow is not None:
+        result.raw_metrics["text_shadow"] = {**shadow, **{k: halves.get(k) for k in ("quarter", "split", "boundary")}}
+    return result
