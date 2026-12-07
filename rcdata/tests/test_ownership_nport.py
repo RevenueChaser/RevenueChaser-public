@@ -530,6 +530,24 @@ def test_the_history_names_a_holding_after_the_cusips_owner_at_the_report_date(s
     assert con.execute(f"SELECT ticker FROM {nport.TABLE}").fetchall() == [("MSFT",)]
 
 
+def test_the_newest_table_keeps_a_holding_under_a_cusip_its_owner_changed_after_the_report(sets, monkeypatch):
+    """#1831: Exxon's CUSIP moved 30231G102 -> 30233Q108 on 2 Jul 2026, after the funds' 30 Jun reports, so the
+    newest table (named from today's CUSIPs only) dropped XOM from 303 series while the history kept it. The
+    owner at the report date names it when today's map does not."""
+    sets.routes.insert(0, (FOLDER + NEW, _zip(TABLES, Q3), 200, {}))
+    sets.routes.insert(0, (FOLDER + OLD, _zip(TABLES, Q2), 200, {}))
+    _backfill(date(2026, 1, 1))
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918999": "MSFT"})
+    monkeypatch.setattr(common, "spine_cusip_history", lambda: [
+        {"cusip": "594918104", "ticker": "MSFT", "valid_from": date(1999, 1, 1), "valid_to": date(2026, 7, 2)},
+        {"cusip": "594918999", "ticker": "MSFT", "valid_from": date(2026, 7, 2), "valid_to": None}])
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="b1831", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT ticker, cusip, balance FROM {nport.TABLE}").fetchall() == [
+        ("MSFT", "594918104", 100.0)]
+
+
 def _build_with_isins(sets, monkeypatch, isin_rows, run_id):
     """A two-quarter build whose only spine ISIN items are ``isin_rows`` (``common.spine_isin_history``'s shape)."""
     sets.routes.insert(0, (FOLDER + NEW, _zip(TABLES, Q3), 200, {}))
