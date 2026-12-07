@@ -167,6 +167,10 @@ test('board DuckDB flow: the store DuckDB and the provider call a board file is 
   await expect(flow.locator('svg text.fh')).toHaveText(['Made from', 'Board DuckDB · ▸ opens its tables', 'Board']);
   await expect(flow.locator('svg text.grph')).toContainText(['Store DuckDB', 'Provider call']);
   await expect(flow.locator('.flow-hb[data-file="swing.duckdb"]')).toContainText('1.2 GB');
+  await expect(flow.locator('.rc-flow-about').first()).toContainText("from the board's code, not from a call log");
+  await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4'); // 13F reads Swing's file
+  // the box is as tall as the drawing, no empty half
+  expect(await flow.locator('.rc-flow-body').evaluate((box) => box.scrollHeight <= box.clientHeight && box.clientHeight < 400)).toBe(true);
   await flow.locator('[data-node="file:swing.duckdb"] > rect.box').click();
   await expect(flow.locator('[data-node="src:Store DuckDB|prices.duckdb"]')).not.toHaveClass(/dim/);
   await expect(flow.locator('[data-node="src:Provider call|Unusual Whales"]')).not.toHaveClass(/dim/);

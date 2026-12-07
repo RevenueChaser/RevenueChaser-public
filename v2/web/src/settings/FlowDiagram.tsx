@@ -4,7 +4,7 @@
  *  must hold. ▸ opens a file's tables. A line to a board not migrated yet is dashed; a faint dashed line is a board
  *  reading another board's file. A picked board fills the info box under the diagram.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { colOf, flowGraph, noPicks, tableLabel, type Flow, type Picks } from './flow';
 
@@ -165,7 +165,7 @@ function draw(svg: SVGSVGElement, D: Flow, onPicks: (picks: Picks) => void): { c
     }
     for (const e of D.edges.tabBoard ?? []) {
       const f = G.fileOf[e[0]];
-      add(open[f] ? `tab:${e[0]}` : `file:${f}`, `bd:${e[1]}`, HUE[f] ?? '#98a0ad', `tab:${e[0]}`, `bd:${e[1]}`, e[2] === 'planned');
+      add(open[f] ? `tab:${e[0]}` : `file:${f}`, `bd:${e[1]}`, HUE[f] ?? '#98a0ad', `tab:${e[0]}`, `bd:${e[1]}`, e[2] === 'planned', e[2] === 'read');
     }
     for (const e of D.edges.fileBoard ?? []) add(`file:${e[0]}`, `bd:${e[1]}`, HUE[e[0]] ?? '#98a0ad', `file:${e[0]}`, `bd:${e[1]}`);
     for (const e of D.edges.boardOwn ?? []) add(`bd:${e[0]}`, `bf:${e[1]}`, BFC[e[1]] ?? '#9aa3b2', `bd:${e[0]}`, `bf:${e[1]}`);
@@ -375,7 +375,8 @@ export function FlowDiagram({ flow, title, info = false }: { flow: Flow; title: 
   const svg = useRef<SVGSVGElement>(null);
   const drawn = useRef<{ clear: () => void } | null>(null);
   const [picks, setPicks] = useState<Picks>(noPicks);
-  useEffect(() => {
+  // a layout effect: the panel above measures the drawn diagram in its own
+  useLayoutEffect(() => {
     const d = draw(svg.current!, flow, (next) => setPicks({ src: { ...next.src }, file: { ...next.file }, bd: { ...next.bd }, bf: { ...next.bf } }));
     drawn.current = d;
     return d.stop;

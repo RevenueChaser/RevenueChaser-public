@@ -12,7 +12,7 @@ export type Flow = {
   files: FlowFile[];
   boardGroups: { group: string; boards: { name: string; color?: string }[] }[];
   boardFiles?: FlowBoardFile[];
-  /** `srcTab`: [`<group>|<source>`, table]; `tabBoard`: [table, board, 'planned'?]; the rest: [file or board, board or file]. */
+  /** `srcTab`: [`<group>|<source>`, table]; `tabBoard`: [table, board, 'planned' | 'read'?] ('read': another board's file); the rest: [file or board, board or file]. */
   edges: {
     srcTab: [string, string][];
     tabBoard?: [string, string, string?][];
@@ -158,7 +158,7 @@ export function boardFlow(flow: Flow, cards: readonly BoardCard[]): Flow {
   for (const [file, board] of flow.edges.fileBoard ?? []) add(board, `${STORE}|${file}`);
   for (const [board, provider] of flow.edges.boardProv ?? []) add(board, `${CALL}|${provider}`);
   const srcTab: [string, string][] = [];
-  const tabBoard: [string, string][] = [];
+  const tabBoard: [string, string, string?][] = [];
   const used = new Set<string>();
   // shortcut: the lines hang on tables, as in v1, so a file with no table yet has no line; give it a file-level line when one matters
   for (const f of files) {
@@ -172,7 +172,7 @@ export function boardFlow(flow: Flow, cards: readonly BoardCard[]): Flow {
         }
       }
     }
-    for (const [board, file] of flow.edges.boardRead ?? []) if (file === f.name) for (const t of f.tables) tabBoard.push([id(f.name, t), board]);
+    for (const [board, file] of flow.edges.boardRead ?? []) if (file === f.name) for (const t of f.tables) tabBoard.push([id(f.name, t), board, 'read']);
   }
   const providers = [...new Set((flow.edges.boardProv ?? []).map((e) => e[1]))].filter((p) => used.has(`${CALL}|${p}`)).sort();
   return {
