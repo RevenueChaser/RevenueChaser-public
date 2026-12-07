@@ -63,3 +63,43 @@ def freeze_payload(payload: dict, *, run_id: str | None = None, now=None) -> led
         SOURCE, LABEL, payload, rows_key="candidates", to_rows=picks, model_version=model_version(),
         run_id=run_id, now=now, anchor=ledger.spy_anchor_problem,
         bar_gaps=ledger.ohlc_gaps)
+
+
+# ── Turnaround mode (#67): its own ledger source and its own model version ──
+TURN_SOURCE = "fundamentals_turnaround"
+TURN_LABEL = "Fundamentals turnaround"
+# The mode's thresholds plus the shared scan it reads (prefilter, sector exclusions, stale cut). Not the board's
+# ``_HASHED``: a change on either side moves only its own model version.
+_TURN_HASHED = (
+    "TURN_CAP_MIN", "TURN_CAP_MAX", "TURN_MIN_SIGNALS", "TURN_EBIT_FLOOR", "TURN_MARGIN_UP", "TURN_RO40_UP",
+    "TURN_BASE_GROWTH_MAX", "TURN_BASE_REV_MIN", "TURN_FY_DAYS", "TURN_EVENT_ITEMS", "TURN_ONEOFF_NI_MULT",
+    "TURN_ONEOFF_REV_DROP", "MIN_PRICE", "MIN_DOLLAR_VOLUME", "EXCLUDED_SECTORS",
+)
+
+
+def turnaround_effective_config() -> dict:
+    from revenuechaser.module_fundamentals import settings as fund_settings
+    return {**{name: getattr(config, name) for name in _TURN_HASHED}, "STALE_DAYS": fiscal_year.STALE_DAYS,
+            **fund_settings.stored_overrides()}
+
+
+def turnaround_model_version() -> str:
+    return ledger.model_version(config.TURN_SELECTION_VERSION, turnaround_effective_config())
+
+
+def turnaround_picks(items: list[dict]) -> list[dict]:
+    """The selected turnaround names as ledger picks; ``bucket`` names the signals that fired."""
+    return [{
+        "subject": c["ticker"], "rank": position, "score": c.get("ro40_change"),
+        "bucket": "+".join(k for k in ("fcf_turn", "margin_up3", "ro40_up10") if c.get(k)),
+        "market_cap": c.get("market_cap"), "sector": c.get("sector"), "shown_price": c.get("price"),
+        "stop": None, "target": None,
+    } for position, c in enumerate(items, start=1)]
+
+
+def freeze_turnaround(payload: dict, *, run_id: str | None = None, now=None) -> ledger.Outcome:
+    """Freeze the turnaround list under the board's rule (SPY anchor, every pick's complete session bar)."""
+    return ledger.freeze_board(
+        TURN_SOURCE, TURN_LABEL, payload, rows_key="turnaround", to_rows=turnaround_picks,
+        model_version=turnaround_model_version(), run_id=run_id, now=now, anchor=ledger.spy_anchor_problem,
+        bar_gaps=ledger.ohlc_gaps)

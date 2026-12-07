@@ -51,6 +51,7 @@ process the root never moves, so nothing is ever dropped there.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import logging
 import os
 import threading
@@ -71,6 +72,7 @@ _since: dict[str, float] = {}              # provider -> the clock of its first 
 _ledger: str | None = None                 # the ledger ``_pending`` was counted against (``ops.ledger_id``)
 _dropped: dict[str, list[int]] = {}        # provider -> what was dropped with a ledger that moved (#1267)
 _clock = time.monotonic
+_owned = threading.local()                 # depth of ``owned_by_caller`` on this thread
 
 
 def on() -> bool:
@@ -113,9 +115,24 @@ def dropped() -> dict[str, list[int]]:
         return {k: list(v) for k, v in _dropped.items()}
 
 
+@contextlib.contextmanager
+def owned_by_caller():
+    """Inside this block, on this thread, the caller books the provider calls itself and ``count`` adds nothing."""
+    _owned.depth = getattr(_owned, "depth", 0) + 1
+    try:
+        yield
+    finally:
+        _owned.depth -= 1
+
+
+def owned() -> bool:
+    """Whether this thread's calls are booked by their caller (:func:`owned_by_caller`)."""
+    return bool(getattr(_owned, "depth", 0))
+
+
 def count(provider: str, calls: int = 0, failures: int = 0, http_429: int = 0) -> None:
     """Add to ``provider``'s pending counts and flush them when they are due. Never raises."""
-    if not on() or not (calls or failures or http_429):
+    if not on() or owned() or not (calls or failures or http_429):
         return
     now = _ledger_now()
     with _lock:
