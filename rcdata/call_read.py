@@ -36,7 +36,11 @@ import unicodedata
 #: ``-2`` (avo, 7 Dec 2026 16:01 Amsterdam, "uygula", after the Fable + Grok idea round): the reported revenue and EPS
 #: (the reader's calibration against Compustat), the non-GAAP reconciliation, dated promises and the status of the
 #: previous call's promises, and a label on each unanswered question. ``-1`` was never run.
-PROMPT_VERSION = "earnings.call-2"
+#: ``-3`` (the 30-call audit of 7 Dec 2026, claude-coordinator ``board_earnings_radar/logs/2026-12-07_1700_*``:
+#: 1.6 % wrong numbers, all a range kept as one point; 4.4 % wrong labels): ranges kept whole (``spread``,
+#: ``value_high``, ``words``), a direction only with its comparison, capital actions are actions, not balances, a
+#: one-off is this quarter's, a KPI is a result, ``reported`` only from a release; IR turns may carry the guide.
+PROMPT_VERSION = "earnings.call-3"
 
 #: One call is one message: the fields cannot be merged across chunks, so a longer call is skipped, never split.
 MAX_CHARS = 160_000
@@ -48,7 +52,7 @@ MAX_ITEMS = 12
 ROLES = ("operator", "ir", "management", "analyst", "unknown")
 BASES = ("gaap", "adjusted", "unspecified")
 DIRECTIONS = ("raise", "cut", "reaffirm", "withdraw", "mixed", "initiate", "none")
-KPI_DIRECTIONS = ("beat", "miss", "above_plan", "below_plan", "up", "down", "flat")
+KPI_DIRECTIONS = ("beat", "miss", "above_plan", "below_plan", "up", "down", "flat", "stated")
 CHANGES = ("departure", "appointment", "interim", "transition")
 CAPITAL_KINDS = ("dividend", "buyback", "debt", "m_and_a", "other")
 REPORTED_METRICS = ("revenue", "eps")
@@ -67,30 +71,40 @@ SYSTEM = (
     "300 characters, containing every number of the item. Write numbers as the quote writes them (0.93, 560, 26.6); "
     "put the scale in unit (\"USD\", \"USD million\", \"USD billion\", \"%\", \"bp\"). Never compute, convert or "
     "estimate a number. Leave a field empty when the text does not state it.\n"
+    "Ranges stay ranges: \"0.93 to 0.98\" is low 0.93, high 0.98; \"12.2 plus or minus 5%\" is low = high = 12.2 "
+    "with spread 5 and spread_unit \"%\"; a range only in words around one number (\"mid- to high-6%\") has low and "
+    "high null and the words in words. Never keep one end of a range as the whole.\n"
     "Fields:\n"
     "  guide: list of the company's forward guidance: {metric (revenue, EPS, operating margin, ...), period "
     "(\"Q3 FY2026\", \"FY2026\"), low, high (numbers; equal for a point guide; null when not stated), unit, basis "
-    "(\"gaap\", \"adjusted\" or \"unspecified\"), currency (ISO code or \"\"), source, quote}. Release first, then "
-    "management turns.\n"
+    "(\"gaap\", \"adjusted\" or \"unspecified\"), currency (ISO code or \"\"), spread, spread_unit, words, source, "
+    "quote}. Metric and period as the quote names them. Release first, then management and IR turns.\n"
     "  guide_direction: {value, source, quote}: the guide against the previous guide, value one of raise, cut, "
     "reaffirm, withdraw, mixed (one metric up, another down), initiate (a first guide), none (no guide). An explicit "
     "verb in the release wins (\"raises\", \"lowers\", \"reaffirms\", \"withdraws\"); \"none\" takes no quote.\n"
     "  not_in_guide: list of what management says the guide leaves out: {item, source, quote}.\n"
-    "  one_offs: list of one-time items in the quarter (tariff refunds, accrual reversals, proxy costs, "
-    "impairments): {item, amount (number or null), unit, source, quote}.\n"
-    "  segment_kpis: list of segment or KPI beats and misses named: {name, direction (beat, miss, above_plan, "
-    "below_plan, up, down, flat), value (number or null), unit, source, quote}.\n"
+    "  one_offs: list of one-time items in THIS quarter's results (tariff refunds, accrual reversals, proxy costs, "
+    "impairments); never a prior-year item named for comparison: {item, amount (number or null), unit, source, "
+    "quote}.\n"
+    "  segment_kpis: list of the quarter's segment or KPI RESULTS named (an expectation for a coming period is "
+    "guide): {name, direction, value (number or null), value_high (the top of a range, else null), unit, source, "
+    "quote}. direction is beat, miss, above_plan, below_plan, up, down or flat ONLY when the quote states what it is "
+    "compared with (year over year, sequentially, versus plan or guide); otherwise stated.\n"
     "  unanswered: list of analyst questions that ask for a number or a date and get none: {topic, label (no_number: "
     "the answer has no number; range_only: only a wide range; follow_up: \"we'll follow up\"; deflected: answers "
     "another question), question_source (an analyst turn), question_quote, answer_source (the management turn that "
     "answered), answer_quote}.\n"
     "  analyst_figures: list of figures only an analyst states that management does not rebut: {figure, value "
-    "(number or null), unit, source (an analyst turn), quote}.\n"
+    "(number or null), value_high (the top of a range, else null), unit, source (an analyst turn), quote}.\n"
     "  management_change: list of CEO, CFO or other officer changes: {role, change (departure, appointment, "
     "interim, transition), person, effective (date or text as stated, or \"\"), source, quote}.\n"
-    "  capital_actions: list of dividend, buyback, debt, credit line or M&A capacity actions: {kind (dividend, "
-    "buyback, debt, m_and_a, other), item, amount (number or null), unit, source, quote}.\n"
-    "  reported: list of the quarter's REPORTED results from the release: revenue and EPS: {metric (revenue or eps), "
+    "  capital_actions: list of ACTIONS taken, declared, authorized or announced: a dividend declared or changed, a "
+    "buyback authorized or executed, debt issued, repaid or refinanced, a credit facility entered or amended, a deal "
+    "signed: {kind (dividend, buyback, debt, m_and_a, other), item, amount (number or null), unit, source, quote}. "
+    "Never a balance, a cash level, available capacity or an interest saving; a dividend's period as stated "
+    "(quarterly is not annual).\n"
+    "  reported: list of the quarter's REPORTED results from the release ONLY (empty when no release is given): "
+    "revenue and EPS: {metric (revenue or eps), "
     "basis (gaap, adjusted or unspecified), period, value, unit, currency, source (a release paragraph), quote}.\n"
     "  reconciliation: list of the lines of the release's non-GAAP reconciliation: {label (the line's own words), "
     "amount, unit, per_share (true for a per-share line), source (a release paragraph), quote}.\n"
@@ -108,6 +122,14 @@ _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
+#: A range written in the quote: two numbers joined by to / - / and / or, "plus or minus", or a worded band. An item
+#: that keeps one point of such a quote is marked ``range_in_quote`` (the audit's six wrong numbers), and a page shows
+#: the quote, not the point.
+_RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u2013|and|or)\s*\$?\d"
+                    r"|\$\d[\d.,]*\s*,\s*\$\d|plus or minus|\u00b1|\b(?:low|mid|high)-(?:\s*to\s*(?:low|mid|high)-)?\s*\d", re.IGNORECASE)
+#: What a KPI direction is compared with. Without one in the quote, a page hides the direction (``compared``).
+_COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs\.?|compared|prior[- ]year|last year|"
+                       r"from \$?\d|\bplan\b|guid|expectation|outlook|consensus|a year ago|quarter ago", re.IGNORECASE)
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
                        "−": "-", " ": " "})
 
@@ -238,10 +260,11 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out.update(metric=_text(item.get("metric"), 80), period=_text(item.get("period"), 40),
                    unit=_text(item.get("unit"), 40), basis=_choice(item.get("basis"), BASES) or "unspecified",
                    currency=_text(item.get("currency"), 3).upper())
-        nums = {"low": _num(item.get("low")), "high": _num(item.get("high"))}
+        out.update(spread_unit=_text(item.get("spread_unit"), 20), words=_text(item.get("words"), 80))
+        nums = {"low": _num(item.get("low")), "high": _num(item.get("high")), "spread": _num(item.get("spread"))}
         if not out["metric"] or not out["period"]:
             return None, "no metric or period"
-        if nums["low"] is None and nums["high"] is None:
+        if nums["low"] is None and nums["high"] is None and not out["words"]:
             return None, "no number"
     elif field == "not_in_guide":
         out["item"] = _text(item.get("item"), 200)
@@ -251,7 +274,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
     elif field == "segment_kpis":
         out.update(name=_text(item.get("name"), 120), direction=_choice(item.get("direction"), KPI_DIRECTIONS),
                    unit=_text(item.get("unit"), 40))
-        nums = {"value": _num(item.get("value"))}
+        nums = {"value": _num(item.get("value")), "value_high": _num(item.get("value_high"))}
         if not out["direction"]:
             return None, "unknown direction"
     elif field == "unanswered":
@@ -265,7 +288,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         return out, ""
     elif field == "analyst_figures":
         out.update(figure=_text(item.get("figure"), 200), unit=_text(item.get("unit"), 40))
-        nums = {"value": _num(item.get("value"))}
+        nums = {"value": _num(item.get("value")), "value_high": _num(item.get("value_high"))}
     elif field == "management_change":
         out.update(role=_text(item.get("role"), 40), change=_choice(item.get("change"), CHANGES),
                    person=_text(item.get("person"), 80), effective=_text(item.get("effective"), 40))
@@ -379,15 +402,16 @@ def numbers_written(values, quote: str) -> bool:
 
 
 #: The roles a field's source may have.
-_ROLES = {"guide": ("release", "management"), "guide_direction": ("release", "management"),
-          "not_in_guide": ("release", "management"), "one_offs": ("release", "management"),
-          "segment_kpis": ("release", "management"), "analyst_figures": ("analyst",),
+#: IR may carry the guide: on many calls the IR officer reads it (the first pass dropped 25 items as "source is ir").
+_ROLES = {"guide": ("release", "management", "ir"), "guide_direction": ("release", "management", "ir"),
+          "not_in_guide": ("release", "management", "ir"), "one_offs": ("release", "management", "ir"),
+          "segment_kpis": ("release", "management", "ir"), "analyst_figures": ("analyst",),
           "management_change": ("release", "management", "operator", "ir"),
-          "capital_actions": ("release", "management"), "call_format": ("operator", "ir", "management", "release"),
+          "capital_actions": ("release", "management", "ir"), "call_format": ("operator", "ir", "management", "release"),
           "reported": ("release",), "reconciliation": ("release",), "promises": ("release", "management"),
           "promise_status": ("release", "management")}
-_NUMS = {"guide": ("low", "high"), "one_offs": ("amount",), "segment_kpis": ("value",),
-         "analyst_figures": ("value",), "capital_actions": ("amount",), "reported": ("value",),
+_NUMS = {"guide": ("low", "high", "spread"), "one_offs": ("amount",), "segment_kpis": ("value", "value_high"),
+         "analyst_figures": ("value", "value_high"), "capital_actions": ("amount",), "reported": ("value",),
          "reconciliation": ("amount",)}
 
 
@@ -416,6 +440,8 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         return "prepared remarks not in the call: guide from the release only"
     if not quoted(item["quote"], s[1]):
         return "quote not in its source"
+    if field == "guide" and item.get("words") and not quoted(item["words"], item["quote"]):
+        return "words not in the quote"
     if not numbers_written([item.get(k) for k in _NUMS.get(field, ())], item["quote"]):
         return "a number is not in the quote"
     return ""
@@ -465,6 +491,13 @@ def check(answer: dict | None, message: str) -> dict | None:
                 kept.append({**item, "from": "release" if item.get("source", "").startswith("R") else "call"})
         out[field] = kept
     _mark_guide(out["guide"], src)
+    for field, lo, hi in (("guide", "low", "high"), ("segment_kpis", "value", "value_high"),
+                          ("analyst_figures", "value", "value_high")):
+        for it in out[field]:
+            one = it.get(lo) is not None and it.get(hi) in (None, it.get(lo)) and not it.get("spread")
+            it["range_in_quote"] = one and bool(_RANGE.search(it.get("quote") or ""))
+    for it in out["segment_kpis"]:
+        it["compared"] = bool(_COMPARED.search(it.get("quote") or ""))
     officers = [text for sid, (kind, text) in sorted(src.items()) if kind == "filing"]
     out["management_change"] = [{**m, "item_502": officers} for m in out["management_change"]]
     d = dict(answer.get("guide_direction") or {})

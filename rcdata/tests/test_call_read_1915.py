@@ -190,6 +190,62 @@ def test_a_management_change_carries_the_listed_officer_filings():
     assert got["management_change"][0]["item_502"] == ["filed 2026-08-01 accession 0001-26-7"]
 
 
+# ── prompt -3: the 30-call audit's findings ────────────────────────────────────────────────────────────────────
+
+AUDIT_TURNS = TURNS + [
+    {"quarter": "2026Q2", "speaker": "Ann IR", "title": "Vice President of Investor Relations",
+     "content": "We expect revenue of approximately $12.2 million plus or minus 5% and a margin in the mid- to high-6% "
+                "range. Segment revenue was $40 million, up 8% year-over-year, and backlog was $9 million."},
+    {"quarter": "2026Q2", "speaker": "Bob Analyst", "title": "Analyst", "content": "So 29% to 30% share, right?"},
+]
+
+
+def audit_answer(**fields) -> dict:
+    body = {f: [] for f in cr.LIST_FIELDS}
+    body.update(fields)
+    return cr.check(cr.parse(json.dumps(body)), cr.build_user("ACME", "2026Q2", AUDIT_TURNS, None))
+
+
+def test_a_plus_or_minus_guide_keeps_its_spread_and_an_ir_turn_may_carry_it():
+    g = {"metric": "revenue", "period": "Q3", "low": 12.2, "high": 12.2, "spread": 5, "spread_unit": "%",
+         "unit": "USD million", "source": "T4", "quote": "revenue of approximately $12.2 million plus or minus 5%"}
+    got = audit_answer(guide=[g])["guide"][0]
+    assert got["spread"] == 5 and got["range_in_quote"] is False
+    point = audit_answer(guide=[{**g, "spread": None}])["guide"][0]
+    assert point["range_in_quote"] is True                     # one point kept from a range: the page shows the quote
+
+
+def test_a_worded_range_has_no_number_and_its_words_must_be_in_the_quote():
+    g = {"metric": "margin", "period": "Q3", "low": None, "high": None, "words": "mid- to high-6%", "unit": "%",
+         "source": "T4", "quote": "a margin in the mid- to high-6% range"}
+    assert audit_answer(guide=[g])["guide"][0]["words"] == "mid- to high-6%"
+    got = audit_answer(guide=[{**g, "words": "high-7%"}])
+    assert got["guide"] == [] and got["dropped"][0]["why"] == "words not in the quote"
+
+
+def test_an_analyst_range_keeps_both_ends():
+    f = {"figure": "share", "value": 29, "value_high": 30, "unit": "%", "source": "T5", "quote": "29% to 30% share"}
+    got = audit_answer(analyst_figures=[f])["analyst_figures"][0]
+    assert (got["value"], got["value_high"], got["range_in_quote"]) == (29, 30, False)
+    assert audit_answer(analyst_figures=[{**f, "value_high": None}])["analyst_figures"][0]["range_in_quote"] is True
+    assert audit_answer(analyst_figures=[{**f, "value_high": 31}])["analyst_figures"] == []
+
+
+def test_a_kpi_direction_is_marked_compared_only_when_the_quote_says_against_what():
+    up = {"name": "segment revenue", "direction": "up", "value": 8, "unit": "%", "source": "T4",
+          "quote": "Segment revenue was $40 million, up 8% year-over-year"}
+    level = {"name": "backlog", "direction": "stated", "value": 9, "unit": "USD million", "source": "T4",
+             "quote": "backlog was $9 million"}
+    got = audit_answer(segment_kpis=[up, level])["segment_kpis"]
+    assert [(k["direction"], k["compared"]) for k in got] == [("up", True), ("stated", False)]
+
+
+def test_the_prompt_says_ranges_stay_whole_and_capital_actions_are_actions():
+    text = cr.system_prompt()
+    assert "earnings.call-3" in text and "Never keep one end of a range" in text
+    assert "Never a balance, a cash level, available capacity" in text
+
+
 # ── the release pairing and the inputs ─────────────────────────────────────────────────────────────────────────
 
 CAL = {"latest_label": "2026Q2", "latest_report_date": date(2026, 9, 3)}
