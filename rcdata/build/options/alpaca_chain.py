@@ -23,7 +23,8 @@ each resumable because every answer is kept as it came:
 Raw: ``raw/alpaca/option_chain/<D>/`` holds ``plan.json.gz`` (the names, fixed at the first run of the session, so
 the batches do not move), ``contracts/b<NNNN>.json.gz`` and ``stocks/b<NNNN>.json.gz`` (a list of the pages of one
 batch), ``snapshots/<NAME>.json.gz`` (a list of one name's pages), ``progress.json.gz`` (calls and seconds so far)
-and ``done.json.gz`` once every step is done.
+``refused.json.gz`` (the names Alpaca answered 400/422 "invalid ... symbols: X" for: left out of their batch,
+which is asked again without them; #1954) and ``done.json.gz`` once every step is done.
 
 **The rows of D** (``ALPACA_OPTION_CHAIN``, one Parquet file per name under ``date=<D>/``):
 
@@ -45,12 +46,16 @@ larger on 4 Dec), not against IBKR, which over-counts small contracts; the quote
 the NBBO; SPX and SPXW are not on Alpaca.
 
 Not served yet (``tables = ()``): no board reads it. It ``starts_by_hand``; after its first run the hourly pass
-runs it under the options automation, and a run stopped by its budget resumes on the next pass the same night.
+runs it under the options automation, and a run stopped by its budget resumes on the next pass the same night. A
+night of the whole ``my_universe`` (8,195 names on 8 Dec 2026, #1954) is about 100 minutes of calls, so one run's
+``RUN_BUDGET_S`` holds it, and it is a ``long_read``: run by hand with ``--no-duckdb`` it holds only its own fetch
+lock, not the builder's.
 """
 from __future__ import annotations
 
 import math
 import os
+import re
 import time
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
@@ -79,7 +84,11 @@ SNAPSHOT_LIMIT = 1000           # Alpaca's largest snapshot page
 CONTRACTS_LIMIT = 10_000        # Alpaca's largest contract-list page
 CONTRACT_YEARS = 5              # expiration_date_lte: Alpaca's default stops at the next weekend
 STALE_S = 15 * 60               # a quote older than this before the close is stale
-RUN_BUDGET_S = 40 * 60          # a run stops asking here; the next pass of the night goes on
+RUN_BUDGET_S = 4 * 3600         # a run stops asking here; a second run of the night goes on where it stopped.
+#                                 my_universe is 8,195 names (8 Dec 2026, #1954), not M31's 235: about 82 + 82
+#                                 batches and ~1.85 snapshot calls a name with a chain, some 9,000 calls, ~100 min
+#                                 at PACE_LIMIT; four hours leave room and still end long before READ_UNTIL.
+REFUSED = (400, 422)            # Alpaca's answer to a symbol it does not list; read, not raised (#1954)
 R = 0.04                        # flat rate, as C9 and A2
 TRADING_BASE_ENV = "RC_ALPACA_TRADING_BASE"
 DEFAULT_TRADING_BASE = "https://paper-api.alpaca.markets"
@@ -112,6 +121,10 @@ def session_root(session: date) -> Path:
 
 def plan_path(session: date) -> Path:
     return session_root(session) / "plan.json.gz"
+
+
+def refused_path(session: date) -> Path:
+    return session_root(session) / "refused.json.gz"
 
 
 def done_path(session: date) -> Path:
@@ -262,6 +275,21 @@ def read_plan(session: date) -> dict | None:
     return base.read_raw_json(plan_path(session)) if plan_path(session).exists() else None
 
 
+_UNKNOWN = re.compile(r"invalid (?:underlying )?symbols?:\s*(.+)$", re.IGNORECASE)
+
+
+def unknown_symbols(body) -> list[str]:
+    """The names Alpaca says it does not list, from a 400/422 answer such as ``{"code": 42210000, "message":
+    "invalid underlying symbols: CRMT"}`` (measured 8 Dec 2026, #1954); empty when the answer says something else."""
+    msg = body.get("message") if isinstance(body, dict) else None
+    m = _UNKNOWN.search(str(msg or "").strip())
+    return [s.strip() for s in m.group(1).split(",") if s.strip()] if m else []
+
+
+def read_refused(session: date) -> list[str]:
+    return base.read_raw_json(refused_path(session)) if refused_path(session).exists() else []
+
+
 def batches(names: list[str]) -> list[list[str]]:
     return [names[i:i + BATCH] for i in range(0, len(names), BATCH)]
 
@@ -346,6 +374,7 @@ class AlpacaOptionChain:
     providers = (PROVIDER,)
     tables = ()                       # Parquet only: no board reads it yet
     starts_by_hand = True
+    long_read = True                  # ~100 minutes of calls a night: a pass stages it under its own fetch lock
 
     def default_as_of(self) -> date:
         return session_now()
@@ -389,18 +418,36 @@ class AlpacaOptionChain:
         def over() -> bool:
             return ctx.clock() - start >= RUN_BUDGET_S or calendar.now_ny() >= window(session)[1]
 
-        def pages(url: str, params: dict, key: str) -> list:
+        refused = read_refused(session)
+
+        def pages(url: str, params: dict, key: str, field: str | None = None) -> list:
+            """Every page of one ask. With ``field`` (the comma list of names), a 400/422 that names symbols Alpaca
+            does not list drops them from the list, keeps them in ``refused.json.gz`` and asks again (#1954: one
+            unknown name, CRMT, rejected the whole 100-name batch)."""
             out, token = [], None
+            names = params[field].split(",") if field else []
             for _ in range(alpaca.MAX_PAGES):
+                if field and not names:
+                    return out                 # every name of the batch is one Alpaca does not list
                 own.wait()
                 shared.wait()
-                r = base.http_get(ctx, PROVIDER, url, params={**params, **({"page_token": token} if token else {})},
-                                  headers=auth, keyed=True)
+                q = {**params, **({field: ",".join(names)} if field else {}), **({"page_token": token} if token else {})}
+                r = base.http_get(ctx, PROVIDER, url, params=q, headers=auth, keyed=True,
+                                  accept=REFUSED if field else ())
                 state["calls"] += 1
                 try:
                     body = r.json()
                 except ValueError as e:
                     raise base.SourceError(f"alpaca {url}: the answer is not JSON") from e
+                if r.status_code in REFUSED:
+                    bad = [n for n in unknown_symbols(body) if n in names]
+                    if not bad or token:
+                        raise base.SourceError(f"alpaca {url}: HTTP {r.status_code}: "
+                                               f"{str((body or {}).get('message', ''))[:200]}", status=r.status_code)
+                    names = [n for n in names if n not in bad]
+                    refused.extend(n for n in bad if n not in refused)
+                    base.write_raw_json(refused_path(session), sorted(refused))
+                    continue
                 if not isinstance(body, dict) or key not in body:
                     raise base.SourceError(f"alpaca {url}: no {key!r} in the answer")
                 out.append(body.get(key))
@@ -424,7 +471,8 @@ class AlpacaOptionChain:
                 keep(contracts_path(session, i), pages(
                     trading_base() + "/v2/options/contracts",
                     {"underlying_symbols": ",".join(group), "status": "active", "expiration_date_gte":
-                     session.isoformat(), "expiration_date_lte": lte, "limit": CONTRACTS_LIMIT}, "option_contracts"))
+                     session.isoformat(), "expiration_date_lte": lte, "limit": CONTRACTS_LIMIT}, "option_contracts",
+                    "underlying_symbols"))
             start_t = datetime.combine(session, dtime(0, 0), tzinfo=calendar.NY)
             end_t = datetime.combine(session, CLOSE, tzinfo=calendar.NY)
             for i, group in enumerate(groups):                    # 2. the spot
@@ -436,7 +484,7 @@ class AlpacaOptionChain:
                 keep(stocks_path(session, i), pages(
                     alpaca.base_url() + "/v2/stocks/bars",
                     {"symbols": ",".join(group), "timeframe": "1Day", "adjustment": "raw", "feed": "sip",
-                     "start": start_t.isoformat(), "end": end_t.isoformat(), "limit": 10_000}, "bars"))
+                     "start": start_t.isoformat(), "end": end_t.isoformat(), "limit": 10_000}, "bars", "symbols"))
             with_chain = sorted({c.get("underlying_symbol") or c.get("root_symbol")
                                  for c in listed_contracts(session, plan).values()} - {None})
             todo = [n for n in with_chain if not snapshot_path(session, n).exists()]
@@ -514,6 +562,9 @@ class AlpacaOptionChain:
                         f"({', '.join(f'{k} {v}' for k, v in sorted(state['dropped'].items())[:5])})")
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")
+        refused = read_refused(as_of)
+        if refused:
+            note.append(f"not listed by Alpaca, left out: {len(refused)} ({', '.join(refused[:10])})")
         plan = read_plan(as_of)
         names = len(plan["names"]) if plan else 0
         read_n = len(list((session_root(as_of) / "snapshots").glob("*.json.gz"))) \
