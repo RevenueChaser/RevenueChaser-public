@@ -28,7 +28,7 @@ from pathlib import Path
 from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_from_directory
 from markupsafe import Markup
 
-from revenuechaser.core import rawstore, reporting_common, templating
+from revenuechaser.core import config, rawstore, reporting_common, templating
 from revenuechaser.core.calendar import today_ny
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.rawstore import StoreLockedError
@@ -1415,12 +1415,16 @@ def api_settings_tickers():
 
 
 #: ``/api/settings/flow``'s last model, when it was built, and the last rebuild's error. The model costs one page
-#: render of v1 Settings (3.9 s measured on the box under load, 6 Dec 2026), so only the first request after a start
-#: waits for it: a later one answers the model it has at once and, when that is over a minute old, rebuilds it
-#: behind the answer. ``_FLOW_LOCK`` is held by whoever builds, so there is never more than one build at a time.
+#: render of v1 Settings (3.9 s measured on the box under load, 6 Dec 2026; 2.6-3.2 s at load 3, 7 Dec), over the
+#: 2 s a request may take, so no request waits for it but the first one this cache directory ever sees: a request
+#: answers the model it has at once and, when that is over a minute old, rebuilds it behind the answer. A build
+#: also saves the model to ``_FLOW_FILE``, so the first request after a restart answers that one, with its own
+#: ``built_at``, and rebuilds behind it. ``_FLOW_LOCK`` is held by whoever builds: never more than one build.
 _FLOW_CACHE: dict = {"at": 0.0, "model": None, "built_at": None, "error": None, "thread": None}
 _FLOW_LOCK = threading.Lock()
 FLOW_CACHE_S = 60.0
+#: The saved model: a regenerable cache file, not store data.
+_FLOW_FILE = config.OUTPUT_DIR / "settings_flow.json"
 
 
 def _flow_build() -> None:
@@ -1430,6 +1434,27 @@ def _flow_build() -> None:
 
     _FLOW_CACHE.update(model=report.flow_model(), at=time.monotonic(), error=None,
                        built_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    try:  # the model for the first request after a restart; a failed save costs that request its wait, no more
+        tmp = _FLOW_FILE.with_suffix(".tmp")
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({"model": _FLOW_CACHE["model"], "built_at": _FLOW_CACHE["built_at"]}),
+                       encoding="utf-8")
+        os.replace(tmp, _FLOW_FILE)
+    except (OSError, TypeError, ValueError) as exc:
+        logger.warning("settings flow could not be saved: %s", exc)
+
+
+def _flow_load() -> bool:
+    """Take the model the last process saved, already due a rebuild. False: none, or one that cannot be read."""
+    try:
+        saved = json.loads(_FLOW_FILE.read_text(encoding="utf-8"))
+        model, built_at = saved["model"], saved["built_at"]
+        if not (isinstance(model, dict) and "flow" in model and "board_cards" in model and isinstance(built_at, str)):
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    _FLOW_CACHE.update(model=model, built_at=built_at, error=None, at=time.monotonic() - FLOW_CACHE_S - 1)
+    return True
 
 
 def _flow_rebuild() -> None:
@@ -1448,19 +1473,20 @@ def _flow_rebuild() -> None:
 def api_settings_flow():
     """The Database tab's Data flow as JSON, for v2 Settings (#1318): sources, served files, boards, board files.
 
-    Read-only (``report.flow_model``): no job, no provider, no write. ``built_at`` says how old the model is;
+    Read-only (``report.flow_model``): no job, no provider, no store write; the model is kept in a cache file.
+    ``built_at`` says how old the model is;
     ``stale`` with ``error`` says the last rebuild failed and this is the model from before it. With no model yet,
     one that cannot be built is a 503 with its reason, never an empty picture.
     """
     if _FLOW_CACHE["model"] is None:
         with _FLOW_LOCK:
-            if _FLOW_CACHE["model"] is None:
+            if _FLOW_CACHE["model"] is None and not _flow_load():
                 try:
                     _flow_build()
                 except Exception as exc:  # noqa: BLE001 - an unreadable ops file is said, not a traceback
                     logger.warning("settings flow could not be built: %s", exc)
                     return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
-    elif time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S and _FLOW_LOCK.acquire(blocking=False):
+    if time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S and _FLOW_LOCK.acquire(blocking=False):
         _FLOW_CACHE["thread"] = threading.Thread(target=_flow_rebuild, name="settings-flow", daemon=True)
         _FLOW_CACHE["thread"].start()
     return jsonify({"ok": True, **_FLOW_CACHE["model"], "built_at": _FLOW_CACHE["built_at"],
