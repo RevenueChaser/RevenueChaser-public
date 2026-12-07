@@ -95,6 +95,15 @@ def test_latency_is_a_cumulative_histogram():
     assert s['rc_door_request_duration_seconds_count{route="/api/v1/boards/{board}"}'] == 4
 
 
+def test_a_part_request_is_timed_under_its_template(client):
+    """#1788: the first-panel time loads a part, so its door time must be its own series, labelled by template."""
+    client.get("/api/v1/boards/module_relatedness/part/aapl")
+    client.get("/api/v1/boards/module_relatedness/part/msft")
+    s = _series(client.get("/api/v1/metrics").text)
+    assert s['rc_door_request_duration_seconds_count{route="/api/v1/boards/{board}/part/{key}"}'] == 2
+    assert not any("aapl" in k or "msft" in k for k in s)
+
+
 def test_made_up_paths_add_no_series(client):
     for i in range(25):
         client.get(f"/api/v1/boards/nope{i}")
@@ -112,6 +121,7 @@ def test_made_up_paths_add_no_series(client):
     ("/api/v1/metrics", "/api/v1/metrics"),
     ("/api/v1/boards", "/api/v1/boards"),
     ("/api/v1/boards/module_relatedness", "/api/v1/boards/{board}"),
+    ("/api/v1/boards/module_relatedness/part/aapl", "/api/v1/boards/{board}/part/{key}"),
     ("/api/v1/proxy/run/news_x_follow", "/api/v1/proxy/{path}"),
     ("/api/v1/whatever", "unknown"),
     ("/api/v1", "unknown"),
