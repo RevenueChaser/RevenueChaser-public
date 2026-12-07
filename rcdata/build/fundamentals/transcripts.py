@@ -42,6 +42,7 @@ import duckdb
 
 from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
+from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, av_keys, common
@@ -175,6 +176,10 @@ CALENDAR_DAYS = 120
 #: newest labelled quarter older than this means the label source is behind, not that the call is the current one.
 HISTORY_DAYS = 400
 
+#: The kinds a later run that asks the same ``"<ticker> <quarter>"`` again closes (#1423 G-13): a refusal (the day
+#: cap's ``Note``, a premium ``Information``) is asked again while the quarter is due.
+RETRIED_KINDS = ("source",)
+
 
 class EarningsTranscripts:
     name = NAME
@@ -249,6 +254,7 @@ class EarningsTranscripts:
                     out.append(raw)
         finally:
             av_keys.close(ctx)
+        retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         ctx.notes.append(f"{len(out)} new transcript(s) of {len(due)} missing")
         return out
 
@@ -260,10 +266,11 @@ class EarningsTranscripts:
                        params={"function": FUNCTION, "symbol": ticker, "quarter": quarter, "apikey": key.value})
         if r is None:                            # no ``missing`` status is passed, so this cannot happen today
             return None
+        retried_issues.tried(ctx, f"{ticker} {quarter}")
         try:
             turns = parse(r.text)                 # refuse a provider refusal before it is kept as an empty call
         except base.SourceError as exc:
-            ctx.issue("source", f"{ticker} {quarter}", str(exc))
+            retried_issues.issue(ctx, "source", f"{ticker} {quarter}", str(exc))
             return None
         if not turns:
             # A real answer with no turns: the call is not published. Nothing is kept, so a later run asks again.
