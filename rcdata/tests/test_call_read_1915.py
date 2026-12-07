@@ -142,6 +142,54 @@ def test_an_unsupported_call_format_is_unknown_not_true():
     assert got["call_format"]["prepared_separately"] is None
 
 
+def test_reported_results_and_reconciliation_lines_come_from_the_release_only():
+    rec = {"label": "Tariff refunds", "amount": 560, "unit": "bp", "per_share": False, "source": "R2",
+           "quote": "Tariff refunds added 560 basis points"}
+    got = answer(reconciliation=[rec], reported=[{"metric": "revenue", "value": 560, "basis": "gaap",
+                                                  "period": "Q2", "source": "T1", "quote": "Q3 EPS"}])
+    assert len(got["reconciliation"]) == 1 and got["reported"] == []
+    assert got["dropped"][0]["why"] == "source is management"
+
+
+def test_a_promise_status_names_a_listed_promise_and_not_mentioned_needs_no_quote():
+    msg = cr.build_user("ACME", "2026Q2", TURNS, RELEASE, previous=[{"promise": "Q3 trough", "due": "Q3"}])
+    body = {f: [] for f in cr.LIST_FIELDS}
+    body["promise_status"] = [{"ref": "P1", "status": "not_mentioned"},
+                              {"ref": "P2", "status": "kept", "source": "T1", "quote": "Q3 EPS"},
+                              {"ref": "P1", "status": "slipped", "source": "T3", "quote": "too early to share"}]
+    got = cr.check(cr.parse(json.dumps(body)), msg)
+    assert [(p["ref"], p["status"]) for p in got["promise_status"]] == [("P1", "not_mentioned"), ("P1", "slipped")]
+    assert got["dropped"] == [{"field": "promise_status", "index": 1, "why": "unknown promise"}]
+
+
+def test_a_guide_said_only_on_the_call_and_one_the_release_contradicts_are_marked():
+    rel = {**RELEASE, "text": RELEASE["text"] + "\n\nQ3 EPS guidance is $0.90 to $0.95."}
+    msg = cr.build_user("ACME", "2026Q2", TURNS, rel)
+    body = {f: [] for f in cr.LIST_FIELDS}
+    body["guide"] = [item(), item(source="R3", quote="Q3 EPS guidance is $0.90 to $0.95", low=0.90, high=0.95)]
+    got = cr.check(cr.parse(json.dumps(body)), msg)
+    call = next(g for g in got["guide"] if g["from"] == "call")
+    assert call["in_release"] is False and call["release_conflict"] is True
+    assert got["checked"]["call_only_guide"] == 1
+    assert answer(guide=[item()])["guide"][0]["in_release"] is False    # no 0.93/0.98 in the release text
+
+
+def test_an_unanswered_question_keeps_its_label():
+    q = {"topic": "trough", "label": "follow_up", "question_source": "T2", "question_quote": "trough",
+         "answer_source": "T3", "answer_quote": "too early"}
+    assert answer(unanswered=[q])["unanswered"][0]["label"] == "follow_up"
+
+
+def test_a_management_change_carries_the_listed_officer_filings():
+    msg = cr.build_user("ACME", "2026Q2", TURNS, None,
+                        officer_filings=[{"filing_date": date(2026, 8, 1), "accession": "0001-26-7"}])
+    body = {f: [] for f in cr.LIST_FIELDS}
+    body["management_change"] = [{"role": "CFO", "change": "interim", "person": "Jane", "source": "T1",
+                                  "quote": "We now expect"}]
+    got = cr.check(cr.parse(json.dumps(body)), msg)
+    assert got["management_change"][0]["item_502"] == ["filed 2026-08-01 accession 0001-26-7"]
+
+
 # ── the release pairing and the inputs ─────────────────────────────────────────────────────────────────────────
 
 CAL = {"latest_label": "2026Q2", "latest_report_date": date(2026, 9, 3)}
@@ -161,11 +209,28 @@ def test_inputs_carry_the_call_and_its_release_and_name_why_a_company_has_none(m
     monkeypatch.setattr(read, "earnings_transcript", lambda t: TURNS)
     monkeypatch.setattr(read, "fiscal_calendar", lambda t: [CAL])
     monkeypatch.setattr(read, "form_release", lambda c: [RELEASE])
+    previous = {"accession": "ACME:2026Q1+0001-26-5", "answer": {"promises": [
+        {"promise": "Plant online", "due": "by year-end", "quote": "the plant will be online by year-end"}]}}
+    monkeypatch.setattr(read, "sec_reads", lambda c, q: [previous])
+    monkeypatch.setattr(read, "filing_items", lambda c, form: [
+        {"accession": "0001-26-7", "filing_date": date(2026, 8, 1), "item": "5.02"},
+        {"accession": "0001-25-1", "filing_date": date(2025, 1, 1), "item": "5.02"},   # outside the window
+        {"accession": "0001-26-8", "filing_date": date(2026, 8, 2), "item": "8.01"}])
     got, whys = earnings_call.inputs(["42", "77"])
     inp = got["42"]
     assert inp.accession == "ACME:2026Q2+0001-26-9" and inp.kind == "call+release"
-    assert inp.messages == (message(),) and inp.report_date == date(2026, 9, 3)
+    assert inp.report_date == date(2026, 9, 3)
+    src = cr.sources(inp.messages[0])
+    assert src["P1"][0] == "promise" and "Plant online" in src["P1"][1]
+    assert src["F1"] == ("filing", "filed 2026-08-01 accession 0001-26-7") and "F2" not in src
+    assert inp.hash_text == message()                          # the context lists are outside the hash
     assert whys == {"77": earnings_call.NO_CALL}
+
+
+def test_the_previous_promises_are_only_another_calls():
+    stored = {"accession": "ACME:2026Q2+0001-26-9", "answer": {"promises": [{"promise": "x", "due": "y"}]}}
+    assert earnings_call.previous_promises("ACME", "2026Q2", stored) == []
+    assert earnings_call.previous_promises("ACME", "2026Q3", stored) == [{"promise": "x", "due": "y"}]
 
 
 def test_a_call_too_long_for_one_message_is_not_sent(monkeypatch):
