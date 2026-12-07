@@ -189,6 +189,30 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height); // R4: the box keeps its height
 });
 
+test('on a phone each file has its own picture in a swiped strip, as in v1', async ({ page }) => {
+  await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  await page.setViewportSize({ width: 412, height: 900 });
+  await page.goto('/?view=settings&page=data');
+  const panel = page.locator('[data-rc="settings-flow"]');
+  await expect(panel.locator('[data-rc="phone-flow"]')).toBeVisible();
+  await expect(panel.locator('.rc-flowwrap')).toBeHidden();
+  const slides = panel.locator('[data-rc="phone-flow-slide"]');
+  await expect(slides).toHaveCount(2);
+  await expect(slides.nth(0)).toContainText('prices.duckdb');
+  await expect(slides.nth(0)).toContainText('Tiingo');
+  await expect(slides.nth(0)).toContainText('Swing');
+  // one picture to a screen: a slide is as wide as the strip, and the page itself does not scroll sideways
+  expect(await slides.nth(0).evaluate((x) => x.getBoundingClientRect().width <= x.parentElement!.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  await panel.getByRole('button', { name: 'fundamentals.duckdb' }).click();
+  await expect(panel.getByRole('button', { name: 'fundamentals.duckdb' })).toHaveAttribute('aria-pressed', 'true');
+
+  // a wide screen keeps the diagram and never shows the strip
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await expect(panel.locator('[data-rc="phone-flow"]')).toBeHidden();
+  await expect(panel.locator('.rc-flowwrap')).toBeVisible();
+});
+
 test('board DuckDB flow: the store DuckDB and the provider call a board file is made from, in the same drawing', async ({ page }) => {
   await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
   await page.setViewportSize({ width: 1187, height: 900 });
