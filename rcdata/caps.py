@@ -34,7 +34,7 @@ WINDOWS: dict[str, tuple[int, float]] = {
 
 
 #: Day counters of the extra Alpha Vantage keys, each with the free tier's own cap (avo, 7 Dec 2026; ``av_keys``).
-KEY_COUNTERS = {f"alphavantage-{n}": "alphavantage" for n in (2, 3, 4)}
+KEY_COUNTERS = {f"alphavantage-{n}": "alphavantage" for n in range(2, 11)}
 
 
 def cap_for(provider: str) -> int | None:

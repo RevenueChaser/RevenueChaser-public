@@ -1,9 +1,9 @@
 """Alpha Vantage keys, each used from one fixed exit IP (avo, 7 Dec 2026 00:31-00:36 Amsterdam).
 
-Alpha Vantage's customer service gave avo three more free keys beside ``ALPHAVANTAGE_API_KEY``. avo's words at
-00:36 were "her key tek bir IP ile kullanılsın istiyorum": one key, one IP. Key 1 stays on the home IP. Keys 2-4
-each go only through their own VPN container's proxy (home-server ``docs/vpn-containers.md``: ``life-vpn-av2..4``
-on 127.0.0.1:8889-8891). A key whose proxy does not answer is left out of the run. It is never sent from another IP.
+Alpha Vantage's customer service gave avo more free keys beside ``ALPHAVANTAGE_API_KEY``: 2-4 at 00:31, 5-10 at 02:30. avo's words at
+00:36 were "her key tek bir IP ile kullanılsın istiyorum": one key, one IP. Key 1 stays on the home IP. Keys 2-10
+each go only through their own VPN container's proxy (home-server ``docs/vpn-containers.md``: ``life-vpn-av2..10``
+on 127.0.0.1:8889-8897). A key whose proxy does not answer is left out of the run. It is never sent from another IP.
 
 Each key has its own day counter (``ops.provider_calls_daily`` under ``alphavantage``, ``alphavantage-2`` ...) with the
 free tier's 25 a day (``caps.KEY_COUNTERS``), and its own pacer (``transcripts.AV_PACE``, one call every 2 s).
@@ -20,10 +20,9 @@ import httpx
 from .. import base
 
 #: ``(day counter, environment name, proxy)``. The first is the original key and counter, unchanged.
+#: Key n (2-10) goes through ``life-vpn-av<n>`` on port 8887 + n (8889 ... 8897).
 KEYS = (("alphavantage", "ALPHAVANTAGE_API_KEY", None),
-        ("alphavantage-2", "ALPHAVANTAGE_API_KEY_2", "http://127.0.0.1:8889"),
-        ("alphavantage-3", "ALPHAVANTAGE_API_KEY_3", "http://127.0.0.1:8890"),
-        ("alphavantage-4", "ALPHAVANTAGE_API_KEY_4", "http://127.0.0.1:8891"))
+        *((f"alphavantage-{n}", f"ALPHAVANTAGE_API_KEY_{n}", f"http://127.0.0.1:{8887 + n}") for n in range(2, 11)))
 COUNTERS = tuple(k[0] for k in KEYS)
 
 
