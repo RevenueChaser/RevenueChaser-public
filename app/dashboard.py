@@ -989,6 +989,17 @@ def api_news_ticker(ticker):
     return jsonify({"ok": True, **headlines.ticker_rows(ticker)})
 
 
+@app.route("/api/news/call/<ticker>")
+def api_news_call(ticker):
+    """One name's newest earnings call read, as the card under "News for one stock" (#1915; store read, no model)."""
+    from revenuechaser.module_news import call_card
+    ticker = ticker.strip().upper()
+    if not _valid_ticker(ticker):
+        return jsonify({"ok": False, "error": "ticker must be a symbol such as NVDA"}), 400
+    c = call_card.card(ticker)
+    return jsonify({"ok": True, "ticker": ticker, "state": c["state"], "html": call_card.html(c)})
+
+
 @app.route("/api/news/headlines")
 def api_news_headlines():
     """The News page's 2 s poll and the Welcome page's (#673): headlines newer than ``since`` (epoch seconds).
