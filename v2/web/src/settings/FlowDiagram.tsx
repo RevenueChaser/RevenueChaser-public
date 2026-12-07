@@ -187,9 +187,10 @@ function draw(svg: SVGSVGElement, D: Flow, onPicks: (picks: Picks) => void): { c
     const pos = L.pos;
     svg.replaceChildren();
     svg.setAttribute('viewBox', `0 0 ${L.width} ${L.height}`);
-    // a drawing wider than its panel (long names, a narrow screen) is scaled down whole: nothing is cut, nothing scrolls sideways
+    // a drawing wider than its panel (long names, a narrow screen) is scaled down whole, but never below
+    // a size its names can be read at: on a phone the panel scrolls sideways instead
     const room = wrap.clientWidth || L.width;
-    const scale = Math.min(1, room / L.width);
+    const scale = Math.max(0.75, Math.min(1, room / L.width));
     svg.setAttribute('width', String(Math.floor(L.width * scale)));
     svg.setAttribute('height', String(Math.ceil(L.height * scale)));
     const headers = D.headers ?? HEADERS;

@@ -58,6 +58,17 @@ test('the rail: Database and Fetch/Health under Data, Appearance and formats und
   await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
 });
 
+test('on a phone the rail stands above the page, which keeps the full width', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width: 412, height: 900 });
+  await page.goto('/?view=settings&page=formats');
+  const rail = (await page.locator('[data-rc="settings-rail"]').boundingBox())!;
+  const content = (await page.locator('.rc-settings-content').boundingBox())!;
+  expect(content.y).toBeGreaterThanOrEqual(rail.y + rail.height);
+  expect(content.width).toBeGreaterThan(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+});
+
 test('ticker lookup: the served files for a name, an unknown name, and a dashboard that is down', async ({ page }) => {
   const data = {
     ok: true, ticker: 'AAPL', name: 'Apple Inc.', cik: '320193', security_id: null, figi: null, cusip: null, isin: null, sector: 'Technology', industry: null,
