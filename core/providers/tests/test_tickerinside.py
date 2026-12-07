@@ -22,7 +22,7 @@ def _file(ticker="SMH", holdings=None, **extra) -> bytes:
 
 # ── The URLs ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_the_files_a_builder_does_read_are_their_paths_under_the_base():
+def test_the_files_a_builder_does_read_are_allowed():
     assert ti.fund_url("SMH").endswith("/fund/smh.json")
     assert ti.funds_url().endswith("/funds.json")
     assert ti.identifiers_url().endswith("/identifiers.json")
