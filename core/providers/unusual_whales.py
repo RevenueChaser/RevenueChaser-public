@@ -26,6 +26,19 @@ logger = logging.getLogger(__name__)
 # server. Read as a module global inside _get, never captured on the client.
 BASE = os.getenv("RC_UW_BASE") or "https://api.unusualwhales.com/api"
 
+# Every call to UW's own host leaves through the VPN container ``life-vpn-uw`` (home-server docs/vpn-containers.md;
+# avo, 7 Dec 2026: UW support said the requests must leave from another IP). One fixed exit, not a rotation; a
+# down container fails the call, never falls back to the home IP. ``RC_UW_PROXY=""`` turns it off on a machine
+# with no container. Only UW's host is mounted, so a local mock server (``RC_UW_BASE``) is reached directly.
+PROXY = "http://127.0.0.1:8898"
+UW_HOST = "https://api.unusualwhales.com"
+
+
+def _mounts() -> Optional[dict]:
+    proxy = os.environ.get("RC_UW_PROXY", PROXY)
+    return {UW_HOST: httpx.HTTPTransport(proxy=proxy)} if proxy else None
+
+
 # Cheap authenticated endpoint used by ``verify`` to prove the key works.
 _AUTH_PROBE = "/stock/AAPL/info"
 
@@ -134,7 +147,7 @@ class UWClient:
         }
         if self.key:
             self.headers["Authorization"] = f"Bearer {self.key}"
-        self._client = httpx.Client(timeout=15, headers=self.headers)
+        self._client = httpx.Client(timeout=15, headers=self.headers, mounts=_mounts())
         # Set by ``_get`` when the API rejects our credentials (401/403), so an
         # empty board can be explained instead of just looking like "no data".
         self.auth_error: Optional[dict] = None
