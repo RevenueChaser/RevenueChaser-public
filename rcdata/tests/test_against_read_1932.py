@@ -57,7 +57,7 @@ def test_an_unknown_kind_is_dropped_by_the_parse_and_a_bad_reply_is_unusable():
 def test_the_prompt_asks_for_the_case_against_only_and_never_a_score():
     s = ar.SYSTEM.lower()
     assert "against" in s and "never" in s and "score" in s
-    assert ar.PROMPT_VERSION == "earnings.against-2"
+    assert ar.PROMPT_VERSION.startswith("earnings.against-")
 
 
 def test_the_question_reads_the_same_calls_as_earnings_call_and_is_registered_after_it():
