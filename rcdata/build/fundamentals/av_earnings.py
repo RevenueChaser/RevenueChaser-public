@@ -183,7 +183,7 @@ class AlphaVantageEarnings:
     kind = KIND
     providers = (PROVIDER,)
     tables: tuple[str, ...] = ()
-    feeds = ("earnings_reported",)
+    feeds = ("earnings_reported", "fiscal_calendar")
     cadence = "daily"
     backfill_needs_from = False
     starts_by_hand = True
