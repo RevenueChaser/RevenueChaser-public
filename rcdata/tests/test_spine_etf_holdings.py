@@ -444,9 +444,8 @@ def test_a_run_asks_each_tickerinside_fund_for_its_one_file_and_nothing_else(env
         "the index files, once a run, and nothing else"
 
 
-def test_no_run_ever_asks_for_the_history_or_the_flows(env):
-    """The licence's one hard line: the history and flows files are not CC BY 4.0 and may not be collected on a
-    schedule (https://tickerinside.com/legal/#history). Our history is the SEC's (#354 C7)."""
+def test_the_daily_run_asks_for_no_history_or_flows(env):
+    """The daily holdings run reads the night's snapshots only; our holdings history is the SEC's (#354 C7)."""
     base.run_request({"dataset": etf.NAME, "params": {"as_of": AS_OF}})
     asked = " ".join(str(r.url) for r in env.requests)
     assert "/history" not in asked and "/quarterly" not in asked and "/flows" not in asked

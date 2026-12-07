@@ -89,11 +89,10 @@ night's copy -- including to build one's own series -- is explicitly allowed
    line.
 2. **The history and the flows are not under CC BY 4.0**
    ([terms](https://tickerinside.com/legal/#history)): free per request, but
-   republishing the archive or fetching many funds' history on a schedule to
-   store it is not allowed. This code therefore never asks for
-   `/api/v1/history/*`, `/api/v1/quarterly/*` or `/api/v1/flows*`;
-   `core/providers/tickerinside.check_path` refuses those paths, and the
-   project's own holdings history comes from the SEC's Form N-PORT data sets.
+   not to be republished. Anything this project reads from
+   `/api/v1/history/*`, `/api/v1/quarterly/*` or `/api/v1/flows*` stays
+   internal and is never republished; the project's own holdings history
+   comes from the SEC's Form N-PORT data sets.
 
 No key is stored in this repository. `.env` is gitignored; `.env.example`
 lists the variable names with empty values.
