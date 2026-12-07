@@ -73,7 +73,7 @@ def test_the_section_splits_straight_from_convertible_and_says_q_q(serve, monkey
     html = _html()
     alpha = _row(html, "Alpha Compute")
     assert "$2.00B" in alpha and "+100%" in alpha                        # held, and against 2031q1
-    assert ">$1.50B<" in alpha and ">$500M<" in alpha                    # straight and convertible apart
+    assert alpha.index(">$1.50B<") < alpha.index(">$500M<")              # straight, then convertible
     beta = html[html.index("<b>Beta Racks</b>"):]
     assert "Gamma campus" in beta and ">0%<" in beta[:beta.index("</tr>")]
     assert html.index("Alpha Compute") < html.index("Beta Racks")       # largest first
@@ -143,3 +143,28 @@ def test_a_read_that_fails_costs_the_section_not_the_page(monkeypatch, rawstore_
 def test_shift():
     assert ai_debt.shift("2026q3", 4) == "2025q3" and ai_debt.shift("2026q1", 1) == "2025q4"
     assert ai_debt.shift("bad", 1) is None
+
+
+def test_the_spread_is_the_newest_point_and_its_one_year_range_and_a_bad_point_is_a_dash(monkeypatch):
+    from revenuechaser.rcdata import needs
+    asked = {}
+
+    class Ans:
+        rows = [{"series_id": "S", "obs_date": date(2031, 8, 1), "value": 4.0},
+                {"series_id": "S", "obs_date": date(2031, 8, 29), "value": 3.5},
+                {"series_id": "S", "obs_date": date(2031, 3, 1), "value": 2.5}]
+
+    def ask(need, **kw):
+        asked.update(kw, need=need)
+        return Ans
+    monkeypatch.setattr(needs, "ask", ask)
+    got = ai_debt._spread("S", date(2031, 9, 1))
+    assert got == {"value": 3.5, "date": date(2031, 8, 29), "low": 2.5, "high": 4.0}
+    assert asked["need"] == "market.series" and asked["series_ids"] == ["S"]
+    assert (asked["start"], asked["end"]) == (date(2030, 8, 31), date(2031, 9, 1))      # one year back
+    Ans.rows = [{"series_id": "S", "obs_date": date(2031, 8, 29), "value": "n/a"}]
+    assert ai_debt._spread("S", date(2031, 9, 1)) is None
+
+
+def test_money_never_says_zero_for_a_holding():
+    assert ai_debt.money(0.2e6) == "<$1M" and ai_debt.money(1.25e9) == "$1.25B" and ai_debt.money(None) == "—"

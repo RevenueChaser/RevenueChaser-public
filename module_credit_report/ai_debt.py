@@ -60,14 +60,14 @@ def _spread(series_id: str, today: date) -> dict | None:
     try:
         ans = needs.ask("market.series", as_of=today, series_ids=[series_id],
                         start=today - timedelta(days=YEAR_DAYS), end=today)
+        obs = {}
+        for r in ans.rows:
+            v = r.get("value") if r.get("value") is not None else r.get("close")
+            if r.get("series_id") == series_id and v is not None and r.get("obs_date") is not None:
+                obs[r["obs_date"]] = float(v)
     except Exception as exc:  # noqa: BLE001 - a spread that cannot be read is a dash, never the page
         logger.warning("credit report: %s unread: %s", series_id, exc)
         return None
-    obs = {}
-    for r in ans.rows:
-        v = r.get("value") if r.get("value") is not None else r.get("close")
-        if r.get("series_id") == series_id and v is not None:
-            obs[r["obs_date"]] = float(v)
     if not obs:
         return None
     last = max(obs)
@@ -109,6 +109,8 @@ def shift(dataset: str, quarters: int) -> str | None:
 def money(v: float | None) -> str:
     if v is None:
         return "—"
+    if abs(v) < 0.5e6:
+        return "<$1M"                    # never "$0M" for a holding that is there
     return f"${v / 1e9:.2f}B" if abs(v) >= 1e9 else f"${v / 1e6:.0f}M"
 
 
@@ -196,7 +198,7 @@ def _table(p: dict) -> str:
             f'<td data-h="Held · q/q"><span>{esc(money(v))}<span class="{cls} ad-d">{esc(delta)}</span></span></td>'
             f'<td data-h="Straight">{esc(money(v - conv)) if v - conv >= 0.5e6 else "—"}</td>'
             f'<td data-h="Convertible">{esc(money(conv)) if conv >= 0.5e6 else "—"}</td>'
-            f'<td data-h="Funds">{esc(b.get("funds", "—"))}</td>'
+            f'<td data-h="Funds">{esc(b["funds"] if b.get("funds") is not None else "—")}</td>'
             f'<td class="r" data-h="Typical rate">{esc(rate)}</td></tr>')
     return ('<table class="ad-t"><thead><tr><th class="l">Borrower</th><th>Kind</th><th>Held · q/q</th>'
             '<th>Straight</th><th>Convertible</th><th>Funds</th><th class="r">Typical rate</th></tr></thead>'
