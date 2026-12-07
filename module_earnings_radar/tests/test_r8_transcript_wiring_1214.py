@@ -30,7 +30,7 @@ def test_the_halves_come_out_of_the_store_as_management_words(monkeypatch):
     assert note["stored"] is True and "1 of 1 names" in note["label"]
 
 
-def test_a_call_with_no_boundary_has_no_qa_half_and_says_so(monkeypatch):
+def test_a_call_with_no_analyst_turn_has_no_qa_half_and_says_so(monkeypatch):
     from revenuechaser.rcdata import read
 
     monkeypatch.setattr(read, "earnings_transcript",
@@ -81,7 +81,7 @@ def test_without_the_master_dictionary_there_is_no_shadow(monkeypatch):
     assert "text_shadow" not in r.raw_metrics and r.score == 0.0
 
 
-def test_retail_share_alone_still_scores_as_before():
+def test_a_name_with_no_stored_call_scores_exactly_as_before():
     assert pipeline._score_sentiment(FLOW, None).score == pipeline._score_sentiment(FLOW).score == 0.0
     hot = {"retail_call": 90_000.0, "inst_call": 10_000.0}        # share over the fade threshold
     assert pipeline._score_sentiment(hot, None).score == 20.0
