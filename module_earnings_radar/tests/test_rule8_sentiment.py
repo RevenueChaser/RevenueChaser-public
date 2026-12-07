@@ -99,3 +99,16 @@ def test_a_file_without_the_category_columns_is_no_dictionary(tmp_path, monkeypa
     monkeypatch.setenv(lm_dictionary.ENV, str(f))
     lm_dictionary._load.cache_clear()
     assert lm_dictionary.lists() is None
+
+
+def test_the_older_edition_with_one_modal_column_is_read_too(tmp_path, monkeypatch):
+    """pysentiment2's LM.csv (7 Dec 2026): no Strong_Modal / Weak_Modal, one ``Modal`` column, 1 strong, 3 weak."""
+    from revenuechaser.module_earnings_radar.rules import lm_dictionary
+    f = tmp_path / "LM.csv"
+    f.write_text("Word,Negative,Positive,Uncertainty,Litigious,Constraining,Modal\n"
+                 "LOSS,2009,0,0,0,0,0\nMAY,0,0,2009,0,0,3\nMUST,0,0,0,0,0,1\n", encoding="utf-8")
+    monkeypatch.setenv(lm_dictionary.ENV, str(f))
+    lm_dictionary._load.cache_clear()
+    lists = lm_dictionary.lists()
+    assert lists["negative"] == {"loss"} and lists["uncertainty"] == {"may"}
+    assert lists["weak_modal"] == {"may"} and lists["strong_modal"] == {"must"}
