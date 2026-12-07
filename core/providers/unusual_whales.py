@@ -277,6 +277,7 @@ class UWClient:
             return self._failed_result(ep, None, "breaker_open", 0)
         if self.key and _rejected_recently():
             self.auth_error = self.auth_error or {"status": 401, "endpoint": ep, "detail": "key rejected within the hour"}
+            logger.warning(f"UW {ep}: credentials rejected within the hour; no request sent")
             return self._failed_result(ep, 401, "key rejected within the hour (no request sent)", 0)
         attempts = 0
         while True:
