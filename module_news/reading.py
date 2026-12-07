@@ -45,7 +45,9 @@ PROMPT_VERSION = "news.reading.v2"
 WINDOW_S = 3600
 #: At most this many headlines go into one call, newest first (an hour of the broad tape runs to a few hundred).
 MAX_HEADLINES = 200
-MAX_TOKENS = 2_000
+#: EVREN thinks inside ``max_tokens`` (its floor is 4096, ``core.providers.evren``). Measured 7 Dec 2026 18:20: a
+#: 61-headline hour spent 3669 of 4096 on thinking and the JSON was cut mid-quote, so nothing was stored (#1950).
+MAX_TOKENS = 8_192
 #: The longest a stored value may be; a field is a short answer, never a paragraph.
 MAX_VALUE = 240
 MAX_QUOTE = 400
@@ -122,6 +124,12 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
     if not isinstance(body, dict):
         return [], ["the reply was not a JSON object"]
     known = {str(r["headline_id"]): r for r in rows}
+    # An id given without its ``provider:`` prefix names the one window id that ends with it (#1950, measured
+    # 8 Dec 2026: ``91efd62c44df2194`` for ``ibkr:91efd62c44df2194``); two candidates name none.
+    bare: dict[str, list[str]] = {}
+    for key in known:
+        if ":" in key:
+            bare.setdefault(key.split(":", 1)[1], []).append(key)
     out: list[dict] = []
     unsourced: list[str] = []
     for name, (_asks, choices) in FIELDS.items():
@@ -134,6 +142,8 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
         value = str(said.get("value") or "").strip()
         quote = str(said.get("quote") or "").strip()
         hid = str(said.get("headline_id") or "").strip()
+        if hid not in known and len(bare.get(hid, ())) == 1:
+            hid = bare[hid][0]
         if not value:
             unsourced.append(f"{name}: no value")
             continue
