@@ -278,15 +278,11 @@ def test_the_first_request_after_a_restart_answers_the_saved_model_and_does_not_
     dashboard._FLOW_CACHE["thread"].join(timeout=10)
     assert _flow(client)[0] == {"n": "after"}
 
-
-def test_a_saved_model_that_cannot_be_read_is_built_again(client, monkeypatch, tmp_path):
-    from revenuechaser.module_settings import report
-    dashboard = _fresh_flow_cache(monkeypatch, tmp_path)
-    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"n": 1}, "board_cards": []})
+    # a saved model that cannot be read, or has the wrong shape, is ignored and the model is built as before
     for text in ("{not json", '{"model": {"flow": {}}, "built_at": "x"}', '{"model": [], "built_at": "x"}'):
         dashboard._FLOW_FILE.write_text(text, encoding="utf-8")
         dashboard._FLOW_CACHE.update(at=0.0, model=None, built_at=None, error=None, thread=None)
-        assert _flow(client) == ({"n": 1}, False, None)
+        assert _flow(client) == ({"n": "after"}, False, None)
 
 
 def test_the_llm_writers_are_served_as_json_with_names_and_no_values(client, monkeypatch):
