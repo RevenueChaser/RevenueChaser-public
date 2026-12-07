@@ -56,11 +56,10 @@ METHODS = [
     ("etf_flow", "etf_flow_result", ("XLK",), {}),
     ("screener_batch", "screener_batch_result", (["AAPL", "MSFT"],), {"date": "2026-10-09"}),
     ("screener_stocks", "screener_stocks_result", (), {"min_marketcap": 3e8}),
-    ("raw_endpoint", "raw_endpoint_result", ("/market/market-tide",), {}),
 ]
 
-# These two hand back the decoded body unshaped.
-UNSHAPED = {"greeks_result", "raw_endpoint_result"}
+# This one hands back the decoded body unshaped (``raw_endpoint_result`` left with the UW Interaction board).
+UNSHAPED = {"greeks_result"}
 
 ROWS = {"data": [
     {"ticker": "AAPL", "symbol": "AAPL", "weight": "2", "updated": "2026-10-09", "notional": "5",

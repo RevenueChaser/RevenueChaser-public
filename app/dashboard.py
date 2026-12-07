@@ -3,7 +3,7 @@
 Run:  python -m revenuechaser.app.dashboard   ->  http://localhost:8000
 
 Tabs (grouped): Research (Earnings Radar, SPX Gamma,
-Financials, UW Interaction), Screeners (Sector Rotation, Asymmetric Growth,
+Financials), Screeners (Sector Rotation, Asymmetric Growth,
 Swing Potential, Fundamentals), Ownership (SEC 13F, LEAPS), TradeWhisperer.
 Each tab is an iframe serving the module's latest generated HTML
 (regenerated on demand via /run/* routes).
@@ -273,7 +273,6 @@ jobs.register("swing", runners.run_swing, ["module_swing_potential"],
               requires_uw=False, lane="long", cancellable=True)
 jobs.register("module_fundamentals", runners.run_fundamentals,
               ["module_fundamentals"], requires_uw=False, lane="long", cancellable=True)
-jobs.register("uw", runners.run_uw_interaction, ["module_uw_interaction"])
 jobs.register("module_comovement", runners.run_comovement, ["module_comovement"], requires_uw=False)
 jobs.register("comovement_recompute", runners.run_comovement_recompute,
               ["module_comovement", "module_settings"], requires_uw=False)
@@ -351,8 +350,6 @@ TABS = [
      "sub": True},
     {"type": "header", "label": "Ops"},
     {"type": "tab", "key": "module_settings", "label": "Settings", "url": "/view/module_settings", "sub": True},
-    # A raw UW API console, not a research board: Ops beside Settings (avo 18 Nov 2026).
-    {"type": "tab", "key": "module_uw_interaction", "label": "UW Interaction (lab)", "url": "/view/module_uw_interaction", "sub": True},
 ]
 
 
@@ -391,7 +388,6 @@ NAV_ICONS = {
     "module_spx_gamma": "M3 12c3-6 6-6 9 0s6 6 9 0",
     "module_oipd": "M3 19h18M4 18c3 0 4-12 8-12s5 12 8 12",
     "module_financials": "M5 20V10M10 20V4M15 20v-8M20 20v-5",
-    "module_uw_interaction": "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3",
     "module_comovement": "M3 16l5-5 4 3 9-8M3 20l5-4 4 2 9-6",
     "module_value_chain": "M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0",
     "module_relatedness": "M4 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 18a2 2 0 1 0 4 0"
@@ -470,8 +466,6 @@ def view_payload(mod: str):
 def view(mod: str):
     if mod == "module_spx_gamma":
         return _view_spxgamma()
-    if mod == "module_uw_interaction":
-        return _view_uw_interaction()
     if mod == "activity":   # closed 11 Nov 2026 (avo): its jobs, logs and watch lists are on Settings' Fetch/Health tab
         return redirect("/view/module_settings")
     if mod == "module_leaps":          # #746: from the rcdata layer; never the old board cached on disk (#730)
@@ -823,19 +817,6 @@ def _spxgamma_latest_payload() -> dict | None:
     return runners.spxgamma_latest()
 
 
-def _view_uw_interaction():
-    """Serve the UW Interaction (lab) board from its stored payload.
-
-    The board is its own console: it renders the tool form plus the last run's
-    rows directly from the regenerable JSON under ``.cache/`` — zero network and
-    no credentials needed to view. Running a tool is a separate async job
-    (``/run/uw``); the page polls and reloads itself on completion.
-    """
-    from revenuechaser.module_uw_interaction.config import load_state
-    from revenuechaser.module_uw_interaction.report import render_board
-    return render_board(load_state())
-
-
 _TAB_LABELS = {t["key"]: t["label"] for t in TABS if t["type"] == "tab"}
 
 
@@ -1068,27 +1049,6 @@ def run_module_sec_13f():
     if refused:
         return refused
     return _submit("module_sec_13f", {})
-
-
-@app.route("/run/uw", methods=["POST"])
-def run_uw():
-    """Run a single UW Interaction (lab) tool with its query params.
-
-    The form fields are the catalog tool key (``tool``) plus one entry per
-    declared param; the engine validates them against the schema before any
-    network call. Standard async job: returns 202 + a job id to poll.
-    """
-    from revenuechaser.module_uw_interaction.catalog import get_tool
-
-    tool = (request.form.get("tool") or "").strip()
-    if not tool:
-        return jsonify({"ok": False, "error": "tool required"}), 400
-    # Only the tool's declared params: every forwarded key becomes a keyword of
-    # ``runner(uw, **params)``, so a form key ``uw`` was a TypeError (M12).
-    names = {p["name"] for p in (get_tool(tool) or {}).get("params", [])}
-    params = {k: v for k, v in request.form.items() if k in names}
-    params["tool"] = tool
-    return _submit("uw", params)
 
 
 @app.route("/run/rotation", methods=["POST"])

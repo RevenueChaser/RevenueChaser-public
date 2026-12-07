@@ -20,7 +20,7 @@ from revenuechaser.rcdata.needs import boards
 UNDECLARED_CEILING = frozenset({
     "module_asymmetric_growth", "module_financials", "module_fundamentals",
     "module_oipd", "module_relatedness", "module_sec_13f", "module_sector_rotation",
-    "module_swing_potential", "module_uw_interaction", "module_value_chain",
+    "module_swing_potential", "module_value_chain",
 })
 
 #: ``{package: files (relative to it) that import core.providers}`` on 11 Nov 2026 (main 34ac3e55);
@@ -48,7 +48,6 @@ PROVIDER_FILES = {
     "module_spx_gamma": {"candles.py", "run.py"},
     # ``indicators.py`` left it on 21 Nov 2026 (#645): ``load_ticker_info`` was the board's last Yahoo read and
     # had no caller since #996, so nothing in the package imports ``core.providers`` any more.
-    "module_uw_interaction": {"engine.py"},
     "module_value_chain": {"edgar_text.py", "engine.py", "health.py"},
 }
 

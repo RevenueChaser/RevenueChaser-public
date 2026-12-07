@@ -1,7 +1,7 @@
 """Every data tab shows the shared provider banner when its run recorded failures (#383 C4b, Common K3).
 
 ``reporting_common.provider_health_html`` is the one producer. Six boards had it before R2a (Earnings Radar,
-Implied Probability, UW Interaction, Sector Rotation, 13F, LEAPS); C4b puts it on the other ten. Each fixture in
+Implied Probability, UW Interaction (removed 7 Dec 2026), Sector Rotation, 13F, LEAPS); C4b puts it on the other ten. Each fixture in
 ``board_fixtures`` passes a failing health (``board_fixtures.health``) the way its runner hands it over, so the
 browser and escaping guards cover the banner too. A clean run shows no banner (``test_reporting_common``).
 """

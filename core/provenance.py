@@ -198,8 +198,6 @@ RESOLVERS = {
     # Settings (avo, 10 Nov 2026: "su bolumlerde dogru gelmeli"): each dataset keeps its own date on its row; the
     # header carries the universe's newest prices-store close, the session the Health "prices behind" card names.
     "module_settings": _comovement_day,
-    # interactive lab over the UW API: live state, no downloaded dataset
-    "module_uw_interaction": None,
     # the dashboard's own log files: no downloaded dataset
     "logs": None,
     "runs": None,

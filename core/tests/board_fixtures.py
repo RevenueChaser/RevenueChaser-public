@@ -329,19 +329,6 @@ def newdata_fixture() -> dict:
     }
 
 
-def _uw_interaction(tmp_path, monkeypatch):
-    from revenuechaser.module_uw_interaction.report import render_board
-    p = {"tool_key": "flow_alerts", "label": "Flow Alerts", "family": "Options flow",
-         "path": "/option-trades/flow-alerts", "help": "rule based",
-         "params_used": {"limit": "10", "ticker": "AAPL"}, "columns": ["ticker", "premium"],
-         "rows": [{"ticker": "AAPL", "premium": "100000"}], "row_count": 1,
-         "error": "err", "http_status": None, "generated_at": "2026-09-10T12:00:00+00:00"}
-    hp = hostile(p)
-    hp["columns"] = ["ticker", "premium"]
-    hp["provider_health"] = health("uw_interaction")
-    return render_board(hp)
-
-
 def _sec_13f(tmp_path, monkeypatch):
     from revenuechaser.core.tests.board_js import with_payload
     from revenuechaser.module_sec_13f.report import board_payload, render_sec13f_dashboard
@@ -614,7 +601,6 @@ BOARDS: dict[str, Board] = {
     "module_spx_gamma": Board(_spx_gamma),
     "module_oipd": Board(_oipd),
     "module_financials": Board(_financials),
-    "module_uw_interaction": Board(_uw_interaction),
     "module_comovement": Board(_comovement),
     "module_value_chain": Board(_value_chain),
     "module_relatedness": Board(_relatedness),

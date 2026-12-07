@@ -52,7 +52,7 @@ BOARD_MENU: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
                    ("module_swing_potential", "Swing Potential"), ("module_fundamentals", "Fundamentals"),
                    ("module_hit_rate", "Hit Rate"))),
     ("Ownership", (("module_sec_13f", "SEC 13F"), ("module_leaps", "LEAPS"))),
-    ("Ops", (("module_settings", "Settings"), ("module_uw_interaction", "UW Interaction (lab)"))),
+    ("Ops", (("module_settings", "Settings"),)),
 )
 
 #: One hue per serving file (the design's colour key); a file's tables are darker shades of it.
@@ -188,7 +188,7 @@ def _shade(hex_color: str, i: int, n: int) -> str:
 
 
 #: A menu label in plain words where the menu uses a short form avo keeps off this page (#155: "UW").
-PLAIN_LABELS = {"module_uw_interaction": "Unusual Whales Interaction (lab)"}
+PLAIN_LABELS: dict[str, str] = {}
 
 
 def _board_labels() -> dict[str, str]:

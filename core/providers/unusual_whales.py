@@ -1098,22 +1098,6 @@ class UWClient:
             params["issue_types[]"] = issue_types
         return self._shaped("/screener/stocks", params, _list_rows)
 
-    # ── Generic passthrough (UW Interaction lab) ──
-    def raw_endpoint(self, ep: str, params: dict = None) -> dict | list:
-        """Raw passthrough for catalog-defined UW Interaction lab tools.
-
-        For a catalog tool the module already knows the exact endpoint and
-        query schema, so it does not need a bespoke typed method per gap family
-        (congress, prediction markets, crypto, market state…). Reads through
-        ``get_result`` so credential failures still record ``auth_error`` and log
-        loudly; ``{}`` on failure. :meth:`raw_endpoint_result` says which it was.
-        """
-        return self.raw_endpoint_result(ep, params).data
-
-    def raw_endpoint_result(self, ep: str, params: dict = None) -> ProviderResult:
-        """:meth:`raw_endpoint` with the request outcome (``ok`` or ``failed``); the body is unshaped."""
-        return self._shaped(ep, params, _body)
-
 
 def _short_row(data) -> dict:
     """The single V2 interest-float row of a body."""

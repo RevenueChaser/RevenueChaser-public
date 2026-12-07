@@ -5,8 +5,8 @@ An unvalidated ``/run/quick`` ticker became a file name outside ``.cache/``
 shape is ``app/dashboard.py::_valid_ticker`` (``[A-Z0-9][A-Z0-9.\\-]{0,9}`` after
 strip and upper-case), the same one the client combobox accepts.
 
-Also the other route-level items of the same lane: ``/run/uw`` forwards only
-schema params (M12), and the Flask ``.html.j2`` pages render autoescaped (F7).
+Also the other route-level items of the same lane: the Flask ``.html.j2`` pages render autoescaped (F7);
+``/run/uw`` is gone with the UW Interaction board (avo 7 Dec 2026).
 """
 from __future__ import annotations
 
@@ -108,38 +108,21 @@ class TestSettingsLookup:
         assert "/api/settings/lookup/<ticker>" in rules
 
 
-class _OkUW:
-    def verify(self):
-        return True, ""
+class TestUwInteractionRemoved:
+    """The UW Interaction (lab) board is gone (avo 7 Dec 2026): no route, no tab, no job, no module."""
 
-    def close(self):
-        pass
+    def test_no_run_route(self):
+        rules = {str(r) for r in dashboard.app.url_map.iter_rules()}
+        assert "/run/uw" not in rules
 
+    def test_no_tab_and_no_job(self):
+        assert "module_uw_interaction" not in {t.get("key") for t in dashboard.TABS}
+        assert "module_uw_interaction" not in dashboard.NAV_ICONS
+        assert "uw" not in dashboard.jobs.registered()
 
-class TestRunUw:
-    """M12: ``/run/uw`` forwards only the tool's schema params to ``runner(uw, **params)``."""
-
-    def test_unknown_form_keys_are_dropped(self, client, submitted, monkeypatch):
-        monkeypatch.setattr(dashboard, "_uw", lambda: _OkUW())
-        r = client.post("/run/uw", data={"tool": "flow_alerts", "limit": "10",
-                                         "uw": "x", "evil": "1"})
-        assert r.status_code == 202
-        assert submitted == [("uw", {"tool": "flow_alerts", "limit": "10"})]
-
-    def test_a_form_key_named_uw_still_runs_the_job(self, client, submitted, monkeypatch):
-        """The job calls ``runner(uw, **params)``: a forwarded ``uw`` key was a TypeError."""
-        from revenuechaser.app import runners
-        from revenuechaser.module_uw_interaction import engine
-        monkeypatch.setattr(dashboard, "_uw", lambda: _OkUW())
-        client.post("/run/uw", data={"tool": "flow_alerts", "uw": "x"})
-        (_, params), = submitted
-        seen = {}
-        monkeypatch.setattr(engine, "run_tool",
-                            lambda uw, tool, p: seen.update(tool=tool, p=p) or (_ for _ in ()).throw(
-                                engine.ToolError("stop")))
-        with pytest.raises(runners.JobMessage, match="stop"):
-            runners.run_uw_interaction(object(), **params)
-        assert seen == {"tool": "flow_alerts", "p": {}}
+    def test_no_module(self):
+        import importlib.util
+        assert importlib.util.find_spec("revenuechaser.module_uw_interaction") is None
 
 
 class TestFlaskJ2Templates:

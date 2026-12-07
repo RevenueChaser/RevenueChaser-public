@@ -71,7 +71,7 @@ Shared JS/HTML belongs in `reporting_common`: `combobox_html` + `RCCombobox` (in
 Required on boards that list the shared equity universe (Co-movement,
 Relatedness, Value Chain, **Implied Probability**, Sector Rotation, and any
 new classification-style tab). Omit on date-only or non-equity tools
-(SPX Gamma, UW Interaction).
+(SPX Gamma).
 
 | Control | When |
 |---|---|
@@ -160,7 +160,7 @@ hash. The pure logic is `RCFilters.core`, unit-tested under node (`core/tests/te
 | SEC 13F | yes (on it, KF, #375) | Index, Market cap, Sector, Theme (no Earnings facet). Replaces the old sector chips. Filter rows ride the payload. ANDs with the board's search. Off-spine tickers are `Unclassified` with no cap. |
 | Financials | yes (on it, #591) | Filters only pick the name, they do not slice statements. The kit's combobox is the board's ticker picker (outside the bar, `allowFree` off) and the shell's Fetch / Refresh read it from the frame, as they do for Implied Probability; the header's `#quick-ticker` box is left for the empty state, before the first Fetch has written a board. The pool is the board's own universe cut (operating names above the floor) and it is rebuilt by a Fetch, not by a Refresh, because a Refresh serves the last Fetch's file. The board reads the shared theme tokens, so it follows the shell into Light. |
 | Sector Rotation | **no** stock bar | ETF RRG. Reuse the Theme widgets only to focus mapped ETF dots (`relatedness_theme_etfs` at the selected level). |
-| SPX Gamma, UW Interaction | **no** | Date-only / non-equity. |
+| SPX Gamma | **no** | Date-only / non-equity. |
 | Settings | **no** | Ops inventory, not an equity board; its Ticker lookup uses the kit's combobox (C1b). Plan: [`data_health.md`](data_health.md). |
 | Logs | **no** | The dashboard's own log files (`app/logview.py`), read-only: no Fetch, no Refresh, no data date. |
 | Runs | **no** | The run log over `job_runs` (`app/runview.py`), read-only: no Fetch, no Refresh, no data date. One row per job and per scheduled task, newest first, with the trigger as stored (a dash only on rows from before #83; a `running` row the server lost is closed as `lost`, #82). **Problems only** and the name box filter in SQL, not in the page, so the count beneath the table is of the matching runs in the table and not of the page that was read; the line says so when a read hits its limit. **Show** picks the newest 200 or the newest 1000 (`runview.DEFAULT_LIMIT` / `MAX_LIMIT`). On a phone (under 640 px) each run is a card, one cell per line, and the controls are 44 px; it is dark unless the shell's Theme choice is Light, or Auto on a light device. |
@@ -267,7 +267,7 @@ Where each board puts it (`core/tests/test_watchlist_boards_pr4.py` classifies e
 | Value Chain | The focal company's filing line |
 | Relatedness | The focal company in the panel title (still after the name: open with the Relatedness thread), and each peer row |
 | Watch lists | None (avo, 12 Nov 2026: "bu liste icin bookmark simgesine gerek yok"): a row of a named list is already on a list. #786 step 5 goes the other way — a menu on the other boards that puts a ticker on one of these lists |
-| SPX Gamma, UW Interaction, the Rotation trail, Settings, Logs, Runs | None: SPX is always built; a lab of raw columns; a chart of the funds the table already carries; the cards themselves; not data boards |
+| SPX Gamma, the Rotation trail, Settings, Logs, Runs | None: SPX is always built; a chart of the funds the table already carries; the cards themselves; not data boards |
 
 ## 3. Theme cascade (coarse → medium → fine)
 

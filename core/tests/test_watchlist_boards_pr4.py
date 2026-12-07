@@ -44,7 +44,6 @@ WITHOUT_PAIR = {
     "logs": "not a data board",
     "runs": "not a data board",
     "module_sector_rotation_trail": "a chart of the same funds' trails; the board's own table carries their pair",
-    "module_uw_interaction": "a lab: raw columns of whatever UW tool was run, not a board of names",
     "module_welcome": "a summary page; its earnings card links to Earnings Radar, whose rows carry the pair",
     # avo, 12 Nov 2026: "bu liste icin bookmark simgesine gerek yok" — a row of a named list is already on a list,
     # so a button that puts it on the shared stock or option list says nothing. #786 step 5 adds the other
