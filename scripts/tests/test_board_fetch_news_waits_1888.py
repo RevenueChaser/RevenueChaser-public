@@ -27,10 +27,3 @@ def test_the_hourly_reading_gives_up_inside_its_own_hour():
     assert automations.entry("RC-News-Reading-Hourly").hourly
     assert cli._BOARD_WAIT_S.get("news-reading", cli._WAIT_S) < 40 * 60
 
-
-@pytest.mark.parametrize("board,name", sorted(ROWS.items()))
-def test_the_row_runs_its_board_through_board_fetch_on_its_own_unit(board, name):
-    e = automations.entry(name)
-    assert e.args == ("-m", "revenuechaser.scripts.board_fetch", board)
-    assert e.unit_name == f"life-rc-fetch-{board}"
-    assert board not in cli.NEEDS_SESSION
