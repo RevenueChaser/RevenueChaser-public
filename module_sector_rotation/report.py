@@ -35,6 +35,15 @@ body{background:#0d1117;color:#c9d1d9;font-family:'Segoe UI',Consolas,monospace;
 .sum-card .sc-note{margin-top:8px;font-size:11px;color:#8b949e;line-height:1.5}
 .sum-card .sc-drawer{display:none;margin-top:6px}
 .sum-card .sc-drawer.open{display:flex;flex-wrap:wrap;gap:6px}
+/* Strongest / weakest 4 (NorthStar N4): four fixed rows per card, columns of one width in every row */
+.rank-cards .sum-card{min-width:280px}
+.rank-row{display:grid;grid-template-columns:minmax(0,1fr) 84px 12px 48px;gap:6px;align-items:center;height:26px;font-size:12px;border-bottom:1px solid #21262d}
+.rank-row:last-child{border-bottom:0}
+.rank-row .rk-id{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.rank-row .rk-id .rk-name{color:#8b949e;margin-left:6px}
+.rank-row .rk-q{text-align:center;white-space:nowrap}
+.rank-row .rk-v{text-align:right;font-family:ui-monospace,'Cascadia Mono',Consolas,monospace;font-variant-numeric:tabular-nums}
+.rk-ring{display:block;width:11px;height:11px;border:1.5px dashed #c9d1d9;border-radius:50%}
 .grid{display:flex;gap:24px;flex-wrap:wrap}
 .quadrant-panel{flex:1 1 0;min-width:0;max-width:900px;background:#161b22;border:1px solid #21262d;border-radius:8px;padding:16px}
 .quadrant-panel h2{color:#c9d1d9;font-size:16px;margin-bottom:14px}
@@ -753,6 +762,43 @@ def _quadrant_watermark_boxes(limit: float, W: int, H: int, margin: int, cx: flo
 TRAIL_WEEKS = 13        # the longest trail the chips offer; the chart's default is 8
 
 
+def differs_from_quadrant(s: ETFRotationSnapshot) -> str:
+    """The quadrant the dot's own position is in, when the hysteresis band (#597) still holds the fund in another one;
+    ``""`` when they agree or a value is missing. The NorthStar "differs from quadrant" ring (N4)."""
+    from .engine import classify_rrg
+    if s.rs_ratio_z is None or s.rs_momentum_z is None or not s.rrg_quadrant:
+        return ""
+    at = classify_rrg(s.rs_ratio_z, s.rs_momentum_z)
+    return at if at != s.rrg_quadrant else ""
+
+
+def strongest_weakest(snapshots: list[ETFRotationSnapshot], n: int = 4) -> tuple[list, list]:
+    """The ``n`` strongest and ``n`` weakest sector funds by RS-Ratio (N4): the chart's x axis and the table's RS-Ratio
+    column, the stored ``rs_ratio_z``; no second formula. Strongest first, weakest first; a fund is never in both."""
+    ranked = sorted((s for s in snapshots if s.group_name == "sector" and s.ticker not in MACRO_SERIES
+                     and s.rs_ratio_z is not None), key=lambda s: (-s.rs_ratio_z, s.ticker))
+    return ranked[:n], ranked[n:][::-1][:n]
+
+
+def _rank_card(title: str, items: list[ETFRotationSnapshot], n: int = 4) -> str:
+    """One card of the strongest / weakest list: always ``n`` rows, a missing one a dash, so nothing moves."""
+    rows = ""
+    for i in range(n):
+        s = items[i] if i < len(items) else None
+        if s is None:
+            rows += '<div class="rank-row"><span class="rk-id">—</span><span class="rk-q"></span><span></span><span class="rk-v">—</span></div>'
+            continue
+        name = rotation_reference.rotation_etfs().get(s.ticker, {}).get("name", "")
+        at = differs_from_quadrant(s)
+        ring = (f'<span class="rk-ring" title="Its position is in {esc(at.title())}; the band still holds it in '
+                f'{esc(s.rrg_quadrant.title())}"></span>') if at else ""
+        rows += (f'<div class="rank-row"><span class="rk-id"><b class="ticker">{esc(s.ticker)}</b>'
+                 f'<span class="rk-name">{esc(name)}</span></span>'
+                 f'<span class="rk-q">{_quadrant_badge(s.rrg_quadrant)}</span><span>{ring}</span>'
+                 f'<span class="rk-v {_rs_color(s.rs_ratio_z)}">{100 + s.rs_ratio_z:.1f}</span></div>')
+    return f'<div class="sum-card"><div class="sc-title">{title}</div>{rows}</div>'
+
+
 def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
     """The data the chart draws (A1): per map ETF its point of every completed week in the last ``TRAIL_WEEKS``, from
     the stored snapshots (one per week: the last stored session of each completed week) and ``snapshots`` as the
@@ -791,7 +837,7 @@ def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
             held += 1
         etfs.append({"ticker": s.ticker, "name": rotation_reference.rotation_etfs().get(s.ticker, {}).get("name", s.ticker),
                      "group": s.group_name, "quadrant": s.rrg_quadrant, "weeks_in_quadrant": held, "points": pts,
-                     "rs_1m": s.rs_1m, "rs_3m": s.rs_3m})
+                     "rs_1m": s.rs_1m, "rs_3m": s.rs_3m, "differs": differs_from_quadrant(s)})
     return {"weeks": weeks, "etfs": etfs}
 
 
@@ -933,6 +979,7 @@ function drawRRG() {
         s += '<g class="rrg-dot" data-ticker="'+rcEsc(e.ticker)+'" style="cursor:pointer" opacity="'+op+'">'
            + '<circle cx="'+h[0]+'" cy="'+h[1]+'" r="22" fill="transparent"/>'
            + '<circle cx="'+h[0]+'" cy="'+h[1]+'" r="'+((on?8:6.5)*Math.sqrt(K))+'" fill="'+c+'" stroke="#161b22" stroke-width="2"/>'
+           + (e.differs ? '<circle cx="'+h[0]+'" cy="'+h[1]+'" r="'+((on?12:10.5)*Math.sqrt(K))+'" fill="none" stroke="#c9d1d9" stroke-width="1.5" stroke-dasharray="3 2"/>' : '')
            + '<text class="dlabel" x="'+(h[0]+10*K)+'" y="'+(h[1]+4)+'">'+rcEsc(e.ticker)+'</text></g>';
     });
     s += '</g>';
@@ -951,7 +998,8 @@ function rrgTip(ev, e) {
     var p = e.points[e.points.length-1], t = document.getElementById('rrg-tip');
     function f(v){ return v == null ? '—' : (v > 0 ? '+' : '') + v.toFixed(1) + '%'; }
     t.innerHTML = '<b>' + rcEsc(e.ticker) + '</b> ' + rcEsc(e.name) + '<br>Ratio ' + p[0].toFixed(1) + ' · Momentum ' + p[1].toFixed(1)
-        + '<br>' + rcEsc(e.quadrant.toLowerCase()) + ' for ' + e.weeks_in_quadrant + ' wk · vs SPY 4w ' + f(e.rs_1m) + ' · 12w ' + f(e.rs_3m);
+        + '<br>' + rcEsc(e.quadrant.toLowerCase()) + ' for ' + e.weeks_in_quadrant + ' wk · vs SPY 4w ' + f(e.rs_1m) + ' · 12w ' + f(e.rs_3m)
+        + (e.differs ? '<br>position in ' + rcEsc(e.differs.toLowerCase()) + ', held by the band' : '');
     t.style.display = 'block'; t.style.left = (ev.clientX + 12) + 'px'; t.style.top = (ev.clientY + 12) + 'px';
 }
 window.addEventListener('resize', function(){ drawRRG(); });
@@ -1119,6 +1167,9 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
         f'{_chips_card("⚠️ Breakdown", breakdowns, "bd")}'
         f'</div>'
     )
+    strongest, weakest = strongest_weakest(snapshots)
+    rank_cards = (f'<div class="summary-cards rank-cards">{_rank_card("Strongest 4 · sectors by RS-Ratio", strongest)}'
+                  f'{_rank_card("Weakest 4 · sectors by RS-Ratio", weakest)}</div>')
 
     fetched_html = ""
     if fetched_at:
@@ -1156,6 +1207,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 {help_block}
 
 {summary_cards}
+{rank_cards}
 
 <div class="topbar"><span class="filters">{filters}</span>{theme_html}</div>
 
@@ -1166,7 +1218,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <div class="note">Each dot is the last completed week; the line is its path over the weeks before (faint = older). Right of 100 = stronger than {benchmark} against its own 14-week trend, above 100 = that strength is rising. ETFs usually turn clockwise. Tap a dot or a row to follow one path.</div>
 <div class="note"><b style="color:#c9d1d9">How it is computed:</b> total-return weekly closes vs {benchmark}, completed weeks only. RS-Ratio = 100 + how far the ETF/{benchmark} line sits above its own 14-week average, in units of its last year's spread; RS-Momentum = 100 + the 4-week change of RS-Ratio, in the same units. Each ETF is measured against its own history, so adding or removing an ETF never moves another's dot.<br>
 <b>RS 1W / 1M / 3M</b> = the ETF's return over 1 / 4 / 12 weeks minus {benchmark}'s (percentage points). <span style="color:#8B5CF6">⚡ Early turn</span> = momentum above 100 on the two prior stored snapshots while ratio is below 100; the card says how often that was followed by Leading over the last two years of weeks, against how often any ETF left of 100 got there.<br>
-<b>Quadrant</b> = the 100/100 cross with a hysteresis band: a dot keeps its quadrant until it crosses 100 by more than the band, so one sitting on an axis does not flip every week.</div>
+<b>Quadrant</b> = the 100/100 cross with a hysteresis band: a dot keeps its quadrant until it crosses 100 by more than the band, so one sitting on an axis does not flip every week. A dashed ring marks a dot whose position is already in another quadrant than the one the band holds it in.</div>
 </div>
 
 <div class="table-panel">
