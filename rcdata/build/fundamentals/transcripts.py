@@ -44,7 +44,7 @@ from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
 from .. import base
 from .. import dirty as dirty_set
-from . import KIND, common
+from . import KIND, av_keys, common
 
 NAME = "alphavantage/earnings_transcripts"
 PROVIDER = "alphavantage"
@@ -69,9 +69,9 @@ def base_url() -> str:
     return (os.getenv("RC_ALPHAVANTAGE_BASE") or "https://www.alphavantage.co").rstrip("/")
 
 
-def av_pacer(ctx: base.RunContext) -> base.Pacer:
-    """The run's one Alpha Vantage pacer (``AV_PACE``), shared by every Alpha Vantage dataset of the run."""
-    key = "_pacer_alphavantage_measured"
+def av_pacer(ctx: base.RunContext, counter: str = PROVIDER) -> base.Pacer:
+    """The run's Alpha Vantage pacer (``AV_PACE``) of one key (``av_keys``), shared by every dataset of the run."""
+    key = f"_pacer_{counter}_measured"
     if key not in ctx.pending:
         ctx.pending[key] = base.Pacer(*AV_PACE, clock=ctx.clock, sleep=ctx.sleep)
     return ctx.pending[key]
@@ -180,6 +180,7 @@ class EarningsTranscripts:
     name = NAME
     kind = KIND
     providers = (PROVIDER,)
+    cap_providers = av_keys.COUNTERS     # skipped whole only when every key's day is spent (``base.cap_problem``)
     tables: tuple[str, ...] = ()
     feeds = ("earnings_transcript",)
     cadence = "daily"
@@ -211,31 +212,52 @@ class EarningsTranscripts:
         due = self._due(ctx, as_of)
         if not due:
             return []
-        key = credentials.key_for(KEY)
-        if not key:
+        if not credentials.key_for(KEY):
             ctx.issue("missing_key", KEY, credentials.missing_message(KEY))
             ctx.notes.append("no ALPHAVANTAGE_API_KEY: nothing asked")
             return []
+        keys = av_keys.pool(ctx)
         out: list[Path] = []
-        for ticker, quarter in due:
-            try:
-                ctx.check_cap(PROVIDER)              # before the request, so the cap is never overspent
-                raw = self._read_one(ctx, ticker, quarter, key, as_of)
-            except base.CapReached:
-                # The day's budget is spent, here or inside the request. What is left is the next day's work and
-                # not a failure, so the run ends cleanly and says how much is left.
-                ctx.notes.append(f"day cap reached: {len(due) - len(out)} transcript(s) left for the next run")
-                break
-            if raw is not None:
-                out.append(raw)
+        asked, turn = 0, 0
+        try:
+            for ticker, quarter in due:
+                raw = None
+                while keys:
+                    k = keys[turn % len(keys)]
+                    try:
+                        ctx.check_cap(k.counter)     # before the request, so no key's cap is ever overspent
+                        raw = self._read_one(ctx, ticker, quarter, k, as_of)
+                    except base.CapReached:
+                        keys.remove(k)               # this key's day is spent; the others go on
+                        continue
+                    except base.SourceError:
+                        if k.proxy is None:
+                            raise
+                        # Its VPN container stopped answering: the key is out for this run, never sent another way.
+                        ctx.notes.append(f"{k.counter}: no answer through {k.proxy}, the key is not used again today")
+                        keys.remove(k)
+                        continue
+                    turn += 1
+                    break
+                if not keys:
+                    # Every key's budget is spent. What is left is the next day's work and not a failure, so the
+                    # run ends cleanly and says how much is left.
+                    ctx.notes.append(f"day cap reached: {len(due) - asked} transcript(s) left for the next run")
+                    break
+                asked += 1
+                if raw is not None:
+                    out.append(raw)
+        finally:
+            av_keys.close(ctx)
         ctx.notes.append(f"{len(out)} new transcript(s) of {len(due)} missing")
         return out
 
-    def _read_one(self, ctx: base.RunContext, ticker: str, quarter: str, key: str,
+    def _read_one(self, ctx: base.RunContext, ticker: str, quarter: str, key: av_keys.Key,
                   as_of: date) -> Path | None:
         url = f"{base_url()}/query"
-        r = common.get(ctx, PROVIDER, url, keyed=True, spacing=av_pacer(ctx),
-                       params={"function": FUNCTION, "symbol": ticker, "quarter": quarter, "apikey": key})
+        r = common.get(ctx, key.counter, url, keyed=True, spacing=av_pacer(ctx, key.counter),
+                       http=av_keys.client(ctx, key),
+                       params={"function": FUNCTION, "symbol": ticker, "quarter": quarter, "apikey": key.value})
         if r is None:                            # no ``missing`` status is passed, so this cannot happen today
             return None
         try:

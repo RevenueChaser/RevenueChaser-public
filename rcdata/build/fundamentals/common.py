@@ -89,13 +89,15 @@ def sec_spacing(ctx: base.RunContext) -> Spacing:
 
 def get(ctx: base.RunContext, provider: str, url: str, *, params: dict | None = None, headers: dict | None = None,
         spacing: Spacing | None = None, missing: Iterable[int] = (), missing_object: bool = False,
-        keyed: bool = False) -> httpx.Response | None:
+        keyed: bool = False, http: httpx.Client | None = None) -> httpx.Response | None:
     """GET with ``base.http_get``'s retry ladder and counting; a status in ``missing`` returns None (nothing there:
     a holiday's daily index, a company with no XBRL facts). Raises ``SourceError`` like ``http_get``.
 
     ``missing_object``: an answer that says the host holds no object for the URL (``base.is_missing``: a 404, or a
     bucket's XML ``AccessDenied``) returns None as well. An ``/Archives/`` URL needs this, because that bucket
     answers a missing object with a 403 and a plain 403 is a refusal that has to raise.
+
+    ``http``: the client to send with, when not the run's own (an Alpha Vantage key bound to its proxy, ``av_keys``).
 
     ``params`` and ``headers`` may hold a key: neither is ever logged. ``keyed``: the request carries the provider's
     key (Alpha Vantage's ``apikey``), so a 403 points at the key and not at ``RC_HTTP_CONTACT``. A raise spends a
@@ -109,7 +111,7 @@ def get(ctx: base.RunContext, provider: str, url: str, *, params: dict | None = 
             spacing.wait()
         ctx.count(provider, calls=1)
         try:
-            r = ctx.http.get(url, params=params, headers=headers)
+            r = (http or ctx.http).get(url, params=params, headers=headers)
         except httpx.HTTPError as e:
             last, status = type(e).__name__, None
         else:
