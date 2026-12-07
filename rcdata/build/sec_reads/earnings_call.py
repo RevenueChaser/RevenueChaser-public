@@ -11,6 +11,13 @@ served ``release`` row (the newest 8-K item 2.02 EX-99.1) is paired only when Al
 the call's quarter as the newest reported one and the release was filed from the day before that report to
 :data:`RELEASE_DAYS` after it. Anything else is read from the call alone and says so (``Release: none``).
 
+**Two context lists ride on the message, outside the staleness hash** (``Input.hash_text``, prompt
+``earnings.call-2``): the promises of the company's previous read (its newest stored answer when that is another
+call), for the model to mark kept / slipped / dropped, and the company's 8-K item 5.02 filings from
+:data:`OFFICER_DAYS_BEFORE` before the report to :data:`OFFICER_DAYS_AFTER` after it, because an officer change is
+filed there first and the call only confirms it. Neither moves the hash, so a call read once is not asked again when
+its context changes.
+
 **The accession** is ``<ticker>:<quarter>``, plus ``+<release accession>`` when one is paired, so a new call and a
 release that arrives after its call are each a new filing, asked by the run itself (``reads.stale_reason``). The
 question's first pass waits for ``reread`` like every question.
@@ -39,6 +46,8 @@ MAX_CALLS = 200
 #: The release of a report is filed with it; a few filers are late by days.
 RELEASE_DAYS = 10
 TRANSCRIPTS = "alphavantage/earnings_transcripts"
+OFFICER_DAYS_BEFORE, OFFICER_DAYS_AFTER = 120, 30
+OFFICER_ITEM = "5.02"
 #: Why a company has no input.
 NO_CALL = "no stored call"
 TOO_LONG = "call too long"
@@ -88,15 +97,34 @@ def pair_release(quarter: str, calendar: dict | None, release: dict | None) -> d
     return release if report - timedelta(days=1) <= filed <= report + timedelta(days=RELEASE_DAYS) else None
 
 
-def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict | None) -> Input | str:
+def previous_promises(ticker: str, quarter: str, stored: dict | None) -> list[dict]:
+    """The promises of ``stored`` (the company's newest ``earnings.call`` row) when it read another call, else []."""
+    if not stored or str(stored.get("accession") or "").split("+")[0] == f"{ticker}:{quarter}":
+        return []
+    answer = stored.get("answer") if isinstance(stored.get("answer"), dict) else {}
+    return [p for p in (answer.get("promises") or []) if isinstance(p, dict) and p.get("promise")]
+
+
+def officer_filings(rows: list[dict], report: date | None) -> list[dict]:
+    """The 8-K item 5.02 rows filed in the window around ``report`` (none without a report day)."""
+    if report is None:
+        return []
+    lo, hi = report - timedelta(days=OFFICER_DAYS_BEFORE), report + timedelta(days=OFFICER_DAYS_AFTER)
+    return [r for r in rows if str(r.get("item") or "").strip() == OFFICER_ITEM
+            and (d := _day(r.get("filing_date"))) is not None and lo <= d <= hi]
+
+
+def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict | None,
+           previous: list[dict] | None = None, filings: list[dict] | None = None) -> Input | str:
     quarter = str(turns[0].get("quarter") or "").strip().upper()
     paired = pair_release(quarter, calendar, release)
-    message = call_read.build_user(ticker, quarter, turns, paired)
+    message = call_read.build_user(ticker, quarter, turns, paired, previous, filings)
     if len(message) > call_read.MAX_CHARS:
         return TOO_LONG
     accession = f"{ticker}:{quarter}" + (f"+{paired.get('accession')}" if paired else "")
     return Input(accession=accession, document=str((paired or {}).get("document") or ""),
                  filing_date=_day((paired or {}).get("filing_date")), text=message, messages=(message,),
+                 hash_text=call_read.build_user(ticker, quarter, turns, paired),
                  kind="call+release" if paired else "call", form="transcript",
                  report_date=_day((calendar or {}).get("latest_report_date")) if paired else None)
 
@@ -117,7 +145,12 @@ def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
                 continue
             calendar = next(iter(read.fiscal_calendar([ticker])), None)
             release = next(iter(read.form_release([cik])), None)
-            got = _input(ticker, turns, calendar, release)
+            quarter = str(turns[0].get("quarter") or "").strip().upper()
+            stored = next(iter(read.sec_reads([cik], ID)), None)
+            report = _day((calendar or {}).get("latest_report_date")) \
+                if str((calendar or {}).get("latest_label") or "").upper() == quarter else None
+            filings = officer_filings(read.filing_items([cik], "8-K"), report) if report else []
+            got = _input(ticker, turns, calendar, release, previous_promises(ticker, quarter, stored), filings)
             break
         if isinstance(got, str):
             whys[cik] = got

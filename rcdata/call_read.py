@@ -33,7 +33,10 @@ import math
 import re
 import unicodedata
 
-PROMPT_VERSION = "earnings.call-1"
+#: ``-2`` (avo, 7 Dec 2026 16:01 Amsterdam, "uygula", after the Fable + Grok idea round): the reported revenue and EPS
+#: (the reader's calibration against Compustat), the non-GAAP reconciliation, dated promises and the status of the
+#: previous call's promises, and a label on each unanswered question. ``-1`` was never run.
+PROMPT_VERSION = "earnings.call-2"
 
 #: One call is one message: the fields cannot be merged across chunks, so a longer call is skipped, never split.
 MAX_CHARS = 160_000
@@ -48,9 +51,12 @@ DIRECTIONS = ("raise", "cut", "reaffirm", "withdraw", "mixed", "initiate", "none
 KPI_DIRECTIONS = ("beat", "miss", "above_plan", "below_plan", "up", "down", "flat")
 CHANGES = ("departure", "appointment", "interim", "transition")
 CAPITAL_KINDS = ("dividend", "buyback", "debt", "m_and_a", "other")
+REPORTED_METRICS = ("revenue", "eps")
+UNANSWERED_LABELS = ("no_number", "range_only", "follow_up", "deflected")
+PROMISE_STATUSES = ("kept", "slipped", "dropped", "not_mentioned")
 #: The list fields, in the order the answer holds them.
 LIST_FIELDS = ("guide", "not_in_guide", "one_offs", "segment_kpis", "unanswered", "analyst_figures",
-               "management_change", "capital_actions")
+               "management_change", "capital_actions", "reported", "reconciliation", "promises", "promise_status")
 
 SYSTEM = (
     "You read one company's earnings call and its earnings release and return ONE JSON object of fixed fields.\n"
@@ -74,15 +80,24 @@ SYSTEM = (
     "impairments): {item, amount (number or null), unit, source, quote}.\n"
     "  segment_kpis: list of segment or KPI beats and misses named: {name, direction (beat, miss, above_plan, "
     "below_plan, up, down, flat), value (number or null), unit, source, quote}.\n"
-    "  unanswered: list of analyst questions management did not answer (no number, no date, deflected): {topic, "
-    "question_source (an analyst turn), question_quote, answer_source (the management turn that answered), "
-    "answer_quote}.\n"
+    "  unanswered: list of analyst questions that ask for a number or a date and get none: {topic, label (no_number: "
+    "the answer has no number; range_only: only a wide range; follow_up: \"we'll follow up\"; deflected: answers "
+    "another question), question_source (an analyst turn), question_quote, answer_source (the management turn that "
+    "answered), answer_quote}.\n"
     "  analyst_figures: list of figures only an analyst states that management does not rebut: {figure, value "
     "(number or null), unit, source (an analyst turn), quote}.\n"
     "  management_change: list of CEO, CFO or other officer changes: {role, change (departure, appointment, "
     "interim, transition), person, effective (date or text as stated, or \"\"), source, quote}.\n"
     "  capital_actions: list of dividend, buyback, debt, credit line or M&A capacity actions: {kind (dividend, "
     "buyback, debt, m_and_a, other), item, amount (number or null), unit, source, quote}.\n"
+    "  reported: list of the quarter's REPORTED results from the release: revenue and EPS: {metric (revenue or eps), "
+    "basis (gaap, adjusted or unspecified), period, value, unit, currency, source (a release paragraph), quote}.\n"
+    "  reconciliation: list of the lines of the release's non-GAAP reconciliation: {label (the line's own words), "
+    "amount, unit, per_share (true for a per-share line), source (a release paragraph), quote}.\n"
+    "  promises: list of non-numeric commitments with a date or period (\"plant online by year-end\", \"deal closes "
+    "in H2\"): {promise, due (as stated), source, quote}.\n"
+    "  promise_status: for each PREVIOUS PROMISE [P<n>] listed, if any: {ref (\"P1\"), status (kept, slipped, "
+    "dropped, not_mentioned), source, quote}; not_mentioned takes no source or quote.\n"
     "  call_format: {prepared_separately (true when the call says its prepared remarks were published separately and "
     "only Q&A follows), moderated (true when a moderator reads the questions), source, quote (for a true value)}.\n"
     "Return JSON only."
@@ -90,7 +105,7 @@ SYSTEM = (
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 _SOURCE = re.compile(r"^[RT]\d{1,4}$")
-_LINE = re.compile(r"^\[([RT]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
+_LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
@@ -136,11 +151,15 @@ def release_paragraphs(text: str) -> list[str]:
     return out
 
 
-def build_user(ticker: str, quarter: str, turns: list[dict], release: dict | None = None) -> str:
+def build_user(ticker: str, quarter: str, turns: list[dict], release: dict | None = None,
+               previous: list[dict] | None = None, officer_filings: list[dict] | None = None) -> str:
     """The one message: a header, the release's numbered paragraphs (when one is paired), the call's numbered turns.
 
     ``turns`` are ``earnings_transcript`` rows in the order spoken (``speaker``, ``title``, ``content``); ``release``
-    is ``{accession, filing_date, text}`` of the same quarter's EX-99.1, or None."""
+    is ``{accession, filing_date, text}`` of the same quarter's EX-99.1, or None. ``previous`` are the promises the
+    company's previous read kept (``{promise, due, quote}``), listed as ``[P1]`` ... for the model to mark;
+    ``officer_filings`` are its 8-K item 5.02 filings near the call (``{filing_date, accession}``), listed as
+    ``[F1]`` ...: an officer change is filed there first, the call only confirms it."""
     head = [f"Ticker: {ticker}", f"Call: {quarter} (fiscal quarter as the provider labels it)"]
     if release:
         head.append(f"Release: {release.get('accession') or ''} filed {release.get('filing_date') or ''}")
@@ -150,6 +169,16 @@ def build_user(ticker: str, quarter: str, turns: list[dict], release: dict | Non
     if release:
         parts.append("=== RELEASE ===")
         parts += [f"[R{i + 1}] {p}" for i, p in enumerate(release_paragraphs(release.get("text") or ""))]
+        parts.append("")
+    if officer_filings:
+        parts.append("=== 8-K ITEM 5.02 (officer change) FILINGS ===")
+        parts += [f"[F{i + 1}] filed {f.get('filing_date') or ''} accession {f.get('accession') or ''}"
+                  for i, f in enumerate(officer_filings)]
+        parts.append("")
+    if previous:
+        parts.append("=== PREVIOUS PROMISES (from the previous call) ===")
+        parts += [f"[P{i + 1}] {_one_line(p.get('promise'))} (due: {_one_line(p.get('due'))}) "
+                  f"\"{_one_line(p.get('quote'))}\"" for i, p in enumerate(previous)]
         parts.append("")
     parts.append("=== CALL ===")
     for i, t in enumerate(turns):
@@ -169,7 +198,8 @@ def sources(message: str) -> dict[str, tuple[str, str]]:
         m = _LINE.match(line)
         if m:
             sid, role, text = m.group(1), m.group(2), m.group(3)
-            out[sid] = ("release" if sid.startswith("R") else (role or "unknown"), text)
+            kind = {"R": "release", "P": "promise", "F": "filing"}.get(sid[0])
+            out[sid] = (kind or role or "unknown", text)
     return out
 
 
@@ -226,6 +256,7 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
             return None, "unknown direction"
     elif field == "unanswered":
         out = {"topic": _text(item.get("topic"), 200),
+               "label": _choice(item.get("label"), UNANSWERED_LABELS) or "no_number",
                "question_source": _source(item.get("question_source")),
                "question_quote": _text(item.get("question_quote")),
                "answer_source": _source(item.get("answer_source")), "answer_quote": _text(item.get("answer_quote"))}
@@ -244,6 +275,31 @@ def _shape(field: str, item) -> tuple[dict | None, str]:
         out.update(kind=_choice(item.get("kind"), CAPITAL_KINDS) or "other", item=_text(item.get("item"), 200),
                    unit=_text(item.get("unit"), 40))
         nums = {"amount": _num(item.get("amount"))}
+    elif field == "reported":
+        out.update(metric=_choice(item.get("metric"), REPORTED_METRICS), basis=_choice(item.get("basis"), BASES)
+                   or "unspecified", period=_text(item.get("period"), 40), unit=_text(item.get("unit"), 40),
+                   currency=_text(item.get("currency"), 3).upper())
+        nums = {"value": _num(item.get("value"))}
+        if not out["metric"] or nums["value"] is None:
+            return None, "no metric or value"
+    elif field == "reconciliation":
+        out.update(label=_text(item.get("label"), 120), unit=_text(item.get("unit"), 40),
+                   per_share=item.get("per_share") is True)
+        nums = {"amount": _num(item.get("amount"))}
+        if not out["label"] or nums["amount"] is None:
+            return None, "no label or amount"
+    elif field == "promises":
+        out.update(promise=_text(item.get("promise"), 200), due=_text(item.get("due"), 60))
+        if not out["promise"] or not out["due"]:
+            return None, "no promise or date"
+    elif field == "promise_status":
+        ref = str(item.get("ref") or "").strip().upper().strip("[]")
+        out.update(ref=ref if re.match(r"^P\d{1,3}$", ref) else "",
+                   status=_choice(item.get("status"), PROMISE_STATUSES))
+        if not out["ref"] or not out["status"]:
+            return None, "no ref or status"
+        if out["status"] == "not_mentioned":
+            return {**out, "source": "", "quote": ""}, ""
     if any(v is False for v in nums.values()):
         return None, "a number is not a number"
     out.update(nums)
@@ -327,9 +383,12 @@ _ROLES = {"guide": ("release", "management"), "guide_direction": ("release", "ma
           "not_in_guide": ("release", "management"), "one_offs": ("release", "management"),
           "segment_kpis": ("release", "management"), "analyst_figures": ("analyst",),
           "management_change": ("release", "management", "operator", "ir"),
-          "capital_actions": ("release", "management"), "call_format": ("operator", "ir", "management", "release")}
+          "capital_actions": ("release", "management"), "call_format": ("operator", "ir", "management", "release"),
+          "reported": ("release",), "reconciliation": ("release",), "promises": ("release", "management"),
+          "promise_status": ("release", "management")}
 _NUMS = {"guide": ("low", "high"), "one_offs": ("amount",), "segment_kpis": ("value",),
-         "analyst_figures": ("value",), "capital_actions": ("amount",)}
+         "analyst_figures": ("value",), "capital_actions": ("amount",), "reported": ("value",),
+         "reconciliation": ("amount",)}
 
 
 def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_separately: bool) -> str:
@@ -343,6 +402,11 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
         if not quoted(item["question_quote"], q[1]) or not quoted(item["answer_quote"], a[1]):
             return "quote not in its source"
         return ""
+    if field == "promise_status":
+        if src.get(item["ref"], ("",))[0] != "promise":
+            return "unknown promise"
+        if item["status"] == "not_mentioned":
+            return ""
     s = src.get(item["source"])
     if s is None:
         return "unknown source"
@@ -355,6 +419,21 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
     if not numbers_written([item.get(k) for k in _NUMS.get(field, ())], item["quote"]):
         return "a number is not in the quote"
     return ""
+
+
+def _mark_guide(guide: list[dict], src: dict[str, tuple[str, str]]) -> None:
+    """Each guide item stated on the call gets ``in_release``: whether every number of it is written in the release
+    (None when no release is paired), and ``release_conflict``: whether the release guides the same metric and
+    period with other numbers. A guide figure said only on the call is what the release does not have."""
+    release = " ".join(text for kind, text in src.values() if kind == "release")
+    from_release = {(_fold(g["metric"]), _fold(g["period"])): (g.get("low"), g.get("high"))
+                    for g in guide if g.get("from") == "release"}
+    for g in guide:
+        if g.get("from") != "call":
+            continue
+        g["in_release"] = numbers_written([g.get("low"), g.get("high")], release) if release else None
+        other = from_release.get((_fold(g["metric"]), _fold(g["period"])))
+        g["release_conflict"] = other is not None and other != (g.get("low"), g.get("high"))
 
 
 def check(answer: dict | None, message: str) -> dict | None:
@@ -385,6 +464,9 @@ def check(answer: dict | None, message: str) -> dict | None:
             else:
                 kept.append({**item, "from": "release" if item.get("source", "").startswith("R") else "call"})
         out[field] = kept
+    _mark_guide(out["guide"], src)
+    officers = [text for sid, (kind, text) in sorted(src.items()) if kind == "filing"]
+    out["management_change"] = [{**m, "item_502": officers} for m in out["management_change"]]
     d = dict(answer.get("guide_direction") or {})
     if d.get("value") and d["value"] != "none":
         why = _why_not("guide_direction", d, src, False)
@@ -395,6 +477,7 @@ def check(answer: dict | None, message: str) -> dict | None:
         d = {"value": "none", "source": "", "quote": ""}
     out["guide_direction"] = d
     out["dropped"] = dropped
-    out["checked"] = {"kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None)),
+    out["checked"] = {"call_only_guide": sum(1 for g in out["guide"] if g.get("in_release") is False),
+                      "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None)),
                       "dropped": len(dropped), "release": any(k.startswith("R") for k in src)}
     return out
