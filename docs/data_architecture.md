@@ -2277,7 +2277,9 @@ at once `rcdata.read.statements_many(ciks, annual_years, quarters)`, `rcdata.rea
 `rcdata.read.filing_items(ciks, form, since)`, `rcdata.read.filing_texts(ciks, item)` (which since #858 reads
 `filing_section`, the one cutter's table, under its old name and row shape; `filing_text` and `filing_documents`
 likewise) and
-`rcdata.read.customer_shares(ciks, benchmark)`. Every row carries its provenance and `status`, the newest check of
+`rcdata.read.customer_shares(ciks, benchmark)` and `rcdata.read.segments_many(ciks, axis)` (a Compustat geographic
+segment with one area is served under that area's member, `country:US` like the annual report's own, or
+`region:<code>` for a Compustat region code; one spanning several areas keeps `GEOSEG <sid>`, #1351). Every row carries its provenance and `status`, the newest check of
 the dataset its own row came from (a segment row from Compustat reads `wrds/segments`' check, one from the annual
 report `sec/filings`'), or `never_checked`, or `status_unknown` when `ops.sqlite` cannot be read (#228).
 

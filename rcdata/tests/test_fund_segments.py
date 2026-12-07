@@ -148,3 +148,33 @@ def test_a_snapshot_typed_before_seg_geo_still_serves_its_segments_1351(fake):
                       for t in ("stg_wrds_segments", "stg_wrds_customers", "stg_wrds_seg_geo")]
     assert seg > 0 and cust > 0 and geo == 0
     con.close()
+
+
+def test_a_compustat_segment_with_one_area_is_served_under_that_areas_member_1351(fake, monkeypatch):
+    """#1351: a geographic segment ``seg_geo`` gives one ISO country is served as the annual report's own country
+    member (``country:DE``), so the two sources pair on ``member``; one Compustat region code as ``region:EUROPE``
+    (its mapping to our labels is avo's open decision); a segment spanning several areas keeps ``GEOSEG <sid>``."""
+    monkeypatch.setattr(fx, "SEGMERGED_ROWS", fx.SEGMERGED_ROWS + [
+        {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "3",
+         "snms": "Germany", "sales": "0.02"},
+        {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "4",
+         "snms": "Rest of Europe", "sales": "0.03"},
+        {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "5",
+         "snms": "Atlantis", "sales": "0.001"}])
+    monkeypatch.setattr(fx, "SEG_GEO_ROWS", fx.SEG_GEO_ROWS + [
+        {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "3",
+         "gareag": "DEU", "gareat": "ISO"},
+        {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "4",
+         "gareag": "EUROPE", "gareat": "REG"},
+        {"gvkey": "012141", "datadate": "2025-06-30", "srcdate": "2025-07-30", "stype": "GEOSEG", "sid": "5",
+         "gareag": "XXX", "gareat": "ISO"}])                                         # no ISO country: kept as is
+    check = fx.run(wrds_fund.SEGMENTS.name, mode="backfill", to="2026-10-27")
+    assert check["result"] == "changed", check["note"]
+    assert fx.q("SELECT segment, member, value FROM segment_revenue WHERE axis = 'geographic' ORDER BY segment") == [
+        ("Atlantis", "GEOSEG 5", 1_000.0), ("Germany", "country:DE", 20_000.0),
+        ("Rest of Europe", "region:EUROPE", 30_000.0), ("United States", "GEOSEG 2", 144_546.0)]
+    from revenuechaser.rcdata import read
+    got = read.segments_many(["0000789019", "1"], axis="geographic")
+    assert [(r["member"], r["value"]) for r in got] == [
+        ("GEOSEG 2", 144_546.0), ("region:EUROPE", 30_000.0), ("country:DE", 20_000.0), ("GEOSEG 5", 1_000.0)]
+    assert read.segments_many([]) == []

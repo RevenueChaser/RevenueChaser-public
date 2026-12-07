@@ -423,7 +423,7 @@ def test_the_fundamentals_section_states_what_the_code_owns():
     assert "python -m revenuechaser.rcdata.build backfill wrds/fundq wrds/funda" in flat
     for fn in ("statements", "earnings_events", "estimates", "filing_text", "segments", "customers", "peers",
                "revisions", "statements_many", "fundamental_companies", "filing_items", "filing_texts",
-               "customer_shares"):
+               "customer_shares", "segments_many"):
         assert f"`rcdata.read.{fn}(" in section, fn
     assert "RC_FUNDAMENTALS_SOURCE" not in section        # G6's switch went with #642 PR 6
     assert "uw/financials" not in section                # the dataset went with #659 (avo: "sil")

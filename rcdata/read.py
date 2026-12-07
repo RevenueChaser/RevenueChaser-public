@@ -1780,6 +1780,23 @@ def segments(cik, axis: str | None = None, source: str | None = None) -> list[di
     return _rows("segment_revenue", sql + " ORDER BY period_end DESC, source, axis, value DESC", params)
 
 
+def segments_many(ciks: Iterable, axis: str | None = None) -> list[dict]:
+    """``segment_revenue`` rows of several companies at once (a board's batch; ``axis`` optional), by company, newest
+    period first, then source and the biggest value first. A Compustat geographic segment with one area carries
+    that area's member (``country:US``, as the annual report's own; ``region:<code>`` for a Compustat region),
+    #1351."""
+    wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
+    if not wanted:
+        return []
+    sql, params = f"SELECT * FROM segment_revenue WHERE cik IN ({', '.join('?' * len(wanted))})", list(wanted)
+    if axis is not None:
+        sql += " AND axis = ?"
+        params.append(str(axis))
+    # A board's batch: a file without the table (a partial build, a test's store) answers no rows, not a 500.
+    return _rows("segment_revenue", sql + " ORDER BY cik, period_end DESC, source, value DESC", params,
+                 missing_table_ok=True)
+
+
 def segment_sets(rows: Iterable[dict], total: float | None, tolerance: float = 0.02) -> list[dict]:
     """The member sets among one filing's ``segment_revenue`` rows that add up to the company's revenue (#1048).
 
