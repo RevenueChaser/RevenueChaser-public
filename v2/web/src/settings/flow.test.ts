@@ -68,7 +68,7 @@ describe('readFlow', () => {
   it('reads the flow through the door proxy', async () => {
     let asked = '';
     const get = (async (url: string) => { asked = url; return new Response(JSON.stringify({ ok: true, flow: FLOW, built_at: '2026-12-06T23:00:00+00:00', stale: false, error: null })); }) as unknown as typeof fetch;
-    expect(await readFlow(get)).toEqual({ status: 'ready', flow: FLOW, builtAt: '2026-12-06T23:00:00+00:00', staleError: null });
+    expect(await readFlow(get)).toEqual({ status: 'ready', flow: FLOW, cards: [], builtAt: '2026-12-06T23:00:00+00:00', staleError: null });
     expect(asked).toBe('/api/v1/proxy/api/settings/flow');
   });
   it('a dashboard that is busy or away is "down", and a model that could not be built is "failed" with its reason', async () => {
