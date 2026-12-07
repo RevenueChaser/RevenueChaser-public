@@ -152,6 +152,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "uw/option_screener": "UW's screener pages the whole market",
         "ibkr/far_contracts": "the IBKR contract list, whatever names the contract build holds (#746, avo's universe A)",
         "ibkr/earnings_straddle": "the names reporting in the next two sessions (earnings_event), not a scope (#1640)",
+        "alpaca/option_chain": "every my_universe name, the whole chain each night (#1947, F34)",
         "uw/far_contracts": "UW's contract screener pages the whole market (#746, avo's universe A)",
         "uw/greek_expiry_strike": "SPX only",
         "uw/spot_expiry_strike": "SPX only",

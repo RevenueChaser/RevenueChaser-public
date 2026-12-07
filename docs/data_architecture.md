@@ -2381,6 +2381,24 @@ CLI or Settings):
   `raw/ibkr/earnings_straddle/<D>/straddles.jsonl.gz`, resumable; Parquet `er_straddle` under
   `parquet/ibkr/earnings_straddle/`. Not served yet: the served table and Earnings Radar's read of it are #1640
   part 3b. The rule is the module doc of `rcdata/build/options/ibkr_earnings_straddle.py`.
+- `alpaca/option_chain` (#1947, decision F34, avo 7 Dec 2026): every night from 16:35 New York until 09:15 of the
+  next session, the whole option chain of every `my_universe` name from Alpaca's free `indicative` feed, paced at 95
+  calls a minute (under half of Alpaca's 200). Three steps, each kept raw under `raw/alpaca/option_chain/<D>/` and
+  resumable: the contract list (`/v2/options/contracts` on the paper host, `RC_ALPACA_TRADING_BASE`, 100 names a
+  call: which contracts exist, open interest and close price with their own dates; the open interest is one session
+  late), the spot (`/v2/stocks/bars`, SIP daily close of D), and the chain (`/v1beta1/options/snapshots/{name}`, 1,000
+  a page, every page). Parquet `alpaca_option_chain` under `parquet/alpaca/option_chain/`, one file per name and
+  session. A snapshot contract that is not in the contract list is dropped (a stale ghost); the day's volume and
+  prices are D's only when the `dailyBar` is dated D; `quote_stale` marks a quote more than 15 minutes older than the
+  name's close (16:00, 16:15 for an ETF) or not of D. `iv`, `delta`, `gamma` are **ours** (`greeks_by = 'ours'`):
+  Black-76 from the mid, r 4 %, no dividend, expiry 16:00 New York; Alpaca's own greeks stay in the raw pages only.
+  Not served yet: no board reads it. **Known limits** (claude-coordinator `store_options/nightly_chain/logs/`, M31
+  and M32): delta is within 0.02 of IBKR's on about 81-88 % of contracts, because IBKR uses its own IV and ours comes
+  from the mid (with IBKR's IV the same formula gives 94-95 %); 0DTE IV is not comparable with IBKR's, whose expiry
+  clock is about 16:15-16:22 New York; volume is checked against the UW tape (4 Dec: 98.1 % within 5 %, never larger),
+  not against IBKR, which counts more than the tape on small contracts; the quote is a free derivative of OPRA, not
+  the NBBO; an ETF's options trade to 16:15 while its spot is the 16:00 close; SPX and SPXW are not on Alpaca. The
+  rule is the module doc of `rcdata/build/options/alpaca_chain.py`.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
   `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and
