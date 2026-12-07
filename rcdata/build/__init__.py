@@ -104,3 +104,8 @@ _sec_questions.register_all()
 from .sec_reads import debt_note as _debt_note  # noqa: E402
 
 _debt_note.register_all()
+
+# ``earnings.call`` (#1915): an earnings call read into fixed fields with their sentences, after ``debt.note``.
+from .sec_reads import earnings_call as _earnings_call  # noqa: E402
+
+_earnings_call.register_all()

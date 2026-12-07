@@ -135,9 +135,12 @@ def slice_s(ctx: base.RunContext) -> float:
     return want
 
 
-def _parse(q: Question, reply: str) -> dict | None:
+def _parse(q: Question, reply: str, message: str = "") -> dict | None:
+    """The reply as an answer, checked against ``message`` when the question has a ``check`` (#1915); None when it
+    cannot be used."""
     try:
-        return q.parse(reply)
+        parsed = q.parse(reply)
+        return q.check(parsed, message) if parsed is not None and q.check is not None else parsed
     except Exception:  # noqa: BLE001 - a reply the parser cannot read is an unusable reply, not a failed run
         return None
 
@@ -251,7 +254,7 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
         sent["tokens_in"] += int(usage.get("prompt_tokens") or 0)
         sent["tokens_out"] += int(usage.get("completion_tokens") or 0)
         raws.append(reply)
-        parsed = _parse(q, reply) if reply else None
+        parsed = _parse(q, reply, chunk) if reply else None
         with lock:
             ctx.count(q.provider, calls=1, failures=failed, logged=True)
             if not failed:
