@@ -58,6 +58,13 @@ test('the rail: Database and Fetch/Health under Data, Appearance and formats und
   await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
 });
 
+test('the app bar has a Settings link that opens the screen', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.goto('/');
+  await page.locator('[data-rc="settings-link"]').click();
+  await expect(page.locator('[data-rc="settings-screen"]')).toBeVisible();
+});
+
 test('on a phone the rail stands above the page, which keeps the full width', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width: 412, height: 900 });
