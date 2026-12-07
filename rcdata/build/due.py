@@ -102,6 +102,11 @@ NIGHT_HOURS = range(20, 23)
 #: New York day (as-of today, next check the next session), so a pass at 00:05 would spend that day's run on a
 #: snapshot one session short and leave the boards' Fetch without the bar it freezes on (avo, 19 Nov 2026).
 EARLIEST_NY_HOUR = {"wrds/prices": 5}
+#: Providers whose client names a refused key (``base.KEY_REFUSED``); add one when its client says it.
+KEY_PROVIDERS = frozenset({"uw"})
+#: Why a dataset waits after its provider refused the key today (``_key_refused``).
+KEY_REFUSED_WHY = ("the {provider} key was refused today ({dataset}): again on the next New York day, or after a "
+                   "person's run that works")
 BY_HAND_WHY = "starts by hand: not due until a first run from the CLI or a Fetch has built it"
 #: The stage notes a partial run leaves (``base.skip_note``), by the modes whose run they complete: a raw + Parquet
 #: run also completes a raw-only mode, a raw-only run does not complete a raw + Parquet one.
@@ -234,6 +239,19 @@ def _dated(ds, check: dict | None) -> tuple[bool, str]:
     return True, f"check date {last} passed"
 
 
+def _key_refused(ds, today: str) -> tuple[str, str] | None:
+    """``(provider, dataset)`` when the newest check of any dataset of ``ds``'s keyed providers is a key refusal from
+    ``today`` (New York): one refused call holds the whole provider for the day, instead of each of its datasets
+    spending a call an hour on a dead key. A later check that works (a person's run) is the newest and clears it."""
+    from . import DATASETS                    # late: the package imports this module
+    for provider in KEY_PROVIDERS & set(getattr(ds, "providers", ())):
+        rows = [ops.latest_check(n) for n, d in DATASETS.items() if provider in getattr(d, "providers", ())]
+        newest = max((r for r in rows if r), key=lambda r: r["id"], default=None)
+        if newest and base.key_refused(newest) and str(newest.get("checked_on"))[:10] >= today:
+            return provider, newest["dataset"]
+    return None
+
+
 def is_due(ds, mode: str = "full") -> tuple[bool, str]:
     """``(due, why)`` for dataset ``ds``, from its ``dataset_schedule`` row and its newest ``dataset_check`` row;
     ``mode`` is its kind's automation (``ops.KIND_MODES``)."""
@@ -265,6 +283,9 @@ def is_due(ds, mode: str = "full") -> tuple[bool, str]:
     check = ops.latest_check(ds.name)
     if ds.name in CHECK_DATES:
         return _dated(ds, check)
+    refused = _key_refused(ds, today)
+    if refused is not None:
+        return False, KEY_REFUSED_WHY.format(provider=refused[0], dataset=refused[1])
     if check is None:
         return True, "never built"
     if "wrds" in getattr(ds, "providers", ()) and check["result"] == "failed" \
