@@ -1,4 +1,4 @@
-"""R8 scores the stored earnings call, so it can vote negative (#1214, review finding G2)."""
+"""R8 reads the stored earnings call into shadow figures; the text does not vote (#1214, #1868)."""
 from __future__ import annotations
 
 from revenuechaser.module_earnings_radar import pipeline, store_reads
@@ -13,29 +13,28 @@ CALL = [turn(0, "Vice President of Investor Relations", "Welcome to the call."),
         turn(1, "CEO", "We delivered a strong quarter and we are confident."),
         turn(2, "Operator", "We will now open the line for questions."),
         turn(3, "Analyst", "How uncertain is the guidance?"),
-        turn(4, "CFO", "It is uncertain, it may vary, it could depend on several unpredictable factors, and the "
-                       "risk may possibly change; we are uncertain about the approximate exposure.")]
+        turn(4, "CFO", "It is uncertain, it may vary, it could depend on several factors, and the risk may change.")]
 
 FLOW = {"retail_call": 10_000.0, "inst_call": 90_000.0}          # a share well under the fade threshold
 
 
-def test_the_halves_come_out_of_the_store_split_at_the_first_analyst(monkeypatch):
+def test_the_halves_come_out_of_the_store_as_management_words(monkeypatch):
     from revenuechaser.rcdata import read
 
     monkeypatch.setattr(read, "earnings_transcript", lambda names, **kw: list(CALL))
     rows, note = store_reads.transcript_halves(["MSFT"])
-    assert "We delivered a strong quarter" in rows["MSFT"]["prepared"]
-    assert "open the line for questions" in rows["MSFT"]["prepared"]
-    assert "How uncertain is the guidance?" in rows["MSFT"]["qa"]
+    assert rows["MSFT"]["prepared"] == "We delivered a strong quarter and we are confident."
+    assert "How uncertain is the guidance?" not in rows["MSFT"]["qa"] and "It is uncertain" in rows["MSFT"]["qa"]
     assert rows["MSFT"]["quarter"] == "2025Q1" and rows["MSFT"]["turns"] == 5
+    assert rows["MSFT"]["split"] == "analyst" and rows["MSFT"]["boundary"] == 3
     assert note["stored"] is True and "1 of 1 names" in note["label"]
 
 
 def test_a_call_with_no_analyst_turn_has_no_qa_half_and_says_so(monkeypatch):
     from revenuechaser.rcdata import read
 
-    monkeypatch.setattr(read, "earnings_transcript", lambda names, **kw: [t for t in CALL
-                                                                         if t["title"] != "Analyst"])
+    monkeypatch.setattr(read, "earnings_transcript",
+                        lambda names, **kw: [t for t in CALL if t["title"] not in ("Analyst", "Operator")])
     rows, note = store_reads.transcript_halves(["MSFT"])
     assert rows["MSFT"]["qa"] is None
     assert "no Q&A half" in note["label"]
@@ -53,20 +52,36 @@ def test_a_store_error_is_not_stored_rather_than_an_exception(monkeypatch):
     assert "read failed" in note["label"]
 
 
-def test_r8_can_vote_negative_once_it_has_both_halves():
-    """The whole point of #1214: with retail share alone R8 scores +20 or 0 and can never be bearish. Uncertainty
-    rising in the Q&A is what makes the score negative."""
-    prepared, qa = store_reads.transcript_split.split_at_first_analyst(CALL)
+def _halves(monkeypatch):
+    from revenuechaser.rcdata import read
+
+    monkeypatch.setattr(read, "earnings_transcript", lambda names, **kw: list(CALL))
+    return store_reads.transcript_halves(["MSFT"])[0]["MSFT"]
+
+
+def test_the_text_does_not_vote_but_is_kept_in_shadow(monkeypatch, lm_lists):
+    """#1868: the score is the retail share's alone; the call's rates ride along for the test (#1873, #1874)."""
+    halves = _halves(monkeypatch)
     without = pipeline._score_sentiment(FLOW)
-    with_text = pipeline._score_sentiment(FLOW, {"prepared": prepared, "qa": qa})
-    assert without.score == 0.0
-    assert with_text.score is not None and with_text.score < 0, with_text.reasons
-    assert with_text.raw_metrics["tone_delta"] > 0                # the Q&A is the more uncertain half
+    with_text = pipeline._score_sentiment(FLOW, halves)
+    assert with_text.score == without.score == 0.0 and with_text.reasons == without.reasons
+    shadow = with_text.raw_metrics["text_shadow"]
+    assert shadow["tone_delta"] > 0                                # management is the more uncertain in the Q&A
+    assert shadow["quarter"] == "2025Q1" and shadow["split"] == "analyst"
+
+
+def test_no_retail_share_leaves_r8_unavailable_even_with_a_call(monkeypatch, lm_lists):
+    r = pipeline._score_sentiment({}, _halves(monkeypatch))
+    assert r.available is False and r.score is None
+    assert "text_shadow" in r.raw_metrics
+
+
+def test_without_the_master_dictionary_there_is_no_shadow(monkeypatch):
+    r = pipeline._score_sentiment(FLOW, _halves(monkeypatch))
+    assert "text_shadow" not in r.raw_metrics and r.score == 0.0
 
 
 def test_a_name_with_no_stored_call_scores_exactly_as_before():
-    """Coverage climbs ~22 names a day, so most names have no call for a while: their cards must not move."""
-    assert pipeline._score_sentiment(FLOW, None).score == pipeline._score_sentiment(FLOW).score
-    assert pipeline._score_sentiment(FLOW, {}).score == pipeline._score_sentiment(FLOW).score
+    assert pipeline._score_sentiment(FLOW, None).score == pipeline._score_sentiment(FLOW).score == 0.0
     hot = {"retail_call": 90_000.0, "inst_call": 10_000.0}        # share over the fade threshold
     assert pipeline._score_sentiment(hot, None).score == 20.0
