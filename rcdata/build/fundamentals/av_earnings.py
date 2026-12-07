@@ -102,9 +102,7 @@ def parse(text: str) -> list[dict]:
         raise base.SourceError(f"{NAME}: the answer is not JSON") from exc
     if not isinstance(body, dict):
         raise base.SourceError(f"{NAME}: the answer is not an object")
-    refused = [k for k in transcripts.REFUSALS if k in body]
-    if refused:
-        raise base.SourceError(f"{NAME}: the provider refused ({', '.join(refused)})")
+    transcripts.refuse(body, NAME)
     quarters = body.get("quarterlyEarnings")
     if not isinstance(quarters, list):
         raise base.SourceError(f"{NAME}: no quarterlyEarnings list in the answer")
@@ -235,6 +233,8 @@ class AlphaVantageEarnings:
         retried_issues.tried(ctx, ticker)
         try:
             quarters = parse(r.text)
+        except base.CapReached:
+            raise                                 # this key's day is over: the caller drops it
         except base.SourceError as exc:
             retried_issues.issue(ctx, "source", ticker, str(exc))
             return None

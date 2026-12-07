@@ -378,3 +378,17 @@ def test_a_whole_build_creates_the_fiscal_calendar_table_too():
         assert tables._fiscal_calendar(con, None) == 0
     finally:
         con.close()
+
+
+def test_a_key_whose_day_is_over_is_dropped_and_the_next_key_asks_the_same_quarter(four_keys):
+    """avo, 7 Dec 2026: 100 a key, not measured. If a key's real day is shorter, its refusal says so ("per day"):
+    that key is left out for the run and the same quarter goes to the next key, so a wrong cap costs one call."""
+    def answer(request):
+        if request.url.params.get("apikey") == KEY:
+            return 200, b'{"Information": "Our standard API rate limit is 25 requests per day."}', {}
+        return 200, MEASURED.encode(), {}
+    four_keys.add("av.test/query", answer)
+    fx.run(transcripts.NAME, "2026-10-28")
+    used = [r.url.params.get("apikey") for r in four_keys.requests]
+    assert used == [KEY, f"{KEY}-2", f"{KEY}-3"], used           # key 1 once, then 2 and 3 take both companies
+    assert transcripts.held("HEI", "2024Q4") and transcripts.held("MSFT", "2025Q1")

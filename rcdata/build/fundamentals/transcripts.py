@@ -117,6 +117,18 @@ def held(ticker: str, quarter: str) -> bool:
     return raw_path(ticker, quarter).exists()
 
 
+def refuse(body: dict, name: str) -> None:
+    """Raise for an Alpha Vantage refusal: ``CapReached`` when it says the key's day is over ("... requests per
+    day"), so the run drops that key and goes on with the others; ``SourceError`` for any other refusal."""
+    refused = [k for k in REFUSALS if k in body]
+    if not refused:
+        return
+    # Named from our own list, never echoed from the answer: it could repeat the request, and the key is in it.
+    if any("per day" in str(body.get(k) or "").lower() for k in refused):
+        raise base.CapReached(f"{name}: the key's day is over ({', '.join(refused)})")
+    raise base.SourceError(f"{name}: the provider refused ({', '.join(refused)})")
+
+
 def parse(text: str) -> list[dict]:
     """The call's turns, in the order spoken; ``SourceError`` for a refusal or an answer of another shape."""
     try:
@@ -125,10 +137,7 @@ def parse(text: str) -> list[dict]:
         raise base.SourceError(f"{NAME}: the answer is not JSON") from exc
     if not isinstance(body, dict):
         raise base.SourceError(f"{NAME}: the answer is not an object")
-    refused = [k for k in REFUSALS if k in body]
-    if refused:
-        # Named from our own list, never echoed from the answer: it could repeat the request, and the key is in it.
-        raise base.SourceError(f"{NAME}: the provider refused ({', '.join(refused)})")
+    refuse(body, NAME)
     turns = body.get("transcript")
     if not isinstance(turns, list):
         raise base.SourceError(f"{NAME}: no transcript list in the answer")
@@ -324,6 +333,8 @@ class EarningsTranscripts:
         retried_issues.tried(ctx, f"{ticker} {quarter}")
         try:
             turns = parse(r.text)                 # refuse a provider refusal before it is kept as an empty call
+        except base.CapReached:
+            raise                                 # this key's day is over: ``_with_key`` drops it
         except base.SourceError as exc:
             retried_issues.issue(ctx, "source", f"{ticker} {quarter}", str(exc))
             return None

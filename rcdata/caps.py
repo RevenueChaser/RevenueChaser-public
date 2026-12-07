@@ -20,7 +20,10 @@ from . import ops
 # UW has no day cap: the owner removed it (avo 2026-11-10, "UW icin sinir koyma, siniri tamamen kaldir").
 DAY_CAPS: dict[str, int] = {
     # shared by the earnings calendar (one a run) and the spine's listing status (two a run, #346)
-    "alphavantage": 25,  # free tier requests a day: https://www.alphavantage.co/support/#api-key
+    # A key's requests a day. 25 is the published free tier; avo, 7 Dec 2026 11:10 Amsterdam: "10 tane key var suan,
+    # 1000 istek gunluk" ... "sorun yok" -- 100 each, not measured yet. A key whose answer says its day is over
+    # ("per day") is dropped for the run (``transcripts.parse``), so a wrong number costs one refused call a key.
+    "alphavantage": 100,
 }
 
 WINDOWS: dict[str, tuple[int, float]] = {
