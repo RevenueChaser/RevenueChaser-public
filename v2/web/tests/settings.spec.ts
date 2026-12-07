@@ -138,6 +138,8 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('5m ago');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('Stale: the last rebuild failed (OSError: locked)');
   const height = (await flow.locator('.rc-flow-body').boundingBox())?.height;
+  // 1187: the four columns fit, no sideways scroll
+  expect(await flow.locator('.rc-flow-body').evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
 
   const node = (id: string) => flow.locator(`[data-node="${id}"]`);
   await node('bd:Swing').click();

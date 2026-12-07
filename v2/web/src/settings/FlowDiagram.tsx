@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from 'react';
 import { colOf, flowGraph, noPicks, tableLabel, type Flow, type Picks } from './flow';
 
 const NS = 'http://www.w3.org/2000/svg';
-const H = 24, GAP = 6, ROW = 24, BH = 20, IN0 = 13, GH = 18, TOP = 32, PAD = 6, GMIN = 64, GMAX = 210, BW = 44;
+// v1's numbers, but GMIN: v1 keeps 64 px between columns and scrolls sideways; v2's panel is narrower (left rail), so the gap may shrink to 24.
+const H = 24, GAP = 6, ROW = 24, BH = 20, IN0 = 13, GH = 18, TOP = 32, PAD = 6, GMIN = 24, GMAX = 210, BW = 44;
 const BODY = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
 const MONOF = 'ui-monospace,Menlo,Consolas,monospace';
 const HEADERS = ['Source', 'SSD file · ▸ opens its tables', 'Board that reads it', 'Board file · what it writes'];

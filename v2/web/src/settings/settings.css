@@ -17,7 +17,7 @@
 .rc-settings-stack { display: grid; gap: var(--sp-4); }
 /* The data flow: v1's drawn diagram (module_settings/static/control.css), in a fixed box (R4) that scrolls. */
 .rc-flow-about { max-width: none; }
-.rc-flow-body { height: max(520px, calc(100vh - 220px)); margin-top: var(--sp-3); overflow: auto; }
+.rc-flow-body { height: max(520px, calc(100vh - 220px)); margin-top: var(--sp-3); overflow: auto; scrollbar-gutter: stable; }
 .rc-flowwrap { overflow-x: auto; }
 .rc-flowsvg { display: block; }
 .rc-flowsvg text { fill: var(--fg); font: 11.5px/1.2 var(--font-sans); }
@@ -44,7 +44,6 @@
 .rc-flowsvg .flow-node.src.plan .sbox, .rc-flowsvg .flow-node.bd.off .bbox { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 2; }
 .rc-flowsvg .flow-node.src.plan .ico { stroke: var(--muted); }
 .rc-flowsvg .flow-node.src.plan text.bt, .rc-flowsvg .flow-node.bd.off text.bt { fill: var(--muted); font-weight: 400; }
-.rc-flowsvg .flow-node.src.plan, .rc-flowsvg .flow-node.bd.off { opacity: .7; }
 .rc-flowsvg .flow-node.src:hover .sbox, .rc-flowsvg .flow-node.bd:hover .bbox { stroke: var(--accent); stroke-width: 2; }
 .rc-flowsvg .flow-node[aria-pressed='true'] .sbox, .rc-flowsvg .flow-node[aria-pressed='true'] .bbox { stroke: var(--fg); stroke-width: 2.6; stroke-dasharray: none; }
 .rc-flowsvg .flow-node.file[aria-pressed='true'] .box, .rc-flowsvg .flow-node.bf[aria-pressed='true'] .box, .rc-flowsvg .flow-node.tab[aria-pressed='true'] rect { stroke: var(--accent) !important; stroke-width: 2.6; }
@@ -54,8 +53,7 @@
 .rc-flowsvg .flow-edge.flow-on { opacity: 1; stroke-width: 2.6; }
 .rc-flowsvg .flow-edge.read { opacity: .25; }
 .rc-flowsvg .flow-edge.read.flow-on { opacity: .6; stroke-width: 1.8; }
-.rc-flowsvg .flow-edge.flow-dim { opacity: .12; }
-@media (prefers-reduced-motion: no-preference) { .rc-flowsvg .flow-node, .rc-flowsvg .flow-edge { transition: opacity .15s; } }
+.rc-flowsvg .flow-edge.flow-dim { opacity: .06; }
 .rc-flowlegend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); margin-top: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 .rc-flowlegend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: var(--sp-1); }
 .rc-flow-clear { min-height: 28px; padding: 0 var(--sp-3); background: var(--card-2); color: var(--fg); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
@@ -67,7 +65,7 @@
 .rc-bdir { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; padding: var(--sp-1) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
 .rc-bch, .rc-bfile, .rc-nch { display: inline-block; max-width: 100%; color: #fff; border-radius: 5px; padding: 0 8px; line-height: 22px; margin: 2px 4px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font: 600 11px/22px ui-monospace, Menlo, Consolas, monospace; }
 .rc-bch { font: 600 12.5px/24px var(--font-sans); }
-.rc-bfile.rc-bread { background: none; color: var(--fg); border: 1px dashed var(--border); }
+.rc-bfile.rc-bread { background: none; color: var(--muted); border: 1px dashed var(--border); }
 /* LLM writers (R4): a fixed box; a longer list scrolls inside it. */
 .rc-llm-body { height: 320px; margin-top: var(--sp-3); overflow-y: auto; }
 /* A table of names: fixed row height, text written whole and wrapped, figures right-aligned. */
