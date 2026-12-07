@@ -589,13 +589,14 @@ function openCountries(btn){
   var rows = (g.rows || []).map(function(r){
     return '<tr><td class="area" title="' + rcEsc(r.member) + '">' + rcEsc(r.label) + '</td>'
       + '<td data-label="Annual report">' + money(unit, r.value) + '</td>'
-      + '<td data-label="Compustat">' + (r.compustat == null ? '<span class="nc">—</span>' : money(unit, r.compustat)) + '</td>'
+      + '<td data-label="Compustat"' + ((r.compustat_countries || []).length ? ' title="Its region code plus its own rows for ' + rcEsc(r.compustat_countries.join(", ")) + '"' : '') + '>' + (r.compustat == null ? '<span class="nc">—</span>' : money(unit, r.compustat)) + '</td>'
       + '<td data-label="Difference">' + geoDiff(r) + '</td></tr>';
   }).join("");
   document.getElementById("m-rules").innerHTML = '<table class="geo"><thead><tr><th>Area</th><th>Annual report</th>'
     + '<th>Compustat</th><th>Difference</th></tr></thead><tbody>' + rows + '</tbody></table>'
     + '<div class="geo-note">Annual report: the inline XBRL of the newest 10-K or 20-F. Compustat: its segment of that '
-    + 'fiscal year that covers this one country, or for a region its one region code (Americas: weaker evidence). '
+    + 'fiscal year that covers this one country, or for a region its one region code plus its own rows for countries '
+    + 'inside that region we do not list (Americas: weaker evidence). '
     + '&#10003; within 2%. Asia Pacific and EMEA are not compared: Compustat has no one code for them.</div>';
   document.getElementById("modal").classList.add("open");
 }
