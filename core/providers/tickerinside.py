@@ -234,7 +234,7 @@ def parse_funds(data: bytes) -> dict[str, dict]:
 def ownership_url() -> str:
     """The ETF ownership ledger (method ``ti-ownership/1``): each stock's lower-bound percent held by the covered US
     ETFs, in one file a night. A snapshot, CC BY 4.0, a nightly copy allowed (#1678)."""
-    return BASE + check_path("/ownership.json")
+    return BASE + "/ownership.json"
 
 
 #: The ``basis`` values ``ownership.json`` writes: of the company's shares (every class) or of the ticker's class.

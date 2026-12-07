@@ -83,6 +83,6 @@ def test_no_typed_day_serves_an_empty_table():
     assert tio.DATASET.build(base.RunContext(run_id="b3", dataset=tio.NAME), con) == {tio.TABLE: 0}
 
 
-def test_the_ledger_is_not_a_history_path():
+def test_the_ledger_url_and_the_dataset_shape():
     assert ti.ownership_url().endswith("/ownership.json")
     assert tio.TABLE in tio.DATASET.tables and tio.DATASET.starts_by_hand

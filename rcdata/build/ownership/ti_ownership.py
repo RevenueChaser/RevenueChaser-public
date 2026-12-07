@@ -8,7 +8,7 @@ the SEC filing, stated by the file as a **lower bound**. With basis ``class`` th
 alone, not of the company. The file gives no share counts and no CUSIP (so it is no fix for the 13F ETF CUSIPs, G-11).
 
 **Licence:** a CC BY 4.0 snapshot, a nightly copy allowed; a screen that shows the figure links
-``https://tickerinside.com`` (``core/providers/tickerinside.SITE``). Not a history path: ``check_path`` allows it.
+``https://tickerinside.com`` (``core/providers/tickerinside.SITE``).
 
 Raw: ``raw/tickerinside/ownership/<as_of>.json`` with a ``.meta.json`` sidecar; a day already held is not kept again.
 Parquet: ``parquet/tickerinside/ownership/date=<as_of>/part-0.parquet``. Served: ``etf_passive_ownership``, the
@@ -80,7 +80,7 @@ class TiOwnership:
         return [base.write_raw(raw, r.content)]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        """The file is one day; there is no history to walk (the history paths are refused by licence)."""
+        """The file is one day; there is no history to walk."""
         self.to_parquet_all(ctx, self.fetch(ctx, end))
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
