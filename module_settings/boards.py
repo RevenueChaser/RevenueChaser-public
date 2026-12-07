@@ -362,8 +362,6 @@ BOARD_INPUTS: list[dict] = [
     # #746: the board reads only ``option_far_contract`` through its need (``options.far_contracts``), rendered in
     # memory on every load, so its as-of is the newest stored session, not a file.
     _board("module_leaps", "LEAPS", [], _leaps_latest, ops_tables=["watchlist_stock"]),
-    _board("module_uw_interaction", "Unusual Whales Interaction (lab)", [],
-           lambda: _json("uw_interaction", "uw_interaction_latest.json")),
 ]
 
 

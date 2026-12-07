@@ -72,8 +72,8 @@ def test_the_source_scan_sees_the_known_write_sites():
     assert sum(len(v) for v in SOURCE_POSTS.values()) >= 8
     # module_leaps/report.py left the list in PR 4: its pin is the shared watch-list pair, whose POST is in
     # core/reporting_common.py (WATCHLIST_JS).
-    assert {"templates/dashboard.html", "core/reporting_common.py", "module_settings/report.py",
-            "module_uw_interaction/report.py"} <= set(SOURCE_POSTS)
+    # module_uw_interaction/report.py left the list on 7 Dec 2026 with its board.
+    assert {"templates/dashboard.html", "core/reporting_common.py", "module_settings/report.py"} <= set(SOURCE_POSTS)
 
 
 @pytest.mark.parametrize("rel", sorted(SOURCE_POSTS))
@@ -97,7 +97,7 @@ def test_no_write_goes_around_fetch(rel):
 # ── the rendered pages ─────────────────────────────────────────────────────────
 
 # POST calls each page ships (JOB_JS is shared by the boards that carry a settings reset).
-EXPECTED_POSTS = {"module_uw_interaction": 1, "module_leaps": 1,
+EXPECTED_POSTS = {"module_leaps": 1,
                   "module_settings": 3}   # Save and Reset went with the old store (#860)
 
 

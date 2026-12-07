@@ -100,7 +100,6 @@ E2E_BY_BOARD: dict[str, tuple[str, ...]] = {
     "module_sector_rotation": ("test_board_sector_rotation.py",),
     "module_spx_gamma": ("test_spx_gamma_phone.py", "test_spx_gamma_rcdata.py"),
     "module_swing_potential": ("test_board_swing.py",),
-    "module_uw_interaction": ("test_board_uw_interaction.py",),
     "module_value_chain": ("test_board_value_chain.py",),
     "module_watchlists": ("test_watchlist_pair.py",),
     "module_welcome": (),

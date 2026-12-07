@@ -1472,60 +1472,6 @@ def run_storage_picture(uw=None) -> Path:
         + (f" \u2014 {len(capped)} folders ran out of time, so their counts are a floor" if capped else ""))
 
 
-def run_uw_interaction(uw: UWClient, **params) -> Path:
-    """Run one UW Interaction (lab) tool and persist its payload under .cache/.
-
-    ``params`` carries the catalog tool key plus its validated query params.
-    The board (``/view/module_uw_interaction``) is rendered from the stored
-    payload, so this runner only writes the regenerable JSON — never ``.store``.
-
-    A tool that yields nothing must say so: the payload is still written with an
-    explicit empty/error state and a ``JobMessage`` explains the run so the UI
-    does not look like a silent success.
-    """
-    from revenuechaser.module_uw_interaction import engine as uw_engine
-    from revenuechaser.module_uw_interaction.config import save_state, utc_now
-
-    tool = str(params.get("tool") or "").strip()
-    try:
-        result = uw_engine.run_tool(uw, tool, {k: v for k, v in params.items() if k != "tool"})
-    except uw_engine.ToolError as exc:
-        raise JobMessage(str(exc))
-
-    payload = {
-        "tool_key": result.tool_key,
-        "label": result.label,
-        "family": result.family,
-        "path": result.path,
-        "help": result.help,
-        "params_used": result.params_used,
-        "columns": result.columns,
-        "rows": result.rows,
-        "row_count": result.row_count,
-        "error": result.error,
-        "http_status": result.http_status,
-        "generated_at": utc_now(),
-        "provider_health": _uw_health(uw),
-    }
-    save_state(payload)
-
-    if result.http_status in (401, 403):
-        raise JobMessage(
-            f"UW rejected the credentials for '{result.label}' (HTTP {result.http_status}). "
-            "Check the Unusual Whales key in .env."
-        )
-    if result.error:
-        raise JobMessage(f"'{result.label}' returned nothing to show: {result.error}")
-    if not result.rows and _provider_gap_text(uw):
-        # UW-1: a timeout or 5xx is not "no rows for those parameters".
-        raise JobMessage(f"'{result.label}' request failed: {_provider_gap_text(uw)}")
-    if not result.rows:
-        raise JobMessage(f"'{result.label}' returned no rows for those parameters.")
-    from revenuechaser.module_uw_interaction.config import UW_STATE_JSON as _st
-    return _st
-
-
-
 def run_credit_report(uw=None) -> None:
     """The Credit report board's Fetch (#63): store the weekly PDFs and their readings that arrived in the inbox.
 

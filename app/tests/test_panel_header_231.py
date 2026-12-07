@@ -54,35 +54,35 @@ def untouched(monkeypatch):
 
 def test_another_localhost_port_is_same_site_and_still_needs_the_header(raw, untouched):
     """The case in the issue: a page on localhost:9999 posting to localhost:8000."""
-    r = raw.post("/run/uw", headers={"Origin": "http://localhost:9999",
+    r = raw.post("/run/quick", headers={"Origin": "http://localhost:9999",
                                      "Sec-Fetch-Site": "same-site"})
     assert r.status_code == 403 and r.get_json() == REFUSED
 
 
 def test_a_foreign_origin_with_the_header_is_still_cross_site(raw, untouched):
-    r = raw.post("/run/uw", headers={"X-RC-Panel": "dashboard", "Origin": "https://evil.example"})
+    r = raw.post("/run/quick", headers={"X-RC-Panel": "dashboard", "Origin": "https://evil.example"})
     assert r.status_code == 403 and r.get_json()["error"] == "cross-site request refused"
 
 
 def test_a_cross_site_fetch_with_the_header_is_still_refused(raw, untouched):
-    r = raw.post("/run/uw", headers={"X-RC-Panel": "dashboard", "Sec-Fetch-Site": "cross-site"})
+    r = raw.post("/run/quick", headers={"X-RC-Panel": "dashboard", "Sec-Fetch-Site": "cross-site"})
     assert r.status_code == 403 and r.get_json()["error"] == "cross-site request refused"
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE", "PATCH"])
 def test_every_non_safe_method_needs_the_header(method):
     """No such route exists today; the rule is on the method, not on POST."""
-    with dashboard.app.test_request_context("/run/uw", method=method):
+    with dashboard.app.test_request_context("/run/quick", method=method):
         body, status = dashboard._local_only()
         assert status == 403 and body.get_json() == REFUSED
-    with dashboard.app.test_request_context("/run/uw", method=method,
+    with dashboard.app.test_request_context("/run/quick", method=method,
                                             headers={"X-RC-Panel": "dashboard"}):
         assert dashboard._local_only() is None
 
 
 def test_a_preflight_is_never_answered(raw):
     """A cross-origin page that sends a custom header must fail its preflight."""
-    for path in ("/run/uw", "/api/watchlist/toggle/AAPL", "/api/jobs"):
+    for path in ("/run/quick", "/api/watchlist/toggle/AAPL", "/api/jobs"):
         r = raw.options(path, headers={"Origin": "http://localhost:9999",
                                        "Access-Control-Request-Method": "POST",
                                        "Access-Control-Request-Headers": "x-rc-panel"})
