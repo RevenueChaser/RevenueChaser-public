@@ -30,6 +30,7 @@ import {
 } from './components';
 import { PanelFromSpec } from './screen/BoardScreen';
 import DashboardScreen from './dashboard/DashboardScreen';
+import { SettingsScreen } from './settings/SettingsScreen';
 import {
   SAMPLE_BOARDS,
   SAMPLE_BUILD,
@@ -40,9 +41,9 @@ import {
 } from './screen/fixture';
 
 // #1788: the Dashboard is the opening screen, so it is in the first bundle; a lazy chunk put one more round trip
-// before its first panel (measured: first /part/ request at ~375 ms). The other screens arrive with their own view.
+// before its first panel (measured: first /part/ request at ~375 ms). Settings is eager too: lazy, React's Suspense
+// throttle held its first paint at ~366 ms (#1788). The other screens arrive with their own view.
 const StateGallery = lazy(() => import('./screen/StateGallery').then((m) => ({ default: m.StateGallery })));
-const SettingsScreen = lazy(() => import('./settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 // The live screen and its poller arrive only with that view (#1765).
 const LiveScreen = lazy(() => import('./live/LiveScreen'));
 
@@ -86,13 +87,7 @@ export function App() {
       </Suspense>
     );
   }
-  if (view === 'settings') {
-    return (
-      <Suspense fallback={null}>
-        <SettingsScreen />
-      </Suspense>
-    );
-  }
+  if (view === 'settings') return <SettingsScreen />;
   if (view === 'live') {
     return (
       <Suspense fallback={null}>
