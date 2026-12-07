@@ -29,8 +29,7 @@ import {
   WidgetCatalogue,
 } from './components';
 import { PanelFromSpec } from './screen/BoardScreen';
-import { StateGallery } from './screen/StateGallery';
-import { SettingsScreen } from './settings/SettingsScreen';
+import DashboardScreen from './dashboard/DashboardScreen';
 import {
   SAMPLE_BOARDS,
   SAMPLE_BUILD,
@@ -40,8 +39,10 @@ import {
   SETTINGS_GROUPS,
 } from './screen/fixture';
 
-// The Dashboard prototype and its grid library arrive only with that view (plan rule R8, #1792).
-const DashboardScreen = lazy(() => import('./dashboard/DashboardScreen'));
+// #1788: the Dashboard is the opening screen, so it is in the first bundle; a lazy chunk put one more round trip
+// before its first panel (measured: first /part/ request at ~375 ms). The other screens arrive with their own view.
+const StateGallery = lazy(() => import('./screen/StateGallery').then((m) => ({ default: m.StateGallery })));
+const SettingsScreen = lazy(() => import('./settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
 // The live screen and its poller arrive only with that view (#1765).
 const LiveScreen = lazy(() => import('./live/LiveScreen'));
 
@@ -78,8 +79,20 @@ export function App() {
   const [catalogue, setCatalogue] = useState(false);
   const [setting, setSetting] = useState('theme');
 
-  if (view === 'states') return <StateGallery nowMs={nowMs} />;
-  if (view === 'settings') return <SettingsScreen />;
+  if (view === 'states') {
+    return (
+      <Suspense fallback={null}>
+        <StateGallery nowMs={nowMs} />
+      </Suspense>
+    );
+  }
+  if (view === 'settings') {
+    return (
+      <Suspense fallback={null}>
+        <SettingsScreen />
+      </Suspense>
+    );
+  }
   if (view === 'live') {
     return (
       <Suspense fallback={null}>
@@ -87,13 +100,7 @@ export function App() {
       </Suspense>
     );
   }
-  if (view === 'dashboard') {
-    return (
-      <Suspense fallback={null}>
-        <DashboardScreen />
-      </Suspense>
-    );
-  }
+  if (view === 'dashboard') return <DashboardScreen />;
 
   const footer: FooterSpec = {
     source: SAMPLE_LAYOUT.source,
