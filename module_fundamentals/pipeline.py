@@ -34,6 +34,7 @@ from revenuechaser.core.taxonomy import assign_themes
 from revenuechaser.core.scan_quality import ohlc_drop_reason
 
 from . import config
+from . import countries
 from . import debt as _debt
 from . import events
 from . import turnaround
@@ -845,6 +846,11 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     for c in candidates:
         if audit.get(c["ticker"]):
             c["audit"] = audit[c["ticker"]]
+    # #1351: revenue by country, ours beside Compustat's (avo's mock of 26 Nov 2026). Display only, like the badges.
+    geo = countries.country_revenue([c["ticker"] for c in candidates])
+    for c in candidates:
+        if geo.get(c["ticker"]):
+            c["countries"] = geo[c["ticker"]]
 
     regime = run_stats.get("regime")
     return {
@@ -891,6 +897,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "top_n": len(candidates),
         },
         "candidates": candidates,
+        "country_summary": countries.board_summary(geo),
         # #67: the turnaround mode (``turnaround``: selected, frozen as its own ledger source; the pool; counts).
         **turnaround.build(results),
     }

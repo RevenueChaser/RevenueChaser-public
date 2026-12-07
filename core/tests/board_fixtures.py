@@ -156,6 +156,16 @@ def _fundamentals(tmp_path, monkeypatch):
                          above_200d=True, pe=15.0, pb=2.0)}
     p = build_payload([row], top_n=10)
     p["candidates"][0]["index"] = ["S&P 500"]
+    # #1351: the revenue-by-country block, whose area label and member reach the page.
+    from revenuechaser.module_fundamentals import countries
+    block = countries.company([
+        {"source": countries.OURS, "member": "country:US", "segment": "US", "value": 10.0, "period_end": "2025-12-31",
+         "unit": "USD"},
+        {"source": countries.OURS, "member": "agco:EMEMember", "segment": "EME", "value": 5.0,
+         "period_end": "2025-12-31", "unit": "XYZ"},
+        {"source": countries.COMPUSTAT, "member": "country:US", "value": 10.0, "period_end": "2025-12-31"}])
+    p["candidates"][0]["countries"] = block
+    p["country_summary"] = countries.board_summary({"AAA": block})
     hp = hostile(p)
     hp["provider_health"] = health("fundamentals")
     return render_fundamental_dashboard(hp)
