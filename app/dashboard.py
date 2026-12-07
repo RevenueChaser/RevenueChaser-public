@@ -2157,7 +2157,7 @@ def api_build_kinds():
     for kind in ops.FILE_KINDS:
         try:
             slot, source = due.fetch_slot(kind)
-            hours, schedule = slot.hours, slot.words()
+            hours, schedule = slot.hours, ("every hour" if source == "every hour" else slot.words())
             nxt, error = due.next_fetch(kind).isoformat(), None
         except ValueError as exc:                    # a row that does not parse: named, never shown as hourly
             hours, schedule, source, nxt, error = None, None, "kind_fetch_hours", None, str(exc)
