@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import { boardFlow, flowGraph, noPicks, readFlow, tableLabel, type Flow } from './flow';
 
 const FLOW: Flow = {
