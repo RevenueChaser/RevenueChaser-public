@@ -44,6 +44,7 @@ import duckdb
 from ...core import calendar
 from ...core.providers import tickerinside as ti
 from . import base
+from . import dirty as dirty_set
 
 NAME = "tickerinside/archive"
 #: The manifest family whose hash says the file changed, the file's address under the API root, and its raw name.
@@ -226,6 +227,9 @@ class TickerInsideArchive:
         except base.CapReached as e:
             ctx.notes.append(f"stopped: {e}")
         ctx.notes.append(f"history: {len(tickers)} funds listed, {asked} kept now, {failed} failed")
+
+    def dirty(self, ctx: base.RunContext):
+        return dirty_set.CLEAN               # serves nothing, so it never makes the market file build whole
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         return {}
