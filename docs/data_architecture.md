@@ -1128,6 +1128,11 @@ Report board through `market.ai_debt`. Internal only (F34): no value from it goe
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
 
+The market kind also holds one dataset with no served table, `tickerinside/archive` (#1945): each night the fund
+files and flows files TickerInside changed are kept under `raw/tickerinside/archive/<day>/`, the fund holdings also as
+Parquet under `parquet/tickerinside/archive/fund_holdings/`. Internal only (F34); the rule is the module doc of
+`rcdata/build/tickerinside_archive.py`.
+
 **The swap rule.** A kind is built as a new file `<kind>.<build_id>.duckdb`, from Parquet only (no network), and
 checked before it replaces anything: its `serving_schema_version` row, the row count of every table, the run's
 `dataset_check` row (a `failed` one refuses the swap), and the live file: every live table must be in the build (except
