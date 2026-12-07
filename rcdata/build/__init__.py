@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from .. import serving
 from . import econ_calendar_sources, fda_calendar_sources, market_series, uw_greek_expiry_strike
-from . import uw_spot_expiry_strike
+from . import tickerinside_ai_debt, tickerinside_archive, uw_spot_expiry_strike
 from .ownership import adv, finra, form4, ftd, gleif, house, ibkr, nport, senate, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
 from .ownership import ti_ownership
 from .ownership import serve as ownership_serve
@@ -18,7 +18,8 @@ from .spine import av_listing, etf_holdings as spine_etf_holdings, funds, ncen, 
 
 DATASETS = {d.name: d for d in (uw_spot_expiry_strike.DATASET, uw_greek_expiry_strike.DATASET,
                                 market_series.DATASET, econ_calendar_sources.DATASET,
-                                fda_calendar_sources.DATASET,
+                                fda_calendar_sources.DATASET, tickerinside_ai_debt.DATASET,
+                                tickerinside_archive.DATASET,
                                 sec_tickers.DATASET,
                                 sec_tickers_mf.DATASET, wrds.SEC_IDHIST, wrds.CO_HGIC, wrds.IDXCST_HIS, openfigi_map.DATASET, funds.DATASET,
                                 spine_etf_holdings.DATASET, av_listing.DATASET, ncen.DATASET, security.DATASET)}
@@ -110,3 +111,7 @@ _debt_note.register_all()
 from .sec_reads import earnings_call as _earnings_call  # noqa: E402
 
 _earnings_call.register_all()
+# ``earnings.against`` (#1932): the evidence against the same quarter, read from the same call, right after it.
+from .sec_reads import earnings_against as _earnings_against  # noqa: E402
+
+_earnings_against.register_all()

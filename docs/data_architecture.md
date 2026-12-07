@@ -843,7 +843,7 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `forecast_outcomes` | The ledger key (`source`, `forecast_date DATE`, `subject`, `target_type`, `target_date DATE` NOT NULL) + `horizon_days INTEGER`, `ref_price DOUBLE`, `mfe DOUBLE`, `mae DOUBLE`, `sessions_seen INTEGER`, `status` (`open`/`closed`/`no_bars`/`split_check`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(source, forecast_date, subject, target_type, target_date, horizon_days)`; keyed upsert (derived, #380 S0, added after schema 11 with no bump) | — |
 | `forecast_baselines` | `forecast_date DATE`, `horizon_days INTEGER`, `basis` (`universe` or `vol_decile_1` … `vol_decile_10`, 1 the calmest), `n INTEGER` (members with a measurable outcome), `ge20`/`ge10`/`ge5 INTEGER` (cumulative counts of them whose MFE reached 20% / 10% / 5%), `mfe_mean DOUBLE`, `mae_mean DOUBLE`, `vol_lo DOUBLE`, `vol_hi DOUBLE` (the decile's boundaries, `vol_lo` inclusive and `vol_hi` exclusive, NULL at either end), `status` (`open`/`closed`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(forecast_date, horizon_days, basis)`; keyed upsert (derived, #25 HR-1, added after schema 12 with no bump) | — |
 | `earnings_rule_record` | `forecast_date DATE`, `subject`, `component` (`rule1_drivers` .. `rule8_sentiment`, `direction`, `volatility_edge`, `confidence`), `earnings_date DATE`, `earnings_time`, `score DOUBLE`, `weight DOUBLE`, `coverage DOUBLE`, `available BOOLEAN`, `contribution DOUBLE`, `model_version`, `run_id`, `frozen_at DOUBLE`. Key `(forecast_date, subject, component)`; append-only, first write wins (`history`, #1250, added after schema 13 with no bump) | `flags`, `reasons`, `metrics` |
-| `earnings_report_move` | `forecast_date DATE`, `subject`, `earnings_date DATE`, `earnings_time`, `date_source` (`rule_record`/`screener`), `anchor_session DATE`, `anchor_close DOUBLE`, `session_1 DATE`, `close_1 DOUBLE`, `move_1 DOUBLE`, `session_5 DATE`, `close_5 DOUBLE`, `move_5 DOUBLE`, `status` (`open`/`closed`/`no_bars`/`split_check`/`no_report_time`/`no_report_date`/`error`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(forecast_date, subject)`; keyed upsert (derived, #1250, added after schema 13 with no bump) | — |
+| `earnings_report_move` | `forecast_date DATE`, `subject`, `earnings_date DATE`, `earnings_time`, `date_source` (`rule_record`/`screener`), `anchor_session DATE`, `anchor_close DOUBLE`, `session_1 DATE`, `close_1 DOUBLE`, `move_1 DOUBLE`, `session_5 DATE`, `close_5 DOUBLE`, `move_5 DOUBLE`, `status` (`open`/`closed`/`no_bars`/`split_check`/`no_report_time`/`no_report_date`/`error`), `computed_at DOUBLE`, `model_version`, `run_id`, `resolved_on DATE` (the session of the last close a move used, NULL with none; #1933, so a replay of day D reads only what was known by D). Key `(forecast_date, subject)`; keyed upsert (derived, #1250, added after schema 13 with no bump) | — |
 | `rotation_snapshots` | `as_of_date`, `ticker`, `name`, `"group"`, `close_price`, `rs_*`, `rs_ratio`, `rs_momentum`, `quadrant`, `benchmark`, `generated_at`, `source` (`live` from a Rotation Fetch, `backfill` from a range backfill; added by #374, no schema bump; older rows are NULL). Since M-ROT-2 (#374) both come from one function on D01 weekly closes and `as_of_date` is the latest complete session they end on (no weekend or holiday rows) | — |
 | `ticker_scores` | 30 scalar columns (`market_cap DOUBLE`, `sector`, `industry_group`, `sub_industry`, `themes`, `signals`, …), plus `tier INTEGER` (3 Balanced, 2 Strong, NULL none), `flags` (JSON list of the C17/C18 data checks), `model_version` (the AG model version that scored the row), `anchor_fy INTEGER`, `prior_fy INTEGER` and `period_ends` (JSON object: revenue ends of the anchor and two prior years, balance-sheet and cash-flow ends), added by #380 AG W1 with no schema bump (ALTER on the first store call; rows of an older Fetch read NULL and the board shows them under a "scored before" notice) | — |
 | `sec13f_submissions` | `accession`, `cik`, `period`, `filing_date`, `type`, `report_type`, `is_amendment`, `amendment_type`, `amendment_no`, `other_managers_count` | — |
@@ -1091,7 +1091,7 @@ it; the ownership store, `ownership` (serving schema version `10`), under "The o
 fundamentals layer, `fundamentals` (serving schema version `7`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `3`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
-`market` (serving schema version `6`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
+`market` (serving schema version `7`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
 `spx_gamma_expiry_strike` (key session date, expiry, strike; every numeric field UW serves, typed DOUBLE; provenance
 `source`, `source_as_of`, `fetched_at`, `run_id`, `observed`), `spx_greek_expiry_strike` (the same key, the four
 greeks per side from `greek-exposure/strike-expiry` for every expiry of the chain, same provenance; where two
@@ -1119,9 +1119,19 @@ it and `target_date` the day it resolves to, with `target_precision` (`day`, `qu
 saying what the text really said, because UW writes `2027-Q2` and `2027-LATE` as well as a day and a quarter is
 never read as a day; a day is the newest fetch of that New York day like the economic calendar's). Market 3's
 `news_headline` (IBKR's Dow Jones headlines, #643) left in market 4: the headlines live only in the News board's
-`boards/news.duckdb` (avo's option A, 10 Nov 2026). `session_date` comes from
+`boards/news.duckdb` (avo's option A, 10 Nov 2026). Market 7 adds `ai_debt` (#1753): TickerInside's AI
+infrastructure debt held by US registered funds, key data set, `row_kind` (`total`, `kind`, `borrower`) and `row_key`
+(`all`, the kind's key, the borrower's slug); value, funds, borrowers, convertible share, typical rate, `periods_ended`,
+and `source` (`snapshot` or `history`: a data set read whole from the newest file keeps its snapshot rows; the history
+file fills the others), built by `tickerinside/ai_debt` (`rcdata/build/tickerinside_ai_debt.py`) and read by the Credit
+Report board through `market.ai_debt`. Internal only (F34): no value from it goes into this repository. `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
+
+The market kind also holds one dataset with no served table, `tickerinside/archive` (#1945): each night the fund
+files and flows files TickerInside changed are kept under `raw/tickerinside/archive/<day>/`, the fund holdings also as
+Parquet under `parquet/tickerinside/archive/fund_holdings/`. Internal only (F34); the rule is the module doc of
+`rcdata/build/tickerinside_archive.py`.
 
 **The swap rule.** A kind is built as a new file `<kind>.<build_id>.duckdb`, from Parquet only (no network), and
 checked before it replaces anything: its `serving_schema_version` row, the row count of every table, the run's
@@ -2543,7 +2553,10 @@ board adds one entry and reads the answers through `rcdata.read.sec_reads(ciks, 
 `company.profile` (`sec_reads/company_profile.py`), then `debt.note` (#737; `sec_reads/debt_note.py`, prompt and parse
 in `rcdata/sec_debt_note.py`), which the Fundamentals board reads through `core/fundamentals_layer.py`. Then `earnings.call` (#1915; `sec_reads/earnings_call.py`, prompt, parse and check in
 `rcdata/call_read.py`): the newest stored earnings call and its quarter's release, read into fixed fields whose every
-item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. The Value
+item is checked against the sentence it quotes (`Question.check`); no board shows it before its 30-call audit. Then `earnings.against` (#1932;
+`sec_reads/earnings_against.py`, prompt, parse and check in `rcdata/against_read.py`): the same call and release read
+for the evidence against the quarter only, each item quoted and checked the same way, never a score; shown under its
+own audit. The Value
 Chain board reads `company.profile` the same way (#894 step 4, `module_value_chain/engine._service_profiles`),
 keyed by the CIK its own corpus row states, so both share classes of one issuer see one answer. Each further
 question is its own change. **Each is written by its own chosen writer** (`core/llm_jobs.py`, jobs `sec_reads.*`, #404), read once per

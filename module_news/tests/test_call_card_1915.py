@@ -1,0 +1,161 @@
+"""The earnings call card under "News for one stock" (#1915): audited prompts only, every item cited, ranges whole."""
+from __future__ import annotations
+
+import pytest
+
+from revenuechaser.core.gics_map import GicsPath
+from revenuechaser.module_news import call_card
+
+
+def _answer(**fields):
+    base = {"guide": [], "guide_direction": {"value": "", "source": "", "quote": ""}, "not_in_guide": [],
+            "one_offs": [], "segment_kpis": [], "unanswered": [], "analyst_figures": [], "management_change": [],
+            "capital_actions": [], "reported": [], "reconciliation": [], "promises": [], "promise_status": [],
+            "checked": {"kept": 3, "dropped": 1, "release": True}}
+    return {**base, **fields}
+
+
+@pytest.fixture
+def store(monkeypatch):
+    """A fake store: ``reads[cik]`` is the newest read row, ``calls`` the stored calls, ``spine`` the industries."""
+    from revenuechaser.core import universe
+    from revenuechaser.rcdata import read
+    s = {"ciks": {"ACME": "1", "PEER": "2", "OTHR": "3"}, "reads": {}, "calls": ["ACME", "PEER", "OTHR"],
+         "spine": {"ACME": GicsPath("Technology", "Software"), "PEER": GicsPath("Technology", "Software"),
+                   "OTHR": GicsPath("Energy", "Oil")}}
+    monkeypatch.setattr(read, "fundamental_companies",
+                        lambda ts: [{"ticker": t, "cik": s["ciks"][t]} for t in ts if t in s["ciks"]])
+    monkeypatch.setattr(read, "sec_reads", lambda ciks, q: [s["reads"][c] for c in ciks if c in s["reads"]]
+                        if q == "earnings.call" else [])
+    monkeypatch.setattr(read, "earnings_transcript_calls", lambda: [{"ticker": t} for t in s["calls"]])
+    monkeypatch.setattr(universe, "spine_gics", lambda ts: {t: s["spine"][t] for t in ts if t in s["spine"]})
+    return s
+
+
+def _flat(b) -> str:
+    """Every text of the card's blocks, joined (what the page would draw)."""
+    if isinstance(b, dict):
+        return " ".join(_flat(v) for v in b.values())
+    if isinstance(b, list):
+        return " ".join(_flat(v) for v in b)
+    return str(b)
+
+
+def _page(ticker="ACME"):
+    return _flat(call_card.blocks(call_card.card(ticker)))
+
+
+def _row(cik, answer, version="earnings.call-2", acc="ACME:2026Q3+0000000001-26-000001"):
+    return {"cik": cik, "accession": acc, "prompt_version": version, "answer": answer}
+
+
+def test_a_name_with_no_read_shows_no_card(store):
+    c = call_card.card("acme")
+    assert c == {"ticker": "ACME", "state": "none"} and call_card.blocks(c) is None
+
+
+def test_a_read_under_an_unaudited_prompt_shows_only_a_note(store):
+    store["reads"]["1"] = _row("1", _answer(guide=[{"metric": "Revenue", "period": "FY2026", "low": 1, "high": 2,
+                                                     "unit": "USD billion", "source": "R1", "quote": "1 to 2"}]),
+                               version="earnings.call-9")
+    c = call_card.card("ACME")
+    page = _flat(call_card.blocks(c))
+    assert c["state"] == "not_audited" and "waiting for its audit" in page and "Revenue" not in page
+
+
+def test_an_audited_read_shows_its_items_with_their_quotes(store):
+    store["reads"]["1"] = _row("1", _answer(
+        guide=[{"metric": "Revenue", "period": "FY2026", "low": 4.1, "high": 4.3, "unit": "USD billion",
+                "basis": "gaap", "source": "R2", "quote": "revenue of $4.1 billion to $4.3 billion",
+                "in_release": True}],
+        guide_direction={"value": "raise", "source": "R1", "quote": "raises its full-year outlook"}))
+    c = call_card.card("ACME")
+    b = call_card.blocks(c)
+    assert c["state"] == "shown" and c["quarter"] == "2026Q3" and b["title"] == "Earnings call 2026Q3"
+    assert b["tags"] == [{"t": "Raised", "c": "dir"}]
+    row = b["sections"][0]["rows"][0]
+    assert [p["t"] for p in row["parts"]] == ["Revenue", "FY2026", "4.1–4.3 USD billion"]
+    assert row["cites"] == [{"src": "R2", "quote": "revenue of $4.1 billion to $4.3 billion", "kind": "release"}]
+
+
+def test_stored_text_reaches_the_page_as_plain_text(store):
+    """The card is text runs the page draws with textContent: nothing in it is HTML to parse."""
+    store["reads"]["1"] = _row("1", _answer(not_in_guide=[{"item": "<script>x</script>", "source": "T3",
+                                                          "quote": "a <b> quote"}]))
+    row = call_card.blocks(call_card.card("ACME"))["sections"][0]["rows"][0]
+    assert row["parts"][0]["t"] == "<script>x</script>" and row["cites"][0]["quote"] == "a <b> quote"
+    assert "innerHTML" not in call_card.JS and "textContent" in call_card.JS
+
+
+@pytest.mark.parametrize("item, shown, worded", [
+    ({"low": 4.1, "high": 4.3, "unit": "USD billion"}, "4.1–4.3 USD billion", False),
+    ({"low": 5, "high": 5, "unit": "%", "range_in_quote": False}, "5 %", False),
+    # one end of a range kept as the whole: the quote's words, never the one number (the audit's wrong numbers)
+    ({"low": 5, "high": 5, "unit": "%", "range_in_quote": True, "quote": "5% to 7%"}, "5% to 7%", True),
+    # an answer older than the mark cannot say, so a one-number guide shows its quote
+    ({"low": 5, "high": 5, "unit": "%", "quote": "about 5%"}, "about 5%", True),
+    ({"low": 1, "high": 1, "unit": "USD billion", "spread": 5, "spread_unit": "%"}, "1 USD billion ± 5 %", False),
+    ({"low": None, "high": None, "words": "mid- to high-6%", "quote": "mid- to high-6% growth"},
+     "mid- to high-6%", True),
+])
+def test_a_guide_range_stays_whole(item, shown, worded):
+    assert call_card.guide_value(item) == (shown, worded)
+
+
+def test_a_kpi_direction_needs_its_comparison():
+    assert call_card.kpi_direction({"direction": "beat", "compared": True}) == "beat"
+    assert call_card.kpi_direction({"direction": "beat", "compared": False}) == ""
+    assert call_card.kpi_direction({"direction": "up"}) == ""              # an older answer: no comparison known
+
+
+def test_call_only_and_conflict_guides_are_flagged(store):
+    store["reads"]["1"] = _row("1", _answer(guide=[
+        {"metric": "EPS", "period": "Q4", "low": 1.1, "high": 1.2, "unit": "USD", "source": "T5",
+         "quote": "1.10 to 1.20", "in_release": False, "release_conflict": True}]))
+    page = _page()
+    assert "call only" in page and "release says otherwise" in page
+
+
+def test_unanswered_questions_carry_their_label_and_both_quotes(store):
+    store["reads"]["1"] = _row("1", _answer(unanswered=[
+        {"topic": "Margin in 2027", "label": "deflected", "question_source": "T8", "question_quote": "what margin",
+         "answer_source": "T9", "answer_quote": "we will not guide"}]))
+    page = _page()
+    assert "deflected" in page and "what margin" in page and "we will not guide" in page
+
+
+def test_peers_are_a_note_of_the_same_industry_only(store):
+    store["reads"]["1"] = _row("1", _answer())
+    store["reads"]["2"] = _row("2", _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"}),
+                               acc="PEER:2026Q3")
+    store["reads"]["3"] = _row("3", _answer(guide_direction={"value": "raise", "source": "R1", "quote": "raises"}),
+                               acc="OTHR:2026Q3")
+    c = call_card.card("ACME")
+    assert c["peers"] == [{"ticker": "PEER", "quarter": "2026Q3", "direction": "cut"}]
+    assert "a note only: PEER cut (2026Q3)" in call_card.blocks(c)["peer"]
+
+
+def test_a_peer_read_under_an_unaudited_prompt_is_left_out(store):
+    store["reads"]["1"] = _row("1", _answer())
+    store["reads"]["2"] = _row("2", _answer(guide_direction={"value": "cut", "source": "R1", "quote": "lowers"}),
+                               version="earnings.call-9", acc="PEER:2026Q3")
+    assert call_card.card("ACME")["peers"] == []
+
+
+def test_the_route_answers_the_card(store):
+    from revenuechaser.app import dashboard
+    from revenuechaser.core.tests.panel_client import panel_test_client
+    dashboard.app.config["TESTING"] = True
+    store["reads"]["1"] = _row("1", _answer(one_offs=[{"item": "Tariff refund", "amount": 12, "unit": "USD million",
+                                                       "source": "T4", "quote": "a $12 million tariff refund"}]))
+    client = panel_test_client(dashboard.app)
+    got = client.get("/api/news/call/acme").get_json()
+    assert got["ok"] and got["state"] == "shown" and "Tariff refund" in _flat(got["card"])
+    assert client.get("/api/news/call/a$b").status_code == 400
+
+
+def test_the_page_loads_the_card_under_the_ticker_box():
+    from revenuechaser.module_news import report
+    assert 'id="tq-call"' in report._ticker_box()
+    assert "fetch('/api/news/call/'" in report._TQ_JS and "ccDraw(box, d.card)" in report._TQ_JS
+    assert "function ccDraw" in report.render_html.__globals__["call_card"].JS

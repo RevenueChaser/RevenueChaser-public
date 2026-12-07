@@ -34,6 +34,7 @@ def test_every_llm_job_the_repo_runs_is_in_the_registry():
         "relatedness.profiles", "relatedness.naming",
         "sec_reads.business.locate", "sec_reads.company.profile", "sec_reads.debt.note",
         "sec_reads.earnings.call",                        # an earnings call into fixed fields (#1915)
+        "sec_reads.earnings.against",                     # the evidence against the same quarter (#1932)
         "news.reading",                                   # the hourly reading of the headline flow (#1234)
     }
     for job in llm_jobs.JOBS.values():

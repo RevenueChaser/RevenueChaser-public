@@ -75,7 +75,7 @@ account and key:
 | [FRED](https://fred.stlouisfed.org/docs/api/fred/) | macro series | yes |
 | [yfinance](https://github.com/ranaroussi/yfinance) | free price and profile fallbacks | no |
 | [OpenFIGI](https://www.openfigi.com/api) | CUSIP to ticker mapping | optional |
-| [TickerInside](https://tickerinside.com/api/) | the holdings of the ETFs whose issuer publishes no keyless file | no |
+| [TickerInside](https://tickerinside.com/api/) | the holdings of the ETFs whose issuer publishes no keyless file; the AI infrastructure debt US funds hold (the Credit Report board) | no |
 | [DeepSeek](https://platform.deepseek.com/) | optional LLM profile extraction | yes |
 
 **TickerInside, CC BY 4.0, with two conditions.** Its current snapshots and the
