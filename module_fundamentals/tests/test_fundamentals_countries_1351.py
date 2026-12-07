@@ -31,11 +31,12 @@ def test_each_area_is_compared_or_named_by_why_not():
     got = countries.company(rows)
     assert got["period_end"] == "2025-12-31" and got["unit"] == "USD"
     assert [(r["label"], r["kind"], r["compustat"]) for r in got["rows"]] == [
-        ("US", "agree", 1010.0), ("Europe", "region", None), ("DE", "differ", 205.0), ("JP", "differ", 130.0),
+        ("US", "agree", 1010.0), ("Europe", "differ", 310.0), ("DE", "differ", 205.0), ("JP", "differ", 130.0),
         ("CN", "no_compustat", None), ("Other Countries", "no_peer", None), ("CA", "state", None)]
     assert round(got["rows"][0]["diff"], 4) == round(1000 / 1010 - 1, 4)
-    assert got["summary"] == {"areas": 7, "compared": 3, "agree": 1, "no_compustat": 1, "region": 1, "state": 1,
-                              "no_peer": 1}
+    assert got["rows"][1]["basis"] == "region" and got["rows"][0]["basis"] == "country"
+    assert got["summary"] == {"areas": 7, "compared": 3, "agree": 1, "regions_compared": 1, "regions_agree": 0,
+                              "no_compustat": 1, "region": 0, "state": 1, "no_peer": 1}
 
 
 def test_the_band_is_two_percent_of_the_larger_figure():
@@ -59,7 +60,59 @@ def test_country_revenue_by_ticker_and_the_one_summary_row():
     got = countries.country_revenue(["AAA", "BBB", "CCC"], rows=rows, cik_of={"AAA": "1", "BBB": "2"})
     assert sorted(got) == ["AAA", "BBB"]
     assert countries.board_summary(got) == {"companies": 2, "areas": 2, "compared": 1, "agree": 1,
+                                            "regions_compared": 0, "regions_agree": 0,
                                             "no_compustat": 1, "region": 0, "state": 0, "no_peer": 0}
+
+
+# Option A (avo, 7 Dec 2026 13:35 Amsterdam): each of our region labels against Compustat's one region code.
+OPTION_A = {"us-gaap:NonUsMember": "OTHER", "srt:EuropeMember": "EUROPE", "srt:NorthAmericaMember": "N_AMER",
+            "srt:AmericasMember": "AMERICAS", "srt:AsiaMember": "ASIA", "srt:LatinAmericaMember": "L_AMER",
+            "srt:SouthAmericaMember": "S_AMER", "srt:AfricaMember": "AFRICA", "us-gaap:MiddleEastMember": "MID_EAST",
+            "us-gaap:EuropeanUnionMember": "EUR_UN", "srt:CentralAmericaMember": "C_AMER"}
+
+
+def test_each_region_label_is_compared_with_its_one_compustat_code_option_a():
+    for member, code in OPTION_A.items():
+        got = countries.company([_ours(member, 100.0), _cs("region:" + code, 101.0)])
+        row = got["rows"][0]
+        assert (row["kind"], row["compustat"], row["basis"]) == ("agree", 101.0, "region"), member
+        assert got["summary"]["regions_compared"] == 1 and got["summary"]["regions_agree"] == 1
+        assert got["summary"]["compared"] == 0                            # countries are counted apart
+
+
+def test_a_region_is_never_paired_with_another_labels_code():
+    got = countries.company([_ours("srt:EuropeMember", 100.0), _cs("region:OTHER", 100.0),
+                             _cs("region:EMEA", 100.0), _cs("country:DE", 100.0)])
+    assert got["rows"][0]["kind"] == "no_compustat" and got["rows"][0]["compustat"] is None
+
+
+def test_non_us_takes_other_first_and_rest_of_world_only_without_it():
+    both = countries.company([_ours("us-gaap:NonUsMember", 100.0), _cs("region:OTHER", 100.0),
+                              _cs("region:R_WORLD", 40.0)])
+    world = countries.company([_ours("us-gaap:NonUsMember", 100.0), _cs("region:R_WORLD", 100.0)])
+    assert both["rows"][0]["compustat"] == 100.0 and world["rows"][0]["kind"] == "agree"
+
+
+def test_asia_pacific_and_emea_stay_not_compared():
+    got = countries.company([_ours("srt:AsiaPacificMember", 100.0, "Asia Pacific"), _ours("us-gaap:EMEAMember", 90.0),
+                             _cs("region:ASIA", 100.0), _cs("region:EUROPE", 90.0), _cs("region:PAC_RIM", 100.0)])
+    assert [(r["kind"], r["compustat"]) for r in got["rows"]] == [("region", None), ("region", None)]
+    assert got["summary"]["region"] == 2 and got["summary"]["regions_compared"] == 0
+
+
+def test_americas_is_marked_weaker_evidence_and_no_other_label_is():
+    got = countries.company([_ours("srt:AmericasMember", 100.0), _cs("region:AMERICAS", 100.0),
+                             _ours("srt:EuropeMember", 50.0), _cs("region:EUROPE", 50.0)])
+    assert [r.get("weak", False) for r in got["rows"]] == [True, False]
+
+
+def test_the_summary_line_counts_regions_beside_countries():
+    block = countries.company([_ours("country:US", 4.2e9), _cs("country:US", 4.2e9),
+                               _ours("srt:EuropeMember", 1.0e9, "Europe"), _cs("region:EUROPE", 1.0e9),
+                               _ours("srt:AmericasMember", 5.0e8, "Americas"), _cs("region:AMERICAS", 9.0e8)])
+    html = _page(block, countries.board_summary({"AGCO": block}))
+    assert "<b>1 of 1</b> countries within 2% of Compustat; <b>1 of 2</b> regions" in html
+    assert "function geoMark" in html and 'class="weak"' in html
 
 
 def _page(block, summary=None):

@@ -10,11 +10,15 @@ What a row says (``kind``):
 
 - ``agree``: Compustat's figure is within :data:`BAND` (2 %) of ours.
 - ``differ``: both figures exist and are further apart; ``diff`` is ours over Compustat's, less one.
-- ``no_compustat``: a country of ours with no single-country Compustat row of that year (Compustat files that money
-  under a region code or a segment spanning several areas).
-- ``region``: a region of ours (``srt:EuropeMember``, ``us-gaap:NonUsMember``...). Not compared yet: Compustat keeps
-  most regional money under its own region codes, and mapping those to our labels is avo's open decision (the
-  7 Dec 2026 measurement on #1351: summing Compustat's countries into M49 regions gave a median of 1.17).
+- ``no_compustat``: a country (or a mapped region) of ours with no single-area Compustat row of that year
+  (Compustat files that money under another code or a segment spanning several areas).
+- A region of ours (``srt:EuropeMember``, ``us-gaap:NonUsMember``...) is compared with Compustat's segment of that
+  year coded with the one region code :data:`REGION_CODES` names for it (avo's option A of 7 Dec 2026 on #1351:
+  11 labels, one code each). Its row carries ``basis = "region"``; ``srt:AmericasMember`` also ``weak = True``
+  (75 % of pairs within 2 % in the measurement, against about 90 % for the others).
+- ``region``: a region of ours with no clean Compustat code (``srt:AsiaPacificMember``, ``us-gaap:EMEAMember``):
+  not compared. Compustat files those under several codes at once, and summing its countries into M49 regions
+  gave a median of 1.17 (the 7 Dec 2026 measurement).
 - ``state``: a US state (``stpr:XX``), part of the United States.
 - ``no_peer``: the filer's own member (``eeft:OtherCountriesMember``): no Compustat row can ever match it.
 
@@ -33,7 +37,26 @@ BAND = 0.02
 #: (``wrds_fund.PERIOD_DAYS``, the fundamentals check's own pairing).
 PERIOD_DAYS = 7
 OURS, COMPUSTAT = "sec/filings", "wrds/segments"
-COUNTRY, STATE = "country:", "stpr:"
+COUNTRY, STATE, REGION = "country:", "stpr:", "region:"
+#: Our region label -> the Compustat region code(s) it is checked against, first present wins (avo, 7 Dec 2026
+#: 13:35 Amsterdam, option A on #1351; claude-coordinator
+#: ``repos/revenuechaser/store_fundamentals/plans/2026-12-07_1329_1351-region-mapping-options.md``). Share of
+#: pairs within 2 % in the measurement after each. ``OTHER`` is Compustat's generic code: it pairs with NonUs only.
+REGION_CODES: dict[str, tuple[str, ...]] = {
+    regions.NON_US: ("OTHER", "R_WORLD"),              # 331/370, R_WORLD 49/51
+    "srt:EuropeMember": ("EUROPE",),                   # 235/259
+    "srt:NorthAmericaMember": ("N_AMER",),             # 122/134
+    "srt:AmericasMember": ("AMERICAS",),               # 95/127: weaker evidence
+    "srt:AsiaMember": ("ASIA",),                       # 67/74
+    "srt:LatinAmericaMember": ("L_AMER",),             # 62/63
+    "srt:SouthAmericaMember": ("S_AMER",),             # 24/26
+    "srt:AfricaMember": ("AFRICA",),                   # 16/17
+    "us-gaap:MiddleEastMember": ("MID_EAST",),         # 13/14
+    regions.EUROPEAN_UNION: ("EUR_UN",),               # 4/4
+    "srt:CentralAmericaMember": ("C_AMER",),           # 1/1
+}
+#: Labels compared but marked weaker evidence on the card.
+WEAK = frozenset({"srt:AmericasMember"})
 #: The order of the summary's "not compared" reasons, as the card prints them.
 NOT_COMPARED = ("no_compustat", "region", "state", "no_peer")
 CHUNK = 2000
@@ -53,6 +76,8 @@ def _kind_of(member: str) -> str:
         return "country"
     if member.startswith(STATE):
         return "state"
+    if member in REGION_CODES:
+        return "mapped"
     if member in regions.PLAIN or member in regions.CONVENTIONS or member in (regions.NON_US, regions.EUROPEAN_UNION):
         return "region"
     return "no_peer"
@@ -71,15 +96,21 @@ def company(rows: list[dict]) -> dict | None:
     for r in rows:
         day, member = _day(r.get("period_end")), str(r.get("member") or "")
         if (r.get("source") == COMPUSTAT and day and abs((day - end).days) <= PERIOD_DAYS
-                and member.startswith(COUNTRY) and r.get("value") is not None):
+                and member.startswith((COUNTRY, REGION)) and r.get("value") is not None):
             theirs[member] = theirs.get(member, 0.0) + float(r["value"])
-    out, summary = [], {"areas": 0, "compared": 0, "agree": 0, **{k: 0 for k in NOT_COMPARED}}
+    out = []
+    summary = {"areas": 0, "compared": 0, "agree": 0, "regions_compared": 0, "regions_agree": 0,
+               **{k: 0 for k in NOT_COMPARED}}
     for r in sorted(ours, key=lambda x: (-float(x["value"]), str(x.get("member") or ""))):
         member = str(r.get("member") or "")
         value = float(r["value"])
         kind, cs, diff = _kind_of(member), None, None
-        if kind == "country":
-            cs = theirs.get(member)
+        basis = "region" if kind == "mapped" else "country"
+        if kind in ("country", "mapped"):
+            if kind == "country":
+                cs = theirs.get(member)
+            else:
+                cs = next((theirs[REGION + c] for c in REGION_CODES[member] if REGION + c in theirs), None)
             if cs is None:
                 kind = "no_compustat"
             else:
@@ -88,12 +119,16 @@ def company(rows: list[dict]) -> dict | None:
                 diff = None if cs == 0 else value / cs - 1
         summary["areas"] += 1
         if kind in ("agree", "differ"):
-            summary["compared"] += 1
-            summary["agree"] += kind == "agree"
+            pre = "regions_" if basis == "region" else ""
+            summary[pre + "compared"] += 1
+            summary[pre + "agree"] += kind == "agree"
         else:
             summary[kind] += 1
-        out.append({"label": r.get("segment") or member, "member": member, "value": value, "compustat": cs,
-                    "diff": diff, "kind": kind})
+        row = {"label": r.get("segment") or member, "member": member, "value": value, "compustat": cs,
+               "diff": diff, "kind": kind, "basis": basis}
+        if member in WEAK:
+            row["weak"] = True
+        out.append(row)
     return {"period_end": end.isoformat(), "unit": ours[0].get("unit") or "USD", "rows": out, "summary": summary}
 
 
@@ -129,9 +164,10 @@ def country_revenue(tickers, *, rows: list[dict] | None = None, cik_of: dict[str
 
 
 def board_summary(blocks: dict) -> dict:
-    """The one summary row over every card (avo's decision 2): companies, areas, countries compared, within the
-    band, and the areas not compared by reason."""
-    total = {"companies": len(blocks), "areas": 0, "compared": 0, "agree": 0, **{k: 0 for k in NOT_COMPARED}}
+    """The one summary row over every card (avo's decision 2): companies, areas, countries and regions compared,
+    within the band, and the areas not compared by reason."""
+    total = {"companies": len(blocks), "areas": 0, "compared": 0, "agree": 0, "regions_compared": 0,
+             "regions_agree": 0, **{k: 0 for k in NOT_COMPARED}}
     for block in blocks.values():
         for k, v in block["summary"].items():
             total[k] = total.get(k, 0) + v

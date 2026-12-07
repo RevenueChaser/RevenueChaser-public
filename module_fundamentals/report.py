@@ -154,6 +154,7 @@ footer{color:var(--muted);font-size:11px;margin-top:28px;border-top:1px solid va
 .geo .far{color:var(--red);font-weight:700}
 .geo .nc{color:var(--muted)}
 .geo .pend{color:var(--muted);border-bottom:1px dotted var(--amber)}
+.geo .weak{color:var(--amber);font-size:11px;font-weight:600}
 .geo-note{color:var(--muted);font-size:11px;line-height:1.4;margin-top:8px}
 @media (max-width:760px){
   .geo,.geo tbody{display:block;width:100%}
@@ -301,6 +302,8 @@ def _geo_summary_html(g: dict | None) -> str:
     return ('<div class="geo-sum">Revenue by country: <b>' + _fmt_int(g.get("companies")) + '</b> companies, '
             + _fmt_int(g.get("areas")) + ' areas; <b>' + _fmt_int(g.get("agree")) + ' of '
             + _fmt_int(g.get("compared")) + '</b> countries within 2% of Compustat'
+            + ('; <b>' + _fmt_int(g.get("regions_agree")) + ' of ' + _fmt_int(g.get("regions_compared"))
+               + '</b> regions' if g.get("regions_compared") else '')
             + (esc("; not compared: " + ", ".join(nc)) if nc else "") + '.</div>')
 
 
@@ -550,11 +553,14 @@ function geoLine(c){
     + tail + '</button></div>';
 }
 var GEO_WHY = {no_compustat: "no row", region: "region", state: "US state", no_peer: "no peer"};
-var GEO_TIP = {no_compustat: "Compustat has no single-country row of this year (a region code or a multi-area segment)",
-               region: "Not compared yet: Compustat files regions under its own codes; their mapping is open",
+var GEO_TIP = {no_compustat: "Compustat has no single-area row of this year (another code or a multi-area segment)",
+               region: "Not compared: Compustat has no one region code for this label (Asia Pacific, EMEA)",
                state: "A US state: part of the United States",
                no_peer: "The filer's own label: no Compustat row can match it"};
 function geoDiff(r){
+  return geoMark(r) + (r.weak ? ' <span class="weak" title="Weaker evidence: 75% of the pairs for this label agreed within 2% when measured, against about 90% for the other regions">weak</span>' : '');
+}
+function geoMark(r){
   if(r.kind === "agree") return '<span class="agree">&#10003;' + (r.diff == null ? '' : ' ' + (r.diff*100).toFixed(1) + '%') + '</span>';
   if(r.kind === "differ"){
     var d = r.diff == null ? "—" : (r.diff >= 0 ? "+" : "") + (r.diff*100).toFixed(1) + "%";
@@ -577,6 +583,7 @@ function openCountries(btn){
   document.getElementById("m-title").textContent = "Revenue by country";
   document.getElementById("m-sub").textContent = t + " — fiscal year to " + g.period_end + " · " + Number(sm.areas) + " areas · "
     + Number(sm.agree) + " of " + Number(sm.compared) + " countries within 2% of Compustat"
+    + (sm.regions_compared ? " · " + Number(sm.regions_agree) + " of " + Number(sm.regions_compared) + " regions" : "")
     + (nc.length ? " · not compared: " + nc.join(", ") : "");
   var unit = g.unit || "USD";
   var rows = (g.rows || []).map(function(r){
@@ -588,8 +595,8 @@ function openCountries(btn){
   document.getElementById("m-rules").innerHTML = '<table class="geo"><thead><tr><th>Area</th><th>Annual report</th>'
     + '<th>Compustat</th><th>Difference</th></tr></thead><tbody>' + rows + '</tbody></table>'
     + '<div class="geo-note">Annual report: the inline XBRL of the newest 10-K or 20-F. Compustat: its segment of that '
-    + 'fiscal year that covers this one country only. &#10003; within 2%. A region is not compared until its '
-    + 'Compustat region codes are mapped.</div>';
+    + 'fiscal year that covers this one country, or for a region its one region code (Americas: weaker evidence). '
+    + '&#10003; within 2%. Asia Pacific and EMEA are not compared: Compustat has no one code for them.</div>';
   document.getElementById("modal").classList.add("open");
 }
 function fmtVal(unit, v){
@@ -757,8 +764,8 @@ function start(){
         "and stores the scores. <b>Refresh</b> shows the last Fetch's stored result with no network "
         "call and no re-scoring. "
         "<b>Countries</b> on a card: the newest annual report's revenue by country, beside Compustat's figure for "
-        "the same country and fiscal year (✓ within 2%); a region is not compared until Compustat's region codes "
-        "are mapped. "
+        "the same country and fiscal year (✓ within 2%); a region beside Compustat's one region code for it "
+        "(Americas marked weaker evidence; Asia Pacific and EMEA not compared). "
         # #867 (avo 15 Nov 2026): the note-length rule, formerly MAX_NOTE_CHARS = 6_000 (removed by #866).
         "<b>Filing notes sent to the LLM</b> (Relatedness profiles): the segment note "
         "(<code>SegmentReportingDisclosureTextBlock</code>) and the concentration note "
