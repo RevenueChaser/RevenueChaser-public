@@ -232,6 +232,11 @@ _NEEDS = (
     Need("earnings.transcript", "earnings_transcript", "earnings_transcript", "source_as_of", "ticker", 120,
          max_lag_unit=DAYS, ask_param="tickers", ask_required=True, normalize=TICKER,
          providers=("alphavantage",)),
+    # Alpha Vantage's own fiscal calendar per company (#1870): the year end month and the newest reported quarter's
+    # label, which the transcript fetch and R8's quarter check read. Refreshed when a company reports, so a quarter
+    # and a month, as the transcripts.
+    Need("earnings.fiscal_calendar", "fiscal_calendar", "fiscal_calendar", "source_as_of", "ticker", 120,
+         max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("alphavantage",)),
     Need("fundamentals.filings", "filing_items", "filing_item", "filing_date", "cik", 1,
          ask_param="ciks", providers=("sec",)),
     Need("fundamentals.segments", "segments", "segment_revenue", "period_end", "cik", 65,

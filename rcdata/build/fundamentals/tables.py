@@ -85,6 +85,13 @@ EARNINGS_REPORT_HISTORY = [("cik", "TEXT NOT NULL"), ("period_end", "DATE NOT NU
 # the boundary and the reader's caller splits there
 # (``module_earnings_radar/rules/transcript_split.py``). ``provider_sentiment`` is the provider's own per-turn
 # number, kept as it came and read by nothing: R8 measures Loughran-McDonald rates over our own tokenizer.
+# One row per company: Alpha Vantage's fiscal year end month and its newest reported quarter with Alpha Vantage's own
+# ``YYYYQn`` label, read off the free ``EARNINGS`` answer (``av_earnings.fiscal``; #1870). What ``OVERVIEW``'s
+# ``FiscalYearEnd`` and ``LatestQuarter`` would say, which is premium on our keys.
+FISCAL_CALENDAR = [("cik", "TEXT"), ("ticker", "TEXT NOT NULL"), ("fiscal_year_end_month", "INTEGER"),
+                   ("latest_period_end", "DATE"), ("latest_report_date", "DATE"), ("latest_label", "TEXT"),
+                   ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+
 EARNINGS_TRANSCRIPT = [("ticker", "TEXT NOT NULL"), ("quarter", "TEXT NOT NULL"), ("seq", "INTEGER NOT NULL"),
                        ("speaker", "TEXT"), ("title", "TEXT"), ("content", "TEXT"),
                        ("provider_sentiment", "DOUBLE"), ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"),
@@ -146,6 +153,7 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "earnings_reported": EARNINGS_REPORTED,
     "earnings_report_history": EARNINGS_REPORT_HISTORY,
     "earnings_transcript": EARNINGS_TRANSCRIPT,
+    "fiscal_calendar": FISCAL_CALENDAR,
     "audit_flag": AUDIT_FLAG,
     "fundamental_revision": REVISION,
     "segment_revenue": SEGMENT_REVENUE,
@@ -188,6 +196,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     wrds_fund.FUNDQ.staging: wrds_fund.FUNDQ.schema + wrds_fund.PROVENANCE,
     uw_frozen.STAGING: uw_frozen.SCHEMA,
     av_earnings.STAGING: av_earnings.SCHEMA,
+    av_earnings.FISCAL_STAGING: av_earnings.FISCAL_SCHEMA,
     yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
     fsds.STAGING: fsds.SCHEMA,
@@ -551,6 +560,20 @@ def _transcripts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         WHERE ticker IS NOT NULL AND quarter IS NOT NULL AND seq IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY ticker, quarter, seq ORDER BY fetched_at DESC) = 1""")
     return common.count(con, "earnings_transcript")
+
+
+def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``fiscal_calendar``: one row per company, from its newest ``EARNINGS`` answer (#1870). Keyed by ticker, so
+    it is made again whole from the staging, as ``earnings_transcript`` is."""
+    _clear(con, "fiscal_calendar", ciks, "true")
+    con.execute(f"""
+        INSERT INTO fiscal_calendar
+        SELECT cik, ticker, fiscal_year_end_month, latest_period_end, latest_report_date, latest_label,
+               '{av_earnings.NAME}' AS source, source_as_of, fetched_at, run_id
+        FROM {av_earnings.FISCAL_STAGING}
+        WHERE ticker IS NOT NULL
+        QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
+    return common.count(con, "fiscal_calendar")
 
 
 def _audit_flags(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
@@ -958,6 +981,7 @@ class FundamentalsTables:
         counts["earnings_report_history"] = _report_history(con, ciks)
         counts["earnings_reported"] = _earnings_reported(con, ciks)   # reads the report days just built
         counts["earnings_transcript"] = _transcripts(con, ciks)
+        counts["fiscal_calendar"] = _fiscal_calendar(con, ciks)
         counts["audit_flag"] = _audit_flags(con, ciks)
         counts["fundamental_revision"] = _revisions(con, ciks)
         counts["segment_revenue"] = _segments(con, ciks)
