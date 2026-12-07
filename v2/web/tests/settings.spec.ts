@@ -127,10 +127,20 @@ const FLOW = {
 
 test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ opens a file', async ({ page }) => {
   await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  // the door serves the page with style-src 'self' (v2/door/app.py): a style attribute is dropped there
+  await page.route(/\/\?view=settings/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': "style-src 'self'" } });
+  });
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings&page=data');
 
   const flow = page.locator('[data-rc="settings-flow"]');
+  // the colours come from the data and survive the door's CSP: a source box, a file's border, a health badge
+  const paint = (selector: string, property: 'fill' | 'stroke') => flow.locator(selector).first().evaluate((node, name) => getComputedStyle(node)[name as 'fill'], property);
+  expect(await paint('[data-node="src:Prices|Tiingo"] rect.sbox', 'fill')).toBe('rgb(111, 123, 50)');
+  expect(await paint('[data-node="file:prices.duckdb"] rect.box', 'stroke')).toBe('rgb(47, 111, 176)');
+  expect(await paint('.flow-hb[data-file="prices.duckdb"] rect', 'fill')).toBe('rgb(26, 127, 55)');
   await expect(flow.locator('svg text.fh')).toHaveText(['Source', 'SSD file · ▸ opens its tables', 'Board that reads it', 'Board file · what it writes']);
   await expect(flow.locator('path.flow-edge')).toHaveCount(6); // 2 source, 2 board, 1 own, 1 read (dashed)
   await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4');
