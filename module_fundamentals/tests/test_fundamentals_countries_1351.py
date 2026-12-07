@@ -112,6 +112,12 @@ def test_a_region_adds_compustats_own_countries_inside_it_that_we_do_not_list():
                                _cs("country:US", 1.93e9), _cs("region:AMERICAS", 0.771e9)])
     assert [(r["kind"], r["compustat"]) for r in split["rows"]] == [("agree", 1.93e9), ("agree", 0.771e9)]
     # NonUs takes every Compustat country but the US; no code row means no peer at all.
+    # FTNT as filed: the US on its own row AND inside the Americas (rows add up to more than the whole). Live 7 Dec.
+    nested = countries.company([_ours("country:US", 1.93e9), _ours("srt:AmericasMember", 2.70e9, "Americas"),
+                                _ours("us-gaap:EMEAMember", 2.0e9), _cs("country:US", 1.93e9),
+                                _cs("region:AMERICAS", 0.771e9), _cs("GEOSEG 3", 2.0e9)])
+    assert [(r["label"], r["kind"]) for r in nested["rows"]][:2] == [("Americas", "agree"), ("EMEAMember", "region")]
+    assert nested["rows"][0]["compustat_countries"] == ["US"]
     nonus = countries.company([_ours("us-gaap:NonUsMember", 100.0), _cs("region:OTHER", 60.0),
                                _cs("country:GB", 40.0), _cs("country:US", 500.0)])
     assert nonus["rows"][0]["compustat"] == 100.0
