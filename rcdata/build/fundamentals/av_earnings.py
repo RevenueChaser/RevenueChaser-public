@@ -32,6 +32,7 @@ import duckdb
 
 from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
+from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, common, transcripts
@@ -46,6 +47,9 @@ SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("period_end", "DATE"), ("report_
           ("eps_reported", "DOUBLE"), ("eps_estimate", "DOUBLE"), ("surprise_pct", "DOUBLE"),
           ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 RECENT_DAYS = 10
+#: The kinds a later run that asks the same ticker again closes (#1423 G-13): a refusal is asked again while the
+#: company's report is inside ``RECENT_DAYS``.
+RETRIED_KINDS = ("source",)
 
 
 def raw_path(ticker: str, as_of: date | str) -> Path:
@@ -153,6 +157,7 @@ class AlphaVantageEarnings:
                 break
             if raw is not None:
                 out.append(raw)
+        retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         ctx.notes.append(f"{len(out)} of {len(todo)} recently reported companies read")
         return out
 
@@ -162,10 +167,11 @@ class AlphaVantageEarnings:
                        params={"function": FUNCTION, "symbol": ticker, "apikey": key})
         if r is None:
             return None
+        retried_issues.tried(ctx, ticker)
         try:
             quarters = parse(r.text)
         except base.SourceError as exc:
-            ctx.issue("source", ticker, str(exc))
+            retried_issues.issue(ctx, "source", ticker, str(exc))
             return None
         raw = raw_path(ticker, as_of)
         base.write_raw_json(common.meta_path(raw), {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(),

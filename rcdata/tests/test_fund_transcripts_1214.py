@@ -276,3 +276,31 @@ def test_each_key_keeps_its_own_day_cap(four_keys, monkeypatch):
     fx.run(transcripts.NAME, "2026-10-28")
     used = [r.url.params.get("apikey") for r in four_keys.requests]
     assert KEY not in used and len(used) == 2, used
+
+
+# ── #1423 G-13: a refusal asked again and answered is closed ─────────────────────────────────────────────────────
+
+def _refused_open() -> list[str]:
+    return sorted(i["key"] for i in ops.open_issues(transcripts.NAME, limit=20)[1] if i["kind"] == "source")
+
+
+def test_a_refused_quarter_answered_by_a_later_run_closes_its_row(av):
+    """``ctx.issue`` only added rows, so a quarter refused at the day cap stayed open after a later run fetched it
+    (37 open on 6 Dec 2026). The run that asks it again and gets the call closes the row."""
+    av.add("av.test/query", '{"Note": "Thank you for using Alpha Vantage!"}')
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert _refused_open() == ["HEI 2024Q4", "MSFT 2025Q1"]
+    av.routes.clear()
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-29")
+    assert transcripts.held("MSFT", "2025Q1")
+    assert _refused_open() == []
+
+
+def test_a_quarter_the_run_did_not_reach_keeps_its_row(av):
+    av.add("av.test/query", '{"Note": "Thank you for using Alpha Vantage!"}')
+    fx.run(transcripts.NAME, "2026-10-28")
+    av.routes.clear()
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-29", names=["MSFT"])          # HEI is not asked
+    assert _refused_open() == ["HEI 2024Q4"]

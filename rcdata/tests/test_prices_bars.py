@@ -206,3 +206,27 @@ def test_the_backfill_reads_one_window_per_five_sessions(http_mock, monkeypatch)
     ctx = base.RunContext(run_id="b", dataset=bars.NAME)
     bars.DATASET.backfill(ctx, date(2026, 10, 13), TUE)
     assert seen == [date(2026, 10, 13), date(2026, 10, 20), TUE]
+
+
+def _refused_open() -> list[str]:
+    return [i["key"] for i in ops.open_issues(bars.NAME, limit=10)[1] if i["kind"] == "symbol_refused"]
+
+
+def test_a_refused_symbol_asked_again_and_answered_closes_its_rows(http_mock):
+    """#1423 G-13: ``ctx.issue`` only added rows, so a symbol refused once stayed open after a later run got its
+    bars (``GL PRD``, 2 rows open on 6 Dec 2026). The next run that asks it and gets an answer closes both rows."""
+    http_mock.add("/v2/stocks/bars", _answer(refuse={"GAPX"}))
+    _run()
+    assert _refused_open() == ["GAPX", "GAPX"]
+    http_mock.routes.clear()
+    http_mock.add("/v2/stocks/bars", _answer())
+    _run("again")                                                         # only GAPX is left to ask today
+    assert _refused_open() == []
+    assert "GAPX" in _parquet(TUE)
+
+
+def test_a_symbol_refused_again_keeps_every_row_open(http_mock):
+    http_mock.add("/v2/stocks/bars", _answer(refuse={"GAPX"}))
+    _run()
+    _run("again")                                                         # asked again, refused again
+    assert _refused_open() == ["GAPX"] * 4                                # nothing closed, one row a run as before

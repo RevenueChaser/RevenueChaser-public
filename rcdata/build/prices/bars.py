@@ -35,6 +35,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import retried_issues
 from .. import base
 from ..sources import alpaca
 from . import KIND, alpaca_symbol, scope, stage, tester, universe
@@ -56,6 +57,9 @@ KEY = ["symbol", "session_date"]
 COMPARE = ("open", "high", "low", "close", "volume")
 REVISION_SCHEMA = SCHEMA + [("revised_at", "DOUBLE"), ("revised_by", "TEXT")]
 NAME_FIELDS = ("symbol", "ticker", "cik", "tier", "security_id")
+#: The kinds a later run that asks the same symbol again closes (#1423 G-13): a refused symbol is asked again
+#: whenever it is in the day's scope (``tester.select``'s at-risk names on a daily run).
+RETRIED_KINDS = ("symbol_refused",)
 
 
 def raw_dir(as_of: date) -> Path:
@@ -156,6 +160,7 @@ class AlpacaBars:
             start = datetime.combine(first[adj], time(0, 0), calendar.NY)
             for i in range(0, len(todo), CHUNK):
                 out += self._ask(ctx, folder, adj, todo[i:i + CHUNK], start, end, as_of, pace, seq)
+        retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         return out
 
     def _ask(self, ctx, folder: Path, adj: str, names: list[dict], start: datetime, end: datetime, as_of: date,
@@ -170,11 +175,15 @@ class AlpacaBars:
             if not _refused(e):
                 raise
             if len(names) == 1:
-                ctx.issue("symbol_refused", names[0]["symbol"], f"alpaca refused the symbol: {str(e)[-120:]}")
+                retried_issues.tried(ctx, names[0]["symbol"])
+                retried_issues.issue(ctx, "symbol_refused", names[0]["symbol"],
+                                     f"alpaca refused the symbol: {str(e)[-120:]}")
                 return []
             half = len(names) // 2
             return (self._ask(ctx, folder, adj, names[:half], start, end, as_of, pace, seq)
                     + self._ask(ctx, folder, adj, names[half:], start, end, as_of, pace, seq))
+        for n in names:
+            retried_issues.tried(ctx, n["symbol"])
         seq[0] += 1
         payload = {"as_of": as_of.isoformat(), "adjustment": adj, "feed": FEED, "start": params["start"],
                    "end": params["end"], "names": names, "pages": pages, "fetched_at": calendar._now().timestamp(),

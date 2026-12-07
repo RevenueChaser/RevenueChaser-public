@@ -52,6 +52,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, common, edgar_codes, ixbrl, linkbase, sec_index
@@ -550,6 +551,18 @@ def stored_release(cik: str, accession: str) -> Path | None:
     return path if path is not None and path.exists() else None
 
 
+#: The kinds a later run closes when it reads the company's newest release again (#1423 G-13). Only the header
+#: file: ``release_not_typed`` and ``aif_not_named`` are true facts of a stored file, re-raised on purpose.
+RETRIED_KINDS = ("headers_missing",)
+
+
+def _resolve_retried(ctx: base.RunContext) -> tuple[int, int]:
+    """Close the ``headers_missing`` rows of the companies whose release this run read again and found no longer
+    missing: the header file came, or a newer item 2.02 filing is now the one read. Keyed by the CIK, because a
+    row's ``<cik>:<accession>`` is never asked again once the company files a newer release."""
+    return retried_issues.resolve(ctx, NAME, RETRIED_KINDS, scope=lambda key: key.split(":", 1)[0])
+
+
 def read_release(ctx: base.RunContext, cik: str, rows: list[dict], as_of: date) -> int:
     """Fetch the newest 8-K item 2.02 filing's press-release exhibit when it is not stored yet; how many fetched.
 
@@ -557,6 +570,7 @@ def read_release(ctx: base.RunContext, cik: str, rows: list[dict], as_of: date) 
     marker, as it is for the annual report. A company whose newest report is already stored costs nothing, so the
     steady cost is one report per company per quarter.
     """
+    retried_issues.tried(ctx, cik)             # an older filing's missing header file is no longer asked for
     f = pick_release(rows)
     if f is None:
         return 0
@@ -566,7 +580,8 @@ def read_release(ctx: base.RunContext, cik: str, rows: list[dict], as_of: date) 
     else:
         r = common.sec_get(ctx, headers_url(cik, f["accession"]), missing_object=True)
         if r is None:
-            ctx.issue("headers_missing", f"{cik}:{f['accession']}", "the archive holds no header file")
+            retried_issues.issue(ctx, "headers_missing", f"{cik}:{f['accession']}",
+                                 "the archive holds no header file")
             return 0
         body = r.content.decode("utf-8", "replace")
         base.write_raw(headers, r.content)
@@ -636,6 +651,7 @@ class Filings:
                          + (f", {len(untyped)} stored lists typed again" if untyped else "")
                          + (f"; {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else ""))
         _linkbase_note(ctx)
+        _resolve_retried(ctx)
         sec_index.mark_scanned(ctx, NAME, as_of)
         return out
 
@@ -654,6 +670,7 @@ class Filings:
             out.append(raw)
         ctx.notes.append(f"backfill: {len(out)} filing lists, {docs} documents")
         _linkbase_note(ctx)
+        _resolve_retried(ctx)
         self.to_parquet_all(ctx, out)
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:

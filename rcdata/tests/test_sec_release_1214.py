@@ -213,3 +213,24 @@ def test_a_stored_filing_date_that_is_not_a_date_skips_its_row_rather_than_raisi
                                           today=date(2026, 1, 20))
     assert out["MSFT"]["filing_date"] == date(2025, 10, 29), "the good row is still served"
     assert note["stored"] is True
+
+
+# ── #1423 G-13: a missing header file found by a later run closes its row ──────────────────────────────────────
+
+def _headers_open() -> list[str]:
+    from revenuechaser.rcdata import ops
+    return [i["key"] for i in ops.open_issues(filings.NAME, limit=20)[1] if i["kind"] == "headers_missing"]
+
+
+def test_a_header_file_served_to_a_later_run_closes_the_headers_missing_row(sec):
+    """``ctx.issue`` only added rows, so a filing whose header file the archive did not serve yet stayed open after
+    the next run stored it (26 open on 6 Dec 2026). The run that reads the company's release again closes it."""
+    lists = {"789019": fx.submissions(789019, fx.MSFT_FILINGS, "MICROSOFT CORP")}
+    docs = {"msft-10k.htm": fx.ten_k(), "msft-def14a.htm": fx.proxy()}
+    fx.filing_routes(sec, lists, docs, release=False)
+    fx.run(filings.NAME, mode="backfill", to="2026-10-28")
+    assert _headers_open() == [f"789019:{fx.EIGHT_K}"]
+    fx.filing_routes(sec, lists, docs)                                   # the archive serves it now
+    fx.run(filings.NAME, mode="backfill", to="2026-10-29")
+    assert filings.stored_release("789019", fx.EIGHT_K) is not None
+    assert _headers_open() == []
