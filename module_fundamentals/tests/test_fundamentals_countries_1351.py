@@ -31,10 +31,11 @@ def test_each_area_is_compared_or_named_by_why_not():
     got = countries.company(rows)
     assert got["period_end"] == "2025-12-31" and got["unit"] == "USD"
     assert [(r["label"], r["kind"], r["compustat"]) for r in got["rows"]] == [
-        ("US", "agree", 1010.0), ("Europe", "differ", 310.0), ("DE", "differ", 205.0), ("JP", "differ", 130.0),
+        ("US", "agree", 1010.0), ("Europe", "differ", 380.0), ("DE", "differ", 205.0), ("JP", "differ", 130.0),
         ("CN", "no_compustat", None), ("Other Countries", "no_peer", None), ("CA", "state", None)]
     assert round(got["rows"][0]["diff"], 4) == round(1000 / 1010 - 1, 4)
     assert got["rows"][1]["basis"] == "region" and got["rows"][0]["basis"] == "country"
+    assert got["rows"][1]["compustat_countries"] == ["FR"]             # DE is our own row: never added
     assert got["summary"] == {"areas": 7, "compared": 3, "agree": 1, "regions_compared": 1, "regions_agree": 0,
                               "no_compustat": 1, "region": 0, "state": 1, "no_peer": 1}
 
@@ -98,6 +99,24 @@ def test_asia_pacific_and_emea_stay_not_compared():
                              _cs("region:ASIA", 100.0), _cs("region:EUROPE", 90.0), _cs("region:PAC_RIM", 100.0)])
     assert [(r["kind"], r["compustat"]) for r in got["rows"]] == [("region", None), ("region", None)]
     assert got["summary"]["region"] == 2 and got["summary"]["regions_compared"] == 0
+
+
+def test_a_region_adds_compustats_own_countries_inside_it_that_we_do_not_list():
+    # FTNT, 7 Dec 2026: the filer's Americas $2.70B; Compustat splits it into the US and "Other Americas" (AMERICAS).
+    ftnt = countries.company([_ours("srt:AmericasMember", 2.70e9, "Americas"), _cs("country:US", 1.93e9),
+                              _cs("region:AMERICAS", 0.771e9), _cs("country:DE", 5e8)])
+    row = ftnt["rows"][0]
+    assert row["kind"] == "agree" and row["compustat"] == 1.93e9 + 0.771e9 and row["compustat_countries"] == ["US"]
+    # A country we list on its own row is compared there, never added to our region's peer as well.
+    split = countries.company([_ours("country:US", 1.93e9), _ours("srt:AmericasMember", 0.77e9, "Other Americas"),
+                               _cs("country:US", 1.93e9), _cs("region:AMERICAS", 0.771e9)])
+    assert [(r["kind"], r["compustat"]) for r in split["rows"]] == [("agree", 1.93e9), ("agree", 0.771e9)]
+    # NonUs takes every Compustat country but the US; no code row means no peer at all.
+    nonus = countries.company([_ours("us-gaap:NonUsMember", 100.0), _cs("region:OTHER", 60.0),
+                               _cs("country:GB", 40.0), _cs("country:US", 500.0)])
+    assert nonus["rows"][0]["compustat"] == 100.0
+    bare = countries.company([_ours("srt:EuropeMember", 100.0), _cs("country:DE", 100.0)])
+    assert bare["rows"][0]["kind"] == "no_compustat"
 
 
 def test_americas_is_marked_weaker_evidence_and_no_other_label_is():

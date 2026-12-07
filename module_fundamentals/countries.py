@@ -14,7 +14,8 @@ What a row says (``kind``):
   (Compustat files that money under another code or a segment spanning several areas).
 - A region of ours (``srt:EuropeMember``, ``us-gaap:NonUsMember``...) is compared with Compustat's segment of that
   year coded with the one region code :data:`REGION_CODES` names for it (avo's option A of 7 Dec 2026 on #1351:
-  11 labels, one code each). Its row carries ``basis = "region"``; ``srt:AmericasMember`` also ``weak = True``
+  11 labels, one code each), plus Compustat's single-country segments inside that region that our report does not
+  list itself (:func:`_region_peer`). Its row carries ``basis = "region"``; ``srt:AmericasMember`` also ``weak = True``
   (75 % of pairs within 2 % in the measurement, against about 90 % for the others).
 - ``region``: a region of ours with no clean Compustat code (``srt:AsiaPacificMember``, ``us-gaap:EMEAMember``):
   not compared. Compustat files those under several codes at once, and summing its countries into M49 regions
@@ -83,6 +84,20 @@ def _kind_of(member: str) -> str:
     return "no_peer"
 
 
+def _region_peer(member: str, end: date, theirs: dict[str, float], listed: set[str]) -> tuple[float | None, tuple]:
+    """Compustat's figure for one of our mapped region rows: its region code's segment, plus Compustat's own
+    single-country segments inside that region that our report does not list on a row of its own. Compustat often
+    splits a filer's region into a country and the rest (FTNT: ``country:US`` and ``AMERICAS`` = "Other Americas",
+    against the filer's whole Americas). No code row: no peer. Returns (figure, countries added)."""
+    code = next((REGION + c for c in REGION_CODES[member] if REGION + c in theirs), None)
+    if code is None:
+        return None, ()
+    have = {m[len(COUNTRY):] for m in theirs if m.startswith(COUNTRY)}
+    inside = regions.members(member, end, have) or frozenset()
+    added = tuple(sorted(c for c in inside if COUNTRY + c in theirs and COUNTRY + c not in listed))
+    return theirs[code] + sum(theirs[COUNTRY + c] for c in added), added
+
+
 def company(rows: list[dict]) -> dict | None:
     """One company's country block from its geographic ``segment_revenue`` rows (both sources), or None when its
     annual report has no geographic row. ``{period_end, unit, rows, summary}``; ``rows`` are ours, biggest first,
@@ -98,19 +113,20 @@ def company(rows: list[dict]) -> dict | None:
         if (r.get("source") == COMPUSTAT and day and abs((day - end).days) <= PERIOD_DAYS
                 and member.startswith((COUNTRY, REGION)) and r.get("value") is not None):
             theirs[member] = theirs.get(member, 0.0) + float(r["value"])
+    listed = {str(r.get("member") or "") for r in ours}
     out = []
     summary = {"areas": 0, "compared": 0, "agree": 0, "regions_compared": 0, "regions_agree": 0,
                **{k: 0 for k in NOT_COMPARED}}
     for r in sorted(ours, key=lambda x: (-float(x["value"]), str(x.get("member") or ""))):
         member = str(r.get("member") or "")
         value = float(r["value"])
-        kind, cs, diff = _kind_of(member), None, None
+        kind, cs, diff, added = _kind_of(member), None, None, ()
         basis = "region" if kind == "mapped" else "country"
         if kind in ("country", "mapped"):
             if kind == "country":
                 cs = theirs.get(member)
             else:
-                cs = next((theirs[REGION + c] for c in REGION_CODES[member] if REGION + c in theirs), None)
+                cs, added = _region_peer(member, end, theirs, listed)
             if cs is None:
                 kind = "no_compustat"
             else:
@@ -128,6 +144,8 @@ def company(rows: list[dict]) -> dict | None:
                "diff": diff, "kind": kind, "basis": basis}
         if member in WEAK:
             row["weak"] = True
+        if added:
+            row["compustat_countries"] = list(added)
         out.append(row)
     return {"period_end": end.isoformat(), "unit": ours[0].get("unit") or "USD", "rows": out, "summary": summary}
 
