@@ -588,6 +588,38 @@ def test_an_isin_period_that_ended_before_the_report_date_does_not_name_the_hold
     assert con.execute(f"SELECT ticker FROM {nport.HISTORY} WHERE isin = 'ES0113900J37'").fetchall() == [(None,)]
 
 
+def test_a_holding_reported_with_a_cusip_the_spine_does_not_hold_is_named_by_its_isin(sets, monkeypatch):
+    """#1560, measured 7 Dec 2026: the ISIN leg ran only where the fund reported no CUSIP, so a holding reported
+    with a CUSIP the spine does not hold (an ADR line, a CINS) stayed unnamed although Compustat's ISIN item names
+    it: 811 rows, $8.5bn of 2026q3. The ISIN now names it wherever the CUSIP names no ticker; both lines of the
+    holding still make one history row."""
+    q3 = {**Q3, "FUND_REPORTED_HOLDING": [
+        h if h[1] not in ("23", "24") else (*h[:5], "05964H105", *h[6:]) for h in Q3["FUND_REPORTED_HOLDING"]]}
+    sets.routes.insert(0, (FOLDER + NEW, _zip(TABLES, q3), 200, {}))
+    sets.routes.insert(0, (FOLDER + OLD, _zip(TABLES, Q2), 200, {}))
+    _backfill(date(2026, 1, 1))
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+    monkeypatch.setattr(common, "spine_isin_history", lambda: [
+        {"isin": "ES0113900J37", "ticker": "SAN", "valid_from": date(2019, 1, 1), "valid_to": date(9999, 12, 31)}])
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="b1560", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT ticker, count(*), min(cusip) FROM {nport.TABLE} GROUP BY ticker "
+                       f"ORDER BY ticker").fetchall() == [("MSFT", 1, "594918104"), ("SAN", 2, "05964H105")]
+    assert con.execute(f"SELECT ticker, cusip, isin, lines FROM {nport.HISTORY} "
+                       f"WHERE cusip = '05964H105'").fetchall() == [("SAN", "05964H105", "ES0113900J37", 2)]
+
+
+def test_a_cusip_the_spine_holds_is_not_renamed_by_the_isin(sets, monkeypatch):
+    """The ISIN only fills a gap: a CUSIP the spine names keeps its ticker even when an ISIN item says otherwise."""
+    con = _build_with_isins(sets, monkeypatch, [
+        {"isin": "US5949181045", "ticker": "NOTMSFT", "valid_from": date(2019, 1, 1),
+         "valid_to": date(9999, 12, 31)}], "b1560b")
+    assert con.execute(f"SELECT DISTINCT ticker FROM {nport.TABLE}").fetchall() == [("MSFT",)]
+    assert con.execute(f"SELECT DISTINCT ticker FROM {nport.HISTORY} WHERE cusip = '594918104'").fetchall() == [
+        ("MSFT",)]
+
+
 def test_the_isin_periods_are_the_spines_own_history_named_through_gvkey_and_iid():
     """#1570: the ISIN periods come from the spine's ``security_history`` as the CUSIP ones do, half-open; a row with
     no ticker takes the spine ticker of its ``(gvkey, iid)``, and a period two tickers claim names neither (an ANTI
