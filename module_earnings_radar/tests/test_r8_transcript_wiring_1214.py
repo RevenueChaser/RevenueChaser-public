@@ -85,3 +85,52 @@ def test_a_name_with_no_stored_call_scores_exactly_as_before():
     assert pipeline._score_sentiment(FLOW, None).score == pipeline._score_sentiment(FLOW).score == 0.0
     hot = {"retail_call": 90_000.0, "inst_call": 10_000.0}        # share over the fade threshold
     assert pipeline._score_sentiment(hot, None).score == 20.0
+
+
+# ── #1872: the call must be the last reported quarter's; the one before gives the QoQ figure ──────────────────
+
+PREV = [turn(0, "CEO", "A strong quarter, we are confident.", quarter="2024Q4"),
+        turn(1, "Analyst", "Any risk?", quarter="2024Q4"),
+        turn(2, "CFO", "Very little; demand is strong.", quarter="2024Q4")]
+
+
+def _calls(monkeypatch, latest, previous=None):
+    from revenuechaser.rcdata import read
+
+    def transcripts(names, quarter=None, **kw):
+        return list(PREV) if quarter == "2024Q4" else list(CALL)
+    monkeypatch.setattr(read, "earnings_transcript", transcripts)
+    monkeypatch.setattr(read, "fiscal_calendar", lambda names, **kw: [
+        {"ticker": "MSFT", "latest_label": latest, "previous_label": previous}])
+
+
+def test_a_stored_call_that_is_not_the_last_reported_quarter_is_left_out_and_counted(monkeypatch):
+    """avo, 7 Dec 2026 11:00 Amsterdam: "dogru quarteri sectigimizden nasil emin oluyoruz ?" -- Alpha Vantage's
+    own label of the last reported quarter (``fiscal_calendar``) must be the stored call's."""
+    _calls(monkeypatch, latest="2025Q2")
+    rows, note = store_reads.transcript_halves(["MSFT"])
+    assert rows == {} and "1 not the last reported quarter" in note["label"]
+
+
+def test_the_right_quarter_is_served_checked_and_the_call_before_comes_along(monkeypatch):
+    _calls(monkeypatch, latest="2025Q1", previous="2024Q4")
+    rows, note = store_reads.transcript_halves(["MSFT"])
+    assert rows["MSFT"]["checked"] is True and rows["MSFT"]["prev"]["quarter"] == "2024Q4"
+    assert rows["MSFT"]["prev"]["prepared"] == "A strong quarter, we are confident."
+
+
+def test_without_a_fiscal_calendar_row_the_call_is_served_unchecked(monkeypatch):
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(read, "earnings_transcript", lambda names, **kw: list(CALL))
+    monkeypatch.setattr(read, "fiscal_calendar", lambda names, **kw: [])
+    rows, note = store_reads.transcript_halves(["MSFT"])
+    assert rows["MSFT"]["checked"] is False and "1 not checked" in note["label"]
+
+
+def test_the_shadow_carries_the_quarter_on_quarter_change_of_the_tone_delta(monkeypatch, lm_lists):
+    _calls(monkeypatch, latest="2025Q1", previous="2024Q4")
+    halves = store_reads.transcript_halves(["MSFT"])[0]["MSFT"]
+    shadow = pipeline._score_sentiment(FLOW, halves).raw_metrics["text_shadow"]
+    assert shadow["prev_quarter"] == "2024Q4" and shadow["checked"] is True
+    assert shadow["tone_delta_qoq"] == round(shadow["tone_delta"] - shadow["prev_tone_delta"], 4)
+    assert pipeline._score_sentiment(FLOW, halves).score == 0.0          # still shadow: the text does not vote

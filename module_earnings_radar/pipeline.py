@@ -1900,5 +1900,12 @@ def _score_sentiment(flow: dict, halves: dict | None = None) -> RuleResult:
     result = rule8_sentiment.score(retail_call_share=share)
     shadow = rule8_sentiment.text_metrics((halves or {}).get("prepared"), (halves or {}).get("qa"))
     if shadow is not None:
-        result.raw_metrics["text_shadow"] = {**shadow, **{k: halves.get(k) for k in ("quarter", "split", "boundary")}}
+        shadow = {**shadow, **{k: halves.get(k) for k in ("quarter", "split", "boundary", "checked")}}
+        prev = halves.get("prev") or {}
+        before = rule8_sentiment.text_metrics(prev.get("prepared"), prev.get("qa")) if prev else None
+        if before is not None and "tone_delta" in before and "tone_delta" in shadow:
+            # The original rule's quarter-on-quarter figure (#1872): this call's tone delta minus the one before.
+            shadow.update(prev_quarter=prev.get("quarter"), prev_tone_delta=before["tone_delta"],
+                          tone_delta_qoq=round(shadow["tone_delta"] - before["tone_delta"], 4))
+        result.raw_metrics["text_shadow"] = shadow
     return result

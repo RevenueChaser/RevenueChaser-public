@@ -90,7 +90,7 @@ EARNINGS_REPORT_HISTORY = [("cik", "TEXT NOT NULL"), ("period_end", "DATE NOT NU
 # ``FiscalYearEnd`` and ``LatestQuarter`` would say, which is premium on our keys.
 FISCAL_CALENDAR = [("cik", "TEXT"), ("ticker", "TEXT NOT NULL"), ("fiscal_year_end_month", "INTEGER"),
                    ("latest_period_end", "DATE"), ("latest_report_date", "DATE"), ("latest_label", "TEXT"),
-                   ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+                   ("previous_label", "TEXT"), ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
 EARNINGS_TRANSCRIPT = [("ticker", "TEXT NOT NULL"), ("quarter", "TEXT NOT NULL"), ("seq", "INTEGER NOT NULL"),
                        ("speaker", "TEXT"), ("title", "TEXT"), ("content", "TEXT"),
@@ -569,7 +569,7 @@ def _fiscal_calendar(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     con.execute(f"""
         INSERT INTO fiscal_calendar
         SELECT cik, ticker, fiscal_year_end_month, latest_period_end, latest_report_date, latest_label,
-               '{av_earnings.NAME}' AS source, source_as_of, fetched_at, run_id
+               previous_label, '{av_earnings.NAME}' AS source, source_as_of, fetched_at, run_id
         FROM {av_earnings.FISCAL_STAGING}
         WHERE ticker IS NOT NULL
         QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY source_as_of DESC, fetched_at DESC) = 1""")
