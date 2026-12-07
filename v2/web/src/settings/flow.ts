@@ -193,3 +193,37 @@ export function boardFlow(flow: Flow, cards: readonly BoardCard[]): Flow {
     edges: { srcTab, tabBoard },
   };
 }
+
+/** One file of the phone's flow deck: what feeds it and which boards read it (v1 `control_render._phone_flow`). */
+export type PhoneSlide = { name: string; colour?: string; sources: string[]; boards: { name: string; own?: string }[] };
+
+export function phoneSlides(D: Flow): PhoneSlide[] {
+  const own = new Map(D.edges.boardOwn ?? []);
+  return D.files.map((f) => {
+    const tables = new Set(f.tables);
+    const sources = [...new Set(D.edges.srcTab.filter((e) => tables.has(e[1])).map((e) => e[0].slice(e[0].indexOf('|') + 1)))].sort();
+    const readers = new Set<string>();
+    for (const e of D.edges.tabBoard ?? []) if (tables.has(e[0])) readers.add(e[1]);
+    for (const e of D.edges.fileBoard ?? []) if (e[0] === f.name) readers.add(e[1]);
+    return { name: f.name, colour: f.line, sources, boards: [...readers].sort().map((name) => ({ name, own: own.get(name) })) };
+  });
+}
+
+/** SVG text does not wrap: at most `lines` lines of about `n` characters, the last one cut with an ellipsis. */
+export function wrapLabel(text: string, n: number, lines = 2): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (const w of text.split(/\s+/).filter(Boolean)) {
+    if (cur && cur.length + 1 + w.length > n) {
+      out.push(cur);
+      cur = w;
+    } else cur = cur ? `${cur} ${w}` : w;
+  }
+  if (cur) out.push(cur);
+  if (!out.length) return [''];
+  if (out.length > lines) {
+    out.length = lines;
+    out[lines - 1] = `${out[lines - 1].slice(0, n - 1).trimEnd()}\u2026`;
+  }
+  return out;
+}

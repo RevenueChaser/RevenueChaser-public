@@ -7,6 +7,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import { colOf, flowGraph, noPicks, tableLabel, type Flow, type Picks } from './flow';
+import { PhoneFlow } from './PhoneFlow';
 
 const NS = 'http://www.w3.org/2000/svg';
 // v1's numbers, but GMIN: v1 keeps 64 px between columns and scrolls sideways; v2's panel is narrower (left rail), so the gap may shrink to 24.
@@ -404,6 +405,7 @@ export function FlowDiagram({ flow, title, info = false }: { flow: Flow; title: 
         <span className="rc-bd-dim">dashed: planned · faint dashed: reads another board's file</span>
       </div>
       {info && boards.length > 0 && <BoardInfo flow={flow} boards={boards} />}
+      <PhoneFlow flow={flow} title={title} />
     </>
   );
 }
