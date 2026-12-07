@@ -63,7 +63,7 @@ FISCAL_STAGING = "stg_av_fiscal"
 #: label.
 FISCAL_SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("fiscal_year_end_month", "INTEGER"),
                  ("latest_period_end", "DATE"), ("latest_report_date", "DATE"), ("latest_label", "TEXT"),
-                 ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+                 ("previous_label", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 #: The kinds a later run that asks the same ticker again closes (#1423 G-13): a refusal is asked again while the
 #: company's report is inside ``RECENT_DAYS``.
 RETRIED_KINDS = ("source",)
