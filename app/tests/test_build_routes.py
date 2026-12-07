@@ -445,6 +445,22 @@ def test_a_duckdbs_fetch_hours_are_set_from_the_panel_and_every_hour_drops_the_r
     assert r.get_json()["source"] == "every hour", "no row is every hour: the hours live only in the row"
 
 
+def test_a_duckdbs_fetch_schedule_is_set_from_the_panel_in_three_forms(client):
+    """G1 (avo, 7 Dec 2026): frequency, hour and minute per DuckDB, from Grafana."""
+    url, head = "/api/build/fetch-hours/market", {"X-RC-Panel": "grafana"}
+    r = client.post(url, json={"schedule": "weekly Mon 07:30"}, headers=head)
+    assert r.status_code == 200 and r.get_json()["schedule"] == "weekly Mon 07:30"
+    assert ops.fetch_hours_get("market")["hours"] == "weekly Mon 07:30"
+    for bad in ({"schedule": "daily 07:10"}, {"schedule": "7,22"}, {"schedule": 7}, {"schedule": None},
+                {"schedule": "daily 07:30;x"}):
+        assert client.post(url, json=bad, headers=head).status_code == 400, bad
+    assert ops.fetch_hours_get("market")["hours"] == "weekly Mon 07:30", "a refused body changes nothing"
+    body = client.get("/api/build/kinds").get_json()
+    assert body["minutes"] == [0, 15, 30, 45]
+    rows = {k["kind"]: k for k in body["kinds"]}
+    assert rows["market"]["schedule"] == "weekly Mon 07:30" and rows["spine"]["schedule"] == "every hour"
+
+
 def test_the_kinds_rows_create_nothing_and_name_their_source(client):
     rows = {k["kind"]: k for k in client.get("/api/build/kinds").get_json()["kinds"]}
     ops.fetch_hours_set("market", "7,22")

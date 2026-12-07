@@ -10,8 +10,8 @@ The Fetch runs in the dashboard, the one writer: the task posts ``/run/<route>``
 polls ``/api/job/<id>``, as the Value Chain and SPX Gamma night tasks do. It prints one JSON line with the job's notes
 (the freeze outcome, ``core.ledger``) and exits 0 only when the job is done.
 
-Three boards are not nightly and have no session to wait for: ``news-earnings`` (weekly, #886),
-``news-reading`` (hourly, #1234) and ``relatedness``
+Four boards are not nightly and have no session to wait for: ``news`` (the News board's own Fetch, hourly, #1836),
+``news-earnings`` (weekly, #886), ``news-reading`` (hourly, #1234) and ``relatedness``
 (the weekly Sunday profiling pass, #1255, whose timer keeps its own ``life-rc-relatedness`` name). They run as
 soon as the store is idle. The idle wait is what #1255 is about: the profiling run used to open the board file in
 a writer process of its own and exit 1 on ``StoreLockedError`` ~29 s later, losing the week's run; here a busy
@@ -36,7 +36,11 @@ _WAIT_S = 100 * 60                      # under the units' 2 h limit; the job it
 #: Boards whose unit allows a longer wait than ``_WAIT_S``. The weekly Relatedness run has a 4 h unit limit
 #: (``life-rc-relatedness.service``), and waiting is the whole point of #1255: a busy store must postpone the run,
 #: not end the week's one chance at it.
-_BOARD_WAIT_S = {"relatedness": 230 * 60}
+#: The hourly News Fetch (#1836) the other way: it gives up inside its own hour, so a busy store skips one hour
+#: instead of running into the next tick (``life-rc-fetch-news.service`` has a 50 min limit).
+#: News reading (hourly, #1234) and News earnings (weekly, #886) have a 30 min unit limit (#1888): their wait ends at
+#: 20 min, leaving 10 for the pass, so a busy store ends the run with exit 3 instead of systemd killing it.
+_BOARD_WAIT_S = {"relatedness": 230 * 60, "news": 40 * 60, "news-reading": 20 * 60, "news-earnings": 20 * 60}
 
 # board -> the dashboard's job route (app/dashboard.py ``jobs.register``)
 ROUTES = {
@@ -49,6 +53,9 @@ ROUTES = {
     # the timer's hour is the coming New York session.
     "rotation": "rotation",
     "earnings": "earnings",
+    # The News board's own Fetch (#1836): the calendar build Welcome's macro calendar reads, next week's watch-list
+    # earnings, the IBKR headlines and the page; hourly at :15, before Welcome's :35 rebuild.
+    "news": "module_news",
     # News earnings (#886): next week's report day of every watch-list name, store-only, every Sunday 09:00.
     "news-earnings": "news_earnings",
     # News reading (#1234): the EVREN reading of the finished hour's stored headlines, hourly at :20.
@@ -64,11 +71,11 @@ ROUTES = {
 FORM: dict[str, dict[str, str]] = {"relatedness": {"usd_cap": "10"}}
 
 #: The boards whose Fetch scores against a session and so waits for its SPY bar. The others run as soon as the
-#: store is idle, whatever day it is: the News earnings
+#: store is idle, whatever day it is: the News calendar holds days still to come (#1836), the News earnings
 #: list carries a calendar of days still to come (#886), the hourly reading reads the hour that has just
 #: finished (#1234), and the Relatedness profiling pass scores profiles against each other, not against a
 #: session (#1255).
-NEEDS_SESSION = frozenset(ROUTES) - {"news-earnings", "news-reading", "relatedness"}
+NEEDS_SESSION = frozenset(ROUTES) - {"news", "news-earnings", "news-reading", "relatedness"}
 
 
 def _wait_idle(deadline: float) -> list[str]:

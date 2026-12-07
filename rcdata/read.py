@@ -674,11 +674,15 @@ def etf_tickers(tickers: Iterable[str]) -> set[str]:
     return {r["ticker"] for r in _rows("etf", sql, wanted)}
 
 
-def etf_holding_tickers(etfs: Iterable[str]) -> dict[str, set[str]]:
-    """The holding tickers of each of ``etfs`` (upper-cased) on the day :func:`_holdings_day` picks, the
-    whole lists ``funds/etf_holdings`` serves. A fund with no line, or no spine file at all, is an empty set; a line
-    with no ticker (a foreign listing) is no holding. Relatedness reads this (D4 of the 9 Nov 2026 review, E1 #342).
+def etf_holding_tickers(etfs: Iterable[str] | None = None) -> dict[str, set[str]]:
+    """The holding tickers of each of ``etfs`` (upper-cased; every fund the spine holds when None) on the day
+    :func:`_holdings_day` picks, the whole lists ``funds/etf_holdings`` serves. A fund with no line, or no spine
+    file at all, is an empty set; a line with no ticker (a foreign listing) is no holding. Relatedness reads this
+    (D4 of the 9 Nov 2026 review, E1 #342; every fund for the peers' ETF co-holding, #1673).
     """
+    if etfs is None:
+        etfs = [r["etf"] for r in _rows("etf_holdings", "SELECT DISTINCT etf FROM etf_holdings", [],
+                                        missing_table_ok=True)]
     wanted = sorted({str(e).strip().upper() for e in etfs if str(e or "").strip()})
     out: dict[str, set[str]] = {e: set() for e in wanted}
     if not wanted:
@@ -1282,6 +1286,21 @@ def fund_swap_exposure(tickers: Iterable[str]) -> list[dict]:
                  missing_table_ok=True)
 
 
+def fund_private_marks(keys: Iterable[str] | None = None) -> list[dict]:
+    """``fund_private_holding`` rows (#1674): the private companies two or more registered funds hold in the newest
+    typed N-PORT quarter, one per company key (``rcdata.private_names.company_key``), biggest value first. ``keys``
+    names company keys; None is every row. A store built before the table existed gives no rows."""
+    if keys is None:
+        return _rows("fund_private_holding", "SELECT * FROM fund_private_holding ORDER BY value_usd DESC NULLS LAST, "
+                     "company_key", [], missing_table_ok=True)
+    wanted = sorted({str(k).strip() for k in keys if str(k or "").strip()})
+    if not wanted:
+        return []
+    return _rows("fund_private_holding", f"SELECT * FROM fund_private_holding WHERE company_key IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY value_usd DESC NULLS LAST, company_key", wanted,
+                 missing_table_ok=True)
+
+
 def mf_ownership(tickers: Iterable[str]) -> list[dict]:
     """``mf_ticker_ownership`` rows of ``tickers`` (#1679): per stock and kind (``index``, ``active``, ``unknown``),
     how many mutual fund series hold it and their shares and value in the newest typed N-PORT quarter. A store built
@@ -1482,11 +1501,13 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
                          "earnings_reported": None, "earnings_report_history": None,
                          "earnings_transcript": "alphavantage/earnings_transcripts",
+                         "fiscal_calendar": "alphavantage/earnings",
                          "audit_flag": "wrds/audit"})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
+                                                  "fiscal_calendar",
                                                   "audit_flag")})
 
 
@@ -1566,6 +1587,18 @@ def earnings_reported(cik=None) -> list[dict]:
     return _rows("earnings_reported", sql + " ORDER BY cik, period_end", params, missing_table_ok=True)
 
 
+def fiscal_calendar(tickers: Iterable = ()) -> list[dict]:
+    """Alpha Vantage's fiscal calendar of each company (``earnings.fiscal_calendar``, #1870): the month its fiscal
+    year ends, its newest reported quarter and that quarter's ``YYYYQn`` label as Alpha Vantage names it. Every
+    company when ``tickers`` is empty."""
+    names = sorted({str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()})
+    if names:
+        marks = ", ".join("?" for _ in names)
+        return _rows("fiscal_calendar", f"SELECT * FROM fiscal_calendar WHERE ticker IN ({marks}) ORDER BY ticker",
+                     names, missing_table_ok=True)
+    return _rows("fiscal_calendar", "SELECT * FROM fiscal_calendar ORDER BY ticker", [], missing_table_ok=True)
+
+
 def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text: bool = True) -> list[dict]:
     """The turns of an earnings call (``earnings.transcript``), in the order spoken.
 
@@ -1598,6 +1631,15 @@ def earnings_transcript(tickers: Iterable = (), quarter: str | None = None, text
                f"WHERE ticker IN ({marks}) ORDER BY ticker, seq")
         params = params * 2
     return _rows("earnings_transcript", sql, params, missing_table_ok=True)
+
+
+def earnings_transcript_calls() -> list[dict]:
+    """Every stored earnings call, one row each: ``ticker``, ``quarter``, ``source_as_of``, ``turns`` and ``chars``
+    (``earnings.transcript`` without its words), by ticker and quarter. The call reader's scope (#1915)."""
+    return _rows("earnings_transcript",
+                 "SELECT ticker, quarter, max(source_as_of) AS source_as_of, count(*) AS turns, "
+                 "sum(length(coalesce(content, ''))) AS chars FROM earnings_transcript GROUP BY ticker, quarter "
+                 "ORDER BY ticker, quarter", [], missing_table_ok=True)
 
 
 def earnings_report_history(cik=None, start=None, end=None) -> list[dict]:
@@ -1759,6 +1801,23 @@ def segments(cik, axis: str | None = None, source: str | None = None) -> list[di
             sql += f" AND {col} = ?"
             params.append(str(value))
     return _rows("segment_revenue", sql + " ORDER BY period_end DESC, source, axis, value DESC", params)
+
+
+def segments_many(ciks: Iterable, axis: str | None = None) -> list[dict]:
+    """``segment_revenue`` rows of several companies at once (a board's batch; ``axis`` optional), by company, newest
+    period first, then source and the biggest value first. A Compustat geographic segment with one area carries
+    that area's member (``country:US``, as the annual report's own; ``region:<code>`` for a Compustat region),
+    #1351."""
+    wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
+    if not wanted:
+        return []
+    sql, params = f"SELECT * FROM segment_revenue WHERE cik IN ({', '.join('?' * len(wanted))})", list(wanted)
+    if axis is not None:
+        sql += " AND axis = ?"
+        params.append(str(axis))
+    # A board's batch: a file without the table (a partial build, a test's store) answers no rows, not a 500.
+    return _rows("segment_revenue", sql + " ORDER BY cik, period_end DESC, source, value DESC", params,
+                 missing_table_ok=True)
 
 
 def segment_sets(rows: Iterable[dict], total: float | None, tolerance: float = 0.02) -> list[dict]:

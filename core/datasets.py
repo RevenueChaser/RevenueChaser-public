@@ -27,7 +27,7 @@ from enum import Enum
 from revenuechaser.core.datahealth import Health
 
 DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential", "fundamentals",
-       "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists", "value_chain")
+       "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists", "value_chain", "credit_report")
 # the board files (S9, S16); the old raw, edgar, prices and history files are gone (#860)
 
 FROM_RUN_LOG = "from_run_log"
@@ -284,10 +284,10 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     DatasetSpec(
         key="news_calendar", label="News: economic and FDA calendar and the day's highlight",
         tables=("news_events", "news_highlight", "news_meta"),
-        db="news", source=Source.derived, writer=None,
+        db="news", source=Source.derived, writer="RC-News-Fetch-Hourly",
         writer_note=("built incrementally from market.economic_event and market.fda_event (#807) by "
-                     "module_news/calendar.py on the News board's Refresh; the hourly job comes in its own "
-                     "pull request"),
+                     "module_news/calendar.py on the News board's Fetch: hourly at :15 (#1836), and on the "
+                     "board's own button"),
         freshness=("news_events", "run_at"),
     ),
     DatasetSpec(
@@ -315,6 +315,15 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         writer_note=("Dow Jones headlines from the IBKR Gateway (module_news/headlines.py) on the News board's Fetch; "
                      "the hourly job comes in its own pull request"),
         freshness=("news_headlines", "fetched_at"),
+    ),
+    DatasetSpec(
+        key="credit_report", label="Credit report: the weekly US credit report's reading, checked against its PDF",
+        tables=("credit_report_reports", "credit_report_fields"),
+        db="credit_report", source=Source.manual, writer=None,
+        writer_note=("module_credit_report/ingest.py, started by POST /run/credit_report: avo drops the weekly PDF in "
+                     "the inbox folder, a Fable session writes its reading beside it, and the pass checks every cell "
+                     "against the PDF's own page text (#63); no timer yet"),
+        freshness=("credit_report_reports", "report_date"),
     ),
     DatasetSpec(
         key="welcome", label="Welcome: market closes, earnings, builder-file freshness and market breadth",

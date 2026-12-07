@@ -1,0 +1,197 @@
+"""The reading of one report, ``<sha256>.extract.json``, checked against the report's own page text (#63).
+
+A Fable session writes the file; this module trusts none of it. Contract (``SCHEMA`` = 1)::
+
+    {"schema": 1,
+     "report": {"report_date": "2026-01-03", "date_page": 1, "date_printed": "3 Ocak 2026",
+                "layout": "numbered", "run": "X1"},
+     "cells": [{"section": "credit_spreads", "item": "<row label as printed>", "column": "<column as printed>",
+                "printed": "<number token exactly as printed>", "unit": "bp",
+                "asof_date": "2026-01-02", "page": 3, "snippet": "<the row's span of that page, with the token>"},
+               {"section": "week_diff", "item": "...", "column": "Ne değişti", "text": "<prose as printed>",
+                "page": 15, "snippet": "..."}]}
+
+The report is keyed on its date, never on its issue number: the number is printed five ways or not at all (step 0b,
+part 2), so ``run`` is only the label as printed, when there is one. The date is checked like a cell: the reading
+quotes it as printed (``date_printed``) and names its page, the quote must stand on that page and read as that day.
+``layout`` is the reading's word for the report's shape. Slice 1 reads only the numbered-section layout (Brain,
+6 Dec 2026, claude-coordinator PR 2525); any other (the old pre-series shape, the mid-week cut) raises
+``OtherLayout`` and the report is listed, unread, as such.
+
+A cell carries either ``printed`` (a number) or ``text`` (prose). Every cell names its page; the page is read from
+the PDF here, never from the file. A cell is ``rejected`` (stored, with no value and a reason) when a field is of the
+wrong type, its page is not in the PDF, its snippet is not on that page, its number token is not inside its snippet as
+a whole token there (a sign or a percent sign the page prints before it is part of the token, so a dropped sign is
+not a match), its unit does not fit the token (``pct`` if and only if the token has a percent sign; a dot group in a
+``pct`` or ``ratio`` token is refused as ambiguous), or its token is not a number (``numbers.parse``). Whitespace is
+compared collapsed, because ``pdftotext -layout`` wraps a table cell over several lines (step 0b, finding 4).
+"""
+from __future__ import annotations
+
+import re
+from datetime import date
+
+from revenuechaser.module_credit_report import numbers
+
+SCHEMA = 1
+# Slice 1 (Brain, 6 Dec 2026): Bölüm 1, Bölüm 2 and 3, "Geçen Haftadan Farklar".
+SECTIONS = ("credit_spreads", "treasury_curve", "week_diff")
+UNITS = ("bp", "pct", "usd_bn", "usd_mn", "thousand", "index", "ratio", "count")
+NO_DOT_GROUP = ("pct", "ratio")   # a "4.125" there is a misread decimal as often as a thousands group
+MAX_SNIPPET = 400
+
+OK, REJECTED = "ok", "rejected"
+LAYOUT = "numbered"   # the only layout Slice 1 reads
+
+# Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, and no digit or sign followed
+# by a space (a space thousands group "1 234", a spaced sign "- 11"); after it: no digit, and no separator followed by
+# a digit. So "11" is not found in "+11" or "- 11", nor "0,25" in "%0,25", nor "30" in "301", nor "234" in "1 234".
+# A real neighbouring number one space away is rejected too: a false "rejected" is the safe side (Brain, 6 Dec 2026).
+_BEFORE = r"(?<![\d.,+\-\u2212\u2013%])(?<![\d+\-\u2212\u2013%][ \u00a0])"
+_AFTER = r"(?!\d|[.,]\d)"
+
+_MONTHS = {m: i for i, m in enumerate(("ocak", "şubat", "mart", "nisan", "mayis", "haziran", "temmuz", "ağustos",
+                                       "eylül", "ekim", "kasim", "aralik"), start=1)}
+_DATE_WORDS = re.compile(r"(\d{1,2}) (\w+) (\d{4})")
+_DATE_DOTS = re.compile(r"(\d{1,2})\.(\d{1,2})\.(\d{4})")
+
+
+class OtherLayout(ValueError):
+    """The reading says the report is not in the numbered-section layout."""
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _token_in(flat: str, snippet: str, token: str) -> bool:
+    """``token`` stands inside ``snippet`` as a whole token, its boundaries read on the page around the snippet."""
+    whole = re.compile(_BEFORE + re.escape(token) + _AFTER)
+    start = flat.find(snippet)
+    while start != -1:
+        for m in re.finditer(re.escape(token), snippet):
+            if whole.match(flat, start + m.start()):      # the lookbehind sees the page before the snippet
+                return True
+        start = flat.find(snippet, start + 1)
+    return False
+
+
+def _day(value) -> date | None:
+    return date.fromisoformat(value) if value else None
+
+
+def _printed_day(text: str) -> date:
+    """A date as the report prints it: ``3 Ocak 2026``, ``03.01.2026`` or ``2026-01-03``; ``ValueError`` otherwise."""
+    flat = re.sub(r"['’]\w+$", "", _squash(text)).replace("İ", "i").replace("ı", "i").replace("I", "i").lower()
+    if m := _DATE_WORDS.fullmatch(flat):
+        month = _MONTHS.get(m[2])
+        if month:
+            return date(int(m[3]), month, int(m[1]))
+    elif m := _DATE_DOTS.fullmatch(flat):
+        return date(int(m[3]), int(m[2]), int(m[1]))
+    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}", flat):
+        return date.fromisoformat(flat)
+    raise ValueError(f"date_printed {text!r} is not a date")
+
+
+def _report_date(report: dict, pages: list[str]) -> date:
+    """The report's key, read from the PDF's own page and compared with the reading's ``report_date``."""
+    try:
+        said = _day(report.get("report_date"))
+    except (TypeError, ValueError):
+        said = None
+    if said is None:
+        raise ValueError("the reading states no report_date (yyyy-mm-dd), the report's key")
+    page, printed = report.get("date_page"), report.get("date_printed")
+    if not isinstance(printed, str) or not printed.strip():
+        raise ValueError("the reading quotes no date_printed for its report_date")
+    if not isinstance(page, int) or isinstance(page, bool) or not 1 <= page <= len(pages):
+        raise ValueError(f"date_page {page!r} is not in the PDF ({len(pages)} pages)")
+    if _squash(printed) not in _squash(pages[page - 1]):
+        raise ValueError(f"date_printed {printed!r} is not on page {page}")
+    printed_day = _printed_day(printed)
+    if printed_day != said:
+        raise ValueError(f"report_date {said} does not match the printed date {printed!r}")
+    return said
+
+
+def check_cell(cell: dict, pages: list[str]) -> dict:
+    """One stored row for one cell of the reading: its value when every check passes, else the reason."""
+    row = {"section": str(cell.get("section") or ""), "item": str(cell.get("item") or ""),
+           "col": str(cell.get("column") or ""), "printed": None, "text": None,
+           "value": None, "unit": None, "asof_date": None, "page": None,
+           "status": REJECTED, "reason": None}
+
+    def no(reason: str) -> dict:
+        row["reason"] = reason
+        return row
+
+    if row["section"] not in SECTIONS:
+        return no(f"unknown section {row['section']!r}")
+    if not row["item"]:
+        return no("no item label")
+    for field in ("printed", "text", "snippet"):
+        if cell.get(field) is not None and not isinstance(cell[field], str):
+            return no(f"{field} is not a string")
+    row["printed"], row["text"] = cell.get("printed"), cell.get("text")
+    unit = cell.get("unit")
+    row["unit"] = unit if isinstance(unit, str) else None
+    page = cell.get("page")
+    if not isinstance(page, int) or isinstance(page, bool) or not 1 <= page <= len(pages):
+        return no(f"page {page!r} is not in the PDF ({len(pages)} pages)")
+    row["page"] = page
+    flat = _squash(pages[page - 1])
+    snippet = _squash(cell.get("snippet") or "")
+    if not snippet or len(snippet) > MAX_SNIPPET:
+        return no("snippet missing or too long")
+    if snippet not in flat:
+        return no(f"snippet not on page {page}")
+    try:
+        row["asof_date"] = _day(cell.get("asof_date"))
+    except (TypeError, ValueError):
+        return no(f"asof_date {cell.get('asof_date')!r} is not yyyy-mm-dd")
+    if row["printed"] is not None:
+        token = row["printed"].strip()
+        if unit not in UNITS:
+            return no(f"unknown unit {unit!r}")
+        if "%" in token and unit != "pct":
+            return no(f"unit {unit!r} does not fit a percent token")
+        if unit == "pct" and "%" not in token:
+            return no("unit 'pct' needs a percent token")
+        if unit in NO_DOT_GROUP and "." in token:
+            return no(f"a dot group in a {unit} token is ambiguous")
+        if not token or not _token_in(flat, snippet, token):
+            return no(f"token {token!r} not in its snippet")
+        try:
+            row["value"] = numbers.parse(token)
+        except ValueError as exc:
+            return no(str(exc))
+    elif row["text"] is not None:
+        text = _squash(row["text"])
+        if not text:
+            return no("text is empty")
+        if text not in flat:
+            return no(f"text not on page {page}")
+    else:
+        return no("cell has neither printed nor text")
+    row["status"] = OK
+    return row
+
+
+def check(extract: dict, pages: list[str]) -> tuple[dict, list[dict]]:
+    """``(report, rows)`` for one reading; ``ValueError`` when the file itself is not a reading of this schema, its
+    report is in another layout (``OtherLayout``), or its report date is not the one the PDF prints."""
+    if not isinstance(extract, dict) or extract.get("schema") != SCHEMA:
+        raise ValueError(f"not an extract file of schema {SCHEMA}")
+    report = extract.get("report")
+    if not isinstance(report, dict):
+        raise ValueError("extract file has no report object")
+    cells = extract.get("cells")
+    if not isinstance(cells, list):
+        raise ValueError("extract file has no cells list")
+    if report.get("layout") != LAYOUT:
+        raise OtherLayout(f"different layout: {report.get('layout')!r}")
+    day = _report_date(report, pages)
+    run = report.get("run")
+    return ({"run": run if isinstance(run, str) else None, "report_date": day},
+            [check_cell(c if isinstance(c, dict) else {}, pages) for c in cells])

@@ -878,6 +878,27 @@
     "stale_ohlc": 0,
     "top_n": 6
    },
+   "turnaround": [],
+   "turnaround_pool": [],
+   "turnaround_summary": {
+    "by_reason": {
+     "base": 0,
+     "ebit_floor": 0,
+     "event": 0,
+     "fyshift": 0,
+     "no_ebit": 0,
+     "oneoff": 0
+    },
+    "by_signal": {
+     "fcf_turn": 0,
+     "margin_up3": 0,
+     "ro40_up10": 0
+    },
+    "enough_signals": 0,
+    "pool": 0,
+    "selected": 0,
+    "with_signal": 0
+   },
    "universe_generated_at": null,
    "universe_refreshed_by": null,
    "universe_total": 13

@@ -2,7 +2,8 @@
 import type { ChartBody, TableBody } from '../board/envelope';
 
 /** `board` is the hub's topic: a board key, or `<board>/part/<key>` for one part of it (`widgets.topicOf`). */
-export type ToWorker = { board: string; url: string };
+/** `fallback` is the whole board, read only when a table widget's part is not written yet (#1788). */
+export type ToWorker = { board: string; url: string; fallback?: string };
 
 export type FromWorker =
   | {

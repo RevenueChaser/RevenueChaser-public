@@ -1,4 +1,4 @@
-﻿# R8 — Sentiment
+# R8 — Sentiment
 
 **Weight:** 10% of composite direction score
 **Source:** UW `/stock/{ticker}/flow-recent` via `aggregate_flow` (size &lt; 10 = retail)
@@ -25,30 +25,26 @@ The calibration report (removed with Earnings Radar v2) used to run a
 fade-vs-momentum sign sweep; a polarity change is a recorded, human-in-the-loop
 tuning step.
 
-## The text half (wired, #1214)
+## The text half: shadow only (#1214, #1868)
 
-The pipeline also passes the **last reported earnings call**, split into prepared remarks and Q&A, so the
-Loughran-McDonald tone terms in `_score_transcripts` score as well. This is what lets R8 vote **negative**: on
-retail share alone it can only score +20 or 0.
+The pipeline reads the **last reported earnings call** and stores its Loughran-McDonald rates with the card
+(`raw_metrics["text_shadow"]`), but the text does **not** vote. Measured 7 Dec 2026 over 56 stored calls (#1868): the
+word lists the rule counted until then were not the Master Dictionary (truncated a-c / a-d / a-l, "continue" and
+"customer" as positive, "just" and "demand" as litigious), so litigious fired on 54 of 54 calls and positivity on
+52 of 54. avo chose on 7 Dec 2026 to build the original rule and test it before it votes again (#1873 H0, #1874 panel).
 
-- **Source:** `alphavantage/earnings_transcripts` → `earnings_transcript` (need `earnings.transcript`), read by
-  `store_reads.transcript_halves` and warmed once a run (`pipeline._warm_transcripts`).
-- **The split is inferred.** The provider sends a flat list of turns with no prepared-remarks / Q&A field, so the
-  boundary is the **first analyst turn** (`rules/transcript_split.py`; measured 21 Nov 2026). A call with no
-  analyst turn has no Q&A half, and R8 then scores its single-argument branch rather than a `tone_delta` whose
-  "Q&A" is really more prepared remarks.
-- **The quarter is the company's fiscal quarter**, which is how the provider labels a call, and the stored call is
-  always a **reported** quarter's: the fetch takes its quarters from `earnings_report_history`, so the words can
-  never be the coming print's.
-- **Coverage climbs day by day.** The provider's free tier allows 25 requests a day (`rcdata/caps.py`) and the
-  spine already spends 3, so the builder fetches at most ~22 new calls a day and stops cleanly at the cap. A name
-  with no stored call scores exactly as before, which is why partial coverage is the normal state and not a fault.
-- **The provider's own per-turn `sentiment` is not read.** The rule measures dictionary rates over our own
-  tokenizer; swapping in the provider's number would change what every threshold means, and is its own decision
-  with its own measurement.
-
-The thresholds (0.03, 0.02, 0.01) are still the ones written for the literature's transcripts, **not** calibrated
-against a measured distribution of these calls. That recalibration waits for enough stored calls to measure.
+- **Word lists:** the authors' Master Dictionary CSV on the box (`RC_LM_DICTIONARY`, default
+  `<RC_MARKET_RAW_DIR>/reference/loughran_mcdonald/master_dictionary.csv`, with `SOURCE.txt` naming the edition; `rules/lm_dictionary.py`). Not in this
+  repository: the authors ask for a licence for commercial use. No file, no text figures.
+- **Halves:** management's words only (`rules/transcript_split.management_halves`). The boundary is the first analyst
+  turn or the operator's hand-over to the questions after management spoke; the operator, investor relations and the
+  analysts are left out, and safe-harbor sentences dropped. Measured on the 56: 54 split at the analyst, 1 at the
+  hand-over (moderator-read questions), 1 with no Q&A; 53 have both halves.
+- **Source:** `alphavantage/earnings_transcripts` -> `earnings_transcript` (need `earnings.transcript`), read by
+  `store_reads.transcript_halves`. The quarter label is the provider's fiscal quarter; for fiscal years ending
+  Jan-May the fetch asked one year early until #1870.
+- **Quarter on quarter** needs the previous call too (#1872); today every name has one.
+- The provider's own per-turn `sentiment` is stored and not read.
 
 ## Not wired
 

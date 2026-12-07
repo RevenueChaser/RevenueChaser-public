@@ -18,6 +18,12 @@ What it reads, all by parsing, nothing executed and no provider called:
 A provider that appears in a builder or a helper but in no ``providers=`` tuple is reported too, under
 ``not in the need catalog``: `openfigi`, `treasury`, `bls` and `tickerinside` live there, and a list that drops
 them is wrong in the direction that matters.
+
+**Who counts its calls** (ops logging plan step 5): each provider's ``counted`` says which half writes its calls to
+``provider_calls_daily`` -- ``builder`` (``ctx.count`` / ``base.http_get`` / ``base.http_post`` under ``rcdata/``),
+``dashboard`` (``spend.count`` / ``llm_spend.record`` under ``core/`` and ``module_*/``), ``both`` or ``none``. The
+provider argument is read as a string literal or a module constant; a call that names its provider only at run time
+(``ctx.count(q.provider, ...)``) is listed under ``counted under a name read at run time`` instead of guessed.
 """
 from __future__ import annotations
 
@@ -202,6 +208,56 @@ def module_providers() -> dict[str, str]:
     return out
 
 
+#: ``<object>.<method>`` calls that write ``provider_calls_daily`` (or, for ``llm_spend``, the paid-answer ledger),
+#: and the argument that names the provider.
+_BUILDER_COUNTERS = {("ctx", "count"): 0, ("self", "count"): 0, ("base", "http_get"): 1, ("base", "http_post"): 1}
+#: The helpers that pass their caller's provider on: their own calls name no provider, their callers do.
+_PASS_THROUGH = {"rcdata/build/base.py"}
+_DASHBOARD_COUNTERS = {("spend", "count"): 0, ("llm_spend", "record"): 0}
+
+
+def _all_constants(tree: ast.Module) -> dict[str, str]:
+    """Every module-level UPPER-case string constant of ``tree`` (``PROVIDER``, ``SOURCE``, ``_PROVIDER`` ...)."""
+    out: dict[str, str] = {}
+    for node in tree.body:
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+            continue
+        target, value = node.targets[0], node.value
+        pairs = (zip(target.elts, value.elts) if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple)
+                 else [(target, value)])                      # ``SOURCE, DATASET_DIR = "fred", "series"`` too
+        for t, v in pairs:
+            name, text = getattr(t, "id", None), _const_str(v)
+            if name and name.isupper() and text:
+                out[name] = text
+    return out
+
+
+def counted_by() -> tuple[dict[str, str], list[str]]:
+    """``({provider: "builder" | "dashboard" | "both"}, [file:line of a call naming its provider at run time])``."""
+    halves: dict[str, set[str]] = defaultdict(set)
+    unresolved: list[str] = []
+    for path in _sources():
+        rel = path.relative_to(ROOT)
+        half, counters = (("builder", _BUILDER_COUNTERS) if rel.parts[0] == "rcdata"
+                          else ("dashboard", _DASHBOARD_COUNTERS))
+        tree = _tree(path)
+        consts = _all_constants(tree)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and isinstance(node.func.value, ast.Name)):
+                continue
+            at = counters.get((node.func.value.id, node.func.attr))
+            if at is None or len(node.args) <= at:
+                continue
+            arg = node.args[at]
+            name = _const_str(arg) or (consts.get(arg.id) if isinstance(arg, ast.Name) else None)
+            if name:
+                halves[name].add(half)
+            elif rel.as_posix() not in _PASS_THROUGH:
+                unresolved.append(f"{rel.as_posix()}:{node.lineno}")
+    return ({n: ("both" if len(h) == 2 else next(iter(h))) for n, h in halves.items()}, sorted(unresolved))
+
+
 def source_enum() -> list[str]:
     """The ``Source`` enum values of ``core/datasets.py``: a per-dataset label, not the provider list."""
     for node in ast.walk(_tree(DATASETS)):
@@ -215,7 +271,8 @@ def inventory() -> dict:
     needs = needs_by_provider()
     jobs, internal = builders(set(needs))
     outside = module_providers()
-    names = sorted(set(needs) | set(jobs) | set(outside))
+    counted, counted_late = counted_by()
+    names = sorted(set(needs) | set(jobs) | set(outside) | set(counted))
     cards = dataset_cards()
     caps = capped()
     enum = source_enum()
@@ -230,9 +287,11 @@ def inventory() -> dict:
                 "capped": n in caps,
                 "in_need_catalog": n in needs,
                 "declared_outside_rcdata": outside.get(n, ""),
+                "counted": counted.get(n, "none"),
             }
             for n in names
         ],
+        "counted_at_run_time": counted_late,
         "internal_jobs": internal,
         "source_enum": enum,
         "source_enum_not_a_provider": sorted(set(enum) - set(names)),
@@ -256,14 +315,18 @@ def markdown(inv: dict) -> str:
         f"{t['providers_in_catalog']} providers in the need catalog, {t['providers_in_code']} in the code, "
         f"{t['needs']} need-to-provider links, {t['datasets']} datasets on the Settings / Data screen.",
         "",
-        "| Provider | In catalog | Needs | Jobs | Capped |",
-        "|---|---|---|---|---|",
+        "| Provider | In catalog | Needs | Jobs | Capped | Counted |",
+        "|---|---|---|---|---|---|",
     ]
     for p in inv["providers"]:
         lines.append(
             f"| `{p['provider']}` | {'yes' if p['in_need_catalog'] else '**no**'} | {p['need_count']} "
-            f"| {', '.join(f'`{j}`' for j in p['jobs']) or '-'} | {'yes' if p['capped'] else '-'} |"
+            f"| {', '.join(f'`{j}`' for j in p['jobs']) or '-'} | {'yes' if p['capped'] else '-'} "
+            f"| {p['counted']} |"
         )
+    if inv["counted_at_run_time"]:
+        lines += ["", "Counted under a name read at run time (not resolved here): "
+                  + ", ".join(f"`{c}`" for c in inv["counted_at_run_time"]) + "."]
     lines += ["", "## Our own serving jobs (not providers)", "", ", ".join(f"`{j}`" for j in inv["internal_jobs"])]
     lines += ["", "## What each provider actually fetches (rcdata/needs/screen.py DATASETS)", ""]
     for p in inv["providers"]:

@@ -40,7 +40,7 @@ import duckdb
 
 from ....core import calendar, config, ibkr_login
 from ....core.identity.sources import norm_ticker
-from ....core.providers import ibkr_tws
+from ....core.providers import ibkr_tws, spend
 from .. import base
 from . import KIND, tables, uw
 from .uw_far_contracts import _rolls
@@ -189,7 +189,8 @@ class IBKRFarContracts:
         start, req = ctx.clock(), 1
         snapshot_path(session).parent.mkdir(parents=True, exist_ok=True)
         try:
-            with ibkr_tws.TWSClient(host, port, client_id=CLIENT_ID) as client:
+            # ctx.count below books these requests; the client must not write the row too.
+            with ibkr_tws.TWSClient(host, port, client_id=CLIENT_ID) as client, spend.owned_by_caller():
                 for i in range(0, len(todo), BATCH):
                     if ctx.clock() - start >= uw.RUN_BUDGET_S or calendar.now_ny() >= evening(session)[1]:
                         state["stopped"] = f"{len(todo) - i} contracts left for the next run"

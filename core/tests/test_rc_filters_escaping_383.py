@@ -6,7 +6,7 @@ runs under node (``board_js``) and the tree markup is read back.
 from __future__ import annotations
 
 from revenuechaser.core.tests.board_js import run_board_js
-from revenuechaser.module_asymmetric_growth.report import board_payload, render_asymmetric_growth_hunter_html
+from revenuechaser.module_asymmetric_growth.report import board_payload, payload_cards, render_asymmetric_growth_hunter_html
 from revenuechaser.module_asymmetric_growth.tests.test_agh_escaping import _result
 
 _EVIL = "<img src=x onerror=alert(1)>"
@@ -58,7 +58,7 @@ def _page(monkeypatch):
     card["industry"] = "Semis"
     html = render_asymmetric_growth_hunter_html(result)
     payload = board_payload(result)                 # the rows the page loads (S7, K10)
-    assert payload["cards"][0]["gics"] == [_EVIL, "Semis"]
+    assert payload_cards(payload)[0]["gics"] == [_EVIL, "Semis"]
     return "<script>\n" + _CAPTURE + "\n</script>\n" + html, payload
 
 

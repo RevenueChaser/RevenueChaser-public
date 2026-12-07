@@ -75,7 +75,7 @@ def _db_of(name: str) -> str:
 #: never written whole.
 BOARD_DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential",
              "fundamentals", "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists",
-             "value_chain")
+             "value_chain", "credit_report")
 #: The folder of the board files, beside the raw store; ``rcdata/backup.py`` copies ``boards/*.duckdb``.
 BOARDS_DIRNAME = "boards"
 
@@ -749,6 +749,9 @@ MANIFEST: dict[str, dict] = {
             # ``_reconcile_table`` (ALTER TABLE ADD COLUMN), no schema bump;
             # older runs read NULL.
             "run_id TEXT", "session_date DATE", "dropped_json TEXT",
+            # #583: the run's "moves with" lists {ticker: [[neighbour, r], ...]}, NULL on a run that carries
+            # none (any but 252 sessions / 1-day / SPY applied). Additive ALTER, no schema bump.
+            "neighbours_json TEXT",
         ],
         "kind": "tabular",
         "write": "replace",
@@ -1360,6 +1363,27 @@ MANIFEST: dict[str, dict] = {
         "key": ["key"],
         "columns": ["key TEXT PRIMARY KEY", "value TEXT", "run_at DOUBLE"],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
+    },
+    # Credit report board (#63): its own file boards/credit_report.duckdb, written only by
+    # module_credit_report/ingest.py. One row per weekly PDF (keyed on its sha256) and one row per cell of its reading,
+    # each cell checked against the PDF's own page text; a rejected cell keeps its reason and no value.
+    "credit_report_reports": {
+        "key": ["sha256"],
+        "columns": [
+            "sha256 TEXT PRIMARY KEY", "file_name TEXT", "run TEXT", "report_date DATE", "pages INTEGER",
+            "status TEXT", "cells INTEGER", "rejected INTEGER", "reason TEXT", "extract_sha256 TEXT",
+            "run_id TEXT", "run_at DOUBLE",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
+    },
+    "credit_report_fields": {
+        "key": ["sha256", "seq"],
+        "columns": [
+            "sha256 TEXT", "seq INTEGER", "section TEXT", "item TEXT", "col TEXT", "printed TEXT", "text TEXT",
+            "value DOUBLE", "unit TEXT", "asof_date DATE", "page INTEGER", "status TEXT", "reason TEXT",
+            "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (sha256, seq)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
     },
     # SPX Gamma board (SPX Gamma review 9 Nov 2026, D1-D5): its own file boards/spx_gamma.duckdb, written only by
     # module_spx_gamma/store.py. A raw day and its answers land in one transaction; UW serves no history, so they

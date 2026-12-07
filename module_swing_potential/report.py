@@ -136,6 +136,7 @@ input[type=text]{flex:1;min-width:200px}
 .methods label{color:var(--muted);font-size:12px;font-weight:600;display:flex;gap:4px;align-items:center;cursor:pointer;min-height:44px}
 .notice{background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber) 35%,transparent);color:var(--amber);border-radius:8px;padding:8px 12px;font-size:12.5px;margin-bottom:12px}
 .empty{color:var(--muted);padding:40px;text-align:center}
+.scan-line{color:var(--muted);font-size:12px;margin:8px 0;font-variant-numeric:tabular-nums}
 footer{color:var(--muted);font-size:11px;margin-top:28px;border-top:1px solid var(--border);padding-top:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .modal{display:none;position:fixed;inset:0;background:var(--scrim);z-index:50;align-items:center;justify-content:center}
 .modal.open{display:flex}
@@ -278,8 +279,10 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
         }
     summary_html = _summary_html(summary)
     # SW-S3: the C16 funnel the payload carries replaces the old "Eliminated" line (an old payload has none).
-    funnel_html = funnel_mod.funnel_panel_html(funnel_mod.from_dict(payload.get("funnel_steps")),
-                                               panel_id="swing-funnel")
+    steps = funnel_mod.from_dict(payload.get("funnel_steps"))
+    line = funnel_mod.scan_line(steps, payload.get("data_as_of"))
+    funnel_html = ((f'<div class="scan-line" id="swing-scan-line">{_html.escape(line)}</div>' if line else "")
+                   + funnel_mod.funnel_panel_html(steps, panel_id="swing-funnel"))
     # The stored payload's scoring version decides the method toggles (#384 SW-S1): a Fetch before v4 has none.
     version = str(payload.get("selection_version") or "")
     current_version = version.isdigit() and int(version) >= 4   # v5 (review 3) changed the volume rule, not the toggles
@@ -319,7 +322,8 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
         cards = ('<div class="empty"><b>' + _html.escape(str(payload.get("no_data_message") or "No data."))
                  + '</b>' + (" " + _html.escape(hint) if hint else "") + '</div>')
     elif not rows:
-        cards = '<div class="empty">No LONG momentum setups matched the screeners. Scan a broader universe and retry.</div>'
+        cards = ('<div class="empty">No name met the screeners\' thresholds in this scan. That means no setup passed '
+                 'the rules, not that the market had no activity.</div>')
     else:
         cards = '<div class="empty">Loading the scan…</div>'
 

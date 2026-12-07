@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revenuechaser.local/v2/schemas/module_value_chain.schema.json",
+  "title": "Value Chain (v2 envelope)",
+  "description": "The picker's companies and the default focal company (module_value_chain/report.board_payload, #1796). Each company's graph and its preset positions are board parts graph-<nn> (module_value_chain/layout.graph_parts, #1769).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "board",
+    "run_id",
+    "data_asof",
+    "built_at",
+    "private",
+    "renderer",
+    "layout",
+    "data"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "the envelope's own version, not the store's _SCHEMA_VERSION"
+    },
+    "board": {
+      "const": "module_value_chain",
+      "description": "the dashboard's module key for this board"
+    },
+    "run_id": {
+      "type": "string",
+      "description": "the dashboard job that wrote it (rawstore.writer_run_id)"
+    },
+    "data_asof": {
+      "type": "string",
+      "description": "this board carries an as-of; the door refuses an envelope without one"
+    },
+    "built_at": {
+      "type": "string",
+      "description": "when this file was written, UTC ISO"
+    },
+    "private": {
+      "type": "boolean",
+      "description": "true: never to the AI chat, a mock, a fixture or a log"
+    },
+    "renderer": {
+      "enum": [
+        "generic",
+        "bespoke"
+      ]
+    },
+    "layout": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "the generic renderers' description; null until step 8"
+    },
+    "data": {
+      "type": "object",
+      "description": "the board's payload, exactly as /view/<board>/payload.json serves it",
+      "required": [
+        "as_of",
+        "companies",
+        "index_sets",
+        "theme_run",
+        "default_focal",
+        "graph_part_prefix",
+        "graph_shards"
+      ],
+      "properties": {
+        "as_of": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "companies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ticker",
+              "name",
+              "sector",
+              "industry",
+              "index_set",
+              "theme_ids"
+            ],
+            "properties": {
+              "ticker": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "index_set": {
+                "type": "integer",
+                "description": "an id into index_sets"
+              },
+              "gics_codes": {
+                "type": "array",
+                "description": "the GICS path without the sector and industry the row names"
+              },
+              "theme_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "without the theme_run prefix when theme_run is set"
+              }
+            }
+          }
+        },
+        "index_sets": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "theme_run": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the prefix every theme id had, joined back with ':'"
+        },
+        "default_focal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "graph_part_prefix": {
+          "const": "graph-"
+        },
+        "graph_shards": {
+          "type": "integer",
+          "description": "a ticker's graph is in part graph_part_prefix + two hex digits of 32-bit FNV-1a(ticker) % graph_shards"
+        }
+      }
+    }
+  }
+}

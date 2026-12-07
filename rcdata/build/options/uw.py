@@ -59,7 +59,7 @@ def get(ctx: base.RunContext, ep: str, params: dict | None, part: str, errors: d
     if what == "breaker_open":
         raise base.SourceError(f"UW {ep}: breaker_open: the client stopped after repeated provider failures")
     if status in (401, 403):
-        raise base.SourceError(f"UW {ep}: HTTP {status}: the key was refused")
+        raise base.SourceError(f"UW {ep}: HTTP {status}: {base.KEY_REFUSED}")
     if isinstance(status, int) and 400 <= status < 500 and status != 429:
         errors[part] = f"HTTP {status}"
         return None

@@ -8,9 +8,11 @@ from datetime import date
 
 import pytest
 
+from revenuechaser.rcdata.build.fundamentals.av_earnings import fiscal_of as _real_fiscal_of
+
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.fundamentals import transcripts
+from revenuechaser.rcdata.build.fundamentals import av_earnings, transcripts
 
 from . import fund_fixture as fx
 
@@ -39,6 +41,23 @@ HISTORY = [{"cik": "789019", "period_end": date(2024, 9, 30), "report_date": dat
             "fiscal_year": 2024, "fiscal_quarter": 4}]
 
 
+FISCAL = {"MSFT": {"fiscal_year_end_month": 6, "latest_label": "2025Q1", "latest_report_date": date(2024, 10, 30)},
+          "HEI": {"fiscal_year_end_month": 10, "latest_label": "2024Q4", "latest_report_date": date(2024, 12, 18)}}
+
+#: MSFT's EARNINGS answer, shaped as measured (annual row 0 may be year-to-date; the June year end is rows 1-3).
+EARNINGS = {"symbol": "MSFT",
+            "annualEarnings": [{"fiscalDateEnding": "2024-09-30", "reportedEPS": "3.30"},
+                               {"fiscalDateEnding": "2024-06-30", "reportedEPS": "11.80"},
+                               {"fiscalDateEnding": "2023-06-30", "reportedEPS": "9.68"},
+                               {"fiscalDateEnding": "2022-06-30", "reportedEPS": "9.21"}],
+            "quarterlyEarnings": [{"fiscalDateEnding": "2024-09-30", "reportedDate": "2024-10-30",
+                                   "reportedEPS": "3.30", "estimatedEPS": "3.10", "surprise": "0.2",
+                                   "surprisePercentage": "6.45", "reportTime": "post-market"},
+                                  {"fiscalDateEnding": "2024-06-30", "reportedDate": "2024-07-30",
+                                   "reportedEPS": "2.95", "estimatedEPS": "2.93", "surprise": "0.02",
+                                   "surprisePercentage": "0.68", "reportTime": "post-market"}]}
+
+
 @pytest.fixture
 def av(monkeypatch, http_mock):
     monkeypatch.setenv("RC_ALPHAVANTAGE_BASE", "https://av.test")
@@ -48,6 +67,10 @@ def av(monkeypatch, http_mock):
     # source is given directly rather than by building the whole fundamentals file for it.
     from revenuechaser.rcdata import read
     monkeypatch.setattr(read, "earnings_report_history", lambda **kw: list(HISTORY))
+    monkeypatch.setattr(read, "earnings_events", lambda **kw: [])
+    # Alpha Vantage's own labels, as its EARNINGS answers on disk give them (#1870); the fetch tests below are about
+    # the calls, so the answers are taken as held. ``test_a_company_with_no_av_answer_...`` asks one for real.
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
     return http_mock
 
 
@@ -57,27 +80,65 @@ def _raw_bytes() -> bytes:
 
 # ── The label ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_the_quarter_asked_for_is_the_companys_fiscal_quarter_not_a_calendar_one():
-    """Measured 21 Nov 2026: ``MSFT`` ``2025Q1`` answers the call reporting $65.6bn and "a solid start to our
-    fiscal year" -- Microsoft's fiscal Q1, which ended in September 2024. So the label is the fiscal pair, and a
-    quarter derived from the period end's calendar month would ask for the wrong call."""
-    assert transcripts.quarter_label(2025, 1) == "2025Q1"
+def test_the_label_is_alpha_vantages_own_from_its_earnings_answer():
+    """#1870 (avo, 7 Dec 2026 11:07 Amsterdam: "direk AV nin verdigine gore yapalim"): the quarter asked is the
+    one Alpha Vantage names, from the fiscal year end and the newest reported quarter of its own EARNINGS answer."""
+    import json
+    cal = av_earnings.fiscal(json.dumps(EARNINGS))
+    assert cal == {"fiscal_year_end_month": 6, "latest_period_end": date(2024, 9, 30),
+                   "latest_report_date": date(2024, 10, 30), "latest_label": "2025Q1",
+                   "previous_label": "2024Q4"}
+
+
+def test_a_fiscal_year_ending_january_to_may_is_named_by_the_year_it_ends():
+    """Measured: NVDA's October 2026 quarter is "the third quarter of fiscal 2027"; LULU's July 2025 quarter (Alpha
+    Vantage's month end) is ``2026Q2``; CASY (April) ``2026Q1``. A December year end keeps its calendar year."""
+    assert av_earnings.label_of(date(2026, 10, 31), 1) == "2027Q3"
+    assert av_earnings.label_of(date(2025, 7, 31), 1) == "2026Q2"
+    assert av_earnings.label_of(date(2025, 8, 3), 1) == "2026Q2"           # a 52-week end in a month's first week
+    assert av_earnings.label_of(date(2025, 7, 31), 4) == "2026Q1"
+    assert av_earnings.label_of(date(2026, 12, 31), 12) == "2026Q4"
+    assert av_earnings.label_of(date(2026, 11, 30), 12) is None             # not a whole quarter from the year end
+
+
+def test_who_is_asked_and_under_which_label():
     tickers = {"789019": ["MSFT"], "46619": ["HEI"]}
-    assert transcripts.wanted(HISTORY, tickers) == [("HEI", "2024Q4"), ("MSFT", "2025Q1")]
+    pairs, ask = transcripts.wanted(HISTORY, tickers, FISCAL.get)
+    assert pairs == [("HEI", "2024Q4"), ("MSFT", "2025Q1")] and ask == []
+    newer = HISTORY + [{"cik": "46619", "period_end": date(2025, 1, 31), "report_date": date(2025, 3, 5)}]
+    pairs, ask = transcripts.wanted(newer, tickers, FISCAL.get)
+    assert pairs == [("MSFT", "2025Q1")] and ask == ["HEI"]              # HEI reported after its answer
+    assert transcripts.wanted(HISTORY, tickers, lambda t: None) == ([], ["HEI", "MSFT"])
 
 
-def test_a_company_with_no_fiscal_label_is_never_asked_about():
-    """A UW-sourced quarter carries no ``fyearq``/``fqtr``, and the label cannot be guessed: that company is left
-    out and R8 abstains for it, rather than a wrong quarter being fetched under its name."""
-    rows = [{"cik": "789019", "period_end": date(2024, 9, 30), "fiscal_year": None, "fiscal_quarter": None}]
-    assert transcripts.wanted(rows, {"789019": ["MSFT"]}) == []
-    assert transcripts.quarter_label(None, None) is None
-    assert transcripts.quarter_label(2025, 7) is None
-    assert transcripts.quarter_label("", 1) is None
+def test_a_company_with_no_av_answer_gets_its_earnings_asked_first_then_the_call_under_that_label(av, monkeypatch):
+    monkeypatch.setattr(av_earnings, "fiscal_of", _real_fiscal_of)      # no answer on disk yet
+    av.add("function=EARNINGS&", EARNINGS)
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28", names=["MSFT"])
+    asked = [(r.url.params.get("function"), r.url.params.get("quarter")) for r in av.requests]
+    assert asked == [("EARNINGS", None), ("EARNINGS_CALL_TRANSCRIPT", "2025Q1")], asked
+    assert transcripts.held("MSFT", "2025Q1")
+    assert av_earnings.fiscal_of("MSFT")["latest_label"] == "2025Q1"
+
+
+def test_what_a_call_says_it_is_is_read_from_its_first_turns():
+    turns = [{"content": "Good afternoon."}, {"content": "Welcome to the third quarter of fiscal 2027 call."}]
+    assert transcripts.spoken_label(turns) == "2027Q3"
+    assert transcripts.spoken_label([{"content": "Results for fiscal year 2025 second quarter."}]) == "2025Q2"
+    assert transcripts.spoken_label([{"content": "Thank you all for joining."}]) is None
+
+
+def test_what_the_call_says_it_is_is_kept_beside_the_file(av):
+    av.add("av.test/query", call([("Op", "Operator", "Welcome."),
+                                  ("CEO", "CEO", "Our first quarter of fiscal 2025 was solid.")]))
+    fx.run(transcripts.NAME, "2026-10-28")
+    from revenuechaser.rcdata.build.fundamentals import common
+    assert base.read_raw_json(common.meta_path(transcripts.raw_path("MSFT", "2025Q1")))["spoken"] == "2025Q1"
 
 
 def test_a_company_we_hold_no_ticker_for_is_left_out():
-    assert transcripts.wanted(HISTORY, {}) == []
+    assert transcripts.wanted(HISTORY, {}, FISCAL.get) == ([], [])
 
 
 # ── The answer ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -200,3 +261,151 @@ def test_a_whole_build_creates_the_table_rather_than_assuming_the_live_file_has_
         assert con.execute("SELECT count(*) FROM earnings_transcript").fetchone()[0] == 0
     finally:
         con.close()
+
+
+def test_no_two_alpha_vantage_calls_go_in_the_same_second():
+    """#1323, the provider's own refusal text (7 Dec 2026): "1 request per second ... the per-second burst limit".
+    A 5-a-minute window let five calls go at once and four of them were refused."""
+    now, sent = [0.0], []
+
+    def sleep(s):
+        now[0] += s
+    pacer = base.Pacer(*transcripts.AV_PACE, clock=lambda: now[0], sleep=sleep)
+    for _ in range(6):
+        pacer.wait()
+        sent.append(now[0])
+    assert all(b - a >= 1.0 for a, b in zip(sent, sent[1:])), sent
+
+
+def test_the_company_reporting_soonest_is_asked_first():
+    """avo, 7 Dec 2026 00:30 Amsterdam: the calendar's coming reports, soonest first; a name with no coming report goes last."""
+    pairs = [("AAA", "2026Q3"), ("MMM", "2026Q3"), ("ZZZ", "2026Q3"), ("BBB", "2026Q3")]
+    events = [{"ticker": "ZZZ", "report_date": date(2026, 12, 8)},
+              {"ticker": "MMM", "report_date": date(2027, 1, 20)},
+              {"ticker": "MMM", "report_date": date(2026, 12, 15)}]
+    assert transcripts.by_next_report(pairs, events) == [
+        ("ZZZ", "2026Q3"), ("MMM", "2026Q3"), ("AAA", "2026Q3"), ("BBB", "2026Q3")]
+
+
+def test_a_run_asks_in_calendar_order(av, monkeypatch):
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(read, "earnings_events", lambda **kw: [{"ticker": "MSFT", "report_date": date(2026, 10, 29)}])
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert [r.url.params.get("symbol") for r in av.requests][:1] == ["MSFT"]     # HEI sorts first by name
+
+
+# ── Several keys, one exit IP each (avo, 7 Dec 2026) ───────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def four_keys(av, monkeypatch):
+    from revenuechaser.rcdata.build.fundamentals import av_keys
+    for n in (2, 3, 4):
+        monkeypatch.setenv(f"ALPHAVANTAGE_API_KEY_{n}", f"{KEY}-{n}")
+    monkeypatch.setattr(av_keys, "proxy_up", lambda url: not url.endswith(":8891"))     # key 4's container is down
+    return av
+
+
+def test_each_key_is_used_in_turn_and_a_key_whose_proxy_is_down_is_not_used(four_keys):
+    four_keys.add("av.test/query", MEASURED)
+    check = fx.run(transcripts.NAME, "2026-10-28")
+    used = [r.url.params.get("apikey") for r in four_keys.requests]
+    assert used == [KEY, f"{KEY}-2"], used                       # two companies, two keys in turn
+    assert f"{KEY}-4" not in used and "alphavantage-4: its proxy" in (check["note"] or ""), check["note"]
+
+
+def test_a_proxied_key_goes_only_through_its_own_proxy():
+    from revenuechaser.rcdata.build.fundamentals import av_keys
+    assert dict((c, p) for c, _, p in av_keys.KEYS) == {
+        "alphavantage": None, "alphavantage-2": "http://127.0.0.1:8889",
+        "alphavantage-3": "http://127.0.0.1:8890", "alphavantage-4": "http://127.0.0.1:8891",
+        "alphavantage-5": "http://127.0.0.1:8892", "alphavantage-6": "http://127.0.0.1:8893",
+        "alphavantage-7": "http://127.0.0.1:8894", "alphavantage-8": "http://127.0.0.1:8895",
+        "alphavantage-9": "http://127.0.0.1:8896", "alphavantage-10": "http://127.0.0.1:8897"}
+    from revenuechaser.rcdata import caps
+    assert {c for c, _, _ in av_keys.KEYS[1:]} == set(caps.KEY_COUNTERS)     # every extra key has its own day cap
+
+
+def test_each_key_keeps_its_own_day_cap(four_keys, monkeypatch):
+    """Key 1 spent for the day does not stop the run: the others still have their own 25."""
+    from revenuechaser.rcdata import caps
+    assert caps.cap_for("alphavantage-3") == caps.DAY_CAPS["alphavantage"]
+    for _ in range(caps.DAY_CAPS["alphavantage"]):
+        ops.count_calls("alphavantage")
+    four_keys.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    used = [r.url.params.get("apikey") for r in four_keys.requests]
+    assert KEY not in used and len(used) == 2, used
+
+
+# ── #1423 G-13: a refusal asked again and answered is closed ─────────────────────────────────────────────────────
+
+def _refused_open() -> list[str]:
+    return sorted(i["key"] for i in ops.open_issues(transcripts.NAME, limit=20)[1] if i["kind"] == "source")
+
+
+def test_a_refused_quarter_answered_by_a_later_run_closes_its_row(av):
+    """``ctx.issue`` only added rows, so a quarter refused at the day cap stayed open after a later run fetched it
+    (37 open on 6 Dec 2026). The run that asks it again and gets the call closes the row."""
+    av.add("av.test/query", '{"Note": "Thank you for using Alpha Vantage!"}')
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert _refused_open() == ["HEI 2024Q4", "MSFT 2025Q1"]
+    av.routes.clear()
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-29")
+    assert transcripts.held("MSFT", "2025Q1")
+    assert _refused_open() == []
+
+
+def test_a_quarter_the_run_did_not_reach_keeps_its_row(av):
+    av.add("av.test/query", '{"Note": "Thank you for using Alpha Vantage!"}')
+    fx.run(transcripts.NAME, "2026-10-28")
+    av.routes.clear()
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-29", names=["MSFT"])          # HEI is not asked
+    assert _refused_open() == ["HEI 2024Q4"]
+
+
+def test_a_whole_build_creates_the_fiscal_calendar_table_too():
+    """``fiscal_calendar`` (#1870) is a served table of the same kind: a fresh build file has none, so it is made."""
+    import duckdb
+
+    from revenuechaser.rcdata.build.fundamentals import tables
+
+    assert "fiscal_calendar" in tables.TABLES
+    con = duckdb.connect(":memory:")
+    try:
+        tables._ensure_staging(con)
+        assert tables._fiscal_calendar(con, None) == 0
+    finally:
+        con.close()
+
+
+def test_a_key_whose_day_is_over_is_dropped_and_the_next_key_asks_the_same_quarter(four_keys):
+    """A key whose day is over before our own count says so (another caller, a counter reset) refuses with "per
+    day": that key is left out for the run and the same quarter goes to the next key."""
+    def answer(request):
+        if request.url.params.get("apikey") == KEY:
+            return 200, b'{"Information": "Our standard API rate limit is 25 requests per day."}', {}
+        return 200, MEASURED.encode(), {}
+    four_keys.add("av.test/query", answer)
+    fx.run(transcripts.NAME, "2026-10-28")
+    used = [r.url.params.get("apikey") for r in four_keys.requests]
+    assert used == [KEY, f"{KEY}-2", f"{KEY}-3"], used           # key 1 once, then 2 and 3 take both companies
+    assert transcripts.held("HEI", "2024Q4") and transcripts.held("MSFT", "2025Q1")
+
+
+def test_only_the_watch_lists_are_asked_newest_first_then_the_call_before_until_500(av, monkeypatch):
+    """avo, 7 Dec 2026 11:23-11:27 Amsterdam: his watch lists only, 500 calls for the first test."""
+    fiscal = {"MSFT": {**FISCAL["MSFT"], "previous_label": "2024Q4"}, "HEI": FISCAL["HEI"]}
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: fiscal.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    asked = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests]
+    assert asked == [("MSFT", "2025Q1"), ("MSFT", "2024Q4")], asked          # HEI is not on a list
+    av.requests.clear()
+    monkeypatch.setattr(transcripts, "PILOT_CALLS", 1)
+    fiscal["MSFT"] = {**fiscal["MSFT"], "previous_label": "2024Q3"}
+    fx.run(transcripts.NAME, "2026-10-29")
+    assert av.requests == []                                                  # the lists already hold their calls

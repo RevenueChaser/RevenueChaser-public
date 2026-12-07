@@ -65,6 +65,18 @@ UW_POLITE_MAX_S = 60.0
 _uw_pause = time.sleep          # patch point for tests
 
 
+#: The words a provider client puts in its ``SourceError`` when the key itself was refused (HTTP 401/403). The key
+#: stays dead until avo swaps it, so the hourly pass neither calls that provider again the same New York day
+#: (``due.KEY_REFUSED_WHY``) nor exits 1 on it; the failed check row stays red on the Settings board (7 Dec 2026: the
+#: UW trial ended 6 Dec 18:46 and ``uw/far_contracts`` turned every hourly storage fetch red).
+KEY_REFUSED = "the key was refused"
+
+
+def key_refused(row: dict) -> bool:
+    """True for a failed check row whose provider refused the key (:data:`KEY_REFUSED`)."""
+    return row.get("result") == "failed" and KEY_REFUSED in (row.get("note") or "")
+
+
 class SourceError(RuntimeError):
     """A provider answer the dataset cannot use (an HTTP failure after retries, an empty or malformed body).
 
@@ -1195,7 +1207,7 @@ def cap_problem(ds: Dataset) -> str | None:
     """Why the whole dataset is skipped: every one of its providers is at its day cap. One capped provider of
     several (FRED among the market series) is refused call by call instead (``RunContext.check_cap``)."""
     refused = []
-    for provider in ds.providers:
+    for provider in getattr(ds, "cap_providers", ds.providers):
         at, used, cap = caps.at_cap(provider)
         if not at:
             return None

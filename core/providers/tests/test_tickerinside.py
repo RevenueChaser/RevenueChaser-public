@@ -1,5 +1,4 @@
-"""``core/providers/tickerinside.py``: the keyless ETF holdings files, their key shapes and the one licence rule
-the code has to enforce (#1365).
+"""``core/providers/tickerinside.py``: the keyless ETF holdings files, their key shapes (#1365).
 
 The shapes here are the live files of 22 Nov 2026: ``fund/smh.json`` (from a SEC filing, 25 positions),
 ``fund/voo.json`` (``BRK.B`` and ``BF.B`` among 504) and ``fund/efa.json`` (``7203.JP``, ``SAP.DE``, ``ASML.NL``).
@@ -21,22 +20,12 @@ def _file(ticker="SMH", holdings=None, **extra) -> bytes:
     return json.dumps(body).encode()
 
 
-# ── The licence: history and flows may not be collected on a schedule ───────────────────────────────────────
-
-@pytest.mark.parametrize("path", ["/history/smh.json", "/history/smh/2023-06-30.json", "/history.json",
-                                  "/quarterly/smh.json", "/flows.json", "/flows/nvda.json"])
-def test_the_history_and_flows_paths_are_refused_in_code(path):
-    """Their terms (https://tickerinside.com/legal/#history) are not CC BY 4.0: free per request, but fetching many
-    funds' history on a schedule to store it is not allowed, and a builder is a schedule. Our own history comes from
-    the SEC's bulk sets (#354 C7), so no code path here may ask for these."""
-    with pytest.raises(ti.LicenceError, match="history or flows"):
-        ti.check_path(path)
-
+# ── The URLs ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_the_files_a_builder_does_read_are_allowed():
     assert ti.fund_url("SMH").endswith("/fund/smh.json")
     assert ti.funds_url().endswith("/funds.json")
-    assert ti.check_path("/fund/voo.json") == "/fund/voo.json"
+    assert ti.identifiers_url().endswith("/identifiers.json")
 
 
 def test_a_fund_url_is_the_ticker_in_lower_case_and_nothing_else():

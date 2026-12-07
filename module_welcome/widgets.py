@@ -5,18 +5,26 @@ a board of their own. Each part is a job-computed slice, small (``v2_envelope.WA
 as-of date and source; no long history goes into a part (at most the ``SPARK_DAYS`` line the Welcome tiles draw).
 The part key is the web widget's id, as for the six board widgets (#1788).
 
-Store-only: every part is read from the board's own file through ``store_reads``; nothing here fetches.
+Store-only: every part is read from the board's own file through ``store_reads``, except the stress block
+(``stress.py``, #64), which reads its CFTC rows from the market serving file through its need; nothing here fetches.
 """
 from __future__ import annotations
 
 import json
+import time
 
-from revenuechaser.module_welcome import build, store_reads
+from revenuechaser.module_welcome import build, store_reads, stress
 
 BREADTH = "macro-breadth"
 CURVE = "macro-curve"
 VIX = "macro-vix"
 SERIES = "macro-series"
+CALENDAR = "macro-calendar"
+#: The cross-asset derivatives stress block (#64 slice 2): CFTC positioning, rates and energy legs, one regime.
+STRESS = "macro-stress"
+#: The calendar part: the next releases from now, at most this many, over this many days.
+CALENDAR_DAYS = 7
+CALENDAR_LIMIT = 12
 
 #: Tenor -> months, for the curve's x position.
 _MONTHS = {t: (float(t[:-1]) * (12 if t.endswith("Y") else 1)) for t in build.CURVE_TENORS}
@@ -123,8 +131,35 @@ def series_part(latest: dict[str, dict]) -> dict | None:
     return {"as_of": max(t["as_of"] for t in tiles), "source": "market store (FRED, Yahoo)", "tiles": tiles}
 
 
-def parts() -> dict[str, dict]:
+def calendar_part(now: float) -> dict | None:
+    """The ``CALENDAR_LIMIT`` most important economic releases of the coming ``CALENDAR_DAYS`` days, in time order,
+    from the News board's file.
+
+    The News board's own reader (#217), the same rows the v1 calendar card shows; FDA dates are that board's other
+    calendar and are left out. ``None`` when the News board is not built.
+    """
+    from revenuechaser.core import rawstore
+    from revenuechaser.module_news import store_reads as news_reads
+    from revenuechaser.module_news.calendar import FDA_TYPE
+    if not rawstore.board_db_path("news").exists():
+        return None
+    live = [e for e in news_reads.live_events_in_window(now, now + CALENDAR_DAYS * 86400) if e.get("type") != FDA_TYPE]
+    # The most important releases of the window, earliest first on a tie, then shown in time order: the first 12
+    # by time were all importance-1 Treasury auctions on the live store (6 Dec 2026).
+    keep = sorted(live, key=lambda e: -(e.get("importance") or 1))[:CALENDAR_LIMIT]
+    rows = sorted(keep, key=lambda e: (e["event_ts"], e["event"]))
+    return {"as_of": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+            "source": "News board calendar (TradingView, Federal Reserve Board)",
+            "note": "Fed: Board members only; regional Fed presidents' speeches have no source",
+            "days": CALENDAR_DAYS,
+            "events": [{"ts": e["event_ts"], "event": e["event"], "type": e.get("type"),
+                        "importance": e.get("importance"), "forecast": e.get("forecast"), "prev": e.get("prev"),
+                        "period": e.get("reported_period")} for e in rows]}
+
+
+def parts(now: float | None = None) -> dict[str, dict]:
     """``{key: payload}`` of every widget part the board has data for; a widget with nothing stored has no part."""
+    now = time.time() if now is None else now
     out = {}
     breadth = breadth_part(store_reads.breadth_rows(build.SPARK_DAYS))
     if breadth is not None:
@@ -134,6 +169,12 @@ def parts() -> dict[str, dict]:
         part = make(latest)
         if part is not None:
             out[key] = part
+    calendar = calendar_part(now)
+    if calendar is not None:
+        out[CALENDAR] = calendar
+    stressed = stress.part(build.ny_day(now))
+    if stressed is not None:
+        out[STRESS] = stressed
     return out
 
 

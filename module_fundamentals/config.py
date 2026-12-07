@@ -71,6 +71,27 @@ AUDIT_LATE_FORMS = ("NT 10-K", "NT 10-Q", "NT 20-F", "NT 10-K/A", "NT 10-Q/A")
 # An officer change counts only for the two who sign the statements.
 AUDIT_OFFICERS = ("ceo", "cfo")
 
+# ── Turnaround mode (#67, design coord plans/2026-12-06_2327_67-turnaround-mode-design.md) ──
+# A second list on the board: names whose fiscal year FY0 turned against FY-1. Read on the same scored rows (same
+# prefilter, sector exclusions and stale cut); Momentum is not read. Hashed apart from the board (``freeze``'s
+# ``_TURN_HASHED``), frozen as its own ledger source, so a change here never moves the board's model version.
+TURN_CAP_MIN, TURN_CAP_MAX = 300_000_000, 5_000_000_000   # market cap band, the spine row's cap
+TURN_MIN_SIGNALS = 2                 # avo via Brain, 6 Dec 2026: at least 2 of the 3 signals
+TURN_EBIT_FLOOR = -0.30              # FY0 EBIT margin floor (77 of 102, 6 Dec); re-measured ~2 Jan 2027 (#1840)
+TURN_MARGIN_UP = 0.03                # ebit / revenue rises at least this much FY-1 -> FY0
+TURN_RO40_UP = 10.0                  # Rule of 40 (FY basis) rises at least this many points FY-1 -> FY0
+# One-off flags: a flagged name stays in the pool and is never selected.
+TURN_BASE_GROWTH_MAX = 0.5           # base: |FY0 revenue growth| above this ...
+TURN_BASE_REV_MIN = 25_000_000       # ... or FY-1 revenue under this
+TURN_FY_DAYS = (350, 380)            # fyshift: FY0 length outside this (or a 10-KT in the window)
+TURN_EVENT_ITEMS = ["2.01"]          # event: an 8-K with this item in FY-1..FY0 (completed acquisition or disposal)
+TURN_ONEOFF_NI_MULT = 2.0            # oneoff: FY0 net income above this times a positive ebit ...
+TURN_ONEOFF_REV_DROP = -0.2          # ... or the margin signal fires while revenue fell more than 20 %
+# Label only (not hashed): a commodity name's turn may be the cycle's.
+TURN_COMMODITY_SECTORS = ["Energy", "Basic Materials"]
+# 1: the 6 Dec 2026 design (2 signals, EBIT floor -30 %).
+TURN_SELECTION_VERSION = "1"
+
 # ── ROIC ──
 TAX_RATE = 0.21
 

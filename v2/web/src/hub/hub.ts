@@ -13,7 +13,7 @@ import { useSyncExternalStore } from 'react';
 import type { ChartBody, TableBody } from '../board/envelope';
 import type { FromWorker, WidgetState } from './messages';
 import { changedBoards, p95, type Sample } from './stats';
-import { ALL_WIDGETS, topicOf } from './widgets';
+import { ALL_WIDGETS, topicOf, WIDGETS } from './widgets';
 
 const API = '/api/v1';
 export const VERSION_POLL_MS = 15_000;
@@ -111,7 +111,10 @@ export class Hub {
     }
     this.inFlight.add(board);
     this.requests += 1;
-    worker.postMessage({ board, url: new URL(`${API}/boards/${board}`, window.location.href).href });
+    const base = new URL(`${API}/boards/`, window.location.href).href;
+    // A table widget's part (#1788) falls back to its whole board while the board has not written the part yet.
+    const table = WIDGETS.find((item) => topicOf(item) === board);
+    worker.postMessage({ board, url: base + board, fallback: table === undefined ? undefined : base + table.board });
   }
 
   private async poll(): Promise<void> {

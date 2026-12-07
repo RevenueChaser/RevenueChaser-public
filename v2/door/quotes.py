@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import time
 
+from ..live.wants import KEY as WANT_KEY, mark as mark_want
 from ..live.ingest import feed_status
 
 FEED_FIELDS = ("since", "lines_used", "last_error")
@@ -58,20 +59,31 @@ def now() -> float:
 
 
 def register(app, api: str) -> None:
-    """``GET {api}/quotes?since=<seq>``: 200 with a frame, 204 when nothing moved, 503 when there is no live lane."""
+    """``GET {api}/quotes?since=<seq>&list=<id>&board=<key>``: 200 with a frame, 204 when nothing moved, 503 when there is no live lane."""
     from fastapi import Query, Response
     from fastapi.responses import JSONResponse
 
     from . import config
 
+    from revenuechaser.core import v2_envelope
+
     @app.get(f"{api}/quotes")
-    def get_quotes(since: int = Query(0, ge=0)) -> Response:
+    def get_quotes(since: int = Query(0, ge=0),
+                   list_id: str | None = Query(None, alias="list", pattern=WANT_KEY.pattern),
+                   board: str | None = Query(None, pattern=WANT_KEY.pattern)) -> Response:
+        """``list`` and ``board`` mark what this screen needs live (Brain 19:15): the door's one Redis write."""
         headers = {"Cache-Control": "no-store"}
+        if board is not None and board not in v2_envelope.BOARDS:
+            return JSONResponse({"detail": f"unknown board: {board}"}, status_code=404, headers=headers)
         url = config.redis_url()
         if not url:
             return JSONResponse({"detail": "no live lane: RC_REDIS_URL is not set"}, status_code=503, headers=headers)
         try:
-            got = frame(_redis(url), since, now(), prefix=PREFIX)
+            r = _redis(url)
+            for kind, key in (("list", list_id), ("board", board)):
+                if key is not None:
+                    mark_want(r, kind, key, prefix=PREFIX)
+            got = frame(r, since, now(), prefix=PREFIX)
         except Exception as e:  # Redis away is the feed being down for the client, not a door crash
             return JSONResponse({"detail": f"live lane unreachable: {type(e).__name__}"}, status_code=503,
                                 headers=headers)

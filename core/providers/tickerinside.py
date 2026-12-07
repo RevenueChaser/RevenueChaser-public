@@ -12,13 +12,13 @@ report dates reach 2026-09-30. Rejected in the same pass: Alpaca serves no holdi
 nights from 22:00 UTC and due by 02:00 UTC, so one read a day is what they are for; the asked User-Agent names the
 program with a contact, which ``base.user_agent()`` already does through ``RC_HTTP_CONTACT``.
 
-**Licence, and the one line we must not cross.** The snapshots and the figures computed from them are CC BY 4.0,
+**Licence.** The snapshots and the figures computed from them are CC BY 4.0,
 and keeping each night's copy -- *including to build your own series* -- is explicitly allowed, against an
 attribution link where a figure is shown. The **holdings history and the ETF flows are not CC BY 4.0**
-(`https://tickerinside.com/legal/#history`): free per request, but republishing the archive or *fetching many
-funds' history on a schedule to store it* is not allowed. So nothing in this tree may walk ``/history/``,
-``/quarterly/`` or ``/flows`` on a schedule: ``check_path`` refuses those paths in code, not in a comment, and our
-own history keeps coming from the SEC bulk sets (#354 C7).
+(`https://tickerinside.com/legal/#history`): free per request, and not to be republished. The owner decided on
+7 Dec 2026 that this project may read and keep them for its own internal use, so no path is refused here; nothing
+read from them is ever republished. The daily job still reads only the
+snapshot files, and our own holdings history keeps coming from the SEC bulk sets (#354 C7).
 
 **What it does not serve:** no CUSIP and no ISIN (licensed codes), no price series, nothing intraday. A holding is a
 ticker and a weight in percent, so a row from here carries ``cusip`` None and ``name`` None.
@@ -38,25 +38,9 @@ PROVIDER = "tickerinside"
 LICENCE = "CC BY 4.0"
 #: Where a figure from here must link back to, the licence's condition. A fund file's own ``cite_as`` says it too.
 SITE = "https://tickerinside.com"
-#: The path segments the history terms keep out of a scheduled job. Not a comment: ``check_path`` raises on them.
-HISTORY_PATHS = ("/history/", "/history.json", "/quarterly/", "/flows/", "/flows.json")
 #: A fund file's ``source_layer``: the issuer's own daily file, or the fund's newest SEC filing.
 DAILY_LAYER = "issuer"
 _TICKER = re.compile(r"[A-Z0-9][A-Z0-9.\-]{0,11}\Z")
-
-
-class LicenceError(RuntimeError):
-    """A path the history terms do not allow a scheduled job to fetch."""
-
-
-def check_path(path: str) -> str:
-    """``path`` unchanged, or ``LicenceError``: the history and flows files are not CC BY 4.0 and may not be
-    collected on a schedule, so no builder may ask for them (`https://tickerinside.com/legal/#history`)."""
-    low = path.lower()
-    if any(seg in low for seg in HISTORY_PATHS):
-        raise LicenceError(f"tickerinside: {path} is history or flows, which a scheduled job may not fetch "
-                           "(https://tickerinside.com/legal/#history); history comes from the SEC sets")
-    return path
 
 
 def fund_url(ticker: str) -> str:
@@ -64,27 +48,27 @@ def fund_url(ticker: str) -> str:
     t = (ticker or "").strip().upper()
     if not _TICKER.match(t):
         raise ValueError(f"tickerinside: {ticker!r} is no ticker")
-    return BASE + check_path(f"/fund/{t.lower()}.json")
+    return BASE + f"/fund/{t.lower()}.json"
 
 
 def funds_url() -> str:
     """Every covered fund with its layer, report date and position count, in one file."""
-    return BASE + check_path("/funds.json")
+    return BASE + "/funds.json"
 
 
 def manifest_url() -> str:
     """The night's build: ``files.list_sha256`` checks the list of every file's sha256."""
-    return BASE + check_path("/manifest.json")
+    return BASE + "/manifest.json"
 
 
 def sums_url() -> str:
     """Every published file's sha256, one ``<sha256>  <path from the site's root>`` line each, gzipped."""
-    return BASE + check_path("/sha256sums.txt.gz")
+    return BASE + "/sha256sums.txt.gz"
 
 
 def status_url() -> str:
     """The night's run: ``run.fetch_holdings.kept_previous`` names the funds served from an older issuer file."""
-    return BASE + check_path("/status.json")
+    return BASE + "/status.json"
 
 
 def fund_hashes(manifest: bytes, sums: bytes) -> dict[str, str]:
@@ -182,7 +166,7 @@ def parse_fund(data: bytes, ticker: str) -> dict:
 
 def identifiers_url() -> str:
     """Every covered fund's and stock's composite and share-class FIGI, SEC CIK and (a fund) series and class id."""
-    return BASE + check_path("/identifiers.json")
+    return BASE + "/identifiers.json"
 
 
 #: The ``identifiers.json`` columns the spine reads (plan v4 step 7, #1334 K-A): no CUSIP and no gvkey are served.

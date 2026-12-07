@@ -32,7 +32,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar, ibkr_login
-from ....core.providers import ibkr_tws
+from ....core.providers import ibkr_tws, spend
 from ... import serving
 from .. import base
 from . import KIND, names, tables, uw
@@ -95,7 +95,8 @@ class IBKRIVHistory:
         pacer = base.Pacer(PER_MINUTE, clock=ctx.clock, sleep=ctx.sleep)
         start, out = ctx.clock(), []
         try:
-            with ibkr_tws.TWSClient(host, port) as client:
+            # ctx.count below books these requests; the client must not write the row too.
+            with ibkr_tws.TWSClient(host, port) as client, spend.owned_by_caller():
                 for req_id, ticker in enumerate(missing, start=1):
                     if ctx.clock() - start >= uw.RUN_BUDGET_S:
                         state["stopped"] = f"the run's {uw.RUN_BUDGET_S // 60} min budget"

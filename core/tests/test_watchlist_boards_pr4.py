@@ -44,12 +44,12 @@ WITHOUT_PAIR = {
     "logs": "not a data board",
     "runs": "not a data board",
     "module_sector_rotation_trail": "a chart of the same funds' trails; the board's own table carries their pair",
-    "module_uw_interaction": "a lab: raw columns of whatever UW tool was run, not a board of names",
     "module_welcome": "a summary page; its earnings card links to Earnings Radar, whose rows carry the pair",
     # avo, 12 Nov 2026: "bu liste icin bookmark simgesine gerek yok" — a row of a named list is already on a list,
     # so a button that puts it on the shared stock or option list says nothing. #786 step 5 adds the other
     # direction instead: a menu on the OTHER boards that puts a ticker on one of these lists.
     "module_watchlists": "the board is avo's own named lists; a row here is already on a list",
+    "module_credit_report": "a credit market report, not a row of names (#63)",
     "module_hit_rate": "a card per screener and rule version, not a row of names (#25)",
 }
 

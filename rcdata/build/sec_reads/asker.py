@@ -27,7 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
 from ....core import job_lock, offpeak
-from ....core.providers import deepseek, evren
+from ....core.providers import deepseek, evren, spend
 from ... import ops
 from .. import base
 from .questions import Input, Question
@@ -135,9 +135,12 @@ def slice_s(ctx: base.RunContext) -> float:
     return want
 
 
-def _parse(q: Question, reply: str) -> dict | None:
+def _parse(q: Question, reply: str, message: str = "") -> dict | None:
+    """The reply as an answer, checked against ``message`` when the question has a ``check`` (#1915); None when it
+    cannot be used."""
     try:
-        return q.parse(reply)
+        parsed = q.parse(reply)
+        return q.check(parsed, message) if parsed is not None and q.check is not None else parsed
     except Exception:  # noqa: BLE001 - a reply the parser cannot read is an unusable reply, not a failed run
         return None
 
@@ -230,8 +233,9 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
         try:
             with lock:
                 ctx.check_cap(q.provider)
-            reply = client.complete(q.system, chunk, model=q.writer_model, max_tokens=q.max_tokens,
-                                    use_cache=False, cik=job.cik, prompt_version=q.prompt_version, usage=usage)
+            with spend.owned_by_caller():       # this loop books the call with ctx.count below: one row, once
+                reply = client.complete(q.system, chunk, model=q.writer_model, max_tokens=q.max_tokens,
+                                        use_cache=False, cik=job.cik, prompt_version=q.prompt_version, usage=usage)
         except (base.Paused, base.CapReached, *_STOP) as e:
             if not isinstance(e, (base.Paused, base.CapReached, deepseek.PeakHoursError,
                                   deepseek.BudgetSpentError)):                              # these sent nothing
@@ -250,7 +254,7 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
         sent["tokens_in"] += int(usage.get("prompt_tokens") or 0)
         sent["tokens_out"] += int(usage.get("completion_tokens") or 0)
         raws.append(reply)
-        parsed = _parse(q, reply) if reply else None
+        parsed = _parse(q, reply, chunk) if reply else None
         with lock:
             ctx.count(q.provider, calls=1, failures=failed, logged=True)
             if not failed:

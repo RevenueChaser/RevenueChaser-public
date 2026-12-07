@@ -236,6 +236,13 @@ def _hit_rate_latest() -> dict | None:
     return {"as_of": str(rows[0]["d"])} if rows and rows[0]["d"] is not None else None
 
 
+def _credit_report_latest() -> dict | None:
+    """Credit report has no artifact (#63): the newest report date it has read is its as-of."""
+    from revenuechaser.core import rawstore
+    rows = rawstore.query("SELECT max(report_date) AS d FROM credit_report_reports", db="credit_report")
+    return {"as_of": str(rows[0]["d"])} if rows and rows[0]["d"] is not None else None
+
+
 def _board(key: str, label: str, tables: list[str], payload_path, *,
            funnel: str = NO_FUNNEL, price_basis: str = "", params=None,
            settings=None, ops_tables: list[str] = ()) -> dict:
@@ -294,6 +301,9 @@ BOARD_INPUTS: list[dict] = [
     _board("module_financials", "Financials",
            [],
            lambda: _json("financials", "financials_latest.json")),
+    # #63: rendered in memory from its own board file on every load, like Hit Rate.
+    _board("module_credit_report", "Credit Report", ["credit_report_reports", "credit_report_fields"],
+           _credit_report_latest),
     _board("module_comovement", "Co-movement",
            # The engine reads the daily price bars since #379 (module_comovement/ohlc.py) and the universe from
            # the spine (#642 PR 6), both served. It does read its *own* dated runs back, which this record used
@@ -352,8 +362,6 @@ BOARD_INPUTS: list[dict] = [
     # #746: the board reads only ``option_far_contract`` through its need (``options.far_contracts``), rendered in
     # memory on every load, so its as-of is the newest stored session, not a file.
     _board("module_leaps", "LEAPS", [], _leaps_latest, ops_tables=["watchlist_stock"]),
-    _board("module_uw_interaction", "Unusual Whales Interaction (lab)", [],
-           lambda: _json("uw_interaction", "uw_interaction_latest.json")),
 ]
 
 

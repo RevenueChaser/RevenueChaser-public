@@ -28,14 +28,17 @@ BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
 def route_label(path: str) -> str:
     """The route template a path belongs to: the label every request series carries.
 
-    Templates, not paths: ``/api/v1/boards/<anything>`` is one series and ``/api/v1/proxy/<anything>`` is one, so the
-    number of series is fixed by the door's routes and not by its callers. Anything outside ``/api/v1`` is the
+    Templates, not paths: ``/api/v1/boards/<anything>`` is one series, ``/api/v1/boards/<b>/part/<k>`` another (#1788)
+    and ``/api/v1/proxy/<anything>`` one more, so the number of series is fixed by the door's routes and not by its
+    callers. Anything outside ``/api/v1`` is the
     static web files, and a path under ``/api/v1`` that no route declares is ``unknown``.
     """
     api = config.API_PREFIX
     if path in (f"{api}/health", f"{api}/version", f"{api}/boards", f"{api}/metrics"):
         return path
     if path.startswith(f"{api}/boards/"):
+        if "/part/" in path[len(f"{api}/boards/"):]:   # #1788: a board part gets its own series, still one template
+            return f"{api}/boards/{{board}}/part/{{key}}"
         return f"{api}/boards/{{board}}"
     if path.startswith(f"{api}/proxy/"):
         return f"{api}/proxy/{{path}}"

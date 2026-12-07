@@ -1,0 +1,109 @@
+"""What the screens want live (Brain, 6 Dec 2026 19:15 Amsterdam; avo's Q1 = A: the open watch list and the board on
+screen, at most 90 lines).
+
+The door marks a need and nothing else: a client's ``GET /api/v1/quotes?list=<id>&board=<key>`` sets
+``<p>:want:list:<id>`` and ``<p>:want:board:<key>`` with a short TTL, and every poll renews it. The ingest is the only
+one that turns needs into symbols and lines: :class:`Wants` is its ``symbols`` callable. Lists come first, each in its
+own order, then boards; the ingest cuts the result at 90, so an over-long list keeps its first 90 and names the rest
+"over the cap" in ``feed.not_live`` (never dropped silently). No screen open means no key, an empty set and no line.
+A need that stops being renewed lapses after ``WANT_TTL_S``; the ingest then frees its lines ``RELEASE_S`` later.
+
+stdlib and the redis client only: the door image copies this file.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.request
+from typing import Callable
+
+WANT_TTL_S = 10           # a 1 s poll renews it; a closed screen lapses within 10 s, then RELEASE_S frees the lines
+KINDS = ("list", "board")  # the order the set is built in: the open list first, then the board on screen
+KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")  # anchored: the door also hands it to FastAPI
+LISTS_EVERY_S = 60         # how often the watch lists are read from the dashboard
+BOARD_EVERY_S = 300        # how often a board's tickers are read from its envelope (a board run is hours apart)
+WATCHLISTS_URL = "http://127.0.0.1:8000/api/watchlists"
+BOARD_URL = "http://127.0.0.1:8100/api/v1/boards/{}"
+
+
+def mark(r, kind: str, key: str, *, prefix: str = "rc") -> None:
+    """The door's one write: this screen needs ``kind`` ``key`` live for the next ``WANT_TTL_S`` seconds."""
+    if kind not in KINDS or not KEY.fullmatch(key):
+        raise ValueError(f"bad want: {kind}:{key}")
+    r.set(f"{prefix}:want:{kind}:{key}", 1, ex=WANT_TTL_S)
+
+
+def lists_by_id(payload: dict) -> dict[str, list[str]]:
+    """The dashboard's ``/api/watchlists`` payload as ``{list id: tickers in the list's order}``."""
+    out = {}
+    for row in payload.get("lists") or []:
+        seen = dict.fromkeys(str(t).strip().upper() for t in row.get("tickers") or [])
+        out[str(row.get("id"))] = [t for t in seen if t]
+    return out
+
+
+def tickers_in(data) -> list[str]:
+    """Every ``ticker`` of a board envelope's rows, in row order, each once."""
+    out: dict[str, None] = {}
+
+    def walk(o) -> None:
+        if isinstance(o, dict):
+            t = o.get("ticker")
+            if isinstance(t, str) and t.strip():
+                out.setdefault(t.strip().upper())
+            for v in o.values():
+                if isinstance(v, (dict, list)):
+                    walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+
+    walk(data)
+    return list(out)
+
+
+def dashboard_lists(url: str = WATCHLISTS_URL) -> dict[str, list[str]]:
+    with urllib.request.urlopen(url, timeout=5) as resp:
+        return lists_by_id(json.load(resp))
+
+
+def door_board(key: str, url: str = BOARD_URL) -> list[str]:
+    with urllib.request.urlopen(url.format(key), timeout=30) as resp:
+        return tickers_in(json.load(resp).get("data"))
+
+
+class Wants:
+    """The ingest's ``symbols`` callable: the tickers of every live need, lists first, each in its own order."""
+
+    def __init__(self, r, *, prefix: str = "rc", lists: Callable[[], dict] = dashboard_lists,
+                 board: Callable[[str], list] = door_board, clock: Callable[[], float] = time.monotonic):
+        self.r, self.p, self.lists, self.board, self.clock = r, prefix, lists, board, clock
+        self._lists: dict[str, list[str]] = {}
+        self._lists_at = float("-inf")
+        self._boards: dict[str, tuple[float, list[str]]] = {}
+
+    def needs(self) -> list[tuple[str, str]]:
+        found = []
+        for k in self.r.scan_iter(f"{self.p}:want:*"):
+            k = k.decode() if isinstance(k, bytes) else k
+            kind, _, key = k[len(self.p) + len(":want:"):].partition(":")
+            if kind in KINDS and key:
+                found.append((KINDS.index(kind), key, kind))
+        return [(kind, key) for _, key, kind in sorted(found)]
+
+    def __call__(self) -> list[str]:
+        now, out = self.clock(), {}
+        needs = self.needs()
+        if any(kind == "list" for kind, _ in needs) and now - self._lists_at >= LISTS_EVERY_S:
+            self._lists, self._lists_at = self.lists(), now
+        for kind, key in needs:
+            if kind == "list":
+                tickers = self._lists.get(key, [])
+            else:
+                at, tickers = self._boards.get(key, (float("-inf"), []))
+                if now - at >= BOARD_EVERY_S:
+                    tickers = self.board(key)
+                    self._boards[key] = (now, tickers)
+            out.update(dict.fromkeys(tickers))
+        return list(out)

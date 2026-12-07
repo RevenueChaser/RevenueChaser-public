@@ -143,6 +143,15 @@ _NEEDS = (
          filter_values=("VIX", "VIX9D", "VIX3M", "VIX6M", "VIX1Y", "VVIX"), providers=("cboe",)),
     Need("market.cot", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
          filter_prefix="cftc:tff:13874A:", providers=("cftc",)),
+    # #64: the cross-asset stress block on Welcome. Leveraged money in the TFF report's 2-year, 10-year and bond
+    # futures (the rates leg) and managed money in the Disaggregated report's WTI (the energy leg), long and short
+    # only. Named one by one, because the four contracts share no prefix; the same 10 sessions as ``market.cot``.
+    Need("market.cot_stress", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
+         filter_values=(*(f"cftc:tff:{c}:lev_money_positions_{s}" for c in ("042601", "043602", "020601")
+                          for s in ("long", "short")),
+                        "cftc:disagg:067651:m_money_positions_long_all",
+                        "cftc:disagg:067651:m_money_positions_short_all"),
+         providers=("cftc",)),
     # CFTC's release schedule (#227): days from each COT report to its release, keyed on the report. The page lists
     # the whole year at once, so its newest row is a report weeks ahead and the lag reads 0 until the stored year runs
     # out: the 14 days catch that, not a missed weekly fetch (the builder's own check row reports that one).
@@ -232,6 +241,12 @@ _NEEDS = (
     Need("earnings.transcript", "earnings_transcript", "earnings_transcript", "source_as_of", "ticker", 120,
          max_lag_unit=DAYS, ask_param="tickers", ask_required=True, normalize=TICKER,
          providers=("alphavantage",)),
+    # Alpha Vantage's own fiscal calendar per company (#1870): the year end month and the newest reported quarter's
+    # label, which the transcript fetch and R8's quarter check read. Refreshed when a company reports, so a quarter
+    # and a month, as the transcripts.
+    Need("earnings.fiscal_calendar", "fiscal_calendar", "fiscal_calendar", "source_as_of", "ticker", 120,
+         max_lag_unit=DAYS, ask_param="tickers", ask_required=True, normalize=TICKER,
+         providers=("alphavantage",)),
     Need("fundamentals.filings", "filing_items", "filing_item", "filing_date", "cik", 1,
          ask_param="ciks", providers=("sec",)),
     Need("fundamentals.segments", "segments", "segment_revenue", "period_end", "cik", 65,
@@ -292,6 +307,11 @@ _NEEDS = (
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
     Need("ownership.insider", "insider_transactions", "insider_transactions", "filed", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
+    # The private companies registered funds hold (#1674, Value Chain's chip). N-PORT is quarterly and public about
+    # 60 days after the quarter, and the table keeps the newest quarter only, so its newest report is routinely 90 to
+    # 150 days old; 150 days reads "stale" once a whole quarter is missed.
+    Need("ownership.fund_private_marks", "fund_private_marks", "fund_private_holding", "period_to", "company_key", 150,
+         max_lag_unit=DAYS, ask_param="keys", providers=("sec",)),
     Need("ownership.beneficial", "beneficial_ownership", "beneficial_ownership", "filed", "ticker", 5,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
     # ── Options ─────────────────────────────────────────────────────────────────────────────────────────────────

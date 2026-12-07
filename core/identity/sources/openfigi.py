@@ -13,6 +13,9 @@ is ``AAC/U`` and ``BESS-WT`` is ``BESS/WS`` (measured on the 546 unmatched ticke
 units 29/30, warrants 10/10). Preferreds (``WFC-PA``, ``ZIONP``) matched under none of seven
 spellings tried; :mod:`core.identity.types` types them from their Nasdaq names instead.
 
+Spend: every HTTP request is one call on the day's ledger under ``openfigi`` (``providers/spend.py``), a 429 one
+``http_429``, and a request that ends the run in a transport error, a spent 429 ladder, a 5xx or a 403 one failure.
+
 Ported from the Identity R1 research script (issue #84).
 """
 from __future__ import annotations
@@ -24,6 +27,7 @@ import httpx
 
 from ... import credentials
 from ...providers import openfigi as figi_client
+from ...providers import spend
 from . import SourceResult, base_url, fail, now_iso, redact
 
 SOURCE = "openfigi"
@@ -93,11 +97,19 @@ def security_types(tickers: Iterable[str], sleep: Callable[[float], None] = time
                         sleep(figi_client.REQUEST_GAP_S)
                 elif n and not attempt:
                     sleep(_GAP_KEYLESS)
-                resp = httpx.post(url, json=jobs, headers=headers, timeout=90)
+                spend.count(SOURCE, calls=1)
+                try:
+                    resp = httpx.post(url, json=jobs, headers=headers, timeout=90)
+                except httpx.TransportError:
+                    spend.count(SOURCE, failures=1)
+                    raise
                 if resp.status_code != 429:
                     break
+                spend.count(SOURCE, http_429=1)
                 sleep(_wait_seconds(resp))
             if resp.status_code != 200:
+                if resp.status_code in (403, 429) or resp.status_code >= 500:
+                    spend.count(SOURCE, failures=1)
                 return _partial(rows, f"OpenFIGI HTTP {resp.status_code}")
             body = resp.json()
             if not isinstance(body, list) or len(body) != len(chunk):

@@ -17,7 +17,7 @@ import type { FooterSpec, PanelSpec } from '../board/envelope';
 import { AppBar, CommandBox, ScreenToolbar, Shell, StatusLine } from '../components';
 import { age, num, parseAsof } from '../format/format';
 import { hub, useHubStats, useWidget } from '../hub/hub';
-import { ALL_WIDGETS, WIDGETS, type ChartWidget, type Widget } from '../hub/widgets';
+import { ALL_WIDGETS, STRESS_WIDGET, WIDGETS, type ChartWidget, type Widget } from '../hub/widgets';
 import { PanelFromSpec } from '../screen/BoardScreen';
 import { NARROW_PX, stacked } from './layout';
 import './dashboard.css';
@@ -35,9 +35,11 @@ export const DEFAULT_LAYOUT: Layout = [
     minW: 3,
     minH: 4,
   })),
-  // The price history (#1762) under the six, the whole width: a 43-year line needs the room. Eight rows hold its
+  // The derivatives stress block (#64) under the six, the whole width: three rows and a regime need no more.
+  { i: STRESS_WIDGET.id, x: 0, y: Math.ceil(WIDGETS.length / 2) * 12, w: 12, h: 6, minW: 4, minH: 4 },
+  // The price history (#1762) under it, the whole width: a 43-year line needs the room. Eight rows hold its
   // 220 px chart, legend and method line with no empty band below (measured on the 1187 px screen).
-  { i: 'price-history', x: 0, y: Math.ceil(WIDGETS.length / 2) * 12, w: 12, h: 8, minW: 4, minH: 6 },
+  { i: 'price-history', x: 0, y: Math.ceil(WIDGETS.length / 2) * 12 + 6, w: 12, h: 8, minW: 4, minH: 6 },
 ];
 
 /** Plan section 3 budgets the status bar compares against (R10). */

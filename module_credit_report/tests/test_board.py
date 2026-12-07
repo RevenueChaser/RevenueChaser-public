@@ -1,0 +1,63 @@
+"""#63: the Credit report page, rendered from the board file; a rejected cell shows its reason, never a value."""
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from revenuechaser.module_credit_report import board, ingest
+
+PAGES = {"2026-01-03": ["Kapak\nRapor tarihi 3 Ocak 2026\n", "Yüksek getirili risk primi   301 bp\n"],
+         "2026-01-10": ["Kapak\nRapor tarihi 10 Ocak 2026\n", "Yüksek getirili risk primi   288 bp\n"]}
+
+
+@pytest.fixture(autouse=True)
+def _no_settle(monkeypatch):
+    monkeypatch.setattr(ingest, "SETTLE_SECONDS", 0)
+
+
+def _store_one(cells, name="R1.pdf", day="2026-01-03", run="X1"):
+    folder = ingest.inbox()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(f"%PDF-1.4 invented {day}".encode())
+    sha = ingest._sha256(folder / name)
+    printed = f"{int(day[-2:])} Ocak 2026"
+    (folder / f"{sha}.extract.json").write_text(json.dumps(
+        {"schema": 1, "report": {"run": run, "report_date": day, "layout": "numbered", "date_page": 1,
+                                 "date_printed": printed}, "cells": cells}), encoding="utf-8")
+    ingest.ingest(read_pages=lambda _pdf: PAGES[day])   # an earlier file's reading is unchanged, so not read again
+
+
+def _cell(printed):
+    return {"section": "credit_spreads", "item": "Yüksek getirili risk primi", "column": "kesit", "printed": printed,
+            "unit": "bp", "asof_date": "2026-01-02", "page": 2, "snippet": f"Yüksek getirili risk primi {printed} bp"}
+
+
+def test_no_report_is_an_explicit_empty_state(rawstore_tmp_db):
+    page = board.render_html(board.payload(), today=date(2026, 1, 5))
+    assert "No report has been read yet." in page and "<table" not in page
+
+
+def test_the_newest_read_report_shows_its_values_and_its_rejected_cells_reason(rawstore_tmp_db):
+    _store_one([_cell("301"), _cell("999")])
+    page = board.render_html(board.payload(), today=date(2026, 1, 5))
+    assert "<td>301 " in page and "<td>999" not in page
+    assert "not shown: snippet not on page 2" in page
+    assert "Last report: 2026-01-03 (X1), 2 days ago" in page
+    assert "This section is not in the reading." in page            # the two sections the reading does not cover
+    assert "1 of 2 cells rejected" in page
+
+
+def test_the_newest_report_is_the_latest_date_not_the_last_file_name(rawstore_tmp_db):
+    _store_one([_cell("288")], name="A.pdf", day="2026-01-10", run="X2")
+    _store_one([_cell("301")], name="Z.pdf", day="2026-01-03", run="X1")
+    data = board.payload()
+    assert [r["file_name"] for r in data["reports"]] == ["A.pdf", "Z.pdf"]
+    page = board.render_html(data, today=date(2026, 1, 12))
+    assert "Last report: 2026-01-10 (X2), 2 days ago" in page and "<td>288 " in page and "<td>301" not in page
+
+
+def test_a_late_report_says_so(rawstore_tmp_db):
+    _store_one([_cell("301")])
+    assert "a weekly report is overdue" in board.render_html(board.payload(), today=date(2026, 1, 20))

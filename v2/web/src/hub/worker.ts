@@ -4,7 +4,7 @@
  * dozen rows per widget and the timings. The browser's HTTP cache works in a worker as on the page, so the door's
  * ETag (#1757) turns a repeat into a 304 without any code here.
  */
-import { ALL_WIDGETS, topicOf } from './widgets';
+import { ALL_WIDGETS, asofOf, topicOf } from './widgets';
 import type { FromWorker, ToWorker } from './messages';
 
 // The tsconfig carries the DOM lib, not the webworker one (the two clash); this is all of the worker scope used.
@@ -14,11 +14,13 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = async (event: MessageEvent<ToWorker>) => {
-  const { board, url } = event.data;
+  const { board, url, fallback } = event.data;
   const started = performance.now();
   let answer: FromWorker;
   try {
-    const response = await fetch(url);
+    let response = await fetch(url);
+    // A board that has not written its widget part since the deploy (#1788): read the whole board, as before.
+    if (response.status === 404 && fallback !== undefined) response = await fetch(fallback);
     const fetched = performance.now();
     if (!response.ok) {
       answer = { kind: 'down', board, detail: `door answered ${response.status} for ${board}`, fetchMs: fetched - started };
@@ -33,7 +35,7 @@ scope.onmessage = async (event: MessageEvent<ToWorker>) => {
         kind: 'ready',
         board,
         runId: String(envelope.run_id ?? ''),
-        asof: typeof envelope.data_asof === 'string' ? envelope.data_asof : null,
+        asof: asofOf(envelope),
         views,
         fetchMs: fetched - started,
         parseMs: parsed - fetched,

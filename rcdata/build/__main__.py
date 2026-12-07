@@ -367,7 +367,8 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
                 continue
             for row in rows:
                 print(base.format_check(row), flush=True)
-                if row["result"] == "failed":
+                # The hourly pass (no dataset named) does not exit 1 on a refused key: the row stays red (base.KEY_REFUSED).
+                if row["result"] == "failed" and not (dataset is None and base.key_refused(row)):
                     said.append(f"{row['dataset']}: {row.get('note') or 'failed'}")
                     worst = 1
             line = _build_line(batch, rows, time.monotonic() - started)

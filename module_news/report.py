@@ -217,21 +217,23 @@ def _earnings_row(r: dict) -> str:
 
 
 def _earnings(rows: list[dict], mark: float | None, now: float) -> str:
-    """Next week's reports of the watch-list names, Monday to Friday (#886, the mock avo approved 20 Nov 2026).
+    """The tab week's reports of the watch-list names, Monday to Friday (#886, the mock avo approved 20 Nov 2026;
+    the running week on weekdays since avo's choice B, 7 Dec 2026, the coming one at the weekend).
 
     An empty week and an empty watch list are not the same answer, so each says its own thing; the note carries
     the day the weekly pass last ran, because a tab that is simply stale must not read as a quiet week.
     """
     monday, friday = earnings.week(now)
+    which = "This week" if earnings.is_this_week(now) else "Next week"
     span = (f"{monday.day}–{friday.day} {MONTHS[friday.month - 1]}" if monday.month == friday.month
             else f"{monday.day} {MONTHS[monday.month - 1]} – {friday.day} {MONTHS[friday.month - 1]}")
     refreshed = (f"last refresh {day_label(local_day(mark))} {hm(mark)}" if mark
                  else "not built yet; the Sunday pass has not run")
-    head = (f'<div class="erh" style="margin-top:0"><h3>Next week · {span}</h3>'
+    head = (f'<div class="erh" style="margin-top:0"><h3>{which} · {span}</h3>'
             f'<span class="n">{len(rows)} name{"" if len(rows) == 1 else "s"} from your watch lists</span></div>'
-            f'<p class="note">Your watch lists only · refreshed every Sunday · {refreshed}</p>')
+            f'<p class="note">Your watch lists only · refreshed with every News Fetch · {refreshed}</p>')
     if not rows:
-        return head + ('<p class="empty">No watch-list name reports next week. If your watch lists are empty, add '
+        return head + (f'<p class="empty">No watch-list name reports {which.lower()}. If your watch lists are empty, add '
                        'a name on any board to see its report day here.</p>')
     by_day: dict = {}
     for r in rows:
