@@ -22,7 +22,10 @@ AUDITED = frozenset({"earnings.call-2"})
 #: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
 #: whose own 30-call audit passed, and only for the same call the card shows. Empty until that audit.
 AGAINST = "earnings.against"
-AUDITED_AGAINST: frozenset[str] = frozenset()
+#: ``-3`` (7 Dec 2026, seed 1915, 237 items): numbers 0.4 % wrong, but labels held only for ``pushback`` (0 of 34
+#: wrong; miss 17 %, guide_cut 27 %, risk 38 %), so only the kinds in :data:`AUDITED_AGAINST_KINDS` are shown.
+AUDITED_AGAINST: frozenset[str] = frozenset({"earnings.against-3"})
+AUDITED_AGAINST_KINDS: frozenset[str] = frozenset({"pushback"})
 #: The most peers the note names.
 PEER_LIMIT = 6
 
@@ -136,7 +139,8 @@ def against(cik: str, accession) -> dict | None:
     if (row is None or not row.get("answer") or row.get("prompt_version") not in AUDITED_AGAINST
             or row.get("accession") != accession):
         return None
-    return row["answer"]
+    answer = row["answer"]
+    return {**answer, "against": [i for i in answer.get("against") or [] if i.get("kind") in AUDITED_AGAINST_KINDS]}
 
 
 # ── The card's blocks ───────────────────────────────────────────────────────────────────────────────────────────

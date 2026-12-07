@@ -27,8 +27,18 @@ def _titles(c):
     return [s["title"] for s in call_card.blocks(c)["sections"]]
 
 
-def test_an_against_read_waits_for_its_audit():
-    assert call_card.AUDITED_AGAINST == frozenset()
+def test_only_the_audited_prompt_and_kinds_are_shown():
+    # -3 audit (7 Dec 2026, seed 1915, 237 items): pushback 0 of 34 wrong; miss 17 %, risk 38 %.
+    assert call_card.AUDITED_AGAINST == frozenset({"earnings.against-3"})
+    assert call_card.AUDITED_AGAINST_KINDS == frozenset({"pushback"})
+
+
+def test_an_audited_read_shows_only_its_audited_kinds(store, monkeypatch):
+    monkeypatch.setattr(call_card, "AUDITED_AGAINST", frozenset({"earnings.against-1"}))
+    push = {"kind": "pushback", "point": "Margins stretched", "source": "T2", "quote": "Margins look stretched."}
+    store["against"] = {**store["against"], "answer": {"against": [AGAINST["against"][0], push]}}
+    sec = [s for s in call_card.blocks(call_card.card("ACME"))["sections"] if s["title"] == "Against the quarter"][0]
+    assert [r["parts"][0]["t"] for r in sec["rows"]] == ["Margins stretched"]
 
 
 def test_an_unaudited_against_read_is_not_shown(store):
@@ -38,6 +48,7 @@ def test_an_unaudited_against_read_is_not_shown(store):
 
 def test_an_audited_against_read_of_the_same_call_is_shown_with_its_quote(store, monkeypatch):
     monkeypatch.setattr(call_card, "AUDITED_AGAINST", frozenset({"earnings.against-1"}))
+    monkeypatch.setattr(call_card, "AUDITED_AGAINST_KINDS", frozenset({"miss"}))
     b = call_card.blocks(call_card.card("ACME"))
     sec = [s for s in b["sections"] if s["title"] == "Against the quarter"][0]
     row = sec["rows"][0]
@@ -54,6 +65,7 @@ def test_an_against_read_of_another_call_is_not_shown(store, monkeypatch):
 
 def test_an_against_range_shows_both_ends(store, monkeypatch):
     monkeypatch.setattr(call_card, "AUDITED_AGAINST", frozenset({"earnings.against-1"}))
+    monkeypatch.setattr(call_card, "AUDITED_AGAINST_KINDS", frozenset({"guide_cut"}))
     item = {"kind": "guide_cut", "point": "Softer guide", "source": "T1", "quote": "$20 to $24 million",
             "value": 20, "value_high": 24, "unit": "$M"}
     store["against"] = {**store["against"], "answer": {"against": [item]}}
