@@ -10,6 +10,8 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
   than that mark) shows the quote's words, never the one end.
 * **A KPI direction needs its comparison.** ``beat`` or ``up`` is shown only when the quote says what it is compared
   with (``compared``); otherwise the value stands alone.
+* **The case against is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
+  shown under its own audit rule (:data:`AUDITED_AGAINST`) and only for the same call; never a score.
 * **Peers are a note, never a score:** the guide direction of other names of the same industry, read the same way.
 """
 from __future__ import annotations
@@ -17,6 +19,10 @@ from __future__ import annotations
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026).
 AUDITED = frozenset({"earnings.call-2"})
+#: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
+#: whose own 30-call audit passed, and only for the same call the card shows. Empty until that audit.
+AGAINST = "earnings.against"
+AUDITED_AGAINST: frozenset[str] = frozenset()
 #: The most peers the note names.
 PEER_LIMIT = 6
 
@@ -28,6 +34,8 @@ _UNANSWERED_WORD = {"no_number": "no number given", "range_only": "range only", 
                     "deflected": "deflected"}
 _CAPITAL_WORD = {"dividend": "Dividend", "buyback": "Buyback", "debt": "Debt", "m_and_a": "M&A", "other": "Other"}
 _PROMISE_WORD = {"kept": "kept", "slipped": "slipped", "dropped": "dropped"}
+_AGAINST_WORD = {"miss": "miss", "guide_cut": "softer outlook", "risk": "risk", "pushback": "analyst pushback",
+                 "flattering_one_off": "one-off lifts it", "other": ""}
 
 
 def _num(v) -> str:
@@ -116,7 +124,19 @@ def card(ticker: str) -> dict:
     base = {"ticker": ticker, "quarter": _quarter(row.get("accession")), "prompt_version": row.get("prompt_version")}
     if row.get("prompt_version") not in AUDITED:
         return {**base, "state": "not_audited"}
-    return {**base, "state": "shown", "answer": row["answer"], "peers": peers(ticker)}
+    return {**base, "state": "shown", "answer": row["answer"], "peers": peers(ticker),
+            "against": against(cik, row.get("accession"))}
+
+
+def against(cik: str, accession) -> dict | None:
+    """The ``earnings.against`` answer of the same call, when its prompt passed its audit; else None."""
+    from revenuechaser.rcdata import read
+    rows = read.sec_reads([cik], AGAINST)
+    row = rows[0] if rows else None
+    if (row is None or not row.get("answer") or row.get("prompt_version") not in AUDITED_AGAINST
+            or row.get("accession") != accession):
+        return None
+    return row["answer"]
 
 
 # ── The card's blocks ───────────────────────────────────────────────────────────────────────────────────────────
@@ -205,6 +225,12 @@ def _promise_rows(a: dict) -> list[dict]:
     return rows
 
 
+def _against_rows(a: dict | None) -> list[dict]:
+    return [_row([_t(it.get("point")), _t(_amount(it.get("value"), it.get("unit") or ""), "val")],
+                 _tags((_AGAINST_WORD.get(it.get("kind") or "", ""), "bad")), _cite(it))
+            for it in (a or {}).get("against") or []]
+
+
 def blocks(c: dict) -> dict | None:
     """What the page draws for the card, as plain text runs; None when there is no read of the name."""
     if c.get("state") == "none":
@@ -220,7 +246,8 @@ def blocks(c: dict) -> dict | None:
         ("Guide", _guide_rows(a)), ("Left out of the guide", _simple(a, "not_in_guide", "item")),
         ("One-offs", _simple(a, "one_offs", "item", "amount")), ("Segments and KPIs", _kpi_rows(a)),
         ("Not answered", _unanswered_rows(a)), ("Analyst figures", _analyst_rows(a)),
-        ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)))
+        ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)),
+        ("Against the quarter", _against_rows(c.get("against"))))
         if rows]
     checked = a.get("checked") or {}
     peer = ""
