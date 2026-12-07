@@ -1414,7 +1414,8 @@ def _flow_rebuild() -> None:
         _flow_build()
     except Exception as exc:  # noqa: BLE001 - the last good model stays; the next request tries again
         logger.warning("settings flow could not be rebuilt: %s", exc)
-        _FLOW_CACHE["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        # ``at`` moves too, so the next try waits its minute like any rebuild; ``built_at`` stays the good model's
+        _FLOW_CACHE.update(error=f"{type(exc).__name__}: {exc}"[:300], at=time.monotonic())
     finally:
         _FLOW_LOCK.release()
 
@@ -1440,6 +1441,19 @@ def api_settings_flow():
         _FLOW_CACHE["thread"].start()
     return jsonify({"ok": True, **_FLOW_CACHE["model"], "built_at": _FLOW_CACHE["built_at"],
                     "stale": _FLOW_CACHE["error"] is not None, "error": _FLOW_CACHE["error"]})
+
+
+@app.route("/api/settings/llm-writers")
+def api_settings_llm_writers():
+    """The LLM writers card as JSON, for v2 Settings (#1318): one row a job, its provider and model, and whether
+    that writer costs money. Read-only; a writer whose credential is absent is named by its variable, never a value."""
+    from revenuechaser.module_settings import boards
+
+    try:
+        return jsonify({"ok": True, **boards.llm_writers_card()})
+    except Exception as exc:  # noqa: BLE001 - said, not a traceback
+        logger.warning("settings llm writers could not be read: %s", exc)
+        return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
 
 
 @app.route("/api/settings/sample/<table>")

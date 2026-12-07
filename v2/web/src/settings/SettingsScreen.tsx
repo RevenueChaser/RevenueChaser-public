@@ -6,7 +6,7 @@
  * control at the far edge (`docs/v2/fincept/live-walk-2026-11-21.md` §4, §23).
  *
  * Fetch/Health is Grafana's own RC group, framed and never redrawn (avo, 5 Dec 2026 14:39). The Database page
- * has its ticker lookup and the storage data flow; the board-files flow and LLM writers arrive with their own steps.
+ * has its ticker lookup, the storage data flow and the LLM writers; the board-files flow arrives with its own step.
  */
 import { useState, type ReactNode } from 'react';
 
@@ -14,6 +14,7 @@ import { FormatPreview, SettingsRail, ThemeSwitch } from '../components';
 import type { SettingsGroup } from '../components/catalogue';
 import { DataFlow } from './DataFlow';
 import { GrafanaFrame } from './GrafanaFrame';
+import { LlmWriters } from './LlmWriters';
 import { TickerLookup } from './TickerLookup';
 import './settings.css';
 
@@ -61,6 +62,7 @@ function Page({ id }: { id: string }) {
       <div className="rc-settings-stack">
         <TickerLookup />
         <DataFlow />
+        <LlmWriters />
       </div>
     );
   }

@@ -225,7 +225,10 @@ def test_a_rebuild_that_fails_keeps_the_old_model_and_says_stale_with_the_error(
     flow, stale, error = _flow(client)
     assert flow == {"files": ["good"]} and stale is True and error == "OSError: locked"
     assert dashboard._FLOW_CACHE["built_at"] == built_at, "the age is the good model's, not the failed rebuild's"
-    dashboard._FLOW_CACHE["thread"].join(timeout=5)   # the request above started the next try; let it end
+    # the failed try waits its minute too: the requests above did not start another one
+    failed = dashboard._FLOW_CACHE["thread"]
+    _flow(client)
+    assert dashboard._FLOW_CACHE["thread"] is failed, "a request right after a failed rebuild started a new one"
 
 
 def test_twenty_requests_on_an_old_model_start_one_rebuild(client, monkeypatch):
@@ -251,6 +254,33 @@ def test_twenty_requests_on_an_old_model_start_one_rebuild(client, monkeypatch):
     dashboard._FLOW_CACHE["thread"].join(timeout=10)
     assert builds == [1], f"{len(builds)} rebuilds for 20 requests"
     assert _flow(client)[0] == {"n": 1}
+
+
+def test_the_llm_writers_are_served_as_json_with_names_and_no_values(client, monkeypatch):
+    """#1318: one row a job. The card names a missing credential by its variable; no value may travel."""
+    from revenuechaser.core import credentials
+    fake = "sk-not-a-real-key-0123456789"
+    monkeypatch.setenv("LITELLM_RC_KEY", fake)
+    monkeypatch.setattr(credentials, "key_for", lambda slug: fake)   # present, however this box reads it
+    r = client.get("/api/settings/llm-writers")
+    body, text = r.get_json(), r.get_data(as_text=True)
+    assert r.status_code == 200 and body["ok"] is True
+    assert body["jobs"], "no LLM job in the card"
+    assert {"job", "label", "provider", "model", "paid"} <= set(body["jobs"][0])
+    writers = body["jobs"][0]["writers"]
+    assert writers and all(w["available"] is True and w["missing"] is None for w in writers)
+    # present is all it says: not the value, not a piece of it, not its length
+    assert fake not in text and fake[:6] not in text and fake[-6:] not in text
+    assert all(set(w) == {"provider", "label", "models", "paid", "available", "missing"} for w in writers)
+
+    monkeypatch.setattr(credentials, "key_for", lambda slug: None)
+    writers = client.get("/api/settings/llm-writers").get_json()["jobs"][0]["writers"]
+    assert {w["missing"] for w in writers} == {"LITELLM_RC_KEY"}, "an absent credential is named by its variable"
+
+    from revenuechaser.module_settings import boards
+    monkeypatch.setattr(boards, "llm_writers_card", lambda: (_ for _ in ()).throw(OSError("locked")))
+    r = client.get("/api/settings/llm-writers")
+    assert r.status_code == 503 and r.get_json()["error"] == "OSError: locked"
 
 
 def test_the_flow_model_makes_no_housekeeping_write(monkeypatch):

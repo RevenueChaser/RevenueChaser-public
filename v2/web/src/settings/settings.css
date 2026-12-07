@@ -26,3 +26,11 @@
 .rc-flow-node[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--bright); }
 .rc-flow-node[data-dim='true'] { opacity: 0.4; }
 .rc-flow-node-about { color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* LLM writers (R4): a fixed box; a longer list scrolls inside it. */
+.rc-llm-body { height: 320px; margin-top: var(--sp-3); overflow-y: auto; }
+/* A table of names: fixed row height, text written whole and wrapped, figures right-aligned. */
+.rc-plain-table { display: grid; align-items: baseline; max-width: 100%; justify-content: start; }
+.rc-plain-row { display: contents; }
+.rc-plain-head, .rc-plain-cell { min-height: var(--sp-6); padding: var(--sp-1) var(--sp-4) var(--sp-1) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.rc-plain-head { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-plain-head:not([data-kind='text']), .rc-plain-cell:not([data-kind='text']) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
