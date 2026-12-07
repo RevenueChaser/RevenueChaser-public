@@ -178,6 +178,8 @@ RESOLVERS = {
     "module_leaps": _leaps_day,
     # Hit Rate (#25): derived from the frozen picks, no downloaded data of its own.
     "module_hit_rate": None,
+    # Credit report (#63): a manual weekly PDF; its date is the report's own, shown on the page.
+    "module_credit_report": None,
     # Watch lists (#786): the lists are avo's own and have no data date, so the stamp is the one the numbers beside
     # them carry — the prices store's newest close, the session the board's own header names.
     "module_watchlists": _comovement_day,

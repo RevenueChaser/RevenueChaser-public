@@ -44,7 +44,8 @@ LOCAL = ZoneInfo("Europe/Amsterdam")
 BOARD_MENU: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("Home", (("module_welcome", "Welcome"), ("module_watchlists", "Watch lists"))),
     ("Research", (("module_news", "News"), ("module_earnings_radar", "Earnings Radar"), ("module_spx_gamma", "SPX Gamma"),
-                  ("module_oipd", "Implied Probability"), ("module_financials", "Financials"))),
+                  ("module_oipd", "Implied Probability"), ("module_financials", "Financials"),
+                  ("module_credit_report", "Credit Report"))),
     ("Classification", (("module_comovement", "Co-movement"), ("module_value_chain", "Value Chain"),
                         ("module_relatedness", "Relatedness"))),
     ("Screeners", (("module_sector_rotation", "Sector Rotation"), ("module_asymmetric_growth", "Asymmetric Growth"),

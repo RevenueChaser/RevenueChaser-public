@@ -15,8 +15,9 @@ from revenuechaser.core.tests.test_help_every_tab import HELP_TABS
 BANNER = 'class="rc-provider-health"'
 #: Tabs that call no provider, so have no run that can fail: Welcome reads only stored data (its Fetch is a build);
 #: LEAPS reads the builder's stored ``option_far_contract`` and has no Fetch at all (#746); Watch lists are avo's
-#: own typed lists with no Fetch and no run of any kind (#786); Hit Rate reads only the forecast store (#25).
-NO_PROVIDER = {"module_welcome", "module_leaps", "module_watchlists", "module_hit_rate"}
+#: own typed lists with no Fetch and no run of any kind (#786); Hit Rate reads only the forecast store (#25); Credit report reads only
+#: its inbox folder and its own board file (#63).
+NO_PROVIDER = {"module_welcome", "module_leaps", "module_watchlists", "module_hit_rate", "module_credit_report"}
 
 
 @pytest.mark.parametrize("key", [k for k in HELP_TABS if k not in NO_PROVIDER])
