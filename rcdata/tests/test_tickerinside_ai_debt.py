@@ -102,7 +102,9 @@ def test_a_file_of_another_shape_fails_the_run_and_the_rows_served_stay(http_moc
         bad["borrowers"] = []
     _routes(http_mock, bad, hist("2031q2", "2031q3"))
     assert _run()["result"] in ("failed", "skipped")
-    assert read.ai_debt() == before
+    rows = [{k: v for k, v in r.items() if k != "status"} for r in read.ai_debt()]
+    assert rows == [{k: v for k, v in r.items() if k != "status"} for r in before]
+    assert {r["status"] for r in read.ai_debt()} == {"failed"}, "the reader says the newest run failed"
 
 
 def test_a_failed_request_fails_the_run_and_serves_nothing(http_mock):
