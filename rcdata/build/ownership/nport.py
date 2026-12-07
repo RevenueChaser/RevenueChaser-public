@@ -48,7 +48,9 @@ Served (C2, avo 16 Nov 2026, Q11 of the 13F plan): ``etf_holdings_nport``, the h
 (``etf.series_id``, ETNs left out; a series with no report yet is read on the ticker's N-CEN series until it has one,
 ``_with_old_series``), from each series' newest report in the newest typed quarter (report date, then
 filing date, then accession), and only the positions this kind can name: by the CUSIP one spine ticker holds today
-(``common.spine_cusips``), else -- for a position reported with no CUSIP -- by the ISIN Compustat's identifier
+(``common.spine_cusips``), else by the one ticker that held it at the report date (``common.spine_cusip_history``,
+#1831: Exxon's CUSIP changed on 2 Jul 2026, after the 30 Jun reports, and 303 series lost XOM), else -- for a
+position reported with no CUSIP -- by the ISIN Compustat's identifier
 history gives one spine ticker today (``common.spine_isin_history``, #1564: a foreign issuer that trades in the US
 has no spine ISIN, because the spine derives one from the CUSIP and a CINS cannot be turned into a real ISIN;
 Accenture is reported as ``IE00B4BNMY34`` with no CUSIP, $191bn of ETF rows). Bonds, derivatives, cash and
@@ -708,15 +710,25 @@ class Nport:
             WITH f AS (SELECT * FROM read_parquet({fund})
                        QUALIFY row_number() OVER (PARTITION BY series_id
                                                   ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1)
-            SELECT e.etf_ticker, f.series_id, f.report_date, f.filed, f.accession,
-                   coalesce(c.ticker, i.ticker) AS ticker, h.cusip, h.issuer_name,
-                   h.balance, h.unit, h.currency_value, h.pct_of_net_assets, h.asset_cat, f.quarter
-            FROM f JOIN _np_etf e ON e.series_id = f.series_id
-            JOIN read_parquet({hold}) h ON h.accession = f.accession
-            LEFT JOIN _np_cusip c ON c.cusip = h.cusip
-            LEFT JOIN _np_isin i ON h.cusip IS NULL AND i.isin = upper(trim(h.isin))
-            WHERE {LONG_EQUITY} AND coalesce(c.ticker, i.ticker) IS NOT NULL
-            ORDER BY e.etf_ticker, h.currency_value DESC NULLS LAST, coalesce(c.ticker, i.ticker)""")
+            , x AS (
+                SELECT e.etf_ticker, f.series_id, f.report_date, f.filed, f.accession,
+                       -- today's owner of the CUSIP, else its one owner at the report date: a CUSIP that changed
+                       -- after the report (Exxon's 30231G102 -> 30233Q108) was dropped from this table (#1831)
+                       coalesce(c.ticker,
+                                (SELECT min(a.ticker) FROM _np_cusip_at a
+                                 WHERE a.cusip = h.cusip AND a.valid_from <= f.report_date
+                                   AND f.report_date < coalesce(a.valid_to, DATE '9999-12-31')
+                                 HAVING count(DISTINCT a.ticker) = 1),
+                                i.ticker) AS ticker,
+                       h.cusip, h.issuer_name, h.balance, h.unit, h.currency_value, h.pct_of_net_assets, h.asset_cat,
+                       f.quarter
+                FROM f JOIN _np_etf e ON e.series_id = f.series_id
+                JOIN read_parquet({hold}) h ON h.accession = f.accession
+                LEFT JOIN _np_cusip c ON c.cusip = h.cusip
+                LEFT JOIN _np_isin i ON h.cusip IS NULL AND i.isin = upper(trim(h.isin))
+                WHERE {LONG_EQUITY})
+            SELECT * FROM x WHERE ticker IS NOT NULL
+            ORDER BY etf_ticker, currency_value DESC NULLS LAST, ticker""")
         funds = con.execute(f"SELECT count(DISTINCT etf_ticker) FROM {TABLE}").fetchone()[0]
         ctx.notes.append(f"{TABLE}: {n} holdings of {funds} spine ETFs, quarter {newest.name[8:]}")
         old = dict(spine)

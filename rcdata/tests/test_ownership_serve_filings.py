@@ -371,3 +371,21 @@ def test_sibling_filers_of_a_curated_firm_are_one_family_with_no_included_manage
     assert "9" not in serve.family_roots([], books, names)                  # WELLINGTON is not a curated firm
     assert serve.family_roots([], books, {"2100119": "VANGUARD CAPITAL MANAGEMENT LLC"}) == {}
     assert "VANGUARD" in serve.FAMILY_FIRMS
+
+
+def test_a_cusips_name_is_its_filers_most_common_spelling_not_the_alphabetically_first(monkeypatch, http_mock):
+    """#1832, live 6 Dec 2026: ``min(issuer_name)`` named JPMorgan's ``46625H100`` "IQVIA HLDGS INC COM" and Oracle's
+    ``68389X105`` "MICROSOFT CORP", because one filer's mistyped line sorts first."""
+    monkeypatch.setattr(sec, "_shared_pace", lambda: True)
+    monkeypatch.setenv("RC_HTTP_CONTACT", "ops@example.org")
+    ox.make_spine()
+    e = ox.Edgar()
+    e.add_day("2026-10-27", [
+        _f("0002000001-26-000001", 2000001, "2026-10-27", [_h("MICROSOFT CORP", "594918104", 400_000, 1000)]),
+        _f("0002000002-26-000002", 2000002, "2026-10-27", [_h("MICROSOFT CORP", "594918104", 120_000, 300)]),
+        _f("0002000003-26-000003", 2000003, "2026-10-27", [_h("AAA WRONG CO", "594918104", 40_000, 100)])])
+    e.install(http_mock)
+    _thirteen_f(as_of="2026-10-28")
+    _serve()
+    assert _served("SELECT issuer_name, holders FROM sec13f_cusip_map WHERE cusip = '594918104'") == [
+        ("MICROSOFT CORP", 3)]
