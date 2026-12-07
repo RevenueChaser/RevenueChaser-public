@@ -17,6 +17,9 @@ A rule about an earnings report is judged on the move over the report itself, no
   when the report is, so there is no anchor (measured 5 Dec 2026: 0 of the 43 cards then frozen); ``error`` when the
   trading calendar cannot place the report day. The report day is the one the card froze with: a report the company
   moved later is measured on the frozen day.
+- ``resolved_on`` (#1933) is the session of the last close a move used: the fifth close's once ``closed``, the
+  first close's while only ``move_1`` is in, NULL with no move. A replay of day D reads only rows with
+  ``resolved_on <= D`` (and, of an open row, only ``move_1``), so no outcome reaches a day before it was known.
 
 Derived and recomputed, so a keyed upsert like ``forecast_outcomes``; a ``closed`` row of the current
 ``MODEL_VERSION`` is final and skipped. Runs inside the RC-Forecast-Outcomes nightly, under its lock. Reads the
@@ -37,14 +40,15 @@ logger = logging.getLogger(__name__)
 TABLE = "earnings_report_move"
 SOURCE = "earnings_radar"
 # Bump when a rule above changes: a closed row of an older version is recomputed by the next nightly run.
-MODEL_VERSION = "m1:trade-by-close:1-and-5-closes"
+# ``m2`` (#1933): ``resolved_on``, so the rows closed under ``m1`` are recomputed once to carry it.
+MODEL_VERSION = "m2:trade-by-close:1-and-5-closes:resolved-on"
 AFTER = (1, 5)                              # the closes after the report that are measured
 NO_TIME, NO_DATE, ERROR = "no_report_time", "no_report_date", "error"
 # The card's report-time words (``pipeline``'s AM/PM label reads these sets).
 BEFORE_OPEN = ("premarket", "pre-market", "BMO", "before")
 AFTER_CLOSE = ("afterhours", "after-hours", "AMC", "after", "postmarket", "pm")
 # Every move column, NULL until measured, so each row has the same shape whatever its status.
-_EMPTY = {"anchor_session": None, "anchor_close": None,
+_EMPTY = {"anchor_session": None, "anchor_close": None, "resolved_on": None,
           **{f"{k}_{n}": None for n in AFTER for k in ("session", "close", "move")}}
 
 
@@ -80,6 +84,8 @@ def move(earnings_date: date | None, earnings_time, bars: list[dict], latest_ses
         close = outcomes._num((by_day.get(day) or {}).get("close"))
         row[f"session_{n}"], row[f"close_{n}"] = day, close
         row[f"move_{n}"] = close / ref - 1 if close is not None and ref and ref > 0 else None
+    known = [row[f"session_{n}"] for n in AFTER if row[f"move_{n}"] is not None]
+    row["resolved_on"] = max(known) if known else None
     last = days[max(AFTER)]
     if outcomes._split_jump([b for b in bars if anchor <= b["session_date"] <= last]):
         row["status"] = outcomes.SPLIT_CHECK
