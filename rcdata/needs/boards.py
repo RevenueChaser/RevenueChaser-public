@@ -34,7 +34,7 @@ NOT_A_BOARD = frozenset({"module_testing", "module_settings"})
 UNDECLARED = frozenset({
     "module_asymmetric_growth", "module_financials", "module_fundamentals",
     "module_oipd", "module_relatedness", "module_sec_13f", "module_sector_rotation",
-    "module_swing_potential", "module_uw_interaction", "module_value_chain",
+    "module_swing_potential", "module_value_chain",
 })
 
 #: What each board not migrated yet will read: first from the catalog's need list of 29 Oct 2026
@@ -50,7 +50,6 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
     "module_financials": ("identity.universe", "prices.bars", "prices.shares", "prices.market_cap", "prices.latest",
                           "macro.dgs10", "fundamentals.statements", "fundamentals.segments", "fundamentals.peers",
                           "fundamentals.companies"),
-    "module_uw_interaction": ("options.prints",),
     # #400 WP5: the XBRL customers are named by the spine's ``security`` names (``identity.security``).
     # #841: the corpus is the SEC form reader's business section (``sec.business``), no longer ``filing_item``
     # (``fundamentals.filings``); the ticker -> CIK map is still the fundamentals layer's.
@@ -75,7 +74,8 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
     "module_swing_potential": ("identity.universe", "prices.bars", "earnings.next"),
     # #737: the SEC service's ``debt.note`` answers, read by ``core.fundamentals_layer`` (``sec.read``).
     "module_fundamentals": ("identity.universe", "prices.bars", "fundamentals.statements", "fundamentals.companies",
-                            "fundamentals.filings", "earnings.next", "sec.read", "fundamentals.audit_flags"),
+                            "fundamentals.filings", "earnings.next", "sec.read", "fundamentals.audit_flags",
+                            "fundamentals.segments"),        # #1351: revenue by country on the card
     # #646 / #576: % Out reads the shared shares reader (``prices.latest``, ``prices.shares``), Short% FINRA.
     "module_sec_13f": ("ownership.filer_breaks_13f", "ownership.holders_13f", "ownership.periods_13f",
                        "ownership.type_holdings_13f", "prices.actions", "identity.security", "prices.latest",

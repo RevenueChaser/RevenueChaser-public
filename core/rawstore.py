@@ -1242,6 +1242,9 @@ MANIFEST: dict[str, dict] = {
             "session_1 DATE", "close_1 DOUBLE", "move_1 DOUBLE",
             "session_5 DATE", "close_5 DOUBLE", "move_5 DOUBLE",
             "status TEXT", "computed_at DOUBLE", "model_version TEXT", "run_id TEXT",
+            # #1933: the session of the last close a move used (point in time for a replay). Additive: the
+            # existing table gets it by ``_reconcile_table`` (ALTER TABLE ADD COLUMN), no schema bump.
+            "resolved_on DATE",
             "PRIMARY KEY (forecast_date, subject)",
         ],
         "kind": "tabular",

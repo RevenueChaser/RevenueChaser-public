@@ -1,4 +1,4 @@
-"""Next week's earnings days of the names on avo's watch lists (#886).
+"""This week's earnings days of the names on avo's watch lists (#886; this week since avo's choice B, 7 Dec 2026).
 
 The board's third calendar tab. avo's answers of 20 Nov 2026 ("Olur", yes to all four): the names come from the
 **News watch lists** (``module_news/headlines.LISTS``: avo's own lists, the stock picks, the News list), the days
@@ -32,11 +32,20 @@ TRADING_DAYS = 5
 
 
 def week(now: float | None = None) -> tuple[date, date]:
-    """Next week's Monday and Friday, Amsterdam. On Sunday that is the week starting tomorrow, so the pass's own
-    day belongs to the week it is leaving, not to the one it writes."""
+    """The Monday and Friday of the week the tab shows, Amsterdam: this week from Monday to Friday, and the coming
+    week on Saturday and Sunday (avo 7 Dec 2026, choice B: "this week"; before it, a weekday showed the week after,
+    and the hourly News Fetch moved the tab to next week every Monday morning). So the Sunday 09:00 pass still
+    writes the week starting tomorrow, and a weekday Fetch keeps the week that is running."""
     today = local_day(time.time() if now is None else now)
-    monday = today - timedelta(days=today.weekday()) + timedelta(days=7)
+    monday = today - timedelta(days=today.weekday())
+    if today.weekday() >= TRADING_DAYS:
+        monday += timedelta(days=7)
     return monday, monday + timedelta(days=TRADING_DAYS - 1)
+
+
+def is_this_week(now: float | None = None) -> bool:
+    """True from Monday to Friday, when the tab shows the running week; False at the weekend (the coming one)."""
+    return local_day(time.time() if now is None else now).weekday() < TRADING_DAYS
 
 
 def _names() -> set[str]:

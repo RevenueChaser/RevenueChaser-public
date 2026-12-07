@@ -29,7 +29,7 @@ import {
   WidgetCatalogue,
 } from './components';
 import { PanelFromSpec } from './screen/BoardScreen';
-import { StateGallery } from './screen/StateGallery';
+import DashboardScreen from './dashboard/DashboardScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
 import {
   SAMPLE_BOARDS,
@@ -40,8 +40,10 @@ import {
   SETTINGS_GROUPS,
 } from './screen/fixture';
 
-// The Dashboard prototype and its grid library arrive only with that view (plan rule R8, #1792).
-const DashboardScreen = lazy(() => import('./dashboard/DashboardScreen'));
+// #1788: the Dashboard is the opening screen, so it is in the first bundle; a lazy chunk put one more round trip
+// before its first panel (measured: first /part/ request at ~375 ms). Settings is eager too: lazy, React's Suspense
+// throttle held its first paint at ~366 ms (#1788). The other screens arrive with their own view.
+const StateGallery = lazy(() => import('./screen/StateGallery').then((m) => ({ default: m.StateGallery })));
 // The live screen and its poller arrive only with that view (#1765).
 const LiveScreen = lazy(() => import('./live/LiveScreen'));
 
@@ -78,7 +80,13 @@ export function App() {
   const [catalogue, setCatalogue] = useState(false);
   const [setting, setSetting] = useState('theme');
 
-  if (view === 'states') return <StateGallery nowMs={nowMs} />;
+  if (view === 'states') {
+    return (
+      <Suspense fallback={null}>
+        <StateGallery nowMs={nowMs} />
+      </Suspense>
+    );
+  }
   if (view === 'settings') return <SettingsScreen />;
   if (view === 'live') {
     return (
@@ -87,13 +95,7 @@ export function App() {
       </Suspense>
     );
   }
-  if (view === 'dashboard') {
-    return (
-      <Suspense fallback={null}>
-        <DashboardScreen />
-      </Suspense>
-    );
-  }
+  if (view === 'dashboard') return <DashboardScreen />;
 
   const footer: FooterSpec = {
     source: SAMPLE_LAYOUT.source,

@@ -154,7 +154,7 @@ contradict it. Coverage was still not measured for any other row below.
 | Value Chain: customers and suppliers from the filings | `panjiva_samp.usimport`, `usexport` | 2.28 m rows, 2007 to 2026-03-19; 448 k rows, 2009 to 2026-02-26 | **Measured (#1181 step D): a thin candidate, not a relationship lever.** Of 1,737,098 consignee shipment rows naming 288,963 companies, **935 of our 5,276** are found -- 576 of them with 1-9 rows each and only 3 with 1,000 or more -- plus 398 on the import shipper side and 282 on the export side; 691 of the 4,092 Value Chain customer labels our own rule leaves unresolved do appear. About 500 of the 935 have a row in the last two years and the import side stops on 2026-03-19. The sample's selection rule is still unknown. |
 | Insider trades: `sec/form4` | `comp_na_daily_all.it_mbuysell`, `it_msummary` | 159 k rows, one year of months; 21 k rows, one snapshot | Monthly insider buy and sell sums. Shorter than what `sec/form4` holds; named here, not a candidate. |
 
-Nothing readable for: options (OptionMetrics; so SPX Gamma, Implied Probability, LEAPS and UW Interaction gain nothing),
+Nothing readable for: options (OptionMetrics; so SPX Gamma, Implied Probability and LEAPS gain nothing),
 analyst estimates and guidance (IBES; a sample ends 2013), insider transactions in detail (only Compustat's monthly
 sums above) and 13F holdings in detail (Thomson Reuters, WRDS SEC), ETF and fund holdings (CRSP Mutual Funds), news (RavenPack is a trial frozen at 2020-09-30; Capital
 IQ Key Developments is a sample), short volume (a sample to 2020). Readable but stale: `frb_all.rates_daily` ends

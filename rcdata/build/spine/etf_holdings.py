@@ -20,9 +20,8 @@ come from UW. TickerInside is keyless, free and CC BY 4.0, and measured on 22 No
 ring-1 ETFs: 76 from the issuers' own daily files (iShares, SPDR, Global X) and the rest from each fund's **newest**
 N-PORT filing, which is ahead of the quarterly set we hold (its periods stop at 31 Jul 2026, while SMH's report for
 30 Sep 2026 was filed on 17 Nov). Of these 28, nine get a daily file there (AIQ, CLOU, COPX, DRIV, DTCR, FINX, LIT,
-PAVE, URA) and the others their newest filing. The licence allows keeping each night's copy; it does **not** allow
-collecting the history, so ``core/providers/tickerinside.check_path`` refuses those paths and our history stays the
-SEC's (#354 C7).
+PAVE, URA) and the others their newest filing. The licence allows keeping each night's copy; this job reads only those
+snapshots, and our history stays the SEC's (#354 C7).
 
 **The issuer of each fund was confirmed by fetching it once, 30 Oct 2026**, not taken from memory: IAK is iShares'
 insurance fund (the SPDR path answers 404; KIE is the SPDR one), and the iShares product ids are the issuer's own

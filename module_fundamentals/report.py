@@ -139,6 +139,34 @@ footer{color:var(--muted);font-size:11px;margin-top:28px;border-top:1px solid va
 .turn td:last-child{white-space:normal;max-width:200px}
 .pool-btn{margin-top:10px;height:44px;padding:0 14px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;font:600 13px/1 inherit;cursor:pointer}
 .b-comm{background:var(--panel2);color:var(--amber);margin-left:4px}
+/* #1351: revenue by country, ours beside Compustat's (a card button and a table in the modal) */
+.b-geo{border:0;cursor:pointer;font-family:inherit;min-height:28px;background:var(--panel2);color:var(--text)}
+.b-geo .ok{color:var(--green)}
+.geo-sum{color:var(--muted);font-size:12.5px;margin:-10px 0 18px}
+.geo-sum b{color:var(--text);font-weight:600}
+.geo{width:100%;border-collapse:collapse;font-size:13px}
+.geo th{color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;white-space:nowrap}
+.geo td{padding:6px 8px;border-top:1px solid var(--panel2);text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
+.geo th:first-child,.geo td:first-child{text-align:left;white-space:normal}
+.geo th:last-child,.geo td:last-child{text-align:right}
+.geo .agree{color:var(--green);font-weight:700}
+.geo .near{color:var(--amber);font-weight:700}
+.geo .far{color:var(--red);font-weight:700}
+.geo .nc{color:var(--muted)}
+.geo .pend{color:var(--muted);border-bottom:1px dotted var(--amber)}
+.geo .weak{color:var(--amber);font-size:11px;font-weight:600}
+.geo-note{color:var(--muted);font-size:11px;line-height:1.4;margin-top:8px}
+@media (max-width:760px){
+  .geo,.geo tbody{display:block;width:100%}
+  .geo thead{display:none}
+  .geo tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px;border-top:1px solid var(--border);padding:6px 0}
+  .geo td{display:flex;flex-direction:column;border:0;padding:2px 0;min-width:0;white-space:normal}
+  .geo td.area{grid-column:1 / -1;font-weight:600}
+  .geo td:nth-child(2){text-align:left}
+  .geo td:nth-child(3){text-align:center}
+  .geo td::before{content:attr(data-label);color:var(--muted);font-size:11px;text-transform:uppercase;font-weight:400}
+  .geo td.area::before{content:none}
+}
 @media (max-width:760px){
   .tab{height:28px;line-height:28px;padding:0 10px}
   .pool-btn{height:28px;width:100%}
@@ -264,6 +292,21 @@ def _summary_html(s: dict, data_quality: dict | None = None) -> str:
     )
 
 
+def _geo_summary_html(g: dict | None) -> str:
+    """#1351, avo's decision 2 (one summary row): revenue by country over every card, ours against Compustat's."""
+    if not g or not g.get("companies"):
+        return ""
+    nc = [f"{_fmt_int(g.get(k))} {label}" for k, label in (("no_compustat", "with no Compustat row"),
+                                                          ("region", "regions"), ("state", "US states"),
+                                                          ("no_peer", "filer's own labels")) if g.get(k)]
+    return ('<div class="geo-sum">Revenue by country: <b>' + _fmt_int(g.get("companies")) + '</b> companies, '
+            + _fmt_int(g.get("areas")) + ' areas; <b>' + _fmt_int(g.get("agree")) + ' of '
+            + _fmt_int(g.get("compared")) + '</b> countries within 2% of Compustat'
+            + ('; <b>' + _fmt_int(g.get("regions_agree")) + ' of ' + _fmt_int(g.get("regions_compared"))
+               + '</b> regions' if g.get("regions_compared") else '')
+            + (esc("; not compared: " + ", ".join(nc)) if nc else "") + '.</div>')
+
+
 MODULE = "module_fundamentals"
 
 
@@ -300,6 +343,7 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
             "top_n": len(candidates),
         }
     summary_html = _summary_html(summary, payload.get("data_quality"))
+    geo_summary = _geo_summary_html(payload.get("country_summary"))
     # avo O1 (18 Nov 2026): the funnel on the page, "failed" and "could not be judged" as separate steps.
     from revenuechaser.core import funnel as funnel_mod
     funnel_html = funnel_mod.funnel_panel_html(funnel_mod.from_dict(payload.get("funnel_steps")),
@@ -483,8 +527,78 @@ function cardHtml(c){
     + '</div>'
     + evLine
     + stLine
+    + geoLine(c)
     + '<div class="gates">' + gates + '</div>'
     + '</div>';
+}
+// #1351: revenue by country. The card carries one button; the table opens in the modal.
+var CUR = {USD: "$", EUR: "€", GBP: "£", JPY: "¥", TRY: "₺", CNY: "CN¥", CAD: "C$", AUD: "A$", HKD: "HK$", INR: "₹", KRW: "₩"};
+function money(unit, v){
+  if(v === null || v === undefined) return "—";
+  var sym = CUR[unit];
+  var a = Math.abs(v), s = v < 0 ? "-" : "", n;
+  if(a >= 1e9) n = (a/1e9).toFixed(2) + "B";
+  else if(a >= 1e6) n = (a/1e6).toFixed(1) + "M";
+  else if(a >= 1e3) n = (a/1e3).toFixed(1) + "K";
+  else n = String(Math.round(a));
+  return s + (sym ? sym : rcEsc(unit || "") + " ") + n;
+}
+function geoLine(c){
+  var g = c.countries;
+  if(!g || !(g.rows || []).length) return "";
+  var sm = g.summary || {};
+  var tail = sm.compared ? ' · <span class="ok">' + Number(sm.agree) + '/' + Number(sm.compared) + ' within 2%</span>' : '';
+  return '<div class="audit"><button class="badge b-geo" data-ticker="' + rcEsc(c.ticker) + '" onclick="openCountries(this)"'
+    + ' title="Revenue by country: the annual report beside Compustat">Countries · ' + Number(sm.areas || g.rows.length)
+    + tail + '</button></div>';
+}
+var GEO_WHY = {no_compustat: "no row", region: "region", state: "US state", no_peer: "no peer"};
+var GEO_TIP = {no_compustat: "Compustat has no single-area row of this year (another code or a multi-area segment)",
+               region: "Not compared: Compustat has no one region code for this label (Asia Pacific, EMEA)",
+               state: "A US state: part of the United States",
+               no_peer: "The filer's own label: no Compustat row can match it"};
+function geoDiff(r){
+  return geoMark(r) + (r.weak ? ' <span class="weak" title="Weaker evidence: 75% of the pairs for this label agreed within 2% when measured, against about 90% for the other regions">weak</span>' : '');
+}
+function geoMark(r){
+  if(r.kind === "agree") return '<span class="agree">&#10003;' + (r.diff == null ? '' : ' ' + (r.diff*100).toFixed(1) + '%') + '</span>';
+  if(r.kind === "differ"){
+    var d = r.diff == null ? "—" : (r.diff >= 0 ? "+" : "") + (r.diff*100).toFixed(1) + "%";
+    return '<span class="' + (r.diff != null && Math.abs(r.diff) <= 0.10 ? 'near' : 'far') + '">' + d + '</span>';
+  }
+  var why = GEO_WHY[r.kind] || "—";
+  return '<span class="' + (r.kind === "region" ? 'pend' : 'nc') + '" title="' + rcEsc(GEO_TIP[r.kind] || "") + '">' + why + '</span>';
+}
+function openCountries(btn){
+  var t = btn.getAttribute("data-ticker");
+  var c = null;
+  for(var i = 0; i < DATA.length; i++){ if(DATA[i].ticker === t){ c = DATA[i]; break; } }
+  var g = c && c.countries;
+  if(!g) return;
+  var sm = g.summary || {};
+  var nc = [];
+  [["no_compustat","no Compustat row"],["region","regions"],["state","US states"],["no_peer","filer's own"]].forEach(function(p){
+    if(sm[p[0]]) nc.push(Number(sm[p[0]]) + " " + p[1]);
+  });
+  document.getElementById("m-title").textContent = "Revenue by country";
+  document.getElementById("m-sub").textContent = t + " — fiscal year to " + g.period_end + " · " + Number(sm.areas) + " areas · "
+    + Number(sm.agree) + " of " + Number(sm.compared) + " countries within 2% of Compustat"
+    + (sm.regions_compared ? " · " + Number(sm.regions_agree) + " of " + Number(sm.regions_compared) + " regions" : "")
+    + (nc.length ? " · not compared: " + nc.join(", ") : "");
+  var unit = g.unit || "USD";
+  var rows = (g.rows || []).map(function(r){
+    return '<tr><td class="area" title="' + rcEsc(r.member) + '">' + rcEsc(r.label) + '</td>'
+      + '<td data-label="Annual report">' + money(unit, r.value) + '</td>'
+      + '<td data-label="Compustat"' + ((r.compustat_countries || []).length ? ' title="Its region code plus its own rows for ' + rcEsc(r.compustat_countries.join(", ")) + '"' : '') + '>' + (r.compustat == null ? '<span class="nc">—</span>' : money(unit, r.compustat)) + '</td>'
+      + '<td data-label="Difference">' + geoDiff(r) + '</td></tr>';
+  }).join("");
+  document.getElementById("m-rules").innerHTML = '<table class="geo"><thead><tr><th>Area</th><th>Annual report</th>'
+    + '<th>Compustat</th><th>Difference</th></tr></thead><tbody>' + rows + '</tbody></table>'
+    + '<div class="geo-note">Annual report: the inline XBRL of the newest 10-K or 20-F. Compustat: its segment of that '
+    + 'fiscal year that covers this one country, or for a region its one region code plus its own rows for countries '
+    + 'inside that region we do not list (Americas: weaker evidence). '
+    + '&#10003; within 2%. Asia Pacific and EMEA are not compared: Compustat has no one code for them.</div>';
+  document.getElementById("modal").classList.add("open");
 }
 function fmtVal(unit, v){
   if(v === null || v === undefined) return "N/A";
@@ -557,7 +671,7 @@ function turnRow(c, pool){
   function td(label, v){ return '<td data-label="' + label + '">' + v + '</td>'; }
   return '<tr' + (pool ? ' class="pool"' : '') + '><td class="tk">' + (watch || '') + '<b>' + rcEsc(c.ticker) + '</b></td>'
     + td("Mkt cap", usd(c.market_cap))
-    + td("Sector", rcEsc(c.sector || "—") + (c.commodity ? '<span class="badge b-comm" title="Energy or Basic Materials: the turn may be the cycle\'s">commodity</span>' : ''))
+    + td("Sector", '<span>' + rcEsc(c.sector || "—") + (c.commodity ? '<span class="badge b-comm" title="Energy or Basic Materials: the turn may be the cycle\'s">commodity</span>' : '') + '</span>')
     + td("FCF turns +", yn(c.fcf_turn)) + td("Margin +3 pts", yn(c.margin_up3)) + td("Ro40 +10", yn(c.ro40_up10))
     + td("FY0 EBIT margin", m == null ? "&mdash;" : '<span' + (m < 0 ? ' class="neg"' : '') + '>' + fmtPct(m) + '</span>')
     + td("Ro40 change", pts(c.ro40_change))
@@ -650,6 +764,9 @@ function start(){
         f"Statements come from {statements_from}, prices from the <b>prices layer</b> (daily bars). <b>Fetch</b> runs the scan "
         "and stores the scores. <b>Refresh</b> shows the last Fetch's stored result with no network "
         "call and no re-scoring. "
+        "<b>Countries</b> on a card: the newest annual report's revenue by country, beside Compustat's figure for "
+        "the same country and fiscal year (✓ within 2%); a region beside Compustat's one region code for it "
+        "(Americas marked weaker evidence; Asia Pacific and EMEA not compared). "
         # #867 (avo 15 Nov 2026): the note-length rule, formerly MAX_NOTE_CHARS = 6_000 (removed by #866).
         "<b>Filing notes sent to the LLM</b> (Relatedness profiles): the segment note "
         "(<code>SegmentReportingDisclosureTextBlock</code>) and the concentration note "
@@ -681,6 +798,7 @@ function start(){
   
 
   {summary_html}
+  {geo_summary}
   {funnel_html}
 
   <div class="banner">

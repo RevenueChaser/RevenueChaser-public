@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { boardFlow, flowGraph, noPicks, readFlow, tableLabel, type Flow } from './flow';
+import { boardFlow, flowGraph, noPicks, phoneSlides, readFlow, tableLabel, wrapLabel, type Flow } from './flow';
 
 const FLOW: Flow = {
   sourceGroups: [{ group: 'Prices', items: [{ name: 'Tiingo' }, { name: 'SEC' }] }],
@@ -82,5 +82,20 @@ describe('readFlow', () => {
   it('a read that hangs is cut at the time limit and reads "down", never a spinner for ever', async () => {
     const hangs = ((_: string, init: RequestInit) => new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))))) as unknown as typeof fetch;
     expect(await readFlow(hangs, 10)).toEqual({ status: 'down', detail: 'No answer in 0 s.' });
+  });
+});
+
+describe('phoneSlides (v1 _phone_flow)', () => {
+  it('gives each file its sources and the boards that read it, with a board\'s own file', () => {
+    expect(phoneSlides(FLOW)).toEqual([
+      { name: 'prices.duckdb', colour: undefined, sources: ['Tiingo'], boards: [{ name: '13F', own: 'sec_13f.duckdb' }, { name: 'Swing', own: 'swing.duckdb' }] },
+      { name: 'fundamentals.duckdb', colour: undefined, sources: ['SEC'], boards: [{ name: '13F', own: 'sec_13f.duckdb' }] },
+    ]);
+  });
+
+  it('wraps a label to lines and cuts the last one', () => {
+    expect(wrapLabel('Nasdaq Trader', 20)).toEqual(['Nasdaq Trader']);
+    expect(wrapLabel('Unusual Whales Interaction (lab) board', 20)).toEqual(['Unusual Whales', 'Interaction (lab)\u2026']);
+    expect(wrapLabel('', 20)).toEqual(['']);
   });
 });

@@ -34,7 +34,7 @@ word lists the rule counted until then were not the Master Dictionary (truncated
 52 of 54. avo chose on 7 Dec 2026 to build the original rule and test it before it votes again (#1873 H0, #1874 panel).
 
 - **Word lists:** the authors' Master Dictionary CSV on the box (`RC_LM_DICTIONARY`, default
-  `<RC_MARKET_DIR>/reference/loughran_mcdonald/master_dictionary.csv`; `rules/lm_dictionary.py`). Not in this
+  `<RC_MARKET_RAW_DIR>/reference/loughran_mcdonald/master_dictionary.csv`, with `SOURCE.txt` naming the edition; `rules/lm_dictionary.py`). Not in this
   repository: the authors ask for a licence for commercial use. No file, no text figures.
 - **Halves:** management's words only (`rules/transcript_split.management_halves`). The boundary is the first analyst
   turn or the operator's hand-over to the questions after management spoke; the operator, investor relations and the

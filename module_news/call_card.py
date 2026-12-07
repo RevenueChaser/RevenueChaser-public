@@ -1,0 +1,327 @@
+"""The earnings call card under "News for one stock" (#1915): the newest call read of one name, every item cited.
+
+Store-only: it reads the ``earnings.call`` answers (``read.sec_reads``) and the spine's industry, and never asks a
+model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) and the rules of the issue:
+
+* **Audited prompts only.** An answer is shown only when its prompt version passed the audit (more than 5 % wrong
+  numbers and no board shows it). A newer read under a prompt still waiting for its audit shows a short note instead.
+* **Every item carries its source** (``R3`` a release paragraph, ``T12`` a call turn) and its quote, behind a tap.
+* **A range stays whole.** A guide with one number whose quote holds a range (``range_in_quote``, or an answer older
+  than that mark) shows the quote's words, never the one end.
+* **A KPI direction needs its comparison.** ``beat`` or ``up`` is shown only when the quote says what it is compared
+  with (``compared``); otherwise the value stands alone.
+* **The case against is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
+  shown under its own audit rule (:data:`AUDITED_AGAINST`) and only for the same call; never a score.
+* **Peers are a note, never a score:** the guide direction of other names of the same industry, read the same way.
+"""
+from __future__ import annotations
+
+QUESTION = "earnings.call"
+#: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026).
+AUDITED = frozenset({"earnings.call-2"})
+#: The separate read of the evidence against the quarter (#1932), shown under the same rule: only a prompt version
+#: whose own 30-call audit passed, and only for the same call the card shows. Empty until that audit.
+AGAINST = "earnings.against"
+#: ``-3`` (7 Dec 2026, seed 1915, 237 items): numbers 0.4 % wrong, but labels held only for ``pushback`` (0 of 34
+#: wrong; miss 17 %, guide_cut 27 %, risk 38 %), so only the kinds in :data:`AUDITED_AGAINST_KINDS` are shown.
+AUDITED_AGAINST: frozenset[str] = frozenset({"earnings.against-3"})
+AUDITED_AGAINST_KINDS: frozenset[str] = frozenset({"pushback"})
+#: The most peers the note names.
+PEER_LIMIT = 6
+
+_DIRECTION_WORD = {"raise": "Raised", "cut": "Cut", "reaffirm": "Reaffirmed", "withdraw": "Withdrawn",
+                   "mixed": "Mixed", "initiate": "First guide", "none": "No guide"}
+_KPI_WORD = {"beat": "beat", "miss": "miss", "above_plan": "above plan", "below_plan": "below plan", "up": "up",
+             "down": "down", "flat": "flat"}
+_UNANSWERED_WORD = {"no_number": "no number given", "range_only": "range only", "follow_up": "offered a follow-up",
+                    "deflected": "deflected"}
+_CAPITAL_WORD = {"dividend": "Dividend", "buyback": "Buyback", "debt": "Debt", "m_and_a": "M&A", "other": "Other"}
+_PROMISE_WORD = {"kept": "kept", "slipped": "slipped", "dropped": "dropped"}
+_AGAINST_WORD = {"miss": "miss", "guide_cut": "softer outlook", "risk": "risk", "pushback": "analyst pushback",
+                 "flattering_one_off": "one-off lifts it", "other": ""}
+
+
+def _num(v) -> str:
+    if v is None:
+        return ""
+    f = float(v)
+    return f"{f:,.0f}" if f.is_integer() and abs(f) >= 1000 else f"{f:g}"
+
+
+def _amount(value, unit: str = "", high=None) -> str:
+    """``value`` (to ``high`` when that is a different number) with its unit, as the quote wrote them."""
+    if value is None:
+        return ""
+    text = _num(value) if high in (None, value) else f"{_num(value)}–{_num(high)}"
+    return f"{text} {unit}".strip()
+
+
+def guide_value(g: dict) -> tuple[str, bool]:
+    """What a guide item shows and whether it is the quote's own words (a range kept as one number, or worded)."""
+    low, high = g.get("low"), g.get("high")
+    if g.get("words") and low is None and high is None:
+        return g["words"], True
+    point = low is not None and high in (None, low) or high is not None and low is None
+    if point and not g.get("spread") and g.get("range_in_quote") is not False:
+        return g.get("quote") or "", True
+    text = _amount(low if low is not None else high, g.get("unit") or "", high)
+    if g.get("spread"):
+        text += f" ± {_num(g['spread'])} {g.get('spread_unit') or ''}".rstrip()
+    return text, False
+
+
+def kpi_direction(k: dict) -> str:
+    """The KPI's direction word, or ``""`` when the quote does not say what it is compared with."""
+    return _KPI_WORD.get(k.get("direction") or "", "") if k.get("compared") is True else ""
+
+
+def _quarter(accession: str) -> str:
+    """``AAPL:2026Q3+0000320193-26-000101`` -> ``2026Q3``."""
+    head = str(accession or "").split("+", 1)[0]
+    return head.split(":", 1)[1] if ":" in head else ""
+
+
+def _cik_of(ticker: str) -> str | None:
+    from revenuechaser.rcdata import read
+    rows = read.fundamental_companies([ticker])
+    return str(rows[0]["cik"]) if rows and rows[0].get("cik") else None
+
+
+def peers(ticker: str) -> list[dict]:
+    """Other names of ``ticker``'s industry with a read call: their guide direction (a note, never a score)."""
+    from revenuechaser.core import universe
+    from revenuechaser.core.gics_map import is_unclassified
+    from revenuechaser.rcdata import read
+    called = sorted({r["ticker"] for r in read.earnings_transcript_calls()} - {ticker})
+    if not called:
+        return []
+    spine = universe.spine_gics([ticker, *called])
+    own = spine.get(ticker)
+    if own is None or is_unclassified(own.industry):
+        return []
+    same = [t for t in called if (p := spine.get(t)) is not None and p.industry == own.industry]
+    if not same:
+        return []
+    ciks = {str(r["cik"]): r["ticker"] for r in read.fundamental_companies(same) if r.get("cik")}
+    out = []
+    for row in read.sec_reads(list(ciks), QUESTION):
+        if row.get("prompt_version") not in AUDITED or not row.get("answer"):
+            continue
+        d = (row["answer"].get("guide_direction") or {}).get("value") or ""
+        if d:
+            out.append({"ticker": ciks.get(str(row["cik"]), ""), "quarter": _quarter(row.get("accession")),
+                        "direction": d})
+    out.sort(key=lambda p: (p["quarter"], p["ticker"]), reverse=True)
+    return out[:PEER_LIMIT]
+
+
+def card(ticker: str) -> dict:
+    """The card's data for ``ticker``: ``state`` is ``shown``, ``none`` (no read, or no CIK) or ``not_audited``."""
+    from revenuechaser.rcdata import read
+    ticker = str(ticker).strip().upper()
+    cik = _cik_of(ticker)
+    rows = read.sec_reads([cik], QUESTION) if cik else []
+    row = rows[0] if rows else None
+    if row is None or not row.get("answer"):
+        return {"ticker": ticker, "state": "none"}
+    base = {"ticker": ticker, "quarter": _quarter(row.get("accession")), "prompt_version": row.get("prompt_version")}
+    if row.get("prompt_version") not in AUDITED:
+        return {**base, "state": "not_audited"}
+    return {**base, "state": "shown", "answer": row["answer"], "peers": peers(ticker),
+            "against": against(cik, row.get("accession"))}
+
+
+def against(cik: str, accession) -> dict | None:
+    """The ``earnings.against`` answer of the same call, when its prompt passed its audit; else None."""
+    from revenuechaser.rcdata import read
+    rows = read.sec_reads([cik], AGAINST)
+    row = rows[0] if rows else None
+    if (row is None or not row.get("answer") or row.get("prompt_version") not in AUDITED_AGAINST
+            or row.get("accession") != accession):
+        return None
+    answer = row["answer"]
+    return {**answer, "against": [i for i in answer.get("against") or [] if i.get("kind") in AUDITED_AGAINST_KINDS]}
+
+
+# ── The card's blocks ───────────────────────────────────────────────────────────────────────────────────────────
+# The page builds the card from these with ``textContent`` only: stored text is never parsed as HTML on the board
+# (the News page's rule, ``test_report``). A row is ``parts`` (text runs with a style), ``tags`` and ``cites``.
+def _t(text, cls: str = "") -> dict:
+    return {"t": str(text or ""), "c": cls}
+
+
+def _cite(item: dict, source_key: str = "source", quote_key: str = "quote") -> list[dict]:
+    src = item.get(source_key) or ""
+    if not src:
+        return []
+    return [{"src": src, "quote": item.get(quote_key) or "", "kind": "release" if src.startswith("R") else "call"}]
+
+
+def _tags(*pairs) -> list[dict]:
+    return [_t(text, cls) for text, cls in pairs if text]
+
+
+def _row(parts: list[dict], tags: list[dict] | None = None, cites: list[dict] | None = None) -> dict:
+    return {"parts": [p for p in parts if p["t"]], "tags": tags or [], "cites": cites or []}
+
+
+def _guide_rows(a: dict) -> list[dict]:
+    out = []
+    for g in a.get("guide") or []:
+        value, worded = guide_value(g)
+        basis = {"gaap": "GAAP", "adjusted": "adjusted"}.get(g.get("basis") or "", "")
+        out.append(_row([_t(g.get("metric"), "b"), _t(g.get("period"), "muted"),
+                         _t(value, "said" if worded else "val")],
+                        _tags((basis, ""), ("call only" if g.get("in_release") is False else "", "warn"),
+                              ("release says otherwise" if g.get("release_conflict") else "", "bad")),
+                        _cite(g)))
+    return out
+
+
+def _kpi_rows(a: dict) -> list[dict]:
+    out = []
+    for k in a.get("segment_kpis") or []:
+        d = kpi_direction(k)
+        cls = "good" if d in ("beat", "above plan", "up") else "bad" if d in ("miss", "below plan", "down") else ""
+        out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")),
+                                                     "val")], _tags((d, cls)), _cite(k)))
+    return out
+
+
+def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -> list[dict]:
+    return [_row([_t(it.get(text_key)), _t(_amount(it.get(amount_key), it.get("unit") or "") if amount_key else "",
+                                           "val")], [], _cite(it))
+            for it in a.get(field) or []]
+
+
+def _unanswered_rows(a: dict) -> list[dict]:
+    return [_row([_t(u.get("topic"))], _tags((_UNANSWERED_WORD.get(u.get("label") or "", ""), "warn")),
+                 _cite(u, "question_source", "question_quote") + _cite(u, "answer_source", "answer_quote"))
+            for u in a.get("unanswered") or []]
+
+
+def _analyst_rows(a: dict) -> list[dict]:
+    return [_row([_t(f.get("figure")), _t(_amount(f.get("value"), f.get("unit") or "", f.get("value_high")), "val")],
+                 _tags(("analyst", "")), _cite(f))
+            for f in a.get("analyst_figures") or []]
+
+
+def _capital_rows(a: dict) -> list[dict]:
+    return [_row([_t(c.get("item")), _t(_amount(c.get("amount"), c.get("unit") or ""), "val")],
+                 _tags((_CAPITAL_WORD.get(c.get("kind") or "", ""), "")), _cite(c))
+            for c in a.get("capital_actions") or []]
+
+
+def _management_rows(a: dict) -> list[dict]:
+    return [_row([_t(" ".join(x for x in (m.get("person"), m.get("role")) if x)), _t(m.get("effective"), "muted")],
+                 _tags((m.get("change") or "", ""), ("8-K 5.02" if m.get("item_502") else "", "good")), _cite(m))
+            for m in a.get("management_change") or []]
+
+
+def _promise_rows(a: dict) -> list[dict]:
+    rows = [_row([_t(p.get("promise")), _t(f"by {p.get('due')}", "muted")], [], _cite(p))
+            for p in a.get("promises") or []]
+    for s in a.get("promise_status") or []:
+        word = _PROMISE_WORD.get(s.get("status") or "")
+        if word:
+            rows.append(_row([_t(f"Last call's promise {s.get('ref')}")], _tags((word, "good" if word == "kept" else
+                                                                                   "bad")), _cite(s)))
+    return rows
+
+
+def _against_rows(a: dict | None) -> list[dict]:
+    return [_row([_t(it.get("point")),
+                  _t(_amount(it.get("value"), it.get("unit") or "", it.get("value_high")), "val")],
+                 _tags((_AGAINST_WORD.get(it.get("kind") or "", ""), "bad")), _cite(it))
+            for it in (a or {}).get("against") or []]
+
+
+def blocks(c: dict) -> dict | None:
+    """What the page draws for the card, as plain text runs; None when there is no read of the name."""
+    if c.get("state") == "none":
+        return None
+    title = f"Earnings call {c.get('quarter') or ''}".strip()
+    if c["state"] == "not_audited":
+        return {"title": title, "tags": [], "cites": [], "sections": [], "peer": "",
+                "note": f"Read under {c['prompt_version']}, which is waiting for its audit, so nothing is shown yet.",
+                "foot": ""}
+    a = c["answer"]
+    d = a.get("guide_direction") or {}
+    sections = [{"title": t, "rows": rows} for t, rows in (
+        ("Guide", _guide_rows(a)), ("Left out of the guide", _simple(a, "not_in_guide", "item")),
+        ("One-offs", _simple(a, "one_offs", "item", "amount")), ("Segments and KPIs", _kpi_rows(a)),
+        ("Not answered", _unanswered_rows(a)), ("Analyst figures", _analyst_rows(a)),
+        ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)),
+        ("Against the quarter", _against_rows(c.get("against"))))
+        if rows]
+    checked = a.get("checked") or {}
+    peer = ""
+    if c.get("peers"):
+        peer = "Same industry, a note only: " + ", ".join(
+            f"{p['ticker']} {_DIRECTION_WORD.get(p['direction'], p['direction']).lower()} ({p['quarter']})"
+            for p in c["peers"]) + "."
+    return {"title": title, "tags": _tags((_DIRECTION_WORD.get(d.get("value") or "", ""), "dir")),
+            "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
+            "note": "" if sections else "The read found nothing the text supports.",
+            "foot": (f"{int(checked.get('kept') or 0)} items, each checked against its source; "
+                     f"{int(checked.get('dropped') or 0)} the text did not support were left out. Tap a source chip "
+                     f"for its quote. {'R = release, ' if checked.get('release') else ''}T = call turn.")}
+
+
+#: Draws :func:`blocks` into ``#tq-call`` with ``textContent`` only (the page's rule: stored text is never HTML).
+JS = r"""
+function ccEl(tag, cls, text){ var e = document.createElement(tag); if(cls) e.className = cls;
+  if(text != null) e.textContent = text; return e; }
+function ccTags(box, tags){ (tags || []).forEach(function(g){ box.appendChild(ccEl('span', 'cc-tag ' + (g.c || ''), g.t)); }); }
+function ccCites(box, cites){ (cites || []).forEach(function(q){
+  var d = ccEl('details', 'cc-q'), s = ccEl('summary', 'cc-src ' + q.kind, q.src);
+  s.setAttribute('aria-label', 'Source ' + q.src); d.appendChild(s); d.appendChild(ccEl('blockquote', null, q.quote));
+  box.appendChild(d); }); }
+function ccDraw(box, b){
+  box.textContent = ''; if(!b) return;
+  var sec = ccEl('section', 'cc'); sec.setAttribute('aria-label', 'Earnings call');
+  var top = ccEl('div', 'cc-top'); top.appendChild(ccEl('h3', 'cc-h', b.title)); ccTags(top, b.tags); ccCites(top, b.cites);
+  sec.appendChild(top);
+  (b.sections || []).forEach(function(s){
+    sec.appendChild(ccEl('h3', 'cc-h', s.title)); var ul = ccEl('ul', 'cc-list');
+    s.rows.forEach(function(r){
+      var li = ccEl('li', 'cc-row'), m = ccEl('div', 'cc-main');
+      r.parts.forEach(function(p){ m.appendChild(ccEl(p.c === 'said' ? 'q' : p.c === 'b' ? 'b' : 'span',
+        p.c === 'val' ? 'cc-val' : p.c === 'said' ? 'cc-said' : p.c === 'muted' ? 'muted' : null, p.t));
+        m.appendChild(document.createTextNode(' ')); });
+      ccTags(m, r.tags); li.appendChild(m); ccCites(li, r.cites); ul.appendChild(li);
+    });
+    sec.appendChild(ul);
+  });
+  if(b.note) sec.appendChild(ccEl('p', 'muted', b.note));
+  if(b.peer) sec.appendChild(ccEl('p', 'muted cc-peer', b.peer));
+  if(b.foot) sec.appendChild(ccEl('p', 'muted cc-foot', b.foot));
+  box.appendChild(sec);
+}
+"""
+
+
+CSS = """
+.cc{margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.cc-top{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cc-h{margin:10px 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.cc-top .cc-h{margin:0;color:var(--bright);font-size:13px}
+.cc-list{list-style:none;margin:0;padding:0}
+.cc-row{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--border)}
+.cc-main{flex:1 1 240px;min-width:0}
+.cc-val{font-variant-numeric:tabular-nums;color:var(--bright);margin-left:4px}
+.cc-said{font-style:italic;margin-left:4px}
+.cc-tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11.5px;
+  border:1px solid var(--border);color:var(--muted)}
+.cc-tag.warn{border-color:var(--amber);color:var(--amber)}
+.cc-tag.good{border-color:#2e9e5b;color:#2e9e5b}
+.cc-tag.bad{border-color:#d04a4a;color:#d04a4a}
+.cc-tag.dir{color:var(--bright);border-color:var(--bright)}
+.cc-q{display:inline-block}
+.cc-q summary{list-style:none;cursor:pointer;min-height:28px;min-width:28px;padding:3px 8px;border-radius:8px;
+  font-size:11.5px;border:1px solid var(--border);background:var(--input-bg);text-align:center}
+.cc-q summary::-webkit-details-marker{display:none}
+.cc-q[open]{display:block;flex-basis:100%}
+.cc-q blockquote{margin:6px 0 2px;padding:6px 10px;border-left:3px solid var(--amber);color:var(--fg);font-size:13px}
+.cc-foot,.cc-peer{margin:8px 0 0}
+"""

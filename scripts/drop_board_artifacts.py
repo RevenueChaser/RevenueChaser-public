@@ -16,8 +16,7 @@ and named in the report.
 Two files per board are dropped: the page and the rows the page fetches (``core/reporting_common.payload_path``).
 The v2 door's envelope (``core/v2_envelope.envelope_path``), the third file the dashboard's own Refresh replaces, is
 kept, so the door never loses a board to a restart (#1772). Nothing else in the cache root is touched -- not the timestamped archives, the PNGs, the downloaded SEC zips, each
-module's ``<module>/<module>_latest.json`` snapshot (``uw_interaction``'s is the last answer of a provider call,
-not a re-render) or the dashboard's logs.
+module's ``<module>/<module>_latest.json`` snapshot or the dashboard's logs.
 
     python -m revenuechaser.scripts.drop_board_artifacts            # report only, removes nothing
     python -m revenuechaser.scripts.drop_board_artifacts --apply    # remove them

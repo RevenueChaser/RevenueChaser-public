@@ -6,17 +6,20 @@ answers JSON: top-level ``symbol``, ``quarter`` and ``transcript``, a list of tu
 for one call, titles ``Analyst``, ``CEO``, ``CFO``, ``Operator`` and ``Vice President of Investor Relations``, and
 **the free tier serves it** (no ``Note`` / ``Information`` / ``Error Message`` key on an answer that carries a call).
 
-**The quarter is the company's fiscal quarter, not a calendar one** (measured 21 Nov 2026: ``MSFT`` ``2025Q1``
-answers the call whose prepared remarks open "we are off to a solid start to our fiscal year" and report $65.6bn of
-revenue -- Microsoft's fiscal Q1, the quarter that ended in September). So the label cannot be derived from a date
-alone: it comes from ``earnings_report_history.fiscal_year`` and ``.fiscal_quarter``, which carry Compustat's
-``fyearq`` and ``fqtr`` for the quarters Compustat dates. A company with no such row is **not asked about** -- its
-transcript would need a guessed label -- and R8 abstains for it.
+**The quarter is Alpha Vantage's own label, read off its own ``EARNINGS`` answer** (avo, 7 Dec 2026 11:07 Amsterdam:
+"direk AV nin verdigine gore yapalim"). The label is the company's fiscal quarter, named by the calendar year the
+fiscal year ends in (measured: MSFT ``2025Q1`` is the quarter that ended September 2024; NVDA ``2027Q3`` is "the
+third quarter of fiscal 2027", the Nov 2026 call). Compustat's ``fyearq`` is one year lower for a January-May year
+end, which is why asking with it fetched a year-old call for 20 of the first 56 (#1870). So before a company's call
+is asked, ``alphavantage/earnings`` must hold an answer of it newer than its last report
+(``av_earnings.fiscal_of``: the fiscal year end month and the newest reported quarter); the run asks ``EARNINGS``
+first when it does not, through the same keys. ``earnings_report_history`` only says which companies have reported
+in the last ``HISTORY_DAYS`` and when; no label is taken from it.
 
 **One request per (ticker, fiscal quarter), and a raw file is the resume marker.** A past quarter's call does not
-change, so a quarter already on disk is never fetched again; the free tier's 25 requests a day
-(``caps.DAY_CAPS``) therefore buy ~22 *new* transcripts a day beside the spine's own three, and coverage climbs
-day by day instead of costing anything per run. The run stops cleanly at the cap (``base.CapReached`` from
+change, so a quarter already on disk is never fetched again; each key's 25 requests a day
+(``caps.DAY_CAPS``, ``av_keys``) buy new transcripts, and coverage climbs day by day instead of costing anything
+per run. The run stops cleanly at the cap (``base.CapReached`` from
 ``ctx.check_cap``) and the names it did not reach are the next day's work. That shape is the owner's decision of
 21 Nov 2026 (the free tier, not a paid plan).
 
@@ -34,6 +37,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -42,6 +46,7 @@ import duckdb
 
 from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
+from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, av_keys, common
@@ -86,6 +91,22 @@ def quarter_label(fiscal_year, fiscal_quarter) -> str | None:
     return f"{year}Q{quarter}" if 1900 <= year <= 2200 and 1 <= quarter <= 4 else None
 
 
+#: "third quarter of fiscal 2027", "second quarter 2026", "fiscal year 2025 fourth quarter": what a call says it is.
+SPOKEN = re.compile(r"\b(first|second|third|fourth)[- ]quarter(?:\s+of)?(?:\s+fiscal)?(?:\s+year)?\s+(20\d\d)\b"
+                    r"|\bfiscal(?:\s+year)?\s+(20\d\d)\s+(first|second|third|fourth)[- ]quarter\b", re.I)
+ORDINAL = {"first": 1, "second": 2, "third": 3, "fourth": 4}
+
+
+def spoken_label(turns: list[dict], first: int = 4) -> str | None:
+    """The ``YYYYQn`` a call names for itself in its first turns, or None when it names none."""
+    for t in turns[:first]:
+        m = SPOKEN.search(str(t.get("content") or ""))
+        if m:
+            word, year = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+            return quarter_label(year, ORDINAL[word.lower()])
+    return None
+
+
 def raw_path(ticker: str, quarter: str) -> Path:
     return common.raw_dir(NAME) / str(ticker) / f"{quarter}.json.gz"
 
@@ -96,6 +117,18 @@ def held(ticker: str, quarter: str) -> bool:
     return raw_path(ticker, quarter).exists()
 
 
+def refuse(body: dict, name: str) -> None:
+    """Raise for an Alpha Vantage refusal: ``CapReached`` when it says the key's day is over ("... requests per
+    day"), so the run drops that key and goes on with the others; ``SourceError`` for any other refusal."""
+    refused = [k for k in REFUSALS if k in body]
+    if not refused:
+        return
+    # Named from our own list, never echoed from the answer: it could repeat the request, and the key is in it.
+    if any("per day" in str(body.get(k) or "").lower() for k in refused):
+        raise base.CapReached(f"{name}: the key's day is over ({', '.join(refused)})")
+    raise base.SourceError(f"{name}: the provider refused ({', '.join(refused)})")
+
+
 def parse(text: str) -> list[dict]:
     """The call's turns, in the order spoken; ``SourceError`` for a refusal or an answer of another shape."""
     try:
@@ -104,10 +137,7 @@ def parse(text: str) -> list[dict]:
         raise base.SourceError(f"{NAME}: the answer is not JSON") from exc
     if not isinstance(body, dict):
         raise base.SourceError(f"{NAME}: the answer is not an object")
-    refused = [k for k in REFUSALS if k in body]
-    if refused:
-        # Named from our own list, never echoed from the answer: it could repeat the request, and the key is in it.
-        raise base.SourceError(f"{NAME}: the provider refused ({', '.join(refused)})")
+    refuse(body, NAME)
     turns = body.get("transcript")
     if not isinstance(turns, list):
         raise base.SourceError(f"{NAME}: no transcript list in the answer")
@@ -130,29 +160,30 @@ def _num(value) -> float | None:
         return None
 
 
-def wanted(rows: list[dict], tickers: dict[str, list[str]]) -> list[tuple[str, str]]:
-    """``[(ticker, quarter label)]``: the last labelled reported quarter of each company we hold a ticker for.
+def wanted(rows: list[dict], tickers: dict[str, list[str]], fiscal_of) -> tuple[list[tuple[str, str]], list[str]]:
+    """``([(ticker, label)], [ticker that needs an EARNINGS answer first])`` for the companies that reported.
 
     ``rows`` are ``earnings_report_history`` rows (keyed by CIK, which is why ``tickers`` -- the universe's
-    ``{cik: [ticker]}`` -- is passed in; the table carries no ticker and the provider asks by symbol). The newest
-    ``period_end`` of a company wins among the quarters that **have** a fiscal label: an unlabelled quarter cannot
-    be asked for at all, so the one before it is the only thing on offer and is still the company's own words
-    about a reported quarter. A company with no labelled quarter is left out, and R8 abstains for it.
+    ``{cik: [ticker]}`` -- is passed in): they say only that a company reported and when. The label is Alpha
+    Vantage's, from ``fiscal_of(ticker)`` (``av_earnings.fiscal_of``). A company with no answer, or whose answer
+    predates its newest report, goes to the second list: its ``EARNINGS`` is asked first, never a label guessed.
     """
-    best: dict[str, tuple[date, str]] = {}
+    last: dict[str, date] = {}
     for r in rows:
         cik = common.norm_cik(r.get("cik"))
-        label = quarter_label(r.get("fiscal_year"), r.get("fiscal_quarter"))
-        period_end = r.get("period_end")
         held_tickers = tickers.get(cik or "") or []
-        if not cik or label is None or not held_tickers or not isinstance(period_end, date):
-            continue
-        ticker = norm_ticker(held_tickers[0])
-        if not ticker:
-            continue
-        if ticker not in best or period_end > best[ticker][0]:
-            best[ticker] = (period_end, label)
-    return sorted((t, q) for t, (_, q) in best.items())
+        day = r.get("report_date")
+        ticker = norm_ticker(held_tickers[0]) if held_tickers else None
+        if ticker and isinstance(day, date) and (ticker not in last or day > last[ticker]):
+            last[ticker] = day
+    pairs, ask = [], []
+    for ticker, day in sorted(last.items()):
+        f = fiscal_of(ticker)
+        if f is None or not f.get("latest_label") or (f.get("latest_report_date") or date.min) < day:
+            ask.append(ticker)
+        else:
+            pairs.append((ticker, f["latest_label"]))
+    return pairs, ask
 
 
 def by_next_report(pairs: list[tuple[str, str]], events: list[dict]) -> list[tuple[str, str]]:
@@ -175,6 +206,34 @@ CALENDAR_DAYS = 120
 #: newest labelled quarter older than this means the label source is behind, not that the call is the current one.
 HISTORY_DAYS = 400
 
+#: avo, 7 Dec 2026 11:23 Amsterdam: "Butun hepsini toplamaya gerek yok, benim watchlistimdekiler ile test yapabiliriz.
+#: 500 transcript yeterli ilk test icin"; 11:27 "sen benim dedigimi yap". Only the names on his watch lists are asked
+#: (``watch_tickers``); each one's newest call, then the call before it until the lists hold this many calls.
+PILOT_CALLS = 500
+
+
+def watch_tickers() -> set[str]:
+    """avo's watch lists (his own lists, the stock and the option job lists); empty when none can be read, and then
+    the run asks the whole universe as before."""
+    from ... import read
+    out: set[str] = set()
+    for get in (read.picked, lambda: read.watched("option")):
+        try:
+            out |= {norm_ticker(t) for t in get() if norm_ticker(t)}
+        except Exception:                       # noqa: BLE001 - an unreadable list narrows nothing
+            continue
+    return out
+
+
+def held_calls(tickers) -> int:
+    """How many calls are on disk for ``tickers``."""
+    return sum(len(list((common.raw_dir(NAME) / t).glob("*.json.gz"))) for t in tickers)
+
+
+#: The kinds a later run that asks the same ``"<ticker> <quarter>"`` again closes (#1423 G-13): a refusal (the day
+#: cap's ``Note``, a premium ``Information``) is asked again while the quarter is due.
+RETRIED_KINDS = ("source",)
+
 
 class EarningsTranscripts:
     name = NAME
@@ -191,66 +250,114 @@ class EarningsTranscripts:
     def default_as_of(self) -> date:
         return calendar.today_ny()
 
-    def _due(self, ctx: base.RunContext, as_of: date) -> list[tuple[str, str]]:
+    def _due(self, ctx: base.RunContext, as_of: date) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+        """``([(ticker, label)] missing, [(cik, ticker)] whose EARNINGS answer is asked first)``, soonest report
+        first."""
         from ... import read                  # the live serving copy, as ``common.universe`` reads it
+        from . import av_earnings
         rows = read.earnings_report_history(start=as_of - timedelta(days=HISTORY_DAYS), end=as_of)
-        pairs = wanted(rows, common.tickers_by_cik(common.universe()))
-        if not pairs:
-            ctx.notes.append("no labelled reported quarter yet (no fundamentals file, or no Compustat dates)")
+        by_cik = common.tickers_by_cik(common.universe())
+        watch = watch_tickers()
+        if watch:
+            by_cik = {c: kept for c, ts in by_cik.items() if (kept := [t for t in ts if norm_ticker(t) in watch])}
+        pairs, ask = wanted(rows, by_cik, av_earnings.fiscal_of)
+        if watch:
+            # The call before the newest, for the first test's pairs, until the lists hold ``PILOT_CALLS`` calls.
+            room = PILOT_CALLS - held_calls({t for ts in by_cik.values() for t in ts})
+            missing = sum(1 for t, q in pairs if not held(t, q))
+            prev = [(t, f["previous_label"]) for t, _ in pairs
+                    if (f := av_earnings.fiscal_of(t)) and f.get("previous_label") and not held(t, f["previous_label"])]
+            ctx.pending["_transcript_previous"] = prev[:max(room - missing, 0)]
+        if not pairs and not ask:
+            ctx.notes.append("no reported quarter yet (no fundamentals file, or no report dates)")
         if ctx.scope and ctx.scope.names:
             # A request that names tickers means those tickers (#265), which is what makes a one-name fill
             # possible on a provider whose day cap is this small. Tiers alone narrow nothing here: the universe
             # is already avo's own stock list, else Tier A (``common.universe``).
             asked = set(ctx.scope.names)
             pairs = [(t, q) for t, q in pairs if t in asked]
-            if not pairs:
+            ask = [t for t in ask if t in asked]
+            if not pairs and not ask:
                 ctx.notes.append(f"no reported quarter for {ctx.scope.text()}")
+        cik_of = {norm_ticker(ts[0]): cik for cik, ts in by_cik.items() if ts}
         events = read.earnings_events(start=as_of, end=as_of + timedelta(days=CALENDAR_DAYS))
-        return by_next_report([(t, q) for t, q in pairs if not held(t, q)], events)
+        ctx.pending["_transcript_events"] = events
+        newest = by_next_report([(t, q) for t, q in pairs if not held(t, q)], events)
+        previous = by_next_report(ctx.pending.get("_transcript_previous") or [], events)
+        return (newest + previous,
+                [(cik_of[t], t) for t, _ in by_next_report([(t, "") for t in ask if t in cik_of], events)])
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        due = self._due(ctx, as_of)
-        if not due:
+        from . import av_earnings
+        due, ask = self._due(ctx, as_of)
+        if not due and not ask:
             return []
         if not credentials.key_for(KEY):
             ctx.issue("missing_key", KEY, credentials.missing_message(KEY))
             ctx.notes.append("no ALPHAVANTAGE_API_KEY: nothing asked")
             return []
         keys = av_keys.pool(ctx)
+        turn = [0]
         out: list[Path] = []
-        asked, turn = 0, 0
         try:
-            for ticker, quarter in due:
-                raw = None
-                while keys:
-                    k = keys[turn % len(keys)]
-                    try:
-                        ctx.check_cap(k.counter)     # before the request, so no key's cap is ever overspent
-                        raw = self._read_one(ctx, ticker, quarter, k, as_of)
-                    except base.CapReached:
-                        keys.remove(k)               # this key's day is spent; the others go on
-                        continue
-                    except base.SourceError:
-                        if k.proxy is None:
-                            raise
-                        # Its VPN container stopped answering: the key is out for this run, never sent another way.
-                        ctx.notes.append(f"{k.counter}: no answer through {k.proxy}, the key is not used again today")
-                        keys.remove(k)
-                        continue
-                    turn += 1
-                    break
-                if not keys:
-                    # Every key's budget is spent. What is left is the next day's work and not a failure, so the
-                    # run ends cleanly and says how much is left.
-                    ctx.notes.append(f"day cap reached: {len(due) - asked} transcript(s) left for the next run")
+            # 1. Alpha Vantage's own label first: an EARNINGS answer for each company that has none newer than its
+            #    last report. Its quarters go to ``alphavantage/earnings`` as that dataset's own run would write them.
+            answers, asked = [], 0
+            for cik, ticker in ask:
+                done, raw = self._with_key(ctx, keys, turn,
+                                           lambda k: av_earnings.DATASET.ask(ctx, cik, ticker, k, as_of))
+                if not done:
+                    ctx.notes.append(f"day cap reached: {len(ask) - asked} EARNINGS answer(s) and "
+                                     f"{len(due)} transcript(s) left for the next run")
                     break
                 asked += 1
+                if raw is not None:
+                    answers.append(raw)
+            if answers:
+                av_earnings.DATASET.to_parquet_all(ctx, answers)
+                fresh = [(t, (av_earnings.fiscal_of(t) or {}).get("latest_label")) for _, t in ask[:asked]]
+                due = by_next_report(due + [(t, q) for t, q in fresh if q and not held(t, q)],
+                                     ctx.pending.get("_transcript_events") or [])
+            ctx.notes.append(f"{len(answers)} EARNINGS answer(s) of {len(ask)} asked for the label")
+            # 2. The calls themselves, under Alpha Vantage's label.
+            n = 0
+            for ticker, quarter in (due if keys else []):
+                done, raw = self._with_key(ctx, keys, turn, lambda k: self._read_one(ctx, ticker, quarter, k, as_of))
+                if not done:
+                    # Every key's budget is spent. What is left is the next day's work and not a failure, so the
+                    # run ends cleanly and says how much is left.
+                    ctx.notes.append(f"day cap reached: {len(due) - n} transcript(s) left for the next run")
+                    break
+                n += 1
                 if raw is not None:
                     out.append(raw)
         finally:
             av_keys.close(ctx)
+        retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         ctx.notes.append(f"{len(out)} new transcript(s) of {len(due)} missing")
         return out
+
+    def _with_key(self, ctx: base.RunContext, keys: list, turn: list, call) -> tuple[bool, Path | None]:
+        """``(True, call's result)`` with the next key that has budget and a live proxy; ``(False, None)`` when every
+        key is spent or out. ``keys`` shrinks as keys drop out; ``turn`` is the shared round-robin position."""
+        while keys:
+            k = keys[turn[0] % len(keys)]
+            try:
+                ctx.check_cap(k.counter)             # before the request, so no key's cap is ever overspent
+                result = call(k)
+            except base.CapReached:
+                keys.remove(k)                       # this key's day is spent; the others go on
+                continue
+            except base.SourceError:
+                if k.proxy is None:
+                    raise
+                # Its VPN container stopped answering: the key is out for this run, never sent another way.
+                ctx.notes.append(f"{k.counter}: no answer through {k.proxy}, the key is not used again today")
+                keys.remove(k)
+                continue
+            turn[0] += 1
+            return True, result
+        return False, None
 
     def _read_one(self, ctx: base.RunContext, ticker: str, quarter: str, key: av_keys.Key,
                   as_of: date) -> Path | None:
@@ -260,17 +367,25 @@ class EarningsTranscripts:
                        params={"function": FUNCTION, "symbol": ticker, "quarter": quarter, "apikey": key.value})
         if r is None:                            # no ``missing`` status is passed, so this cannot happen today
             return None
+        retried_issues.tried(ctx, f"{ticker} {quarter}")
         try:
             turns = parse(r.text)                 # refuse a provider refusal before it is kept as an empty call
+        except base.CapReached:
+            raise                                 # this key's day is over: ``_with_key`` drops it
         except base.SourceError as exc:
-            ctx.issue("source", f"{ticker} {quarter}", str(exc))
+            retried_issues.issue(ctx, "source", f"{ticker} {quarter}", str(exc))
             return None
         if not turns:
             # A real answer with no turns: the call is not published. Nothing is kept, so a later run asks again.
             ctx.notes.append(f"{ticker} {quarter}: no turns in the answer")
             return None
+        # What the call says it is, kept beside the file for the serve-time date check (#1872). Not compared here:
+        # measured over 113 calls on 7 Dec 2026, retailers name a fiscal year by the year it starts (OLLI's Aug 2025
+        # call is "second quarter of fiscal 2025", Alpha Vantage's 2026Q2) and an opening that compares with last
+        # year names the other quarter, so a plain mismatch flagged 11 of 94 right calls.
+        spoken = spoken_label(turns)
         raw = raw_path(ticker, quarter)
-        base.write_raw_json(common.meta_path(raw), {"ticker": ticker, "quarter": quarter,
+        base.write_raw_json(common.meta_path(raw), {"ticker": ticker, "quarter": quarter, "spoken": spoken,
                                                    "as_of": as_of.isoformat(), "fetched_at": time.time(),
                                                    "run_id": ctx.run_id, "url": url, "turns": len(turns)})
         return base.write_raw(raw, r.content)

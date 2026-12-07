@@ -7,6 +7,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import { colOf, flowGraph, noPicks, tableLabel, type Flow, type Picks } from './flow';
+import { PhoneFlow } from './PhoneFlow';
 
 const NS = 'http://www.w3.org/2000/svg';
 // v1's numbers, but GMIN: v1 keeps 64 px between columns and scrolls sideways; v2's panel is narrower (left rail), so the gap may shrink to 24.
@@ -53,7 +54,12 @@ function draw(svg: SVGSVGElement, D: Flow, onPicks: (picks: Picks) => void): { c
 
   function el(name: string, attrs: Record<string, string | number | null | undefined>, parent?: Element) {
     const n = document.createElementNS(NS, name);
-    for (const k of Object.keys(attrs)) if (attrs[k] != null) n.setAttribute(k, String(attrs[k]));
+    for (const k of Object.keys(attrs)) {
+      if (attrs[k] == null) continue;
+      // the door's CSP (style-src 'self') drops a style attribute; the same text through the CSSOM is allowed
+      if (k === 'style') n.style.cssText = String(attrs[k]);
+      else n.setAttribute(k, String(attrs[k]));
+    }
     parent?.appendChild(n);
     return n;
   }
@@ -182,8 +188,12 @@ function draw(svg: SVGSVGElement, D: Flow, onPicks: (picks: Picks) => void): { c
     const pos = L.pos;
     svg.replaceChildren();
     svg.setAttribute('viewBox', `0 0 ${L.width} ${L.height}`);
-    svg.setAttribute('width', String(L.width));
-    svg.setAttribute('height', String(L.height));
+    // a drawing wider than its panel (long names, a narrow screen) is scaled down whole, but never below
+    // a size its names can be read at: on a phone the panel scrolls sideways instead
+    const room = wrap.clientWidth || L.width;
+    const scale = Math.max(0.7, Math.min(1, room / L.width));
+    svg.setAttribute('width', String(Math.floor(L.width * scale)));
+    svg.setAttribute('height', String(Math.ceil(L.height * scale)));
     const headers = D.headers ?? HEADERS;
     [L.X.src, L.X.file, L.X.bd, L.X.bf].forEach((x, i) => {
       if (headers[i]) text(svg, x, 16, headers[i], 'fh');
@@ -395,6 +405,7 @@ export function FlowDiagram({ flow, title, info = false }: { flow: Flow; title: 
         <span className="rc-bd-dim">dashed: planned · faint dashed: reads another board's file</span>
       </div>
       {info && boards.length > 0 && <BoardInfo flow={flow} boards={boards} />}
+      <PhoneFlow flow={flow} title={title} />
     </>
   );
 }

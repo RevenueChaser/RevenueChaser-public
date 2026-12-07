@@ -34,9 +34,10 @@ def _ownership_schemas() -> dict[str, list[tuple[str, str]]]:
     than one table (``uw_frozen``: UW's frozen institution map and its successions, F31) names them in ``SCHEMAS``.
     """
     from .build.ownership import finra, form4, ftd, gleif, house, ibkr, nport, senate, regsho, sched13dg, sec13f, sec13f_listing, serve
-    from .build.ownership import uw_frozen
+    from .build.ownership import ti_ownership, uw_frozen
     out = {t: list(s) for t, s in serve.SCHEMAS.items()}
-    for mod in (finra, ibkr, regsho, ftd, form4, sched13dg, sec13f, sec13f_listing, uw_frozen, nport, house, senate, gleif):
+    for mod in (finra, ibkr, regsho, ftd, form4, sched13dg, sec13f, sec13f_listing, uw_frozen, nport, house, senate, gleif,
+                ti_ownership):
         for table, columns in (getattr(mod, "SCHEMAS", None) or {mod.TABLE: mod.SERVED}).items():
             out[table] = list(columns)
     return out
@@ -52,7 +53,7 @@ def _schema_of_kind() -> dict[str, dict[str, list[tuple[str, str]]]]:
     from .build.spine import sec_tickers_mf as spine_fund
     from .build.uw_greek_expiry_strike import SCHEMA as SPX_GREEK_SCHEMA, TABLE as SPX_GREEK_TABLE
     from .build.uw_spot_expiry_strike import SCHEMA as SPX_SCHEMA, TABLE as SPX_TABLE
-    from .build import econ_calendar_sources, fda_calendar_sources
+    from .build import econ_calendar_sources, fda_calendar_sources, tickerinside_ai_debt
     from .build.sec_forms import forms as sec_forms_forms
     from .build.sec_reads import reads as sec_reads_reads
 
@@ -60,7 +61,8 @@ def _schema_of_kind() -> dict[str, dict[str, list[tuple[str, str]]]]:
         "market": {MARKET_SERIES_TABLE: list(MARKET_SERIES_SCHEMA), SPX_TABLE: list(SPX_SCHEMA),
                    SPX_GREEK_TABLE: list(SPX_GREEK_SCHEMA),
                    econ_calendar_sources.TABLE: list(econ_calendar_sources.SCHEMA),
-                   fda_calendar_sources.TABLE: list(fda_calendar_sources.SCHEMA)},
+                   fda_calendar_sources.TABLE: list(fda_calendar_sources.SCHEMA),
+                   tickerinside_ai_debt.TABLE: list(tickerinside_ai_debt.SCHEMA)},
         # ``spine/security`` builds five of the seven (``etf`` among them); ``sec/company_tickers_mf`` serves ``fund`` and
         # ``funds/etf_holdings`` serves ``etf_holdings`` themselves.
         "spine": {**{t: list(s) for t, s in spine_security.SCHEMAS.items()},

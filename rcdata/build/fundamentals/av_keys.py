@@ -20,9 +20,11 @@ import httpx
 from .. import base
 
 #: ``(day counter, environment name, proxy)``. The first is the original key and counter, unchanged.
-#: Key n (2-10) goes through ``life-vpn-av<n>`` on port 8887 + n (8889 ... 8897).
+#: Key n (2-10) goes through ``life-vpn-av<n>`` on port 8887 + n (8889 ... 8897); keys 11-60 (avo, 7 Dec 2026 17:13,
+#: 50 more keys, 25 a day each) through ``life-vpn-av<n>`` on port 8900 + n (8911 ... 8960; 8898 is ``life-vpn-uw``).
 KEYS = (("alphavantage", "ALPHAVANTAGE_API_KEY", None),
-        *((f"alphavantage-{n}", f"ALPHAVANTAGE_API_KEY_{n}", f"http://127.0.0.1:{8887 + n}") for n in range(2, 11)))
+        *((f"alphavantage-{n}", f"ALPHAVANTAGE_API_KEY_{n}", f"http://127.0.0.1:{(8887 if n <= 10 else 8900) + n}")
+          for n in range(2, 61)))
 COUNTERS = tuple(k[0] for k in KEYS)
 
 
