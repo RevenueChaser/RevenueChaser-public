@@ -2147,7 +2147,8 @@ def api_build_timer():
 def api_build_kinds():
     """One row per serving DuckDB for the Grafana Jobs board (avo, 24 Nov 2026: a fetch time per DuckDB, steered from
     Grafana): ``kind``, ``hours`` (Amsterdam, None = every hour), ``source`` (``kind_fetch_hours`` or ``every hour``),
-    ``next_fetch`` (ISO, the next ``:45`` that takes it) and ``switch_on`` (its ``file-<kind>`` switch).
+    ``next_fetch`` (ISO, the next tick that takes it), ``schedule`` (the row as text: ``every hour``, ``hourly :MM``,
+    ``daily HH:MM``, ``weekly Ddd HH:MM`` or hours like ``7,22``) and ``switch_on`` (its ``file-<kind>`` switch).
     Read-only: no row is created."""
     from revenuechaser.rcdata import ops
     from revenuechaser.rcdata.build import due
@@ -2155,26 +2156,41 @@ def api_build_kinds():
     rows = []
     for kind in ops.FILE_KINDS:
         try:
-            hours, source = due.fetch_hours(kind)
+            slot, source = due.fetch_slot(kind)
+            hours, schedule = slot.hours, slot.words()
             nxt, error = due.next_fetch(kind).isoformat(), None
         except ValueError as exc:                    # a row that does not parse: named, never shown as hourly
-            hours, source, nxt, error = None, "kind_fetch_hours", None, str(exc)
-        rows.append({"kind": kind, "hours": list(hours) if hours else None, "source": source, "next_fetch": nxt,
-                     "error": error, "switch_on": ops.switch_off(f"file-{kind}") is None})
-    return jsonify({"ok": True, "minute": due.FETCH_MINUTE, "kinds": rows})
+            hours, schedule, source, nxt, error = None, None, "kind_fetch_hours", None, str(exc)
+        rows.append({"kind": kind, "hours": list(hours) if hours else None, "schedule": schedule, "source": source,
+                     "next_fetch": nxt, "error": error, "switch_on": ops.switch_off(f"file-{kind}") is None})
+    return jsonify({"ok": True, "minute": due.FETCH_MINUTE, "minutes": list(due.FETCH_MINUTES), "kinds": rows})
 
 
 @app.route("/api/build/fetch-hours/<kind>", methods=["POST"])
 def api_build_fetch_hours(kind: str):
     """Set the Amsterdam hours the storage fetch takes one serving file's sources at: ``{"hours": [7, 22]}``, or
-    ``{"hours": "every"}`` to drop the row, which is every hour. 400 for an
-    unknown kind, a body without ``hours``, an empty list, all 24 hours, or anything but whole hours 0-23."""
+    ``{"hours": "every"}`` to drop the row, which is every hour; or ``{"schedule": "daily 07:30"}``, one of
+    ``hourly :MM``, ``daily HH:MM``, ``weekly Ddd HH:MM`` with MM a quarter hour (G1, avo 7 Dec 2026). 400 for an
+    unknown kind, a body without ``hours`` or ``schedule``, an empty list, all 24 hours, anything but whole hours
+    0-23, or a schedule not in those three forms."""
     from revenuechaser.rcdata import ops
     from revenuechaser.rcdata.build import due
 
     if kind not in ops.FILE_KINDS:
         return jsonify({"ok": False, "error": f"unknown kind {kind!r}; known: {', '.join(ops.FILE_KINDS)}"}), 400
     body = request.get_json(silent=True) or {}
+    if "schedule" in body:
+        text = body["schedule"]
+        if not isinstance(text, str) or not text[:1].isalpha():   # the hours form goes through "hours"
+            return jsonify({"ok": False, "error": "schedule must be hourly :MM, daily HH:MM or weekly Ddd HH:MM"}), 400
+        try:
+            due.parse_slot(text)
+        except ValueError as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+        ops.fetch_hours_set(kind, text)
+        slot, source = due.fetch_slot(kind)
+        return jsonify({"ok": True, "kind": kind, "hours": list(slot.hours) if slot.hours else None,
+                        "schedule": slot.words(), "source": source, "next_fetch": due.next_fetch(kind).isoformat()})
     if "hours" not in body:
         return jsonify({"ok": False, "error": "hours is required: a list of hours 0-23, or \"every\""}), 400
     if body["hours"] == "every":

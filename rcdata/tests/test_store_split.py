@@ -172,3 +172,52 @@ def test_fetch_hours_parse_only_whole_hours_and_not_all_24():
     for bad in ("", "24", "-1", "7.5", [True], [], list(range(24)), "seven"):
         with pytest.raises(ValueError):
             due.parse_hours(bad)
+
+
+def test_a_fetch_slot_is_one_of_three_forms_at_a_quarter_hour():
+    """G1 (avo, 7 Dec 2026: "hourly, daily, weekly ... saatine ve dk sina secebilecek kadar"): a kind's row may name
+    the frequency, the hour and the minute; the old hours form stays, at :45."""
+    import pytest
+    slot = due.parse_slot
+    assert slot("hourly :15") == due.FetchSlot(15, None, None)
+    assert slot("daily 07:30") == due.FetchSlot(30, (7,), None)
+    assert slot("weekly Sun 22:00") == due.FetchSlot(0, (22,), 6)
+    assert slot("7,22") == due.FetchSlot(45, (7, 22), None)
+    for text in ("hourly :15", "daily 07:30", "weekly Sun 22:00", "7,22"):
+        assert slot(text).words() == text
+    for bad in ("daily 07:10", "hourly :60", "daily 24:00", "weekly sun 07:30", "weekly Sunday 07:30", "daily 7:30",
+                "daily 07:30 ", "every", "daily 07:30\nx", ""):
+        with pytest.raises(ValueError):
+            slot(bad)
+
+
+def test_a_slot_takes_only_its_own_quarter_hour_and_retries_once_an_hour_later(stager, monkeypatch):  # noqa: F811
+    from datetime import datetime
+    from revenuechaser.core import calendar
+    from revenuechaser.rcdata import ops
+
+    def at(day, hour, minute):
+        monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 12, day, hour, minute, 20, tzinfo=due.AMS))
+        return due._pass_mode(stager, "full", "fetch")[1]
+    ops.fetch_hours_set("market", "weekly Mon 07:30")      # 7 Dec 2026 is a Monday
+    assert at(7, 7, 30) is None and at(7, 7, 44) is None   # the 07:30 tick, however late in it the pass runs
+    assert at(7, 7, 45) == "market is fetched weekly Mon 07:30 (kind_fetch_hours)"
+    assert at(8, 7, 30) is not None                         # Tuesday
+    ops.record_check(stager.name, "failed", note="fetch failed")
+    assert at(7, 8, 30) is None and at(7, 8, 45) is not None
+    ops.fetch_hours_set("market", "hourly :00")
+    assert at(8, 3, 0) is None and at(8, 3, 15) is not None
+
+
+def test_the_next_fetch_follows_the_slot(monkeypatch):
+    from datetime import datetime
+    from revenuechaser.rcdata import ops
+    ops.fetch_hours_set("market", "weekly Mon 07:30")
+    assert due.next_fetch("market", datetime(2026, 12, 7, 7, 31, tzinfo=due.AMS)) == \
+        datetime(2026, 12, 14, 7, 30, tzinfo=due.AMS)
+    ops.fetch_hours_set("market", "daily 22:15")
+    assert due.next_fetch("market", datetime(2026, 12, 7, 22, 15, tzinfo=due.AMS)) == \
+        datetime(2026, 12, 7, 22, 15, tzinfo=due.AMS)
+    ops.fetch_hours_set("market", "hourly :00")
+    assert due.next_fetch("market", datetime(2026, 12, 7, 22, 1, tzinfo=due.AMS)) == \
+        datetime(2026, 12, 7, 23, 0, tzinfo=due.AMS)
