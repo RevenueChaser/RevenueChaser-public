@@ -141,6 +141,8 @@ DATASETS: dict[str, DatasetCard] = {
                                             'the Beige Book (Fed)', step=11, role='first'),
     'public/fda_calendar': DatasetCard("FDA calendar: PDUFA dates from the companies' 8-Ks (SEC) and advisory "
                                        'committee meetings (Federal Register)', step=11, role='first'),
+    'tickerinside/ai_debt': DatasetCard('AI infrastructure debt held by US funds: each data set, kind and borrower '
+                                        '(TickerInside, from SEC N-PORT)', step=11, role='first'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'wrds/audit': DatasetCard('Restatements, late filings and officer changes (WRDS: Audit Analytics)', step=9,
                                role='only source'),
@@ -192,6 +194,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'earnings_tape': 'session_date',
     'economic_event': 'snapshot_date',
     'fda_event': 'snapshot_date',
+    'ai_debt': 'source_as_of',
     'er_options': 'session_date',
     'estimate_latest': 'source_as_of',
     'etf': 'source_as_of',
@@ -363,6 +366,7 @@ NO_TIER_DATASET_WORDS: dict[str, str] = {
     "public/economic_calendar": "two calls bring both calendars, no names.",
     "public/fda_calendar": "one full-text search brings every 8-K that names a PDUFA date, no names asked.",
     "sec/ncen": "one file a quarter holds every fund at once.",
+    "tickerinside/ai_debt": "two files hold every borrower and data set at once, no names asked.",
 }
 #: A hand-run (attended) dataset is never filled by tier.
 NO_TIER_ATTENDED = "a check source run by hand, not filled by tier."
@@ -468,7 +472,8 @@ PROVIDERS: dict[str, ProviderWords] = {
     "proshares": ProviderWords("ProShares", "dividend index fund holdings", "one request a file and run"),
     "invesco": ProviderWords("Invesco", "index fund holdings", "one request a file and run"),
     "ark": ProviderWords("ARK", "ARKQ holdings when TickerInside has none", "one request a file and run"),
-    "tickerinside": ProviderWords("TickerInside", "the holdings of the ETFs whose issuer publishes no keyless file",
+    "tickerinside": ProviderWords("TickerInside", "the holdings of the ETFs whose issuer publishes no keyless file, and the AI "
+                                  "infrastructure debt funds hold",
                                   "one request a fund and run, two a second out of politeness",
                                   "no key, no account and no quota published (CC BY 4.0, attribution required)"),
     "wrds": ProviderWords("WRDS", "Compustat and CRSP", "run by hand: a login and Duo each time"),

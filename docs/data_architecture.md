@@ -1091,7 +1091,7 @@ it; the ownership store, `ownership` (serving schema version `9`), under "The ow
 fundamentals layer, `fundamentals` (serving schema version `7`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `3`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
-`market` (serving schema version `6`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
+`market` (serving schema version `7`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
 `spx_gamma_expiry_strike` (key session date, expiry, strike; every numeric field UW serves, typed DOUBLE; provenance
 `source`, `source_as_of`, `fetched_at`, `run_id`, `observed`), `spx_greek_expiry_strike` (the same key, the four
 greeks per side from `greek-exposure/strike-expiry` for every expiry of the chain, same provenance; where two
@@ -1119,7 +1119,12 @@ it and `target_date` the day it resolves to, with `target_precision` (`day`, `qu
 saying what the text really said, because UW writes `2027-Q2` and `2027-LATE` as well as a day and a quarter is
 never read as a day; a day is the newest fetch of that New York day like the economic calendar's). Market 3's
 `news_headline` (IBKR's Dow Jones headlines, #643) left in market 4: the headlines live only in the News board's
-`boards/news.duckdb` (avo's option A, 10 Nov 2026). `session_date` comes from
+`boards/news.duckdb` (avo's option A, 10 Nov 2026). Market 7 adds `ai_debt` (#1753): TickerInside's AI
+infrastructure debt held by US registered funds, key data set, `row_kind` (`total`, `kind`, `borrower`) and `row_key`
+(`all`, the kind's key, the borrower's slug); value, funds, borrowers, convertible share, typical rate, `periods_ended`,
+and `source` (`snapshot` or `history`: a data set read whole from the newest file keeps its snapshot rows; the history
+file fills the others), built by `tickerinside/ai_debt` (`rcdata/build/tickerinside_ai_debt.py`) and read by the Credit
+Report board through `market.ai_debt`. Internal only (F34): no value from it goes into this repository. `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
 

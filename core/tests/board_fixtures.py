@@ -377,7 +377,18 @@ def _credit_report(tmp_path, monkeypatch):
     latest = {"sha256": "a" * 64, "file_name": H("file_name"), "run": H("run"), "report_date": date(2026, 1, 6),
               "status": "issues", "cells": 2, "rejected": 1, "reason": None}
     other = dict(latest, sha256="b" * 64, file_name=H("other_file"), status="other_layout", reason=H("layout"))
-    return board.render_html({"reports": [latest, other], "latest": latest,
+    # #1753: the AI debt section, every provider string hostile.
+    b = {"borrower": H("borrower") + " (" + H("note") + ")", "slug": H("slug"), "borrower_kind_key": H("kind"),
+         "borrower_kind": H("kind_name"), "value_usd": 2.0e9, "convertible_share": 0.5, "funds": H("funds"),
+         "typical_rate": 7.0}
+    snap = {"dataset": H("dataset"), "value_usd": 2.0e9, "funds": 3, "periods_ended": [H("p1"), H("p2")],
+            "borrower_kinds": [{"borrower_kind_key": "gpu", "borrowers": H("n"), "value_usd": 2.0e9,
+                                "convertible_share": 0.5, "typical_rate": 7.0}], "borrowers": [b]}
+    sets = [{"dataset": H("set"), "value_usd": 2.0e9, "borrower_kinds": [{"borrower_kind_key": "gpu",
+                                                                        "value_usd": 2.0e9}]}]
+    ai = {"snapshot": snap, "sets": sets, "prev": {}, "prev_total": 1.0e9,
+          "year_total": None, "spreads": {}}
+    return board.render_html({"reports": [latest, other], "latest": latest, "ai_debt": ai,
                               "cells": [cell, dict(cell, status="rejected", reason=H("reason"))]})
 
 
