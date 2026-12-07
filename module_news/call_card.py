@@ -226,7 +226,8 @@ def _promise_rows(a: dict) -> list[dict]:
 
 
 def _against_rows(a: dict | None) -> list[dict]:
-    return [_row([_t(it.get("point")), _t(_amount(it.get("value"), it.get("unit") or ""), "val")],
+    return [_row([_t(it.get("point")),
+                  _t(_amount(it.get("value"), it.get("unit") or "", it.get("value_high")), "val")],
                  _tags((_AGAINST_WORD.get(it.get("kind") or "", ""), "bad")), _cite(it))
             for it in (a or {}).get("against") or []]
 
