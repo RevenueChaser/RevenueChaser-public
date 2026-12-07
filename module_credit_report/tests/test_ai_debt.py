@@ -93,3 +93,47 @@ def test_change_words():
     assert ai_debt.change(1.0, None) == ("new", "k")
     assert ai_debt.change(1.004, 1.0) == ("0%", "k")
     assert ai_debt.change(0.5, 1.0) == ("-50%", "neg")
+
+
+def test_y_y_and_q_q_are_picked_by_label_and_a_missing_quarter_is_a_dash(rawstore_tmp_db, monkeypatch):
+    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
+    hist = _hist()
+    hist["data_sets"] = [s for s in hist["data_sets"] if s["dataset"] != "2031q1"]   # one quarter not published
+    ai_debt.fetch(_get(_snap(), hist))
+    html = ai_debt.render(ai_debt.payload(date(2031, 9, 1)))
+    assert "— q/q · +200% y/y" in html                                    # 2030q2 is still four quarters back
+    alpha = html[html.index("<b>Alpha Compute</b>"):]
+    assert ">—</span>" in alpha[:alpha.index("</tr>")]                     # no earlier set: a dash, not "new"
+
+
+def test_a_borrower_absent_a_quarter_back_is_new(rawstore_tmp_db, monkeypatch):
+    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
+    hist = _hist()
+    hist["data_sets"][3]["by_borrower"] = [{"slug": "beta", "value_usd": 1.0e9}]
+    ai_debt.fetch(_get(_snap(), hist))
+    alpha = ai_debt.render(ai_debt.payload(date(2031, 9, 1)))
+    alpha = alpha[alpha.index("<b>Alpha Compute</b>"):]
+    assert ">new</span>" in alpha[:alpha.index("</tr>")]
+
+
+def test_a_history_behind_the_snapshot_says_so(rawstore_tmp_db, monkeypatch):
+    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
+    hist = _hist()
+    hist["data_sets"] = hist["data_sets"][:-1]
+    ai_debt.fetch(_get(_snap(), hist))
+    assert "The history file ends before data set 2031q2" in ai_debt.render(ai_debt.payload(date(2031, 9, 1)))
+
+
+def test_a_row_of_an_unforeseen_shape_costs_the_section_not_the_page(rawstore_tmp_db, monkeypatch):
+    monkeypatch.setattr(ai_debt, "_spread", lambda sid, today: None)
+    snap = _snap()
+    snap["borrowers"][0]["funds"] = None
+    snap["borrower_kinds"] = "not a list"
+    ai_debt.fetch(_get(snap, _hist()))
+    page = board.render_html(board.payload(), today=date(2031, 9, 1))
+    assert "The stored file could not be drawn" in page and "No report has been read yet." in page
+
+
+def test_shift():
+    assert ai_debt.shift("2026q3", 4) == "2025q3" and ai_debt.shift("2026q1", 1) == "2025q4"
+    assert ai_debt.shift("bad", 1) is None

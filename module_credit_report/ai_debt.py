@@ -125,17 +125,31 @@ def payload(today: date | None = None) -> dict | None:
                           "ORDER BY dataset DESC LIMIT 1", db=DB)
     if not rows:
         return None
-    snap, hist = json.loads(rows[0]["snapshot"]), json.loads(rows[0]["history"])
-    sets = sorted(hist["data_sets"], key=lambda s: s["dataset"])
-    cur = [i for i, s in enumerate(sets) if s["dataset"] == snap["dataset"]]
-    at = cur[0] if cur else len(sets)
-    prev_set = sets[at - 1] if at >= 1 else None
-    year_set = sets[at - 4] if at >= 4 else None
+    try:
+        snap, hist = json.loads(rows[0]["snapshot"]), json.loads(rows[0]["history"])
+        by_label = {s["dataset"]: s for s in hist["data_sets"]}
+    except (ValueError, KeyError, TypeError) as exc:   # a broken row is the section's message, never the page's
+        logger.warning("credit report: stored AI debt row unreadable: %r", exc)
+        return {}
+    prev_set, year_set = by_label.get(shift(snap["dataset"], 1)), by_label.get(shift(snap["dataset"], 4))
     today = today or date.today()
-    return {"snapshot": snap, "sets": sets[:at + 1][-BARS:], "fetched_at": rows[0]["fetched_at"],
-            "prev": {b["slug"]: b.get("value_usd") for b in (prev_set or {}).get("by_borrower") or []},
+    return {"snapshot": snap, "fetched_at": rows[0]["fetched_at"],
+            "sets": [by_label[k] for k in sorted(by_label) if k <= snap["dataset"]][-BARS:],
+            "history_lags": snap["dataset"] not in by_label,
+            # None (no data set a quarter back) is "—" on every row; a slug missing from a held set is "new"
+            "prev": {b["slug"]: b.get("value_usd") for b in prev_set.get("by_borrower") or []} if prev_set else None,
             "prev_total": (prev_set or {}).get("value_usd"), "year_total": (year_set or {}).get("value_usd"),
             "spreads": {sid: _spread(sid, today) for sid, _ in SPREADS}}
+
+
+def shift(dataset: str, quarters: int) -> str | None:
+    """The data set ``quarters`` before ``dataset`` (``2026q3`` -> ``2025q3`` for 4); None for another label."""
+    try:
+        year, q = int(dataset[:4]), int(dataset[5:])
+    except (ValueError, TypeError):
+        return None
+    n = year * 4 + q - 1 - quarters
+    return f"{n // 4}q{n % 4 + 1}"
 
 
 def money(v: float | None) -> str:
@@ -155,8 +169,8 @@ def change(cur: float | None, before: float | None) -> tuple[str, str]:
 def _tiles(p: dict) -> str:
     snap = p["snapshot"]
     total, conv = snap["value_usd"], sum(b["value_usd"] * (b.get("convertible_share") or 0) for b in snap["borrowers"])
-    q, _ = change(total, p["prev_total"])
-    y, _ = change(total, p["year_total"])
+    q = change(total, p["prev_total"])[0] if p["prev_total"] else "—"
+    y = change(total, p["year_total"])[0] if p["year_total"] else "—"
     sp = []
     for sid, _label in SPREADS:
         s = p["spreads"].get(sid)
@@ -206,7 +220,7 @@ def _kinds(snap: dict) -> str:
         k = by.get(key) or {}
         rate = f'{k["typical_rate"]:.1f}%' if k.get("typical_rate") is not None else "—"
         conv = f'{(k.get("convertible_share") or 0) * 100:.0f}%' if k else "—"
-        cells.append(f'<div class="ad-kind"><div class="k">{esc(name)} · {k.get("borrowers", "—")}</div>'
+        cells.append(f'<div class="ad-kind"><div class="k">{esc(name)} · {esc(k.get("borrowers", "—"))}</div>'
                      f'<div class="ad-v2">{esc(money(k.get("value_usd")))}</div>'
                      f'<div class="k">conv {conv} · rate {rate}</div></div>')
     return '<div class="ad-kinds">' + "".join(cells) + "</div>"
@@ -217,7 +231,7 @@ def _table(p: dict) -> str:
     for b in sorted(p["snapshot"]["borrowers"], key=lambda b: -b["value_usd"]):
         v = b["value_usd"]
         conv = v * (b.get("convertible_share") or 0)
-        delta, cls = change(v, p["prev"].get(b["slug"]))
+        delta, cls = change(v, p["prev"].get(b["slug"])) if p["prev"] is not None else ("—", "k")
         full = str(b.get("borrower") or b["slug"])
         name, _, rest = full.partition(" (")
         rate = f'{b["typical_rate"]:.2f}%' if b.get("typical_rate") is not None else "—"
@@ -240,11 +254,19 @@ def render(p: dict | None) -> str:
     head = '<h2>AI infrastructure debt</h2>'
     if p is None:
         return f'<section class="ad">{head}<div class="cr-wait">Not read yet: Fetch reads TickerInside\'s file.</div></section>'
-    snap = p["snapshot"]
-    periods = " – ".join(str(d) for d in (snap.get("periods_ended") or [])[:2])
-    return (f'<section class="ad">{head}<div class="k">What US registered funds hold · data set '
-            f'{esc(snap["dataset"])}{" · holdings " + esc(periods) if periods else ""}</div>'
-            f'{_tiles(p)}{_chart(p["sets"])}{_kinds(snap)}{_table(p)}'
+    try:
+        snap = p["snapshot"]
+        periods = " – ".join(str(d) for d in (snap.get("periods_ended") or [])[:2])
+        lag = (f'<div class="cr-wait">The history file ends before data set {esc(snap["dataset"])}; the chart '
+               'stops at its last set.</div>') if p.get("history_lags") else ""
+        body = (f'<div class="k">What US registered funds hold · data set {esc(snap["dataset"])}'
+                f'{" · holdings " + esc(periods) if periods else ""}</div>'
+                f'{_tiles(p)}{_chart(p["sets"])}{lag}{_kinds(snap)}{_table(p)}')
+    except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError) as exc:
+        # a file of an unforeseen shape costs this section, never the weekly report above it
+        logger.warning("credit report: AI debt section not drawn: %r", exc)
+        return f'<section class="ad">{head}<div class="cr-wait">The stored file could not be drawn ({esc(type(exc).__name__)}).</div></section>'
+    return (f'<section class="ad">{head}{body}'
             '<div class="k ad-src">Registered funds only (SEC N-PORT); business development companies, banks, insurers '
             f'and private funds are not in it. Borrower list and values: <a href="{PAGE}">TickerInside</a>, '
             f'{esc(ti.LICENCE)}. q/q compares two N-PORT data sets.</div></section>')
