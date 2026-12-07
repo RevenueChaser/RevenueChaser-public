@@ -57,10 +57,10 @@ def test_a_job_on_the_paid_writer_is_called_out_in_the_strip(rawstore_tmp_db, mo
     monkeypatch.setenv("RC_SEC_READS_PROVIDER", "deepseek")
     card = boards.llm_writers_card()
     assert card["paid"] == ["SEC reads · business.locate", "SEC reads · company.profile",
-                            "SEC reads · debt.note"]
+                            "SEC reads · debt.note", "SEC reads · earnings.call"]
     html = report._llm_writers_card(card)
-    assert "3 jobs on a paid writer." in html
-    assert html.count('class="llmpill paid">paid · off-peak') == 4   # three rows plus the legend
+    assert "4 jobs on a paid writer." in html
+    assert html.count('class="llmpill paid">paid · off-peak') == 5   # four rows plus the legend
 
 
 def test_the_card_is_one_column_on_a_phone_and_never_scrolls_sideways():
