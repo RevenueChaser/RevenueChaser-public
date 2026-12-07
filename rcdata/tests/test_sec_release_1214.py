@@ -234,3 +234,18 @@ def test_a_header_file_served_to_a_later_run_closes_the_headers_missing_row(sec)
     fx.run(filings.NAME, mode="backfill", to="2026-10-29")
     assert filings.stored_release("789019", fx.EIGHT_K) is not None
     assert _headers_open() == []
+
+
+# ── #1873: a watch-list company keeps its four newest releases ───────────────────────────────────────────────────
+
+def _eight_k(acc, filed, items="2.02,9.01", form="8-K"):
+    return {"accession": acc, "filing_date": filed, "items": items, "form": form}
+
+
+def test_the_newest_releases_are_picked_newest_first_without_amendments_or_other_items():
+    rows = [_eight_k("a1", "2025-01-30"), _eight_k("a2", "2025-04-30"), _eight_k("a3", "2025-07-30"),
+            _eight_k("a4", "2025-10-29"), _eight_k("a5", "2026-01-28"), _eight_k("x1", "2026-02-10", items="5.02"),
+            _eight_k("x2", "2026-01-29", form="8-K/A")]
+    assert [r["accession"] for r in filings.pick_releases(rows, 4)] == ["a5", "a4", "a3", "a2"]
+    assert [r["accession"] for r in filings.pick_releases(rows, 1)] == ["a5"]
+    assert filings.pick_releases([], 4) == []

@@ -563,17 +563,55 @@ def _resolve_retried(ctx: base.RunContext) -> tuple[int, int]:
     return retried_issues.resolve(ctx, NAME, RETRIED_KINDS, scope=lambda key: key.split(":", 1)[0])
 
 
+#: How many earnings releases a company on avo's watch lists keeps (#1873): the R8 pilot labels each stored call's
+#: guidance against the release of that quarter and the one before (avo, 7 Dec 2026 11:23: the first transcript test
+#: is his watch lists only). Every other company keeps only its newest release, as before.
+RELEASE_HISTORY = 4
+
+
+def pick_releases(rows: list[dict], n: int) -> list[dict]:
+    """The ``n`` newest 8-K item 2.02 filings by filing date (amendments never count), newest first."""
+    picked = [r for r in rows
+              if r.get("form") in RELEASE_FORMS and _ITEM_2_02.search(str(r.get("items") or ""))]
+    picked.sort(key=lambda r: (str(r.get("filing_date")), str(r.get("accession"))), reverse=True)
+    out, seen = [], set()
+    for r in picked:
+        if r.get("accession") not in seen:
+            seen.add(r.get("accession"))
+            out.append(r)
+    return out[:max(n, 0)]
+
+
+def watch_ciks(ctx: base.RunContext) -> set[str]:
+    """The CIKs of the stocks on avo's watch lists, read once a run; empty when no list can be read."""
+    key = "_sec_watch_ciks"
+    if key not in ctx.pending:
+        from ... import read
+        tickers: set[str] = set()
+        for get in (read.picked, lambda: read.watched("option")):
+            try:
+                tickers |= {str(t).strip().upper() for t in get()}
+            except Exception:                   # noqa: BLE001 - an unreadable list narrows nothing
+                continue
+        ctx.pending[key] = {c for r in common.universe() if str(r.get("ticker") or "").upper() in tickers
+                            and (c := common.norm_cik(r.get("cik")))}
+    return ctx.pending[key]
+
+
 def read_release(ctx: base.RunContext, cik: str, rows: list[dict], as_of: date) -> int:
-    """Fetch the newest 8-K item 2.02 filing's press-release exhibit when it is not stored yet; how many fetched.
+    """Fetch the newest 8-K item 2.02 filing's press-release exhibit when it is not stored yet (for a company on avo's
+    watch lists, the ``RELEASE_HISTORY`` newest); how many fetched.
 
     Two requests per filing at most -- the header file, then the exhibit -- and the stored file is the resume
-    marker, as it is for the annual report. A company whose newest report is already stored costs nothing, so the
+    marker, as it is for the annual report. A company whose releases are already stored costs nothing, so the
     steady cost is one report per company per quarter.
     """
     retried_issues.tried(ctx, cik)             # an older filing's missing header file is no longer asked for
-    f = pick_release(rows)
-    if f is None:
-        return 0
+    n = RELEASE_HISTORY if common.norm_cik(cik) in watch_ciks(ctx) else 1
+    return sum(_read_one_release(ctx, cik, f, as_of) for f in pick_releases(rows, n))
+
+
+def _read_one_release(ctx: base.RunContext, cik: str, f: dict, as_of: date) -> int:
     headers = _exhibit_path(cik, f["accession"], _HEADERS_NAME)
     if headers.exists():
         body = base.read_raw(headers).decode("utf-8", "replace")
