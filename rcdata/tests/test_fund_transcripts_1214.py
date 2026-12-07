@@ -381,8 +381,8 @@ def test_a_whole_build_creates_the_fiscal_calendar_table_too():
 
 
 def test_a_key_whose_day_is_over_is_dropped_and_the_next_key_asks_the_same_quarter(four_keys):
-    """avo, 7 Dec 2026: 100 a key, not measured. If a key's real day is shorter, its refusal says so ("per day"):
-    that key is left out for the run and the same quarter goes to the next key, so a wrong cap costs one call."""
+    """A key whose day is over before our own count says so (another caller, a counter reset) refuses with "per
+    day": that key is left out for the run and the same quarter goes to the next key."""
     def answer(request):
         if request.url.params.get("apikey") == KEY:
             return 200, b'{"Information": "Our standard API rate limit is 25 requests per day."}', {}
