@@ -899,9 +899,9 @@ function tqPick(t){
   if(t) tqLoad(null);
 }
 function tqCall(t){
-  var box = document.getElementById('tq-call'); box.innerHTML = '';
+  var box = document.getElementById('tq-call'); box.textContent = '';
   fetch('/api/news/call/' + encodeURIComponent(t), {cache: 'no-store'}).then(function(r){ return r.json(); })
-    .then(function(d){ if(d && d.ok && d.ticker === TQ.t) box.innerHTML = d.html || ''; })  // escaped server-side
+    .then(function(d){ if(d && d.ok && d.ticker === TQ.t) ccDraw(box, d.card); })
     .catch(function(){});
 }
 function tqLoad(after){
@@ -1058,7 +1058,7 @@ def render_html(now: float | None = None, provider_health: dict | None = None) -
 <p class="foot">Source: economic calendar TradingView and the Federal Reserve, FDA calendar SEC 8-K filings and the Federal Register, earnings days Alpha Vantage, headlines Dow Jones (IBKR), X posts RC's own X reader · Times Europe/Amsterdam · Importance: ●●● high ●●○ medium ●○○ low</p>
 {HELP}
 </div>{watchlist_html("news")}<script>{FILTERS_JS}</script>
-<script>var NEWS_SINCE = {since!r}, HEAD_LIMIT = {HEADLINE_LIMIT}, TQ_PICK = {script_json(_picker())};{_JS}{_TQ_JS}</script>
+<script>var NEWS_SINCE = {since!r}, HEAD_LIMIT = {HEADLINE_LIMIT}, TQ_PICK = {script_json(_picker())};{_JS}{call_card.JS}{_TQ_JS}</script>
 </body></html>"""
 
 

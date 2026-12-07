@@ -14,8 +14,6 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 """
 from __future__ import annotations
 
-from revenuechaser.core.html_safe import esc
-
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026).
 AUDITED = frozenset({"earnings.call-2"})
@@ -121,140 +119,154 @@ def card(ticker: str) -> dict:
     return {**base, "state": "shown", "answer": row["answer"], "peers": peers(ticker)}
 
 
-# ── HTML ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _cite(item: dict, source_key: str = "source", quote_key: str = "quote") -> str:
-    src, quote = item.get(source_key) or "", item.get(quote_key) or ""
+# ── The card's blocks ───────────────────────────────────────────────────────────────────────────────────────────
+# The page builds the card from these with ``textContent`` only: stored text is never parsed as HTML on the board
+# (the News page's rule, ``test_report``). A row is ``parts`` (text runs with a style), ``tags`` and ``cites``.
+def _t(text, cls: str = "") -> dict:
+    return {"t": str(text or ""), "c": cls}
+
+
+def _cite(item: dict, source_key: str = "source", quote_key: str = "quote") -> list[dict]:
+    src = item.get(source_key) or ""
     if not src:
-        return ""
-    kind = "release" if src.startswith("R") else "call"
-    return (f'<details class="cc-q"><summary class="cc-src {kind}" aria-label="Source {esc(src)}">{esc(src)}</summary>'
-            f'<blockquote>{esc(quote)}</blockquote></details>')
+        return []
+    return [{"src": src, "quote": item.get(quote_key) or "", "kind": "release" if src.startswith("R") else "call"}]
 
 
-def _tag(text: str, cls: str = "") -> str:
-    return f'<span class="cc-tag {cls}">{esc(text)}</span>' if text else ""
+def _tags(*pairs) -> list[dict]:
+    return [_t(text, cls) for text, cls in pairs if text]
 
 
-def _section(title: str, rows: list[str]) -> str:
-    if not rows:
-        return ""
-    return f'<h3 class="cc-h">{esc(title)}</h3><ul class="cc-list">{"".join(rows)}</ul>'
+def _row(parts: list[dict], tags: list[dict] | None = None, cites: list[dict] | None = None) -> dict:
+    return {"parts": [p for p in parts if p["t"]], "tags": tags or [], "cites": cites or []}
 
 
-def _row(main: str, tags: str = "", cite: str = "") -> str:
-    return f'<li class="cc-row"><div class="cc-main">{main}{tags}</div>{cite}</li>'
-
-
-def _guide_rows(a: dict) -> list[str]:
+def _guide_rows(a: dict) -> list[dict]:
     out = []
     for g in a.get("guide") or []:
         value, worded = guide_value(g)
-        basis = g.get("basis") if g.get("basis") in ("gaap", "adjusted") else ""
-        head = f'<b>{esc(g.get("metric"))}</b> <span class="muted">{esc(g.get("period"))}</span> '
-        val = f'<q class="cc-said">{esc(value)}</q>' if worded else f'<span class="cc-val">{esc(value)}</span>'
-        tags = (_tag(basis.upper() if basis == "gaap" else "adjusted" if basis else "")
-                + (_tag("call only", "warn") if g.get("in_release") is False else "")
-                + (_tag("release says otherwise", "bad") if g.get("release_conflict") else ""))
-        out.append(_row(head + val, tags, _cite(g)))
+        basis = {"gaap": "GAAP", "adjusted": "adjusted"}.get(g.get("basis") or "", "")
+        out.append(_row([_t(g.get("metric"), "b"), _t(g.get("period"), "muted"),
+                         _t(value, "said" if worded else "val")],
+                        _tags((basis, ""), ("call only" if g.get("in_release") is False else "", "warn"),
+                              ("release says otherwise" if g.get("release_conflict") else "", "bad")),
+                        _cite(g)))
     return out
 
 
-def _kpi_rows(a: dict) -> list[str]:
+def _kpi_rows(a: dict) -> list[dict]:
     out = []
     for k in a.get("segment_kpis") or []:
         d = kpi_direction(k)
         cls = "good" if d in ("beat", "above plan", "up") else "bad" if d in ("miss", "below plan", "down") else ""
-        val = _amount(k.get("value"), k.get("unit") or "", k.get("value_high"))
-        out.append(_row(f'<b>{esc(k.get("name"))}</b> <span class="cc-val">{esc(val)}</span>', _tag(d, cls),
-                        _cite(k)))
+        out.append(_row([_t(k.get("name"), "b"), _t(_amount(k.get("value"), k.get("unit") or "", k.get("value_high")),
+                                                     "val")], _tags((d, cls)), _cite(k)))
     return out
 
 
-def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -> list[str]:
-    out = []
-    for it in a.get(field) or []:
-        amount = _amount(it.get(amount_key), it.get("unit") or "") if amount_key else ""
-        main = esc(it.get(text_key)) + (f' <span class="cc-val">{esc(amount)}</span>' if amount else "")
-        out.append(_row(main, "", _cite(it)))
-    return out
+def _simple(a: dict, field: str, text_key: str, amount_key: str | None = None) -> list[dict]:
+    return [_row([_t(it.get(text_key)), _t(_amount(it.get(amount_key), it.get("unit") or "") if amount_key else "",
+                                           "val")], [], _cite(it))
+            for it in a.get(field) or []]
 
 
-def _unanswered_rows(a: dict) -> list[str]:
-    out = []
-    for u in a.get("unanswered") or []:
-        cites = _cite(u, "question_source", "question_quote") + _cite(u, "answer_source", "answer_quote")
-        out.append(_row(esc(u.get("topic")), _tag(_UNANSWERED_WORD.get(u.get("label") or "", ""), "warn"), cites))
-    return out
+def _unanswered_rows(a: dict) -> list[dict]:
+    return [_row([_t(u.get("topic"))], _tags((_UNANSWERED_WORD.get(u.get("label") or "", ""), "warn")),
+                 _cite(u, "question_source", "question_quote") + _cite(u, "answer_source", "answer_quote"))
+            for u in a.get("unanswered") or []]
 
 
-def _analyst_rows(a: dict) -> list[str]:
-    out = []
-    for f in a.get("analyst_figures") or []:
-        val = _amount(f.get("value"), f.get("unit") or "", f.get("value_high"))
-        out.append(_row(f'{esc(f.get("figure"))} <span class="cc-val">{esc(val)}</span>', _tag("analyst"), _cite(f)))
-    return out
+def _analyst_rows(a: dict) -> list[dict]:
+    return [_row([_t(f.get("figure")), _t(_amount(f.get("value"), f.get("unit") or "", f.get("value_high")), "val")],
+                 _tags(("analyst", "")), _cite(f))
+            for f in a.get("analyst_figures") or []]
 
 
-def _capital_rows(a: dict) -> list[str]:
-    return [_row(f'{esc(c.get("item"))} <span class="cc-val">{esc(_amount(c.get("amount"), c.get("unit") or ""))}'
-                 f'</span>', _tag(_CAPITAL_WORD.get(c.get("kind") or "", "")), _cite(c))
+def _capital_rows(a: dict) -> list[dict]:
+    return [_row([_t(c.get("item")), _t(_amount(c.get("amount"), c.get("unit") or ""), "val")],
+                 _tags((_CAPITAL_WORD.get(c.get("kind") or "", ""), "")), _cite(c))
             for c in a.get("capital_actions") or []]
 
 
-def _management_rows(a: dict) -> list[str]:
-    out = []
-    for m in a.get("management_change") or []:
-        who = " ".join(x for x in (m.get("person"), m.get("role")) if x)
-        tags = _tag(m.get("change") or "") + (_tag("8-K 5.02", "good") if m.get("item_502") else "")
-        out.append(_row(f'{esc(who)} <span class="muted">{esc(m.get("effective"))}</span>', tags, _cite(m)))
-    return out
+def _management_rows(a: dict) -> list[dict]:
+    return [_row([_t(" ".join(x for x in (m.get("person"), m.get("role")) if x)), _t(m.get("effective"), "muted")],
+                 _tags((m.get("change") or "", ""), ("8-K 5.02" if m.get("item_502") else "", "good")), _cite(m))
+            for m in a.get("management_change") or []]
 
 
-def _promise_rows(a: dict) -> list[str]:
-    rows = [_row(f'{esc(p.get("promise"))} <span class="muted">by {esc(p.get("due"))}</span>', "", _cite(p))
+def _promise_rows(a: dict) -> list[dict]:
+    rows = [_row([_t(p.get("promise")), _t(f"by {p.get('due')}", "muted")], [], _cite(p))
             for p in a.get("promises") or []]
     for s in a.get("promise_status") or []:
         word = _PROMISE_WORD.get(s.get("status") or "")
         if word:
-            cls = "good" if word == "kept" else "bad"
-            rows.append(_row(f'Last call\'s promise {esc(s.get("ref"))}', _tag(word, cls), _cite(s)))
+            rows.append(_row([_t(f"Last call's promise {s.get('ref')}")], _tags((word, "good" if word == "kept" else
+                                                                                   "bad")), _cite(s)))
     return rows
 
 
-def html(c: dict) -> str:
-    """The card's HTML (every value escaped); an empty string when there is no read of the name."""
+def blocks(c: dict) -> dict | None:
+    """What the page draws for the card, as plain text runs; None when there is no read of the name."""
     if c.get("state") == "none":
-        return ""
+        return None
+    title = f"Earnings call {c.get('quarter') or ''}".strip()
     if c["state"] == "not_audited":
-        return (f'<section class="cc" aria-label="Earnings call"><h3 class="cc-h">Earnings call {esc(c["quarter"])}'
-                f'</h3><p class="muted">Read under {esc(c["prompt_version"])}, which is waiting for its audit, so '
-                f'nothing is shown yet.</p></section>')
+        return {"title": title, "tags": [], "cites": [], "sections": [], "peer": "",
+                "note": f"Read under {c['prompt_version']}, which is waiting for its audit, so nothing is shown yet.",
+                "foot": ""}
     a = c["answer"]
-    d = (a.get("guide_direction") or {})
-    dword = _DIRECTION_WORD.get(d.get("value") or "", "")
-    head = (f'<div class="cc-top"><h3 class="cc-h">Earnings call {esc(c["quarter"])}</h3>'
-            f'{_tag(dword, "dir") if dword else ""}{_cite(d) if d.get("source") else ""}</div>')
+    d = a.get("guide_direction") or {}
+    sections = [{"title": t, "rows": rows} for t, rows in (
+        ("Guide", _guide_rows(a)), ("Left out of the guide", _simple(a, "not_in_guide", "item")),
+        ("One-offs", _simple(a, "one_offs", "item", "amount")), ("Segments and KPIs", _kpi_rows(a)),
+        ("Not answered", _unanswered_rows(a)), ("Analyst figures", _analyst_rows(a)),
+        ("Capital actions", _capital_rows(a)), ("Management", _management_rows(a)), ("Promises", _promise_rows(a)))
+        if rows]
     checked = a.get("checked") or {}
-    foot = (f'<p class="muted cc-foot">{int(checked.get("kept") or 0)} items, each checked against its source; '
-            f'{int(checked.get("dropped") or 0)} the text did not support were left out. '
-            f'Tap a source chip for its quote. {"R = release, " if checked.get("release") else ""}T = call turn.</p>')
     peer = ""
     if c.get("peers"):
-        names = ", ".join(f'{esc(p["ticker"])} {esc(_DIRECTION_WORD.get(p["direction"], p["direction"]).lower())}'
-                          f' ({esc(p["quarter"])})' for p in c["peers"])
-        peer = f'<p class="muted cc-peer">Same industry, a note only: {names}.</p>'
-    body = "".join((_section("Guide", _guide_rows(a)),
-                    _section("Left out of the guide", _simple(a, "not_in_guide", "item")),
-                    _section("One-offs", _simple(a, "one_offs", "item", "amount")),
-                    _section("Segments and KPIs", _kpi_rows(a)),
-                    _section("Not answered", _unanswered_rows(a)),
-                    _section("Analyst figures", _analyst_rows(a)),
-                    _section("Capital actions", _capital_rows(a)),
-                    _section("Management", _management_rows(a)),
-                    _section("Promises", _promise_rows(a))))
-    if not body:
-        body = '<p class="muted">The read found nothing the text supports.</p>'
-    return f'<section class="cc" aria-label="Earnings call">{head}{body}{peer}{foot}</section>'
+        peer = "Same industry, a note only: " + ", ".join(
+            f"{p['ticker']} {_DIRECTION_WORD.get(p['direction'], p['direction']).lower()} ({p['quarter']})"
+            for p in c["peers"]) + "."
+    return {"title": title, "tags": _tags((_DIRECTION_WORD.get(d.get("value") or "", ""), "dir")),
+            "cites": _cite(d) if d.get("source") else [], "sections": sections, "peer": peer,
+            "note": "" if sections else "The read found nothing the text supports.",
+            "foot": (f"{int(checked.get('kept') or 0)} items, each checked against its source; "
+                     f"{int(checked.get('dropped') or 0)} the text did not support were left out. Tap a source chip "
+                     f"for its quote. {'R = release, ' if checked.get('release') else ''}T = call turn.")}
+
+
+#: Draws :func:`blocks` into ``#tq-call`` with ``textContent`` only (the page's rule: stored text is never HTML).
+JS = r"""
+function ccEl(tag, cls, text){ var e = document.createElement(tag); if(cls) e.className = cls;
+  if(text != null) e.textContent = text; return e; }
+function ccTags(box, tags){ (tags || []).forEach(function(g){ box.appendChild(ccEl('span', 'cc-tag ' + (g.c || ''), g.t)); }); }
+function ccCites(box, cites){ (cites || []).forEach(function(q){
+  var d = ccEl('details', 'cc-q'), s = ccEl('summary', 'cc-src ' + q.kind, q.src);
+  s.setAttribute('aria-label', 'Source ' + q.src); d.appendChild(s); d.appendChild(ccEl('blockquote', null, q.quote));
+  box.appendChild(d); }); }
+function ccDraw(box, b){
+  box.textContent = ''; if(!b) return;
+  var sec = ccEl('section', 'cc'); sec.setAttribute('aria-label', 'Earnings call');
+  var top = ccEl('div', 'cc-top'); top.appendChild(ccEl('h3', 'cc-h', b.title)); ccTags(top, b.tags); ccCites(top, b.cites);
+  sec.appendChild(top);
+  (b.sections || []).forEach(function(s){
+    sec.appendChild(ccEl('h3', 'cc-h', s.title)); var ul = ccEl('ul', 'cc-list');
+    s.rows.forEach(function(r){
+      var li = ccEl('li', 'cc-row'), m = ccEl('div', 'cc-main');
+      r.parts.forEach(function(p){ m.appendChild(ccEl(p.c === 'said' ? 'q' : p.c === 'b' ? 'b' : 'span',
+        p.c === 'val' ? 'cc-val' : p.c === 'said' ? 'cc-said' : p.c === 'muted' ? 'muted' : null, p.t));
+        m.appendChild(document.createTextNode(' ')); });
+      ccTags(m, r.tags); li.appendChild(m); ccCites(li, r.cites); ul.appendChild(li);
+    });
+    sec.appendChild(ul);
+  });
+  if(b.note) sec.appendChild(ccEl('p', 'muted', b.note));
+  if(b.peer) sec.appendChild(ccEl('p', 'muted cc-peer', b.peer));
+  if(b.foot) sec.appendChild(ccEl('p', 'muted cc-foot', b.foot));
+  box.appendChild(sec);
+}
+"""
 
 
 CSS = """

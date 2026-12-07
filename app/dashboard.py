@@ -997,7 +997,7 @@ def api_news_call(ticker):
     if not _valid_ticker(ticker):
         return jsonify({"ok": False, "error": "ticker must be a symbol such as NVDA"}), 400
     c = call_card.card(ticker)
-    return jsonify({"ok": True, "ticker": ticker, "state": c["state"], "html": call_card.html(c)})
+    return jsonify({"ok": True, "ticker": ticker, "state": c["state"], "card": call_card.blocks(c)})
 
 
 @app.route("/api/news/headlines")

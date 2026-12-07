@@ -32,13 +32,26 @@ def store(monkeypatch):
     return s
 
 
+def _flat(b) -> str:
+    """Every text of the card's blocks, joined (what the page would draw)."""
+    if isinstance(b, dict):
+        return " ".join(_flat(v) for v in b.values())
+    if isinstance(b, list):
+        return " ".join(_flat(v) for v in b)
+    return str(b)
+
+
+def _page(ticker="ACME"):
+    return _flat(call_card.blocks(call_card.card(ticker)))
+
+
 def _row(cik, answer, version="earnings.call-2", acc="ACME:2026Q3+0000000001-26-000001"):
     return {"cik": cik, "accession": acc, "prompt_version": version, "answer": answer}
 
 
 def test_a_name_with_no_read_shows_no_card(store):
     c = call_card.card("acme")
-    assert c == {"ticker": "ACME", "state": "none"} and call_card.html(c) == ""
+    assert c == {"ticker": "ACME", "state": "none"} and call_card.blocks(c) is None
 
 
 def test_a_read_under_an_unaudited_prompt_shows_only_a_note(store):
@@ -46,7 +59,7 @@ def test_a_read_under_an_unaudited_prompt_shows_only_a_note(store):
                                                      "unit": "USD billion", "source": "R1", "quote": "1 to 2"}]),
                                version="earnings.call-9")
     c = call_card.card("ACME")
-    page = call_card.html(c)
+    page = _flat(call_card.blocks(c))
     assert c["state"] == "not_audited" and "waiting for its audit" in page and "Revenue" not in page
 
 
@@ -57,17 +70,21 @@ def test_an_audited_read_shows_its_items_with_their_quotes(store):
                 "in_release": True}],
         guide_direction={"value": "raise", "source": "R1", "quote": "raises its full-year outlook"}))
     c = call_card.card("ACME")
-    page = call_card.html(c)
-    assert c["state"] == "shown" and c["quarter"] == "2026Q3"
-    assert "Raised" in page and "4.1–4.3 USD billion" in page
-    assert "revenue of $4.1 billion to $4.3 billion" in page and ">R2<" in page
+    b = call_card.blocks(c)
+    assert c["state"] == "shown" and c["quarter"] == "2026Q3" and b["title"] == "Earnings call 2026Q3"
+    assert b["tags"] == [{"t": "Raised", "c": "dir"}]
+    row = b["sections"][0]["rows"][0]
+    assert [p["t"] for p in row["parts"]] == ["Revenue", "FY2026", "4.1–4.3 USD billion"]
+    assert row["cites"] == [{"src": "R2", "quote": "revenue of $4.1 billion to $4.3 billion", "kind": "release"}]
 
 
-def test_every_value_is_escaped(store):
+def test_stored_text_reaches_the_page_as_plain_text(store):
+    """The card is text runs the page draws with textContent: nothing in it is HTML to parse."""
     store["reads"]["1"] = _row("1", _answer(not_in_guide=[{"item": "<script>x</script>", "source": "T3",
                                                           "quote": "a <b> quote"}]))
-    page = call_card.html(call_card.card("ACME"))
-    assert "<script>x" not in page and "&lt;script&gt;" in page and "a &lt;b&gt; quote" in page
+    row = call_card.blocks(call_card.card("ACME"))["sections"][0]["rows"][0]
+    assert row["parts"][0]["t"] == "<script>x</script>" and row["cites"][0]["quote"] == "a <b> quote"
+    assert "innerHTML" not in call_card.JS and "textContent" in call_card.JS
 
 
 @pytest.mark.parametrize("item, shown, worded", [
@@ -95,7 +112,7 @@ def test_call_only_and_conflict_guides_are_flagged(store):
     store["reads"]["1"] = _row("1", _answer(guide=[
         {"metric": "EPS", "period": "Q4", "low": 1.1, "high": 1.2, "unit": "USD", "source": "T5",
          "quote": "1.10 to 1.20", "in_release": False, "release_conflict": True}]))
-    page = call_card.html(call_card.card("ACME"))
+    page = _page()
     assert "call only" in page and "release says otherwise" in page
 
 
@@ -103,7 +120,7 @@ def test_unanswered_questions_carry_their_label_and_both_quotes(store):
     store["reads"]["1"] = _row("1", _answer(unanswered=[
         {"topic": "Margin in 2027", "label": "deflected", "question_source": "T8", "question_quote": "what margin",
          "answer_source": "T9", "answer_quote": "we will not guide"}]))
-    page = call_card.html(call_card.card("ACME"))
+    page = _page()
     assert "deflected" in page and "what margin" in page and "we will not guide" in page
 
 
@@ -115,7 +132,7 @@ def test_peers_are_a_note_of_the_same_industry_only(store):
                                acc="OTHR:2026Q3")
     c = call_card.card("ACME")
     assert c["peers"] == [{"ticker": "PEER", "quarter": "2026Q3", "direction": "cut"}]
-    assert "a note only: PEER cut (2026Q3)" in call_card.html(c)
+    assert "a note only: PEER cut (2026Q3)" in call_card.blocks(c)["peer"]
 
 
 def test_a_peer_read_under_an_unaudited_prompt_is_left_out(store):
@@ -133,11 +150,12 @@ def test_the_route_answers_the_card(store):
                                                        "source": "T4", "quote": "a $12 million tariff refund"}]))
     client = panel_test_client(dashboard.app)
     got = client.get("/api/news/call/acme").get_json()
-    assert got["ok"] and got["state"] == "shown" and "Tariff refund" in got["html"]
+    assert got["ok"] and got["state"] == "shown" and "Tariff refund" in _flat(got["card"])
     assert client.get("/api/news/call/a$b").status_code == 400
 
 
 def test_the_page_loads_the_card_under_the_ticker_box():
     from revenuechaser.module_news import report
     assert 'id="tq-call"' in report._ticker_box()
-    assert "fetch('/api/news/call/'" in report._TQ_JS
+    assert "fetch('/api/news/call/'" in report._TQ_JS and "ccDraw(box, d.card)" in report._TQ_JS
+    assert "function ccDraw" in report.render_html.__globals__["call_card"].JS
