@@ -28,6 +28,14 @@ document and is not a cut.
 Requests go through the shared SEC bucket and are counted under ``sec``. Backfill: every Tier A company with no
 filing list yet, and its two documents, resumable.
 
+**A transient failure skips one filing, not the run (#1923).** A filing list or a filing's document (the annual
+report, the proxy, an AIF exhibit, the release's header file or exhibit) that the SEC keeps answering with a 5xx, a
+429 or a dropped connection is asked ``FILING_ATTEMPTS`` times with the ladder's backoff, then recorded as a
+``fetch_failed`` issue on ``<cik>:<accession>`` (``<cik>`` for a list) and the run goes on: nothing is stored, so
+the next run asks it again and closes the row once it answers. ``FAILED_RUN`` of them in a row with no SEC answer
+between them is the SEC down and not one flaky document, so the run stops there. A refusal (a plain 403) still
+stops the run at once.
+
 Raw: ``raw/sec/filings/submissions/<cik>/<as-of>.json.gz`` (with a ``.meta.json``: the accessions it holds) and
 ``raw/sec/filings/documents/<cik>/<accession>.html.gz`` (and ``<accession>.index.json.gz``,
 ``<accession>.index-headers.html.gz``, ``<accession>.<name>_def.xml.gz`` or ``<accession>.<name>.xsd.gz``
@@ -111,6 +119,57 @@ HEADER = [("cik", "TEXT"), ("sic", "TEXT"), ("sic_description", "TEXT"), ("state
           ("business_country", "TEXT")] + _STAMPS
 CUSTOMER = _FILED + [("customer", "TEXT"), ("member", "TEXT"), ("benchmark", "TEXT"), ("share", "DOUBLE"),
                      ("period_start", "DATE"), ("period_end", "DATE")] + _STAMPS
+
+
+#: The ladder one filing's request gets before it is skipped (#1923): longer than ``base.HTTP_ATTEMPTS``, because
+#: an edge 502/504 clears in seconds and a request is cheaper than a run stopped. The same number as ``sec/13dg``'s
+#: (``ownership/edgar.FILING_ATTEMPTS``, #1123). Every attempt takes its own token of the SEC bucket.
+FILING_ATTEMPTS = 5
+#: Skipped filings in a row, with no SEC answer between them, past which the SEC is taken to be down and the run
+#: stops (#1923). A chosen ceiling, not a measurement: the incidents measured were one request each, and each skip
+#: costs ``FILING_ATTEMPTS`` requests and about 30 s of backoff, so this is about five minutes of nothing but 5xx.
+FAILED_RUN = 10
+#: ``ctx.pending``'s key of the run's skip book: the skips in a row and in all.
+_FAILED = "_sec_filings_failed"
+
+
+def _sec_get(ctx: base.RunContext, url: str, **kw):
+    """``common.sec_get`` with the longer ladder of one filing; an answer (a stored object or a miss) ends a run of
+    skips, because the SEC is answering."""
+    r = common.sec_get(ctx, url, attempts=FILING_ATTEMPTS, **kw)
+    ctx.pending.setdefault(_FAILED, {"in_a_row": 0, "total": 0})["in_a_row"] = 0
+    return r
+
+
+def _skipping(ctx: base.RunContext, key: str, work, default=0):
+    """``work()``, or ``default`` when the SEC failed it transiently after its retries: the failure is a
+    ``fetch_failed`` issue on ``key`` and the run goes on (#1923).
+
+    A refusal or any other ``SourceError`` that is not transient raises as before, and so does a reached cap.
+    ``FAILED_RUN`` skips in a row raise one that is not transient, so no outer ``_skipping`` swallows it.
+    """
+    try:
+        return work()
+    except base.CapReached:
+        raise
+    except base.SourceError as e:
+        if not e.transient:
+            raise
+        book = ctx.pending.setdefault(_FAILED, {"in_a_row": 0, "total": 0})
+        book["in_a_row"] += 1
+        book["total"] += 1
+        retried_issues.issue(ctx, "fetch_failed", key,
+                             f"the SEC failed it after {FILING_ATTEMPTS} attempts ({e}); asked again next run")
+        if book["in_a_row"] >= FAILED_RUN:
+            raise base.SourceError(f"sec: {FAILED_RUN} filings in a row failed after their retries (the last "
+                                   f"{key}: {e}); the SEC looks down, so the run stops and the next one asks "
+                                   "them again") from e
+        return default
+
+
+def _failed_note(ctx: base.RunContext) -> str:
+    n = (ctx.pending.get(_FAILED) or {}).get("total", 0)
+    return f"; {n} filing request(s) skipped after the SEC failed them (fetch_failed, asked again)" if n else ""
 
 
 def min_text_chars() -> int:
@@ -319,7 +378,7 @@ def read_list(ctx: base.RunContext, cik: str, as_of: date) -> Path | None:
     raw = _subs_dir(cik) / f"{as_of.isoformat()}.json.gz"
     if raw.exists():
         return raw
-    r = common.sec_get(ctx, submissions_url(cik), missing=(404,))
+    r = _sec_get(ctx, submissions_url(cik), missing=(404,))
     if r is None:
         ctx.issue("no_submissions", cik, "the SEC answered 404 for the filing list")
         return None
@@ -342,30 +401,34 @@ def read_documents(ctx: base.RunContext, cik: str, raw: Path, as_of: date) -> in
         f = pick(rows, forms)
         if f is None:
             continue
+        key = f"{cik}:{f['accession']}"
         path = _doc_path(cik, f["accession"])
         if not path.exists():
-            url = document_url(cik, f["accession"], f["primary_document"])
-            r = common.sec_get(ctx, url, missing_object=True)  # /Archives/: a missing document answers 403
-            if r is None:
-                ctx.issue("document_missing", f"{cik}:{f['accession']}",
-                          f"the archive holds no {f['primary_document']}")
-            else:
-                base.write_raw_json(common.meta_path(path), {"cik": cik, "accession": f["accession"],
-                                                             "form": f["form"], "as_of": as_of.isoformat(),
-                                                             "url": url, "fetched_at": time.time(),
-                                                             "run_id": ctx.run_id})
-                base.write_raw(path, r.content)
-                fetched += 1
+            fetched += _skipping(ctx, key, lambda: _read_primary(ctx, cik, f, path, as_of))
         # A 40-F may keep its business description in an Annual Information Form exhibit instead of the primary
         # document (``aif_exhibits``), and the primary document is now read either way.
         if f["form"] == "40-F":
-            fetched += read_exhibits(ctx, cik, f, as_of)
+            fetched += _skipping(ctx, key, lambda: read_exhibits(ctx, cik, f, as_of))
         if forms is ANNUAL_FORMS and path.exists():
             read_linkbase(ctx, cik, f, as_of)
     # The newest earnings press release (8-K item 2.02, EX-99.1), which ``sec/forms`` cuts as a ``release``
     # section and the Earnings board's R8 scores (#1214).
     fetched += read_release(ctx, cik, rows, as_of)
     return fetched
+
+
+def _read_primary(ctx: base.RunContext, cik: str, f: dict, path: Path, as_of: date) -> int:
+    """Fetch one filing's primary document into ``path``; 1 when stored, 0 for a named miss."""
+    url = document_url(cik, f["accession"], f["primary_document"])
+    r = _sec_get(ctx, url, missing_object=True)  # /Archives/: a missing document answers 403
+    if r is None:
+        ctx.issue("document_missing", f"{cik}:{f['accession']}", f"the archive holds no {f['primary_document']}")
+        return 0
+    base.write_raw_json(common.meta_path(path), {"cik": cik, "accession": f["accession"], "form": f["form"],
+                                                 "as_of": as_of.isoformat(), "url": url, "fetched_at": time.time(),
+                                                 "run_id": ctx.run_id})
+    base.write_raw(path, r.content)
+    return 1
 
 
 #: ``ctx.pending``'s key of a run's linkbase counts (``fetched``, ``none``), for the run's note.
@@ -463,7 +526,7 @@ def read_exhibits(ctx: base.RunContext, cik: str, f: dict, as_of: date) -> int:
     if first.exists():
         listing = base.read_raw_json(first)
     else:
-        r = common.sec_get(ctx, index_url(cik, f["accession"]), missing_object=True)
+        r = _sec_get(ctx, index_url(cik, f["accession"]), missing_object=True)
         if r is None:
             ctx.issue("index_missing", f"{cik}:{f['accession']}", "the archive holds no index.json")
             return 0
@@ -479,7 +542,7 @@ def read_exhibits(ctx: base.RunContext, cik: str, f: dict, as_of: date) -> int:
         if path.exists():
             continue
         url = document_url(cik, f["accession"], name)
-        r = common.sec_get(ctx, url, missing_object=True)
+        r = _sec_get(ctx, url, missing_object=True)
         if r is None:
             ctx.issue("document_missing", f"{cik}:{f['accession']}:{name}", f"the archive holds no {name}")
             continue
@@ -551,9 +614,10 @@ def stored_release(cik: str, accession: str) -> Path | None:
     return path if path is not None and path.exists() else None
 
 
-#: The kinds a later run closes when it reads the company's newest release again (#1423 G-13). Only the header
-#: file: ``release_not_typed`` and ``aif_not_named`` are true facts of a stored file, re-raised on purpose.
-RETRIED_KINDS = ("headers_missing",)
+#: The kinds a later run closes when it reads the company's newest release again (#1423 G-13): the header file, and a
+#: request the SEC failed transiently (#1923), which that read asks again. ``release_not_typed`` and
+#: ``aif_not_named`` are true facts of a stored file, re-raised on purpose.
+RETRIED_KINDS = ("headers_missing", "fetch_failed")
 
 
 def _resolve_retried(ctx: base.RunContext) -> tuple[int, int]:
@@ -608,7 +672,8 @@ def read_release(ctx: base.RunContext, cik: str, rows: list[dict], as_of: date) 
     """
     retried_issues.tried(ctx, cik)             # an older filing's missing header file is no longer asked for
     n = RELEASE_HISTORY if common.norm_cik(cik) in watch_ciks(ctx) else 1
-    return sum(_read_one_release(ctx, cik, f, as_of) for f in pick_releases(rows, n))
+    return sum(_skipping(ctx, f"{cik}:{f['accession']}", lambda f=f: _read_one_release(ctx, cik, f, as_of))
+               for f in pick_releases(rows, n))
 
 
 def _read_one_release(ctx: base.RunContext, cik: str, f: dict, as_of: date) -> int:
@@ -616,7 +681,7 @@ def _read_one_release(ctx: base.RunContext, cik: str, f: dict, as_of: date) -> i
     if headers.exists():
         body = base.read_raw(headers).decode("utf-8", "replace")
     else:
-        r = common.sec_get(ctx, headers_url(cik, f["accession"]), missing_object=True)
+        r = _sec_get(ctx, headers_url(cik, f["accession"]), missing_object=True)
         if r is None:
             retried_issues.issue(ctx, "headers_missing", f"{cik}:{f['accession']}",
                                  "the archive holds no header file")
@@ -632,7 +697,7 @@ def _read_one_release(ctx: base.RunContext, cik: str, f: dict, as_of: date) -> i
     if path.exists():
         return 0
     url = document_url(cik, f["accession"], name)
-    r = common.sec_get(ctx, url, missing_object=True)
+    r = _sec_get(ctx, url, missing_object=True)
     if r is None:
         ctx.issue("document_missing", f"{cik}:{f['accession']}:{name}", f"the archive holds no {name}")
         return 0
@@ -677,7 +742,7 @@ class Filings:
         new = [c for c in companies if c not in due and not _subs_raws(c)]
         out, docs = [], 0
         for cik in due + new[:NEW_PER_RUN]:
-            raw = read_list(ctx, cik, as_of)
+            raw = _skipping(ctx, cik, lambda cik=cik: read_list(ctx, cik, as_of), default=None)
             if raw is not None:
                 out.append(raw)
                 docs += read_documents(ctx, cik, raw, as_of)
@@ -687,7 +752,8 @@ class Filings:
         out += [_subs_raws(c)[-1] for c in untyped]
         ctx.notes.append(f"{len(due)} filing lists re-read, {min(len(new), NEW_PER_RUN)} new, {docs} documents"
                          + (f", {len(untyped)} stored lists typed again" if untyped else "")
-                         + (f"; {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else ""))
+                         + (f"; {len(new) - NEW_PER_RUN} new left for the next run" if len(new) > NEW_PER_RUN else "")
+                         + _failed_note(ctx))
         _linkbase_note(ctx)
         _resolve_retried(ctx)
         sec_index.mark_scanned(ctx, NAME, as_of)
@@ -698,7 +764,7 @@ class Filings:
         rows = common.universe()
         for cik in common.with_predecessors(ctx, rows, common.ciks(rows)):
             raws = _subs_raws(cik)
-            raw = raws[-1] if raws else read_list(ctx, cik, end)
+            raw = raws[-1] if raws else _skipping(ctx, cik, lambda cik=cik: read_list(ctx, cik, end), default=None)
             if raw is None:
                 continue
             docs += read_documents(ctx, cik, raw, end)
@@ -706,7 +772,7 @@ class Filings:
             # from raw, so a company whose documents were already on disk still has to be rewritten to gain a
             # row shape it did not have before (the ``whole`` row, 5 Nov 2026).
             out.append(raw)
-        ctx.notes.append(f"backfill: {len(out)} filing lists, {docs} documents")
+        ctx.notes.append(f"backfill: {len(out)} filing lists, {docs} documents" + _failed_note(ctx))
         _linkbase_note(ctx)
         _resolve_retried(ctx)
         self.to_parquet_all(ctx, out)
