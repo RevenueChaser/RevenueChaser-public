@@ -212,6 +212,12 @@ HISTORY_DAYS = 400
 PILOT_CALLS = 500
 
 
+#: avo, 8 Dec 2026 00:11 Amsterdam (R8 test plan v2, section 15): the tone test reads the watch-list names' calls of
+#: the eight quarters reported in this window. Asked after each name's newest call and before the pilot's "call
+#: before", whose test (H0) is closed. Not capped by ``PILOT_CALLS``: the day cap paces it.
+PANEL_FROM, PANEL_TO = date(2023, 10, 1), date(2025, 9, 30)
+
+
 def watch_tickers() -> set[str]:
     """avo's watch lists (his own lists, the stock and the option job lists); empty when none can be read, and then
     the run asks the whole universe as before."""
@@ -268,6 +274,11 @@ class EarningsTranscripts:
             prev = [(t, f["previous_label"]) for t, _ in pairs
                     if (f := av_earnings.fiscal_of(t)) and f.get("previous_label") and not held(t, f["previous_label"])]
             ctx.pending["_transcript_previous"] = prev[:max(room - missing, 0)]
+            taken = set(pairs) | set(ctx.pending["_transcript_previous"])
+            panel = {(t, q) for t, _ in pairs for q in av_earnings.labels_between(t, PANEL_FROM, PANEL_TO)
+                     if (t, q) not in taken and not held(t, q)}
+            # Newest quarter first, so a run the day cap cuts short still holds whole recent quarters.
+            ctx.pending["_transcript_panel"] = sorted(panel, key=lambda p: (p[1], p[0]), reverse=True)
         if not pairs and not ask:
             ctx.notes.append("no reported quarter yet (no fundamentals file, or no report dates)")
         if ctx.scope and ctx.scope.names:
@@ -284,7 +295,7 @@ class EarningsTranscripts:
         ctx.pending["_transcript_events"] = events
         newest = by_next_report([(t, q) for t, q in pairs if not held(t, q)], events)
         previous = by_next_report(ctx.pending.get("_transcript_previous") or [], events)
-        return (newest + previous,
+        return (newest + (ctx.pending.get("_transcript_panel") or []) + previous,
                 [(cik_of[t], t) for t, _ in by_next_report([(t, "") for t in ask if t in cik_of], events)])
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:

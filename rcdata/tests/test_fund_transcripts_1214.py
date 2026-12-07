@@ -411,3 +411,32 @@ def test_only_the_watch_lists_are_asked_newest_first_then_the_call_before_until_
     fiscal["MSFT"] = {**fiscal["MSFT"], "previous_label": "2024Q3"}
     fx.run(transcripts.NAME, "2026-10-29")
     assert av.requests == []                                                  # the lists already hold their calls
+
+
+def test_the_labels_of_the_quarters_reported_in_a_window_are_read_off_the_stored_answer():
+    """R8 test plan v2 (avo, 8 Dec 2026): the watch-list calls of a fixed window of report dates."""
+    import json
+    assert av_earnings.labels_between("MSFT", date(2024, 1, 1), date(2024, 12, 31)) == []      # no answer on disk
+    base.write_raw(av_earnings.raw_path("MSFT", "2026-10-28"), json.dumps(EARNINGS).encode())
+    assert av_earnings.labels_between("MSFT", date(2024, 1, 1), date(2024, 12, 31)) == ["2025Q1", "2024Q4"]
+    assert av_earnings.labels_between("MSFT", date(2024, 8, 1), date(2024, 12, 31)) == ["2025Q1"]
+    assert av_earnings.labels_between("MSFT", date(2025, 1, 1), date(2025, 12, 31)) == []
+
+
+def test_the_watch_list_calls_of_the_panel_window_are_asked_after_the_newest_and_before_the_call_before(
+        av, monkeypatch):
+    """avo, 8 Dec 2026 00:11 Amsterdam: the watch list, eight quarters back. Not capped by the pilot's 500."""
+    fiscal = {"MSFT": {**FISCAL["MSFT"], "previous_label": "2024Q4"}}
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: fiscal.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
+    monkeypatch.setattr(transcripts, "PILOT_CALLS", 0)                        # the pilot has no room left
+    monkeypatch.setattr(av_earnings, "labels_between",
+                        lambda t, start, end: ["2025Q1", "2024Q3", "2024Q2"] if t == "MSFT" else [])
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    asked = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests]
+    assert asked == [("MSFT", "2025Q1"), ("MSFT", "2024Q3"), ("MSFT", "2024Q2")], asked   # 2025Q1 once, as newest
+    av.requests.clear()
+    fx.run(transcripts.NAME, "2026-10-29")
+    assert av.requests == []                                                  # a held quarter is never asked again
+

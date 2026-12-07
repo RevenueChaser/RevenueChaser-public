@@ -161,6 +161,21 @@ def fiscal_of(ticker: str) -> dict | None:
     return fiscal(base.read_raw(raw_path(ticker, newest)).decode("utf-8", "replace"))
 
 
+def labels_between(ticker: str, start: date, end: date) -> list[str]:
+    """Alpha Vantage's labels of ``ticker``'s quarters reported from ``start`` to ``end``, newest first, read off its
+    newest stored answer; empty when there is none on disk or its fiscal year end cannot be told."""
+    newest = _newest(ticker)
+    if newest is None:
+        return []
+    text = base.read_raw(raw_path(ticker, newest)).decode("utf-8", "replace")
+    f = fiscal(text)
+    if f is None:
+        return []
+    rows = sorted((q for q in parse(text) if q["report_date"] and start <= q["report_date"] <= end),
+                  key=lambda q: q["period_end"], reverse=True)
+    return [label for q in rows if (label := label_of(q["period_end"], f["fiscal_year_end_month"]))]
+
+
 def due(events: list[dict], tickers: dict[str, list[str]], newest, as_of: date) -> list[tuple[str, str]]:
     """``[(cik, ticker)]``: companies with a report in ``events`` (``earnings_event`` rows) within ``RECENT_DAYS``
     before ``as_of`` whose newest answer (``newest(ticker)``) predates that report; the oldest report first."""
