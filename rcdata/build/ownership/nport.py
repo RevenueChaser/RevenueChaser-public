@@ -53,7 +53,10 @@ filing date, then accession), and only the positions this kind can name: by the 
 position reported with no CUSIP, or with one the spine does not hold (#1560) -- by the ISIN Compustat's identifier
 history gives one spine ticker today (``common.spine_isin_history``, #1564: a foreign issuer that trades in the US
 has no spine ISIN, because the spine derives one from the CUSIP and a CINS cannot be turned into a real ISIN;
-Accenture is reported as ``IE00B4BNMY34`` with no CUSIP, $191bn of ETF rows). Bonds, derivatives, cash and
+Accenture is reported as ``IE00B4BNMY34`` with no CUSIP, $191bn of ETF rows), else -- a local foreign listing
+the spine does not hold -- by the company's US line, one spine ticker of the same LEI whose name fits the fund's
+(``_local_listings``, #1981, avo 8 Dec 2026 option A: TSMC's ``TW0002330008`` is TSM; a local line's shares are not
+added to the US line's in ``mf_holdings_nport``). Bonds, derivatives, cash and
 positions neither identifier names stay in Parquet. Built whole, from one quarter,
 whenever this dataset's Parquet changed or the live tables serve an ETF ticker the spine no longer pairs with its
 series (``_stale_etfs``); kept as it is on the live copy otherwise. Long equity only (``asset_cat`` ``EC``,
@@ -88,7 +91,7 @@ from .. import base, dirty
 from ..spine import ncen
 from ..spine.etf import nport_reports
 from ..spine.stage import partitions
-from . import KIND, common, sec, sec13f_sets
+from . import KIND, common, gleif, sec, sec13f_sets
 
 NAME = "sec/nport"
 TABLE = "etf_holdings_nport"
@@ -392,6 +395,70 @@ def _fund_sql(quarter: str, fetched_at: float, run_id: str | None) -> str:
         LEFT JOIN s ON trim(s.ACCESSION_NUMBER) = trim(f.ACCESSION_NUMBER)
         LEFT JOIN r ON trim(r.ACCESSION_NUMBER) = trim(f.ACCESSION_NUMBER)
         ORDER BY accession"""
+
+
+# #1981 (avo 8 Dec 2026, option A): a local foreign listing is named after the company's US line. Words a name
+# check skips: Spanish and Indonesian legal-form words the company key keeps.
+_NAME_STOP = {"sab", "cia", "tbk", "del", "des", "and"}
+# A spine ticker's LEI from the funds' own reports counts once this many lines of its CUSIP report it.
+LOCAL_MIN_LINES = 3
+
+
+def _name_words(name: str | None) -> list[str]:
+    return [w for w in private_names.company_key(name).split() if w not in _NAME_STOP]
+
+
+def _same_company(fund_name: str | None, spine_name: str | None) -> bool:
+    """The two names share their first word or any word of three letters or more (#1981): an LEI a fund typed wrong
+    names another company (Wal-Mart de Mexico reported under Walmart's LEI, ORION Holdings under Otter Tail's), and
+    then the names share nothing. A translated name fails it too (NTT, FEMSA): left unnamed, never named wrong."""
+    a, b = _name_words(fund_name), _name_words(spine_name)
+    if not a or not b:
+        return False
+    return a[0] == b[0] or bool({w for w in a if len(w) >= 3} & {w for w in b if len(w) >= 3})
+
+
+def _local_listings(con: duckdb.DuckDBPyConnection, holdings: Path, names: dict[str, str]) -> list[dict]:
+    """``[{isin, ticker}]``: each non-US ISIN of the newest quarter's long equity that the spine does not hold
+    (``_np_isin_at``), named after the one spine ticker of the same legal entity (#1981, avo 8 Dec 2026 option A:
+    TSMC's ``TW0002330008`` is TSM, SK hynix's ``KR7000660001`` is SKHY; $1.96T of 2026q3's ETF rows were local
+    listings, about $0.34T of them have a US line in the spine).
+
+    The holding's LEI is GLEIF's for the ISIN (``gleif/lei``'s newest Parquet), else the one most of the funds'
+    lines of that ISIN report (more than half). A spine ticker's LEI is GLEIF's for its in-force ISIN, or the one
+    more than half of its CUSIP's lines report, at least :data:`LOCAL_MIN_LINES` of them. An LEI two spine tickers
+    carry (PBR and PBR-A) names neither, and the fund's name must fit the spine's (:func:`_same_company`).
+
+    shortcut: the map is today's (the newest quarter's lines, GLEIF's newest file) and names every quarter of the
+    history with an open period; a US line listed later still names older quarters. Upgrade to dated periods if a
+    company's US line is seen to change."""
+    g = partitions(gleif.parquet_dir(), "date")[-1:]
+    gleif_sql = (f"SELECT upper(isin) AS isin, lei FROM read_parquet({base.sql_path(g[0][1])})" if g
+                 else "SELECT NULL::TEXT AS isin, NULL::TEXT AS lei WHERE false")
+    rows = con.execute(f"""
+        WITH h AS (SELECT upper(trim(h.isin)) AS isin, h.cusip, h.issuer_lei AS lei, h.issuer_name
+                   FROM read_parquet({base.sql_path(holdings)}) h WHERE {LONG_EQUITY}),
+             g AS ({gleif_sql}),
+             spine_lei AS (
+                 SELECT g.lei, i.ticker FROM _np_isin i JOIN g USING (isin)
+                 UNION
+                 SELECT lei, ticker FROM (
+                     SELECT c.ticker, h.lei, count(*) AS n, sum(count(*)) OVER (PARTITION BY c.ticker) AS total
+                     FROM h JOIN _np_cusip c USING (cusip) WHERE length(h.lei) = 20 GROUP BY 1, 2)
+                 WHERE n >= {LOCAL_MIN_LINES} AND 2 * n > total),
+             lei_ticker AS (SELECT lei, min(ticker) AS ticker FROM spine_lei GROUP BY 1
+                            HAVING count(DISTINCT ticker) = 1),
+             fund_lei AS (SELECT isin, lei FROM (
+                              SELECT isin, lei, count(*) AS n, sum(count(*)) OVER (PARTITION BY isin) AS total
+                              FROM h WHERE isin IS NOT NULL AND length(lei) = 20 GROUP BY 1, 2)
+                          WHERE 2 * n > total),
+             held AS (SELECT isin, mode(issuer_name) AS issuer_name FROM h WHERE isin IS NOT NULL GROUP BY 1)
+        SELECT x.isin, l.ticker, x.issuer_name
+        FROM held x LEFT JOIN g USING (isin) LEFT JOIN fund_lei f USING (isin)
+        JOIN lei_ticker l ON l.lei = coalesce(g.lei, f.lei)
+        WHERE x.isin NOT LIKE 'US%' AND x.isin NOT IN (SELECT isin FROM _np_isin_at WHERE isin IS NOT NULL)
+        ORDER BY x.isin""").fetchall()
+    return [{"isin": i, "ticker": t} for i, t, n in rows if _same_company(n, names.get(t))]
 
 
 def _holdings_sql(quarter: str) -> str:
@@ -701,10 +768,18 @@ class Nport:
         isin_at = common.spine_isin_history() or []
         today = calendar.today_ny()
         isins = {r["isin"]: r["ticker"] for r in isin_at if r["valid_from"] <= today < r["valid_to"]}
-        common.temp_rows(con, "_np_isin", [("isin", "TEXT"), ("ticker", "TEXT")],
-                         [{"isin": i, "ticker": t} for i, t in isins.items()])
+        common.temp_rows(con, "_np_isin", [("isin", "TEXT"), ("ticker", "TEXT"), ("local", "BOOLEAN")],
+                         [{"isin": i, "ticker": t, "local": False} for i, t in isins.items()])
         common.temp_rows(con, "_np_isin_at", [("isin", "TEXT"), ("ticker", "TEXT"), ("valid_from", "DATE"),
                                               ("valid_to", "DATE")], isin_at)
+        # A local foreign listing the spine does not hold, named after the company's US line (#1981)
+        local = _local_listings(con, newest / "holdings.parquet", common.spine_names())
+        if local:
+            con.executemany("INSERT INTO _np_isin VALUES (?, ?, true)", [(r["isin"], r["ticker"]) for r in local])
+            con.executemany("INSERT INTO _np_isin_at VALUES (?, ?, DATE '1900-01-01', DATE '9999-12-31')",
+                            [(r["isin"], r["ticker"]) for r in local])
+        ctx.notes.append(f"{LABEL}: {len(local)} local listings named after their US line "
+                         f"({len({r['ticker'] for r in local})} tickers)")
         fund, hold = (base.sql_path(newest / n) for n in ("fund.parquet", "holdings.parquet"))
         n = common.create_table(con, TABLE, SERVED, f"""
             WITH f AS (SELECT * FROM read_parquet({fund})
@@ -891,7 +966,9 @@ class Nport:
                                               - INTERVAL {MF_STALE_MONTHS} MONTH)
             SELECT k.quarter, k.series_id, k.series_name, k.cik, k.kind, k.report_date, k.accession,
                    coalesce(c.ticker, i.ticker) AS ticker, min(h.cusip) AS cusip, min(h.issuer_name) AS issuer_name,
-                   sum(h.balance) AS shares, sum(h.currency_value) AS value_usd,
+                   -- a local line's shares are not the US line's (an ADR is N local shares, #1981)
+                   sum(CASE WHEN i.local THEN NULL ELSE h.balance END) AS shares,
+                   sum(h.currency_value) AS value_usd,
                    sum(h.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines
             FROM k JOIN read_parquet({holds}) h ON h.accession = k.accession
             LEFT JOIN _np_cusip c ON c.cusip = h.cusip

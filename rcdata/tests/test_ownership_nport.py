@@ -888,3 +888,85 @@ def test_an_older_series_is_taken_unless_a_spine_etf_is_served_on_it(switched):
     _ctx, con = switched(spine=(("VOO", OLD_SERIES), ("VTI", NEW_SERIES)), run_id="s2")
     assert con.execute(f"SELECT etf_ticker, series_id, quarter FROM {nport.HISTORY} ORDER BY etf_ticker"
                        ).fetchall() == [("VOO", OLD_SERIES, "2026q2"), ("VTI", NEW_SERIES, "2026q3")]
+
+
+# ── #1981: a local foreign listing is named after the company's US line (avo, 8 Dec 2026, option A) ──────────────
+
+TSMC_LEI, MSFT_LEI = "549300KB6NK5SBD14S87", "INR2EJN1ERAN0W5ZP974"
+
+
+def _local_rows() -> dict:
+    """An ETF (S000002848) and a mutual fund (S000000009), one report each. Three ADR lines of TSM name TSMC's LEI on
+    the spine's CUSIP; the funds also hold TSMC's local line (an ISIN and no CUSIP), and a line of Wal-Mart de Mexico
+    that a fund reported under Microsoft's LEI."""
+    etf, mf = "0000001-26-000001", "0000009-26-000001"
+
+    def h(acc, hid, name, lei, cusip, shares, value):
+        return (acc, hid, name, lei, name, cusip, shares, "NS", "USD", value, "1.0", "Long", "EC", "CORP", "TW")
+    return {"SUBMISSION": [(etf, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026"),
+                           (mf, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026")],
+            "REGISTRANT": [(etf, "36405", "VANGUARD INDEX FUNDS"), (mf, "9", "TRUST 9")],
+            "FUND_REPORTED_INFO": [(etf, "Vanguard Total World", "S000002848", "100", "100"),
+                                   (mf, "Fund 9", "S000000009", "100", "100")],
+            "FUND_REPORTED_HOLDING": [
+                h(etf, "1", "Taiwan Semiconductor Manufacturing Co Ltd ADR", TSMC_LEI, "874039100", "10", "3000"),
+                h(etf, "2", "Taiwan Semiconductor Manufacturing Co Ltd ADR", TSMC_LEI, "874039100", "1", "300"),
+                h(mf, "3", "Taiwan Semiconductor Manufacturing Co Ltd ADR", TSMC_LEI, "874039100", "2", "600"),
+                h(etf, "4", "Taiwan Semiconductor Manufacturing Co Ltd", TSMC_LEI, "N/A", "250", "15000"),
+                h(mf, "5", "Taiwan Semiconductor Manufacturing Co Ltd", TSMC_LEI, "N/A", "50", "3000"),
+                h(etf, "6", "Microsoft Corp", MSFT_LEI, "594918104", "1", "400"),
+                h(etf, "7", "Microsoft Corp", MSFT_LEI, "594918104", "1", "400"),
+                h(mf, "8", "Microsoft Corp", MSFT_LEI, "594918104", "1", "400"),
+                h(etf, "9", "Wal-Mart de Mexico SAB de CV", MSFT_LEI, "N/A", "100", "500")],
+            "IDENTIFIERS": [("4", "TW0002330008", ""), ("5", "TW0002330008", ""), ("9", "MX01WA000038", "")]}
+
+
+@pytest.fixture
+def local_built(sets, monkeypatch):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(TABLES, _local_rows()), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VXUS", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT", "874039100": "TSM"})
+    monkeypatch.setattr(common, "spine_names", lambda: {
+        "MSFT": "MICROSOFT CORP", "TSM": "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD"})
+    con = duckdb.connect()
+    ctx = base.RunContext(run_id="l1981", dataset=nport.NAME)
+    nport.DATASET.build(ctx, con)
+    return ctx, con
+
+
+def test_a_local_listing_is_named_after_the_companys_us_line(local_built):
+    """$1.96T of 2026q3's ETF rows were local listings no join named (TSMC's TW0002330008 $110bn, SK hynix $62bn):
+    the funds' own LEI on the spine's ADR CUSIP ties the local ISIN to TSM."""
+    ctx, con = local_built
+    assert con.execute(f"SELECT ticker, cusip, balance FROM {nport.TABLE} WHERE ticker = 'TSM' "
+                       f"ORDER BY balance").fetchall() == [("TSM", "874039100", 1.0), ("TSM", "874039100", 10.0),
+                                                          ("TSM", None, 250.0)]
+    assert con.execute(f"SELECT ticker FROM {nport.HISTORY} WHERE isin = 'TW0002330008'").fetchall() == [("TSM",)]
+    assert any("1 local listings named after their US line" in n for n in ctx.notes)
+
+
+def test_an_lei_the_fund_typed_wrong_does_not_name_another_company(local_built):
+    """Wal-Mart de Mexico reported under another company's LEI (measured 8 Dec 2026: under Walmart's, $1.2bn) stays
+    unnamed: the names share no word."""
+    _ctx, con = local_built
+    assert con.execute(f"SELECT ticker FROM {nport.HISTORY} WHERE isin = 'MX01WA000038'").fetchall() == [(None,)]
+    assert con.execute(f"SELECT count(*) FROM {nport.TABLE} WHERE issuer_name LIKE 'Wal-Mart%'").fetchone() == (0,)
+
+
+def test_a_local_lines_shares_are_not_added_to_the_us_lines(local_built):
+    """An ADR is several local shares (TSM is 5), so the mutual fund's shares count the US line only; its value
+    counts both."""
+    _ctx, con = local_built
+    assert con.execute(f"SELECT ticker, shares, value_usd, lines FROM {nport.MF} WHERE ticker = 'TSM'"
+                       ).fetchall() == [("TSM", 2.0, 3600.0, 2)]
+
+
+def test_same_company_reads_the_names_the_measure_found():
+    assert nport._same_company("SK HYNIX INC", "SK hynix Inc.")
+    assert nport._same_company("Telefonaktiebolaget LM Ericsson", "ERICSSON LM TELEPHONE CO")
+    assert nport._same_company("Eni SpA", "ENI SPA")
+    assert not nport._same_company("Wal-Mart de Mexico SAB de CV", "Walmart Inc.")
+    assert not nport._same_company("ORION Holdings Corp.", "Otter Tail Corp")
+    assert not nport._same_company("Taseko Mines Ltd", "Trekor Metals Ltd")
+    assert not nport._same_company(None, "Walmart Inc.")
