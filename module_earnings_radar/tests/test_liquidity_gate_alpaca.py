@@ -59,7 +59,7 @@ def test_a_name_uw_has_no_row_for_passes_the_gates_on_the_stored_chain():
     expiry = calendar.next_trading_day(report)
     screener_fixture._write(tables.OPTION_EXPIRY_LIQUIDITY, [_row(t, today, expiry) for t in ts[:20]])
     cal = {t: {"earnings_date": report.isoformat(), "report_time": "afterhours", "full_name": t} for t in ts}
-    p = EarningsPipeline(ts, uw=_ScreenerUW({}, status="error", error={"status": 401}), cal_meta=cal)
+    p = EarningsPipeline(ts, uw=_ScreenerUW({}, status="failed", error={"status": 401}), cal_meta=cal)
     p._dgs10_cache = {}
     scoring = p.preselect(set())
     assert set(scoring) == set(ts[:20])

@@ -228,6 +228,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'option_daily': 'session_date',
     'option_eod': 'session_date',
     'option_expiry': 'session_date',
+    'option_expiry_liquidity': 'session_date',
     'option_far_contract': 'session_date',
     'option_far_print': 'session_date',
     'option_print': 'session_date',
