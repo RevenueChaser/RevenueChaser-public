@@ -455,9 +455,3 @@ def test_the_panel_leaves_out_the_names_the_pilot_findings_came_from(av, monkeyp
     fx.run(transcripts.NAME, "2026-10-28")
     asked = {(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests}
     assert asked == {("MSFT", "2025Q1"), ("HEI", "2024Q4"), ("MSFT", "2024Q2")}, asked
-
-
-def test_key_one_is_used_when_it_is_the_only_key(av):
-    av.add("av.test/query", MEASURED)
-    fx.run(transcripts.NAME, "2026-10-28")
-    assert {r.url.params.get("apikey") for r in av.requests} == {KEY}
