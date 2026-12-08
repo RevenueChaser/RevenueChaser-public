@@ -20,19 +20,19 @@ export function oneTypo(a: string, b: string): boolean {
 }
 
 /** v1's `rank` (exact ticker, ticker prefix, ticker infix, name prefix, a name word, name infix; 9 is no match),
- * with one step v1 lacks: a ticker one typo from what was typed (3+ letters) comes after v1's ticker matches,
- * so APPL offers AAPL before the many names that start "Appl" (live check, 8 Dec 2026: AADX came first). */
+ * with one step v1 lacks: a ticker one typo from what was typed (3+ letters). It is lifted above the names only
+ * when its own name matches too (APPL: AAPL "Apple", before every "Applied ..."; live check 8 Dec 2026, AADX came
+ * first); a typo alone (OVID for nvid) comes after every name match, so NVIDIA keeps the top. */
 export function rankTicker(row: TickerName, q: string): number {
   const t = row.ticker.toLowerCase();
   const n = (row.name || '').toLowerCase();
   if (t === q) return 0;
   if (t.startsWith(q)) return 1;
   if (t.indexOf(q) > 0) return 2;
-  if (q.length >= 3 && oneTypo(t, q)) return 2.5;
-  if (n.startsWith(q)) return 3;
-  if (n.includes(` ${q}`)) return 4;
-  if (n.includes(q)) return 5;
-  return 9;
+  const typo = q.length >= 3 && oneTypo(t, q);
+  const name = n.startsWith(q) ? 3 : n.includes(` ${q}`) ? 4 : n.includes(q) ? 5 : 9;
+  if (typo) return name < 9 ? 2.5 : 6;
+  return name;
 }
 
 /** The best `limit` names for what is typed, in v1's order (rank, then ticker); nothing for an empty box. */
