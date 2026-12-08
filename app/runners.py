@@ -355,7 +355,7 @@ def run_earnings_range(uw: UWClient, start: date | None = None, end: date | None
             raise JobMessage(message)
         message, hint = empty_msg
         _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
-        raise JobMessage(message)
+        raise JobMessage(message, counts=_earnings_counts(0, 0, {"calendar": calendar_sources}))
 
     tickers = list(dict.fromkeys(e["ticker"] for e in events))
 
@@ -389,10 +389,19 @@ def run_earnings_range(uw: UWClient, start: date | None = None, end: date | None
     # run is a Fetch. A refused freeze is a note, never a JobMessage; a freeze *error* propagates, so the job shows it.
     from revenuechaser.module_earnings_radar import freeze as earnings_freeze
     earnings_freeze.freeze_cards(cards, run_id=_freeze_run_id())
+    counts = _earnings_counts(len(tickers), len(cards), sources)
     if not cards:
         # E23: an empty table with a "done" job reads as a broken Fetch. Say why.
-        raise JobMessage(_no_cards_text(len(tickers), pipeline._filter_stats, _provider_gap_text(uw)))
-    return EARNINGS_LATEST
+        raise JobMessage(_no_cards_text(len(tickers), pipeline._filter_stats, _provider_gap_text(uw)), counts=counts)
+    return {"path": EARNINGS_LATEST, "counts": counts}
+
+
+def _earnings_counts(n_tickers: int, n_cards: int, sources) -> dict:
+    """The Fetch's job-record counts (``ops.job_runs2.counts``): how many calendar names and cards, and the run's
+    ``input_sources`` (calendar: UW stored / AV / live, ``av_as_of``), which before this lived only on the pipeline
+    object and were lost when the job ended (#1983 follow-up)."""
+    return {"calendar_tickers": n_tickers, "cards": n_cards,
+            "input_sources": dict(sources) if isinstance(sources, dict) else None}
 
 
 def run_rotation_latest(uw: UWClient, benchmark: str = "SPY", start: str = None,
