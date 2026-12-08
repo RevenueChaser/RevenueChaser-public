@@ -45,7 +45,8 @@ uses its own IV, not the mid; with IBKR's IV the same formula gives 94-95 %); 0D
 larger on 4 Dec), not against IBKR, which over-counts small contracts; the quote is a free derivative of OPRA, not
 the NBBO; SPX and SPXW are not on Alpaca.
 
-Not served yet (``tables = ()``): no board reads it. It ``starts_by_hand``; after its first run the hourly pass
+The contracts are not served; their per-expiry sums are, as ``option_expiry_liquidity`` (:func:`expiry_rows`,
+options 4; the Earnings Radar liquidity gate and expected move without UW). It ``starts_by_hand``; after its first run the hourly pass
 runs it under the options automation, and a run stopped by its budget resumes on the next pass the same night. A
 night of the whole ``my_universe`` (8,195 names on 8 Dec 2026, #1954) is about 100 minutes of calls, so one run's
 ``RUN_BUDGET_S`` holds it, and it is a ``long_read``: run by hand with ``--no-duckdb`` it holds only its own fetch
@@ -73,6 +74,7 @@ SOURCE = NAME
 PROVIDER = "alpaca"
 ROW_SOURCE = "alpaca"
 TABLE_NAME = "alpaca_option_chain"
+OWNED = ("option_expiry_liquidity",)
 
 READ_FROM = dtime(16, 35)       # New York on D: the ETF close (16:15) + Alpaca's 15-minute trade delay + a margin
 READ_UNTIL = dtime(9, 15)       # New York on the next session, before its quotes move
@@ -366,13 +368,47 @@ def rows_of(session: date, name: str, pages: list, listed: dict[str, dict], spot
     return rows, dropped
 
 
+def expiry_rows(rows: list[dict]) -> list[dict]:
+    """``option_expiry_liquidity`` rows of one name's contract rows: per expiry the day's call and put volume, open
+    interest and premium (``day_volume x day_vwap x 100``, the close when no VWAP; a contract that did not trade on
+    the session adds nothing), and the call and put mid at the at-the-money strike: the strike nearest the spot where
+    both sides have a mid. A stale quote is still a quote: the Earnings Radar gate reads a thin name too."""
+    by: dict[date, list[dict]] = {}
+    for r in rows:
+        by.setdefault(r["expiry"], []).append(r)
+    out = []
+    for expiry, group in sorted(by.items()):
+        first = group[0]
+        sums = {"call_volume": 0, "put_volume": 0, "call_open_interest": 0, "put_open_interest": 0,
+                "call_premium": 0.0, "put_premium": 0.0}
+        mids: dict[float, dict[str, float]] = {}
+        for r in group:
+            side = "call" if r["right"] == "C" else "put"
+            vol = int(r.get("day_volume") or 0)
+            price = r.get("day_vwap") or r.get("day_close") or 0.0
+            sums[f"{side}_volume"] += vol
+            sums[f"{side}_open_interest"] += int(r.get("open_interest") or 0)
+            sums[f"{side}_premium"] += vol * price * 100
+            if r.get("mid") is not None and r.get("strike") is not None:
+                mids.setdefault(r["strike"], {})[r["right"]] = r["mid"]
+        spot = first.get("spot")
+        both = [k for k, v in mids.items() if "C" in v and "P" in v]
+        atm = min(both, key=lambda k: (abs(k - spot), k)) if spot and both else None
+        out.append({"session_date": first["session_date"], "ticker": first["ticker"], "expiry": expiry,
+                    "contracts": len(group), **sums, "spot": spot, "atm_strike": atm,
+                    "atm_call_mid": mids[atm]["C"] if atm is not None else None,
+                    "atm_put_mid": mids[atm]["P"] if atm is not None else None,
+                    **{k: first.get(k) for k in ("source", "source_as_of", "fetched_at", "run_id", "observed")}})
+    return out
+
+
 # ── the dataset ──
 
 class AlpacaOptionChain:
     name = NAME
     kind = KIND
     providers = (PROVIDER,)
-    tables = ()                       # Parquet only: no board reads it yet
+    tables = OWNED                    # the contracts stay Parquet only; the per-expiry sums are served (options 4)
     starts_by_hand = True
     long_read = True                  # ~100 minutes of calls a night: a pass stages it under its own fetch lock
 
@@ -523,6 +559,7 @@ class AlpacaOptionChain:
             dropped = ctx.pending.setdefault(NAME, {}).setdefault("dropped", {})
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(), "run_id": ctx.run_id,
                     "observed": True}
+            sums: list[dict] = []
             for raw in sorted(paths):
                 name = raw.name.removesuffix(".json.gz")
                 final = parquet_path(session, name)
@@ -534,6 +571,9 @@ class AlpacaOptionChain:
                 if rows:
                     out.append(base.upsert_partition(rows, ALPACA_OPTION_CHAIN.schema,
                                                      list(ALPACA_OPTION_CHAIN.key), final))
+                    sums += expiry_rows(rows)
+            if sums:                          # one write a session: the names typed by this run join the earlier ones
+                out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
         return out
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
@@ -551,7 +591,7 @@ class AlpacaOptionChain:
         return tables.full_rebuild_reason(ctx)
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return {}
+        return tables.build_tables(con, OWNED, ctx)
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()

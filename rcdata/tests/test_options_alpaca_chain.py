@@ -169,9 +169,10 @@ def test_the_pace_stays_under_half_of_alpacas_limit():
     assert ac.PACE_LIMIT * 2 <= caps.WINDOWS["alpaca"][0]
 
 
-def test_registered_parquet_only_and_started_by_hand():
+def test_registered_with_its_per_expiry_sums_served_and_started_by_hand():
     ds = DATASETS[ac.NAME]
-    assert ds is ac.DATASET and ds.tables == () and ds.starts_by_hand and ds.providers == ("alpaca",)
+    assert ds is ac.DATASET and ds.tables == ("option_expiry_liquidity",) and ds.starts_by_hand
+    assert ds.providers == ("alpaca",)
 
 
 # ── the read ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -206,7 +207,7 @@ def test_a_night_reads_the_list_the_spot_and_every_page_of_each_chain(alpaca):
     root = ac.session_root(SESSION)
     assert (root / "contracts" / "b0000.json.gz").exists() and ac.snapshot_path(SESSION, "AAA").exists()
     assert len(ac.read_pages(ac.snapshot_path(SESSION, "AAA"))) == 2, "the raw pages are kept as they came"
-    assert ac.done_path(SESSION).exists() and len(out) == 2
+    assert ac.done_path(SESSION).exists() and len(out) == 3, "two names and the session's per-expiry sums"
     assert ctx.calls["alpaca"][0] == 2 + 1 + 3
 
 
@@ -244,7 +245,7 @@ def test_a_stopped_night_goes_on_where_it_stopped(alpaca):
     ctx, out = run()
     again = alpaca.requests[before:]
     assert [urlparse(str(r.url)).path for r in again] == ["/v1beta1/options/snapshots/SPY"]
-    assert len(out) == 1, "only the name read again is typed again"
+    assert len(out) == 2, "only the name read again is typed again (and the sums it joins)"
     assert ac.done_path(SESSION).exists()
 
 
@@ -282,7 +283,7 @@ def test_a_name_alpaca_does_not_list_is_left_out_and_the_batch_asked_again(http_
     first = parse_qs(urlparse(str(lst[0].url)).query)["underlying_symbols"][0]
     again = parse_qs(urlparse(str(lst[1].url)).query)["underlying_symbols"][0]
     assert first == "AAA,CRMT,SPY" and again == "AAA,SPY", "asked again without the refused name"
-    assert ac.read_refused(SESSION) == ["CRMT"] and ac.done_path(SESSION).exists() and len(out) == 2
+    assert ac.read_refused(SESSION) == ["CRMT"] and ac.done_path(SESSION).exists() and len(out) == 3
     assert "not listed by Alpaca, left out: 1 (CRMT)" in ac.DATASET.check(ctx, None)["note"]
 
 
@@ -305,3 +306,21 @@ def test_one_run_holds_a_night_of_the_whole_universe():
     start, end = ac.window(SESSION)
     assert ac.RUN_BUDGET_S < (end - start).total_seconds() / 2, "and a second run still has the night"
     assert base.long_read(ac.DATASET), "a long read: a run by hand with --no-duckdb holds only its own fetch lock"
+
+
+def test_a_night_also_writes_the_per_expiry_sums_the_radar_gate_reads(alpaca):
+    from revenuechaser.rcdata.build.options import tables
+    run()
+    part = tables.partition_path(ac.SOURCE, "option_expiry_liquidity", SESSION)
+    con = base.scratch_con()
+    try:
+        cur = con.execute(f"SELECT * FROM read_parquet({base.sql_path(part)}) ORDER BY ticker")
+        cols = [d[0] for d in cur.description]
+        got = {r["ticker"]: r for r in (dict(zip(cols, row)) for row in cur.fetchall())}
+    finally:
+        con.close()
+    aaa = got["AAA"]
+    assert aaa["expiry"] == date(2026, 11, 20) and aaa["call_open_interest"] == 120
+    assert aaa["call_volume"] == 300, "the 110 call last traded on 22 Oct: no volume of the session"
+    assert aaa["atm_strike"] == 100.0 and aaa["atm_call_mid"] is not None and aaa["atm_put_mid"] is not None
+    assert set(got) == {"AAA", "SPY"}

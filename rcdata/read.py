@@ -2224,6 +2224,21 @@ def earnings_options(start=None, end=None, tickers: Iterable[str] | None = None)
     return _option_rows("er_options", sql + " ORDER BY session_date, ticker", params)
 
 
+def expiry_liquidity(tickers: Iterable[str] | None = None) -> list[dict]:
+    """``option_expiry_liquidity``: the newest session's per-expiry call and put volume, open interest, premium and
+    at-the-money mids of the nightly Alpaca chain (options 4), by ticker and expiry; only ``tickers`` when given."""
+    sql = ("SELECT * FROM option_expiry_liquidity "
+           "WHERE session_date = (SELECT max(session_date) FROM option_expiry_liquidity)")
+    params: list = []
+    if tickers is not None:
+        names = _ticker_list(tickers)
+        if not names:
+            return []
+        sql += f" AND ticker IN ({', '.join('?' * len(names))})"
+        params += names
+    return _option_rows("option_expiry_liquidity", sql + " ORDER BY ticker, expiry", params)
+
+
 def earnings_tape(tickers: Iterable[str] | None = None, *, session_date=None) -> list[dict]:
     """``earnings_tape``: one row per report of the ``/earnings/{ticker}`` answer, as the earnings set's evening
     fetch stored it (#644).
