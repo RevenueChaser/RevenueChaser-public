@@ -920,7 +920,7 @@ class EarningsPipeline:
         active_weight_sum = sum(RULE_WEIGHTS.get(rn, 0) for rn, r in rule_results.items() if r.available)
         rule_labels = {
             "rule1_drivers": "Drivers",
-            "rule2_guidance": "Guidance", "rule3_financial": "Financials",
+            "rule2_guidance": "EPS surprise history", "rule3_financial": "Financials",
             "rule5_positioning": "Positioning", "rule7_accounting": "Accounting",
             "rule8_sentiment": "Sentiment",
         }

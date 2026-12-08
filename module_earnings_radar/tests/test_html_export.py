@@ -820,7 +820,8 @@ class TestDecisionAttribution:
         assert "veto 0%" in content
         assert "momentum 10%" in content
         # Direction vote list excludes R5 but includes R8 momentum.
-        assert "Direction comes from R2/R3/R7 and the R8 retail-call momentum" in content
+        assert "Direction comes from R3/R7 and the R8 retail-call momentum; R2 is logged (0%)" in content
+        assert "R2 · EPS surprise history" in content and "Guidance" not in content
 
     def test_drawer_chart_svg_uses_scaling_viewbox(self):
         """Chart SVGs must be emitted with a scaling viewBox (no fixed width) and
