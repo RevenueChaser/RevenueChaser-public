@@ -398,24 +398,23 @@ def _fund_sql(quarter: str, fetched_at: float, run_id: str | None) -> str:
 
 
 # #1981 (avo 8 Dec 2026, option A): a local foreign listing is named after the company's US line. Words a name
-# check skips: Spanish and Indonesian legal-form words the company key keeps.
-_NAME_STOP = {"sab", "cia", "tbk", "del", "des", "and"}
+# check skips: connectors and the Spanish and Indonesian legal-form words the company key keeps.
+_NAME_STOP = {"sab", "cia", "tbk", "del", "des", "and", "de", "of", "do", "da", "y", "e"}
 # A spine ticker's LEI from the funds' own reports counts once this many lines of its CUSIP report it.
 LOCAL_MIN_LINES = 3
 
 
-def _name_words(name: str | None) -> list[str]:
-    return [w for w in private_names.company_key(name).split() if w not in _NAME_STOP]
+def _name_words(name: str | None) -> set[str]:
+    return {w for w in private_names.company_key(name).split() if w not in _NAME_STOP}
 
 
 def _same_company(fund_name: str | None, spine_name: str | None) -> bool:
-    """The two names share their first word or any word of three letters or more (#1981): an LEI a fund typed wrong
-    names another company (Wal-Mart de Mexico reported under Walmart's LEI, ORION Holdings under Otter Tail's), and
-    then the names share nothing. A translated name fails it too (NTT, FEMSA): left unnamed, never named wrong."""
+    """Every word of the fund's name is in the spine's, or the two share two words (#1981). An LEI a fund typed wrong
+    names another company -- Wal-Mart de Mexico under Walmart's LEI, ORION Holdings under Otter Tail's -- and a
+    subsidiary or a sister company shares one word at most (Walmart de Mexico / Walmart, Toyota Industries / Toyota
+    Motor). A translated name fails too (NTT, FEMSA): left unnamed, never named wrong."""
     a, b = _name_words(fund_name), _name_words(spine_name)
-    if not a or not b:
-        return False
-    return a[0] == b[0] or bool({w for w in a if len(w) >= 3} & {w for w in b if len(w) >= 3})
+    return bool(a and b) and (a <= b or len(a & b) >= 2)
 
 
 def _local_listings(con: duckdb.DuckDBPyConnection, holdings: Path, names: dict[str, str]) -> list[dict]:
@@ -433,7 +432,9 @@ def _local_listings(con: duckdb.DuckDBPyConnection, holdings: Path, names: dict[
     history with an open period; a US line listed later still names older quarters. Upgrade to dated periods if a
     company's US line is seen to change."""
     g = partitions(gleif.parquet_dir(), "date")[-1:]
-    gleif_sql = (f"SELECT upper(isin) AS isin, lei FROM read_parquet({base.sql_path(g[0][1])})" if g
+    # one LEI per ISIN: an ISIN GLEIF gives two LEIs is left to the funds' own
+    gleif_sql = (f"SELECT upper(isin) AS isin, min(lei) AS lei FROM read_parquet({base.sql_path(g[0][1])}) "
+                 f"GROUP BY 1 HAVING count(DISTINCT lei) = 1" if g
                  else "SELECT NULL::TEXT AS isin, NULL::TEXT AS lei WHERE false")
     rows = con.execute(f"""
         WITH h AS (SELECT upper(trim(h.isin)) AS isin, h.cusip, h.issuer_lei AS lei, h.issuer_name
@@ -452,7 +453,7 @@ def _local_listings(con: duckdb.DuckDBPyConnection, holdings: Path, names: dict[
                               SELECT isin, lei, count(*) AS n, sum(count(*)) OVER (PARTITION BY isin) AS total
                               FROM h WHERE isin IS NOT NULL AND length(lei) = 20 GROUP BY 1, 2)
                           WHERE 2 * n > total),
-             held AS (SELECT isin, mode(issuer_name) AS issuer_name FROM h WHERE isin IS NOT NULL GROUP BY 1)
+             held AS (SELECT isin, mode(issuer_name) AS issuer_name FROM h WHERE length(isin) = 12 GROUP BY 1)
         SELECT x.isin, l.ticker, x.issuer_name
         FROM held x LEFT JOIN g USING (isin) LEFT JOIN fund_lei f USING (isin)
         JOIN lei_ticker l ON l.lei = coalesce(g.lei, f.lei)
