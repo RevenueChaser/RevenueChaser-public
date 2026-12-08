@@ -117,6 +117,23 @@ def held(ticker: str, quarter: str) -> bool:
     return raw_path(ticker, quarter).exists()
 
 
+#: How long an answer with no turns is left alone. Alpha Vantage has no call at all for some names (UEC, UROY) and
+#: none yet for a quarter just reported; asked every run they cost 19 of a run's calls (run 2167, 8 Dec 2026).
+EMPTY_DAYS = 7
+
+
+def empty_path(ticker: str, quarter: str) -> Path:
+    return common.raw_dir(NAME) / str(ticker) / f"{quarter}.empty"
+
+
+def empty_lately(ticker: str, quarter: str) -> bool:
+    """Whether this (ticker, quarter) answered with no turns in the last ``EMPTY_DAYS`` days."""
+    try:
+        return time.time() - empty_path(ticker, quarter).stat().st_mtime < EMPTY_DAYS * 86400
+    except OSError:
+        return False
+
+
 def refuse(body: dict, name: str) -> None:
     """Raise for an Alpha Vantage refusal: ``CapReached`` when it says the key's day is over ("... requests per
     day"), so the run drops that key and goes on with the others; ``SourceError`` for any other refusal."""
@@ -337,6 +354,7 @@ class EarningsTranscripts:
                                      ctx.pending.get("_transcript_events") or [])
             ctx.notes.append(f"{len(answers)} EARNINGS answer(s) of {len(ask)} asked for the label")
             # 2. The calls themselves, under Alpha Vantage's label.
+            due = [p for p in due if not empty_lately(*p)]
             n = 0
             for ticker, quarter in (due if keys else []):
                 done, raw = self._with_key(ctx, keys, turn, lambda k: self._read_one(ctx, ticker, quarter, k, as_of))
@@ -393,8 +411,12 @@ class EarningsTranscripts:
             retried_issues.issue(ctx, "source", f"{ticker} {quarter}", str(exc))
             return None
         if not turns:
-            # A real answer with no turns: the call is not published. Nothing is kept, so a later run asks again.
+            # A real answer with no turns: the call is not published. No call is kept, only a mark of the day, so
+            # the quarter is asked again after ``EMPTY_DAYS`` and not on every run.
             ctx.notes.append(f"{ticker} {quarter}: no turns in the answer")
+            mark = empty_path(ticker, quarter)
+            mark.parent.mkdir(parents=True, exist_ok=True)
+            mark.touch()
             return None
         # What the call says it is, kept beside the file for the serve-time date check (#1872). Not compared here:
         # measured over 113 calls on 7 Dec 2026, retailers name a fiscal year by the year it starts (OLLI's Aug 2025

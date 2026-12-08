@@ -455,3 +455,20 @@ def test_the_panel_leaves_out_the_names_the_pilot_findings_came_from(av, monkeyp
     fx.run(transcripts.NAME, "2026-10-28")
     asked = {(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests}
     assert asked == {("MSFT", "2025Q1"), ("HEI", "2024Q4"), ("MSFT", "2024Q2")}, asked
+
+
+def test_an_answer_with_no_turns_is_not_asked_again_for_a_week(av):
+    """Run 2167 (8 Dec 2026) spent 19 of its 33 calls on quarters Alpha Vantage has no call for."""
+    import os
+    import time
+    av.add("av.test/query", '{"symbol": "MSFT", "quarter": "2025Q1", "transcript": []}')
+    fx.run(transcripts.NAME, "2026-10-28")
+    first = len(av.requests)
+    assert first and transcripts.empty_lately("MSFT", "2025Q1")
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert len(av.requests) == first                                          # nothing asked again
+    old = time.time() - (transcripts.EMPTY_DAYS + 1) * 86400
+    for mark in base.raw_root().rglob("*.empty"):
+        os.utime(mark, (old, old))
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert len(av.requests) == 2 * first                                      # a week on, asked again
