@@ -2101,7 +2101,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
         "One row per company reporting earnings in the chosen dates, with a trade card: direction "
         "(bullish, bearish or neutral), the <b>NRC</b> score and its tier, sector rotation and the "
         "options-implied move. The <b>Scoring formulas</b> box below spells out the scores. "
-        "<b>Fetch</b> reads the earnings calendar for the dates you pick from <b>Unusual Whales</b> and "
+        "<b>Fetch</b> reads the earnings calendar for the dates you pick from the stored <b>Alpha Vantage</b> calendar and "
         "builds the cards. <b>Refresh</b> shows the last Fetch's board as it was written; this board "
         "is not rebuilt from the store, so new numbers need a new Fetch.")
     html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>RevenueChaser — Earnings Radar</title>{CSS}{FILTERS_CSS}</head><body>
