@@ -5,7 +5,15 @@ title or a label; the body passes with a filled table, a plan link or the counte
 """
 from __future__ import annotations
 
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
 from revenuechaser.scripts import dfss_gate as mod
+
+_REPO = Path(__file__).resolve().parents[2]
 
 TABLE = """## DFSS acceptance
 
@@ -153,3 +161,61 @@ def test_a_new_design_without_a_table_fails_and_says_how_to_fix_it():
 
 def test_a_new_design_with_a_table_passes():
     assert mod.verdict(["dataset: rcdata/build/options/alpaca_chain.py"], TABLE)["dfss"] == "pass"
+
+
+# ---- the gate in .github/workflows/tests.yml (#1957, step 3) ------------------------------------------------------
+
+def _workflow() -> str:
+    return (_REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+
+
+def _gate_script() -> str:
+    gate = _workflow().split("\n  merge-gate:\n", 1)[1]
+    return "\n".join(line[10:] for line in gate.split("run: |\n", 1)[1].splitlines() if line.startswith(" " * 10))
+
+
+def test_job_plan_runs_the_gate_on_a_pull_request_without_failing_the_job():
+    plan = _workflow().split("\n  plan:\n", 1)[1].split("\n  unit:\n", 1)[0]
+    step = plan.split("\n      - id: dfss\n", 1)[1]
+    assert "        if: github.event_name == 'pull_request'\n" in step
+    assert "        continue-on-error: true\n" in step
+    # The body reaches the script through the environment, never pasted into the shell line.
+    assert "          PR_BODY: ${{ github.event.pull_request.body }}\n" in step
+    assert '        run: python scripts/dfss_gate.py "$BASE"\n' in step
+    assert "      dfss: ${{ steps.dfss.outputs.dfss }}\n" in plan
+    assert "      dfss_note: ${{ steps.dfss.outputs.dfss_note }}\n" in plan
+
+
+def test_the_merge_gate_reads_the_verdict_before_any_mode_lets_the_run_through():
+    gate = _workflow().split("\n  merge-gate:\n", 1)[1]
+    assert "          DFSS: ${{ needs.plan.outputs.dfss }}\n" in gate
+    script = _gate_script()
+    at = script.index('"$DFSS" = fail')
+    assert script.index('"$PLAN" != success') < at < script.index('"$MODE" = SKIP') < script.index('"$MODE" = DOCS')
+
+
+def _run_gate(mode: str, dfss: str) -> subprocess.CompletedProcess:
+    full = mode in ("FULL", "SELECTIVE")
+    env = {**os.environ, "PLAN": "success", "MODE": mode, "UNIT": "success" if full else "skipped",
+           "E2E": "success" if full else "skipped", "WEB": "skipped", "ANDROID": "skipped", "DFSS": dfss,
+           "DFSS_NOTE": "new design (dataset: rcdata/build/x.py) with no DFSS acceptance table."}
+    return subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("mode", ["FULL", "DOCS", "SKIP"])
+def test_a_new_design_without_its_table_holds_the_merge_gate_in_every_mode(mode):
+    done = _run_gate(mode, "fail")
+    assert done.returncode == 1, done.stdout
+    assert "::error::DFSS: new design" in done.stdout
+    assert "Edit the PR body, then push or add the label full-ci." in done.stdout
+
+
+def test_only_a_fail_verdict_holds_the_gate():
+    """One test, so it is red on the base with the cases above: the rows below alone pass without the gate line."""
+    assert _run_gate("FULL", "fail").returncode == 1
+    for mode, dfss, code in (("FULL", "pass", 0), ("FULL", "skipped", 0),
+                             ("FULL", "", 0), ("DOCS", "", 0),      # empty: the step did not run, not judged
+                             ("SELECTIVE", "pass", 1)):             # a SELECTIVE run is still no merge gate
+        done = _run_gate(mode, dfss)
+        assert done.returncode == code, (mode, dfss, done.stdout)
+        assert "::error::DFSS" not in done.stdout

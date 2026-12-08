@@ -91,6 +91,11 @@ Code, comments, commit messages, issues and docs are written in **English**.
   tested green is skipped (`plan` mode SKIP); any other push to `main`, and a manual dispatch, run FULL. Each run
   uploads junit files with per-test times (`junit-unit-<shard>`, `junit-e2e`), and the venv is cached per ISO week
   (`.github/actions/python-deps`).
+- **A new-design PR carries its DFSS acceptance table** (#1957; avo 8 Dec 2026). When the diff changes a
+  schema-version value, adds a provider or dataset file, or adds a v2 board, `merge-gate` is red until the PR body has
+  the table (`Criterion | Today | Target | How it is measured`, no placeholder Target), or one line
+  `DFSS: <plan path in claude-coordinator>.md`, or `DFSS: n/a - <reason>` (listed to avo every night). The rules are
+  `scripts/dfss_gate.py`; job `plan` runs it. A body edit starts no run: push, or add `full-ci`, after editing.
 - **TDD, read in CI:** "seen red first" is the `red-on-base` job's result (the PR's new tests run against the
   merge-base), quoted in the PR report. It does not cover e2e tests: say "e2e: not checked". A mutation check is a
   commit: push the mutation, read the red run, push the revert; required only for money, store, identity and
