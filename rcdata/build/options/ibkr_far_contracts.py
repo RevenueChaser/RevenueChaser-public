@@ -183,7 +183,8 @@ class IBKRFarContracts:
         return self._raws(state)
 
     def _snapshot(self, ctx: base.RunContext, session: date, state: dict) -> None:
-        todo = [c for c in wanted(session) if c.con_id not in read_snapshot(session)]
+        read = read_snapshot(session)       # once: in the condition it re-read the file per contract (#1966)
+        todo = [c for c in wanted(session) if c.con_id not in read]
         if not todo:
             base.write_raw_json(done_path(session), {"session_date": session.isoformat(), "done_at": time.time()})
             state["written"].add(session)
