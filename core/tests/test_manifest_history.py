@@ -1,5 +1,5 @@
 """Every MANIFEST table declares a history mode (#281); only ``forecast_ledger`` (#286) and the Earnings Radar rule
-record beside it (#1250) are flagged history.
+record beside it (#1250) and the wide forward record (#1964) are flagged history.
 
 ``history_mode`` is one of five values (data backbone review ADR-1): event, session_snapshot, change_history,
 latest_cache, operational. It is a label only. The pins of the old raw/edgar/history tables (the 22 G1 entries of
@@ -23,6 +23,7 @@ def test_mode_list_in_rawstore_matches_the_five_values():
 
 
 def test_only_the_forecast_ledger_and_the_earnings_rule_record_are_flagged_history():
-    """The rule record (#1250) is frozen beside the ledger under the same first-write-wins rule."""
+    """The rule record (#1250) and the wide record (#1964) are frozen beside the ledger under the same first-write-wins
+    rule."""
     assert sorted(n for n, s in rawstore.MANIFEST.items() if s.get("history")) == [
-        "earnings_rule_record", "forecast_ledger"]
+        "earnings_rule_record", "earnings_wide_record", "forecast_ledger"]

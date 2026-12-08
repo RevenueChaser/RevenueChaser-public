@@ -1226,6 +1226,27 @@ MANIFEST: dict[str, dict] = {
         "write": "append",
         "sources": [],
     },
+    # The wide forward record (#1964, R2 first): for every company ``earnings_reported`` serves, the rule's input rows
+    # and the live ``score()`` of them, recorded the night the input was first seen, so a later reader takes the newest
+    # row recorded before each report. ``history`` makes it append-only, first write wins: the same input under the
+    # same rule version adds nothing. No return or move is written. Additive (no schema bump; the
+    # ``forecast_outcomes`` precedent). Writer: module_earnings_radar/wide_record.py.
+    "earnings_wide_record": {
+        "db": "forecast",
+        "history": True,
+        "history_mode": "change_history",
+        "key": ["cik", "component", "model_version", "input_sha256"],
+        "columns": [
+            "cik TEXT", "component TEXT", "model_version TEXT", "input_sha256 TEXT",
+            "ticker TEXT", "record_date DATE", "expected_report_date DATE",
+            "score DOUBLE", "available BOOLEAN", "metrics JSON", "inputs JSON", "source TEXT",
+            "run_id TEXT", "frozen_at DOUBLE",
+            "PRIMARY KEY (cik, component, model_version, input_sha256)",
+        ],
+        "kind": "tabular",
+        "write": "append",
+        "sources": [],
+    },
     # The move over the report of every frozen Earnings Radar card (#1250, plan 2026-12-04_0914 step 3): the last
     # close before the report (``anchor_*``) against the first and the fifth close after it, on the D01 nominal
     # basis. Derived from the ledger, the rule record's report day and time (else the freeze session's stored UW
