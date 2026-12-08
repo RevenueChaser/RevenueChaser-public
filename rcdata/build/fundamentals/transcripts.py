@@ -216,6 +216,9 @@ PILOT_CALLS = 500
 #: the eight quarters reported in this window. Asked after each name's newest call and before the pilot's "call
 #: before", whose test (H0) is closed. Not capped by ``PILOT_CALLS``: the day cap paces it.
 PANEL_FROM, PANEL_TO = date(2023, 10, 1), date(2025, 9, 30)
+#: The names the pilot's findings came from: the tone test leaves them out (pre-registration, section 1), so their
+#: panel quarters are not bought. Their newest call is still asked like any watch-list name's.
+PANEL_SKIP = frozenset({"AAOI", "ABNB", "ADBE", "AVAV", "AVGO", "C", "HEI", "ORCL", "SNPS"})
 
 
 def watch_tickers() -> set[str]:
@@ -276,7 +279,7 @@ class EarningsTranscripts:
             ctx.pending["_transcript_previous"] = prev[:max(room - missing, 0)]
             taken = set(pairs) | set(ctx.pending["_transcript_previous"])
             panel = {(t, q) for t, _ in pairs for q in av_earnings.labels_between(t, PANEL_FROM, PANEL_TO)
-                     if (t, q) not in taken and not held(t, q)}
+                     if norm_ticker(t) not in PANEL_SKIP and (t, q) not in taken and not held(t, q)}
             # Newest quarter first, so a run the day cap cuts short still holds whole recent quarters.
             ctx.pending["_transcript_panel"] = sorted(panel, key=lambda p: (p[1], p[0]), reverse=True)
         if not pairs and not ask:
@@ -307,7 +310,10 @@ class EarningsTranscripts:
             ctx.issue("missing_key", KEY, credentials.missing_message(KEY))
             ctx.notes.append("no ALPHAVANTAGE_API_KEY: nothing asked")
             return []
-        keys = av_keys.pool(ctx)
+        pool = av_keys.pool(ctx)
+        # Key 1 (home IP, no proxy) is the spine build's and the hourly calendar fetch's: it is spent here only when
+        # it is the only key there is.
+        keys = [k for k in pool if k.proxy] or pool
         turn = [0]
         out: list[Path] = []
         try:

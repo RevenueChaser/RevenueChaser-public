@@ -310,7 +310,8 @@ def test_each_key_is_used_in_turn_and_a_key_whose_proxy_is_down_is_not_used(four
     four_keys.add("av.test/query", MEASURED)
     check = fx.run(transcripts.NAME, "2026-10-28")
     used = [r.url.params.get("apikey") for r in four_keys.requests]
-    assert used == [KEY, f"{KEY}-2"], used                       # two companies, two keys in turn
+    # Two companies, two keys in turn. Key 1 (no proxy) is left to the spine build and the calendar fetch.
+    assert used == [f"{KEY}-2", f"{KEY}-3"], used
     assert f"{KEY}-4" not in used and "alphavantage-4: its proxy" in (check["note"] or ""), check["note"]
 
 
@@ -387,13 +388,13 @@ def test_a_key_whose_day_is_over_is_dropped_and_the_next_key_asks_the_same_quart
     """A key whose day is over before our own count says so (another caller, a counter reset) refuses with "per
     day": that key is left out for the run and the same quarter goes to the next key."""
     def answer(request):
-        if request.url.params.get("apikey") == KEY:
+        if request.url.params.get("apikey") == f"{KEY}-2":
             return 200, b'{"Information": "Our standard API rate limit is 25 requests per day."}', {}
         return 200, MEASURED.encode(), {}
     four_keys.add("av.test/query", answer)
     fx.run(transcripts.NAME, "2026-10-28")
     used = [r.url.params.get("apikey") for r in four_keys.requests]
-    assert used == [KEY, f"{KEY}-2", f"{KEY}-3"], used           # key 1 once, then 2 and 3 take both companies
+    assert used == [f"{KEY}-2", f"{KEY}-3", f"{KEY}-3"], used    # key 2 once, then key 3 takes both companies
     assert transcripts.held("HEI", "2024Q4") and transcripts.held("MSFT", "2025Q1")
 
 
@@ -440,3 +441,23 @@ def test_the_watch_list_calls_of_the_panel_window_are_asked_after_the_newest_and
     fx.run(transcripts.NAME, "2026-10-29")
     assert av.requests == []                                                  # a held quarter is never asked again
 
+
+
+
+def test_the_panel_leaves_out_the_names_the_pilot_findings_came_from(av, monkeypatch):
+    """R8 pre-registration, section 1: the nine discovery names are not in the sample, so their panel quarters are
+    not bought; the newest call of such a name is still asked."""
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT", "HEI"})
+    monkeypatch.setattr(transcripts, "PILOT_CALLS", 0)
+    monkeypatch.setattr(av_earnings, "labels_between", lambda t, start, end: ["2024Q2"])
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    asked = {(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests}
+    assert asked == {("MSFT", "2025Q1"), ("HEI", "2024Q4"), ("MSFT", "2024Q2")}, asked
+
+
+def test_key_one_is_used_when_it_is_the_only_key(av):
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert {r.url.params.get("apikey") for r in av.requests} == {KEY}
