@@ -1233,6 +1233,7 @@ MANIFEST: dict[str, dict] = {
     # ``forecast_outcomes`` precedent). Writer: module_earnings_radar/wide_record.py.
     "earnings_wide_record": {
         "db": "forecast",
+        "history": True,
         "history_mode": "change_history",
         "key": ["cik", "component", "model_version", "input_sha256"],
         "columns": [
@@ -1243,7 +1244,7 @@ MANIFEST: dict[str, dict] = {
             "PRIMARY KEY (cik, component, model_version, input_sha256)",
         ],
         "kind": "tabular",
-        "write": "upsert",
+        "write": "append",
         "sources": [],
     },
     # The move over the report of every frozen Earnings Radar card (#1250, plan 2026-12-04_0914 step 3): the last
