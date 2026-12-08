@@ -194,18 +194,28 @@ def test_the_merge_gate_reads_the_verdict_before_any_mode_lets_the_run_through()
     assert script.index('"$PLAN" != success') < at < script.index('"$MODE" = SKIP') < script.index('"$MODE" = DOCS')
 
 
-@pytest.mark.parametrize("mode, dfss, code", [
-    ("FULL", "fail", 1), ("DOCS", "fail", 1), ("SKIP", "fail", 1),      # no mode lets a new design through without it
-    ("FULL", "pass", 0), ("FULL", "skipped", 0), ("FULL", "", 0),       # empty: the step did not run, not judged
-    ("DOCS", "", 0), ("SELECTIVE", "pass", 1),                          # a SELECTIVE run is still no merge gate
-])
-def test_a_new_design_without_its_table_holds_the_merge_gate(mode, dfss, code):
+def _run_gate(mode: str, dfss: str) -> subprocess.CompletedProcess:
     full = mode in ("FULL", "SELECTIVE")
     env = {**os.environ, "PLAN": "success", "MODE": mode, "UNIT": "success" if full else "skipped",
            "E2E": "success" if full else "skipped", "WEB": "skipped", "ANDROID": "skipped", "DFSS": dfss,
            "DFSS_NOTE": "new design (dataset: rcdata/build/x.py) with no DFSS acceptance table."}
-    done = subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True, text=True)
-    assert done.returncode == code, done.stdout
-    assert ("::error::DFSS: new design" in done.stdout) == (dfss == "fail")
-    if dfss == "fail":
-        assert "Edit the PR body, then push or add the label full-ci." in done.stdout
+    return subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("mode", ["FULL", "DOCS", "SKIP"])
+def test_a_new_design_without_its_table_holds_the_merge_gate_in_every_mode(mode):
+    done = _run_gate(mode, "fail")
+    assert done.returncode == 1, done.stdout
+    assert "::error::DFSS: new design" in done.stdout
+    assert "Edit the PR body, then push or add the label full-ci." in done.stdout
+
+
+def test_only_a_fail_verdict_holds_the_gate():
+    """One test, so it is red on the base with the cases above: the rows below alone pass without the gate line."""
+    assert _run_gate("FULL", "fail").returncode == 1
+    for mode, dfss, code in (("FULL", "pass", 0), ("FULL", "skipped", 0),
+                             ("FULL", "", 0), ("DOCS", "", 0),      # empty: the step did not run, not judged
+                             ("SELECTIVE", "pass", 1)):             # a SELECTIVE run is still no merge gate
+        done = _run_gate(mode, dfss)
+        assert done.returncode == code, (mode, dfss, done.stdout)
+        assert "::error::DFSS" not in done.stdout
