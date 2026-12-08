@@ -117,6 +117,10 @@ SERVING_SCHEMA_VERSION["options"] = 2
 # options 3: ``option_far_contract``, the market's far-dated contracts of a session and the next session's open
 #            interest of each (``build/options/uw_far_contracts.py``, #746, avo's "A: Tum piyasa" of 12 Nov 2026).
 SERVING_SCHEMA_VERSION["options"] = 3
+# options 4: ``option_expiry_liquidity``, per name, session and expiry of the nightly Alpaca chain: call and put
+#            volume, open interest and premium, and the at-the-money call and put mid; the Earnings Radar liquidity
+#            gate and expected move without UW (UW off since 7 Dec 2026). Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 4
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.
 SERVING_SCHEMA_VERSION["sec_forms"] = 1

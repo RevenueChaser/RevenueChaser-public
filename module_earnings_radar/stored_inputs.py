@@ -294,6 +294,58 @@ def screener_rows(tickers, today=None) -> dict[str, dict]:
     return out
 
 
+# ── The liquidity gate without UW: the nightly Alpaca chain's per-expiry sums (options 4) ────────────────────────
+
+def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[str, dict]:
+    """``{ticker: screener answer}`` from the served ``option_expiry_liquidity`` (UW off since 7 Dec 2026).
+
+    The answer carries the fields the gates and the liquidity label read off a UW screener row, under UW's names:
+    ``call_volume``, ``put_volume``, ``total_open_interest`` (call plus put, every expiry), ``call_premium`` and
+    ``put_premium``; and ``expected_move_perc`` (a ratio, as UW's) = the at-the-money call plus put mid over the spot
+    of the first expiry that holds the report (``ibkr_earnings_straddle.first_expiry``), when ``cal_meta`` gives the
+    report day and that expiry has both mids. A name is not covered when the table is empty or unreadable, or its
+    newest session lags ``calendar_max_lag()`` sessions behind ``today``. Read only; a store error is "nothing stored".
+    """
+    from revenuechaser.rcdata.build.options.ibkr_earnings_straddle import first_expiry
+    wanted = {str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()}
+    if not wanted:
+        return {}
+    try:
+        today = _as_date(today) or calendar.today_ny()
+        rows = market_read.expiry_liquidity(sorted(wanted))
+    except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
+        _note_once("option_expiry_liquidity", exc)
+        return {}
+    sessions = [s for s in (_as_date(r.get("session_date")) for r in rows or ()) if s is not None]
+    lag = _sessions_after(max(sessions), today) if sessions else None
+    if lag is None or lag > calendar_max_lag():
+        _note_once("option_expiry_liquidity")
+        return {}
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        by.setdefault(str(r.get("ticker") or "").upper(), []).append(r)
+    out: dict[str, dict] = {}
+    for ticker, group in by.items():
+        if ticker not in wanted:
+            continue
+        ans = {k: sum(int(r.get(k) or 0) for r in group) for k in ("call_volume", "put_volume")}
+        ans["total_open_interest"] = sum(int(r.get("call_open_interest") or 0) + int(r.get("put_open_interest") or 0)
+                                         for r in group)
+        for k in ("call_premium", "put_premium"):
+            ans[k] = sum(_num(r.get(k)) or 0.0 for r in group)
+        ans["source"] = "alpaca"
+        cal = (cal_meta or {}).get(ticker) or {}
+        report = _as_date(cal.get("earnings_date") or cal.get("report_date"))
+        if report is not None:
+            exp = {_as_date(r.get("expiry")).strftime("%Y%m%d"): r for r in group if _as_date(r.get("expiry"))}
+            row = exp.get(first_expiry(report, cal.get("report_time") or cal.get("earnings_time"), exp))
+            call, put, spot = (_num(row.get(k)) for k in ("atm_call_mid", "atm_put_mid", "spot")) if row else (None,) * 3
+            if call is not None and put is not None and spot:
+                ans["expected_move_perc"] = (call + put) / spot
+        out[ticker] = ans
+    return out
+
+
 def _sessions_after(obs: date, day: date) -> int | None:
     """NYSE sessions after ``obs`` up to and including ``day`` (0 when ``obs >= day``); None past the calendar.
 
