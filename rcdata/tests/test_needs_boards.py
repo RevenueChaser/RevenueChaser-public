@@ -57,8 +57,11 @@ def test_the_migrated_board_declares_the_eleven_needs_it_reads():
     # 21 Nov 2026 (#644): the print history and the upcoming event come from the stored tape, so earnings.tape too.
     # 21 Nov 2026 (#1214): R8's text half is the stored earnings call, so earnings.transcript as well -- and that
     # one is invisible to ``undeclared_uses`` for the same reason as sec.release above.
+    # 8 Dec 2026 (#1964): the wide forward record reads earnings_reported (R2's input) and earnings_event (the label
+    # of the coming report); store_reads' beat/miss column read earnings_reported already.
     assert boards.all_reads()["module_earnings_radar"] == (
-        "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.estimates",
+        "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.earnings_event",
+        "fundamentals.earnings_reported", "fundamentals.estimates",
         "macro.dgs10",
         "market.economic_calendar", "options.screener", "ownership.short_interest", "ownership.shortable",
         "sec.release")
