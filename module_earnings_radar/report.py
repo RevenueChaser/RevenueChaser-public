@@ -1398,7 +1398,7 @@ _RULE_SHORT = {
 # Phase 1 role of each rule — shown in the drawer so the read is explicit.
 _RULE_ROLE = {
     "rule1_drivers": "logged (0%)",
-    "rule2_guidance": "EPS sürpriz geçmişi · logged (0%)",
+    "rule2_guidance": "EPS surprise history · logged (0%)",
     "rule3_financial": "direction 20%",
     "rule4_volatility": "vehicle 0%",
     "rule5_positioning": "tag (no vote)",
@@ -1726,7 +1726,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<table style="font-size:11px"><tr><th>Rule</th><th>Role</th><th>What It Scores</th><th>Data Source</th></tr>'
     rule_rows = [
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
-        ("R2 · EPS sürpriz geçmişi", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
+        ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "direction 20%", "GAAP operating-margin vote + opex/franchise tag", "/stock/{t}/financials (IS+BS)"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "UW options + /spot-exposures/strike"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "/stock/{t}/flow-recent + FINRA short interest (settlement) + IBKR borrow fee"),
