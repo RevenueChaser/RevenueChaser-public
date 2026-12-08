@@ -4,10 +4,12 @@
  * The web shell is desktop-only (contract §5.1): a 64 px icon rail below 1440 px, a 240 px sidebar from 1440 px.
  * v2 web is given no phone layout — the phone is the Android app — but a page opened on one stays readable.
  */
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { amsterdamTime } from '../format/format';
 import { Badge } from './primitives';
+import { SuggestBox, type Suggestion } from './suggest';
+import { matchTickers, useTickerNames } from './tickers';
 
 export type BoardRef = { key: string; name: string; group?: string };
 
@@ -18,22 +20,24 @@ export type CommandBoxProps = {
   onPickTicker: (ticker: string) => void;
 };
 
-/** `command-box`: the app bar's one input. A ticker goes to its page, a board name opens the board. */
+/** `command-box`: the app bar's one input. A ticker goes to its page, a board name opens the board. Both are
+ * suggested as you type: the boards by name, the tickers from v1's list in v1's order (`tickers.ts`). */
 export function CommandBox({ boards, onPickBoard, onPickTicker }: CommandBoxProps) {
   const [text, setText] = useState('');
-  const listId = useId();
-  const matches = useMemo(() => {
+  const [names, askNames] = useTickerNames();
+  const suggestions = useMemo<Suggestion[]>(() => {
     const needle = text.trim().toLowerCase();
     if (needle === '') return [];
-    return boards.filter((board) => board.name.toLowerCase().includes(needle) || board.key.includes(needle)).slice(0, 8);
-  }, [boards, text]);
+    const hits = boards.filter((board) => board.name.toLowerCase().includes(needle) || board.key.includes(needle)).slice(0, 4);
+    return [
+      ...hits.map((board) => ({ id: `board:${board.key}`, label: board.name, detail: board.group ?? 'Board' })),
+      ...matchTickers(names, text, 8 - hits.length).map((row) => ({ id: `ticker:${row.ticker}`, label: row.ticker, detail: row.name })),
+    ];
+  }, [boards, names, text]);
 
-  function submit() {
-    const needle = text.trim();
-    if (needle === '') return;
-    const board = matches[0];
-    if (board !== undefined) onPickBoard(board.key);
-    else onPickTicker(needle.toUpperCase());
+  function pick(item: Suggestion) {
+    if (item.id.startsWith('board:')) onPickBoard(item.id.slice(6));
+    else onPickTicker(item.id.slice(7));
     setText('');
   }
 
@@ -43,30 +47,20 @@ export function CommandBox({ boards, onPickBoard, onPickTicker }: CommandBoxProp
         <circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
         <path d="M10.2 10.2 14 14" stroke="currentColor" strokeWidth="1.3" fill="none" />
       </svg>
-      <input
-        className="rc-command-input"
-        type="search"
+      <SuggestBox
         value={text}
-        placeholder="Ticker or board"
-        aria-label="Ticker or board"
-        aria-controls={listId}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') submit();
+        onChange={setText}
+        suggestions={suggestions}
+        onPick={pick}
+        onEnterFree={(typed) => {
+          onPickTicker(typed.toUpperCase());
+          setText('');
         }}
+        onFirstUse={askNames}
+        label="Ticker or board"
+        placeholder="Ticker or board"
+        inputClassName="rc-command-input"
       />
-      {matches.length > 0 && (
-        <ul className="rc-command-list" id={listId} role="listbox" aria-label="Boards">
-          {matches.map((board) => (
-            <li key={board.key}>
-              <button type="button" className="rc-command-row" role="option" aria-selected="false" onClick={() => onPickBoard(board.key)}>
-                {board.name}
-                {board.group !== undefined && <span className="rc-command-group">{board.group}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

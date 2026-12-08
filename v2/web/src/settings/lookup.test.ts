@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cleanTicker, emptyFiles, lookupRows, lookupTicker, type Lookup } from './lookup';
+import { cleanTicker, emptyLine, lookupSince, lookupTicker, splitFiles, type Lookup } from './lookup';
 
 const answer = (status: number, body: unknown = {}) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
@@ -47,14 +47,16 @@ describe('lookupTicker', () => {
   });
 });
 
-describe('the answer as rows', () => {
-  it('is one row a table, and an unreadable table is marked partial', () => {
-    const rows = lookupRows(DATA);
-    expect(rows.map((row) => row.id)).toEqual(['prices.bars', 'prices.splits']);
-    expect(rows[0].cells).toEqual({ file: 'prices', table: 'bars', rows: 2500, first: '2016-01-04', last: '2026-12-04' });
-    expect(rows[1].partial).toEqual(['rows']);
+describe('the answer as v1 draws it', () => {
+  it("writes a table's rows and both ends, or the count alone, or why it could not be read", () => {
+    const [bars, splits] = DATA.files[0].tables;
+    expect(lookupSince(bars)).toBe('2500 rows · 2016-01-04 → 2026-12-04');
+    expect(lookupSince({ table: 'security', rows: 1, first: null, last: null })).toBe('1 row · no date kept');
+    expect(lookupSince(splits)).toBe('could not read — IOException: locked');
   });
-  it('names each file that holds nothing, with why', () => {
-    expect(emptyFiles(DATA)).toEqual(['options.duckdb: nothing stored, 2 tables asked', 'market.duckdb: no market.duckdb yet']);
+  it('gives a file with rows its own group and puts the rest in one, each with why', () => {
+    const { held, empty } = splitFiles(DATA);
+    expect(held.map((file) => file.kind)).toEqual(['prices']);
+    expect(empty.map(emptyLine)).toEqual(['nothing stored · 2 tables asked', 'could not read — no market.duckdb yet']);
   });
 });

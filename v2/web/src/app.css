@@ -137,7 +137,10 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.rc-command-row:hover { background: var(--hover); }
+.rc-command-row:hover,
+.rc-command-row[aria-selected='true'] { background: var(--hover); }
+.rc-suggest { flex: 1; }
+.rc-suggest .rc-command-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-command-group { color: var(--muted); font-size: var(--fs-xs); }
 
 /* ---- board tabs, document tabs, toolbar --------------------------------------------------------------- */

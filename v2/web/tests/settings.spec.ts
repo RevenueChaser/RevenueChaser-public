@@ -87,6 +87,8 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
     ],
     errors: [],
   };
+  await page.route('**/api/v1/proxy/api/settings/tickers', (route) =>
+    route.fulfill({ json: { ok: true, tickers: [{ ticker: 'AAPL', name: 'Apple Inc.' }, { ticker: 'AMAT', name: 'Applied Materials, Inc.' }, { ticker: 'MSFT', name: 'Microsoft Corporation' }] } }));
   await page.route('**/api/v1/proxy/api/settings/lookup/AAPL', (route) => route.fulfill({ json: data }));
   await page.route('**/api/v1/proxy/api/settings/lookup/ZZZZ', (route) => route.fulfill({ status: 404, json: { ok: false } }));
   await page.route('**/api/v1/proxy/api/settings/lookup/MSFT', (route) => route.fulfill({ status: 504, json: { detail: 'the dashboard did not answer' } }));
@@ -96,23 +98,52 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   const box = page.locator('[data-rc="settings-lookup"]');
   const answer = box.locator('.rc-lookup-answer');
   const height = (await answer.boundingBox())?.height;
-  await box.getByLabel('Ticker').fill('aapl');
-  await box.getByRole('button', { name: 'Look up' }).click();
-  await expect(box.getByRole('table')).toContainText('prices');
-  await expect(box.getByRole('table')).toContainText('shares_outstanding_history'); // a name is written whole, never cut
-  await expect(box.getByRole('table')).toContainText('2016-01-04');
+  const input = box.getByLabel('Ticker', { exact: true }).first();
+  // avo's typo: APPL offers Apple as you type, no button
+  await input.pressSequentially('APPL');
+  await expect(box.getByRole('option').first()).toContainText('Apple Inc.');
+  await expect(box.getByRole('button', { name: 'Look up' })).toHaveCount(0);
+  await input.press('Enter');
+  await expect(input).toHaveValue('AAPL — Apple Inc.');
+  await expect(box.locator('.rc-lookup-group').first()).toContainText('Prices and shares');
+  await expect(box).toContainText('shares_outstanding_history'); // a name is written whole, never cut
+  await expect(box).toContainText('2500 rows · 2016-01-04 → 2026-12-04');
   await expect(box).toContainText('Apple Inc.');
-  await expect(box).toContainText('options.duckdb: nothing stored, 2 tables asked');
+  await expect(box).toContainText('nothing stored · 2 tables asked');
   expect((await answer.boundingBox())?.height).toBe(height); // R4: the box keeps its height
 
-  await box.getByLabel('Ticker').fill('ZZZZ');
-  await box.getByLabel('Ticker').press('Enter');
+  await input.fill('ZZZZ');
+  await input.press('Enter');
   await expect(box.locator('[data-rc="notice"]')).toContainText('No served file holds a row for ZZZZ');
 
-  await box.getByLabel('Ticker').fill('MSFT');
-  await box.getByLabel('Ticker').press('Enter');
+  await input.fill('micro');
+  await box.getByRole('option', { name: /MSFT/ }).click();
   await expect(box.locator('[data-rc="notice"]')).toContainText('not available right now');
   await expect(box.locator('[data-rc="notice"]')).toContainText('dashboard behind the door did not answer');
+});
+
+test('search settings finds a page by what is on it, as you type', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings');
+  const search = page.getByLabel('Search settings');
+  await search.pressSequentially('ticker');
+  await expect(page.locator('[data-rc="settings-rail"] button')).toHaveText(['Database']);
+  await search.press('Enter');
+  await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
+  await search.fill('zzzz');
+  await expect(page.locator('[data-rc="settings-rail"]')).toContainText('No setting matches that.');
+});
+
+test('the command box suggests tickers from the list as you type', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.route('**/api/v1/proxy/api/settings/tickers', (route) =>
+    route.fulfill({ json: { ok: true, tickers: [{ ticker: 'AAPL', name: 'Apple Inc.' }, { ticker: 'NVDA', name: 'NVIDIA Corporation' }] } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/');
+  const box = page.locator('[data-rc="command-box"]');
+  await box.getByLabel('Ticker or board').pressSequentially('nvid');
+  await expect(box.getByRole('option').first()).toContainText('NVIDIA Corporation');
 });
 
 test('picking Light on Appearance turns the page and the Grafana frame light', async ({ page }) => {

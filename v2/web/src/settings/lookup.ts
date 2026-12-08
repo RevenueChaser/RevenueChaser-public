@@ -5,8 +5,6 @@
  * When the hub grows a query for such a read, this read moves there (Brain, 6 Dec 2026): `lookupTicker` is the one
  * function to change.
  */
-import type { ColumnSpec, Row } from '../board/envelope';
-
 export type LookupTable = { table: string; rows: number | null; first: string | null; last: string | null; error?: string };
 export type LookupFile = { kind: string; name: string; title: string; tables: LookupTable[]; looked_at: number; error: string | null };
 export type Lookup = {
@@ -19,6 +17,7 @@ export type Lookup = {
   isin: string | null;
   sector: string | null;
   industry: string | null;
+  sic?: string | number | null;
   files: LookupFile[];
   errors: string[];
 };
@@ -53,28 +52,21 @@ export async function lookupTicker(ticker: string, get: typeof fetch = fetch, si
   return { status: 'ready', data: (await response.json()) as Lookup };
 }
 
-export const LOOKUP_COLUMNS: readonly ColumnSpec[] = [
-  { key: 'file', label: 'File', kind: 'text' },
-  { key: 'table', label: 'Table', kind: 'text' },
-  { key: 'rows', label: 'Rows', kind: 'number' },
-  { key: 'first', label: 'First day', kind: 'date' },
-  { key: 'last', label: 'Last day', kind: 'date' },
-];
-
-/** One row a table that holds the name; a table that could not be read keeps its place with no figures. */
-export function lookupRows(data: Lookup): Row[] {
-  return data.files.flatMap((file) =>
-    file.tables.map((table) => ({
-      id: `${file.kind}.${table.table}`,
-      cells: { file: file.kind, table: table.table, rows: table.rows, first: table.first, last: table.last },
-      partial: table.error === undefined ? undefined : ['rows'],
-    })),
-  );
+/** v1's "since when" (`module_settings/report.py` `lookupSince`): both ends, or the count alone for a table that keeps no date. */
+export function lookupSince(table: LookupTable): string {
+  if (table.error !== undefined) return `could not read — ${table.error}`;
+  const n = table.rows ?? 0;
+  const count = `${n} ${n === 1 ? 'row' : 'rows'}`;
+  return table.first || table.last ? `${count} · ${table.first ?? '?'} → ${table.last ?? '?'}` : `${count} · no date kept`;
 }
 
-/** The served files that hold nothing for the name, each with why: not read, or asked and empty. */
-export function emptyFiles(data: Lookup): string[] {
-  return data.files
-    .filter((file) => file.tables.length === 0)
-    .map((file) => `${file.name}: ${file.error ?? `nothing stored, ${file.looked_at} tables asked`}`);
+/** v1's split (`drillFill`): a file that holds rows for the name gets its own group; the rest share one. */
+export function splitFiles(data: Lookup): { held: LookupFile[]; empty: LookupFile[] } {
+  const held = data.files.filter((file) => file.tables.length > 0 && !file.error);
+  return { held, empty: data.files.filter((file) => !held.includes(file)) };
+}
+
+/** v1's line for a file that holds nothing: why, read or not. */
+export function emptyLine(file: LookupFile): string {
+  return file.error ? `could not read — ${file.error}` : `nothing stored · ${file.looked_at} tables asked`;
 }
