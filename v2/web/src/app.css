@@ -77,6 +77,9 @@ body {
   padding: 0 var(--sp-4);
   background: var(--topbar);
   border-bottom: 1px solid var(--border);
+  /* the command box's suggestions open over the tabs below: above the board menus (30), under a dialog (40) */
+  position: relative;
+  z-index: 35;
 }
 .rc-appbar-mark { color: var(--bright); font-size: var(--fs-md); white-space: nowrap; }
 .rc-appbar-command { flex: 1; min-width: 0; max-width: 520px; }
@@ -306,6 +309,13 @@ body {
 }
 
 /* ---- the phone floor: readable, not designed (contract §5.1) ------------------------------------------ */
+
+/* The phone (ui-design.md "Phone first": one column, full width; a phone rule reaches 760 px): the command box
+   takes a full-width row of its own, so it and its suggestions are not squeezed between the mark and the clock. */
+@media (max-width: 760px) {
+  .rc-appbar { flex-wrap: wrap; padding-bottom: var(--sp-2); }
+  .rc-appbar-command { order: 1; flex-basis: 100%; max-width: none; }
+}
 
 @media (max-width: 640px) {
   .rc-shell-main { flex-direction: column; }
