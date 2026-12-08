@@ -139,7 +139,7 @@ def test_the_run_records_which_pairs_came_from_the_store(stored):
 
     runners._fetch_calendar_days(fake, [DAY])
 
-    assert runners._CALENDAR_SOURCES == {"stored": 1, "live": 1, "session": SESSION.isoformat()}
+    assert runners._CALENDAR_SOURCES == {"stored": 1, "live": 1, "session": SESSION.isoformat(), "av": 0, "av_as_of": None}
 
 
 def test_nothing_served_names_no_session_and_counts_every_pair_live(stored):
@@ -149,7 +149,7 @@ def test_nothing_served_names_no_session_and_counts_every_pair_live(stored):
     runners._fetch_calendar_days(fake, [DAY])
 
     assert fake.calls == [(DAY, "premarket"), (DAY, "afterhours")]
-    assert runners._CALENDAR_SOURCES == {"stored": 0, "live": 2, "session": None}
+    assert runners._CALENDAR_SOURCES == {"stored": 0, "live": 2, "session": None, "av": 0, "av_as_of": None}
 
 
 def test_a_failing_reader_does_not_fail_the_fetch(monkeypatch):
