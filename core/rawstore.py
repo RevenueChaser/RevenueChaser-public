@@ -1233,7 +1233,6 @@ MANIFEST: dict[str, dict] = {
     # ``forecast_outcomes`` precedent). Writer: module_earnings_radar/wide_record.py.
     "earnings_wide_record": {
         "db": "forecast",
-        "history": True,
         "history_mode": "change_history",
         "key": ["cik", "component", "model_version", "input_sha256"],
         "columns": [
