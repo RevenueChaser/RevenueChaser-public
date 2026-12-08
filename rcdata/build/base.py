@@ -374,6 +374,9 @@ class RunContext:
     #: the build file's opening to its swap (``_whole_spill_peak``); None when the run reached no build.
     spill_peak_bytes: int | None = None
     pending: dict[str, Any] = field(default_factory=dict)          # a build's results for its after_swap step
+    #: A fetch's own next due day, for a run that ends with no check() (``--no-duckdb``, the fetch-only pass): a
+    #: dataset whose reading goes on later the same session sets it (#1966, ``ibkr/far_contracts``).
+    next_check_due: str | None = None
     # #446: the Parquet files changed since the live file was built (``dirty.plan``; None: not known), and the plan
     # of a build made on the live copy (None: a whole build, every table made from the whole Parquet tree).
     changed: Any = None
@@ -1774,7 +1777,7 @@ def _finish(ctx: RunContext, req: dict, check: dict, status: str, error: str | N
     if row.get("source_as_of") is None and ctx.as_of is not None:
         row["source_as_of"] = ctx.as_of.isoformat()
     if row.get("next_check_due") is None and ctx.as_of is not None:
-        row["next_check_due"] = next_due(ctx.as_of)
+        row["next_check_due"] = ctx.next_check_due or next_due(ctx.as_of)
     result = row.pop("result")
     ops.record_check(ctx.dataset, result, run_id=ctx.run_id, note=notes, **row)
     # The inside of the run: seconds per step, into the ``counts`` column the builder path left empty (ops schema

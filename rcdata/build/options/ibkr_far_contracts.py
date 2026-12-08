@@ -177,6 +177,9 @@ class IBKRFarContracts:
             self._snapshot(ctx, as_of, state)
         else:
             state["stopped"] = "outside the evening window: no snapshot"
+        if snapshot_open(as_of) and not done_path(as_of).exists():
+            # The evening is open and the list not done: the next hourly pass goes on, also when no check() runs (#1966)
+            ctx.next_check_due = as_of.isoformat()
         return self._raws(state)
 
     def _snapshot(self, ctx: base.RunContext, session: date, state: dict) -> None:
