@@ -255,3 +255,53 @@ def test_the_check_note_is_the_nights_report(alpaca):
     assert "names 3, with a chain 2, contracts 4" in res["note"] and "(done)" in res["note"]
     assert "calls 6" in res["note"] and "quoted 100.0 %" in res["note"]
     assert res["next_check_due"] == (SESSION + timedelta(days=1)).isoformat()
+
+
+# ── #1954: a name Alpaca does not list, and a night of the whole universe ────────────────────────────────────────
+
+def refusing(answer, unknown: str, path_key: str):
+    """``answer`` behind Alpaca's measured 422 for a batch that holds ``unknown`` (8 Dec 2026: ``{"code": 42210000,
+    "message": "invalid underlying symbols: CRMT"}``): the whole batch is refused while the name is in it."""
+    def wrapped(request):
+        q = {k: v[0] for k, v in parse_qs(urlparse(str(request.url)).query).items()}
+        if unknown in q[path_key].split(","):
+            body = {"code": 42210000, "message": f"invalid underlying symbols: {unknown}"}
+            return 422, json.dumps(body).encode(), {"content-type": "application/json"}
+        return answer(request)
+    return wrapped
+
+
+def test_a_name_alpaca_does_not_list_is_left_out_and_the_batch_asked_again(http_mock, monkeypatch):
+    monkeypatch.setattr(read, "my_universe", lambda kinds=(): [
+        {"ticker": "AAA", "kind": "stock"}, {"ticker": "CRMT", "kind": "stock"}, {"ticker": "SPY", "kind": "etf"}])
+    http_mock.add("/v2/options/contracts", refusing(contracts_answer, "CRMT", "underlying_symbols"))
+    http_mock.add("/v2/stocks/bars", bars_answer)
+    http_mock.add("/v1beta1/options/snapshots/", snapshots_answer)
+    ctx, out = run()
+    lst = http_mock.calls("/v2/options/contracts")
+    first = parse_qs(urlparse(str(lst[0].url)).query)["underlying_symbols"][0]
+    again = parse_qs(urlparse(str(lst[1].url)).query)["underlying_symbols"][0]
+    assert first == "AAA,CRMT,SPY" and again == "AAA,SPY", "asked again without the refused name"
+    assert ac.read_refused(SESSION) == ["CRMT"] and ac.done_path(SESSION).exists() and len(out) == 2
+    assert "not listed by Alpaca, left out: 1 (CRMT)" in ac.DATASET.check(ctx, None)["note"]
+
+
+def test_a_refusal_that_names_no_name_of_the_batch_still_fails(http_mock):
+    def refuse(request):
+        return 422, json.dumps({"code": 42210000, "message": "invalid expiration_date_lte"}).encode(), \
+            {"content-type": "application/json"}
+    http_mock.add("/v2/options/contracts", refuse)
+    with pytest.raises(base.SourceError, match="HTTP 422: invalid expiration_date_lte"):
+        run()                          # Alpaca's own reason is in the error, so the check row says what it was
+    assert len(http_mock.calls("/v2/options/contracts")) == 1, "asked once, never in a loop"
+
+
+def test_one_run_holds_a_night_of_the_whole_universe():
+    # 8,195 names (8 Dec 2026): 82 contract batches (~2.6 pages each, measured on the first 16), 82 spot batches and
+    # ~1.85 snapshot pages for each name with a chain (M31).
+    # The measured share with a chain is lower (M31), so ~9,000 calls and ~100 minutes is the expected night.
+    calls = 82 * 2.6 + 82 + 4_500 * 1.85
+    assert calls / ac.PACE_LIMIT * 60 * 2 <= ac.RUN_BUDGET_S, "twice the expected night fits one run"
+    start, end = ac.window(SESSION)
+    assert ac.RUN_BUDGET_S < (end - start).total_seconds() / 2, "and a second run still has the night"
+    assert base.long_read(ac.DATASET), "a long read: a run by hand with --no-duckdb holds only its own fetch lock"
