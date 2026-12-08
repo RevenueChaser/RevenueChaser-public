@@ -291,8 +291,8 @@ def test_a_refusal_that_names_no_name_of_the_batch_still_fails(http_mock):
         return 422, json.dumps({"code": 42210000, "message": "invalid expiration_date_lte"}).encode(), \
             {"content-type": "application/json"}
     http_mock.add("/v2/options/contracts", refuse)
-    with pytest.raises(base.SourceError, match="422"):
-        run()
+    with pytest.raises(base.SourceError, match="HTTP 422: invalid expiration_date_lte"):
+        run()                          # Alpaca's own reason is in the error, so the check row says what it was
     assert len(http_mock.calls("/v2/options/contracts")) == 1, "asked once, never in a loop"
 
 
