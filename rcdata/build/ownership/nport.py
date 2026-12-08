@@ -50,7 +50,7 @@ Served (C2, avo 16 Nov 2026, Q11 of the 13F plan): ``etf_holdings_nport``, the h
 filing date, then accession), and only the positions this kind can name: by the CUSIP one spine ticker holds today
 (``common.spine_cusips``), else by the one ticker that held it at the report date (``common.spine_cusip_history``,
 #1831: Exxon's CUSIP changed on 2 Jul 2026, after the 30 Jun reports, and 303 series lost XOM), else -- for a
-position reported with no CUSIP -- by the ISIN Compustat's identifier
+position reported with no CUSIP, or with one the spine does not hold (#1560) -- by the ISIN Compustat's identifier
 history gives one spine ticker today (``common.spine_isin_history``, #1564: a foreign issuer that trades in the US
 has no spine ISIN, because the spine derives one from the CUSIP and a CINS cannot be turned into a real ISIN;
 Accenture is reported as ``IE00B4BNMY34`` with no CUSIP, $191bn of ETF rows). Bonds, derivatives, cash and
@@ -725,7 +725,8 @@ class Nport:
                 FROM f JOIN _np_etf e ON e.series_id = f.series_id
                 JOIN read_parquet({hold}) h ON h.accession = f.accession
                 LEFT JOIN _np_cusip c ON c.cusip = h.cusip
-                LEFT JOIN _np_isin i ON h.cusip IS NULL AND i.isin = upper(trim(h.isin))
+                -- the ISIN wherever the CUSIP names no spine ticker, not only where it is absent (#1560)
+                LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = upper(trim(h.isin))
                 WHERE {LONG_EQUITY})
             SELECT * FROM x WHERE ticker IS NOT NULL
             ORDER BY etf_ticker, currency_value DESC NULLS LAST, ticker""")
@@ -765,12 +766,12 @@ class Nport:
         """``etf_holdings_nport_history`` from every typed quarter: each spine ETF's newest report in each quarter,
         one per (quarter, ETF) over every series that ETF has filed under (``_np_etf_hist``, the served series first,
         #1566), its long equity summed per holding, and the spine ticker that held its identifier **at the
-        report date**: its CUSIP (``_np_cusip_at``), else -- when the fund reported no CUSIP, so the holding is keyed
-        by its ISIN -- its ISIN (``_np_isin_at``, #1564), else none. A holding with no report date cannot be dated,
+        report date**: its CUSIP (``_np_cusip_at``), else its ISIN (``_np_isin_at``, #1564, #1560), else none. A holding with no report date cannot be dated,
         so it gets no ticker.
 
-        The ISIN leg is taken only where the CUSIP is absent, which is both where it is needed and what keeps one
-        row per holding: the group's key is then the ISIN itself, so every row of a group carries the same one.
+        The ISIN leg is taken wherever the CUSIP names no spine ticker at the report date -- absent, or a CUSIP the
+        spine does not hold (#1560: 811 rows, $8.5bn of 2026q3 with a spine ISIN) -- and on one ISIN per holding,
+        the group's smallest (``holding_isin``), so a holding whose lines report two ISINs still makes one row.
 
         One quarter at a time: the whole history in one query (13.1M rows, 28 quarters) peaked at 3.83 GB against the
         4 GB scope on homesrv (measured 22 Nov 2026, PR #1445); a quarter alone is about 600K rows."""
@@ -894,7 +895,7 @@ class Nport:
                    sum(h.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines
             FROM k JOIN read_parquet({holds}) h ON h.accession = k.accession
             LEFT JOIN _np_cusip c ON c.cusip = h.cusip
-            LEFT JOIN _np_isin i ON h.cusip IS NULL AND i.isin = upper(trim(h.isin))
+            LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = upper(trim(h.isin))
             WHERE {LONG_EQUITY} AND coalesce(c.ticker, i.ticker) IS NOT NULL
             GROUP BY ALL
             ORDER BY ticker, value_usd DESC NULLS LAST, k.series_id""")
@@ -917,7 +918,9 @@ class Nport:
                  r AS (SELECT f.etf_ticker, f.series_id, f.quarter, f.report_date, f.filed, f.accession,
                               coalesce(h.cusip, h.isin, upper(trim(h.issuer_name))) AS holding,
                               h.cusip, h.isin, h.issuer_name, h.country, h.balance, h.currency_value,
-                              h.pct_of_net_assets
+                              h.pct_of_net_assets,
+                              min(upper(trim(h.isin))) OVER (PARTITION BY f.accession,
+                                  coalesce(h.cusip, h.isin, upper(trim(h.issuer_name)))) AS holding_isin
                        FROM f JOIN read_parquet({holds}, union_by_name = true) h
                          ON h.accession = f.accession AND h.quarter = f.quarter
                        WHERE {LONG_EQUITY} AND coalesce(h.cusip, h.isin, h.issuer_name) IS NOT NULL)
@@ -928,7 +931,7 @@ class Nport:
                    sum(r.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines
             FROM r LEFT JOIN _np_cusip_at c ON c.cusip = r.cusip AND c.valid_from <= r.report_date
                  AND r.report_date < coalesce(c.valid_to, DATE '9999-12-31')
-                 LEFT JOIN _np_isin_at i ON r.cusip IS NULL AND i.isin = upper(trim(r.isin))
+                 LEFT JOIN _np_isin_at i ON c.ticker IS NULL AND i.isin = r.holding_isin
                  AND i.valid_from <= r.report_date AND r.report_date < i.valid_to
             GROUP BY r.etf_ticker, r.series_id, r.quarter, r.report_date, r.filed, r.accession, r.holding,
                      c.ticker, i.ticker
