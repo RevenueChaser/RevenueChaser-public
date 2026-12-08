@@ -112,7 +112,7 @@ RULE_WEIGHTS = {
     "rule1_drivers": 0.0,
     # R2 is scored and recorded but does not vote until the forward record (#1964) shows a bull - bear reaction gap
     # at t >= 2 (avo, 8 Dec 2026, #1980): measured on 2024-2025 it was -2 bp, 95 % interval about -65 .. +61 bp.
-    "rule2_guidance": 0.0,
+    "rule2_guidance": 0.20,
     "rule3_financial": 0.20,
     # R5 is a TAG (lean/squeeze/package), never a direction vote (design doc).
     # Weight 0 keeps it out of the composite; the drawer surfaces its read.
