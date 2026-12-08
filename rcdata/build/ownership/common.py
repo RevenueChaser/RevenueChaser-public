@@ -343,6 +343,19 @@ def spine_cusips() -> dict[str, str] | None:
         con.close()
 
 
+def spine_names() -> dict[str, str]:
+    """``{ticker: name}`` of the live spine's securities, for the name check of a local listing's US line (#1981);
+    ``{}`` with no spine file."""
+    try:
+        con = serving.open_read(SPINE)
+    except serving.ServingFileMissing:
+        return {}
+    try:
+        return {t: n for t, n in con.execute("SELECT ticker, name FROM security WHERE name IS NOT NULL").fetchall()}
+    finally:
+        con.close()
+
+
 ISSUER_ISIN = "comp:sec_idhist_isin"
 
 
