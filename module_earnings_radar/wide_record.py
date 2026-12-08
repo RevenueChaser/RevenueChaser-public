@@ -14,7 +14,7 @@ only 809 of 2,610 reports 1-7 days ahead (claude-coordinator
 does not depend on the calendar; ``expected_report_date`` is only a label, taken from it where it has one.
 
 R2's input is ``earnings_reported`` (Alpha Vantage, then Yahoo, then the frozen UW rows; ``source`` per row), in the
-print shape ``rule2_guidance`` reads. The live card asked UW's ``/stock/{t}/earnings`` until UW stopped (7 Dec 2026).
+print shape ``rule2_guidance`` reads. The live card scores the same rows (#1977); it asked UW's ``/stock/{t}/earnings`` until 7 Dec 2026.
 The record writes no return and no move; nothing here makes a network call. Runs inside the RC-Forecast-Outcomes
 nightly, under its lock.
 """

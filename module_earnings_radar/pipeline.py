@@ -10,7 +10,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import lean as lean_slice, report_move, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import lean as lean_slice, report_move, store_reads, stored_inputs, wide_record
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -629,15 +629,32 @@ class EarningsPipeline:
                 return res.data or [], failed
         return self.uw.flow_recent(ticker) or [], False
 
+    def _reported_series(self, ticker: str) -> list[dict]:
+        """R2's input from ``earnings_reported``: the company's quarters reported by today, in the shape
+        ``wide_record`` records, so the card and the wide record score the same rows. One store read per run."""
+        if getattr(self, "_reported_by_ticker", None) is None:
+            by_cik: dict[str, list[dict]] = {}
+            for r in read.earnings_reported():
+                by_cik.setdefault(str(r.get("cik")), []).append(r)
+            by_ticker = {}
+            for rows in by_cik.values():
+                newest = next((r["ticker"] for r in sorted(rows, key=lambda r: str(r.get("period_end")),
+                                                           reverse=True) if r.get("ticker")), None)
+                if newest:
+                    by_ticker[str(newest).upper()] = rows
+            self._reported_by_ticker = by_ticker
+        rows = self._reported_by_ticker.get(str(ticker).upper())
+        return wide_record.inputs_of(rows, today_ny()) if rows else []
+
     def _score(self, ticker: str) -> TradeCard:
         captured: dict = {}      # UW answers behind R4 that only a derived value keeps (the history row's inputs)
         # #644: the stored earnings set's tape when it holds this name's, else the live request.
         earn, hist = self._earnings_rows(ticker)
-        # R2 reads the raw EPS print series (/stock/{t}/earnings), not the
-        # calendar/straddle tape that feeds R4. Fakes without the method fall
-        # back to the calendar history so R2 stays available in tests.
-        r2_hist = []
-        if hasattr(self.uw, "stock_earnings"):
+        # R2 reads the raw EPS print series, not the calendar/straddle tape that feeds R4: first the served
+        # earnings_reported (#1977; UW stopped 7 Dec 2026), then UW's /stock/{t}/earnings, then the calendar
+        # history, so R2 stays available in tests whose fakes have neither.
+        r2_hist = self._reported_series(ticker)
+        if not r2_hist and hasattr(self.uw, "stock_earnings"):
             try:
                 r2_hist = self.uw.stock_earnings(ticker) or []
             except Exception as e:  # noqa: BLE001 — never kill a score on R2 fetch
