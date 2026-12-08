@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { forgetTickerNames, loadTickerNames, matchTickers, rankTicker } from './tickers';
+import { forgetTickerNames, loadTickerNames, matchTickers, oneTypo, rankTicker } from './tickers';
 
 const NAMES = [
   { ticker: 'APLD', name: 'Applied Digital Corp.' },
@@ -23,8 +23,14 @@ describe("v1's order", () => {
     expect(rankTicker(NAMES[4], 'soft')).toBe(5);
     expect(rankTicker(NAMES[4], 'zz')).toBe(9);
   });
-  it('a typo like APPL still offers Apple first, from the name', () => {
-    expect(matchTickers(NAMES, 'APPL').map((row) => row.ticker)).toEqual(['AAPL', 'AMAT', 'APLD', 'APP', 'PAAPL']);
+  it('a typo like APPL offers AAPL first, before the names that start "Appl" (live: AADX came first)', () => {
+    const live = [{ ticker: 'AADX', name: 'Applied Aerospace & Defense, Inc.' }, { ticker: 'AAOI', name: 'Applied Optoelectronics, Inc.' }, ...NAMES];
+    expect(matchTickers(live, 'APPL').map((row) => row.ticker)).toEqual(['AAPL', 'APP', 'AADX', 'AAOI', 'AMAT', 'APLD', 'PAAPL']);
+  });
+  it('one typo: a letter changed, added, dropped or two swapped; never two', () => {
+    expect([oneTypo('aapl', 'appl'), oneTypo('app', 'appl'), oneTypo('msft', 'mfst'), oneTypo('nvda', 'nvdaa')]).toEqual([true, true, true, true]);
+    expect([oneTypo('aapl', 'aapl'), oneTypo('aple', 'appl'), oneTypo('apld', 'appl'), oneTypo('ab', 'abcd')]).toEqual([false, false, false, false]);
+    expect(rankTicker({ ticker: 'AB', name: '' }, 'ac')).toBe(9); // under three letters a typo is not guessed
   });
   it('AAPL is first for AAPL, and an empty box offers nothing', () => {
     expect(matchTickers(NAMES, ' aapl ')[0].ticker).toBe('AAPL');
