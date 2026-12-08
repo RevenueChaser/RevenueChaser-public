@@ -46,7 +46,7 @@ import duckdb
 
 from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
-from ... import retried_issues
+from ... import caps, ops, retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, av_keys, common
@@ -134,6 +134,27 @@ def empty_lately(ticker: str, quarter: str) -> bool:
         return False
 
 
+class DayOver(base.CapReached):
+    """Alpha Vantage's own word that a key's day is over, which can come before our counter says so: its day is not
+    the New York day our counters keep (measured 8 Dec 2026: keys spent at 00:15 UTC were refused all morning while
+    our counters, reset at 06:00 Amsterdam, showed 3 calls)."""
+
+
+def spend_day(ctx: base.RunContext, counter: str) -> None:
+    """Count ``counter`` up to its day cap, so the key rotation (home-server ``life-av-rotate``, which closes a key at
+    the cap) closes it and opens the next instead of keeping a key Alpha Vantage refuses.
+
+    shortcut: the top-up is counted as calls, not as a separate "refused" mark; upgrade when a board must tell
+    the two apart."""
+    cap = caps.cap_for(counter)
+    if cap is None:
+        return
+    ctx.flush_counts(counter)
+    left = cap - ops.calls_today(counter)
+    if left > 0:
+        ops.count_calls(counter, left)
+
+
 def refuse(body: dict, name: str) -> None:
     """Raise for an Alpha Vantage refusal: ``CapReached`` when it says the key's day is over ("... requests per
     day"), so the run drops that key and goes on with the others; ``SourceError`` for any other refusal."""
@@ -142,7 +163,7 @@ def refuse(body: dict, name: str) -> None:
         return
     # Named from our own list, never echoed from the answer: it could repeat the request, and the key is in it.
     if any("per day" in str(body.get(k) or "").lower() for k in refused):
-        raise base.CapReached(f"{name}: the key's day is over ({', '.join(refused)})")
+        raise DayOver(f"{name}: the key's day is over ({', '.join(refused)})")
     raise base.SourceError(f"{name}: the provider refused ({', '.join(refused)})")
 
 
@@ -380,7 +401,9 @@ class EarningsTranscripts:
             try:
                 ctx.check_cap(k.counter)             # before the request, so no key's cap is ever overspent
                 result = call(k)
-            except base.CapReached:
+            except base.CapReached as exc:
+                if isinstance(exc, DayOver):
+                    spend_day(ctx, k.counter)        # Alpha Vantage says so: our count follows, the rotation closes it
                 keys.remove(k)                       # this key's day is spent; the others go on
                 continue
             except base.SourceError:

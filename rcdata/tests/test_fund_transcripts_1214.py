@@ -396,6 +396,10 @@ def test_a_key_whose_day_is_over_is_dropped_and_the_next_key_asks_the_same_quart
     used = [r.url.params.get("apikey") for r in four_keys.requests]
     assert used == [f"{KEY}-2", f"{KEY}-3", f"{KEY}-3"], used    # key 2 once, then key 3 takes both companies
     assert transcripts.held("HEI", "2024Q4") and transcripts.held("MSFT", "2025Q1")
+    # Its count follows Alpha Vantage's word, so the key rotation (closes a key at the cap) closes it (8 Dec 2026).
+    from revenuechaser.rcdata import caps
+    assert ops.calls_today("alphavantage-2") == caps.cap_for("alphavantage-2")
+    assert ops.calls_today("alphavantage-3") == 2
 
 
 def test_only_the_watch_lists_are_asked_newest_first_then_the_call_before_until_500(av, monkeypatch):
