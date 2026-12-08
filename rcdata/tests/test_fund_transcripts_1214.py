@@ -322,8 +322,8 @@ def test_a_proxied_key_goes_only_through_its_own_proxy():
         "alphavantage-5": "http://127.0.0.1:8892", "alphavantage-6": "http://127.0.0.1:8893",
         "alphavantage-7": "http://127.0.0.1:8894", "alphavantage-8": "http://127.0.0.1:8895",
         "alphavantage-9": "http://127.0.0.1:8896", "alphavantage-10": "http://127.0.0.1:8897",
-        **{f"alphavantage-{n}": f"http://127.0.0.1:{8900 + n}" for n in range(11, 61)}}
-    assert len(av_keys.KEYS) == 60 and "http://127.0.0.1:8898" not in {p for _, _, p in av_keys.KEYS}   # uw's port
+        **{f"alphavantage-{n}": f"http://127.0.0.1:{8900 + n}" for n in range(11, 79)}}
+    assert len(av_keys.KEYS) == 78 and "http://127.0.0.1:8898" not in {p for _, _, p in av_keys.KEYS}   # uw's port
     from revenuechaser.rcdata import caps
     assert {c for c, _, _ in av_keys.KEYS[1:]} == set(caps.KEY_COUNTERS)     # every extra key has its own day cap
 
