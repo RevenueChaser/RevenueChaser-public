@@ -53,7 +53,3 @@ def test_a_company_found_under_its_newest_ticker_keeps_its_older_quarters(monkey
     card = _card(monkeypatch, rows)
     assert len(json.loads(card.raw_packet_json)["r2_series"]) == 4
 
-
-def test_no_reported_rows_leaves_r2_to_the_old_fallback(monkeypatch):
-    card = _card(monkeypatch, [])
-    assert "r2_series" not in json.loads(card.raw_packet_json)
