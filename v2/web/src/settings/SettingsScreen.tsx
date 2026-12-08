@@ -22,15 +22,15 @@ export const SETTINGS_PAGES: readonly SettingsGroup[] = [
   {
     name: 'Data',
     items: [
-      { id: 'data', label: 'Database' },
-      { id: 'health', label: 'Fetch/Health' },
+      { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers' },
+      { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers' },
     ],
   },
   {
     name: 'Shell',
     items: [
-      { id: 'appearance', label: 'Appearance' },
-      { id: 'formats', label: 'Currency and number format' },
+      { id: 'appearance', label: 'Appearance', words: 'theme colour color dark light' },
+      { id: 'formats', label: 'Currency and number format', words: 'money symbol precision decimals' },
     ],
   },
 ];

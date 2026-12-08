@@ -78,7 +78,8 @@ export function WidgetCatalogue({ entries, onAdd }: WidgetCatalogueProps) {
   );
 }
 
-export type SettingsGroup = { name: 'Shell' | 'Data'; items: ReadonlyArray<{ id: string; label: string }> };
+/** `words`: what is on the page, so the search finds it by its content and not only by its name. */
+export type SettingsGroup = { name: 'Shell' | 'Data'; items: ReadonlyArray<{ id: string; label: string; words?: string }> };
 
 export type SettingsRailProps = {
   groups: readonly SettingsGroup[];
@@ -90,6 +91,7 @@ export type SettingsRailProps = {
 export function SettingsRail({ groups, active, onSelect }: SettingsRailProps) {
   const [text, setText] = useState('');
   const needle = text.trim().toLowerCase();
+  const hit = (item: SettingsGroup['items'][number]) => `${item.label} ${item.words ?? ''}`.toLowerCase().includes(needle);
   return (
     <nav className="rc-settings-rail" data-rc="settings-rail" aria-label="Settings">
       <input
@@ -99,9 +101,15 @@ export function SettingsRail({ groups, active, onSelect }: SettingsRailProps) {
         placeholder="Search settings"
         aria-label="Search settings"
         onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          // Enter opens the first page the search still shows
+          if (event.key !== 'Enter') return;
+          const first = needle === '' ? undefined : groups.flatMap((group) => group.items).find(hit);
+          if (first !== undefined) onSelect(first.id);
+        }}
       />
       {groups.map((group) => {
-        const items = group.items.filter((item) => needle === '' || item.label.toLowerCase().includes(needle));
+        const items = group.items.filter((item) => needle === '' || hit(item));
         if (items.length === 0) return null;
         return (
           <div className="rc-settings-group" key={group.name}>
@@ -120,6 +128,7 @@ export function SettingsRail({ groups, active, onSelect }: SettingsRailProps) {
           </div>
         );
       })}
+      {needle !== '' && !groups.some((group) => group.items.some(hit)) && <p className="rc-catalogue-empty">No setting matches that.</p>}
     </nav>
   );
 }
