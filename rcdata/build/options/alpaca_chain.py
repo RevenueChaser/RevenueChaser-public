@@ -37,7 +37,11 @@ which is asked again without them; #1954) and ``done.json.gz`` once every step i
 - ``iv``, ``delta``, ``gamma``: **ours** (``greeks_by = 'ours'``), Black-76 on the forward ``F = S e^{rT}`` from the
   bid/ask mid (``module_oipd.opd_math.implied_vol_black76``), ``R`` 4 %, no dividend, expiry 16:00 New York, ``T``
   from the quote's time; only for a quote of D with a bid and an ask above zero and a spot; ``greeks_note`` says why
-  a row has none. Alpaca's own greeks stay in the raw pages only (filled on 62.5 %, stamped at the pull time; M31).
+  a row has none.
+- ``alpaca_iv``, ``alpaca_delta``, ``alpaca_gamma``, ``alpaca_theta``, ``alpaca_vega``, ``alpaca_rho``: **Alpaca's own**
+  ``impliedVolatility`` and ``greeks`` as the snapshot gives them, kept beside ours to compare (avo, 8 Dec 2026 15:44:
+  "alpaca'nın greeklerini tutalım karşılaştırma için"). Filled on about 62.5 % of contracts and computed by Alpaca at
+  the pull time, not at the close (M31); never used in place of ours.
 
 **Known limits, not fixed here** (``docs/data_architecture.md``): delta within 0.02 of IBKR's on about 81-88 % (IBKR
 uses its own IV, not the mid; with IBKR's IV the same formula gives 94-95 %); 0DTE IV is not comparable with IBKR's
@@ -104,7 +108,9 @@ ALPACA_OPTION_CHAIN = tables.Table(
      ("day_close", "DOUBLE"), ("day_volume", "BIGINT"), ("day_trades", "BIGINT"), ("day_vwap", "DOUBLE"),
      ("open_interest", "BIGINT"), ("oi_date", "DATE"), ("close_price", "DOUBLE"), ("close_price_date", "DATE"),
      ("spot", "DOUBLE"), ("iv", "DOUBLE"), ("delta", "DOUBLE"), ("gamma", "DOUBLE"), ("greeks_by", "TEXT"),
-     ("greeks_note", "TEXT")]
+     ("greeks_note", "TEXT"),
+     ("alpaca_iv", "DOUBLE"), ("alpaca_delta", "DOUBLE"), ("alpaca_gamma", "DOUBLE"), ("alpaca_theta", "DOUBLE"),
+     ("alpaca_vega", "DOUBLE"), ("alpaca_rho", "DOUBLE")]
     + tables.PROVENANCE,
     ("session_date", "contract"), (SOURCE,))
 
@@ -362,8 +368,22 @@ def rows_of(session: date, name: str, pages: list, listed: dict[str, dict], spot
             "close_price": num(c.get("close_price")),
             "close_price_date": date.fromisoformat(c["close_price_date"]) if c.get("close_price_date") else None,
             "spot": spot, "iv": g["iv"] if g else None, "delta": g["delta"] if g else None,
-            "gamma": g["gamma"] if g else None, "greeks_by": "ours" if g else None, "greeks_note": why, **prov})
+            "gamma": g["gamma"] if g else None, "greeks_by": "ours" if g else None, "greeks_note": why,
+            "alpaca_iv": num(s.get("impliedVolatility")),
+            **{f"alpaca_{k}": num((s.get("greeks") or {}).get(k)) for k in ("delta", "gamma", "theta", "vega", "rho")},
+            **prov})
     return rows, dropped
+
+
+def typed_whole(final: Path) -> bool:
+    """Whether a typed file holds every column of the table: one typed before a column was added (Alpaca's own
+    greeks, 8 Dec 2026) is typed again from its raw pages, which kept them."""
+    con = base.scratch_con()
+    try:
+        have = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet({base.sql_path(final)})").fetchall()}
+    finally:
+        con.close()
+    return {c for c, _ in ALPACA_OPTION_CHAIN.schema} <= have
 
 
 # ── the dataset ──
@@ -526,8 +546,8 @@ class AlpacaOptionChain:
             for raw in sorted(paths):
                 name = raw.name.removesuffix(".json.gz")
                 final = parquet_path(session, name)
-                if final.exists() and final.stat().st_mtime >= raw.stat().st_mtime:
-                    continue                  # typed since its raw file was written
+                if final.exists() and final.stat().st_mtime >= raw.stat().st_mtime and typed_whole(final):
+                    continue                  # typed since its raw file was written, with every column of today
                 rows, gone = rows_of(session, name, read_pages(raw), listed, spots.get(name), name in etfs, prov)
                 if gone:
                     dropped[name] = gone

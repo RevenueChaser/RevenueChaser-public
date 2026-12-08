@@ -2394,7 +2394,9 @@ CLI or Settings):
   session. A snapshot contract that is not in the contract list is dropped (a stale ghost); the day's volume and
   prices are D's only when the `dailyBar` is dated D; `quote_stale` marks a quote more than 15 minutes older than the
   name's close (16:00, 16:15 for an ETF) or not of D. `iv`, `delta`, `gamma` are **ours** (`greeks_by = 'ours'`):
-  Black-76 from the mid, r 4 %, no dividend, expiry 16:00 New York; Alpaca's own greeks stay in the raw pages only.
+  Black-76 from the mid, r 4 %, no dividend, expiry 16:00 New York. Alpaca's own IV and greeks are kept beside them
+  as `alpaca_iv`, `alpaca_delta`, `alpaca_gamma`, `alpaca_theta`, `alpaca_vega`, `alpaca_rho`, to compare (avo 8 Dec
+  2026); they are Alpaca's, computed at the pull time, filled on about 62.5 %, never used in place of ours.
   A name Alpaca does not list (a 400/422 "invalid underlying symbols: X", CRMT on 8 Dec 2026, #1954) is left out of
   its batch, kept in `refused.json.gz` and named in the check note, and the batch is asked again without it.
   `my_universe` is 8,195 names (8 Dec 2026): about 9,000 calls and 100 minutes a night, inside one run's 4-hour

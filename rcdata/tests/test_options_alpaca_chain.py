@@ -305,3 +305,37 @@ def test_one_run_holds_a_night_of_the_whole_universe():
     start, end = ac.window(SESSION)
     assert ac.RUN_BUDGET_S < (end - start).total_seconds() / 2, "and a second run still has the night"
     assert base.long_read(ac.DATASET), "a long read: a run by hand with --no-duckdb holds only its own fetch lock"
+
+
+# ── Alpaca's own greeks, kept beside ours (avo, 8 Dec 2026 15:44) ─────────────────────────────────────────────────
+
+def test_alpacas_own_iv_and_greeks_are_kept_beside_ours(alpaca, monkeypatch):
+    s = snap(5.0, 5.2, "2026-10-26T19:59:58Z")
+    s["greeks"] = {"delta": 0.61, "gamma": 0.03, "theta": -0.12, "vega": 0.2, "rho": 0.05}
+    s["impliedVolatility"] = 0.42
+    monkeypatch.setitem(SNAPS, "AAA", [{occ("AAA", "C", 100): s}])
+    run()
+    r = rows()[occ("AAA", "C", 100)]
+    assert (r["alpaca_iv"], r["alpaca_delta"], r["alpaca_gamma"], r["alpaca_theta"], r["alpaca_vega"],
+            r["alpaca_rho"]) == (0.42, 0.61, 0.03, -0.12, 0.2, 0.05)
+    assert r["greeks_by"] == "ours" and r["delta"] != 0.61, "ours stay ours"
+
+
+def test_a_file_typed_before_the_new_columns_is_typed_again(alpaca):
+    run()
+    final = ac.parquet_path(SESSION, "AAA")
+    old = final.with_suffix(".old")
+    con = base.scratch_con()
+    try:                                       # the file as the first night wrote it: no alpaca_* columns
+        con.execute(f"COPY (SELECT * EXCLUDE (alpaca_iv, alpaca_delta, alpaca_gamma, alpaca_theta, alpaca_vega, "
+                    f"alpaca_rho) FROM read_parquet({base.sql_path(final)})) TO {base.sql_path(old)} (FORMAT parquet)")
+    finally:
+        con.close()
+    old.replace(final)
+    assert not ac.typed_whole(final)
+    asked = len(alpaca.requests)
+    ctx = base.RunContext(run_id="r2", dataset=ac.NAME, sleep=lambda s: None)
+    out = ac.DATASET.to_parquet_all(ctx, ac.DATASET.fetch(ctx, SESSION))
+    assert final in out and ac.typed_whole(final)
+    assert rows()[occ("AAA", "C", 100)]["alpaca_delta"] == 0.9, "from the raw pages, which kept them"
+    assert len(alpaca.requests) == asked, "the night is done: nothing is asked again"
