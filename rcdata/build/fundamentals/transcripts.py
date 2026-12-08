@@ -46,7 +46,7 @@ import duckdb
 
 from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
-from ... import retried_issues
+from ... import caps, ops, retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, av_keys, common
@@ -381,6 +381,13 @@ class EarningsTranscripts:
                 ctx.check_cap(k.counter)             # before the request, so no key's cap is ever overspent
                 result = call(k)
             except base.CapReached:
+                # Alpha Vantage's day is not our New York day (8 Dec 2026: keys spent at 01:15 Amsterdam were still
+                # refused at 12:45 with our counter at 3). Its word fills our counter to the cap, which is what the
+                # key rotation reads to close this key and open the next.
+                ctx.flush_counts(k.counter)
+                short = (caps.cap_for(k.counter) or 0) - ops.calls_today(k.counter)
+                if short > 0:
+                    ops.count_calls(k.counter, short)
                 keys.remove(k)                       # this key's day is spent; the others go on
                 continue
             except base.SourceError:

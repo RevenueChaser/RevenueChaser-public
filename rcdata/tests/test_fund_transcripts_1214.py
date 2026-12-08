@@ -472,3 +472,18 @@ def test_an_answer_with_no_turns_is_not_asked_again_for_a_week(av):
         os.utime(mark, (old, old))
     fx.run(transcripts.NAME, "2026-10-28")
     assert len(av.requests) == 2 * first                                      # a week on, asked again
+
+
+def test_a_key_alpha_vantage_calls_spent_counts_as_spent_for_the_day(four_keys):
+    """Run 2177 (8 Dec 2026): eight keys were refused "per day" with our counter at 3, so the rotation, which closes
+    a key at 25 by our counter, kept them open and opened no fresh key."""
+    from revenuechaser.rcdata import caps
+
+    def answer(request):
+        if request.url.params.get("apikey") == f"{KEY}-2":
+            return 200, b'{"Information": "Our standard API rate limit is 25 requests per day."}', {}
+        return 200, MEASURED.encode(), {}
+    four_keys.add("av.test/query", answer)
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert ops.calls_today("alphavantage-2") == caps.DAY_CAPS["alphavantage"]
+    assert ops.calls_today("alphavantage-3") < caps.DAY_CAPS["alphavantage"]
