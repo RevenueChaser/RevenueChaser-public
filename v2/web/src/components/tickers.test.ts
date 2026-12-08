@@ -26,6 +26,13 @@ describe("v1's order", () => {
   it('a typo like APPL offers AAPL first, before the names that start "Appl" (live: AADX came first)', () => {
     const live = [{ ticker: 'AADX', name: 'Applied Aerospace & Defense, Inc.' }, { ticker: 'AAOI', name: 'Applied Optoelectronics, Inc.' }, ...NAMES];
     expect(matchTickers(live, 'APPL').map((row) => row.ticker)).toEqual(['AAPL', 'APP', 'AADX', 'AAOI', 'AMAT', 'APLD', 'PAAPL']);
+    // a typo whose name does not match waits behind every name match
+    expect(matchTickers([...live, { ticker: 'AMPL', name: 'Amplitude, Inc.' }], 'APPL').map((row) => row.ticker).slice(0, 2)).toEqual(['AAPL', 'APP']);
+  });
+  it('nvid offers NVDA first, not OVID one typo away (live check of #1959)', () => {
+    const live = [{ ticker: 'OVID', name: 'Ovid Therapeutics Inc.' }, { ticker: 'NVDA', name: 'NVIDIA Corporation' }, ...NAMES];
+    expect(matchTickers(live, 'nvid').map((row) => row.ticker)).toEqual(['NVDA', 'OVID']);
+    expect(matchTickers(live, 'mfst').map((row) => row.ticker)).toEqual(['MSFT']); // a typo alone is still offered
   });
   it('one typo: a letter changed, added, dropped or two swapped; never two', () => {
     expect([oneTypo('aapl', 'appl'), oneTypo('app', 'appl'), oneTypo('msft', 'mfst'), oneTypo('nvda', 'nvdaa')]).toEqual([true, true, true, true]);
