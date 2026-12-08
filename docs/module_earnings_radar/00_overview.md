@@ -26,7 +26,7 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 
 | Rule | Weight | Role | Status |
 |------|:------:|------|--------|
-| R2 Guidance | 20% | EPS beat consistency & management credibility | ✅ Active |
+| R2 EPS sürpriz geçmişi | 0% | EPS surprise history; scored and recorded, no vote until the forward record (#1964) shows an edge (#1980) | Logged |
 | R3 Financial Quality | 20% | Sector-adaptive fundamental quality | ✅ Active |
 | R5 Positioning | 20% | Institutional flow asymmetry & in-sector squeeze | ✅ Active |
 | R7 Accounting | 15% | Sloan accruals, cash conversion, deferred revenue | ✅ Active |
@@ -46,7 +46,7 @@ Calendar → Ticker → Per-Rule Scoring → Composite → Direction + Confidenc
 ```
 direction_score = Σ(weight_i × score_i) / Σ(weight_i)    [available rules only]
 confidence_score = 100 × Σ(weight_i × coverage_i) / Σ(all direction weights) × (1 − disagreement_penalty)
-                   [numerator: available rules only; denominator: every rule with weight > 0 (0.65), available or not]
+                   [numerator: available rules only; denominator: every rule with weight > 0 (0.45), available or not]
 ```
 
 - **disagreement penalty**: 0.20 when R3 and R7 land on opposite signs (no other pair counts)

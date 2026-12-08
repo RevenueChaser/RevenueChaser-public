@@ -19,68 +19,78 @@ def _rr(score_val, available=True, coverage=0.6):
 
 class TestComputeDirectionScore:
     def test_all_unavailable_is_zero(self):
-        assert compute_direction_score({"rule2_guidance": _rr(None, False)}) == 0.0
+        assert compute_direction_score({"rule3_financial": _rr(None, False)}) == 0.0
 
     def test_missing_rules_do_not_pull_to_zero(self):
-        # rule2 weight 0.20, score 50 -> 50 (missing rules ignored)
-        d = compute_direction_score({"rule2_guidance": _rr(50.0)})
+        # rule3 weight 0.20, score 50 -> 50 (missing rules ignored)
+        d = compute_direction_score({"rule3_financial": _rr(50.0)})
         assert d == 50.0
 
     def test_weighted_average(self):
         d = compute_direction_score({
-            "rule2_guidance": _rr(50.0),   # w 0.20
+            "rule3_financial": _rr(50.0),   # w 0.20
             "rule7_accounting": _rr(-20.0),  # w 0.15
         })
         assert d == pytest.approx((0.20 * 50 + 0.15 * -20) / 0.35)  # 22.9
 
     def test_clamped_to_range(self):
-        d = compute_direction_score({"rule2_guidance": _rr(500.0)})
+        d = compute_direction_score({"rule3_financial": _rr(500.0)})
         assert d == 100.0
 
     def test_rounds_to_one_decimal(self):
-        d = compute_direction_score({"rule2_guidance": _rr(33.33)})
+        d = compute_direction_score({"rule3_financial": _rr(33.33)})
         assert d == pytest.approx(33.3)
+
+    def test_r2_is_recorded_but_does_not_vote(self):
+        # #1980 (avo, 8 Dec 2026): R2 +45, R3 -20, R7 0 was +9.1 with R2 at 0.20; with R2 at 0 it is -11.4.
+        d = compute_direction_score({
+            "rule2_guidance": _rr(45.0), "rule3_financial": _rr(-20.0), "rule7_accounting": _rr(0.0),
+        })
+        assert d == pytest.approx(-11.4)
+
+    def test_r2_alone_gives_no_direction(self):
+        assert compute_direction_score({"rule2_guidance": _rr(50.0)}) == 0.0
 
 
 class TestComputeConfidenceScore:
     def test_none_available_zero(self):
-        assert compute_confidence_score({"rule2_guidance": _rr(None, False)}) == 0.0
+        assert compute_confidence_score({"rule3_financial": _rr(None, False)}) == 0.0
 
     def test_coverage_weighted(self):
-        c = compute_confidence_score({"rule2_guidance": _rr(50.0, coverage=0.6)})
-        # w=0.20*0.6 / total 0.65 (R2+R3+R7+R8, R5=tag) = 0.12/0.65
-        assert c == pytest.approx(100 * 0.12 / 0.65, abs=0.1)
+        c = compute_confidence_score({"rule3_financial": _rr(50.0, coverage=0.6)})
+        # w=0.20*0.6 / total 0.45 (R3+R7+R8; R2 logged, R5 tag) = 0.12/0.45
+        assert c == pytest.approx(100 * 0.12 / 0.45, abs=0.1)
 
     def test_r5_tag_does_not_count_in_confidence(self):
         # R5 weight is 0 (tag), so its coverage must not inflate confidence.
         c = compute_confidence_score({
-            "rule2_guidance": _rr(50.0, coverage=0.6),
+            "rule3_financial": _rr(50.0, coverage=0.6),
             "rule5_positioning": _rr(30.0, coverage=1.0),  # tag, w 0
         })
-        assert c == pytest.approx(100 * 0.12 / 0.65, abs=0.1)
+        assert c == pytest.approx(100 * 0.12 / 0.45, abs=0.1)
 
-    def test_disagreement_only_r3_vs_r7(self):
-        # R2 bullish vs R3 bearish is NOT a confidence multiplier (headline only).
+    def test_r2_does_not_count_in_confidence(self):
+        # R2 weight is 0 (#1980): its coverage must not raise confidence, and R2 vs R3 is no penalty.
         c = compute_confidence_score({
             "rule2_guidance": _rr(50.0, coverage=1.0),
             "rule3_financial": _rr(-50.0, coverage=1.0),
         })
-        assert c == pytest.approx(100 * (0.40 / 0.65), abs=0.1)
+        assert c == pytest.approx(100 * (0.20 / 0.45), abs=0.1)
 
     def test_disagreement_r3_r7_opposite_signs_penalises(self):
         c = compute_confidence_score({
             "rule3_financial": _rr(-50.0, coverage=1.0),
             "rule7_accounting": _rr(20.0, coverage=1.0),
         })
-        # (0.20 + 0.15) / 0.65 * (1 - 0.2)
-        assert c == pytest.approx(100 * (0.35 / 0.65) * 0.8, abs=0.1)
+        # (0.20 + 0.15) / 0.45 * (1 - 0.2)
+        assert c == pytest.approx(100 * (0.35 / 0.45) * 0.8, abs=0.1)
 
     def test_same_sign_r3_r7_no_penalty(self):
         c = compute_confidence_score({
             "rule3_financial": _rr(-50.0, coverage=1.0),
             "rule7_accounting": _rr(-20.0, coverage=1.0),
         })
-        assert c == pytest.approx(100 * (0.35 / 0.65), abs=0.1)
+        assert c == pytest.approx(100 * (0.35 / 0.45), abs=0.1)
 
 
 class TestClassifyBias:
@@ -99,21 +109,26 @@ class TestClassifyBias:
 
 class TestClassifyConviction:
     def test_high(self):
-        rr = {"rule2_guidance": _rr(30), "rule3_financial": _rr(30),
-              "rule7_accounting": _rr(30)}
+        rr = {"rule3_financial": _rr(30), "rule7_accounting": _rr(30),
+              "rule8_sentiment": _rr(30)}
         assert classify_conviction(30, 70, rr) == "HIGH"
+
+    def test_r2_does_not_count_as_direction_vote(self):
+        # R2 is logged at weight 0 (#1980): with R3 and R7 it no longer makes the third aligned vote.
+        rr = {"rule2_guidance": _rr(30), "rule3_financial": _rr(30), "rule7_accounting": _rr(30)}
+        assert classify_conviction(30, 70, rr) == "MEDIUM"
 
     def test_r5_tag_does_not_count_as_direction_vote(self):
         # R5 (tag, weight 0) must not push conviction HIGH on its own.
-        rr = {"rule2_guidance": _rr(30), "rule5_positioning": _rr(30)}
+        rr = {"rule3_financial": _rr(30), "rule5_positioning": _rr(30)}
         assert classify_conviction(30, 70, rr) == "LOW"
 
     def test_medium(self):
-        rr = {"rule2_guidance": _rr(20), "rule3_financial": _rr(20)}
+        rr = {"rule3_financial": _rr(20), "rule7_accounting": _rr(20)}
         assert classify_conviction(20, 50, rr) == "MEDIUM"
 
     def test_low(self):
-        rr = {"rule2_guidance": _rr(5)}
+        rr = {"rule3_financial": _rr(5)}
         assert classify_conviction(5, 40, rr) == "LOW"
 
 
@@ -149,9 +164,14 @@ class TestSelectAction:
 
 class TestComputeCompositeScores:
     def test_single_available_rule(self):
-        out = compute_composite_scores(r2=_rr(50.0, coverage=0.6))
+        out = compute_composite_scores(r3=_rr(50.0, coverage=0.6))
         assert out["direction_score"] == 50.0
         assert out["volatility_edge_score"] == 0.0
+        assert out["rule_results"]["rule3_financial"].score == 50.0
+
+    def test_r2_stays_in_the_results_with_weight_0(self):
+        out = compute_composite_scores(r2=_rr(50.0, coverage=0.6))
+        assert out["direction_score"] == 0.0
         assert out["rule_results"]["rule2_guidance"].score == 50.0
 
     def test_r4_volatility_edge(self):

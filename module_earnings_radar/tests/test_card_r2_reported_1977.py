@@ -53,3 +53,11 @@ def test_a_company_found_under_its_newest_ticker_keeps_its_older_quarters(monkey
     card = _card(monkeypatch, rows)
     assert len(json.loads(card.raw_packet_json)["r2_series"]) == 4
 
+
+
+def test_r2_is_on_the_card_with_its_new_label_and_no_vote(monkeypatch):
+    # #1980 (avo, 8 Dec 2026): R2 keeps being scored and recorded, under the label "EPS sürpriz geçmişi", at weight 0.
+    audit = (_card(monkeypatch, REPORTED).rule_audit or {})["rule2_guidance"]
+    assert audit["label"] == "EPS sürpriz geçmişi"
+    assert audit["available"] is True and audit["score"] is not None
+    assert audit["weight"] == 0 and audit["contribution"] == 0
