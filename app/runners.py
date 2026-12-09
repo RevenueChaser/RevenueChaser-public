@@ -134,8 +134,8 @@ def _no_events_text(start: date, end: date) -> tuple[str, str]:
         hint = ("That date is a weekend — US issuers do not report. Pick a "
                 "weekday, or use the range picker to load the week ahead.")
     else:
-        hint = ("The provider returned an empty calendar for this range. Try a "
-                "wider range, or check the Unusual Whales key if every board is empty.")
+        hint = ("The stored calendar (Finnhub, then Alpha Vantage) has no report in this range. Try a "
+                "wider range, or check that the weekly calendar fetch ran.")
     return message, hint
 
 
@@ -168,8 +168,8 @@ def _no_events_text_days(days: list[date]) -> tuple[str, str]:
         return _no_events_text(days[0], days[-1])
     when = ", ".join(d.isoformat() for d in days)
     message = f"No earnings events scheduled for {when}."
-    hint = ("The provider returned an empty calendar for these days. Try other "
-            "weekdays, or check the Unusual Whales key if every board is empty.")
+    hint = ("The stored calendar (Finnhub, then Alpha Vantage) has no report on these days. Try other "
+            "weekdays, or check that the weekly calendar fetch ran.")
     return message, hint
 
 
