@@ -1131,7 +1131,7 @@ by snapshot day, key snapshot day, `ipo_date`, `name`, `calendar_symbol` and `so
 `price_text` as received with `price_low` and `price_high` where it is one number or a range, `shares` and
 `total_value`. Built daily by `finnhub/ipo_calendar` (`rcdata/build/finnhub_ipo_calendar.py`, one call for the last
 120 and the next 120 days through the Finnhub client of #1854, at most 200 rows an answer; started by hand) and read through
-`market.ipo_calendar`. `calendar_symbol` is the source's text, empty where it gives none, not a spine ticker. A day
+`market.ipo_calendar` by the News board's IPO tab and the Welcome calendar card's IPO line. `calendar_symbol` is the source's text, empty where it gives none, not a spine ticker. A day
 is its newest fetch, like the FDA calendar's; an empty or misshapen answer is refused and the served day stays.
 No value from it goes into this repository (Finnhub's terms). `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file

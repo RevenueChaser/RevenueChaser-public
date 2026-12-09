@@ -15,5 +15,6 @@ Its results live in its own ``boards/news.duckdb`` (DECISIONS S9, S16), written 
 #: The earnings call card (#1915) reads the call reads (``sec.read``, question ``earnings.call``), the company's CIK
 #: (``fundamentals.companies``), which names have a stored call (``earnings.transcript``) and the spine's industry
 #: for the peer note (``identity.security``).
+#: ``market.ipo_calendar`` (#1855): the IPO tab, read through ``rcdata.read.ipo_calendar`` when the page is drawn.
 READS = ("earnings.transcript", "fundamentals.companies", "fundamentals.earnings_event", "identity.security",
-         "market.economic_calendar", "market.fda_calendar", "sec.read")
+         "market.economic_calendar", "market.fda_calendar", "market.ipo_calendar", "sec.read")
