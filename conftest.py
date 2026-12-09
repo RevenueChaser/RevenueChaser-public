@@ -49,6 +49,9 @@ def _redirect_data_roots() -> None:
     # The market store's SSD and HDD roots (#206).
     os.environ.setdefault("RC_MARKET_DIR", str(_root / "market"))
     os.environ.setdefault("RC_MARKET_RAW_DIR", str(_root / "market_raw"))
+    # The per-DuckDB storage root is the server's (its paths file): a test never inherits it, so no test resolves a
+    # dataset folder onto the live disk. The tests of the layout set ``config.STORAGE_DIR`` themselves.
+    os.environ.pop("RC_STORAGE_DIR", None)
     # A runner's disk is not the server's: the free-space floor of a build is the server's rule, not a test's.
     os.environ["RC_BUILD_MIN_FREE"] = "1KB"
     # The backup start gate (#212) is the server's rule too: a runner has no backup folder at all, and a
@@ -253,6 +256,7 @@ def isolate_ops(tmp_path):
     mp = pytest.MonkeyPatch()
     mp.setattr(config, "MARKET_DIR", tmp_path / "market")
     mp.setattr(config, "MARKET_RAW_DIR", tmp_path / "market_raw")
+    mp.setattr(config, "STORAGE_DIR", None)
     mp.setattr(ops, "read_log", ops.ReadLog(process="test"))
     try:
         yield config.MARKET_DIR

@@ -47,7 +47,7 @@ def _base(report: str) -> str:
 
 
 def _folder() -> Path:
-    return base.raw_root() / SOURCE / DATASET_DIR
+    return base.dataset_dir(f"{SOURCE}/{DATASET_DIR}", "raw")
 
 
 def _query(ctx, report: str, start: date, end: date) -> list[dict]:

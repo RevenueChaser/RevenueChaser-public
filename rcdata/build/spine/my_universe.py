@@ -213,10 +213,9 @@ def _etfs(con: duckdb.DuckDBPyConnection, rules: Rules) -> list[dict]:
 def priced_since(tickers: list[str], since: date) -> set[str] | None:
     """The tickers with a bar on or after ``since`` in the raw Alpaca or Yahoo bar Parquet, or None when neither is
     there at all (an input outage is no evidence that a fund stopped trading)."""
-    root = base.parquet_root()
-    alpaca = [f for f in (root / "alpaca" / "bars").glob("date=*/part-0.parquet")
+    alpaca = [f for f in base.dataset_dir("alpaca/bars", "parquet").glob("date=*/part-0.parquet")
               if f.parent.name[5:] >= since.isoformat()]
-    yahoo = sorted((root / "yfinance" / "bars").glob("ticker=*/part-0.parquet"))
+    yahoo = sorted(base.dataset_dir("yfinance/bars", "parquet").glob("ticker=*/part-0.parquet"))
     if not alpaca and not yahoo:
         return None
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})

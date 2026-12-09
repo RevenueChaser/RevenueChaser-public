@@ -25,7 +25,7 @@ def apply(ctx: base.RunContext, as_of: date) -> int:
     cutoff = as_of - timedelta(days=days)
     files = sessions = 0
     for parts in FOLDERS:
-        root = base.raw_root().joinpath(*parts)
+        root = base.dataset_dir("/".join(parts), "raw")
         if not root.is_dir():
             continue
         for folder in sorted(root.iterdir()):

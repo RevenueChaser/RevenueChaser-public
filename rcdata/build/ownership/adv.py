@@ -61,15 +61,15 @@ def page_url() -> str:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "sec" / "adv"
+    return base.dataset_dir("sec/adv", "raw")
 
 
 def adviser_path() -> Path:
-    return base.parquet_root() / "sec" / "adv" / "adviser" / "part-0.parquet"
+    return base.dataset_dir("sec/adv", "parquet") / "adviser" / "part-0.parquet"
 
 
 def filer_path() -> Path:
-    return base.parquet_root() / "sec" / "adv" / "filer" / "part-0.parquet"
+    return base.dataset_dir("sec/adv", "parquet") / "filer" / "part-0.parquet"
 
 
 def links(html: str, page: str) -> dict[str, tuple[str, str]]:

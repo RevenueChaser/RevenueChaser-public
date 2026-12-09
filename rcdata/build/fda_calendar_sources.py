@@ -115,15 +115,15 @@ def _text(value) -> str | None:
 
 
 def day_dir(day: date) -> Path:
-    return base.raw_root() / "public" / "fda_calendar" / day.isoformat()
+    return base.dataset_dir("public/fda_calendar", "raw") / day.isoformat()
 
 
 def doc_path(adsh: str, file_name: str) -> Path:
-    return base.raw_root() / "public" / "fda_calendar" / "docs" / adsh / f"{file_name}.gz"
+    return base.dataset_dir("public/fda_calendar", "raw") / "docs" / adsh / f"{file_name}.gz"
 
 
 def partition_path(day: date) -> Path:
-    return base.parquet_root() / "public" / "fda_calendar" / f"date={day.isoformat()}" / "part-0.parquet"
+    return base.dataset_dir("public/fda_calendar", "parquet") / f"date={day.isoformat()}" / "part-0.parquet"
 
 
 # ── Reading a date ───────────────────────────────────────────────────────────────────────────────────────────
@@ -383,7 +383,7 @@ class PublicFdaCalendar:
 
 
 def _source_dir(folder: str) -> Path:
-    return base.parquet_root() / folder / "fda_calendar"
+    return base.dataset_dir(f"{folder}/fda_calendar", "parquet")
 
 
 def _where(key: str) -> str:

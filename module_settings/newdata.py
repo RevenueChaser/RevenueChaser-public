@@ -377,7 +377,7 @@ def _backfill_years(now: datetime) -> dict:
     from revenuechaser.rcdata.build import market_series as ms
     years = []
     for src in ms.SOURCES:
-        folder = base.parquet_root() / src.SOURCE / src.DATASET_DIR
+        folder = base.dataset_dir(f"{src.SOURCE}/{src.DATASET_DIR}", "parquet")
         if folder.is_dir():
             years += [d.name[5:] for d in folder.iterdir()
                       if d.name.startswith("year=") and (d / "part-0.parquet").is_file()]
@@ -409,7 +409,7 @@ def _backfill_dates(*parts: str):
     """A dataset kept in ``date=`` partitions: how many there are and the newest (no expected count)."""
     def view(now: datetime) -> dict:
         from revenuechaser.rcdata.build import base
-        folder = base.parquet_root().joinpath(*parts)
+        folder = base.dataset_dir("/".join(parts), "parquet")
         days = sorted(d.name[5:] for d in folder.iterdir()
                       if d.name.startswith("date=") and (d / "part-0.parquet").is_file()) if folder.is_dir() else []
         return {"done": len(days), "expected": None, "last_partition": days[-1] if days else None, "missing": None,
@@ -1170,10 +1170,9 @@ def walk_storage() -> dict:
     """``{"datasets": {name: {"raw", "parquet"}}, "walked_at": iso}``: every dataset's raw and Parquet folders on
     the HDD, walked now. The storage-picture job's work, never a page render's (#434)."""
     from revenuechaser.rcdata.build import base
-    raw_root, parquet_root = base.raw_root(), base.parquet_root()
     deadline = time.monotonic() + STORAGE_WALK_SECONDS
-    datasets = {name: {"raw": _folder(raw_root.joinpath(*name.split("/")), deadline),
-                       "parquet": _folder(parquet_root.joinpath(*name.split("/")), deadline)}
+    datasets = {name: {"raw": _folder(base.dataset_dir(name, "raw"), deadline),
+                       "parquet": _folder(base.dataset_dir(name, "parquet"), deadline)}
                 for name in _datasets()}
     return {"datasets": datasets, "walked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 

@@ -115,7 +115,7 @@ def partition_path(question: str) -> Path:
 
 
 def raw_path(run_id: str) -> Path:
-    return base.raw_root().joinpath(*NAME.split("/")) / f"{run_id}.json.gz"
+    return base.dataset_dir(NAME, "raw") / f"{run_id}.json.gz"
 
 
 def _key(row: dict) -> tuple:

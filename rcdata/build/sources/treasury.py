@@ -28,7 +28,7 @@ def _url(year: int) -> tuple[str, dict]:
 
 
 def _folder() -> Path:
-    return base.raw_root() / SOURCE / DATASET_DIR
+    return base.dataset_dir(f"{SOURCE}/{DATASET_DIR}", "raw")
 
 
 def _get_year(ctx, year: int, path: Path, as_of: date) -> Path:

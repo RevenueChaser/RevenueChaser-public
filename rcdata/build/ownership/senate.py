@@ -64,11 +64,11 @@ TYPES = {"purchase": "buy", "sale (full)": "sell", "sale": "sell", "sale (partia
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "senate" / "ptr"
+    return base.dataset_dir("senate/ptr", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "senate" / "ptr"
+    return base.dataset_dir("senate/ptr", "parquet")
 
 
 def search_path(year: int) -> Path:

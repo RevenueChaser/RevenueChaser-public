@@ -56,11 +56,11 @@ def history_url() -> str:
 
 
 def day_dir(day: date) -> Path:
-    return base.raw_root() / "tickerinside" / "ai_debt" / day.isoformat()
+    return base.dataset_dir("tickerinside/ai_debt", "raw") / day.isoformat()
 
 
 def partition_dir(dataset: str) -> Path:
-    return base.parquet_root() / "tickerinside" / "ai_debt" / f"dataset={dataset}"
+    return base.dataset_dir("tickerinside/ai_debt", "parquet") / f"dataset={dataset}"
 
 
 def _num(v) -> float | None:

@@ -92,11 +92,11 @@ COMPARE = [c for c, _ in SCHEMA if c not in ("fetched_at", "run_id", "source_as_
 
 
 def raw_path(session: date) -> Path:
-    return base.raw_root() / "uw" / "greek_expiry_strike" / session.isoformat() / f"{TICKER}.json.gz"
+    return base.dataset_dir("uw/greek_expiry_strike", "raw") / session.isoformat() / f"{TICKER}.json.gz"
 
 
 def partition_path(session: date) -> Path:
-    return base.parquet_root() / "uw" / "greek_expiry_strike" / f"date={session.isoformat()}" / "part-0.parquet"
+    return base.dataset_dir("uw/greek_expiry_strike", "parquet") / f"date={session.isoformat()}" / "part-0.parquet"
 
 
 class UWGreekExpiryStrike:
@@ -333,7 +333,7 @@ class UWGreekExpiryStrike:
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         parts = {p.parent.name.split("=", 1)[1]: p
-                 for p in (base.parquet_root() / "uw" / "greek_expiry_strike").glob("date=*/part-0.parquet")}
+                 for p in (base.dataset_dir("uw/greek_expiry_strike", "parquet")).glob("date=*/part-0.parquet")}
         return partitions.load(ctx, con, NAME, TABLE, SCHEMA, KEY, parts, _where)
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

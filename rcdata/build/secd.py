@@ -25,7 +25,7 @@ from pathlib import Path
 from . import base
 from .spine.stage import partitions
 
-#: Where ``wrds/prices`` stores it, under ``base.parquet_root()``.
+#: Where ``wrds/prices`` stores it, as ``base.dataset_dir`` resolves it.
 DATASET = ("wrds", "prices", "secd")
 #: A real session: the row carries a close. The placeholders carry none (#423).
 PRICED = "prccd > 0"
@@ -34,10 +34,7 @@ PRICED_USD = f"{PRICED} AND coalesce(upper(curcdd), 'USD') = 'USD'"
 
 
 def root() -> Path:
-    folder = base.parquet_root()
-    for part in DATASET:
-        folder = folder / part
-    return folder
+    return base.dataset_dir("/".join(DATASET), "parquet")
 
 
 def files(years: int | None = None, as_of: date | None = None) -> list[Path]:

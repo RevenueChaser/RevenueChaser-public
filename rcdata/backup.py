@@ -70,6 +70,7 @@ import sys
 import tempfile
 import time
 import zlib
+from collections.abc import Iterator
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -533,9 +534,34 @@ def uw_raw_sources() -> list[tuple[str, Path]]:
     """
     from ..module_spx_gamma import config as spx_config
     from .build import base as build_base
-    return [("uw", Path(config.MARKET_RAW_DIR) / "raw" / "uw"),
-            ("uw_parquet", Path(build_base.parquet_root()) / "uw"),
+    return [("uw", build_base.raw_root() / "uw"),                   # read per dataset: ``_source_files``
+            ("uw_parquet", build_base.parquet_root() / "uw"),
             ("spx_gamma", Path(spx_config.TREE_ROOT))]
+
+
+#: The layer of each ``uw-raw`` source that is a provider folder of the raw or the Parquet tree.
+_UW_LAYERS = {"uw": "raw", "uw_parquet": "parquet"}
+
+
+def _source_files(name: str, root: Path) -> Iterator[tuple[Path, Path]]:
+    """``(path relative to root, file)`` of every file of one ``uw-raw`` source.
+
+    A UW provider folder is read one dataset at a time, each where ``dataset_dir`` says it lives: a dataset may sit
+    under ``storage/<kind>/`` (alone, or behind a link at the old path), and a walk from the provider folder does
+    not descend a link, so it would find no file there and the copies would age out. The relative path stays
+    ``<dataset>/...`` either way, so a copy links against last period's whatever moved in between.
+    """
+    layer = _UW_LAYERS.get(name)
+    if layer is None:
+        yield from ((f.relative_to(root), f) for f in root.rglob("*") if f.is_file())
+        return
+    from .build import base as build_base
+    here = list(root.iterdir()) if root.is_dir() else []
+    yield from ((Path(f.name), f) for f in here if f.is_file())
+    datasets = {d.name for d in here if d.is_dir()} | {k[3:] for k in build_base.STORAGE_KIND if k.startswith("uw/")}
+    for ds in sorted(datasets):
+        folder = build_base.dataset_dir(f"uw/{ds}", layer)
+        yield from ((Path(ds) / f.relative_to(folder), f) for f in folder.rglob("*") if f.is_file())
 
 
 def _copy_tree(src: Path, dest: Path, previous: Path | None, manifest: _Manifest, *, json_guard: bool,
@@ -547,21 +573,20 @@ def _copy_tree(src: Path, dest: Path, previous: Path | None, manifest: _Manifest
     tmp_dir = dest / ".tmp"
     shutil.rmtree(tmp_dir, ignore_errors=True)
     try:
-        for n, f in enumerate(sorted(p for p in src.rglob("*") if p.is_file())):
+        for n, (rel, f) in enumerate(sorted(_source_files(name, src))):
             copied, linked, skipped, rejected = _copy_one(
-                f, n, src, dest, previous, manifest, json_guard=json_guard, name=name, cutoff=cutoff, tmp_dir=tmp_dir,
+                f, n, rel, dest, previous, manifest, json_guard=json_guard, name=name, cutoff=cutoff, tmp_dir=tmp_dir,
                 week=week, prev_week=prev_week, counts=(copied, linked, skipped, rejected))
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     return {"copied": copied, "linked": linked, "skipped": skipped, "rejected": rejected}
 
 
-def _copy_one(f: Path, n: int, src: Path, dest: Path, previous: Path | None, manifest: _Manifest, *, json_guard: bool,
+def _copy_one(f: Path, n: int, rel: Path, dest: Path, previous: Path | None, manifest: _Manifest, *, json_guard: bool,
               name: str, cutoff: float, tmp_dir: Path, week: str, prev_week: str | None,
               counts: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
     """One file of ``_copy_tree``: the updated ``(copied, linked, skipped, rejected)``."""
     copied, linked, skipped, rejected = counts
-    rel = f.relative_to(src)
     try:
         st = f.stat()
     except FileNotFoundError:
@@ -647,9 +672,9 @@ def _folder_key(name: str) -> tuple[date, int]:
     return date.fromisoformat(name), 1
 
 
-def _newest_mtime(root: Path) -> float | None:
-    """The newest file mtime of a tree, or ``None`` for a tree with no file."""
-    return max((st.st_mtime for p in root.rglob("*") if p.is_file() for st in (p.stat(),)), default=None)
+def _newest_mtime(root: Path, name: str = "") -> float | None:
+    """The newest file mtime of a tree (of the ``uw-raw`` source ``name``), or ``None`` for a tree with no file."""
+    return max((f.stat().st_mtime for _, f in _source_files(name, root)), default=None)
 
 
 def _behind(out: Path, sources: list[tuple[str, Path]], now: datetime) -> dict:
@@ -661,7 +686,7 @@ def _behind(out: Path, sources: list[tuple[str, Path]], now: datetime) -> dict:
     report: dict = {}
     folders = _week_dirs(out)
     for name, root in sources:
-        source_newest = _newest_mtime(root)
+        source_newest = _newest_mtime(root, name)
         kept = [m for f in folders if (f / name).is_dir() for m in [_newest_mtime(f / name)] if m is not None]
         backed_up = max(kept, default=None)
         days = (None if source_newest is None or backed_up is None
@@ -685,7 +710,7 @@ def _backup_uw_raw(out: Path, manifest: _Manifest, now: datetime | None = None, 
     the newest folder of **either** cadence, which is what makes a daily run cost one day's new files (#1337).
     """
     now = now or datetime.now(timezone.utc)
-    sources = [(name, root) for name, root in uw_raw_sources() if root.is_dir() and any(root.rglob("*"))]
+    sources = [(name, root) for name, root in uw_raw_sources() if any(_source_files(name, root))]
     if not sources:
         return None
     period = out / (_iso_day(now) if daily else _iso_week(now))

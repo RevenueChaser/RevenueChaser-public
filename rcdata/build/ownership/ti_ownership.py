@@ -37,11 +37,11 @@ META_SUFFIX = ".meta.json"
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "tickerinside" / "ownership"
+    return base.dataset_dir("tickerinside/ownership", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "tickerinside" / "ownership"
+    return base.dataset_dir("tickerinside/ownership", "parquet")
 
 
 def raw_path(day: str) -> Path:

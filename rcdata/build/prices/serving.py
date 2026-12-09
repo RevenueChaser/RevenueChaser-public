@@ -721,7 +721,7 @@ def _refuse_shrink(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None
 
 def _index_levels(con: duckdb.DuckDBPyConnection) -> str:
     """The S&P 500 index level from the market store's Cboe Parquet, as bars (``index:SPX``)."""
-    parts = sorted((base.parquet_root() / "cboe" / "index").glob("year=*/part-0.parquet"))
+    parts = sorted((base.dataset_dir("cboe/index", "parquet")).glob("year=*/part-0.parquet"))
     empty = "SELECT " + ", ".join(f"CAST(NULL AS {t}) AS {c}" for c, t in PRICE_BAR) + " WHERE false"
     if not parts:
         return empty

@@ -50,7 +50,7 @@ ORDER = {TABLE: "snapshot_date, cik", SUCCESSION_TABLE: "snapshot_date, predeces
 
 def parquet_dir(table: str = TABLE) -> Path:
     leaf = "succession" if table == SUCCESSION_TABLE else "institution"
-    return base.parquet_root() / "uw" / "institutions" / leaf
+    return base.dataset_dir("uw/institutions", "parquet") / leaf
 
 
 def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:

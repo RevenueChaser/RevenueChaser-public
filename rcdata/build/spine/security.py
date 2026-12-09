@@ -338,7 +338,7 @@ def _sec_header_column(con: duckdb.DuckDBPyConnection, column: str) -> dict[str,
     Empty when that dataset has not run on this machine, and empty when the files hold no such column: a store
     whose filing lists were written before the column reads as "not known", never as a build error.
     """
-    root = base.parquet_root().joinpath(*SEC_FILINGS.split("/"))
+    root = base.dataset_dir(SEC_FILINGS, "parquet")
     if not next(root.glob("cik=*/header.parquet"), None):
         return {}
     files = base.sql_path(root / "cik=*" / "header.parquet")

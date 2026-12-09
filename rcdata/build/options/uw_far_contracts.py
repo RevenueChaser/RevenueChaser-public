@@ -97,7 +97,7 @@ class FilterBroken(base.SourceError):
 
 
 def session_root(session: date) -> Path:
-    return base.raw_root() / "uw" / "far_contracts" / session.isoformat()
+    return base.dataset_dir("uw/far_contracts", "raw") / session.isoformat()
 
 
 def sweep_path(session: date) -> Path:
@@ -130,7 +130,7 @@ def sweep_open(session: date) -> bool:
 def lost_sessions(as_of: date) -> list[date]:
     """The trading sessions from the first sweep up to ``as_of`` that can no longer be swept and have no sweep file.
     None before the first sweep: the dataset was not collecting yet."""
-    root = base.raw_root() / "uw" / "far_contracts"
+    root = base.dataset_dir("uw/far_contracts", "raw")
     first = min((p.parent.name for p in root.glob("*/sweep.json.gz")), default=None) if root.exists() else None
     out: list[date] = []
     d = date.fromisoformat(first) if first else None
@@ -396,7 +396,7 @@ class UWFarContracts:
         """The swept sessions up to ``as_of`` still open: no close marker, and either one of the newest
         ``OPEN_SESSIONS`` with a ticker whose chain is not read yet, or an older one whose read window has ended,
         so ``_open_interest`` closes it (M2/R7: otherwise its unread rows stay pending for good)."""
-        root = base.raw_root() / "uw" / "far_contracts"
+        root = base.dataset_dir("uw/far_contracts", "raw")
         days = sorted(date.fromisoformat(p.parent.name) for p in root.glob("*/sweep.json.gz")
                       if p.parent.name <= as_of.isoformat()) if root.exists() else []
         recent = set(days[-OPEN_SESSIONS:])
@@ -434,7 +434,7 @@ class UWFarContracts:
         """The sweep file of every session to type: written this run, or newer than its Parquet partition (a run
         killed between its fetch and its typing)."""
         out = []
-        root = base.raw_root() / "uw" / "far_contracts"
+        root = base.dataset_dir("uw/far_contracts", "raw")
         paths = sorted(root.glob("*/sweep.json.gz")) if root.exists() else []
         written = state.get("written", ())
         for i, p in enumerate(paths):

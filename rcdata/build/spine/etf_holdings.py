@@ -533,11 +533,11 @@ def _is_day(name: str) -> bool:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "funds" / "etf_holdings"
+    return base.dataset_dir("funds/etf_holdings", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "funds" / "etf_holdings"
+    return base.dataset_dir("funds/etf_holdings", "parquet")
 
 
 def _meta(raw: Path) -> Path:

@@ -41,11 +41,11 @@ def url() -> str:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "sec" / "company_tickers_exchange"
+    return base.dataset_dir("sec/company_tickers_exchange", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "sec" / "company_tickers_exchange"
+    return base.dataset_dir("sec/company_tickers_exchange", "parquet")
 
 
 def raw_path(as_of: date) -> Path:

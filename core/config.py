@@ -81,6 +81,10 @@ EDGAR_DOCS_DIR.mkdir(parents=True, exist_ok=True)
 # makes each folder when it first writes there.
 MARKET_DIR = _root("RC_MARKET_DIR", BASE_DIR / ".market")
 MARKET_RAW_DIR = _root("RC_MARKET_RAW_DIR", BASE_DIR / ".market_raw")
+# Per-DuckDB raw and Parquet (avo 9 Dec 2026): <RC_STORAGE_DIR>/<kind>/{raw,parquet}/<provider>/<dataset>; on the server
+# /mnt/data/apps/revenuechaser/storage, set in its paths file. Unset (None: a checkout, the tests, the cloud), every
+# dataset stays under MARKET_RAW_DIR/{raw,parquet}, so nothing here ever points at a server path by default.
+STORAGE_DIR = _root("RC_STORAGE_DIR", None)
 
 
 def resolved_roots() -> dict[str, Path]:

@@ -205,6 +205,66 @@ def parquet_root() -> Path:
     return Path(config.MARKET_RAW_DIR) / "parquet"
 
 
+# Per-DuckDB storage (avo 9 Dec 2026): ``<RC_STORAGE_DIR>/<kind>/{raw,parquet}/<provider>/<dataset>``. The folders
+# moved there, by the kind whose dataset stages them; a ``provider/*`` line covers a provider whose folder names carry
+# a version. A folder that is not listed stays under the old roots above (every ``uw/*``, ``sec/daily_index``,
+# ``finnhub/*``, ``ibkr/news``, ``ibkr/news_tape``, and any new dataset until it gets a line here).
+_STORAGE_FOLDERS = {
+    "market": "bls/calendar cboe/index cftc/cot cftc_schedule/release fed/fomc fred/series treasury/par_yield "
+              "yahoo/history public/economic_calendar public/fda_calendar tickerinside/ai_debt tickerinside/archive",
+    "spine": "sec/company_tickers_exchange sec/company_tickers_mf sec/ncen wrds/sec_idhist wrds/co_hgic "
+             "wrds/idxcst_his openfigi/map openfigi/map_ticker funds/index_holdings funds/etf_holdings "
+             "alphavantage/listing_status",
+    "prices": "wrds/prices yfinance/bars yfinance/bars_revision yfinance/float alpaca/bars alpaca/bars_revision "
+              "alpaca/corporate_actions sec/cover_shares sec/cover_shares_dei tradingview/float",
+    "fundamentals": "sec/companyfacts sec/filings sec/fsds alphavantage/earnings alphavantage/earnings_calendar "
+                    "alphavantage/earnings_fiscal alphavantage/earnings_transcripts yfinance/estimates "
+                    "yfinance/earnings yfinance/fx wrds/funda wrds/fundq wrds/segments wrds/audit wrds/exrt",
+    "ownership": "sec/13f sec/13f_sets sec/13f_sets_listed sec/13f_list sec/form4 sec/form345_sets sec/13dg "
+                 "sec/nport sec/ftd sec/adv sec/full_index finra/short_interest ibkr/shortable regsho/threshold "
+                 "house/ptr senate/ptr gleif/lei tickerinside/ownership",
+    "options": "alpaca/option_chain ibkr/far_contracts ibkr/iv_history",
+    "sec_forms": "sec_forms/* sec/forms sec/forms.pre-650",
+    "sec_reads": "sec/reads",
+}
+STORAGE_KIND = {folder: kind for kind, folders in _STORAGE_FOLDERS.items() for folder in folders.split()}
+LAYERS = ("raw", "parquet")
+
+
+def dataset_dir(provider_dataset: str, layer: str) -> Path:
+    """Where ``<provider>/<dataset>[/...]`` lives on disk for ``layer`` ("raw" or "parquet").
+
+    ``<RC_STORAGE_DIR>/<kind>/<layer>/<provider>/<dataset>`` for a folder :data:`STORAGE_KIND` lists, the old
+    ``<MARKET_RAW_DIR>/<layer>/<provider>/<dataset>`` for every other one, and for all of them while
+    ``RC_STORAGE_DIR`` is unset (a checkout, the tests). Anything after the dataset is appended as it is, so a
+    manifest key resolves with the same call. The one place a raw or Parquet dataset path is built.
+    """
+    if layer not in LAYERS:
+        raise ValueError(f"unknown storage layer {layer!r}")
+    provider, _, rest = str(provider_dataset).partition("/")
+    kind = STORAGE_KIND.get(f"{provider}/{rest.partition('/')[0]}") or STORAGE_KIND.get(f"{provider}/*")
+    if kind and config.STORAGE_DIR:
+        return Path(config.STORAGE_DIR) / kind / layer / provider_dataset
+    return Path(config.MARKET_RAW_DIR) / layer / provider_dataset
+
+
+def logical_key(path: Path | str) -> str:
+    """``<provider>/<dataset>/...`` of a raw or Parquet file, the same under the old root and under storage.
+
+    Manifest and dirty keys are this, never the physical path: a key that changed with the layout would make every
+    kind build whole once.
+    """
+    path = Path(path)
+    for root in (raw_root(), parquet_root()):
+        if path.is_relative_to(root):
+            return path.relative_to(root).as_posix()
+    if config.STORAGE_DIR and path.is_relative_to(config.STORAGE_DIR):
+        parts = path.relative_to(config.STORAGE_DIR).parts              # <kind>/<layer>/<provider>/<dataset>/...
+        if len(parts) > 2 and parts[1] in LAYERS:
+            return "/".join(parts[2:])
+    raise ValueError(f"{path} is under neither the raw root, the Parquet root nor the storage root")
+
+
 # #292 N-2: the name of a file that only the mounted raw disk holds. When it is set, a run refuses before its fetch
 # unless the file is there, so an unmounted disk is never written onto its mount point. Unset (tests, a laptop),
 # nothing is checked.
@@ -1436,6 +1496,8 @@ def _build_kind_many(kind: str, members: list[tuple[Dataset, RunContext]], *, le
     data check of any of them refuses the file; ``allow_shrink`` relaxes the tables of the requests that asked."""
     if not parquet_root().is_dir():
         raise SourceError(f"the Parquet root {parquet_root()} is missing (RC_MARKET_RAW_DIR unset or not mounted?)")
+    if config.STORAGE_DIR and not Path(config.STORAGE_DIR).is_dir():
+        raise SourceError(f"the storage root {config.STORAGE_DIR} is missing (RC_STORAGE_DIR wrong or not mounted?)")
     ctxs = {ds.name: c for ds, c in members}
     shrink = tuple(dict.fromkeys(t for ds, c in members for t in shrink_scope(ds)
                                  if c.allow_shrink or t in c.shrink_tables))

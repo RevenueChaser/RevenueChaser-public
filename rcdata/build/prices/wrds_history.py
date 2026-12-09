@@ -261,12 +261,12 @@ def year_sql(table: str, year: int) -> str:
 
 
 def raw_dir(table: str, year: int | None = None) -> Path:
-    folder = base.raw_root() / "wrds" / "prices" / table
+    folder = base.dataset_dir("wrds/prices", "raw") / table
     return folder / f"year={year}" if year is not None else folder
 
 
 def partition_path(table: str, year: int) -> Path:
-    return base.parquet_root() / "wrds" / "prices" / table / f"year={year}" / "part-0.parquet"
+    return base.dataset_dir("wrds/prices", "parquet") / table / f"year={year}" / "part-0.parquet"
 
 
 def _older_year_due(table: str, year: int, as_of: date) -> bool:
@@ -281,15 +281,15 @@ def _older_year_due(table: str, year: int, as_of: date) -> bool:
 
 
 def snapshot_path(table: str, as_of: date) -> Path:
-    return base.parquet_root() / "wrds" / "prices" / table / f"snapshot={as_of.isoformat()}" / "part-0.parquet"
+    return base.dataset_dir("wrds/prices", "parquet") / table / f"snapshot={as_of.isoformat()}" / "part-0.parquet"
 
 
 def revision_path(table: str, year: int, run_id: str) -> Path:
-    return base.parquet_root() / "wrds" / "prices" / "revisions" / table / f"year={year}" / f"part-{run_id}.parquet"
+    return base.dataset_dir("wrds/prices", "parquet") / "revisions" / table / f"year={year}" / f"part-{run_id}.parquet"
 
 
 def _snapshots(table: str) -> list[tuple[str, Path]]:
-    return stage.partitions(base.parquet_root() / "wrds" / "prices" / table, "snapshot")
+    return stage.partitions(base.dataset_dir("wrds/prices", "parquet") / table, "snapshot")
 
 
 def _meta(raw: Path) -> Path:
@@ -526,7 +526,7 @@ class WrdsPrices:
                 plan.append((table, year, "missing"))
         mean = {}
         for table in YEARLY:
-            have = [_rows(p) for _, p in stage.partitions(base.parquet_root() / "wrds" / "prices" / table, "year")]
+            have = [_rows(p) for _, p in stage.partitions(base.dataset_dir("wrds/prices", "parquet") / table, "year")]
             mean[table] = sum(have) // len(have) if have else None
         lines, total, unknown, early = [], 0, 0, [0, 0]
         for table, year, why in plan:
@@ -628,7 +628,7 @@ class WrdsPrices:
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         live = getattr(ctx, "incremental", None) is not None
         for table in YEARLY:
-            files = [f for _, f in stage.partitions(base.parquet_root() / "wrds" / "prices" / table, "year")]
+            files = [f for _, f in stage.partitions(base.dataset_dir("wrds/prices", "parquet") / table, "year")]
             later = SECD_ADDED if table == "secd" else ()
             if live or stage.chunks() > 1:
                 # A build on the live copy reads the years whole only through a view (the identity) and stages the
@@ -649,7 +649,7 @@ class WrdsPrices:
             snaps = _snapshots(table)
             stage.create(con, STAGING[table], TABLES[table]["schema"] + PROVENANCE, [snaps[-1][1]] if snaps else [],
                          added_later=DELIST_ADDED if table == "stkdelists" else ())
-        revisions = sorted((base.parquet_root() / "wrds" / "prices" / "revisions").glob("*/year=*/part-*.parquet"))
+        revisions = sorted((base.dataset_dir("wrds/prices", "parquet") / "revisions").glob("*/year=*/part-*.parquet"))
         stage.create(con, "stg_wrds_revisions", REVISION, revisions)
         return {}
 

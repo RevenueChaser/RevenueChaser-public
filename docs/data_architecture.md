@@ -89,6 +89,7 @@ Both roots are **relocatable by environment variable**, read once in
 | `RC_EDGAR_DOCS_DIR` | `EDGAR_DOCS_DIR` (raw 10-K/20-F HTML tree) | `<repo>/edgar_docs` |
 | `RC_MARKET_DIR` | `MARKET_DIR`: rcdata's serving DuckDB files and `ops.sqlite` — what the boards read (see The market store) | `<repo>/.market` |
 | `RC_MARKET_RAW_DIR` | `MARKET_RAW_DIR`: the builder's raw downloads and Parquet, which are fetched again rather than backed up. The default is for imports, reads and the tests: a **fetch** refuses while this variable is unset (#1557) | `<repo>/.market_raw` |
+| `RC_STORAGE_DIR` | `STORAGE_DIR`: raw and Parquet per DuckDB file, `<kind>/{raw,parquet}/<source>/<dataset>/` (`rcdata.build.base.dataset_dir`). Unset, every dataset stays under `RC_MARKET_RAW_DIR` | unset |
 
 They are read **at import**, and that is deliberate rather than incidental. Some
 twenty module-level constants derive from these roots — `app/runners.py`'s
@@ -1036,6 +1037,7 @@ renders at once with what is stored.
 |---|---|---|
 | `RC_MARKET_DIR` | `MARKET_DIR` | The serving DuckDB files and `ops.sqlite` (the server's SSD); with `RC_REDIS_URL` set and no `RC_REDIS_NAMESPACE`, also the key of the Redis namespace the ops state lives in |
 | `RC_MARKET_RAW_DIR` | `MARKET_RAW_DIR` | `raw/<source>/<dataset>/...` and `parquet/<source>/<dataset>/<partition>/` (the HDD) |
+| `RC_STORAGE_DIR` | `STORAGE_DIR` | `<kind>/raw/<source>/<dataset>/...` and `<kind>/parquet/<source>/<dataset>/<partition>/` for the folders `rcdata.build.base.STORAGE_KIND` lists (the HDD; on the server `/mnt/data/apps/revenuechaser/storage`). Every other folder, and all of them while it is unset, stays under `RC_MARKET_RAW_DIR`. Manifest keys stay `<source>/<dataset>/...` (`base.logical_key`) |
 | `RC_MARKET_RAW_MARKER` | `rcdata.build.base.RAW_MARKER_ENV` | Optional: a file name under `RC_MARKET_RAW_DIR` that only the mounted HDD holds; when set, a run without that file refuses before its fetch (#292 N-2). Unset, nothing is checked |
 
 The same gate (`base.raw_disk_problem`, called once in `run_request` before the fetch) also refuses while

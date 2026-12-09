@@ -114,14 +114,23 @@ def changed_partitions(since: float | None, under: Path | str | None = None) -> 
     the second truncates one written inside the stamp's own second to before it, which would read as clean. The
     slack re-reads a partition now and then; it never calls a written one clean.
     """
-    root = Path(under) if under is not None else base.parquet_root()
-    if not root.is_dir():
-        return []
-    files = sorted(p for p in root.rglob("*.parquet") if p.is_file())
+    files = sorted(p for root in ([Path(under)] if under is not None else _all_dataset_dirs())
+                   if root.is_dir() for p in root.rglob("*.parquet") if p.is_file())
     if since is None:
         return files
     cutoff = since - MTIME_SLACK_S
     return [p for p in files if p.stat().st_mtime > cutoff]
+
+
+def _all_dataset_dirs() -> list[Path]:
+    """Every Parquet dataset folder, each where ``base.dataset_dir`` puts it: those under the old root and those
+    ``base.STORAGE_KIND`` lists. A walk from the root itself would not descend a link left at an old path, and
+    would miss every folder that lives under ``storage/<kind>/``."""
+    old = base.parquet_root()
+    names = {f"{p.name}/{d.name}" for p in (old.iterdir() if old.is_dir() else ()) if p.is_dir()
+             for d in p.iterdir() if d.is_dir()}
+    names |= {k for k in base.STORAGE_KIND if not k.endswith("/*")}
+    return [base.dataset_dir(n, "parquet") for n in sorted(names)]
 
 
 def of(ds: Any, ctx: Any) -> Dirty:
@@ -183,20 +192,20 @@ def incremental(datasets: Iterable[Any]) -> bool:
 
 
 def dataset_dir(ds: Any) -> Path:
-    """``parquet/<source>/<name>`` of dataset ``<source>/<name>``."""
-    return base.parquet_root().joinpath(*str(ds.name).split("/", 1))
+    """The Parquet folder of dataset ``<source>/<name>`` (``base.dataset_dir``)."""
+    return base.dataset_dir(str(ds.name), "parquet")
 
 
 def read_dirs(ds: Any) -> list[Path]:
     """The Parquet folders ``ds``'s build reads: its own, and those of another kind's dataset it names in
     ``parquet_reads`` (``wrds/prices`` reads the spine's ``wrds/sec_idhist``), so a change there is seen too."""
-    root = base.parquet_root()
-    return [dataset_dir(ds), *(root.joinpath(*str(n).split("/", 1)) for n in getattr(ds, "parquet_reads", ()))]
+    return [dataset_dir(ds), *(base.dataset_dir(str(n), "parquet") for n in getattr(ds, "parquet_reads", ()))]
 
 
 def scan(datasets: Iterable[Any]) -> dict[str, tuple[int, float]]:
-    """Every Parquet file of ``datasets``: its path relative to the Parquet root, its size and mtime."""
-    root = base.parquet_root()
+    """Every Parquet file of ``datasets``: its logical key ``<provider>/<dataset>/...`` (``base.logical_key``: the
+    same under the old root and under ``storage/<kind>/``, so a move of the folders changes no key), its size and
+    mtime."""
     out: dict[str, tuple[int, float]] = {}
     for folder in dict.fromkeys(f for d in datasets for f in read_dirs(d)):
         if not folder.is_dir():
@@ -207,7 +216,7 @@ def scan(datasets: Iterable[Any]) -> dict[str, tuple[int, float]]:
             except FileNotFoundError:                 # replaced while listed: the next build sees it
                 continue
             if p.is_file():
-                out[p.relative_to(root).as_posix()] = (int(st.st_size), float(st.st_mtime))
+                out[base.logical_key(p)] = (int(st.st_size), float(st.st_mtime))
     return dict(sorted(out.items()))
 
 
@@ -399,16 +408,15 @@ def changes(kind: str, current: dict[str, tuple[int, float]]) -> tuple[Path, ...
 
     Against the live file's manifest when it has one; otherwise (a file built before the manifest) the files of
     ``current`` written after its ``built_at`` — no gone file can be seen then. None when neither is known."""
-    root = base.parquet_root()
     live = live_manifest(kind)
     if live is not None:
         out = {p for p, stat in current.items() if live.get(p) != stat} | (set(live) - set(current))
-        return tuple(root / p for p in sorted(out))
+        return tuple(base.dataset_dir(p, "parquet") for p in sorted(out))
     since = live_built_at(kind)
     if since is None:
         return None
     cutoff = since - MTIME_SLACK_S
-    return tuple(root / p for p, (_, mtime) in current.items() if mtime > cutoff)
+    return tuple(base.dataset_dir(p, "parquet") for p, (_, mtime) in current.items() if mtime > cutoff)
 
 
 def keys_of(changed: Iterable[Path], under: Path, field_name: str = "cik") -> frozenset[str]:
