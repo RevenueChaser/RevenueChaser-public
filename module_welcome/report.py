@@ -23,8 +23,8 @@ from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html, write_board
 from revenuechaser.module_news import store_reads as news_reads
 from revenuechaser.module_news.calendar import AMS, local_day
-from revenuechaser.module_news.report import (WEEKDAYS, _head_li, day_label, dots_html, esc, hm, long_date,
-                                              vals_html)
+from revenuechaser.module_news.report import (WEEKDAYS, _head_li, day_label, dots_html, esc, hm, ipo_line,
+                                              ipo_rows, long_date, vals_html)
 from revenuechaser.module_welcome import store_reads, widgets
 from revenuechaser.module_welcome.build import FILE_LABELS, NY, UNKNOWN_SESSION, earnings_days
 from revenuechaser.rcdata import read
@@ -78,8 +78,10 @@ def _calendar_card(now: float) -> str:
     events = news_reads.live_events_in_window(start, start + 86400 + 3600)
     events = [e for e in events if local_day(e["event_ts"]) == today]
     hl = news_reads.highlight(today.isoformat())
+    # A listing day is a US market day, so "today" is New York's, as the earnings card's is (#1855).
+    ipo = ipo_line(ipo_rows(), datetime.fromtimestamp(now, NY).date())
     if not events:
-        return head + '<p class="empty">Nothing on today\'s calendar.</p>' + \
+        return head + '<p class="empty">Nothing on today\'s calendar.</p>' + ipo + \
             _open_tab("module_news", "See the week") + \
             "</section>"
     body = f'<div class="big">{len(events)} releases today</div>'
@@ -93,7 +95,7 @@ def _calendar_card(now: float) -> str:
         body += '<div class="muted sub">Next up</div><ul class="list">' + "".join(
             f'<li class="row"><span class="t">{hm(e["event_ts"])}</span><span>{esc(e["event"])}</span>'
             f'{dots_html(e.get("importance"))}</li>' for e in nxt) + "</ul>"
-    return head + body + _open_tab("module_news", "News board") + "</section>"
+    return head + body + ipo + _open_tab("module_news", "News board") + "</section>"
 
 
 def _headlines_card(now: float) -> tuple[str, float]:

@@ -5,5 +5,6 @@
 #: and the freshness card, which reads the builder's own run ledger in ops (``job_runs2``) and no served need.
 #: #64: the cross-asset stress block (``stress.py``) reads ``market.cot_stress``. #1860: while the screener is not
 #: fresh, the earnings card reads the served calendars (``fundamentals.earnings_event``: Finnhub, then Alpha Vantage).
-READS = ("earnings.next", "fundamentals.earnings_event", "identity.security", "macro.dgs10", "market.cot_stress", "market.series",
-         "market.spx_close", "market.vix")
+#: #1855: the calendar card's IPO line reads ``market.ipo_calendar`` (the News board's reader of it).
+READS = ("earnings.next", "fundamentals.earnings_event", "identity.security", "macro.dgs10", "market.cot_stress",
+         "market.ipo_calendar", "market.series", "market.spx_close", "market.vix")

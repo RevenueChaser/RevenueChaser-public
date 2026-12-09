@@ -42,6 +42,11 @@ _WINDOW_WORD = {"MID": "Mid", "LATE": "Late"}
 #: An indication or a description is UW's free text; the row shows this much of it.
 INDICATION_CHARS = 72
 
+#: The IPO tab (#1855): how many days back a priced or filed listing stays, and the rows a group shows unfolded.
+IPO_DAYS = 30
+IPO_SHOWN = 8
+IPO_WEEK_DAYS = 7
+
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
           "November", "December")
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -277,6 +282,82 @@ def _fda_cd(rows: list[dict], now: float) -> str:
     return _cd("fda", f'Coming in <b>{clock}</b> · <span class="nm2">{esc(nxt["event"])}</span> {when}')
 
 
+def ipo_rows() -> list[dict]:
+    """The newest IPO calendar the market store serves (``market.ipo_calendar``, #1855), read when the page is
+    drawn. The newest snapshot is the whole list, so a listing the source dropped is gone with no retire step and
+    nothing is copied into the board's file. A name here is the calendar's own text, never a spine ticker."""
+    from revenuechaser.rcdata import read
+    try:
+        return read.ipo_calendar() or []
+    except Exception:  # noqa: BLE001 - a page must render; the tab then says it has no calendar
+        return []
+
+
+def ipo_groups(rows: list[dict], today: date) -> dict[str, list[dict]]:
+    """The listings of the last :data:`IPO_DAYS` days and every later one, by the source's status, newest first."""
+    since = today - timedelta(days=IPO_DAYS)
+    recent = sorted((r for r in rows if r.get("ipo_date") and r["ipo_date"] >= since),
+                    key=lambda r: (r["ipo_date"], str(r.get("name"))), reverse=True)
+    return {status: [r for r in recent if r.get("ipo_status") == status]
+            for status in ("expected", "priced", "filed", "withdrawn")}
+
+
+def _usd(value) -> str:
+    """A deal's size in short: ``$81.3B``, ``$172.5M``, ``$80M``."""
+    if value is None:
+        return "–"
+    v = float(value)
+    for cut, unit in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if abs(v) >= cut:
+            return f"${v / cut:.1f}".removesuffix(".0") + unit
+    return f"${v:.0f}"
+
+
+def _ipo_row(r: dict, today: date) -> str:
+    d = r["ipo_date"]
+    late = "date passed, not priced yet" if r.get("ipo_status") == "expected" and d < today else ""
+    sub = " · ".join(str(x) for x in (r.get("calendar_symbol"), r.get("exchange"), late) if x)
+    return (f'<li class="ev"><span class="t">{d.day} {MONTHS[d.month - 1][:3]}</span>'
+            f'<div class="nm"><span class="kind">IPO</span><div class="name">{esc(r.get("name"))}</div>'
+            + (f'<div class="sub">{esc(sub)}</div>' if sub else "") +
+            f'</div><div class="vals"><span>Price <b>{esc(r.get("price_text") or "–")}</b></span>'
+            f'<span>Deal <b>{esc(_usd(r.get("total_value")))}</b></span></div></li>')
+
+
+def _ipo_panel(rows: list[dict], now: float) -> tuple[str, int]:
+    """The IPO tab's body and its count (expected and priced). It stands by its own 30 days, as the Earnings tab
+    stands by its own week: the week strip does not filter it, because a listing day is often weeks away or past."""
+    if not rows:
+        return '<p class="empty">No IPO calendar yet.</p>', 0
+    today = local_day(now)
+    groups, out = ipo_groups(rows, today), []
+    for status, title in (("expected", "Expected"), ("priced", f"Priced, last {IPO_DAYS} days"),
+                          ("filed", f"Filed, last {IPO_DAYS} days")):
+        items = [_ipo_row(r, today) for r in groups[status]]
+        if not items:
+            continue
+        more = (f'<details class="xd"><summary>+ {len(items) - IPO_SHOWN} more</summary><ul class="list">'
+                f'{"".join(items[IPO_SHOWN:])}</ul></details>') if len(items) > IPO_SHOWN else ""
+        out.append(f'<h3 class="day">{title} · {len(items)}</h3><ul class="list">{"".join(items[:IPO_SHOWN])}</ul>'
+                   f'{more}')
+    as_of = max(r["snapshot_date"] for r in rows)
+    note = (f'<p class="muted">{len(groups["withdrawn"])} withdrawn not shown · as of {as_of.day} '
+            f'{MONTHS[as_of.month - 1][:3]}</p>')
+    body = "".join(out) or f'<p class="empty">No IPO in the last {IPO_DAYS} days.</p>'
+    return body + note, len(groups["expected"]) + len(groups["priced"])
+
+
+def ipo_line(rows: list[dict], today: date) -> str:
+    """The Welcome card's one line (#1855): listings today, priced in the last week, expected. Empty with no rows."""
+    if not rows:
+        return ""
+    groups = ipo_groups(rows, today)
+    n_today = sum(1 for k in ("expected", "priced") for r in groups[k] if r["ipo_date"] == today)
+    week = sum(1 for r in groups["priced"] if today - timedelta(days=IPO_WEEK_DAYS) < r["ipo_date"] <= today)
+    return (f'<div class="muted sub">IPOs · {n_today or "none"} today · {week} priced in the last {IPO_WEEK_DAYS} '
+            f'days · {len(groups["expected"])} expected</div>')
+
+
 def _hms(seconds: float) -> str:
     s = max(0, int(seconds))
     h, m, x = s // 3600, (s % 3600) // 60, s % 60
@@ -299,6 +380,7 @@ def _calendar(events: list[dict], undated: list[dict], weeks: tuple[list[dict], 
     fda = [e for e in events if str(e.get("type") or "") == FDA_TYPE]
     n_econ = sum(1 for e in econ if local_day(e["event_ts"]) == today)
     n_fda = sum(1 for e in fda if local_day(e["event_ts"]) == today)
+    ipo_html, n_ipo = _ipo_panel(ipo_rows(), now)
     later = ('<h3 class="day">Later, no day yet</h3><ul class="list">'
              + "".join(_fda_row(e, now, strip=False) for e in undated) + "</ul>") if undated else ""
     return (f'{_strip(events, now)}'
@@ -308,12 +390,15 @@ def _calendar(events: list[dict], undated: list[dict], weeks: tuple[list[dict], 
             f'<button type="button" role="tab" aria-selected="false" aria-controls="cal-fda" '
             f'onclick="newsTab(this)">FDA <span class="n" data-n="fda">{n_fda}</span></button>'
             f'<button type="button" role="tab" aria-selected="false" aria-controls="cal-earn" '
-            f'onclick="newsTab(this)">Earnings <span class="n">{len(weeks[0])}</span></button></div>'
+            f'onclick="newsTab(this)">Earnings <span class="n">{len(weeks[0])}</span></button>'
+            f'<button type="button" role="tab" aria-selected="false" aria-controls="cal-ipo" '
+            f'onclick="newsTab(this)">IPO <span class="n">{n_ipo}</span></button></div>'
             f'<div id="cal-econ" role="tabpanel">{_econ_cd(events, now)}'
             f'{_list([_row(e, now, hl_key) for e in econ], n_econ, "Nothing on this day’s economic calendar.")}</div>'
             f'<div id="cal-fda" role="tabpanel" hidden>{_fda_cd(fda, now)}'
             f'{_list([_fda_row(e, now) for e in fda], n_fda, "No FDA catalyst on this day.")}{later}</div>'
-            f'<div id="cal-earn" role="tabpanel" hidden>{_earnings(weeks[0], weeks[1], now)}</div>')
+            f'<div id="cal-earn" role="tabpanel" hidden>{_earnings(weeks[0], weeks[1], now)}</div>'
+            f'<div id="cal-ipo" role="tabpanel" hidden>{ipo_html}</div>')
 
 
 def _highlight(hl: dict | None) -> str:
@@ -996,6 +1081,10 @@ HELP = help_html(
     "filing does not give every catalyst a day — some are served as a quarter, a half year, \"mid\" or \"late\" in a year. Those carry a <b>no day "
     "yet</b> chip and stand together under <b>Later, no day yet</b>, never snapped onto a day they do not have. "
     "An FDA catalyst has a date and no time of day, so it shows no clock.</p>"
+    "<p><b>IPO</b> is the IPO calendar as Finnhub lists it, read once a day: the listings it expects, and the "
+    "ones priced or filed in the last 30 days, with the price or range and the deal's size when the source gives "
+    "them. A filed listing's date is the day it filed. Withdrawn listings are counted, not shown. The week strip "
+    "does not filter this tab. A name here is the calendar's own; it is not yet a ticker in the store.</p>"
     "<p><b>Earnings</b> is next week, Monday to Friday: the report day of every name on your watch lists, from "
     "the Alpha Vantage earnings calendar the market store already holds. It is <b>your watch lists only</b>, and "
     "it is refreshed <b>once a week, Sunday 09:00</b>, because a calendar of next week does not change by the "
@@ -1055,7 +1144,7 @@ def render_html(now: float | None = None, provider_health: dict | None = None) -
 </div></div>
 <div id="pg-heads" role="tabpanel" hidden>{_ticker_box()}<div class="cols">{lanes["market"]}{lanes["stocks"]}</div></div>
 <div id="pg-x" role="tabpanel" hidden>{lanes["x"]}</div>
-<p class="foot">Source: economic calendar TradingView and the Federal Reserve, FDA calendar SEC 8-K filings and the Federal Register, earnings days Alpha Vantage, headlines Dow Jones (IBKR), X posts RC's own X reader · Times Europe/Amsterdam · Importance: ●●● high ●●○ medium ●○○ low</p>
+<p class="foot">Source: economic calendar TradingView and the Federal Reserve, FDA calendar SEC 8-K filings and the Federal Register, earnings days Alpha Vantage, IPO calendar Finnhub, headlines Dow Jones (IBKR), X posts RC's own X reader · Times Europe/Amsterdam · Importance: ●●● high ●●○ medium ●○○ low</p>
 {HELP}
 </div>{watchlist_html("news")}<script>{FILTERS_JS}</script>
 <script>var NEWS_SINCE = {since!r}, HEAD_LIMIT = {HEADLINE_LIMIT}, TQ_PICK = {script_json(_picker())};{_JS}{call_card.JS}{_TQ_JS}</script>
