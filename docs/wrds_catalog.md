@@ -5,8 +5,9 @@ them the code already uses, and what each could give the boards (Relatedness, Va
 It is a measurement, not a plan: nothing here is fetched until an issue of its own says so (#1147).
 
 Every readable table, one row each, is in [`wrds_catalog_tables.md`](wrds_catalog_tables.md), with the names of the
-schemas we cannot read at its end. Column names and five sample rows per table are **not** in this repository (it
-carries no market data); they are in the scan output, `wrds-catalog.tar.gz` in the project files.
+schemas we cannot read at its end. Column names and five sample rows per table are **not** in this public repository (WRDS rows are
+licensed); they are in the private coordinator repo, `RevenueChaser/claude-coordinator`
+`repos/revenuechaser/_V2plan/providers/wharton-research-data-services/catalog-2026-11-20/` (PRs 2922, 2926).
 
 ## The scan
 
