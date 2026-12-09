@@ -138,9 +138,13 @@ def test_a_session_past_the_one_session_gate_is_not_served(monkeypatch, session,
 @pytest.mark.parametrize("day", [TODAY, TOMORROW])
 def test_a_name_reporting_today_or_tomorrow_is_not_served(monkeypatch, day):
     """UW moves the expected move, the estimate and the report time during the day for a name about to report, so
-    its whole tape is not served."""
+    its whole tape is not served. Since #1860 nothing fetches it live either: the pipeline has no tape for it."""
+    from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
     _served(monkeypatch, [_row(report_date=day), _row(report_date=date(2026, 7, 17))])
     assert stored_inputs.earnings_tape(["AAA"]) == {}
+    p = EarningsPipeline(["AAA"], cal_meta={})
+    p._warm_earnings_tape(["AAA"])
+    assert p._earnings_rows("AAA") == ({}, []) and p._tape_missing == {"AAA"}
 
 
 # ── the serving function's own ordering, against a real file ──────────────────────────────────────────────────

@@ -92,6 +92,11 @@ def test_a_day_past_the_snapshot_is_not_covered(monkeypatch):
     got, _ = stored_inputs.av_calendar_items([DAY, later], today=DAY)
 
     assert (later, "premarket") not in got and (DAY, "afterhours") in got
+    # #1860: no UW calendar takes the uncovered day; the Fetch counts its two pairs missing.
+    monkeypatch.setattr(stored_inputs.calendar, "today_ny", lambda: DAY)
+    events, _ = runners._fetch_calendar_days([DAY, later])
+    assert [e["ticker"] for e in events] == ["AAA"]
+    assert runners._CALENDAR_SOURCES["missing"] == 2
 
 
 def test_an_unreadable_store_answers_nothing(monkeypatch):
