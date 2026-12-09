@@ -148,7 +148,7 @@ DATASETS: dict[str, DatasetCard] = {
                                        'committee meetings (Federal Register)', step=11, role='first'),
     'tickerinside/ai_debt': DatasetCard('AI infrastructure debt held by US funds: each data set, kind and borrower '
                                         '(TickerInside, from SEC N-PORT)', step=11, role='first'),
-    'finnhub/ipo_calendar': DatasetCard('IPO calendar: listings of the last month and the next three, by day '
+    'finnhub/ipo_calendar': DatasetCard('IPO calendar: listings of the last four months and the next four, by day '
                                         '(Finnhub)', step=11, role='first'),
     'tickerinside/archive': DatasetCard('TickerInside fund holdings and flows, each night\'s changed files kept '
                                         '(internal archive, not served)', step=11, role='only source'),
