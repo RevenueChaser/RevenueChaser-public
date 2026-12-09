@@ -96,6 +96,7 @@ def test_the_scan_output_matches_the_golden_from_main(scenario):
     if capture:
         Path(capture).write_text(_dump(snap), encoding="utf-8")
         pytest.skip(f"captured to {capture}")
+    print("TEMPD2", json.dumps([[c["ticker"], c.get("d1"), c.get("w1")] for c in json.loads(_dump(snap))["fundamentals"]["fetch"]["candidates"]]))  # TEMP D2 capture, reverted next commit
     assert json.loads(_dump(snap)) == json.loads(GOLDEN.read_text(encoding="utf-8"))
 
 
