@@ -23,7 +23,7 @@ after the newest stored reading, at most :data:`CATCH_UP_HOURS` back (:func:`pen
 
 What it costs
 -------------
-One call an hour, to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
+One call an hour (and one for each missed hour a pass catches up, at most :data:`CATCH_UP_HOURS`), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
 has no fee and no call cap. An hour with no stored headline asks nothing at all. A paid writer is refused here
 even when the Settings page names one: a scheduled pass is a standing cost, and a paid run needs avo's own word
 each time (``CLAUDE.md``, Keys), so the pass stores nothing and says so unless it is started with

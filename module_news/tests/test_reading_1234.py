@@ -208,6 +208,12 @@ def test_the_runner_reads_each_missed_hour_and_stays_quiet_about_an_empty_one(mo
     assert asked == [HOUR - 3600, HOUR, HOUR + 3600]                 # oldest first, every hour asked once
     assert len(notes) == 2 and "missed hour" in notes[0] and "missed hour" not in notes[1]
 
+    notes.clear(), asked.clear()                                     # a writer that is down is asked once, said once
+    monkeypatch.setattr(reading, "run", lambda **kw: asked.append(kw["window_end"]) or dict(
+        fake(**kw), skipped=None, error="evren: timed out"))
+    runners.run_news_reading()
+    assert len(asked) == 2 and len(notes) == 1 and "did not answer" in notes[0]
+
 
 def test_an_hour_with_no_stored_headline_asks_nothing(monkeypatch):
     calls = []

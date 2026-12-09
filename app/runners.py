@@ -1395,16 +1395,18 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
     for start, end in hours:                 # oldest first; all but the last are hours an earlier pass missed (#1969)
         late = end != hours[-1][1]
         said = "News reading" + (time.strftime(" (missed hour to %H:00 UTC)", time.gmtime(end)) if late else "")
-        out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid), window_end=end)
+        # A paid run is avo's word for one call: the hour that has just finished, never the missed ones.
+        out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid) and not late, window_end=end)
         if out["skipped"]:
-            if "paid writer" in out["skipped"]:
-                ledger.add_note(f"{said}: nothing stored ({out['skipped']})")
-                return None                  # the same refusal for every hour: say it once
-            if not late:                     # a missed hour with no headline is not worth a job message
+            if not late:                     # a missed hour with no headline or a paid writer is no job message
                 ledger.add_note(f"{said}: nothing stored ({out['skipped']})")
             continue
         if out["error"]:
+            # The writer is down for every hour alike, and one call can wait 10 minutes: say it once and stop,
+            # so the job does not hold the dashboard busy. The next pass finds the same hours pending.
             ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            return None
+        if late and not out["stored"]:       # asked, nothing sourced: it may be asked again, so no message each time
             continue
         note = (f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
                 f"headlines, written by {out['provider']} {out['model']}")
