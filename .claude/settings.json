@@ -1,7 +1,24 @@
 {
   "permissions": {
     "allow": [
-      "mcp__github__merge_pull_request"
+      "mcp__github__merge_pull_request",
+      "Bash(gh api -X PUT repos/RevenueChaser/*/pulls/*/merge *sha=*)",
+      "Bash(gh api -X PUT repos/revenuechaser/*/pulls/*/merge *sha=*)",
+      "Bash(gh api -X PUT repos/alsanvolkan/*/pulls/*/merge *sha=*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|mcp__.*merge_pull_request",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/../claude-coordinator/scripts/merge_guard.py\"; if [ -f \"$f\" ]; then exec python3 \"$f\"; fi; if grep -qE \"pulls/[0-9]+/merge|merge_pull_request\"; then echo \"merge refused: claude-coordinator/scripts/merge_guard.py not found beside this repo\" >&2; exit 2; fi",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }
