@@ -4,6 +4,7 @@ with our own IV, delta and gamma. Alpaca is answered at the HTTP boundary (``htt
 from __future__ import annotations
 
 import json
+import math
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
@@ -297,15 +298,59 @@ def test_a_refusal_that_names_no_name_of_the_batch_still_fails(http_mock):
     assert len(http_mock.calls("/v2/options/contracts")) == 1, "asked once, never in a loop"
 
 
-def test_one_run_holds_a_night_of_the_whole_universe():
-    # 8,195 names (8 Dec 2026): 82 contract batches (~2.6 pages each, measured on the first 16), 82 spot batches and
-    # ~1.85 snapshot pages for each name with a chain (M31).
-    # The measured share with a chain is lower (M31), so ~9,000 calls and ~100 minutes is the expected night.
-    calls = 82 * 2.6 + 82 + 4_500 * 1.85
-    assert calls / ac.PACE_LIMIT * 60 * 2 <= ac.RUN_BUDGET_S, "twice the expected night fits one run"
+def test_a_run_ends_well_inside_the_hourly_storage_fetch():
+    # 8 Dec 2026: a 4-hour budget was killed by RC-Store-Fetch's own 120-minute limit before anything was typed. The
+    # pass also fetches every other due source, so a run leaves it most of the limit; the night then takes two passes.
+    from revenuechaser.core import automations
+    limit = next(e for e in automations.REGISTRY if e.name == "RC-Store-Fetch").settings.limit_minutes * 60
+    assert ac.RUN_BUDGET_S <= limit / 2, "a chain run leaves the pass at least half its limit"
+    calls = 6_137                     # the whole night of 7 Dec 2026 (8,195 names, 5,202 with a chain)
+    passes = math.ceil(calls / ac.PACE_LIMIT * 60 / ac.RUN_BUDGET_S)
     start, end = ac.window(SESSION)
-    assert ac.RUN_BUDGET_S < (end - start).total_seconds() / 2, "and a second run still has the night"
+    assert passes * 3600 < (end - start).total_seconds() / 4, "the night ends in a few hourly passes"
     assert base.long_read(ac.DATASET), "a long read: a run by hand with --no-duckdb holds only its own fetch lock"
+
+
+def test_a_stage_only_run_carries_the_nights_report_on_its_row(alpaca):
+    ctx = base.RunContext(run_id="r1", dataset=ac.NAME, sleep=lambda s: None)
+    ctx.skip_build, ctx.as_of = True, SESSION      # the hourly pass and --no-duckdb: no check() runs after it
+    ac.DATASET.to_parquet_all(ctx, ac.DATASET.fetch(ctx, SESSION))
+    assert any("names 3, with a chain 2, contracts 4" in n and "(done)" in n for n in ctx.notes)
+    assert ac.DATASET.check(ctx, None)["note"] is None, "a run that does build says it once, not twice"
+
+
+# ── Alpaca's own greeks, kept beside ours (avo, 8 Dec 2026 15:44) ─────────────────────────────────────────────────
+
+def test_alpacas_own_iv_and_greeks_are_kept_beside_ours(alpaca, monkeypatch):
+    s = snap(5.0, 5.2, "2026-10-26T19:59:58Z")
+    s["greeks"] = {"delta": 0.61, "gamma": 0.03, "theta": -0.12, "vega": 0.2, "rho": 0.05}
+    s["impliedVolatility"] = 0.42
+    monkeypatch.setitem(SNAPS, "AAA", [{occ("AAA", "C", 100): s}])
+    run()
+    r = rows()[occ("AAA", "C", 100)]
+    assert (r["alpaca_iv"], r["alpaca_delta"], r["alpaca_gamma"], r["alpaca_theta"], r["alpaca_vega"],
+            r["alpaca_rho"]) == (0.42, 0.61, 0.03, -0.12, 0.2, 0.05)
+    assert r["greeks_by"] == "ours" and r["delta"] != 0.61, "ours stay ours"
+
+
+def test_a_file_typed_before_the_new_columns_is_typed_again(alpaca):
+    run()
+    final = ac.parquet_path(SESSION, "AAA")
+    old = final.with_suffix(".old")
+    con = base.scratch_con()
+    try:                                       # the file as the first night wrote it: no alpaca_* columns
+        con.execute(f"COPY (SELECT * EXCLUDE (alpaca_iv, alpaca_delta, alpaca_gamma, alpaca_theta, alpaca_vega, "
+                    f"alpaca_rho) FROM read_parquet({base.sql_path(final)})) TO {base.sql_path(old)} (FORMAT parquet)")
+    finally:
+        con.close()
+    old.replace(final)
+    assert not ac.typed_whole(final)
+    asked = len(alpaca.requests)
+    ctx = base.RunContext(run_id="r2", dataset=ac.NAME, sleep=lambda s: None)
+    out = ac.DATASET.to_parquet_all(ctx, ac.DATASET.fetch(ctx, SESSION))
+    assert final in out and ac.typed_whole(final)
+    assert rows()[occ("AAA", "C", 100)]["alpaca_delta"] == 0.9, "from the raw pages, which kept them"
+    assert len(alpaca.requests) == asked, "the night is done: nothing is asked again"
 
 
 def test_a_night_also_writes_the_per_expiry_sums_the_radar_gate_reads(alpaca):

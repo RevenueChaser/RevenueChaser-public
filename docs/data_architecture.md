@@ -2395,11 +2395,14 @@ CLI or Settings):
   session. A snapshot contract that is not in the contract list is dropped (a stale ghost); the day's volume and
   prices are D's only when the `dailyBar` is dated D; `quote_stale` marks a quote more than 15 minutes older than the
   name's close (16:00, 16:15 for an ETF) or not of D. `iv`, `delta`, `gamma` are **ours** (`greeks_by = 'ours'`):
-  Black-76 from the mid, r 4 %, no dividend, expiry 16:00 New York; Alpaca's own greeks stay in the raw pages only.
+  Black-76 from the mid, r 4 %, no dividend, expiry 16:00 New York. Alpaca's own IV and greeks are kept beside them
+  as `alpaca_iv`, `alpaca_delta`, `alpaca_gamma`, `alpaca_theta`, `alpaca_vega`, `alpaca_rho`, to compare (avo 8 Dec
+  2026); they are Alpaca's, computed at the pull time, filled on about 62.5 %, never used in place of ours.
   A name Alpaca does not list (a 400/422 "invalid underlying symbols: X", CRMT on 8 Dec 2026, #1954) is left out of
   its batch, kept in `refused.json.gz` and named in the check note, and the batch is asked again without it.
-  `my_universe` is 8,195 names (8 Dec 2026): about 9,000 calls and 100 minutes a night, inside one run's 4-hour
-  budget; it is a `long_read`, so a run by hand with `--no-duckdb` holds only its own fetch lock.
+  `my_universe` is 8,195 names (7 Dec 2026 night: 6,137 calls, 66 minutes). A run asks for at most 45 minutes, well
+  inside the hourly storage fetch's 120-minute limit, so a night takes two passes; it is a `long_read`, so a run by
+  hand with `--no-duckdb` holds only its own fetch lock. A stage-only run carries the night's report as its note.
   The contracts are not served; their per-expiry sums are, as `option_expiry_liquidity`. **Known limits** (claude-coordinator `store_options/nightly_chain/logs/`, M31
   and M32): delta is within 0.02 of IBKR's on about 81-88 % of contracts, because IBKR uses its own IV and ours comes
   from the mid (with IBKR's IV the same formula gives 94-95 %); 0DTE IV is not comparable with IBKR's, whose expiry
