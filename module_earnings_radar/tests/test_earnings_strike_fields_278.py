@@ -111,39 +111,6 @@ def _session_events(n, day=date(2026, 10, 8), when="AMC", source="UW"):
 
 
 
-# ── a card from the real pipeline (not a hand-filled one) ────────────────────
-
-def _real_card(**uw):
-    from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _FakeUW, _make_pipeline
-
-    class UW(_FakeUW):
-        def term_structure(self, ticker):
-            return [{"expiry": "2026-10-16", "volatility": "0.9", "dte": 8},
-                    {"expiry": "2026-11-20", "volatility": "0.6", "dte": 43}]
-
-        def spot_exposures_by_strike(self, ticker):
-            return [{"strike": "150", "call_gamma_oi": "10", "put_gamma_oi": "-5", "price": "150.0", "time": "t",
-                     "ticker": "AAPL", "expiry": "x", "call_gamma_ask": "1"}]
-
-        def stock_earnings(self, ticker):
-            return [{"actual_eps": "1.1", "estimate": "1.0", "report_date": "2026-07-30"}]
-
-    scr = {"AAPL": {"close": "150.0", "call_volume": "5000", "put_volume": "4000", "total_open_interest": "90000"}}
-    cal = {"AAPL": {"earnings_date": "2026-10-08", "full_name": "Apple", "sector": "Technology",
-                    "expected_move_perc": 0.05}}
-    bars = [{"close": str(100 + i), "open": "1", "high": "1", "low": "1", "volume": 1, "start_time": f"d{i}"}
-            for i in range(270)]
-    p = _make_pipeline(UW(etf_ohlc=bars, **uw), scr, cal)
-    p._shorts_cache = {"AAPL": {"si_pct": 4.2}}
-    return p._score("AAPL")
-
-
-
-
-
-
-
-
 def test_a_strike_row_is_cut_to_the_13_fields_the_gex_profile_reads():
     from revenuechaser.module_earnings_radar.pipeline import _strike_fields
     full = {"strike": "1", **{f"{s}_{g}{b}": "0" for g in ("gamma", "charm", "vanna") for b in ("_oi", "_vol")
