@@ -200,12 +200,14 @@ def test_no_key_is_a_failed_run_that_refuses_no_name(fh, monkeypatch):
 
 
 def test_a_raw_file_that_cannot_be_read_is_named_and_the_rest_of_the_day_is_served(fh):
-    fh.add(PATH, _answers({s: [_month(s, "2027-03-01")] for s in ("MSFT", "ORCL", "HEI", "TM")}))
+    fh.add(PATH, _answers({s: [_month(s, "2027-03-01")] for s in ("MSFT", "ORCL", "HEI")}))
     fx.run(NAME, "2027-03-10")
-    victim = sorted(base.raw_root().rglob("*.json.gz"))[0]
+    # Toyota's answer was the empty list: losing a file with months would shrink the table, which the build's own
+    # guard refuses, and that is another test's subject.
+    (victim,) = base.raw_root().rglob("1094517.json.gz")
     victim.write_bytes(b"not gzip at all")
     fh.routes.clear()
     fh.add(PATH, _answers({}))
     check = fx.run(NAME, "2027-04-09")
     assert check["result"] != "failed", check
-    assert "raw_unreadable" in _kinds()
+    assert "raw_unreadable" in _kinds() and len(fx.q(SERVED)) == 3
