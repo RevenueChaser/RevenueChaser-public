@@ -120,16 +120,13 @@ def test_a_run_sends_one_request_with_the_window_and_the_key_only_in_the_header(
 def test_an_answer_at_the_sources_row_limit_is_served_and_named_as_cut(http_mock):
     """The source answers at most ``ROW_CAP`` rows and drops the oldest: a full answer is kept and said to be cut."""
     assert ipo.ROW_CAP == 200
+    _calendar(http_mock, three())
+    _run()
+    assert "truncated" not in _issue_kinds(), "an answer under the limit is whole"
     _calendar(http_mock, [item(f"Numbered Listing {n} Co", f"N{n}") for n in range(ipo.ROW_CAP)])
     row = _run()
     assert row["result"] == "changed" and row["rows"] == ipo.ROW_CAP, row
     assert "truncated" in _issue_kinds()
-
-
-def test_an_answer_under_the_row_limit_is_not_named_as_cut(http_mock):
-    _calendar(http_mock, three())
-    _run()
-    assert "truncated" not in _issue_kinds()
 
 
 def test_the_dataset_module_makes_no_http_call_of_its_own():
