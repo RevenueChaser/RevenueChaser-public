@@ -302,7 +302,7 @@ def test_a_run_ends_well_inside_the_hourly_storage_fetch():
     # 8 Dec 2026: a 4-hour budget was killed by RC-Store-Fetch's own 120-minute limit before anything was typed. The
     # pass also fetches every other due source, so a run leaves it most of the limit; the night then takes two passes.
     from revenuechaser.core import automations
-    limit = next(e for e in automations.REGISTRY if e.name == "RC-Store-Fetch").settings.limit_minutes() * 60
+    limit = next(e for e in automations.REGISTRY if e.name == "RC-Store-Fetch").settings.limit_minutes * 60
     assert ac.RUN_BUDGET_S <= limit / 2, "a chain run leaves the pass at least half its limit"
     calls = 6_137                     # the whole night of 7 Dec 2026 (8,195 names, 5,202 with a chain)
     passes = math.ceil(calls / ac.PACE_LIMIT * 60 / ac.RUN_BUDGET_S)
