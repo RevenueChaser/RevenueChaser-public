@@ -2410,6 +2410,18 @@ CLI or Settings):
   not against IBKR, which counts more than the tape on small contracts; the quote is a free derivative of OPRA, not
   the NBBO; an ETF's options trade to 16:15 while its spot is the 16:00 close; SPX and SPXW are not on Alpaca. The
   rule is the module doc of `rcdata/build/options/alpaca_chain.py`.
+- `ibkr/spx_chain` (A5 / M35, avo 9 Dec 2026): every evening from 16:16 to 18:00 New York, the SPX and SPXW option
+  chain within +-10 % of the spot from the IBKR gateway, read-only, client 95: the delayed SPX index as the spot
+  (market data type 3; no Cboe index subscription is held, the delayed close is final after the close; SPY x 10 is
+  kept as a check), the expiries of both classes (`reqSecDefOptParams`), every listed contract of an expiry
+  (`reqContractDetails`) and its quote, 80 contracts per 12 s with generic ticks 100, 101, 106 and the model greeks.
+  Raw under `raw/ibkr/spx_chain/<D>/` (`spot`, `plan`, `contracts/<class>_<expiry>`, `snapshot.jsonl.gz`, `done`),
+  resumable within the evening. Parquet `ibkr_spx_chain` (one row a contract) and `spx_chain_expiry_strike` (one row
+  an expiry and strike, both classes summed: open interest, volume, IV, and the exposures in UW's two conventions,
+  `*_gamma_oi = gamma x OI x spot^2` and `*_gex`/`*_delta` x OI x 100, puts' gamma negative; charm and vanna are
+  ours, Black-Scholes on IBKR's IV) under `parquet/ibkr/spx_chain/`. Not served yet (options 5). `ibkr/far_contracts`
+  waits while it reads, so the two never share the gateway's lines. The rule is the module doc of
+  `rcdata/build/options/ibkr_spx_chain.py`.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
   `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and
