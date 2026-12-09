@@ -133,6 +133,10 @@ SERVING_SCHEMA_VERSION["options"] = 5
 #            interest with its date, and our IV, delta and gamma; the Implied Probability board without UW. Every
 #            other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 6
+# options 7: ``spx_chain_expiry_strike.oi_date``, the session whose close its open interest is (ThetaData plan v3.2
+#            step 1: ThetaData's OI of D is D-1's close, M47; without the column the board cannot say so). NULL on the
+#            rows already written. Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 7
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.
 SERVING_SCHEMA_VERSION["sec_forms"] = 1
