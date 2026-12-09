@@ -26,16 +26,14 @@ logger = logging.getLogger(__name__)
 # server. Read as a module global inside _get, never captured on the client.
 BASE = os.getenv("RC_UW_BASE") or "https://api.unusualwhales.com/api"
 
-# Every call to UW's own host leaves through the VPN container ``life-vpn-uw`` (home-server docs/vpn-containers.md;
-# avo, 7 Dec 2026: UW support said the requests must leave from another IP). One fixed exit, not a rotation; a
-# down container fails the call, never falls back to the home IP. ``RC_UW_PROXY=""`` turns it off on a machine
-# with no container. Only UW's host is mounted, so a local mock server (``RC_UW_BASE``) is reached directly.
-PROXY = "http://127.0.0.1:8898"
+# UW is called directly (avo, 9 Dec 2026: "UW de proxy kullanimini kapat, artik gerek olmayacak", #1995; the
+# ``life-vpn-uw`` container of 7 Dec is gone). ``RC_UW_PROXY=<url>`` sends UW's host through a proxy again; only UW's
+# host is mounted, so a local mock server (``RC_UW_BASE``) is reached directly either way.
 UW_HOST = "https://api.unusualwhales.com"
 
 
 def _mounts() -> Optional[dict]:
-    proxy = os.environ.get("RC_UW_PROXY", PROXY)
+    proxy = os.environ.get("RC_UW_PROXY", "")
     return {UW_HOST: httpx.HTTPTransport(proxy=proxy)} if proxy else None
 
 
