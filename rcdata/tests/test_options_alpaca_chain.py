@@ -172,7 +172,7 @@ def test_the_pace_stays_under_half_of_alpacas_limit():
 
 def test_registered_with_its_per_expiry_sums_served_and_started_by_hand():
     ds = DATASETS[ac.NAME]
-    assert ds is ac.DATASET and ds.tables == ("option_expiry_liquidity",) and ds.starts_by_hand
+    assert ds is ac.DATASET and ds.tables == ("option_expiry_liquidity", "option_quote") and ds.starts_by_hand
     assert ds.providers == ("alpaca",)
 
 

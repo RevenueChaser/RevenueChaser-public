@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import math
 from datetime import date as _date
+from datetime import datetime, timedelta
 
 import numpy as np
 
+from revenuechaser.core import calendar
 from revenuechaser.core.config import to_float
 from revenuechaser.core.options import parse_option_symbol
 
@@ -62,6 +64,94 @@ def map_rows(rows: list[dict]) -> list[dict]:
             "delta": to_float(r.get("delta")),
             "tape_time": r.get("last_tape_time"),
         })
+    return out
+
+
+def parse_instant(ts) -> datetime | None:
+    """Parse an RFC-3339 / ISO-8601 timestamp with timezone (or tz-aware ``datetime``) into an aware ``datetime``.
+    Nanosecond fractions past 6 digits are rounded up by 1 us when non-zero so a quote nanoseconds after a cutoff
+    never compares equal to the cutoff; missing, naive or unparseable values return None."""
+    if ts is None or ts == "":
+        return None
+    if isinstance(ts, datetime):
+        return ts if ts.tzinfo is not None else None
+    if not isinstance(ts, str):
+        return None
+    s = ts.strip()
+    if not s:
+        return None
+    if s.endswith(("Z", "z")):
+        s = s[:-1] + "+00:00"
+    bump = False
+    if "." in s:
+        head, _, rest = s.partition(".")
+        n = 0
+        while n < len(rest) and rest[n].isdigit():
+            n += 1
+        digits, tz = rest[:n], rest[n:]
+        if not digits:
+            return None
+        if len(digits) > 6:
+            bump = any(ch != "0" for ch in digits[6:])
+            digits = digits[:6]
+        s = f"{head}.{digits}{tz}"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return None
+    return dt + timedelta(microseconds=1) if bump else dt
+
+
+def map_quote_rows(rows: list[dict]) -> list[dict]:
+    """Normalise ``option_quote`` rows (Alpaca); unparsable symbols drop out."""
+    out: list[dict] = []
+    for r in rows or []:
+        sym = parse_option_symbol(r.get("option_symbol") or "")
+        if sym is None:
+            continue
+        bid = to_float(r.get("bid"))
+        ask = to_float(r.get("ask"))
+        last = to_float(r.get("last_price"))
+        mid = mid_price(bid, ask, last)
+        oi_raw = r.get("open_interest")
+        out.append({
+            "option_symbol": r.get("option_symbol"),
+            "root": sym["root"],
+            "expiry": sym["expiry"],
+            "option_type": sym["type"],
+            "strike": sym["strike"],
+            "bid": bid, "ask": ask, "last_price": last, "mid": mid,
+            "iv": to_float(r.get("iv")),
+            "open_interest": None if oi_raw is None else to_float(oi_raw),
+            "volume": to_float(r.get("volume")),
+            "delta": to_float(r.get("delta")),
+            "quote_at": r.get("quote_at"),
+            "quote_cutoff": r.get("quote_cutoff"),
+            "oi_date": None if r.get("oi_date") is None else str(r["oi_date"])[:10],
+            "spot": to_float(r.get("spot")),
+            "quote_source": "alpaca",
+        })
+    return out
+
+
+def filter_session_quotes(contracts: list[dict], asof: str) -> list[dict]:
+    """Keep ``option_quote`` contracts stamped on ``asof``'s New York day at or before their ``quote_cutoff``
+    instant. Exactly at the cutoff is kept; missing or unparseable ``quote_at`` (or ``quote_cutoff``) is dropped;
+    ``quote_stale`` is not used."""
+    try:
+        session = _date.fromisoformat(str(asof)[:10])
+    except (ValueError, TypeError):
+        return []
+    out: list[dict] = []
+    for c in contracts:
+        qat = parse_instant(c.get("quote_at"))
+        cutoff = parse_instant(c.get("quote_cutoff"))
+        if qat is None or cutoff is None:
+            continue
+        if qat.astimezone(calendar.NY).date() == session and qat <= cutoff:
+            out.append(c)
     return out
 
 

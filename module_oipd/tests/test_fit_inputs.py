@@ -74,6 +74,12 @@ class TestModelVersion:
         monkeypatch.setattr(config, "CLIP_FLAG_PCT", config.CLIP_FLAG_PCT * 2)
         assert config.model_version() != before
 
+    def test_the_quote_time_rule_is_in_the_version(self, monkeypatch):
+        assert config.fit_config()["quote_time"] == config.QUOTE_TIME_RULE
+        before = config.model_version()
+        monkeypatch.setattr(config, "QUOTE_TIME_RULE", config.QUOTE_TIME_RULE + "-v2")
+        assert config.model_version() != before
+
     def test_the_payload_carries_it(self):
         payload = engine._fit_payload("TST", _chain(), {"spot": _SPOT, "as_of": _ASOF}, [])
         assert payload["model_version"] == config.model_version()

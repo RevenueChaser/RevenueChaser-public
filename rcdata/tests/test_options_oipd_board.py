@@ -43,9 +43,9 @@ def built(http_mock):
     return mock
 
 
-def test_the_names_are_the_option_list_and_the_newest_earnings_set_not_spx(built):
-    """avo's G1 (18 Nov 2026, #1061): SPX is stored with a zero NBBO, so the board leaves it out; SPY stands in."""
-    assert engine.list_names() == ["GOOD", "LIST"]
+def test_the_names_are_the_option_list_and_newest_option_quote_not_spx_or_er_options(built):
+    """avo's G1 (18 Nov 2026, #1061) & #2001: SPX stays out and frozen ``er_options`` is no longer read."""
+    assert engine.list_names() == ["LIST"]
 
 
 def test_the_board_fits_the_stored_chain_with_no_provider_call(built):
@@ -54,13 +54,14 @@ def test_the_board_fits_the_stored_chain_with_no_provider_call(built):
     assert len(built.requests) == before, "the board called Unusual Whales"
     assert p["ticker"] == "LIST" and p["asof"] == SESSION.isoformat()
     assert p["n_contracts"] == len(built.expiries) * len(built.strikes) * 2
-    assert p["names"] == ["GOOD", "LIST"] and p["fetched_at"]
+    assert p["names"] == ["LIST"] and p["fetched_at"]
+    assert "Unusual Whales" in p["source"]
 
 
 def test_an_earnings_set_name_is_read_from_its_own_chain(built):
-    p = engine.build("GOOD")
-    assert p["asof"] == SESSION.isoformat() and p["n_contracts"] > 0
-    assert p["spot"] == 101.5, "no list close for an earnings name: the price served with its spot exposures"
+    asof, contracts, spot, _ = engine.stored_chain("GOOD")
+    assert asof == SESSION.isoformat() and len(contracts) > 0
+    assert spot == 101.5, "no list close for an earnings name: the price served with its spot exposures"
 
 
 def test_a_name_off_the_list_is_named_not_fetched(built):

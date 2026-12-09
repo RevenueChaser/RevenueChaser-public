@@ -58,6 +58,8 @@ SELECTION_VERSION = "oipd-2"
 # What the fit's rate IS, hashed instead of the day's value: the rate now moves with the stored yield, and a model
 # version that moved with it would change on every FRED observation.
 RISK_FREE_SOURCE = f"macro.dgs10<={RISK_FREE_MAX_AGE_DAYS}d-else-{RISK_FREE_RATE}"
+# Quote-time filter applied to Alpaca option_quote rows before both forward inference and smile fitting (#2001).
+QUOTE_TIME_RULE = "session-day-le-quote-cutoff"
 
 
 def fit_config() -> dict:
@@ -66,7 +68,8 @@ def fit_config() -> dict:
             "g_floor": G_FLOOR, "penalty_weight": PENALTY_WEIGHT, "risk_free": RISK_FREE_SOURCE,
             "max_rel_spread": MAX_REL_SPREAD, "grid": GRID, "clip_flag_pct": CLIP_FLAG_PCT,
             "tail_flag_ratio": TAIL_FLAG_RATIO, "g_flag_tol": G_FLAG_TOL,
-            "inputs": "otm-two-sided-no-vendor-iv", "expiries": "oi-top", "roots": "largest"}
+            "inputs": "otm-two-sided-no-vendor-iv", "expiries": "oi-top", "roots": "largest",
+            "quote_time": QUOTE_TIME_RULE}
 
 
 def model_version() -> str:

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import numpy as np
 
@@ -82,10 +82,12 @@ def _smile_view(contracts: list[dict], params: dict, F: float, T: float, r: floa
 
 
 def _fit_expiry(expiry: str, contracts: list[dict], spot: float, r: float,
-                asof: str, svi: dict | None = None) -> tuple[dict | None, str | None]:
+                asof: str, svi: dict | None = None, *, quote_filter: bool = False) -> tuple[dict | None, str | None]:
     d = uw_chain.dte(asof, expiry)
     if d is None or d <= 0:
         return None, f"{expiry}: no valid DTE"
+    if quote_filter or any("quote_cutoff" in c for c in contracts):
+        contracts = uw_chain.filter_session_quotes(contracts, asof)
     T = d / 365.0
     F = uw_chain.infer_forward([c for c in contracts if uw_chain.two_sided(c)], T, r, spot)
     if not np.isfinite(F) or F <= 0:
@@ -163,12 +165,13 @@ def _fit_payload(ticker: str, contracts: list[dict], meta: dict,
         by_expiry.setdefault(c["expiry"], []).append(c)
 
     entries, curves = [], []
+    quote_filter = meta.get("chain_source") == "alpaca"
     for expiry in sorted(by_expiry):
         chain, dropped = uw_chain.one_root(by_expiry[expiry])
         if dropped:
             warnings.append(f"{expiry}: fitted the {chain[0].get('root')} chain; left out {', '.join(dropped)} "
                             "(a separate contract with its own settlement, e.g. SPX AM)")
-        entry, err = _fit_expiry(expiry, chain, spot, r, asof, svi)
+        entry, err = _fit_expiry(expiry, chain, spot, r, asof, svi, quote_filter=quote_filter)
         if err:
             warnings.append(err)
             continue
@@ -184,7 +187,11 @@ def _fit_payload(ticker: str, contracts: list[dict], meta: dict,
         # need in its source (``rcdata/needs/boards.undeclared_uses``), and this board's migration is its own PR.
         "risk_free_source": meta.get("risk_free_source") or "default",
         "risk_free_as_of": meta.get("risk_free_as_of"),
-        "source": "Unusual Whales",
+        "source": meta.get("source") or "Unusual Whales",
+        "chain_source": meta.get("chain_source") or "uw",
+        "oi_date": meta.get("oi_date"),
+        "no_oi_share": meta.get("no_oi_share"),
+        "quote_cutoff_ny": meta.get("quote_cutoff_ny"),
         "generated_at": _now(),
         "fetched_at": meta.get("fetched_at"),
         "horizon_days": meta.get("horizon_days"),
@@ -234,17 +241,15 @@ def _empty_payload(ticker: str, message: str) -> dict:
     }
 
 
-# ── the nightly build (decision B) ──────────────────────────────────────────────────────────────────────────
+# ── the nightly build (decision B; #2001 Alpaca option_quote) ────────────────────────────────────────────────
 def list_names() -> list[str]:
     """The names the build stores a quoted chain for: the option watch list (``read.watched``, the one list source;
-    strict, so an unreadable list raises ``read.JobListUnreadable``) and the newest evening's earnings set."""
+    strict, so an unreadable list raises ``read.JobListUnreadable``) without SPX, plus the names on the newest
+    ``option_quote`` session."""
     from revenuechaser.rcdata import read
-    # Not SPX: UW stores its chain with a zero NBBO, so it cannot be fitted on quotes; SPY stands for the S&P 500
-    # here (avo's G1, 18 Nov 2026; #1061).
+    # Not SPX: SPY stands for the S&P 500 here (avo's G1, 18 Nov 2026; #1061; SPX is not on Alpaca).
     names = set(read.watched("option")) - {"SPX"}
-    er = read.earnings_options(start=calendar.today_ny() - timedelta(days=14))   # bounded: er_options grows forever
-    newest = max((str(r["session_date"])[:10] for r in er), default=None)
-    names.update(r["ticker"] for r in er if str(r["session_date"])[:10] == newest)
+    names.update(t for t in read.option_quote_tickers() if t != "SPX")
     return sorted(names)
 
 
@@ -256,10 +261,16 @@ def _iso_time(epoch) -> str | None:
 
 
 def stored_chain(ticker: str, session: str | None = None) -> tuple[str | None, list[dict], float | None, str | None]:
-    """``(session, contracts, spot, fetched_at)`` of one name's stored chain: the newest session when ``session`` is
-    None. Spot is the session's close (``option_daily``), else the price UW served with the earnings set's spot
-    exposures (``option_strike``), else None (the forward then stands on the chain alone)."""
+    """``(session, contracts, spot, fetched_at)`` of one name's stored chain: ``option_quote`` (Alpaca) if it holds
+    rows for the name (and ``session`` when given), else ``option_eod`` (Unusual Whales). Spot is the row's ``spot``
+    on ``option_quote``; on ``option_eod`` it is ``option_daily.close``, else ``option_strike.price`` (earnings set)."""
     from revenuechaser.rcdata import read
+    qrows = read.option_quotes(ticker, session)
+    if qrows:
+        day = str(qrows[0]["session_date"])[:10]
+        spot = next((to_float(r.get("spot")) for r in qrows if r.get("spot") is not None), None)
+        fetched = max((r["fetched_at"] for r in qrows if r.get("fetched_at") is not None), default=None)
+        return day, uw_chain.map_quote_rows(qrows), spot, _iso_time(fetched)
     rows = read.option_chain(ticker, session)
     if not rows:
         return None, [], None, None
@@ -270,6 +281,28 @@ def stored_chain(ticker: str, session: str | None = None) -> tuple[str | None, l
                      if r.get("price")), None)
     fetched = max((r["fetched_at"] for r in rows if r.get("fetched_at") is not None), default=None)
     return day, uw_chain.map_rows(rows), spot, _iso_time(fetched)
+
+
+def _source_meta(contracts: list[dict]) -> dict:
+    """Session source label and Alpaca quote metadata derived from the mapped contracts."""
+    if not any(c.get("quote_source") == "alpaca" for c in contracts):
+        return {"source": "Unusual Whales, nightly options build", "chain_source": "uw",
+                "oi_date": None, "no_oi_share": None, "quote_cutoff_ny": None}
+    cut_dt = next((dt for c in contracts if (dt := uw_chain.parse_instant(c.get("quote_cutoff"))) is not None), None)
+    cutoff_ny = cut_dt.astimezone(calendar.NY).strftime("%H:%M") if cut_dt is not None else None
+    oi_dates = [c["oi_date"] for c in contracts if c.get("oi_date")]
+    oi_date = max(oi_dates) if oi_dates else None
+    no_oi = sum(1 for c in contracts if c.get("open_interest") is None)
+    no_oi_share = round(no_oi / len(contracts), 4) if contracts else None
+    parts = ["Alpaca indicative quotes; spot is the 16:00 close"]
+    if cutoff_ny == "16:15":
+        parts.append("option quotes to 16:15")
+    if oi_date:
+        parts.append(f"OI as of {oi_date}")
+    if no_oi_share is not None:
+        parts.append(f"{no_oi_share:.1%} without OI")
+    return {"source": " · ".join(parts), "chain_source": "alpaca",
+            "oi_date": oi_date, "no_oi_share": no_oi_share, "quote_cutoff_ny": cutoff_ny}
 
 
 def pick_expiries(contracts: list[dict], asof: str) -> list[dict]:
@@ -311,7 +344,7 @@ def build(ticker: str | None = None, session: str | None = None) -> dict:
     default = config.DEFAULT_TICKER if config.DEFAULT_TICKER in names else (names[0] if names else None)
     ticker = (ticker or default or config.DEFAULT_TICKER).upper()
     if ticker not in names:
-        p = _empty_payload(ticker, f"{ticker} is not on the option list nor in the newest earnings set. Add it on the Watchlists board; "
+        p = _empty_payload(ticker, f"{ticker} is not on the option list nor in the newest served chain. Add it on the Watchlists board; "
                                    "its chain comes with the next session's build.")
         p["names"] = names
         return p
@@ -322,11 +355,12 @@ def build(ticker: str | None = None, session: str | None = None) -> dict:
         p["names"] = names
         return p
     rate, rate_source, rate_as_of, rate_warning = session_risk_free(asof)
+    src = _source_meta(contracts)
     meta = {"as_of": asof, "spot": spot, "risk_free": rate, "risk_free_source": rate_source,
-            "risk_free_as_of": rate_as_of, "horizon_days": config.MAX_DTE, "fetched_at": fetched}
+            "risk_free_as_of": rate_as_of, "horizon_days": config.MAX_DTE, "fetched_at": fetched, **src}
     warnings = [] if spot is not None else ["No close stored for this session; the forward stands on the chain."]
     if rate_warning:
         warnings.append(rate_warning)
     payload = _fit_payload(ticker, pick_expiries(contracts, asof), meta, warnings)
-    payload.update(source="Unusual Whales, nightly options build", names=names)
+    payload.update(source=src["source"], names=names)
     return payload

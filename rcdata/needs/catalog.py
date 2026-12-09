@@ -341,6 +341,9 @@ _NEEDS = (
     # The Earnings Radar liquidity gate and expected move without UW (options 4): the nightly Alpaca chain's sums.
     Need("options.liquidity", "expiry_liquidity", "option_expiry_liquidity", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("alpaca",)),
+    # The Implied Probability board without UW (options 6, #2001): the nightly Alpaca chain for the served names.
+    Need("options.quotes", "option_quotes", "option_quote", "session_date", "ticker", 1,
+         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("alpaca",)),
     Need("earnings.options", "earnings_options", "er_options", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("uw",)),
     # #644: the ``/earnings/{ticker}`` tape the earnings set's evening fetch stores — the print history and the

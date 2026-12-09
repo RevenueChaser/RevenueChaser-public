@@ -59,6 +59,7 @@ two hourly passes (``RUN_BUDGET_S`` stays inside the pass's own limit), and it i
 """
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -74,12 +75,14 @@ from .. import base
 from ..sources import alpaca
 from . import KIND, tables
 
+logger = logging.getLogger(__name__)
+
 NAME = "alpaca/option_chain"
 SOURCE = NAME
 PROVIDER = "alpaca"
 ROW_SOURCE = "alpaca"
 TABLE_NAME = "alpaca_option_chain"
-OWNED = ("option_expiry_liquidity",)
+OWNED = ("option_expiry_liquidity", "option_quote")
 
 READ_FROM = dtime(16, 35)       # New York on D: the ETF close (16:15) + Alpaca's 15-minute trade delay + a margin
 READ_UNTIL = dtime(9, 15)       # New York on the next session, before its quotes move
@@ -427,13 +430,113 @@ def expiry_rows(rows: list[dict]) -> list[dict]:
     return out
 
 
+def served_names(session: date) -> set[str]:
+    """Spine tickers served in ``option_quote`` for ``session``: ``names.iv_names`` minus SPX."""
+    from . import names
+    return {n for n in names.iv_names(session) if n != "SPX"}
+
+
+def plan_etfs(session: date, plan: dict | None = None) -> tuple[set[str] | None, str | None]:
+    """The ETF set (Alpaca spelling) from ``session``'s ``plan.json.gz``, or ``(None, why)`` when unavailable."""
+    plan = read_plan(session) if plan is None else plan
+    if plan is None:
+        return None, f"{session}: no plan.json.gz; option_quote left unprojected"
+    if "etfs" not in plan or not isinstance(plan["etfs"], list):
+        return None, f"{session}: plan.json.gz has no 'etfs' key; option_quote left unprojected"
+    return set(plan["etfs"]), None
+
+
+def quote_cutoff_of(session: date, name: str, etfs: set[str]) -> str:
+    """Session close as an ISO-8601 instant (16:15 NY for an ETF in ``plan.json.gz`` ``etfs``, else 16:00 NY)."""
+    return close_of(session, name in etfs or spine_ticker(name) in etfs).isoformat()
+
+
+def quote_rows_from_parquet(path: Path, cutoff: str,
+                            con: duckdb.DuckDBPyConnection | None = None) -> list[dict]:
+    """Project ``option_quote`` rows from one name's existing ``alpaca_option_chain`` Parquet file."""
+    own = con is None
+    con = con or base.scratch_con()
+    try:
+        cur = con.execute(
+            "SELECT session_date, ticker, contract AS option_symbol, expiry, strike, "
+            "CASE WHEN upper(coalesce(\"right\", '')) LIKE 'C%' THEN 'call' "
+            "WHEN upper(coalesce(\"right\", '')) LIKE 'P%' THEN 'put' ELSE NULL END AS option_type, "
+            "bid, ask, quote_at, quote_stale, last_price, day_volume AS volume, open_interest, oi_date, "
+            "spot, ? AS quote_cutoff, iv, delta, gamma, "
+            "source, source_as_of, fetched_at, run_id, observed "
+            f"FROM read_parquet({base.sql_path(path)})", [cutoff])
+        cols = [d[0] for d in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
+    finally:
+        if own:
+            con.close()
+
+
+def _quote_tickers(session: date, con: duckdb.DuckDBPyConnection) -> set[str]:
+    """Spine tickers already present in ``option_quote``'s Parquet partition for ``session``."""
+    part = tables.partition_path(SOURCE, tables.OPTION_QUOTE.name, session)
+    if not part.exists():
+        return set()
+    return {str(r[0]) for r in con.execute(
+        f"SELECT DISTINCT ticker FROM read_parquet({base.sql_path(part)}) WHERE ticker IS NOT NULL").fetchall()}
+
+
+def _note_quote_skip(ctx: base.RunContext, session: date, why: str) -> None:
+    skipped = ctx.pending.setdefault(NAME, {}).setdefault("quote_skipped", {})
+    key = session.isoformat()
+    if key not in skipped:
+        skipped[key] = why
+        logger.warning("%s: %s", NAME, why)
+        ctx.notes.append(why)
+
+
+def project_missing_quotes(ctx: base.RunContext) -> list[Path]:
+    """Repair scan: walk every ``alpaca_option_chain/date=<D>/`` folder and project any served name whose chain
+    Parquet exists but whose ``option_quote`` rows are missing for that session."""
+    chain_root = tables.source_root(SOURCE) / TABLE_NAME
+    if not chain_root.is_dir():
+        return []
+    out: list[Path] = []
+    con = base.scratch_con()
+    try:
+        for folder in sorted(chain_root.glob("date=*")):
+            if not folder.is_dir():
+                continue
+            try:
+                session = date.fromisoformat(folder.name.removeprefix("date="))
+            except ValueError:
+                continue
+            served = served_names(session)
+            if not served:
+                continue
+            candidates = [(f, f.stem) for f in sorted(folder.glob("*.parquet")) if spine_ticker(f.stem) in served]
+            if not candidates:
+                continue
+            present = _quote_tickers(session, con)
+            missing = [(f, name) for f, name in candidates if spine_ticker(name) not in present]
+            if not missing:
+                continue
+            etfs, why = plan_etfs(session)
+            if etfs is None:
+                _note_quote_skip(ctx, session, why)
+                continue
+            qrows: list[dict] = []
+            for f, name in missing:
+                qrows += quote_rows_from_parquet(f, quote_cutoff_of(session, name, etfs), con)
+            if qrows:
+                out += tables.upsert(SOURCE, tables.OPTION_QUOTE, qrows)
+    finally:
+        con.close()
+    return out
+
+
 # ── the dataset ──
 
 class AlpacaOptionChain:
     name = NAME
     kind = KIND
     providers = (PROVIDER,)
-    tables = OWNED                    # the contracts stay Parquet only; the per-expiry sums are served (options 4)
+    tables = OWNED                    # per-expiry sums (options 4) and served option_quote (options 6, #2001)
     starts_by_hand = True
     long_read = True                  # ~100 minutes of calls a night: a pass stages it under its own fetch lock
 
@@ -581,29 +684,41 @@ class AlpacaOptionChain:
             listed = listed_contracts(session, plan)
             spots = spot_closes(session, plan)
             etfs = set(plan.get("etfs") or ())
+            q_etfs, q_why = plan_etfs(session, plan)
+            served = served_names(session)
             dropped = ctx.pending.setdefault(NAME, {}).setdefault("dropped", {})
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(), "run_id": ctx.run_id,
                     "observed": True}
             sums: list[dict] = []
+            quotes: list[dict] = []
             peek = base.scratch_con()
             try:
                 todo = [raw for raw in sorted(paths)
                         if not ((final := parquet_path(session, raw.name.removesuffix(".json.gz"))).exists()
                                 and final.stat().st_mtime >= raw.stat().st_mtime and typed_whole(final, peek))]
+                for raw in todo:
+                    name = raw.name.removesuffix(".json.gz")
+                    final = parquet_path(session, name)
+                    rows, gone = rows_of(session, name, read_pages(raw), listed, spots.get(name), name in etfs, prov)
+                    if gone:
+                        dropped[name] = gone
+                    if rows:
+                        out.append(base.upsert_partition(rows, ALPACA_OPTION_CHAIN.schema,
+                                                         list(ALPACA_OPTION_CHAIN.key), final))
+                        sums += expiry_rows(rows)
+                        if spine_ticker(name) in served:
+                            if q_etfs is None:
+                                _note_quote_skip(ctx, session, q_why)
+                            else:
+                                quotes += quote_rows_from_parquet(
+                                    final, quote_cutoff_of(session, name, q_etfs), peek)
             finally:
                 peek.close()                  # typed since its raw file was written, with every column of today
-            for raw in todo:
-                name = raw.name.removesuffix(".json.gz")
-                final = parquet_path(session, name)
-                rows, gone = rows_of(session, name, read_pages(raw), listed, spots.get(name), name in etfs, prov)
-                if gone:
-                    dropped[name] = gone
-                if rows:
-                    out.append(base.upsert_partition(rows, ALPACA_OPTION_CHAIN.schema,
-                                                     list(ALPACA_OPTION_CHAIN.key), final))
-                    sums += expiry_rows(rows)
             if sums:                          # one write a session: the names typed by this run join the earlier ones
                 out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
+            if quotes:
+                out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
+        out += project_missing_quotes(ctx)
         if getattr(ctx, "skip_build", False) and ctx.as_of:
             # A stage-only run ends on a "skipped" row with no check() of its own: the report rides on it (8 Dec
             # 2026, the hourly pass's rows had no names / with a chain / quoted / refused)
@@ -652,6 +767,8 @@ def report(ctx: base.RunContext, as_of: date) -> str:
                     f"({', '.join(f'{k} {v}' for k, v in sorted(state['dropped'].items())[:5])})")
     if state.get("stopped"):
         note.append(f"stopped: {state['stopped']}")
+    if state.get("quote_skipped"):
+        note.append("option_quote skipped: " + "; ".join(v for _, v in sorted(state["quote_skipped"].items())))
     refused = read_refused(as_of)
     if refused:
         note.append(f"not listed by Alpaca, left out: {len(refused)} ({', '.join(refused[:10])})")

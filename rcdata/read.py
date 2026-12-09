@@ -2003,11 +2003,12 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                                                               "option_far_print", "earnings_tape")},
                          "option_far_contract": "ibkr/far_contracts",
                          "option_expiry_liquidity": "alpaca/option_chain",
+                         "option_quote": "alpaca/option_chain",
                          "spx_chain_expiry_strike": "ibkr/spx_chain"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract",
-                                             "option_expiry_liquidity", "spx_chain_expiry_strike")})
+                                             "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
 # year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's. Their ``status`` is that dataset's newest check.
 _SHARED_STATUS = (("set_name", "earnings", "uw/option_screener"), ("source", "ibkr", "ibkr/iv_history"))
@@ -2044,6 +2045,26 @@ def option_chain(ticker: str, session_date=None) -> list[dict]:
     where, params = _session_clause("option_eod", session_date, t)
     return _option_rows("option_eod", f"SELECT * FROM option_eod WHERE ticker = ? AND {where} "
                                       "ORDER BY expiry, strike, option_type", [t, *params])
+
+
+def option_quotes(ticker: str, session_date=None) -> list[dict]:
+    """``option_quote`` (options 6, #2001): every contract of one served name from the nightly Alpaca chain at one
+    session's close, the newest served for that ticker when ``session_date`` is None (the file serves the last 30),
+    by expiry, strike and type. A file built before options 6 has no such table: that reads as no rows, not an error."""
+    t = str(ticker).strip().upper()
+    where, params = _session_clause("option_quote", session_date, t)
+    return _rows("option_quote", f"SELECT * FROM option_quote WHERE ticker = ? AND {where} "
+                                 "ORDER BY expiry, strike, option_type", [t, *params], missing_table_ok=True)
+
+
+def option_quote_tickers() -> list[str]:
+    """Tickers that hold an ``option_quote`` row on the table's newest session, sorted.
+    A file built before options 6 has no such table: that reads as no tickers, not an error."""
+    rows = _rows("option_quote",
+                 "SELECT DISTINCT ticker FROM option_quote "
+                 "WHERE session_date = (SELECT max(session_date) FROM option_quote) ORDER BY ticker",
+                 [], missing_table_ok=True)
+    return [r["ticker"] for r in rows if r.get("ticker")]
 
 
 def option_strikes(ticker: str, session_date, set_name: str = "list") -> list[dict]:
