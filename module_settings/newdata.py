@@ -307,13 +307,14 @@ def _wrds_difference(dataset: str) -> dict:
             else dict(NO_WRDS))
 
 
-def _held(dataset: str, ds) -> str | None:
+def _held(dataset: str, ds, built: bool | None = None) -> str | None:
     """Why the schedule never queues ``dataset`` now (``rcdata/build/due.py``), or None: an attended dataset runs only
-    from the CLI; a dataset that starts by hand waits for its first build (delta S6)."""
+    from the CLI; a dataset that starts by hand waits for its first build (delta S6). ``built`` is
+    ``ops.ever_built(dataset)`` when the caller has already read it."""
     from revenuechaser.rcdata.build import due
     if getattr(ds, "attended", False):
         return due.ATTENDED_WHY
-    if getattr(ds, "starts_by_hand", False) and not ops.ever_built(dataset):
+    if getattr(ds, "starts_by_hand", False) and not (ops.ever_built(dataset) if built is None else built):
         return due.BY_HAND_WHY
     return None
 
@@ -1484,27 +1485,32 @@ def _silent_minutes(last_run: dict | None, now: datetime) -> int | None:
     return max(0, int((now - when).total_seconds() // 60))
 
 
-def recent_checks(rows: list[dict], n: int = 3) -> list[dict]:
+def recent_checks(rows: list[dict], n: int = 3, started: dict | None = None) -> list[dict]:
     """The newest ``n`` of ``ops.recent_checks``' rows (newest first) as the Health table and the Jobs board show
     them (design v28). ``at`` is when the check's run started (ISO, UTC), None for a check with no run: a check row
-    keeps only its day, and the Jobs board's History names the time (avo, 23 Nov 2026)."""
+    keeps only its day, and the Jobs board's History names the time (avo, 23 Nov 2026). ``started`` is
+    ``{run_id: started_at}`` when the caller has already read the runs (``ops.card_reads``)."""
+    at = ops.run_started_at if started is None else started.get
     return [{**{k: r.get(k) for k in ("checked_on", "result", "source_as_of", "rows", "added", "removed", "calls",
                                       "coverage", "note")},
-             "at": _iso_utc(ops.run_started_at(r["run_id"])) if r.get("run_id") else None} for r in rows[:n]]
+             "at": _iso_utc(at(r["run_id"])) if r.get("run_id") else None} for r in rows[:n]]
 
 
-def _card(dataset: str, ds, facts: dict, now: datetime, used_today: dict[str, int] | None = None) -> dict:
-    newest = ops.recent_checks(dataset, limit=3)
+def _card(dataset: str, ds, facts: dict, now: datetime, used_today: dict[str, int] | None = None,
+          reads: dict | None = None) -> dict:
+    # #1905: ``collect`` reads every card's ops rows in one go and hands each card its own here.
+    reads = reads or ops.card_reads([dataset])[dataset]
+    newest = reads["recent"]
     last = newest[0] if newest else None
-    schedule = ops.read_schedule(dataset)
+    schedule = reads["schedule"]
     cadence = _cadence(dataset, schedule)
-    status, reason, base = status_of(dataset, last, ops.latest_unskipped_check(dataset), cadence, now)
-    n_issues, issues = ops.open_issues(dataset, limit=10)
+    status, reason, base = status_of(dataset, last, reads["unskipped"], cadence, now)
+    n_issues, issues = reads["issues"]
     missed = _missed(cadence, base, now, dataset) if base else None
     table_facts = [facts[t] for t in ds.tables if t in facts]
     c = base or last or {}
     backfill = BACKFILL.get(dataset)
-    held = _held(dataset, ds)
+    held = _held(dataset, ds, reads["ever_built"])
     return {
         "dataset": dataset, "label": LABELS.get(dataset, dataset), "status": status, "status_reason": reason,
         "cadence": cadence, "checked_on": c.get("checked_on"), "source_as_of": c.get("source_as_of"),
@@ -1525,7 +1531,7 @@ def _card(dataset: str, ds, facts: dict, now: datetime, used_today: dict[str, in
         "samples": [_sample_block(name, (facts.get(name) or {}).get("sample")) for name in ds.tables],
         "wrds": _wrds_difference(dataset) if dataset in WRDS_DIFFERENCE else _wrds_slot(dataset, facts),
         # The control board's Health table: the last three checks, newest first (design v28).
-        "recent": recent_checks(newest),
+        "recent": recent_checks(newest, started=reads["started"]),
         "attended": bool(getattr(ds, "attended", False)),
         "attended_command": (ATTENDED_COMMANDS.get(dataset) or attended_command(ds.kind))
                             if getattr(ds, "attended", False) else None,
@@ -1564,7 +1570,8 @@ def collect(now: datetime | None = None) -> dict:
     # Read once, used twice: the Spend card, and each dataset's cost line (M3).
     spend = _spend(now)
     used_today = {str(p["provider"]): int(p["today"] or 0) for p in spend["providers"]}
-    cards = [_card(name, ds, facts, now, used_today) for name, ds in _datasets().items()]
+    reads = ops.card_reads(list(_datasets()))
+    cards = [_card(name, ds, facts, now, used_today, reads[name]) for name, ds in _datasets().items()]
     cards.sort(key=lambda c: (STATUS_ORDER.index(c["status"]), c["dataset"]))
     last_run = ops.last_builder_run()
     if last_run:

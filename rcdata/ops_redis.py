@@ -608,6 +608,60 @@ def run_started_at(run_id: str) -> float | None:
     return row["started_at"] if row else None
 
 
+def card_reads(datasets: Iterable[str]) -> dict[str, dict]:
+    """``ops.card_reads`` in three pipelines for the whole list: the lookups, then the rows they name (and only the
+    ``result`` of the newest page of checks, which is all "newest not skipped" and "ever built" ask of a row), then
+    the one check and the run starts those point at. A dataset whose newest page is full and does not answer is
+    read by the paging single reads, as before."""
+    datasets, r = list(dict.fromkeys(datasets)), _client()
+    p = r.pipeline(transaction=False)
+    for d in datasets:
+        p.zrevrange(_key("dataset_check", "ds", d), 0, _PAGE - 1)
+        p.zcard(_key("build_issues", "open", d))
+        p.zrevrange(_key("build_issues", "open", d), 0, 9)
+        p.hgetall(_key("dataset_schedule", "row", d))
+    looked = p.execute()
+    p = r.pipeline(transaction=False)
+    for i in range(len(datasets)):
+        checks, _, issues, _ = looked[4 * i:4 * i + 4]
+        for pk in checks:
+            p.hget(_key("dataset_check", "row", pk), "result")
+        for pk in checks[:3]:
+            p.hgetall(_key("dataset_check", "row", pk))
+        for pk in issues:
+            p.hgetall(_key("build_issues", "row", pk))
+    rows = iter(p.execute())
+    out: dict[str, dict] = {}
+    bases: set[str] = set()
+    p = r.pipeline(transaction=False)
+    for i, d in enumerate(datasets):
+        checks, n_issues, issues, schedule = looked[4 * i:4 * i + 4]
+        results = [next(rows) for _ in checks]             # None: the row is gone, and the single reads skip it too
+        recent = [_decode("dataset_check", h) for h in [next(rows) for _ in checks[:3]] if h]
+        found = [_decode("build_issues", h) for h in [next(rows) for _ in issues] if h]
+        full = len(checks) == _PAGE
+        base = next((pk for pk, res in zip(checks, results) if res is not None and res != "skipped"), None)
+        built = any(res in ("changed", "unchanged") for res in results)
+        out[d] = {"recent": recent, "schedule": _decode("dataset_schedule", schedule) if schedule else None,
+                  "unskipped": latest_unskipped_check(d) if base is None and full else None,
+                  "issues": (n_issues, found), "ever_built": built or (full and ever_built(d)),
+                  "started": {c["run_id"]: None for c in recent if c.get("run_id")}}
+        if base is not None:
+            bases.add(d)
+            p.hgetall(_key("dataset_check", "row", base))
+        for run_id in out[d]["started"]:
+            p.hget(_key("job_runs2", "row", run_id), "started_at")
+    rows = iter(p.execute())
+    for d, card in out.items():
+        if d in bases:
+            h = next(rows)                  # gone since the pipeline before: the paging read finds the next one
+            card["unskipped"] = _decode("dataset_check", h) if h else latest_unskipped_check(d)
+        for run_id in card["started"]:
+            at = next(rows)
+            card["started"][run_id] = None if at is None else float(at)
+    return out
+
+
 def runs_between(start: float, end: float) -> list[dict]:
     rows = [r for r in _fetch("job_runs2", _client().zrangebyscore(_key("job_runs2"), float(start),
                                                                    f"({float(end)}"))

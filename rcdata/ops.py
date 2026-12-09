@@ -1605,6 +1605,22 @@ def run_started_at(run_id: str) -> float | None:
 
 
 @_routed
+def card_reads(datasets) -> dict[str, dict]:
+    """What a Settings card reads about each of ``datasets``, as the single reads above answer it:
+    ``{dataset: {recent, schedule, unskipped, issues, ever_built, started}}`` -- ``recent_checks(limit=3)``,
+    ``read_schedule``, ``latest_unskipped_check``, ``open_issues(limit=10)``, ``ever_built`` and
+    ``{run_id: run_started_at}`` of the recent checks. On Redis the whole list costs three round trips instead of
+    about thirteen a dataset (#1905)."""
+    out = {}
+    for d in datasets:
+        recent = recent_checks(d, limit=3)
+        out[d] = {"recent": recent, "schedule": read_schedule(d), "unskipped": latest_unskipped_check(d),
+                  "issues": open_issues(d, limit=10), "ever_built": ever_built(d),
+                  "started": {r["run_id"]: run_started_at(r["run_id"]) for r in recent if r.get("run_id")}}
+    return out
+
+
+@_routed
 def runs_between(start: float, end: float) -> list[dict]:
     """The builder's runs that started in ``[start, end)`` (epoch seconds), oldest first: ``dataset``,
     ``started_at``, ``status``. The Grafana RC Fetch board's heatmap over its time picker's range (avo, 10 Nov 2026).

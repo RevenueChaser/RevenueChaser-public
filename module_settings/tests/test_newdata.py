@@ -450,3 +450,37 @@ def test_an_ops_file_from_before_a_table_existed_reads_as_empty(sqlite_ops, root
     sqlite3.connect(str(path)).close()                    # an empty file: no tables at all
     data = newdata.collect(NOW)
     assert data["queue"] == {"active": [], "finished": []} and data["verified"]["ops_schema"] is None
+
+
+def test_the_cards_read_together_answer_as_one_read_at_a_time(monkeypatch):
+    """#1905: ``ops.card_reads`` (on Redis, three pipelines for every card) against the single reads it stands for,
+    and the whole model built through each: the same JSON."""
+    names = list(newdata._datasets())
+    a, b, c = names[:3]
+    ops.start_run("r1", a, "queue")
+    ops.finish_run("r1", "ok")
+    for i in range(4):
+        _check(a, "skipped", note=f"skip {i}")
+    _check(a, "changed", run_id="r1", rows=5, coverage=0.5, note="built")
+    _check(a, "failed", run_id="gone")                    # a check whose run has no row: no start time
+    _check(b, "unchanged")
+    for _ in range(51):                                   # a full newest page of skips: the paging reads answer
+        _check(b, "skipped")
+    for i in range(12):
+        ops.record_issue(a, "some_kind", f"k{i}", "detail")
+    ops.schedule_set(a, "weekly", "2026-11-05")
+    ops.schedule_pause(b, by="test")
+    one_at_a_time = ops.card_reads.__wrapped__            # the body under ``_routed``: the single reads, in a loop
+    got = ops.card_reads(names)
+    assert got == one_at_a_time(names)
+    assert [r["result"] for r in got[a]["recent"]] == ["failed", "changed", "skipped"]
+    assert got[a]["unskipped"]["result"] == "failed" and got[a]["ever_built"] is True
+    assert got[a]["issues"][0] == 12 and len(got[a]["issues"][1]) == 10
+    assert got[a]["started"] == {"gone": None, "r1": ops.run_started_at("r1")}
+    assert got[a]["schedule"]["cadence"] == "weekly" and got[b]["schedule"]["paused_by"] == "test"
+    assert got[b]["unskipped"]["result"] == "unchanged" and got[b]["ever_built"] is True
+    assert got[c] == {"recent": [], "schedule": None, "unskipped": None, "issues": (0, []), "ever_built": False,
+                      "started": {}}
+    together = json.dumps(newdata.collect(NOW), sort_keys=True, default=str)
+    monkeypatch.setattr(ops, "card_reads", one_at_a_time)
+    assert json.dumps(newdata.collect(NOW), sort_keys=True, default=str) == together
