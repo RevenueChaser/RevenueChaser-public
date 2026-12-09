@@ -8,6 +8,7 @@ own words are English (avo, 19 Nov 2026: every word the boards show is English).
 from __future__ import annotations
 
 import json
+import logging
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -290,6 +291,7 @@ def ipo_rows() -> list[dict]:
     try:
         return read.ipo_calendar() or []
     except Exception:  # noqa: BLE001 - a page must render; the tab then says it has no calendar
+        logging.getLogger(__name__).warning("the IPO calendar could not be read", exc_info=True)
         return []
 
 
@@ -304,7 +306,7 @@ def ipo_groups(rows: list[dict], today: date) -> dict[str, list[dict]]:
 
 def _usd(value) -> str:
     """A deal's size in short: ``$81.3B``, ``$172.5M``, ``$80M``."""
-    if value is None:
+    if not value:                                    # the source gives no size for some listings, or 0
         return "–"
     v = float(value)
     for cut, unit in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
@@ -333,7 +335,8 @@ def _ipo_panel(rows: list[dict], now: float) -> tuple[str, int]:
     groups, out = ipo_groups(rows, today), []
     for status, title in (("expected", "Expected"), ("priced", f"Priced, last {IPO_DAYS} days"),
                           ("filed", f"Filed, last {IPO_DAYS} days")):
-        items = [_ipo_row(r, today) for r in groups[status]]
+        # What is expected reads soonest first, so the fold hides the far ones; what happened, newest first.
+        items = [_ipo_row(r, today) for r in (groups[status][::-1] if status == "expected" else groups[status])]
         if not items:
             continue
         more = (f'<details class="xd"><summary>+ {len(items) - IPO_SHOWN} more</summary><ul class="list">'
@@ -700,7 +703,7 @@ h1{margin:2px 0 0;color:var(--bright);font-size:22px}
 .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
 .lbl{margin:0 0 10px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
 .fresh{margin:-6px 0 10px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
-.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .ptabs{display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--border);overflow-x:auto}
 .ptabs button{min-height:44px;padding:0 16px;border:0;border-bottom:2px solid transparent;background:transparent;
  color:var(--muted);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}

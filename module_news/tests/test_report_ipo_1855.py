@@ -90,3 +90,30 @@ def test_the_welcome_card_carries_one_ipo_line(monkeypatch):
     assert "IPOs · 1 today · 2 priced in the last 7 days · 2 expected" in page
     _served(monkeypatch, [])
     assert "IPOs ·" not in welcome.render_html(now=NOW, watchlist=set()), "no calendar, no line"
+
+
+def test_expected_reads_soonest_first_and_a_long_group_folds_after_eight(monkeypatch):
+    rows = [_ipo(date(2027, 3, 11 + i), f"Invented Listing {i:02d} Corp", "expected") for i in range(10)]
+    _served(monkeypatch, rows)
+    tab = _tab(report.render_html(now=NOW))
+    shown, folded = tab.split("<details", 1)
+    assert "Expected · 10" in shown and "+ 2 more" in folded
+    assert [f"Listing {i:02d}" in shown for i in range(10)] == [True] * 8 + [False] * 2, "the far ones fold"
+    assert shown.index("Listing 00") < shown.index("Listing 07"), "soonest first"
+
+
+def test_the_windows_have_their_edges_and_welcome_counts_by_the_new_york_day(monkeypatch):
+    rows = [_ipo(date(2027, 2, 8), "Edge Inside Corp", "priced"),
+            _ipo(date(2027, 2, 7), "Edge Outside Corp", "priced"),
+            _ipo(date(2027, 3, 9), "Yesterday Priced Corp", "priced"),
+            _ipo(date(2027, 3, 3), "Week Out Corp", "priced")]
+    _served(monkeypatch, rows)
+    tab = _tab(report.render_html(now=NOW))
+    assert "Edge Inside Corp" in tab and "Edge Outside Corp" not in tab, "30 days back, the 31st is out"
+    night = datetime(2027, 3, 10, 2, 0, tzinfo=cal.AMS).timestamp()      # 02:00 Amsterdam is still 9 March in New York
+    rawstore.write_rows("news_events", [
+        {"event_ts": night + 3600, "event": "Invented release", "type": "report", "importance": 1, "forecast": None,
+         "prev": None, "reported_period": None, "first_seen": 1.0, "last_seen": 1.0, "retired_at": None,
+         "run_id": "t", "run_at": night}])
+    page = welcome.render_html(now=night, watchlist=set())
+    assert "IPOs · 1 today · 2 priced in the last 7 days" in page, "9 March is today there, 3 March is inside the week"
