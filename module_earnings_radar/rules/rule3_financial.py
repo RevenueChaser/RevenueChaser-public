@@ -319,8 +319,8 @@ def _zdivergence(vals_q: list[float], ref_q: list[float]) -> Optional[float]:
     v_deltas = [(vals_q[i] - vals_q[i-1]) / abs(vals_q[i-1]) for i in range(1, len(vals_q)) if vals_q[i-1] != 0]
     r_deltas = [(ref_q[i] - ref_q[i-1]) / abs(ref_q[i-1]) for i in range(1, len(ref_q)) if ref_q[i-1] != 0]
     n = min(len(v_deltas), len(r_deltas), 8)
+    if n < 3: return None   # also guards n == 0, where [-0:] would keep the whole list
     v_deltas, r_deltas = v_deltas[-n:], r_deltas[-n:]
-    if len(v_deltas) < 3: return None
     mu_v, std_v = np.mean(v_deltas), max(np.std(v_deltas, ddof=1) if len(v_deltas) > 1 else 1, 0.001)
     mu_r, std_r = np.mean(r_deltas), max(np.std(r_deltas, ddof=1) if len(r_deltas) > 1 else 1, 0.001)
     return (v_deltas[-1] - mu_v) / std_v - (r_deltas[-1] - mu_r) / std_r

@@ -125,6 +125,10 @@ _NEEDS = (
     # (PR 285 measured 14). Earnings rule R1 reads this number from here, not from its own reader.
     Need("fundamentals.estimates", "estimates", "estimate_latest", "source_as_of", "ticker", 14,
          max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("yfinance",)),
+    # ── The analyst rating counts (#1856): a company is asked every 30 days and a whole sweep takes about five
+    # daily runs, so the newest row of a company may be 45 calendar days old before it is late.
+    Need("fundamentals.recommendation_trend", "recommendation_trend", "recommendation_trend", "source_as_of",
+         "ticker", 45, max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finnhub",)),
     # ── The macro series the boards read (three needs over one table: each has its own age) ──────────────────────
     # The numbers are the Earnings board's own, measured there: FRED posts the yield a day late, so a normal night
     # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC publishes
