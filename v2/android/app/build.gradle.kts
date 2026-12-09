@@ -51,6 +51,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    // The chart benchmark screen (#1768) lives in the debug source set only; no board draws a chart yet.
+    debugImplementation(libs.vico.compose.m3)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
