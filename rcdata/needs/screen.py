@@ -59,7 +59,8 @@ DATASETS: dict[str, DatasetCard] = {
     'alphavantage/listing_status': DatasetCard('Every US listing, the ETF list (Alpha Vantage)', step=1, role='first',
                                                about='Active and delisted US names.',
                                                short='Alpha Vantage listing'),
-    'alphavantage/earnings_calendar': DatasetCard('Earnings calendar (Alpha Vantage)', step=9, role='first'),
+    'alphavantage/earnings_calendar': DatasetCard('Earnings calendar (Alpha Vantage)', step=9, role='fills'),
+    'finnhub/earnings_calendar': DatasetCard('Earnings calendar with the hour (Finnhub)', step=9, role='first'),
     'alphavantage/earnings': DatasetCard('Reported EPS of new quarters (Alpha Vantage)', step=9, role='first'),
     'alphavantage/earnings_transcripts': DatasetCard('Earnings call transcripts (Alpha Vantage)', step=9,
                                                      role='first'),
@@ -372,6 +373,7 @@ NO_TIER_WORDS: dict[str, str] = {
 }
 NO_TIER_DATASET_WORDS: dict[str, str] = {
     "alphavantage/earnings_calendar": "one call brings the whole calendar, every name at once.",
+    "finnhub/earnings_calendar": "one call brings the next four weeks of the calendar, every name at once.",
     "sec/fsds": "one file a quarter holds every filer at once.",
     "public/economic_calendar": "two calls bring both calendars, no names.",
     "public/fda_calendar": "one full-text search brings every 8-K that names a PDUFA date, no names asked.",

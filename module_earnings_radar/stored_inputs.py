@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from revenuechaser.core import calendar
+from revenuechaser.core.earnings_dates import AV_CALENDAR_SOURCE, FINNHUB_CALENDAR_SOURCE, calendar_rows  # noqa: F401
 from revenuechaser.rcdata import read as market_read
 
 logger = logging.getLogger(__name__)
@@ -173,20 +174,17 @@ def calendar_items(days, today=None) -> tuple[dict, date | None]:
     return out, session
 
 
-# ── #1983: the Alpha Vantage calendar, for the pairs the UW calendar does not cover ───────────────────────────────
-
-AV_CALENDAR_SOURCE = "alphavantage/earnings_calendar"     # ``rcdata/build/fundamentals/earnings.NAME``
-#: The AV calendar is fetched weekly (avo, 21 Nov 2026); one missed week still reads, two do not.
-AV_CALENDAR_MAX_AGE_DAYS = 14
-
+# ── #1983 / #1860: the served calendar (Finnhub first, Alpha Vantage after), for the pairs UW does not cover ───────
 
 def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
-    """``({(report day, session): [calendar item, ...]}, snapshot day)`` from the served Alpha Vantage calendar
-    (``fundamentals.earnings_event``, its ``alphavantage/earnings_calendar`` rows; UW calls are off since 7 Dec 2026).
+    """``({(report day, session): [calendar item, ...]}, snapshot day)`` from the served calendars of
+    ``fundamentals.earnings_event``: Finnhub's (``finnhub/earnings_calendar``, the served day since #1860, avo 9 Dec
+    2026), then Alpha Vantage's for a name Finnhub does not list. UW calls are off since 7 Dec 2026.
 
-    One entry per weekday pair up to the snapshot's last report day, empty list included. A report with no time of
-    day goes under ``afterhours`` with ``earnings_time`` "Other", as the watchlist augmentation does. Nothing is served
-    when the store has no AV row or its newest snapshot is older than ``AV_CALENDAR_MAX_AGE_DAYS``. Read only.
+    Each item carries ``source`` ("Finnhub" or "AV"). One entry per weekday pair up to the last report day a used
+    snapshot holds, empty list included. A report with no time of day (or Finnhub's ``dmh``) goes under
+    ``afterhours`` with ``earnings_time`` "Other", as the watchlist augmentation does. Which rows stand, and how old
+    a snapshot may be, is ``core.earnings_dates.calendar_rows``. Read only.
     """
     wanted = [d for d in days or () if isinstance(d, date) and d.weekday() < 5]
     if not wanted:
@@ -197,25 +195,23 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
         _note_once("earnings_event", exc)
         return {}, None
-    rows = [r for r in rows or () if r.get("source") == AV_CALENDAR_SOURCE and r.get("ticker")
-            and _as_date(r.get("report_date")) is not None]
-    stamps = [s for s in (_as_date(r.get("source_as_of")) for r in rows) if s is not None]
-    if not stamps or (today - max(stamps)).days > AV_CALENDAR_MAX_AGE_DAYS:
+    used, as_of = calendar_rows(rows, today)
+    if not used:
         _note_once("earnings_event")
         return {}, None
-    last = max(_as_date(r["report_date"]) for r in rows)
+    last = max(_as_date(r["report_date"]) for r, _ in used)
     out = {(d, s): [] for d in wanted if d <= last for s in ("premarket", "afterhours")}
-    for r in rows:
+    for r, label in used:
         session = _calendar_session(r.get("report_time"))
         key = (_as_date(r["report_date"]), session or "afterhours")
         if key not in out:
             continue
         item = {"symbol": str(r["ticker"]).upper(), "street_mean_est": _num(r.get("eps_estimate")),
-                "report_time": r.get("report_time") or ""}
+                "report_time": r.get("report_time") or "", "source": label}
         if session is None:
             item["earnings_time"] = "Other"
         out[key].append(item)
-    return out, max(stamps)
+    return out, as_of
 
 
 # ── #1138: the screener rows behind the watchlist augmentation ───────────────────────────────────────────────────

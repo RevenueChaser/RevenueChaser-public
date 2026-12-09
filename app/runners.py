@@ -258,8 +258,8 @@ def _fetch_calendar_days(uw: UWClient, days: list[date]) -> tuple[list, dict]:
         logger.warning(f"Stored calendar read failed, asking UW for every day: {e}")
         stored, session = {}, None
 
-    # #1983: UW calls are off since 7 Dec 2026, so the served Alpha Vantage calendar answers the pairs the stored UW
-    # calendar does not cover, before any live UW call.
+    # #1983: UW calls are off since 7 Dec 2026, so the served calendar (Finnhub's, then Alpha Vantage's, #1860)
+    # answers the pairs the stored UW calendar does not cover, before any live UW call.
     from revenuechaser.module_earnings_radar.stored_inputs import av_calendar_items
     try:
         av, av_as_of = av_calendar_items(days)
@@ -288,7 +288,7 @@ def _fetch_calendar_days(uw: UWClient, days: list[date]) -> tuple[list, dict]:
                 if ev is None:
                     continue
                 if from_av:
-                    ev["source"] = "AV"
+                    ev["source"] = item.get("source") or "AV"      # "Finnhub" first since #1860
                     ev["earnings_time"] = item.get("earnings_time") or ev["earnings_time"]
                 events.append(ev)
                 t = ev["ticker"]

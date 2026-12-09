@@ -3,6 +3,7 @@
 #: The needs this board reads (``rcdata.needs.boards``). #643 PR 5: the four market tiles; PR 5b and PR 6: the
 #: earnings card (``earnings.next`` for the calendar row, ``identity.security`` for a name the row does not carry)
 #: and the freshness card, which reads the builder's own run ledger in ops (``job_runs2``) and no served need.
-#: #64: the cross-asset stress block (``stress.py``) reads ``market.cot_stress``.
-READS = ("earnings.next", "identity.security", "macro.dgs10", "market.cot_stress", "market.series",
+#: #64: the cross-asset stress block (``stress.py``) reads ``market.cot_stress``. #1860: while the screener is not
+#: fresh, the earnings card reads the served calendars (``fundamentals.earnings_event``: Finnhub, then Alpha Vantage).
+READS = ("earnings.next", "fundamentals.earnings_event", "identity.security", "macro.dgs10", "market.cot_stress", "market.series",
          "market.spx_close", "market.vix")

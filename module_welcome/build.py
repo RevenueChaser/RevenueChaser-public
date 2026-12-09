@@ -40,6 +40,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from revenuechaser.core import calendar as mcal
+from revenuechaser.core import earnings_dates
 from revenuechaser.core import rawstore
 from revenuechaser.core import reaction_anchor
 from revenuechaser.rcdata import needs, ops
@@ -193,8 +194,8 @@ def _as_day(value) -> date | None:
         return None
 
 
-def _screener(day: date) -> tuple[list[dict], date | None]:
-    """The newest built session of the options screener, and the session it is.
+def _screener(day: date) -> tuple[list[dict], date | None, bool]:
+    """The newest built session of the options screener, the session it is, and whether the need calls it fresh.
 
     ``earnings.next`` answers the newest session only (``read.option_screener``), which is the one session UW's
     calendar was swept on. An unreadable need is no rows the way an empty old table was: the card keeps what it
@@ -204,10 +205,10 @@ def _screener(day: date) -> tuple[list[dict], date | None]:
         ans = needs.ask("earnings.next", as_of=day)
     except Exception as exc:  # noqa: BLE001 - a need that cannot answer must not stop the other parts
         logger.warning("welcome earnings: earnings.next could not be read: %s", exc)
-        return [], None
+        return [], None, False
     rows = list(ans.rows)
     session = max((d for d in (_as_day(r.get("session_date")) for r in rows) if d is not None), default=None)
-    return rows, session
+    return rows, session, ans.state == "fresh"
 
 
 def _names(tickers: set[str]) -> dict[str, str]:
@@ -222,14 +223,36 @@ def _names(tickers: set[str]) -> dict[str, str]:
     return {str(r["ticker"]): str(r["name"]) for r in ans.rows if r.get("ticker") and r.get("name")}
 
 
+def _calendar(day: date, days: tuple) -> tuple[list[dict], date | None]:
+    """The two days' rows of the served calendars (``fundamentals.earnings_event``): Finnhub's, then Alpha Vantage's
+    for a name Finnhub does not list (#1860, ``core.earnings_dates.calendar_rows``), in the screener's row shape, and
+    the newest snapshot day used. ``([], None)`` when the need cannot answer or no calendar is fresh."""
+    try:
+        ans = needs.ask("fundamentals.earnings_event", as_of=day, start=min(days), end=max(days))
+    except Exception as exc:  # noqa: BLE001 - a need that cannot answer must not stop the other parts
+        logger.warning("welcome earnings: fundamentals.earnings_event could not be read: %s", exc)
+        return [], None
+    used, as_of = earnings_dates.calendar_rows(ans.rows, day)
+    return [{"ticker": str(r["ticker"]).upper(), "report_date": r.get("report_date"),
+             "report_session": r.get("report_time"), "report_time": r.get("report_time"), "full_name": None,
+             "expected_move_perc": None, "implied_move_perc": None} for r, _ in used], as_of
+
+
 def _earnings(now: float, run_id: str) -> int:
     """The two days' names from the screener's newest session; a name it no longer lists is retired.
 
     The ± the card prints is the calendar's ``expected_move_perc``, the field the old table carried, and the
     screener's own ``implied_move_perc`` where the calendar has none: one number, with the same meaning as before.
+
+    While the screener's session is not fresh (UW is off since 7 Dec 2026), the served calendar answers instead:
+    Finnhub's, then Alpha Vantage's (#1860, avo 9 Dec 2026 "boardlar bos kalmasin"); it carries no expected move.
     """
     days = earnings_days(now)
-    rows, session = _screener(ny_day(now))
+    rows, session, fresh = _screener(ny_day(now))
+    if not fresh:
+        cal_rows, cal_day = _calendar(ny_day(now), days)
+        if cal_day is not None:
+            rows, session = cal_rows, cal_day
     if session is None:
         return 0
     held = sr.earnings_held(days)
