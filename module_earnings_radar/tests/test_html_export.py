@@ -434,7 +434,7 @@ class TestComputeReturnSinceEr:
 # ──────────────────────────────────────────────
 class TestPreselect:
     def _pipeline(self, tickers, screener, cal_meta):
-        p = EarningsPipeline(tickers, uw=None, cal_meta=cal_meta)
+        p = EarningsPipeline(tickers, cal_meta=cal_meta)
         p._screener_cache = screener
         return p
 

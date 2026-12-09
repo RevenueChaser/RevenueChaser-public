@@ -3,7 +3,7 @@
 UW returns numeric fields as strings (e.g. close="6.355"). A previous bug did
 `f"${spot:.2f}"` on that string and raised ValueError, silently dropping every
 ticker that had a price — leaving only excluded/no-data tickers in the report.
-These tests drive _score end-to-end with a fake client to ensure string prices
+These tests drive _score end-to-end over stored inputs to ensure string prices
 are coerced and a card is always produced.
 """
 from revenuechaser.rcdata.tests import universe_store
@@ -22,105 +22,76 @@ def _isolate_leaps_cache(rawstore_tmp_db):
     return rawstore_tmp_db
 
 
-class _FakeUW:
-    """Minimal UW client returning empty data except what each test overrides."""
-
-    def __init__(self, **overrides):
-        self._overrides = overrides
-
-    def _ov(self, name, default):
-        return self._overrides.get(name, default)
-
-    def earnings_data(self, ticker):
-        return self._ov("earnings_data", {})
-
-    def earnings_history(self, ticker):
-        return self._ov("earnings_history", [])
-
-    def flow_recent(self, ticker):
-        return self._ov("flow_recent", [])
-
-    def aggregate_flow(self, ticker, flow):
-        return self._ov("aggregate_flow", {})
-
-    def screener_batch(self, tickers):
-        return self._ov("screener_batch", {})
-
-    def ticker_info(self, ticker):
-        return self._ov("ticker_info", {})
-
-    def etf_ohlc(self, ticker, days=60, candle_size="1d"):
-        return self._ov("etf_ohlc", [])
-
-    def _map_financials(self, ticker):
-        return self._ov("map_financials", [])
-
-    def gex_levels(self, ticker):
-        return self._ov("gex_levels", {})
-
-    def ohlc_latest(self, ticker):
-        return self._ov("ohlc_latest", {})
-
-    def options_volume(self, ticker):
-        return self._ov("options_volume", {})
-
-
-def _make_pipeline(fake_uw, screener_cache, cal_meta=None):
-    p = EarningsPipeline(["AAPL"], uw=fake_uw, cal_meta=cal_meta or {})
-    p._screener_cache = screener_cache  # bypass lazy screener_batch()
+def _make_pipeline(screener_cache, cal_meta=None, *, tape=None, ticker="AAPL"):
+    """A pipeline over ``ticker`` with its stored inputs pre-set (no provider client since #1860)."""
+    p = EarningsPipeline([ticker], cal_meta=cal_meta or {})
+    p._screener_cache = screener_cache  # bypass the stored liquidity read
+    if tape is not None:
+        p._earnings_tape = {ticker: tape}
     return p
+
+
+def _serve_bars(monkeypatch, p, bars, ticker="AAPL"):
+    """Serve ``bars`` as the stored D01 year whose newest bar is the latest complete session."""
+    from datetime import date
+    from revenuechaser.core import calendar
+    p._ohlc_bars = {ticker: bars}
+    monkeypatch.setattr(calendar, "latest_complete_session",
+                        lambda now=None: date.fromisoformat(bars[-1]["date"]))
+
+
+def _serve_options(p, report_date, ticker="AAPL", **parts):
+    """Serve the stored evening options set (``gex_levels``, ``strikes``, ``term``) for ``report_date``."""
+    from datetime import date
+    day = date.fromisoformat(report_date)
+    p._er_options = {ticker: {"report_date": day, "session_date": day, **parts}}
 
 
 class TestScoreStringPrice:
     def test_string_close_from_screener(self):
         """close="6.355" (str) must not crash and must format as "$6.36"."""
-        fake = _FakeUW()
         scr = {"AAPL": {"close": "6.355", "call_volume": "0", "put_volume": "0",
                         "total_open_interest": "0"}}
         cal = {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                         "sector": "Technology", "expected_move_perc": 0.05}}
-        p = _make_pipeline(fake, scr, cal)
+        p = _make_pipeline(scr, cal)
         card = p._score("AAPL")
         assert isinstance(card, TradeCard)
         assert card.current_price == "$6.36"
 
     def test_string_price_from_earnings_data(self):
-        """earn['price']="150.25" (str) fallback must not crash and format correctly."""
-        fake = _FakeUW(earnings_data={"price": "150.25", "company_name": "Aple"})
+        """The stored tape's price="150.25" (str) fallback must not crash and format correctly."""
         scr = {"AAPL": {}}
         cal = {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                         "sector": "Technology", "expected_move_perc": 0.05}}
-        p = _make_pipeline(fake, scr, cal)
+        p = _make_pipeline(scr, cal, tape=[{"price": "150.25", "company_name": "Aple"}])
         card = p._score("AAPL")
         assert card.current_price == "$150.25"
 
     def test_numeric_close_still_works(self):
         """Numeric close (float) should also produce a formatted price."""
-        fake = _FakeUW()
         scr = {"AAPL": {"close": 100.0}}
         cal = {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                         "sector": "Technology", "expected_move_perc": 0.05}}
-        p = _make_pipeline(fake, scr, cal)
+        p = _make_pipeline(scr, cal)
         card = p._score("AAPL")
         assert card.current_price == "$100.00"
 
     def test_no_price_yields_empty(self):
         """No price anywhere -> current_price stays empty (no crash)."""
-        fake = _FakeUW()
         scr = {"AAPL": {}}
         cal = {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                         "sector": "Technology", "expected_move_perc": 0.05}}
-        p = _make_pipeline(fake, scr, cal)
+        p = _make_pipeline(scr, cal)
         card = p._score("AAPL")
         assert card.current_price == ""
 
     def test_garbage_price_yields_empty(self):
         """Non-numeric price must degrade to empty, not raise."""
-        fake = _FakeUW()
         scr = {"AAPL": {"close": "n/a"}}
         cal = {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                         "sector": "Technology", "expected_move_perc": 0.05}}
-        p = _make_pipeline(fake, scr, cal)
+        p = _make_pipeline(scr, cal)
         card = p._score("AAPL")
         assert card.current_price == ""
 
@@ -128,11 +99,8 @@ class TestScoreStringPrice:
 class TestScoreStringCloseEndToEnd:
     def test_run_produces_card_for_string_close(self):
         """Full run() path: string close must not drop the ticker from cards."""
-        fake = _FakeUW(
-            screener_batch={"AAPL": {"close": "6.355", "call_volume": "1000",
-                                      "put_volume": "1000", "total_open_interest": "2000"}},
-        )
-        p = EarningsPipeline(["AAPL"], uw=fake, cal_meta={
+        p = _make_pipeline({"AAPL": {"close": "6.355", "call_volume": "1000",
+                                     "put_volume": "1000", "total_open_interest": "2000"}}, {
             "AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                      "sector": "Technology", "expected_move_perc": 0.05},
         })
@@ -155,14 +123,14 @@ def _serve_shorts(monkeypatch, rows):
 class TestR5ShortInterestWiring:
     """R5's squeeze inputs must reach the scorer through the ownership-store reader (#287)."""
 
-    def _pipeline(self, fake):
+    def _pipeline(self):
         cal = {
             "AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                      "sector": "Technology", "expected_move_perc": 0.05},
             "MSFT": {"earnings_date": "2026-08-14", "full_name": "Micro",
                      "sector": "Technology", "expected_move_perc": 0.05},
         }
-        p = EarningsPipeline(["AAPL", "MSFT"], uw=fake, cal_meta=cal)
+        p = EarningsPipeline(["AAPL", "MSFT"], cal_meta=cal)
         p._screener_cache = {}
         return p
 
@@ -175,7 +143,6 @@ class TestR5ShortInterestWiring:
 
     def test_warm_short_interest_serves_the_squeeze_figures(self, monkeypatch):
         """The warmer reads FINRA's percent and IBKR's fee per name; since #256 no peer group is built from them."""
-        fake = _FakeUW()
         _serve_shorts(monkeypatch, {
             "AAPL": {"si_float": "0.35", "fee_rate": "10", "short_interest": "1000000",
                      "short_shares_available": "100000", "days_to_cover": "8"},
@@ -183,34 +150,32 @@ class TestR5ShortInterestWiring:
                      "short_shares_available": "5000000", "days_to_cover": "1"},
         })
         self._seed_spine({"AAPL": "Technology", "MSFT": "Technology"})
-        p = self._pipeline(fake)
+        p = self._pipeline()
         p._warm_short_interest()
         assert p._shorts_cache["AAPL"]["si_pct"] == pytest.approx(35.0)
         assert p._shorts_cache["MSFT"]["borrow_fee"] == pytest.approx(1.0)
         assert not hasattr(rule5_positioning, "PEER_STATS")
 
     def test_score_uses_shorts_for_squeeze_signal(self, monkeypatch):
-        """AAPL has flow {} (no inst signal) but a short-interest row -> R5 must
+        """AAPL has no flow (no inst signal) but a short-interest row -> R5 must
         be available from the squeeze side alone; without wiring it would be
         unavailable."""
-        fake = _FakeUW()
         _serve_shorts(monkeypatch, {
             "AAPL": {"si_float": "0.35", "fee_rate": "10", "short_interest": "1000000",
                      "short_shares_available": "100000", "days_to_cover": "8"},
             "MSFT": {"si_float": "0.03", "fee_rate": "1", "short_interest": "100000",
                      "short_shares_available": "5000000", "days_to_cover": "1"},
         })
-        p = self._pipeline(fake)
+        p = self._pipeline()
         p._warm_short_interest()
         card = p._score("AAPL")
         audit = (card.rule_audit or {}).get("rule5_positioning", {})
         assert audit.get("available") is True
 
-    def test_no_stored_short_interest_falls_back_to_flow_only(self, monkeypatch):
-        """No ownership store: R5 reads flow only, and nothing is asked of a provider."""
+    def test_no_stored_short_interest_leaves_r5_unavailable(self, monkeypatch):
+        """No ownership store and no flow tape: R5 has nothing to read, and nothing is asked of a provider."""
         _serve_shorts(monkeypatch, {})
-        fake = _FakeUW()
-        p = self._pipeline(fake)
+        p = self._pipeline()
         p._warm_short_interest()
         assert p._shorts_cache == {}
         card = p._score("AAPL")
@@ -239,14 +204,14 @@ def _duration_ohlc_and_yields(n=25, duration=EXTREME_DURATION):
 
 
 class TestR6YieldBetaWiring:
-    def test_injected_dgs10_badges_not_vetoes_without_rate_overlap(self):
+    def test_injected_dgs10_badges_not_vetoes_without_rate_overlap(self, monkeypatch):
         """|beta| > 4 with no FOMC/CPI overlap -> badge, NOT macro_veto."""
         ohlc, yld = _duration_ohlc_and_yields(duration=EXTREME_DURATION)
-        fake = _FakeUW(etf_ohlc=ohlc)
-        p = _make_pipeline(fake, {"AAPL": {"close": "100", "call_volume": "0",
+        p = _make_pipeline({"AAPL": {"close": "100", "call_volume": "0",
                                            "put_volume": "0", "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                                      "sector": "Technology", "expected_move_perc": 0.05}})
+        _serve_bars(monkeypatch, p, ohlc)
         p._dgs10_cache = yld
         card = p._score("AAPL")
         assert card.macro_veto is False          # overlap not assumed
@@ -258,8 +223,7 @@ class TestR6YieldBetaWiring:
         assert any("extreme rate sensitivity" in x for x in audit.get("reasons") or [])
 
     def test_no_dgs10_leaves_r6_unavailable(self):
-        fake = _FakeUW()
-        p = _make_pipeline(fake, {}, {"AAPL": {"earnings_date": "2026-08-14",
+        p = _make_pipeline({}, {"AAPL": {"earnings_date": "2026-08-14",
                                                "full_name": "Aple", "sector": "Technology",
                                                "expected_move_perc": 0.05}})
         p._dgs10_cache = {}
@@ -277,11 +241,11 @@ class TestR6YieldBetaWiring:
         ohlc, yld = _duration_ohlc_and_yields(duration=EXTREME_DURATION)       # 2026-01-05 .. 01-29: fresh on Jan 30
         serve_market(dict(yld))
         assert not hasattr(macro_watch, "fred_daily_map")
-        p = _make_pipeline(_FakeUW(etf_ohlc=ohlc),
-                           {"AAPL": {"close": "100", "call_volume": "0", "put_volume": "0",
+        p = _make_pipeline({"AAPL": {"close": "100", "call_volume": "0", "put_volume": "0",
                                      "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                                      "sector": "Technology", "expected_move_perc": 0.05}})
+        _serve_bars(monkeypatch, p, ohlc)
         p._warm_dgs10()
         assert p._dgs10_cache == yld
         assert p.input_sources["dgs10"] == "stored"
@@ -290,37 +254,19 @@ class TestR6YieldBetaWiring:
         assert audit.get("available") is True and card.macro_veto is False     # no rate event stored
 
 
-class TestR7ReusesFinRecords:
-    """R3 and R7 must share the _map_financials payload already fetched in _score."""
+class TestR3R7WithoutFinancials:
+    """#1860: the financials came from UW's /financials; no store serves them to the board, so R3 and R7 are
+    unavailable rather than guessed."""
 
-    def test_map_financials_called_once(self):
-        calls = []
-
-        class _CountUW(_FakeUW):
-            def _map_financials(self, ticker):
-                calls.append(ticker)
-                return [{"net_income": 100, "cash_from_operations": 90,
-                         "total_assets": 1000, "revenue": 500}]
-
-        fake = _CountUW()
-        p = _make_pipeline(fake, {"AAPL": {"close": "10", "call_volume": "0",
-                                           "put_volume": "0", "total_open_interest": "0"}},
+    def test_r3_and_r7_are_unavailable(self):
+        p = _make_pipeline({"AAPL": {"close": "10", "call_volume": "0",
+                                     "put_volume": "0", "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                                      "sector": "Technology", "expected_move_perc": 0.05}})
         p._dgs10_cache = {}
-        card = p._score("AAPL")
-        assert calls == ["AAPL"]
-        audit = (card.rule_audit or {}).get("rule7_accounting", {})
-        assert audit.get("available") is True
-        assert audit.get("score") == 20.0
-
-class _GexUW(_FakeUW):
-    def __init__(self, strike_rows, **overrides):
-        super().__init__(**overrides)
-        self._strike_rows = strike_rows
-
-    def spot_exposures_by_strike(self, ticker):
-        return self._strike_rows
+        audit = p._score("AAPL").rule_audit or {}
+        assert audit["rule3_financial"]["available"] is False
+        assert audit["rule7_accounting"]["available"] is False
 
 
 def _strike(cg=None, pg=None):
@@ -343,11 +289,11 @@ class TestR4GexProfileWiring:
         ]
         for i, s in enumerate((60, 65, 70, 75, 80)):
             rows[i]["strike"] = str(s)
-        fake = _GexUW(rows, flow_recent=[], aggregate_flow={})
-        p = _make_pipeline(fake, {"AAPL": {"close": "66.83", "call_volume": "0",
+        p = _make_pipeline({"AAPL": {"close": "66.83", "call_volume": "0",
                                            "put_volume": "0", "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-09-09", "full_name": "Cooper",
                                      "sector": "Healthcare", "expected_move_perc": 0.0743}})
+        _serve_options(p, "2026-09-09", strikes=rows)
         p._dgs10_cache = {}
         card = p._score("AAPL")
         audit = (card.rule_audit or {}).get("rule4_volatility", {})
@@ -356,9 +302,8 @@ class TestR4GexProfileWiring:
         assert "volume book" in reasons and "short" in reasons
         assert "Negative gamma regime" in (card.gex_structure or "")
 
-    def test_no_spot_exposures_method_falls_back_cleanly(self):
-        fake = _FakeUW()
-        p = _make_pipeline(fake, {"AAPL": {"close": "66.83", "call_volume": "0",
+    def test_no_stored_strikes_falls_back_cleanly(self):
+        p = _make_pipeline({"AAPL": {"close": "66.83", "call_volume": "0",
                                            "put_volume": "0", "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-09-09", "full_name": "Cooper",
                                      "sector": "Healthcare", "expected_move_perc": 0.0743}})
@@ -387,28 +332,19 @@ def _drift_bars_dated(n, start_iso="2026-07-01", drift=0.005):
     return bars
 
 
-class _TermUW(_FakeUW):
-    def __init__(self, term_rows, **overrides):
-        super().__init__(**overrides)
-        self._term_rows = term_rows
-
-    def term_structure(self, ticker):
-        return self._term_rows
-
-
 class TestR4TermStructureWiring:
     def test_term_slope_reaches_r4_as_a_penalty(self):
         # Near 7 DTE at 0.60 vs 45 DTE at 0.425 -> deep backwardation
         # (-0.00461/day). EM 7.4 (+15) minus the -8 backwardation penalty.
-        fake = _TermUW([
-            {"dte": "7", "volatility": "0.60"},
-            {"dte": "30", "volatility": "0.425"},
-            {"dte": "45", "volatility": "0.425"},
-        ], flow_recent=[], aggregate_flow={})
-        p = _make_pipeline(fake, {"AAPL": {"close": "66.83", "call_volume": "0",
+        p = _make_pipeline({"AAPL": {"close": "66.83", "call_volume": "0",
                                            "put_volume": "0", "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-09-09", "full_name": "Cooper",
                                      "sector": "Healthcare", "expected_move_perc": 0.0743}})
+        _serve_options(p, "2026-09-09", term=[
+            {"dte": "7", "volatility": "0.60"},
+            {"dte": "30", "volatility": "0.425"},
+            {"dte": "45", "volatility": "0.425"},
+        ])
         p._dgs10_cache = {}
         card = p._score("AAPL")
         audit = (card.rule_audit or {}).get("rule4_volatility", {})
@@ -426,21 +362,20 @@ class TestR4TermStructureWiring:
             {"date": "2026-11-09", "expiry": "2026-12-19", "dte": "40", "volatility": "0.584166"},
             {"date": "2026-11-09", "expiry": "2027-01-16", "dte": "68", "volatility": "0.551068"},
         ]
-        fake = _TermUW(rows, flow_recent=[], aggregate_flow={})
-        p = _make_pipeline(fake, {"AAPL": {"close": "66.83", "call_volume": "0",
+        p = _make_pipeline({"AAPL": {"close": "66.83", "call_volume": "0",
                                            "put_volume": "0", "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-11-10", "report_time": "premarket",
                                      "full_name": "Cooper", "sector": "Healthcare",
                                      "expected_move_perc": 0.0743}})
+        _serve_options(p, "2026-11-10", term=rows)
         p._dgs10_cache = {}
         card = p._score("AAPL")
         audit = (card.rule_audit or {}).get("rule4_volatility", {})
         assert "backwardated" not in " ".join(audit.get("reasons") or [])
         assert card.volatility_edge_score == 15.0
 
-    def test_no_term_structure_method_falls_back_cleanly(self):
-        fake = _FakeUW()
-        p = _make_pipeline(fake, {"AAPL": {"close": "66.83", "call_volume": "0",
+    def test_no_stored_term_structure_falls_back_cleanly(self):
+        p = _make_pipeline({"AAPL": {"close": "66.83", "call_volume": "0",
                                            "put_volume": "0", "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-09-09", "full_name": "Cooper",
                                      "sector": "Healthcare", "expected_move_perc": 0.0743}})
@@ -452,40 +387,33 @@ class TestR4TermStructureWiring:
         assert "term structure" not in " ".join(audit.get("reasons") or [])
 
 
-class _YzUW(_FakeUW):
-    """Fake UW that serves enough daily OHLC bars for an offline YZ-RV30."""
-
-    def etf_ohlc(self, ticker, days=60, candle_size="1d"):
-        return self._ov("etf_ohlc", _drift_bars_dated(40))
-
-
 class TestR4YangZhangWiring:
-    def test_yz_rv30_overrides_the_screener_rv(self):
+    def test_yz_rv30_overrides_the_screener_rv(self, monkeypatch):
         # Screener claims RV 0.99 (which alone would read CHEAP, +10); the
         # offline YZ-RV30 (~0.0845) must win, so IV/RV = 0.5/0.0845 ~ 5.9 -> the
         # 1.25-rich penalty fires on real (Yang-Zhang) realized vol. EM 5 (+5)
         # minus 5 -> 0 proves the YZ value, not the screener's, reached R4.
-        fake = _YzUW(flow_recent=[], aggregate_flow={})
         scr = {"AAPL": {"close": "100.0", "iv30d": "0.5", "realized_volatility": "0.99",
                         "call_volume": "0", "put_volume": "0", "total_open_interest": "0"}}
-        p = _make_pipeline(fake, scr,
+        p = _make_pipeline(scr,
                            {"AAPL": {"earnings_date": "2026-09-09", "full_name": "Aple",
                                      "sector": "Technology", "expected_move_perc": 0.05}})
+        _serve_bars(monkeypatch, p, _drift_bars_dated(40))
         p._dgs10_cache = {}
         card = p._score("AAPL")
         audit = (card.rule_audit or {}).get("rule4_volatility", {})
         assert card.volatility_edge_score == 0.0
         assert "rich" in " ".join(audit.get("reasons") or [])
 
-    def test_too_few_bars_falls_back_to_screener_rv(self):
+    def test_too_few_bars_falls_back_to_screener_rv(self, monkeypatch):
         # Only 10 bars -> no YZ-RV30, so the screener RV 0.99 drives the pair:
         # IV/RV = 0.5/0.99 = 0.505 < 1.0 -> CHEAP (+10). EM 5 + 10 = 15.
-        fake = _YzUW(etf_ohlc=_drift_bars_dated(10))
         scr = {"AAPL": {"close": "100.0", "iv30d": "0.5", "realized_volatility": "0.99",
                         "call_volume": "0", "put_volume": "0", "total_open_interest": "0"}}
-        p = _make_pipeline(fake, scr,
+        p = _make_pipeline(scr,
                            {"AAPL": {"earnings_date": "2026-09-09", "full_name": "Aple",
                                      "sector": "Technology", "expected_move_perc": 0.05}})
+        _serve_bars(monkeypatch, p, _drift_bars_dated(10))
         p._dgs10_cache = {}
         card = p._score("AAPL")
         audit = (card.rule_audit or {}).get("rule4_volatility", {})
@@ -493,7 +421,7 @@ class TestR4YangZhangWiring:
         assert "cheap" in " ".join(audit.get("reasons") or [])
 
 class TestStoredOhlcWiring:
-    """E5e (#372): the stored D01 year serves the reaction window and the offline YZ-RV30; UW is not asked."""
+    """E5e (#372): the stored D01 year serves the reaction window and the offline YZ-RV30."""
 
     def test_a_stored_year_of_bars_replaces_the_ohlc_request(self, monkeypatch):
         from datetime import date, datetime, timedelta, timezone
@@ -513,17 +441,7 @@ class TestStoredOhlcWiring:
              "high": b["high"], "low": b["low"], "close": b["close"], "volume": b["volume"], "source": "uw"}
             for b in bars])
 
-        class _CountingUW(_FakeUW):
-            def __init__(self, **kw):
-                super().__init__(**kw)
-                self.ohlc_calls = []
-
-            def etf_ohlc(self, ticker, days=60, candle_size="1d"):
-                self.ohlc_calls.append(ticker)
-                return super().etf_ohlc(ticker, days, candle_size)
-
-        fake = _CountingUW()
-        p = _make_pipeline(fake, {"AAPL": {"close": "100", "iv30d": "0.5", "realized_volatility": "9.99",
+        p = _make_pipeline({"AAPL": {"close": "100", "iv30d": "0.5", "realized_volatility": "9.99",
                                            "call_volume": "0", "put_volume": "0", "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-11-05", "full_name": "Aple",
                                      "sector": "Technology", "expected_move_perc": 0.05}})
@@ -532,8 +450,7 @@ class TestStoredOhlcWiring:
 
         card = p._score("AAPL")
 
-        assert fake.ohlc_calls == []
-        assert p.input_sources["ohlc"] == {"stored": 1, "live": 0}
+        assert p.input_sources["ohlc"] == {"stored": 1, "missing": 0}
         assert card.current_price == "$100.00"
         # The offline Yang-Zhang RV30 got the stored bars, and it — not the screener's bogus 0.99 — drives the pair:
         # a ~1% daily drift over the stored series leaves IV/RV well above 1, where 0.5/9.99 would read cheap.
@@ -571,7 +488,7 @@ class TestSectorIsTheSpine:
     def _card(self, ticker="ZZZZ"):
         cal = {ticker: {"earnings_date": "2026-08-14", "full_name": "Zed",
                         "sector": "Technology", "expected_move_perc": 0.05}}   # vendor says Technology
-        p = _make_pipeline(_FakeUW(), {ticker: {}}, cal)
+        p = _make_pipeline({ticker: {}}, cal)
         p.tickers = [ticker]
         return p._score(ticker)
 
@@ -601,7 +518,7 @@ class TestSectorIsTheSpine:
         monkeypatch.setattr(universe, "spine_gics", lambda t=None: calls.append(t) or real(t))
         cal = {t: {"earnings_date": "2026-08-14", "full_name": t, "sector": "Technology",
                    "expected_move_perc": 0.05} for t in ("AAAA", "BBBB")}
-        p = _make_pipeline(_FakeUW(), {"AAAA": {}, "BBBB": {}}, cal)
+        p = _make_pipeline({"AAAA": {}, "BBBB": {}}, cal)
         p.tickers = ["AAAA", "BBBB"]
         cards = [p._score(t) for t in p.tickers]
         assert len(calls) == 1
@@ -634,10 +551,9 @@ class TestR5SqueezeTagWiring:
             "ticker": t, "cik": "", "name": t, "market_cap": 1e9, "price": 10.0,
             "sector": sec, "industry": "x", "industry_group": None, "sub_industry": None,
             "quote": {"symbol": t}} for t, sec in sectors.items()])
-        fake = _FakeUW()
         cal = {t: {"earnings_date": "2026-08-14", "full_name": t, "sector": "Technology",
                    "expected_move_perc": 0.05} for t in self._ROWS}
-        p = EarningsPipeline(list(self._ROWS), uw=fake, cal_meta=cal)
+        p = EarningsPipeline(list(self._ROWS), cal_meta=cal)
         p._screener_cache = {}
         p._warm_short_interest()
         return p
@@ -670,39 +586,16 @@ class TestR5SqueezeTagWiring:
         p = self._pipeline({"AAAA": "Unclassified", "BBBB": "Unclassified", "DDDD": "Technology"})
         assert "squeeze fuel" in self._reasons(p._score("AAAA"))
 
-    def test_the_lean_reads_the_slice_while_the_tape_is_read_whole(self):
-        """#256: R5's lean gets the sliced prints (window, strike band, expiry); R8's retail share and the card's
-        tape buckets keep reading every print of the same answer, and no second request is made."""
-        prints = [
-            {"executed_at": "2026-08-13T16:00:00Z", "expiry": "2026-08-21", "strike": 10.0,
-             "premium": 50_000.0, "size": 50, "option_type": "call"},
-            {"executed_at": "2026-08-13T16:00:00Z", "expiry": "2027-06-18", "strike": 10.0,
-             "premium": 50_000.0, "size": 50, "option_type": "call"},      # a LEAP: no earnings bet
-        ]
-        seen = []
-
-        class _Recording(_FakeUW):
-            def flow_recent(self, ticker):
-                return prints
-
-            def aggregate_flow(self, ticker, flow):
-                seen.append(list(flow or []))
-                return {}
-
-        universe_store.replace([{
-            "ticker": "AAAA", "cik": "", "name": "AAAA", "market_cap": 1e9, "price": 10.0,
-            "sector": "Technology", "industry": "x", "industry_group": None, "sub_industry": None,
-            "quote": {"symbol": "AAAA"}}])
-        p = EarningsPipeline(["AAAA"], uw=_Recording(),
-                             cal_meta={"AAAA": {"earnings_date": "2026-08-14", "full_name": "AAAA",
-                                                "expected_move_perc": 0.05}})
-        p._screener_cache = {}
-        p._warm_short_interest()
-        p._score("AAAA")
-
-        assert len(seen) == 2, "one call for the tape, one for the lean — never a second request"
-        assert seen[0] == prints
-        assert [row["expiry"] for row in seen[1]] == ["2026-08-21"]
+    def test_no_flow_store_reads_no_data_never_a_value(self):
+        """#1860: the option tape has no store. The flow terms read "no data": R8 is unavailable, R5 reads the
+        squeeze alone, and the flow column says so instead of claiming the market had no institutional flow."""
+        p = self._pipeline({t: "Technology" for t in self._ROWS})
+        card = p._score("AAAA")
+        audit = card.rule_audit or {}
+        assert audit["rule8_sentiment"]["available"] is False
+        assert "squeeze fuel" in self._reasons(card)
+        assert (card.inst_flow_label, card.flow_source) == ("No flow data", "none")
+        assert card.inst_call_premium == card.sweep_premium == 0.0
 
 
 def test_e18_edge_counts_a_zero_eps_print():
