@@ -146,6 +146,8 @@ class Recommendation:
         try:
             r = finnhub.get(ctx, "/stock/recommendation", {"symbol": symbol})
         except base.SourceError as e:
+            if e.status is None and not e.transport:
+                raise                                # no key, the pace file, a cap: the run's fault, not the name's
             if e.transport or (e.status or 0) >= 500:
                 return None, f"finnhub HTTP {e.status or 'transport'}", True
             return None, f"finnhub HTTP {e.status}", False
@@ -215,16 +217,16 @@ class Recommendation:
             for raw in sorted((common.raw_dir(NAME) / day).glob("*.json.gz")):
                 try:
                     doc = base.read_raw_json(raw)
-                except (OSError, ValueError, EOFError) as e:
+                    if doc.get("refused") or not isinstance(doc.get("answer"), list):
+                        continue
+                    months, n = rows_of(doc["answer"])
+                    stamps = {"cik": common.norm_cik(doc["cik"]), "ticker": doc["ticker"],
+                              "source_as_of": date.fromisoformat(doc["as_of"]),
+                              "fetched_at": float(doc["fetched_at"]), "run_id": doc["run_id"]}
+                except Exception as e:  # noqa: BLE001 - one bad file must not hold the day's Parquet back for ever
                     ctx.issue("raw_unreadable", f"{day}/{raw.name}", f"{type(e).__name__}: left out of the day")
                     continue
-                if doc.get("refused") or not isinstance(doc.get("answer"), list):
-                    continue
-                months, n = rows_of(doc["answer"])
                 bad += n
-                stamps = {"cik": common.norm_cik(doc["cik"]), "ticker": doc["ticker"],
-                          "source_as_of": date.fromisoformat(doc["as_of"]), "fetched_at": float(doc["fetched_at"]),
-                          "run_id": doc["run_id"]}
                 rows.extend({**m, **stamps} for m in months)
             if bad:
                 ctx.issue("bad_number", day, f"{bad} months with a count or a day that cannot be read")

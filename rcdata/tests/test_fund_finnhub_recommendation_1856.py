@@ -149,7 +149,7 @@ def test_a_429_ends_the_run_and_the_answers_before_it_are_served_by_the_next_run
         return (429, b"{}", {}) if len(seen) == 3 else (200, json.dumps([_month(seen[-1], "2027-03-01")]), {})
     fh.add(PATH, answer)
     check = fx.run(NAME, "2027-03-10")
-    assert check["result"] != "changed" and len(seen) == 3
+    assert check["result"] not in ("changed", "failed") and len(seen) == 3, check
     assert len(list(base.raw_root().rglob("*.json.gz"))) == 2, "the two answers before the stop are kept"
     assert KEY not in (check["note"] or "")
     fh.routes.clear()
@@ -189,3 +189,23 @@ def test_months_accumulate_a_restated_month_takes_the_newer_counts_and_a_bad_one
     assert len(fx.q(SERVED)) == 5, "an empty answer removes nothing"
     snaps = sorted(p.parent.name for p in base.parquet_root().rglob("part-0.parquet") if "recommendation" in str(p))
     assert snaps == ["date=2027-03-10", "date=2027-04-09", "date=2027-05-09"], "every snapshot day is kept"
+
+
+def test_no_key_is_a_failed_run_that_refuses_no_name(fh, monkeypatch):
+    """The run's own fault is not a name's: no ``.refused`` file may park every company for a week."""
+    monkeypatch.delenv("FINNHUB_API_KEY")
+    fx.run(NAME, "2027-03-10")
+    assert ops.latest_check(NAME)["result"] in ("failed", "skipped")
+    assert not fh.requests and not list(base.raw_root().rglob("*.json.gz"))
+
+
+def test_a_raw_file_that_cannot_be_read_is_named_and_the_rest_of_the_day_is_served(fh):
+    fh.add(PATH, _answers({s: [_month(s, "2027-03-01")] for s in ("MSFT", "ORCL", "HEI", "TM")}))
+    fx.run(NAME, "2027-03-10")
+    victim = sorted(base.raw_root().rglob("*.json.gz"))[0]
+    victim.write_bytes(b"not gzip at all")
+    fh.routes.clear()
+    fh.add(PATH, _answers({}))
+    check = fx.run(NAME, "2027-04-09")
+    assert check["result"] != "failed", check
+    assert "raw_unreadable" in _kinds()

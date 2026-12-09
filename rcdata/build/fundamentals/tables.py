@@ -724,7 +724,7 @@ def _recommendations(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         FROM {recommendation.STAGING} e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
         WHERE e.cik IS NOT NULL AND e.ticker IS NOT NULL AND e.period IS NOT NULL AND e.valid
         QUALIFY row_number() OVER (PARTITION BY e.cik, e.period
-                                   ORDER BY e.fetched_at DESC, e.source_as_of DESC) = 1""")
+                                   ORDER BY e.fetched_at DESC, e.source_as_of DESC, {counts}) = 1""")
     return common.count(con, "recommendation_trend")
 
 
