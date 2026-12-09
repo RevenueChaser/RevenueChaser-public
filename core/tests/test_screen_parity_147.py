@@ -64,7 +64,8 @@ the scenario's filings moved to millions of dollars (``screen_parity._M``); re-c
 hand. avo L1 added ``summary.spy_behind`` (None here: the scenario's SPY has the session), edited in the same way.
 #67 (the turnaround mode) added the additive Fundamentals keys ``turnaround``, ``turnaround_pool`` (empty here: no
 scenario filer has three consecutive fiscal years in the $300M-$5B band with a signal) and ``turnaround_summary`` (all
-zero); CI showed them as the only difference, edited in by hand.
+zero); CI showed them as the only difference, edited in by hand. D2 (avo, 10 Dec 2026) added the additive
+per-candidate ``d1`` and ``w1`` keys (the price's 1-day and 1-week change), captured in CI and edited in by hand.
 """
 from __future__ import annotations
 
@@ -96,7 +97,6 @@ def test_the_scan_output_matches_the_golden_from_main(scenario):
     if capture:
         Path(capture).write_text(_dump(snap), encoding="utf-8")
         pytest.skip(f"captured to {capture}")
-    print("TEMPD2", json.dumps([[c["ticker"], c.get("d1"), c.get("w1")] for c in json.loads(_dump(snap))["fundamentals"]["fetch"]["candidates"]]))  # TEMP D2 capture, reverted next commit
     assert json.loads(_dump(snap)) == json.loads(GOLDEN.read_text(encoding="utf-8"))
 
 
