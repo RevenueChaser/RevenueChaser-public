@@ -18,9 +18,12 @@ The window is one clock hour, the hour that has just finished (``window_end`` is
 pass over the same hour upserts the same rows rather than writing a second reading, so the hourly timer, the
 board's Fetch and a manual run cannot triple-count an hour.
 
+A pass that could not start ("store busy") leaves its hour unread, so each pass also reads the finished hours
+after the newest stored reading, at most :data:`CATCH_UP_HOURS` back (:func:`pending`, #1969).
+
 What it costs
 -------------
-One call an hour, to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
+One call an hour (and one for each missed hour a pass catches up, at most :data:`CATCH_UP_HOURS`), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
 has no fee and no call cap. An hour with no stored headline asks nothing at all. A paid writer is refused here
 even when the Settings page names one: a scheduled pass is a standing cost, and a paid run needs avo's own word
 each time (``CLAUDE.md``, Keys), so the pass stores nothing and says so unless it is started with
@@ -43,6 +46,9 @@ JOB = "news.reading"
 PROMPT_VERSION = "news.reading.v2"
 #: The window: the clock hour that has just finished.
 WINDOW_S = 3600
+#: A pass also reads the finished hours an earlier pass did not reach, at most this many back (#1969): a pass that
+#: ended "store busy" leaves its hour unread, and the next pass reads only its own hour.
+CATCH_UP_HOURS = 6
 #: At most this many headlines go into one call, newest first (an hour of the broad tape runs to a few hundred).
 MAX_HEADLINES = 200
 #: EVREN thinks inside ``max_tokens`` (its floor is 4096, ``core.providers.evren``). Measured 7 Dec 2026 18:20: a
@@ -84,6 +90,21 @@ def window(now: float | None = None) -> tuple[float, float]:
     """``(start, end)`` of the hour that has just finished: both on the hour, so a re-run upserts its own rows."""
     end = float(int((time.time() if now is None else float(now)) // WINDOW_S) * WINDOW_S)
     return end - WINDOW_S, end
+
+
+def pending(now: float | None = None) -> list[tuple[float, float]]:
+    """The hours this pass reads, oldest first: every finished hour after the newest stored reading (#1969).
+
+    Bounded by :data:`CATCH_UP_HOURS`, so a long outage costs at most that many calls in one pass. The hour that
+    has just finished is always in the list, so a second pass over a read hour still upserts it. An hour that
+    stored nothing (no headline, or nothing the model could source) before a later read hour is not retried.
+    """
+    _, end = window(now)
+    floor = end - CATCH_UP_HOURS * WINDOW_S
+    stored = store_reads.readings_since(floor + WINDOW_S)
+    newest = max((float(r["window_end"]) for r in stored if float(r["window_end"]) <= end), default=floor)
+    hours = max(1, int(round((end - newest) / WINDOW_S)))
+    return [(end - k * WINDOW_S, end - (k - 1) * WINDOW_S) for k in range(hours, 0, -1)]
 
 
 def _form() -> str:
@@ -195,15 +216,18 @@ def store(fields: list[dict], *, start: float, end: float, provider: str, model:
     return len(rows)
 
 
-def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False) -> dict:
+def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
+        window_end: float | None = None) -> dict:
     """One hourly pass: read the finished hour's stored headlines, ask the writer once, store what it sourced.
+
+    ``window_end`` names an earlier finished hour to read instead (one of :func:`pending`).
 
     Returns the pass's own account: ``window_start``, ``window_end``, ``headlines``, ``stored``, ``unsourced``
     (the fields that were dropped, in words), ``provider``, ``model``, ``skipped`` and ``error``. It raises
     nothing a timer must handle: an hour with no headline, a paid writer and a writer that could not be reached
     are each a note, never a failed job — the pass runs 24 times a day and one bad hour is not an outage.
     """
-    start, end = window(now)
+    start, end = window(now) if window_end is None else (float(window_end) - WINDOW_S, float(window_end))
     out: dict = {"window_start": start, "window_end": end, "headlines": 0, "stored": 0, "unsourced": [],
                  "provider": None, "model": None, "skipped": None, "error": None}
     rows = store_reads.headlines_in_window(start, end, MAX_HEADLINES)
@@ -256,5 +280,5 @@ def api_rows(hours: int = 24, now: float | None = None) -> list[dict]:
     return [windows[end] for end in sorted(windows, reverse=True)]
 
 
-__all__ = ["JOB", "FIELDS", "PROMPT_VERSION", "WINDOW_S", "SYSTEM", "window", "prompt", "parse", "store", "run",
+__all__ = ["JOB", "FIELDS", "PROMPT_VERSION", "WINDOW_S", "SYSTEM", "CATCH_UP_HOURS", "window", "pending", "prompt", "parse", "store", "run",
            "latest_rows", "api_rows"]
