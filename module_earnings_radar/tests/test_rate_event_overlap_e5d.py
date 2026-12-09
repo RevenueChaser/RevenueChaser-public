@@ -120,6 +120,19 @@ def test_cpi_named_events_are_rate_events(event):
     assert stored_inputs.rate_event_overlap(REPORT) is True
 
 
+@pytest.mark.parametrize("event", ["Interest Rate", "Fed Interest Rate Decision"])
+def test_the_fomc_decision_served_as_a_report_is_a_rate_event(event):
+    """The served calendar carries the FOMC decision as type 'report', event 'Interest Rate'."""
+    _serve(_rate_event_in_span(event=event))
+    assert stored_inputs.rate_event_overlap(REPORT) is True
+
+
+@pytest.mark.parametrize("event", ["Interest Rate Projection - 3rd Yr", "Interest Rate on Reserve Balances"])
+def test_rate_side_rows_are_not_the_decision(event):
+    _serve(_rate_event_in_span(event=event))
+    assert stored_inputs.rate_event_overlap(REPORT) is False
+
+
 @pytest.mark.parametrize("event", ["PPI", "Ex-Food & Energy PPI"])
 def test_ppi_is_not_a_rate_event(event):
     """The PC printed these PPI strings: "CPI" as a substring must not match them."""
