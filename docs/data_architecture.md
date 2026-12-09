@@ -1376,7 +1376,8 @@ its source): alphavantage 25 (its free tier, shared by the earnings calendar and
 `alphavantage/listing_status`, #346); UW has none (owner-removed avo 2026-11-10). **Request windows**
 (`caps.WINDOWS`, enforced by `base.Pacer`, one pacer per provider and run through `base.run_pacer`): sec 10 a second,
 alpaca 200 a minute (Basic plan, historical), openfigi 250 a minute (keyed `/v3/mapping`; `/v3/search` 20 a minute,
-no caller yet), finra 1,200 a minute (synchronous, per IP); yfinance none (Yahoo publishes none and the owner removed ours,
+no caller yet), finra 1,200 a minute (synchronous, per IP), finnhub 60 a minute (free plan; one pace file under
+`RC_MARKET_DIR` shares it between processes, #1854); yfinance none (Yahoo publishes none and the owner removed ours,
 avo 2026-11-23). A provider with no published limit (FRED, WRDS, SSGA, iShares, Nasdaq,
 Invesco, ARK, Nasdaq Trader, the NYSE threshold file, IBKR's short-stock file and its gateway's 1-day bars) has no
 number here; a pacer it keeps is politeness, not a provider limit. Neither table is the provider's own meter: UW's
