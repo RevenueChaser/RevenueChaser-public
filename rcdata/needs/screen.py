@@ -148,6 +148,8 @@ DATASETS: dict[str, DatasetCard] = {
                                        'committee meetings (Federal Register)', step=11, role='first'),
     'tickerinside/ai_debt': DatasetCard('AI infrastructure debt held by US funds: each data set, kind and borrower '
                                         '(TickerInside, from SEC N-PORT)', step=11, role='first'),
+    'finnhub/ipo_calendar': DatasetCard('IPO calendar: listings of the last month and the next three, by day '
+                                        '(Finnhub)', step=11, role='first'),
     'tickerinside/archive': DatasetCard('TickerInside fund holdings and flows, each night\'s changed files kept '
                                         '(internal archive, not served)', step=11, role='only source'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
@@ -202,6 +204,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'economic_event': 'snapshot_date',
     'fda_event': 'snapshot_date',
     'ai_debt': 'source_as_of',
+    'ipo_event': 'snapshot_date',
     'er_options': 'session_date',
     'estimate_latest': 'source_as_of',
     'etf': 'source_as_of',
@@ -379,6 +382,7 @@ NO_TIER_DATASET_WORDS: dict[str, str] = {
     "public/fda_calendar": "one full-text search brings every 8-K that names a PDUFA date, no names asked.",
     "sec/ncen": "one file a quarter holds every fund at once.",
     "tickerinside/ai_debt": "two files hold every borrower and data set at once, no names asked.",
+    "finnhub/ipo_calendar": "one call brings the whole calendar window, no names asked.",
     "tickerinside/archive": "the night's file list says which fund files changed; every changed one is kept, no names asked.",
 }
 #: A hand-run (attended) dataset is never filled by tier.
@@ -462,7 +466,7 @@ PROVIDERS: dict[str, ProviderWords] = {
                                  "no key, no quota published (public stock scanner)"),
     "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the listing status (ETF list)",
                                   "one request a run (calendar) · two (listing status)", "25 a day (free tier)"),
-    "finnhub": ProviderWords("Finnhub", "the earnings calendar with the hour (the served day, #1860)",
+    "finnhub": ProviderWords("Finnhub", "the earnings calendar with the hour (the served day, #1860) and the IPO calendar (#1855)",
                              "one request a run · one shared pacer, 1 a second", "60 a minute (free plan, personal use)"),
     "openfigi": ProviderWords("OpenFIGI", "the FIGI of each CUSIP", "250 a minute per key, shared with the dashboard · up to 100 CUSIPs a request",
                               "keyed: mapping 250 a minute, search 20 a minute"),

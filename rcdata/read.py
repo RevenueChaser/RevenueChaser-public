@@ -35,7 +35,7 @@ STATUS_UNKNOWN = "status_unknown"
 DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike": "uw/spot_expiry_strike",
                     "spx_greek_expiry_strike": "uw/greek_expiry_strike",
                     "economic_event": "public/economic_calendar", "fda_event": "public/fda_calendar",
-                    "ai_debt": "tickerinside/ai_debt",
+                    "ai_debt": "tickerinside/ai_debt", "ipo_event": "finnhub/ipo_calendar",
                     "security": "spine/security", "security_history": "spine/security",
                     "gics_history": "spine/security", "index_membership": "funds/index_holdings",
                     "fund": "sec/company_tickers_mf", "etf_holdings": "funds/etf_holdings", "etf": "spine/security",
@@ -44,7 +44,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
                     "etf_theme": "spine/security"}
 KIND_OF_TABLE = {"market_series": "market", "spx_gamma_expiry_strike": "market",
                  "spx_greek_expiry_strike": "market", "economic_event": "market",
-                 "fda_event": "market", "ai_debt": "market",
+                 "fda_event": "market", "ai_debt": "market", "ipo_event": "market",
                  "security": "spine", "security_history": "spine", "gics_history": "spine",
                  "index_membership": "spine", "fund": "spine", "etf_holdings": "spine", "etf": "spine",
                  "my_universe": "spine", "my_universe_changes": "spine",
@@ -261,6 +261,29 @@ def fda_events(fetched_after: float | None = None) -> list[dict]:
         sql, params = sql + " AND fetched_at > ?", [float(fetched_after)]
     return _rows("fda_event", sql + " ORDER BY fetched_at, target_date, ticker, drug", params,
                  missing_table_ok=True)
+
+
+def ipo_calendar(snapshot_date=None) -> list[dict]:
+    """Finnhub's IPO calendar (#1855) as of one snapshot day (default: the newest held), by listing day.
+
+    ``calendar_symbol`` is the source's own text, empty where it gives none: not a spine ticker.
+    A file built before market 8 has no ``ipo_event``: that reads as no rows, not an error."""
+    where, params = "snapshot_date = (SELECT max(snapshot_date) FROM ipo_event)", []
+    if snapshot_date is not None:
+        where, params = "snapshot_date = ?", [_day(snapshot_date)]
+    return _rows("ipo_event", f"SELECT * FROM ipo_event WHERE {where} ORDER BY ipo_date, name", params,
+                 missing_table_ok=True)
+
+
+def ipo_events(fetched_after: float | None = None) -> list[dict]:
+    """Every held snapshot day of the IPO calendar, oldest fetch first; ``fetched_after`` (epoch seconds) keeps only
+    the rows of newer fetches. Each snapshot day holds that day's newest fetch (``finnhub/ipo_calendar``).
+
+    A file built before market 8 has no ``ipo_event``: that reads as no rows, not an error."""
+    sql, params = "SELECT * FROM ipo_event", []
+    if fetched_after is not None:
+        sql, params = sql + " WHERE fetched_at > ?", [float(fetched_after)]
+    return _rows("ipo_event", sql + " ORDER BY fetched_at, ipo_date, name", params, missing_table_ok=True)
 
 
 def ai_debt() -> list[dict]:
