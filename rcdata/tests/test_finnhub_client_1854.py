@@ -130,8 +130,8 @@ def test_a1_two_processes_share_lock_with_no_gap_under_spacing(tmp_path):
     spacing_s = 0.05
     per_proc = 20
 
-    methods = multiprocessing.get_all_start_methods()
-    mp_ctx = multiprocessing.get_context("fork") if "fork" in methods else multiprocessing.get_context()
+    # spawn, not fork: pytest's process has threads, and a forked child of one can deadlock (Python 3.14 warns)
+    mp_ctx = multiprocessing.get_context("spawn")
     barrier = mp_ctx.Barrier(2)
     queue = mp_ctx.Queue()
     procs = [
