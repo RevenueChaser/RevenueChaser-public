@@ -1,4 +1,4 @@
-"""The tables of ``options.duckdb`` (serving kind ``options``, version 5): their columns, keys, Parquet sources and
+"""The tables of ``options.duckdb`` (serving kind ``options``, version 6): their columns, keys, Parquet sources and
 windows, the Parquet partitions the datasets write, and the one build of a table from them.
 
 Every table is built from the Parquet partitions of its ``sources`` (``parquet/<source>/<table>/<part>/part-0.parquet``,
@@ -259,10 +259,23 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
     + PROVENANCE,
     ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE,))
 
+# The Implied Probability board without UW (options 6, #2001): one row per session and contract of the served names
+# (option watch list and names reporting within 28 days, minus SPX), projected from the nightly Alpaca chain.
+OPTION_QUOTE = Table(
+    "option_quote",
+    [("session_date", "DATE"), ("ticker", "TEXT"), ("option_symbol", "TEXT"), ("expiry", "DATE"),
+     ("strike", "DOUBLE"), ("option_type", "TEXT"), ("bid", "DOUBLE"), ("ask", "DOUBLE"),
+     ("quote_at", "TEXT"), ("quote_stale", "BOOLEAN"), ("last_price", "DOUBLE"),
+     ("volume", "BIGINT"), ("open_interest", "BIGINT"), ("oi_date", "DATE"),
+     ("spot", "DOUBLE"), ("quote_cutoff", "TEXT"),
+     ("iv", "DOUBLE"), ("delta", "DOUBLE"), ("gamma", "DOUBLE")]
+    + PROVENANCE,
+    ("session_date", "option_symbol"), (ALPACA_CHAIN_SOURCE,), window=EOD_SESSIONS)
+
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,
                                                 EARNINGS_TAPE, OPTION_FAR_CONTRACT, OPTION_EXPIRY_LIQUIDITY,
-                                                SPX_CHAIN_EXPIRY_STRIKE)}
+                                                SPX_CHAIN_EXPIRY_STRIKE, OPTION_QUOTE)}
 
 # What makes a row "changed" in a check: its data, not when or by which run it was fetched.
 NOT_COMPARED = ("fetched_at", "run_id", "source_as_of")

@@ -306,6 +306,15 @@ def _rate_line(payload: dict) -> str:
     return f"r = {rate} · default"
 
 
+def _is_alpaca(payload: dict) -> bool:
+    return payload.get("chain_source") == "alpaca" or "Alpaca" in str(payload.get("source") or "")
+
+
+def _source_line(payload: dict) -> str:
+    # A UW session's banner text stays as it was (#2001).
+    return str(payload.get("source")) if _is_alpaca(payload) else "Unusual Whales chain"
+
+
 def _friendly(asof: str | None) -> str:
     """'Wednesday, September 23, 2026 EOD' from an ISO day."""
     if not asof:
@@ -356,13 +365,14 @@ def render_oipd_dashboard(payload: dict) -> str:
         body = (f'<div class="err" id="err" style="display:block">{_html.escape(error)}</div>'
                 '<div class="empty">Nothing to show yet.</div>')
     else:
+        close_label = "16:00 close" if _is_alpaca(payload) else "last close"
         body = f"""
   <div class="warn" id="warn"></div>
   <div class="banner">
     <div class="stat"><div class="v acc">{_html.escape(ticker)}</div><div class="l">Ticker</div>
-      <div class="d">Unusual Whales chain</div></div>
+      <div class="d">{_html.escape(_source_line(payload))}</div></div>
     <div class="stat"><div class="v">{px}</div><div class="l">Share price</div>
-      <div class="d">last close · {_html.escape(asof or '—')}</div></div>
+      <div class="d">{close_label} · {_html.escape(asof or '—')}</div></div>
     <div class="stat"><div class="v">{len(expiries)}</div><div class="l">Expiries fitted</div>
       <div class="d">of {_html.escape(str(payload.get('n_contracts', 0)))} contracts</div></div>
     <div class="stat"><div class="v">{_html.escape(str(payload.get('horizon_days') or '—'))}</div><div class="l">Horizon (days)</div>
@@ -402,6 +412,12 @@ def render_oipd_dashboard(payload: dict) -> str:
     </div>
   </div>"""
 
+    if _is_alpaca(payload):
+        source_help = "Alpaca indicative quotes; spot is the 16:00 close"
+        if payload.get("quote_cutoff_ny") == "16:15" or "option quotes to 16:15" in str(payload.get("source") or ""):
+            source_help += ", option quotes to 16:15"
+    else:
+        source_help = "Unusual Whales, after the close"
     help_block = help_html(
         "Option prices already contain a view of the future. This board fits an "
         "<b>SVI volatility smile</b> to the listed chain at each expiry, then converts the fitted "
@@ -409,8 +425,8 @@ def render_oipd_dashboard(payload: dict) -> str:
         "The <b>fan</b> shows the 5–95% and 25–75% price bands across maturities; the <b>median</b> "
         "is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its "
         "fitted smile, and tail probabilities. All figures are <b>risk-neutral</b> — a pricing "
-        "convention, not a real-world forecast. The chains come from the nightly options build (Unusual "
-        "Whales, after the close): the option watch list and the evening's earnings names (SPY for the S&P 500). Add a name on the "
+        f"convention, not a real-world forecast. The chains come from the nightly options build ({source_help}): "
+        "the option watch list and names reporting within 28 days (SPY for the S&P 500). Add a name on the "
         "Watchlists board; its chain arrives with the next session. <b>Fetch</b> and <b>Refresh</b> do the same here: "
         "both re-fit the stored chain, and the board itself calls no provider.")
     html = f"""<!DOCTYPE html>

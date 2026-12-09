@@ -62,7 +62,7 @@ class TestOneRoot:
 class TestModelVersion:
     def test_golden(self):
         # A changed fit knob changes the hash: bump SELECTION_VERSION in the same change, then this value.
-        assert config.model_version() == "oipd-2+f0ff07b9"
+        assert config.model_version() == "oipd-3+76013d73"
 
     def test_the_density_grid_is_in_the_version(self, monkeypatch):
         before = config.model_version()
@@ -72,6 +72,12 @@ class TestModelVersion:
     def test_the_density_flag_threshold_is_in_the_version(self, monkeypatch):
         before = config.model_version()
         monkeypatch.setattr(config, "CLIP_FLAG_PCT", config.CLIP_FLAG_PCT * 2)
+        assert config.model_version() != before
+
+    def test_the_quote_time_rule_is_in_the_version(self, monkeypatch):
+        assert config.fit_config()["quote_time"] == config.QUOTE_TIME_RULE
+        before = config.model_version()
+        monkeypatch.setattr(config, "QUOTE_TIME_RULE", config.QUOTE_TIME_RULE + "-v2")
         assert config.model_version() != before
 
     def test_the_payload_carries_it(self):
