@@ -1,9 +1,9 @@
 """Earnings Radar v1 board, end to end: Fetch → board file → restart → Refresh (#215).
 
-The Fetch reads its inputs live (calendar, per-ticker UW reads) and stores nothing of them; what it leaves is
-the written board (``earnings_radar_latest.html``). The run header and ``earnings_cards_history`` rows it once
-also wrote to ``history.duckdb`` (#278) went with #860 (#1593). The mock tape covers the calendar and the common
-UW reads but not a Rotation map.
+Since #1860 (avo, 9 Dec 2026: "Earnings radardan UW baglantilarini kaldir oyleyse, kodu da sil") the Fetch reads
+only the store: the calendar is the served ``fundamentals.earnings_event`` (Finnhub first, then Alpha Vantage), seeded
+here with invented rows, and every other input is missing in this empty store. It calls no provider. What it leaves
+is the written board (``earnings_radar_latest.html``).
 
 Earnings is not store-refreshable (``_STORE_REFRESHABLE``): Refresh serves the written board and, with the
 board file gone, answers the fetch-only empty state. Both paths make no network call.
@@ -15,22 +15,26 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import duckdb
 import pytest
 
 from . import harness
-from .harness.shared import shared_dashboard
+from .harness.shared import provider_env, serve_earnings_calendar, shared_dashboard
 
 DAY = "2026-08-12"           # an explicit Wednesday: no test reads today's date (AGENTS.md)
-CALENDAR = {"data": [{
-    "symbol": "NVDA", "sector": "Technology", "full_name": "NVIDIA Corp", "marketcap": "3000000000000",
-    "expected_move_perc": "0.06", "street_mean_est": "1.2", "report_time": "premarket"}]}
-ROTATION_CAUSE = "rotation quadrant map failed or came back empty"
+# The dashboard's clock (``RC_E2E_NOW``): 18:00 New York on DAY, so the calendar snapshot of DAY is fresh.
+NOW = "2026-08-12T22:00:00+00:00"
+CALENDAR = [{"cik": "1045810", "ticker": "NVDA", "report_date": DAY, "report_time": "pre-market",
+             "eps_estimate": 1.2, "source": "finnhub/earnings_calendar", "source_as_of": DAY}]
 
 
 @pytest.fixture
-def calendar(provider_routes):
-    provider_routes.route("/api/earnings/premarket", payload=CALENDAR)
+def e2e_env(provider_routes) -> dict[str, str]:
+    return {**provider_env(provider_routes.url), "RC_E2E_NOW": NOW}
+
+
+@pytest.fixture
+def calendar(dashboard, provider_routes):
+    serve_earnings_calendar(dashboard, CALENDAR)
     return provider_routes
 
 
@@ -52,15 +56,13 @@ def _fetched_once(tmp_path_factory, mock_provider):
     """One dashboard, with one Fetch of ``DAY``, for the tests that only read what it wrote (#896).
 
     Measured on the 19 Nov 2026 e2e run: ``TestFetch`` took 21.8 s over three tests, each booting its own
-    dashboard (about 6.3 s, what an empty-store test costs end to end) and running the same Fetch. The calendar
-    route is added here because ``shared_dashboard`` starts from the default routes; the function-scoped
-    ``provider_routes`` of a later test resets them, which is harmless once this Fetch has written the board.
+    dashboard (about 6.3 s, what an empty-store test costs end to end) and running the same Fetch.
 
     The provider-call test keeps its own Fetch — it reads the request log — and so do the Refresh, restart,
     rejected-key and empty-store tests.
     """
-    with shared_dashboard(tmp_path_factory, mock_provider, "earnings-shared") as dash:
-        mock_provider.route("/api/earnings/premarket", payload=CALENDAR)
+    with shared_dashboard(tmp_path_factory, mock_provider, "earnings-shared", {"RC_E2E_NOW": NOW}) as dash:
+        serve_earnings_calendar(dash, CALENDAR)
         result = dash.run_job("/run/earnings", start=DAY, end=DAY)
         dash.wait_until_idle()
         yield dash, result
@@ -84,10 +86,9 @@ class TestFetch:
         r = fetched_shared.view("module_earnings_radar")
         assert r.status_code == 200 and "NVDA" in r.text
 
-    def test_the_fetch_actually_called_the_provider(self, provider_routes, fetched):
-        assert provider_routes.requests("/api/earnings/premarket"), "fetch must read the calendar"
-        assert provider_routes.requests("/api/stock/NVDA/"), "fetch must read the per-ticker UW data"
-
+    def test_the_fetch_calls_no_provider(self, provider_routes, fetched):
+        """#1860: the calendar and every input come from the store; the mock provider sees no request."""
+        assert provider_routes.requests() == [], [q.path for q in provider_routes.requests()]
 
 
 class TestRefreshIsOffline:
