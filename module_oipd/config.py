@@ -54,7 +54,7 @@ GRID = {"min_half_width": 2.5, "sd_mult": 8.0, "half_cap": 6.0, "grid_n": 801}
 
 # ── Model version ───────────────────────────────────────────────────────────
 # Bump by hand when a fit knob changes; the golden test in tests/test_fit_inputs.py fails until it is.
-SELECTION_VERSION = "oipd-2"
+SELECTION_VERSION = "oipd-3"
 # What the fit's rate IS, hashed instead of the day's value: the rate now moves with the stored yield, and a model
 # version that moved with it would change on every FRED observation.
 RISK_FREE_SOURCE = f"macro.dgs10<={RISK_FREE_MAX_AGE_DAYS}d-else-{RISK_FREE_RATE}"
