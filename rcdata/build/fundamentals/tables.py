@@ -17,6 +17,7 @@ from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
 from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, finnhub_earnings, fsds,
+               recommendation,
                transcripts, uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
@@ -134,6 +135,13 @@ CUSTOMER_SHARE = [("cik", "TEXT NOT NULL"), ("period_end", "DATE NOT NULL"), ("c
                   ("customer_type", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("document_date", "DATE"),
                   ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
+# The analyst rating counts per company and month (``recommendation.py``, #1856): the newest valid answer of each
+# month, so the months this store has asked for accumulate past the source's four.
+RECOMMENDATION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT NOT NULL"), ("period", "DATE NOT NULL")]
+                  + [(c, "INTEGER NOT NULL") for c in recommendation.COUNTS.values()]
+                  + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
+                     ("run_id", "TEXT")])
+
 # The newest analyst estimates per company, ticker and period (``estimates.py``; the snapshots stay in Parquet).
 ESTIMATE = [(c, "TEXT NOT NULL" if c in ("cik", "ticker", "period") else t) for c, t in estimates.schema()] + [
     ("source", "TEXT NOT NULL")]
@@ -160,6 +168,7 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "segment_revenue": SEGMENT_REVENUE,
     "customer_share": CUSTOMER_SHARE,
     "estimate_latest": ESTIMATE,
+    "recommendation_trend": RECOMMENDATION,
     "peer_group": PEER_GROUP,
 }
 TABLE_CHECKS: dict[str, list[str]] = {
@@ -183,6 +192,7 @@ TABLE_KEYS: dict[str, tuple[str, ...]] = {
     "earnings_event": ("cik", "report_date", "source"),
     "customer_share": ("cik", "period_end", "customer", "source"),
     "estimate_latest": ("cik", "ticker", "period"),
+    "recommendation_trend": ("cik", "period", "source"),
 }
 VIEWS = ("fundamental_quarter", "edgar_financials", "sec_submissions", "earnings_calendar", "estimate_snapshots")
 
@@ -201,6 +211,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     av_earnings.FISCAL_STAGING: av_earnings.FISCAL_SCHEMA,
     yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
+    recommendation.STAGING: recommendation.SCHEMA,
     fsds.STAGING: fsds.SCHEMA,
     filings.STAGING["segments"]: filings.SEGMENT,
     filings.STAGING["customers"]: filings.CUSTOMER,
@@ -700,6 +711,23 @@ def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     return common.count(con, "estimate_latest")
 
 
+def _recommendations(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``recommendation_trend``: each company and month's newest **valid** answer (all five counts whole numbers),
+    named by :func:`_company_ticker`'s ticker. A later answer with a bad count, or an empty one, replaces nothing."""
+    _clear(con, "recommendation_trend", ciks, "true")
+    _company_ticker(con)
+    counts = ", ".join(f'e."{c}"' for c in recommendation.COUNTS.values())
+    con.execute(f"""
+        INSERT INTO recommendation_trend
+        SELECT e.cik, coalesce(t.ticker, e.ticker), e.period, {counts}, '{recommendation.NAME}', e.source_as_of,
+               e.fetched_at, e.run_id
+        FROM {recommendation.STAGING} e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
+        WHERE e.cik IS NOT NULL AND e.ticker IS NOT NULL AND e.period IS NOT NULL AND e.valid
+        QUALIFY row_number() OVER (PARTITION BY e.cik, e.period
+                                   ORDER BY e.fetched_at DESC, e.source_as_of DESC, {counts}) = 1""")
+    return common.count(con, "recommendation_trend")
+
+
 def _estimate_view(con: duckdb.DuckDBPyConnection) -> None:
     # The old ``estimate_snapshots`` shape (Earnings Radar's D14), one row per ticker and period: the newest.
     values = ", ".join(f'"{c}"' for c in estimates.value_columns())
@@ -1028,6 +1056,7 @@ class FundamentalsTables:
         counts["segment_revenue"] = _segments(con, ciks)
         counts["customer_share"] = _customers(con, ciks)
         counts["estimate_latest"] = _estimates(con, ciks)
+        counts["recommendation_trend"] = _recommendations(con, ciks)
         counts["peer_group"] = _peers(con, run_id=ctx.run_id, ciks=ciks)
         _views(con)
         _submission_view(con)
