@@ -1130,7 +1130,7 @@ Report board through `market.ai_debt`. Internal only (F34): no value from it goe
 by snapshot day, key snapshot day, `ipo_date`, `name`, `calendar_symbol` and `source`; `exchange`, `ipo_status`,
 `price_text` as received with `price_low` and `price_high` where it is one number or a range, `shares` and
 `total_value`. Built daily by `finnhub/ipo_calendar` (`rcdata/build/finnhub_ipo_calendar.py`, one call for the last
-30 and the next 90 days through the Finnhub client of #1854; started by hand) and read through
+120 and the next 90 days through the Finnhub client of #1854, at most 200 rows an answer; started by hand) and read through
 `market.ipo_calendar`. `calendar_symbol` is the source's text, empty where it gives none, not a spine ticker. A day
 is its newest fetch, like the FDA calendar's; an empty or misshapen answer is refused and the served day stays.
 No value from it goes into this repository (Finnhub's terms). `session_date` comes from

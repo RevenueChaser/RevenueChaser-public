@@ -45,7 +45,10 @@ KEY = ("snapshot_date", "ipo_date", "name", "calendar_symbol", "source")
 #: The Parquet folder the table is built from (``parquet/<folder>/ipo_calendar``) and the ``source`` it holds.
 FOLDERS = {"finnhub": ("finnhub",)}
 COMPARE = [c for c, _ in SCHEMA if c not in ("fetched_at", "run_id", "source_as_of")]
-PAST_DAYS = 30                           # listings this far behind the snapshot: the priced ones of the last month
+# Listings this far behind the snapshot. 120, not 30 (avo, 9 Dec 2026): a deal stays ``filed`` under its filing day
+# for months before it prices, and a 30-day window lost it before it came up.
+PAST_DAYS = 120
+ROW_CAP = 200                            # the source answers this many rows at most and drops the oldest
 AHEAD_DAYS = 90                          # and this far ahead: what is filed and expected
 _PRICE = re.compile(r"^\s*(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*$")
 
@@ -125,6 +128,9 @@ class FinnhubIpoCalendar:
         if not items:
             ctx.issue("source_empty", as_of.isoformat(), "the IPO calendar came back with no listing")
             raise base.ProviderEmpty(f"{NAME}: no listings")
+        if len(items) >= ROW_CAP:
+            ctx.issue("truncated", as_of.isoformat(), f"the answer holds {len(items)} listings, the source's "
+                      "limit: the oldest of the window are not in it")
         now = time.time()
         raw = day_dir(as_of) / f"{datetime.fromtimestamp(now, timezone.utc):%H%M%S}.json.gz"
         return [base.write_raw_json(raw, {"snapshot_date": as_of.isoformat(), "fetched_at": now,
