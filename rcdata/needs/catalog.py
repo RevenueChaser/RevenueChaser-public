@@ -335,6 +335,9 @@ _NEEDS = (
     # #746: the market's far-dated contracts and their next-session open interest; the LEAPS board's one read.
     Need("options.far_contracts", "far_contracts", "option_far_contract", "session_date", "ticker", 1,
          providers=("uw", "ibkr")),
+    # The SPX Gamma board without UW (options 5): the evening SPX/SPXW chain from IBKR, by expiry and strike.
+    Need("options.spx_chain", "spx_chain_expiry_strike", "spx_chain_expiry_strike", "session_date", "expiry", 1,
+         providers=("ibkr",)),
     # The Earnings Radar liquidity gate and expected move without UW (options 4): the nightly Alpaca chain's sums.
     Need("options.liquidity", "expiry_liquidity", "option_expiry_liquidity", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("alpaca",)),
