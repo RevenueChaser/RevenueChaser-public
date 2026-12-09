@@ -744,7 +744,8 @@ def _log_http(ctx: RunContext, provider: str, method: str, url: str, result: str
 
 def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = None,
              headers: dict | None = None, keyed: bool = False, accept: tuple[int, ...] = (),
-             attempts: int | None = None, pacer: "Pacer | None" = None) -> httpx.Response:
+             attempts: int | None = None, pacer: "Pacer | None" = None,
+             follow_redirects: bool | None = None) -> httpx.Response:
     """GET with the keyless retry ladder; every attempt is counted for ``provider``. Raises ``SourceError``.
 
     ``params`` may hold a key (FRED): neither the query nor the headers are ever logged. ``keyed``: the request
@@ -753,9 +754,12 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
     itself. ``attempts`` lengthens the ladder for one call (``HTTP_ATTEMPTS`` by default): a caller whose host answers
     a transient 5xx from an edge and clears it in seconds buys more patience, and pays it in counted requests.
     ``pacer``, when given, waits immediately before each wire request (after ``check_cap`` and ``count``).
+    ``follow_redirects=False`` answers a 30x as it is: a caller whose key rides in a header of its own passes it,
+    because httpx drops only ``Authorization`` when a redirect leaves the host.
     A raise spends a ``failures`` count only when ``counts_as_failure`` says the provider misbehaved (#1304).
     """
     last, status, transport = "", None, False
+    redirects = {} if follow_redirects is None else {"follow_redirects": follow_redirects}
     for attempt in range(1, (attempts or HTTP_ATTEMPTS) + 1):
         ctx.check_cap(provider)
         ctx.count(provider, calls=1, logged=True)   # counted when sent: a request cut off by a kill was still made
@@ -763,7 +767,7 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
             pacer.wait()
         started = time.monotonic()
         try:
-            r = ctx.http.get(url, params=params, headers=headers)
+            r = ctx.http.get(url, params=params, headers=headers, **redirects)
         except httpx.HTTPError as e:
             last, status, transport = type(e).__name__, None, True
             _log_http(ctx, provider, "GET", url, last, started)

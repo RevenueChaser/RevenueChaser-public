@@ -47,6 +47,9 @@ STOPS: dict[int, tuple[float, bool, str]] = {
     403: (900, True, "finnhub HTTP 403: this plan may not read the endpoint; no call for 900 s"),
 }
 
+#: No stop lasts longer; a ``stop_until`` further ahead was written under a wrong wall clock.
+MAX_STOP_S = max(seconds for seconds, _, _ in STOPS.values())
+
 
 def headers() -> dict[str, str]:
     """The one key header (``X-Finnhub-Token``); ``SourceError`` naming the variable, never a value, when unset."""
@@ -150,6 +153,9 @@ class FilePacer:
                 now = self._clock()
                 if state["next"] > now + CORRUPT_AHEAD_S:
                     raise base.SourceError(f"finnhub pacer state 'next' is more than a day ahead: {self.state_path}")
+                if state["stop_until"] > now + MAX_STOP_S:
+                    raise base.SourceError(f"finnhub pacer state 'stop_until' is further ahead than any stop "
+                                           f"lasts: {self.state_path}")
                 if now < state["stop_until"]:
                     raise base.ProviderStop(state["stop_why"], failed=state["stop_failed"])
                 if state["next"] > now + self.spacing_s:
@@ -198,7 +204,13 @@ def get(ctx: base.RunContext, path: str, params: dict | None = None) -> httpx.Re
     url = (os.getenv(BASE_ENV) or BASE).strip().rstrip("/") + path
     for attempt in range(1, 4):
         try:
-            return base.http_get(ctx, PROVIDER, url, params, headers=auth, keyed=True, attempts=1, pacer=pace)
+            # no redirect is followed: it would carry the key header to the new host and skip the pacer
+            r = base.http_get(ctx, PROVIDER, url, params, headers=auth, keyed=True, attempts=1, pacer=pace,
+                              follow_redirects=False)
+            if 300 <= r.status_code < 400:
+                raise base.SourceError(f"{PROVIDER} {path}: HTTP {r.status_code}, a redirect, not followed",
+                                       status=r.status_code)
+            return r
         except base.SourceError as e:
             if e.status in STOPS:
                 seconds, failed, why = STOPS[e.status]

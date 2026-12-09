@@ -795,3 +795,51 @@ def test_a8_missing_json_keys_default_and_clock_rollback_clamps_sleep(tmp_path):
     stamp = pacer.wait()
     assert sleeps == [pytest.approx(1.1)]
     assert stamp == pytest.approx(1_700_000_000.0 - 300.0 + 1.1)
+
+
+# ── Review round: a redirect is not followed, and a stop further ahead than any stop lasts is a broken file ────
+
+def test_a6_redirect_is_not_followed_so_the_key_reaches_no_other_host(tmp_path, monkeypatch):
+    """A 302 to another host: 1 wire request, none to the other host, SourceError, no retry."""
+    pace_dir = tmp_path / "pace"
+    pace_dir.mkdir()
+    _, clock, sleep, _ = _fake_clock()
+    pacer = finnhub.FilePacer(pace_dir, 1.1, clock=clock, sleep=sleep)
+    monkeypatch.setattr(finnhub, "pacer", lambda ctx: pacer)
+
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        if request.url.host == "elsewhere.test":
+            return httpx.Response(200, json={"ok": 1}, request=request)
+        return httpx.Response(302, headers={"Location": "https://elsewhere.test/taken"}, request=request)
+
+    ctx = base.RunContext(run_id="a6-redirect", dataset="finnhub/test", sleep=lambda dt: None)
+    ctx._http = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)   # as RunContext.http
+    try:
+        with pytest.raises(base.SourceError) as exc_info:
+            finnhub.get(ctx, "/stock/test")
+    finally:
+        ctx.close()
+    assert exc_info.value.status == 302
+    assert [r.url.host for r in sent] == ["finnhub.io"]
+    assert "elsewhere" not in str(exc_info.value) and SENTINEL_KEY not in str(exc_info.value)
+
+
+def test_a8_stop_further_ahead_than_any_stop_lasts_raises_source_error(tmp_path):
+    """A ``stop_until`` written under a wrong wall clock is a broken file, not a stop that holds for hours."""
+    pace_dir = tmp_path / "far-stop"
+    pace_dir.mkdir()
+    now, clock, sleep, _ = _fake_clock()
+    pace_file = pace_dir / "finnhub.pace.json"
+    pace_file.write_text(json.dumps({"next": 0, "stop_until": now[0] + 901.0, "stop_why": "x", "stop_failed": False}),
+                         encoding="utf-8")
+    pacer = finnhub.FilePacer(pace_dir, 1.1, clock=clock, sleep=sleep)
+    with pytest.raises(base.SourceError) as exc_info:
+        pacer.wait()
+    assert str(pace_file) in str(exc_info.value)
+
+    now[0] += 1.0     # inside the longest stop again: an ordinary stop
+    with pytest.raises(base.ProviderStop):
+        pacer.wait()
