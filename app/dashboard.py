@@ -244,7 +244,9 @@ def _no_cache(resp):
 
 # Register module runners with the job queue. ``produces`` lists which iframes
 # to reload when the job completes.
-jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"])
+# #1860 (avo, 9 Dec 2026 "boardlar bos kalmasin"): the Radar runs on its stored inputs (the Finnhub / Alpha Vantage
+# calendar, the Alpaca liquidity gate) when UW's key is rejected; its UW calls are then not sent.
+jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"], uw_optional=True)
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
 # ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for
@@ -856,7 +858,7 @@ def _submit(module: str, params: dict):
             ok, message = uw.verify()
         finally:
             getattr(uw, "close", lambda: None)()
-        if not ok:
+        if not ok and module not in jobs._UW_OPTIONAL:
             return jsonify({"ok": False, "error": message}), 400
     job_id = jobs.submit(module, params)
     return jsonify({"ok": True, "job_id": job_id}), 202

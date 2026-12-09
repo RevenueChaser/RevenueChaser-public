@@ -374,6 +374,13 @@ class UWClient:
                     "auth_error": dict(self.auth_error) if self.auth_error else None,
                     "breaker_open": self._breaker_open, "skipped_calls": self._skipped}
 
+    def stop_sending(self) -> None:
+        """Send no further request: every call answers ``breaker_open`` and nothing reaches UW (#1860, a job that
+        runs on stored inputs after :meth:`verify` found the key rejected). ``auth_error`` stays as the probe set it,
+        so the board's provider banner names the key."""
+        with self._health_lock:
+            self._breaker_open = True
+
     def verify(self) -> tuple[bool, Optional[str]]:
         """Preflight the credentials: ``(ok, message)``.
 

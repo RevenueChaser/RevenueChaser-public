@@ -41,6 +41,8 @@ _LOCK = threading.Lock()
 _RUNNERS: dict[str, Callable] = {}
 _PRODUCES: dict[str, list[str]] = {}
 _REQUIRES_UW: dict[str, bool] = {}
+#: Modules that still run when UW's key is rejected: their client sends nothing and the board says why (#1860).
+_UW_OPTIONAL: set[str] = set()
 _REQUIRES: dict[str, tuple[str, ...]] = {}
 _LANE: dict[str, str] = {}
 _DEADLINE: dict[str, Optional[float]] = {}
@@ -74,7 +76,7 @@ class JobMessage(Exception):
 
 def register(module: str, runner: Callable, produces: list[str], requires_uw: bool = True,
              lane: str = "short", deadline_s: Optional[float] = None, cancellable: bool = False,
-             requires: tuple[str, ...] = ()) -> None:
+             requires: tuple[str, ...] = (), uw_optional: bool = False) -> None:
     """Register a module runner. ``runner(uw, **params)`` returns a Path/None.
 
     ``requires_uw=False`` marks a module that does not need the Unusual Whales
@@ -100,6 +102,10 @@ def register(module: str, runner: Callable, produces: list[str], requires_uw: bo
     _RUNNERS[module] = runner
     _PRODUCES[module] = produces
     _REQUIRES_UW[module] = requires_uw
+    if uw_optional:
+        _UW_OPTIONAL.add(module)
+    else:
+        _UW_OPTIONAL.discard(module)
     _REQUIRES[module] = tuple(requires)
     _LANE[module] = lane
     _DEADLINE[module] = deadline_s
@@ -461,7 +467,9 @@ def execute(job_id: str) -> None:
         if _REQUIRES_UW.get(job["module"], True):
             uw = UWClient()
             ok, message = uw.verify()
-            if not ok:
+            if not ok and job["module"] in _UW_OPTIONAL:
+                uw.stop_sending()           # the stored inputs carry the run; every UW call reads as refused
+            elif not ok:
                 _set(job_id, status="error", error=message, finished_at=_utc_now())
                 return
         result = runner(uw, **job["params"])
