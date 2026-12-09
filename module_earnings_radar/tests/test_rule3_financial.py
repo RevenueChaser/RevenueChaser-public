@@ -130,6 +130,11 @@ def test_zdivergence_none_below_min_length():
     assert _zdivergence([1, 2, 3, 4], [1, 2, 3]) is None
 
 
+def test_zdivergence_none_when_every_prior_reference_is_zero():
+    """All-zero prior revenue leaves no reference deltas; that is 'unknown', not an IndexError."""
+    assert _zdivergence([10, 20, 33, 40, 55], [0, 0, 0, 0, 0]) is None
+
+
 def test_zdivergence_zero_for_identical_series():
     vals = [10, 20, 33, 40, 55]
     assert _zdivergence(vals, list(vals)) == pytest.approx(0.0)
