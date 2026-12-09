@@ -6,7 +6,7 @@ header live there) and serves the answer as ``ipo_event``, kept the way the FDA 
 day's newest fetch, so a listing the source withdraws leaves the newest day and stays under the days that had it.
 
 A row is what the calendar says, not an identity: ``calendar_symbol`` is the source's own text (empty where it gives
-none, often so before pricing) and is not a spine ticker. ``price_text`` is kept as received; ``price_low`` and
+none) and is not a spine ticker. ``price_text`` is kept as received; ``price_low`` and
 ``price_high`` are filled only when it is one number or a ``low-high`` range. A row with no day or no name is left
 out and counted; a row is never a reason for the run to fail.
 
@@ -64,7 +64,7 @@ def _number(value) -> tuple[float | None, bool]:
         return None, False
     try:
         n = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None, True
     return (n, False) if math.isfinite(n) else (None, True)
 

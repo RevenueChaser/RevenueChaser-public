@@ -19,8 +19,9 @@ from revenuechaser.rcdata.needs import catalog, screen
 
 pytestmark = pytest.mark.usefixtures("kinds_full")
 
-NOW = datetime(2031, 3, 12, 17, 0, tzinfo=timezone.utc)        # noon in New York
-DAY = date(2031, 3, 12)
+# Inside the NYSE holiday table (it ends at 2028): ``needs.ask`` counts the lag against a session.
+NOW = datetime(2027, 3, 10, 17, 0, tzinfo=timezone.utc)        # Wednesday, noon in New York
+DAY = date(2027, 3, 10)
 BEFORE = DAY - timedelta(days=1)
 TEST_KEY = "test-finnhub-ipo-0000000000"
 
@@ -41,15 +42,15 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(finnhub, "pacer", lambda ctx: pace)
 
 
-def item(name="Example Robotics Corp", symbol="EXRB", day="2031-03-20", price="10.00-12.00", shares=5000000,
+def item(name="Example Robotics Corp", symbol="EXRB", day="2027-03-20", price="10.00-12.00", shares=5000000,
          value=60000000, **more) -> dict:
     return {"date": day, "exchange": "NASDAQ Global", "name": name, "numberOfShares": shares, "price": price,
             "status": "expected", "symbol": symbol, "totalSharesValue": value, **more}
 
 
 def three() -> list[dict]:
-    return [item(), item("Sample Biolabs Inc", "SMPB", "2031-03-25", "15", 2000000, 30000000),
-            item("Placeholder Energy Ltd", "PLHE", "2031-04-02", None, 1000000, None)]
+    return [item(), item("Sample Biolabs Inc", "SMPB", "2027-03-25", "15", 2000000, 30000000),
+            item("Placeholder Energy Ltd", "PLHE", "2027-04-02", None, 1000000, None)]
 
 
 def _answer(http_mock, body, status: int = 200) -> None:
@@ -90,11 +91,11 @@ def test_one_answer_is_served_and_the_need_returns_it(http_mock):
     got = _by_name(read.ipo_calendar())
     assert set(got) == {"Example Robotics Corp", "Sample Biolabs Inc", "Placeholder Energy Ltd"}
     first = got["Example Robotics Corp"]
-    assert (first["snapshot_date"], first["ipo_date"], first["calendar_symbol"]) == (DAY, date(2031, 3, 20), "EXRB")
+    assert (first["snapshot_date"], first["ipo_date"], first["calendar_symbol"]) == (DAY, date(2027, 3, 20), "EXRB")
     assert (first["exchange"], first["ipo_status"], first["source"]) == ("NASDAQ Global", "expected", "finnhub")
     assert (first["shares"], first["total_value"], first["source_as_of"]) == (5000000.0, 60000000.0, DAY)
     answer = needs.ask("market.ipo_calendar")
-    assert set(_by_name(answer.rows)) == set(got)
+    assert set(_by_name(answer.rows)) == set(got) and answer.state == "fresh", answer.state
 
 
 def test_no_market_file_reads_as_no_rows():
@@ -147,6 +148,10 @@ def test_an_empty_or_misshapen_answer_keeps_what_is_served_and_writes_no_raw_fil
     assert set(_by_name(read.ipo_calendar())) == served
     assert _raw_files() == raws, "an answer that is refused is not kept"
 
+    _calendar(http_mock, [item(None), item("No Day Holdings", "NODY", None)])     # a list with no usable listing
+    assert _run()["result"] == "failed"
+    assert set(_by_name(read.ipo_calendar())) == served
+
 
 # ── A4: a row the source dropped leaves the newest day and stays in the history ──────────────────────────────────
 
@@ -179,8 +184,8 @@ def test_a_second_run_of_the_same_day_with_fewer_rows_replaces_the_day(http_mock
 
 
 def test_where_reads_one_folder_and_one_day_and_refuses_anything_else():
-    assert ipo._where("finnhub/2031-03-12") == "source IN ('finnhub') AND snapshot_date = DATE '2031-03-12'"
-    for bad in ("other/2031-03-12", "finnhub/2031-03-12' OR 1=1 --", "finnhub/not-a-day"):
+    assert ipo._where("finnhub/2027-03-10") == "source IN ('finnhub') AND snapshot_date = DATE '2027-03-10'"
+    for bad in ("other/2027-03-10", "finnhub/2027-03-10' OR 1=1 --", "finnhub/not-a-day"):
         with pytest.raises(ValueError):
             ipo._where(bad)
 
@@ -195,8 +200,8 @@ def test_a_row_without_a_date_or_a_name_is_left_out_and_a_repeated_key_keeps_the
         item(None, "NONM"),
         item("   ", "BLNK"),
         "not an object",
-        item("Twice Listed Co", "TWCE", "2031-03-27", "20"),
-        item("Twice Listed Co", "TWCE", "2031-03-27", "22"),
+        item("Twice Listed Co", "TWCE", "2027-03-27", "20"),
+        item("Twice Listed Co", "TWCE", "2027-03-27", "22"),
     ])
     row = _run()
     assert row["result"] == "changed" and row["rows"] == 2, row
@@ -212,13 +217,15 @@ def test_a_missing_symbol_is_empty_text_and_a_number_that_does_not_parse_is_null
     del absent["symbol"]
     _calendar(http_mock, [no_symbol, absent,
                           item("Odd Numbers Co", "ODDN", shares="about five million", value={"usd": 1}),
-                          item("Timestamped Co", "TSMP", "2031-03-21 00:00:00")])
+                          item("Huge Number Co", "HUGE", shares=10 ** 400),
+                          item("Timestamped Co", "TSMP", "2027-03-21 00:00:00")])
     row = _run()
-    assert row["result"] == "changed" and row["rows"] == 4, row
+    assert row["result"] == "changed" and row["rows"] == 5, row
     got = _by_name(read.ipo_calendar())
+    assert got["Huge Number Co"]["shares"] is None
     assert got["Keyless Listing Co"]["calendar_symbol"] == "" and got["Absent Symbol Co"]["calendar_symbol"] == ""
     assert got["Odd Numbers Co"]["shares"] is None and got["Odd Numbers Co"]["total_value"] is None
-    assert got["Timestamped Co"]["ipo_date"] == date(2031, 3, 21)
+    assert got["Timestamped Co"]["ipo_date"] == date(2027, 3, 21)
     assert "bad_number" in _issue_kinds()
 
 
