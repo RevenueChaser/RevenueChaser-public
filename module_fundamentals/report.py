@@ -439,6 +439,13 @@ function qualityAsOf(c, long){
 }
 // avo C1 (17 Nov 2026): the card's one period ended more than fiscal_year.STALE_DAYS ago (the build decides).
 function oldAnchor(c){ return !!c.old_period; }
+// D2 (avo, 10 Dec 2026): the price's 1-day and 1-week change under it; a missing one is left out.
+function priceMoves(c){
+  var p = [];
+  if(c.d1 != null) p.push("1D " + (c.d1 >= 0 ? "+" : "") + fmtPct(c.d1));
+  if(c.w1 != null) p.push("1W " + (c.w1 >= 0 ? "+" : "") + fmtPct(c.w1));
+  return p.length ? ' <span class="when">· ' + p.join(" · ") + '</span>' : "";
+}
 // avo N1 (18 Nov 2026): the card face says how long ago its one period ended ("ended 10 mo ago").
 function periodAge(c){
   var e = c.quality_period_end || c.anchor_period_end;
@@ -518,7 +525,7 @@ function cardHtml(c){
     + '<div class="metrics">'
     + cell("Period", rcEsc(c.period) + periodAge(c))
     + cell("Growth / FCF margin", growthMargin(c))
-    + cell("Price", usd(c.price))
+    + cell("Price", usd(c.price) + priceMoves(c))
     // Plan decision B: an ADR's cap ignores the depositary ratio.
     + cell("Mkt cap", usd(c.market_cap) + (c.adr ? ' <span class="adr-warn" title="ADR: the cap is the issuer\'s'
         + ' and ignores the depositary ratio">⚠ ADR</span>' : ''))
