@@ -451,19 +451,22 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
            "fetched_at, run_id"
     near = f"abs(date_diff('day', h.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}"
     sane = f"eps_reported IS NOT NULL AND abs(eps_reported) <= {EPS_REPORTED_MAX}"
+    after = "report_date > period_end"   # a day on or before its own quarter's end is a placeholder, not a report
     con.execute(f"""
         INSERT INTO earnings_reported
-        WITH a AS (SELECT {cols} FROM {av_earnings.STAGING} WHERE {sane}),
+        WITH a AS (SELECT {cols} FROM {av_earnings.STAGING} WHERE {sane} AND {after}),
         y AS (SELECT y.cik, y.ticker, h.period_end, y.report_date, y.eps_reported, y.eps_estimate, y.surprise_pct,
                      '{yf_earnings.NAME}' AS source, y.source_as_of, y.fetched_at, y.run_id
               FROM {yf_earnings.STAGING} y JOIN earnings_report_history h ON h.cik = y.cik
                    AND abs(date_diff('day', h.report_date, y.report_date)) <= {yf_earnings.MATCH_DAYS}
-              WHERE y.{sane}
+              WHERE y.{sane} AND y.report_date > h.period_end
               QUALIFY row_number() OVER (PARTITION BY y.cik, h.period_end
                                          ORDER BY abs(date_diff('day', h.report_date, y.report_date)),
                                                   y.report_date) = 1),
-        y2 AS (SELECT * FROM y x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
-        u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE {sane}
+        y1 AS (SELECT * FROM y   -- one Yahoo release dates one quarter: the latest that ended before it
+               QUALIFY row_number() OVER (PARTITION BY cik, report_date ORDER BY period_end DESC) = 1),
+        y2 AS (SELECT * FROM y1 x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
+        u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE {sane} AND {after}
               AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})
               AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND {near})),
         allrows AS (SELECT * FROM a UNION ALL SELECT * FROM y2 UNION ALL SELECT * FROM u)
@@ -514,10 +517,12 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
             WHERE s.datadate IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY rdq NULLS LAST, s.gvkey) = 1),
+        qn AS (SELECT *, lead(period_end) OVER (PARTITION BY cik ORDER BY period_end) AS next_end FROM q),
         r AS (
             SELECT q.*, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
-            FROM q LEFT JOIN k ON k.cik = q.cik AND k.day > q.period_end
+            FROM qn q LEFT JOIN k ON k.cik = q.cik AND k.day > q.period_end
                                AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
+                               AND (q.next_end IS NULL OR k.day <= q.next_end)   -- else a later quarter owns it
             QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
                                        ORDER BY abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day))
                                                 NULLS LAST, k.day) = 1),
@@ -541,10 +546,11 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                    NULL::INTEGER AS fiscal_quarter
             FROM {av_earnings.STAGING} x
             WHERE x.cik IN (SELECT cik FROM fundamental_company) AND x.report_date IS NOT NULL
-              AND x.period_end IS NOT NULL
+              AND x.period_end IS NOT NULL AND x.report_date > x.period_end
               AND NOT EXISTS (SELECT 1 FROM w k WHERE k.cik = x.cik
-                              AND abs(date_diff('day', k.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS})),
-        known AS (SELECT cik, period_end FROM w UNION ALL SELECT cik, period_end FROM a)
+                              AND (abs(date_diff('day', k.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}
+                                   OR k.report_date = x.report_date))),
+        known AS (SELECT cik, period_end, report_date FROM w UNION ALL SELECT cik, period_end, report_date FROM a)
         SELECT * FROM w
         UNION ALL
         SELECT * FROM a
@@ -555,7 +561,8 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         WHERE u.cik IN (SELECT cik FROM fundamental_company) AND u.report_date IS NOT NULL
           AND u.period_end IS NOT NULL AND u.report_date > u.period_end
           AND NOT EXISTS (SELECT 1 FROM known k WHERE k.cik = u.cik
-                          AND abs(date_diff('day', k.period_end, u.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
+                          AND (abs(date_diff('day', k.period_end, u.period_end)) <= {wrds_fund.PERIOD_DAYS}
+                               OR k.report_date = u.report_date))""")
     return common.count(con, "earnings_report_history")
 
 
