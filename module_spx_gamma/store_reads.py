@@ -8,7 +8,10 @@ series id; nothing here keeps a connection, runs SQL of its own or counts sessio
 back as a "not stored" marker (``stored: False`` and a label naming the day), never as an exception and never as a
 provider call: there is no live fallback any more.
 
-- ``zero_one_dte_dollars`` (``market.spx_expiry_strike``): dollar OI gamma per strike,
+- The two option reads (A5/M35) ask ``options.spx_chain``, the evening SPX/SPXW chain IBKR reads from 16:16 New York
+  (``ibkr/spx_chain``), first, and the two UW datasets, kept as the history of the days before it (avo, 9 Dec 2026),
+  only when the chain does not hold the session. The status shown is the status of the dataset the answer came from.
+- ``zero_one_dte_dollars`` (``options.spx_chain``, else ``market.spx_expiry_strike``): dollar OI gamma per strike,
   ``call_gamma_oi + put_gamma_oi`` summed over the expiries 0 and 1 DTE of ``spx_gamma_expiry_strike``, for the pin and
   squeeze tests (review S4). A day the builder has not stored yet because its session is not closed reads the previous
   session's snapshot, kept to the expiries on or after the day (decision A3): that is the day's 0 DTE expiry only, so
@@ -43,6 +46,11 @@ logger = logging.getLogger(__name__)
 
 SPX_SOURCE = "rcdata:spx_gamma_expiry_strike"
 GREEK_SOURCE = "rcdata:spx_greek_expiry_strike"
+# A5/M35: the evening SPX/SPXW chain from IBKR is the first source of both option reads; the two UW datasets stay as
+# the history of the days before it (avo, 9 Dec 2026: "UW den gelen setler saklansin, onlari gecmis icin kullaniriz").
+IBKR_SOURCE = "rcdata:spx_chain_expiry_strike"
+IBKR_DATASET = "ibkr/spx_chain"
+IBKR_NEED = "options.spx_chain"
 SERIES_SOURCE = "rcdata:market_series"
 CANDLE_SOURCE = f"{SERIES_SOURCE} SPX (cboe)"
 # Sessions an observation may lag the board's day by. The catalog owns the numbers (avo, 29 Oct 2026; #330): this map
@@ -153,7 +161,8 @@ def _board_status(dataset: str) -> tuple[str, str | None]:
 
 def _with_board_status(dataset: str):
     """Re-stamp a reader's ``status`` (and the status in its label) with :func:`_board_status`; a failure to read
-    it leaves the reader's own status (review SF3: never an exception out of a reader)."""
+    it leaves the reader's own status (review SF3: never an exception out of a reader). A reader that names the
+    ``dataset`` its answer came from (the IBKR chain or the UW history) is stamped with that one's status."""
     def wrap(reader):
         @functools.wraps(reader)
         def inner(day) -> dict:
@@ -161,7 +170,7 @@ def _with_board_status(dataset: str):
             if out.get("failed"):
                 return out          # #228 item 2: a read-failed marker keeps no status, not the board's
             try:
-                status, skip = _board_status(dataset)
+                status, skip = _board_status(out.get("dataset") or dataset)
             except Exception as exc:  # noqa: BLE001
                 _failed(exc)
                 return out
@@ -178,8 +187,20 @@ def _with_board_status(dataset: str):
 
 # ── 0-1 DTE dollar gamma ──
 
+def _ibkr_rows(day: date, session: date, **params) -> tuple[list[dict], str | None]:
+    """``(rows, status)`` of the IBKR chain for one session; any failure reads as no rows, so the UW history is
+    asked instead (a chain the evening has not read yet is the same "not stored" as a broken read)."""
+    try:
+        ans = needs.ask(IBKR_NEED, as_of=day, session_date=session, **params)
+    except Exception as exc:  # noqa: BLE001 - the UW history is the fallback, never a failed board
+        _failed(exc)
+        return [], None
+    return ans.rows, ans.status
+
+
 def _expiry_strike(session: date, day: date) -> tuple[list[dict], str | None, str | None]:
-    """``(rows, status, note)`` of one session's 0-1 DTE slice, judged from the board's ``day``.
+    """``(rows, status, note)`` of one session's 0-1 DTE slice, judged from the board's ``day``, from the IBKR chain
+    when it holds the session (``dte`` is NYSE sessions there, as in UW's), else from UW's history.
 
     Review SF3: with no serving file yet the reader answers no rows without touching ``ops.sqlite``, and the
     envelope then reads the dataset's status from it; a broken file there (locked, stamped newer, corrupt) is a note
@@ -187,6 +208,9 @@ def _expiry_strike(session: date, day: date) -> tuple[list[dict], str | None, st
     there, a status that cannot be read comes back as ``status_unknown`` on rows that are kept (#228 item 5); any
     other sqlite error of the row read goes up as "read failed" and stops (#334 review, should-fix 3).
     """
+    rows, status = _ibkr_rows(day, session, min_dte=0, max_dte=1)
+    if rows:
+        return [{**r, "dataset": IBKR_DATASET} for r in rows], status, None
     try:
         ans = needs.ask("market.spx_expiry_strike", as_of=day, session_date=session, min_dte=0, max_dte=1)
     except ops.STORE_ERRORS as exc:                       # sqlite3.Error, and Redis's when ops is on Redis
@@ -196,9 +220,10 @@ def _expiry_strike(session: date, day: date) -> tuple[list[dict], str | None, st
     return ans.rows, ans.status, None
 
 
-@_with_board_status("uw/greek_expiry_strike")
+@_with_board_status(IBKR_DATASET)
 def greek_expiry_grid(day) -> dict:
-    """The whole expiry chain's greek grid for ``day``: the rows the DTE-band walls are computed from (#291).
+    """The whole expiry chain's greek grid for ``day``: the rows the DTE-band walls are computed from (#291). From the
+    IBKR chain when it holds the day (its ``dte_days`` as ``dte``), else from UW's history as below.
 
     The board has been computing those walls from its own per-expiry raw files. The store now holds the same
     answer of the same endpoint (``uw/greek_expiry_strike``, #384), so it can come from one place. Measured on
@@ -211,6 +236,15 @@ def greek_expiry_grid(day) -> dict:
     gap never empties the bands.
     """
     d = _day(day)
+    rows, status = _ibkr_rows(d, d, days=True)
+    if rows:
+        # The bands are written in calendar days: the chain's ``dte_days`` is that measure (its ``dte`` is sessions).
+        rows = [{**r, "dte": r.get("dte_days")} for r in rows]
+        expiries = len({str(r.get("expiry")) for r in rows})
+        return {"stored": True, "rows": rows, "source": IBKR_SOURCE, "source_as_of": _iso(d), "status": status,
+                "failed": False, "dataset": IBKR_DATASET,
+                "label": f"greek grid of {_iso(d)} ({len(rows):,} rows, {expiries} expiries) "
+                         f"({IBKR_SOURCE}, status {status})"}
     try:
         ans = needs.ask("market.spx_greek_expiry_strike", as_of=d, session_date=d)
     except ops.STORE_ERRORS as exc:                       # sqlite3.Error, and Redis's when ops is on Redis
@@ -223,12 +257,12 @@ def greek_expiry_grid(day) -> dict:
         return _missing("greek grid", d, None, source=GREEK_SOURCE, rows=[], status=ans.status)
     expiries = len({str(r.get("expiry")) for r in ans.rows})
     return {"stored": True, "rows": ans.rows, "source": GREEK_SOURCE, "source_as_of": _iso(d),
-            "status": ans.status, "failed": False,
+            "status": ans.status, "failed": False, "dataset": "uw/greek_expiry_strike",
             "label": f"greek grid of {_iso(d)} ({len(ans.rows):,} rows, {expiries} expiries) "
                      f"({GREEK_SOURCE}, status {ans.status})"}
 
 
-@_with_board_status("uw/spot_expiry_strike")
+@_with_board_status(IBKR_DATASET)
 def zero_one_dte_dollars(day) -> dict:
     """``{strike: dollars}`` of 0-1 DTE OI gamma for the board's ``day``, with the snapshot it came from."""
     d = _day(day)
@@ -253,17 +287,21 @@ def zero_one_dte_dollars(day) -> dict:
         strike = float(r["strike"])
         dollars[strike] = dollars.get(strike, 0.0) + (c or 0.0) + (p or 0.0)
     first = rows[0]
-    snapshot_time = first.get("snapshot_time")
+    ibkr = first.get("dataset") == IBKR_DATASET
+    source = IBKR_SOURCE if ibkr else SPX_SOURCE
+    # The IBKR chain is read in the evening after the close (16:16 New York on), not at a snapshot time of UW's.
+    snapshot_time = "evening (IBKR)" if ibkr else first.get("snapshot_time")
     stamp = f"{session.isoformat()} {snapshot_time or 'unknown-time'}"
     if fallback:
         # review SF2: the builder stores a session's own expiry and the next one, so the previous session's snapshot
         # holds the day's 0 DTE expiry only (never its 1 DTE one): a partial sum, said as such.
-        label = f"0 DTE only (previous-session snapshot, {stamp}) ({SPX_SOURCE}, status {first.get('status')})"
+        label = f"0 DTE only (previous-session snapshot, {stamp}) ({source}, status {first.get('status')})"
     else:
-        label = f"0-1 DTE from the {stamp} snapshot ({SPX_SOURCE}, status {first.get('status')})"
+        label = f"0-1 DTE from the {stamp} snapshot ({source}, status {first.get('status')})"
     return {"stored": True, "label": label, "dollars": dollars, "session": session.isoformat(),
             "snapshot_time": snapshot_time, "fallback": fallback, "status": first.get("status"),
-            "source": SPX_SOURCE, "source_as_of": _iso(first.get("source_as_of")),
+            "source": source, "source_as_of": _iso(first.get("source_as_of")),
+            "dataset": IBKR_DATASET if ibkr else "uw/spot_expiry_strike",
             "expiries": sorted({_iso(r["expiry"]) for r in rows})}
 
 
