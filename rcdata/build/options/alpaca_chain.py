@@ -49,11 +49,13 @@ uses its own IV, not the mid; with IBKR's IV the same formula gives 94-95 %); 0D
 larger on 4 Dec), not against IBKR, which over-counts small contracts; the quote is a free derivative of OPRA, not
 the NBBO; SPX and SPXW are not on Alpaca.
 
-Not served yet (``tables = ()``): no board reads it. It ``starts_by_hand``; after its first run the hourly pass
+The contracts are not served; their per-expiry sums are, as ``option_expiry_liquidity`` (:func:`expiry_rows`,
+options 4; the Earnings Radar liquidity gate and expected move without UW). It ``starts_by_hand``; after its first run the hourly pass
 runs it under the options automation, and a run stopped by its budget resumes on the next pass the same night. A
-night of the whole ``my_universe`` (8,195 names on 8 Dec 2026, #1954) is about 100 minutes of calls, so one run's
-``RUN_BUDGET_S`` holds it, and it is a ``long_read``: run by hand with ``--no-duckdb`` it holds only its own fetch
-lock, not the builder's.
+night of the whole ``my_universe`` (8,195 names on 8 Dec 2026, #1954) is about 6,100 calls and 65 minutes, so it takes
+two hourly passes (``RUN_BUDGET_S`` stays inside the pass's own limit), and it is a ``long_read``: run by hand with
+``--no-duckdb`` it holds only its own fetch lock, not the builder's. A stage-only run (the hourly pass, or
+``--no-duckdb``) writes no check of its own, so the night's report rides on its row as a note (:func:`report`).
 """
 from __future__ import annotations
 
@@ -77,6 +79,7 @@ SOURCE = NAME
 PROVIDER = "alpaca"
 ROW_SOURCE = "alpaca"
 TABLE_NAME = "alpaca_option_chain"
+OWNED = ("option_expiry_liquidity",)
 
 READ_FROM = dtime(16, 35)       # New York on D: the ETF close (16:15) + Alpaca's 15-minute trade delay + a margin
 READ_UNTIL = dtime(9, 15)       # New York on the next session, before its quotes move
@@ -88,10 +91,11 @@ SNAPSHOT_LIMIT = 1000           # Alpaca's largest snapshot page
 CONTRACTS_LIMIT = 10_000        # Alpaca's largest contract-list page
 CONTRACT_YEARS = 5              # expiration_date_lte: Alpaca's default stops at the next weekend
 STALE_S = 15 * 60               # a quote older than this before the close is stale
-RUN_BUDGET_S = 4 * 3600         # a run stops asking here; a second run of the night goes on where it stopped.
-#                                 my_universe is 8,195 names (8 Dec 2026, #1954), not M31's 235: about 82 + 82
-#                                 batches and ~1.85 snapshot calls a name with a chain, some 9,000 calls, ~100 min
-#                                 at PACE_LIMIT; four hours leave room and still end long before READ_UNTIL.
+RUN_BUDGET_S = 45 * 60          # a run stops asking here; the next hourly pass goes on where it stopped.
+#                                 It must end well inside the hourly storage fetch's own limit (RC-Store-Fetch, 120
+#                                 min, which also fetches every other due source): 4 h was killed there at 2 h on
+#                                 8 Dec 2026 before it typed anything. my_universe (8,195 names) is ~6,100 calls,
+#                                 ~65 min at PACE_LIMIT: two passes of the night (22:45 and 23:45 Amsterdam).
 REFUSED = (400, 422)            # Alpaca's answer to a symbol it does not list; read, not raised (#1954)
 R = 0.04                        # flat rate, as C9 and A2
 TRADING_BASE_ENV = "RC_ALPACA_TRADING_BASE"
@@ -375,15 +379,52 @@ def rows_of(session: date, name: str, pages: list, listed: dict[str, dict], spot
     return rows, dropped
 
 
-def typed_whole(final: Path) -> bool:
+def typed_whole(final: Path, con: duckdb.DuckDBPyConnection | None = None) -> bool:
     """Whether a typed file holds every column of the table: one typed before a column was added (Alpaca's own
-    greeks, 8 Dec 2026) is typed again from its raw pages, which kept them."""
-    con = base.scratch_con()
+    greeks, 8 Dec 2026) is typed again from its raw pages, which kept them. ``con``: one connection for a session's
+    5,000 files instead of one each."""
+    own = con is None
+    con = con or base.scratch_con()
     try:
         have = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet({base.sql_path(final)})").fetchall()}
     finally:
-        con.close()
+        if own:
+            con.close()
     return {c for c, _ in ALPACA_OPTION_CHAIN.schema} <= have
+
+
+def expiry_rows(rows: list[dict]) -> list[dict]:
+    """``option_expiry_liquidity`` rows of one name's contract rows: per expiry the day's call and put volume, open
+    interest and premium (``day_volume x day_vwap x 100``, the close when no VWAP; a contract that did not trade on
+    the session adds nothing), and the call and put mid at the at-the-money strike: the strike nearest the spot where
+    both sides have a mid. A stale quote is still a quote: the Earnings Radar gate reads a thin name too."""
+    by: dict[date, list[dict]] = {}
+    for r in rows:
+        by.setdefault(r["expiry"], []).append(r)
+    out = []
+    for expiry, group in sorted(by.items()):
+        first = group[0]
+        sums = {"call_volume": 0, "put_volume": 0, "call_open_interest": 0, "put_open_interest": 0,
+                "call_premium": 0.0, "put_premium": 0.0}
+        mids: dict[float, dict[str, float]] = {}
+        for r in group:
+            side = "call" if r["right"] == "C" else "put"
+            vol = int(r.get("day_volume") or 0)
+            price = r.get("day_vwap") or r.get("day_close") or 0.0
+            sums[f"{side}_volume"] += vol
+            sums[f"{side}_open_interest"] += int(r.get("open_interest") or 0)
+            sums[f"{side}_premium"] += vol * price * 100
+            if r.get("mid") is not None and r.get("strike") is not None:
+                mids.setdefault(r["strike"], {})[r["right"]] = r["mid"]
+        spot = first.get("spot")
+        both = [k for k, v in mids.items() if "C" in v and "P" in v]
+        atm = min(both, key=lambda k: (abs(k - spot), k)) if spot and both else None
+        out.append({"session_date": first["session_date"], "ticker": first["ticker"], "expiry": expiry,
+                    "contracts": len(group), **sums, "spot": spot, "atm_strike": atm,
+                    "atm_call_mid": mids[atm]["C"] if atm is not None else None,
+                    "atm_put_mid": mids[atm]["P"] if atm is not None else None,
+                    **{k: first.get(k) for k in ("source", "source_as_of", "fetched_at", "run_id", "observed")}})
+    return out
 
 
 # ── the dataset ──
@@ -392,7 +433,7 @@ class AlpacaOptionChain:
     name = NAME
     kind = KIND
     providers = (PROVIDER,)
-    tables = ()                       # Parquet only: no board reads it yet
+    tables = OWNED                    # the contracts stay Parquet only; the per-expiry sums are served (options 4)
     starts_by_hand = True
     long_read = True                  # ~100 minutes of calls a night: a pass stages it under its own fetch lock
 
@@ -543,17 +584,30 @@ class AlpacaOptionChain:
             dropped = ctx.pending.setdefault(NAME, {}).setdefault("dropped", {})
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(), "run_id": ctx.run_id,
                     "observed": True}
-            for raw in sorted(paths):
+            sums: list[dict] = []
+            peek = base.scratch_con()
+            try:
+                todo = [raw for raw in sorted(paths)
+                        if not ((final := parquet_path(session, raw.name.removesuffix(".json.gz"))).exists()
+                                and final.stat().st_mtime >= raw.stat().st_mtime and typed_whole(final, peek))]
+            finally:
+                peek.close()                  # typed since its raw file was written, with every column of today
+            for raw in todo:
                 name = raw.name.removesuffix(".json.gz")
                 final = parquet_path(session, name)
-                if final.exists() and final.stat().st_mtime >= raw.stat().st_mtime and typed_whole(final):
-                    continue                  # typed since its raw file was written, with every column of today
                 rows, gone = rows_of(session, name, read_pages(raw), listed, spots.get(name), name in etfs, prov)
                 if gone:
                     dropped[name] = gone
                 if rows:
                     out.append(base.upsert_partition(rows, ALPACA_OPTION_CHAIN.schema,
                                                      list(ALPACA_OPTION_CHAIN.key), final))
+                    sums += expiry_rows(rows)
+            if sums:                          # one write a session: the names typed by this run join the earlier ones
+                out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
+        if getattr(ctx, "skip_build", False) and ctx.as_of:
+            # A stage-only run ends on a "skipped" row with no check() of its own: the report rides on it (8 Dec
+            # 2026, the hourly pass's rows had no names / with a chain / quoted / refused)
+            ctx.notes.append(report(ctx, ctx.as_of))
         return out
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
@@ -571,29 +625,37 @@ class AlpacaOptionChain:
         return tables.full_rebuild_reason(ctx)
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return {}
+        return tables.build_tables(con, OWNED, ctx)
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()
         state = ctx.pending.get(NAME) or {}
-        note = [night_report(as_of)]
-        if state.get("dropped"):
-            note.append(f"dropped as not in the contract list: {sum(state['dropped'].values())} "
-                        f"({', '.join(f'{k} {v}' for k, v in sorted(state['dropped'].items())[:5])})")
-        if state.get("stopped"):
-            note.append(f"stopped: {state['stopped']}")
-        refused = read_refused(as_of)
-        if refused:
-            note.append(f"not listed by Alpaca, left out: {len(refused)} ({', '.join(refused[:10])})")
         plan = read_plan(as_of)
         names = len(plan["names"]) if plan else 0
         read_n = len(list((session_root(as_of) / "snapshots").glob("*.json.gz"))) \
             if (session_root(as_of) / "snapshots").is_dir() else 0
         again = window_open(as_of) and not done_path(as_of).exists()
+        note = report(ctx, as_of)
         return {"dataset": NAME, "result": "changed" if state.get("calls") else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": read_n, "added": state.get("names_read", 0),
                 "removed": 0, "coverage": round(read_n / names, 4) if names else None,
-                "next_check_due": as_of.isoformat() if again else base.next_due(as_of), "note": "; ".join(note)}
+                "next_check_due": as_of.isoformat() if again else base.next_due(as_of),
+                "note": None if note in ctx.notes else note}
+
+
+def report(ctx: base.RunContext, as_of: date) -> str:
+    """The run's note: the night's report, what was dropped as not listed, why it stopped, what Alpaca refused."""
+    state = ctx.pending.get(NAME) or {}
+    note = [night_report(as_of)]
+    if state.get("dropped"):
+        note.append(f"dropped as not in the contract list: {sum(state['dropped'].values())} "
+                    f"({', '.join(f'{k} {v}' for k, v in sorted(state['dropped'].items())[:5])})")
+    if state.get("stopped"):
+        note.append(f"stopped: {state['stopped']}")
+    refused = read_refused(as_of)
+    if refused:
+        note.append(f"not listed by Alpaca, left out: {len(refused)} ({', '.join(refused[:10])})")
+    return "; ".join(note)
 
 
 def night_report(session: date) -> str:

@@ -235,6 +235,15 @@ class EarningsPipeline:
             else:                                 # fakes and older clients only offer the plain batch
                 self._screener_cache = self.uw.screener_batch(self.tickers)
                 self.screener_result = {"status": "ok", "error": None}
+            # UW is off since 7 Dec 2026: a name UW has no row for takes the nightly Alpaca chain's sums, so the
+            # gates read its real volume, open interest, premium and expected move instead of "no screener row".
+            self._screener_cache = dict(self._screener_cache or {})
+            n_uw = len(self._screener_cache)
+            missing = [t for t in self.tickers if t not in self._screener_cache]
+            stored = stored_inputs.liquidity_rows(missing, self.cal_meta) if missing else {}
+            self._screener_cache.update(stored)
+            self.input_sources["screener"] = {"uw": n_uw, "alpaca": len(stored),
+                                              "none": len(missing) - len(stored)}
         return self._screener_cache
 
     def _warm_short_interest(self) -> dict[str, dict]:
@@ -566,7 +575,7 @@ class EarningsPipeline:
             oi = int(float(scr.get("total_open_interest", 0) or 0))
             dollar_opt_vol = option_premium(scr)   # None when the screener served no premium: fails $Vol
 
-            em = _expected_move_pct(cal)
+            em = _expected_move_pct(cal, scr)     # the calendar's (UW) first, else the stored chain's straddle
 
             # Filter gates
             passed = True
@@ -693,7 +702,7 @@ class EarningsPipeline:
             rotation_quadrant, rotation_basis = get_quadrant_for_ticker(
                 ticker, self._rotation_weights, self.etf_quadrant_map, sector)
 
-        em_pct = _expected_move_pct(cal_raw, earn)
+        em_pct = _expected_move_pct(cal_raw, earn, scr)
         report_date = str(cal_raw.get("earnings_date") or cal_raw.get("report_date") or earn.get("report_date") or "") or ""
         if isinstance(report_date, str) and len(report_date) > 10:
             report_date = report_date[:10]
@@ -920,7 +929,7 @@ class EarningsPipeline:
         active_weight_sum = sum(RULE_WEIGHTS.get(rn, 0) for rn, r in rule_results.items() if r.available)
         rule_labels = {
             "rule1_drivers": "Drivers",
-            "rule2_guidance": "Guidance", "rule3_financial": "Financials",
+            "rule2_guidance": "EPS surprise history", "rule3_financial": "Financials",
             "rule5_positioning": "Positioning", "rule7_accounting": "Accounting",
             "rule8_sentiment": "Sentiment",
         }

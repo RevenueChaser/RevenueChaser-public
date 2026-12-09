@@ -173,6 +173,51 @@ def calendar_items(days, today=None) -> tuple[dict, date | None]:
     return out, session
 
 
+# ── #1983: the Alpha Vantage calendar, for the pairs the UW calendar does not cover ───────────────────────────────
+
+AV_CALENDAR_SOURCE = "alphavantage/earnings_calendar"     # ``rcdata/build/fundamentals/earnings.NAME``
+#: The AV calendar is fetched weekly (avo, 21 Nov 2026); one missed week still reads, two do not.
+AV_CALENDAR_MAX_AGE_DAYS = 14
+
+
+def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
+    """``({(report day, session): [calendar item, ...]}, snapshot day)`` from the served Alpha Vantage calendar
+    (``fundamentals.earnings_event``, its ``alphavantage/earnings_calendar`` rows; UW calls are off since 7 Dec 2026).
+
+    One entry per weekday pair up to the snapshot's last report day, empty list included. A report with no time of
+    day goes under ``afterhours`` with ``earnings_time`` "Other", as the watchlist augmentation does. Nothing is served
+    when the store has no AV row or its newest snapshot is older than ``AV_CALENDAR_MAX_AGE_DAYS``. Read only.
+    """
+    wanted = [d for d in days or () if isinstance(d, date) and d.weekday() < 5]
+    if not wanted:
+        return {}, None
+    today = _as_date(today) or calendar.today_ny()
+    try:
+        rows = market_read.earnings_events(start=min(wanted))
+    except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
+        _note_once("earnings_event", exc)
+        return {}, None
+    rows = [r for r in rows or () if r.get("source") == AV_CALENDAR_SOURCE and r.get("ticker")
+            and _as_date(r.get("report_date")) is not None]
+    stamps = [s for s in (_as_date(r.get("source_as_of")) for r in rows) if s is not None]
+    if not stamps or (today - max(stamps)).days > AV_CALENDAR_MAX_AGE_DAYS:
+        _note_once("earnings_event")
+        return {}, None
+    last = max(_as_date(r["report_date"]) for r in rows)
+    out = {(d, s): [] for d in wanted if d <= last for s in ("premarket", "afterhours")}
+    for r in rows:
+        session = _calendar_session(r.get("report_time"))
+        key = (_as_date(r["report_date"]), session or "afterhours")
+        if key not in out:
+            continue
+        item = {"symbol": str(r["ticker"]).upper(), "street_mean_est": _num(r.get("eps_estimate")),
+                "report_time": r.get("report_time") or ""}
+        if session is None:
+            item["earnings_time"] = "Other"
+        out[key].append(item)
+    return out, max(stamps)
+
+
 # ── #1138: the screener rows behind the watchlist augmentation ───────────────────────────────────────────────────
 
 # The fields ``watchlist_augment._augment_watchlist`` reads off a screener row, under UW's own names, so a stored row
@@ -246,6 +291,58 @@ def screener_rows(tickers, today=None) -> dict[str, dict]:
         if day is None or day in live_always:
             continue
         out[ticker] = _screener_item(row)
+    return out
+
+
+# ── The liquidity gate without UW: the nightly Alpaca chain's per-expiry sums (options 4) ────────────────────────
+
+def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[str, dict]:
+    """``{ticker: screener answer}`` from the served ``option_expiry_liquidity`` (UW off since 7 Dec 2026).
+
+    The answer carries the fields the gates and the liquidity label read off a UW screener row, under UW's names:
+    ``call_volume``, ``put_volume``, ``total_open_interest`` (call plus put, every expiry), ``call_premium`` and
+    ``put_premium``; and ``expected_move_perc`` (a ratio, as UW's) = the at-the-money call plus put mid over the spot
+    of the first expiry that holds the report (``ibkr_earnings_straddle.first_expiry``), when ``cal_meta`` gives the
+    report day and that expiry has both mids. A name is not covered when the table is empty or unreadable, or its
+    newest session lags ``calendar_max_lag()`` sessions behind ``today``. Read only; a store error is "nothing stored".
+    """
+    from revenuechaser.rcdata.build.options.ibkr_earnings_straddle import first_expiry
+    wanted = {str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()}
+    if not wanted:
+        return {}
+    try:
+        today = _as_date(today) or calendar.today_ny()
+        rows = market_read.expiry_liquidity(sorted(wanted))
+    except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
+        _note_once("option_expiry_liquidity", exc)
+        return {}
+    sessions = [s for s in (_as_date(r.get("session_date")) for r in rows or ()) if s is not None]
+    lag = _sessions_after(max(sessions), today) if sessions else None
+    if lag is None or lag > calendar_max_lag():
+        _note_once("option_expiry_liquidity")
+        return {}
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        by.setdefault(str(r.get("ticker") or "").upper(), []).append(r)
+    out: dict[str, dict] = {}
+    for ticker, group in by.items():
+        if ticker not in wanted:
+            continue
+        ans = {k: sum(int(r.get(k) or 0) for r in group) for k in ("call_volume", "put_volume")}
+        ans["total_open_interest"] = sum(int(r.get("call_open_interest") or 0) + int(r.get("put_open_interest") or 0)
+                                         for r in group)
+        for k in ("call_premium", "put_premium"):
+            ans[k] = sum(_num(r.get(k)) or 0.0 for r in group)
+        ans["source"] = "alpaca"
+        cal = (cal_meta or {}).get(ticker) or {}
+        report = _as_date(cal.get("earnings_date") or cal.get("report_date"))
+        if report is not None:
+            exp = {_as_date(r.get("expiry")).strftime("%Y%m%d"): r for r in group if _as_date(r.get("expiry"))}
+            row = exp.get(first_expiry(report, cal.get("report_time") or cal.get("earnings_time"), exp))
+            call, put, spot = (_num(row.get(k)) for k in ("atm_call_mid", "atm_put_mid", "spot")) if row else (None,) * 3
+            if call is not None and put is not None and spot:
+                ans["expected_move_perc"] = (call + put) / spot
+        out[ticker] = ans
     return out
 
 
