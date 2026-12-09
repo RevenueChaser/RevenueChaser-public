@@ -82,11 +82,13 @@ from .options import uw_far_contracts as _options_uw_far_contracts  # noqa: E402
 from .options import ibkr_far_contracts as _options_ibkr_far_contracts  # noqa: E402
 from .options import ibkr_earnings_straddle as _options_ibkr_earnings_straddle  # noqa: E402
 from .options import alpaca_chain as _options_alpaca_chain  # noqa: E402
+from .options import ibkr_spx_chain as _options_ibkr_spx_chain  # noqa: E402
 from .options import uw_screener as _options_uw_screener  # noqa: E402
 
 DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_screener.DATASET,
                                      _options_uw_far_contracts.DATASET, _options_ibkr_iv.DATASET,
-                                     _options_uw_iv_history.DATASET, _options_ibkr_far_contracts.DATASET,
+                                     _options_uw_iv_history.DATASET, _options_ibkr_spx_chain.DATASET,
+                                     _options_ibkr_far_contracts.DATASET,
                                      _options_ibkr_earnings_straddle.DATASET,
                                      _options_alpaca_chain.DATASET)})
 
