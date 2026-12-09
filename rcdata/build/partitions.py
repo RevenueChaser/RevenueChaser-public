@@ -27,6 +27,13 @@ def dirty_keys(ctx: Any, name: str) -> frozenset[str] | None:
     return None if plan is None else plan.dirty[name].keys
 
 
+def _everything(ctx: Any, name: str) -> bool:
+    """A build on the live copy that restates all of ``name``: its own build code changed (#2020). Its dirty set
+    is then ``dirty.ALL``, which carries no key and is not "no key is dirty"."""
+    plan = getattr(ctx, "incremental", None)
+    return plan is not None and plan.dirty[name].all
+
+
 def where_any(keys: frozenset[str], where_of: Callable[[str], str]) -> str:
     """One SQL condition true for the rows of any of ``keys`` (``FALSE`` for none)."""
     return " OR ".join(f"({where_of(k)})" for k in sorted(keys)) or "FALSE"
@@ -36,7 +43,10 @@ def load(ctx: Any, con: duckdb.DuckDBPyConnection, name: str, table: str, schema
          key: Any, parts: dict[str, Path], where_of: Callable[[str], str]) -> dict[str, int]:
     """Build ``table`` from ``parts`` (``{key: partition}``): whole, or on the live copy its dirty keys only."""
     keys = dirty_keys(ctx, name)
-    if keys is None:
+    if _everything(ctx, name):
+        con.execute(f"DELETE FROM {table}")         # the table is this dataset's own: every partition is read back
+        files = [parts[k] for k in sorted(parts)]
+    elif keys is None:
         cols = ", ".join(f'"{c}" {t}' for c, t in schema)
         con.execute(f"CREATE TABLE {table} ({cols}, PRIMARY KEY ({', '.join(key)}))")
         files = [parts[k] for k in sorted(parts)]
@@ -54,7 +64,7 @@ def compare(ctx: Any, con: duckdb.DuckDBPyConnection, kind: str, name: str, tabl
             where_of: Callable[[str], str]) -> tuple[int, int]:
     """``base.compare_with_live``, over the dirty keys only on a build on the live copy."""
     keys = dirty_keys(ctx, name)
-    if keys is None:
+    if keys is None or _everything(ctx, name):
         return base.compare_with_live(con, kind, table, columns)
     if not keys:
         return 0, 0
