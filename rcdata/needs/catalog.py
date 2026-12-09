@@ -184,6 +184,9 @@ _NEEDS = (
     # #1753: AI infrastructure debt held by US registered funds, TickerInside's quarterly data sets. No day column:
     # a data set comes once a quarter on a day nobody announces, so the need is present or absent, never stale.
     Need("market.ai_debt", "ai_debt", "ai_debt", None, "row_key", 0, providers=("tickerinside",)),
+    # #1855: Finnhub's IPO calendar, fetched daily; a day is its newest snapshot. Two days old is late.
+    Need("market.ipo_calendar", "ipo_calendar", "ipo_event", "snapshot_date", "name", 2,
+         max_lag_unit=DAYS, providers=("finnhub",)),
     # ── The delisted history (serving kind ``delisted``, #1219) ─────────────────────────────────────────────────
     # Served through the needs layer so its readers are visible in the registry and on Settings (avo's shape of
     # 20 Nov 2026). **No live board reads them**: the measuring paths only (forecast-ledger hit rate, AG-score

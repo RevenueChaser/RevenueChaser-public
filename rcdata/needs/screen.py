@@ -147,6 +147,8 @@ DATASETS: dict[str, DatasetCard] = {
                                        'committee meetings (Federal Register)', step=11, role='first'),
     'tickerinside/ai_debt': DatasetCard('AI infrastructure debt held by US funds: each data set, kind and borrower '
                                         '(TickerInside, from SEC N-PORT)', step=11, role='first'),
+    'finnhub/ipo_calendar': DatasetCard('IPO calendar: listings of the last month and the next three, by day '
+                                        '(Finnhub)', step=11, role='first'),
     'tickerinside/archive': DatasetCard('TickerInside fund holdings and flows, each night\'s changed files kept '
                                         '(internal archive, not served)', step=11, role='only source'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
@@ -201,6 +203,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'economic_event': 'snapshot_date',
     'fda_event': 'snapshot_date',
     'ai_debt': 'source_as_of',
+    'ipo_event': 'snapshot_date',
     'er_options': 'session_date',
     'estimate_latest': 'source_as_of',
     'etf': 'source_as_of',
@@ -377,6 +380,7 @@ NO_TIER_DATASET_WORDS: dict[str, str] = {
     "public/fda_calendar": "one full-text search brings every 8-K that names a PDUFA date, no names asked.",
     "sec/ncen": "one file a quarter holds every fund at once.",
     "tickerinside/ai_debt": "two files hold every borrower and data set at once, no names asked.",
+    "finnhub/ipo_calendar": "one call brings the whole calendar window, no names asked.",
     "tickerinside/archive": "the night's file list says which fund files changed; every changed one is kept, no names asked.",
 }
 #: A hand-run (attended) dataset is never filled by tier.
@@ -487,6 +491,9 @@ PROVIDERS: dict[str, ProviderWords] = {
                                   "infrastructure debt funds hold",
                                   "one request a fund and run, two a second out of politeness",
                                   "no key, no account and no quota published (CC BY 4.0, attribution required)"),
+    "finnhub": ProviderWords("Finnhub", "the IPO calendar",
+                             "one pace file shared by every process, 1.1 s between calls",
+                             "60 a minute on the free plan; a 429 stops every caller for a minute"),
     "wrds": ProviderWords("WRDS", "Compustat and CRSP", "run by hand: a login and Duo each time"),
     "treasury": ProviderWords("Treasury", "yields and auctions"),
     "cboe": ProviderWords("Cboe", "VIX and the index series"),

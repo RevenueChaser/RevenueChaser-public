@@ -231,7 +231,8 @@ def test_the_price_text_is_kept_and_read_as_a_range_only_when_it_is_one(http_moc
                           item("Three Part Co", "THRP", price="10-12-14"),
                           item("No Price Co", "NOPR", price=None)])
     assert _run()["result"] == "changed"
-    got = {name: (r["price_text"], r["price_low"], r["price_high"]) for name, r in _by_name(read.ipo_calendar()).items()}
+    got = {name: (r["price_text"], r["price_low"], r["price_high"])
+           for name, r in _by_name(read.ipo_calendar()).items()}
     assert got["Range Co"] == ("10.00-12.00", 10.0, 12.0)
     assert got["Spaced Range Co"][1:] == (8.5, 9.0)
     assert got["One Price Co"] == ("15", 15.0, 15.0)
