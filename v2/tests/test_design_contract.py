@@ -133,3 +133,4 @@ def test_the_contract_states_the_touch_sizes_of_both_surfaces(contract):
     web, phone = _section(contract, "### 5.1 Web", "## 6. The frame").split("### 5.2 Android")
     assert "44 px" in web and "36 px" in web  # the target, and avo's bookmark exception
     assert "36 dp" in phone and "48 dp" in phone and "411 × 806 dp" in phone
+    assert "28 dp" in phone  # controls, avo 23 Nov 2026: 28 px everywhere on a phone

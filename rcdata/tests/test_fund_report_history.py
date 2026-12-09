@@ -170,9 +170,13 @@ def test_a_uw_quarter_ending_days_from_compustats_is_the_same_quarter():
     tables._report_history(con)
     assert [r[1] for r in _served(con)] == [date(2025, 9, 30)]
     con = _con([("012141", "2025-09-30", "2025-10-29")],
-               [(MSFT, f"2025-09-{30 - wrds_fund.PERIOD_DAYS - 1:02d}", "2025-10-29")])
+               [(MSFT, f"2025-09-{30 - wrds_fund.PERIOD_DAYS - 1:02d}", "2025-10-15")])
     tables._report_history(con)
     assert len(_served(con)) == 2                                   # one day past the window: another quarter
+    con = _con([("012141", "2025-09-30", "2025-10-29")],
+               [(MSFT, f"2025-09-{30 - wrds_fund.PERIOD_DAYS - 1:02d}", "2025-10-29")])
+    tables._report_history(con)
+    assert len(_served(con)) == 1                                   # but not on a day already served
 
 
 def test_a_company_outside_the_universe_and_a_row_without_a_day_serve_nothing():
@@ -245,3 +249,28 @@ def test_a_file_built_before_the_table_existed_answers_no_rows(fake):
     finally:
         con.close()
     assert read.earnings_report_history(MSFT) == []
+
+
+def test_an_8k_release_dates_only_the_latest_quarter_before_it():
+    """9 Dec 2026 store: 495 days served for two quarters (sec + fundq). A quarter with no release of its own must not
+    take the next quarter's: Q1 keeps its ``rdq``, the release is Q2's."""
+    con = _con([("012141", "2025-03-31", "2025-04-24"), ("012141", "2025-06-30", None)], [])
+    _release(con, MSFT, "2025-07-29", "2025-07-29")
+    tables._report_history(con)
+    assert _served(con) == [(MSFT, date(2025, 3, 31), date(2025, 4, 24), "012141", wrds_fund.FUNDQ.name),
+                            (MSFT, date(2025, 6, 30), date(2025, 7, 29), None, "sec/filings")]
+
+
+def test_a_fill_never_repeats_a_day_already_served_for_another_quarter():
+    """9 Dec 2026 store: 528 days served for a Compustat quarter and a UW quarter a month off it. A UW or Alpha
+    Vantage day that dates a served quarter already is not a second quarter; an Alpha Vantage day on or before its
+    own quarter's end is a placeholder, as UW's is."""
+    con = _con([("012141", "2018-01-31", "2018-03-06")],
+               [(MSFT, "2017-12-31", "2018-03-06"), (MSFT, "2017-09-30", "2017-11-02")])
+    for period_end, report_date in (("2018-04-30", "2018-03-06"), ("2018-07-31", "2018-07-28")):
+        con.execute(f"INSERT INTO {av_earnings.STAGING} (cik, ticker, period_end, report_date, eps_reported, source, "
+                    "source_as_of, fetched_at, run_id) VALUES (?, 'MSFT', ?, ?, 1.0, ?, ?, 3.0, 'a1')",
+                    [MSFT, period_end, report_date, av_earnings.NAME, AS_OF])
+    tables._report_history(con)
+    assert _served(con) == [(MSFT, date(2017, 9, 30), date(2017, 11, 2), None, uw_frozen.NAME),
+                            (MSFT, date(2018, 1, 31), date(2018, 3, 6), "012141", wrds_fund.FUNDQ.name)]

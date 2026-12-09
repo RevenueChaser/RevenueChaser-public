@@ -98,6 +98,9 @@ def _redirect_data_roots() -> None:
 
 
 _redirect_data_roots()
+# The UW client is frozen by default (core/providers/unusual_whales.py ``frozen``); its tests run it unfrozen against
+# mocks. Set here, at import, so the e2e tier's child processes inherit it too. test_uw_frozen.py covers the default.
+os.environ.setdefault("RC_UW_FROZEN", "0")
 
 
 def _remove_scratch_root(root: Path | str | None) -> None:

@@ -1090,7 +1090,7 @@ file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema 
 "The identity spine" below; the prices store, `prices` (serving schema version `1`), under "The prices store"
 below; the delisted history, `delisted` (serving schema version `2`), under "The delisted serving layer" after
 it; the ownership store, `ownership` (serving schema version `10`), under "The ownership store" below; the
-fundamentals layer, `fundamentals` (serving schema version `7`), under "Fundamentals" after it; and the options
+fundamentals layer, `fundamentals` (serving schema version `8`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `7`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
 `market` (serving schema version `8`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
@@ -2179,6 +2179,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 | `alphavantage/earnings` | daily | Alpha Vantage `EARNINGS`, one request per company that reported within the last 10 days (an `earnings_event` row) and has no answer since; the free key's 25 a day, shared with the transcripts and the spine (`ALPHAVANTAGE_API_KEY`). Each quarter's `fiscalDateEnding`, reported EPS, estimate and surprise as served; first source of `earnings_reported` (#1643) | `stg_av_earnings` |
 | `yfinance/earnings` | weekly | yfinance `get_earnings_dates`, one request per company whose answer is 30 days old or missing: report day, Yahoo's reported EPS, estimate and surprise. No period end: `fundamentals/tables` takes the quarter of `earnings_report_history` whose report day is within 3 days; second source of `earnings_reported` (#1643) | `stg_yf_earnings` |
 | `yfinance/estimates` | weekly | Yahoo's `earningsTrend` per company, its shortest ticker, when its newest answer is 7 days old; 5 failures in a row stop the run | `stg_yf_estimates` |
+| `finnhub/recommendation` | daily | Finnhub `/stock/recommendation`, one request per company whose newest answer is 30 days old or missing (its shortest ticker in Finnhub's spelling), through the shared Finnhub pacer; a run stops asking after 20 minutes and the next day's run goes on, so a whole sweep takes about five days; a name the source refuses is asked again after 7 days; 5 outages in a row stop the run | `stg_fh_recommendation` (every snapshot) -> `recommendation_trend` |
 | `yfinance/fx` | daily | Yahoo's daily close of `<CUR>USD=X` per currency in `fx_rates.CURRENCIES` (USD per unit), the whole history the first time, then from 7 days before the newest stored day. Since #1181 it fills the days `wrds/exrt` does not hold | `stg_yf_fx` |
 | `sec/fsds` | monthly | The SEC's quarterly Financial Statement Data Sets zip, the newest quarter published | `stg_sec_fsds` |
 | `wrds/fundq` | monthly | `comp.fundq`, the Tier A gvkeys, ten years | `stg_wrds_fundq`, `stg_wrds_fundq_revision` |
@@ -2262,7 +2263,7 @@ the period.
 **Starts by hand.** Every fundamentals dataset is not due until it has built once, as the spine's are, so the first
 hourly pass after a deploy calls no source before the by-hand backfill.
 
-**Served tables** (`fundamentals` serving schema version `7`):
+**Served tables** (`fundamentals` serving schema version `8`):
 
 | Table | Rows |
 |---|---|
@@ -2279,6 +2280,7 @@ hourly pass after a deploy calls no source before the by-hand backfill.
 | `segment_revenue` | revenue by business segment, product or country (`axis`), from the annual report's inline XBRL (its newest year) and from Compustat; `report_tables` (#1048, version 4): the tables of the report, as role ids of the filing's definition linkbase (`<ticker>-<date>_def.xml`, or the schema file `<ticker>-<date>.xsd` when the filing lists no `_def.xml` and embeds its linkbases there, #1066; fetched beside the document, `rcdata/build/fundamentals/linkbase.py`), in which the row's member stands on the row's axis, NULL for a Compustat row and for a filing with no linkbase stored. `rcdata.read.segment_sets(rows, total)` (pure) gives the member sets one table declares together that sum to the revenue within 2% |
 | `customer_share` | a major customer's share of revenue (or of receivables, `benchmark`), from `ConcentrationRiskPercentage1` and from Compustat |
 | `estimate_latest` | the newest analyst estimates per company and period, named by the company's one ticker (`tables._company_ticker`; the weekly snapshots stay in Parquet) |
+| `recommendation_trend` | the analyst rating counts per company and month (strong buy, buy, hold, sell, strong sell; #1856): the newest answer of each month whose five counts are whole numbers, so a bad or empty answer replaces nothing and the months accumulate past the four the source serves. A month whose `source_as_of` lies inside it is still being restated. No value from it goes into this repository (Finnhub's terms) |
 | `peer_group` | each company's 10 nearest companies on the GICS ladder (sub-industry, industry, industry group, sector), the closest annual revenue first within a rung |
 
 **Views** under the old names, with the old shapes, for the boards' move: `edgar_financials` (one row per ticker,

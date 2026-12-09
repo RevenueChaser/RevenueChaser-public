@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 3
+    contract_version: 4
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -39,6 +39,9 @@ Nothing else changed: no token, state or component was added or removed, and §9
 `contract_version 3` (6 Dec 2026, the Dashboard prototype / #1792): the status bar (§6, §9 `status-bar`) may
 carry the screen's own **cost** after its three items — requests, the door's latency, worker time, JS heap — each
 marked amber over its budget (plan rule R10, #1790). No other row changed.
+`contract_version 4` (9 Dec 2026, the v2 board redesign): §5.2 brought in line with the rules that win over this
+file (§0 item 2): Android buttons and other controls are 28 dp (rows stay 36 dp), and the screenshots avo is shown
+are light only, taken with Roborazzi. No token, state or component changed.
 
 ## 1. Where every value in this file comes from
 
@@ -212,7 +215,7 @@ The surfaces are **not** two renderings of one layout. Each has its own shape, s
 |---|---|
 | Target widths | **1187 px** (laptop; 64 px icon rail, board gets ~1123 px) and **1884 px** (extra screen; 240 px sidebar, board gets ~1644 px). avo's real `window.innerWidth`, measured 12 Nov 2026. |
 | Shell | below 1440 px a 64 px icon rail, each item a 44 px icon with its name as a tooltip; from 1440 px a 240 px sidebar. |
-| Screenshots | 1187 and 1884, light and dark, from CI's `screenshots-v2-web` artifact. |
+| Screenshots | 1187 and 1884 from CI's `screenshots-v2-web` artifact; what avo is shown is **light only** (avo, 23 Nov 2026 13:48 and 7 Dec 2026 09:27: "Tek tema yeterli"; claude-coordinator `rules/ui-design.md`). CI may still shoot both themes. |
 | Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. |
 | No sideways scroll | a board fits its pane at 1187 px: fewer columns, value and change stacked, detail behind a row click. |
 
@@ -228,13 +231,13 @@ scroll — but that is a floor, not a design round.
 |---|---|
 | Device | realme GT2 Pro: **411 × 806 dp** is the viewport avo actually reads (the Claude app's first screen); screen 412 × 919; DPR 3.5. The emulator matches it with `adb shell wm density 420`. |
 | Shape | **single column, full-width cards.** A table never scrolls sideways: it becomes stacked row cards. Charts scale to their container. |
-| Compact sizes, avo's exception to 44 px (21 Nov 2026 12:11, Energy canvas: *"44px den de asagi dusebilirsin"*) | rows and buttons **36 dp**, top bar **48 dp**, cards **12 dp** inside and **8 dp** apart. |
+| Compact sizes, avo's exception to 44 px (21 Nov 2026 12:11, Energy canvas: *"44px den de asagi dusebilirsin"*) | rows **36 dp**; buttons, selects, date fields, segmented controls and icon taps **28 dp**, at least 6 dp apart (avo, 23 Nov 2026 09:47 "telefon 28px olsun, universal bir tasarim"; 26 Nov 2026 01:35); top bar **48 dp**, cards **12 dp** inside and **8 dp** apart. |
 | Explanations | behind a click: a screen's explanatory sentences live in one closed "About these figures" fold at the bottom. **Warnings stay in view** (missing prices, stale reads, sample data). |
 | Grouping | rows that belong together are **one card with a thin line between them**, not separate boxes with gaps. Headers are more prominent than body rows. |
 | Figures | as tiles, two per row; a line under a figure is **data**, never a description. |
 | Navigation | five bottom-bar destinations, **grouped as the dashboard's own headers are** (avo, 21 Nov 2026 16:18): **Welcome · Watch lists · Research ▴ · Screeners ▴ · More ▴**. The first two open a board directly; the three marked ▴ open a small menu **upward** from the bar, listing that group's boards — Research: News, Earnings Radar, SPX Gamma, Implied Probability, Financials; Screeners: Sector Rotation, Asymmetric Growth, Swing Potential, Fundamentals, Hit Rate; More: Classification, Ownership and Ops. Swipe moves between the bar's destinations; back from a destination goes to Welcome; back from Welcome closes the app. |
 | Charts | **native** (run plan decision 5), drawn from the same door payloads and schemas as the web. §10 is what they share. |
-| Screenshots | emulator, at his width, light and dark, onto the review canvas — **before** any APK, and an APK only on avo's word. |
+| Screenshots | Roborazzi, at his width, **light only**, shown to avo inline in the thread — **before** any APK, and an APK only on avo's word (claude-coordinator `rules/rules.md` section 5, avo 8 Dec 2026 01:34). |
 
 ## 6. The frame
 

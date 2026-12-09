@@ -1527,6 +1527,7 @@ def beneficial_ownership(tickers: Iterable[str], start=None, end=None) -> list[d
 
 # A table several datasets write maps to None: each row's ``status`` is the newest check of its ``source``.
 DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamental_fact": None, "earnings_event": None, "estimate_latest": "yfinance/estimates",
+                         "recommendation_trend": "finnhub/recommendation",
                          "filing_item": "sec/filings", "segment_revenue": None, "customer_share": None,
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
                          "earnings_reported": None, "earnings_report_history": None,
@@ -1534,6 +1535,7 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "fiscal_calendar": "alphavantage/earnings",
                          "audit_flag": "wrds/audit"})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
+                                                  "recommendation_trend",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
@@ -1730,6 +1732,17 @@ def earnings_events(cik=None, start=None, end=None) -> list[dict]:
         sql += " AND report_date <= ?"
         params.append(_day(end))
     return _rows("earnings_event", sql + " ORDER BY report_date, cik, source", params)
+
+
+def recommendation_trend(tickers: Iterable[str]) -> list[dict]:
+    """``recommendation_trend`` rows of ``tickers`` (upper-cased): each company's analyst rating counts by month,
+    oldest first (#1856). A month whose ``source_as_of`` lies inside it is still being restated by the source."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("recommendation_trend",
+                 f"SELECT * FROM recommendation_trend WHERE ticker IN ({', '.join('?' * len(wanted))}) "
+                 "ORDER BY ticker, period", wanted)
 
 
 def estimates(tickers: Iterable[str]) -> list[dict]:

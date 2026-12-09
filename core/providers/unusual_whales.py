@@ -32,6 +32,16 @@ BASE = os.getenv("RC_UW_BASE") or "https://api.unusualwhales.com/api"
 UW_HOST = "https://api.unusualwhales.com"
 
 
+# Frozen (avo, 9 Dec 2026: "UW artik kullanilmayacak, kodu dondur. silme ama etkisiz hale getir"): no request leaves
+# this client, so no job, timer, button or builder reaches Unusual Whales. The code and the stored data stay.
+# ``RC_UW_FROZEN=0`` lifts it (the test suite sets that in the root conftest so the client's own tests still run).
+def frozen() -> bool:
+    return os.getenv("RC_UW_FROZEN", "1") != "0"
+
+
+FROZEN_ERROR = "Unusual Whales is frozen (avo, 9 Dec 2026); no request sent"
+
+
 def _mounts() -> Optional[dict]:
     proxy = os.environ.get("RC_UW_PROXY", "")
     return {UW_HOST: httpx.HTTPTransport(proxy=proxy)} if proxy else None
@@ -240,6 +250,9 @@ class UWClient:
 
     def get_result(self, ep: str, params: dict = None) -> ProviderResult:
         """GET ``ep`` with retry/backoff; a :class:`ProviderResult`, never raises."""
+        if frozen():
+            # Not a provider failure: not counted in ``health()`` or the spend ledger, so no job reports UW gaps.
+            return ProviderResult("failed", {}, {"status": None, "error": FROZEN_ERROR, "attempts": 0}, ep)
         with self._health_lock:
             self._calls += 1
             skip = self._breaker_open
@@ -386,6 +399,9 @@ class UWClient:
         ``UWClient`` per request, so a key fixed in .env takes effect on restart
         without a stale "invalid" verdict lingering inside a long-lived object.
         """
+        if frozen():
+            # ``ok`` so a job that also reads stored or other-provider data still runs; its UW calls answer failed.
+            return True, None
         if self._verified is not None:
             return self._verified
         import time as _time
