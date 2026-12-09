@@ -105,14 +105,14 @@ def test_no_market_file_reads_as_no_rows():
 # ── A2: one request, the window in the query, the key only in the header ─────────────────────────────────────────
 
 def test_a_run_sends_one_request_with_the_window_and_the_key_only_in_the_header(http_mock):
-    assert (ipo.PAST_DAYS, ipo.AHEAD_DAYS) == (120, 90)
+    assert (ipo.PAST_DAYS, ipo.AHEAD_DAYS) == (120, 120)
     _calendar(http_mock, three())
     _run()
     assert len(http_mock.requests) == 1, "one call brings the whole window"
     request = http_mock.requests[0]
     assert request.url.path.endswith("/calendar/ipo")
     assert dict(request.url.params) == {"from": (DAY - timedelta(days=120)).isoformat(),
-                                        "to": (DAY + timedelta(days=90)).isoformat()}
+                                        "to": (DAY + timedelta(days=120)).isoformat()}
     assert request.headers["X-Finnhub-Token"] == TEST_KEY
     assert TEST_KEY not in str(request.url)
 

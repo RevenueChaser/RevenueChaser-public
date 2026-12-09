@@ -49,7 +49,7 @@ COMPARE = [c for c, _ in SCHEMA if c not in ("fetched_at", "run_id", "source_as_
 # for months before it prices, and a 30-day window lost it before it came up.
 PAST_DAYS = 120
 ROW_CAP = 200                            # the source answers this many rows at most and drops the oldest
-AHEAD_DAYS = 90                          # and this far ahead: what is filed and expected
+AHEAD_DAYS = 120                         # and this far ahead (avo, 9 Dec 2026: 120 both ways)
 _PRICE = re.compile(r"^\s*(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*$")
 
 
