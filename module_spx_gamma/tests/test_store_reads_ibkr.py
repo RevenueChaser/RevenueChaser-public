@@ -70,11 +70,18 @@ def test_a_day_the_chain_does_not_hold_reads_the_uw_history(rcdata_market, ibkr_
 
 
 def test_a_failed_chain_read_falls_back_to_the_uw_history(rcdata_market, monkeypatch):
+    calls = []
+
     def boom(*a, **k):
+        calls.append(a)
         raise RuntimeError("options.duckdb is locked")
     monkeypatch.setattr(read, "spx_chain_expiry_strike", boom)
     out = store_reads.zero_one_dte_dollars(DAY)
+    grid = store_reads.greek_expiry_grid(DAY)
+    assert len(calls) == 2, "both option reads ask the chain first"
     assert out["stored"] is True and out["source"] == store_reads.SPX_SOURCE and not out.get("failed")
+    assert out["dataset"] == "uw/spot_expiry_strike"
+    assert grid["stored"] is True and grid["source"] == store_reads.GREEK_SOURCE
 
 
 def test_the_status_shown_is_the_status_of_the_dataset_the_answer_came_from(rcdata_market, ibkr_chain):
