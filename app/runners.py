@@ -1391,18 +1391,26 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
     from revenuechaser.module_news import reading
-    out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid))
-    if out["skipped"]:
-        ledger.add_note(f"News reading: nothing stored ({out['skipped']})")
-        return None
-    if out["error"]:
-        ledger.add_note(f"News reading: the writer did not answer ({out['error']})")
-        return None
-    note = (f"News reading: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
-            f"headlines, written by {out['provider']} {out['model']}")
-    if out["unsourced"]:
-        note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
-    ledger.add_note(note)
+    hours = reading.pending()
+    for start, end in hours:                 # oldest first; all but the last are hours an earlier pass missed (#1969)
+        late = end != hours[-1][1]
+        said = "News reading" + (time.strftime(" (missed hour to %H:00 UTC)", time.gmtime(end)) if late else "")
+        out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid), window_end=end)
+        if out["skipped"]:
+            if "paid writer" in out["skipped"]:
+                ledger.add_note(f"{said}: nothing stored ({out['skipped']})")
+                return None                  # the same refusal for every hour: say it once
+            if not late:                     # a missed hour with no headline is not worth a job message
+                ledger.add_note(f"{said}: nothing stored ({out['skipped']})")
+            continue
+        if out["error"]:
+            ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            continue
+        note = (f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
+                f"headlines, written by {out['provider']} {out['model']}")
+        if out["unsourced"]:
+            note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
+        ledger.add_note(note)
     return None
 
 
