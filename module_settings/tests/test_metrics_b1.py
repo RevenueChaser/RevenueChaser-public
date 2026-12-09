@@ -382,7 +382,8 @@ def test_the_detail_carries_badges_and_the_runs_in_the_pickers_range():
     assert rows["market_series"]["badges"] == [{"id": "fred", "name": "FRED", "icon": metrics.control.ICONS.get("fred", ""),
                                                 "color": metrics.control.SOURCE_COLORS[0], "paid": False}]
     from revenuechaser.rcdata.needs import screen
-    assert {p for p, w in screen.PROVIDERS.items() if w.paid} == {"uw", "deepseek"}, "avo, 10 Nov 2026: the paid ones ringed red"
+    assert {p for p, w in screen.PROVIDERS.items() if w.paid} == {"uw", "deepseek", "thetadata"}, \
+        "avo, 10 Nov 2026: the paid ones ringed red; ThetaData paid since 9 Dec 2026 (F1 superseded)"
     assert sorted(s for _, s in rows["market_series"]["history"]) == ["failed", "running"]
     before = {r["name"]: r for r in metrics.datasets_detail(NOW, datasets=DS, timer={}, span=(0, first),
                                                             providers=provs)}
