@@ -1638,7 +1638,7 @@ def _gex_profile_cell(card) -> str:
         levels.append({"letter": letter, "cls": cls, "short": short,
                        "full": full, "value": val})
     if not levels:
-        return '<span style="color:#484f58">N/A</span>'
+        return '<span style="color:#484f58" title="waiting for ThetaData (#2015 GEX)">N/A</span>'
 
     xs = [l["value"] for l in levels]
     lo, hi = min(xs), max(xs)
@@ -1728,11 +1728,11 @@ def _methodology_tables(filter_stats: dict = None) -> str:
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "direction 20%", "GAAP operating-margin vote + opex/franchise tag", "None since 9 Dec 2026 (UW removed): unavailable"),
-        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure)"),
-        ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026"),
+        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
+        ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
         ("R6 · Macro", "veto 0%", "Badge on extreme 10Y rate beta; NO_TRADE only w/ FOMC/CPI", "FRED DGS10 (stored)"),
         ("R7 · Accounting", "direction 15%", "Signed Sloan accruals, last filed quarter", "None since 9 Dec 2026 (UW removed): unavailable"),
-        ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable"),
+        ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
     ]
     for rule, wt, what, src in rule_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{rule}</td><td>{wt}</td><td style="color:#8b949e">{what}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'

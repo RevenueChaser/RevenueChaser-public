@@ -827,7 +827,7 @@ class EarningsPipeline:
         nrc_score = nrc_info.get("nrc", 0)
         nrc_tier = nrc_info.get("tier", "")
         attention = _attention_score(conf, vol_edge, liquidity, rotation_quadrant, ed)
-        inst_label, inst_net, inst_tone = "No flow data", 0.0, "neutral"   # no stored option tape (#1860)
+        inst_label, inst_net, inst_tone = f"No flow data, {WAIT_FLOW}", 0.0, "neutral"   # no stored option tape (#1860)
         inst_prints, inst_span = _flow_window(flow_recent_raw)
         gex_struct = _gex_structure_label(spot, gex, gex_profile)
 
@@ -1414,6 +1414,12 @@ def _institutional_flow_comment(flow: dict, failed: bool = False):
     return label + risk, inst_net, tone
 
 
+#: Board text for the inputs UW served and nothing serves now; the store gets them from ThetaData (#1860).
+WAIT_GEX = "waiting for ThetaData (#2015 GEX)"
+WAIT_FLOW = "waiting for ThetaData (#2018 flow)"
+GEX_MISSING = f"GEX unavailable, {WAIT_GEX}"
+
+
 def _gex_structure_label(spot, gex: dict, gex_profile: dict = None) -> str:
     """Concise structural read from spot vs gamma levels. 1% proximity = 'near'.
 
@@ -1443,10 +1449,10 @@ def _gex_structure_label(spot, gex: dict, gex_profile: dict = None) -> str:
     magnet = profile.get("magnet") or {}
 
     if spot_f is None:
-        return "GEX unavailable"
+        return GEX_MISSING
     if call_wall is None and put_wall is None and gamma_flip is None \
             and prof_regime is None and magnet.get("strike") is None:
-        return "GEX unavailable"
+        return GEX_MISSING
 
     near = abs(spot_f) * 0.01
     parts = []
@@ -1474,7 +1480,7 @@ def _gex_structure_label(spot, gex: dict, gex_profile: dict = None) -> str:
         else:
             parts.append(f"put wall ${put_wall:.2f}")
 
-    return " · ".join(parts) if parts else "GEX unavailable"
+    return " · ".join(parts) if parts else GEX_MISSING
 
 
 def _compute_price_action(ohlc: list[dict], ed_str: str = "", timing: str = "") -> dict[str, str]:

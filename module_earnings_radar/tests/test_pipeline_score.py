@@ -594,7 +594,8 @@ class TestR5SqueezeTagWiring:
         audit = card.rule_audit or {}
         assert audit["rule8_sentiment"]["available"] is False
         assert "squeeze fuel" in self._reasons(card)
-        assert (card.inst_flow_label, card.flow_source) == ("No flow data", "none")
+        assert (card.inst_flow_label, card.flow_source) == ("No flow data, waiting for ThetaData (#2018 flow)", "none")
+        assert card.gex_structure == "GEX unavailable, waiting for ThetaData (#2015 GEX)"
         assert card.inst_call_premium == card.sweep_premium == 0.0
 
 
