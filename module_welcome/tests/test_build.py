@@ -305,3 +305,35 @@ def test_the_widget_series_are_kept_like_the_tiles_under_their_own_id():
     assert snap["UST_PAR_10Y"]["session_date"] == SESSIONS[-1]
     assert len(json.loads(snap["UST_PAR_10Y"]["spark"])) == wb.SPARK_DAYS
     assert "SPX" in snap
+
+
+# ── #1860: with the screener not fresh (UW off), the card reads the served calendar, Finnhub first ──────────────
+
+def test_a_stale_screener_hands_the_card_to_the_served_calendar(monkeypatch):
+    from types import SimpleNamespace
+
+    from revenuechaser.core import earnings_dates
+    fh, av = earnings_dates.FINNHUB_CALENDAR_SOURCE, earnings_dates.AV_CALENDAR_SOURCE
+    stale = date(2026, 12, 4)
+    monkeypatch.setattr(wb, "_screener", lambda day: ([_screener_row("OLD", TUE, session_date=stale)], stale, False))
+    events = [{"ticker": "AAA", "report_date": TUE, "report_time": "pre-market", "source": fh,
+               "source_as_of": date(2026, 11, 9)},
+              {"ticker": "AAA", "report_date": WED, "report_time": "post-market", "source": av,
+               "source_as_of": date(2026, 11, 8)},
+              {"ticker": "BBB", "report_date": WED, "report_time": "post-market", "source": av,
+               "source_as_of": date(2026, 11, 8)}]
+    real_ask = wb.needs.ask
+
+    def ask(need, **params):
+        if need == "fundamentals.earnings_event":
+            return SimpleNamespace(rows=events)
+        return real_ask(need, **params)
+    monkeypatch.setattr(wb.needs, "ask", ask)
+
+    wb.build(now=NOW)
+
+    rows = _earnings()
+    assert set(rows) == {"AAA", "BBB"}, "the stale screener's names are not shown"
+    assert (rows["AAA"]["earnings_date"], rows["AAA"]["report_session"]) == (TUE, "premarket"), "Finnhub's day wins"
+    assert (rows["BBB"]["earnings_date"], rows["BBB"]["report_session"]) == (WED, "afterhours")
+    assert rows["AAA"]["source_session"] == date(2026, 11, 9) and rows["AAA"]["expected_move_perc"] is None
