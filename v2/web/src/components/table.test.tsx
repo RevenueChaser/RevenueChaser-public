@@ -94,6 +94,15 @@ describe('the data table', () => {
     expect(header.querySelector('.rc-th-caret')?.textContent).toBe('▴');
   });
 
+  it('keeps the whole text of a cut cell as its title, and gives an uncut cell none (#1851)', () => {
+    const { container } = render(<DataTable columns={COLUMNS} rows={ROWS} caption="Quotes" />);
+    const figures = [...container.querySelectorAll('.rc-td-figure')] as HTMLElement[];
+    const cut = figures.find((figure) => figure.textContent?.trim().startsWith('Intuitive Surg…'));
+    expect(cut?.getAttribute('title')).toBe('Intuitive Surgical');
+    const whole = figures.find((figure) => figure.textContent?.trim().startsWith('Apple'));
+    expect(whole?.hasAttribute('title')).toBe(false);
+  });
+
   it('gives a caret to the active column only', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={ROWS} caption="Quotes" />);
     fireEvent.click(screen.getByRole('button', { name: 'Sort by Volume' }));
