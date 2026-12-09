@@ -61,6 +61,7 @@ def fh(market_roots, monkeypatch, http_mock, tmp_path):
 
     pace = finnhub.FilePacer(folder, 1.1, clock=lambda: now[0], sleep=sleep)
     monkeypatch.setattr(finnhub, "pacer", lambda ctx: pace)
+    http_mock.wait = sleep                           # a test lets a stop of the pace file run out
     fx.spine()
     return http_mock
 
@@ -152,7 +153,7 @@ def test_a_429_ends_the_run_and_the_answers_before_it_are_served_by_the_next_run
     assert len(list(base.raw_root().rglob("*.json.gz"))) == 2, "the two answers before the stop are kept"
     assert KEY not in (check["note"] or "")
     fh.routes.clear()
-    finnhub.pacer(None).stop(0, "test: the stop is over", False)
+    fh.wait(120)                                     # the 429's stop of 60 s is over
     fh.add(PATH, _answers({s: [_month(s, "2027-03-01")] for s in ("MSFT", "ORCL", "HEI", "TM")}))
     fh.requests.clear()
     fx.run(NAME, "2027-03-11")
