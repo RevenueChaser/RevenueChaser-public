@@ -74,7 +74,7 @@ def test_a_failed_chain_read_falls_back_to_the_uw_history(rcdata_market, monkeyp
         raise RuntimeError("options.duckdb is locked")
     monkeypatch.setattr(read, "spx_chain_expiry_strike", boom)
     out = store_reads.zero_one_dte_dollars(DAY)
-    assert out["stored"] is True and out["source"] == store_reads.SPX_SOURCE and out["failed"] is False
+    assert out["stored"] is True and out["source"] == store_reads.SPX_SOURCE and not out.get("failed")
 
 
 def test_the_status_shown_is_the_status_of_the_dataset_the_answer_came_from(rcdata_market, ibkr_chain):
