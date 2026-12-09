@@ -143,6 +143,8 @@ export function DataTable({
               const partial = row.partial?.includes(column.key) ?? false;
               const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
               const code = column.codeKey === undefined ? undefined : row.cells[column.codeKey];
+              const text = isPriceCell(raw) ? '' : cellText(column, raw);
+              const shown = clampPart(text);
               return (
                 <div
                   className="rc-td"
@@ -155,8 +157,9 @@ export function DataTable({
                     <PriceStack cell={raw} symbol={column.symbol ?? ''} />
                   ) : (
                     <>
-                      <span className="rc-td-figure">
-                        {clampPart(cellText(column, raw))}
+                      {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
+                      <span className="rc-td-figure" title={shown === text ? undefined : text}>
+                        {shown}
                         {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
                       </span>
                       {detail !== undefined && !isMissing(detail) && (
