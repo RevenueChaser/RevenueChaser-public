@@ -55,7 +55,8 @@ SOURCES = {
 
 
 def product_of(ticker, issue_type) -> str:
-    """``stocks``, ``etfs`` or ``index``: the board's three groups, from UW's ``issue_type``."""
+    """``stocks``, ``etfs`` or ``index``: the board's three groups, from the row's own field (UW's ``issue_type``;
+    IBKR rows have none). ``payload`` then lets the spine's ``etf`` table decide what is a fund (#1998)."""
     kind = str(issue_type or "").strip().lower()
     if str(ticker or "").upper() in INDEX_ROOTS or kind == "index":
         return "index"
@@ -149,15 +150,20 @@ def payload(session_date=None) -> dict | None:
     big = "vol" if source == "ibkr" else "prem"
     rows = sorted((row_of(r) for r in read.far_contracts(chosen)),
                   key=lambda x: (-(x[big] or 0), x["t"], x["sym"]))
-    # The spine's word on a fund (``etf_class``, #1031): a ticker it classifies is an ETF whatever UW's field says
-    # (BRZU and BSOL came as stocks, 17 Nov 2026), and a leveraged, option-income or synthetic one is marked so the
-    # page hides it until its filter is switched on (avo's B). No spine row: UW's group stands.
+    # The spine's word on a fund (decision SP1: the spine owns ETF identity). Its whole ``etf`` table
+    # (``read.etf_tickers``, #1998) says what is a fund whatever the row's own field says: IBKR rows and UW's prints
+    # carry no ``issue_type`` at all, and UW sent BRZU and BSOL as stocks (17 Nov 2026). ``etf_class`` (#1031, the
+    # ETFs of ``my_universe`` only) marks a leveraged, option-income or synthetic one so the page hides it until its
+    # filter is switched on (avo's B). An index root stays Index. No spine file: the row's own group stands.
     prints = [print_of(r) for r in read.far_prints(chosen, min_premium=PRINT_FLOOR)]
-    funds = {c["ticker"]: bool(c.get("hidden_by_default"))
-             for c in read.etf_class({r["t"] for r in rows} | {p["t"] for p in prints})}
+    names = {r["t"] for r in rows} | {p["t"] for p in prints}
+    funds = {c["ticker"]: bool(c.get("hidden_by_default")) for c in read.etf_class(names)}
+    etfs = read.etf_tickers(names) | set(funds)
     for r in rows + prints:
-        if r["t"] in funds and r["prod"] != "index":
-            r["prod"], r["lev"] = "etfs", funds[r["t"]]
+        if r["t"] in etfs and r["prod"] != "index":
+            r["prod"] = "etfs"
+            if r["t"] in funds:
+                r["lev"] = funds[r["t"]]
     return {
         # A session counts once its open interest is read: a sweep alone (pending) or a read that all went stale
         # holds no opened share.

@@ -350,6 +350,7 @@ def _two_sources(monkeypatch):
     monkeypatch.setattr(board.read, "far_contracts", lambda *_a, **_k: rows)
     monkeypatch.setattr(board.read, "far_prints", lambda *_a, **_k: [])
     monkeypatch.setattr(board.read, "etf_class", lambda *_a, **_k: [])
+    monkeypatch.setattr(board.read, "etf_tickers", lambda *_a, **_k: set())
 
 
 def test_an_ibkr_session_says_ibkr_its_evening_read_and_lists_by_volume(monkeypatch):
@@ -380,3 +381,60 @@ def test_the_help_no_longer_calls_every_session_unusual_whales(monkeypatch):
     _two_sources(monkeypatch)
     page = board.render_html(board.payload())
     assert "every name, from Unusual Whales. Open interest is read the next trading morning" not in page
+
+
+# ── #1998: the spine's whole ``etf`` table says what is a fund (IBKR rows carry no issue_type) ──────────────────
+
+def _far_row(ticker, symbol, volume, right="call"):
+    from datetime import date as d
+    return dict(ticker=ticker, option_symbol=symbol, option_type=right, expiry=d(2028, 1, 21), strike=10.0,
+                volume=volume, open_interest=5, oi_status="pending", premium=None, issue_type=None)
+
+
+def test_an_ibkr_session_lists_a_spine_fund_under_etfs_and_an_index_root_under_index(monkeypatch):
+    """IBKR stores no issue_type: a ticker of the spine's ``etf`` table is an ETF, in ``my_universe`` or not; an
+    index root stays Index even if the spine lists it; only ``etf_class`` marks a leveraged fund."""
+    _two_sources(monkeypatch)
+    rows = [_far_row("AAA", "AAA280121C00010000", 50), _far_row("SPY", "SPY280121C00010000", 900),
+            _far_row("TQQQ", "TQQQ280121C00010000", 400), _far_row("SPX", "SPXW280121P00010000", 100, "put"),
+            _far_row("NDX", "NDX280121C00010000", 70)]
+    asked = {}
+
+    def etf_tickers(tickers):
+        asked["tickers"] = set(tickers)
+        return {"SPY", "TQQQ", "SPX"} & set(tickers)
+    monkeypatch.setattr(board.read, "far_contracts", lambda *_a, **_k: rows)
+    monkeypatch.setattr(board.read, "etf_tickers", etf_tickers)
+    monkeypatch.setattr(board.read, "etf_class", lambda *_a, **_k: [{"ticker": "TQQQ", "hidden_by_default": True}])
+    data = board.payload(date(2026, 12, 7))
+    by = {r["t"]: r for r in data["rows"]}
+    assert asked["tickers"] == {"AAA", "SPY", "TQQQ", "SPX", "NDX"}, "one read, for every name of the session"
+    assert {t: r["prod"] for t, r in by.items()} == {"AAA": "stocks", "SPY": "etfs", "TQQQ": "etfs", "SPX": "index",
+                                                     "NDX": "index"}
+    assert by["TQQQ"]["lev"] is True, "etf_class marks the leveraged fund"
+    assert all("lev" not in by[t] for t in ("AAA", "SPY", "SPX", "NDX")), "no etf_class row: nothing is marked"
+
+
+def test_a_uw_row_the_spine_lists_as_a_fund_is_an_etf_whatever_uw_says(stored, monkeypatch):
+    """UW sent NVDA as Common Stock; the spine's ``etf`` table wins, and the other groups stand."""
+    monkeypatch.setattr(board.read, "etf_tickers", lambda tickers: {"NVDA"} & set(tickers))
+    rows = {r["sym"]: r for r in board.payload()["rows"]}
+    for key in ("near", "far"):
+        assert rows[stored[key]["option_symbol"]]["prod"] == "etfs"
+        assert "lev" not in rows[stored[key]["option_symbol"]]
+    assert rows[stored["etf"]["option_symbol"]]["prod"] == "etfs", "UW's own ETF stays one"
+    assert rows[stored["idx"]["option_symbol"]]["prod"] == "index"
+    assert rows[stored["put"]["option_symbol"]]["prod"] == "stocks"
+
+
+def test_a_print_of_a_spine_fund_is_listed_under_etfs(monkeypatch):
+    """A print carries no issue_type either (``print_of``): the same spine read groups it."""
+    _two_sources(monkeypatch)
+    one = dict(option_type="call", strike=600.0, expiry=date(2028, 1, 21), size=10, side="ask",
+               implied_volatility=0.2, executed_at="2026-11-30T20:36:14Z")
+    monkeypatch.setattr(board.read, "far_prints", lambda *_a, **_k: [
+        dict(one, ticker="QQQ", premium=900_000.0), dict(one, ticker="AXON", premium=500_000.0),
+        dict(one, ticker="SPX", premium=300_000.0)])
+    monkeypatch.setattr(board.read, "etf_tickers", lambda tickers: {"QQQ", "SPX"} & set(tickers))
+    data = board.payload(date(2026, 11, 30))
+    assert {p["t"]: p["prod"] for p in data["prints"]} == {"QQQ": "etfs", "AXON": "stocks", "SPX": "index"}
