@@ -148,9 +148,10 @@ ICONS: dict[str, str] = {
     "bls": "M3 7m0 2a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z M8 7v-2a2 2 0 0 1 2 -2h4a2 "
            "2 0 0 1 2 2v2 M12 12l0 .01 M3 13a20 20 0 0 0 18 0",
     "tradingview": "M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4",                                  # Tabler ``chart-line``
+    "finnhub": "M4 5m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z M16 3l0 4 M8 3l0 4 "
+               "M4 11l16 0 M8 15h2v2h-2z",                                              # Tabler ``calendar-event``
     "federalregister": "M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0 M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0 M3 6l0 13 M12 6l0 13 "
                        "M21 6l0 13",                                                          # Tabler ``book``
-    "finnhub": "M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4",                                      # Tabler ``chart-line``
 }
 
 

@@ -101,3 +101,21 @@ def test_an_unreadable_store_answers_nothing(monkeypatch):
     monkeypatch.setattr(stored_inputs.market_read, "earnings_events", boom)
 
     assert stored_inputs.av_calendar_items([DAY], today=DAY) == ({}, None)
+
+
+def test_finnhub_answers_first_and_the_event_says_so(monkeypatch):
+    """#1860 (avo, 9 Dec 2026): Finnhub's calendar is the served day; Alpha Vantage answers only the names it lacks."""
+    fh = stored_inputs.FINNHUB_CALENDAR_SOURCE
+    monkeypatch.setattr(stored_inputs.market_read, "earnings_events", _rows(
+        _av("AAA", DAY, "pre-market", as_of=DAY, source=fh), _av("AAA", DAY, "post-market"),
+        _av("BBB", DAY, "post-market")))
+
+    got, as_of = stored_inputs.av_calendar_items([DAY], today=DAY)
+
+    assert as_of == DAY
+    assert [(i["symbol"], i["source"]) for i in got[(DAY, "premarket")]] == [("AAA", "Finnhub")]
+    assert [(i["symbol"], i["source"]) for i in got[(DAY, "afterhours")]] == [("BBB", "AV")]
+    monkeypatch.setattr(stored_inputs, "calendar_items", lambda days, today=None: ({}, None))
+    monkeypatch.setattr(stored_inputs, "av_calendar_items", lambda days, today=None: (got, as_of))
+    events, _ = runners._fetch_calendar_days(_UW(), [DAY])
+    assert sorted((e["ticker"], e["source"]) for e in events) == [("AAA", "Finnhub"), ("BBB", "AV")]

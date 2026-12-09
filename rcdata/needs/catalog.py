@@ -225,9 +225,10 @@ _NEEDS = (
          ask_param="cik", ask_list=False, providers=("sec",)),
     Need("fundamentals.companies", "fundamental_companies", "fundamental_company", "facts_as_of", "cik", 5,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
-    # Alpha Vantage's calendar and the 8-K item 2.02 fill it (fundamentals/tables.py `_earnings`); no UW row.
+    # Finnhub's and Alpha Vantage's calendars and the 8-K item 2.02 fill it (fundamentals/tables.py `_earnings`);
+    # no UW row. Finnhub's is the served day since #1860 (avo, 9 Dec 2026), Alpha Vantage's the fallback.
     Need("fundamentals.earnings_event", "earnings_events", "earnings_event", "report_date", "cik", 1,
-         providers=("sec", "alphavantage")),
+         providers=("sec", "finnhub", "alphavantage")),
     # Alpha Vantage's new quarters, Yahoo's history (#1643); UW's rows up to 30 Nov 2026 stay frozen, never fetched
     # again (avo 5 Dec 2026), so UW is no provider of this need.
     Need("fundamentals.earnings_reported", "earnings_reported", "earnings_reported", "period_end", "cik", 95,

@@ -85,3 +85,43 @@ def with_stored_date(row: dict, stored: dict[str, date]) -> dict:
     if day is None:
         return row
     return {**row, "quote": {**(row.get("quote") or {}), "earningsTimestampStart": epoch(day)}}
+
+
+# ── #1860: the served calendars of ``fundamentals.earnings_event``, Finnhub first ──────────────────────────────────
+
+FINNHUB_CALENDAR_SOURCE = "finnhub/earnings_calendar"     # ``rcdata/build/fundamentals/finnhub_earnings.NAME``
+AV_CALENDAR_SOURCE = "alphavantage/earnings_calendar"     # ``rcdata/build/fundamentals/earnings.NAME``
+#: Source -> (the label an event carries, the oldest snapshot read, in days), in the order a name is taken. Finnhub's
+#: is the served day since #1860 (avo, 9 Dec 2026) and is fetched daily: a missed weekend still reads, a missed week
+#: does not. Alpha Vantage's is fetched weekly (avo, 21 Nov 2026): one missed week still reads, two do not.
+CALENDAR_SOURCES = ((FINNHUB_CALENDAR_SOURCE, "Finnhub", 4), (AV_CALENDAR_SOURCE, "AV", 14))
+
+
+def _day(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def calendar_rows(rows, today: date) -> tuple[list[tuple[dict, str]], date | None]:
+    """``([(row, label), ...], newest snapshot day used)`` from ``earnings_event`` rows: every row of Finnhub's
+    calendar, then Alpha Vantage's rows of the names Finnhub does not list. A source whose newest snapshot is older
+    than its max age is skipped; an 8-K row is never a calendar row. ``([], None)`` when no source is fresh."""
+    used: list[tuple[dict, str]] = []
+    taken: set[str] = set()
+    stamps: list[date] = []
+    for source, label, max_age in CALENDAR_SOURCES:
+        mine = [r for r in rows or () if r.get("source") == source and r.get("ticker")
+                and _day(r.get("report_date")) is not None]
+        seen = [s for s in (_day(r.get("source_as_of")) for r in mine) if s is not None]
+        if not seen or (today - max(seen)).days > max_age:
+            continue
+        stamps.append(max(seen))
+        used += [(r, label) for r in mine if str(r["ticker"]).upper() not in taken]
+        taken |= {str(r["ticker"]).upper() for r in mine}
+    return used, (max(stamps) if stamps else None)

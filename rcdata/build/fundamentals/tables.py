@@ -16,8 +16,8 @@ from .. import base
 from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
-from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, fsds, transcripts,
-               uw_frozen, wrds_fund, yf_earnings)
+from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, finnhub_earnings, fsds,
+               transcripts, uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
 
@@ -192,6 +192,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     companyfacts.STAGING["company"]: facts.COMPANY,
     filings.STAGING["filings"]: filings.FILING,
     earnings.STAGING: earnings.SCHEMA,
+    finnhub_earnings.STAGING: finnhub_earnings.SCHEMA,
     transcripts.STAGING: transcripts.SCHEMA,
     **{d.revision_staging: wrds_fund.REVISION for d in wrds_fund.DATASETS if d.revisions},
     wrds_fund.FUNDQ.staging: wrds_fund.FUNDQ.schema + wrds_fund.PROVENANCE,
@@ -394,14 +395,20 @@ EARNINGS_8K_ITEM = "2.02"
 
 
 def _earnings(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
-    """``earnings_event``: Alpha Vantage's coming reports of the Tier A tickers, and the 8-K item 2.02 reports."""
-    _clear(con, "earnings_event", ciks, f"source = '{earnings.NAME}'",
+    """``earnings_event``: Finnhub's and Alpha Vantage's coming reports of the Tier A tickers (each its own
+    ``source``; the readers prefer Finnhub, #1860), and the 8-K item 2.02 reports."""
+    _clear(con, "earnings_event", ciks, f"source = '{earnings.NAME}'", f"source = '{finnhub_earnings.NAME}'",
            f"source = '{filings.NAME}' AND cik IN {DIRTY}")
     con.execute(f"""
         INSERT INTO earnings_event
         SELECT c.cik, a.symbol, a.report_date, a.time_of_day, a.fiscal_date_ending, a.estimate, a.currency, false,
                NULL, '{earnings.NAME}', a.source_as_of, a.fetched_at, a.run_id
         FROM {earnings.STAGING} a JOIN (SELECT DISTINCT ticker, cik FROM fundamental_company) c ON c.ticker = a.symbol
+        UNION ALL
+        SELECT c.cik, h.symbol, h.report_date, h.time_of_day, NULL, h.estimate, NULL, false, NULL,
+               '{finnhub_earnings.NAME}', h.source_as_of, h.fetched_at, h.run_id
+        FROM {finnhub_earnings.STAGING} h JOIN (SELECT DISTINCT ticker, cik FROM fundamental_company) c
+          ON c.ticker = h.symbol
         UNION ALL
         SELECT DISTINCT f.cik, NULL, f.filing_date, NULL, NULL, NULL, NULL, true, f.accession, '{filings.NAME}',
                f.source_as_of, f.fetched_at, f.run_id
