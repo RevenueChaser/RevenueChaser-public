@@ -311,8 +311,8 @@ def _is_alpaca(payload: dict) -> bool:
 
 
 def _source_line(payload: dict) -> str:
-    src = str(payload.get("source") or "").strip()
-    return src or "Unusual Whales chain"
+    # A UW session's banner text stays as it was (#2001).
+    return str(payload.get("source")) if _is_alpaca(payload) else "Unusual Whales chain"
 
 
 def _friendly(asof: str | None) -> str:
