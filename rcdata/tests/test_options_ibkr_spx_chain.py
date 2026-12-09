@@ -182,9 +182,9 @@ def test_nothing_is_read_outside_the_evening(gateway, monkeypatch):
     chain(gateway)
     for when in (BEFORE, LATE):
         at(monkeypatch, when)
-        row = run()
+        run()
         assert gateway.connects == 0 and not spx.snapshot_path(SESSION).exists(), when
-        assert "outside the evening" in row["note"]
+        assert not spx.spot_path(SESSION).exists(), when
 
 
 def test_no_spot_no_chain(gateway):

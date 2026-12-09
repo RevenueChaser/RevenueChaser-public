@@ -183,7 +183,7 @@ def holds_gateway(session: date) -> bool:
         if spot_path(session).exists():
             return True
         from ... import ops
-        return ops.dataset_mode(NAME, KIND) != "off" and ops.latest_check(NAME) is not None
+        return ops.dataset_mode(NAME, KIND) != "off" and ops.read_latest_check(NAME) is not None
     except Exception:  # noqa: BLE001 - see the doc: never a reason to hold the far snapshot
         return False
 
