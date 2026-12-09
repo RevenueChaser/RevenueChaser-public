@@ -318,10 +318,25 @@ def test_no_charm_or_vanna_without_time_or_volatility():
 
 # ── the wiring ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+def test_the_strike_rows_are_served_and_read_by_session_or_calendar_days(gateway):
+    from revenuechaser.rcdata import read
+    chain(gateway)
+    row = run()
+    assert row["result"] != "failed", row["note"]
+    by_sessions = read.spx_chain_expiry_strike(SESSION, 0, 1)
+    assert {r["expiry"] for r in by_sessions} == {date(2026, 10, 26), date(2026, 10, 27)}
+    every = read.spx_chain_expiry_strike(SESSION, days=True)
+    assert date(2026, 11, 20) in {r["expiry"] for r in every}
+    friday = next(r for r in every if r["expiry"] == date(2026, 11, 20) and r["strike"] == 6000.0)
+    assert friday["call_oi"] == 200 and friday["dte_days"] == 25
+    assert read.spx_chain_expiry_strike(date(2026, 10, 23)) == [], "a session not read is no rows"
+    assert "1 sessions served" in row["note"]
+
+
 def test_the_dataset_is_registered_starts_by_hand_and_reads_before_far_contracts():
     ds = DATASETS[spx.NAME]
     assert ds.starts_by_hand is True and ds.kind == "options" and ds.providers == ("ibkr",)
-    assert ds.tables == () and ds.long_read is True
+    assert ds.tables == ("spx_chain_expiry_strike",) and ds.long_read is True
     names = list(DATASETS)
     assert names.index(spx.NAME) < names.index(far.NAME), "a pass queues the chain before the far snapshot"
     assert spx.READ_UNTIL < far.SNAP_UNTIL

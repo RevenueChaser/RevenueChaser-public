@@ -2002,11 +2002,12 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                          **{t: "uw/option_screener" for t in ("option_screener_daily", "er_options",
                                                               "option_far_print", "earnings_tape")},
                          "option_far_contract": "ibkr/far_contracts",
-                         "option_expiry_liquidity": "alpaca/option_chain"})
+                         "option_expiry_liquidity": "alpaca/option_chain",
+                         "spx_chain_expiry_strike": "ibkr/spx_chain"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract",
-                                             "option_expiry_liquidity")})
+                                             "option_expiry_liquidity", "spx_chain_expiry_strike")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
 # year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's. Their ``status`` is that dataset's newest check.
 _SHARED_STATUS = (("set_name", "earnings", "uw/option_screener"), ("source", "ibkr", "ibkr/iv_history"))
@@ -2239,6 +2240,18 @@ def expiry_liquidity(tickers: Iterable[str] | None = None) -> list[dict]:
         sql += f" AND ticker IN ({', '.join('?' * len(names))})"
         params += names
     return _option_rows("option_expiry_liquidity", sql + " ORDER BY ticker, expiry", params)
+
+
+def spx_chain_expiry_strike(session_date, min_dte: int = 0, max_dte: int = 3_650, *, days: bool = False) -> list[dict]:
+    """``spx_chain_expiry_strike`` (options 5): the evening SPX and SPXW chain from IBKR by expiry and strike for one
+    session, ``min_dte <= dte <= max_dte``. ``dte`` counts NYSE sessions (the measure of UW's spot exposures);
+    ``days=True`` filters on ``dte_days``, calendar days (the measure of UW's greek exposure and the board's bands).
+    A file built before options 5 has no such table: that reads as no rows, not an error."""
+    col = "dte_days" if days else "dte"
+    sql = (f"SELECT * FROM spx_chain_expiry_strike WHERE session_date = ? AND {col} BETWEEN ? AND ? "
+           "ORDER BY expiry, strike")
+    return _rows("spx_chain_expiry_strike", sql, [_day(session_date), int(min_dte), int(max_dte)],
+                 missing_table_ok=True)
 
 
 def earnings_tape(tickers: Iterable[str] | None = None, *, session_date=None) -> list[dict]:

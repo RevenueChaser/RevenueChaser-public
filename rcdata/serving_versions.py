@@ -121,6 +121,10 @@ SERVING_SCHEMA_VERSION["options"] = 3
 #            volume, open interest and premium, and the at-the-money call and put mid; the Earnings Radar liquidity
 #            gate and expected move without UW (UW off since 7 Dec 2026). Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 4
+# options 5: ``spx_chain_expiry_strike``, per session, expiry and strike of the evening SPX and SPXW chain from IBKR
+#            (``build/options/ibkr_spx_chain.py``, A5/M35, avo 9 Dec 2026): open interest, volume, IV and the gamma,
+#            delta, charm and vanna exposures; the SPX Gamma board without UW. Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 5
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.
 SERVING_SCHEMA_VERSION["sec_forms"] = 1

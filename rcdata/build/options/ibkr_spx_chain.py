@@ -35,7 +35,7 @@ two never read at once: ``ibkr/far_contracts`` waits while this evening's chain 
 (:func:`holds_gateway`) and starts after it, and this reading stops at ``READ_UNTIL`` whatever it has, so the far
 snapshot always gets the rest of the evening.
 
-**The rows of D** (Parquet only; served by the next step, options schema 5):
+**The rows of D** (``ibkr_spx_chain`` Parquet only; ``spx_chain_expiry_strike`` served since options 5):
 
 - ``ibkr_spx_chain``: one row per contract read (key ``session_date``, ``con_id``), with the OCC symbol, the class,
   the spot of the evening and IBKR's numbers as they came.
@@ -116,16 +116,9 @@ IBKR_SPX_CHAIN = tables.Table(
     + tables.PROVENANCE,
     ("session_date", "con_id"), (SOURCE,))
 
-SIDE_FIELDS = ("oi", "volume", "iv", "gamma_oi", "gex", "delta", "charm", "vanna")
-SPX_CHAIN_EXPIRY_STRIKE = tables.Table(
-    STRIKE_TABLE,
-    [("session_date", "DATE"), ("expiry", "DATE"), ("strike", "DOUBLE"), ("dte", "INTEGER"), ("dte_days", "INTEGER"),
-     ("spot", "DOUBLE")]
-    + [(f"{side}_{f}", "BIGINT" if f in ("oi", "volume") else "DOUBLE")
-       for side in ("call", "put") for f in SIDE_FIELDS]
-    + [("contracts", "INTEGER"), ("with_greeks", "INTEGER")]
-    + tables.PROVENANCE,
-    ("session_date", "expiry", "strike"), (SOURCE,))
+SIDE_FIELDS = tables.SPX_SIDE_FIELDS
+SPX_CHAIN_EXPIRY_STRIKE = tables.SPX_CHAIN_EXPIRY_STRIKE
+OWNED = (STRIKE_TABLE,)
 
 
 # ── where things are ──
@@ -342,7 +335,7 @@ class IBKRSPXChain:
     name = NAME
     kind = KIND
     providers = (PROVIDER,)
-    tables = ()                       # Parquet only until options 5 serves spx_chain_expiry_strike
+    tables = OWNED                    # the contracts stay Parquet only; the per-strike rows are served (options 5)
     starts_by_hand = True
     long_read = True                  # about an hour of quotes an evening: a pass stages it under its own fetch lock
 
@@ -527,12 +520,17 @@ class IBKRSPXChain:
         return tables.full_rebuild_reason(ctx)
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return {}
+        return tables.build_tables(con, OWNED, ctx)
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()
         state = ctx.pending.get(NAME) or {}
         note = [evening_report(as_of)]
+        try:
+            served = con.execute(f"SELECT count(DISTINCT session_date) FROM {STRIKE_TABLE}").fetchone()[0]
+            note.append(f"{served} sessions served")
+        except duckdb.Error:
+            pass
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")
         planned = 0
