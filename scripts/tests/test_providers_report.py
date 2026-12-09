@@ -157,7 +157,7 @@ def test_finnhub_is_reported_as_builder_counted_with_caps_windows_column():
     finnhub_row = finnhub_rows[0]
     assert finnhub_row["counted"] == "builder"
     assert finnhub_row["window"] == "60 / 60 s"
-    assert finnhub_row["in_need_catalog"] is False
+    assert finnhub_row["in_need_catalog"] is True          # #1860: fundamentals.earnings_event names it
     assert finnhub_row["capped"] is False
 
     by_name = {p["provider"]: p for p in inv["providers"]}

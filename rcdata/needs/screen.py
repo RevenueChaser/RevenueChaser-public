@@ -462,6 +462,8 @@ PROVIDERS: dict[str, ProviderWords] = {
                                  "no key, no quota published (public stock scanner)"),
     "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the listing status (ETF list)",
                                   "one request a run (calendar) · two (listing status)", "25 a day (free tier)"),
+    "finnhub": ProviderWords("Finnhub", "the earnings calendar with the hour (the served day, #1860)",
+                             "one request a run · one shared pacer, 1 a second", "60 a minute (free plan, personal use)"),
     "openfigi": ProviderWords("OpenFIGI", "the FIGI of each CUSIP", "250 a minute per key, shared with the dashboard · up to 100 CUSIPs a request",
                               "keyed: mapping 250 a minute, search 20 a minute"),
     "fred": ProviderWords("FRED", "DGS10 and the macro series", "110 a minute (politeness)", "none published"),
