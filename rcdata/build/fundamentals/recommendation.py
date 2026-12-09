@@ -59,6 +59,13 @@ def symbol_of(ticker: str) -> str:
     return str(ticker).strip().upper().replace("-", ".")
 
 
+def same_listing(asked: str, answered) -> bool:
+    """Whether an answer's ``symbol`` is the name that was asked. The source answers a company listed at home and
+    in the US under its home listing (``RY`` -> ``RY.TO``, ``SAP`` -> ``SAP.DE``; measured 10 Dec 2026, about one
+    name in ten of the first run), which is the same company's ratings; any other symbol is another name's."""
+    return answered is None or answered == asked or str(answered).startswith(asked + ".")
+
+
 def _count(value) -> int | None:
     """A whole number at or above 0 (``3`` or ``3.0``), else None: never 0 for a value that is missing or bad."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -157,7 +164,7 @@ class Recommendation:
             return None, "the answer is not JSON", False
         if not isinstance(body, list):
             return None, "the answer is not a list", False
-        if any(isinstance(it, dict) and it.get("symbol") not in (None, symbol) for it in body):
+        if any(isinstance(it, dict) and not same_listing(symbol, it.get("symbol")) for it in body):
             return None, "the answer names another symbol", False
         return body, None, False
 
