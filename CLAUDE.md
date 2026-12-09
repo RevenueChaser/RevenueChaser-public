@@ -85,7 +85,8 @@ Code, comments, commit messages, issues and docs are written in **English**.
   A push to a PR runs only the test files that import a changed file (`scripts/select_tests.py`; check names
   `unit (SELECTIVE)` / `e2e (SELECTIVE)`), and falls back to FULL when that is not safe to say. A change that stays
   inside board folders runs only those boards' e2e files and the shell's (`select_tests.E2E_BY_BOARD`). **The merge
-  gate is a green `merge-gate` check on the current head** (it fails on purpose for a SELECTIVE run): label the PR
+  gate is a green `merge-gate` check on the current head** (a PR with no code change merges directly, pinned,
+  without waiting for it: section "No code change, direct merge" below; a file in `MARKDOWN_READ_BY_TESTS` is code) (it fails on purpose for a SELECTIVE run): label the PR
   `full-ci` at the **last** push. The label buys one FULL run and is removed when it finishes (job `full-ci-once`), so
   a later push is SELECTIVE again and needs the label once more. A push to `main` whose tree that PR run already
   tested green is skipped (`plan` mode SKIP); any other push to `main`, and a manual dispatch, run FULL. Each run
@@ -196,3 +197,12 @@ included; never ask him to type a word for one. Stay inside the free quota and r
 run beside a build. Deletes keep their typed word. An LLM run needs no approval either, the DeepSeek API included
 (avo 5 Dec 2026 11:54). Source: claude-coordinator
 `vault-memory/rules/rules.md` section 2.
+
+## No code change, direct merge (avo 9 Dec 2026, all repos)
+
+A PR with no code change merges directly, pinned to its 40-character head SHA, without waiting for CI and without
+avo's word; a PR with a code change merges only on green CI, pinned to the head SHA. No code change means every file
+the PR adds, changes or renames is a Markdown file (`*.md`) and none of them is under `.github/`, in a `tests/`,
+`fixtures/` or `e2e/` folder, or read by a test or script by path; any other file is a code change. A check that has
+already finished red still blocks; a deletion keeps its typed word. Source: claude-coordinator
+`vault-memory/rules/rules.md` section 1.

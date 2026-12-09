@@ -131,7 +131,8 @@ Two tiers, both required for a change to be done.
   test files that import a changed file (`unit (SELECTIVE)` / `e2e (SELECTIVE)`, or
   FULL when that is not safe to say), and the `full-ci` label, added at the last push, makes that one run FULL.
   The merge gate is a green `merge-gate` check on the current head, which only a FULL
-  run gives (`CLAUDE.md` → Tests).
+  run gives (`CLAUDE.md` → Tests); a PR with no code change merges directly without it
+  (`CLAUDE.md` → No code change, direct merge).
 - No test touches the network, today's date, or real `.store`/`.cache`.
 - **A parser of a public SEC file is also tested against real bytes.** Hand-written fixtures prove our code
   and say nothing about the source, so `rcdata/tests/fixtures/sec_samples/` holds a trimmed sample of each
