@@ -13,6 +13,10 @@ contract: the open interest (the figure at the start of D: IBKR moves it once a 
 claude-coordinator ``repos/revenuechaser/store_options/logs/2026-12-06_1223_ibkr-far-trial.md``). Read-only, its own
 client id. No universe filter: the list is whatever the contract build has grown to (avo's "A: Tum piyasa", 12 Nov).
 
+It reads after ``ibkr/spx_chain`` on the same evening (the two share the gateway's market-data lines): while that
+chain is being read (``ibkr_spx_chain.holds_gateway``, at most until its ``READ_UNTIL``, 18:00 New York) a pass
+leaves the snapshot for the next one.
+
 Raw: ``raw/ibkr/far_contracts/<D>/snapshot.jsonl.gz``, one record per contract, appended a batch at a time (gzip
 members), so a run stopped by its budget or the gateway goes on where it stopped; ``done.json.gz`` once every
 contract of the list is read. guess: ``SNAP_UNTIL`` is before IBKR resets the day's volume; not measured yet.
@@ -40,9 +44,9 @@ import duckdb
 
 from ....core import calendar, config, ibkr_login
 from ....core.identity.sources import norm_ticker
-from ....core.providers import ibkr_tws
+from ....core.providers import ibkr_tws, spend
 from .. import base
-from . import KIND, tables, uw
+from . import KIND, ibkr_spx_chain, tables, uw
 from .uw_far_contracts import _rolls
 
 NAME = "ibkr/far_contracts"
@@ -173,14 +177,22 @@ class IBKRFarContracts:
         state = ctx.pending.setdefault(NAME, {"stopped": None, "written": set(), "read": 0})
         if done_path(as_of).exists():
             pass
+        elif snapshot_open(as_of) and ibkr_spx_chain.holds_gateway(as_of):
+            # The SPX chain reads first on the same gateway's market-data lines; it stops by its own READ_UNTIL,
+            # so this evening's snapshot starts on the next pass after it (A5/M35)
+            state["stopped"] = f"waits for {ibkr_spx_chain.NAME}, which reads first this evening"
         elif snapshot_open(as_of):
             self._snapshot(ctx, as_of, state)
         else:
             state["stopped"] = "outside the evening window: no snapshot"
+        if snapshot_open(as_of) and not done_path(as_of).exists():
+            # The evening is open and the list not done: the next hourly pass goes on, also when no check() runs (#1966)
+            ctx.next_check_due = as_of.isoformat()
         return self._raws(state)
 
     def _snapshot(self, ctx: base.RunContext, session: date, state: dict) -> None:
-        todo = [c for c in wanted(session) if c.con_id not in read_snapshot(session)]
+        read = read_snapshot(session)       # once: in the condition it re-read the file per contract (#1966)
+        todo = [c for c in wanted(session) if c.con_id not in read]
         if not todo:
             base.write_raw_json(done_path(session), {"session_date": session.isoformat(), "done_at": time.time()})
             state["written"].add(session)
@@ -189,7 +201,8 @@ class IBKRFarContracts:
         start, req = ctx.clock(), 1
         snapshot_path(session).parent.mkdir(parents=True, exist_ok=True)
         try:
-            with ibkr_tws.TWSClient(host, port, client_id=CLIENT_ID) as client:
+            # ctx.count below books these requests; the client must not write the row too.
+            with ibkr_tws.TWSClient(host, port, client_id=CLIENT_ID) as client, spend.owned_by_caller():
                 for i in range(0, len(todo), BATCH):
                     if ctx.clock() - start >= uw.RUN_BUDGET_S or calendar.now_ny() >= evening(session)[1]:
                         state["stopped"] = f"{len(todo) - i} contracts left for the next run"

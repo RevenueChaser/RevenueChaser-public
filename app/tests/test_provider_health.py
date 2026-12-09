@@ -275,11 +275,3 @@ class TestPayloadBoards:
         html = report.render_oipd_dashboard({"ticker": "AAA", "provider_health": _BAD})
         assert "rc-provider-health" in html
 
-    def test_uw_interaction_renders_the_banner(self):
-        from revenuechaser.module_uw_interaction.report import render_board
-        html = render_board({"label": "t", "rows": [], "row_count": 0, "provider_health": _BAD,
-                             "generated_at": "2026-09-30T00:00:00+00:00"})
-        assert "rc-provider-health" in html
-        assert "rc-provider-health" not in render_board(
-            {"label": "t", "rows": [], "row_count": 0, "provider_health": _health()})
-

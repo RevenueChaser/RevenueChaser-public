@@ -10,14 +10,16 @@ from __future__ import annotations
 
 from .. import serving
 from . import econ_calendar_sources, fda_calendar_sources, market_series, uw_greek_expiry_strike
-from . import uw_spot_expiry_strike
+from . import tickerinside_ai_debt, tickerinside_archive, uw_spot_expiry_strike
 from .ownership import adv, finra, form4, ftd, gleif, house, ibkr, nport, senate, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
+from .ownership import ti_ownership
 from .ownership import serve as ownership_serve
 from .spine import av_listing, etf_holdings as spine_etf_holdings, funds, ncen, openfigi_map, sec_tickers, sec_tickers_mf, security, wrds
 
 DATASETS = {d.name: d for d in (uw_spot_expiry_strike.DATASET, uw_greek_expiry_strike.DATASET,
                                 market_series.DATASET, econ_calendar_sources.DATASET,
-                                fda_calendar_sources.DATASET,
+                                fda_calendar_sources.DATASET, tickerinside_ai_debt.DATASET,
+                                tickerinside_archive.DATASET,
                                 sec_tickers.DATASET,
                                 sec_tickers_mf.DATASET, wrds.SEC_IDHIST, wrds.CO_HGIC, wrds.IDXCST_HIS, openfigi_map.DATASET, funds.DATASET,
                                 spine_etf_holdings.DATASET, av_listing.DATASET, ncen.DATASET, security.DATASET)}
@@ -25,7 +27,7 @@ DATASETS = {d.name: d for d in (uw_spot_expiry_strike.DATASET, uw_greek_expiry_s
 DATASETS.update({d.name: d for d in (finra.DATASET, regsho.DATASET, ibkr.DATASET, ftd.DATASET, sec13f.DATASET,
                                      sec13f_listing.DATASET, sec13f_list.DATASET, form4.DATASET, sched13dg.DATASET,
                                      nport.DATASET, house.DATASET, senate.DATASET,
-                                     gleif.DATASET, adv.DATASET, ownership_serve.DATASET)})
+                                     gleif.DATASET, adv.DATASET, ti_ownership.DATASET, ownership_serve.DATASET)})
 
 # Market 4: the headlines live only in the News board's ``boards/news.duckdb`` (avo's option A, 10 Nov 2026), so the
 # live market file's ``news_headline`` may leave the build. Kept here, not in ``serving.py``: an edit there would
@@ -79,12 +81,16 @@ from .options import uw_iv_history as _options_uw_iv_history  # noqa: E402
 from .options import uw_far_contracts as _options_uw_far_contracts  # noqa: E402
 from .options import ibkr_far_contracts as _options_ibkr_far_contracts  # noqa: E402
 from .options import ibkr_earnings_straddle as _options_ibkr_earnings_straddle  # noqa: E402
+from .options import alpaca_chain as _options_alpaca_chain  # noqa: E402
+from .options import ibkr_spx_chain as _options_ibkr_spx_chain  # noqa: E402
 from .options import uw_screener as _options_uw_screener  # noqa: E402
 
 DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_screener.DATASET,
                                      _options_uw_far_contracts.DATASET, _options_ibkr_iv.DATASET,
-                                     _options_uw_iv_history.DATASET, _options_ibkr_far_contracts.DATASET,
-                                     _options_ibkr_earnings_straddle.DATASET)})
+                                     _options_uw_iv_history.DATASET, _options_ibkr_spx_chain.DATASET,
+                                     _options_ibkr_far_contracts.DATASET,
+                                     _options_ibkr_earnings_straddle.DATASET,
+                                     _options_alpaca_chain.DATASET)})
 
 # The SEC form reader (#757, serving kind ``sec_forms``): one dataset, cutting what ``sec/filings`` already stored.
 from .sec_forms import forms as sec_forms_forms  # noqa: E402
@@ -104,3 +110,12 @@ _sec_questions.register_all()
 from .sec_reads import debt_note as _debt_note  # noqa: E402
 
 _debt_note.register_all()
+
+# ``earnings.call`` (#1915): an earnings call read into fixed fields with their sentences, after ``debt.note``.
+from .sec_reads import earnings_call as _earnings_call  # noqa: E402
+
+_earnings_call.register_all()
+# ``earnings.against`` (#1932): the evidence against the same quarter, read from the same call, right after it.
+from .sec_reads import earnings_against as _earnings_against  # noqa: E402
+
+_earnings_against.register_all()

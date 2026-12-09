@@ -1,4 +1,4 @@
-"""The tables of ``options.duckdb`` (serving kind ``options``, version 3): their columns, keys, Parquet sources and
+"""The tables of ``options.duckdb`` (serving kind ``options``, version 5): their columns, keys, Parquet sources and
 windows, the Parquet partitions the datasets write, and the one build of a table from them.
 
 Every table is built from the Parquet partitions of its ``sources`` (``parquet/<source>/<table>/<part>/part-0.parquet``,
@@ -30,9 +30,13 @@ IBKR_SOURCE = "ibkr/iv_history"
 UW_IV_SOURCE = "uw/iv_history"           # UW's interpolated IV of past sessions (uw_iv_history.py)
 FAR_CONTRACT_SOURCE = "uw/far_contracts"
 IBKR_FAR_CONTRACT_SOURCE = "ibkr/far_contracts"   # #746 step 6: the same table from the IBKR evening snapshot
+ALPACA_CHAIN_SOURCE = "alpaca/option_chain"        # the nightly Alpaca chain (alpaca_chain.py, F34)
+SPX_CHAIN_SOURCE = "ibkr/spx_chain"                # the evening SPX/SPXW chain (ibkr_spx_chain.py, A5/M35)
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
+# option_expiry_liquidity serves this many sessions: the Earnings Radar gate reads only the newest one.
+LIQUIDITY_SESSIONS = 5
 
 PROVENANCE = [("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT"),
               ("observed", "BOOLEAN")]
@@ -231,9 +235,34 @@ OPTION_FAR_CONTRACT = Table(
     # #746 step 6: a session IBKR read is IBKR's whole; UW keeps only the sessions IBKR has none of.
     owner="ibkr")
 
+# The Earnings Radar liquidity gate without UW (options 4): one row per name, session and expiry of the nightly Alpaca
+# chain, summed from its contracts, with the at-the-money pair the expected move is read from.
+OPTION_EXPIRY_LIQUIDITY = Table(
+    "option_expiry_liquidity",
+    [("session_date", "DATE"), ("ticker", "TEXT"), ("expiry", "DATE"), ("contracts", "INTEGER"),
+     ("call_volume", "BIGINT"), ("put_volume", "BIGINT"), ("call_open_interest", "BIGINT"),
+     ("put_open_interest", "BIGINT"), ("call_premium", "DOUBLE"), ("put_premium", "DOUBLE"), ("spot", "DOUBLE"),
+     ("atm_strike", "DOUBLE"), ("atm_call_mid", "DOUBLE"), ("atm_put_mid", "DOUBLE")]
+    + PROVENANCE,
+    ("session_date", "ticker", "expiry"), (ALPACA_CHAIN_SOURCE,), window=LIQUIDITY_SESSIONS)
+
+# The SPX Gamma board without UW (options 5): one row per session, expiry and strike of the evening SPX and SPXW chain
+# (``ibkr_spx_chain.strike_rows``), both classes summed, with the exposures in UW's two conventions. Every session.
+SPX_SIDE_FIELDS = ("oi", "volume", "iv", "gamma_oi", "gex", "delta", "charm", "vanna")
+SPX_CHAIN_EXPIRY_STRIKE = Table(
+    "spx_chain_expiry_strike",
+    [("session_date", "DATE"), ("expiry", "DATE"), ("strike", "DOUBLE"), ("dte", "INTEGER"), ("dte_days", "INTEGER"),
+     ("spot", "DOUBLE")]
+    + [(f"{side}_{f}", "BIGINT" if f in ("oi", "volume") else "DOUBLE")
+       for side in ("call", "put") for f in SPX_SIDE_FIELDS]
+    + [("contracts", "INTEGER"), ("with_greeks", "INTEGER")]
+    + PROVENANCE,
+    ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE,))
+
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,
-                                                EARNINGS_TAPE, OPTION_FAR_CONTRACT)}
+                                                EARNINGS_TAPE, OPTION_FAR_CONTRACT, OPTION_EXPIRY_LIQUIDITY,
+                                                SPX_CHAIN_EXPIRY_STRIKE)}
 
 # What makes a row "changed" in a check: its data, not when or by which run it was fetched.
 NOT_COMPARED = ("fetched_at", "run_id", "source_as_of")

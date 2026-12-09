@@ -62,6 +62,9 @@ the scenario's filings moved to millions of dollars (``screen_parity._M``); re-c
 40 is known again, six candidates, and the funnel has no momentum-only step because UP1 and UP3 now pass the Rule of
 40. avo K1 added the additive ``summary.ifrs_quality_unjudged`` (0 here: no scenario filer reads ifrs-full), edited in by
 hand. avo L1 added ``summary.spy_behind`` (None here: the scenario's SPY has the session), edited in the same way.
+#67 (the turnaround mode) added the additive Fundamentals keys ``turnaround``, ``turnaround_pool`` (empty here: no
+scenario filer has three consecutive fiscal years in the $300M-$5B band with a signal) and ``turnaround_summary`` (all
+zero); CI showed them as the only difference, edited in by hand.
 """
 from __future__ import annotations
 

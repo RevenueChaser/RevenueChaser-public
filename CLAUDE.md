@@ -85,12 +85,18 @@ Code, comments, commit messages, issues and docs are written in **English**.
   A push to a PR runs only the test files that import a changed file (`scripts/select_tests.py`; check names
   `unit (SELECTIVE)` / `e2e (SELECTIVE)`), and falls back to FULL when that is not safe to say. A change that stays
   inside board folders runs only those boards' e2e files and the shell's (`select_tests.E2E_BY_BOARD`). **The merge
-  gate is a green `merge-gate` check on the current head** (it fails on purpose for a SELECTIVE run): label the PR
+  gate is a green `merge-gate` check on the current head** (a PR with no code change merges directly, pinned,
+  without waiting for it: section "No code change, direct merge" below; a file in `MARKDOWN_READ_BY_TESTS` is code) (it fails on purpose for a SELECTIVE run): label the PR
   `full-ci` at the **last** push. The label buys one FULL run and is removed when it finishes (job `full-ci-once`), so
   a later push is SELECTIVE again and needs the label once more. A push to `main` whose tree that PR run already
   tested green is skipped (`plan` mode SKIP); any other push to `main`, and a manual dispatch, run FULL. Each run
   uploads junit files with per-test times (`junit-unit-<shard>`, `junit-e2e`), and the venv is cached per ISO week
   (`.github/actions/python-deps`).
+- **A new-design PR carries its DFSS acceptance table** (#1957; avo 8 Dec 2026). When the diff changes a
+  schema-version value, adds a provider or dataset file, or adds a v2 board, `merge-gate` is red until the PR body has
+  the table (`Criterion | Today | Target | How it is measured`, no placeholder Target), or one line
+  `DFSS: <plan path in claude-coordinator>.md`, or `DFSS: n/a - <reason>` (listed to avo every night). The rules are
+  `scripts/dfss_gate.py`; job `plan` runs it. A body edit starts no run: push, or add `full-ci`, after editing.
 - **TDD, read in CI:** "seen red first" is the `red-on-base` job's result (the PR's new tests run against the
   merge-base), quoted in the PR report. It does not cover e2e tests: say "e2e: not checked". A mutation check is a
   commit: push the mutation, read the red run, push the revert; required only for money, store, identity and
@@ -165,7 +171,7 @@ When the owner wants problems or improvements collected (standing rule, all repo
 
 1. **Collect.** Open one feedback thread. The owner writes every item there; acknowledge each in one short line and fix nothing until the owner says the list is done.
 2. **Reproduce.** Reproduce each item from the code or live data before promising a fix. Cite `file:line` or a measurement.
-3. **Review.** Only when the owner says "Fable ile incele", never automatically: one Fable 5.1 review of the list against the code, using the `avo-architecture-review` and `design-suite` skills. It reports findings, order and risks; it implements nothing. Without that phrase, skip this step.
+3. **Review.** Fable reviews the list against the code without being asked, using the `avo-architecture-review` and `avo-design-suite` skills; it reports findings, order and risks and implements nothing. Fable writes the plan and argues it with Grok in one xReview session (at most 6 rounds, more only on avo's OK). The 1 Nov "Fable ile incele" gate is removed (avo 9 Dec 2026; claude-coordinator `.claude/commands/pipeline.md`).
 4. **Plan.** Write a plan file in `/mnt/project-files/<app>/` with ordered steps, risks, and the decisions only the owner can make. Ask only those.
 5. **Build.** One branch, one pull request, one commit per step. Tests seen red first. A design mock first for anything new.
 6. **Phone friendly.** Every UI works on a phone and in light and dark: single column, full-width cards, 44 px touch targets, charts scale to their container, tables stack instead of scrolling sideways.
@@ -191,3 +197,12 @@ included; never ask him to type a word for one. Stay inside the free quota and r
 run beside a build. Deletes keep their typed word. An LLM run needs no approval either, the DeepSeek API included
 (avo 5 Dec 2026 11:54). Source: claude-coordinator
 `vault-memory/rules/rules.md` section 2.
+
+## No code change, direct merge (avo 9 Dec 2026, all repos)
+
+A PR with no code change merges directly, pinned to its 40-character head SHA, without waiting for CI and without
+avo's word; a PR with a code change merges only on green CI, pinned to the head SHA. No code change means every file
+the PR adds, changes or renames is a Markdown file (`*.md`) and none of them is under `.github/`, in a `tests/`,
+`fixtures/` or `e2e/` folder, or read by a test or script by path; any other file is a code change. A check that has
+already finished red still blocks; a deletion keeps its typed word. Source: claude-coordinator
+`vault-memory/rules/rules.md` section 1.

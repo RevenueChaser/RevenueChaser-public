@@ -88,7 +88,6 @@ no downloaded state worth re-deriving, so they keep a "click Fetch" empty state.
 | Earnings Radar | `/run/earnings` | `start`, `end` (ISO) | **live-only** |
 | SPX Gamma | `/run/spxgamma` | `date` | bespoke view; see below |
 | Financials | `/run/quick` | `ticker` (required) | per-ticker: `?refresh=1&ticker=X` |
-| UW Interaction (lab) | `/run/uw` | `tool` (required) + tool params | **live-only** — board renders from its stored `.cache/uw_interaction/` payload |
 | Co-movement | `/run/module_comovement` | `no_fetch` | model-only; writes .cache only (runs persist on Fetch) |
 | Value Chain | `/run/module_value_chain` | `no_fetch` | model-only (reads `boards/value_chain.duckdb`, #860 stage 1; on the fundamentals layer the 10-K business sections and the XBRL major customers in `fundamentals.duckdb` instead, and a Fetch downloads nothing) |
 | Relatedness | `/run/module_relatedness` (the weekly task's only, `X-RC-Panel: cli`; the board has no Fetch button, D2) | `no_fetch` | model-only (reads the filings in `edgar.duckdb`, or on the fundamentals layer the annual report text in `fundamentals.duckdb`, and the `relatedness_*` profiles in `raw.duckdb`). Fetch also downloads missing filings from SEC and calls DeepSeek off-peak for new profiles; only Fetch writes `relatedness_scores` and `run_registry` (`module_relatedness/engine.py:81-92`, `:449-466`) |
@@ -526,6 +525,7 @@ whole app at a local server:
 | `RC_PROSHARES_BASE` | ProShares' daily holdings CSV: NOBL, REGL, TDV (`PROSHARES` in `rcdata/build/spine/funds.py`) |
 | `RC_INVESCO_API_BASE` | Invesco's fund holdings API: QQQ, the second Nasdaq-100 file (`rcdata/build/spine/funds.py`) |
 | `RC_ALPACA_BASE` | Alpaca market data (`data.alpaca.markets`): the prices store's daily bars and corporate actions (`rcdata/build/sources/alpaca.py`, read at call time) |
+| `RC_ALPACA_TRADING_BASE` | Alpaca's trading host (`paper-api.alpaca.markets`, the host our paper key answers on): the option contract list with open interest of `alpaca/option_chain` (`rcdata/build/options/alpaca_chain.py`, read at call time) |
 | `RC_FINRA_API_BASE` | FINRA's keyless API, consolidated short interest (`rcdata/build/ownership/finra.py`, read at call time); default `https://api.finra.org` |
 | `RC_REGSHO_NASDAQ_BASE` | Nasdaq Trader's Reg SHO threshold files (`rcdata/build/ownership/regsho.py`, read at call time); default `https://www.nasdaqtrader.com/dynamic/symdir/regsho` |
 | `RC_NYSE_BASE` | NYSE's site, the Reg SHO threshold downloads of NYSE, NYSE American and NYSE Arca (`rcdata/build/ownership/regsho.py`, read at call time); default `https://www.nyse.com` |

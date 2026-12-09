@@ -66,7 +66,6 @@ def test_apply_drops_a_droppable_board_and_leaves_everything_else(cache, capsys)
     bystanders = [
         _write(cache / "relatedness_20261121T101500.html"),     # a timestamped archive
         _write(cache / "sec_13f" / "0001067983-26-000011.zip"), # a downloaded filing
-        _write(cache / "uw_interaction" / "uw_interaction_latest.json"),  # a provider answer, not a re-render
         _write(cache / "storage_picture" / "storage_picture_latest.json"),
         _write(cache / "spx_gamma" / "spx_gamma_20261120.png"),
         _write(cache / "logs" / "dashboard.log"),

@@ -20,6 +20,16 @@ Raw: ``raw/alphavantage/earnings/<ticker>/<as-of>.json.gz`` with a ``.meta.json`
 ``parquet/alphavantage/earnings/ticker=<t>/part-0.parquet``, the newest answer's quarters. Staging:
 ``stg_av_earnings`` in ``SCHEMA``'s shape, which ``yfinance/earnings``' rows and the frozen UW rows (``uw_frozen``)
 share, so ``fundamentals/tables`` reads them alike.
+
+**Alpha Vantage's fiscal calendar, from the same answer** (#1870; avo, 7 Dec 2026 11:07 Amsterdam: "direk AV nin
+verdigine gore yapalim ... nereye kayit edilecek bu FiscalYearEnd ve LatestQuarter alanlari"). ``OVERVIEW`` carries
+``FiscalYearEnd`` and ``LatestQuarter`` but is premium on our keys, so the free answer's own fields stand in:
+the fiscal year end month is the most common month of ``annualEarnings[1..3].fiscalDateEnding`` (row 0 can be a
+year-to-date row, as NVDA's was), the newest quarter is the reported ``quarterlyEarnings`` row with the latest
+``fiscalDateEnding``, and its label is Alpha Vantage's ``YYYYQn`` (``label_of``). One row per company:
+``parquet/alphavantage/earnings_fiscal/ticker=<t>/part-0.parquet`` -> staging ``stg_av_fiscal`` -> the served
+``fiscal_calendar`` table. ``earnings_transcripts`` asks this endpoint itself, through its keys, for a company it
+has no answer of (``ask``), because the call's label comes from here.
 """
 from __future__ import annotations
 
@@ -32,6 +42,7 @@ import duckdb
 
 from ....core import calendar, credentials
 from ....core.identity.sources import norm_ticker
+from ... import retried_issues
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, common, transcripts
@@ -46,6 +57,16 @@ SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("period_end", "DATE"), ("report_
           ("eps_reported", "DOUBLE"), ("eps_estimate", "DOUBLE"), ("surprise_pct", "DOUBLE"),
           ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 RECENT_DAYS = 10
+FISCAL = "alphavantage/earnings_fiscal"
+FISCAL_STAGING = "stg_av_fiscal"
+#: One row per company: Alpha Vantage's fiscal year end month and its newest reported quarter, with that quarter's
+#: label.
+FISCAL_SCHEMA = [("cik", "TEXT"), ("ticker", "TEXT"), ("fiscal_year_end_month", "INTEGER"),
+                 ("latest_period_end", "DATE"), ("latest_report_date", "DATE"), ("latest_label", "TEXT"),
+                 ("previous_label", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+#: The kinds a later run that asks the same ticker again closes (#1423 G-13): a refusal is asked again while the
+#: company's report is inside ``RECENT_DAYS``.
+RETRIED_KINDS = ("source",)
 
 
 def raw_path(ticker: str, as_of: date | str) -> Path:
@@ -82,9 +103,7 @@ def parse(text: str) -> list[dict]:
         raise base.SourceError(f"{NAME}: the answer is not JSON") from exc
     if not isinstance(body, dict):
         raise base.SourceError(f"{NAME}: the answer is not an object")
-    refused = [k for k in transcripts.REFUSALS if k in body]
-    if refused:
-        raise base.SourceError(f"{NAME}: the provider refused ({', '.join(refused)})")
+    transcripts.refuse(body, NAME)
     quarters = body.get("quarterlyEarnings")
     if not isinstance(quarters, list):
         raise base.SourceError(f"{NAME}: no quarterlyEarnings list in the answer")
@@ -96,6 +115,65 @@ def parse(text: str) -> list[dict]:
                     "eps_reported": _num(q.get("reportedEPS")), "eps_estimate": _num(q.get("estimatedEPS")),
                     "surprise_pct": _num(q.get("surprisePercentage"))})
     return out
+
+
+def label_of(period_end: date, end_month: int) -> str | None:
+    """Alpha Vantage's ``YYYYQn`` of a quarter ending ``period_end`` for a fiscal year ending in ``end_month``.
+
+    The year is the calendar year the fiscal year ends in (NVDA, January year end: the October 2026 quarter is
+    ``2027Q3``; MSFT, June: September 2024 is ``2025Q1``). A 52/53-week end in a month's first week counts for the
+    month before; a quarter that is not a whole number of quarters from the year end has no label."""
+    if not isinstance(period_end, date) or not 1 <= int(end_month or 0) <= 12:
+        return None
+    d = period_end - timedelta(days=7) if period_end.day <= 7 else period_end
+    gap = (d.month - end_month) % 12
+    if gap % 3:
+        return None
+    return f"{d.year + (1 if d.month > end_month else 0)}Q{gap // 3 or 4}"
+
+
+def fiscal(text: str) -> dict | None:
+    """``{fiscal_year_end_month, latest_period_end, latest_report_date, latest_label}`` of one answer, or None."""
+    from collections import Counter
+    try:
+        body = json.loads(text or "")
+        quarters = parse(text)
+    except (ValueError, base.SourceError):
+        return None
+    annual = [_day(a.get("fiscalDateEnding")) for a in (body.get("annualEarnings") or []) if isinstance(a, dict)]
+    months = [d.month for d in annual[1:4] if d] or [d.month for d in annual[:1] if d]
+    reported = [q for q in quarters if q["report_date"] is not None]
+    if not months or not reported:
+        return None
+    end = Counter(months).most_common(1)[0][0]
+    ordered = sorted(reported, key=lambda q: q["period_end"], reverse=True)
+    latest, previous = ordered[0], (ordered[1] if len(ordered) > 1 else None)
+    return {"fiscal_year_end_month": end, "latest_period_end": latest["period_end"],
+            "latest_report_date": latest["report_date"], "latest_label": label_of(latest["period_end"], end),
+            "previous_label": label_of(previous["period_end"], end) if previous else None}
+
+
+def fiscal_of(ticker: str) -> dict | None:
+    """The fiscal calendar of ``ticker``'s newest stored answer, or None when there is none on disk."""
+    newest = _newest(ticker)
+    if newest is None:
+        return None
+    return fiscal(base.read_raw(raw_path(ticker, newest)).decode("utf-8", "replace"))
+
+
+def labels_between(ticker: str, start: date, end: date) -> list[str]:
+    """Alpha Vantage's labels of ``ticker``'s quarters reported from ``start`` to ``end``, newest first, read off its
+    newest stored answer; empty when there is none on disk or its fiscal year end cannot be told."""
+    newest = _newest(ticker)
+    if newest is None:
+        return []
+    text = base.read_raw(raw_path(ticker, newest)).decode("utf-8", "replace")
+    f = fiscal(text)
+    if f is None:
+        return []
+    rows = sorted((q for q in parse(text) if q["report_date"] and start <= q["report_date"] <= end),
+                  key=lambda q: q["period_end"], reverse=True)
+    return [label for q in rows if (label := label_of(q["period_end"], f["fiscal_year_end_month"]))]
 
 
 def due(events: list[dict], tickers: dict[str, list[str]], newest, as_of: date) -> list[tuple[str, str]]:
@@ -123,7 +201,7 @@ class AlphaVantageEarnings:
     kind = KIND
     providers = (PROVIDER,)
     tables: tuple[str, ...] = ()
-    feeds = ("earnings_reported",)
+    feeds = ("earnings_reported", "fiscal_calendar")
     cadence = "daily"
     backfill_needs_from = False
     starts_by_hand = True
@@ -153,19 +231,30 @@ class AlphaVantageEarnings:
                 break
             if raw is not None:
                 out.append(raw)
+        retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
         ctx.notes.append(f"{len(out)} of {len(todo)} recently reported companies read")
         return out
 
     def _read_one(self, ctx: base.RunContext, cik: str, ticker: str, key: str, as_of: date) -> Path | None:
+        from .av_keys import Key
+        return self.ask(ctx, cik, ticker, Key(PROVIDER, key, None), as_of)
+
+    def ask(self, ctx: base.RunContext, cik: str, ticker: str, key, as_of: date) -> Path | None:
+        """One ``EARNINGS`` request for ``ticker`` with ``key`` (an ``av_keys.Key``: its counter, its exit IP)."""
+        from . import av_keys
         url = f"{transcripts.base_url()}/query"
-        r = common.get(ctx, PROVIDER, url, keyed=True, spacing=transcripts.av_pacer(ctx),
-                       params={"function": FUNCTION, "symbol": ticker, "apikey": key})
+        r = common.get(ctx, key.counter, url, keyed=True, spacing=transcripts.av_pacer(ctx, key.counter),
+                       http=av_keys.client(ctx, key),
+                       params={"function": FUNCTION, "symbol": ticker, "apikey": key.value})
         if r is None:
             return None
+        retried_issues.tried(ctx, ticker)
         try:
             quarters = parse(r.text)
+        except base.CapReached:
+            raise                                 # this key's day is over: the caller drops it
         except base.SourceError as exc:
-            ctx.issue("source", ticker, str(exc))
+            retried_issues.issue(ctx, "source", ticker, str(exc))
             return None
         raw = raw_path(ticker, as_of)
         base.write_raw_json(common.meta_path(raw), {"ticker": ticker, "cik": cik, "as_of": as_of.isoformat(),
@@ -188,12 +277,20 @@ class AlphaVantageEarnings:
             stamps = {"cik": common.norm_cik(meta["cik"]), "ticker": ticker, "source": NAME,
                       "source_as_of": date.fromisoformat(meta["as_of"]), "fetched_at": float(meta["fetched_at"]),
                       "run_id": meta["run_id"]}
-            rows = [{**q, **stamps} for q in parse(base.read_raw(raw).decode("utf-8", "replace"))]
+            text = base.read_raw(raw).decode("utf-8", "replace")
+            rows = [{**q, **stamps} for q in parse(text)]
+            cal = fiscal(text)
             con = base.scratch_con()
             try:
                 base.rows_table(con, "rows", SCHEMA, rows)
                 out.append(base.write_parquet(con, "SELECT * FROM rows ORDER BY period_end",
                                               common.parquet_dir(NAME) / f"ticker={ticker}" / "part-0.parquet"))
+                if cal is not None:
+                    base.rows_table(con, "cal", FISCAL_SCHEMA,
+                                    [{**cal, **{k: stamps[k] for k in ("cik", "ticker", "source_as_of",
+                                                                       "fetched_at", "run_id")}}])
+                    out.append(base.write_parquet(con, "SELECT * FROM cal", common.parquet_dir(FISCAL) /
+                                                  f"ticker={ticker}" / "part-0.parquet"))
             finally:
                 con.close()
         return out
@@ -205,6 +302,7 @@ class AlphaVantageEarnings:
         common.stage_glob(con, STAGING, SCHEMA, common.parquet_dir(NAME), "ticker=*/part-0.parquet",
                           select="SELECT * FROM {src} QUALIFY row_number() OVER (PARTITION BY cik, period_end "
                                  "ORDER BY source_as_of DESC, fetched_at DESC) = 1")
+        common.stage_glob(con, FISCAL_STAGING, FISCAL_SCHEMA, common.parquet_dir(FISCAL), "ticker=*/part-0.parquet")
         return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

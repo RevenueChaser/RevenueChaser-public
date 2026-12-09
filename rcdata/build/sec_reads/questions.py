@@ -89,6 +89,9 @@ class Question:
     ``max_calls`` is the most calls one run sends for this question; the companies past it wait for the next run.
     A DeepSeek question must name one: a paid call is capped in its own code (``CLAUDE.md``, Keys).
 
+    ``check(answer, message)`` is for a question whose answer is checked against the message it answered (the
+    quotes of ``earnings.call``, #1915): it returns the answer with what the text does not support taken out.
+
     ``fill(cik, input)`` is for a question whose ``inputs`` returns inputs with a ``hash`` and no text: it returns
     that company's input with its text and messages, and is called just before the company is asked.
     """
@@ -111,6 +114,7 @@ class Question:
     max_tokens: int = MAX_TOKENS
     max_calls: int | None = None
     fill: Callable[[str, Input], Input] | None = None
+    check: Callable[[dict, str], dict | None] | None = None
 
     @property
     def writer_model(self) -> str:

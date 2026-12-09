@@ -156,6 +156,16 @@ def _fundamentals(tmp_path, monkeypatch):
                          above_200d=True, pe=15.0, pb=2.0)}
     p = build_payload([row], top_n=10)
     p["candidates"][0]["index"] = ["S&P 500"]
+    # #1351: the revenue-by-country block, whose area label and member reach the page.
+    from revenuechaser.module_fundamentals import countries
+    block = countries.company([
+        {"source": countries.OURS, "member": "country:US", "segment": "US", "value": 10.0, "period_end": "2025-12-31",
+         "unit": "USD"},
+        {"source": countries.OURS, "member": "agco:EMEMember", "segment": "EME", "value": 5.0,
+         "period_end": "2025-12-31", "unit": "XYZ"},
+        {"source": countries.COMPUSTAT, "member": "country:US", "value": 10.0, "period_end": "2025-12-31"}])
+    p["candidates"][0]["countries"] = block
+    p["country_summary"] = countries.board_summary({"AAA": block})
     hp = hostile(p)
     hp["provider_health"] = health("fundamentals")
     return render_fundamental_dashboard(hp)
@@ -329,19 +339,6 @@ def newdata_fixture() -> dict:
     }
 
 
-def _uw_interaction(tmp_path, monkeypatch):
-    from revenuechaser.module_uw_interaction.report import render_board
-    p = {"tool_key": "flow_alerts", "label": "Flow Alerts", "family": "Options flow",
-         "path": "/option-trades/flow-alerts", "help": "rule based",
-         "params_used": {"limit": "10", "ticker": "AAPL"}, "columns": ["ticker", "premium"],
-         "rows": [{"ticker": "AAPL", "premium": "100000"}], "row_count": 1,
-         "error": "err", "http_status": None, "generated_at": "2026-09-10T12:00:00+00:00"}
-    hp = hostile(p)
-    hp["columns"] = ["ticker", "premium"]
-    hp["provider_health"] = health("uw_interaction")
-    return render_board(hp)
-
-
 def _sec_13f(tmp_path, monkeypatch):
     from revenuechaser.core.tests.board_js import with_payload
     from revenuechaser.module_sec_13f.report import board_payload, render_sec13f_dashboard
@@ -369,6 +366,30 @@ def _leaps(tmp_path, monkeypatch):
                               "sessions": [{"date": "2026-10-26", "contracts": 1}],
                               "counts": {"contracts": 1, "names": 1, "matched": 1, "pending": 0, "stale": 0},
                               "rows": [row]})
+
+
+def _credit_report(tmp_path, monkeypatch):
+    """The Credit report board (#63): one read report with a passed and a rejected cell, every free-text value hostile."""
+    from datetime import date
+    from revenuechaser.module_credit_report import board
+    cell = {"section": "credit_spreads", "item": H("item"), "col": H("col"), "printed": H("printed"), "text": None,
+            "unit": "bp", "asof_date": date(2026, 1, 5), "page": 3, "status": "ok", "reason": None}
+    latest = {"sha256": "a" * 64, "file_name": H("file_name"), "run": H("run"), "report_date": date(2026, 1, 6),
+              "status": "issues", "cells": 2, "rejected": 1, "reason": None}
+    other = dict(latest, sha256="b" * 64, file_name=H("other_file"), status="other_layout", reason=H("layout"))
+    # #1753: the AI debt section, every provider string hostile.
+    b = {"borrower": H("borrower") + " (" + H("note") + ")", "slug": H("slug"), "borrower_kind_key": H("kind"),
+         "borrower_kind": H("kind_name"), "value_usd": 2.0e9, "convertible_share": 0.5, "funds": H("funds"),
+         "typical_rate": 7.0}
+    snap = {"dataset": H("dataset"), "value_usd": 2.0e9, "funds": 3, "periods_ended": [H("p1"), H("p2")],
+            "borrower_kinds": [{"borrower_kind_key": "gpu", "borrowers": H("n"), "value_usd": 2.0e9,
+                                "convertible_share": 0.5, "typical_rate": 7.0}], "borrowers": [b]}
+    sets = [{"dataset": H("set"), "value_usd": 2.0e9, "borrower_kinds": [{"borrower_kind_key": "gpu",
+                                                                        "value_usd": 2.0e9}]}]
+    ai = {"snapshot": snap, "sets": sets, "prev": {}, "prev_total": 1.0e9,
+          "year_total": None, "spreads": {}}
+    return board.render_html({"reports": [latest, other], "latest": latest, "ai_debt": ai,
+                              "cells": [cell, dict(cell, status="rejected", reason=H("reason"))]})
 
 
 def _hit_rate(tmp_path, monkeypatch):
@@ -601,7 +622,6 @@ BOARDS: dict[str, Board] = {
     "module_spx_gamma": Board(_spx_gamma),
     "module_oipd": Board(_oipd),
     "module_financials": Board(_financials),
-    "module_uw_interaction": Board(_uw_interaction),
     "module_comovement": Board(_comovement),
     "module_value_chain": Board(_value_chain),
     "module_relatedness": Board(_relatedness),
@@ -615,6 +635,7 @@ BOARDS: dict[str, Board] = {
     "module_leaps": Board(_leaps),
     "module_watchlists": Board(_watchlists),
     "module_hit_rate": Board(_hit_rate),
+    "module_credit_report": Board(_credit_report),
     # Executes nothing, but "<!--<script>" in a name still breaks its script.
     "module_settings": Board(_settings),
     # Not a data board: the dashboard's own log files, whose request lines carry attacker-chosen paths.

@@ -143,6 +143,15 @@ _NEEDS = (
          filter_values=("VIX", "VIX9D", "VIX3M", "VIX6M", "VIX1Y", "VVIX"), providers=("cboe",)),
     Need("market.cot", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
          filter_prefix="cftc:tff:13874A:", providers=("cftc",)),
+    # #64: the cross-asset stress block on Welcome. Leveraged money in the TFF report's 2-year, 10-year and bond
+    # futures (the rates leg) and managed money in the Disaggregated report's WTI (the energy leg), long and short
+    # only. Named one by one, because the four contracts share no prefix; the same 10 sessions as ``market.cot``.
+    Need("market.cot_stress", "market_series", "market_series", "obs_date", "series_id", 10, ask_param="series_ids",
+         filter_values=(*(f"cftc:tff:{c}:lev_money_positions_{s}" for c in ("042601", "043602", "020601")
+                          for s in ("long", "short")),
+                        "cftc:disagg:067651:m_money_positions_long_all",
+                        "cftc:disagg:067651:m_money_positions_short_all"),
+         providers=("cftc",)),
     # CFTC's release schedule (#227): days from each COT report to its release, keyed on the report. The page lists
     # the whole year at once, so its newest row is a report weeks ahead and the lag reads 0 until the stored year runs
     # out: the 14 days catch that, not a missed weekly fetch (the builder's own check row reports that one).
@@ -172,6 +181,9 @@ _NEEDS = (
     # The SEC's 8-Ks and the Federal Register since market 6; UW's was removed 5 Dec 2026, its stored days kept.
     Need("market.fda_calendar", "fda_calendar", "fda_event", "snapshot_date", "ticker", 1,
          max_lag_unit=DAYS, providers=("sec", "federalregister")),
+    # #1753: AI infrastructure debt held by US registered funds, TickerInside's quarterly data sets. No day column:
+    # a data set comes once a quarter on a day nobody announces, so the need is present or absent, never stale.
+    Need("market.ai_debt", "ai_debt", "ai_debt", None, "row_key", 0, providers=("tickerinside",)),
     # ── The delisted history (serving kind ``delisted``, #1219) ─────────────────────────────────────────────────
     # Served through the needs layer so its readers are visible in the registry and on Settings (avo's shape of
     # 20 Nov 2026). **No live board reads them**: the measuring paths only (forecast-ledger hit rate, AG-score
@@ -230,6 +242,12 @@ _NEEDS = (
     # month: a company reports every quarter, so nothing fetched for one in 120 days means the stored call is no
     # longer its latest. ``ask_required`` because the text is tens of KB a call.
     Need("earnings.transcript", "earnings_transcript", "earnings_transcript", "source_as_of", "ticker", 120,
+         max_lag_unit=DAYS, ask_param="tickers", ask_required=True, normalize=TICKER,
+         providers=("alphavantage",)),
+    # Alpha Vantage's own fiscal calendar per company (#1870): the year end month and the newest reported quarter's
+    # label, which the transcript fetch and R8's quarter check read. Refreshed when a company reports, so a quarter
+    # and a month, as the transcripts.
+    Need("earnings.fiscal_calendar", "fiscal_calendar", "fiscal_calendar", "source_as_of", "ticker", 120,
          max_lag_unit=DAYS, ask_param="tickers", ask_required=True, normalize=TICKER,
          providers=("alphavantage",)),
     Need("fundamentals.filings", "filing_items", "filing_item", "filing_date", "cik", 1,
@@ -292,6 +310,11 @@ _NEEDS = (
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
     Need("ownership.insider", "insider_transactions", "insider_transactions", "filed", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
+    # The private companies registered funds hold (#1674, Value Chain's chip). N-PORT is quarterly and public about
+    # 60 days after the quarter, and the table keeps the newest quarter only, so its newest report is routinely 90 to
+    # 150 days old; 150 days reads "stale" once a whole quarter is missed.
+    Need("ownership.fund_private_marks", "fund_private_marks", "fund_private_holding", "period_to", "company_key", 150,
+         max_lag_unit=DAYS, ask_param="keys", providers=("sec",)),
     Need("ownership.beneficial", "beneficial_ownership", "beneficial_ownership", "filed", "ticker", 5,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
     # ── Options ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -312,6 +335,12 @@ _NEEDS = (
     # #746: the market's far-dated contracts and their next-session open interest; the LEAPS board's one read.
     Need("options.far_contracts", "far_contracts", "option_far_contract", "session_date", "ticker", 1,
          providers=("uw", "ibkr")),
+    # The SPX Gamma board without UW (options 5): the evening SPX/SPXW chain from IBKR, by expiry and strike.
+    Need("options.spx_chain", "spx_chain_expiry_strike", "spx_chain_expiry_strike", "session_date", "expiry", 1,
+         providers=("ibkr",)),
+    # The Earnings Radar liquidity gate and expected move without UW (options 4): the nightly Alpaca chain's sums.
+    Need("options.liquidity", "expiry_liquidity", "option_expiry_liquidity", "session_date", "ticker", 1,
+         ask_param="tickers", normalize=TICKER, providers=("alpaca",)),
     Need("earnings.options", "earnings_options", "er_options", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("uw",)),
     # #644: the ``/earnings/{ticker}`` tape the earnings set's evening fetch stores — the print history and the

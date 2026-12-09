@@ -8,8 +8,7 @@ tests that only read then share.
 Sharing is safe only while every sharer reads. This guard is static and starts nothing: it reads the e2e files
 with ``ast`` and asserts (1) the listed files still share, and (2) no sharing test also asks for a fixture that
 would change what a later sharer sees. A test that needs to write takes the function-scoped ``dashboard`` and
-stays out of the shared group — ``test_board_uw_interaction`` has four such tests, each with its reason beside
-it in the file.
+stays out of the shared group, with its reason beside it in the file.
 
 One test function, deliberately, and it checks ``harness.shared.write_13f_totals`` before anything else.
 ``scripts/red_on_base.py`` copies a PR's own test files into the merge-base worktree, so a static check that
@@ -29,7 +28,6 @@ SHARING = {
     "test_board_leaps.py": "dashboard",             # module-scoped, shadows the conftest fixture
     "test_board_sec_13f.py": "served",
     "test_board_oipd.py": "built",
-    "test_board_uw_interaction.py": "ran_shared",
     "test_board_earnings_radar.py": "fetched_shared",
     "test_board_comovement.py": "fetched",          # shared before #896
     "test_board_sector_rotation.py": "fetched",

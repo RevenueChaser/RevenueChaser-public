@@ -34,8 +34,10 @@ from revenuechaser.core.taxonomy import assign_themes
 from revenuechaser.core.scan_quality import ohlc_drop_reason
 
 from . import config
+from . import countries
 from . import debt as _debt
 from . import events
+from . import turnaround
 from .screeners import evaluate_momentum, evaluate_quality, evaluate_rule_of_40, is_distorted
 
 logger = logging.getLogger(__name__)
@@ -715,6 +717,8 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         # the filer; the old store has neither date (its row was never read again).
         "statements": {"source": "layer" if (emeta or {}).get("layer") else "store",
                        "filed": (emeta or {}).get("newest_filed"), "read": (emeta or {}).get("facts_as_of")},
+        # #67: the turnaround mode's FY0-vs-FY-1 signals (None outside the mode); ``build_payload`` lists them.
+        "turnaround": turnaround.signals(annual, market_cap),
     }
 
 
@@ -842,6 +846,11 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     for c in candidates:
         if audit.get(c["ticker"]):
             c["audit"] = audit[c["ticker"]]
+    # #1351: revenue by country, ours beside Compustat's (avo's mock of 26 Nov 2026). Display only, like the badges.
+    geo = countries.country_revenue([c["ticker"] for c in candidates])
+    for c in candidates:
+        if geo.get(c["ticker"]):
+            c["countries"] = geo[c["ticker"]]
 
     regime = run_stats.get("regime")
     return {
@@ -888,6 +897,10 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "top_n": len(candidates),
         },
         "candidates": candidates,
+        # #1351: present only when some card has a country block (a store without segments adds no key).
+        **({"country_summary": countries.board_summary(geo)} if geo else {}),
+        # #67: the turnaround mode (``turnaround``: selected, frozen as its own ledger source; the pool; counts).
+        **turnaround.build(results),
     }
 
 

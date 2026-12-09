@@ -236,10 +236,11 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         args=("-m", "revenuechaser.scripts.forecast_outcomes", "--nightly"), time="23:35",
         description="Recomputes the 30- and 90-day outcome (reference open, "
                     "MFE, MAE, open/closed) of every frozen pick not closed yet, from the stored bars; no calls "
-                    "(#380 S0), and the move over the report of every frozen Earnings Radar card (#1250). 23:35 is "
+                    "(#380 S0), the move over the report of every frozen Earnings Radar card (#1250), and the wide "
+                    "forward record of R2 for every company with a reported EPS series (#1964). 23:35 is "
                     "its own trigger (avo, #620). A busy forecast-outcomes lock exits 3, and nothing was "
                     "written.",
-        tables_written=("forecast_outcomes", "earnings_report_move")),
+        tables_written=("forecast_outcomes", "earnings_report_move", "earnings_wide_record")),
     AutomationEntry(
         name="RC-Forecast-Baselines", label="Forecast baselines",
         args=("-m", "revenuechaser.scripts.forecast_baselines", "--nightly"), time="23:50",
@@ -466,6 +467,23 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "(POST /run/news_reading, the one writer): the task only queues it and waits; with the "
                     "dashboard down it exits 1.",
         settings=TaskSettings(time_limit_minutes=30)),
+    # The News board's own Fetch (#1836): it had no timer, so news_events was as old as the last Fetch by hand and the
+    # Welcome macro calendar went empty (6 Dec 2026). Hourly by the standing rule, at :15: clear of the builder (:05),
+    # the News reading (:20) and the Welcome rebuild (:35), which then reads a calendar 20 minutes old at most.
+    AutomationEntry(
+        name="RC-News-Fetch-Hourly", label="News Fetch (hourly)",
+        args=("-m", "revenuechaser.scripts.board_fetch", "news"), time="00:15", hourly=True,
+        unit_name="life-rc-fetch-news", tables_written=("news_events", "news_highlight"),
+        description="The News board's own Fetch (#1836): every hour at :15 it builds the economic and FDA calendar "
+                    "into boards/news.duckdb incrementally (news_events, news_highlight, from the builder's hourly "
+                    "market.economic_event and market.fda_event), writes next week's watch-list earnings, takes one "
+                    "headlines pass from the IBKR Gateway (two requests a name, the same pass the live listener "
+                    "queues every 5 minutes, so the hourly run adds one in twelve) and renders the page. Welcome's "
+                    "macro calendar reads news_events, so its :35 rebuild sees this hour's calendar. No Unusual "
+                    "Whales call, no session waited for. It waits for the store to be idle up to 40 minutes, then "
+                    "exits 3 and the next hour tries again. The pass runs in the dashboard (POST /run/module_news, "
+                    "the one writer): the task only queues it and waits; with the dashboard down it exits 1.",
+        settings=TaskSettings(start_when_available=False, time_limit_minutes=50)),
     AutomationEntry(
         name="RC-Fetch-SectorRotation", label="Sector Rotation Fetch (nightly)",
         args=("-m", "revenuechaser.scripts.board_fetch", "rotation"), time="12:34", unit_name="life-rc-fetch-rotation",

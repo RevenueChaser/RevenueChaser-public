@@ -77,10 +77,15 @@ body {
   padding: 0 var(--sp-4);
   background: var(--topbar);
   border-bottom: 1px solid var(--border);
+  /* the command box's suggestions open over the tabs below: above the board menus (30), under a dialog (40) */
+  position: relative;
+  z-index: 35;
 }
 .rc-appbar-mark { color: var(--bright); font-size: var(--fs-md); white-space: nowrap; }
 .rc-appbar-command { flex: 1; min-width: 0; max-width: 520px; }
-.rc-appbar-clock, .rc-appbar-account { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.rc-appbar-clock, .rc-appbar-account, .rc-appbar-link { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.rc-appbar-link { text-decoration: none; }
+.rc-appbar-link:hover, .rc-appbar-link:focus-visible { color: var(--bright); }
 
 .rc-freshness { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); }
 .rc-freshness-dot { width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--muted); }
@@ -135,7 +140,10 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.rc-command-row:hover { background: var(--hover); }
+.rc-command-row:hover,
+.rc-command-row[aria-selected='true'] { background: var(--hover); }
+.rc-suggest { flex: 1; }
+.rc-suggest .rc-command-row > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-command-group { color: var(--muted); font-size: var(--fs-xs); }
 
 /* ---- board tabs, document tabs, toolbar --------------------------------------------------------------- */
@@ -301,6 +309,13 @@ body {
 }
 
 /* ---- the phone floor: readable, not designed (contract §5.1) ------------------------------------------ */
+
+/* The phone (ui-design.md "Phone first": one column, full width; a phone rule reaches 760 px): the command box
+   takes a full-width row of its own, so it and its suggestions are not squeezed between the mark and the clock. */
+@media (max-width: 760px) {
+  .rc-appbar { flex-wrap: wrap; padding-bottom: var(--sp-2); }
+  .rc-appbar-command { order: 1; flex-basis: 100%; max-width: none; }
+}
 
 @media (max-width: 640px) {
   .rc-shell-main { flex-direction: column; }

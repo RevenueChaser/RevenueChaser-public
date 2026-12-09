@@ -44,14 +44,15 @@ LOCAL = ZoneInfo("Europe/Amsterdam")
 BOARD_MENU: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("Home", (("module_welcome", "Welcome"), ("module_watchlists", "Watch lists"))),
     ("Research", (("module_news", "News"), ("module_earnings_radar", "Earnings Radar"), ("module_spx_gamma", "SPX Gamma"),
-                  ("module_oipd", "Implied Probability"), ("module_financials", "Financials"))),
+                  ("module_oipd", "Implied Probability"), ("module_financials", "Financials"),
+                  ("module_credit_report", "Credit Report"))),
     ("Classification", (("module_comovement", "Co-movement"), ("module_value_chain", "Value Chain"),
                         ("module_relatedness", "Relatedness"))),
     ("Screeners", (("module_sector_rotation", "Sector Rotation"), ("module_asymmetric_growth", "Asymmetric Growth"),
                    ("module_swing_potential", "Swing Potential"), ("module_fundamentals", "Fundamentals"),
                    ("module_hit_rate", "Hit Rate"))),
     ("Ownership", (("module_sec_13f", "SEC 13F"), ("module_leaps", "LEAPS"))),
-    ("Ops", (("module_settings", "Settings"), ("module_uw_interaction", "UW Interaction (lab)"))),
+    ("Ops", (("module_settings", "Settings"),)),
 )
 
 #: One hue per serving file (the design's colour key); a file's tables are darker shades of it.
@@ -187,7 +188,7 @@ def _shade(hex_color: str, i: int, n: int) -> str:
 
 
 #: A menu label in plain words where the menu uses a short form avo keeps off this page (#155: "UW").
-PLAIN_LABELS = {"module_uw_interaction": "Unusual Whales Interaction (lab)"}
+PLAIN_LABELS: dict[str, str] = {}
 
 
 def _board_labels() -> dict[str, str]:
@@ -986,6 +987,33 @@ def board_files() -> tuple[list[dict], list[list[str]], list[list[str]]]:
     return files, own, reads
 
 
+#: A provider module under ``core/providers`` in the words the page uses; the helper modules there are no provider.
+PROVIDER_MODULES = {"unusual_whales": "Unusual Whales", "sec_edgar": "SEC EDGAR", "ibkr_tws": "IBKR",
+                    "yfinance": "Yahoo Finance", "openfigi": "OpenFIGI", "deepseek": "DeepSeek", "evren": "EVREN",
+                    "fda_orphan": "FDA", "tickerinside": "TickerInside"}
+
+
+@lru_cache(maxsize=1)
+def board_provider_calls() -> list[list[str]]:
+    """``[board label, provider]`` for every provider a board package calls itself (avo, 7 Dec 2026: a board
+    DuckDB shows the store files and the provider calls it is made from).
+    shortcut: an import of a ``core.providers`` module in the package's code counts as a call; a call that goes
+    round ``core.providers`` is not seen. A declaration beside ``READS`` would be exact."""
+    root = Path(__file__).resolve().parents[1]
+    out = []
+    for key, label in _board_labels().items():
+        pkg = root / key
+        if not pkg.is_dir():
+            continue
+        code = "".join(f.read_text(encoding="utf-8", errors="ignore") for f in sorted(pkg.rglob("*.py"))
+                       if "tests" not in f.relative_to(pkg).parts)
+        named = set(re.findall(r"core\.providers\.(\w+)", code))
+        for line in re.findall(r"core\.providers import ([^\n]+)", code):
+            named.update(part.split(" as ")[0].strip(" ()") for part in line.split(","))
+        out.extend([label, name] for mod, name in PROVIDER_MODULES.items() if mod in named)
+    return out
+
+
 def board_file_cards() -> list[dict]:
     """One card a board file for the Database tab's "Board files" block (avo, 13 Nov 2026: the boards' own DuckDB
     files must be visible in the system, not only as a small box in the wide diagram).
@@ -1105,7 +1133,7 @@ def flow(file_views: list[dict], datasets: dict, reads: dict, universe_view: dic
     bfiles, own, bf_reads = board_files()
     return {"sourceGroups": groups, "files": file_rows, "boardGroups": board_groups, "boardFiles": bfiles,
             "edges": {"srcTab": src_tab, "tabBoard": tab_board, "fileBoard": file_board, "boardOwn": own,
-                      "boardRead": bf_reads},
+                      "boardRead": bf_reads, "boardProv": board_provider_calls()},
             "boardInfo": board_info, "tableReads": table_reads, "needReader": need_reader}
 
 

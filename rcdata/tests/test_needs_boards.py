@@ -57,11 +57,15 @@ def test_the_migrated_board_declares_the_eleven_needs_it_reads():
     # 21 Nov 2026 (#644): the print history and the upcoming event come from the stored tape, so earnings.tape too.
     # 21 Nov 2026 (#1214): R8's text half is the stored earnings call, so earnings.transcript as well -- and that
     # one is invisible to ``undeclared_uses`` for the same reason as sec.release above.
+    # 8 Dec 2026 (#1964): the wide forward record reads earnings_reported (R2's input) and earnings_event (the label
+    # of the coming report); store_reads' beat/miss column read earnings_reported already.
+    # 8 Dec 2026: the liquidity gate without UW reads the nightly Alpaca chain's sums, options.liquidity.
     assert boards.all_reads()["module_earnings_radar"] == (
-        "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.estimates",
+        "earnings.next", "earnings.options", "earnings.tape", "earnings.transcript", "fundamentals.earnings_event",
+        "fundamentals.earnings_reported", "fundamentals.estimates",
         "macro.dgs10",
-        "market.economic_calendar", "options.screener", "ownership.short_interest", "ownership.shortable",
-        "sec.release")
+        "market.economic_calendar", "options.liquidity", "options.screener", "ownership.short_interest",
+        "ownership.shortable", "sec.release")
 
 
 def test_spx_gamma_is_the_second_migrated_board_and_leaves_the_plan():
@@ -195,9 +199,11 @@ def test_value_chain_plans_the_form_readers_business_section():
     """#841: the board's corpus is ``read.form_business`` (``sec.business``), not ``read.filing_texts``
     (``fundamentals.filings``) - one independent SEC cut, read by the boards, instead of a second cut per board.
     ``fundamentals.companies`` stays: the ticker -> CIK map is the fundamentals layer's. #894 step 4: the company
-    profiles are the SEC reading service's answers (``sec.read``), so the board plans that need too."""
+    profiles are the SEC reading service's answers (``sec.read``), so the board plans that need too. #1674: the
+    private-company chip reads the registered funds' marks (``ownership.fund_private_marks``)."""
     want = ("identity.universe", "identity.security", "fundamentals.companies",
-            "sec.business", "fundamentals.segments", "fundamentals.customers", "sec.read")
+            "sec.business", "fundamentals.segments", "fundamentals.customers", "sec.read",
+            "ownership.fund_private_marks")
     assert boards.PLANNED_READS["module_value_chain"] == want
     assert boards.reads_of("module_value_chain") == {"declared": False, "needs": want}
     calls = set(boards.read_calls("module_value_chain"))

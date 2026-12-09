@@ -15,7 +15,7 @@ from revenuechaser.core.config import (
 from revenuechaser.core.calendar import NY
 
 # E3 (#372 ER-C): the Coverage denominator, rendered from the config so it cannot drift from
-# composite.py (the sum of the direction weights R2/R3/R7/R8 carry).
+# composite.py (the sum of the direction weights R3/R7/R8 carry; R2 is 0 since #1980).
 _DIRECTION_WEIGHT_SUM = sum(w for w in RULE_WEIGHTS.values() if w > 0)
 
 
@@ -1215,7 +1215,7 @@ def _bias_cell(bias: str, direction: float) -> str:
         cls, tone = "bd-bear", "bear"
     else:
         cls, tone = "bd-neutral", "neutral"
-    tip = "Direction lean from the R2/R3/R7 + R8 votes (R5 does not vote)."
+    tip = "Direction lean from the R3/R7 + R8 votes (R2 is logged, R5 does not vote)."
     return f'<span class="badge {cls} tone-{tone}" title="{tip}">{esc(bias)}</span>'
 
 
@@ -1398,7 +1398,7 @@ _RULE_SHORT = {
 # Phase 1 role of each rule — shown in the drawer so the read is explicit.
 _RULE_ROLE = {
     "rule1_drivers": "logged (0%)",
-    "rule2_guidance": "direction 20%",
+    "rule2_guidance": "EPS surprise history · logged (0%)",
     "rule3_financial": "direction 20%",
     "rule4_volatility": "vehicle 0%",
     "rule5_positioning": "tag (no vote)",
@@ -1436,15 +1436,15 @@ def _action_tip(card) -> str:
     if a == "NO_TRADE":
         return (f"R6 macro veto (|rate beta| > {R6_RATE_VETO:g} + FOMC/CPI overlap) blocks this event.")
     if "OPTIONS" in a:
-        return (f"R4 vol-edge {v:.0f} ≥ 50 AND |dir| ≥ 25 (R2/R3/R7) "
+        return (f"R4 vol-edge {v:.0f} ≥ 50 AND |dir| ≥ 25 (R3/R7/R8) "
                 "-> options vehicle.")
     if "SHARES" in a:
         return (f"|dir| ≥ 18 but R4 vol-edge {v:.0f} < 50 "
                 "(small EM / long gamma / no edge) -> shares or defined risk.")
     if a == "WATCH_LOW_COVERAGE":
-        return "Weighted rule coverage (R2/R3/R7/R8, a missing rule counts as 0) < 50%. Coverage is not a hit rate."
+        return "Weighted rule coverage (R3/R7/R8, a missing rule counts as 0) < 50%. Coverage is not a hit rate."
     if a == "WATCH":
-        return "Composite direction |dir| < 12 (R2/R3/R7) — no edge."
+        return "Composite direction |dir| < 12 (R3/R7/R8) — no edge."
     if a == "DIRECTIONAL_WATCH":
         return "Directional but |dir| is 12–18 — not yet the options/shares tier."
     return ""
@@ -1726,7 +1726,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     h += '<table style="font-size:11px"><tr><th>Rule</th><th>Role</th><th>What It Scores</th><th>Data Source</th></tr>'
     rule_rows = [
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
-        ("R2 · Guidance", "direction 20%", "Recency-weighted EPS surprise + median; beat > +1%", "/stock/{t}/earnings (EPS vs street)"),
+        ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
         ("R3 · Financials", "direction 20%", "GAAP operating-margin vote + opex/franchise tag", "/stock/{t}/financials (IS+BS)"),
         ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "UW options + /spot-exposures/strike"),
         ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "/stock/{t}/flow-recent + FINRA short interest (settlement) + IBKR borrow fee"),
@@ -1737,7 +1737,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     for rule, wt, what, src in rule_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{rule}</td><td>{wt}</td><td style="color:#8b949e">{what}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'
     h += '</table>'
-    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from R2/R3/R7 and the R8 retail-call momentum; R5 is a tag (never a vote), R4/R6 vehicle/veto. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
+    h += '<p style="color:#8b949e;font-size:10px;margin-top:4px">Direction comes from R3/R7 and the R8 retail-call momentum; R2 is logged (0%), R5 is a tag (never a vote), R4/R6 vehicle/veto. Unavailable rules drop out of the direction score (no 0 fill), but they still count against Coverage %.</p>'
 
     h += '<h3 style="color:#58a6ff;font-size:13px;margin:20px 0 8px">What Is Coverage %?</h3>'
     h += '<div style="font-size:11px;color:#8b949e;line-height:1.6">'
@@ -1975,6 +1975,13 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
         excluded_items = [(c.ticker, (nrc_results or {}).get(c.ticker, {}), c) for c in excluded_cards]
         _render_section(excluded_items, "⛔ Excluded by Filters", "st-I excluded-section")
 
+    if not cards:
+        # NorthStar N3 (#1834): an empty board means no name passed the gates, not that no company reports.
+        checked = (filter_stats or {}).get("total") or 0
+        body = ('<div class="formula" id="er-empty">No card in this Fetch: '
+                + (f"none of the {checked:,} calendar names passed the filter gates. " if checked else "")
+                + "The thresholds were not met; that does not mean no company reports.</div>")
+
     # Same >= 12 line the Bias badge uses (classify_bias), so header counts match the badges (DF11).
     biases = [classify_bias(c.direction_score) for c in cards]
     bulls = biases.count("BULLISH_LEAN")
@@ -2094,7 +2101,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
         "One row per company reporting earnings in the chosen dates, with a trade card: direction "
         "(bullish, bearish or neutral), the <b>NRC</b> score and its tier, sector rotation and the "
         "options-implied move. The <b>Scoring formulas</b> box below spells out the scores. "
-        "<b>Fetch</b> reads the earnings calendar for the dates you pick from <b>Unusual Whales</b> and "
+        "<b>Fetch</b> reads the earnings calendar for the dates you pick from the stored <b>Alpha Vantage</b> calendar and "
         "builds the cards. <b>Refresh</b> shows the last Fetch's board as it was written; this board "
         "is not rebuilt from the store, so new numbers need a new Fetch.")
     html = f"""<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>RevenueChaser — Earnings Radar</title>{CSS}{FILTERS_CSS}</head><body>

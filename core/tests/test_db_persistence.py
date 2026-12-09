@@ -176,6 +176,8 @@ POPULATION: dict[str, str] = {
         "module_earnings_radar/tests/test_rule_record_1250.py::test_one_frozen_card_gives_eleven_rows_with_its_rule_audit",
     "earnings_report_move":
         "module_earnings_radar/tests/test_report_move_1250.py::test_after_the_close_the_move_runs_from_the_report_days_close",
+    "earnings_wide_record":
+        "module_earnings_radar/tests/test_wide_record_1964.py::test_one_company_with_history_gives_one_row",
     "news_events": "module_news/tests/test_calendar.py::test_first_build_upserts_every_event_into_the_board_file",
     "news_earnings": "module_news/tests/test_earnings_886.py::test_the_pass_writes_one_row_a_watch_list_name_reporting_next_week",
     "news_highlight": "module_news/tests/test_calendar.py::test_the_highlight_is_the_most_important_live_event_earliest_on_a_tie",
@@ -189,6 +191,9 @@ POPULATION: dict[str, str] = {
     "spx_brier": "module_spx_gamma/tests/test_store.py::test_a_scored_brier_record_is_never_changed",
     "spx_gex_daily": "module_spx_gamma/tests/test_store.py::test_every_gex_day_is_kept",
     "spx_meta": "module_spx_gamma/tests/test_store.py::test_meta_round_trips",
+    "credit_report_reports": "module_credit_report/tests/test_ingest.py::test_a_pdf_without_its_reading_waits",
+    "credit_report_fields": "module_credit_report/tests/test_ingest.py"
+                            "::test_a_reading_is_checked_and_stored_and_a_rejected_cell_marks_the_report",
     "sec13f_board_cells": "module_sec_13f/tests/test_sec13f_board_file_732.py::test_a_sync_writes_the_builders_rows_and_the_board_then_reads_the_file",
     "sec13f_board_breaks": "module_sec_13f/tests/test_sec13f_board_file_732.py::test_a_sync_writes_the_builders_rows_and_the_board_then_reads_the_file",
     "sec13f_board_meta": "module_sec_13f/tests/test_sec13f_board_file_732.py::test_a_sync_writes_the_builders_rows_and_the_board_then_reads_the_file",
@@ -198,6 +203,7 @@ POPULATION: dict[str, str] = {
     "wl_change": "module_watchlists/tests/test_watchlist_store_786.py::test_every_add_and_remove_leaves_a_change_row",
     "welcome_earnings":
         "module_welcome/tests/test_build.py::test_the_earnings_card_is_written_from_the_screeners_newest_session",
+    "welcome_breadth": "module_welcome/tests/test_build.py::test_breadth_counts_each_session_over_the_universe",
     "welcome_freshness":
         "module_welcome/tests/test_build.py::test_the_freshness_rows_are_the_builder_files_not_the_dashboard_jobs",
 }

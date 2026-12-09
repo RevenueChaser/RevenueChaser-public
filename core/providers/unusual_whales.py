@@ -26,6 +26,17 @@ logger = logging.getLogger(__name__)
 # server. Read as a module global inside _get, never captured on the client.
 BASE = os.getenv("RC_UW_BASE") or "https://api.unusualwhales.com/api"
 
+# UW is called directly (avo, 9 Dec 2026: "UW de proxy kullanimini kapat, artik gerek olmayacak", #1995; the
+# ``life-vpn-uw`` container of 7 Dec is gone). ``RC_UW_PROXY=<url>`` sends UW's host through a proxy again; only UW's
+# host is mounted, so a local mock server (``RC_UW_BASE``) is reached directly either way.
+UW_HOST = "https://api.unusualwhales.com"
+
+
+def _mounts() -> Optional[dict]:
+    proxy = os.environ.get("RC_UW_PROXY", "")
+    return {UW_HOST: httpx.HTTPTransport(proxy=proxy)} if proxy else None
+
+
 # Cheap authenticated endpoint used by ``verify`` to prove the key works.
 _AUTH_PROBE = "/stock/AAPL/info"
 
@@ -134,7 +145,7 @@ class UWClient:
         }
         if self.key:
             self.headers["Authorization"] = f"Bearer {self.key}"
-        self._client = httpx.Client(timeout=15, headers=self.headers)
+        self._client = httpx.Client(timeout=15, headers=self.headers, mounts=_mounts())
         # Set by ``_get`` when the API rejects our credentials (401/403), so an
         # empty board can be explained instead of just looking like "no data".
         self.auth_error: Optional[dict] = None
@@ -1097,22 +1108,6 @@ class UWClient:
         if issue_types:
             params["issue_types[]"] = issue_types
         return self._shaped("/screener/stocks", params, _list_rows)
-
-    # ── Generic passthrough (UW Interaction lab) ──
-    def raw_endpoint(self, ep: str, params: dict = None) -> dict | list:
-        """Raw passthrough for catalog-defined UW Interaction lab tools.
-
-        For a catalog tool the module already knows the exact endpoint and
-        query schema, so it does not need a bespoke typed method per gap family
-        (congress, prediction markets, crypto, market state…). Reads through
-        ``get_result`` so credential failures still record ``auth_error`` and log
-        loudly; ``{}`` on failure. :meth:`raw_endpoint_result` says which it was.
-        """
-        return self.raw_endpoint_result(ep, params).data
-
-    def raw_endpoint_result(self, ep: str, params: dict = None) -> ProviderResult:
-        """:meth:`raw_endpoint` with the request outcome (``ok`` or ``failed``); the body is unshaped."""
-        return self._shaped(ep, params, _body)
 
 
 def _short_row(data) -> dict:

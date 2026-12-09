@@ -11,11 +11,18 @@ from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.options import tables
 
 
-def test_the_options_kind_is_served_at_version_3():
+def test_the_options_kind_is_served_at_version_5():
     """2: the calendar fields on ``option_screener_daily``, ``option_far_print`` and ``earnings_tape`` (#644).
-    3: ``option_far_contract``, the far-dated contracts and their next-session open interest (#746)."""
-    assert serving.SERVING_SCHEMA_VERSION["options"] == 3
-    assert {"option_far_print", "earnings_tape", "option_far_contract"} <= set(tables.TABLES)
+    3: ``option_far_contract``, the far-dated contracts and their next-session open interest (#746).
+    4: ``option_expiry_liquidity``, the nightly Alpaca chain's per-expiry sums (the Earnings Radar gate without UW).
+    5: ``spx_chain_expiry_strike``, the evening SPX/SPXW chain from IBKR by expiry and strike (SPX Gamma without UW)."""
+    assert serving.SERVING_SCHEMA_VERSION["options"] == 5
+    assert tables.TABLES["spx_chain_expiry_strike"].key == ("session_date", "expiry", "strike")
+    assert tables.TABLES["spx_chain_expiry_strike"].sources == ("ibkr/spx_chain",)
+    assert tables.TABLES["spx_chain_expiry_strike"].window is None, "every session is served"
+    assert {"option_far_print", "earnings_tape", "option_far_contract", "option_expiry_liquidity"} <= set(tables.TABLES)
+    assert tables.TABLES["option_expiry_liquidity"].key == ("session_date", "ticker", "expiry")
+    assert tables.TABLES["option_expiry_liquidity"].sources == ("alpaca/option_chain",)
     assert tables.TABLES["option_far_contract"].key == ("session_date", "option_symbol")
     assert tables.TABLES["option_far_contract"].window is None, "every session is served"
     assert {"expected_move_perc", "street_mean_est", "pre_earnings_close", "post_earnings_close", "report_time",

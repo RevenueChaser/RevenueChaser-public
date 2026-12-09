@@ -157,6 +157,188 @@ def test_the_lookup_names_come_from_their_own_route(client, monkeypatch):
     assert r.status_code == 503 and r.get_json()["ok"] is False
 
 
+def _fresh_flow_cache(monkeypatch, tmp_path):
+    import threading
+
+    from revenuechaser.app import dashboard
+    monkeypatch.setattr(dashboard, "_FLOW_FILE", tmp_path / "settings_flow.json", raising=False)
+    monkeypatch.setattr(dashboard, "_FLOW_CACHE", {"at": 0.0, "model": None, "built_at": None, "error": None,
+                                                    "thread": None})
+    monkeypatch.setattr(dashboard, "_FLOW_LOCK", threading.Lock())
+    return dashboard
+
+
+def _flow(client):
+    body = client.get("/api/settings/flow").get_json()
+    return body["flow"], body["stale"], body["error"]
+
+
+def test_the_data_flow_is_served_as_json_and_only_the_first_request_waits_for_it(client, monkeypatch, tmp_path):
+    """#1318: v2 Settings reads the flow the v1 page draws. A first build that fails is a 503 and is never cached;
+    after that a request answers the model in hand and an old one is rebuilt behind the answer."""
+    from revenuechaser.module_settings import report
+    dashboard = _fresh_flow_cache(monkeypatch, tmp_path)
+    calls = []
+
+    def broken():
+        calls.append("broken")
+        raise RuntimeError("the new data system was not read")
+
+    monkeypatch.setattr(report, "flow_model", broken)
+    r = client.get("/api/settings/flow")
+    assert r.status_code == 503 and "not read" in r.get_json()["error"]
+
+    def model():
+        calls.append("built")
+        return {"flow": {"files": []}, "board_cards": []}
+
+    monkeypatch.setattr(report, "flow_model", model)
+    for _ in range(2):
+        body = client.get("/api/settings/flow").get_json()
+        assert body["ok"] is True and body["flow"] == {"files": []} and body["board_cards"] == []
+        assert body["stale"] is False and body["error"] is None
+        assert body["built_at"].endswith("+00:00"), "the panel writes the data's age from built_at"
+    assert calls == ["broken", "built"], "the model was rebuilt inside the minute, or a failure was cached"
+
+    # over a minute old: the request answers the model it has at once and rebuilds behind the answer
+    dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
+    import threading
+    go = threading.Event()   # the rebuild is held until the request has answered, so the order is not a race
+    monkeypatch.setattr(report, "flow_model",
+                        lambda: go.wait(timeout=10) and {"flow": {"files": ["new"]}, "board_cards": []})
+    assert _flow(client)[0] == {"files": []}
+    go.set()
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    assert _flow(client) == ({"files": ["new"]}, False, None)
+
+
+def test_a_rebuild_that_fails_keeps_the_old_model_and_says_stale_with_the_error(client, monkeypatch, tmp_path):
+    from revenuechaser.module_settings import report
+    dashboard = _fresh_flow_cache(monkeypatch, tmp_path)
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"files": ["good"]}, "board_cards": []})
+    assert _flow(client) == ({"files": ["good"]}, False, None)
+    built_at = dashboard._FLOW_CACHE["built_at"]
+
+    dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
+    monkeypatch.setattr(report, "flow_model", lambda: (_ for _ in ()).throw(OSError("locked")))
+    assert client.get("/api/settings/flow").status_code == 200
+    dashboard._FLOW_CACHE["thread"].join(timeout=5)
+    flow, stale, error = _flow(client)
+    assert flow == {"files": ["good"]} and stale is True and error == "OSError: locked"
+    assert dashboard._FLOW_CACHE["built_at"] == built_at, "the age is the good model's, not the failed rebuild's"
+    # the failed try waits its minute too: the requests above did not start another one
+    failed = dashboard._FLOW_CACHE["thread"]
+    _flow(client)
+    assert dashboard._FLOW_CACHE["thread"] is failed, "a request right after a failed rebuild started a new one"
+
+
+def test_twenty_requests_on_an_old_model_start_one_rebuild(client, monkeypatch, tmp_path):
+    import threading
+
+    from revenuechaser.module_settings import report
+    dashboard = _fresh_flow_cache(monkeypatch, tmp_path)
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"n": 0}, "board_cards": []})
+    _flow(client)
+
+    go, builds = threading.Event(), []
+
+    def slow():
+        builds.append(1)
+        assert go.wait(timeout=10)
+        return {"flow": {"n": len(builds)}, "board_cards": []}
+
+    monkeypatch.setattr(report, "flow_model", slow)
+    dashboard._FLOW_CACHE["at"] -= dashboard.FLOW_CACHE_S + 1
+    for _ in range(20):
+        assert _flow(client)[0] == {"n": 0}, "a request waited for the rebuild"
+    go.set()
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    assert builds == [1], f"{len(builds)} rebuilds for 20 requests"
+    assert _flow(client)[0] == {"n": 1}
+
+
+def test_the_first_request_after_a_restart_answers_the_saved_model_and_does_not_wait(client, monkeypatch, tmp_path):
+    """#1318: the build costs about 3 s on the box, over the 2 s a request may take. A restarted dashboard answers
+    the model the last process saved, with that model's own ``built_at``, and rebuilds behind the answer."""
+    import threading
+
+    from revenuechaser.module_settings import report
+    dashboard = _fresh_flow_cache(monkeypatch, tmp_path)
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"n": "before"}, "board_cards": []})
+    built_at = client.get("/api/settings/flow").get_json()["built_at"]
+
+    go = threading.Event()
+    monkeypatch.setattr(report, "flow_model", lambda: go.wait(timeout=10) and {"flow": {"n": "after"}, "board_cards": []})
+    # the restart: a new process has no model in memory, only the file
+    dashboard._FLOW_CACHE.update(at=0.0, model=None, built_at=None, error=None, thread=None)
+    body = client.get("/api/settings/flow").get_json()
+    assert body["flow"] == {"n": "before"} and body["built_at"] == built_at and body["stale"] is False, \
+        "the first request after a restart waited for the build"
+    go.set()
+    dashboard._FLOW_CACHE["thread"].join(timeout=10)
+    assert _flow(client)[0] == {"n": "after"}
+
+    # a saved model that cannot be read, or has the wrong shape, is ignored and the model is built as before
+    for text in ("{not json", '{"model": {"flow": {}}, "built_at": "x"}', '{"model": [], "built_at": "x"}'):
+        dashboard._FLOW_FILE.write_text(text, encoding="utf-8")
+        dashboard._FLOW_CACHE.update(at=0.0, model=None, built_at=None, error=None, thread=None)
+        assert _flow(client) == ({"n": "after"}, False, None)
+
+
+def test_the_llm_writers_are_served_as_json_with_names_and_no_values(client, monkeypatch):
+    """#1318: one row a job. The card names a missing credential by its variable; no value may travel."""
+    from revenuechaser.core import credentials
+    fake = "sk-not-a-real-key-0123456789"
+    monkeypatch.setenv("LITELLM_RC_KEY", fake)
+    monkeypatch.setattr(credentials, "key_for", lambda slug: fake)   # present, however this box reads it
+    r = client.get("/api/settings/llm-writers")
+    body, text = r.get_json(), r.get_data(as_text=True)
+    assert r.status_code == 200 and body["ok"] is True
+    assert body["jobs"], "no LLM job in the card"
+    assert {"job", "label", "provider", "model", "paid"} <= set(body["jobs"][0])
+    writers = body["jobs"][0]["writers"]
+    assert writers and all(w["available"] is True and w["missing"] is None for w in writers)
+    # present is all it says: not the value, not a piece of it, not its length
+    assert fake not in text and fake[:6] not in text and fake[-6:] not in text
+    assert all(set(w) == {"provider", "label", "models", "paid", "available", "missing"} for w in writers)
+
+    monkeypatch.setattr(credentials, "key_for", lambda slug: None)
+    writers = client.get("/api/settings/llm-writers").get_json()["jobs"][0]["writers"]
+    assert {w["missing"] for w in writers} == {"LITELLM_RC_KEY"}, "an absent credential is named by its variable"
+
+    from revenuechaser.module_settings import boards
+    monkeypatch.setattr(boards, "llm_writers_card", lambda: (_ for _ in ()).throw(OSError("locked")))
+    r = client.get("/api/settings/llm-writers")
+    assert r.status_code == 503 and r.get_json()["error"] == "OSError: locked"
+
+
+def test_the_flow_model_makes_no_housekeeping_write(monkeypatch):
+    """The door forwards the route as a Read, so it must not run the page render's ``fail_dead_requests``."""
+    from revenuechaser.module_settings import newdata, report
+    from revenuechaser.rcdata import ops
+    monkeypatch.setattr(ops, "fail_dead_requests", lambda: (_ for _ in ()).throw(AssertionError("a write")))
+    monkeypatch.setattr(newdata, "collect", lambda: {"marker": 1})
+    monkeypatch.setattr(report, "_control_view", lambda nd, payload: {"flow": nd, "board_cards": [], "error": None})
+    assert report.flow_model() == {"flow": {"marker": 1}, "board_cards": []}
+    monkeypatch.setattr(report, "_control_view", lambda nd, payload: {"error": "KeyError: x"})
+    try:
+        report.flow_model()
+    except RuntimeError as exc:
+        assert "KeyError" in str(exc)
+    else:
+        raise AssertionError("an unbuilt model answered")
+
+
+def test_reading_the_flow_leaves_the_build_queue_as_it_was(client, market_roots, monkeypatch, tmp_path):
+    """The real model, read through the route: the queue reads the same before and after (no housekeeping write)."""
+    from revenuechaser.rcdata import ops
+    _fresh_flow_cache(monkeypatch, tmp_path)
+    ops.enqueue("market_series", None, by="cli")
+    before = ops.read_queue(finished=20)
+    assert client.get("/api/settings/flow").status_code in (200, 503)
+    assert ops.read_queue(finished=20) == before
+
+
 # --- #338: every served table the board draws the button for answers it, none is "unknown table" ---------------
 
 from revenuechaser.rcdata.build import DATASETS as _DATASETS  # noqa: E402

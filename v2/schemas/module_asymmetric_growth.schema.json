@@ -56,20 +56,54 @@
     },
     "data": {
       "type": "object",
-      "description": "the board's payload, exactly as /view/<board>/payload.json serves it",
+      "description": "the board's payload, exactly as /view/<board>/payload.json serves it: the cards packed as rows plus vocabularies (#1815, report.pack_cards; restored by report.unpack_cards and the page's rcAgCards)",
       "required": [
+        "schema",
         "asof",
-        "cards"
+        "keys",
+        "vocab",
+        "signal_shapes",
+        "signal_copies",
+        "rows",
+        "odd"
       ],
       "properties": {
+        "schema": {
+          "const": 2,
+          "description": "the payload form: 2 = packed (#1815); 1 was {asof, cards}"
+        },
         "asof": {
           "type": "string"
         },
-        "cards": {
+        "keys": {
           "type": "array",
           "items": {
-            "type": "object"
-          }
+            "type": "string"
+          },
+          "description": "the card fields, in row order"
+        },
+        "vocab": {
+          "type": "object",
+          "description": "field -> its distinct values; a row holds the index"
+        },
+        "signal_shapes": {
+          "type": "array",
+          "items": {
+            "type": "array"
+          },
+          "description": "the rule groups once: key, name, total, and per rule its own keys and the optional per-card keys"
+        },
+        "signal_copies": {
+          "type": "object",
+          "description": "rule param -> the card field its value copies"
+        },
+        "rows": {
+          "type": "array",
+          "description": "one per card, each an array in keys order, or null where the card is kept whole in odd"
+        },
+        "odd": {
+          "type": "object",
+          "description": "row index -> a card not in the usual shape, kept whole"
         }
       }
     }

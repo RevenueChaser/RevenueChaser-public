@@ -95,7 +95,7 @@ def test_a_card_reporting_the_next_session_is_still_ahead():
 # Spelled out on purpose: this is the config the board scores with today. Editing any of it in ``core/config.py`` or
 # in ``composite.py`` fails this test until ``SELECTION_VERSION`` is bumped and this block is updated with it.
 GOLDEN_CONFIG = {
-    "RULE_WEIGHTS": {"rule1_drivers": 0.0, "rule2_guidance": 0.20, "rule3_financial": 0.20,
+    "RULE_WEIGHTS": {"rule1_drivers": 0.0, "rule2_guidance": 0.0, "rule3_financial": 0.20,
                      "rule5_positioning": 0.0, "rule7_accounting": 0.15, "rule8_sentiment": 0.10},
     "DIRECTION_RANGE": [-100, 100],
     "VOLATILITY_EDGE_RANGE": [0, 100],
@@ -106,8 +106,8 @@ GOLDEN_CONFIG = {
              "WATCH_DIRECTION": 12, "WATCH_CONFIDENCE": 50, "OPTIONS_DIRECTION": 25, "OPTIONS_VOL_EDGE": 50,
              "SHARES_DIRECTION": 18},
 }
-GOLDEN_VERSION = "1"                    # 1: the first frozen Earnings Radar board (#580)
-GOLDEN_MODEL_VERSION = "1+3bf74da7"
+GOLDEN_VERSION = "3"                    # 1: the first frozen board (#580); 2: R8 text is shadow only (#1868); 3: R2 0 (#1980)
+GOLDEN_MODEL_VERSION = "3+c6264de5"
 
 
 def test_the_effective_config_is_the_golden_config():

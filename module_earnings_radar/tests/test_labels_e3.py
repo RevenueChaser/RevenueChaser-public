@@ -35,7 +35,7 @@ def test_last_sync_stamps_the_run_time_in_new_york():
 
 def test_the_coverage_formula_renders_the_direction_weight_sum():
     content = export_html([_card()], [], {}).read_text(encoding="utf-8")
-    assert "Σ all direction weights (0.65)" in content
+    assert "Σ all direction weights (0.45)" in content
 
 
 def test_the_dead_rotation_sort_is_gone():

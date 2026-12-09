@@ -34,6 +34,8 @@ name: tests
 #   repeated by itself (as before this change). Push, or re-add the label, to test the new merge.
 # The merge gate is the `merge-gate` check: green only when this head's run was FULL and unit and e2e passed; a
 # SELECTIVE run fails it on purpose. No check is required by a ruleset.
+# A pull request that starts a new design also needs its DFSS acceptance table for a green merge-gate
+# (scripts/dfss_gate.py, step `dfss` of job plan; #1957).
 on:
   pull_request:
     branches: [main]
@@ -82,6 +84,8 @@ jobs:
       e2e: ${{ steps.select.outputs.e2e }}
       web: ${{ steps.select.outputs.web }}
       android: ${{ steps.android.outputs.android }}
+      dfss: ${{ steps.dfss.outputs.dfss }}
+      dfss_note: ${{ steps.dfss.outputs.dfss_note }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -136,6 +140,20 @@ jobs:
           BASE: origin/${{ github.base_ref }}
         run: |
           if git diff --name-only "$BASE"...HEAD | grep -q '^v2/android/'; then echo "android=true" >> "$GITHUB_OUTPUT"; fi
+      - id: dfss
+        # A pull request that starts a new design (a schema-version value changes, a provider or dataset file is
+        # added, a v2 board is added) carries its DFSS acceptance table, a `DFSS: <plan path>.md` line or
+        # `DFSS: n/a - <reason>` in its body (#1957; avo 8 Dec 2026 01:41 Amsterdam, "hepsi A"). The step only writes
+        # the output `dfss` (pass, fail or skipped) and never fails this job, so the tests of the same run still
+        # run; job merge-gate reads it. The body comes from the event, so after editing the body push, or add the
+        # label full-ci: an edit alone starts no run. Any other event leaves the output empty, which is "skipped".
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        working-directory: revenuechaser
+        env:
+          BASE: origin/${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python scripts/dfss_gate.py "$BASE"
 
   unit:
     needs: plan
@@ -440,6 +458,8 @@ jobs:
           WEB: ${{ needs.web.result }}
           ANDROID: ${{ needs.android.result }}
           TREE: ${{ needs.plan.outputs.tree }}
+          DFSS: ${{ needs.plan.outputs.dfss }}
+          DFSS_NOTE: ${{ needs.plan.outputs.dfss_note }}
           OTHER_LABEL: ${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' }}
           last: ${{ needs.earlier-gate.outputs.last }}
         run: |
@@ -450,6 +470,8 @@ jobs:
           if [ "$PLAN" != success ]; then echo "::error::plan $PLAN: this run tested nothing (plan failed)."; exit 1; fi
           # The Android job runs only when v2/android changed; when it ran it must pass, whatever the mode.
           [ "$ANDROID" = success ] || [ "$ANDROID" = skipped ] || { echo "::error::android=$ANDROID"; exit 1; }
+          # A new design without its DFSS acceptance table is not merge-ready, whatever the mode (#1957). Empty: not judged.
+          if [ "$DFSS" = fail ]; then echo "::error::DFSS: ${DFSS_NOTE:-no acceptance table} Edit the PR body, then push or add the label full-ci."; exit 1; fi
           if [ "$MODE" = SKIP ]; then echo "A PR's FULL run already tested this tree green; nothing new to test."; exit 0; fi
           if [ "$MODE" = DOCS ]; then echo "Docs only: no file a test can read changed; nothing to test."; exit 0; fi
           if [ "$MODE" != FULL ]; then echo "::error::SELECTIVE run: not a merge gate. Label the PR full-ci for a FULL run on this head."; exit 1; fi

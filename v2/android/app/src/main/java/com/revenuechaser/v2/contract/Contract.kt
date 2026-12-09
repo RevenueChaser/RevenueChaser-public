@@ -28,8 +28,14 @@ data class Envelope(
 /** Asymmetric Growth (v2 envelope): `data` of module_asymmetric_growth.schema.json. */
 @Serializable
 data class AsymmetricGrowthData(
+    @SerialName("schema") val schema: Int,
     @SerialName("asof") val asof: String,
-    @SerialName("cards") val cards: List<JsonObject>,
+    @SerialName("keys") val keys: List<String>,
+    @SerialName("vocab") val vocab: JsonObject,
+    @SerialName("signal_shapes") val signalShapes: List<JsonArray>,
+    @SerialName("signal_copies") val signalCopies: JsonObject,
+    @SerialName("rows") val rows: List<JsonElement>,
+    @SerialName("odd") val odd: JsonObject,
 )
 
 /** The board's cards outside its HTML (module_asymmetric_growth/report.board_payload). */
@@ -96,6 +102,9 @@ data class FundamentalsEnvelope(
 @Serializable
 data class RelatednessData(
     @SerialName("companies") val companies: List<JsonObject>,
+    @SerialName("index_sets") val indexSets: List<JsonArray>? = null,
+    @SerialName("writer") val writer: String? = null,
+    @SerialName("peers_shards") val peersShards: Long? = null,
 )
 
 /** One entry per profiled company; each focal ticker's peers are fetched separately (PEERS_URL). */
@@ -116,11 +125,13 @@ data class RelatednessEnvelope(
 @Serializable
 data class Sec13fData(
     @SerialName("cols") val cols: List<String>,
-    @SerialName("rows") val rows: List<JsonObject>,
-    @SerialName("fields") val fields: JsonObject,
+    @SerialName("rows") val rows: List<JsonArray>,
+    @SerialName("row_count") val rowCount: Long,
+    @SerialName("order") val order: String,
+    @SerialName("parts") val parts: JsonObject,
 )
 
-/** The cells as data plus the filter rows (module_sec_13f/report._payload). */
+/** SEC 13F default view (module_sec_13f/v2_split.default_view, #1814): the top rows by value held; every row in full is in the rows-<xx> parts. */
 @Serializable
 data class Sec13fEnvelope(
     @SerialName("schema_version") val schemaVersion: Int,
@@ -154,5 +165,52 @@ data class SwingPotentialEnvelope(
     @SerialName("data") val data: SwingPotentialData,
 )
 
+/** Value Chain (v2 envelope): `data` of module_value_chain.schema.json. */
+@Serializable
+data class ValueChainData(
+    @SerialName("as_of") val asOf: String? = null,
+    @SerialName("companies") val companies: List<JsonObject>,
+    @SerialName("index_sets") val indexSets: List<JsonArray>,
+    @SerialName("theme_run") val themeRun: String? = null,
+    @SerialName("default_focal") val defaultFocal: String? = null,
+    @SerialName("graph_part_prefix") val graphPartPrefix: String,
+    @SerialName("graph_shards") val graphShards: Long,
+)
+
+/** The picker's companies and the default focal company (module_value_chain/report.board_payload, #1796). Each company's graph and its preset positions are board parts graph-<nn> (module_value_chain/layout.graph_parts, #1769). */
+@Serializable
+data class ValueChainEnvelope(
+    @SerialName("schema_version") val schemaVersion: Int,
+    @SerialName("board") val board: String,
+    @SerialName("run_id") val runId: String,
+    @SerialName("data_asof") val dataAsof: String,
+    @SerialName("built_at") val builtAt: String,
+    @SerialName("private") val isPrivate: Boolean,
+    @SerialName("renderer") val renderer: String,
+    @SerialName("layout") val layout: JsonObject? = null,
+    @SerialName("data") val data: ValueChainData,
+)
+
+/** Welcome (v2 envelope): `data` of module_welcome.schema.json. */
+@Serializable
+data class WelcomeData(
+    @SerialName("generated_at") val generatedAt: String,
+    @SerialName("parts") val parts: JsonObject,
+)
+
+/** An index of the macro and market widget parts the Welcome job writes (module_welcome/widgets.py, #1820); each part is served at /api/v1/boards/module_welcome/part/{key}. */
+@Serializable
+data class WelcomeEnvelope(
+    @SerialName("schema_version") val schemaVersion: Int,
+    @SerialName("board") val board: String,
+    @SerialName("run_id") val runId: String,
+    @SerialName("data_asof") val dataAsof: String,
+    @SerialName("built_at") val builtAt: String,
+    @SerialName("private") val isPrivate: Boolean,
+    @SerialName("renderer") val renderer: String,
+    @SerialName("layout") val layout: JsonObject? = null,
+    @SerialName("data") val data: WelcomeData,
+)
+
 /** Every board key a schema exists for, in file order. */
-val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_relatedness", "module_sec_13f", "module_swing_potential")
+val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_value_chain", "module_welcome")

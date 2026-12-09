@@ -65,6 +65,18 @@ UW_POLITE_MAX_S = 60.0
 _uw_pause = time.sleep          # patch point for tests
 
 
+#: The words a provider client puts in its ``SourceError`` when the key itself was refused (HTTP 401/403). The key
+#: stays dead until avo swaps it, so the hourly pass neither calls that provider again the same New York day
+#: (``due.KEY_REFUSED_WHY``) nor exits 1 on it; the failed check row stays red on the Settings board (7 Dec 2026: the
+#: UW trial ended 6 Dec 18:46 and ``uw/far_contracts`` turned every hourly storage fetch red).
+KEY_REFUSED = "the key was refused"
+
+
+def key_refused(row: dict) -> bool:
+    """True for a failed check row whose provider refused the key (:data:`KEY_REFUSED`)."""
+    return row.get("result") == "failed" and KEY_REFUSED in (row.get("note") or "")
+
+
 class SourceError(RuntimeError):
     """A provider answer the dataset cannot use (an HTTP failure after retries, an empty or malformed body).
 
@@ -362,6 +374,9 @@ class RunContext:
     #: the build file's opening to its swap (``_whole_spill_peak``); None when the run reached no build.
     spill_peak_bytes: int | None = None
     pending: dict[str, Any] = field(default_factory=dict)          # a build's results for its after_swap step
+    #: A fetch's own next due day, for a run that ends with no check() (``--no-duckdb``, the fetch-only pass): a
+    #: dataset whose reading goes on later the same session sets it (#1966, ``ibkr/far_contracts``).
+    next_check_due: str | None = None
     # #446: the Parquet files changed since the live file was built (``dirty.plan``; None: not known), and the plan
     # of a build made on the live copy (None: a whole build, every table made from the whole Parquet tree).
     changed: Any = None
@@ -1195,7 +1210,7 @@ def cap_problem(ds: Dataset) -> str | None:
     """Why the whole dataset is skipped: every one of its providers is at its day cap. One capped provider of
     several (FRED among the market series) is refused call by call instead (``RunContext.check_cap``)."""
     refused = []
-    for provider in ds.providers:
+    for provider in getattr(ds, "cap_providers", ds.providers):
         at, used, cap = caps.at_cap(provider)
         if not at:
             return None
@@ -1762,7 +1777,7 @@ def _finish(ctx: RunContext, req: dict, check: dict, status: str, error: str | N
     if row.get("source_as_of") is None and ctx.as_of is not None:
         row["source_as_of"] = ctx.as_of.isoformat()
     if row.get("next_check_due") is None and ctx.as_of is not None:
-        row["next_check_due"] = next_due(ctx.as_of)
+        row["next_check_due"] = ctx.next_check_due or next_due(ctx.as_of)
     result = row.pop("result")
     ops.record_check(ctx.dataset, result, run_id=ctx.run_id, note=notes, **row)
     # The inside of the run: seconds per step, into the ``counts`` column the builder path left empty (ops schema

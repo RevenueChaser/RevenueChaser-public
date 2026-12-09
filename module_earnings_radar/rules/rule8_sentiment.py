@@ -1,29 +1,25 @@
-"""Rule 8: Sentiment — retail call share (Phase 1).
+"""Rule 8: Sentiment -- retail call share; the transcript tone is measured in shadow only (#1868).
 
-Live input (wired): share of call premium from size&lt;10 prints
-(``retail_call / (retail_call + inst_call)``). Same size split as R5's
-``aggregate_flow``. ``> 65%`` is retail call **momentum** (+20; the polarity is
-the tunable ``R8_SIGN``, default +1). The score is **not** scaled by coverage.
+**Votes:** share of call premium from size&lt;10 prints (``retail_call / (retail_call + inst_call)``), the same size
+split as R5's ``aggregate_flow``. ``> 65%`` is retail call **momentum** (+20; the polarity is the tunable
+``R8_SIGN``, default +1). The score is **not** scaled by coverage. No call premium -> unavailable (``score=None``,
+never 0). Since UW ended on 6 Dec 2026 this input is mostly absent, so R8 is mostly unavailable and drops out of the
+direction mean (``composite.compute_direction_score``).
 
-Phase 2 (transcripts / LM tone) and small-lot share stay as optional kwargs.
-The pipeline does not pass them. Small-lot would re-count the same size&lt;10
-prints already in retail share.
+**Shadow:** the last reported earnings call's tone (``text_metrics``), on management turns only
+(``transcript_split.management_halves``), with the real Loughran-McDonald lists (``lm_dictionary``). The pipeline
+stores these figures with the card (``raw_metrics["text_shadow"]``) and does **not** pass the text into ``score``:
+avo chose on 7 Dec 2026 to build the original R8 and test it before it votes again (#1868, #1873, #1874).
 
-No call premium → unavailable (``score=None``, never 0). Coverage is 1.0
-when any slot is present, else 0.
+``score`` still accepts the two halves, for the backtest replay; its text thresholds are the unmeasured ones of #1323
+and stay out of the live call until that test passes.
 """
 import re
 from typing import Optional
 
 from revenuechaser.core.config import SCORE_RANGE, R8_RETAIL_FADE, R8_SIGN
 from revenuechaser.module_earnings_radar.models import RuleResult
-from .lm_dictionary import (
-    LM_CONSTRAINING,
-    LM_LITIGIOUS,
-    LM_NEGATIVE,
-    LM_POSITIVE,
-    LM_UNCERTAINTY,
-)
+from . import lm_dictionary
 
 RETAIL_FADE = R8_RETAIL_FADE
 
@@ -41,6 +37,9 @@ def score(
     raw_metrics: dict = {}
     live = False
 
+    lists = lm_dictionary.lists() if prepared_remarks is not None else None
+    if lists is None:                       # no Master Dictionary on this box: the text half is not measured
+        prepared_remarks = qa_section = None
     if prepared_remarks is not None and qa_section is not None:
         live = True
         score_val, reasons, raw_metrics = _score_transcripts(
@@ -51,7 +50,7 @@ def score(
         live = True
         prep_words = _tokenize(prepared_remarks)
         prep_len = max(len(prep_words), 1)
-        prepared_uncertainty = sum(1 for w in prep_words if w in LM_UNCERTAINTY) / prep_len
+        prepared_uncertainty = sum(1 for w in prep_words if w in lists["uncertainty"]) / prep_len
         raw_metrics["prepared_uncertainty"] = round(prepared_uncertainty, 4)
         if prepared_uncertainty > 0.03:
             score_val -= 15
@@ -87,33 +86,48 @@ def score(
     )
 
 
+def text_metrics(prepared_remarks: Optional[str], qa_section: Optional[str]) -> Optional[dict]:
+    """The Loughran-McDonald rates of each half, or None when there is no text or no Master Dictionary on the box.
+
+    A half that is None has no keys of its own; ``tone_delta`` needs both halves.
+    """
+    lists = lm_dictionary.lists()
+    if lists is None or (prepared_remarks is None and qa_section is None):
+        return None
+    out: dict = {}
+    for half, text in (("prepared", prepared_remarks), ("qa", qa_section)):
+        if text is None:
+            continue
+        words = _tokenize(text)
+        n = max(len(words), 1)
+        out[f"{half}_words"] = len(words)
+        for cat, vocab in lists.items():
+            out[f"{half}_{cat}"] = round(sum(1 for w in words if w in vocab) / n, 4)
+    if prepared_remarks is not None and qa_section is not None:
+        out["tone_delta"] = round(out["qa_uncertainty"] - out["prepared_uncertainty"], 4)
+    return out
+
+
 def _score_transcripts(prepared_remarks, qa_section,
                        prev_uncertainty_prepared, prev_uncertainty_qa):
     score_val = 0.0
     reasons: list[str] = []
-    prep_words = _tokenize(prepared_remarks)
-    qa_words = _tokenize(qa_section)
-    prep_len = max(len(prep_words), 1)
-    qa_len = max(len(qa_words), 1)
-
-    prepared_uncertainty = sum(1 for w in prep_words if w in LM_UNCERTAINTY) / prep_len
-    qa_uncertainty = sum(1 for w in qa_words if w in LM_UNCERTAINTY) / qa_len
-    prepared_negativity = sum(1 for w in prep_words if w in LM_NEGATIVE) / prep_len
-    qa_negativity = sum(1 for w in qa_words if w in LM_NEGATIVE) / qa_len
-    prepared_positivity = sum(1 for w in prep_words if w in LM_POSITIVE) / prep_len
-    prepared_litigious = sum(1 for w in prep_words if w in LM_LITIGIOUS) / prep_len
-    qa_litigious = sum(1 for w in qa_words if w in LM_LITIGIOUS) / qa_len
-    prepared_constraining = sum(1 for w in prep_words if w in LM_CONSTRAINING) / prep_len
+    m = text_metrics(prepared_remarks, qa_section)
+    prepared_uncertainty, qa_uncertainty = m["prepared_uncertainty"], m["qa_uncertainty"]
+    prepared_negativity, qa_negativity = m["prepared_negative"], m["qa_negative"]
+    prepared_positivity = m["prepared_positive"]
+    prepared_litigious, qa_litigious = m["prepared_litigious"], m["qa_litigious"]
+    prepared_constraining = m["prepared_constraining"]
 
     raw_metrics = {
-        "prepared_uncertainty": round(prepared_uncertainty, 4),
-        "qa_uncertainty": round(qa_uncertainty, 4),
-        "prepared_negativity": round(prepared_negativity, 4),
-        "qa_negativity": round(qa_negativity, 4),
-        "prepared_positivity": round(prepared_positivity, 4),
-        "prepared_litigious": round(prepared_litigious, 4),
-        "qa_litigious": round(qa_litigious, 4),
-        "prepared_constraining": round(prepared_constraining, 4),
+        "prepared_uncertainty": prepared_uncertainty,
+        "qa_uncertainty": qa_uncertainty,
+        "prepared_negativity": prepared_negativity,
+        "qa_negativity": qa_negativity,
+        "prepared_positivity": prepared_positivity,
+        "prepared_litigious": prepared_litigious,
+        "qa_litigious": qa_litigious,
+        "prepared_constraining": prepared_constraining,
     }
     tone_delta = qa_uncertainty - prepared_uncertainty
     raw_metrics["tone_delta"] = round(tone_delta, 4)

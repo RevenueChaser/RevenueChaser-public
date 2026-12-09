@@ -1,4 +1,126 @@
 /* v2 Settings (#1318): Grafana's RC group framed, full width, no chrome of ours around it. Tokens only. */
-.rc-settings-screen { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-4); }
+.rc-settings-screen { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-4); align-items: start; }
+.rc-settings-content { min-width: 0; }
+.rc-settings-page { padding: var(--sp-4); }
+.rc-settings-heading { margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
+.rc-setting-row { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-4); min-height: 44px; }
+.rc-setting-label { color: var(--bright); }
+.rc-setting-about { color: var(--muted); font-size: var(--fs-sm); max-width: 60ch; }
+.rc-setting-control { flex: none; min-width: 220px; display: flex; justify-content: flex-end; }
+.rc-setting-control > .rc-format-preview { width: 260px; }
 .rc-grafana { overflow: hidden; }
 .rc-grafana-frame { display: block; width: 100%; height: calc(100vh - 2 * var(--sp-4)); min-height: 560px; border: 0; background: var(--bg); }
+.rc-lookup-form { width: min(360px, 100%); margin: var(--sp-2) 0; }
+/* v1's answer (module_settings/report.py .dfiles/.dgroup/.drow): a group a served file, side by side where there is
+   room; a line is two cells, the table on the left and its rows and days on the right. */
+.rc-lookup-files { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 var(--sp-5); align-items: start; }
+.rc-lookup-group { min-width: 0; margin-top: var(--sp-2); padding-top: var(--sp-1); border-top: 1px solid var(--border); }
+.rc-lookup-head { margin: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.02em; }
+.rc-lookup-line { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: var(--sp-3); padding: 2px 0; border-bottom: 1px solid var(--border); font-size: var(--fs-xs); }
+.rc-lookup-label { color: var(--muted); overflow-wrap: anywhere; }
+.rc-lookup-value { text-align: right; font-variant-numeric: tabular-nums; }
+/* A fixed answer box (R4): the page does not jump between the notice, the skeleton and the table. */
+.rc-lookup-answer { height: max(420px, calc(100vh - 280px)); margin-top: var(--sp-3); overflow-y: auto; }
+.rc-lookup-identity { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.rc-settings-stack { display: grid; gap: var(--sp-4); }
+/* The data flow: v1's drawn diagram (module_settings/static/control.css), in a fixed box (R4) that scrolls. */
+.rc-flow-about { max-width: none; }
+.rc-flow-body { height: max(520px, calc(100vh - 220px)); margin-top: var(--sp-3); overflow: auto; scrollbar-gutter: stable; }
+.rc-flowwrap { overflow-x: auto; }
+.rc-flowsvg { display: block; }
+.rc-flowsvg text { fill: var(--fg); font: 11.5px/1.2 var(--font-sans); }
+.rc-flowsvg text.mono { font: 600 11px ui-monospace, Menlo, Consolas, monospace; }
+.rc-flowsvg text.bt { fill: #fff; font: 600 12px var(--font-sans); }
+.rc-flowsvg .fh { fill: var(--muted); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.rc-flowsvg .grph { fill: var(--muted); font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+.rc-flowsvg .fnote { fill: var(--muted); font-size: 10.5px; }
+.rc-flowsvg .tline { fill: none; stroke: var(--muted); stroke-width: 1; opacity: .45; }
+.rc-flowsvg .flow-node, .rc-flowsvg .flow-tog, .rc-flowsvg .flow-hb { cursor: pointer; outline: none; }
+.rc-flowsvg .flow-node rect { fill: var(--card); stroke: var(--border); }
+.rc-flowsvg .flow-node .ico { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rc-flowsvg .flow-node .box { fill: var(--card); stroke-width: 1.6; }
+.rc-flowsvg .flow-node.file.isopen .box { stroke-width: 2.4; }
+.rc-flowsvg .flow-node.file:hover .box, .rc-flowsvg .flow-node.bf:hover .box { stroke-width: 2.4; }
+.rc-flowsvg .flow-node.tab rect { stroke: none; }
+.rc-flowsvg .flow-node.tab text.mono { font-weight: 400; fill: #fff; }
+.rc-flowsvg .flow-tog .hit { fill: transparent; stroke: none; }
+.rc-flowsvg .flow-tog:hover .hit { fill: var(--accent-soft); }
+.rc-flowsvg .flow-tog .car { fill: var(--muted); font-size: 11px; }
+.rc-flowsvg .flow-hb rect { stroke: none; }
+.rc-flowsvg .flow-hb .hbt { fill: #fff; font: 600 10.5px var(--font-sans); }
+.rc-flowsvg .flow-hb[aria-pressed='true'] rect { stroke: var(--fg); stroke-width: 2; }
+.rc-flowsvg .flow-node.src.plan .sbox, .rc-flowsvg .flow-node.bd.off .bbox { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.rc-flowsvg .flow-node.src.plan .ico { stroke: var(--muted); }
+.rc-flowsvg .flow-node.src.plan text.bt, .rc-flowsvg .flow-node.bd.off text.bt { fill: var(--muted); font-weight: 400; }
+.rc-flowsvg .flow-node.src:hover .sbox, .rc-flowsvg .flow-node.bd:hover .bbox { stroke: var(--accent); stroke-width: 2; }
+.rc-flowsvg .flow-node[aria-pressed='true'] .sbox, .rc-flowsvg .flow-node[aria-pressed='true'] .bbox { stroke: var(--fg); stroke-width: 2.6; stroke-dasharray: none; }
+.rc-flowsvg .flow-node.file[aria-pressed='true'] .box, .rc-flowsvg .flow-node.bf[aria-pressed='true'] .box, .rc-flowsvg .flow-node.tab[aria-pressed='true'] rect { stroke: var(--accent) !important; stroke-width: 2.6; }
+.rc-flowsvg .flow-node:focus-visible .sbox, .rc-flowsvg .flow-node:focus-visible .bbox, .rc-flowsvg .flow-node:focus-visible .box, .rc-flowsvg .flow-node.tab:focus-visible rect, .rc-flowsvg .flow-tog:focus-visible .hit, .rc-flowsvg .flow-hb:focus-visible rect { stroke: var(--focus); stroke-width: 2.4; }
+.rc-flowsvg .flow-node.dim, .rc-flowsvg .flow-node.src.plan.dim, .rc-flowsvg .flow-node.bd.off.dim { opacity: .16; }
+.rc-flowsvg .flow-edge { fill: none; stroke-width: 1.4; opacity: .45; }
+.rc-flowsvg .flow-edge.flow-on { opacity: 1; stroke-width: 2.6; }
+.rc-flowsvg .flow-edge.read { opacity: .25; }
+.rc-flowsvg .flow-edge.read.flow-on { opacity: .6; stroke-width: 1.8; }
+.rc-flowsvg .flow-edge.flow-dim { opacity: .06; }
+.rc-flowlegend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); margin-top: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.rc-flowlegend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: var(--sp-1); }
+.rc-flow-clear { min-height: 28px; padding: 0 var(--sp-3); background: var(--card-2); color: var(--fg); border: 1px solid var(--border); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.rc-flow-clear:disabled { opacity: .5; cursor: default; }
+.rc-bdinfo { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: var(--sp-3); margin-top: var(--sp-3); }
+.rc-bdi { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-3); background: var(--card); }
+.rc-bdih { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.rc-bd-dim, .rc-bd-key { color: var(--muted); font-size: var(--fs-xs); }
+.rc-bdir { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; padding: var(--sp-1) 0; border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+.rc-bch, .rc-bfile, .rc-nch { display: inline-block; max-width: 100%; color: #fff; border-radius: 5px; padding: 0 8px; line-height: 22px; margin: 2px 4px 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; font: 600 11px/22px ui-monospace, Menlo, Consolas, monospace; }
+.rc-bch { font: 600 12.5px/24px var(--font-sans); }
+.rc-bfile.rc-bread { background: none; color: var(--muted); border: 1px dashed var(--border); }
+/* LLM writers (R4): a fixed box; a longer list scrolls inside it. */
+.rc-llm-body { height: 320px; margin-top: var(--sp-3); overflow-y: auto; }
+/* A table of names: fixed row height, text written whole and wrapped, figures right-aligned. */
+.rc-plain-table { display: grid; align-items: baseline; max-width: 100%; justify-content: start; }
+.rc-plain-row { display: contents; }
+.rc-plain-head, .rc-plain-cell { min-height: var(--sp-6); padding: var(--sp-1) var(--sp-4) var(--sp-1) 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.rc-plain-head { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-plain-head:not([data-kind='text']), .rc-plain-cell:not([data-kind='text']) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The phone's flow deck (v1 control.css, #715): hidden on a wide screen, shown instead of the diagram on a phone. */
+.rc-flow-phone { display: none; }
+.rc-pftabs { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 var(--sp-2); scrollbar-width: none; }
+.rc-pftabs::-webkit-scrollbar { display: none; }
+.rc-pftab { flex: none; min-height: 28px; padding: 0 var(--sp-3); border: 1px solid var(--border); border-left-width: 3px; border-radius: 999px; background: var(--card); color: var(--fg); font: 12px ui-monospace, Menlo, Consolas, monospace; cursor: pointer; }
+.rc-pftab[aria-pressed='true'] { background: var(--accent-soft); }
+.rc-pfdeck { display: flex; gap: var(--sp-3); overflow-x: auto; scroll-snap-type: x mandatory; align-items: flex-start; scrollbar-width: none; }
+.rc-pfdeck::-webkit-scrollbar { display: none; }
+.rc-pfslide { flex: 0 0 100%; scroll-snap-align: start; min-width: 0; border: 1px solid var(--border); border-radius: var(--r-md); }
+.rc-pfhead { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-3); font-size: var(--fs-sm); }
+.rc-pfhead i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; flex: none; }
+.rc-pfhead b { font: 600 12.5px ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.rc-pfhead span { color: var(--muted); font-size: var(--fs-xs); margin-left: auto; white-space: nowrap; }
+.rc-pflow { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; padding: 0 0 var(--sp-3); }
+.rc-pflow .pt { fill: var(--fg); font: 11px var(--font-sans); }
+.rc-pflow .ptf { fill: var(--fg); font: 600 11.5px ui-monospace, Menlo, Consolas, monospace; text-anchor: middle; }
+.rc-pflow .psrc, .rc-pflow .pbd { fill: var(--bg); stroke: var(--border); }
+.rc-pflow .pbd.off { stroke-dasharray: 3 3; }
+.rc-pflow .pfn { fill: var(--card); stroke-width: 2; }
+.rc-pflow .pe { fill: none; stroke-width: 1.5; opacity: .55; }
+
+/* The phone: the menu stands above its page and a table stacks, one labelled line a value. 760, not 640: avo's
+   phone browser reports about 720 CSS px (claude-coordinator ui-design.md "a phone rule covers at least 760 px"). */
+@media (max-width: 760px) {
+  /* a phone control is 28 px high with 6 px between two of them (ui-design.md "Phone first") */
+  .rc-settings-screen { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); --touch: 28px; }
+  .rc-settings-group { gap: 6px; }
+  .rc-setting-row { flex-wrap: wrap; }
+  .rc-setting-control { min-width: 0; justify-content: flex-start; }
+  .rc-lookup-files { grid-template-columns: minmax(0, 1fr); }
+  .rc-lookup-line { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .rc-lookup-value { text-align: left; }
+  .rc-flowwrap, .rc-flowlegend { display: none; }
+  .rc-flow-phone { display: block; }
+  .rc-flow-body { height: auto !important; overflow: visible; }
+  .rc-plain-table { grid-template-columns: minmax(0, 1fr) !important; justify-content: stretch; }
+  .rc-plain-head { display: none; }
+  .rc-plain-cell { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: var(--sp-2); padding-right: 0; border-bottom: 0; min-height: 0; text-align: left !important; white-space: normal !important; }
+  .rc-plain-cell::before { content: attr(data-label); color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+  .rc-plain-cell:last-child { border-bottom: 1px solid var(--border); padding-bottom: var(--sp-2); margin-bottom: var(--sp-2); }
+}

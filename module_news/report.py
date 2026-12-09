@@ -19,7 +19,7 @@ from revenuechaser.core.html_safe import script_json
 from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, THEME_CSS, THEME_JS, combobox_html, help_html,
                                                  provider_health_html, watchlist_html, write_artifact)
 from revenuechaser.module_news.calendar import AMS, FDA_TYPE, local_day, served_value
-from revenuechaser.module_news import earnings, headlines, store_reads, x_check
+from revenuechaser.module_news import call_card, earnings, headlines, store_reads, x_check
 from revenuechaser.module_news.x_lane import X_PROVIDERS
 
 FILENAME = "news_latest.html"
@@ -217,21 +217,23 @@ def _earnings_row(r: dict) -> str:
 
 
 def _earnings(rows: list[dict], mark: float | None, now: float) -> str:
-    """Next week's reports of the watch-list names, Monday to Friday (#886, the mock avo approved 20 Nov 2026).
+    """The tab week's reports of the watch-list names, Monday to Friday (#886, the mock avo approved 20 Nov 2026;
+    the running week on weekdays since avo's choice B, 7 Dec 2026, the coming one at the weekend).
 
     An empty week and an empty watch list are not the same answer, so each says its own thing; the note carries
     the day the weekly pass last ran, because a tab that is simply stale must not read as a quiet week.
     """
     monday, friday = earnings.week(now)
+    which = "This week" if earnings.is_this_week(now) else "Next week"
     span = (f"{monday.day}–{friday.day} {MONTHS[friday.month - 1]}" if monday.month == friday.month
             else f"{monday.day} {MONTHS[monday.month - 1]} – {friday.day} {MONTHS[friday.month - 1]}")
     refreshed = (f"last refresh {day_label(local_day(mark))} {hm(mark)}" if mark
                  else "not built yet; the Sunday pass has not run")
-    head = (f'<div class="erh" style="margin-top:0"><h3>Next week · {span}</h3>'
+    head = (f'<div class="erh" style="margin-top:0"><h3>{which} · {span}</h3>'
             f'<span class="n">{len(rows)} name{"" if len(rows) == 1 else "s"} from your watch lists</span></div>'
-            f'<p class="note">Your watch lists only · refreshed every Sunday · {refreshed}</p>')
+            f'<p class="note">Your watch lists only · refreshed with every News Fetch · {refreshed}</p>')
     if not rows:
-        return head + ('<p class="empty">No watch-list name reports next week. If your watch lists are empty, add '
+        return head + (f'<p class="empty">No watch-list name reports {which.lower()}. If your watch lists are empty, add '
                        'a name on any board to see its report day here.</p>')
     by_day: dict = {}
     for r in rows:
@@ -597,7 +599,7 @@ def _ticker_box() -> str:
             f'<span class="muted" id="tq-meta"></span></div>'
             f'<div class="chips" id="tq-chips" role="group" aria-label="Source"></div>'
             f'<div class="state" id="tq-state" role="status" hidden></div>'
-            f'<ul class="list" id="tq-rows"></ul></div></section>')
+            f'<ul class="list" id="tq-rows"></ul><div id="tq-call"></div></div></section>')
 
 
 _CSS = """
@@ -896,8 +898,15 @@ function tqPick(t){
   document.getElementById('tq-go').disabled = !t;
   if(t) tqLoad(null);
 }
+function tqCall(t){
+  var box = document.getElementById('tq-call'); box.textContent = '';
+  fetch('/api/news/call/' + encodeURIComponent(t), {cache: 'no-store'}).then(function(r){ return r.json(); })
+    .then(function(d){ if(d && d.ok && d.ticker === TQ.t) ccDraw(box, d.card); })
+    .catch(function(){});
+}
 function tqLoad(after){
   var t = TQ.t;
+  if(!after) tqCall(t);
   fetch('/api/news/ticker/' + encodeURIComponent(t), {cache: 'no-store'}).then(function(r){ return r.json(); })
     .then(function(d){ if(d && d.ok && d.ticker === TQ.t){ TQ.data = d; tqDraw(after); } })
     .catch(function(){ if(TQ.t === t) tqState('err', 'Could not read the stored headlines.'); });
@@ -997,7 +1006,14 @@ HELP = help_html(
     "the newest write to any lane of the board, so on its own it cannot show a lane that has died.</p>"
     "<p><b>News for one stock</b>: pick a stock from My Universe and press <b>Get headlines</b> to ask IBKR for "
     "that name's Dow Jones and Briefing headlines of the last 7 days (at most 300) and store them; if IBKR does "
-    "not answer, the last stored headlines are shown.</p>"
+    "not answer, the last stored headlines are shown. Under them stands the name's newest <b>earnings call</b> "
+    "read: the guide and its direction, what the guide leaves out, one-offs, segment and KPI results, questions "
+    "left unanswered, analyst figures, capital actions, management changes and dated promises. Every item carries "
+    "its source chip (R = a release paragraph, T = a call turn); tap it for the exact quote. A guide stated only on "
+    "the call is marked <b>call only</b>; a range is shown whole, in the quote's own words when only one number "
+    "was kept; a KPI's beat or miss is shown only when the quote says what it is compared with. Only reads whose "
+    "prompt passed the audit (at most 5 % wrong numbers) are shown. The same-industry line is a note, never a "
+    "score.</p>"
     "<p><b>Fetch</b> writes the stored calendar into <code>boards/news.duckdb</code> incrementally (new and "
     "changed events; an event that drops off the list is not deleted, it is retired) and asks the IBKR Gateway "
     "for the latest headlines. <b>Refresh</b> only redraws the page from stored data and downloads nothing.</p>")
@@ -1020,7 +1036,7 @@ def render_html(now: float | None = None, provider_health: dict | None = None) -
     lanes = _headlines(heads, headlines.lane_freshness(), now)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>News</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}</style>{FILTERS_CSS}</head>
+<title>News</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}{call_card.CSS}</style>{FILTERS_CSS}</head>
 <body><div class="wrap">
 <header class="top"><div><div class="eyebrow">US · Calendar</div><h1>{long_date(today)}</h1>
 <div class="muted">{WEEKDAYS[today.weekday()]} · {counted}</div></div>
@@ -1042,7 +1058,7 @@ def render_html(now: float | None = None, provider_health: dict | None = None) -
 <p class="foot">Source: economic calendar TradingView and the Federal Reserve, FDA calendar SEC 8-K filings and the Federal Register, earnings days Alpha Vantage, headlines Dow Jones (IBKR), X posts RC's own X reader · Times Europe/Amsterdam · Importance: ●●● high ●●○ medium ●○○ low</p>
 {HELP}
 </div>{watchlist_html("news")}<script>{FILTERS_JS}</script>
-<script>var NEWS_SINCE = {since!r}, HEAD_LIMIT = {HEADLINE_LIMIT}, TQ_PICK = {script_json(_picker())};{_JS}{_TQ_JS}</script>
+<script>var NEWS_SINCE = {since!r}, HEAD_LIMIT = {HEADLINE_LIMIT}, TQ_PICK = {script_json(_picker())};{_JS}{call_card.JS}{_TQ_JS}</script>
 </body></html>"""
 
 

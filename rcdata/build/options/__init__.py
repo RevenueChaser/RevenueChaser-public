@@ -15,6 +15,11 @@ Four datasets, all daily and started by hand the first time:
   of the IBKR contract list (open interest and the day's volume); it builds ``option_far_contract`` since 6 Dec 2026.
 - ``ibkr/earnings_straddle`` (``ibkr_earnings_straddle.py``, #1640 part 2): the at-the-money straddle of each name
   reporting in the next two sessions, read before the close, and its expected move; Parquet only until it is served.
+- ``alpaca/option_chain`` (``alpaca_chain.py``, #1947, F34): every night after the close, the whole chain of every
+  ``my_universe`` name from Alpaca's free indicative feed, with our own IV, delta and gamma; Parquet only.
+- ``ibkr/spx_chain`` (``ibkr_spx_chain.py``, A5/M35): every evening after the close, the SPX and SPXW chain within
+  +-10 % of the spot with IBKR's model greeks, and its per-expiry, per-strike exposure for the SPX Gamma board;
+  Parquet only until options 5 serves it. ``ibkr/far_contracts`` reads after it on the same gateway.
 - ``ibkr/iv_history`` (``ibkr_iv.py``): one year of IBKR's 30-day implied volatility, once per list name.
 
 The tables are in ``tables.py``, the reads in ``rcdata/read.py``.

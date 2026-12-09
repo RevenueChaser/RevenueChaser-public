@@ -1,6 +1,7 @@
 """Asymmetric Growth Hunter raporu — koyu terminal teması, kart grid, Rules paneli, filtreler."""
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
 from revenuechaser.core import funnel as funnel_mod
@@ -34,14 +35,167 @@ def _card_rows(cards: list[dict]) -> list[dict]:
     return views
 
 
+PAYLOAD_SCHEMA = 2       # 2: the cards as rows plus vocabularies (#1815); 1 was ``{asof, cards}``
+
+# The card fields whose values repeat across cards: each distinct value is written once in ``vocab[field]`` and a
+# row holds its index (#1815: 973 distinct ``index`` lists, 164 ``gics`` paths, 61 ``theme_ids`` lists on 3,530 cards).
+_VOCAB_FIELDS = ("sector", "industry", "source", "model_version", "themes", "theme_ids", "gics", "index", "flags",
+                 "period_ends")
+# A rule row's value that is a copy of a card field is not written twice (#1815): rule param -> card field. For a
+# pair value (``accelerating``: this year's and last year's growth) only the first element is the copy.
+_SIGNAL_COPIES = {"rev_growth": "rev_growth", "accelerating": "rev_growth", "gross_margin": "gross_margin",
+                  "fcf": "fcf", "runway": "runway_years"}
+# The per-card keys of a rule row; every other key (label, unit, threshold, op, param) is the rule's own and sits once
+# in ``signal_shapes``.
+_SUB_DYNAMIC = ("value", "passed", "suspicious", "not_needed")
+_GROUP_KEYS = {"key", "name", "passed", "known", "total", "subs"}
+# One letter per rule row: its ``passed`` (true / false / null), and whether its value is written (lower case), a
+# copy of the card field (upper case), or a pair whose first element is the copy (x / y / z).
+_PASS_CODE = {True: "tTx", False: "fFy", None: "nNz"}
+
+
+def _same(a, b) -> bool:
+    return type(a) is type(b) and a == b
+
+
+def _pack_signals(card: dict, shapes: list, shape_at: dict):
+    """``[shape, codes, *values]`` for a card's ``signals``, or ``None`` when they are not in the usual shape.
+
+    A group's ``passed`` and ``known`` are not written: they are the counts of its rule rows (true; not null), and a
+    card whose stored counts differ is not packed, so the restore is exact.
+    """
+    groups = card.get("signals")
+    if not isinstance(groups, list):
+        return None
+    shape, codes, values = [], [], []
+    for g in groups:
+        subs = g.get("subs") if isinstance(g, dict) else None
+        if not isinstance(subs, list) or set(g) != _GROUP_KEYS:
+            return None
+        if not (_same(g["passed"], sum(1 for s in subs if isinstance(s, dict) and s.get("passed") is True))
+                and _same(g["known"], sum(1 for s in subs if isinstance(s, dict) and s.get("passed") is not None))):
+            return None
+        rules = []
+        for s in subs:
+            if not isinstance(s, dict) or "value" not in s or "passed" not in s \
+                    or not isinstance(s["passed"], (bool, type(None))) or not isinstance(s.get("param"), (str, type(None))):
+                return None
+            optional = [k for k in _SUB_DYNAMIC[2:] if k in s]
+            rules.append({"rule": {k: v for k, v in s.items() if k not in _SUB_DYNAMIC}, "optional": optional})
+            value, field = s["value"], _SIGNAL_COPIES.get(s.get("param"))
+            letters = _PASS_CODE[s["passed"]]
+            if field in card and not isinstance(value, list) and _same(value, card[field]):
+                codes.append(letters[1])
+            elif field in card and isinstance(value, list) and len(value) == 2 and _same(value[0], card[field]):
+                codes.append(letters[2])
+                values.append(value[1])
+            else:
+                codes.append(letters[0])
+                values.append(value)
+            values.extend(s[k] for k in optional)
+        shape.append({"key": g["key"], "name": g["name"], "total": g["total"], "subs": rules})
+    key = json.dumps(shape, sort_keys=True, ensure_ascii=False, default=str)
+    if key not in shape_at:
+        shape_at[key] = len(shapes)
+        shapes.append(shape)
+    return [shape_at[key], "".join(codes), *values]
+
+
+def pack_cards(cards: list[dict]) -> dict:
+    """The cards as ``{keys, vocab, signal_shapes, signal_copies, rows, odd}`` (#1815), restored exactly by
+    :func:`unpack_cards` and by the page's ``rcAgCards``.
+
+    ``rows[i]`` follows ``keys``; a card with other keys, or ``signals`` not in the usual shape, is kept whole in
+    ``odd[str(i)]`` and its row is ``null``, so no card is ever changed by the packing.
+    """
+    keys = list(cards[0]) if cards else []
+    vocab: dict[str, list] = {k: [] for k in _VOCAB_FIELDS if k in keys}
+    vocab_at: dict[str, dict] = {k: {} for k in vocab}
+    shapes: list = []
+    shape_at: dict = {}
+    rows: list = []
+    odd: dict = {}
+    for i, card in enumerate(cards):
+        signals = _pack_signals(card, shapes, shape_at) if "signals" in keys else None
+        if list(card) != keys or ("signals" in keys and signals is None):
+            rows.append(None)
+            odd[str(i)] = card
+            continue
+        row = []
+        for k in keys:
+            v = card[k]
+            if k == "signals":
+                v = signals
+            elif k in vocab:
+                vk = json.dumps(v, sort_keys=True, ensure_ascii=False, default=str)
+                if vk not in vocab_at[k]:
+                    vocab_at[k][vk] = len(vocab[k])
+                    vocab[k].append(v)
+                v = vocab_at[k][vk]
+            row.append(v)
+        rows.append(row)
+    return {"keys": keys, "vocab": vocab, "signal_shapes": shapes, "signal_copies": _SIGNAL_COPIES,
+            "rows": rows, "odd": odd}
+
+
+def _unpack_signals(packed: list, card: dict, shapes: list, copies: dict) -> list:
+    shape, codes, values = shapes[packed[0]], packed[1], iter(packed[2:])
+    at, out = 0, []
+    for g in shape:
+        subs = []
+        for rule in g["subs"]:
+            code = codes[at]
+            at += 1
+            passed = next(p for p, letters in _PASS_CODE.items() if code in letters)
+            field = copies.get(rule["rule"].get("param"))
+            if code in "tfn":
+                value = next(values)
+            elif code in "TFN":
+                value = card[field]
+            else:
+                value = [card[field], next(values)]
+            sub = {**rule["rule"], "value": value, "passed": passed}
+            sub.update((k, next(values)) for k in rule["optional"])
+            subs.append(sub)
+        out.append({"key": g["key"], "name": g["name"], "total": g["total"], "subs": subs,
+                    "passed": sum(1 for s in subs if s["passed"] is True),
+                    "known": sum(1 for s in subs if s["passed"] is not None)})
+    return out
+
+
+def unpack_cards(packed: dict) -> list[dict]:
+    """The cards :func:`pack_cards` packed, equal to the ones given (the Python twin of the page's ``rcAgCards``)."""
+    keys, vocab = packed["keys"], packed["vocab"]
+    cards = []
+    for i, row in enumerate(packed["rows"]):
+        if row is None:
+            cards.append(packed["odd"][str(i)])
+            continue
+        card = {k: (vocab[k][v] if k in vocab else v) for k, v in zip(keys, row) if k != "signals"}
+        if "signals" in keys:
+            card["signals"] = _unpack_signals(row[keys.index("signals")], card, packed["signal_shapes"],
+                                              packed["signal_copies"])
+        cards.append({k: card[k] for k in keys})
+    return cards
+
+
+def payload_cards(payload: dict) -> list[dict]:
+    """The cards of a board payload, in either form (1: ``cards``; 2: packed, #1815)."""
+    if payload.get("schema") == PAYLOAD_SCHEMA:
+        return unpack_cards(payload)
+    return list(payload.get("cards") or [])
+
+
 def board_payload(result: dict) -> dict:
-    """The board's cards outside its HTML (S7, K10 #383 C6a, card F): ``{asof, cards}``.
+    """The board's cards outside its HTML (S7, K10 #383 C6a, card F), packed (#1815): ``{schema, asof, ...}``.
 
     The runner stores it next to the page (``reporting_common.write_board``, gzip) and the page loads it from
-    ``GET /view/module_asymmetric_growth/payload.json``; the HTML carries the chrome and the scripts only. An empty
-    scan has an empty ``cards`` list, so the page shows its no-data message rather than a failed load.
+    ``GET /view/module_asymmetric_growth/payload.json`` and restores the cards (``rcAgCards``); the HTML carries the
+    chrome and the scripts only. An empty scan has no rows, so the page shows its no-data message rather than a
+    failed load. Packed, the live 3,530 cards went from 10.4 MB to 1.6 MB of JSON text (#1815).
     """
-    return {"asof": result.get("asof") or "", "cards": _card_rows(result.get("cards") or [])}
+    return {"schema": PAYLOAD_SCHEMA, "asof": result.get("asof") or "",
+            **pack_cards(_card_rows(result.get("cards") or []))}
 
 
 def _theme_catalog() -> dict:
@@ -416,6 +570,39 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
 <script>{PAYLOAD_JS}</script>
 <script>
 var DATA = [];   // the cards: loaded from the payload route (S7, K10), never inlined
+// The payload's cards, restored (#1815): rows follow P.keys, a vocab field holds an index into P.vocab[field], and
+// signals are [shape, codes, ...values] against P.signal_shapes (report.pack_cards; report.unpack_cards is the twin).
+function rcAgCards(P) {{
+  if (!P || P.schema !== 2) return (P && P.cards) || [];
+  var K = P.keys, V = P.vocab || {{}}, S = P.signal_shapes || [], C = P.signal_copies || {{}}, at = K.indexOf("signals");
+  var PASS = {{t:true, T:true, x:true, f:false, F:false, y:false, n:null, N:null, z:null}};
+  function signals(sig, c) {{
+    var shape = S[sig[0]], codes = sig[1], i = 2, n = 0;
+    return shape.map(function(g) {{
+      var passed = 0, known = 0;
+      var subs = g.subs.map(function(r) {{
+        var code = codes.charAt(n++), field = C[r.rule.param], s = Object.assign({{}}, r.rule), v;
+        if ("tfn".indexOf(code) >= 0) v = sig[i++];
+        else if ("TFN".indexOf(code) >= 0) v = c[field];
+        else v = [c[field], sig[i++]];
+        s.value = v;
+        s.passed = PASS[code];
+        r.optional.forEach(function(k) {{ s[k] = sig[i++]; }});
+        if (s.passed === true) passed++;
+        if (s.passed !== null) known++;
+        return s;
+      }});
+      return {{key:g.key, name:g.name, passed:passed, known:known, total:g.total, subs:subs}};
+    }});
+  }}
+  return P.rows.map(function(row, r) {{
+    if (row === null) return P.odd[String(r)];
+    var c = {{}};
+    K.forEach(function(k, j) {{ if (j !== at) c[k] = Object.prototype.hasOwnProperty.call(V, k) ? V[k][row[j]] : row[j]; }});
+    if (at >= 0) c.signals = signals(row[at], c);
+    return c;
+  }});
+}}
 var META = {meta};
 var PT = "all";
 var TIER = {script_json(tier_default)};   // "top" = Balanced + Strong; "all" while the rows predate the tiers
@@ -734,7 +921,7 @@ function init() {{
   markTier(TIER);
   document.getElementById("grid").innerHTML = '<div class="empty">Loading cards…</div>';
   rcPayload("module_asymmetric_growth").then(function(p) {{
-    DATA = (p && p.cards) || [];
+    DATA = rcAgCards(p);
     RCF = RCFilters.mount({{root: "#rc-filters", rows: DATA, meta: META, onChange: function(){{ render(); }}}});
     render();
   }}).catch(function(e) {{

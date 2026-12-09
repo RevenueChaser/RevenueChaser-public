@@ -131,7 +131,8 @@ Two tiers, both required for a change to be done.
   test files that import a changed file (`unit (SELECTIVE)` / `e2e (SELECTIVE)`, or
   FULL when that is not safe to say), and the `full-ci` label, added at the last push, makes that one run FULL.
   The merge gate is a green `merge-gate` check on the current head, which only a FULL
-  run gives (`CLAUDE.md` → Tests).
+  run gives (`CLAUDE.md` → Tests); a PR with no code change merges directly without it
+  (`CLAUDE.md` → No code change, direct merge).
 - No test touches the network, today's date, or real `.store`/`.cache`.
 - **A parser of a public SEC file is also tested against real bytes.** Hand-written fixtures prove our code
   and say nothing about the source, so `rcdata/tests/fixtures/sec_samples/` holds a trimmed sample of each
@@ -219,7 +220,7 @@ These rules apply to every agent:
 
 - **Global metadata lives only in the shared parent top header** (`templates/dashboard.html`): the `Regime` badge and the last-run/sync timestamp. Never duplicate these inside a per-tab report.
 - **Per-tab report top bars:** left title (`h1`) + subtitle; right at most `Last sync: <friendly date> EOD`. No `Regime` badge, no raw scan timestamp (`YYYY-MM-DDTHH:MM:SS`).
-- Applies to every tab: Earnings Radar, SPX Gamma, Implied Probability, Financials, UW Interaction, Co-movement, Value Chain, Relatedness, Sector Rotation, Asymmetric Growth, Swing Potential, Fundamentals, SEC 13F, LEAPS. **Remove** Earnings Radar v2 and ER v2 Calibration (tabs, routes, `module_earnings_radar_v2/`) — see `docs/dashboard_ui.md` §8.
+- Applies to every tab: Earnings Radar, SPX Gamma, Implied Probability, Financials, Co-movement, Value Chain, Relatedness, Sector Rotation, Asymmetric Growth, Swing Potential, Fundamentals, SEC 13F, LEAPS. **Remove** Earnings Radar v2 and ER v2 Calibration (tabs, routes, `module_earnings_radar_v2/`) — see `docs/dashboard_ui.md` §8.
 - **Ticker pickers are searchable comboboxes**, not native `<select>`. Type matches ticker **and** name; ranking is exact ticker → ticker prefix → ticker contains → name prefix → name contains. Closed label is `TICKER — full name`. Shared widget belongs in `revenuechaser/core/reporting_common.py` (`docs/dashboard_ui.md`).
 - **Universal filters** on equity-universe boards, **filters first then ticker combobox**: Detail level (only if coarse/medium/fine exists), search + `{n} names in {k} groups`, Market Cap (default All, min/max $M), Earnings, Index, Sector cascade (sector → industry), then a **Theme** dropdown of pinned NMF **coarse** labels. Import from `reporting_common`; do not fork. Applies to Co-movement, Value Chain, Relatedness, Sector Rotation, **Implied Probability, LEAPS (every tier, the Watchlist too), Earnings Radar (every row, including watchlist and the excluded section; Index, Market cap, Sector, Theme — no Earnings facet; the kit ANDs with the board's search and chips), and SEC 13F (Index, Market cap, Sector, Theme — no Earnings facet; the kit ANDs with the board's search; off-spine tickers are `Unclassified` with no cap)**. Sector Rotation keeps plotting `ROTATION_ETFS`; the Theme pick maps each coarse group to its ETF (KRE, SMH, XLK, …) per `docs/dashboard_ui.md`. Implied Probability: filters only narrow the combobox; retire `#oipd-ticker` in the parent header.
 - **Board HTML trust boundary (ADR-X1, #144, #175).** Boards are same-origin iframes, so one

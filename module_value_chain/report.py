@@ -58,6 +58,7 @@ input[type=text]{flex:1;min-width:200px}
 .count{color:var(--muted);font-size:12px;margin-left:auto;white-space:nowrap}
 .chip{display:inline-block;background:var(--panel2);border:1px solid var(--border);border-radius:20px;padding:1px 9px;font-size:11px;color:var(--muted)}
 .chip.warn{background:rgba(241,196,15,.12);border-color:rgba(241,196,15,.4);color:var(--amber)}
+.chip.fund{background:rgba(155,89,182,.12);border-color:rgba(155,89,182,.4);color:var(--text)}
 .chip.share{background:rgba(14,165,233,.12);border-color:rgba(14,165,233,.4);color:var(--accent);font-weight:700}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media (max-width:1000px){.grid{grid-template-columns:1fr}}
@@ -198,18 +199,56 @@ def _default_focal(tickers: list[str], edges: list[dict]) -> str | None:
     return sorted(degree, key=lambda t: (-degree[t], t))[0]
 
 
+def _informed(edges: list[dict]) -> set[str]:
+    """Tickers on at least one supplier or customer edge: the companies the picker offers."""
+    out = set()
+    for e in edges:
+        if e.get("relation") in ("supplier", "customer"):
+            out.update(t for t in (e.get("src"), e.get("dst_ticker")) if t)
+    return out
+
+
+def board_payload(payload: dict) -> dict:
+    """The v2 board envelope's ``data`` (#1796): the picker's companies and the default focal company. Each
+    company's graph with its preset positions is a board part (``layout.graph_parts``), never in this view: every
+    graph at once measured 14.6 MB (claude-coordinator PR #919, section 8)."""
+    from .layout import GRAPH_PART_PREFIX, GRAPH_SHARDS
+    payload = payload or {}
+    edges = payload.get("edges") or []
+    informed = _informed(edges)
+    picker = [r for r in _picker_rows(payload.get("filings") or [], informed) if r["ticker"] in informed]
+    # Written compact, as Relatedness's default view is (#1760), to stay under the plan's 1.5 MB of JSON text (A4;
+    # 2.07 MB plain on the Dell, 6 Dec 2026): ``index`` is an id into ``index_sets``, ``gics_codes`` is the GICS path
+    # without the sector and industry the row already names, and ``theme_ids`` drop the pinned theme run's prefix,
+    # which ``theme_run`` holds once.
+    runs = {t.rsplit(":", 1)[0] for r in picker for t in r["theme_ids"] if ":" in t}
+    theme_run = runs.pop() if len(runs) == 1 else None
+    sets: dict[tuple, int] = {}
+    rows = []
+    for r in picker:
+        row = {k: v for k, v in r.items() if k not in ("index", "gics", "theme_ids")}
+        row["index_set"] = sets.setdefault(tuple(r["index"]), len(sets))
+        gics = list(r["gics"])
+        if gics[:2] == [r["sector"], r["industry"]]:
+            row["gics_codes"] = gics[2:]
+        else:
+            row["gics"] = gics
+        row["theme_ids"] = ([t.removeprefix(theme_run + ":") for t in r["theme_ids"]] if theme_run
+                            else r["theme_ids"])
+        rows.append(row)
+    return {"as_of": payload.get("as_of"), "companies": rows, "index_sets": [list(k) for k in sets],
+            "theme_run": theme_run, "default_focal": _default_focal([r["ticker"] for r in picker], edges),
+            "graph_part_prefix": GRAPH_PART_PREFIX, "graph_shards": GRAPH_SHARDS}
+
+
 def render_value_chain_dashboard(payload: dict) -> str:
     payload = payload or {}
     filings = payload.get("filings") or []
     edges = payload.get("edges") or []
     # An empty store has no sync date; printing today read as "synced today" (#392).
     sync = _friendly(payload.get("as_of")) or "no sync yet"
-    informed = set()
-    for e in edges:
-        if e.get("relation") in ("supplier", "customer"):
-            informed.update(t for t in (e.get("src"), e.get("dst_ticker")) if t)
-    extra = informed
-    picker = [r for r in _picker_rows(filings, extra) if r["ticker"] in informed]
+    informed = _informed(edges)
+    picker = [r for r in _picker_rows(filings, informed) if r["ticker"] in informed]
     tickers = [r["ticker"] for r in picker]
     # The focal company's graph is fetched when it is picked (GRAPH_URL), not embedded for every ticker: the page
     # carried every ticker's two-hop graph and measured 14.6 MB on homesrv (claude-coordinator PR #919, section 8).
@@ -310,6 +349,20 @@ function hasShare(l){ return typeof l.share_pct === "number" && isFinite(l.share
 function shareText(l){
   if(!hasShare(l)) return "";
   return l.share_pct + "% of " + l.src + "'s " + (l.relation === "supplier" ? "purchases" : "sales");
+}
+// #1674: the registered funds' own mark of a private counterparty (engine.private_marks). It is the funds' value
+// of their stake, never the size of the relationship, so the chip says whose number it is and the hover says
+// what it is not.
+function usd(v){
+  return v >= 1e9 ? "$" + (v / 1e9).toFixed(1) + "bn" : "$" + Math.round(v / 1e6) + "m";
+}
+function fundText(m){
+  return "Registered funds: " + usd(m.value_usd) + " · " + m.funds + " funds";
+}
+function fundTitle(m){
+  var period = m.period_from && m.period_from !== m.period_to ? m.period_from + " to " + m.period_to : m.period_to;
+  return "Registered funds' own mark: " + usd(m.value_usd) + ", " + m.funds + " funds, reports " + period +
+    ", filed " + m.filed_last + ". Not a revenue share. As the funds write it: " + m.issuer_names;
 }
 function render(){
   rebuildOptions();
@@ -416,9 +469,10 @@ function drawSankey(focal, links){
   } else {
     note.textContent = ""; note.hidden = true;
   }
-  var nodes = [focal], idx = {}; idx[focal] = 0;
+  var nodes = [focal], idx = {}, hover = {}; idx[focal] = 0;
   links.forEach(function(l){
     [l.src, l.dst].forEach(function(n){ if(!(n in idx)){ idx[n] = nodes.length; nodes.push(n); } });
+    if(l.private_mark) hover[l.dst] = l.dst + "<br>" + fundText(l.private_mark);
   });
   var src = links.map(function(l){ return idx[l.src]; });
   var dst = links.map(function(l){ return idx[l.dst]; });
@@ -431,7 +485,7 @@ function drawSankey(focal, links){
     return "#1a1f2b";
   });
   var data = [{ type: "sankey", orientation: "h", arrangement: "snap",
-    node: { label: nodes.map(nodeLabel), customdata: nodes,
+    node: { label: nodes.map(nodeLabel), customdata: nodes.map(function(n){ return hover[n] || n; }),
             hovertemplate: "%{customdata}<extra></extra>",
             pad: 12, thickness: 14, color: nodeColors,
             font: { color: "#d7dce5", size: 11 } },
@@ -463,9 +517,11 @@ function edgeRows(links){
     var why = suspicious(l);
     var flag = why ? ' <span class="chip warn">⚠ ' + why + '</span>' : '';
     var share = hasShare(l) ? ' <span class="chip share">' + rcEsc(shareText(l)) + '</span>' : '';
+    var fund = l.private_mark ? ' <span class="chip fund" title="' + rcEsc(fundTitle(l.private_mark)) + '">' +
+      rcEsc(fundText(l.private_mark)) + '</span>' : '';
     var rel = focalRelation(l);
     return '<div class="edge"><div><span class="rel r-'+rcEsc(rel)+'">'+rcEsc(rel)+'</span>' +
-      '<span class="sentence">'+rcEsc(sentence(l))+'</span>' + share +
+      '<span class="sentence">'+rcEsc(sentence(l))+'</span>' + share + fund +
       (l.hop === 2 ? ' <span class="chip">2-hop</span>' : '') + flag + '</div>' +
       '<div class="snip">“'+rcEsc(l.snippet)+'”</div>' +
       '<div class="meta">'+(l.source === "profile" ? "from the company profile (LLM reading)"

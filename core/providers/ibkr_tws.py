@@ -30,6 +30,17 @@ the two below. Its framing was read off ``ib_async`` 2.1.0:
   ``priceSizeTick``). Read: the day's volume (tick 8), the close (9) and the option open interest of generic tick 101
   (27 for a call, 28 for a put). The far-dated open-interest snapshot of #746 (``rcdata/build/options/
   ibkr_far_contracts.py``); cancelled with ``cancelMktData`` after the wait;
+- the SPX chain of ``rcdata/build/options/ibkr_spx_chain.py`` (A5/M35, avo 9 Dec 2026): ``reqMarketDataType``
+  (``[59, 1, type]``, ``client.py`` ``reqMarketDataType``; 3 asks for delayed data where no live subscription is held,
+  answered by the delayed ticks 66 bid, 67 ask, 68 last and 75 close), ``reqSecDefOptParams`` (``[78, req id,
+  underlying symbol, futFopExchange, underlying secType, underlying conId]``), answered by ``SECURITY_DEFINITION_OPTION_
+  PARAMETER`` (75: ``[75, req id, exchange, underlying conId, tradingClass, multiplier, n, n expirations, m, m
+  strikes]``, ``decoder.py`` ``securityDefinitionOptionParameter``) and its end (76: ``[76, req id]``); every option
+  contract of one expiry and trading class by ``reqContractDetails`` (the layout above, read in full: symbol,
+  expiry, strike, right, tradingClass, conId, multiplier); and an option's quote with generic ticks
+  ``100,101,106`` and the model greeks of ``TICK_OPTION_COMPUTATION`` (21: ``[21, req id, tick type, tickAttrib,
+  impliedVol, delta, optPrice, pvDividend, gamma, vega, theta, undPrice]``, ``decoder.py``
+  ``tickOptionComputation``; tick type 13 is the model's; -1 is no value for a price or the IV, -2 for a greek);
 - ``reqHistoricalData`` (``[20, req id, <contract>, includeExpired, endDateTime, barSize, duration, useRTH,
   whatToShow, formatDate, keepUpToDate, chartOptions]``, ``client.py`` ``reqHistoricalData``), answered by
   ``HISTORICAL_DATA`` (17: ``[17, req id, start, end, n, then per bar date, open, high, low, close, volume, average,
@@ -37,6 +48,13 @@ the two below. Its framing was read off ``ib_async`` 2.1.0:
 
 Every message is NUL-terminated fields behind a 4-byte big-endian length. Pacing (IBKR allows 60 historical requests
 in 10 minutes) is the caller's (``rcdata/build/options/ibkr_iv.py``).
+
+**Spend** (ops logging plan step 5): every request id sent is one call on the day's ledger under ``ibkr``, the
+builder's name (``providers/spend.py``): ``history``, ``con_id`` and ``news`` one each, ``subscribe_news`` one, and
+``option_quotes`` one per contract. A cancel sends no new request id and is not one. Only requests are counted, not
+the market-data lines a subscription holds (that is step 6, measured first), and no failure is booked: a refusal's
+code says nothing yet about whose trouble it is. The builder's IBKR jobs count with ``ctx.count`` and run this client
+inside ``spend.owned_by_caller``.
 """
 from __future__ import annotations
 
@@ -47,11 +65,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from .. import ibkr_login
+from . import spend
 
 # The socket seam: the tests replace it with a fake gateway, so the suite opens no socket.
 CONNECT = socket.create_connection
 # This client's id on the gateway. A second API client with the same id is refused (326), so it is a fixed id no
 # other RevenueChaser code uses.
+PROVIDER = "ibkr"
 CLIENT_ID = 73
 CONNECT_TIMEOUT_S = 5.0
 # A year of daily bars comes back in a second or two; a minute leaves room for a busy historical farm.
@@ -59,6 +79,14 @@ READ_TIMEOUT_S = 60.0
 MAX_FRAME = 16 * 1024 * 1024
 START_API, REQ_HISTORICAL_DATA, REQ_CONTRACT_DETAILS, REQ_HISTORICAL_NEWS, REQ_MKT_DATA = 71, 20, 9, 86, 1
 CANCEL_MKT_DATA = 2
+REQ_MARKET_DATA_TYPE, REQ_SEC_DEF_OPT_PARAMS = 59, 78
+SEC_DEF_OPT_PARAM, SEC_DEF_OPT_PARAM_END = "75", "76"
+TICK_OPTION_COMPUTATION = "21"
+# The model's option computation (tick type 13 of TICK_OPTION_COMPUTATION); 10-12 are the bid's, ask's, last's.
+TICK_MODEL_OPTION = 13
+# The delayed ticks of market data type 3 (a quote with no live subscription, 15 minutes late): bid, ask, last, close.
+DELAYED_TICKS = {66: "bid", 67: "ask", 68: "last", 75: "close"}
+LIVE, DELAYED = 1, 3
 NEXT_VALID_ID, ERR_MSG, HISTORICAL_DATA = "9", "4", "17"
 CONTRACT_DATA, CONTRACT_DATA_END, HISTORICAL_NEWS, HISTORICAL_NEWS_END = "10", "52", "86", "87"
 TICK_NEWS = "84"
@@ -144,6 +172,11 @@ def _text(value) -> str:
     return str(value)
 
 
+def _spent(requests: int) -> None:
+    """Book ``requests`` request ids on the day's ledger, before they are sent: a request cut off was still made."""
+    spend.count(PROVIDER, calls=requests)
+
+
 def encode(*fields) -> bytes:
     body = "".join(f"{_text(f)}\0" for f in fields).encode()
     return struct.pack(">I", len(body)) + body
@@ -213,6 +246,7 @@ class TWSClient:
     def history(self, req_id: int, contract: Contract, *, duration: str = "1 Y", bar_size: str = "1 day",
                 what: str = "OPTION_IMPLIED_VOLATILITY", use_rth: bool = True) -> list[dict]:
         """The daily bars of ``contract`` up to now: ``[{date, open, high, low, close}]``, oldest first."""
+        _spent(1)
         self._sock.sendall(encode(REQ_HISTORICAL_DATA, req_id, *contract.fields(), False, "", bar_size, duration,
                                   use_rth, what, 1, False, ""))
         while True:
@@ -237,6 +271,7 @@ class TWSClient:
         fields = [REQ_CONTRACT_DETAILS, 8, req_id, *contract.fields(), False, "", ""]
         if (self.server_version or 0) >= 176:
             fields.append("")                                   # issuerId
+        _spent(1)
         self._sock.sendall(encode(*fields))
         found = None
         at = 12 if (self.server_version or 0) >= 164 else 13
@@ -250,12 +285,60 @@ class TWSClient:
                     raise HistoryError(200, "no contract details came back")
                 return found
 
+    def market_data_type(self, kind: int) -> None:
+        """Ask for live (1) or, where no live subscription is held, delayed (3) market data from now on."""
+        self._send(encode(REQ_MARKET_DATA_TYPE, 1, kind))
+
+    def option_params(self, req_id: int, symbol: str, sec_type: str, con_id: int) -> list[dict]:
+        """``reqSecDefOptParams`` of an underlying: one ``{exchange, trading_class, multiplier, expirations,
+        strikes}`` per exchange and trading class the gateway answers (expirations ``YYYYMMDD``, sorted)."""
+        _spent(1)
+        self._sock.sendall(encode(REQ_SEC_DEF_OPT_PARAMS, req_id, symbol, "", sec_type, con_id))
+        out = []
+        while True:
+            got = self._read()
+            self._request_error(got, req_id)
+            if got[0] == SEC_DEF_OPT_PARAM and got[1] == str(req_id):
+                n = int(got[6])
+                rest = got[7:]
+                expirations, m = rest[:n], int(rest[n])
+                out.append({"exchange": got[2], "trading_class": got[4], "multiplier": got[5],
+                            "expirations": sorted(expirations),
+                            "strikes": sorted(float(x) for x in rest[n + 1:n + 1 + m])})
+            elif got[0] == SEC_DEF_OPT_PARAM_END and got[1] == str(req_id):
+                return out
+
+    def option_contracts(self, req_id: int, symbol: str, expiry: str, trading_class: str,
+                         exchange: str = "SMART") -> list[OptionContract]:
+        """Every listed option of ``symbol`` on ``expiry`` (``YYYYMMDD``) in ``trading_class``, by
+        ``reqContractDetails``: an empty strike and right ask for all of them. ``HistoryError`` on a refusal."""
+        contract = [0, symbol, "OPT", expiry, 0.0, "", "", exchange, "", "USD", "", trading_class]
+        fields = [REQ_CONTRACT_DETAILS, 8, req_id, *contract, False, "", ""]
+        if (self.server_version or 0) >= 176:
+            fields.append("")                                   # issuerId
+        _spent(1)
+        self._sock.sendall(encode(*fields))
+        shift = 0 if (self.server_version or 0) >= 164 else 1   # a version field before 164
+        out = []
+        while True:
+            got = self._read()
+            if got[0] == ERR_MSG and len(got) >= 5 and got[2] == str(req_id) and int(got[3] or 0) == 200:
+                return out                                      # no contract on that expiry and class
+            self._request_error(got, req_id)
+            if got[0] == CONTRACT_DATA and got[1 + shift] == str(req_id):
+                f = got[shift:]
+                mult = f[14] if shift == 0 else f[15]
+                out.append(OptionContract(int(f[12]), f[2], f[4][:8], float(f[5]), f[6], f[11], mult or "100"))
+            elif got[0] == CONTRACT_DATA_END and got[2] == str(req_id):
+                return out
+
     def news(self, req_id: int, con_id: int, providers: str, start: str, end: str, total: int) -> list[dict]:
         """Headlines of one contract, newest first: ``[{time, provider, article_id, headline}]``.
 
         ``start`` and ``end`` are ``yyyy-MM-dd HH:mm:ss.0`` (UTC), or empty; ``providers`` joined with ``+``. The
         gateway reads ``start`` as the newest time to return (measured 11 Nov on NVDA: ``start`` = a day ago gave
         nothing newer than a day ago), so pass ``""`` for the newest ``total`` and cut older ones yourself."""
+        _spent(1)
         self._sock.sendall(encode(REQ_HISTORICAL_NEWS, req_id, con_id, providers, start, end, total, ""))
         out = []
         while True:
@@ -274,6 +357,7 @@ class TWSClient:
 
     def subscribe_news(self, req_id: int, contract: Contract) -> None:
         """Start the headlines of a broad-tape ``contract`` (``news_contract``); they arrive through ``next_news``."""
+        _spent(1)
         self._send(encode(REQ_MKT_DATA, 11, req_id, *contract.fields(), False, "mdoff,292", False, False, ""))
 
     def cancel_news(self, req_id: int) -> None:
@@ -281,15 +365,19 @@ class TWSClient:
         self._send(encode(CANCEL_MKT_DATA, 2, req_id))
 
     def option_quotes(self, first_req_id: int, contracts: list[OptionContract], wait_s: float, *,
-                      bid_ask: bool = False) -> dict[int, dict]:
+                      bid_ask: bool = False, generic: str = "101", greeks: bool = False) -> dict[int, dict]:
         """``{con_id: {volume, oi, close, error}}`` of ``contracts``: all subscribed at once, read for ``wait_s``
         seconds, then cancelled. A value the gateway did not send stays None; ``error`` is a refusal's code.
-        ``bid_ask`` adds the quote's ``bid`` and ``ask`` (#1640 part 2)."""
+        ``bid_ask`` adds the quote's ``bid`` and ``ask`` (#1640 part 2); ``generic`` is the generic tick list asked
+        for; ``greeks`` adds the ``last`` trade and the model's ``iv``, ``delta``, ``gamma``, ``vega``, ``theta``,
+        ``model_price`` and ``und_price`` (the SPX chain)."""
         ids = {first_req_id + i: c for i, c in enumerate(contracts)}
         out = {c.con_id: {"volume": None, "oi": None, "close": None, "error": None,
-                          **({"bid": None, "ask": None} if bid_ask else {})} for c in contracts}
+                          **({"bid": None, "ask": None} if bid_ask else {}),
+                          **({"last": None, **{k: None for k in GREEK_KEYS}} if greeks else {})} for c in contracts}
         for rid, c in ids.items():
-            self._send(encode(REQ_MKT_DATA, 11, rid, *c.fields(), False, "101", False, False, ""))
+            _spent(1)
+            self._send(encode(REQ_MKT_DATA, 11, rid, *c.fields(), False, generic, False, False, ""))
         deadline = time.monotonic() + wait_s
         while (left := deadline - time.monotonic()) > 0:
             self._sock.settimeout(left)
@@ -299,7 +387,8 @@ class TWSClient:
                 if isinstance(e.__cause__, TimeoutError):      # the wait is over
                     break
                 raise
-            rid = int(got[2]) if len(got) >= 5 and got[2].lstrip("-").isdigit() else None
+            at = 1 if got[0] == TICK_OPTION_COMPUTATION else 2     # 21 carries no version field (server >= 156)
+            rid = int(got[at]) if len(got) >= 5 and got[at].lstrip("-").isdigit() else None
             c = ids.get(rid)
             if c is None:
                 continue
@@ -316,6 +405,10 @@ class TWSClient:
                 q["close"] = _number(got[4])
             elif bid_ask and got[0] == TICK_PRICE and int(got[3]) in (TICK_BID, TICK_ASK):
                 q["bid" if int(got[3]) == TICK_BID else "ask"] = _number(got[4])
+            elif greeks and got[0] == TICK_PRICE and int(got[3]) == TICK_LAST:
+                q["last"] = _number(got[4])
+            elif greeks and got[0] == TICK_OPTION_COMPUTATION and len(got) >= 12 and got[2] == str(TICK_MODEL_OPTION):
+                q.update(_computation(got))
         self._sock.settimeout(self.timeout)
         for rid in ids:
             self._send(encode(CANCEL_MKT_DATA, 2, rid))
@@ -325,7 +418,7 @@ class TWSClient:
         """``{bid, ask, last, close, error}`` of one stock or index (``contract_for``): subscribed, read for
         ``wait_s`` seconds, then cancelled. Market data only, like ``option_quotes``."""
         out = {"bid": None, "ask": None, "last": None, "close": None, "error": None}
-        names = {TICK_BID: "bid", TICK_ASK: "ask", TICK_LAST: "last", TICK_CLOSE: "close"}
+        names = {TICK_BID: "bid", TICK_ASK: "ask", TICK_LAST: "last", TICK_CLOSE: "close", **DELAYED_TICKS}
         self._send(encode(REQ_MKT_DATA, 11, req_id, *contract.fields(), False, "", False, False, ""))
         deadline = time.monotonic() + wait_s
         while (left := deadline - time.monotonic()) > 0:
@@ -371,6 +464,23 @@ class TWSClient:
             return {"req_id": int(got[1]), "time_ms": got[2], "provider": got[3], "article_id": got[4],
                     "headline": got[5]}
         return None
+
+
+GREEK_KEYS = ("iv", "delta", "gamma", "vega", "theta", "model_price", "und_price")
+
+
+def _computation(fields: list[str]) -> dict:
+    """The model's ``TICK_OPTION_COMPUTATION`` as ``GREEK_KEYS``: -1 is no value for the IV and the prices, -2 for a
+    greek (``wrapper.py`` ``tickOptionComputation``); a field that is not a number is no value too."""
+    def val(text: str, none: float) -> float | None:
+        try:
+            v = float(text)
+        except (TypeError, ValueError):
+            return None
+        return None if v != v or v == none or abs(v) == float("inf") or abs(v) > 1e100 else v
+    _, _, _, _, iv, delta, price, _div, gamma, vega, theta, und = fields[:12]
+    return {"iv": val(iv, -1), "delta": val(delta, -2), "model_price": val(price, -1), "gamma": val(gamma, -2),
+            "vega": val(vega, -2), "theta": val(theta, -2), "und_price": val(und, -1)}
 
 
 def _number(text: str) -> float | None:

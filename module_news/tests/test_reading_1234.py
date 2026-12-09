@@ -171,6 +171,50 @@ def test_the_window_is_the_clock_hour_that_has_just_finished_and_a_rerun_upserts
     assert rows == [{"field": "tone", "value": "risk_off"}]         # one row an hour, upserted
 
 
+def test_a_pass_also_reads_the_hours_an_earlier_pass_missed(monkeypatch):
+    """#1969: four passes in a row ended "store busy" on 8 Dec 2026 and those hours were never read."""
+    assert reading.pending(now=NOW) == [(HOUR - k * 3600, HOUR - (k - 1) * 3600)      # nothing stored: the bound
+                                        for k in range(reading.CATCH_UP_HOURS, 0, -1)]
+    quote = {"value": "quiet", "headline_id": "h3", "quote": "Oil slips as OPEC+ signals no change to output"}
+    _store_headlines()
+    _writer(monkeypatch, _reply({"tone": quote}))
+    reading.run(now=NOW)                                             # the hour ending at HOUR is read
+    assert reading.pending(now=NOW) == [(HOUR - 3600, HOUR)]         # a re-run reads its own hour only
+    three_later = NOW + 3 * 3600                                     # two passes missed, the third runs
+    assert [end for _, end in reading.pending(now=three_later)] == [HOUR + 3600, HOUR + 7200, HOUR + 10800]
+
+    _store_headlines([("m1", "Missed hour headline about yields", "Dow Jones", HOUR + 600, [])])
+    _writer(monkeypatch, _reply({"tone": {"value": "quiet", "headline_id": "m1",
+                                          "quote": "Missed hour headline about yields"}}))
+    out = reading.run(now=three_later, window_end=HOUR + 3600)       # the missed hour, read late
+    assert (out["window_start"], out["window_end"], out["stored"]) == (HOUR, HOUR + 3600, 1)
+
+
+def test_the_runner_reads_each_missed_hour_and_stays_quiet_about_an_empty_one(monkeypatch):
+    from revenuechaser.app import runners
+    notes, asked = [], []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    monkeypatch.setattr(reading, "pending", lambda: [(HOUR - 7200, HOUR - 3600), (HOUR - 3600, HOUR),
+                                                     (HOUR, HOUR + 3600)])
+
+    def fake(**kw):
+        asked.append(kw["window_end"])
+        empty = kw["window_end"] == HOUR
+        return {"window_start": kw["window_end"] - 3600, "window_end": kw["window_end"],
+                "headlines": 0 if empty else 5, "stored": 0 if empty else 1, "unsourced": [], "provider": "evren",
+                "model": "m", "skipped": "no headline was stored in this hour" if empty else None, "error": None}
+    monkeypatch.setattr(reading, "run", fake)
+    runners.run_news_reading()
+    assert asked == [HOUR - 3600, HOUR, HOUR + 3600]                 # oldest first, every hour asked once
+    assert len(notes) == 2 and "missed hour" in notes[0] and "missed hour" not in notes[1]
+
+    notes.clear(), asked.clear()                                     # a writer that is down is asked once, said once
+    monkeypatch.setattr(reading, "run", lambda **kw: asked.append(kw["window_end"]) or dict(
+        fake(**kw), skipped=None, error="evren: timed out"))
+    runners.run_news_reading()
+    assert len(asked) == 2 and len(notes) == 1 and "did not answer" in notes[0]
+
+
 def test_an_hour_with_no_stored_headline_asks_nothing(monkeypatch):
     calls = []
     _writer(monkeypatch, _reply({}), calls=calls)
@@ -320,6 +364,7 @@ def test_the_job_is_wired_and_the_runner_notes_what_it_stored(monkeypatch):
     assert jobs._PRODUCES["news_reading"] == []            # it writes no page; the shell reloads nothing
     notes = []
     monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    monkeypatch.setattr(reading, "pending", lambda: [(HOUR - 3600, HOUR)])
     monkeypatch.setattr(reading, "run", lambda **kw: {
         "window_start": HOUR - 3600, "window_end": HOUR, "headlines": 12, "stored": 2,
         "unsourced": ["tone: no quote"], "provider": "evren", "model": "m", "skipped": None, "error": None})

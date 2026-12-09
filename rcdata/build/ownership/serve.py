@@ -1117,9 +1117,14 @@ class OwnershipServe:
     @staticmethod
     def _map(con: duckdb.DuckDBPyConnection) -> int:
         periods = _periods_of(con, "_held")
+        # The name is the filers' most common spelling of the CUSIP, ties to the higher text; ``min`` took the
+        # alphabetically first, so one filer's typo named JPMorgan "IQVIA HLDGS INC COM" (#1832). ``_held`` has one
+        # name per filer, so the holders of each spelling add up to the CUSIP's holders.
         _by_period(con, periods, "_cp", """
-            SELECT cusip, period, sum(value), count(DISTINCT cik), min(issuer_name) FROM _held
-            WHERE period = ? GROUP BY ALL""",
+            SELECT cusip, period, sum(v), CAST(sum(k) AS BIGINT), arg_max(issuer_name, (issuer_name IS NOT NULL, k, issuer_name))
+            FROM (SELECT cusip, period, issuer_name, sum(value) AS v, count(DISTINCT cik) AS k FROM _held
+                  WHERE period = ? GROUP BY ALL)
+            GROUP BY cusip, period""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("value", "DOUBLE"), ("holders", "BIGINT"),
                     ("issuer_name", "TEXT")])
         _by_period(con, periods, "_m_hist", """

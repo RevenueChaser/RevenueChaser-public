@@ -36,8 +36,8 @@ def _render(cards):
 
 def _rows(cards):
     """The rows the page loads from the payload route (S7, K10)."""
-    from revenuechaser.module_asymmetric_growth.report import board_payload
-    return board_payload(_result(cards))["cards"]
+    from revenuechaser.module_asymmetric_growth.report import board_payload, payload_cards
+    return payload_cards(board_payload(_result(cards)))
 
 
 def test_the_board_renders_the_shared_filter_bar(rawstore_tmp_db):

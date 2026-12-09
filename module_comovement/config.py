@@ -88,7 +88,8 @@ PRECOMPUTE_WINDOWS = (126, 252)   # 6m, 1y
 # #379 D01 switch: the closes are D01's adjusted ones, not swing_ohlc's. Stamped when the R8a stack was frozen
 # (2026-10-17 03:30 Amsterdam); the merge gate checks before the restart that no stored run is newer, since a run the
 # older build stored after this time would be served until the next D01 write.
-ENGINE_EPOCH = "2026-10-17T01:30:00+00:00"
+# #583: bumped so a run stored before the neighbour list (no ``neighbours_json``) re-clusters instead of being served.
+ENGINE_EPOCH = "2026-12-06T22:15:00+00:00"
 # The engine's method, part of ``engine.config_hash``: bump it when a change alters a run's numbers at the same
 # inputs. A stored run, null or lagged test of an older method then never matches, so it is neither served nor
 # reused, with no race against a run the older build stores before the restart (unlike ``ENGINE_EPOCH``).
@@ -99,6 +100,16 @@ ENGINE_EPOCH = "2026-10-17T01:30:00+00:00"
 # 5: the xReview of 17 Nov 2026: the market beta is fitted on winsorised returns.
 # 6: review v2 (17 Nov 2026), N10: the h > 1 null shuffles residualised daily returns, like the groups it judges.
 METHOD = 6
+
+# ── "Moves with" neighbour list (#583) ──────────────────────────────────────
+# avo's decision (6 Dec 2026, via Brain): up to NEIGHBOUR_TOP neighbours with r >= NEIGHBOUR_MIN_R, cut from the
+# run's own residual correlation matrix; a name with fewer than NEIGHBOUR_MIN_N shows "no reliable co-movers".
+# Measured only on the 252-session, 1-day, SPY-residual run (claude-coordinator PR 2484, RESULT.md: all 6 rolling
+# folds clear r >= 0.40 / 80 % above the pair noise bar / 50 % of names listed), so only that run carries a list.
+NEIGHBOUR_MIN_R = 0.35
+NEIGHBOUR_TOP = 10
+NEIGHBOUR_MIN_N = 3
+NEIGHBOUR_WINDOW, NEIGHBOUR_HORIZON, NEIGHBOUR_BENCHMARK = 252, 1, "spy"
 
 # ── Clustering ──────────────────────────────────────────────────────────────
 # Ward (review 2026-10-01 §1): average linkage chained a quarter to half of the

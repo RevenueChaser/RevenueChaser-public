@@ -18,9 +18,12 @@ The window is one clock hour, the hour that has just finished (``window_end`` is
 pass over the same hour upserts the same rows rather than writing a second reading, so the hourly timer, the
 board's Fetch and a manual run cannot triple-count an hour.
 
+A pass that could not start ("store busy") leaves its hour unread, so each pass also reads the finished hours
+after the newest stored reading, at most :data:`CATCH_UP_HOURS` back (:func:`pending`, #1969).
+
 What it costs
 -------------
-One call an hour, to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
+One call an hour (and one for each missed hour a pass catches up, at most :data:`CATCH_UP_HOURS`), to the writer :mod:`core.llm_jobs` holds for the job ``news.reading`` — EVREN by default, which
 has no fee and no call cap. An hour with no stored headline asks nothing at all. A paid writer is refused here
 even when the Settings page names one: a scheduled pass is a standing cost, and a paid run needs avo's own word
 each time (``CLAUDE.md``, Keys), so the pass stores nothing and says so unless it is started with
@@ -40,12 +43,17 @@ from revenuechaser.module_news import store_reads
 
 #: The LLM job id; its ``(provider, model)`` pair is the Settings choice (``core.llm_jobs``), EVREN by default.
 JOB = "news.reading"
-PROMPT_VERSION = "news.reading.v1"
+PROMPT_VERSION = "news.reading.v2"
 #: The window: the clock hour that has just finished.
 WINDOW_S = 3600
+#: A pass also reads the finished hours an earlier pass did not reach, at most this many back (#1969): a pass that
+#: ended "store busy" leaves its hour unread, and the next pass reads only its own hour.
+CATCH_UP_HOURS = 6
 #: At most this many headlines go into one call, newest first (an hour of the broad tape runs to a few hundred).
 MAX_HEADLINES = 200
-MAX_TOKENS = 2_000
+#: EVREN thinks inside ``max_tokens`` (its floor is 4096, ``core.providers.evren``). Measured 7 Dec 2026 18:20: a
+#: 61-headline hour spent 3669 of 4096 on thinking and the JSON was cut mid-quote, so nothing was stored (#1950).
+MAX_TOKENS = 8_192
 #: The longest a stored value may be; a field is a short answer, never a paragraph.
 MAX_VALUE = 240
 MAX_QUOTE = 400
@@ -61,13 +69,20 @@ FIELDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "watch": ("what to watch in the next hours, from these headlines alone", ()),
 }
 
+#: Fields the form asks for whenever the window holds a headline (#1916): the tape's tone ("quiet" when little moves)
+#: and the name it mentions most can be read from one headline. Measured 7 Dec 2026: with "an omitted field is a
+#: correct answer" alone, EVREN answered ``{}`` for windows of 3 and 1 headlines, and nothing was stored.
+REQUIRED = ("tone", "most_named")
+
 SYSTEM = (
     "You read a market news tape and fill a fixed form. You never add a field, never write a sentence of your "
     "own as evidence, and never guess. Answer with one JSON object whose keys are the form's field names. Each "
     "value is an object with three keys: \"value\" (your short answer), \"headline_id\" (the id of the one "
     "headline that shows it) and \"quote\" (that headline's own words, copied exactly, nothing added and nothing "
-    "paraphrased). Leave a field out entirely when no headline in the list supports it — an omitted field is a "
-    "correct answer, an unsupported one is not."
+    "paraphrased). Always answer the fields marked (always answer) when the list holds at least one headline: "
+    "tone is \"quiet\" when little moves, and most_named is the ticker the headlines name most, as a symbol, quoted "
+    "from a headline that names it. Leave any other field out entirely when no headline in the list supports it — "
+    "an omitted field is a correct answer there, an unsupported one is not."
 )
 
 
@@ -77,10 +92,26 @@ def window(now: float | None = None) -> tuple[float, float]:
     return end - WINDOW_S, end
 
 
+def pending(now: float | None = None) -> list[tuple[float, float]]:
+    """The hours this pass reads, oldest first: every finished hour after the newest stored reading (#1969).
+
+    Bounded by :data:`CATCH_UP_HOURS`, so a long outage costs at most that many calls in one pass. The hour that
+    has just finished is always in the list, so a second pass over a read hour still upserts it. An hour that
+    stored nothing (no headline, or nothing the model could source) before a later read hour is not retried.
+    """
+    _, end = window(now)
+    floor = end - CATCH_UP_HOURS * WINDOW_S
+    stored = store_reads.readings_since(floor + WINDOW_S)
+    newest = max((float(r["window_end"]) for r in stored if float(r["window_end"]) <= end), default=floor)
+    hours = max(1, int(round((end - newest) / WINDOW_S)))
+    return [(end - k * WINDOW_S, end - (k - 1) * WINDOW_S) for k in range(hours, 0, -1)]
+
+
 def _form() -> str:
     lines = []
     for name, (asks, choices) in FIELDS.items():
-        lines.append(f"- {name}: {asks}" + (f"; value is one of {', '.join(choices)}" if choices else ""))
+        mark = " (always answer)" if name in REQUIRED else ""
+        lines.append(f"- {name}{mark}: {asks}" + (f"; value is one of {', '.join(choices)}" if choices else ""))
     return "\n".join(lines)
 
 
@@ -114,6 +145,12 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
     if not isinstance(body, dict):
         return [], ["the reply was not a JSON object"]
     known = {str(r["headline_id"]): r for r in rows}
+    # An id given without its ``provider:`` prefix names the one window id that ends with it (#1950, measured
+    # 8 Dec 2026: ``91efd62c44df2194`` for ``ibkr:91efd62c44df2194``); two candidates name none.
+    bare: dict[str, list[str]] = {}
+    for key in known:
+        if ":" in key:
+            bare.setdefault(key.split(":", 1)[1], []).append(key)
     out: list[dict] = []
     unsourced: list[str] = []
     for name, (_asks, choices) in FIELDS.items():
@@ -126,6 +163,8 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
         value = str(said.get("value") or "").strip()
         quote = str(said.get("quote") or "").strip()
         hid = str(said.get("headline_id") or "").strip()
+        if hid not in known and len(bare.get(hid, ())) == 1:
+            hid = bare[hid][0]
         if not value:
             unsourced.append(f"{name}: no value")
             continue
@@ -145,6 +184,11 @@ def parse(reply: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
         out.append({"field": name, "value": value[:MAX_VALUE], "quote": quote[:MAX_QUOTE], "headline_id": hid,
                     "source": headline.get("source") or headline.get("provider"),
                     "published_at": headline.get("published_at")})
+    if not out and not unsourced:
+        # Nothing kept and nothing dropped: say what came back, or the note reads "0 of 7" with no reason (#1916).
+        other = sorted(str(k) for k in body if k not in FIELDS)
+        unsourced.append(f"the reply named none of the form's fields; its keys: {', '.join(other)[:200]}" if other
+                         else "the model left every field out")
     return out, unsourced
 
 
@@ -172,15 +216,18 @@ def store(fields: list[dict], *, start: float, end: float, provider: str, model:
     return len(rows)
 
 
-def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False) -> dict:
+def run(*, run_id: str = "", now: float | None = None, allow_paid: bool = False,
+        window_end: float | None = None) -> dict:
     """One hourly pass: read the finished hour's stored headlines, ask the writer once, store what it sourced.
+
+    ``window_end`` names an earlier finished hour to read instead (one of :func:`pending`).
 
     Returns the pass's own account: ``window_start``, ``window_end``, ``headlines``, ``stored``, ``unsourced``
     (the fields that were dropped, in words), ``provider``, ``model``, ``skipped`` and ``error``. It raises
     nothing a timer must handle: an hour with no headline, a paid writer and a writer that could not be reached
     are each a note, never a failed job — the pass runs 24 times a day and one bad hour is not an outage.
     """
-    start, end = window(now)
+    start, end = window(now) if window_end is None else (float(window_end) - WINDOW_S, float(window_end))
     out: dict = {"window_start": start, "window_end": end, "headlines": 0, "stored": 0, "unsourced": [],
                  "provider": None, "model": None, "skipped": None, "error": None}
     rows = store_reads.headlines_in_window(start, end, MAX_HEADLINES)
@@ -233,5 +280,5 @@ def api_rows(hours: int = 24, now: float | None = None) -> list[dict]:
     return [windows[end] for end in sorted(windows, reverse=True)]
 
 
-__all__ = ["JOB", "FIELDS", "PROMPT_VERSION", "WINDOW_S", "SYSTEM", "window", "prompt", "parse", "store", "run",
+__all__ = ["JOB", "FIELDS", "PROMPT_VERSION", "WINDOW_S", "SYSTEM", "CATCH_UP_HOURS", "window", "pending", "prompt", "parse", "store", "run",
            "latest_rows", "api_rows"]

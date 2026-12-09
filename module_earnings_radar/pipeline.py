@@ -10,7 +10,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import lean as lean_slice, report_move, store_reads, stored_inputs
+from revenuechaser.module_earnings_radar import lean as lean_slice, report_move, store_reads, stored_inputs, wide_record
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -235,6 +235,15 @@ class EarningsPipeline:
             else:                                 # fakes and older clients only offer the plain batch
                 self._screener_cache = self.uw.screener_batch(self.tickers)
                 self.screener_result = {"status": "ok", "error": None}
+            # UW is off since 7 Dec 2026: a name UW has no row for takes the nightly Alpaca chain's sums, so the
+            # gates read its real volume, open interest, premium and expected move instead of "no screener row".
+            self._screener_cache = dict(self._screener_cache or {})
+            n_uw = len(self._screener_cache)
+            missing = [t for t in self.tickers if t not in self._screener_cache]
+            stored = stored_inputs.liquidity_rows(missing, self.cal_meta) if missing else {}
+            self._screener_cache.update(stored)
+            self.input_sources["screener"] = {"uw": n_uw, "alpaca": len(stored),
+                                              "none": len(missing) - len(stored)}
         return self._screener_cache
 
     def _warm_short_interest(self) -> dict[str, dict]:
@@ -566,7 +575,7 @@ class EarningsPipeline:
             oi = int(float(scr.get("total_open_interest", 0) or 0))
             dollar_opt_vol = option_premium(scr)   # None when the screener served no premium: fails $Vol
 
-            em = _expected_move_pct(cal)
+            em = _expected_move_pct(cal, scr)     # the calendar's (UW) first, else the stored chain's straddle
 
             # Filter gates
             passed = True
@@ -629,15 +638,32 @@ class EarningsPipeline:
                 return res.data or [], failed
         return self.uw.flow_recent(ticker) or [], False
 
+    def _reported_series(self, ticker: str) -> list[dict]:
+        """R2's input from ``earnings_reported``: the company's quarters reported by today, in the shape
+        ``wide_record`` records, so the card and the wide record score the same rows. One store read per run."""
+        if getattr(self, "_reported_by_ticker", None) is None:
+            by_cik: dict[str, list[dict]] = {}
+            for r in read.earnings_reported():
+                by_cik.setdefault(str(r.get("cik")), []).append(r)
+            by_ticker = {}
+            for rows in by_cik.values():
+                newest = next((r["ticker"] for r in sorted(rows, key=lambda r: str(r.get("period_end")),
+                                                           reverse=True) if r.get("ticker")), None)
+                if newest:
+                    by_ticker[str(newest).upper()] = rows
+            self._reported_by_ticker = by_ticker
+        rows = self._reported_by_ticker.get(str(ticker).upper())
+        return wide_record.inputs_of(rows, today_ny()) if rows else []
+
     def _score(self, ticker: str) -> TradeCard:
         captured: dict = {}      # UW answers behind R4 that only a derived value keeps (the history row's inputs)
         # #644: the stored earnings set's tape when it holds this name's, else the live request.
         earn, hist = self._earnings_rows(ticker)
-        # R2 reads the raw EPS print series (/stock/{t}/earnings), not the
-        # calendar/straddle tape that feeds R4. Fakes without the method fall
-        # back to the calendar history so R2 stays available in tests.
-        r2_hist = []
-        if hasattr(self.uw, "stock_earnings"):
+        # R2 reads the raw EPS print series, not the calendar/straddle tape that feeds R4: first the served
+        # earnings_reported (#1977; UW stopped 7 Dec 2026), then UW's /stock/{t}/earnings, then the calendar
+        # history, so R2 stays available in tests whose fakes have neither.
+        r2_hist = self._reported_series(ticker)
+        if not r2_hist and hasattr(self.uw, "stock_earnings"):
             try:
                 r2_hist = self.uw.stock_earnings(ticker) or []
             except Exception as e:  # noqa: BLE001 — never kill a score on R2 fetch
@@ -676,7 +702,7 @@ class EarningsPipeline:
             rotation_quadrant, rotation_basis = get_quadrant_for_ticker(
                 ticker, self._rotation_weights, self.etf_quadrant_map, sector)
 
-        em_pct = _expected_move_pct(cal_raw, earn)
+        em_pct = _expected_move_pct(cal_raw, earn, scr)
         report_date = str(cal_raw.get("earnings_date") or cal_raw.get("report_date") or earn.get("report_date") or "") or ""
         if isinstance(report_date, str) and len(report_date) > 10:
             report_date = report_date[:10]
@@ -903,7 +929,7 @@ class EarningsPipeline:
         active_weight_sum = sum(RULE_WEIGHTS.get(rn, 0) for rn, r in rule_results.items() if r.available)
         rule_labels = {
             "rule1_drivers": "Drivers",
-            "rule2_guidance": "Guidance", "rule3_financial": "Financials",
+            "rule2_guidance": "EPS surprise history", "rule3_financial": "Financials",
             "rule5_positioning": "Positioning", "rule7_accounting": "Accounting",
             "rule8_sentiment": "Sentiment",
         }
@@ -1884,18 +1910,28 @@ def _score_accounting(records: list) -> RuleResult:
 
 
 def _score_sentiment(flow: dict, halves: dict | None = None) -> RuleResult:
-    """R8: the last reported call's tone, and retail call share from flow-recent.
+    """R8: retail call share from flow-recent votes; the last reported call's tone is stored in shadow only.
 
-    ``halves`` is one name's entry from ``store_reads.transcript_halves``: the prepared remarks and the Q&A of
-    its last reported earnings call, already split at the first analyst turn (#1214). Passing both halves is what
-    lets R8 vote **negative** at all -- on retail share alone it can only score +20 or 0 (review finding G2).
-    A name with no stored call passes None and scores exactly as before, so coverage climbing over the days
-    changes no other name's card.
+    ``halves`` is one name's entry from ``store_reads.transcript_halves``: management's prepared remarks and Q&A
+    answers of its last reported call. Their Loughran-McDonald rates go into ``raw_metrics["text_shadow"]`` (with the
+    quarter and how the call was split), so the frozen rule record keeps them for the test (#1873, #1874), and they do
+    **not** reach the score: the word lists R8 counted until 7 Dec 2026 were not Loughran-McDonald and the
+    thresholds were never measured (#1868, avo's "B" of 7 Dec 2026). A name with or without a stored call scores the
+    same.
     """
     retail_call = float(flow.get("retail_call", 0) or 0)
     inst_call = float(flow.get("inst_call", 0) or 0)
     total_call = retail_call + inst_call
     share = retail_call / total_call if total_call > 0 else None
-    prepared = (halves or {}).get("prepared")
-    qa = (halves or {}).get("qa")
-    return rule8_sentiment.score(prepared_remarks=prepared, qa_section=qa, retail_call_share=share)
+    result = rule8_sentiment.score(retail_call_share=share)
+    shadow = rule8_sentiment.text_metrics((halves or {}).get("prepared"), (halves or {}).get("qa"))
+    if shadow is not None:
+        shadow = {**shadow, **{k: halves.get(k) for k in ("quarter", "split", "boundary", "checked")}}
+        prev = halves.get("prev") or {}
+        before = rule8_sentiment.text_metrics(prev.get("prepared"), prev.get("qa")) if prev else None
+        if before is not None and "tone_delta" in before and "tone_delta" in shadow:
+            # The original rule's quarter-on-quarter figure (#1872): this call's tone delta minus the one before.
+            shadow.update(prev_quarter=prev.get("quarter"), prev_tone_delta=before["tone_delta"],
+                          tone_delta_qoq=round(shadow["tone_delta"] - before["tone_delta"], 4))
+        result.raw_metrics["text_shadow"] = shadow
+    return result

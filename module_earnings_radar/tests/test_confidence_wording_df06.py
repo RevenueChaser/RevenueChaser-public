@@ -18,14 +18,15 @@ def _r(score, coverage=1.0, available=True):
     return RuleResult(score=score, available=available, coverage=coverage)
 
 
-# name -> (rules, direction, confidence) as returned on main 33a5d49.
+# name -> (rules, direction, confidence) as returned on main 33a5d49, with R2 at weight 0 since #1980 (R2 is in
+# every case on purpose: it must move neither number).
 GOLDEN = {
-    "all_live":         (dict(r2=_r(40), r3=_r(30), r7=_r(20), r8=_r(10)), 27.7, 100.0),
-    "r8_missing":       (dict(r2=_r(40), r3=_r(30), r7=_r(20)), 30.9, 84.6),
-    "only_r2":          (dict(r2=_r(40)), 40.0, 30.8),
-    "r3_r7_oppose":     (dict(r2=_r(40), r3=_r(30), r7=_r(-20), r8=_r(10)), 18.5, 80.0),
-    "half_coverage":    (dict(r2=_r(40, .5), r3=_r(30, .5), r7=_r(20, .5), r8=_r(10, .5)), 27.7, 50.0),
-    "unavailable_flag": (dict(r2=_r(40), r3=_r(None, 0.0, False), r7=_r(20), r8=_r(10)), 26.7, 69.2),
+    "all_live":         (dict(r2=_r(40), r3=_r(30), r7=_r(20), r8=_r(10)), 22.2, 100.0),
+    "r8_missing":       (dict(r2=_r(40), r3=_r(30), r7=_r(20)), 25.7, 77.8),
+    "only_r2":          (dict(r2=_r(40)), 0.0, 0.0),
+    "r3_r7_oppose":     (dict(r2=_r(40), r3=_r(30), r7=_r(-20), r8=_r(10)), 8.9, 80.0),
+    "half_coverage":    (dict(r2=_r(40, .5), r3=_r(30, .5), r7=_r(20, .5), r8=_r(10, .5)), 22.2, 50.0),
+    "unavailable_flag": (dict(r2=_r(40), r3=_r(None, 0.0, False), r7=_r(20), r8=_r(10)), 16.0, 55.6),
     "nothing":          ({}, 0.0, 0.0),
 }
 

@@ -12,7 +12,7 @@ from pathlib import Path
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-from revenuechaser.core import job_lock, ledger
+from revenuechaser.core import job_lock, ledger, v2_widget_parts
 from .jobs import GAPS, JobMessage, run_id
 
 logger = logging.getLogger(__name__)
@@ -55,14 +55,28 @@ def _run_asof(payload) -> str | None:
     return v2_envelope.data_asof(payload)
 
 
-def _write_board(path: Path, html: str, data, asof=None, extras=None) -> Path:
+def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None) -> Path:
     """Write a board's HTML, its K10 payload file and its v2 envelope (``reporting_common.write_board``).
 
     ``data=None`` drops both files. ``asof`` is the board's own as-of word for the envelope (#1241): the K10
-    payload holds the rows only, so the date lives in the run payload the caller still has in hand.
+    payload holds the rows only, so the date lives in the run payload the caller still has in hand. ``extras`` are
+    the board's v2 parts (``core/v2_parts``, #1788); ``parts`` is the board's ``core/v2_widget_parts`` function, the
+    Dashboard widget's slice of ``data``, added to them.
     """
     from revenuechaser.core.reporting_common import write_board
+    if parts is not None and data is not None:
+        extras = {**(extras or {}), **parts(data)}
     return write_board(path, html, data, asof=asof, extras=extras)
+
+
+def _price_parts() -> dict:
+    """The watch lists' price-history parts (#1762) for the Swing envelope. A failure costs the charts, not the board."""
+    from revenuechaser.module_watchlists import series
+    try:
+        return series.parts()
+    except Exception:                     # noqa: BLE001 - the board is written without parts and says why in the log
+        logger.exception("price-history parts (#1762) not built; the Swing board is written without them")
+        return {}
 
 
 def _write_empty_board(path: Path, title: str, message: str, hint: str = "") -> Path:
@@ -244,30 +258,46 @@ def _fetch_calendar_days(uw: UWClient, days: list[date]) -> tuple[list, dict]:
         logger.warning(f"Stored calendar read failed, asking UW for every day: {e}")
         stored, session = {}, None
 
+    # #1983: UW calls are off since 7 Dec 2026, so the served Alpha Vantage calendar answers the pairs the stored UW
+    # calendar does not cover, before any live UW call.
+    from revenuechaser.module_earnings_radar.stored_inputs import av_calendar_items
+    try:
+        av, av_as_of = av_calendar_items(days)
+    except Exception as e:  # noqa: BLE001 - same rule as the UW reader above
+        logger.warning(f"Stored AV calendar read failed: {e}")
+        av, av_as_of = {}, None
+
     events = []
     raw_cal = {}
-    n_live = n_stored = 0
+    n_live = n_stored = n_av = 0
     for d in days:
         if d.weekday() >= 5:
             continue
         for sess in ("premarket", "afterhours"):
-            items = stored.get((d, sess))
-            if items is None:
+            items, from_av = stored.get((d, sess)), False
+            if items is not None:
+                n_stored += 1
+            elif (d, sess) in av:
+                items, from_av = av[(d, sess)], True
+                n_av += 1
+            else:
                 n_live += 1
                 items = uw.calendar_day_raw(d, sess)
-            else:
-                n_stored += 1
             for item in items:
                 ev = _calendar_event(item, d, sess)
                 if ev is None:
                     continue
+                if from_av:
+                    ev["source"] = "AV"
+                    ev["earnings_time"] = item.get("earnings_time") or ev["earnings_time"]
                 events.append(ev)
                 t = ev["ticker"]
                 if t not in raw_cal or sess == "premarket":
                     raw_cal[t] = ev
     _CALENDAR_SOURCES.clear()
     _CALENDAR_SOURCES.update({"stored": n_stored, "live": n_live,
-                              "session": session.isoformat() if session and n_stored else None})
+                              "session": session.isoformat() if session and n_stored else None,
+                              "av": n_av, "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
     return events, raw_cal
 
 
@@ -325,7 +355,7 @@ def run_earnings_range(uw: UWClient, start: date | None = None, end: date | None
             raise JobMessage(message)
         message, hint = empty_msg
         _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
-        raise JobMessage(message)
+        raise JobMessage(message, counts=_earnings_counts(0, 0, {"calendar": calendar_sources}))
 
     tickers = list(dict.fromkeys(e["ticker"] for e in events))
 
@@ -359,10 +389,19 @@ def run_earnings_range(uw: UWClient, start: date | None = None, end: date | None
     # run is a Fetch. A refused freeze is a note, never a JobMessage; a freeze *error* propagates, so the job shows it.
     from revenuechaser.module_earnings_radar import freeze as earnings_freeze
     earnings_freeze.freeze_cards(cards, run_id=_freeze_run_id())
+    counts = _earnings_counts(len(tickers), len(cards), sources)
     if not cards:
         # E23: an empty table with a "done" job reads as a broken Fetch. Say why.
-        raise JobMessage(_no_cards_text(len(tickers), pipeline._filter_stats, _provider_gap_text(uw)))
-    return EARNINGS_LATEST
+        raise JobMessage(_no_cards_text(len(tickers), pipeline._filter_stats, _provider_gap_text(uw)), counts=counts)
+    return {"path": EARNINGS_LATEST, "counts": counts}
+
+
+def _earnings_counts(n_tickers: int, n_cards: int, sources) -> dict:
+    """The Fetch's job-record counts (``ops.job_runs2.counts``): how many calendar names and cards, and the run's
+    ``input_sources`` (calendar: UW stored / AV / live, ``av_as_of``), which before this lived only on the pipeline
+    object and were lost when the job ended (#1983 follow-up)."""
+    return {"calendar_tickers": n_tickers, "cards": n_cards,
+            "input_sources": dict(sources) if isinstance(sources, dict) else None}
 
 
 def run_rotation_latest(uw: UWClient, benchmark: str = "SPY", start: str = None,
@@ -900,7 +939,8 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
     """
     import json
     from revenuechaser.module_asymmetric_growth.engine import run_asymmetric_growth_hunter
-    from revenuechaser.module_asymmetric_growth.report import board_payload, render_asymmetric_growth_hunter_html
+    from revenuechaser.module_asymmetric_growth.report import (board_payload, payload_cards,
+                                                                 render_asymmetric_growth_hunter_html)
     from revenuechaser.core import ticker_store
     from revenuechaser.core.reporting_common import write_board
 
@@ -920,8 +960,11 @@ def run_asymmetric_growth(uw, refresh_universe: bool = False, no_fetch: bool = F
         result = run_asymmetric_growth_hunter(uw, refresh_universe=refresh_universe, no_fetch=False, run_id=run)
     _write_output("asymmetric_growth", json.dumps(result, ensure_ascii=False, default=str), "latest", ext="json")
     # The page and its cards (S7, K10 #383 C6a): the cards go to the gzip payload file next to the page.
+    ag_payload = board_payload(result)
+    # The payload is packed (#1815); the Dashboard widget's part (#1788) ranks the cards, so it gets them unpacked.
     write_board(ASYMMETRIC_GROWTH_LATEST, render_asymmetric_growth_hunter_html(result),
-                board_payload(result), asof=_run_asof(result))
+                ag_payload, asof=_run_asof(result),
+                extras=v2_widget_parts.asymmetric_growth({"cards": payload_cards(ag_payload)}))
     if not no_fetch:
         # Only a Fetch rewrites the durable per-ticker table; a Refresh renders and leaves it alone (#145 D5).
         ticker_store.write_from_cards(result["cards"], result.get("asof"))
@@ -960,7 +1003,8 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
-    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload))
+    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload), extras=_price_parts(),
+                 parts=v2_widget_parts.swing)
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
@@ -981,10 +1025,12 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
-    _write_board(FUNDAMENTALS_LATEST, *render_fundamental_board(payload), asof=_run_asof(payload))
+    _write_board(FUNDAMENTALS_LATEST, *render_fundamental_board(payload), asof=_run_asof(payload),
+                 parts=v2_widget_parts.fundamentals)
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
+        fundamentals_freeze.freeze_turnaround(payload, run_id=_freeze_run_id())     # #67, its own source
     _end_empty_fetch(payload, no_fetch)
     return FUNDAMENTALS_LATEST
 
@@ -1016,7 +1062,8 @@ def run_comovement(uw=None, no_fetch: bool = False,
     payload = engine.run(no_fetch=no_fetch, horizon=horizon, benchmark=benchmark,
                          window=window, **({} if no_fetch else {"run_id": run}))
     _write_to(COMOVEMENT_JSON, json.dumps(payload, ensure_ascii=False, default=str))
-    _write_board(COMOVEMENT_LATEST, *report.render_comovement_board(payload), asof=_run_asof(payload))
+    _write_board(COMOVEMENT_LATEST, *report.render_comovement_board(payload), asof=_run_asof(payload),
+                 parts=v2_widget_parts.comovement)
     if no_fetch:
         return COMOVEMENT_LATEST
     if not payload.get("clusters"):
@@ -1073,7 +1120,11 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
 
     payload = engine.run(no_fetch=no_fetch, run_id=None if no_fetch else _freeze_run_id())
     _write_to(VALUE_CHAIN_JSON, json.dumps(payload, ensure_ascii=False, default=str))
-    _write_to(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload))
+    # v2 (#1796, #1769): the page, the board envelope (the company list) and one part per shard of companies, each
+    # graph with its preset positions; the v1 page still embeds its own list and fetches a graph per pick.
+    from revenuechaser.module_value_chain import layout
+    _write_board(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload), report.board_payload(payload),
+                 asof=_run_asof(payload), extras=layout.graph_parts(payload))
     fetch = payload.get("fetch") or {}
     if not no_fetch and fetch.get("corpus") == "layer":
         raise JobMessage(_value_chain_layer_message(payload))
@@ -1151,7 +1202,9 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     # Peers first, so a page loaded from the new HTML never asks for a list that is not written yet.
     _write_relatedness_peers(payload.get("peers") or {})
     _write_board(RELATEDNESS_LATEST, *report.render_relatedness_board(payload), asof=_run_asof(payload),
-                 extras=report.detail_parts(payload))       # #1760: the board's parts, beside its default view
+                 # #1760: the board's detail parts, beside its default view; #1788: the Dashboard widget's themes,
+                 # counted from the run's companies (the default view no longer carries their themes).
+                 extras={**report.detail_parts(payload), **v2_widget_parts.relatedness(payload)})
     # A Fetch that stopped early (peak, missing key, auth, the worker-pool stop)
     # or left work pending is not a silent success: say what is done and what waits.
     # A Refresh is a GET that writes nothing and must never raise (C-F6), so the
@@ -1197,11 +1250,12 @@ def run_news(uw=None) -> Path:
     The calendar reads ``market.economic_event`` and ``market.fda_event`` (the builder's hourly
     ``public/economic_calendar`` and ``public/fda_calendar``; UW's calendars removed 5 Dec 2026). The headlines are
     two gateway requests a name and no UW call; a gateway that is down is a job note, never a failed Fetch.
+    Queued hourly at :15 by ``RC-News-Fetch-Hourly`` (#1836), so Welcome's :35 rebuild reads a fresh calendar.
     """
     from revenuechaser.module_news import calendar, earnings, report
     rid = run_id()
     out = calendar.build(run_id=rid)
-    weeks = earnings.build(run_id=rid)       # next week's watch-list earnings too, so a Fetch is never a week late
+    weeks = earnings.build(run_id=rid)       # the tab week's watch-list earnings too (this week on weekdays, avo 7 Dec 2026)
     ledger.add_note(f"News earnings: {weeks['names']} watch-list names report in the week of {weeks['week_start']}")
     ledger.add_note(f"News calendar: {out['read']} raw rows read, {out['upserted']} events upserted, "
                     f"{out['retired']} retired, {out['highlights']} day highlights")
@@ -1337,18 +1391,28 @@ def run_news_reading(uw=None, allow_paid: bool = False) -> None:
     answer are each a note, because the pass runs 24 times a day and the shell alerts every job message.
     """
     from revenuechaser.module_news import reading
-    out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid))
-    if out["skipped"]:
-        ledger.add_note(f"News reading: nothing stored ({out['skipped']})")
-        return None
-    if out["error"]:
-        ledger.add_note(f"News reading: the writer did not answer ({out['error']})")
-        return None
-    note = (f"News reading: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
-            f"headlines, written by {out['provider']} {out['model']}")
-    if out["unsourced"]:
-        note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
-    ledger.add_note(note)
+    hours = reading.pending()
+    for start, end in hours:                 # oldest first; all but the last are hours an earlier pass missed (#1969)
+        late = end != hours[-1][1]
+        said = "News reading" + (time.strftime(" (missed hour to %H:00 UTC)", time.gmtime(end)) if late else "")
+        # A paid run is avo's word for one call: the hour that has just finished, never the missed ones.
+        out = reading.run(run_id=run_id(), allow_paid=bool(allow_paid) and not late, window_end=end)
+        if out["skipped"]:
+            if not late:                     # a missed hour with no headline or a paid writer is no job message
+                ledger.add_note(f"{said}: nothing stored ({out['skipped']})")
+            continue
+        if out["error"]:
+            # The writer is down for every hour alike, and one call can wait 10 minutes: say it once and stop,
+            # so the job does not hold the dashboard busy. The next pass finds the same hours pending.
+            ledger.add_note(f"{said}: the writer did not answer ({out['error']})")
+            return None
+        if late and not out["stored"]:       # asked, nothing sourced: it may be asked again, so no message each time
+            continue
+        note = (f"{said}: {out['stored']} of {len(reading.FIELDS)} fields stored from {out['headlines']} "
+                f"headlines, written by {out['provider']} {out['model']}")
+        if out["unsourced"]:
+            note += f"; {len(out['unsourced'])} dropped for want of a source sentence: " + "; ".join(out["unsourced"])
+        ledger.add_note(note)
     return None
 
 
@@ -1443,55 +1507,14 @@ def run_storage_picture(uw=None) -> Path:
         + (f" \u2014 {len(capped)} folders ran out of time, so their counts are a floor" if capped else ""))
 
 
-def run_uw_interaction(uw: UWClient, **params) -> Path:
-    """Run one UW Interaction (lab) tool and persist its payload under .cache/.
+def run_credit_report(uw=None) -> None:
+    """The Credit report board's Fetch (#63): store the weekly PDFs and their readings that arrived in the inbox.
 
-    ``params`` carries the catalog tool key plus its validated query params.
-    The board (``/view/module_uw_interaction``) is rendered from the stored
-    payload, so this runner only writes the regenerable JSON — never ``.store``.
-
-    A tool that yields nothing must say so: the payload is still written with an
-    explicit empty/error state and a ``JobMessage`` explains the run so the UI
-    does not look like a silent success.
+    Store-only: it reads ``<RC_STORE_DIR>/inbox/credit_report/01_kredi_haftalik/`` and writes
+    ``boards/credit_report.duckdb``; no provider is called and no model runs (a Fable session writes the readings).
+    The page is rendered on each load, so this writes no artifact.
     """
-    from revenuechaser.module_uw_interaction import engine as uw_engine
-    from revenuechaser.module_uw_interaction.config import save_state, utc_now
-
-    tool = str(params.get("tool") or "").strip()
-    try:
-        result = uw_engine.run_tool(uw, tool, {k: v for k, v in params.items() if k != "tool"})
-    except uw_engine.ToolError as exc:
-        raise JobMessage(str(exc))
-
-    payload = {
-        "tool_key": result.tool_key,
-        "label": result.label,
-        "family": result.family,
-        "path": result.path,
-        "help": result.help,
-        "params_used": result.params_used,
-        "columns": result.columns,
-        "rows": result.rows,
-        "row_count": result.row_count,
-        "error": result.error,
-        "http_status": result.http_status,
-        "generated_at": utc_now(),
-        "provider_health": _uw_health(uw),
-    }
-    save_state(payload)
-
-    if result.http_status in (401, 403):
-        raise JobMessage(
-            f"UW rejected the credentials for '{result.label}' (HTTP {result.http_status}). "
-            "Check the Unusual Whales key in .env."
-        )
-    if result.error:
-        raise JobMessage(f"'{result.label}' returned nothing to show: {result.error}")
-    if not result.rows and _provider_gap_text(uw):
-        # UW-1: a timeout or 5xx is not "no rows for those parameters".
-        raise JobMessage(f"'{result.label}' request failed: {_provider_gap_text(uw)}")
-    if not result.rows:
-        raise JobMessage(f"'{result.label}' returned no rows for those parameters.")
-    from revenuechaser.module_uw_interaction.config import UW_STATE_JSON as _st
-    return _st
-
+    from revenuechaser.module_credit_report import ingest
+    counts = ingest.ingest()
+    said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
+    ledger.add_note(f"Credit report: {said or 'no report files in the inbox'}")

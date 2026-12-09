@@ -29,9 +29,270 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80);
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 340); // the settings rail (240 px) stands left of it
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
   }
 }
+
+test('the rail: Database and Fetch/Health under Data, Appearance and formats under Shell', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings');
+
+  const rows = page.locator('[data-rc="settings-rail"] button');
+  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Appearance', 'Currency and number format']);
+  // a first visit opens the Grafana frame
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
+
+  await rows.nth(0).click();
+  await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
+  await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
+
+  await rows.nth(2).click();
+  await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
+
+  await page.goto('/?view=settings&page=formats');
+  await expect(page.locator('[data-rc="format-preview"]')).toBeVisible();
+});
+
+test('the app bar has a Settings link that opens the screen', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.goto('/');
+  await page.locator('[data-rc="settings-link"]').click();
+  await expect(page.locator('[data-rc="settings-screen"]')).toBeVisible();
+});
+
+test('on a phone the rail stands above the page, which keeps the full width', async ({ page }) => {
+  for (const width of [412, 720]) {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/?view=settings&page=formats');
+  const rail = (await page.locator('[data-rc="settings-rail"]').boundingBox())!;
+  const content = (await page.locator('.rc-settings-content').boundingBox())!;
+  expect(content.y).toBeGreaterThanOrEqual(rail.y + rail.height);
+  expect(content.width).toBeGreaterThan(width - 52);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
+test('ticker lookup: the served files for a name, an unknown name, and a dashboard that is down', async ({ page }) => {
+  const data = {
+    ok: true, ticker: 'AAPL', name: 'Apple Inc.', cik: '320193', security_id: null, figi: null, cusip: null, isin: null, sector: 'Technology', industry: null,
+    files: [
+      { kind: 'prices', name: 'prices.duckdb', title: 'Prices and shares', looked_at: 3, error: null, tables: [{ table: 'shares_outstanding_history', rows: 2500, first: '2016-01-04', last: '2026-12-04' }] },
+      { kind: 'options', name: 'options.duckdb', title: 'Options', looked_at: 2, error: null, tables: [] },
+    ],
+    errors: [],
+  };
+  await page.route('**/api/v1/proxy/api/settings/tickers', (route) =>
+    route.fulfill({ json: { ok: true, tickers: [{ ticker: 'AAPL', name: 'Apple Inc.' }, { ticker: 'AMAT', name: 'Applied Materials, Inc.' }, { ticker: 'MSFT', name: 'Microsoft Corporation' }] } }));
+  await page.route('**/api/v1/proxy/api/settings/lookup/AAPL', (route) => route.fulfill({ json: data }));
+  await page.route('**/api/v1/proxy/api/settings/lookup/ZZZZ', (route) => route.fulfill({ status: 404, json: { ok: false } }));
+  await page.route('**/api/v1/proxy/api/settings/lookup/MSFT', (route) => route.fulfill({ status: 504, json: { detail: 'the dashboard did not answer' } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+
+  const box = page.locator('[data-rc="settings-lookup"]');
+  const answer = box.locator('.rc-lookup-answer');
+  const height = (await answer.boundingBox())?.height;
+  const input = box.getByLabel('Ticker', { exact: true }).first();
+  // avo's typo: APPL offers Apple as you type, no button
+  await input.pressSequentially('APPL');
+  await expect(box.getByRole('option').first()).toContainText('Apple Inc.');
+  await expect(box.getByRole('button', { name: 'Look up' })).toHaveCount(0);
+  await input.press('Enter');
+  await expect(input).toHaveValue('AAPL — Apple Inc.');
+  await expect(box.locator('.rc-lookup-group').first()).toContainText('Prices and shares');
+  await expect(box).toContainText('shares_outstanding_history'); // a name is written whole, never cut
+  await expect(box).toContainText('2500 rows · 2016-01-04 → 2026-12-04');
+  await expect(box).toContainText('Apple Inc.');
+  await expect(box).toContainText('nothing stored · 2 tables asked');
+  expect((await answer.boundingBox())?.height).toBe(height); // R4: the box keeps its height
+
+  await input.fill('ZZZZ');
+  await input.press('Enter');
+  await expect(box.locator('[data-rc="notice"]')).toContainText('No served file holds a row for ZZZZ');
+
+  await input.fill('micro');
+  await box.getByRole('option', { name: /MSFT/ }).click();
+  await expect(box.locator('[data-rc="notice"]')).toContainText('not available right now');
+  await expect(box.locator('[data-rc="notice"]')).toContainText('dashboard behind the door did not answer');
+});
+
+test('search settings finds a page by what is on it, as you type', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings');
+  const search = page.getByLabel('Search settings');
+  await search.pressSequentially('ticker');
+  await expect(page.locator('[data-rc="settings-rail"] button')).toHaveText(['Database']);
+  await search.press('Enter');
+  await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
+  await search.fill('zzzz');
+  await expect(page.locator('[data-rc="settings-rail"]')).toContainText('No setting matches that.');
+});
+
+test('the command box suggests tickers from the list as you type', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.route('**/api/v1/proxy/api/settings/tickers', (route) =>
+    route.fulfill({ json: { ok: true, tickers: [{ ticker: 'AAPL', name: 'Apple Inc.' }, { ticker: 'NVDA', name: 'NVIDIA Corporation' }] } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/');
+  const box = page.locator('[data-rc="command-box"]');
+  await box.getByLabel('Ticker or board').pressSequentially('nvid');
+  await expect(box.getByRole('option').first()).toContainText('NVIDIA Corporation');
+});
+
+test('picking Light on Appearance turns the page and the Grafana frame light', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  await page.goto('/?view=settings&page=appearance');
+  await page.locator('[data-rc="theme-switch"]').getByText('Light', { exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.locator('[data-rc="settings-rail"] button', { hasText: 'Fetch/Health' }).click();
+  await expect(page.locator('[data-rc="grafana-rc"] iframe')).toHaveAttribute('src', /theme=light/);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+const FLOW = {
+  ok: true,
+  flow: {
+    sourceGroups: [{ group: 'Prices', items: [{ name: 'Tiingo', color: '#6f7b32' }, { name: 'SEC', color: '#6f7b32' }] }],
+    files: [
+      { name: 'prices.duckdb', tables: ['bars'], health: { fresh: 1, total: 1, state: 'ok' }, line: '#2f6fb0', tables_color: ['#2f6fb0'] },
+      { name: 'fundamentals.duckdb', tables: ['filings'], health: { fresh: 0, total: 1, state: 'old' }, line: '#a0522d', tables_color: ['#a0522d'] },
+    ],
+    boardGroups: [{ group: 'Flow', boards: [{ name: 'Swing', color: '#6d7585' }, { name: '13F', color: '#6d7585' }] }],
+    boardFiles: [{ name: 'swing.duckdb', tables: ['picks'], owner: 'Swing', color: '#7a5ea8' }],
+    edges: { srcTab: [['Prices|Tiingo', 'bars'], ['Prices|SEC', 'filings']], tabBoard: [['bars', 'Swing'], ['filings', '13F']], boardOwn: [['Swing', 'swing.duckdb']], boardRead: [['13F', 'swing.duckdb']], boardProv: [['Swing', 'Unusual Whales']] },
+    boardInfo: { Swing: { needs: ['prices.daily'], declared: true } },
+  },
+  board_cards: [{ name: 'swing.duckdb', owner: 'Swing', readers: ['13F'], tables: [{ name: 'picks' }], bytes: 1_200_000_000, written_at: null }],
+  built_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+  stale: true,
+  error: 'OSError: locked',
+};
+
+test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ opens a file', async ({ page }) => {
+  await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  // the door serves the page with style-src 'self' (v2/door/app.py): a style attribute is dropped there
+  await page.route(/\/\?view=settings/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': "style-src 'self'" } });
+  });
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+
+  const flow = page.locator('[data-rc="settings-flow"]');
+  // the colours come from the data and survive the door's CSP: a source box, a file's border, a health badge
+  const paint = (selector: string, property: 'fill' | 'stroke') => flow.locator(selector).first().evaluate((node, name) => getComputedStyle(node)[name as 'fill'], property);
+  expect(await paint('[data-node="src:Prices|Tiingo"] rect.sbox', 'fill')).toBe('rgb(111, 123, 50)');
+  expect(await paint('[data-node="file:prices.duckdb"] rect.box', 'stroke')).toBe('rgb(47, 111, 176)');
+  expect(await paint('.flow-hb[data-file="prices.duckdb"] rect', 'fill')).toBe('rgb(26, 127, 55)');
+  await expect(flow.locator('svg text.fh')).toHaveText(['Source', 'SSD file · ▸ opens its tables', 'Board that reads it', 'Board file · what it writes']);
+  await expect(flow.locator('path.flow-edge')).toHaveCount(6); // 2 source, 2 board, 1 own, 1 read (dashed)
+  await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4');
+  await expect(flow.locator('.flow-hb[data-file="prices.duckdb"]')).toContainText('1/1');
+  await expect(flow.locator('[data-rc="flow-age"]')).toContainText('5m ago');
+  await expect(flow.locator('[data-rc="flow-age"]')).toContainText('Stale: the last rebuild failed (OSError: locked)');
+  const height = (await flow.locator('.rc-flow-body').boundingBox())?.height;
+  // 1187: the four columns fit, no sideways scroll
+  expect(await flow.locator('.rc-flow-body').evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
+
+  const node = (id: string) => flow.locator(`[data-node="${id}"]`);
+  await node('bd:Swing').click();
+  await expect(node('bd:Swing')).toHaveAttribute('aria-pressed', 'true');
+  await expect(node('src:Prices|Tiingo')).not.toHaveClass(/dim/);
+  await expect(node('bf:swing.duckdb')).not.toHaveClass(/dim/);
+  await expect(node('src:Prices|SEC')).toHaveClass(/dim/);
+  await expect(node('bd:13F')).toHaveClass(/dim/);
+  await expect(flow.locator('path.flow-edge.flow-on')).toHaveCount(3);
+  await expect(flow.locator('.rc-bdinfo')).toContainText('reads these files');
+  await expect(flow.locator('.rc-bdinfo')).toContainText('prices.daily');
+  await flow.getByRole('button', { name: 'Clear picks (1)' }).click();
+  await expect(flow.locator('.flow-node.dim')).toHaveCount(0);
+
+  await flow.getByRole('button', { name: 'Open the 1 tables of prices.duckdb' }).click();
+  await expect(node('tab:bars')).toBeVisible();
+  expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height); // R4: the box keeps its height
+});
+
+test('on a phone each file has its own picture in a swiped strip, as in v1', async ({ page }) => {
+  await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  await page.setViewportSize({ width: 412, height: 900 });
+  await page.goto('/?view=settings&page=data');
+  const panel = page.locator('[data-rc="settings-flow"]');
+  await expect(panel.locator('[data-rc="phone-flow"]')).toBeVisible();
+  await expect(panel.locator('.rc-flowwrap')).toBeHidden();
+  const slides = panel.locator('[data-rc="phone-flow-slide"]');
+  await expect(slides).toHaveCount(2);
+  await expect(slides.nth(0)).toContainText('prices.duckdb');
+  await expect(slides.nth(0)).toContainText('Tiingo');
+  await expect(slides.nth(0)).toContainText('Swing');
+  // one picture to a screen: a slide is as wide as the strip, and the page itself does not scroll sideways
+  expect(await slides.nth(0).evaluate((x) => x.getBoundingClientRect().width <= x.parentElement!.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(412);
+  await panel.getByRole('button', { name: 'fundamentals.duckdb' }).click();
+  await expect(panel.getByRole('button', { name: 'fundamentals.duckdb' })).toHaveAttribute('aria-pressed', 'true');
+
+  // a wide screen keeps the diagram and never shows the strip
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await expect(panel.locator('[data-rc="phone-flow"]')).toBeHidden();
+  await expect(panel.locator('.rc-flowwrap')).toBeVisible();
+});
+
+test('board DuckDB flow: the store DuckDB and the provider call a board file is made from, in the same drawing', async ({ page }) => {
+  await page.route('**/api/v1/proxy/api/settings/flow', (route) => route.fulfill({ json: FLOW }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+  const flow = page.locator('[data-rc="settings-board-flow"]');
+  await expect(flow.locator('svg text.fh')).toHaveText(['Made from', 'Board DuckDB · ▸ opens its tables', 'Board']);
+  await expect(flow.locator('svg text.grph')).toContainText(['Store DuckDB', 'Provider call']);
+  await expect(flow.locator('.flow-hb[data-file="swing.duckdb"]')).toContainText('1.2 GB');
+  await expect(flow.locator('.rc-flow-about').first()).toContainText("from the board's code, not from a call log");
+  await expect(flow.locator('path.flow-edge.read')).toHaveAttribute('stroke-dasharray', '3 4'); // 13F reads Swing's file
+  // the box is as tall as the drawing, no empty half
+  expect(await flow.locator('.rc-flow-body').evaluate((box) => box.scrollHeight <= box.clientHeight && box.clientHeight < 400)).toBe(true);
+  await flow.locator('[data-node="file:swing.duckdb"] > rect.box').click();
+  await expect(flow.locator('[data-node="src:Store DuckDB|prices.duckdb"]')).not.toHaveClass(/dim/);
+  await expect(flow.locator('[data-node="src:Provider call|Unusual Whales"]')).not.toHaveClass(/dim/);
+  await expect(flow.locator('[data-node="bd:Swing"]')).not.toHaveClass(/dim/);
+});
+
+test('data flow: a dashboard that is building and does not answer reads "Upstream down: dashboard"', async ({ page }) => {
+  // the door cuts a wedged upstream at its own limit and answers 504; the delay stands for that wait
+  await page.route('**/api/v1/proxy/api/settings/flow', async (route) => {
+    await new Promise((done) => setTimeout(done, 1_500));
+    await route.fulfill({ status: 504, json: { detail: 'the dashboard did not answer' } });
+  });
+  await page.goto('/?view=settings&page=data');
+  const flow = page.locator('[data-rc="settings-flow"]');
+  await expect(flow.locator('[data-rc="skeleton"]')).toBeVisible(); // waiting is shown, and the lookup above still works
+  await expect(page.locator('[data-rc="settings-lookup"]').getByLabel('Ticker')).toBeEditable();
+  await expect(flow.locator('[data-rc="notice"]')).toContainText('Upstream down: dashboard');
+});
+
+test('LLM writers: one row a job, and the paid ones named above the table', async ({ page }) => {
+  const jobs = [
+    { job: 'profiles', label: 'Company profiles', where: 'Value Chain', provider: 'evren', model: 'evren-deepseek-v4.1-flash', paid: false },
+    { job: 'notes', label: 'Filing notes', where: 'SEC 13F', provider: 'deepseek', model: 'deepseek-chat', paid: true },
+  ];
+  await page.route('**/api/v1/proxy/api/settings/llm-writers', (route) => route.fulfill({ json: { ok: true, jobs } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+  const box = page.locator('[data-rc="settings-llm"]');
+  await expect(box.getByRole('table')).toContainText('Company profiles');
+  await expect(box.getByRole('table')).toContainText('evren-deepseek-v4.1-flash');
+  await expect(box.getByRole('table')).toContainText('paid · off-peak');
+  await expect(box.locator('[data-rc="chip"]')).toContainText('1 on a paid writer');
+  await expect(box.locator('[data-rc="chip"]')).toContainText('Filing notes');
+
+  // on a phone the table stacks, one labelled line a value: it never scrolls sideways
+  await page.setViewportSize({ width: 412, height: 900 });
+  const table = box.getByRole('table');
+  expect(await table.evaluate((x) => x.scrollWidth <= x.clientWidth)).toBe(true);
+  await expect(table.getByRole('cell').first()).toHaveAttribute('data-label', /.+/);
+});

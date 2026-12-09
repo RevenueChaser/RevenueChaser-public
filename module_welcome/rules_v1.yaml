@@ -1,0 +1,18 @@
+{
+  "version": "v1",
+  "issue": "RevenueChaser-public #64, slice 2 (benchmark: the K6 report of 2026-08-15, composite 0.40, Low; this formula gives 0.393 on the positions of 2026-08-11)",
+  "note": "Written in YAML's JSON form (YAML 1.2 is a superset of JSON) so it is read with the standard library. A threshold, a weight or the window is never tuned after seeing outcomes without a new version file (issue 64).",
+  "window_weeks": 104,
+  "legs": [
+    {"leg": "rates", "label": "Rates", "report": "tff", "weight": 0.5,
+     "what": "CFTC TFF leveraged money, futures only: 2-year, 10-year, T-bond"},
+    {"leg": "energy", "label": "Energy", "report": "disagg", "weight": 0.5,
+     "what": "CFTC Disaggregated managed money: WTI crude"}
+  ],
+  "regimes": [
+    {"regime": "Low", "below": 0.5},
+    {"regime": "Medium", "below": 1.0},
+    {"regime": "High", "below": 1.5},
+    {"regime": "Extreme", "below": null}
+  ]
+}

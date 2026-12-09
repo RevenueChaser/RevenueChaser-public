@@ -155,3 +155,23 @@ def test_the_provider_module_does_not_count_the_run_a_second_time(yf, clean_spen
     assert "yfinance" not in spend.pending()
     spend.flush()
     assert ops.calls_today("yfinance") == 4                        # four companies, four counts, not eight
+
+
+def _failed_open() -> list[str]:
+    return sorted(i["key"] for i in ops.open_issues(estimates.NAME, limit=20)[1] if i["kind"] == "fetch_failed")
+
+
+def test_a_failed_ticker_answered_by_the_next_run_closes_its_row(yf):
+    """#1423 G-13: a failed ticker is due again at once, but ``ctx.issue`` only added rows, so its row stayed open
+    after the next run read it (5 open on 6 Dec 2026). A run that asks it and gets an answer closes it; a ticker
+    that fails again keeps its rows."""
+    asked, answers = yf
+    answers["MSFT"] = answers["ORCL"] = RuntimeError("429 Too Many Requests")
+    fx.run(estimates.NAME, "2026-10-28")
+    assert _failed_open() == ["MSFT", "ORCL"]
+    answers.clear()
+    answers["ORCL"] = RuntimeError("429 Too Many Requests")
+    check = fx.run(estimates.NAME, "2026-10-29")
+    assert check["result"] == "changed", check["note"]
+    assert sorted(asked[4:]) == ["MSFT", "ORCL"]                   # only the two failed tickers were due
+    assert _failed_open() == ["ORCL", "ORCL"]

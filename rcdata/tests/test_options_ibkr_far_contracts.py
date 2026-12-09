@@ -257,3 +257,33 @@ def test_the_board_counts_the_ibkr_session_toward_the_twenty(gateway, contracts,
                  [(11, "NVDA", FAR_EXPIRY, "C", 110)])
     data = board.payload(SESSION)
     assert (data["stored"], data["collecting"]) == (1, True)
+
+
+def test_a_fetch_only_run_stopped_by_its_budget_stays_due_the_same_session(gateway, contracts, monkeypatch):
+    # #1966: the hourly fetch pass runs with --no-duckdb, so check() is not called; the evening must stay due
+    contracts([(11, "NVDA", FAR_EXPIRY, "C", 110), (12, "NVDA", FAR_EXPIRY, "P", 90)])
+    gateway.option_ticks = {11: {"volume": 5, "oi": 1}, 12: {"volume": 3, "oi": 2}}
+    monkeypatch.setattr(far.uw, "RUN_BUDGET_S", 0)
+    row = base.run_request({"dataset": far.NAME, "params": {"no_duckdb": True}}, sleep=lambda s: None)
+    assert not far.done_path(SESSION).exists()
+    assert str(row["next_check_due"])[:10] == SESSION.isoformat(), "the next pass goes on where this one stopped"
+    monkeypatch.setattr(far.uw, "RUN_BUDGET_S", 3600)
+    row = base.run_request({"dataset": far.NAME, "params": {"no_duckdb": True}}, sleep=lambda s: None)
+    assert far.done_path(SESSION).exists() and len(far.read_snapshot(SESSION)) == 2
+    assert str(row["next_check_due"])[:10] > SESSION.isoformat(), "a done list waits for the next session"
+
+
+def test_a_resumed_run_reads_the_snapshot_file_once_not_once_per_contract(gateway, contracts, monkeypatch):
+    # #1966, 8 Dec 2026: 112k contracts against a 10,800-record snapshot spun at 100 % CPU for over an hour
+    contracts([(1000 + i, "NVDA", FAR_EXPIRY, "C", 100 + i) for i in range(6)])
+    gateway.option_ticks = {1000 + i: {"volume": 1, "oi": 1} for i in range(6)}
+    far.snapshot_path(SESSION).parent.mkdir(parents=True, exist_ok=True)
+    import gzip, json
+    with gzip.open(far.snapshot_path(SESSION), "wt") as f:
+        f.write(json.dumps({"conId": 1000, "symbol": "NVDA", "tradingClass": "NVDA", "expiry": FAR_EXPIRY,
+                            "right": "C", "strike": 100.0, "volume": 1, "oi": 1}) + "\n")
+    real, calls = far.read_snapshot, []
+    monkeypatch.setattr(far, "read_snapshot", lambda d: calls.append(d) or real(d))
+    base.run_request({"dataset": far.NAME, "params": {"no_duckdb": True}}, sleep=lambda s: None)
+    assert len(real(SESSION)) == 6
+    assert len(calls) < 6, f"read {len(calls)} times for 6 contracts: once per contract"

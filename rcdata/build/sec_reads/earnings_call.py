@@ -1,0 +1,171 @@
+"""The question ``earnings.call`` (#1915): the scope and the inputs; the prompt, parse and check are
+``rcdata/call_read.py``.
+
+**Scope.** Every company with a stored earnings call (``earnings.transcript``). The transcripts are fetched for the
+watch lists and My Universe only (``alphavantage/earnings_transcripts``), so the scope follows what is held and needs
+no list of its own. A company is keyed by the CIK its ticker files under (``fundamental_company``); a ticker no filer
+answers to is not asked.
+
+**The input** is the company's newest stored call and, when it is stored, the same quarter's earnings release: the
+served ``release`` row (the newest 8-K item 2.02 EX-99.1) is paired only when Alpha Vantage's fiscal calendar names
+the call's quarter as the newest reported one and the release was filed from the day before that report to
+:data:`RELEASE_DAYS` after it. Anything else is read from the call alone and says so (``Release: none``).
+
+**Two context lists ride on the message, outside the staleness hash** (``Input.hash_text``, prompt
+``earnings.call-2``): the promises of the company's previous read (its newest stored answer when that is another
+call), for the model to mark kept / slipped / dropped, and the company's 8-K item 5.02 filings from
+:data:`OFFICER_DAYS_BEFORE` before the report to :data:`OFFICER_DAYS_AFTER` after it, because an officer change is
+filed there first and the call only confirms it. Neither moves the hash, so a call read once is not asked again when
+its context changes.
+
+**The accession** is ``<ticker>:<quarter>``, plus ``+<release accession>`` when one is paired, so a new call and a
+release that arrives after its call are each a new filing, asked by the run itself (``reads.stale_reason``). The
+question's first pass waits for ``reread`` like every question.
+
+**Registered by ``rcdata.build``** (:func:`register_all`, after ``debt.note``). The writer is this question's own
+choice on the Settings page (``core.llm_jobs``, ``sec_reads.earnings.call``); EVREN by default, no fee and no cap. A
+DeepSeek run is capped at :data:`MAX_CALLS` a run, on top of the day cap.
+
+**Not shown before the audit** (#1915): the answers are stored, no board shows them until 30 seeded calls are checked.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, timedelta
+
+from ... import call_read, read
+from .. import base
+from ..fundamentals import common
+from .questions import Input, Question, register, writer_for
+
+logger = logging.getLogger(__name__)
+
+ID = "earnings.call"
+OWNER = "module_news"
+MAX_CALLS = 200
+#: The release of a report is filed with it; a few filers are late by days.
+RELEASE_DAYS = 10
+TRANSCRIPTS = "alphavantage/earnings_transcripts"
+OFFICER_DAYS_BEFORE, OFFICER_DAYS_AFTER = 120, 30
+OFFICER_ITEM = "5.02"
+#: Why a company has no input.
+NO_CALL = "no stored call"
+TOO_LONG = "call too long"
+
+
+def _ready() -> None:
+    why = read.missing("fundamentals", TRANSCRIPTS)
+    if why is not None:
+        raise base.SourceError(f"{ID}: {why}; nothing is asked")
+
+
+def _day(v) -> date | None:
+    if v is None or v == "":
+        return None
+    if isinstance(v, date):
+        return v
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except ValueError:
+        return None
+
+
+def _tickers_by_cik(tickers) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for row in read.fundamental_companies(tickers):
+        cik, ticker = str(row.get("cik") or "").strip(), str(row.get("ticker") or "").strip().upper()
+        if cik and ticker:
+            out.setdefault(common.norm_cik(cik), []).append(ticker)
+    return out
+
+
+def scope() -> list[str]:
+    _ready()
+    tickers = sorted({str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""})
+    return sorted(_tickers_by_cik(tickers)) if tickers else []
+
+
+def pair_release(quarter: str, calendar: dict | None, release: dict | None) -> dict | None:
+    """``release`` when it is the call's own quarter's (see the module text), else None."""
+    if not release or not calendar or not str(release.get("text") or "").strip():
+        return None
+    if str(calendar.get("latest_label") or "").strip().upper() != str(quarter or "").strip().upper():
+        return None
+    report, filed = _day(calendar.get("latest_report_date")), _day(release.get("filing_date"))
+    if report is None or filed is None:
+        return None
+    return release if report - timedelta(days=1) <= filed <= report + timedelta(days=RELEASE_DAYS) else None
+
+
+def previous_promises(ticker: str, quarter: str, stored: dict | None) -> list[dict]:
+    """The promises of ``stored`` (the company's newest ``earnings.call`` row) when it read another call, else []."""
+    if not stored or str(stored.get("accession") or "").split("+")[0] == f"{ticker}:{quarter}":
+        return []
+    answer = stored.get("answer") if isinstance(stored.get("answer"), dict) else {}
+    return [p for p in (answer.get("promises") or []) if isinstance(p, dict) and p.get("promise")]
+
+
+def officer_filings(rows: list[dict], report: date | None) -> list[dict]:
+    """The 8-K item 5.02 rows filed in the window around ``report`` (none without a report day)."""
+    if report is None:
+        return []
+    lo, hi = report - timedelta(days=OFFICER_DAYS_BEFORE), report + timedelta(days=OFFICER_DAYS_AFTER)
+    return [r for r in rows if str(r.get("item") or "").strip() == OFFICER_ITEM
+            and (d := _day(r.get("filing_date"))) is not None and lo <= d <= hi]
+
+
+def _input(ticker: str, turns: list[dict], calendar: dict | None, release: dict | None,
+           previous: list[dict] | None = None, filings: list[dict] | None = None) -> Input | str:
+    quarter = str(turns[0].get("quarter") or "").strip().upper()
+    paired = pair_release(quarter, calendar, release)
+    message = call_read.build_user(ticker, quarter, turns, paired, previous, filings)
+    if len(message) > call_read.MAX_CHARS:
+        return TOO_LONG
+    accession = f"{ticker}:{quarter}" + (f"+{paired.get('accession')}" if paired else "")
+    return Input(accession=accession, document=str((paired or {}).get("document") or ""),
+                 filing_date=_day((paired or {}).get("filing_date")), text=message, messages=(message,),
+                 hash_text=call_read.build_user(ticker, quarter, turns, paired),
+                 kind="call+release" if paired else "call", form="transcript",
+                 report_date=_day((calendar or {}).get("latest_report_date")) if paired else None)
+
+
+def inputs(ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
+    """``(each company's one message, why a company has none)``, one company's call at a time."""
+    _ready()
+    wanted = {common.norm_cik(c) for c in ciks}
+    calls = sorted({str(r.get("ticker") or "").strip().upper() for r in read.earnings_transcript_calls()} - {""})
+    by_cik = {c: t for c, t in _tickers_by_cik(calls).items() if c in wanted}
+    out: dict[str, Input] = {}
+    whys: dict[str, str] = {c: NO_CALL for c in wanted if c not in by_cik}
+    for cik, tickers in sorted(by_cik.items()):
+        got: Input | str = NO_CALL
+        for ticker in tickers:
+            turns = read.earnings_transcript([ticker])
+            if not turns:
+                continue
+            calendar = next(iter(read.fiscal_calendar([ticker])), None)
+            release = next(iter(read.form_release([cik])), None)
+            quarter = str(turns[0].get("quarter") or "").strip().upper()
+            stored = next(iter(read.sec_reads([cik], ID)), None)
+            report = _day((calendar or {}).get("latest_report_date")) \
+                if str((calendar or {}).get("latest_label") or "").upper() == quarter else None
+            filings = officer_filings(read.filing_items([cik], "8-K"), report) if report else []
+            got = _input(ticker, turns, calendar, release, previous_promises(ticker, quarter, stored), filings)
+            break
+        if isinstance(got, str):
+            whys[cik] = got
+        else:
+            out[cik] = got
+    return out, whys
+
+
+EARNINGS_CALL = Question(
+    id=ID, owner=OWNER, system=call_read.system_prompt(), prompt_version=call_read.PROMPT_VERSION, scope=scope,
+    inputs=inputs, parse=call_read.parse, check=call_read.check, provider=writer_for(ID)[0], model=writer_for(ID)[1],
+    max_calls=MAX_CALLS if writer_for(ID)[0] == "deepseek" else None, chunk_chars=call_read.MAX_CHARS,
+    max_tokens=6_000)
+
+
+def register_all() -> None:
+    """Register ``earnings.call``. ``rcdata.build`` calls it at import, after ``debt_note.register_all``."""
+    register(EARNINGS_CALL)

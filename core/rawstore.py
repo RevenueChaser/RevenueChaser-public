@@ -75,7 +75,7 @@ def _db_of(name: str) -> str:
 #: never written whole.
 BOARD_DBS = ("news", "welcome", "relatedness", "comovement", "asymmetric_growth", "swing_potential",
              "fundamentals", "sector_rotation", "forecast", "spx_gamma", "sec_13f", "watchlists",
-             "value_chain")
+             "value_chain", "credit_report")
 #: The folder of the board files, beside the raw store; ``rcdata/backup.py`` copies ``boards/*.duckdb``.
 BOARDS_DIRNAME = "boards"
 
@@ -749,6 +749,9 @@ MANIFEST: dict[str, dict] = {
             # ``_reconcile_table`` (ALTER TABLE ADD COLUMN), no schema bump;
             # older runs read NULL.
             "run_id TEXT", "session_date DATE", "dropped_json TEXT",
+            # #583: the run's "moves with" lists {ticker: [[neighbour, r], ...]}, NULL on a run that carries
+            # none (any but 252 sessions / 1-day / SPY applied). Additive ALTER, no schema bump.
+            "neighbours_json TEXT",
         ],
         "kind": "tabular",
         "write": "replace",
@@ -1223,6 +1226,27 @@ MANIFEST: dict[str, dict] = {
         "write": "append",
         "sources": [],
     },
+    # The wide forward record (#1964, R2 first): for every company ``earnings_reported`` serves, the rule's input rows
+    # and the live ``score()`` of them, recorded the night the input was first seen, so a later reader takes the newest
+    # row recorded before each report. ``history`` makes it append-only, first write wins: the same input under the
+    # same rule version adds nothing. No return or move is written. Additive (no schema bump; the
+    # ``forecast_outcomes`` precedent). Writer: module_earnings_radar/wide_record.py.
+    "earnings_wide_record": {
+        "db": "forecast",
+        "history": True,
+        "history_mode": "change_history",
+        "key": ["cik", "component", "model_version", "input_sha256"],
+        "columns": [
+            "cik TEXT", "component TEXT", "model_version TEXT", "input_sha256 TEXT",
+            "ticker TEXT", "record_date DATE", "expected_report_date DATE",
+            "score DOUBLE", "available BOOLEAN", "metrics JSON", "inputs JSON", "source TEXT",
+            "run_id TEXT", "frozen_at DOUBLE",
+            "PRIMARY KEY (cik, component, model_version, input_sha256)",
+        ],
+        "kind": "tabular",
+        "write": "append",
+        "sources": [],
+    },
     # The move over the report of every frozen Earnings Radar card (#1250, plan 2026-12-04_0914 step 3): the last
     # close before the report (``anchor_*``) against the first and the fifth close after it, on the D01 nominal
     # basis. Derived from the ledger, the rule record's report day and time (else the freeze session's stored UW
@@ -1239,6 +1263,9 @@ MANIFEST: dict[str, dict] = {
             "session_1 DATE", "close_1 DOUBLE", "move_1 DOUBLE",
             "session_5 DATE", "close_5 DOUBLE", "move_5 DOUBLE",
             "status TEXT", "computed_at DOUBLE", "model_version TEXT", "run_id TEXT",
+            # #1933: the session of the last close a move used (point in time for a replay). Additive: the
+            # existing table gets it by ``_reconcile_table`` (ALTER TABLE ADD COLUMN), no schema bump.
+            "resolved_on DATE",
             "PRIMARY KEY (forecast_date, subject)",
         ],
         "kind": "tabular",
@@ -1345,10 +1372,42 @@ MANIFEST: dict[str, dict] = {
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
     },
+    # One row per session: the market's breadth over the board universe's operating companies (#1820), the
+    # counts behind the Dashboard's breadth widget. Upserted for the newest ``SPARK_DAYS`` sessions on each Fetch.
+    "welcome_breadth": {
+        "key": ["session_date"],
+        "columns": [
+            "session_date DATE PRIMARY KEY", "universe INTEGER", "names INTEGER", "advancers INTEGER",
+            "decliners INTEGER", "above_50d INTEGER", "above_50d_of INTEGER", "near_high INTEGER",
+            "near_high_of INTEGER", "run_id TEXT", "run_at DOUBLE",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
+    },
     "welcome_meta": {
         "key": ["key"],
         "columns": ["key TEXT PRIMARY KEY", "value TEXT", "run_at DOUBLE"],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
+    },
+    # Credit report board (#63): its own file boards/credit_report.duckdb, written only by
+    # module_credit_report/ingest.py. One row per weekly PDF (keyed on its sha256) and one row per cell of its reading,
+    # each cell checked against the PDF's own page text; a rejected cell keeps its reason and no value.
+    "credit_report_reports": {
+        "key": ["sha256"],
+        "columns": [
+            "sha256 TEXT PRIMARY KEY", "file_name TEXT", "run TEXT", "report_date DATE", "pages INTEGER",
+            "status TEXT", "cells INTEGER", "rejected INTEGER", "reason TEXT", "extract_sha256 TEXT",
+            "run_id TEXT", "run_at DOUBLE",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
+    },
+    "credit_report_fields": {
+        "key": ["sha256", "seq"],
+        "columns": [
+            "sha256 TEXT", "seq INTEGER", "section TEXT", "item TEXT", "col TEXT", "printed TEXT", "text TEXT",
+            "value DOUBLE", "unit TEXT", "asof_date DATE", "page INTEGER", "status TEXT", "reason TEXT",
+            "run_id TEXT", "run_at DOUBLE", "PRIMARY KEY (sha256, seq)",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "credit_report", "sources": [],
     },
     # SPX Gamma board (SPX Gamma review 9 Nov 2026, D1-D5): its own file boards/spx_gamma.duckdb, written only by
     # module_spx_gamma/store.py. A raw day and its answers land in one transaction; UW serves no history, so they

@@ -24,8 +24,8 @@ from revenuechaser.module_welcome import build as wb
 from revenuechaser.module_welcome import store_reads as sr
 
 REPO = Path(__file__).resolve().parents[2]
-#: The four tables of the board's file, as the names a stray ``SELECT`` would spell.
-TABLE_NAMES = (sr.SNAPSHOT, sr.EARNINGS, sr.FRESHNESS, sr.META)
+#: The five tables of the board's file, as the names a stray ``SELECT`` would spell.
+TABLE_NAMES = (sr.SNAPSHOT, sr.EARNINGS, sr.FRESHNESS, sr.BREADTH, sr.META)
 D1, D2 = date(2026, 11, 23), date(2026, 11, 24)
 
 
@@ -74,7 +74,7 @@ def test_every_welcome_table_in_the_schema_has_a_name_here():
 
 def test_the_names_the_build_writes_are_the_readers_names():
     """``build.py`` re-exports rather than spelling: the writes and the reads cannot drift apart."""
-    assert (wb.SNAPSHOT, wb.EARNINGS, wb.FRESHNESS, wb.META) == TABLE_NAMES
+    assert (wb.SNAPSHOT, wb.EARNINGS, wb.FRESHNESS, wb.BREADTH, wb.META) == TABLE_NAMES
 
 
 # ── the newest close per series ───────────────────────────────────────────────────────────────────────────────────

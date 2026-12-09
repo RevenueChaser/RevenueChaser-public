@@ -34,6 +34,13 @@ restricted, keyed by accession and holding id; a quarter typed before it gets th
 and ``holdings.parquet`` is not written again). ``heavy``: one run at a time per builder process (#812). Starts by
 hand.
 
+Served, fourth table (#1674): ``fund_private_holding``, the private companies two or more registered funds hold in
+the newest quarter that has ``private.parquet``, one row per company key (``Nport._private_holding``).
+
+Served, fifth and sixth tables (#1679): ``mf_holdings_nport``, the long equity of every mutual fund series (not an
+ETF, a money market fund or a fund of funds by N-CEN) in the newest typed quarter, ``kind`` index or active, and
+``mf_ticker_ownership``, the same summed per ticker and kind (``Nport._mutual_funds``).
+
 Served, third table (#1448): ``fund_swap_exposure``, every registered fund's single-name swaps in the newest
 quarter that has ``swaps.parquet`` (``Nport._swap_exposure``).
 
@@ -41,10 +48,15 @@ Served (C2, avo 16 Nov 2026, Q11 of the 13F plan): ``etf_holdings_nport``, the h
 (``etf.series_id``, ETNs left out; a series with no report yet is read on the ticker's N-CEN series until it has one,
 ``_with_old_series``), from each series' newest report in the newest typed quarter (report date, then
 filing date, then accession), and only the positions this kind can name: by the CUSIP one spine ticker holds today
-(``common.spine_cusips``), else -- for a position reported with no CUSIP -- by the ISIN Compustat's identifier
+(``common.spine_cusips``), else by the one ticker that held it at the report date (``common.spine_cusip_history``,
+#1831: Exxon's CUSIP changed on 2 Jul 2026, after the 30 Jun reports, and 303 series lost XOM), else -- for a
+position reported with no CUSIP, or with one the spine does not hold (#1560) -- by the ISIN Compustat's identifier
 history gives one spine ticker today (``common.spine_isin_history``, #1564: a foreign issuer that trades in the US
 has no spine ISIN, because the spine derives one from the CUSIP and a CINS cannot be turned into a real ISIN;
-Accenture is reported as ``IE00B4BNMY34`` with no CUSIP, $191bn of ETF rows). Bonds, derivatives, cash and
+Accenture is reported as ``IE00B4BNMY34`` with no CUSIP, $191bn of ETF rows), else -- a local foreign listing
+the spine does not hold -- by the company's US line, one spine ticker of the same LEI whose name fits the fund's
+(``_local_listings``, #1981, avo 8 Dec 2026 option A: TSMC's ``TW0002330008`` is TSM; a local line's shares are not
+added to the US line's in ``mf_holdings_nport``). Bonds, derivatives, cash and
 positions neither identifier names stay in Parquet. Built whole, from one quarter,
 whenever this dataset's Parquet changed or the live tables serve an ETF ticker the spine no longer pairs with its
 series (``_stale_etfs``); kept as it is on the live copy otherwise. Long equity only (``asset_cat`` ``EC``,
@@ -74,12 +86,12 @@ import duckdb
 import httpx
 
 from ....core import calendar
-from ... import serving
+from ... import private_names, serving
 from .. import base, dirty
 from ..spine import ncen
 from ..spine.etf import nport_reports
 from ..spine.stage import partitions
-from . import KIND, common, sec, sec13f_sets
+from . import KIND, common, gleif, sec, sec13f_sets
 
 NAME = "sec/nport"
 TABLE = "etf_holdings_nport"
@@ -99,7 +111,31 @@ SWAPS_SERVED = [("quarter", "TEXT"), ("report_date", "DATE"), ("series_id", "TEX
                 ("net_assets", "DOUBLE"), ("accession", "TEXT"), ("holding_id", "TEXT"), ("cusip", "TEXT"),
                 ("isin", "TEXT"), ("ticker", "TEXT"), ("notional_usd", "DOUBLE"), ("swap_kind", "TEXT"),
                 ("side", "TEXT"), ("share_of_net_assets", "DOUBLE")]
-SCHEMAS = {TABLE: SERVED, HISTORY: HISTORY_SERVED, SWAPS: SWAPS_SERVED}
+# #1674 (avo, 6 Dec 2026, option B "özel şirket çipi"): the private companies registered funds hold, per company, so
+# the Value Chain board can say beside a private customer or supplier what funds mark it at.
+PRIVATE = "fund_private_holding"
+PRIVATE_SERVED = [("quarter", "TEXT"), ("company_key", "TEXT"), ("company_name", "TEXT"), ("funds", "INTEGER"),
+                  ("value_usd", "DOUBLE"), ("period_from", "DATE"), ("period_to", "DATE"), ("filed_last", "DATE"),
+                  ("lines", "INTEGER"), ("issuer_names", "TEXT")]
+#: A company two or more fund series hold; one fund's mark alone is not shown (TickerInside's rule too).
+PRIVATE_MIN_FUNDS = 2
+# #1679 (avo, 6 Dec 2026 "1678 ve 1679 başlasın"): the mutual funds' side of a stock's ownership, the open-end
+# series that are not ETFs, split index / active by N-CEN, from the same newest typed quarter.
+MF = "mf_holdings_nport"
+MF_SERVED = [("quarter", "TEXT"), ("series_id", "TEXT"), ("series_name", "TEXT"), ("cik", "TEXT"), ("kind", "TEXT"),
+             ("report_date", "DATE"), ("accession", "TEXT"), ("ticker", "TEXT"), ("cusip", "TEXT"),
+             ("issuer_name", "TEXT"), ("shares", "DOUBLE"), ("value_usd", "DOUBLE"), ("pct_of_net_assets", "DOUBLE"),
+             ("lines", "INTEGER")]
+MF_TICKER = "mf_ticker_ownership"
+MF_TICKER_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("kind", "TEXT"), ("funds", "INTEGER"),
+                    ("shares", "DOUBLE"), ("value_usd", "DOUBLE"), ("report_date", "DATE")]
+#: A series' kind from its newest N-CEN row: an ETF, a money market fund or a fund of funds is not served here (the
+#: ETF tables hold the first; a fund of funds would count its underlying funds' stocks twice). No N-CEN row: unknown.
+MF_KINDS = ("index", "active", "unknown")
+#: A report older than this before the quarter's newest report is stale (2026q3's file reaches back to 2024-04-30).
+MF_STALE_MONTHS = 9
+SCHEMAS = {TABLE: SERVED, HISTORY: HISTORY_SERVED, SWAPS: SWAPS_SERVED, PRIVATE: PRIVATE_SERVED, MF: MF_SERVED,
+           MF_TICKER: MF_TICKER_SERVED}
 #: The swap members, typed into ``swaps.parquet`` beside the quarter's holdings (they are 10 and 12 MB, so a quarter
 #: typed before #1448 gets its swaps without reading its holdings zip member again).
 SWAP_MEMBERS = ("NONFOREIGN_EXCHANGE_SWAP", "DESC_REF_OTHER")
@@ -361,6 +397,71 @@ def _fund_sql(quarter: str, fetched_at: float, run_id: str | None) -> str:
         ORDER BY accession"""
 
 
+# #1981 (avo 8 Dec 2026, option A): a local foreign listing is named after the company's US line. Words a name
+# check skips: connectors and the Spanish and Indonesian legal-form words the company key keeps.
+_NAME_STOP = {"sab", "cia", "tbk", "del", "des", "and", "de", "of", "do", "da", "y", "e"}
+# A spine ticker's LEI from the funds' own reports counts once this many lines of its CUSIP report it.
+LOCAL_MIN_LINES = 3
+
+
+def _name_words(name: str | None) -> set[str]:
+    return {w for w in private_names.company_key(name).split() if w not in _NAME_STOP}
+
+
+def _same_company(fund_name: str | None, spine_name: str | None) -> bool:
+    """Every word of the fund's name is in the spine's, or the two share two words (#1981). An LEI a fund typed wrong
+    names another company -- Wal-Mart de Mexico under Walmart's LEI, ORION Holdings under Otter Tail's -- and a
+    subsidiary or a sister company shares one word at most (Walmart de Mexico / Walmart, Toyota Industries / Toyota
+    Motor). A translated name fails too (NTT, FEMSA): left unnamed, never named wrong."""
+    a, b = _name_words(fund_name), _name_words(spine_name)
+    return bool(a and b) and (a <= b or len(a & b) >= 2)
+
+
+def _local_listings(con: duckdb.DuckDBPyConnection, holdings: Path, names: dict[str, str]) -> list[dict]:
+    """``[{isin, ticker}]``: each non-US ISIN of the newest quarter's long equity that the spine does not hold
+    (``_np_isin_at``), named after the one spine ticker of the same legal entity (#1981, avo 8 Dec 2026 option A:
+    TSMC's ``TW0002330008`` is TSM, SK hynix's ``KR7000660001`` is SKHY; $1.96T of 2026q3's ETF rows were local
+    listings, about $0.34T of them have a US line in the spine).
+
+    The holding's LEI is GLEIF's for the ISIN (``gleif/lei``'s newest Parquet), else the one most of the funds'
+    lines of that ISIN report (more than half). A spine ticker's LEI is GLEIF's for its in-force ISIN, or the one
+    more than half of its CUSIP's lines report, at least :data:`LOCAL_MIN_LINES` of them. An LEI two spine tickers
+    carry (PBR and PBR-A) names neither, and the fund's name must fit the spine's (:func:`_same_company`).
+
+    shortcut: the map is today's (the newest quarter's lines, GLEIF's newest file) and names every quarter of the
+    history with an open period; a US line listed later still names older quarters. Upgrade to dated periods if a
+    company's US line is seen to change."""
+    g = partitions(gleif.parquet_dir(), "date")[-1:]
+    # one LEI per ISIN: an ISIN GLEIF gives two LEIs is left to the funds' own
+    gleif_sql = (f"SELECT upper(isin) AS isin, min(lei) AS lei FROM read_parquet({base.sql_path(g[0][1])}) "
+                 f"GROUP BY 1 HAVING count(DISTINCT lei) = 1" if g
+                 else "SELECT NULL::TEXT AS isin, NULL::TEXT AS lei WHERE false")
+    rows = con.execute(f"""
+        WITH h AS (SELECT upper(trim(h.isin)) AS isin, h.cusip, h.issuer_lei AS lei, h.issuer_name
+                   FROM read_parquet({base.sql_path(holdings)}) h WHERE {LONG_EQUITY}),
+             g AS ({gleif_sql}),
+             spine_lei AS (
+                 SELECT g.lei, i.ticker FROM _np_isin i JOIN g USING (isin)
+                 UNION
+                 SELECT lei, ticker FROM (
+                     SELECT c.ticker, h.lei, count(*) AS n, sum(count(*)) OVER (PARTITION BY c.ticker) AS total
+                     FROM h JOIN _np_cusip c USING (cusip) WHERE length(h.lei) = 20 GROUP BY 1, 2)
+                 WHERE n >= {LOCAL_MIN_LINES} AND 2 * n > total),
+             lei_ticker AS (SELECT lei, min(ticker) AS ticker FROM spine_lei GROUP BY 1
+                            HAVING count(DISTINCT ticker) = 1),
+             fund_lei AS (SELECT isin, lei FROM (
+                              SELECT isin, lei, count(*) AS n, sum(count(*)) OVER (PARTITION BY isin) AS total
+                              FROM h WHERE isin IS NOT NULL AND length(lei) = 20 GROUP BY 1, 2)
+                          WHERE 2 * n > total),
+             held AS (SELECT isin, mode(issuer_name) AS issuer_name FROM h WHERE length(isin) = 12 GROUP BY 1)
+        SELECT x.isin, l.ticker, x.issuer_name
+        FROM held x LEFT JOIN g USING (isin) LEFT JOIN fund_lei f USING (isin)
+        JOIN lei_ticker l ON l.lei = coalesce(g.lei, f.lei)
+        WHERE x.isin NOT LIKE 'US%' AND x.isin NOT IN (SELECT isin FROM _np_isin_at WHERE isin IS NOT NULL)
+        ORDER BY x.isin""").fetchall()
+    return [{"isin": i, "ticker": t} for i, t, n in rows if _same_company(n, names.get(t))]
+
+
 def _holdings_sql(quarter: str) -> str:
     cusip = "upper(trim(h.ISSUER_CUSIP))"
     return f"""
@@ -490,7 +591,7 @@ class Nport:
     name = NAME
     kind = KIND
     providers = (sec.PROVIDER,)
-    tables = (TABLE, HISTORY, SWAPS)
+    tables = (TABLE, HISTORY, SWAPS, PRIVATE, MF, MF_TICKER)
     feeds: tuple[str, ...] = ()       # it serves its own table; no 13F table is built from its rows
     cadence = "monthly"
     backfill_needs_from = False
@@ -668,24 +769,43 @@ class Nport:
         isin_at = common.spine_isin_history() or []
         today = calendar.today_ny()
         isins = {r["isin"]: r["ticker"] for r in isin_at if r["valid_from"] <= today < r["valid_to"]}
-        common.temp_rows(con, "_np_isin", [("isin", "TEXT"), ("ticker", "TEXT")],
-                         [{"isin": i, "ticker": t} for i, t in isins.items()])
+        common.temp_rows(con, "_np_isin", [("isin", "TEXT"), ("ticker", "TEXT"), ("local", "BOOLEAN")],
+                         [{"isin": i, "ticker": t, "local": False} for i, t in isins.items()])
         common.temp_rows(con, "_np_isin_at", [("isin", "TEXT"), ("ticker", "TEXT"), ("valid_from", "DATE"),
                                               ("valid_to", "DATE")], isin_at)
+        # A local foreign listing the spine does not hold, named after the company's US line (#1981)
+        local = _local_listings(con, newest / "holdings.parquet", common.spine_names())
+        if local:
+            con.executemany("INSERT INTO _np_isin VALUES (?, ?, true)", [(r["isin"], r["ticker"]) for r in local])
+            con.executemany("INSERT INTO _np_isin_at VALUES (?, ?, DATE '1900-01-01', DATE '9999-12-31')",
+                            [(r["isin"], r["ticker"]) for r in local])
+        ctx.notes.append(f"{LABEL}: {len(local)} local listings named after their US line "
+                         f"({len({r['ticker'] for r in local})} tickers)")
         fund, hold = (base.sql_path(newest / n) for n in ("fund.parquet", "holdings.parquet"))
         n = common.create_table(con, TABLE, SERVED, f"""
             WITH f AS (SELECT * FROM read_parquet({fund})
                        QUALIFY row_number() OVER (PARTITION BY series_id
                                                   ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1)
-            SELECT e.etf_ticker, f.series_id, f.report_date, f.filed, f.accession,
-                   coalesce(c.ticker, i.ticker) AS ticker, h.cusip, h.issuer_name,
-                   h.balance, h.unit, h.currency_value, h.pct_of_net_assets, h.asset_cat, f.quarter
-            FROM f JOIN _np_etf e ON e.series_id = f.series_id
-            JOIN read_parquet({hold}) h ON h.accession = f.accession
-            LEFT JOIN _np_cusip c ON c.cusip = h.cusip
-            LEFT JOIN _np_isin i ON h.cusip IS NULL AND i.isin = upper(trim(h.isin))
-            WHERE {LONG_EQUITY} AND coalesce(c.ticker, i.ticker) IS NOT NULL
-            ORDER BY e.etf_ticker, h.currency_value DESC NULLS LAST, coalesce(c.ticker, i.ticker)""")
+            , x AS (
+                SELECT e.etf_ticker, f.series_id, f.report_date, f.filed, f.accession,
+                       -- today's owner of the CUSIP, else its one owner at the report date: a CUSIP that changed
+                       -- after the report (Exxon's 30231G102 -> 30233Q108) was dropped from this table (#1831)
+                       coalesce(c.ticker,
+                                (SELECT min(a.ticker) FROM _np_cusip_at a
+                                 WHERE a.cusip = h.cusip AND a.valid_from <= f.report_date
+                                   AND f.report_date < coalesce(a.valid_to, DATE '9999-12-31')
+                                 HAVING count(DISTINCT a.ticker) = 1),
+                                i.ticker) AS ticker,
+                       h.cusip, h.issuer_name, h.balance, h.unit, h.currency_value, h.pct_of_net_assets, h.asset_cat,
+                       f.quarter
+                FROM f JOIN _np_etf e ON e.series_id = f.series_id
+                JOIN read_parquet({hold}) h ON h.accession = f.accession
+                LEFT JOIN _np_cusip c ON c.cusip = h.cusip
+                -- the ISIN wherever the CUSIP names no spine ticker, not only where it is absent (#1560)
+                LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = upper(trim(h.isin))
+                WHERE {LONG_EQUITY})
+            SELECT * FROM x WHERE ticker IS NOT NULL
+            ORDER BY etf_ticker, currency_value DESC NULLS LAST, ticker""")
         funds = con.execute(f"SELECT count(DISTINCT etf_ticker) FROM {TABLE}").fetchone()[0]
         ctx.notes.append(f"{TABLE}: {n} holdings of {funds} spine ETFs, quarter {newest.name[8:]}")
         old = dict(spine)
@@ -702,11 +822,18 @@ class Nport:
         swaps = self._swap_exposure(con, max(with_swaps, key=first_day)) if with_swaps else \
             common.create_table(con, SWAPS, SWAPS_SERVED)
         ctx.notes.append(f"{SWAPS}: {swaps} single-name swap lines of registered funds")
+        with_private = [f for f in held if (f / "private.parquet").exists()]
+        private = self._private_holding(con, max(with_private, key=first_day)) if with_private else \
+            common.create_table(con, PRIVATE, PRIVATE_SERVED)
+        ctx.notes.append(f"{PRIVATE}: {private} private companies two or more registered funds hold")
+        mf, mf_tickers = self._mutual_funds(con, newest)
+        ctx.notes.append(f"{MF}: {mf} holdings of mutual funds in {mf_tickers} tickers, quarter {newest.name[8:]}")
         con.execute("DROP TABLE _np_etf; DROP TABLE _np_etf_hist; DROP TABLE _np_cusip; DROP TABLE _np_cusip_at; "
                     "DROP TABLE _np_isin; DROP TABLE _np_isin_at")
         quarters, mapped = con.execute(f"SELECT count(DISTINCT quarter), count(ticker) FROM {HISTORY}").fetchone()
         ctx.notes.append(f"{HISTORY}: {hist} holdings over {quarters} quarters ({hist - mapped} without a spine ticker)")
-        counts = {TABLE: n, HISTORY: hist, SWAPS: swaps}
+        counts = {TABLE: n, HISTORY: hist, SWAPS: swaps, PRIVATE: private, MF: mf,
+                  MF_TICKER: common.count(con, MF_TICKER)}
         _refuse_shrink(ctx, con, counts)
         return counts
 
@@ -715,12 +842,12 @@ class Nport:
         """``etf_holdings_nport_history`` from every typed quarter: each spine ETF's newest report in each quarter,
         one per (quarter, ETF) over every series that ETF has filed under (``_np_etf_hist``, the served series first,
         #1566), its long equity summed per holding, and the spine ticker that held its identifier **at the
-        report date**: its CUSIP (``_np_cusip_at``), else -- when the fund reported no CUSIP, so the holding is keyed
-        by its ISIN -- its ISIN (``_np_isin_at``, #1564), else none. A holding with no report date cannot be dated,
+        report date**: its CUSIP (``_np_cusip_at``), else its ISIN (``_np_isin_at``, #1564, #1560), else none. A holding with no report date cannot be dated,
         so it gets no ticker.
 
-        The ISIN leg is taken only where the CUSIP is absent, which is both where it is needed and what keeps one
-        row per holding: the group's key is then the ISIN itself, so every row of a group carries the same one.
+        The ISIN leg is taken wherever the CUSIP names no spine ticker at the report date -- absent, or a CUSIP the
+        spine does not hold (#1560: 811 rows, $8.5bn of 2026q3 with a spine ISIN) -- and on one ISIN per holding,
+        the group's smallest (``holding_isin``), so a holding whose lines report two ISINs still makes one row.
 
         One quarter at a time: the whole history in one query (13.1M rows, 28 quarters) peaked at 3.83 GB against the
         4 GB scope on homesrv (measured 22 Nov 2026, PR #1445); a quarter alone is about 600K rows."""
@@ -755,6 +882,108 @@ class Nport:
             ORDER BY ticker, abs(s.notional) DESC, f.series_id, s.holding_id""")
 
     @staticmethod
+    def _private_holding(con: duckdb.DuckDBPyConnection, q: Path) -> int:
+        """``fund_private_holding`` (#1674) from quarter ``q``: each fund series' newest report (as
+        ``_swap_exposure``), its holdings marked fair-value level 3 in ``private.parquet``, equity or other
+        (``EC``, ``EP``, ``OTHER``: Anthropic's convertible preferred is filed under ``OTHER`` too), restricted or
+        with "PP" in the name or title, summed per company key (``private_names.company_key``). A company two or more
+        series hold (:data:`PRIVATE_MIN_FUNDS`) and that no holding of these reports names as a spine-listed share
+        (by CUSIP) under the same key. ``company_name`` is the issuer name that carries the most value;
+        ``issuer_names`` lists every spelling, so a wrong key can be seen."""
+        funds, holds, marks = (base.sql_path(q / n) for n in ("fund.parquet", "holdings.parquet", "private.parquet"))
+        con.execute(f"""
+            CREATE OR REPLACE TEMP TABLE _np_newest AS
+            SELECT series_id, report_date, filed, accession FROM read_parquet({funds}, union_by_name = true)
+            WHERE series_id IS NOT NULL
+            QUALIFY row_number() OVER (PARTITION BY series_id
+                                       ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1""")
+        con.execute(f"""
+            CREATE OR REPLACE TEMP TABLE _np_private AS
+            SELECT f.series_id, f.report_date, f.filed, h.issuer_name, h.currency_value
+            FROM _np_newest f JOIN read_parquet({holds}) h ON h.accession = f.accession
+            JOIN read_parquet({marks}) m ON m.accession = h.accession AND m.holding_id = h.holding_id
+            WHERE m.fair_value_level = '3' AND h.asset_cat IN ('EC', 'EP', 'OTHER')
+              AND (m.is_restricted OR h.issuer_title ILIKE '% PP%' OR h.issuer_name ILIKE '% PP%')""")
+        names = [r[0] for r in con.execute("SELECT DISTINCT issuer_name FROM _np_private "
+                                           "WHERE issuer_name IS NOT NULL").fetchall()]
+        listed = [r[0] for r in con.execute(f"""
+            SELECT DISTINCT h.issuer_name FROM _np_newest f
+            JOIN read_parquet({holds}) h ON h.accession = f.accession
+            JOIN _np_cusip c ON c.cusip = h.cusip WHERE h.issuer_name IS NOT NULL""").fetchall()]
+        listed_keys = {k for k in map(private_names.company_key, listed) if k}
+        common.temp_rows(con, "_np_pkey", [("issuer_name", "TEXT"), ("company_key", "TEXT")],
+                         [{"issuer_name": n, "company_key": k} for n in names
+                          if (k := private_names.company_key(n)) and k not in listed_keys])
+        n = common.create_table(con, PRIVATE, PRIVATE_SERVED, f"""
+            WITH by_name AS (SELECT k.company_key, p.issuer_name, sum(p.currency_value) AS v
+                             FROM _np_private p JOIN _np_pkey k USING (issuer_name) GROUP BY 1, 2)
+            SELECT '{q.name[8:]}' AS quarter, k.company_key,
+                   (SELECT arg_max(b.issuer_name, b.v) FROM by_name b WHERE b.company_key = k.company_key)
+                       AS company_name,
+                   CAST(count(DISTINCT p.series_id) AS INTEGER) AS funds, sum(p.currency_value) AS value_usd,
+                   min(p.report_date) AS period_from, max(p.report_date) AS period_to, max(p.filed) AS filed_last,
+                   CAST(count(*) AS INTEGER) AS lines,
+                   string_agg(DISTINCT p.issuer_name, ' | ' ORDER BY p.issuer_name) AS issuer_names
+            FROM _np_private p JOIN _np_pkey k USING (issuer_name)
+            GROUP BY k.company_key
+            HAVING count(DISTINCT p.series_id) >= {PRIVATE_MIN_FUNDS}
+            ORDER BY value_usd DESC NULLS LAST, k.company_key""")
+        con.execute("DROP TABLE _np_newest; DROP TABLE _np_private; DROP TABLE _np_pkey")
+        return n
+
+    @staticmethod
+    def _mutual_funds(con: duckdb.DuckDBPyConnection, q: Path) -> tuple[int, int]:
+        """``mf_holdings_nport`` and ``mf_ticker_ownership`` (#1679) from quarter ``q``: each series' newest report
+        (as ``_swap_exposure``), not a spine ETF and not older than :data:`MF_STALE_MONTHS` before the quarter's
+        newest report, whose newest N-CEN row is not an ETF, a money market fund or a fund of funds; ``kind`` is
+        ``index`` or ``active`` by N-CEN's ``is_index``, ``unknown`` with no N-CEN row. Long equity a spine ticker
+        holds (CUSIP, else ISIN: the ETF table's rule), one row per series and ticker (a fund reports one security on
+        several lines). The second table sums it per ticker and kind. ``(holding rows, distinct tickers)``."""
+        funds, holds = base.sql_path(q / "fund.parquet"), base.sql_path(q / "holdings.parquet")
+        ncen_files = [f for _, f in partitions(ncen.parquet_dir(), "quarter")]
+        flags = ("is_etf", "is_index", "is_money_market", "is_fund_of_fund")
+        if ncen_files:
+            src = f"read_parquet([{', '.join(base.sql_path(f) for f in ncen_files)}], union_by_name = true)"
+            # a quarter typed before a flag was read lacks its column: NULL there, never a failed build
+            have = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {src}").fetchall()}
+            cols = ", ".join(c if c in have else f"NULL::BOOLEAN AS {c}" for c in flags)
+            ncen_sql = (f"SELECT series_id, {cols} FROM {src} WHERE series_id IS NOT NULL "
+                        f"QUALIFY row_number() OVER (PARTITION BY series_id "
+                        f"ORDER BY filing_date DESC NULLS LAST, accession DESC) = 1")
+        else:
+            ncen_sql = ("SELECT NULL::TEXT AS series_id, " + ", ".join(f"NULL::BOOLEAN AS {c}" for c in flags)
+                        + " WHERE false")
+        n = common.create_table(con, MF, MF_SERVED, f"""
+            WITH f AS (SELECT * FROM read_parquet({funds}, union_by_name = true) WHERE series_id IS NOT NULL
+                       QUALIFY row_number() OVER (PARTITION BY series_id
+                                                  ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1),
+                 n AS ({ncen_sql}),
+                 k AS (SELECT f.*, CASE WHEN n.series_id IS NULL THEN 'unknown'
+                                        WHEN n.is_index THEN 'index' ELSE 'active' END AS kind
+                       FROM f LEFT JOIN n USING (series_id)
+                       WHERE NOT coalesce(n.is_etf OR n.is_money_market OR n.is_fund_of_fund, false)
+                         AND f.series_id NOT IN (SELECT series_id FROM _np_etf)
+                         AND f.report_date >= (SELECT max(report_date) FROM f)
+                                              - INTERVAL {MF_STALE_MONTHS} MONTH)
+            SELECT k.quarter, k.series_id, k.series_name, k.cik, k.kind, k.report_date, k.accession,
+                   coalesce(c.ticker, i.ticker) AS ticker, min(h.cusip) AS cusip, min(h.issuer_name) AS issuer_name,
+                   -- a local line's shares are not the US line's (an ADR is N local shares, #1981)
+                   sum(CASE WHEN i.local THEN NULL ELSE h.balance END) AS shares,
+                   sum(h.currency_value) AS value_usd,
+                   sum(h.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines
+            FROM k JOIN read_parquet({holds}) h ON h.accession = k.accession
+            LEFT JOIN _np_cusip c ON c.cusip = h.cusip
+            LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = upper(trim(h.isin))
+            WHERE {LONG_EQUITY} AND coalesce(c.ticker, i.ticker) IS NOT NULL
+            GROUP BY ALL
+            ORDER BY ticker, value_usd DESC NULLS LAST, k.series_id""")
+        common.create_table(con, MF_TICKER, MF_TICKER_SERVED, f"""
+            SELECT quarter, ticker, kind, CAST(count(DISTINCT series_id) AS INTEGER) AS funds, sum(shares) AS shares,
+                   sum(value_usd) AS value_usd, max(report_date) AS report_date
+            FROM {MF} GROUP BY ALL ORDER BY ticker, kind""")
+        return n, int(con.execute(f"SELECT count(DISTINCT ticker) FROM {MF}").fetchone()[0])
+
+    @staticmethod
     def _history_quarter(q: Path) -> str:
         funds, holds = base.sql_path(q / "fund.parquet"), base.sql_path(q / "holdings.parquet")
         return f"""
@@ -767,7 +996,9 @@ class Nport:
                  r AS (SELECT f.etf_ticker, f.series_id, f.quarter, f.report_date, f.filed, f.accession,
                               coalesce(h.cusip, h.isin, upper(trim(h.issuer_name))) AS holding,
                               h.cusip, h.isin, h.issuer_name, h.country, h.balance, h.currency_value,
-                              h.pct_of_net_assets
+                              h.pct_of_net_assets,
+                              min(upper(trim(h.isin))) OVER (PARTITION BY f.accession,
+                                  coalesce(h.cusip, h.isin, upper(trim(h.issuer_name)))) AS holding_isin
                        FROM f JOIN read_parquet({holds}, union_by_name = true) h
                          ON h.accession = f.accession AND h.quarter = f.quarter
                        WHERE {LONG_EQUITY} AND coalesce(h.cusip, h.isin, h.issuer_name) IS NOT NULL)
@@ -778,7 +1009,7 @@ class Nport:
                    sum(r.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines
             FROM r LEFT JOIN _np_cusip_at c ON c.cusip = r.cusip AND c.valid_from <= r.report_date
                  AND r.report_date < coalesce(c.valid_to, DATE '9999-12-31')
-                 LEFT JOIN _np_isin_at i ON r.cusip IS NULL AND i.isin = upper(trim(r.isin))
+                 LEFT JOIN _np_isin_at i ON c.ticker IS NULL AND i.isin = r.holding_isin
                  AND i.valid_from <= r.report_date AND r.report_date < i.valid_to
             GROUP BY r.etf_ticker, r.series_id, r.quarter, r.report_date, r.filed, r.accession, r.holding,
                      c.ticker, i.ticker
@@ -789,7 +1020,10 @@ class Nport:
         diffs = [base.compare_with_live(con, KIND, TABLE, ["etf_ticker", "accession", "cusip"]),
                  base.compare_with_live(con, KIND, HISTORY, ["etf_ticker", "quarter", "accession", "cusip", "isin",
                                                              "issuer_name", "balance"]),
-                 base.compare_with_live(con, KIND, SWAPS, ["accession", "holding_id", "ticker", "notional_usd"])]
+                 base.compare_with_live(con, KIND, SWAPS, ["accession", "holding_id", "ticker", "notional_usd"]),
+                 base.compare_with_live(con, KIND, PRIVATE, ["company_key", "funds", "value_usd"]),
+                 base.compare_with_live(con, KIND, MF, ["series_id", "accession", "ticker", "shares"]),
+                 base.compare_with_live(con, KIND, MF_TICKER, ["ticker", "kind", "funds", "shares"])]
         added, removed = sum(d[0] for d in diffs), sum(d[1] for d in diffs)
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (ctx.as_of or self.default_as_of()).isoformat(),

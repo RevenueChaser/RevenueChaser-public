@@ -38,8 +38,8 @@ class TestRule5Positioning:
 
     def test_weight_config_is_consistent(self):
         assert RULE_WEIGHTS["rule1_drivers"] == 0.0
-        # R5 is a TAG (no direction vote): the composite totals only R2+R3+R7+R8.
-        assert abs(sum(w for w in RULE_WEIGHTS.values() if w > 0) - 0.65) < 1e-9
+        # R5 is a TAG (no direction vote): the composite totals only R3+R7+R8 (R2 is 0 since #1980).
+        assert abs(sum(w for w in RULE_WEIGHTS.values() if w > 0) - 0.45) < 1e-9
 
     def test_positioning_weight_is_zero_tag(self):
         # R5 no longer votes direction; its read is a drawer tag.

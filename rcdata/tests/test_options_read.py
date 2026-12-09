@@ -47,7 +47,8 @@ def test_every_options_table_has_a_dataset_and_the_options_kind():
     from revenuechaser.rcdata.build.options import tables
     for name in tables.TABLES:
         assert read.KIND_OF_TABLE[name] == "options"
-        assert read.DATASET_OF_TABLE[name] in (uw_list.NAME, uw_screener.NAME, "ibkr/far_contracts")
+        assert read.DATASET_OF_TABLE[name] in (uw_list.NAME, uw_screener.NAME, "ibkr/far_contracts",
+                                               "alpaca/option_chain", "ibkr/spx_chain")
 
 
 def test_no_options_file_yet_reads_as_no_rows():

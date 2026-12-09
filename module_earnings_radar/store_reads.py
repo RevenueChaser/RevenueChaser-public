@@ -481,18 +481,19 @@ TRANSCRIPT_DATASET = "alphavantage/earnings_transcripts"
 
 
 def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
-    """``({ticker: {prepared, qa, quarter, turns}}, note)``: each name's last reported earnings call, split into
-    prepared remarks and Q&A (R8's text half, #1214).
+    """``({ticker: {prepared, qa, quarter, turns, split, boundary}}, note)``: each name's last reported earnings
+    call, management's words before and from the Q&A boundary (R8's text half, #1214; management only since #1868).
 
-    The provider sends a flat list of turns with no prepared-remarks / Q&A field, so the split is the **first
-    analyst turn** (``rules/transcript_split.py``, measured 21 Nov 2026). A call with no analyst turn has no Q&A
-    half and ``qa`` is None: R8 then scores its single-argument branch instead of a ``tone_delta`` whose "Q&A" is
-    really more prepared remarks.
+    The provider sends a flat list of turns with no prepared-remarks / Q&A field, so the boundary is the first
+    analyst turn or the operator's hand-over to the questions (``rules/transcript_split.management_halves``). A call
+    with no boundary has no Q&A half and ``qa`` is None, never a ``tone_delta`` whose "Q&A" is more prepared remarks.
 
-    **The stored call is a reported quarter's, by construction.** The fetch picks its quarters from
-    ``earnings_report_history``, which holds only quarters that have been reported and dated, so the words can
-    never be the coming print's — which is the whole timing constraint on R8 (#1214). No date filter is applied
-    here, because the table carries the fiscal quarter label and no call date; the guard lives in what is fetched.
+    **The stored call must be the company's last reported quarter, checked here** (#1872; avo, 7 Dec 2026 11:00
+    Amsterdam: "dogru quarteri sectigimizden nasil emin oluyoruz ?"). ``fiscal_calendar`` holds Alpha Vantage's own
+    label of that quarter (``latest_label``, from its ``EARNINGS`` answer). A stored call under another label is not
+    served -- it is an older call, or a fetch under a wrong label (the 20 of 56 of #1870) -- and the note counts it.
+    A company with no ``fiscal_calendar`` row yet is served unchecked and counted as such. The call before it
+    (``previous_label``), when stored, comes along as ``prev`` (its own halves) for the quarter-on-quarter figures.
 
     A name with no stored call is absent and R8 falls back to the retail-call-share slot it has always had: the
     free tier buys ~22 new transcripts a day, so partial coverage is the normal state of this map and not a fault.
@@ -517,23 +518,69 @@ def transcript_halves(tickers) -> tuple[dict[str, dict], dict]:
             continue
         turns.setdefault(ticker, []).append(r)
         quarters.setdefault(ticker, str(r.get("quarter") or ""))
+    try:
+        cal = {str(r.get("ticker") or "").upper(): r for r in read.fiscal_calendar(sorted(turns))}
+    except Exception as exc:                                  # noqa: BLE001 - no calendar: served unchecked
+        logger.warning("fiscal calendar read failed: %s", exc)
+        cal = {}
     out: dict[str, dict] = {}
-    no_analyst = 0
+    no_analyst = wrong = unchecked = 0
     for ticker, rows_of in turns.items():
-        ordered = sorted(rows_of, key=lambda r: int(r.get("seq") or 0))
-        prepared, qa = transcript_split.split_at_first_analyst(ordered)
-        if prepared is None and qa is None:
+        latest = str((cal.get(ticker) or {}).get("latest_label") or "")
+        if latest and quarters.get(ticker) != latest:
+            wrong += 1                                        # not the last reported quarter's call
             continue
-        if qa is None:
+        unchecked += 0 if latest else 1
+        halves = _halves(rows_of)
+        if halves is None:
+            continue
+        if halves["qa"] is None:
             no_analyst += 1
-        out[ticker] = {"prepared": prepared, "qa": qa, "quarter": quarters.get(ticker, ""), "turns": len(ordered)}
+        out[ticker] = {**halves, "quarter": quarters.get(ticker, ""), "checked": bool(latest)}
+    _previous(out, cal)
     if not out:
-        return {}, _missing("the earnings call transcripts", None, None, source=TRANSCRIPT_SOURCE, status=status)
+        return {}, _missing("the earnings call transcripts", None,
+                            f"{wrong} not the last reported quarter" if wrong else None,
+                            source=TRANSCRIPT_SOURCE, status=status)
     return out, {"stored": True,
                  "label": f"{len(out)} of {len(names)} names have their last call"
-                          + (f"; {no_analyst} with no Q&A half" if no_analyst else ""),
+                          + (f"; {no_analyst} with no Q&A half" if no_analyst else "")
+                          + (f"; {wrong} not the last reported quarter, left out" if wrong else "")
+                          + (f"; {unchecked} not checked (no fiscal calendar yet)" if unchecked else ""),
                  "source": TRANSCRIPT_SOURCE,
                  "status": status}
+
+
+def _halves(rows_of: list[dict]) -> dict | None:
+    """``{prepared, qa, turns, split, boundary}`` of one call's turns, or None when it has no management words."""
+    ordered = sorted(rows_of, key=lambda r: int(r.get("seq") or 0))
+    prepared, qa, meta = transcript_split.management_halves(ordered)
+    if prepared is None and qa is None:
+        return None
+    return {"prepared": prepared, "qa": qa, "turns": len(ordered), "split": meta["split"],
+            "boundary": meta["boundary"]}
+
+
+def _previous(out: dict[str, dict], cal: dict[str, dict]) -> None:
+    """Add ``prev`` (that call's halves) to each served name whose previous reported quarter is stored (#1872)."""
+    by_label: dict[str, list[str]] = {}
+    for ticker in out:
+        label = str((cal.get(ticker) or {}).get("previous_label") or "")
+        if label:
+            by_label.setdefault(label, []).append(ticker)
+    for label, names in by_label.items():
+        try:
+            rows = read.earnings_transcript(names, quarter=label)
+        except Exception as exc:                              # noqa: BLE001 - no previous call: no QoQ figure
+            logger.warning("previous transcript read failed: %s", exc)
+            continue
+        grouped: dict[str, list[dict]] = {}
+        for r in rows:
+            grouped.setdefault(str(r.get("ticker") or "").upper(), []).append(r)
+        for ticker, rows_of in grouped.items():
+            halves = _halves(rows_of)
+            if ticker in out and halves is not None:
+                out[ticker]["prev"] = {**halves, "quarter": label}
 
 
 #: Quarters of reported-EPS history a card shows (avo, 2 Dec 2026, the beat/miss mock).
