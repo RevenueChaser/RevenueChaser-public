@@ -150,6 +150,7 @@ ICONS: dict[str, str] = {
     "tradingview": "M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4",                                  # Tabler ``chart-line``
     "federalregister": "M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0 M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0 M3 6l0 13 M12 6l0 13 "
                        "M21 6l0 13",                                                          # Tabler ``book``
+    "finnhub": "M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4",                                      # Tabler ``chart-line``
 }
 
 
