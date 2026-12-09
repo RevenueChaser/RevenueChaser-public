@@ -1,14 +1,14 @@
-"""The Earnings board's stored reads that are not in ``store_reads``: the calendar, the rate events and the bars.
+"""The Earnings board's stored reads that are not in ``store_reads``: the calendar, the liquidity rows, the rate
+events and the bars.
 
-``calendar_items`` reads the served UW earnings calendar (``option_screener_daily``, the options builder's G8 read),
-``screener_rows`` the same table's screener fields for the watchlist augmentation (#1138), ``earnings_tape`` the
-``/earnings/{ticker}`` tape the earnings set's evening fetch stores (#644), ``rate_events`` reads
-``market.economic_event`` (R6) and ``ohlc_bars`` the prices store's daily bars. The old D26
-calendar sweep lived in raw.duckdb and went with it (#860), so every calendar day was asked of UW live again until
-``option_screener_daily`` began carrying the calendar's own expected move (#273's data half, 18 Nov 2026).
+``av_calendar_items`` reads the served calendar of ``fundamentals.earnings_event`` (Finnhub first, then Alpha Vantage;
+#1860), ``liquidity_rows`` the nightly Alpaca chain's sums, ``earnings_tape`` the ``/earnings/{ticker}`` tape the
+earnings set's evening fetch stored (#644), ``rate_events`` reads ``market.economic_event`` (R6) and ``ohlc_bars`` the
+prices store's daily bars. The board asks no provider since 9 Dec 2026 (#1860): ``option_screener_daily`` is no
+longer its calendar.
 
-A missing file or a read error is "nothing stored": the caller falls back to the live provider, and the error is
-logged once per table. Read only.
+A missing file or a read error is "nothing stored": that input is missing, and the error is logged once per table.
+Read only.
 """
 from __future__ import annotations
 
@@ -61,16 +61,13 @@ def _num(value) -> float | None:
         return None
 
 
-# ── D26: the earnings calendar ───────────────────────────────────────────────────────────────────────────────────
-
-CALENDAR_SOURCE = "rcdata:option_screener_daily"
-# The need the freshness comes from: ``options.screener``, one session (``rcdata/needs/catalog.py``). avo, 29 Oct
-# 2026: a calendar older than the last session is not read at all.
+# The freshness the served sets share: the need ``options.screener``, one session (``rcdata/needs/catalog.py``). avo,
+# 29 Oct 2026: a set older than the last session is not read at all.
 _CALENDAR_NEED = "options.screener"
 
 
 def calendar_max_lag() -> int:
-    """Sessions the served calendar may lag the board's day by, read from the need catalog on every call."""
+    """Sessions a served set may lag the board's day by, read from the need catalog on every call."""
     from revenuechaser.rcdata import needs
     need = needs.catalog.NEEDS[_CALENDAR_NEED]
     if need.max_lag_unit != "sessions":
@@ -78,14 +75,8 @@ def calendar_max_lag() -> int:
     return need.max_lag
 
 
-def calendar_days_ahead() -> int:
-    """The report days a built session covers — the builder's own window, never a second copy of 28."""
-    from revenuechaser.rcdata.build.options.uw_screener import DAYS_AHEAD
-    return int(DAYS_AHEAD)
-
-
 def _calendar_session(value) -> str | None:
-    """A stored ``report_session`` as the session name the Fetch asks UW for."""
+    """A stored report time as the calendar session it belongs to, or None when it names none."""
     v = str(value or "").strip().lower().replace("-", "")
     if v in ("premarket", "bmo", "before"):
         return "premarket"
@@ -94,87 +85,7 @@ def _calendar_session(value) -> str | None:
     return None
 
 
-def _calendar_item(row: dict) -> dict:
-    """One served row as the UW calendar item ``app/runners._calendar_event`` reads.
-
-    The field names are UW's, not the table's, so the event is built by the one function either way and a stored
-    pair and a live pair cannot drift apart.
-    """
-    return {
-        "symbol": row.get("ticker"),
-        "sector": row.get("sector") or "",
-        "full_name": row.get("full_name") or "",
-        "marketcap": row.get("marketcap"),
-        "expected_move_perc": _num(row.get("expected_move_perc")),
-        "street_mean_est": _num(row.get("street_mean_est")),
-        "pre_earnings_close": _num(row.get("pre_earnings_close")),
-        "post_earnings_close": _num(row.get("post_earnings_close")),
-        "report_time": row.get("report_time") or "",
-    }
-
-
-def calendar_items(days, today=None) -> tuple[dict, date | None]:
-    """``({(report day, report session): [calendar item, ...]}, built session)`` from the served calendar.
-
-    One entry per **pair** the newest built session covers, empty list included: a covered day with no report is
-    answered, not asked of UW. A pair that is absent is the Fetch's to read live. Nothing is served when
-
-    * the table is empty or unreadable;
-    * the newest session lags ``calendar_max_lag()`` sessions behind ``today`` (default New York's today);
-    * the day falls outside the session's window (``session < day <= session + calendar_days_ahead()``);
-    * the day is today or the next trading day — UW moves the expected move, the estimate and the report time
-      during the day for the names about to report, so those pairs are always live (the rule the old D26 reader
-      had, kept).
-
-    Read only: never a provider call, and a store error is "nothing stored".
-    """
-    wanted = [d for d in days or () if isinstance(d, date) and d.weekday() < 5]
-    if not wanted:
-        return {}, None
-    try:
-        today = _as_date(today) or calendar.today_ny()
-    except ValueError:
-        today = calendar.today_ny()
-    live_always = {today}
-    try:
-        live_always.add(calendar.next_trading_day(today))
-    except ValueError:
-        pass
-    wanted = [d for d in wanted if d not in live_always]
-    if not wanted:
-        return {}, None
-    try:
-        rows = market_read.option_screener()
-    except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
-        _note_once("option_screener_daily", exc)
-        return {}, None
-    sessions = [s for s in (_as_date(r.get("session_date")) for r in rows or ()) if s is not None]
-    if not sessions:
-        _note_once("option_screener_daily")
-        return {}, None
-    session = max(sessions)
-    lag = _sessions_after(session, today)
-    if lag is None or lag > calendar_max_lag():
-        _note_once("option_screener_daily")
-        return {}, None
-    window_end = session + timedelta(days=calendar_days_ahead())
-    covered = [d for d in wanted if session < d <= window_end]
-    if not covered:
-        return {}, None
-    out = {(d, rs): [] for d in covered for rs in ("premarket", "afterhours")}
-    for row in rows:
-        # ``option_screener`` serves the newest session on its own; the check keeps an older row out should a
-        # caller ever hand this reader more than one session.
-        if _as_date(row.get("session_date")) != session:
-            continue
-        day, rs = _as_date(row.get("report_date")), _calendar_session(row.get("report_session"))
-        if day is None or rs is None or (day, rs) not in out:
-            continue
-        out[(day, rs)].append(_calendar_item(row))
-    return out, session
-
-
-# ── #1983 / #1860: the served calendar (Finnhub first, Alpha Vantage after), for the pairs UW does not cover ───────
+# ── #1983 / #1860: the served calendar (Finnhub first, Alpha Vantage after) ─────────────────────────────────────
 
 def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
     """``({(report day, session): [calendar item, ...]}, snapshot day)`` from the served calendars of
@@ -212,82 +123,6 @@ def av_calendar_items(days, today=None) -> tuple[dict, date | None]:
             item["earnings_time"] = "Other"
         out[key].append(item)
     return out, as_of
-
-
-# ── #1138: the screener rows behind the watchlist augmentation ───────────────────────────────────────────────────
-
-# The fields ``watchlist_augment._augment_watchlist`` reads off a screener row, under UW's own names, so a stored row
-# and a live one cannot drift apart (the same discipline as ``_calendar_item``).
-_SCREENER_TEXTS = ("er_time", "sector", "full_name")
-_SCREENER_NUMS = ("marketcap", "implied_move_perc")
-
-
-def _screener_item(row: dict) -> dict:
-    """One served ``option_screener_daily`` row as the screener answer ``uw.screener_batch`` gives per ticker."""
-    out = {"next_earnings_date": None}
-    day = _as_date(row.get("next_earnings_date"))
-    if day is not None:
-        out["next_earnings_date"] = day.isoformat()
-    for name in _SCREENER_TEXTS:
-        out[name] = row.get(name) or ""
-    for name in _SCREENER_NUMS:
-        out[name] = _num(row.get(name))
-    return out
-
-
-def screener_rows(tickers, today=None) -> dict[str, dict]:
-    """``{ticker: screener answer}`` from the served screener set, for the names the store covers (#1138).
-
-    The set is ``uw/option_screener``: one row per name reporting in the 28 days after the built session, carrying its
-    ``next_earnings_date``, ``er_time``, ``implied_move_perc``, sector, name and market cap — every field the watchlist
-    augmentation reads. A name that is absent here is the caller's to ask UW for.
-
-    A name is **not** covered when
-
-    * the table is empty or unreadable, or its newest session lags ``calendar_max_lag()`` sessions behind ``today``
-      (the same freshness gate :func:`calendar_items` applies);
-    * its row carries no ``next_earnings_date`` — then the store cannot say when it reports;
-    * that date is today or the next trading day — UW still moves the report time and the implied move of a name
-      about to report, so those names stay live, exactly as the calendar pairs do.
-
-    Read only: never a provider call, and a store error is "nothing stored".
-    """
-    wanted = {str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()}
-    if not wanted:
-        return {}
-    try:
-        today = _as_date(today) or calendar.today_ny()
-    except ValueError:
-        today = calendar.today_ny()
-    live_always = {today}
-    try:
-        live_always.add(calendar.next_trading_day(today))
-    except ValueError:
-        pass
-    try:
-        rows = market_read.option_screener()
-    except Exception as exc:  # noqa: BLE001 - a Fetch must never fail on the store
-        _note_once("option_screener_daily", exc)
-        return {}
-    sessions = [s for s in (_as_date(r.get("session_date")) for r in rows or ()) if s is not None]
-    if not sessions:
-        _note_once("option_screener_daily")
-        return {}
-    session = max(sessions)
-    lag = _sessions_after(session, today)
-    if lag is None or lag > calendar_max_lag():
-        _note_once("option_screener_daily")
-        return {}
-    out: dict[str, dict] = {}
-    for row in rows:
-        ticker = str(row.get("ticker") or "").strip().upper()
-        if ticker not in wanted or _as_date(row.get("session_date")) != session:
-            continue
-        day = _as_date(row.get("next_earnings_date"))
-        if day is None or day in live_always:
-            continue
-        out[ticker] = _screener_item(row)
-    return out
 
 
 # ── The liquidity gate without UW: the nightly Alpaca chain's per-expiry sums (options 4) ────────────────────────
@@ -468,7 +303,7 @@ def ohlc_bars(tickers) -> dict[str, list[dict]]:
 
     One ``prices.daily_bars`` read for the lot (K8a window: from ``latest_complete_session() - 400d`` on), nominal
     basis — the bars as served, with the splits and dividends in ``price_actions`` applied on read. A ticker with no
-    bar is absent from the map: the caller must ask UW for it (and the pipeline only uses a series whose last bar is
+    bar is absent from the map: the name has no bars (and the pipeline only uses a series whose last bar is
     the latest complete session, which is what the reaction columns anchor on).
     """
     names = sorted({str(t).upper() for t in (tickers or []) if t})
@@ -497,7 +332,7 @@ def ohlc_bars(tickers) -> dict[str, list[dict]]:
 # ── #644: the /earnings/{ticker} tape the earnings set stores ────────────────────────────────────────────────────
 
 #: The tape columns the scoring reads, under UW's own names (the build stores them under the same names, so a
-#: stored row and a live one cannot drift apart — the discipline ``_calendar_item`` and ``_screener_item`` keep).
+#: stored row and the old live one could not drift apart).
 #: ``report_source`` is the build's name for UW's ``source``; the scoring does not read it.
 _TAPE_DOUBLES = ("actual_eps", "street_mean_est", "price", "expected_move", "expected_move_perc",
                  "pre_earnings_move_1d", "pre_earnings_move_3d", "pre_earnings_move_1w", "pre_earnings_move_2w",
@@ -535,12 +370,11 @@ def earnings_tape(tickers, today=None) -> dict[str, list[dict]]:
 
     * the table is empty or unreadable;
     * its newest session lags ``calendar_max_lag()`` sessions behind ``today`` (default New York's today) — the
-      same freshness gate :func:`calendar_items` and :func:`screener_rows` apply;
-    * its upcoming event is today or the next trading day — UW moves the expected move, the estimate and the
-      report time during the day for a name about to report, so those names stay live, exactly as the calendar
-      pairs and the screener rows do.
+      same freshness gate :func:`liquidity_rows` applies;
+    * its upcoming event is today or the next trading day — UW moved the expected move, the estimate and the
+      report time during the day for a name about to report, so the stored evening is not used for it.
 
-    A name that is absent is the Fetch's to read live. Read only: never a provider call, and a store error is
+    A name that is absent has no tape (no provider is asked since #1860). Read only: never a provider call, and a store error is
     "nothing stored".
     """
     wanted = {str(t).strip().upper() for t in (tickers or ()) if str(t or "").strip()}

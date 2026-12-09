@@ -244,7 +244,7 @@ def _no_cache(resp):
 
 # Register module runners with the job queue. ``produces`` lists which iframes
 # to reload when the job completes.
-jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"])
+jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"], requires_uw=False)  # store only, #1860
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
 # ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for

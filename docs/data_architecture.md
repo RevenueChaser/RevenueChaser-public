@@ -2459,29 +2459,14 @@ after today (New York), each name's `report_date` on or after today. With no opt
 read, it reads the stored D26 `earnings_calendar` as before (#304), and Yahoo's `earningsTimestampStart` where neither
 has the name.
 
-**The Earnings Radar calendar (E5a, #273).** `app/runners._fetch_calendar_days` reads the same
-`option_screener_daily` session as the calendar it used to ask UW for, through
-`module_earnings_radar/stored_inputs.calendar_items`: one answer per `(report day, report session)` pair the
-newest built session covers, empty pair included, with the calendar's own `expected_move_perc`,
-`street_mean_est`, `full_name`, `marketcap`, `report_time` and closes. The session may lag the board's day by the
-`options.screener` need's one session; the days it covers are `session < day <= session + DAYS_AHEAD` (the
-builder's own 28). UW is still called for every pair outside that — and always for today's and the next trading
-day's pairs, because UW moves the expected move, the estimate and the report time during the day for the names
-about to report. Either path builds the event with `_calendar_event`, so `source` stays `UW` and the run
-downstream cannot tell them apart; `input_sources["calendar"]` counts the stored and the live pairs and names the
-session.
-
-**The watch-list augmentation (#1138).** A watch-list name whose earnings time is "unknown" or whose date is only
-an estimate is missing from the `/earnings/{premarket,afterhours}` calendar, so
-`module_earnings_radar/watchlist_augment.augment_calendar` adds it from its screener row (#198 E15). That row came
-from one live UW `screener_batch` until #1138 — the last UW calendar call the Earnings Fetch made. It now comes
-from the served screener set first (`stored_inputs.screener_rows`: `next_earnings_date`, `er_time`,
-`implied_move_perc`, `sector`, `full_name` and `marketcap` off the same `option_screener_daily` session, under the
-same freshness gate), and the `screener_batch` is spent only on the names the store does not cover: a name absent
-from the set, a row with no `next_earnings_date`, or a name reporting today or the next trading day (live for the
-same reason the calendar pairs are). `input_sources["watchlist"]` counts the names each path answered, and a Fetch
-whose watch-list names are all covered makes no UW calendar call at all. A store read that fails leaves every name
-to UW; a `screener_batch` that fails keeps the names the store answered and the run goes on.
+**The Earnings Radar calendar (#1860, 9 Dec 2026).** The Radar asks no provider: its job is registered with
+`requires_uw=False`. `app/runners._fetch_calendar_days` reads only the served calendar of
+`fundamentals.earnings_event` through `module_earnings_radar/stored_inputs.av_calendar_items` (Finnhub's first, then
+Alpha Vantage's; a report with no time of day goes under `afterhours` as "Other"). A `(report day, report session)`
+pair the store does not cover has no events and is counted as `missing` in `input_sources["calendar"]`. The
+`option_screener_daily` calendar reader (E5a, #273) and the watch-list augmentation (#1138), which read that table as a
+calendar and asked UW for the rest, were removed: the table is frozen since 4 Dec 2026, and the served calendar
+already lists names with no time of day.
 
 **UW calls a session** (`rcdata/build/options/__init__.py`, the plan's arithmetic: list names x (chain + stats +
 prints) + screener pages + earnings-set names + far-print pages). A list name is 11 calls plus 2 per expiry plus one
