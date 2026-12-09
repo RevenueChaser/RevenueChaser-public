@@ -12,7 +12,7 @@ What it reads, all by parsing, nothing executed and no provider called:
 * ``rcdata/needs/catalog.py`` -- every ``Need(...)``'s first argument and its ``providers=`` tuple (AST).
 * ``rcdata/build/**/*.py`` -- each builder's ``NAME`` (``<provider>/<job>``) and ``PROVIDER`` constant.
 * ``rcdata/build/sources/*.py`` -- each market-series source's ``SOURCE``, and ``market_series.SOURCES``.
-* ``rcdata/caps.py`` -- which providers have a request cap.
+* ``rcdata/caps.py`` -- which providers have a request cap and a published request window.
 * ``core/providers/*.py`` -- the provider helper modules, with the first line of each docstring.
 
 A provider that appears in a builder or a helper but in no ``providers=`` tuple is reported too, under
@@ -122,6 +122,12 @@ def market_sources() -> dict[str, str]:
     return out
 
 
+def _const_num(node: ast.AST) -> int | float | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return node.value
+    return None
+
+
 def capped() -> list[str]:
     """The providers ``caps.py`` gives a request cap."""
     for node in ast.walk(_tree(CAPS)):
@@ -130,6 +136,27 @@ def capped() -> list[str]:
             if all(keys):
                 return [k for k in keys if k]
     return []
+
+
+def windows(path: Path = CAPS) -> dict[str, str]:
+    """``{provider: "<requests> / <seconds> s"}`` from ``caps.py``'s ``WINDOWS`` dict (read by AST, by name)."""
+    out: dict[str, str] = {}
+    for node in _tree(path).body:
+        targets = getattr(node, "targets", []) or ([node.target] if isinstance(node, ast.AnnAssign) else [])
+        if not (targets and getattr(targets[0], "id", None) == "WINDOWS"):
+            continue
+        if not isinstance(node.value, ast.Dict):
+            continue
+        for key, value in zip(node.value.keys, node.value.values):
+            name = _const_str(key)
+            if not (name and isinstance(value, ast.Tuple) and len(value.elts) == 2):
+                continue
+            reqs, secs = _const_num(value.elts[0]), _const_num(value.elts[1])
+            if reqs is None or secs is None:
+                continue
+            secs_text = str(int(secs)) if float(secs).is_integer() else str(secs)
+            out[name] = f"{int(reqs)} / {secs_text} s"
+    return out
 
 
 def helpers() -> dict[str, str]:
@@ -275,6 +302,7 @@ def inventory() -> dict:
     names = sorted(set(needs) | set(jobs) | set(outside) | set(counted))
     cards = dataset_cards()
     caps = capped()
+    wins = windows()
     enum = source_enum()
     return {
         "providers": [
@@ -285,6 +313,7 @@ def inventory() -> dict:
                 "jobs": sorted(jobs.get(n, [])),
                 "datasets": [{"name": j, "label": lb} for j, lb in cards.get(n, [])],
                 "capped": n in caps,
+                "window": wins.get(n, ""),
                 "in_need_catalog": n in needs,
                 "declared_outside_rcdata": outside.get(n, ""),
                 "counted": counted.get(n, "none"),
@@ -298,6 +327,7 @@ def inventory() -> dict:
         "market_sources": market_sources(),
         "helper_modules": helpers(),
         "capped": caps,
+        "windows": wins,
         "totals": {
             "needs": sum(len(v) for v in needs.values()),
             "providers_in_catalog": len(needs),
@@ -315,14 +345,14 @@ def markdown(inv: dict) -> str:
         f"{t['providers_in_catalog']} providers in the need catalog, {t['providers_in_code']} in the code, "
         f"{t['needs']} need-to-provider links, {t['datasets']} datasets on the Settings / Data screen.",
         "",
-        "| Provider | In catalog | Needs | Jobs | Capped | Counted |",
-        "|---|---|---|---|---|---|",
+        "| Provider | In catalog | Needs | Jobs | Capped | Window | Counted |",
+        "|---|---|---|---|---|---|---|",
     ]
     for p in inv["providers"]:
         lines.append(
             f"| `{p['provider']}` | {'yes' if p['in_need_catalog'] else '**no**'} | {p['need_count']} "
             f"| {', '.join(f'`{j}`' for j in p['jobs']) or '-'} | {'yes' if p['capped'] else '-'} "
-            f"| {p['counted']} |"
+            f"| {p['window'] or '-'} | {p['counted']} |"
         )
     if inv["counted_at_run_time"]:
         lines += ["", "Counted under a name read at run time (not resolved here): "

@@ -176,6 +176,13 @@ class Paused(BaseException):
     """
 
 
+class ProviderStop(BaseException):
+    """A provider told this run to stop calling it: nothing more is sent to it by this run."""
+    def __init__(self, message: str, *, failed: bool):
+        super().__init__(message)
+        self.failed = failed
+
+
 #: A running fetch reads its pause at most this often (seconds of the run's own clock), not once per call.
 PAUSE_READ_EVERY_S = 5.0
 
@@ -737,7 +744,8 @@ def _log_http(ctx: RunContext, provider: str, method: str, url: str, result: str
 
 def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = None,
              headers: dict | None = None, keyed: bool = False, accept: tuple[int, ...] = (),
-             attempts: int | None = None) -> httpx.Response:
+             attempts: int | None = None, pacer: "Pacer | None" = None,
+             follow_redirects: bool | None = None) -> httpx.Response:
     """GET with the keyless retry ladder; every attempt is counted for ``provider``. Raises ``SourceError``.
 
     ``params`` may hold a key (FRED): neither the query nor the headers are ever logged. ``keyed``: the request
@@ -745,15 +753,21 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
     ``accept`` is answered as it is, neither retried nor raised: a source whose 404 means "not published yet" reads it
     itself. ``attempts`` lengthens the ladder for one call (``HTTP_ATTEMPTS`` by default): a caller whose host answers
     a transient 5xx from an edge and clears it in seconds buys more patience, and pays it in counted requests.
+    ``pacer``, when given, waits immediately before each wire request (after ``check_cap`` and ``count``).
+    ``follow_redirects=False`` answers a 30x as it is: a caller whose key rides in a header of its own passes it,
+    because httpx drops only ``Authorization`` when a redirect leaves the host.
     A raise spends a ``failures`` count only when ``counts_as_failure`` says the provider misbehaved (#1304).
     """
     last, status, transport = "", None, False
+    redirects = {} if follow_redirects is None else {"follow_redirects": follow_redirects}
     for attempt in range(1, (attempts or HTTP_ATTEMPTS) + 1):
         ctx.check_cap(provider)
         ctx.count(provider, calls=1, logged=True)   # counted when sent: a request cut off by a kill was still made
+        if pacer is not None:
+            pacer.wait()
         started = time.monotonic()
         try:
-            r = ctx.http.get(url, params=params, headers=headers)
+            r = ctx.http.get(url, params=params, headers=headers, **redirects)
         except httpx.HTTPError as e:
             last, status, transport = type(e).__name__, None, True
             _log_http(ctx, provider, "GET", url, last, started)
@@ -1588,7 +1602,7 @@ def _run(ctx: RunContext, ds, req: dict, params: dict, attended_ok: bool = False
         return _failed(ctx, req, e)
 
 
-def _failed(ctx: RunContext, req: dict, e: Exception) -> dict:
+def _failed(ctx: RunContext, req: dict, e: BaseException) -> dict:
     # A member waiting while another member's build failed was failed by that build: ``WAITING`` is bookkeeping.
     step = "build" if ctx.step == WAITING else ctx.step
     logger.exception("%s %s step of run %s failed", req["dataset"], step, ctx.run_id)
@@ -1670,6 +1684,11 @@ def _stage(ctx: RunContext, ds, req: dict, params: dict, attended_ok: bool = Fal
         return None, None
     except Paused as e:
         # the files fetched so far stay; the serving file was not touched
+        return _finish(ctx, req, {"result": "skipped", "note": f"skipped: {e}"}, "skipped", None), None
+    except ProviderStop as e:
+        # the files fetched so far stay; the serving file was not touched
+        if e.failed:
+            return _failed(ctx, req, e), None
         return _finish(ctx, req, {"result": "skipped", "note": f"skipped: {e}"}, "skipped", None), None
     except (NothingInScope, ProviderEmpty, SourceDown) as e:
         # ProviderEmpty: the provider answered with no rows where this window is never empty (#1251). SourceDown: the

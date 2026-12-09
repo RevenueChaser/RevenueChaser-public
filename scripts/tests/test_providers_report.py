@@ -147,3 +147,28 @@ def test_who_counts_each_provider_is_read_from_the_counting_calls():
 def test_a_tuple_constant_names_its_provider():
     tree = ast.parse('SOURCE, DATASET_DIR = "fred", "series"\nPROVIDER = "x"\nlower = "y"\n')
     assert providers_report._all_constants(tree) == {"SOURCE": "fred", "DATASET_DIR": "series", "PROVIDER": "x"}
+
+
+def test_finnhub_is_reported_as_builder_counted_with_caps_windows_column():
+    """#1854 A9: finnhub appears through its counted builder call, and the report shows caps.WINDOWS."""
+    inv = providers_report.inventory()
+    finnhub_rows = [p for p in inv["providers"] if p["provider"] == "finnhub"]
+    assert len(finnhub_rows) == 1
+    finnhub_row = finnhub_rows[0]
+    assert finnhub_row["counted"] == "builder"
+    assert finnhub_row["window"] == "60 / 60 s"
+    assert finnhub_row["in_need_catalog"] is False
+    assert finnhub_row["capped"] is False
+
+    by_name = {p["provider"]: p for p in inv["providers"]}
+    assert by_name["alpaca"]["window"] == "200 / 60 s"
+    assert not by_name["wrds"]["window"]
+
+    md = providers_report.markdown(inv)
+    assert "| Window |" in md
+    lines = md.splitlines()
+    finnhub_line = next(line for line in lines if line.startswith("| `finnhub` |"))
+    alpaca_line = next(line for line in lines if line.startswith("| `alpaca` |"))
+    assert "| builder |" in finnhub_line and "| 60 / 60 s |" in finnhub_line
+    assert "| 200 / 60 s |" in alpaca_line
+

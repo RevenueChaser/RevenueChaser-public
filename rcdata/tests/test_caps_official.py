@@ -35,6 +35,7 @@ def test_the_request_windows_are_the_official_ones():
         "openfigi": (250, 60.0),
         "openfigi_search": (20, 60.0),
         "finra": (1_200, 60.0),
+        "finnhub": (60, 60.0),
     }
     assert "yfinance" not in caps.WINDOWS      # avo 23 Nov 2026 (#1473): no limit of ours on Yahoo
 

@@ -105,7 +105,7 @@ NIGHT_HOURS = range(20, 23)
 #: snapshot one session short and leave the boards' Fetch without the bar it freezes on (avo, 19 Nov 2026).
 EARLIEST_NY_HOUR = {"wrds/prices": 5}
 #: Providers whose client names a refused key (``base.KEY_REFUSED``); add one when its client says it.
-KEY_PROVIDERS = frozenset({"uw"})
+KEY_PROVIDERS = frozenset({"uw", "finnhub"})
 #: Why a dataset waits after its provider refused the key today (``_key_refused``).
 KEY_REFUSED_WHY = ("the {provider} key was refused today ({dataset}): again on the next New York day, or after a "
                    "person's run that works")

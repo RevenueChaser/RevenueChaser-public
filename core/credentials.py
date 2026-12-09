@@ -90,6 +90,13 @@ PROVIDERS: dict[str, Provider] = {
         required_for=("the fundamentals layer's earnings calendar (optional; the SEC 8-K item 2.02 still dates reports) "
                       "and the spine's listing status, the ETF list (rcdata alphavantage/listing_status)"),
     ),
+    "finnhub": Provider(
+        slug="finnhub",
+        label="Finnhub",
+        env_var="FINNHUB_API_KEY",
+        signup_url="https://finnhub.io/dashboard",
+        required_for="the builder's Finnhub datasets (optional; free plan)",
+    ),
 }
 
 

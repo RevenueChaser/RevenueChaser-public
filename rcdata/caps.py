@@ -32,6 +32,7 @@ WINDOWS: dict[str, tuple[int, float]] = {
     "openfigi": (250, 60.0),  # /v3/mapping with a key: https://www.openfigi.com/api/documentation
     "openfigi_search": (20, 60.0),  # /v3/search with a key (no caller yet): https://www.openfigi.com/api/documentation
     "finra": (1_200, 60.0),  # synchronous, per IP: https://developer.finra.org/docs
+    "finnhub": (60, 60.0),  # free plan, X-Ratelimit-Limit: 60: https://finnhub.io/docs/api/rate-limit
 }
 
 
