@@ -7,7 +7,7 @@ below are written over the source and the build's behaviour, so each is red on t
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
@@ -48,7 +48,7 @@ def _frozen_parquet(day: str, rows: list[dict]) -> Path:
 
 def _row(cik: str, period_end: str, eps: float, as_of: str, fetched: float) -> dict:
     return {"cik": cik, "ticker": "ORCL", "period_end": date.fromisoformat(period_end),
-            "report_date": date.fromisoformat(period_end).replace(day=28), "eps_reported": eps, "eps_estimate": 1.0,
+            "report_date": date.fromisoformat(period_end) + timedelta(days=28), "eps_reported": eps, "eps_estimate": 1.0,
             "surprise_pct": 2.0, "source": uw_frozen.NAME, "source_as_of": date.fromisoformat(as_of),
             "fetched_at": fetched, "run_id": "uw-old"}
 
