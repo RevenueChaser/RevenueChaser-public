@@ -432,8 +432,15 @@ def expiry_rows(rows: list[dict]) -> list[dict]:
 
 def served_names(session: date) -> set[str]:
     """Spine tickers served in ``option_quote`` for ``session``: ``names.iv_names`` minus SPX."""
+    from ... import read
     from . import names
-    return {n for n in names.iv_names(session) if n != "SPX"}
+    try:
+        return {n for n in names.iv_names(session) if n != "SPX"}
+    except read.JobListUnreadable as exc:
+        # The chain typing and its sums must not stop on the watch list: no quotes this pass, the repair scan
+        # of the next pass projects them.
+        logger.warning("%s: watch list unreadable, option_quote not projected this pass: %s", NAME, exc)
+        return set()
 
 
 def plan_etfs(session: date, plan: dict | None = None) -> tuple[set[str] | None, str | None]:
