@@ -663,3 +663,8 @@
 .rc-slider input[type='range'] { width: 100%; accent-color: var(--accent); }
 .rc-slider-value { text-align: center; font-variant-numeric: tabular-nums; }
 .rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+/* Phone (Dell measure 11 Dec 2026: 56 px overflow at 412): rule and label above, then slider, value and count. */
+@media (max-width: 640px) {
+  .rc-sliders { grid-template-columns: minmax(0, 1fr) max-content minmax(0, max-content); }
+  .rc-slider-rule, .rc-slider-label { grid-column: 1 / -1; }
+}
