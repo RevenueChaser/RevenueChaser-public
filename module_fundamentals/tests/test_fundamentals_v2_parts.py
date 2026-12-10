@@ -68,3 +68,33 @@ def test_the_runner_writes_the_payload_whole_and_the_envelope_as_the_view(monkey
     assert seen["extras"]["fund-countries"] == {"tickers": {"AAA": GEO, "CCC": GEO}}
     assert "summary" in seen["extras"]["fund-head"]
     assert "fund-top" in seen["extras"]
+
+
+# ── step 2: the layout (avo D1: a table, detail on a row click) ──
+
+def test_the_layout_names_two_tables_that_read_the_data_lists_and_carry_no_rows():
+    from revenuechaser.module_fundamentals import v2_layout
+    lay = v2_layout.layout()
+    assert lay["layout_version"] == 1 and lay["head"] == "fund-head"
+    tables = {p["id"]: p["body"] for p in lay["panels"]}
+    assert set(tables) == {"quality-growth", "turnaround"}
+    assert tables["quality-growth"]["rowsFrom"] == "rows" and tables["turnaround"]["rowsFrom"] == "turnaround"
+    assert all(body["kind"] == "table" and body["rows"] == [] for body in tables.values())
+    assert tables["quality-growth"]["detail"] == {"part": "fund-countries"}
+    assert [c["key"] for c in tables["quality-growth"]["columns"]] == [
+        "ticker", "period", "rev_growth_ttm", "fcf_margin", "price", "market_cap", "roic", "ro40",
+        "quality_score", "momentum_score"]
+    assert len(tables["turnaround"]["columns"]) == 10
+    assert all(p["description"] and p["honestScope"] for p in lay["panels"])
+
+
+def test_the_runner_puts_the_layout_in_the_envelope(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(pipeline, "run_scan", lambda *a, **k: PAYLOAD)
+    monkeypatch.setattr(pipeline, "save_payload", lambda *a, **k: None)
+    monkeypatch.setattr(report, "render_fundamental_board", lambda payload: ("<html/>", DATA))
+    monkeypatch.setattr(report, "_theme_catalog", lambda: {})
+    monkeypatch.setattr(runners, "_end_empty_fetch", lambda *a, **k: None)
+    monkeypatch.setattr(reporting_common, "write_board", lambda path, html, payload, **kw: seen.update(kw))
+    runners.run_fundamentals(None, no_fetch=True)
+    assert seen["layout"]["title"] == "Fundamentals"

@@ -55,7 +55,8 @@ def _run_asof(payload) -> str | None:
     return v2_envelope.data_asof(payload)
 
 
-def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None, envelope_data=None) -> Path:
+def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None, envelope_data=None,
+                 layout=None) -> Path:
     """Write a board's HTML, its K10 payload file and its v2 envelope (``reporting_common.write_board``).
 
     ``data=None`` drops both files. ``asof`` is the board's own as-of word for the envelope (#1241): the K10
@@ -67,7 +68,7 @@ def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None
     from revenuechaser.core.reporting_common import write_board
     if parts is not None and data is not None:
         extras = {**(extras or {}), **parts(data)}
-    return write_board(path, html, data, asof=asof, extras=extras, envelope_data=envelope_data)
+    return write_board(path, html, data, asof=asof, extras=extras, envelope_data=envelope_data, layout=layout)
 
 
 def _price_parts() -> dict:
@@ -1028,8 +1029,9 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
     save_payload(payload)
     html, data = render_fundamental_board(payload)
     view, detail = v2_split(data)         # the v2 envelope's default view; the payload file keeps every key
+    from revenuechaser.module_fundamentals.v2_layout import layout as fund_layout
     _write_board(FUNDAMENTALS_LATEST, html, data, asof=_run_asof(payload), parts=v2_widget_parts.fundamentals,
-                 extras={**v2_head_part(payload), **detail}, envelope_data=view)
+                 extras={**v2_head_part(payload), **detail}, envelope_data=view, layout=fund_layout())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
