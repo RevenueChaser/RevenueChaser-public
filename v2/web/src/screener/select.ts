@@ -372,11 +372,11 @@ const growth = (c: Payload, r: RuleOut) => {
 export const SLIDERS: readonly Slider[] = [
   { id: 'ro40', rule: 'Rule of 40', label: 'Revenue growth + FCF margin', min: 0, max: 200, step: 5, start: 40, unit: 'pts', gate: 'rule_of_40', ruleId: 'ro40', value: actual, pass: atLeast },
   { id: 'growth', rule: 'Quality', label: 'Revenue growth (or ROIC below)', min: 0, max: 2, step: 0.05, start: 0.2, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: growth, pass: atLeast },
-  { id: 'roic', rule: 'Quality', label: 'ROIC (or growth above)', min: 0, max: 1, step: 0.01, start: 0.15, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: (c) => num(c.roic), pass: atLeast },
+  { id: 'roic', rule: 'Quality', label: 'ROIC (or growth above)', min: 0, max: 2, step: 0.01, start: 0.15, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: (c) => num(c.roic), pass: atLeast },
   { id: 'gross_margin', rule: 'Quality', label: 'Gross margin', min: 0, max: 1, step: 0.05, start: 0.3, unit: 'pct', gate: 'quality', ruleId: 'gross_margin', value: actual, pass: atLeast },
   { id: 'net_debt_ebitda', rule: 'Quality', label: 'Net debt / EBITDA below', min: 0, max: 10, step: 0.5, start: 3, unit: 'x', gate: 'quality', ruleId: 'net_debt_ebitda', value: actual, pass: (v, t) => v < t },
   { id: 'near_52w_high', rule: 'Momentum', label: 'Share of the 52-week high', min: 0.5, max: 1, step: 0.05, start: 0.75, unit: 'pct', gate: 'momentum', ruleId: 'near_52w_high', value: actual, pass: atLeast },
-  { id: 'rs_6m', rule: 'Momentum', label: '6-month return vs SPY above', min: -0.5, max: 0.5, step: 0.05, start: 0, unit: 'pct', gate: 'momentum', ruleId: 'rs_6m', value: actual, pass: (v, t) => v > t },
+  { id: 'rs_6m', rule: 'Momentum', label: '6-month return vs SPY above', min: -0.5, max: 2, step: 0.05, start: 0, unit: 'pct', gate: 'momentum', ruleId: 'rs_6m', value: actual, pass: (v, t) => v > t },
 ];
 
 /** How many cards clear a slider at `t`, of the cards the scan judged on that rule. A rule the scan could not judge
