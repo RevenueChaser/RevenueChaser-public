@@ -47,12 +47,15 @@ class ScreenerTest {
         )
         assertEquals("ended 2 mo ago", a.detail()["period"])
         assertEquals("+1.23% | -3.41%", a.detail()["price"])
-        assertEquals(listOf("Ro40 79", "FCF margin 31.1%", "Mkt cap $412.35B"), a.face.map { "${it.label} ${it.value}" })
+        // P3: line 2 is the layout's first three figure columns; Ro40, Q and M are line 1's gate chips (W10).
+        assertEquals(listOf("Growth 48.2%", "FCF margin 31.1%", "Mkt cap $412.35B"), a.face.map { "${it.label} ${it.value}" })
+        assertEquals(listOf("Ro40 79" to "pass", "Q 4/5" to "fail", "M 3/3" to "pass"), a.gates.map { it.label to it.state })
         val b = main.rows[1]
         assertEquals("$0.88", b.text()["price"])                   // the column's precision, as the web's `price`
         assertEquals("-0.40% | +2.10%", b.detail()["price"])
         assertEquals("⚠ ADR", b.detail()["market_cap"])
         assertEquals(setOf("rev_growth_ttm", "period"), b.lines.filter { it.partial }.map { it.key }.toSet())   // W17
+        assertEquals(listOf("Ro40 41" to "pass", "Q 3/5" to "unknown", "M 1/3" to "fail"), b.gates.map { it.label to it.state })
         assertEquals("$845.0M", main.rows[2].text()["market_cap"])
         assertNull(main.rows[2].detail()["price"])                 // no 1D and no 1W: no second line
     }
@@ -60,6 +63,8 @@ class ScreenerTest {
     @Test fun missingIsEmpty() {
         val d = main.rows[3]
         assertTrue(d.lines.all { it.value.isEmpty() })
+        assertEquals(listOf("Ro40 —", "Q —", "M —"), d.gates.map { it.label })   // no gates: unknown, amber
+        assertTrue(d.gates.all { it.state == "unknown" })
         assertNull(d.detail()["period"])
     }
 
@@ -70,6 +75,9 @@ class ScreenerTest {
             e.lines.map { it.value },
         )
         assertEquals(listOf("Mkt cap", "FY0 EBIT margin", "Ro40 change"), e.face.map { it.label })
+        assertTrue(e.gates.isEmpty())                               // Turnaround has no gate columns
+        assertEquals(listOf(false, true), turn.rows.map { it.commodity })   // W16: Energy, Basic Materials
+        assertTrue(turn.pool.single().commodity)
         assertEquals("-0.0", turn.rows[1].text()["ro40_change"])  // JS `(-0.04).toFixed(1)`
         val g = turn.pool.single()
         assertTrue(g.muted)

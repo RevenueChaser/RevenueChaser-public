@@ -29,7 +29,14 @@ import kotlin.math.roundToLong
  */
 
 /** One column of a layout table (`envelope.ts` `ColumnSpec`), the fields the phone reads. */
-data class ScreenColumn(val key: String, val label: String, val kind: String, val precision: Int?, val symbol: String, val detailKey: String?)
+data class ScreenColumn(
+    val key: String, val label: String, val kind: String, val precision: Int?, val symbol: String, val detailKey: String?,
+    /** false for a column nobody would rank by (contract §11); the sort sheet leaves it out. */
+    val sortable: Boolean = true,
+)
+
+/** A gate chip on the card (W10): `Ro40 79`, toned by v1 `ruleState` (`pass`, `fail`, `unknown`). */
+data class GateChip(val label: String, val state: String)
 
 /** A label and value line of a row card; `detail` is the muted second line (`figure · detail`, contract §11). */
 data class Line(val key: String, val label: String, val value: String, val detail: String? = null, val partial: Boolean = false)
@@ -40,6 +47,10 @@ data class ScreenRow(
     val name: String?,
     /** Line 2 of the card (P3): three figures. */
     val face: List<Line>,
+    /** The card's gate chips (W10), right of the name; none on a tab without gate columns. */
+    val gates: List<GateChip>,
+    /** Turnaround's commodity badge (W16): Energy or Basic Materials. */
+    val commodity: Boolean,
     /** Every column after the first, in the layout's order: the sheet's first block. */
     val lines: List<Line>,
     /** A Turnaround pool row: shown for reference, drawn muted (W16). */
@@ -48,7 +59,10 @@ data class ScreenRow(
     val payload: JsonObject,
 )
 
-data class ScreenTab(val id: String, val title: String, val rows: List<ScreenRow>, val pool: List<ScreenRow>, val rowsFrom: String?, val detailPart: String?)
+data class ScreenTab(
+    val id: String, val title: String, val rows: List<ScreenRow>, val pool: List<ScreenRow>, val rowsFrom: String?, val detailPart: String?,
+    val columns: List<ScreenColumn> = emptyList(),
+)
 
 data class ScreenerBoard(val title: String, val head: String?, val tabs: List<ScreenTab>, val asof: String?, val runId: String)
 
@@ -128,9 +142,16 @@ private val TURN_WHY = mapOf(
 // W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is.
 private val MARKS = listOf("distorted" to "rev_growth_ttm", "old_period" to "period")
 
-// P3: the card's second line, the first three of these a tab has. shortcut: Fundamentals' keys; move into the layout
-// (a `phone` flag per column) when the second screener lands.
-private val FACE = listOf("ro40", "fcf_margin", "market_cap", "ebit_margin_fy0", "ro40_change", "status")
+// W10: the columns drawn as gate chips on the card (`v2_layout.py`: "Ro40, Q and M are the gate chips"), by gate.
+private val GATE_COLUMNS = mapOf("ro40" to "rule_of_40", "quality_score" to "quality", "momentum_score" to "momentum")
+
+// P3: the card's second line is the layout's first three figure columns after the first, left to right; the gate
+// columns are on line 1 as chips.
+private val FACE_KINDS = setOf("percent", "currency", "number")
+
+/** The card's second-line columns, read from the layout's order and kinds. */
+fun faceColumns(columns: List<ScreenColumn>): List<ScreenColumn> =
+    columns.drop(1).filter { it.kind in FACE_KINDS && it.key !in GATE_COLUMNS }.take(3)
 
 fun parseColumn(o: JsonObject) = ScreenColumn(
     key = o.str("key") ?: "",
@@ -139,6 +160,7 @@ fun parseColumn(o: JsonObject) = ScreenColumn(
     precision = (o["precision"] as? JsonPrimitive)?.intOrNull,
     symbol = o.str("symbol") ?: "",
     detailKey = o.str("detailKey") ?: o.str("key")?.let { DETAIL[it] },
+    sortable = (o["sortable"] as? JsonPrimitive)?.booleanOrNull ?: true,
 )
 
 /** A cell's text in v1's forms; a missing value is "" (contract §11). */
@@ -176,7 +198,8 @@ private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Bool
 fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: Long): List<ScreenRow> {
     val pool = from == "turnaround_pool"
     val first = columns.firstOrNull()
-    val face = FACE.filter { k -> columns.drop(1).any { it.key == k } }.take(3)
+    val face = faceColumns(columns).map { it.key }
+    val gateCols = columns.filter { it.key in GATE_COLUMNS }
     return data.arr(from).mapIndexedNotNull { index, e ->
         val c = e as? JsonObject ?: return@mapIndexedNotNull null
         val marked = MARKS.filter { (flag, _) -> c.truthy(flag) }.map { it.second }.toSet()
@@ -191,6 +214,8 @@ fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: 
             ticker = ticker,
             name = first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"),
             face = face.map { k -> lines.first { it.key == k } },
+            gates = gateCols.map { col -> GateChip("${col.label} ${cellText(col, c).ifEmpty { DASH }}", ruleState(c, GATE_COLUMNS.getValue(col.key))) },
+            commodity = c.truthy("commodity"),
             lines = lines,
             muted = pool,
             payload = c,
@@ -216,6 +241,7 @@ fun parseScreener(body: ByteArray, nowMs: Long): ScreenerBoard? = runCatching {
             pool = if (from == "turnaround") rowsFor(columns, e.data, "turnaround_pool", nowMs) else emptyList(),
             rowsFrom = from,
             detailPart = tbl.obj("detail")?.str("part"),
+            columns = columns,
         )
     }
     ScreenerBoard(layout?.str("title") ?: e.board, layout?.str("head"), tabs, e.dataAsof, e.runId)

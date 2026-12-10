@@ -301,7 +301,16 @@
      }
     ],
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "gics": [
+     "Technology",
+     "Software & Services",
+     "Application Software"
+    ],
+    "theme_ids": [
+     "t1"
+    ],
+    "earnings_date": "2026-12-09"
    },
    {
     "ticker": "BRVO",
@@ -394,7 +403,13 @@
        }
       ]
      }
-    }
+    },
+    "gics": [
+     "Healthcare",
+     "Pharmaceuticals"
+    ],
+    "theme_ids": [],
+    "earnings_date": "2026-12-16"
    },
    {
     "ticker": "CHRL",
@@ -415,7 +430,12 @@
     "sector": "Industrials",
     "index": [
      "Russell 2000"
-    ]
+    ],
+    "industry": "Trucking",
+    "theme_ids": [
+     "t1a"
+    ],
+    "earnings_date": 1801526400
    },
    {
     "ticker": "DLTX",
@@ -442,7 +462,8 @@
     "ro40_up10": false,
     "ebit_margin_fy0": -0.042,
     "ro40_change": 12.34,
-    "fy0": "2025"
+    "fy0": "2025",
+    "commodity": false
    },
    {
     "ticker": "FXTR",
@@ -454,7 +475,8 @@
     "ro40_up10": true,
     "ebit_margin_fy0": 0.081,
     "ro40_change": -0.04,
-    "fy0": "2025"
+    "fy0": "2025",
+    "commodity": true
    }
   ],
   "turnaround_pool": [
@@ -472,7 +494,8 @@
     "reasons": [
      "ebit_floor",
      "oneoff"
-    ]
+    ],
+    "commodity": true
    }
   ]
  }
