@@ -2399,9 +2399,9 @@ CLI or Settings):
   `parquet/ibkr/earnings_straddle/`. Not served yet: the served table and Earnings Radar's read of it are #1640
   part 3b. The rule is the module doc of `rcdata/build/options/ibkr_earnings_straddle.py`.
 - `alpaca/option_chain` (#1947, decision F34, avo 7 Dec 2026): every night from 16:35 New York until 09:15 of the
-  next session, the whole option chain of every `my_universe` name from Alpaca's free `indicative` feed, paced at 95
-  calls a minute (under half of Alpaca's 200). Three steps, each kept raw under `raw/alpaca/option_chain/<D>/` and
-  resumable: the contract list (`/v2/options/contracts` on the paper host, `RC_ALPACA_TRADING_BASE`, 100 names a
+  next session, the whole option chain of every `my_universe` name from Alpaca's free `indicative` feed, paced only by
+  the run's shared Alpaca pacer (Alpaca's 200 calls a minute; avo 10 Dec 2026). Three steps, each kept raw under
+  `raw/alpaca/option_chain/<D>/` and resumable: the contract list (`/v2/options/contracts` on the paper host, `RC_ALPACA_TRADING_BASE`, 100 names a
   call: which contracts exist, open interest and close price with their own dates; the open interest is one session
   late), the spot (`/v2/stocks/bars`, SIP daily close of D), and the chain (`/v1beta1/options/snapshots/{name}`, 1,000
   a page, every page). Parquet `alpaca_option_chain` under `parquet/alpaca/option_chain/`, one file per name and
@@ -2413,8 +2413,9 @@ CLI or Settings):
   2026); they are Alpaca's, computed at the pull time, filled on about 62.5 %, never used in place of ours.
   A name Alpaca does not list (a 400/422 "invalid underlying symbols: X", CRMT on 8 Dec 2026, #1954) is left out of
   its batch, kept in `refused.json.gz` and named in the check note, and the batch is asked again without it.
-  `my_universe` is 8,195 names (7 Dec 2026 night: 6,137 calls, 66 minutes). A run asks for at most 45 minutes, well
-  inside the hourly storage fetch's 120-minute limit, so a night takes two passes; it is a `long_read`, so a run by
+  `my_universe` is 8,195 names (7 Dec 2026 night: 6,137 calls, 66 minutes at the old 95 a minute; about 31 at 200).
+  A run asks for at most 45 minutes, well inside the hourly storage fetch's 120-minute limit; a run that stops on it
+  with names left keeps the session due, so the next hourly pass goes on (#2033). It is a `long_read`, so a run by
   hand with `--no-duckdb` holds only its own fetch lock. A stage-only run carries the night's report as its note.
   The contracts are not served; their per-expiry sums are, as `option_expiry_liquidity`. **Known limits** (claude-coordinator `store_options/nightly_chain/logs/`, M31
   and M32): delta is within 0.02 of IBKR's on about 81-88 % of contracts, because IBKR uses its own IV and ours comes

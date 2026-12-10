@@ -93,7 +93,7 @@ class IBKRIVHistory:
             return untyped
         host, port = ibkr_login.target()
         pacer = base.Pacer(PER_MINUTE, clock=ctx.clock, sleep=ctx.sleep)
-        start, out = ctx.clock(), []
+        start, out, failed = ctx.clock(), [], 0
         try:
             # ctx.count below books these requests; the client must not write the row too.
             with ibkr_tws.TWSClient(host, port) as client, spend.owned_by_caller():
@@ -115,6 +115,7 @@ class IBKRIVHistory:
                         if e.code not in NO_DATA_CODES:
                             ctx.count("ibkr", failures=1)
                             ctx.issue("fetch_failed", ticker, str(e)[:300])
+                            failed += 1
                             continue
                         ctx.issue("no_history", ticker, str(e)[:300])
                         bars, doc["error"] = [], {"code": e.code, "text": e.text}
@@ -127,6 +128,11 @@ class IBKRIVHistory:
                 # The gateway is down (nightly restart, lapsed login): a skip that stays due, not a red pass.
                 raise base.SourceDown(f"IBKR gateway {host}:{port}: {e}") from e
             state["stopped"] = f"the gateway went away: {e}"
+        # Stopped with names not read in this session: the next hourly pass goes on, also with no check() (#2033).
+        # A run that read nothing but refusals (10197, 354) does not: it would spend the budget again every hour.
+        state["resume"] = bool(state["stopped"] and len(out) < len(missing) and (out or not failed))
+        if state["resume"]:
+            ctx.next_check_due = as_of.isoformat()
         return untyped + out
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
@@ -179,11 +185,10 @@ class IBKRIVHistory:
         note.append(self._freshness(ctx, con, as_of))
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")
-        left = len(have) < len(wanted)
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": rows, "added": added, "removed": removed,
                 "coverage": round(len(have) / len(wanted), 4) if wanted else None,
-                "next_check_due": as_of.isoformat() if left and state.get("stopped") else base.next_due(as_of),
+                "next_check_due": as_of.isoformat() if state.get("resume") else base.next_due(as_of),
                 "note": "; ".join(note)}
 
 

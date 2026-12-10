@@ -10,7 +10,8 @@ names and 318,512 contracts in 474 calls and 334 s with no 429; M32 (A2), the sa
 minutes late, so the day bar is whole only after 16:30) to ``READ_UNTIL`` on the next session's morning (before its
 quotes move). Outside it nothing is asked.
 
-**The read**, paced at ``PACE_LIMIT`` calls a minute (under half of Alpaca's 200, ``caps.WINDOWS``), in three steps,
+**The read**, paced only by the run's shared Alpaca pacer (``alpaca.pacer``: Alpaca's own 200 calls a minute,
+``caps.WINDOWS``; the chain's second brake of 95 a minute was removed, avo 10 Dec 2026 01:19), in three steps,
 each resumable because every answer is kept as it came:
 
 1. The contract list, ``GET {trading host}/v2/options/contracts`` (the paper host answers our key; M30), ``BATCH``
@@ -52,8 +53,9 @@ the NBBO; SPX and SPXW are not on Alpaca.
 The contracts are not served; their per-expiry sums are, as ``option_expiry_liquidity`` (:func:`expiry_rows`,
 options 4; the Earnings Radar liquidity gate and expected move without UW). It ``starts_by_hand``; after its first run the hourly pass
 runs it under the options automation, and a run stopped by its budget resumes on the next pass the same night. A
-night of the whole ``my_universe`` (8,195 names on 8 Dec 2026, #1954) is about 6,100 calls and 65 minutes, so it takes
-two hourly passes (``RUN_BUDGET_S`` stays inside the pass's own limit), and it is a ``long_read``: run by hand with
+night of the whole ``my_universe`` (8,195 names on 8 Dec 2026, #1954) is about 6,100 calls: about 31 minutes at 200 a
+minute, inside one pass's ``RUN_BUDGET_S`` (which stays inside the pass's own limit); a pass that still stops on it
+keeps the session due (#2033). It is a ``long_read``: run by hand with
 ``--no-duckdb`` it holds only its own fetch lock, not the builder's. A stage-only run (the hourly pass, or
 ``--no-duckdb``) writes no check of its own, so the night's report rides on its row as a note (:func:`report`).
 """
@@ -88,7 +90,6 @@ READ_FROM = dtime(16, 35)       # New York on D: the ETF close (16:15) + Alpaca'
 READ_UNTIL = dtime(9, 15)       # New York on the next session, before its quotes move
 CLOSE = dtime(16, 0)            # a stock's close, and the expiry time of our Black-76
 ETF_CLOSE = dtime(16, 15)       # an ETF's options trade 15 minutes longer
-PACE_LIMIT = 95                 # calls a minute: under half of Alpaca's 200 (avo's brief)
 BATCH = 100                     # names a call of the contract list and of the stock bars
 SNAPSHOT_LIMIT = 1000           # Alpaca's largest snapshot page
 CONTRACTS_LIMIT = 10_000        # Alpaca's largest contract-list page
@@ -98,7 +99,7 @@ RUN_BUDGET_S = 45 * 60          # a run stops asking here; the next hourly pass 
 #                                 It must end well inside the hourly storage fetch's own limit (RC-Store-Fetch, 120
 #                                 min, which also fetches every other due source): 4 h was killed there at 2 h on
 #                                 8 Dec 2026 before it typed anything. my_universe (8,195 names) is ~6,100 calls,
-#                                 ~65 min at PACE_LIMIT: two passes of the night (22:45 and 23:45 Amsterdam).
+#                                 ~31 min at Alpaca's 200 a minute (caps.WINDOWS): one pass of the night.
 REFUSED = (400, 422)            # Alpaca's answer to a symbol it does not list; read, not raised (#1954)
 R = 0.04                        # flat rate, as C9 and A2
 TRADING_BASE_ENV = "RC_ALPACA_TRADING_BASE"
@@ -545,7 +546,7 @@ class AlpacaOptionChain:
     providers = (PROVIDER,)
     tables = OWNED                    # per-expiry sums (options 4) and served option_quote (options 6, #2001)
     starts_by_hand = True
-    long_read = True                  # ~100 minutes of calls a night: a pass stages it under its own fetch lock
+    long_read = True                  # ~31 minutes of calls a night: a pass stages it under its own fetch lock
 
     def default_as_of(self) -> date:
         return session_now()
@@ -559,6 +560,9 @@ class AlpacaOptionChain:
             else:
                 state["stopped"] = (f"outside the reading window ({READ_FROM:%H:%M} New York to {READ_UNTIL:%H:%M} "
                                     "of the next session): nothing read")
+        if window_open(as_of) and not done_path(as_of).exists():
+            # The window is open and the night not done: the next hourly pass goes on, also when no check() runs (#2033)
+            ctx.next_check_due = as_of.isoformat()
         folder = session_root(as_of) / "snapshots"
         return sorted(folder.glob("*.json.gz")) if folder.is_dir() else []
 
@@ -579,7 +583,6 @@ class AlpacaOptionChain:
             names, etfs = self._names()
             plan = {"session_date": session.isoformat(), "names": names, "etfs": etfs}
             base.write_raw_json(plan_path(session), plan)
-        own = base.Pacer(PACE_LIMIT, 60.0, clock=ctx.clock, sleep=ctx.sleep)
         shared = alpaca.pacer(ctx)
         start = ctx.clock()
         progress = base.read_raw_json(progress_path(session)) if progress_path(session).exists() else \
@@ -600,11 +603,10 @@ class AlpacaOptionChain:
             for _ in range(alpaca.MAX_PAGES):
                 if field and not names:
                     return out                 # every name of the batch is one Alpaca does not list
-                own.wait()
-                shared.wait()
                 q = {**params, **({field: ",".join(names)} if field else {}), **({"page_token": token} if token else {})}
+                # The pacer goes in, so a retried 429/5xx waits its turn too
                 r = base.http_get(ctx, PROVIDER, url, params=q, headers=auth, keyed=True,
-                                  accept=REFUSED if field else ())
+                                  accept=REFUSED if field else (), pacer=shared)
                 state["calls"] += 1
                 try:
                     body = r.json()
