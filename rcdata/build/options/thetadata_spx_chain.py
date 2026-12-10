@@ -254,7 +254,8 @@ class ThetaDataSPXChain:
         return tables.full_rebuild_reason(ctx)
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return tables.build_tables(con, OWNED, ctx)
+        # ibkr/spx_chain builds the shared table from both Parquet folders (as uw/far_contracts beside ibkr's)
+        return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()
