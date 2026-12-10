@@ -205,6 +205,7 @@ def test_the_run_stops_at_its_budget_and_the_names_left_are_first_the_next_day(h
     assert row["result"] == "changed" and "1 not asked" in row["note"] and "budget" in row["note"]
     assert read.company_news("SMPB") == []
     http_mock.requests.clear()
+    monkeypatch.setattr(news, "RUN_BUDGET_S", 900)
     _run(news.COMPANY, DAY + timedelta(days=1))
     assert _asked(http_mock, "/company-news")[0].startswith("symbol=SMPB")
 
