@@ -1,15 +1,17 @@
 """``thetadata/option_chain``: every evening, the whole option chain of every optionable root ThetaData lists, from
 the local ThetaData Terminal, into Parquet ``thetadata_option_chain``; the served names are projected into
 ``option_quote`` (ThetaData plan v3.2 step 2, #2015; scope widened to the whole market by avo, 10 Dec 2026 21:12
-Amsterdam: "B"; build alongside the review, 21:44: "Adim 2 kodu paralel baslasin").
+Amsterdam: "B"; build alongside the review, 21:44: "Adim 2 kodu paralel baslasin"; the cutoff quote for the served
+names only, 23:32: "A").
 
 **The evening of session D**, from ``READ_FROM`` (17:20 New York, after the 17:15 end-of-day report) on, any pass:
 
-1. ``option/list/contracts/quote`` of D (one call): the roots. Kept with the ETF set in ``plan.json.gz`` at the
-   session's first run, so a resumed pass asks the same roots.
+1. ``option/list/contracts/quote`` of D (one call): the roots. Kept with the ETF set and the served roots in
+   ``plan.json.gz`` at the session's first run, so a resumed pass asks the same roots.
 2. Per root, every expiration at once, ``WORKERS`` in flight (the account's four slots):
-   - ``option/at_time/quote`` at the root's cutoff: 16:15 New York for an ETF in ``my_universe``, else 16:00 (a
-     stock's options stop trading at 16:00, an index ETF's at 16:15; ``alpaca_chain.close_of``);
+   - for a served root only, ``option/at_time/quote`` at its cutoff: 16:15 New York for an ETF in ``my_universe``,
+     else 16:00 (``alpaca_chain.close_of``). Measured 10 Dec 2026: about a minute a call at four in flight, too slow
+     for the whole market (avo's "A"); every other root takes the closing bid and ask of its greeks/eod row;
    - ``option/history/open_interest`` of D (stamped D 06:30: the close of the session before D, M47);
    - ``option/history/greeks/eod`` of D: the day's open, high, low, close, volume, the closing bid and ask, ThetaData's
      greeks and IV, and ``underlying_price`` (the underlying's last at about 16:04). Its end-of-day fields are the
@@ -17,15 +19,16 @@ Amsterdam: "B"; build alongside the review, 21:44: "Adim 2 kodu paralel baslasin
 
 Every answer is its own raw file, ``raw/thetadata/option_chain/<D>/<stem>/<ROOT>.csv.gz`` (an empty file for a 472:
 the root has no data of that kind), so a pass that stops on ``RUN_BUDGET_S`` or a failed root goes on where it
-stopped. ``done.json.gz`` is written when every root holds its three files.
+stopped. ``done.json.gz`` is written when every root holds its answers.
 
 **The rows of D**, typed only once the session is done (the completeness gate: a partial night writes no
 ``option_quote`` partition, so ``option_quote`` of that session stays Alpaca's whole; the table's owner order is
 thetadata, then alpaca):
 
 - ``thetadata_option_chain``, one Parquet file per root under ``date=<D>/``, one row per contract of the quote and
-  end-of-day answers: the cutoff quote with its own time (``quote_time``, New York local as ThetaData writes it),
-  ``quote_stale`` when that quote is older than ``alpaca_chain.STALE_S`` before the cutoff or has no bid and ask,
+  end-of-day answers: for a served root the cutoff quote with its own time (``quote_time``, New York local as
+  ThetaData writes it), ``quote_stale`` when it is older than ``alpaca_chain.STALE_S`` before the cutoff; for the
+  others the closing bid and ask (``quote_kind`` ``close``, no time of its own); stale when there is no mid;
   the day's bar, the closing bid and ask, the open interest with its ``oi_date``, the spot (the median
   ``underlying_price`` of the root's rows), our IV, delta and gamma (``alpaca_chain.ours`` on the cutoff mid, as the
   Alpaca chain and the SPX chain), ThetaData's where a contract has no mid (``greek_source``), ThetaData's own kept
@@ -78,7 +81,7 @@ THETADATA_OPTION_CHAIN = tables.Table(
     [("session_date", "DATE"), ("root", "TEXT"), ("ticker", "TEXT"), ("contract", "TEXT"), ("expiry", "DATE"),
      ("right", "TEXT"), ("strike", "DOUBLE"), ("spot", "DOUBLE"),
      ("bid", "DOUBLE"), ("ask", "DOUBLE"), ("bid_size", "DOUBLE"), ("ask_size", "DOUBLE"), ("mid", "DOUBLE"),
-     ("quote_cutoff", "TEXT"), ("quote_time", "TEXT"), ("quote_stale", "BOOLEAN"),
+     ("quote_kind", "TEXT"), ("quote_cutoff", "TEXT"), ("quote_time", "TEXT"), ("quote_stale", "BOOLEAN"),
      ("day_open", "DOUBLE"), ("day_high", "DOUBLE"), ("day_low", "DOUBLE"), ("day_close", "DOUBLE"),
      ("day_volume", "BIGINT"), ("day_trades", "BIGINT"), ("eod_bid", "DOUBLE"), ("eod_ask", "DOUBLE"),
      ("open_interest", "BIGINT"), ("oi_date", "DATE"),
@@ -138,9 +141,12 @@ def cutoff_of(session: date, root: str, etfs: set[str]) -> datetime:
     return alpaca_chain.close_of(session, alpaca_chain.spine_ticker(root) in etfs)
 
 
-def missing(session: date, roots: list[str]) -> list[tuple[str, str]]:
-    """``(stem, root)`` of every answer the session still lacks."""
-    return [(stem, r) for stem in STEMS for r in roots if not answer_path(session, stem, r).exists()]
+def missing(session: date, plan: dict) -> list[tuple[str, str]]:
+    """``(stem, root)`` of every answer the session still lacks: open interest and greeks/eod of every root, the
+    cutoff quote of the served roots only."""
+    quoted = set(plan.get("quote_roots") or ())
+    return [(stem, r) for stem in STEMS for r in plan["roots"]
+            if (stem != "quote" or r in quoted) and not answer_path(session, stem, r).exists()]
 
 
 def _csv(path: Path) -> list[dict[str, str]]:
@@ -187,6 +193,7 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
     16:00 close the Alpaca chain read, when it has the name), else the median ``underlying_price`` (about 16:04:
     after a 16:01 report it is the price after the news, so the close is preferred)."""
     quotes, ois, eods = ({_key(r): r for r in answers.get(s, [])} for s in STEMS)
+    cut = bool(quotes)                        # a served root: the quote at the cutoff; else the closing bid and ask
     spots = [x for x in (_pos(r.get("underlying_price")) for r in eods.values()) if x]
     spot = close or (statistics.median(spots) if spots else None)
     oi_date = thetadata_spx_chain.oi_date_of(session)
@@ -196,11 +203,13 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
         exp, strike, right = key
         q, o, e = quotes.get(key, {}), ois.get(key, {}), eods.get(key, {})
         expiry = date.fromisoformat(exp)
-        bid, ask = _pos(q.get("bid")), _pos(q.get("ask"))
+        bid, ask = (_pos(q.get("bid")), _pos(q.get("ask"))) if cut else (_pos(e.get("bid")), _pos(e.get("ask")))
         mid = alpaca_chain.mid(bid, ask)
         qt = ny_time(q.get("timestamp"))
-        stale = mid is None or qt is None or qt.date() != session or \
-            (cutoff - qt).total_seconds() > alpaca_chain.STALE_S
+        # The closing bid and ask carry no time of their own (the end-of-day row is dated, not timed): not stale
+        # when there is a mid of the session's report.
+        stale = mid is None or (cut and (qt is None or qt.date() != session
+                                         or (cutoff - qt).total_seconds() > alpaca_chain.STALE_S))
         got, why = alpaca_chain.ours(spot, strike, expiry, right, mid, cutoff)
         src = "ours" if got else None
         td = {"iv": _pos(e.get("implied_vol")), "delta": _num(e.get("delta")), "gamma": _num(e.get("gamma"))}
@@ -211,7 +220,8 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
             "contract": ibkr_spx_chain.occ_symbol(root, expiry.strftime("%Y%m%d"), right, strike),
             "expiry": expiry, "right": right, "strike": strike, "spot": spot,
             "bid": bid, "ask": ask, "bid_size": _num(q.get("bid_size")), "ask_size": _num(q.get("ask_size")),
-            "mid": mid, "quote_cutoff": cutoff.isoformat(), "quote_time": q.get("timestamp"), "quote_stale": stale,
+            "mid": mid, "quote_kind": "cutoff" if cut else "close", "quote_cutoff": cutoff.isoformat(),
+            "quote_time": q.get("timestamp"), "quote_stale": stale,
             "day_open": _pos(e.get("open")), "day_high": _pos(e.get("high")), "day_low": _pos(e.get("low")),
             "day_close": _pos(e.get("close")), "day_volume": _int(e.get("volume")) or 0,
             "day_trades": _int(e.get("count")) or 0, "eod_bid": _pos(e.get("bid")), "eod_ask": _pos(e.get("ask")),
@@ -282,7 +292,11 @@ class ThetaDataOptionChain:
         etfs = sorted({r["ticker"] for r in read.my_universe() if r.get("ticker")
                        and str(r.get("kind") or "").lower() == "etf"})
         base.write_raw(list_path(session), r.content)
-        plan = {"session_date": session.isoformat(), "roots": roots, "etfs": etfs}
+        names = alpaca_chain.served_names(session)
+        plan = {"session_date": session.isoformat(), "roots": roots, "etfs": etfs,
+                # avo 10 Dec 2026 23:32, "A": the cutoff quote for the served names only (measured: about a minute a
+                # call at four in flight); every other root takes the closing bid and ask of greeks/eod
+                "quote_roots": [r for r in roots if alpaca_chain.spine_ticker(r) in names]}
         base.write_raw_json(plan_path(session), plan)
         return plan
 
@@ -292,8 +306,7 @@ class ThetaDataOptionChain:
             state["stopped"] = f"no contract list for {session} yet"
             return
         roots, etfs = plan["roots"], set(plan["etfs"])
-        names = alpaca_chain.served_names(session)
-        served = {r for r in roots if alpaca_chain.spine_ticker(r) in names}
+        served = set(plan.get("quote_roots") or ())
         state["roots"] = len(roots)
         d = session.strftime("%Y%m%d")
         start = ctx.clock()
@@ -322,7 +335,7 @@ class ThetaDataOptionChain:
             state["written"] = True
             return None
 
-        jobs = missing(session, roots)
+        jobs = missing(session, plan)
         try:
             with ThreadPoolExecutor(max_workers=WORKERS) as pool:
                 results = list(pool.map(one, jobs))
@@ -336,7 +349,7 @@ class ThetaDataOptionChain:
                  if (p := answer_path(session, stem, r)).exists() and not base.read_raw(p)]
         for p in empty:
             p.unlink()
-        left = missing(session, roots)
+        left = missing(session, plan)
         # Roots not served that failed this pass may end the evening when they are few: they are listed in done.
         given_up = sorted({r for _, r in left}) if left and all(
             r in failed_roots and r not in served for _, r in left) and \
@@ -432,7 +445,7 @@ def evening_report(session: date) -> str:
     if not plan_path(session).exists():
         return f"{session}: not started"
     plan = base.read_raw_json(plan_path(session))
-    left = len(missing(session, plan["roots"]))
+    left = len(missing(session, plan))
     typed = base.read_raw_json(typed_path(session)) if typed_path(session).exists() else {}
     return (f"{session}: roots {len(plan['roots']):,}, answers left {left:,}"
             + (f", contracts {typed['contracts']:,}, option_quote rows {typed['quote_rows']:,}" if typed else "")

@@ -110,9 +110,12 @@ def test_the_whole_evening_types_every_root_and_serves_only_the_served_names():
     assert {p.split("/v3/")[-1] for p, s, _ in asked if s} == {
         "option/at_time/quote", "option/history/open_interest", "option/history/greeks/eod"}
     cut = {s: t for p, s, t in asked if p.endswith("at_time/quote")}
-    assert cut["AAA"] == "16:00:00.000" and cut["EEE"] == "16:15:00.000", "an ETF's options trade to 16:15"
-    assert oc.answer_path(D, "quote", "CCC").exists() and base.read_raw(oc.answer_path(D, "quote", "CCC")) == b""
+    assert cut == {"AAA": "16:00:00.000", "EEE": "16:15:00.000"}, "the cutoff quote only for served names (avo's A)"
+    assert oc.answer_path(D, "greeks", "CCC").exists() and base.read_raw(oc.answer_path(D, "greeks", "CCC")) == b""
     assert oc.parquet_path(D, "BBB").exists(), "a root not served is still in the chain"
+    bbb = duckdb.connect().execute(f"SELECT quote_kind, bid, ask, quote_stale FROM read_parquet("
+                                   f"{base.sql_path(oc.parquet_path(D, 'BBB'))}) WHERE \"right\" = 'C'").fetchone()
+    assert bbb == ("close", 2.4, 2.6, False), "a root not served takes the closing bid/ask of greeks/eod"
     q = _quotes(D)
     assert {r["ticker"] for r in q} == {"AAA", "EEE"}, "BBB is not a served name"
     call = next(r for r in q if r["option_symbol"] == "AAA270115C00100000")
@@ -155,7 +158,7 @@ def test_a_served_name_with_no_quote_yet_keeps_the_session_open():
         oc.DATASET.fetch(ctx, D)
         assert "served answers with no data yet" in ctx.pending[oc.NAME]["stopped"]
     assert not oc.done_path(D).exists() and not oc.answer_path(D, "quote", "AAA").exists(), "asked again next pass"
-    assert oc.answer_path(D, "quote", "CCC").exists(), "a root that is not served keeps its 472"
+    assert oc.answer_path(D, "greeks", "CCC").exists(), "a root that is not served keeps its 472"
 
 
 def test_a_few_roots_not_served_that_fail_let_the_evening_end(monkeypatch):
