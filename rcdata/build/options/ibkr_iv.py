@@ -127,6 +127,10 @@ class IBKRIVHistory:
                 # The gateway is down (nightly restart, lapsed login): a skip that stays due, not a red pass.
                 raise base.SourceDown(f"IBKR gateway {host}:{port}: {e}") from e
             state["stopped"] = f"the gateway went away: {e}"
+        state["left"] = len(missing) - len(out)
+        if state["stopped"] and state["left"]:
+            # Stopped with names not read in this session: the next hourly pass goes on, also with no check() (#2033)
+            ctx.next_check_due = as_of.isoformat()
         return untyped + out
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
@@ -179,7 +183,8 @@ class IBKRIVHistory:
         note.append(self._freshness(ctx, con, as_of))
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")
-        left = len(have) < len(wanted)
+        # A name behind the session has last session's partition, so partitions cannot say what is left (#2033)
+        left = state.get("left", len(have) < len(wanted))
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": as_of.isoformat(), "rows": rows, "added": added, "removed": removed,
                 "coverage": round(len(have) / len(wanted), 4) if wanted else None,

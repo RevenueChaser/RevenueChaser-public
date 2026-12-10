@@ -192,6 +192,20 @@ def test_a_known_name_behind_the_latest_session_gets_a_one_month_catch_up(gatewa
         nxt, 253), "the new day is added and the year before it is kept"
 
 
+def test_a_run_stopped_by_its_budget_with_names_left_stays_due_the_same_session(gateway, monkeypatch):
+    # #2033: a name behind the session still has its partition, and the hourly pass (--no-duckdb) runs no check()
+    assert str(_run()["next_check_due"])[:10] > SESSION.isoformat(), "a finished run waits for the next session"
+    nxt = calendar.next_trading_day(SESSION)
+    monkeypatch.setattr(calendar, "_now", lambda: AFTER_CLOSE + timedelta(days=(nxt - SESSION).days))
+    monkeypatch.setattr(ibkr_iv.uw, "RUN_BUDGET_S", 0)
+    row = base.run_request({"dataset": ibkr_iv.NAME, "params": {"no_duckdb": True}}, sleep=lambda s: None)
+    assert str(row["next_check_due"])[:10] == nxt.isoformat(), "the next pass goes on where this one stopped"
+    assert str(_run()["next_check_due"])[:10] == nxt.isoformat(), "the check says so too: SPX is not read for nxt"
+    monkeypatch.setattr(ibkr_iv.uw, "RUN_BUDGET_S", 3600)
+    row = _run()
+    assert row["calls"] == 1 and str(row["next_check_due"])[:10] > nxt.isoformat(), "every name read: not due again"
+
+
 def test_names_reporting_in_the_next_28_days_join_the_iv_set(gateway, monkeypatch):
     from revenuechaser.rcdata import read
     from revenuechaser.rcdata.build.options import names
