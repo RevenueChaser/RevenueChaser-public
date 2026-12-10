@@ -222,3 +222,72 @@ def test_data_lost_ends_the_connection_so_the_listener_resubscribes(monkeypatch)
         with pytest.raises(ibkr.TWSError) as e:
             c.next_news(), c.next_news()
     assert not isinstance(e.value, ibkr.HistoryError) and "1101" in str(e.value)
+
+
+# ── #1857: Finnhub's market stories are copied into the Market lane; company stories only into a name's list ──
+# Every story, publisher and link below is invented.
+
+def _finnhub(monkeypatch, market=(), company=()):
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(headlines, "_market_file", lambda: True)
+    monkeypatch.setattr(read, "market_news", lambda fetched_after=None: [
+        s for s in market if fetched_after is None or s["fetched_at"] > fetched_after])
+    monkeypatch.setattr(read, "company_news", lambda ticker, published_from=0.0: [
+        s for s in company if s["ticker"] == ticker and s["published_at"] >= published_from])
+
+
+def _story(headline, fetched_at=NOW - 30, at=NOW - 60, **more):
+    return {"news_id": abs(hash(headline)) % 10 ** 6, "published_at": at, "headline": headline,
+            "publisher": "Example Wire", "url": "https://news.example/a", "fetched_at": fetched_at, **more}
+
+
+def test_load_finnhub_copies_new_market_stories_once_and_moves_the_mark(monkeypatch):
+    market = [_story("Invented rate decision surprises"), _story("  "), _story("Old invented story", at=NOW - 3 * 86400)]
+    _finnhub(monkeypatch, market)
+    assert headlines.load_finnhub(now=NOW, run_id="r1") == {"read": 3, "stored": 1}
+    row = _heads()["Invented rate decision surprises"]
+    assert (row["provider"], row["source"], row["url"], row["tickers"]) == (
+        "finnhub", "Example Wire", "https://news.example/a", "[]")
+    assert headlines.load_finnhub(now=NOW + 300) == {"read": 0, "stored": 0}          # the mark moved
+    market.append(_story("A later invented story", fetched_at=NOW + 400, at=NOW + 390))
+    assert headlines.load_finnhub(now=NOW + 600) == {"read": 1, "stored": 1}
+
+
+def test_a_copy_run_twice_writes_no_second_row(monkeypatch):
+    _finnhub(monkeypatch, [_story("Invented rate decision surprises")])
+    monkeypatch.setattr(headlines, "_move_mark", lambda *a: None)          # the pass stopped before the mark
+    headlines.load_finnhub(now=NOW)
+    assert headlines.load_finnhub(now=NOW + 300) == {"read": 1, "stored": 0} and len(_heads()) == 1
+
+
+def test_one_story_under_both_sources_is_one_row_in_either_order(monkeypatch):
+    _finnhub(monkeypatch, [_story("Fed holds rates"), _story("Apple beats")])
+    rawstore.write_rows("news_headlines", [{
+        "headline_id": headlines.story_id("Apple beats"), "provider": "ibkr", "published_at": NOW - 120,
+        "headline": "Apple beats", "source": "Dow Jones", "tickers": json.dumps(["AAPL"]), "url": None,
+        "fetched_at": NOW, "run_id": "s", "run_at": NOW}])
+    assert headlines.load_finnhub(now=NOW)["stored"] == 1                 # IBKR's row is left as it is
+    rows = _heads()
+    assert rows["Apple beats"]["provider"] == "ibkr" and json.loads(rows["Apple beats"]["tickers"]) == ["AAPL"]
+    _tape([_line("Fed holds rates", provider="DJ-N")])                      # the tape brings the other one later
+    headlines.load_tape(now=NOW + 60)
+    rows = _heads()
+    assert len(rows) == 2 and rows["Fed holds rates"]["provider"] == "ibkr"
+
+
+def test_a_names_list_shows_both_sources_once_and_company_stories_reach_no_other_reader(monkeypatch):
+    rawstore.write_rows("news_headlines", [{
+        "headline_id": headlines.story_id("Apple beats"), "provider": "ibkr", "published_at": NOW - 120,
+        "headline": "Apple beats", "source": "Dow Jones", "tickers": json.dumps(["AAPL"]), "url": None,
+        "fetched_at": NOW, "run_id": "s", "run_at": NOW}])
+    _finnhub(monkeypatch, company=[
+        _story("Apple beats!", ticker="AAPL", url="https://news.example/beats"),
+        _story("Invented supplier note on Apple", ticker="AAPL", at=NOW - 30),
+        _story("Older than the window", ticker="AAPL", at=NOW - 30 * 86400),
+        _story("Another name entirely", ticker="MSFT")])
+    before = _heads()
+    got = headlines.ticker_rows("aapl", now=NOW)["rows"]
+    assert [(r["headline"], r["source"], r["url"]) for r in got] == [
+        ("Invented supplier note on Apple", "Example Wire", "https://news.example/a"),
+        ("Apple beats", "Dow Jones", "https://news.example/beats")]          # IBKR's row, Finnhub's link
+    assert _heads() == before        # nothing written: the lanes, the poll, Welcome and the reading read this table
