@@ -147,8 +147,9 @@ class FiltersTest {
         assertEquals(null, toDay(JsonPrimitive("")))
     }
 
+    // "al" also hits "Bravo MedicAL": the name is searched as well as the ticker.
     @Test fun searchTickerOrCompanyCaseIgnored() {
-        listOf("" to all, "   " to all, "al" to listOf("ALFA"), "MEDICAL" to listOf("BRVO"), "zzz" to emptyList())
+        listOf("" to all, "   " to all, "al" to listOf("ALFA", "BRVO"), "MEDICAL" to listOf("BRVO"), "zzz" to emptyList())
             .forEach { (q, expected) -> assertEquals("'$q'", expected, kept { passSearch(it, q) }) }
     }
 
