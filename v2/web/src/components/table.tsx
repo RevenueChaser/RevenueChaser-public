@@ -300,8 +300,13 @@ export type RowCardProps = {
 /** `row-card`: one table row as a card — the shape a table takes instead of scrolling sideways (contract §5.2). */
 export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = cellText, renderCell }: RowCardProps) {
   const [head, ...rest] = columns;
+  // A cell's muted second line (`figure · detail`, contract §11), as the table draws it under the figure.
+  const detailOf = (column: ColumnSpec | undefined) => {
+    const detail = column?.detailKey === undefined ? undefined : row.cells[column.detailKey];
+    return detail === undefined || isMissing(detail) ? null : <span className="rc-td-detail">{String(detail)}</span>;
+  };
   return (
-    <div className="rc-row-card" data-rc="row-card">
+    <div className="rc-row-card" data-rc="row-card" data-muted={row.muted === true}>
       <div className="rc-row-card-head">
         {row.symbol !== undefined && (
           <SymbolTile
@@ -312,12 +317,13 @@ export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = c
           />
         )}
         <span className="rc-row-card-title">{head === undefined ? row.id : formatCell(head, row.cells[head.key])}</span>
+        {detailOf(head)}
       </div>
       <dl className="rc-row-card-body">
         {rest.map((column) => {
           const raw = row.cells[column.key];
           return (
-            <div className="rc-row-card-line" key={column.key}>
+            <div className="rc-row-card-line" key={column.key} data-partial={row.partial?.includes(column.key) ?? false}>
               <dt>{column.label}</dt>
               <dd>
                 {isPriceCell(raw) ? (
@@ -325,6 +331,7 @@ export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = c
                 ) : (
                   renderCell?.(column, row, formatCell(column, raw)) ?? formatCell(column, raw)
                 )}
+                {detailOf(column)}
               </dd>
             </div>
           );

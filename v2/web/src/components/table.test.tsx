@@ -166,6 +166,24 @@ describe('the row card, which is what a table becomes instead of scrolling sidew
   });
 });
 
+describe("the row card keeps what the table row says (the web's 412 px list and the detail rail)", () => {
+  it('draws each second line, the partial mark and the muted pool row', () => {
+    const columns: ColumnSpec[] = [
+      { key: 'ticker', label: 'Ticker', kind: 'text', detailKey: 'name' },
+      { key: 'mcap', label: 'Mkt cap', kind: 'currency', symbol: '$', detailKey: '_adr' },
+      { key: 'status', label: 'Status', kind: 'text', detailKey: '_reasons' },
+    ];
+    const row: Row = {
+      id: 'TSM', symbol: 'TSM', muted: true, partial: ['mcap'],
+      cells: { ticker: 'TSM', name: 'Taiwan Semiconductor', mcap: 1e12, _adr: '⚠ ADR', status: 'Pool', _reasons: 'one-off' },
+    };
+    const { container } = render(<RowCard columns={columns} row={row} />);
+    expect([...container.querySelectorAll('.rc-td-detail')].map((d) => d.textContent)).toEqual(['Taiwan Semiconductor', '⚠ ADR', 'one-off']);
+    expect(container.querySelector('[data-rc="row-card"]')?.getAttribute('data-muted')).toBe('true');
+    expect(container.querySelector('.rc-row-card-line[data-partial="true"] dt')?.textContent).toBe('Mkt cap');
+  });
+});
+
 describe('the windowed list (plan rule R4: over 200 rows only the rows on screen are drawn)', () => {
   function many(count: number): Row[] {
     return Array.from({ length: count }, (_, i) => ({ id: `r${i}`, symbol: `T${i}`, cells: { name: `Name ${i}`, quote: null, mcap: i, volume: i } }));
