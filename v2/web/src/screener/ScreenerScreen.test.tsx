@@ -54,14 +54,16 @@ function ready(): FromWorker {
   };
 }
 
+/** The door: the countries part refuses; everything else answers. */
+const fetchFn = vi.fn((url: string) => {
+  if (url.includes('/part/fund-countries')) return Promise.resolve({ ok: false, json: () => Promise.resolve(null) } as Response);
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes('watchlists') ? { lists: [] } : { data: {} }) } as Response);
+});
+
 describe('the screen', () => {
-  let fetchFn: ReturnType<typeof vi.fn>;
   beforeEach(() => {
+    fetchFn.mockClear();
     vi.stubGlobal('Worker', FakeWorker);
-    fetchFn = vi.fn((url: string) => {
-      if (url.includes('/part/fund-countries')) return Promise.resolve({ ok: false, json: () => Promise.resolve(null) } as Response);
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes('watchlists') ? { lists: [] } : { data: {} }) } as Response);
-    });
     vi.stubGlobal('fetch', fetchFn);
     window.history.replaceState(null, '', '/?view=board&board=module_fundamentals');
   });
