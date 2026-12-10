@@ -271,7 +271,22 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [
+     "S&P 500",
+     "Nasdaq Composite"
+    ],
+    "gics": [
+     "Technology",
+     "Semiconductors & Semiconductor Equipment",
+     "453010",
+     "45301020"
+    ],
+    "theme_ids": [
+     "t1",
+     "t1a"
+    ],
+    "earnings_date": 1796817600.0
    },
    {
     "ticker": "MSFT",
@@ -379,7 +394,22 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [
+     "S&P 500",
+     "Nasdaq Composite"
+    ],
+    "gics": [
+     "Technology",
+     "Software & Services",
+     "451030",
+     "45103020"
+    ],
+    "theme_ids": [
+     "t2",
+     "t2a"
+    ],
+    "earnings_date": 1797422400.0
    },
    {
     "ticker": "AAPL",
@@ -487,7 +517,19 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [
+     "S&P 500",
+     "Nasdaq Composite"
+    ],
+    "gics": [
+     "Technology",
+     "Technology Hardware & Equipment"
+    ],
+    "theme_ids": [
+     "t3"
+    ],
+    "earnings_date": 1801137600.0
    },
    {
     "ticker": "META",
@@ -595,7 +637,19 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [
+     "S&P 500",
+     "Nasdaq Composite"
+    ],
+    "gics": [
+     "Communication Services",
+     "Media & Entertainment"
+    ],
+    "theme_ids": [
+     "t2"
+    ],
+    "earnings_date": 1796212800.0
    },
    {
     "ticker": "TSM",
@@ -703,7 +757,19 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [],
+    "gics": [
+     "Technology",
+     "Semiconductors & Semiconductor Equipment",
+     "453010",
+     "45301020"
+    ],
+    "theme_ids": [
+     "t1",
+     "t1a"
+    ],
+    "earnings_date": "2026-12-24"
    },
    {
     "ticker": "COST",
@@ -811,7 +877,17 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [
+     "S&P 500",
+     "Nasdaq Composite"
+    ],
+    "gics": [
+     "Consumer Defensive",
+     "Consumer Staples Distribution & Retail"
+    ],
+    "theme_ids": [],
+    "earnings_date": 1798632000.0
    },
    {
     "ticker": "ANET",
@@ -919,7 +995,18 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [
+     "S&P 500"
+    ],
+    "gics": [
+     "Technology",
+     "Technology Hardware & Equipment"
+    ],
+    "theme_ids": [
+     "t3"
+    ],
+    "earnings_date": 1802692800.0
    },
    {
     "ticker": "LLY",
@@ -1027,7 +1114,16 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [
+     "S&P 500"
+    ],
+    "gics": [
+     "Healthcare",
+     "Pharmaceuticals, Biotechnology & Life Sciences"
+    ],
+    "theme_ids": [],
+    "earnings_date": 1797508800.0
    },
    {
     "ticker": "ADBE",
@@ -1135,7 +1231,21 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [
+     "S&P 500",
+     "Nasdaq Composite"
+    ],
+    "gics": [
+     "Technology",
+     "Software & Services",
+     "451030",
+     "45103020"
+    ],
+    "theme_ids": [
+     "t2"
+    ],
+    "earnings_date": 1796904000.0
    },
    {
     "ticker": "SNOW",
@@ -1243,7 +1353,10 @@
      }
     },
     "distorted": false,
-    "old_period": false
+    "old_period": false,
+    "index": [],
+    "theme_ids": [],
+    "earnings_date": null
    }
   ],
   "turnaround": [

@@ -9,6 +9,7 @@
  */
 import type { ColumnSpec, Layout, PanelSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
 import { isMissing } from '../format/format';
+import type { FilterRow } from './filters';
 
 type Payload = Record<string, unknown>;
 type Gate = { passed?: boolean; score?: unknown; rules?: Array<{ passed?: boolean | null }> };
@@ -139,7 +140,48 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number): Row[] {
   });
 }
 
-export type ScreenerView = { title: string; scope: string; source: string; panels: PanelSpec[] };
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+/** One payload row's filter fields (step 4, `filters.ts`): what v1's filter bar and rule chips read of a row. */
+export function factOf(c: Payload): FilterRow {
+  const ed = c.earnings_date;
+  return {
+    ticker: typeof c.ticker === 'string' ? c.ticker : '',
+    name: typeof c.name === 'string' ? c.name : '',
+    index: strings(c.index),
+    market_cap: num(c.market_cap),
+    gics: Array.isArray(c.gics) ? strings(c.gics) : undefined,
+    sector: typeof c.sector === 'string' ? c.sector : undefined,
+    industry: typeof c.industry === 'string' ? c.industry : undefined,
+    theme_ids: strings(c.theme_ids),
+    earnings_date: typeof ed === 'number' || typeof ed === 'string' ? ed : null,
+    rules: { rule_of_40: ruleState(c, 'rule_of_40'), quality: ruleState(c, 'quality'), momentum: ruleState(c, 'momentum') },
+  };
+}
+
+/** Each table row's filter fields, by the row's id (`rowsFor`'s: the ticker, else `row-<n>`). */
+export function factsFor(body: TableBody, data: unknown): Record<string, FilterRow> {
+  const list = body.rowsFrom === undefined ? null : (data as Payload | null)?.[body.rowsFrom];
+  const out: Record<string, FilterRow> = {};
+  if (Array.isArray(list))
+    (list as Payload[]).forEach((c, index) => {
+      out[typeof c.ticker === 'string' ? c.ticker : `row-${index}`] = factOf(c);
+    });
+  return out;
+}
+
+export type ScreenerView = {
+  title: string;
+  scope: string;
+  source: string;
+  /** The head part's key (`fund-head`): the filter meta and the scanned universe's size. */
+  head?: string;
+  panels: PanelSpec[];
+  /** Per table panel id, its rows' filter fields by row id. */
+  facts: Record<string, Record<string, FilterRow>>;
+};
 
 /** The worker's `select` for a screener board: the layout's table panels with their rows filled in. */
 export function selectScreener(envelope: { layout?: Layout | null; data?: unknown }, nowMs: number): ScreenerView | null {
@@ -150,5 +192,7 @@ export function selectScreener(envelope: { layout?: Layout | null; data?: unknow
       ? panel
       : { ...panel, body: { ...panel.body, columns: columnsFor(panel.body), rows: rowsFor(panel.body, envelope.data, nowMs) } },
   );
-  return { title: layout.title, scope: layout.scope, source: layout.source, panels };
+  const facts: ScreenerView['facts'] = {};
+  for (const panel of layout.panels) if (panel.body.kind === 'table') facts[panel.id] = factsFor(panel.body, envelope.data);
+  return { title: layout.title, scope: layout.scope, source: layout.source, head: layout.head, panels, facts };
 }

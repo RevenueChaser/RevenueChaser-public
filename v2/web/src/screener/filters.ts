@@ -1,0 +1,279 @@
+/** The screener's filters as pure functions (Fundamentals plan step 4, row W6).
+ *
+ * A port of v1's shared filter bar, `core/static/rc_filters.js` (`makeCore`'s predicates, `gicsKeys`, `earnKey`,
+ * `weekLabel`, the tree nodes and the trigger texts), plus the two filters the v1 Fundamentals page adds itself
+ * (`module_fundamentals/report.py`: `rulePasses` over the three rule chips, and the ticker / company search).
+ * Same filters, same order as v1: Rules, Index, Market cap, Sector, Theme, Earnings, then the search. A row passes
+ * when it passes every one (`passAll`). Nothing here touches the DOM.
+ */
+import { GATES, type GateKey, type RuleState } from './select';
+
+/** The fields of one row the filters read, built in the worker beside the table row (`select.factOf`). */
+export type FilterRow = {
+  ticker: string;
+  name: string;
+  index: string[];
+  market_cap: number | null;
+  /** The sector path (sector, group, industry, sub-industry); absent on a row the store could not place. */
+  gics?: string[];
+  sector?: string;
+  industry?: string;
+  theme_ids: string[];
+  /** Unix seconds, milliseconds or an ISO date, as v1's `toDate` reads it. */
+  earnings_date: number | string | null;
+  rules: Record<GateKey, RuleState>;
+};
+
+/** The filter meta of the `fund-head` part (`core/reporting_common.filters_meta`). */
+export type FilterMeta = {
+  indexes?: string[];
+  index_labels?: Record<string, string>;
+  themes?: Record<string, { label?: string; level?: string; parent?: string | null }>;
+  earnings_mode?: string;
+  floor_mc?: number;
+  now?: number | string;
+};
+
+export type Choice = { key: string; label: string; level: number };
+export const EARN_KEYS = ['any', '0', '1', '2', '3', '4', 'unknown'] as const;
+export type EarnKey = (typeof EARN_KEYS)[number];
+
+export type FilterState = {
+  rules: Record<GateKey, boolean>;
+  index: string;
+  mc: { b: string[]; min: number | null; max: number | null };
+  gics: Choice | null;
+  theme: Choice | null;
+  earn: EarnKey;
+  earnFilter: boolean;
+  q: string;
+};
+
+export const MC_BUCKETS = [
+  { key: 'micro', label: 'Micro', range: '< $300M', min: 0, max: 300e6 },
+  { key: 'small', label: 'Small', range: '$300M – 2B', min: 300e6, max: 2e9 },
+  { key: 'mid', label: 'Mid', range: '$2B – 10B', min: 2e9, max: 10e9 },
+  { key: 'large', label: 'Large', range: '$10B – 200B', min: 10e9, max: 200e9 },
+  { key: 'mega', label: 'Mega', range: '> $200B', min: 200e9, max: Infinity },
+] as const;
+export const MC_PRESET = { label: '$50M–$5B', min: 50e6, max: 5e9 };
+export const GICS_LEVELS = ['sector', 'industry group', 'industry', 'sub-industry'];
+export const THEME_LEVELS = ['coarse', 'medium', 'fine'];
+export const UNCLASSIFIED = 'Unclassified';
+export const UNTHEMED = '__none__';
+export const RULE_LABEL: Record<GateKey, string> = { rule_of_40: 'Rule of 40', quality: 'Quality', momentum: 'Momentum' };
+
+/** v1 `defaults()`, plus the page's rule chips (none ticked on open, avo M1) and an empty search. */
+export function defaults(): FilterState {
+  return {
+    rules: { rule_of_40: false, quality: false, momentum: false },
+    index: 'all',
+    mc: { b: [], min: null, max: null },
+    gics: null,
+    theme: null,
+    earn: 'any',
+    earnFilter: false,
+    q: '',
+  };
+}
+
+/* ── dates / earnings weeks (v1, local calendar weeks Mon–Sun) ─────────── */
+export function toDate(v: unknown): Date | null {
+  if (v === null || v === undefined || v === '') return null;
+  if (v instanceof Date) return v;
+  if (typeof v === 'number') return new Date(v < 1e12 ? v * 1000 : v);
+  const d = new Date(String(v));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function monday(d: Date): Date {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+/** v1 `earnKey`: the row's earnings week from now: `0`…`3`, `4` for four or more, `past`, or `unknown`. */
+export function earnKey(row: Pick<FilterRow, 'earnings_date'>, now: Date): string {
+  const d = toDate(row.earnings_date);
+  if (!d) return 'unknown';
+  const w = Math.round((monday(d).getTime() - monday(now).getTime()) / (7 * 86400000));
+  if (w < 0) return 'past';
+  return w >= 4 ? '4' : String(w);
+}
+/** v1 `isoWeek`: ISO-8601 week number, wrapping at 52/53. */
+export function isoWeek(d: Date): number {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return Math.ceil(((t.getTime() - y0.getTime()) / 86400000 + 1) / 7);
+}
+/** v1 `weekLabel`: "This week · W50 (from Dec 7)". */
+export function weekLabel(k: string, now: Date): string {
+  if (k === 'any') return 'Any date';
+  if (k === 'unknown') return 'Date unknown';
+  const d = new Date(now);
+  d.setDate(d.getDate() + 7 * Number(k));
+  const md = monday(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const head = k === '0' ? 'This week' : k === '4' ? 'In 4+ weeks' : `In ${k} wk`;
+  return `${head} · W${isoWeek(d)}${k === '4' ? '+' : ''} (from ${md})`;
+}
+
+/* ── tree keys ──────────────────────────────────────────────────────────── */
+/** v1 `gicsKeys`: every prefix of the sector path, joined with `›`; no path falls back to sector › industry. */
+export function gicsKeys(row: Pick<FilterRow, 'gics' | 'sector' | 'industry'>): string[] {
+  const p = row.gics ?? [row.sector || UNCLASSIFIED, row.industry || ''];
+  const out: string[] = [];
+  const acc: string[] = [];
+  for (const seg of p) {
+    if (!seg) break;
+    acc.push(seg);
+    out.push(acc.join('›'));
+  }
+  return out.length ? out : [UNCLASSIFIED];
+}
+/** v1 `labelCmp`: "Other" / "Unclassified" after every real label, the rest alphabetically. */
+export function labelCmp(a: string, b: string): number {
+  const ao = /^(other|unclassified)/i.test(a);
+  const bo = /^(other|unclassified)/i.test(b);
+  if (ao !== bo) return ao ? 1 : -1;
+  return a.localeCompare(b);
+}
+
+export type TreeNode = { label: string; level: number; parent: string };
+export type Tree = Record<string, TreeNode>;
+
+/** v1 `gicsNodes`: the sector tree of the rows at hand. */
+export function gicsNodes(rows: readonly FilterRow[]): Tree {
+  const nodes: Tree = {};
+  for (const r of rows) {
+    const ks = gicsKeys(r);
+    ks.forEach((k, i) => {
+      if (!nodes[k]) nodes[k] = { label: k.split('›').pop() ?? k, level: i + 1, parent: i ? ks[i - 1] : '' };
+    });
+  }
+  return nodes;
+}
+/** v1 `themeNodes`: the theme catalog as a tree; a parent outside the catalog makes a root. */
+export function themeNodes(themes: FilterMeta['themes']): Tree {
+  const lv: Record<string, number> = { coarse: 1, medium: 2, fine: 3 };
+  const nodes: Tree = {};
+  const all = themes ?? {};
+  for (const id of Object.keys(all)) {
+    const t = all[id];
+    nodes[id] = { label: t.label || id, level: lv[t.level ?? ''] || 1, parent: t.parent && all[t.parent] ? t.parent : '' };
+  }
+  return nodes;
+}
+/** The children of `parent` ('' for the roots), in v1's order. */
+export function childrenOf(nodes: Tree, parent: string): string[] {
+  return Object.keys(nodes)
+    .filter((k) => nodes[k].parent === parent)
+    .sort((a, b) => labelCmp(nodes[a].label, nodes[b].label));
+}
+/** The keys from the root down to `key`. */
+export function pathTo(nodes: Tree, key: string): string[] {
+  const out: string[] = [];
+  let k = key;
+  while (k && nodes[k] && !out.includes(k)) {
+    out.unshift(k);
+    k = nodes[k].parent;
+  }
+  return out;
+}
+
+/* ── predicates (v1 `makeCore`, filter mode unless the meta says "mark") ── */
+export function passRules(r: FilterRow, F: FilterState): boolean {
+  // v1 `rulePasses`: a row shows when it PASSES every ticked rule; an unknown is not a pass (#386 F2).
+  return GATES.every((k) => !F.rules[k] || r.rules[k] === 'pass');
+}
+export function passIndex(r: FilterRow, F: FilterState): boolean {
+  return F.index === 'all' || r.index.includes(F.index);
+}
+export function passMc(r: FilterRow, F: FilterState): boolean {
+  const c = r.market_cap;
+  const m = F.mc;
+  if (m.min !== null || m.max !== null) {
+    if (c === null) return false;
+    if (m.min !== null && c < m.min) return false;
+    if (m.max !== null && c >= m.max) return false;
+  }
+  if (m.b.length) return c !== null && MC_BUCKETS.some((b) => m.b.includes(b.key) && c >= b.min && c < b.max);
+  return true;
+}
+export function passGics(r: FilterRow, F: FilterState): boolean {
+  return !F.gics || gicsKeys(r).includes(F.gics.key);
+}
+export function passTheme(r: FilterRow, F: FilterState): boolean {
+  if (!F.theme) return true;
+  if (F.theme.key === UNTHEMED) return r.theme_ids.length === 0;
+  return r.theme_ids.includes(F.theme.key);
+}
+export function passEarnings(r: FilterRow, F: FilterState, now: Date, mode = 'filter'): boolean {
+  if (F.earn === 'any') return true;
+  if (mode === 'mark' && !F.earnFilter) return true; // marks, never removes
+  return earnKey(r, now) === F.earn;
+}
+/** The v1 page's search: the ticker or the company name holds the text, case ignored. */
+export function passSearch(r: FilterRow, q: string): boolean {
+  const t = q.trim().toLowerCase();
+  return !t || r.ticker.toLowerCase().includes(t) || r.name.toLowerCase().includes(t);
+}
+/** Every filter at once: the AND of the predicates above. */
+export function passAll(r: FilterRow, F: FilterState, now: Date, mode = 'filter'): boolean {
+  return (
+    passRules(r, F) &&
+    passIndex(r, F) &&
+    passMc(r, F) &&
+    passGics(r, F) &&
+    passTheme(r, F) &&
+    passEarnings(r, F, now, mode) &&
+    passSearch(r, F.q)
+  );
+}
+
+/* ── the words on the bar (v1 trigger texts) ─────────────────────────────── */
+export function fmtCap(v: number | null): string {
+  if (v === null) return 'n/a';
+  if (v >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
+  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+  return `$${Math.round(v / 1e6)}M`;
+}
+export function mcText(F: FilterState): string {
+  const parts: string[] = MC_BUCKETS.filter((b) => F.mc.b.includes(b.key)).map((b) => b.label);
+  if (F.mc.min !== null || F.mc.max !== null)
+    parts.push(`${F.mc.min !== null ? fmtCap(F.mc.min) : '$0'}–${F.mc.max !== null ? fmtCap(F.mc.max) : '∞'}`);
+  return parts.join(' + ');
+}
+
+export type BarFilter = { id: string; label: string; value: string; on: boolean };
+
+/** The bar's buttons, in v1's order, each saying in words what it does. */
+export function barFilters(F: FilterState, meta: FilterMeta, now: Date): BarFilter[] {
+  const rules = GATES.filter((k) => F.rules[k]).map((k) => RULE_LABEL[k]);
+  const mc = mcText(F);
+  const marked = meta.earnings_mode === 'mark' && !F.earnFilter ? ' (marked)' : '';
+  return [
+    { id: 'rules', label: 'Rules', value: rules.length ? rules.join(' + ') : 'None', on: rules.length > 0 },
+    { id: 'index', label: 'Index', value: F.index === 'all' ? 'All' : meta.index_labels?.[F.index] ?? F.index, on: F.index !== 'all' },
+    { id: 'mc', label: 'Market cap', value: mc || 'All sizes', on: !!mc },
+    { id: 'gics', label: 'Sector', value: F.gics ? `${F.gics.label} · ${GICS_LEVELS[F.gics.level - 1] ?? ''}` : 'All sectors', on: !!F.gics },
+    {
+      id: 'theme',
+      label: 'Theme (10-K)',
+      value: !F.theme ? 'All themes' : F.theme.key === UNTHEMED ? 'Unthemed' : `${F.theme.label} · ${THEME_LEVELS[F.theme.level - 1] ?? ''}`,
+      on: !!F.theme,
+    },
+    {
+      id: 'earnings',
+      label: 'Earnings',
+      value: F.earn === 'any' ? 'Any date' : weekLabel(F.earn, now).split(' · ')[0] + marked,
+      on: F.earn !== 'any',
+    },
+    { id: 'search', label: 'Search', value: `“${F.q.trim()}”`, on: F.q.trim() !== '' },
+  ];
+}
+
+/** W6's opening words: `C candidates of the U-name scanned universe`; without U (no head part), `C candidates`. */
+export function scopeSentence(c: number, universe: number | null | undefined): string {
+  const head = `${c.toLocaleString('en-US')} candidates`;
+  return typeof universe === 'number' ? `${head} of the ${universe.toLocaleString('en-US')}-name scanned universe` : head;
+}

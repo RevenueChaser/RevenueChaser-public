@@ -2,9 +2,11 @@
  *
  * The envelope is fetched and its rows are built in the hub's worker (rule R6, `select.ts`); this screen draws the
  * tabs as one segmented control (W5), the open tab's table with the sort in the URL (W20), and a row click opens
- * the detail rail. Filters (step 4), tiles, fold and the rail's sections (step 5) and the watch list (5b) come later.
+ * the detail rail. The filter bar (step 4, W6) narrows the open tab's rows with v1's filters (`filters.ts`); its meta
+ * and the scanned universe's size come from the layout's head part. Tiles, fold and the rail's sections (step 5) and
+ * the watch list (5b) come later.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { SortDirection, TableBody } from '../board/envelope';
 import {
@@ -12,6 +14,7 @@ import {
   CommandBox,
   DataTable,
   DetailRail,
+  FilterBar,
   Notice,
   RowCard,
   ScreenToolbar,
@@ -21,6 +24,8 @@ import {
 } from '../components';
 import type { FromWorker } from '../hub/messages';
 import { searchWithSort, sortFromSearch } from '../state/url';
+import { FilterEditor } from './editors';
+import { barFilters, defaults, gicsNodes, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
 import { GATES, screenerText, type ScreenerView } from './select';
 
 const GATE_LABEL = { rule_of_40: 'Ro40', quality: 'Q', momentum: 'M' } as const;
@@ -43,6 +48,17 @@ export default function ScreenerScreen() {
   const [sort, setSort] = useState(() => sortFromSearch(search));
   const [selected, setSelected] = useState<string | null>(null);
   const nowMs = useMemo(() => Date.now(), []);
+  const [filters, setFilters] = useState(defaults);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [head, setHead] = useState<{ universe: number | null; meta: FilterMeta }>({ universe: null, meta: {} });
+  const searchBox = useRef<HTMLInputElement>(null);
+
+  // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
+  useEffect(() => {
+    const timer = setTimeout(() => setFilters((f) => (f.q === query ? f : { ...f, q: query })), 150);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     const worker = new Worker(new URL('../hub/worker.ts', import.meta.url), { type: 'module' });
@@ -56,10 +72,39 @@ export default function ScreenerScreen() {
   }, [board]);
 
   const view = loaded.status === 'ready' ? loaded.view : null;
+  const headKey = view?.head;
+
+  // The head part (`fund-head`): the filter meta and `universe_total`. Missing, the filters still work on the rows
+  // and the sentence leaves the universe out.
+  useEffect(() => {
+    if (headKey === undefined) return;
+    let live = true;
+    fetch(new URL(`/api/v1/boards/${board}/part/${headKey}`, window.location.href).href)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((part: { data?: { universe_total?: unknown; filters?: FilterMeta } } | null) => {
+        const data = part?.data;
+        if (!live || !data) return;
+        setHead({ universe: typeof data.universe_total === 'number' ? data.universe_total : null, meta: data.filters ?? {} });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [board, headKey]);
+
   const tables = (view?.panels ?? []).filter((panel) => panel.body.kind === 'table');
   const open = tables[Math.min(tab, Math.max(tables.length - 1, 0))];
   const body = open?.body as TableBody | undefined;
   const rows = body?.rows ?? [];
+  const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
+  const now = useMemo(() => toDate(head.meta.now) ?? new Date(nowMs), [head.meta.now, nowMs]);
+  const mode = head.meta.earnings_mode === 'mark' ? 'mark' : 'filter';
+  const shown = rows.filter((item) => {
+    const fact = facts[item.id];
+    return fact === undefined || passAll(fact, filters, now, mode);
+  });
+  const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
+  const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
   const row = selected === null ? undefined : rows.find((item) => item.id === selected);
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
 
@@ -86,7 +131,7 @@ export default function ScreenerScreen() {
         <ScreenToolbar
           name={view?.title ?? board}
           state={loaded.status}
-          count={rows.length}
+          count={shown.length}
           scope={view?.scope ?? ''}
           disabled={['LAYOUTS', 'COMPACT', 'REFRESH', 'ADD', 'SAVE', 'RESET']}
           onAction={() => undefined}
@@ -94,7 +139,7 @@ export default function ScreenerScreen() {
       }
       statusBar={
         <StatusLine
-          rows={rows.length}
+          rows={shown.length}
           build={loaded.status === 'ready' ? `build ${loaded.runId.slice(0, 8)}` : 'build —'}
           asof={loaded.status === 'ready' ? loaded.asof ?? 'unknown' : 'unknown'}
         />
@@ -129,13 +174,50 @@ export default function ScreenerScreen() {
             }}
           />
         )}
+        {body !== undefined && rows.length > 0 && (
+          <FilterBar
+            filters={barFilters(filters, head.meta, now)}
+            scope={scopeSentence(rows.length, head.universe)}
+            onClear={() => {
+              setFilters(defaults());
+              setQuery('');
+              setEditing(null);
+            }}
+            onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
+          >
+            {editing !== null && (
+              <FilterEditor
+                id={editing}
+                state={filters}
+                onChange={setFilters}
+                meta={head.meta}
+                now={now}
+                sectors={sectors}
+                themes={themes}
+              />
+            )}
+            <div className="rc-filter-row">
+              <input
+                ref={searchBox}
+                type="search"
+                placeholder="Search ticker / company"
+                aria-label="Search ticker / company"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <span data-rc="names-shown">{shown.length} names shown</span>
+            </div>
+          </FilterBar>
+        )}
         {body !== undefined &&
           (rows.length === 0 ? (
             <Notice>No names matched the rules.</Notice>
+          ) : shown.length === 0 ? (
+            <Notice>No names match the current filters.</Notice>
           ) : (
             <DataTable
               columns={body.columns}
-              rows={rows}
+              rows={shown}
               sort={sort}
               onSortChange={applySort}
               onRowClick={setSelected}
