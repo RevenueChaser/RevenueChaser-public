@@ -2116,13 +2116,30 @@ def option_quotes(ticker: str, session_date=None) -> list[dict]:
                                  "ORDER BY expiry, strike, option_type", [t, *params], missing_table_ok=True)
 
 
-def option_quote_tickers() -> list[str]:
+def option_quote_tickers(min_usable: int = 0, min_dte: int = 1, max_dte: int = 365,
+                         max_rel_spread: float = 0.5) -> list[str]:
     """Tickers that hold an ``option_quote`` row on the table's newest session, sorted.
-    A file built before options 6 has no such table: that reads as no tickers, not an error."""
-    rows = _rows("option_quote",
-                 "SELECT DISTINCT ticker FROM option_quote "
-                 "WHERE session_date = (SELECT max(session_date) FROM option_quote) ORDER BY ticker",
-                 [], missing_table_ok=True)
+    A file built before options 6 has no such table: that reads as no tickers, not an error.
+
+    With ``min_usable`` > 0, only the tickers with at least one expiry (``min_dte``-``max_dte`` days out) that holds
+    that many quotes a fit could use: two-sided, within the spread cap, out of the money by the spot, stamped on the
+    session's day up to the end of the cutoff second. It mirrors ``module_oipd``'s ``fit_inputs`` and
+    ``filter_session_quotes`` in SQL (out of the money by the spot, not the forward), so the board can grey a name
+    with no fittable expiry in its picker without fitting every name (avo, 10 Dec 2026: "onlari greyout göster. Ama
+    yine de seçilebilirler"; on the 9 Dec session it named the 37 of 141 reporting names that fitted, none wrongly)."""
+    newest = "session_date = (SELECT max(session_date) FROM option_quote)"
+    if min_usable <= 0:
+        sql, params = f"SELECT DISTINCT ticker FROM option_quote WHERE {newest} ORDER BY ticker", []
+    else:
+        sql = ("SELECT DISTINCT ticker FROM (SELECT ticker, expiry FROM option_quote "
+               f"WHERE {newest} AND expiry - session_date BETWEEN ? AND ? "
+               "AND strike > 0 AND bid > 0 AND ask >= bid AND (ask - bid) / ((ask + bid) / 2) <= ? "
+               "AND (option_type = 'call') = (strike >= spot) "
+               "AND CAST(TRY_CAST(quote_at AS TIMESTAMPTZ) AT TIME ZONE 'America/New_York' AS DATE) = session_date "
+               "AND TRY_CAST(quote_at AS TIMESTAMPTZ) < TRY_CAST(quote_cutoff AS TIMESTAMPTZ) + INTERVAL 1 SECOND "
+               "GROUP BY ticker, expiry HAVING count(*) >= ?) ORDER BY ticker")
+        params = [int(min_dte), int(max_dte), float(max_rel_spread), int(min_usable)]
+    rows = _rows("option_quote", sql, params, missing_table_ok=True)
     return [r["ticker"] for r in rows if r.get("ticker")]
 
 

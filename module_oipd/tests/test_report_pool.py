@@ -4,6 +4,7 @@ where the universe has them. No free ticker: a name off the list has no chain to
 from __future__ import annotations
 
 import json
+import re
 
 from revenuechaser.rcdata.tests import universe_store
 from revenuechaser.core import rawstore
@@ -70,3 +71,12 @@ def test_a_list_name_the_universe_lacks_is_still_in_the_pool(rawstore_tmp_db, tm
     html = report.render_oipd_dashboard({**engine._empty_payload("SPY", "x"), "names": ["SPX", "SPY"]})
     got = run_board_js(html, "console.log(JSON.stringify(DATA.map(function(c){ return c.ticker; })));", tmp_path)
     assert got == ["SPX", "SPY"]
+
+
+def test_thin_names_are_greyed_but_stay_in_the_picker():
+    """avo 10 Dec 2026: a name with no fittable expiry shows grey in the picker and stays selectable."""
+    html = report.render_oipd_dashboard({**engine._empty_payload("AAA", "x"), "names": ["AAA", "BBB"],
+                                         "names_thin": ["BBB"]})
+    rows = {r["ticker"]: r for r in json.loads(re.search(r"var DATA = (\[.*?\]);\n", html, re.S).group(1))}
+    assert rows["BBB"].get("dim") is True and "dim" not in rows["AAA"]
+    assert "rcf-dim" in html and "no fittable expiry" in html
