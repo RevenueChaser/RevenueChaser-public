@@ -351,7 +351,7 @@ export default function ScreenerScreen() {
                   ref={searchBox}
                   className="rc-input"
                   type="search"
-                  placeholder="Search ticker / company"
+                  placeholder="Ticker / company"
                   aria-label="Search ticker / company"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
