@@ -151,7 +151,7 @@ fun railFor(c: JsonObject, countries: JsonObject?, nowMs: Long): Rail {
         audit = kinds.map { k -> "${AUDIT_LABEL[k] ?: k} · ${audit.first { it.str("kind") == k }.str("date")?.take(7)}" },
         events = audit.take(6).map { e ->
             val flags = e.arr("flags").mapNotNull { jsString(it) }
-            "${e.str("date")} ${e.str("form") ?: ""}" + (e.str("action")?.let { " $it" } ?: "") + if (flags.isNotEmpty()) " (${flags.joinToString(", ")})" else ""
+            "${e.str("date") ?: ""} ${e.str("form") ?: ""}" + (e.str("action")?.let { " $it" } ?: "") + if (flags.isNotEmpty()) " (${flags.joinToString(", ")})" else ""
         },
         badges = listOfNotNull(c.str("sector")) + c.arr("index").mapNotNull { jsString(it) } +
             listOfNotNull("DISTORTED".takeIf { c.truthy("distorted") }, "OLD YEAR".takeIf { c.truthy("old_period") }),

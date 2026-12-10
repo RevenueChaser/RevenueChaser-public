@@ -142,6 +142,12 @@ class ScreenerTest {
         assertNull(b.countries)
     }
 
+    @Test fun anAuditEventWithNoDatePrintsNone() {
+        // v1 prints `rcEsc(e.date)`, an empty string for a missing date, never "null".
+        val c = Json.parseToJsonElement("""{"audit":[{"kind":"late_filing","form":"NT 10-K"}]}""").jsonObject
+        assertEquals(listOf(" NT 10-K"), railFor(c, null, now).events)
+    }
+
     @Test fun anotherEnvelopeVersionIsRefusedNotMisread() {
         assertNull(parseScreener(fixture("fundamentals.json").decodeToString().replace("\"schema_version\": 1", "\"schema_version\": 2").toByteArray(), now))
         assertNull(parseScreener("not json".toByteArray(), now))

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { TableBody } from '../board/envelope';
 import {
   ALL_GOOD_TEXT,
+  auditLines,
   LOADING_TEXT,
   NO_FILTER_MATCH_TEXT,
   NO_MATCH_TEXT,
@@ -178,5 +179,11 @@ describe('select: Turnaround pool (W16) and DISTORTED / OLD YEAR marks (W17)', (
 
   it('the rail keeps only the keys it reads', () => {
     expect(view.rails['quality-growth'].AAA).toEqual({ ticker: 'AAA', period: 'FY2018', distorted: true, old_period: true, sector: 'Tech' });
+  });
+});
+
+describe('audit events (W14)', () => {
+  it('an event with no date prints none, as v1 `rcEsc(e.date)`, never "undefined"', () => {
+    expect(auditLines({ audit: [{ kind: 'late_filing', form: 'NT 10-K' }] }).events).toEqual([' NT 10-K']);
   });
 });

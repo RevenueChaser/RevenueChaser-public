@@ -315,7 +315,7 @@ export function auditLines(c: Obj): { badges: string[]; events: string[] } {
     badges: kinds.map((k) => `${AUDIT_LABEL[k] ?? k} · ${String(au.find((e) => String(e.kind) === k)?.date).slice(0, 7)}`),
     events: au.slice(0, 6).map((e) => {
       const flags = Array.isArray(e.flags) ? e.flags.map(String) : [];
-      return `${String(e.date)} ${String(e.form ?? '')}${e.action ? ` ${String(e.action)}` : ''}${flags.length ? ` (${flags.join(', ')})` : ''}`;
+      return `${String(e.date ?? '')} ${String(e.form ?? '')}${e.action ? ` ${String(e.action)}` : ''}${flags.length ? ` (${flags.join(', ')})` : ''}`;
     }),
   };
 }
