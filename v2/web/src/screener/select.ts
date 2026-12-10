@@ -248,7 +248,7 @@ export type ScreenerView = {
 
 // The payload keys the detail rail reads; the rest of a row stays in the worker (R6).
 const RAIL_KEYS = ['ticker', 'period', 'quality_basis', 'quality_period_end', 'anchor_period_end', 'gates', 'statements',
-  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period'];
+  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period', 'rev_growth_ttm', 'roic'];
 
 /** A column whose cells carry a W17 mark gets a `*` in its header. */
 function starred(columns: ColumnSpec[], rows: Row[]): ColumnSpec[] {
@@ -318,4 +318,53 @@ export function rulesCoverage(rails: Record<string, Payload>): { rows: CoverageR
     }
   }
   return { rows: [...rows.values()], passed: [...passed].map(([gate, count]) => ({ gate, count })) };
+}
+
+/** One threshold slider of the Rules section (avo 10 Dec 2026: "design these as sliders, and show how many stocks
+ * each covers"). `value` reads the card's input for the slider; `pass` says whether it clears the threshold `t`. */
+export type Slider = {
+  id: string;
+  rule: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  start: number;
+  unit: 'pct' | 'pts' | 'x';
+  value: (c: Payload) => number | null;
+  pass: (v: number, t: number) => boolean;
+};
+
+function ruleActual(c: Payload, gate: GateKey, id: string): number | null {
+  const rules = (((c.gates ?? {}) as Record<string, Gate | undefined>)[gate]?.rules ?? []) as Array<{ id?: unknown; actual?: unknown }>;
+  return num(rules.find((r) => r.id === id)?.actual);
+}
+
+const atLeast = (v: number, t: number) => v >= t;
+
+/** The scan's thresholds as sliders, each starting at the value the scan used (`module_fundamentals` gates). Quality's
+ * "growth or ROIC" rule has two inputs, so two sliders; the price-above-200-day rule is yes/no and has none. */
+export const SLIDERS: readonly Slider[] = [
+  { id: 'ro40', rule: 'Rule of 40', label: 'Revenue growth + FCF margin', min: 0, max: 100, step: 5, start: 40, unit: 'pts', value: (c) => ruleActual(c, 'rule_of_40', 'ro40'), pass: atLeast },
+  { id: 'growth', rule: 'Quality', label: 'Revenue growth (or ROIC below)', min: 0, max: 1, step: 0.05, start: 0.2, unit: 'pct', value: (c) => num(c.rev_growth_ttm), pass: atLeast },
+  { id: 'roic', rule: 'Quality', label: 'ROIC (or growth above)', min: 0, max: 0.5, step: 0.01, start: 0.15, unit: 'pct', value: (c) => num(c.roic), pass: atLeast },
+  { id: 'gross_margin', rule: 'Quality', label: 'Gross margin', min: 0, max: 1, step: 0.05, start: 0.3, unit: 'pct', value: (c) => ruleActual(c, 'quality', 'gross_margin'), pass: atLeast },
+  { id: 'net_debt_ebitda', rule: 'Quality', label: 'Net debt / EBITDA below', min: 0, max: 10, step: 0.5, start: 3, unit: 'x', value: (c) => ruleActual(c, 'quality', 'net_debt_ebitda'), pass: (v, t) => v < t },
+  { id: 'near_52w_high', rule: 'Momentum', label: 'Share of the 52-week high', min: 0.5, max: 1, step: 0.05, start: 0.75, unit: 'pct', value: (c) => ruleActual(c, 'momentum', 'near_52w_high'), pass: atLeast },
+  { id: 'rs_6m', rule: 'Momentum', label: '6-month return vs SPY above', min: -0.5, max: 0.5, step: 0.05, start: 0, unit: 'pct', value: (c) => ruleActual(c, 'momentum', 'rs_6m'), pass: (v, t) => v > t },
+];
+
+/** How many cards clear a slider at `t`, of those with the input. Growth and ROIC are one rule: a card clears it when
+ * either clears its own slider (`other` carries the second threshold). */
+export function covers(cards: readonly Payload[], s: Slider, t: number, other?: { slider: Slider; t: number }): { pass: number; data: number } {
+  let pass = 0;
+  let data = 0;
+  for (const c of cards) {
+    const v = s.value(c);
+    const w = other === undefined ? null : other.slider.value(c);
+    if (v === null && w === null) continue;
+    data += 1;
+    if ((v !== null && s.pass(v, t)) || (other !== undefined && w !== null && other.slider.pass(w, other.t))) pass += 1;
+  }
+  return { pass, data };
 }

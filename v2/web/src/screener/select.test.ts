@@ -4,7 +4,7 @@ import type { ColumnSpec, Envelope, Row, TableBody } from '../board/envelope';
 import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
-import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, rowsFor, ruleState, rulesCoverage, screenerText, selectScreener, usd, versionProblem } from './select';
+import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, covers, rowsFor, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -230,5 +230,30 @@ describe('the Rules section counts (avo 10 Dec 2026)', () => {
       { gate: 'Rule of 40', count: 1 },
       { gate: 'Quality', count: 1 },
     ]);
+  });
+});
+
+describe('the threshold sliders (avo 10 Dec 2026)', () => {
+  const slider = (id: string) => SLIDERS.find((s) => s.id === id)!;
+  const ro40 = (v: number | null) => ({ gates: { rule_of_40: { rules: [{ id: 'ro40', actual: v }] } } });
+
+  it('counts the cards that clear a threshold, of those with the input', () => {
+    const cards = [ro40(55), ro40(40), ro40(12), ro40(null)];
+    expect(covers(cards, slider('ro40'), 40)).toEqual({ pass: 2, data: 3 });
+    expect(covers(cards, slider('ro40'), 60)).toEqual({ pass: 0, data: 3 });
+    // Starts where the scan's own rule stands.
+    expect(slider('ro40').start).toBe(40);
+  });
+
+  it('net debt / EBITDA clears below its threshold, and growth or ROIC is one rule', () => {
+    const debt = (v: number) => ({ gates: { quality: { rules: [{ id: 'net_debt_ebitda', actual: v }] } } });
+    expect(covers([debt(2.9), debt(3)], slider('net_debt_ebitda'), 3)).toEqual({ pass: 1, data: 2 });
+    const cards = [
+      { rev_growth_ttm: 0.25, roic: 0.05 },
+      { rev_growth_ttm: 0.1, roic: 0.2 },
+      { rev_growth_ttm: null, roic: 0.1 },
+      { rev_growth_ttm: null, roic: null },
+    ];
+    expect(covers(cards, slider('growth'), 0.2, { slider: slider('roic'), t: 0.15 })).toEqual({ pass: 2, data: 3 });
   });
 });

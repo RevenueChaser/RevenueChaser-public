@@ -33,7 +33,7 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { cellTone, COMMODITY, COMMODITY_TITLE, gateChip, GATES, gateVerdict, move, periodAge, rulesCoverage } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, covers, gateChip, GATES, gateVerdict, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
 
 type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
@@ -133,6 +133,7 @@ export function RulesSection({ rails, head }: { rails: Record<string, Obj>; head
           </table>
         </div>
       </section>
+      <ThresholdSliders cards={Object.values(rails)} />
       {funnel.length > 0 && (
         <section className="rc-panel" aria-label="Funnel">
           <header className="rc-panel-head">
@@ -161,6 +162,51 @@ export function RulesSection({ rails, head }: { rails: Record<string, Obj>; head
         </section>
       )}
     </div>
+  );
+}
+
+function sliderText(s: Slider, t: number): string {
+  if (s.unit === 'pct') return `${Math.round(t * 100)}%`;
+  return s.unit === 'x' ? `${t}×` : String(t);
+}
+
+/** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
+ * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
+function ThresholdSliders({ cards }: { cards: Obj[] }) {
+  const [at, setAt] = useState<Record<string, number>>(() => Object.fromEntries(SLIDERS.map((s) => [s.id, s.start])));
+  const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
+  return (
+    <section className="rc-panel" aria-label="Thresholds">
+      <header className="rc-panel-head">
+        <h2 className="rc-panel-title">Thresholds · what if, over these {cards.length} cards</h2>
+      </header>
+      <div className="rc-panel-body rc-sliders" data-rc="sliders">
+        {SLIDERS.map((s) => {
+          const t = at[s.id];
+          const pair = s.id === 'growth' ? 'roic' : s.id === 'roic' ? 'growth' : null;
+          const c = covers(cards, s, t, pair === null ? undefined : { slider: byId[pair], t: at[pair] });
+          return (
+            <label className="rc-slider" key={s.id} data-rc="slider">
+              <span className="rc-slider-rule">{s.rule}</span>
+              <span className="rc-slider-label">{s.label}</span>
+              <input
+                type="range"
+                min={s.min}
+                max={s.max}
+                step={s.step}
+                value={t}
+                aria-label={`${s.rule}: ${s.label}`}
+                onChange={(e) => setAt({ ...at, [s.id]: Number(e.target.value) })}
+              />
+              <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
+              <span className="rc-slider-count" data-rc="slider-count">
+                {c.pass} of {c.data}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

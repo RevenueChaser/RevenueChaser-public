@@ -651,3 +651,11 @@
 [data-rc="screener"] .rc-table-caption { display: none; }
 [data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
 [data-rc="screener"] > .rc-segmented, [data-rc="screener"] > .rc-button { align-self: flex-start; }
+/* The Rules section's threshold sliders (avo 10 Dec 2026): one grid, so every row's cells line up (ui-design.md
+   "Cell grid"); the rule and label left, the slider and its value in the middle, the count right. */
+.rc-sliders { display: grid; grid-template-columns: max-content minmax(0, 1fr) minmax(120px, 2fr) max-content max-content; gap: var(--sp-2) var(--sp-3); align-items: center; font-size: var(--fs-sm); }
+.rc-slider { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 28px; }
+.rc-slider-rule { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-slider input[type='range'] { width: 100%; accent-color: var(--accent); }
+.rc-slider-value { text-align: center; font-variant-numeric: tabular-nums; }
+.rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
