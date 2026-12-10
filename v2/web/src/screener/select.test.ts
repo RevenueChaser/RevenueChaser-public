@@ -4,7 +4,7 @@ import type { ColumnSpec, Envelope, Row, TableBody } from '../board/envelope';
 import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
-import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, rowsFor, ruleState, screenerText, selectScreener, usd, versionProblem } from './select';
+import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, rowsFor, ruleState, rulesCoverage, screenerText, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -206,5 +206,29 @@ describe('the envelope version (as the APK `parseScreener`)', () => {
       'module_fundamentals sent envelope schema_version 2; this page reads 1',
     );
     expect(versionProblem({}, 'module_fundamentals')).not.toBeNull();
+  });
+});
+
+describe('the Rules section counts (avo 10 Dec 2026)', () => {
+  it('counts each sub-rule as pass, fail or unknown, and each rule by its verdict', () => {
+    const gate = (name: string, passed: boolean, rules: Array<boolean | null>) => ({
+      name,
+      passed,
+      rules: rules.map((p, i) => ({ label: `${name} ${i}`, threshold: '≥ 1', passed: p })),
+    });
+    const rails = {
+      A: { gates: { rule_of_40: gate('Rule of 40', true, [true]), quality: gate('Quality', false, [true, false]) } },
+      B: { gates: { rule_of_40: gate('Rule of 40', false, [null]), quality: gate('Quality', true, [true, true]) } },
+    };
+    const { rows, passed } = rulesCoverage(rails);
+    expect(rows.map((r) => [r.label, r.pass, r.fail, r.unknown])).toEqual([
+      ['Rule of 40 0', 1, 0, 1],
+      ['Quality 0', 2, 0, 0],
+      ['Quality 1', 1, 1, 0],
+    ]);
+    expect(passed).toEqual([
+      { gate: 'Rule of 40', count: 1 },
+      { gate: 'Quality', count: 1 },
+    ]);
   });
 });

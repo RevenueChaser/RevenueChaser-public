@@ -33,7 +33,7 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { cellTone, COMMODITY, COMMODITY_TITLE, gateChip, GATES, gateVerdict, move, periodAge } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, gateChip, GATES, gateVerdict, move, periodAge, rulesCoverage } from './select';
 
 type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
@@ -73,6 +73,94 @@ export function ScanPanel({ head }: { head: Obj | null }) {
           </span>
         ))}
     </section>
+  );
+}
+
+/** The Rules section, the board's second tab (avo 10 Dec 2026): each sub-rule's pass / fail / unknown count over the
+ * main list's cards, each rule's passes, and the scan's funnel from the universe to the cards. "Unknown" is a rule the
+ * scan could not judge because an input is missing; "Has data" is pass + fail. */
+export function RulesSection({ rails, head }: { rails: Record<string, Obj>; head: Obj | null }) {
+  const { rows, passed } = rulesCoverage(rails);
+  const cards = Object.keys(rails).length;
+  const funnel = funnelRows(head?.funnel_steps);
+  const pct = (n: number) => (cards ? `${n} (${Math.round((100 * n) / cards)}%)` : String(n));
+  return (
+    <div data-rc="rules-section">
+      <section className="rc-panel" aria-label="Rules">
+        <header className="rc-panel-head">
+          <h2 className="rc-panel-title">Rules and their data · {cards} cards</h2>
+        </header>
+        <div className="rc-panel-body">
+          <table className="rc-geo" data-rc="rules-coverage">
+            <thead>
+              <tr>
+                <th>Rule</th>
+                <th>Sub-rule</th>
+                <th>Pass</th>
+                <th>Fail</th>
+                <th>Unknown</th>
+                <th>Has data</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.gate}|${r.label}`}>
+                  <td>{i === 0 || rows[i - 1].gate !== r.gate ? r.gate : ''}</td>
+                  <td title={r.threshold}>{r.label}</td>
+                  <td data-kind="agree">{r.pass}</td>
+                  <td data-kind="far">{r.fail}</td>
+                  <td data-kind="near">{r.unknown}</td>
+                  <td>{pct(r.pass + r.fail)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <table className="rc-geo" data-rc="rules-passed">
+            <thead>
+              <tr>
+                <th>Rule</th>
+                <th>Cards that pass it</th>
+              </tr>
+            </thead>
+            <tbody>
+              {passed.map((p) => (
+                <tr key={p.gate}>
+                  <td>{p.gate}</td>
+                  <td>{p.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {funnel.length > 0 && (
+        <section className="rc-panel" aria-label="Funnel">
+          <header className="rc-panel-head">
+            <h2 className="rc-panel-title">Funnel · from the universe to the cards</h2>
+          </header>
+          <div className="rc-panel-body">
+            <table className="rc-geo" data-rc="rules-funnel">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Note</th>
+                  <th>Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                {funnel.map((f, i) => (
+                  <tr key={i}>
+                    <td>{f.label}</td>
+                    <td>{f.note}</td>
+                    <td>{f.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
 

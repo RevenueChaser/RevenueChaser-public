@@ -12,7 +12,7 @@ import { isMissing } from '../format/format';
 import type { FilterRow } from './filters';
 
 type Payload = Record<string, unknown>;
-type Gate = { passed?: boolean; score?: unknown; rules?: Array<{ passed?: boolean | null }> };
+type Gate = { name?: unknown; passed?: boolean; score?: unknown; rules?: Array<{ label?: unknown; threshold?: unknown; passed?: boolean | null }> };
 
 /** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. */
 export function usd(v: number): string {
@@ -291,4 +291,31 @@ export function selectScreener(envelope: { layout?: Layout | null; data?: unknow
     return { ...panel, body: { ...body, columns: starred(body.columns, rows), rows } };
   });
   return { title: layout.title, scope: layout.scope, source: layout.source, head: layout.head, panels, facts, rails, pools };
+}
+
+export type CoverageRow = { gate: string; label: string; threshold: string; pass: number; fail: number; unknown: number };
+
+/** The Rules section (avo 10 Dec 2026, "put this table on a second tab"): per sub-rule, how many cards passed, failed
+ * or could not be judged (an input missing), over the rail rows of the main list; and per rule, the cards it passed. */
+export function rulesCoverage(rails: Record<string, Payload>): { rows: CoverageRow[]; passed: Array<{ gate: string; count: number }> } {
+  const rows = new Map<string, CoverageRow>();
+  const passed = new Map<string, number>();
+  for (const c of Object.values(rails)) {
+    const gates = (c.gates ?? {}) as Record<string, Gate | undefined>;
+    for (const k of GATES) {
+      const g = gates[k];
+      if (!g) continue;
+      const name = String(g.name ?? k);
+      passed.set(name, (passed.get(name) ?? 0) + (gateVerdict(g) === 'PASS' ? 1 : 0));
+      for (const r of g.rules ?? []) {
+        const key = `${name}|${String(r.label ?? '')}`;
+        const row = rows.get(key) ?? { gate: name, label: String(r.label ?? ''), threshold: String(r.threshold ?? ''), pass: 0, fail: 0, unknown: 0 };
+        if (r.passed === true) row.pass += 1;
+        else if (r.passed === false) row.fail += 1;
+        else row.unknown += 1;
+        rows.set(key, row);
+      }
+    }
+  }
+  return { rows: [...rows.values()], passed: [...passed].map(([gate, count]) => ({ gate, count })) };
 }

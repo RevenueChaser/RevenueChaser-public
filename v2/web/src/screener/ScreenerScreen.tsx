@@ -44,7 +44,7 @@ import {
   poolButton,
   preV6,
 } from './fund';
-import { AboutFold, FundIcon, RailSections, ScanPanel, screenerCell } from './FundParts';
+import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell } from './FundParts';
 import { columnsAt, screenerText, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
@@ -148,6 +148,8 @@ export default function ScreenerScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  // The board's sub-sections on the top strip (avo 10 Dec 2026): the screener, then Rules.
+  const [section, setSection] = useState<'screener' | 'rules'>('screener');
 
   function refresh() {
     setRefreshing(true);
@@ -286,6 +288,14 @@ export default function ScreenerScreen() {
       boards={boards}
       active={board}
       onSelectBoard={() => undefined}
+      sections={{
+        items: [
+          { key: 'screener', name: view?.title ?? board },
+          { key: 'rules', name: 'Rules' },
+        ],
+        active: section,
+        onSelect: (key) => setSection(key === 'rules' ? 'rules' : 'screener'),
+      }}
       appBar={
         <AppBar
           command={<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />}
@@ -324,6 +334,11 @@ export default function ScreenerScreen() {
         )
       }
     >
+      {section === 'rules' ? (
+        <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
+          <RulesSection rails={(tables[0] && view?.rails[tables[0].id]) || {}} head={headData} />
+        </div>
+      ) : (
       <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
         {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={LOADING_TEXT} />}
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
@@ -410,6 +425,7 @@ export default function ScreenerScreen() {
           </p>
         )}
       </div>
+      )}
     </Shell>
   );
 }
