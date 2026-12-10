@@ -642,8 +642,9 @@
 .rc-scan-note[open] > summary { white-space: normal; }
 [data-rc="screener"] > .rc-filter-bar, [data-rc="screener"] > .rc-segmented { --touch: 28px; }
 .rc-filter-bar .rc-segmented { margin-right: var(--sp-2); }
-.rc-filter-search { display: inline-flex; flex: 1 1 200px; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
-.rc-filter-search .rc-input { flex: 0 1 220px; min-width: 0; }
-[data-rc="names-shown"] { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.rc-filter-search { display: inline-flex; flex: 1 1 140px; justify-content: flex-end; min-width: 0; }
+.rc-filter-search .rc-input { flex: 0 1 200px; min-width: 0; }
+/* The open tab already names the table: its caption stays only as the grid's accessible name (aria-label). */
+[data-rc="screener"] .rc-table-caption { display: none; }
 [data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
 [data-rc="screener"] > .rc-segmented, [data-rc="screener"] > .rc-button { align-self: flex-start; }

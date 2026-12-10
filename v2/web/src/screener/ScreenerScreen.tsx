@@ -335,7 +335,8 @@ export default function ScreenerScreen() {
         {isTurn && <p data-rc="turn-note">{TURN_NOTE}</p>}
         {barOn && (
           <FilterBar
-            filters={barFilters(filters, head.meta, now, !preV6(headData))}
+            // The search box is on the row, so an empty search needs no chip (Dell measure, 10 Dec 2026: Search "").
+            filters={barFilters(filters, head.meta, now, !preV6(headData)).filter((f) => f.id !== 'search' || f.on)}
             scope={scopeSentence(rows.length, head.universe)}
             onClear={() => {
               setFilters(defaults());
@@ -355,7 +356,6 @@ export default function ScreenerScreen() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
-                <span data-rc="names-shown">{shown.length} names shown</span>
               </span>
             }
           >

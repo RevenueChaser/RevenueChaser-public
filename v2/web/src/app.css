@@ -230,8 +230,10 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
+  padding: var(--sp-1) var(--sp-3);
   border-bottom: 1px solid var(--border);
+  /* The toolbar's presses are 28 px, like every control (ui-design.md "Phone controls are 28 px high, everywhere"). */
+  --touch: 28px;
 }
 .rc-toolbar-name { color: var(--bright); font-size: var(--fs-sm); }
 .rc-toolbar-count, .rc-toolbar-scope { color: var(--muted); font-size: var(--fs-xs); }
