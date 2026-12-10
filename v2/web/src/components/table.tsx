@@ -10,10 +10,10 @@ import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/
 import { clampPart, compact, compareValues, isMissing, MISSING, nextSort, num, pct, price } from '../format/format';
 import { PriceStack, SortableHeader, SymbolTile } from './cells';
 
-function align(kind: ColumnSpec['kind'], index: number, last: number): 'left' | 'center' | 'right' {
-  if (kind === 'text' || index === 0) return 'left';
-  if (index === last) return 'right';
-  return kind === 'date' ? 'center' : 'right';
+/** Alignment follows the cell's place, not its kind: leftmost left, middle centred, rightmost right (contract §11). */
+function align(index: number, last: number): 'left' | 'center' | 'right' {
+  if (index === 0) return 'left';
+  return index === last ? 'right' : 'center';
 }
 
 /** The one place a cell's string is decided, so two tables of one kind cannot format a column two ways. */
@@ -50,6 +50,8 @@ export type DataTableProps = {
   /** Contract §7: Default shows 11–13 rows; Compact is the phone and the board's own switch. */
   density?: 'default' | 'compact';
   caption: string;
+  /** A board's own number forms (the screener prints v1's); `cellText` otherwise. */
+  formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
 };
 
 /** `table`: one grid on the parent, fixed tracks, and nothing that scrolls sideways (contract §11). */
@@ -62,6 +64,7 @@ export function DataTable({
   onRowClick,
   density = 'default',
   caption,
+  formatCell = cellText,
 }: DataTableProps) {
   const [local, setLocal] = useState<{ key: string; direction: SortDirection } | null>(sort);
   const active = onSortChange ? sort : local;
@@ -101,7 +104,7 @@ export function DataTable({
                   sortKey={`${column.key}`}
                   current={active}
                   onSort={onSort}
-                  align="right"
+                  align={align(index, last)}
                   extraTargets={[
                     { key: `${column.key}.d1`, label: '1D' },
                     { key: `${column.key}.w1`, label: '1W' },
@@ -113,7 +116,7 @@ export function DataTable({
                   sortKey={column.sortable === false ? null : column.key}
                   current={active}
                   onSort={onSort}
-                  align={align(column.kind, index, last)}
+                  align={align(index, last)}
                 />
               )}
             </div>
@@ -143,14 +146,14 @@ export function DataTable({
               const partial = row.partial?.includes(column.key) ?? false;
               const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
               const code = column.codeKey === undefined ? undefined : row.cells[column.codeKey];
-              const text = isPriceCell(raw) ? '' : cellText(column, raw);
+              const text = isPriceCell(raw) ? '' : formatCell(column, raw);
               const shown = clampPart(text);
               return (
                 <div
                   className="rc-td"
                   role="cell"
                   key={column.key}
-                  data-align={align(column.kind, index, last)}
+                  data-align={align(index, last)}
                   data-partial={partial}
                 >
                   {isPriceCell(raw) ? (
@@ -191,10 +194,11 @@ export type RowCardProps = {
   row: Row;
   /** The phone's unit of a table row; the web draws it in a detail rail and in narrow panes (contract §9). */
   onOpenWatchLists?: (ticker: string) => void;
+  formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
 };
 
 /** `row-card`: one table row as a card — the shape a table takes instead of scrolling sideways (contract §5.2). */
-export function RowCard({ columns, row, onOpenWatchLists }: RowCardProps) {
+export function RowCard({ columns, row, onOpenWatchLists, formatCell = cellText }: RowCardProps) {
   const [head, ...rest] = columns;
   return (
     <div className="rc-row-card" data-rc="row-card">
@@ -206,7 +210,7 @@ export function RowCard({ columns, row, onOpenWatchLists }: RowCardProps) {
             onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
           />
         )}
-        <span className="rc-row-card-title">{head === undefined ? row.id : cellText(head, row.cells[head.key])}</span>
+        <span className="rc-row-card-title">{head === undefined ? row.id : formatCell(head, row.cells[head.key])}</span>
       </div>
       <dl className="rc-row-card-body">
         {rest.map((column) => {
@@ -214,7 +218,7 @@ export function RowCard({ columns, row, onOpenWatchLists }: RowCardProps) {
           return (
             <div className="rc-row-card-line" key={column.key}>
               <dt>{column.label}</dt>
-              <dd>{isPriceCell(raw) ? <PriceStack cell={raw} symbol={column.symbol ?? ''} /> : cellText(column, raw)}</dd>
+              <dd>{isPriceCell(raw) ? <PriceStack cell={raw} symbol={column.symbol ?? ''} /> : formatCell(column, raw)}</dd>
             </div>
           );
         })}

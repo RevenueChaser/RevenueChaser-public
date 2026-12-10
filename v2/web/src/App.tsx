@@ -4,7 +4,8 @@
  * tape would lie) and a phone layout (contract §5.1 — the phone is the Android app; a page opened on one only
  * has to stay readable).
  *
- * Step 8 wires no board: the first is Settings, at step 9. So the work area draws the sample layout of
+ * Real boards have their own views: Settings, the Dashboard, the live screen, and the generic screener
+ * (`?view=board&board=<key>`, Fundamentals first). With no view, the work area draws the sample layout of
  * `screen/fixture.ts`, every panel of it carrying the contract's `sample` banner.
  */
 import { lazy, Suspense, useMemo, useState } from 'react';
@@ -46,6 +47,8 @@ import {
 const StateGallery = lazy(() => import('./screen/StateGallery').then((m) => ({ default: m.StateGallery })));
 // The live screen and its poller arrive only with that view (#1765).
 const LiveScreen = lazy(() => import('./live/LiveScreen'));
+// The generic screener arrives with its view (R8).
+const ScreenerScreen = lazy(() => import('./screener/ScreenerScreen'));
 
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
@@ -96,6 +99,13 @@ export function App() {
     );
   }
   if (view === 'dashboard') return <DashboardScreen />;
+  if (view === 'board') {
+    return (
+      <Suspense fallback={null}>
+        <ScreenerScreen />
+      </Suspense>
+    );
+  }
 
   const footer: FooterSpec = {
     source: SAMPLE_LAYOUT.source,

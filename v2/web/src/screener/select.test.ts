@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ColumnSpec, Envelope, Row, TableBody } from '../board/envelope';
+import { compareValues } from '../format/format';
+import { sortValue } from '../components/table';
+import sample from './fundamentals.sample.json';
+import { fmtPct, gateVerdict, periodAge, rowsFor, ruleState, screenerText, selectScreener, usd } from './select';
+
+/** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
+ * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
+const ENVELOPE = sample as unknown as Envelope;
+const NOW = Date.parse('2026-12-10T00:00:00Z');
+const VIEW = selectScreener(ENVELOPE, NOW)!;
+const MAIN = VIEW.panels[0].body as TableBody;
+const TURN = VIEW.panels[1].body as TableBody;
+
+function col(body: TableBody, key: string): ColumnSpec {
+  return body.columns.find((c) => c.key === key)!;
+}
+function row(body: TableBody, id: string): Row {
+  return body.rows.find((r) => r.id === id)!;
+}
+function text(body: TableBody, id: string, key: string): string {
+  return screenerText(col(body, key), row(body, id).cells[key]);
+}
+
+describe('v1 formatters', () => {
+  it('usd: B with two decimals, M and K with one, whole dollars below, no T', () => {
+    expect(usd(4.43e12)).toBe('$4430.00B');
+    expect(usd(8.31e10)).toBe('$83.10B');
+    expect(usd(-2.5e6)).toBe('-$2.5M');
+    expect(usd(1234)).toBe('$1.2K');
+    expect(usd(182.4)).toBe('$182');
+  });
+
+  it('fmtPct: a fraction with one decimal and no sign', () => {
+    expect(fmtPct(1.142)).toBe('114.2%');
+    expect(fmtPct(-0.042)).toBe('-4.2%');
+  });
+
+  it('periodAge: months since the period ended, empty when no end is known', () => {
+    expect(periodAge({ quality_period_end: '2026-09-26' }, NOW)).toBe('ended 2 mo ago');
+    expect(periodAge({ anchor_period_end: '2026-08-29' }, NOW)).toBe('ended 3 mo ago');
+    expect(periodAge({}, NOW)).toBe('');
+  });
+});
+
+describe('rows from the layout and data', () => {
+  it('draws one row per payload row, in the payload order', () => {
+    expect(MAIN.rows).toHaveLength(10);
+    expect(MAIN.rows.map((r) => r.id).slice(0, 3)).toEqual(['NVDA', 'MSFT', 'AAPL']);
+    expect(TURN.rows).toHaveLength(2);
+  });
+
+  it('prints each cell in v1 form', () => {
+    expect(text(MAIN, 'NVDA', 'ticker')).toBe('NVDA');
+    expect(row(MAIN, 'NVDA').cells.name).toBe('NVIDIA Corp');
+    expect(text(MAIN, 'NVDA', 'rev_growth_ttm')).toBe('114.2%');
+    expect(text(MAIN, 'NVDA', 'fcf_margin')).toBe('46.8%');
+    expect(text(MAIN, 'NVDA', 'market_cap')).toBe('$4430.00B');
+    expect(text(MAIN, 'AAPL', 'roic')).toBe('56.2%');
+    expect(text(MAIN, 'COST', 'market_cap')).toBe('$400.00B');
+    expect(text(MAIN, 'AAPL', 'quality_score')).toBe('3/3');
+    expect(text(MAIN, 'ADBE', 'momentum_score')).toBe('0/3');
+    expect(text(MAIN, 'MSFT', 'period')).toBe('TTM Q1 FY2027');
+    expect(row(MAIN, 'AAPL').cells._age).toBe('ended 2 mo ago');
+  });
+
+  it('stacks the price with 1D and 1W as percentages', () => {
+    const cell = row(MAIN, 'NVDA').cells.price as { price: number; d1: number; w1: number };
+    expect(cell.price).toBe(182.4);
+    expect(cell.d1).toBeCloseTo(0.44, 10);
+    expect(cell.w1).toBeCloseTo(-2.13, 10);
+  });
+
+  it('marks the ADR on the cap second line', () => {
+    expect(col(MAIN, 'market_cap').detailKey).toBe('_adr');
+    expect(row(MAIN, 'TSM').cells._adr).toBe('⚠ ADR');
+    expect(row(MAIN, 'MSFT').cells._adr).toBeNull();
+  });
+
+  it('leaves a missing value empty', () => {
+    const snow = row(MAIN, 'SNOW');
+    expect(snow.cells.roic).toBeNull();
+    expect(snow.cells.fcf_margin).toBeNull();
+    expect(snow.cells.price).toEqual({ price: null, d1: null, w1: null });
+    expect(text(MAIN, 'SNOW', 'roic')).toBe('');
+    expect(text(MAIN, 'SNOW', 'ro40')).toBe('');
+  });
+
+  it('prints the Turnaround cells as v1 does', () => {
+    expect(text(TURN, 'INTC', 'fcf_turn')).toBe('✓');
+    expect(text(TURN, 'INTC', 'ro40_up10')).toBe('—');
+    expect(text(TURN, 'INTC', 'ebit_margin_fy0')).toBe('-4.2%');
+    expect(text(TURN, 'INTC', 'ro40_change')).toBe('+12.3');
+    expect(text(TURN, 'BA', 'ro40_change')).toBe('-3.0');
+    expect(text(TURN, 'INTC', 'fy0')).toBe('FY2025');
+    expect(text(TURN, 'BA', 'fy0')).toBe('');
+    expect(text(TURN, 'BA', 'ebit_margin_fy0')).toBe('');
+    expect(text(TURN, 'INTC', 'status')).toBe('Selected');
+  });
+
+  it('falls back to the inline rows when the body names no data list', () => {
+    const body: TableBody = { kind: 'table', columns: [], rows: [{ id: 'x', cells: {} }] };
+    expect(rowsFor(body, {}, NOW)).toEqual(body.rows);
+  });
+});
+
+describe('v1 gate rules', () => {
+  const g = (passed: boolean, rules: Array<boolean | null>) => ({ passed, rules: rules.map((p) => ({ passed: p })) });
+
+  it('ruleState: the Rule of 40 reads its one rule', () => {
+    expect(ruleState({ gates: { rule_of_40: g(true, [true]) } }, 'rule_of_40')).toBe('pass');
+    expect(ruleState({ gates: { rule_of_40: g(false, [false]) } }, 'rule_of_40')).toBe('fail');
+    expect(ruleState({ gates: { rule_of_40: g(false, [null]) } }, 'rule_of_40')).toBe('unknown');
+    expect(ruleState({ gates: { rule_of_40: g(false, []) } }, 'rule_of_40')).toBe('unknown');
+  });
+
+  it('ruleState: the others pass, else any unknown input is unknown, else fail', () => {
+    expect(ruleState({ gates: { quality: g(true, [true, null]) } }, 'quality')).toBe('pass');
+    expect(ruleState({ gates: { quality: g(false, [false, null]) } }, 'quality')).toBe('unknown');
+    expect(ruleState({ gates: { quality: g(false, [false, true]) } }, 'quality')).toBe('fail');
+    expect(ruleState({}, 'momentum')).toBe('unknown');
+  });
+
+  it('the window verdict: PASS if passed, FAIL if any rule failed, else UNKNOWN', () => {
+    expect(gateVerdict(g(true, [true]))).toBe('PASS');
+    expect(gateVerdict(g(false, [false, null]))).toBe('FAIL');
+    expect(gateVerdict(g(false, [true, null]))).toBe('UNKNOWN');
+    expect(gateVerdict(null)).toBe('UNKNOWN');
+  });
+
+  it('carries both rules on the sample rows, where they differ', () => {
+    // SNOW's Momentum has a failed rule and an unknown one: the chip says unknown, the window says FAIL.
+    expect(row(MAIN, 'SNOW').cells['gate.momentum']).toBe('unknown');
+    expect(row(MAIN, 'SNOW').cells['verdict.momentum']).toBe('FAIL');
+    expect(row(MAIN, 'ADBE').cells['gate.momentum']).toBe('fail');
+    expect(row(MAIN, 'NVDA').cells['gate.rule_of_40']).toBe('pass');
+    expect(row(MAIN, 'SNOW').cells['gate.rule_of_40']).toBe('unknown');
+  });
+});
+
+describe('sort', () => {
+  it('sinks the missing value whichever way the column points', () => {
+    for (const direction of ['desc', 'asc'] as const) {
+      for (const key of ['roic', 'price', 'ro40']) {
+        const order = [...MAIN.rows].sort((a, b) => compareValues(sortValue(a, key), sortValue(b, key), direction));
+        expect(order.at(-1)?.id).toBe('SNOW');
+      }
+    }
+  });
+});

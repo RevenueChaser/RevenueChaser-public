@@ -1,0 +1,154 @@
+/** The generic screener's data side: a board's `layout` plus its envelope `data` become table rows, in the worker.
+ *
+ * Step 3 of the v2 Fundamentals board plan (claude-coordinator `repos/revenuechaser/board_fundamentals/plans/
+ * 2026-12-09_2351_claude-b_v2-fundamentals-board-plan.md`, rows W5, W8, W9, W15, W20). The screen computes nothing
+ * v1 does not already compute in the browser: the formatters and the two gate rules below are v1's own page rules
+ * (`module_fundamentals/report.py`: `usd`, `fmtPct`, `periodAge`, `ruleState`, and the gate window's verdict),
+ * ported as pure functions with the same output. One change from v1, on purpose: a missing value leaves its cell
+ * empty (contract §11) where v1 printed "N/A".
+ */
+import type { ColumnSpec, Layout, PanelSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
+import { isMissing } from '../format/format';
+
+type Payload = Record<string, unknown>;
+type Gate = { passed?: boolean; score?: unknown; rules?: Array<{ passed?: boolean | null }> };
+
+/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. */
+export function usd(v: number): string {
+  const a = Math.abs(v);
+  const s = v < 0 ? '-' : '';
+  if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(1)}M`;
+  if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(1)}K`;
+  return `${s}$${Math.round(a)}`;
+}
+
+/** v1 `fmtPct`: a fraction as a percentage with one decimal, no sign. */
+export function fmtPct(v: number): string {
+  return `${(v * 100).toFixed(1)}%`;
+}
+
+/** v1 `pts` (Turnaround's Ro40 change): signed, one decimal. */
+export function pts(v: number): string {
+  return `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
+}
+
+/** v1 `periodAge`, as text: how long ago the card's one period ended; "" when no end is known. */
+export function periodAge(c: Payload, nowMs: number): string {
+  const end = (c.quality_period_end || c.anchor_period_end) as string | null | undefined;
+  const ms = end ? nowMs - Date.parse(end) : NaN;
+  if (!(ms >= 0)) return '';
+  return `ended ${Math.round(ms / (30.44 * 864e5))} mo ago`;
+}
+
+export const GATES = ['rule_of_40', 'quality', 'momentum'] as const;
+export type GateKey = (typeof GATES)[number];
+export type RuleState = 'pass' | 'fail' | 'unknown';
+
+/** v1 `ruleState`: the chip's state. The Rule of 40 reads its one rule; the others pass, or any unknown input
+ * makes them unknown, else they fail. */
+export function ruleState(c: Payload, k: GateKey): RuleState {
+  const g = ((c.gates ?? {}) as Record<string, Gate | undefined>)[k];
+  if (!g) return 'unknown';
+  if (k === 'rule_of_40') {
+    const r = (g.rules ?? [])[0];
+    const p = r === undefined || r === null ? null : r.passed;
+    return p === true ? 'pass' : p === false ? 'fail' : 'unknown';
+  }
+  if (g.passed) return 'pass';
+  for (const r of g.rules ?? []) if (r.passed === null || r.passed === undefined) return 'unknown';
+  return 'fail';
+}
+
+/** v1's gate window verdict: PASS if the gate passed, else FAIL if any rule failed, else UNKNOWN. */
+export function gateVerdict(gate: Gate | null | undefined): 'PASS' | 'FAIL' | 'UNKNOWN' {
+  if (!gate) return 'UNKNOWN';
+  if (gate.passed) return 'PASS';
+  return (gate.rules ?? []).some((r) => r.passed === false) ? 'FAIL' : 'UNKNOWN';
+}
+
+/** A cell's string on a screener, in v1's number forms; a missing value is an empty cell (contract §11). */
+export function screenerText(column: ColumnSpec, value: Value | PriceCell): string {
+  if (typeof value === 'object' && value !== null) return '';
+  if (isMissing(value)) return '';
+  if (column.key === 'ro40_change' && typeof value === 'number') return pts(value);
+  if (typeof value !== 'number') return String(value);
+  switch (column.kind) {
+    case 'currency':
+      return usd(value);
+    case 'percent':
+      return fmtPct(value);
+    case 'number':
+      return value.toFixed(column.precision ?? 0);
+    default:
+      return String(value);
+  }
+}
+
+// The second lines W8 puts under a figure, from row keys v1 already reads. shortcut: keyed to Fundamentals' column
+// keys; move them into the layout (`detailKey`) when a second screener needs its own.
+const DETAIL: Record<string, string> = { period: '_age', market_cap: '_adr' };
+
+/** The table's columns, with the second lines the rows carry. */
+export function columnsFor(body: TableBody): ColumnSpec[] {
+  return body.columns.map((c) => (c.detailKey === undefined && DETAIL[c.key] ? { ...c, detailKey: DETAIL[c.key] } : c));
+}
+
+function value(v: unknown): Value {
+  if (typeof v === 'boolean') return v ? '✓' : '—'; // v1 `yn`: a no is a value, not a missing one
+  if (typeof v === 'number' || typeof v === 'string') return v;
+  return null;
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** Payload rows → table rows, one cell per column key; anything missing is `null`. */
+export function rowsFor(body: TableBody, data: unknown, nowMs: number): Row[] {
+  const list = body.rowsFrom === undefined ? null : (data as Payload | null)?.[body.rowsFrom];
+  if (!Array.isArray(list)) return body.rows;
+  return (list as Payload[]).map((c, index) => {
+    const cells: Row['cells'] = {};
+    for (const column of body.columns) {
+      const v = c[column.key];
+      if (column.kind === 'price') {
+        // The stack prints 1D and 1W as percentages; the payload holds them as fractions (v1 `priceMoves`).
+        const d1 = num(c.d1);
+        const w1 = num(c.w1);
+        cells[column.key] = { price: num(v), d1: d1 === null ? null : d1 * 100, w1: w1 === null ? null : w1 * 100 };
+      } else if (column.key === 'fy0' && !isMissing(v as Value)) {
+        cells.fy0 = `FY${String(v)}`;
+      } else {
+        cells[column.key] = value(v);
+      }
+      if (column.detailKey !== undefined) cells[column.detailKey] = value(c[column.detailKey]);
+    }
+    if (body.rowsFrom === 'turnaround' && 'status' in cells && cells.status === null) cells.status = 'Selected';
+    const age = periodAge(c, nowMs);
+    cells._age = age === '' ? null : age;
+    cells._adr = c.adr ? '⚠ ADR' : null;
+    const gates = c.gates as Record<string, Gate> | undefined;
+    for (const k of GATES) {
+      if (!gates) continue;
+      cells[`gate.${k}`] = ruleState(c, k);
+      cells[`verdict.${k}`] = gateVerdict(gates[k]);
+    }
+    const ticker = typeof c.ticker === 'string' ? c.ticker : null;
+    return { id: ticker ?? `row-${index}`, symbol: ticker ?? undefined, cells };
+  });
+}
+
+export type ScreenerView = { title: string; scope: string; source: string; panels: PanelSpec[] };
+
+/** The worker's `select` for a screener board: the layout's table panels with their rows filled in. */
+export function selectScreener(envelope: { layout?: Layout | null; data?: unknown }, nowMs: number): ScreenerView | null {
+  const layout = envelope.layout;
+  if (!layout) return null;
+  const panels = layout.panels.map((panel) =>
+    panel.body.kind !== 'table'
+      ? panel
+      : { ...panel, body: { ...panel.body, columns: columnsFor(panel.body), rows: rowsFor(panel.body, envelope.data, nowMs) } },
+  );
+  return { title: layout.title, scope: layout.scope, source: layout.source, panels };
+}

@@ -57,6 +57,14 @@ describe('the data table', () => {
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
   });
 
+  it('aligns a cell by its place: first left, middle centred, last right', () => {
+    // CONTRACT §11 wins over the visual spec's right-aligned numbers (plan W9): place, not kind, sets alignment.
+    const { container } = render(<DataTable columns={COLUMNS} rows={ROWS} caption="Quotes" />);
+    const cells = [...(container.querySelector('.rc-tr:not(.rc-tr-head)') as HTMLElement).querySelectorAll('.rc-td')];
+    // The symbol tile's own cell first, then one per column.
+    expect(cells.slice(1).map((cell) => cell.getAttribute('data-align'))).toEqual(['left', 'center', 'center', 'right']);
+  });
+
   it('marks a stale or partial cell where the number is, not only in a note elsewhere', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={ROWS} caption="Quotes" />);
     expect(container.querySelectorAll('.rc-td[data-partial="true"]')).toHaveLength(1);

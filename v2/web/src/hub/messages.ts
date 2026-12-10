@@ -3,7 +3,8 @@ import type { ChartBody, TableBody } from '../board/envelope';
 
 /** `board` is the hub's topic: a board key, or `<board>/part/<key>` for one part of it (`widgets.topicOf`). */
 /** `fallback` is the whole board, read only when a table widget's part is not written yet (#1788). */
-export type ToWorker = { board: string; url: string; fallback?: string };
+/** `screener` asks for the screener `select` (`screener/select.ts`) instead of the Dashboard widgets' slices. */
+export type ToWorker = { board: string; url: string; fallback?: string; screener?: boolean };
 
 export type FromWorker =
   | {
