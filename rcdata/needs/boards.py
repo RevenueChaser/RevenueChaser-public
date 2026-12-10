@@ -47,8 +47,8 @@ UNDECLARED = frozenset({
 PLANNED_READS: dict[str, tuple[str, ...]] = {
     "module_oipd": ("macro.dgs10", "options.quotes", "options.chain", "options.strikes", "options.expiries",
                     "options.daily"),
-    "module_financials": ("identity.universe", "identity.security", "prices.bars", "prices.shares", "prices.market_cap", "prices.latest",
-                          "macro.dgs10", "fundamentals.statements", "fundamentals.segments", "fundamentals.peers",
+    "module_financials": ("identity.universe", "identity.security", "prices.bars", "prices.shares",
+                          "prices.market_cap", "prices.latest", "macro.dgs10", "fundamentals.statements", "fundamentals.segments", "fundamentals.peers",
                           "fundamentals.companies"),
     # #400 WP5: the XBRL customers are named by the spine's ``security`` names (``identity.security``).
     # #841: the corpus is the SEC form reader's business section (``sec.business``), no longer ``filing_item``
