@@ -576,3 +576,11 @@
   box-shadow: var(--elev-2);
   cursor: pointer;
 }
+
+/* Fundamentals screener at phone width: the SCAN panel goes below the table so rows start on the first screen
+   (plan F9 at 412 px). The phone's own design is the APK (contract §5.1); a page here only stays readable. */
+@media (max-width: 640px) {
+  [data-rc="screener"] { display: flex; flex-direction: column; }
+  [data-rc="screener"] > [data-rc="scan"] { order: 1; }
+  [data-rc="screener"] > [data-rc="about"] { order: 2; }
+}
