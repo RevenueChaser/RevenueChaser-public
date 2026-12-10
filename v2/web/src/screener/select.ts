@@ -122,6 +122,13 @@ const TURN_WHY: Record<string, string> = {
 // W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is.
 const MARKS: Array<[string, string]> = [['distorted', 'rev_growth_ttm'], ['old_period', 'period']];
 
+/** W8: at 1884 px a Sector column follows the ticker (at 1187 the sector is in the detail rail). */
+export const SECTOR_COLUMN: ColumnSpec = { key: 'sector', label: 'Sector', kind: 'text' };
+export function columnsAt(columns: ColumnSpec[], wide: boolean): ColumnSpec[] {
+  if (!wide || columns.length === 0 || columns.some((c) => c.key === SECTOR_COLUMN.key)) return columns;
+  return [columns[0], SECTOR_COLUMN, ...columns.slice(1)];
+}
+
 /** The table's columns, with the second lines the rows carry. */
 export function columnsFor(body: TableBody): ColumnSpec[] {
   return body.columns.map((c) => (c.detailKey === undefined && DETAIL[c.key] ? { ...c, detailKey: DETAIL[c.key] } : c));
@@ -157,6 +164,7 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = bo
       }
       if (column.detailKey !== undefined) cells[column.detailKey] = value(c[column.detailKey]);
     }
+    if (!('sector' in cells)) cells.sector = value(c.sector); // W8's 1884 px column reads it
     const pool = from === 'turnaround_pool';
     if (from === 'turnaround' && 'status' in cells && cells.status === null) cells.status = 'Selected';
     if (pool && 'status' in cells) {

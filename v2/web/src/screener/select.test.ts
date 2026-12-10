@@ -4,7 +4,7 @@ import type { ColumnSpec, Envelope, Row, TableBody } from '../board/envelope';
 import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
-import { cellTone, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, rowsFor, ruleState, screenerText, selectScreener, usd } from './select';
+import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, rowsFor, ruleState, screenerText, selectScreener, usd } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -187,5 +187,14 @@ describe('the detail rail of a Turnaround pool row (W16)', () => {
     const turn = view.panels.find((p) => p.body.kind === 'table' && p.body.rowsFrom === 'turnaround')!;
     expect(view.rails[turn.id].GOLF).toEqual({ ticker: 'GOLF', sector: 'Basic Materials' });
     expect(view.rails[turn.id].INTC).toEqual({ ticker: 'INTC', sector: 'Technology' });
+  });
+});
+
+describe('W8: the Sector column at 1884 px', () => {
+  it('follows the ticker when wide, and carries each row\'s sector', () => {
+    expect(columnsAt(MAIN.columns, false)).toBe(MAIN.columns);
+    expect(columnsAt(MAIN.columns, true).slice(0, 3).map((c) => c.key)).toEqual(['ticker', 'sector', 'period']);
+    expect(columnsAt(TURN.columns, true)).toBe(TURN.columns); // Turnaround has its own Sector column
+    expect(row(MAIN, 'NVDA').cells.sector).toBe('Technology');
   });
 });

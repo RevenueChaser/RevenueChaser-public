@@ -246,8 +246,12 @@ export function mcText(F: FilterState): string {
 
 export type BarFilter = { id: string; label: string; value: string; on: boolean };
 
-/** The bar's buttons, in v1's order, each saying in words what it does. */
-export function barFilters(F: FilterState, meta: FilterMeta, now: Date): BarFilter[] {
+/** The bar's buttons, in v1's order, each saying in words what it does. `rules` false leaves the Rules button out:
+ * v1 draws no rule toggles on a payload scored before v6, only its notice (`report.py` `rules_row`). */
+export function barFilters(F: FilterState, meta: FilterMeta, now: Date, rules = true): BarFilter[] {
+  return barAll(F, meta, now).filter((f) => rules || f.id !== 'rules');
+}
+function barAll(F: FilterState, meta: FilterMeta, now: Date): BarFilter[] {
   const rules = GATES.filter((k) => F.rules[k]).map((k) => RULE_LABEL[k]);
   const mc = mcText(F);
   const marked = meta.earnings_mode === 'mark' && !F.earnFilter ? ' (marked)' : '';

@@ -228,4 +228,8 @@ describe('the words on the bar', () => {
     );
     expect(on.filter((f) => f.on).map((f) => f.value)).toEqual(['Rule of 40 + Quality', 'Nasdaq-listed', 'Mega + $50M–∞']);
   });
+
+  it('a payload scored before v6 has no Rules control, only its notice (v1 `rules_row`)', () => {
+    expect(barFilters(defaults(), {}, NOW, false).map((f) => f.id)).toEqual(['index', 'mc', 'gics', 'theme', 'earnings', 'search']);
+  });
 });

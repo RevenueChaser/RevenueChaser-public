@@ -11,7 +11,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { SortDirection, TableBody } from '../board/envelope';
+import type { ColumnSpec, PanelSpec, SortDirection, TableBody } from '../board/envelope';
 import {
   AppBar,
   CommandBox,
@@ -23,10 +23,11 @@ import {
   ScreenToolbar,
   SegmentedControl,
   Shell,
+  SkeletonRows,
   StatusLine,
 } from '../components';
 import type { FromWorker } from '../hub/messages';
-import { searchWithSort, sortFromSearch } from '../state/url';
+import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { barFilters, defaults, gicsNodes, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
 import {
@@ -43,7 +44,7 @@ import {
   preV6,
 } from './fund';
 import { AboutFold, RailSections, ScanPanel, screenerCell } from './FundParts';
-import { screenerText, type ScreenerView } from './select';
+import { columnsAt, screenerText, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
@@ -82,9 +83,47 @@ export function tabLabel(title: string, rows: number): string {
   return `${title} ${rows}`;
 }
 
+/** The screener boards the web draws (Android's `SCREENERS`). `?board=` goes into the door's paths, so anything else
+ * falls back to Fundamentals instead of reaching a door path unchecked. */
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth'];
+export function boardFrom(search: string): string {
+  const asked = new URLSearchParams(search).get('board');
+  return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';
+}
+
+/** v1 filters only its main list, the first table panel (Fundamentals' Quality-growth); another tab shows every row
+ * and draws no filter bar, so a bar is never on screen with its filters ignored. */
+export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined): boolean {
+  return open !== undefined && open === tables[0];
+}
+
+/** A sort carries over to another tab only when that tab has the column (`price.d1` by its head key). */
+export function sortFor(sort: Sort | null, columns: readonly ColumnSpec[]): Sort | null {
+  if (sort === null) return null;
+  const head = sort.key.split('.')[0];
+  return columns.some((c) => c.key === head) ? sort : null;
+}
+
+/** W8: the 1884 px laptop has room for the Sector column. */
+const WIDE = '(min-width: 1884px)';
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? false);
+  useEffect(() => {
+    const list = window.matchMedia?.(WIDE);
+    if (list === undefined) return;
+    const on = () => setWide(list.matches);
+    list.addEventListener('change', on);
+    return () => list.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
+
+/** The skeleton's columns while the layout is not in yet: W8's eleven at 1187 px (contract §8, plan X3). */
+const SKELETON_WIDTHS = ['4%', '14%', '12%', '8%', '8%', '10%', '10%', '7%', '9%', '6%', '6%'];
+
 export default function ScreenerScreen() {
   const search = window.location.search;
-  const board = new URLSearchParams(search).get('board') ?? 'module_fundamentals';
+  const board = boardFrom(search);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [tab, setTab] = useState(0);
   const [sort, setSort] = useState(() => sortFromSearch(search));
@@ -103,6 +142,7 @@ export default function ScreenerScreen() {
   const onList = (ticker: string) => watch.held.has(ticker);
   // Every request this screen sends the door: the envelope, the watch lists, then the head and countries parts.
   const requests = useRef(2);
+  const wide = useWide();
 
   // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
   useEffect(() => {
@@ -161,12 +201,17 @@ export default function ScreenerScreen() {
   const now = useMemo(() => toDate(head.meta.now) ?? new Date(nowMs), [head.meta.now, nowMs]);
   const mode = head.meta.earnings_mode === 'mark' ? 'mark' : 'filter';
   // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
-  const filtered = open?.id === 'quality-growth';
-  const shown = rows.filter((item) => {
-    if (!filtered) return true;
-    const fact = facts[item.id];
-    return fact === undefined || passAll(fact, filters, now, mode);
-  });
+  const filtered = filtersApply(tables, open);
+  // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
+  const shown = useMemo(
+    () =>
+      rows.filter((item) => {
+        if (!filtered) return true;
+        const fact = facts[item.id];
+        return fact === undefined || passAll(fact, filters, now, mode);
+      }),
+    [rows, filtered, facts, filters, now, mode],
+  );
   const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
   const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
   const pool = (open && view?.pools[open.id]) || [];
@@ -182,14 +227,23 @@ export default function ScreenerScreen() {
     if (part === undefined || countriesAsked.current) return;
     countriesAsked.current = true;
     requests.current += 1;
+    // A refused or failed answer is asked again on the next row click, never kept as "no countries".
     fetch(new URL(`/api/v1/boards/${board}/part/${part}`, window.location.href).href)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((p: { data?: { tickers?: Record<string, Obj> } } | null) => setCountries(p?.data?.tickers ?? {}))
+      .then((response) => {
+        if (response.ok) return response.json();
+        countriesAsked.current = false;
+        return null;
+      })
+      .then((p: { data?: { tickers?: Record<string, Obj> } } | null) => {
+        if (p !== null) setCountries(p?.data?.tickers ?? {});
+      })
       .catch(() => (countriesAsked.current = false));
   }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
+  const columns = useMemo(() => (body === undefined ? [] : columnsAt(body.columns, wide)), [body, wide]);
+  const tableRows = useMemo(() => (showPool ? [...shown, ...pool] : shown), [showPool, shown, pool]);
 
-  function applySort(next: { key: string; direction: SortDirection }) {
+  function applySort(next: { key: string; direction: SortDirection } | null) {
     setSort(next);
     window.history.replaceState(null, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}`);
   }
@@ -221,6 +275,7 @@ export default function ScreenerScreen() {
       statusBar={
         <StatusLine
           rows={shown.length}
+          running={loaded.status === 'loading' ? LOADING_TEXT : undefined}
           build={loaded.status === 'ready' ? `build ${loaded.runId.slice(0, 8)}` : 'build —'}
           asof={loaded.status === 'ready' ? loaded.asof ?? 'unknown' : 'unknown'}
           cost={costItems(loaded.status === 'ready' ? loaded.cost : null, requests.current, heapMb())}
@@ -236,7 +291,7 @@ export default function ScreenerScreen() {
       }
     >
       <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
-        {loaded.status === 'loading' && <Notice>{LOADING_TEXT}</Notice>}
+        {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={LOADING_TEXT} />}
         {loaded.status === 'down' && <Notice tone="neg">{didNotLoadText(loaded.detail)}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
         {view !== null && <ScanPanel head={headData} />}
@@ -247,15 +302,18 @@ export default function ScreenerScreen() {
             options={labels}
             selected={labels[tables.indexOf(open)]}
             onSelect={(option) => {
-              setTab(labels.indexOf(option));
+              const next = labels.indexOf(option);
+              setTab(next);
               setSelected(null);
+              // A sort on a column the next tab lacks would sort nothing and stay in the URL: it is dropped.
+              if (sort !== null && sortFor(sort, (tables[next]?.body as TableBody | undefined)?.columns ?? []) === null) applySort(null);
             }}
           />
         )}
         {isTurn && <p data-rc="turn-note">{TURN_NOTE}</p>}
-        {body !== undefined && rows.length > 0 && !isTurn && (
+        {body !== undefined && rows.length > 0 && filtered && (
           <FilterBar
-            filters={barFilters(filters, head.meta, now)}
+            filters={barFilters(filters, head.meta, now, !preV6(headData))}
             scope={scopeSentence(rows.length, head.universe)}
             onClear={() => {
               setFilters(defaults());
@@ -300,8 +358,8 @@ export default function ScreenerScreen() {
             <Notice>{NO_FILTER_MATCH_TEXT}</Notice>
           ) : (
             <DataTable
-              columns={body.columns}
-              rows={showPool ? [...shown, ...pool] : shown}
+              columns={columns}
+              rows={tableRows}
               sort={sort}
               onSortChange={applySort}
               onRowClick={openRow}
