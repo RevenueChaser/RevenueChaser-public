@@ -1,4 +1,6 @@
 /** @vitest-environment jsdom */
+import { readFileSync } from 'node:fs';
+
 import { fireEvent, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
@@ -76,6 +78,13 @@ describe('detail rail (W14)', () => {
     expect(text).toContain('✓ 0.5%');
     expect(text).toContain('weak');
     expect(text).toContain(COUNTRIES_NOTE);
+    // v1's tones by kind, and v1's tooltip on a row that was not compared.
+    const diffs = [...sections(container)[2].querySelectorAll('tbody td:last-child')];
+    expect(diffs.map((d) => d.getAttribute('data-kind'))).toEqual(['agree', 'nc']);
+    expect(diffs[1].getAttribute('title')).toBe('Not compared: Compustat has no one region code for this label (Asia Pacific, EMEA)');
+    expect(diffs[0].getAttribute('title')).toBeNull();
+    const css = readFileSync(new URL('../components/components.css', import.meta.url).pathname, 'utf8');
+    for (const kind of ['agree', 'near', 'far', 'nc']) expect(css).toContain(`.rc-geo td[data-kind='${kind}']`);
   });
 });
 
@@ -110,6 +119,9 @@ describe('SCAN panel and the fold', () => {
     expect(container.querySelector('[data-rc="chip"]')?.textContent).toBe('RegimeRISK-OFF');
     expect(container.querySelector('[data-rc="all-good"]')?.textContent).toBe(ALL_GOOD_TEXT);
     expect(container.querySelector('[data-rc="banner"]')).toBeNull();
+    // The panel head of contract §7: the tick, the title, the spacer, then the chip.
+    expect(container.querySelector('.rc-panel-head > .rc-panel-tick')).toBeTruthy();
+    expect(container.querySelector('.rc-panel-head > .rc-panel-spacer')).toBeTruthy();
   });
 
   it('a problem shows as an amber banner and no all-good line', () => {

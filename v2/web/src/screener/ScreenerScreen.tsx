@@ -278,6 +278,7 @@ export default function ScreenerScreen() {
             <div className="rc-filter-row">
               <input
                 ref={searchBox}
+                className="rc-input"
                 type="search"
                 placeholder="Search ticker / company"
                 aria-label="Search ticker / company"

@@ -598,3 +598,15 @@
 
 /* The watch sheet's refusal line (screener `watch.tsx`): a refused press says why, never a silent no-op (§8). */
 .rc-sheet-note { margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); background: var(--card); color: var(--amber); border-radius: var(--r-sm); font-size: var(--fs-xs); }
+
+/* Fundamentals' Countries table in the detail rail (screener `FundParts.tsx`), v1's tones (`report.py` `.geo`):
+   agree green, near amber, far red, not compared muted; figures tabular, the first column left, the last right. */
+.rc-geo { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-geo th { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; text-align: center; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border); }
+.rc-geo td { text-align: center; padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--border); }
+.rc-geo th:first-child, .rc-geo td:first-child { text-align: left; }
+.rc-geo th:last-child, .rc-geo td:last-child { text-align: right; }
+.rc-geo td[data-kind='agree'] { color: var(--pos); font-weight: 600; }
+.rc-geo td[data-kind='near'] { color: var(--amber); font-weight: 600; }
+.rc-geo td[data-kind='far'] { color: var(--neg); font-weight: 600; }
+.rc-geo td[data-kind='nc'] { color: var(--muted); }

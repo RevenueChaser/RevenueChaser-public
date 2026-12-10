@@ -21,6 +21,7 @@ import {
   fmtVal,
   funnelRows,
   geoMark,
+  geoTip,
   helpText,
   money,
   problems,
@@ -45,7 +46,9 @@ export function ScanPanel({ head }: { head: Obj | null }) {
   return (
     <section className="rc-panel" data-rc="scan" aria-label="Scan">
       <header className="rc-panel-head">
+        <span className="rc-panel-tick" data-tone={lines.length ? 'amber' : 'neutral'} aria-hidden="true" />
         <h2 className="rc-panel-title">SCAN</h2>
+        <span className="rc-panel-spacer" />
         <Chip label="Regime" value={r.label} tone={r.tone} />
       </header>
       <div className="rc-panel-body">
@@ -142,7 +145,7 @@ function Countries({ g }: { g: Obj }) {
                 <td title={String(r.member ?? '')}>{String(r.label ?? '')}</td>
                 <td>{money(unit, r.value)}</td>
                 <td>{r.compustat === null || r.compustat === undefined ? '—' : money(unit, r.compustat)}</td>
-                <td data-kind={mark.kind}>
+                <td data-kind={mark.kind} title={geoTip(r)}>
                   {mark.text}
                   {r.weak ? <span title={WEAK_TITLE}> weak</span> : null}
                 </td>

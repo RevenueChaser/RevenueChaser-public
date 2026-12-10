@@ -55,7 +55,7 @@ function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
     const value = i === 0 && picked?.key === UNTHEMED ? UNTHEMED : path[i] ?? '';
     const p = parent;
     selects.push(
-      <select key={`${i}-${p}`} aria-label={`${label}: ${levels[i] ?? ''}`} value={value} onChange={(e) => choose(e.target.value, p)}>
+      <select className="rc-input" key={`${i}-${p}`} aria-label={`${label}: ${levels[i] ?? ''}`} value={value} onChange={(e) => choose(e.target.value, p)}>
         <option value="">{i === 0 ? `All ${label.toLowerCase()}s` : `Any ${levels[i] ?? ''}`}</option>
         {kids.map((k) => (
           <option key={k} value={k}>
@@ -129,8 +129,8 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes }
               </label>
             );
           })}
-          <input name="min" type="number" min="0" step="1" placeholder="min $M" aria-label="Minimum, $ millions" defaultValue={millions(state.mc.min)} />
-          <input name="max" type="number" min="0" step="1" placeholder="max $M" aria-label="Maximum, $ millions" defaultValue={millions(state.mc.max)} />
+          <input className="rc-input" name="min" type="number" min="0" step="1" placeholder="min $M" aria-label="Minimum, $ millions" defaultValue={millions(state.mc.min)} />
+          <input className="rc-input" name="max" type="number" min="0" step="1" placeholder="max $M" aria-label="Maximum, $ millions" defaultValue={millions(state.mc.max)} />
           <button type="submit" className="rc-button">Apply</button>
           <button type="button" className="rc-button" onClick={() => set({ mc: { b: [], min: MC_PRESET.min, max: MC_PRESET.max } })}>
             {MC_PRESET.label}

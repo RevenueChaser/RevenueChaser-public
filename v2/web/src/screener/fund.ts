@@ -332,6 +332,17 @@ export function money(unit: string, v: unknown): string {
   return `${s}${CUR[unit] ?? `${unit} `}${n}`;
 }
 const GEO_WHY: Record<string, string> = { no_compustat: 'no row', region: 'region', state: 'US state', no_peer: 'no peer' };
+// v1 `GEO_TIP`: why a row was not compared, as the Difference cell's tooltip.
+const GEO_TIP: Record<string, string> = {
+  no_compustat: 'Compustat has no single-area row of this year (another code or a multi-area segment)',
+  region: 'Not compared: Compustat has no one region code for this label (Asia Pacific, EMEA)',
+  state: 'A US state: part of the United States',
+  no_peer: "The filer's own label: no Compustat row can match it",
+};
+/** v1's tooltip on a not-compared Difference cell; undefined on a compared one. */
+export function geoTip(r: Obj): string | undefined {
+  return r.kind === 'agree' || r.kind === 'differ' ? undefined : GEO_TIP[String(r.kind)];
+}
 /** v1 `geoMark` as text and its class: agree / near / far / not compared. */
 export function geoMark(r: Obj): { text: string; kind: 'agree' | 'near' | 'far' | 'nc' } {
   const diff = typeof r.diff === 'number' ? r.diff : null;
