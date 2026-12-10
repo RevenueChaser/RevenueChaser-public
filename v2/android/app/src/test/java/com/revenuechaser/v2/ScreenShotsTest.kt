@@ -2,18 +2,34 @@ package com.revenuechaser.v2
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.ui.AboutFold
 import com.revenuechaser.v2.ui.BoardScreen
+import com.revenuechaser.v2.ui.Choice
 import com.revenuechaser.v2.ui.DetailSheet
+import com.revenuechaser.v2.ui.FilterSheet
+import com.revenuechaser.v2.ui.FilterState
+import com.revenuechaser.v2.ui.Mc
+import com.revenuechaser.v2.ui.ScanPanel
+import com.revenuechaser.v2.ui.Sort
+import com.revenuechaser.v2.ui.SortSheet
+import com.revenuechaser.v2.ui.factOf
+import com.revenuechaser.v2.ui.filterMeta
+import com.revenuechaser.v2.ui.gicsNodes
+import com.revenuechaser.v2.ui.passAll
+import com.revenuechaser.v2.ui.themeNodes
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.obj
@@ -33,7 +49,9 @@ import java.util.TimeZone
 /**
  * The Fundamentals screener at avo's phone width (411 x 806 dp, contract §5.2), light theme only, on the invented
  * fixtures in `fixtures/` (plan step 7, F11). CI records them as the `android-screenshots` artifact: the list, the
- * detail sheet, the Turnaround tab with its pool, and the states. Not yet: the filter sheet (the phone has no filters).
+ * detail sheet, the Turnaround tab with its pool, the states, the filter sheet with filters on, the sort sheet, the
+ * SCAN panel with its problem banners and the open "About these figures" fold. A sheet is drawn as its content, as the
+ * detail sheet is: a modal sheet is a window of its own, outside the root this rule captures.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -83,6 +101,34 @@ class ScreenShotsTest {
         shot { BoardScreen("module_fundamentals", Snapshot(body, null), board, head, countries, now, false, {}) }
         compose.onNodeWithText("Turnaround 2").performClick()
         compose.onNodeWithText("Show the pool (1)").performClick()
+        capture()
+    }
+
+    @Test fun fundamentalsFilterSheetOpen() {
+        val meta = filterMeta(head)
+        val facts = board.tabs[0].rows.map { factOf(it.payload) }
+        val state = FilterState(rules = setOf("rule_of_40"), mc = Mc(b = setOf("mega", "mid")), gics = Choice("Technology", "Technology", 1), earn = "0")
+        shot {
+            Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
+                FilterSheet(state, {}, "", {}, meta, meta.now!!, gicsNodes(facts), themeNodes(meta.themes), facts.count { passAll(it, state, meta.now!!) })
+            }
+        }
+        capture()
+    }
+
+    @Test fun fundamentalsSortSheet() {
+        shot { Box(Modifier.fillMaxSize().background(LocalRc.current.card)) { SortSheet(board.tabs[0].columns, Sort("ro40", true)) {} } }
+        capture()
+    }
+
+    @Test fun fundamentalsScanAndProblems() {
+        shot { Column(Modifier.fillMaxSize().padding(8.dp)) { ScanPanel(head) } }
+        capture()
+    }
+
+    @Test fun fundamentalsAboutFoldOpen() {
+        shot { Column(Modifier.fillMaxSize().padding(8.dp)) { AboutFold(head) } }
+        compose.onNodeWithText("About these figures").performClick()
         capture()
     }
 

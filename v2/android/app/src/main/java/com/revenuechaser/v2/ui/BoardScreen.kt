@@ -29,6 +29,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,9 @@ import com.revenuechaser.v2.BuildConfig
 import com.revenuechaser.v2.repo.Snapshot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
 
 val json = Json { ignoreUnknownKeys = true }
 
@@ -71,7 +75,9 @@ const val TURN_NOTE =
 fun poolButton(shown: Boolean, n: Int) = "${if (shown) "Hide" else "Show"} the pool ($n)"
 
 /** The generic screener (Fundamentals plan step 7): the layout's tables as one segmented control (W5) and row cards
- * (P3); a tap opens the detail sheet (W14, W15). [countries] is the `fund-countries` part, asked for by [onOpenRow]. */
+ * (P3); a tap opens the detail sheet (W14, W15). [countries] is the `fund-countries` part, asked for by [onOpenRow].
+ * F11: the filter bar and sheet narrow the Quality-growth tab only, as v1 (W6); the sort sheet orders either tab
+ * (W20); the SCAN panel with problems first (W2, W3) and the "About these figures" fold (W4) follow the rows. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardScreen(
@@ -112,27 +118,60 @@ fun BoardScreen(
         var tabId by rememberSaveable { mutableStateOf<String?>(null) }
         var showPool by rememberSaveable { mutableStateOf(false) }
         var open by rememberSaveable { mutableStateOf<String?>(null) }
+        var sheet by rememberSaveable { mutableStateOf<String?>(null) }   // "filters" or "sort"
+        var filters by remember { mutableStateOf(FilterState()) }
+        var query by rememberSaveable { mutableStateOf("") }
+        var sort by remember { mutableStateOf<Sort?>(null) }
+        // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
+        LaunchedEffect(query) { delay(150); if (filters.q != query) filters = filters.copy(q = query) }
         val tab = parsed?.tabs?.firstOrNull { it.id == tabId } ?: parsed?.tabs?.firstOrNull()
         if (parsed != null && parsed.tabs.size > 1) {
             Segmented(parsed.tabs.map { it.id to tabLabel(it) }, tab!!.id) { tabId = it; open = null }
         }
         val turn = tab?.rowsFrom == "turnaround"
-        val rows = tab?.let { if (turn && showPool) it.rows + it.pool else it.rows }
+        val meta = remember(head) { filterMeta(head) }
+        val now = remember(meta, nowMs) { meta.now ?: Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
+        val facts = remember(tab) { tab?.rows.orEmpty().associate { it.id to factOf(it.payload) } }
+        // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
+        val filtered = tab?.id == "quality-growth"
+        val mode = if (meta.earningsMode == "mark") "mark" else "filter"
+        val shown = tab?.rows?.filter { r -> !filtered || facts[r.id]?.let { passAll(it, filters, now, mode) } ?: true }
+        val rows = if (tab == null || shown == null) null else sortRows(if (turn && showPool) shown + tab.pool else shown, sort)
+        val sectors = remember(facts) { gicsNodes(facts.values.toList()) }
+        val themes = remember(meta) { themeNodes(meta.themes) }
+        val bar = barFilters(filters, meta, now)
+        val noData = noDataText(head)
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                if (preV6(head)) item { RcBanner(PRE_V6_TEXT, c.amber, c.amberSoft) }
                 if (turn) item { Text(TURN_NOTE, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
+                if (tab != null && shown != null && tab.rows.isNotEmpty()) item {
+                    FilterBarCard(
+                        context = if (filtered) filterContext(scopeSentence(tab.rows.size, head?.num("universe_total")?.toInt()), bar) else null,
+                        filtersOn = if (filtered) bar.count { it.on } else 0,
+                        sortLabel = sortLabel(tab.columns, sort),
+                        shown = shown.size,
+                        onFilters = if (filtered) ({ sheet = "filters" }) else null,
+                        onSort = { sheet = "sort" },
+                        onClear = { filters = FilterState(); query = "" },
+                    )
+                }
                 item {
                     Column(Modifier.clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(c.card)) {
                         RcPanelHeader(parsed?.title ?: "Fundamentals", tab?.title ?: "loading", tab?.rows?.size)
                         HorizontalDivider(color = c.border)
                     }
                 }
-                if (tab == null || rows == null) {
+                if (tab == null || rows == null || shown == null) {
                     item { Column(Modifier.background(c.card)) { RcSkeletonRows(listOf(1.6f, 1f, 1f)) } }
+                } else if (noData != null) {
+                    item { CardText(noData) }
                 } else if (turn && tab.rows.isEmpty() && tab.pool.isEmpty()) {
                     item { CardText(NO_TURN_TEXT) }
                 } else if (!turn && tab.rows.isEmpty()) {
                     item { CardText(NO_MATCH_TEXT) }
+                } else if (!turn && shown.isEmpty()) {
+                    item { CardText(NO_FILTER_MATCH_TEXT) }
                 } else {
                     items(rows, key = { it.id + it.muted }) { r -> RowCardView(r) { open = r.id; onOpenRow(tab) } }
                 }
@@ -141,10 +180,24 @@ fun BoardScreen(
                         if (turn && tab!!.pool.isNotEmpty()) {
                             RcButton(poolButton(showPool, tab.pool.size), { showPool = !showPool }, Modifier.padding(12.dp, 8.dp, 12.dp, 0.dp))
                         }
-                        RcFooter(footer(parsed, tab, head, snapshot, nowMs))
+                        RcFooter(footer(parsed, tab, shown?.size, head, snapshot, nowMs))
                     }
                     Spacer(Modifier.height(8.dp))
                 }
+                // At phone width the SCAN panel follows the table, so rows start on the first screen (web F9).
+                if (parsed != null) {
+                    item { ScanPanel(head) }
+                    item { AboutFold(head) }
+                }
+            }
+        }
+        if (sheet != null && tab != null) {
+            ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = c.card) {
+                if (sheet == "sort") SortSheet(tab.columns, sort) { sort = it }
+                else FilterSheet(
+                    filters, { filters = it }, query, { query = it }, meta, now,
+                    sectors, themes, shown?.size ?: 0,
+                )
             }
         }
         val row = tab?.let { t -> (t.rows + t.pool).firstOrNull { it.id == open } }
@@ -156,10 +209,10 @@ fun BoardScreen(
     }
 }
 
-private fun footer(parsed: ScreenerBoard?, tab: ScreenTab?, head: JsonObject?, s: Snapshot?, nowMs: Long): String {
+private fun footer(parsed: ScreenerBoard?, tab: ScreenTab?, shown: Int?, head: JsonObject?, s: Snapshot?, nowMs: Long): String {
     if (parsed == null || tab == null) return "Fundamentals · loading"
     val checked = s?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""
-    return fundFooter(tab.rows.size, tab.rows.size, head, parsed.asof, nowMs, parsed.runId) + checked
+    return fundFooter(shown ?: tab.rows.size, tab.rows.size, head, parsed.asof, nowMs, parsed.runId) + checked
 }
 
 @Composable
@@ -180,6 +233,15 @@ fun RowCardView(r: ScreenRow, onClick: () -> Unit) {
             Text(r.ticker ?: r.id, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Spacer(Modifier.width(8.dp))
             Text(r.name ?: "", color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (r.commodity) Chip(COMMODITY, c.amber, c.amberSoft)
+            r.gates.forEach { g ->
+                Spacer(Modifier.width(4.dp))
+                when (g.state) {
+                    "pass" -> Chip(g.label, c.pos, c.posSoft)
+                    "fail" -> Chip(g.label, c.neg, c.negSoft)
+                    else -> Chip(g.label, c.amber, c.amberSoft)
+                }
+            }
         }
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             r.face.forEachIndexed { i, l ->
@@ -227,6 +289,7 @@ fun DetailSheet(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
                 Text(l.label + if (l.partial) " *" else "", color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(l.value, color = tone(l), fontSize = 13.sp, style = Tabular)
+                    if (l.key == "sector" && r.commodity) Chip(COMMODITY, c.amber, c.amberSoft)
                     l.detail?.let { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
                 }
             }
@@ -258,7 +321,7 @@ private fun SheetLine(text: String) {
 }
 
 @Composable
-private fun Chip(label: String, fg: Color, bg: Color) {
+internal fun Chip(label: String, fg: Color, bg: Color) {
     Box(Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(999.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp)) {
         Text(label, color = fg, fontSize = 11.sp, maxLines = 1)
     }
