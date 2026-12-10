@@ -253,6 +253,15 @@ def list_names() -> list[str]:
     return sorted(names)
 
 
+def thin_names() -> list[str]:
+    """Names on the newest ``option_quote`` session with no expiry the fit could use (fewer than MIN_CONTRACTS usable
+    quotes on every expiry): the picker greys them, they stay selectable (avo 10 Dec 2026)."""
+    from revenuechaser.rcdata import read
+    fit = set(read.option_quote_tickers(min_usable=config.MIN_CONTRACTS, min_dte=config.MIN_DTE,
+                                        max_dte=config.MAX_DTE, max_rel_spread=config.MAX_REL_SPREAD))
+    return [t for t in read.option_quote_tickers() if t not in fit]
+
+
 def _iso_time(epoch) -> str | None:
     try:
         return datetime.fromtimestamp(float(epoch), timezone.utc).isoformat(timespec="seconds")
@@ -346,13 +355,13 @@ def build(ticker: str | None = None, session: str | None = None) -> dict:
     if ticker not in names:
         p = _empty_payload(ticker, f"{ticker} is not on the option list nor in the newest served chain. Add it on the Watchlists board; "
                                    "its chain comes with the next session's build.")
-        p["names"] = names
+        p.update(names=names, names_thin=thin_names())
         return p
     asof, contracts, spot, fetched = stored_chain(ticker, session)
     if not contracts:
         p = _empty_payload(ticker, f"No stored chain for {ticker} yet: the nightly options build stores it after "
                                    "the close.")
-        p["names"] = names
+        p.update(names=names, names_thin=thin_names())
         return p
     rate, rate_source, rate_as_of, rate_warning = session_risk_free(asof)
     src = _source_meta(contracts)
@@ -362,5 +371,5 @@ def build(ticker: str | None = None, session: str | None = None) -> dict:
     if rate_warning:
         warnings.append(rate_warning)
     payload = _fit_payload(ticker, pick_expiries(contracts, asof), meta, warnings)
-    payload.update(source=src["source"], names=names)
+    payload.update(source=src["source"], names=names, names_thin=thin_names())
     return payload

@@ -256,6 +256,7 @@ function init(){
   RCInfo.wire();
   var input = document.getElementById("ticker-combo");
   if(input) RCCombobox.mount({input: input, list: "#ticker-combo-list", rows: DATA, filter: pass, allowFree: false, clear: true,
+    groupLabel: function(r){ return r.dim ? "no fittable expiry" : ""; },
     onPick: function(r){ onPick(r.ticker); }});
   FOCAL = DEFAULT_TICKER || null;
   render();
@@ -326,13 +327,14 @@ def _friendly(asof: str | None) -> str:
         return asof
 
 
-def _filter_universe(names: list[str]) -> list[dict]:
+def _filter_universe(names: list[str], thin=()) -> list[dict]:
     """The picker's pool: the names the nightly build stores a chain for (``engine.list_names``, carried in the
     payload), with the universal-filter fields where the universe has them. The filters only narrow the picker;
     a name the universe lacks (an ETF, SPX) still shows, by its ticker."""
     from revenuechaser.core.universe import filter_fields
     fields = filter_fields(names) if names else {}
-    return [fields.get(t) or {"ticker": t, "name": t} for t in names]
+    thin = set(thin)  # no fittable expiry: greyed in the picker, still selectable
+    return [{**(fields.get(t) or {"ticker": t, "name": t}), **({"dim": True} if t in thin else {})} for t in names]
 
 
 def _theme_catalog() -> dict:
@@ -349,7 +351,7 @@ def render_oipd_dashboard(payload: dict) -> str:
     expiries = payload.get("expiries") or []
     error = payload.get("error")
     asof = payload.get("asof")
-    universe = _filter_universe(payload.get("names") or [])
+    universe = _filter_universe(payload.get("names") or [], payload.get("names_thin") or ())
     px = _share_price(spot)
 
     chrome = f"""  {filters_bar_html("rc-filters")}
