@@ -78,7 +78,7 @@ def _historical_fcff(annual: list[dict], tax_rate: float) -> list[dict]:
 
 
 def _wacc(financials: dict, beta: float | None, rf: float, erp: float,
-          cost_of_debt: float, tax_rate: float, debt_weight: float | None) -> dict:
+          cost_of_debt: float, tax_rate: float, debt_weight: float | None, crp: float = 0.0) -> dict:
     stated = to_float(financials.get("beta"))
     if beta is not None:
         b, beta_source = beta, "assumption"
@@ -88,7 +88,7 @@ def _wacc(financials: dict, beta: float | None, rf: float, erp: float,
         b, beta_source = stated, financials.get("beta_source") or "the payload"
     else:
         b, beta_source = DEFAULT_BETA, "default"
-    ke = rf + b * erp
+    ke = rf + b * erp + crp            # the country's premium is added after beta, not scaled by it (#1859)
     kd_after = cost_of_debt * (1 - tax_rate)
 
     e = to_float(financials.get("market_cap"))
@@ -196,8 +196,17 @@ def run_dcf(financials: dict, assumptions: dict | None = None) -> dict:
     terminal_growth = pick(a, "terminal_growth", TERMINAL_GROWTH)
     exit_multiple = pick(a, "exit_multiple", DEFAULT_EXIT_MULTIPLE)
 
-    wacc_info = _wacc(financials, beta, rf, erp, cost_of_debt, tax_rate, debt_weight)
+    # The home country's premium (#1859): the user's, else the stored one the run read (``run._stored_country_risk``).
+    risk = financials.get("country_risk") or {}
+    if to_float(a.get("country_risk_premium")) is not None:
+        crp, crp_source = to_float(a.get("country_risk_premium")), "assumption"
+    else:
+        crp, crp_source = to_float(risk.get("value")) or 0.0, risk.get("reason") or "no country"
+
+    wacc_info = _wacc(financials, beta, rf, erp, cost_of_debt, tax_rate, debt_weight, crp)
     wacc_info.update({
+        "country_risk_premium": crp, "country_risk_source": crp_source, "country": risk.get("country"),
+        "country_risk_as_of": risk.get("as_of") if crp_source != "assumption" else None,
         "risk_free": rf, "risk_free_source": rf_source,
         "risk_free_as_of": (financials.get("risk_free_rate") or {}).get("as_of") if rf_source == "stored" else None,
         "equity_risk_premium": erp,

@@ -48,6 +48,15 @@ def _stored_risk_free() -> dict | None:
     return risk_free.stored_dgs10(max_age_days=RISK_FREE_MAX_AGE_DAYS)
 
 
+def _stored_country_risk(ticker: str) -> dict:
+    """The stored risk premium of the company's home country (the spine's ``security.country``), which the DCF adds
+    to its cost of equity (#1859). Read-only and zero network; no spine row reads as no country."""
+    from revenuechaser.core import risk_free
+    from revenuechaser.rcdata import read, serving
+    rows = read.identity([ticker]) if serving.live_path("spine").exists() else []
+    return risk_free.stored_country_premium(rows[0].get("country") if rows else None)
+
+
 # The statement fields the SEC facts carry (``sec_edgar.CONCEPTS``) that the engines read, by the engines' names. A
 # field the facts do not carry (current assets and liabilities) is left out, so the engines' labelled defaults show
 # (review S1).
@@ -293,6 +302,7 @@ def _run(ticker: str, modules, output: str, assumptions: dict | None, peers: lis
 
     financials["sector"] = sector
     financials["risk_free_rate"] = _stored_risk_free()
+    financials["country_risk"] = _stored_country_risk(ticker)
     for m in (() if annual is None else modules):
         m = m.strip().lower()
         if m in ("dcf", "dcf_engine"):
