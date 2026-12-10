@@ -194,9 +194,9 @@ as inline code. Source: claude-coordinator `vault-memory/rules/rules.md` section
 
 A fetch from any data provider the project already uses needs no approval from avo, the first run and a large pull
 included; never ask him to type a word for one. Stay inside the free quota and rate limit, use the job route, never
-run beside a build. Deletes keep their typed word. An LLM run needs no approval either, the DeepSeek API included
-(avo 5 Dec 2026 11:54). Source: claude-coordinator
-`vault-memory/rules/rules.md` section 2.
+run beside a build. Deletes keep their typed word. A paid LLM run (DeepSeek API or any fee) needs avo's typed OK each
+time; EVREN needs none (avo 10 Dec 2026 19:13). Every LLM rule: claude-coordinator `vault-memory/rules/llm-models.md`.
+Source: claude-coordinator `vault-memory/rules/rules.md` section 2.
 
 ## No code change, direct merge (avo 9 Dec 2026, all repos)
 
