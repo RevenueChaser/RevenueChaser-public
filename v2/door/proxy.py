@@ -136,6 +136,9 @@ ROUTES: tuple[Route, ...] = (
         # avo D7 (10 Dec 2026, card "B: Önce v2'ye Refresh ekle"): the Fundamentals board's REFRESH press, v1's own
         # job route; v2 sends ``no_fetch=1`` (model-only, no network), as v1's "Refresh Tab" does.
         "/run/module_fundamentals",
+        # avo, 10 Dec 2026 23:06 ("Ben izin verdim"): v2's watch-list sheet puts a ticker on or takes it off one list,
+        # the dashboard's own tick route. Deleting a list, a section or a symbol by its remove route stays Guarded.
+        "/api/watchlists/{list_id}/tick/{ticker}",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(
