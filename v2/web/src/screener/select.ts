@@ -358,13 +358,21 @@ export type Slider = {
 
 const atLeast = (v: number, t: number) => v >= t;
 const actual = (_c: Payload, r: RuleOut) => num(r.actual);
+/** The card's growth, unless the scan set it aside (`screeners.data_mark`: beyond ±200%, or a revenue under $10M), so a
+ * distorted growth never decides the rule on a slider either (Grok round 1: CRMD's 617% passed at any ROIC).
+ * shortcut: the micro-revenue case is read off the scan's label note, as `ttm_revenue` is not on the card; ship a flag
+ * from the scan if that note's wording changes. */
+const growth = (c: Payload, r: RuleOut) => {
+  const g = num(c.rev_growth_ttm);
+  return g === null || Math.abs(g) > 2 || /distorted, unknown/.test(String(r.label ?? '')) ? null : g;
+};
 
 /** The scan's thresholds as sliders, each starting at the value the scan used (`module_fundamentals` gates). Quality's
  * "growth or ROIC" rule has two inputs, so two sliders; the price-above-200-day rule is yes/no and has none. */
 export const SLIDERS: readonly Slider[] = [
-  { id: 'ro40', rule: 'Rule of 40', label: 'Revenue growth + FCF margin', min: 0, max: 100, step: 5, start: 40, unit: 'pts', gate: 'rule_of_40', ruleId: 'ro40', value: actual, pass: atLeast },
-  { id: 'growth', rule: 'Quality', label: 'Revenue growth (or ROIC below)', min: 0, max: 1, step: 0.05, start: 0.2, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: (c) => num(c.rev_growth_ttm), pass: atLeast },
-  { id: 'roic', rule: 'Quality', label: 'ROIC (or growth above)', min: 0, max: 0.5, step: 0.01, start: 0.15, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: (c) => num(c.roic), pass: atLeast },
+  { id: 'ro40', rule: 'Rule of 40', label: 'Revenue growth + FCF margin', min: 0, max: 200, step: 5, start: 40, unit: 'pts', gate: 'rule_of_40', ruleId: 'ro40', value: actual, pass: atLeast },
+  { id: 'growth', rule: 'Quality', label: 'Revenue growth (or ROIC below)', min: 0, max: 2, step: 0.05, start: 0.2, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: growth, pass: atLeast },
+  { id: 'roic', rule: 'Quality', label: 'ROIC (or growth above)', min: 0, max: 1, step: 0.01, start: 0.15, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: (c) => num(c.roic), pass: atLeast },
   { id: 'gross_margin', rule: 'Quality', label: 'Gross margin', min: 0, max: 1, step: 0.05, start: 0.3, unit: 'pct', gate: 'quality', ruleId: 'gross_margin', value: actual, pass: atLeast },
   { id: 'net_debt_ebitda', rule: 'Quality', label: 'Net debt / EBITDA below', min: 0, max: 10, step: 0.5, start: 3, unit: 'x', gate: 'quality', ruleId: 'net_debt_ebitda', value: actual, pass: (v, t) => v < t },
   { id: 'near_52w_high', rule: 'Momentum', label: 'Share of the 52-week high', min: 0.5, max: 1, step: 0.05, start: 0.75, unit: 'pct', gate: 'momentum', ruleId: 'near_52w_high', value: actual, pass: atLeast },
@@ -373,11 +381,12 @@ export const SLIDERS: readonly Slider[] = [
 
 /** How many cards clear a slider at `t`, of the cards the scan judged on that rule. A rule the scan could not judge
  * (an input missing, or a value it set aside, such as a distorted growth) stays unknown at every threshold; a judged
- * rule with no number (the scan's "Net cash") keeps the scan's verdict. Growth and ROIC are one rule: a card clears it
+ * rule with no number (the scan's "Net cash") keeps the scan's verdict and is counted as `fixed`. Growth and ROIC are one rule: a card clears it
  * when either clears its own slider (`other` carries the second threshold). */
-export function covers(cards: readonly Payload[], s: Slider, t: number, other?: { slider: Slider; t: number }): { pass: number; data: number } {
+export function covers(cards: readonly Payload[], s: Slider, t: number, other?: { slider: Slider; t: number }): { pass: number; data: number; fixed: number } {
   let pass = 0;
   let data = 0;
+  let fixed = 0;
   for (const c of cards) {
     const r = gateRules(c, s.gate).find((x) => x.id === s.ruleId);
     if (r === undefined || (r.passed !== true && r.passed !== false)) continue;
@@ -385,10 +394,11 @@ export function covers(cards: readonly Payload[], s: Slider, t: number, other?: 
     const v = s.value(c, r);
     const w = other === undefined ? null : other.slider.value(c, r);
     if (v === null && w === null) {
+      fixed += 1;
       if (r.passed) pass += 1;
       continue;
     }
     if ((v !== null && s.pass(v, t)) || (other !== undefined && w !== null && other.slider.pass(w, other.t))) pass += 1;
   }
-  return { pass, data };
+  return { pass, data, fixed };
 }

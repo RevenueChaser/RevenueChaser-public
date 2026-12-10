@@ -4,6 +4,7 @@ import type { ColumnSpec, Envelope, Row, TableBody } from '../board/envelope';
 import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
+import real from '../../tests/fixtures/fundamentals-real.json';
 import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, covers, rowsFor, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
@@ -246,18 +247,18 @@ describe('the threshold sliders (avo 10 Dec 2026)', () => {
 
   it('counts the cards that clear a threshold, of the cards the scan judged', () => {
     const cards = [ro40(55, true), ro40(40, true), ro40(12, false), ro40(null, null)];
-    expect(covers(cards, slider('ro40'), 40)).toEqual({ pass: 2, data: 3 });
-    expect(covers(cards, slider('ro40'), 60)).toEqual({ pass: 0, data: 3 });
+    expect(covers(cards, slider('ro40'), 40)).toEqual({ pass: 2, data: 3, fixed: 0 });
+    expect(covers(cards, slider('ro40'), 60)).toEqual({ pass: 0, data: 3, fixed: 0 });
     // Starts where the scan's own rule stands.
     expect(slider('ro40').start).toBe(40);
   });
 
   it('a value the scan set aside stays unknown, and a judged text value keeps its verdict (Fable H2)', () => {
     // CRMD: Ro40 672.5 that the scan distrusts (passed null) is not counted at any threshold.
-    expect(covers([ro40(672.5, null)], slider('ro40'), 40)).toEqual({ pass: 0, data: 0 });
+    expect(covers([ro40(672.5, null)], slider('ro40'), 40)).toEqual({ pass: 0, data: 0, fixed: 0 });
     // AGPU: net debt / EBITDA "Net cash" passed in the scan, and still passes here.
     const debt = (actual: unknown, passed: boolean) => ({ gates: { quality: { rules: [{ id: 'net_debt_ebitda', actual, passed }] } } });
-    expect(covers([debt('Net cash', true), debt(2.9, true), debt(3, false)], slider('net_debt_ebitda'), 3)).toEqual({ pass: 2, data: 3 });
+    expect(covers([debt('Net cash', true), debt(2.9, true), debt(3, false)], slider('net_debt_ebitda'), 3)).toEqual({ pass: 2, data: 3, fixed: 1 });
   });
 
   it('growth or ROIC is one rule with two sliders', () => {
@@ -267,6 +268,17 @@ describe('the threshold sliders (avo 10 Dec 2026)', () => {
       gates: { quality: { rules: [{ id: 'growth_or_roic', actual: g ?? r, passed }] } },
     });
     const cards = [q(0.25, 0.05, true), q(0.1, 0.2, true), q(null, 0.1, false), q(null, null, null)];
-    expect(covers(cards, slider('growth'), 0.2, { slider: slider('roic'), t: 0.15 })).toEqual({ pass: 2, data: 3 });
+    expect(covers(cards, slider('growth'), 0.2, { slider: slider('roic'), t: 0.15 })).toEqual({ pass: 2, data: 3, fixed: 0 });
+  });
+
+  it('on real cards, a growth the scan set aside never decides the rule on a slider (Grok round 1)', () => {
+    const rows = (real as unknown as { rows: Record<string, unknown>[] }).rows;
+    const crmd = rows.filter((r) => r.ticker === 'CRMD');
+    // CRMD: growth 617% is DISTORTED; only its ROIC (45.5%) can carry the rule.
+    expect(covers(crmd, slider('roic'), 0.15, { slider: slider('growth'), t: 0.2 })).toEqual({ pass: 1, data: 1, fixed: 0 });
+    expect(covers(crmd, slider('roic'), 0.5, { slider: slider('growth'), t: 0.2 })).toEqual({ pass: 0, data: 1, fixed: 0 });
+    // At the scan's own thresholds every real card the scan passed still passes.
+    const passed = rows.filter((r) => (r.gates as { quality: { rules: { passed: unknown }[] } }).quality.rules[0].passed === true).length;
+    expect(covers(rows, slider('growth'), 0.2, { slider: slider('roic'), t: 0.15 }).pass).toBe(passed);
   });
 });

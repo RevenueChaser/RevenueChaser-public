@@ -199,8 +199,12 @@ function ThresholdSliders({ cards }: { cards: Obj[] }) {
                 onChange={(e) => setAt({ ...at, [s.id]: Number(e.target.value) })}
               />
               <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
-              <span className="rc-slider-count" data-rc="slider-count">
-                {c.pass} of {c.data}
+              <span
+                className="rc-slider-count"
+                data-rc="slider-count"
+                title={c.fixed > 0 ? `${c.fixed} of these have no number (Net cash or Net debt) and keep the scan's verdict at every threshold` : undefined}
+              >
+                {c.pass} of {c.data} judged{c.fixed > 0 && ` · ${c.fixed} fixed`}
               </span>
             </label>
           );
