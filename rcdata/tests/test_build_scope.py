@@ -110,6 +110,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "alpaca/corporate_actions": "asks the whole market in pages of 1,000, cheaper than asking the scope",
         "alphavantage/earnings_calendar": "a calendar, asked by day",
         "finnhub/earnings_calendar": "a calendar, asked by day",
+        "nasdaq/earnings_calendar": "a calendar, asked by day",
         "finra/short_interest": "one file a settlement cycle for the whole market",
         "fundamentals/tables": "no fetch",
         "funds/index_holdings": "the index funds' own holdings files",
