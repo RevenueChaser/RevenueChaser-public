@@ -59,12 +59,18 @@ body {
   height: var(--touch);
   font-size: var(--fs-md);
 }
-.rc-sidebar-name { display: none; }
+/* In the 64 px rail the name stands small under the icon (avo 10 Dec 2026: "altına küçük fundamentals"); 10 px, under
+   the 11 px floor of the type scale, because "Fundamentals" at 11 px is wider than the rail. */
+.rc-sidebar-item { flex-direction: column; justify-content: center; gap: 0; padding: var(--sp-1) var(--sp-1); }
+.rc-sidebar-item .rc-sidebar-icon { height: var(--sp-6); }
+.rc-sidebar-name { display: block; max-width: 100%; overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 
 /* From 1440 px a 240 px sidebar, names shown (contract §5.1). */
 @media (min-width: 1440px) {
   .rc-sidebar { flex-basis: 240px; width: 240px; }
-  .rc-sidebar-name { display: inline; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rc-sidebar-item { flex-direction: row; justify-content: flex-start; gap: var(--sp-2); padding: 0 var(--sp-2); }
+  .rc-sidebar-item .rc-sidebar-icon { height: var(--touch); }
+  .rc-sidebar-name { display: inline; font-size: var(--fs-sm); }
 }
 
 /* ---- app bar ----------------------------------------------------------------------------------------- */

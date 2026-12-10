@@ -11,7 +11,8 @@ import { Badge } from './primitives';
 import { SuggestBox, type Suggestion } from './suggest';
 import { matchTickers, useTickerNames } from './tickers';
 
-export type BoardRef = { key: string; name: string; group?: string };
+/** `icon`: the board's own mark in the rail (avo 10 Dec 2026); absent, the rail draws the name's first letter. */
+export type BoardRef = { key: string; name: string; group?: string; icon?: ReactNode };
 
 export type CommandBoxProps = {
   /** One entry point: a ticker **or** a board name (contract §9). */
@@ -310,7 +311,7 @@ export function Shell({
               onClick={() => onSelectBoard(board.key)}
             >
               <span className="rc-sidebar-icon" aria-hidden="true">
-                {board.name.slice(0, 1)}
+                {board.icon ?? board.name.slice(0, 1)}
               </span>
               <span className="rc-sidebar-name">{board.name}</span>
             </button>

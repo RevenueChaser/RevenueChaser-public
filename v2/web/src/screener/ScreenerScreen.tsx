@@ -44,7 +44,7 @@ import {
   poolButton,
   preV6,
 } from './fund';
-import { AboutFold, RailSections, ScanPanel, screenerCell } from './FundParts';
+import { AboutFold, FundIcon, RailSections, ScanPanel, screenerCell } from './FundParts';
 import { columnsAt, screenerText, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
@@ -280,7 +280,7 @@ export default function ScreenerScreen() {
     />
   );
 
-  const boards = [{ key: board, name: view?.title ?? board }];
+  const boards = [{ key: board, name: view?.title ?? board, icon: board === 'module_fundamentals' ? <FundIcon /> : undefined }];
   return (
     <Shell
       boards={boards}
