@@ -166,6 +166,31 @@ describe('the row card, which is what a table becomes instead of scrolling sidew
   });
 });
 
+describe('the price cell keeps a missing value empty (contract §11)', () => {
+  const cols: ColumnSpec[] = [
+    { key: 'name', label: 'Name', kind: 'text' },
+    { key: 'quote', label: 'Price', kind: 'price', symbol: '$', precision: 2 },
+  ];
+  const cell = (quote: Row['cells'][string]) =>
+    render(<DataTable columns={cols} rows={[{ id: 'x', cells: { name: 'X', quote } }]} caption="Q" />).container;
+
+  it('draws nothing when price, 1D and 1W are all missing', () => {
+    const c = cell({ price: null, d1: null, w1: null });
+    expect(c.querySelector('[data-rc="price-cell"]')).toBeNull();
+    expect(c.textContent).not.toContain('—');
+  });
+
+  it('leaves out the 1D | 1W line when neither horizon is known', () => {
+    const c = cell({ price: 56, d1: null, w1: null });
+    expect(c.querySelector('.rc-price-value')?.textContent).toBe('$56.00');
+    expect(c.querySelector('.rc-price-changes')).toBeNull();
+  });
+
+  it("uses the column's precision under $1, as the APK does", () => {
+    expect(cell({ price: 0.8765, d1: -0.4, w1: 2.1 }).querySelector('.rc-price-value')?.textContent).toBe('$0.88');
+  });
+});
+
 describe("the row card keeps what the table row says (the web's 412 px list and the detail rail)", () => {
   it('draws each second line, the partial mark and the muted pool row', () => {
     const columns: ColumnSpec[] = [

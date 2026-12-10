@@ -254,7 +254,7 @@ export function DataTable({
                   data-partial={partial}
                 >
                   {isPriceCell(raw) ? (
-                    <PriceStack cell={raw} symbol={column.symbol ?? ''} />
+                    <PriceStack cell={raw} symbol={column.symbol ?? ''} precision={column.precision} />
                   ) : (
                     <>
                       {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
@@ -327,7 +327,7 @@ export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = c
               <dt>{column.label}</dt>
               <dd>
                 {isPriceCell(raw) ? (
-                  <PriceStack cell={raw} symbol={column.symbol ?? ''} />
+                  <PriceStack cell={raw} symbol={column.symbol ?? ''} precision={column.precision} />
                 ) : (
                   renderCell?.(column, row, formatCell(column, raw)) ?? formatCell(column, raw)
                 )}
