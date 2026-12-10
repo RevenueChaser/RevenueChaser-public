@@ -256,12 +256,16 @@ export function selectScreener(envelope: { layout?: Layout | null; data?: unknow
     const rows = rowsFor(body, envelope.data, nowMs);
     facts[panel.id] = factsFor(panel.body, envelope.data);
     if (body.rowsFrom === 'turnaround') pools[panel.id] = rowsFor(body, envelope.data, nowMs, 'turnaround_pool');
-    const list = (envelope.data as Payload | null)?.[body.rowsFrom ?? ''];
     rails[panel.id] = {};
-    if (Array.isArray(list))
-      (list as Payload[]).forEach((c, index) => {
-        rails[panel.id][rows[index]?.id ?? `row-${index}`] = Object.fromEntries(RAIL_KEYS.filter((k) => k in c).map((k) => [k, c[k]]));
-      });
+    // A pool row opens the rail too (W16), so its payload row is read as the list's are.
+    const lists: Array<[string | undefined, Row[]]> = [[body.rowsFrom, rows], ...(pools[panel.id] ? [['turnaround_pool', pools[panel.id]] as [string, Row[]]] : [])];
+    for (const [from, drawn] of lists) {
+      const list = (envelope.data as Payload | null)?.[from ?? ''];
+      if (Array.isArray(list))
+        (list as Payload[]).forEach((c, index) => {
+          rails[panel.id][drawn[index]?.id ?? `row-${index}`] = Object.fromEntries(RAIL_KEYS.filter((k) => k in c).map((k) => [k, c[k]]));
+        });
+    }
     return { ...panel, body: { ...body, columns: starred(body.columns, rows), rows } };
   });
   return { title: layout.title, scope: layout.scope, source: layout.source, head: layout.head, panels, facts, rails, pools };

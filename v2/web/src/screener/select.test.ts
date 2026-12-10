@@ -179,3 +179,13 @@ describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () =
     expect(cellTone(col(TURN, 'ro40_change'), row(TURN, 'INTC'))).toBeNull();
   });
 });
+
+describe('the detail rail of a Turnaround pool row (W16)', () => {
+  it('reads the pool row as it reads the list rows', () => {
+    const data = { rows: [], turnaround: [{ ticker: 'INTC', sector: 'Technology' }], turnaround_pool: [{ ticker: 'GOLF', sector: 'Basic Materials' }] };
+    const view = selectScreener({ layout: ENVELOPE.layout, data }, NOW)!;
+    const turn = view.panels.find((p) => p.body.kind === 'table' && p.body.rowsFrom === 'turnaround')!;
+    expect(view.rails[turn.id].GOLF).toEqual({ sector: 'Basic Materials' });
+    expect(view.rails[turn.id].INTC).toEqual({ sector: 'Technology' });
+  });
+});
