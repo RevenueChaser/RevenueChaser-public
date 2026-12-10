@@ -467,8 +467,8 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                QUALIFY row_number() OVER (PARTITION BY cik, report_date ORDER BY period_end DESC) = 1),
         y2 AS (SELECT * FROM y1 x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
         u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE {sane} AND {after}
-              AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})
-              AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND {near})),
+              AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND ({near} OR h.report_date = x.report_date))
+              AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND ({near} OR h.report_date = x.report_date))),
         allrows AS (SELECT * FROM a UNION ALL SELECT * FROM y2 UNION ALL SELECT * FROM u)
         SELECT r.cik, coalesce(t.ticker, r.ticker), r.period_end, r.report_date, r.eps_reported, r.eps_estimate,
                r.surprise_pct, r.source, r.source_as_of, r.fetched_at, r.run_id

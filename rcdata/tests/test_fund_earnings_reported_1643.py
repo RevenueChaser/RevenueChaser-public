@@ -122,3 +122,16 @@ def test_one_yahoo_release_dates_one_quarter_and_a_placeholder_day_is_not_served
     tables._earnings_reported(con)
     assert _served(con) == [(ORCL, "ORCL", date(2022, 12, 31), 0.42, yf_earnings.NAME),
                             (MSFT, "MSFT", date(2026, 5, 31), 4.90, uw_frozen.NAME)]
+
+
+def test_a_uw_quarter_on_a_day_a_newer_source_dates_is_not_a_second_quarter(con):
+    """10 Dec 2026 store: 320 days served for a Yahoo quarter and a UW quarter a month off it (52/53-week labels)."""
+    con.execute("INSERT INTO earnings_report_history (cik, period_end, report_date, source) VALUES "
+                f"('{ORCL}', DATE '2018-01-31', DATE '2018-03-06', 'wrds/fundq')")
+    con.execute(f"INSERT INTO {yf_earnings.STAGING} (cik, ticker, report_date, eps_reported, source_as_of, "
+                f"fetched_at, run_id) VALUES ('{ORCL}', 'ORCL', DATE '2018-03-06', 0.70, DATE '2026-12-01', 1.0, 'y')")
+    _quarter(con, uw_frozen.STAGING, ORCL, "2017-12-31", "2018-03-06", 0.69, uw_frozen.NAME)
+    _quarter(con, uw_frozen.STAGING, ORCL, "2017-09-30", "2017-12-14", 0.62, uw_frozen.NAME)
+    tables._earnings_reported(con)
+    assert _served(con) == [(ORCL, "ORCL", date(2017, 9, 30), 0.62, uw_frozen.NAME),
+                            (ORCL, "ORCL", date(2018, 1, 31), 0.70, yf_earnings.NAME)]
