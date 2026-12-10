@@ -255,7 +255,10 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
      ("spot", "DOUBLE")]
     + [(f"{side}_{f}", "BIGINT" if f in ("oi", "volume") else "DOUBLE")
        for side in ("call", "put") for f in SPX_SIDE_FIELDS]
-    + [("contracts", "INTEGER"), ("with_greeks", "INTEGER")]
+    + [("contracts", "INTEGER"), ("with_greeks", "INTEGER"),
+       # options 7: the session whose close the open interest is (ThetaData stamps D's OI at D 06:30 New York: D-1's
+       # close, M47); NULL on IBKR rows, which never wrote a session
+       ("oi_date", "DATE")]
     + PROVENANCE,
     ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE,))
 
