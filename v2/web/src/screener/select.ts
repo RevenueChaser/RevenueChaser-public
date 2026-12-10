@@ -90,11 +90,13 @@ export function screenerText(column: ColumnSpec, value: Value | PriceCell): stri
 const GATE_COLUMNS: Record<string, GateKey> = { ro40: 'rule_of_40', quality_score: 'quality', momentum_score: 'momentum' };
 const STATE_TONE: Record<string, Tone> = { pass: 'pos', fail: 'neg' };
 
-/** W10: a gate column's chip, `Ro40 62` toned by v1 `ruleState` (pass pos, fail neg, else amber); null elsewhere. */
+/** W10: a gate column's chip, toned by v1 `ruleState` (pass pos, fail neg, else amber); null elsewhere. The text is
+ * v1's chip text, `label + ' ' + gates[k].score` (`report.py`), never the column's own rounding: `ro40` 39.96 is
+ * `Ro40 39.9`, not `Ro40 40` (DF86, `screeners.py` `_ro40_text`). The column's number stays the sort value. */
 export function gateChip(column: ColumnSpec, row: Row): { label: string; tone: Tone } | null {
   const k = GATE_COLUMNS[column.key];
   if (k === undefined) return null;
-  const score = screenerText(column, row.cells[column.key]) || '—';
+  const score = isMissing(row.cells[`score.${k}`]) ? '—' : String(row.cells[`score.${k}`]);
   return { label: `${column.label} ${score}`, tone: STATE_TONE[String(row.cells[`gate.${k}`])] ?? 'amber' };
 }
 
@@ -170,6 +172,7 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = bo
     for (const k of GATES) {
       if (!gates) continue;
       cells[`gate.${k}`] = ruleState(c, k);
+      cells[`score.${k}`] = value(gates[k]?.score);
       cells[`verdict.${k}`] = gateVerdict(gates[k]);
     }
     const ticker = typeof c.ticker === 'string' ? c.ticker : null;

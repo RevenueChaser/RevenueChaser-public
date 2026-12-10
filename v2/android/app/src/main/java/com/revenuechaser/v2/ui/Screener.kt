@@ -163,8 +163,10 @@ fun parseColumn(o: JsonObject) = ScreenColumn(
     sortable = (o["sortable"] as? JsonPrimitive)?.booleanOrNull ?: true,
 )
 
-/** A cell's text in v1's forms; a missing value is "" (contract §11). */
+/** A cell's text in v1's forms; a missing value is "" (contract §11). A gate column prints v1's gate score, never the
+ * column's own rounding: `ro40` 39.96 is `39.9`, not `40` (DF86, `screeners.py` `_ro40_text`). */
 fun cellText(col: ScreenColumn, c: JsonObject): String {
+    GATE_COLUMNS[col.key]?.let { k -> return jsString(c.obj("gates")?.obj(k)?.get("score")) ?: "" }
     val e = c[col.key]
     if (e == null || e is JsonNull) return ""
     val p = e as? JsonPrimitive ?: return ""

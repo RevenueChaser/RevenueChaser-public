@@ -136,7 +136,7 @@ describe('screenerCell (W10, W16)', () => {
   const row = (cells: Row['cells']): Row => ({ id: 'X', cells });
 
   it('draws a gate column as a toned chip', () => {
-    const { container } = render(<>{screenerCell(ro40, row({ ro40: 62, 'gate.rule_of_40': 'fail' }), '62')}</>);
+    const { container } = render(<>{screenerCell(ro40, row({ ro40: 62, 'gate.rule_of_40': 'fail', 'score.rule_of_40': '62' }), '62')}</>);
     const chip = container.querySelector('[data-rc="chip"]')!;
     expect(chip.textContent).toBe('Ro40 62');
     expect(chip.getAttribute('data-tone')).toBe('neg');

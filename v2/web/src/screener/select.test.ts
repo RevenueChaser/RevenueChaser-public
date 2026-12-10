@@ -153,10 +153,17 @@ describe('sort', () => {
 
 describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () => {
   it('a gate column is a chip: the label and score, toned pass pos, fail neg, unknown amber', () => {
-    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'NVDA'))).toEqual({ label: 'Ro40 161', tone: 'pos' });
+    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'NVDA'))).toEqual({ label: 'Ro40 161.0', tone: 'pos' });
     expect(gateChip(col(MAIN, 'momentum_score'), row(MAIN, 'ADBE'))).toEqual({ label: 'M 0/3', tone: 'neg' });
-    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'SNOW'))).toEqual({ label: 'Ro40 —', tone: 'amber' });
+    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'SNOW'))).toEqual({ label: 'Ro40 N/A', tone: 'amber' });
     expect(gateChip(col(MAIN, 'roic'), row(MAIN, 'NVDA'))).toBeNull();
+  });
+
+  it("the Ro40 chip prints v1's gate score, not the column rounded: 39.96 is 39.9, never 40 (DF86)", () => {
+    const gates = { rule_of_40: { passed: false, score: '39.9', rules: [{ passed: false }] } };
+    const [r] = rowsFor(MAIN, { rows: [{ ticker: 'X', ro40: 39.96, gates }] }, NOW);
+    expect(gateChip(col(MAIN, 'ro40'), r)).toEqual({ label: 'Ro40 39.9', tone: 'neg' });
+    expect(r.cells.ro40).toBe(39.96); // the sort keeps the number
   });
 
   it('the commodity key is on a row only when the payload says commodity', () => {

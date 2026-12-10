@@ -7,8 +7,10 @@ import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.pts
 import com.revenuechaser.v2.ui.railFor
+import com.revenuechaser.v2.ui.rowsFor
 import com.revenuechaser.v2.ui.tabLabel
 import com.revenuechaser.v2.ui.usd
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,22 +44,32 @@ class ScreenerTest {
         assertEquals("Alfa Systems Inc", a.name)
         assertEquals(
             mapOf("period" to "TTM Q3 FY2026", "rev_growth_ttm" to "48.2%", "fcf_margin" to "31.1%", "price" to "$1,234.50",
-                "market_cap" to "$412.35B", "roic" to "27.4%", "ro40" to "79", "quality_score" to "4/5", "momentum_score" to "3/3"),
+                "market_cap" to "$412.35B", "roic" to "27.4%", "ro40" to "79.3", "quality_score" to "4/5", "momentum_score" to "3/3"),
             a.text(),
         )
         assertEquals("ended 2 mo ago", a.detail()["period"])
         assertEquals("+1.23% | -3.41%", a.detail()["price"])
         // P3: line 2 is the layout's first three figure columns; Ro40, Q and M are line 1's gate chips (W10).
         assertEquals(listOf("Growth 48.2%", "FCF margin 31.1%", "Mkt cap $412.35B"), a.face.map { "${it.label} ${it.value}" })
-        assertEquals(listOf("Ro40 79" to "pass", "Q 4/5" to "fail", "M 3/3" to "pass"), a.gates.map { it.label to it.state })
+        assertEquals(listOf("Ro40 79.3" to "pass", "Q 4/5" to "fail", "M 3/3" to "pass"), a.gates.map { it.label to it.state })
         val b = main.rows[1]
         assertEquals("$0.88", b.text()["price"])                   // the column's precision, as the web's `price`
         assertEquals("-0.40% | +2.10%", b.detail()["price"])
         assertEquals("⚠ ADR", b.detail()["market_cap"])
         assertEquals(setOf("rev_growth_ttm", "period"), b.lines.filter { it.partial }.map { it.key }.toSet())   // W17
-        assertEquals(listOf("Ro40 41" to "pass", "Q 3/5" to "unknown", "M 1/3" to "fail"), b.gates.map { it.label to it.state })
+        assertEquals(listOf("Ro40 40.6" to "pass", "Q 3/5" to "unknown", "M 1/3" to "fail"), b.gates.map { it.label to it.state })
         assertEquals("$845.0M", main.rows[2].text()["market_cap"])
         assertNull(main.rows[2].detail()["price"])                 // no 1D and no 1W: no second line
+    }
+
+    @Test fun ro40ChipIsV1sGateScoreNotTheColumnRounded() {
+        // DF86: v1 prints 39.96 as 39.9 (`screeners.py` `_ro40_text`), so a failing row never reads as the line itself.
+        val data = Json.parseToJsonElement(
+            """{"rows":[{"ticker":"X","ro40":39.96,"gates":{"rule_of_40":{"passed":false,"score":"39.9","rules":[{"passed":false}]}}}]}""",
+        ).jsonObject
+        val x = rowsFor(main.columns, data, "rows", now).single()
+        assertEquals("Ro40 39.9" to "fail", x.gates.first().let { it.label to it.state })
+        assertEquals("39.9", x.text()["ro40"])
     }
 
     @Test fun missingIsEmpty() {
