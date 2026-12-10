@@ -36,6 +36,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
                     "spx_greek_expiry_strike": "uw/greek_expiry_strike",
                     "economic_event": "public/economic_calendar", "fda_event": "public/fda_calendar",
                     "ai_debt": "tickerinside/ai_debt", "ipo_event": "finnhub/ipo_calendar",
+                    "market_news": "finnhub/market_news", "company_news": "finnhub/company_news",
                     "security": "spine/security", "security_history": "spine/security",
                     "gics_history": "spine/security", "index_membership": "funds/index_holdings",
                     "fund": "sec/company_tickers_mf", "etf_holdings": "funds/etf_holdings", "etf": "spine/security",
@@ -45,6 +46,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
 KIND_OF_TABLE = {"market_series": "market", "spx_gamma_expiry_strike": "market",
                  "spx_greek_expiry_strike": "market", "economic_event": "market",
                  "fda_event": "market", "ai_debt": "market", "ipo_event": "market",
+                 "market_news": "market", "company_news": "market",
                  "security": "spine", "security_history": "spine", "gics_history": "spine",
                  "index_membership": "spine", "fund": "spine", "etf_holdings": "spine", "etf": "spine",
                  "my_universe": "spine", "my_universe_changes": "spine",
@@ -272,6 +274,27 @@ def ipo_calendar(snapshot_date=None) -> list[dict]:
     if snapshot_date is not None:
         where, params = "snapshot_date = ?", [_day(snapshot_date)]
     return _rows("ipo_event", f"SELECT * FROM ipo_event WHERE {where} ORDER BY ipo_date, name", params,
+                 missing_table_ok=True)
+
+
+def market_news(fetched_after: float | None = None) -> list[dict]:
+    """Finnhub's market stories of the last week (#1857), oldest fetch first; ``fetched_after`` (epoch seconds)
+    keeps only the rows of newer fetches, which is how the News pass copies each story into its Market lane once.
+
+    A file built before market 9 has no ``market_news``: that reads as no rows, not an error."""
+    sql, params = "SELECT * FROM market_news", []
+    if fetched_after is not None:
+        sql, params = sql + " WHERE fetched_at > ?", [float(fetched_after)]
+    return _rows("market_news", sql + " ORDER BY fetched_at, news_id", params, missing_table_ok=True)
+
+
+def company_news(ticker: str, published_from: float = 0.0) -> list[dict]:
+    """Finnhub's stories on ``ticker`` published at or after ``published_from`` (epoch seconds), newest first
+    (#1857). Read only by the list a click on a name opens: never a lane of the News page, never the reading.
+
+    A file built before market 9 has no ``company_news``: that reads as no rows, not an error."""
+    return _rows("company_news", "SELECT * FROM company_news WHERE ticker = ? AND published_at >= ? "
+                 "ORDER BY published_at DESC, news_id", [str(ticker).strip().upper(), float(published_from)],
                  missing_table_ok=True)
 
 

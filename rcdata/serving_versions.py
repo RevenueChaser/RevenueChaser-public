@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 8, "spine": 12, "ownership": 10}
+SERVING_SCHEMA_VERSION = {"market": 9, "spine": 12, "ownership": 10}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -24,6 +24,9 @@ SERVING_SCHEMA_VERSION = {"market": 8, "spine": 12, "ownership": 10}
 # market 8: ``ipo_event``, Finnhub's IPO calendar by snapshot day (``build/finnhub_ipo_calendar.py``); #1855, the
 #           first dataset on the Finnhub client of #1854. A day is that day's newest fetch and the source
 #           withdraws listings, so the table is in ``SHRINKS_BY_CHOICE`` like ``fda_event``.
+# market 9: ``market_news`` and ``company_news``, Finnhub's market and company stories (``build/finnhub_news.py``);
+#           #1857. Each holds the stories published in the last 7 days (every Parquet day stays), so both are in
+#           ``SHRINKS_BY_CHOICE``.
 # ownership 2: ``sec13f_ticker_period`` gains ``started_filers``, ``started_shares`` and ``stopped_shares``, its flows
 #              and new/exited holders count only the filers that reported both quarters, and ``sec13f_filer_breaks``
 #              lists the filers that started or stopped reporting; ``sec13f_data_sets`` (the SEC's 13F data sets
@@ -178,7 +181,10 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #     with it when the table was added (#807).
 #   ``ai_debt``: every data set is replaced by TickerInside's newest history file, which restates old sets: a
 #     borrower it moves out of the list is gone from every set it was in, by the source's choice (#1753).
+#   ``market_news``, ``company_news``: the stories published in the last 7 days (``build/finnhub_news.py``,
+#     #1857); a quiet week holds fewer than a busy one.
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
-SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "etf_class")
+SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
+                     "company_news", "etf_class")
