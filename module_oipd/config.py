@@ -54,12 +54,12 @@ GRID = {"min_half_width": 2.5, "sd_mult": 8.0, "half_cap": 6.0, "grid_n": 801}
 
 # ── Model version ───────────────────────────────────────────────────────────
 # Bump by hand when a fit knob changes; the golden test in tests/test_fit_inputs.py fails until it is.
-SELECTION_VERSION = "oipd-3"
+SELECTION_VERSION = "oipd-4"
 # What the fit's rate IS, hashed instead of the day's value: the rate now moves with the stored yield, and a model
 # version that moved with it would change on every FRED observation.
 RISK_FREE_SOURCE = f"macro.dgs10<={RISK_FREE_MAX_AGE_DAYS}d-else-{RISK_FREE_RATE}"
 # Quote-time filter applied to Alpaca option_quote rows before both forward inference and smile fitting (#2001).
-QUOTE_TIME_RULE = "session-day-le-quote-cutoff"
+QUOTE_TIME_RULE = "session-day-within-quote-cutoff-second"
 
 
 def fit_config() -> dict:
