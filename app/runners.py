@@ -1285,6 +1285,9 @@ def _news_headlines_pass(rid: str) -> dict | None:
     tape = headlines.load_tape(run_id=rid)
     if tape["read"]:
         ledger.add_note(f"News tape: {tape['stored']} market headlines from {tape['read']} new lines")
+    finnhub = headlines.load_finnhub(run_id=rid)
+    if finnhub["read"]:
+        ledger.add_note(f"Finnhub: {finnhub['stored']} market headlines from {finnhub['read']} new stories")
     # The X option check (``module_news.x_check``) asked Unusual Whales; it stopped with the subscription (6 Dec 2026)
     # until the options lane has a prints source. Stored checks still render; new posts carry the X id badge.
     from revenuechaser.rcdata import read
