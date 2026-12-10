@@ -487,3 +487,38 @@ def test_a_key_alpha_vantage_calls_spent_counts_as_spent_for_the_day(four_keys):
     fx.run(transcripts.NAME, "2026-10-28")
     assert ops.calls_today("alphavantage-2") == caps.DAY_CAPS["alphavantage"]
     assert ops.calls_today("alphavantage-3") < caps.DAY_CAPS["alphavantage"]
+
+
+# ── 10 Dec 2026: a quarter Alpha Vantage has no call for, and the label, are not asked every run ───────────────────
+
+def test_a_quarter_refused_with_an_error_message_is_not_asked_again_for_a_week(av):
+    """FCX 2023Q4 and LHX 2024Q3 were refused with ``Error Message`` and asked again every 2 minutes."""
+    av.add("av.test/query", '{"Error Message": "Invalid API call"}')
+    fx.run(transcripts.NAME, "2026-10-28")
+    first = len(av.requests)
+    assert first and transcripts.empty_lately("MSFT", "2025Q1")
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert len(av.requests) == first
+
+
+def test_a_rate_refusal_is_still_asked_again_on_the_next_run(av):
+    av.add("av.test/query", '{"Note": "Thank you for using Alpha Vantage!"}')
+    fx.run(transcripts.NAME, "2026-10-28")
+    first = len(av.requests)
+    assert not transcripts.empty_lately("MSFT", "2025Q1")
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert len(av.requests) == 2 * first
+
+
+def test_a_companys_earnings_answer_is_asked_once_a_day(av, monkeypatch):
+    """The label is read from the served file, which a fetch-only run does not rebuild: 3 of each run's 5 calls
+    on 10 Dec 2026 were the same EARNINGS answers again."""
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: None)
+    av.add("function=EARNINGS&", EARNINGS)
+    fx.run(transcripts.NAME, "2026-10-28", names=["MSFT"])
+    earnings = [r for r in av.requests if r.url.params.get("function") == "EARNINGS"]
+    assert len(earnings) == 1
+    fx.run(transcripts.NAME, "2026-10-28", names=["MSFT"])
+    assert len([r for r in av.requests if r.url.params.get("function") == "EARNINGS"]) == 1
+    fx.run(transcripts.NAME, "2026-10-29", names=["MSFT"])
+    assert len([r for r in av.requests if r.url.params.get("function") == "EARNINGS"]) == 2
