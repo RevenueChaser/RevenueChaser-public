@@ -31,7 +31,11 @@ export function SymbolTile({ ticker, etf = false, markUrl, onAList = false, onOp
       data-rc="symbol-tile"
       aria-label={`${ticker} — watch lists`}
       aria-pressed={onAList}
-      onClick={onOpen}
+      // The tile is its own control: a tap opens the lists, never the row's detail behind it.
+      onClick={onOpen === undefined ? undefined : (event) => {
+        event.stopPropagation();
+        onOpen();
+      }}
     >
       <span
         className="rc-symbol-tile"

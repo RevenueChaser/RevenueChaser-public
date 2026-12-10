@@ -5,7 +5,8 @@
  * the detail rail. The filter bar (step 4, W6) narrows the open tab's rows with v1's filters (`filters.ts`); its meta
  * and the scanned universe's size come from the layout's head part. Step 5 adds the SCAN panel and problems (W2, W3),
  * the "About these figures" fold (W4), the rail's fixed sections (W14, W15), v1's state texts (W18), the Turnaround
- * pool (W16) and the footer line (W19, `FundParts.tsx`, `fund.ts`). The watch list (5b) comes later.
+ * pool (W16) and the footer line (W19, `FundParts.tsx`, `fund.ts`). Step 5b: the symbol tile opens the watch-list
+ * sheet, on the main table, the Turnaround rows and the rail's card (W11, `watch.tsx`).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -42,6 +43,7 @@ import {
 } from './fund';
 import { AboutFold, RailSections, ScanPanel } from './FundParts';
 import { screenerText, type ScreenerView } from './select';
+import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
 
@@ -71,6 +73,9 @@ export default function ScreenerScreen() {
   const countriesAsked = useRef(false);
   const [showPool, setShowPool] = useState(false);
   const searchBox = useRef<HTMLInputElement>(null);
+  const watch = useWatchLists();
+  const [watchFor, setWatchFor] = useState<string | null>(null);
+  const onList = (ticker: string) => watch.held.has(ticker);
 
   // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
   useEffect(() => {
@@ -187,7 +192,7 @@ export default function ScreenerScreen() {
       detail={
         row === undefined || body === undefined ? undefined : (
           <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
-            <RowCard columns={body.columns} row={row} formatCell={screenerText} />
+            <RowCard columns={body.columns} row={row} formatCell={screenerText} onList={onList} onOpenWatchLists={setWatchFor} />
             <RailSections row={rail} countries={countries?.[row.id] ?? null} nowMs={nowMs} />
           </DetailRail>
         )
@@ -262,6 +267,8 @@ export default function ScreenerScreen() {
               sort={sort}
               onSortChange={applySort}
               onRowClick={openRow}
+              onList={onList}
+              onOpenWatchLists={setWatchFor}
               caption={open.title}
               formatCell={screenerText}
             />
@@ -270,6 +277,9 @@ export default function ScreenerScreen() {
           <button type="button" className="rc-button" onClick={() => setShowPool(!showPool)}>
             {poolButton(showPool, pool.length)}
           </button>
+        )}
+        {watchFor !== null && (
+          <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} onClose={() => setWatchFor(null)} />
         )}
         {view !== null && <AboutFold head={headData} />}
         {loaded.status === 'ready' && body !== undefined && (

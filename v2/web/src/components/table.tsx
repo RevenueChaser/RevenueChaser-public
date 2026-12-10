@@ -46,6 +46,8 @@ export type DataTableProps = {
   onSortChange?: (sort: { key: string; direction: SortDirection }) => void;
   /** The ticker whose watch-list sheet is open, so the row can draw the tile pressed. */
   onOpenWatchLists?: (ticker: string) => void;
+  /** True when the ticker is on any watch list: its tile wears the on-a-list mark (contract §9.1). */
+  onList?: (ticker: string) => boolean;
   onRowClick?: (rowId: string) => void;
   /** Contract §7: Default shows 11–13 rows; Compact is the phone and the board's own switch. */
   density?: 'default' | 'compact';
@@ -61,6 +63,7 @@ export function DataTable({
   sort = null,
   onSortChange,
   onOpenWatchLists,
+  onList,
   onRowClick,
   density = 'default',
   caption,
@@ -137,6 +140,7 @@ export function DataTable({
                   <SymbolTile
                     ticker={row.symbol}
                     etf={row.etf}
+                    onAList={onList?.(row.symbol) ?? false}
                     onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
                   />
                 )}
@@ -195,11 +199,12 @@ export type RowCardProps = {
   row: Row;
   /** The phone's unit of a table row; the web draws it in a detail rail and in narrow panes (contract §9). */
   onOpenWatchLists?: (ticker: string) => void;
+  onList?: (ticker: string) => boolean;
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
 };
 
 /** `row-card`: one table row as a card — the shape a table takes instead of scrolling sideways (contract §5.2). */
-export function RowCard({ columns, row, onOpenWatchLists, formatCell = cellText }: RowCardProps) {
+export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = cellText }: RowCardProps) {
   const [head, ...rest] = columns;
   return (
     <div className="rc-row-card" data-rc="row-card">
@@ -208,6 +213,7 @@ export function RowCard({ columns, row, onOpenWatchLists, formatCell = cellText 
           <SymbolTile
             ticker={row.symbol}
             etf={row.etf}
+            onAList={onList?.(row.symbol) ?? false}
             onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
           />
         )}
