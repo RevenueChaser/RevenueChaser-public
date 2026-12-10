@@ -270,7 +270,7 @@ def test_option_quotes_missing_table_ok_and_needs_registration():
     assert read.KIND_OF_TABLE["option_quote"] == "options"
     need = needs.NEEDS["options.quotes"]
     assert need.reader is read.option_quotes
-    assert need.table == "option_quote" and need.providers == ("alpaca",)
+    assert need.table == "option_quote" and need.providers == ("thetadata", "alpaca")
     assert "options.quotes" in boards.PLANNED_READS["module_oipd"]
     assert "earnings.options" not in boards.PLANNED_READS["module_oipd"]
     assert "earnings_options" not in boards.read_calls("module_oipd")
