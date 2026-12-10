@@ -9,7 +9,7 @@ The ownership store's datasets (PR 16) are their own block, added after the spin
 from __future__ import annotations
 
 from .. import serving
-from . import econ_calendar_sources, fda_calendar_sources, finnhub_ipo_calendar, market_series
+from . import econ_calendar_sources, fda_calendar_sources, finnhub_ipo_calendar, finnhub_news, market_series
 from . import tickerinside_ai_debt, tickerinside_archive, uw_greek_expiry_strike, uw_spot_expiry_strike
 from .ownership import adv, finra, form4, ftd, gleif, house, ibkr, nport, senate, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
 from .ownership import ti_ownership
@@ -20,6 +20,7 @@ DATASETS = {d.name: d for d in (uw_spot_expiry_strike.DATASET, uw_greek_expiry_s
                                 market_series.DATASET, econ_calendar_sources.DATASET,
                                 fda_calendar_sources.DATASET, tickerinside_ai_debt.DATASET,
                                 finnhub_ipo_calendar.DATASET,
+                                finnhub_news.MARKET_DATASET, finnhub_news.COMPANY_DATASET,
                                 tickerinside_archive.DATASET,
                                 sec_tickers.DATASET,
                                 sec_tickers_mf.DATASET, wrds.SEC_IDHIST, wrds.CO_HGIC, wrds.IDXCST_HIS, openfigi_map.DATASET, funds.DATASET,

@@ -296,7 +296,7 @@ def test_the_dataset_module_never_catches_a_provider_stop():
 # ── A7: the serving version and the shrink rule ──────────────────────────────────────────────────────────────────
 
 def test_market_is_version_8_and_the_table_may_shrink_by_the_sources_choice():
-    assert serving_versions.SERVING_SCHEMA_VERSION["market"] == 8
+    assert serving_versions.SERVING_SCHEMA_VERSION["market"] >= 8
     assert ipo.TABLE == "ipo_event" and ipo.TABLE in serving.SHRINKS_BY_CHOICE
 
 

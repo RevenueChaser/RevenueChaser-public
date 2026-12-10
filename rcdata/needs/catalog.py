@@ -191,6 +191,11 @@ _NEEDS = (
     # #1855: Finnhub's IPO calendar, fetched daily; a day is its newest snapshot. Two days old is late.
     Need("market.ipo_calendar", "ipo_calendar", "ipo_event", "snapshot_date", "name", 2,
          max_lag_unit=DAYS, providers=("finnhub",)),
+    # #1857: Finnhub's market stories (hourly) and the watch-list names' stories (daily), a week of each served.
+    Need("market.market_news", "market_news", "market_news", "source_as_of", "news_id", 1,
+         max_lag_unit=DAYS, providers=("finnhub",)),
+    Need("market.company_news", "company_news", "company_news", "source_as_of", "ticker", 2,
+         max_lag_unit=DAYS, providers=("finnhub",)),
     # ── The delisted history (serving kind ``delisted``, #1219) ─────────────────────────────────────────────────
     # Served through the needs layer so its readers are visible in the registry and on Settings (avo's shape of
     # 20 Nov 2026). **No live board reads them**: the measuring paths only (forecast-ledger hit rate, AG-score

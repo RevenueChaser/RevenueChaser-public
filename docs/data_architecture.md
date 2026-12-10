@@ -1093,7 +1093,7 @@ it; the ownership store, `ownership` (serving schema version `10`), under "The o
 fundamentals layer, `fundamentals` (serving schema version `8`), under "Fundamentals" after it; and the options
 data, `options` (serving schema version `7`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
-`market` (serving schema version `8`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
+`market` (serving schema version `9`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
 `spx_gamma_expiry_strike` (key session date, expiry, strike; every numeric field UW serves, typed DOUBLE; provenance
 `source`, `source_as_of`, `fetched_at`, `run_id`, `observed`), `spx_greek_expiry_strike` (the same key, the four
 greeks per side from `greek-exposure/strike-expiry` for every expiry of the chain, same provenance; where two
@@ -1133,7 +1133,12 @@ by snapshot day, key snapshot day, `ipo_date`, `name`, `calendar_symbol` and `so
 120 and the next 120 days through the Finnhub client of #1854, at most 200 rows an answer; started by hand) and read through
 `market.ipo_calendar` by the News board's IPO tab and the Welcome calendar card's IPO line. `calendar_symbol` is the source's text, empty where it gives none, not a spine ticker. A day
 is its newest fetch, like the FDA calendar's; an empty or misshapen answer is refused and the served day stays.
-No value from it goes into this repository (Finnhub's terms). `session_date` comes from
+No value from it goes into this repository (Finnhub's terms). Market 9 adds `market_news` and `company_news`
+(#1857, `rcdata/build/finnhub_news.py`): Finnhub's market stories (hourly, categories general and merger, key
+`category` and `news_id`, read through `market.market_news`) and the watch-list names' stories (daily, key `ticker`
+and `news_id`, read through `market.company_news` by the list a click on a name opens, never by a lane or the hourly
+reading). Each row is a headline, `publisher`, `published_at`, `url` and the source's `summary`; the article is
+never fetched. Both tables hold the stories published in the last 7 days and every Parquet day is kept. `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
 
@@ -1166,7 +1171,7 @@ does is refused (#292 N-4; before it, a build that found one session matched the
 one-session window and swapped 20 sessions away). A table whose row count the source or avo chooses rather than
 accumulates is named in `serving.SHRINKS_BY_CHOICE` (`my_universe`; `economic_event` since 14 Nov 2026, because UW's
 calendar is a forward window and a snapshot day's partition is replaced whole by that day's newest fetch;
-`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8): it may
+`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9): it may
 shrink by any amount and still may not empty. A build also refuses
 a missing Parquet root (the raw disk not mounted). `prices` adds a guard of its own before the swap (`rcdata/build/prices/serving.py` `_refuse_shrink`): `price_bar_daily` is compared with the live file **per security id** as well as over the file, so a name it goes on serving with fewer bars refuses the build even when the table grows (#1096, avo 19 Nov 2026). The per-id check has a tolerance of `5` bars (`PER_ID_SHRINK_BARS`), which is what a source restating the last days of one name costs; a shortfall within it is named in the build note instead of refused, and the file total may not shrink at all whatever the per-id counts are. A name no source returns a bar for at all keeps its stored bars, carried over from the live file (#1088). Then the live file is copied to `<kind>.prev.duckdb` under
 `serving_prev/` of the raw root (the HDD; `RC_SERVING_PREV_DIR` moves it) and

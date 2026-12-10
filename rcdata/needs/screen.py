@@ -152,6 +152,10 @@ DATASETS: dict[str, DatasetCard] = {
                                         '(TickerInside, from SEC N-PORT)', step=11, role='first'),
     'finnhub/ipo_calendar': DatasetCard('IPO calendar: listings of the last four months and the next four, by day '
                                         '(Finnhub)', step=11, role='first'),
+    'finnhub/market_news': DatasetCard('Market news: general and merger stories of the last week (Finnhub)',
+                                       step=11, role='first'),
+    'finnhub/company_news': DatasetCard("Company news: the watch-list names' stories of the last week, read by the "
+                                        'list a click on a name opens (Finnhub)', step=11, role='first'),
     'tickerinside/archive': DatasetCard('TickerInside fund holdings and flows, each night\'s changed files kept '
                                         '(internal archive, not served)', step=11, role='only source'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
@@ -207,6 +211,8 @@ WRITTEN_COLUMN: dict[str, str] = {
     'fda_event': 'snapshot_date',
     'ai_debt': 'source_as_of',
     'ipo_event': 'snapshot_date',
+    'market_news': 'source_as_of',
+    'company_news': 'source_as_of',
     'er_options': 'session_date',
     'estimate_latest': 'source_as_of',
     'recommendation_trend': 'source_as_of',
@@ -386,6 +392,7 @@ NO_TIER_DATASET_WORDS: dict[str, str] = {
     "sec/ncen": "one file a quarter holds every fund at once.",
     "tickerinside/ai_debt": "two files hold every borrower and data set at once, no names asked.",
     "finnhub/ipo_calendar": "one call brings the whole calendar window, no names asked.",
+    "finnhub/market_news": "one call a category brings every new story, no names asked.",
     "tickerinside/archive": "the night's file list says which fund files changed; every changed one is kept, no names asked.",
 }
 #: A hand-run (attended) dataset is never filled by tier.
