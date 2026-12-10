@@ -70,7 +70,7 @@ def _snapshots() -> list[Path]:
 
 
 def fetch(ctx, as_of: date) -> list[Path]:
-    from ...core import credentials
+    from ....core import credentials
     from .. import finnhub
     from ..market_series import save_raw
     stored = _snapshots()
