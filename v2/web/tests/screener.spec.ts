@@ -3,8 +3,9 @@
  *
  * The door is mocked at the HTTP boundary: the envelope is the curated sample of the unit tier
  * (`src/screener/fundamentals.sample.json`, no ETFs, hand-entered figures) with its main list repeated to 300 rows,
- * so the windowed list (over 200 rows, rule R4) is what is measured. The head part answers 404, which the screen
- * already reads as "no head" (step 4).
+ * so the windowed list (over 200 rows, rule R4) is what is measured. The head part is the APK's invented
+ * `fund-head` fixture (problems included), so F9 is measured under a full SCAN panel, not an empty one; the
+ * countries part answers 404.
  *
  * The screenshots are CI evidence only, never the web review (plan G23, `rules.md` section 5). Light theme.
  */
@@ -16,6 +17,10 @@ import { expect, test, type Page } from '@playwright/test';
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 const SAMPLE = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'fundamentals.sample.json'), 'utf8'));
 const MAIN_ROWS = 300;
+const HEAD = readFileSync(
+  join(import.meta.dirname, '..', '..', 'android', 'app', 'src', 'test', 'resources', 'fixtures', 'fund-head.json'),
+  'utf8',
+);
 
 /** The sample's ten rows, repeated with a numbered ticker until the main list has `MAIN_ROWS`. */
 function envelope() {
@@ -43,6 +48,10 @@ async function openScreener(page: Page, width: number, height: number) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope()) }),
   );
   await page.context().route(/\/api\/v1\/boards\/module_fundamentals\/part\//, (route) => route.fulfill({ status: 404, body: '' }));
+  // Registered later, so it is matched first (Playwright runs routes in reverse order of registration).
+  await page.context().route(/\/api\/v1\/boards\/module_fundamentals\/part\/fund-head$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: HEAD }),
+  );
   await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (route) =>
     route.fulfill({
       status: 200,
