@@ -211,3 +211,12 @@ def test_a_raw_file_that_cannot_be_read_is_named_and_the_rest_of_the_day_is_serv
     check = fx.run(NAME, "2027-04-09")
     assert check["result"] != "failed", check
     assert "raw_unreadable" in _kinds() and len(fx.q(SERVED)) == 3
+
+
+def test_a_home_listing_symbol_is_the_same_company_and_any_other_symbol_is_not(fh):
+    """The source answers a dual-listed company under its home listing (``TM`` -> ``TM.T``): served, not refused."""
+    assert rec.same_listing("TM", "TM.T") and rec.same_listing("BRK.B", "BRK.B") and rec.same_listing("TM", None)
+    assert not rec.same_listing("TM", "TMO") and not rec.same_listing("TM", "T") and not rec.same_listing("TM", "")
+    fh.add(PATH, _answers({"TM": [_month("TM.T", "2027-03-01")], "MSFT": [_month("MSFTX", "2027-03-01")]}))
+    fx.run(NAME, "2027-03-10")
+    assert [r[0] for r in fx.q(SERVED)] == ["TM"] and _kinds() == {"fetch_failed"}
