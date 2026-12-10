@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ALL_GOOD_TEXT, COUNTRIES_NOTE, DISCLAIMER } from './fund';
 import type { ColumnSpec, Row } from '../board/envelope';
-import { AboutFold, RailSections, ScanPanel, screenerCell } from './FundParts';
+import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell } from './FundParts';
 
 /** Fundamentals plan step 5: the rail's fixed sections (W14, W15), the SCAN panel (W2, W3) and the fold (W4). */
 const NOW = Date.parse('2026-12-10T09:00:00Z');
@@ -186,5 +186,20 @@ describe('screenerCell (W10, W16)', () => {
     const { container } = render(<>{screenerCell(margin, row({ ebit_margin_fy0: -0.042 }), '-4.2%')}</>);
     expect(container.querySelector('[data-tone="neg"]')?.textContent).toBe('-4.2%');
     expect(screenerCell(margin, row({ ebit_margin_fy0: 0.1 }), '10.0%')).toBeUndefined();
+  });
+});
+
+describe('Rules tab table (avo 11 Dec 2026: rule, then its sub-rules, then the next rule)', () => {
+  it('each rule row is followed by its own sub-rules, and the sliders are not on this tab', () => {
+    const card = (q: boolean) => ({
+      gates: {
+        rule_of_40: { name: 'Rule of 40', passed: true, rules: [{ id: 'ro40', label: 'Ro40', passed: true }] },
+        quality: { name: 'Quality', passed: q, rules: [{ id: 'gross_margin', label: 'GM', passed: q }, { id: 'net_debt_ebitda', label: 'ND', passed: true }] },
+      },
+    });
+    const { container } = render(<RulesSection rails={{ A: card(true), B: card(false) }} head={null} />);
+    const kinds = [...container.querySelectorAll('[data-rc="rules-coverage"] tbody tr')].map((tr) => tr.getAttribute('data-rc'));
+    expect(kinds).toEqual(['rule-row', 'subrule-row', 'rule-row', 'subrule-row', 'subrule-row', 'rule-row']);
+    expect(container.querySelector('[data-rc="sliders"]')).toBeNull();
   });
 });

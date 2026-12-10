@@ -614,6 +614,10 @@
 .rc-geo td[data-kind='near'] { color: var(--amber); font-weight: 600; }
 .rc-geo td[data-kind='far'] { color: var(--neg); font-weight: 600; }
 .rc-geo td[data-kind='nc'] { color: var(--muted); }
+/* Rules tab (avo 11 Dec 2026): a rule's row, then its sub-rules indented under it; all names read from the left. */
+.rc-rules tr[data-rc='rule-row'] td:first-child { font-weight: 600; }
+.rc-rules tr[data-rc='subrule-row'] td:first-child { padding-left: var(--sp-5); }
+.rc-thresholds > summary { cursor: pointer; list-style: none; }
 
 /* Fundamentals' upper panels, compact (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"):
    the SCAN strip is one thin line, and the tabs, filters and search share one row of 28 px controls

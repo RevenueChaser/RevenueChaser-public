@@ -91,11 +91,10 @@ export function RulesSection({ rails, head }: { rails: Record<string, Obj>; head
           <h2 className="rc-panel-title">Rules and their data · {cards} cards</h2>
         </header>
         <div className="rc-panel-body">
-          <table className="rc-geo" data-rc="rules-coverage">
+          <table className="rc-geo rc-rules" data-rc="rules-coverage">
             <thead>
               <tr>
-                <th>Rule</th>
-                <th>Sub-rule</th>
+                <th>Rule / sub-rule</th>
                 <th>Pass</th>
                 <th>Fail</th>
                 <th>Unknown</th>
@@ -103,37 +102,32 @@ export function RulesSection({ rails, head }: { rails: Record<string, Obj>; head
               </tr>
             </thead>
             <tbody>
-              {rows.map((r, i) => (
-                <tr key={`${r.gate}|${r.label}`}>
-                  <td>{i === 0 || rows[i - 1].gate !== r.gate ? r.gate : ''}</td>
-                  <td title={r.threshold}>{r.label}</td>
-                  <td data-kind="agree">{r.pass}</td>
-                  <td data-kind="far">{r.fail}</td>
-                  <td data-kind="near">{r.unknown}</td>
-                  <td>{pct(r.pass + r.fail)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <table className="rc-geo" data-rc="rules-passed">
-            <thead>
-              <tr>
-                <th>Rule</th>
-                <th>Cards that pass it</th>
-              </tr>
-            </thead>
-            <tbody>
-              {passed.map((p) => (
-                <tr key={p.gate}>
+              {/* avo 11 Dec 2026: Rule, its sub-rules under it, then the next rule. The rule's own row counts the cards
+                  that pass the whole rule. */}
+              {passed.flatMap((p) => [
+                <tr key={p.gate} data-rc="rule-row">
                   <td>{p.gate}</td>
-                  <td>{p.count}</td>
-                </tr>
-              ))}
+                  <td data-kind="agree">{p.count}</td>
+                  <td />
+                  <td />
+                  <td />
+                </tr>,
+                ...rows
+                  .filter((r) => r.gate === p.gate)
+                  .map((r) => (
+                    <tr key={`${r.gate}|${r.id}`} data-rc="subrule-row">
+                      <td title={r.threshold}>{r.label}</td>
+                      <td data-kind="agree">{r.pass}</td>
+                      <td data-kind="far">{r.fail}</td>
+                      <td data-kind="near">{r.unknown}</td>
+                      <td>{pct(r.pass + r.fail)}</td>
+                    </tr>
+                  )),
+              ])}
             </tbody>
           </table>
         </div>
       </section>
-      <ThresholdSliders cards={Object.values(rails)} />
       {funnel.length > 0 && (
         <section className="rc-panel" aria-label="Funnel">
           <header className="rc-panel-head">
@@ -172,14 +166,15 @@ function sliderText(s: Slider, t: number): string {
 
 /** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
  * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
-function ThresholdSliders({ cards }: { cards: Obj[] }) {
+export function ThresholdSliders({ cards }: { cards: Obj[] }) {
   const [at, setAt] = useState<Record<string, number>>(() => Object.fromEntries(SLIDERS.map((s) => [s.id, s.start])));
   const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
   return (
-    <section className="rc-panel" aria-label="Thresholds">
-      <header className="rc-panel-head">
+    // avo 11 Dec 2026: on the main page, folded so the list stays near the top.
+    <details className="rc-panel rc-thresholds" data-rc="thresholds">
+      <summary className="rc-panel-head">
         <h2 className="rc-panel-title">Thresholds · what if, over these {cards.length} cards</h2>
-      </header>
+      </summary>
       <div className="rc-panel-body rc-sliders" data-rc="sliders">
         {SLIDERS.map((s) => {
           const t = at[s.id];
@@ -210,7 +205,7 @@ function ThresholdSliders({ cards }: { cards: Obj[] }) {
           );
         })}
       </div>
-    </section>
+    </details>
   );
 }
 

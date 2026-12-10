@@ -44,7 +44,7 @@ import {
   poolButton,
   preV6,
 } from './fund';
-import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell } from './FundParts';
+import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
 import { columnsAt, screenerText, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
@@ -387,6 +387,7 @@ export default function ScreenerScreen() {
             )}
           </FilterBar>
         )}
+        {view !== null && !isTurn && tables[0] && <ThresholdSliders cards={Object.values(view.rails[tables[0].id] ?? {})} />}
         {body !== undefined &&
           (noData !== null ? (
             <Notice>{noData}</Notice>
