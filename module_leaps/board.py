@@ -49,6 +49,9 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 SOURCES = {
     "ibkr": {"tag": "IBKR", "line": "Source: IBKR, read each evening",
              "scope": "183+ days · every contract with volume · every name"},
+    # avo 10 Dec 2026: the far contracts move to ThetaData (``thetadata/far_contracts``), read the same way.
+    "thetadata": {"tag": "ThetaData", "line": "Source: ThetaData, read each evening",
+                  "scope": "183+ days · every contract with volume · every name"},
     "uw": {"tag": "UW", "line": "Source: Unusual Whales (ended 6 Dec 2026)",
            "scope": "183+ days · $50k+ premium · every name"},
 }
@@ -147,7 +150,7 @@ def payload(session_date=None) -> dict | None:
     measured = sum(1 for s in sessions if s.get("ibkr_matched"))
     source = info.get("source") if info.get("source") in SOURCES else "uw"
     # IBKR gives no premium (#1778): its sessions list the largest volume first.
-    big = "vol" if source == "ibkr" else "prem"
+    big = "prem" if source == "uw" else "vol"
     rows = sorted((row_of(r) for r in read.far_contracts(chosen)),
                   key=lambda x: (-(x[big] or 0), x["t"], x["sym"]))
     # The spine's word on a fund (decision SP1: the spine owns ETF identity). Its whole ``etf`` table
@@ -318,7 +321,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs-base)/1.4 var(-
 """
 
 _JS = r"""
-var LP = {view: 'contracts', product: 'stocks', side: 'all', sort: LP_DATA.source === 'ibkr' ? 'volume' : 'premium', q: '', list: '', lev: false, shown: PAGE_ROWS,
+var LP = {view: 'contracts', product: 'stocks', side: 'all', sort: LP_DATA.source !== 'uw' ? 'volume' : 'premium', q: '', list: '', lev: false, shown: PAGE_ROWS,
           min: LP_DATA.print_default || 250000};
 var LP_AT = {ask: 'At ask', bid: 'At bid', mid: 'Mid'};
 function lpPrintCard(p){
@@ -340,9 +343,10 @@ function lpShare(v){ return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toF
 function lpBar(v){ var c = Math.max(-1, Math.min(1, v)), w = Math.abs(c) * 50;
   return 'left:' + (c >= 0 ? 50 : 50 - w) + '%;width:' + w + '%'; }
 // When and where the next session's open interest is read depends on the session's source (#1779).
-var LP_IBKR = LP_DATA.source === 'ibkr';
+var LP_TAG = LP_DATA.source === 'thetadata' ? 'ThetaData, from 17:20 New York' : 'IBKR, from 16:15 New York';
+var LP_IBKR = LP_DATA.source !== 'uw';   // IBKR and ThetaData: both read each evening, volume, no premium
 var LP_NOTES = LP_IBKR ? {
-  pending: ['', 'Open interest is read on the next session\'s evening, from 16:15 New York (IBKR).', 'Read next evening, 16:15 NY'],
+  pending: ['', 'Open interest is read on the next session\'s evening (' + LP_TAG + ').', 'Read next evening'],
   stale: ['warn', 'Stale: the next session\'s evening passed without reading this contract, so no share is shown.', 'Stale: not read in time'],
   missing: ['warn', 'Missing: the next evening\'s snapshot finished without this contract, so no share is shown.', 'Missing from next read'],
   noshare: ['', 'Open interest was read, but the day has no volume to divide by, so no share is shown.', 'No volume: no share'],
@@ -474,7 +478,7 @@ function lpDraw(){
   document.getElementById('lp-sort').hidden = prints;
   box.innerHTML = rows.length ? rows.slice(0, LP.shown).map(prints ? lpPrintCard : names ? lpNameCard : lpCard).join('')
     : '<div class="lp-empty">' + (LP.q || LP.list ? 'Nothing matches the search or the list in this group.'
-                                                   : prints ? (LP_IBKR ? 'Prints came from Unusual Whales and end with its last session (30 Nov 2026); IBKR sessions have none.'
+                                                   : prints ? (LP_IBKR ? 'Prints came from Unusual Whales and end with its last session (30 Nov 2026); IBKR and ThetaData sessions have none.'
                                                                        : 'No print this large in this group for this session.')
                                                    : 'No contract in this group for this session.') + '</div>';
   var more = document.getElementById('lp-more');
@@ -584,7 +588,7 @@ def render_html(data: dict) -> str:
 <div class="lp-pick"><select id="lp-side" aria-label="Side"><option value="all">Calls and puts</option>
 <option value="C">Calls</option><option value="P">Puts</option></select>
 <select id="lp-sort" aria-label="Sort"><option value="premium">Sort: premium</option>
-{share_sort}<option value="volume"{" selected" if data.get("source") == "ibkr" else ""}>Sort: volume</option>
+{share_sort}<option value="volume"{" selected" if data.get("source") != "uw" else ""}>Sort: volume</option>
 <option value="change">Sort: open interest rise</option></select>
 <select id="lp-list" aria-label="My lists"><option value="">All names</option>
 <option value="*">On any of my lists</option></select>

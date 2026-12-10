@@ -1,0 +1,148 @@
+"""``thetadata/far_contracts`` (avo 10 Dec 2026). Every answer below is invented (F38)."""
+from __future__ import annotations
+
+import contextlib
+from datetime import date, datetime
+
+import duckdb
+import httpx
+import pytest
+
+from revenuechaser.core import calendar
+from revenuechaser.rcdata.build import base, thetadata
+from revenuechaser.rcdata.build.options import tables
+from revenuechaser.rcdata.build.options import thetadata_far_contracts as fc
+
+D, NXT = date(2026, 12, 9), date(2026, 12, 10)     # a Wednesday and the Thursday after it
+FAR, NEAR = "2027-12-17", "2027-01-15"
+LIST = "symbol,expiration,strike,right\n"
+OI = "symbol,expiration,strike,right,timestamp,open_interest\n"
+EOD = ("symbol,expiration,strike,right,created,last_trade,open,high,low,close,volume,count,bid_size,bid_exchange,bid,"
+       "bid_condition,ask_size,ask_exchange,ask,ask_condition\n")
+
+
+def _eod(root: str, exp: str, k: str, right: str, close: str, vol: int, day: str) -> str:
+    return (f'"{root}","{exp}",{k},"{right}",{day}T17:16:00.000,{day}T00:00:00.000,0,0,0,{close},{vol},'
+            "1,1,5,1,50,1,5,2,50\n")
+
+
+def _answers(day: date) -> dict[str, dict[str, str]]:
+    """AAA: a far call that traded, a far put that did not, a near call that traded. BBB: near only. CCC: no data."""
+    s = day.isoformat()
+    oi_call = 100 if day == D else 130
+    return {"AAA": {"open_interest": OI + f'"AAA","{FAR}",50.000,"CALL",{s}T06:30:01.000,{oi_call}\n'
+                                          f'"AAA","{FAR}",50.000,"PUT",{s}T06:30:01.000,40\n'
+                                          f'"AAA","{NEAR}",50.000,"CALL",{s}T06:30:01.000,9\n',
+                    "history/eod": EOD + _eod("AAA", FAR, "50.000", "CALL", "4.10", 5, s)
+                                   + _eod("AAA", FAR, "50.000", "PUT", "3.00", 0, s)
+                                   + _eod("AAA", NEAR, "50.000", "CALL", "1.00", 7, s)}}
+
+
+def _list() -> str:
+    return LIST + (f'"AAA","{FAR}",50.000,"CALL"\n"AAA","{NEAR}",50.000,"CALL"\n"BBB","{NEAR}",10.000,"PUT"\n'
+                   f'"CCC","{FAR}",20.000,"CALL"\n')
+
+
+@pytest.fixture(autouse=True)
+def env(market_roots, tmp_path, monkeypatch):
+    ssd, _ = market_roots
+    ssd.mkdir(parents=True, exist_ok=True)
+    slots = tmp_path / "slots"
+    slots.mkdir()
+    monkeypatch.setenv(thetadata.SLOT_ENV, str(slots))
+    monkeypatch.setenv(thetadata.BASE_ENV, "http://theta.test/v3")
+
+
+def _evening(monkeypatch, day: date, hour: int = 18) -> None:
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(day.year, day.month, day.day, hour, 0,
+                                                             tzinfo=calendar.NY))
+
+
+def _handler(day: date, broken: str | None = None):
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path, sym = request.url.path, request.url.params.get("symbol")
+        asked.append((path, sym))
+        if path.endswith("list/contracts/quote"):
+            return httpx.Response(200, text=_list())
+        if sym == broken:
+            return httpx.Response(500, text="")
+        for key, body in _answers(day).get(sym, {}).items():
+            if path.endswith(key):
+                return httpx.Response(200, text=body)
+        return httpx.Response(472, text="")
+
+    return handler, asked
+
+
+@contextlib.contextmanager
+def _ctx(handler):
+    ctx = base.RunContext(run_id="run-1", dataset=fc.NAME, sleep=lambda s: None)
+    ctx._http = httpx.Client(transport=httpx.MockTransport(handler))
+    try:
+        yield ctx
+    finally:
+        ctx.close()
+
+
+def test_only_far_roots_are_asked_and_a_root_with_no_data_still_ends_done(monkeypatch):
+    _evening(monkeypatch, D)
+    handler, asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.fetch(ctx, D)
+    assert fc.done_path(D).exists()
+    assert {s for p, s in asked if s} == {"AAA", "CCC"}, "BBB has no contract 183 days out"
+
+
+def test_nothing_asked_before_the_1715_report(monkeypatch):
+    _evening(monkeypatch, D, hour=16)
+    handler, asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.fetch(ctx, D)
+    assert asked == [] and not fc.done_path(D).exists()
+
+
+def test_a_root_that_fails_leaves_the_session_open(monkeypatch):
+    _evening(monkeypatch, D)
+    handler, _ = _handler(D, broken="AAA")
+    with _ctx(handler) as ctx:
+        fc.DATASET.fetch(ctx, D)
+        assert ctx.next_check_due == D.isoformat()
+        assert "did not answer" in ctx.pending[fc.NAME]["stopped"]
+    assert not fc.done_path(D).exists() and not fc.answer_path(D, "oi").exists()
+
+
+def test_the_next_evening_matches_the_open_interest(monkeypatch):
+    for day in (D, NXT):
+        _evening(monkeypatch, day)
+        handler, _ = _handler(day)
+        with _ctx(handler) as ctx:
+            fc.DATASET.fetch(ctx, day)
+    with _ctx(_handler(NXT)[0]) as ctx:
+        rows = fc.DATASET.session_rows(ctx, D)
+    assert len(rows) == 1, "the far call with volume only: no row without volume, none under 183 days"
+    r = rows[0]
+    assert r["source"] == "thetadata" and r["ticker"] == "AAA" and r["option_type"] == "call"
+    assert r["volume"] == 5 and r["open_interest"] == 100 and r["oi_next"] == 130
+    assert r["oi_status"] == "matched" and r["oi_change"] == 30 and r["opened_share"] == 6.0 and r["out_of_range"]
+
+
+def _far_row(session: date, sym: str, source: str) -> dict:
+    row = {c: None for c in tables.OPTION_FAR_CONTRACT.columns}
+    row.update(session_date=session, option_symbol=sym, ticker="AAA", volume=1, source=source, source_as_of=session,
+               fetched_at=1.0, run_id="r", observed=True)
+    return row
+
+
+def test_a_session_is_served_from_thetadata_then_ibkr_then_uw():
+    t = tables.OPTION_FAR_CONTRACT
+    d1, d2, d3 = date(2026, 12, 8), date(2026, 12, 9), date(2026, 12, 10)
+    tables.upsert(tables.FAR_CONTRACT_SOURCE, t, [_far_row(d, "UW1", "uw") for d in (d1, d2, d3)])
+    tables.upsert(tables.IBKR_FAR_CONTRACT_SOURCE, t, [_far_row(d, "IB1", "ibkr") for d in (d2, d3)])
+    tables.upsert(tables.THETADATA_FAR_CONTRACT_SOURCE, t, [_far_row(d3, "TD1", "thetadata")])
+    con = duckdb.connect()
+    tables.build_tables(con, ["option_far_contract"])
+    got = {(d.isoformat(), s)
+           for d, s in con.execute("SELECT session_date, source FROM option_far_contract").fetchall()}
+    assert got == {("2026-12-08", "uw"), ("2026-12-09", "ibkr"), ("2026-12-10", "thetadata")}

@@ -347,7 +347,7 @@ _NEEDS = (
          providers=("uw",)),
     # #746: the market's far-dated contracts and their next-session open interest; the LEAPS board's one read.
     Need("options.far_contracts", "far_contracts", "option_far_contract", "session_date", "ticker", 1,
-         providers=("uw", "ibkr")),
+         providers=("thetadata", "ibkr", "uw")),
     # The SPX Gamma board without UW (options 5): the evening SPX/SPXW chain, by expiry and strike; from ThetaData
     # since plan v3.2 step 1 (F36), IBKR's rows kept for the sessions it wrote.
     Need("options.spx_chain", "spx_chain_expiry_strike", "spx_chain_expiry_strike", "session_date", "expiry", 1,
