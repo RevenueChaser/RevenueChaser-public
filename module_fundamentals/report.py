@@ -194,6 +194,52 @@ def _theme_catalog() -> dict:
         return {}
 
 
+# ── v2 parts (claude-coordinator plan repos/revenuechaser/board_fundamentals/plans/
+# 2026-12-09_2351_claude-b_v2-fundamentals-board-plan.md, steps 1 and 2b) ──
+# ``fund-head`` carries what the v1 page reads outside the rows: the run payload's own keys (summary, funnel, data
+# quality, provider health, turnaround summary, dates) and the filter bar's meta, read by the same calls ``_render``
+# makes. ``fund-countries`` carries each row's revenue by country, which the envelope's default view leaves out: on
+# 8 Dec 2026 it was 246,630 B of the envelope's 1,642,126 B text, over the 1.5 MB line (``v2_envelope``).
+V2_HEAD_PART = "fund-head"
+V2_COUNTRIES_PART = "fund-countries"
+_ROW_LISTS = ("candidates", "turnaround", "turnaround_pool")
+_DETAIL_KEYS = ("countries",)
+
+
+def v2_head_part(payload: dict) -> dict:
+    """``{"fund-head": ...}``: the run payload without its row lists, plus ``filters`` (the K1 filter meta)."""
+    head = {k: v for k, v in (payload or {}).items() if k not in _ROW_LISTS}
+    head["filters"] = filters_meta("fundamentals", earnings_mode="filter", themes=_theme_catalog())
+    return {V2_HEAD_PART: head}
+
+
+def v2_split(data: dict | None) -> tuple[dict | None, dict]:
+    """The envelope's default view of the K10 payload and its detail part; the payload file itself is not touched.
+
+    The view is ``data`` with ``countries`` left out of every row of every list; the part is
+    ``{"fund-countries": {"tickers": {TICKER: countries}}}``, fetched once on the first row click.
+    shortcut: one part for every ticker (about 30 kB gzip expected for 324 rows); shard it like Relatedness'
+    ``peers-<nnn>`` if it passes the 50 kB part line.
+    """
+    if data is None:
+        return None, {}
+    view: dict = {}
+    detail: dict = {}
+    for key, value in data.items():
+        if not isinstance(value, list):
+            view[key] = value
+            continue
+        rows = []
+        for row in value:
+            if isinstance(row, dict) and any(k in row for k in _DETAIL_KEYS):
+                if row.get("ticker") and row.get("countries") is not None:
+                    detail[row["ticker"]] = row["countries"]
+                row = {k: v for k, v in row.items() if k not in _DETAIL_KEYS}
+            rows.append(row)
+        view[key] = rows
+    return view, {V2_COUNTRIES_PART: {"tickers": detail}}
+
+
 def _summary_html(s: dict, data_quality: dict | None = None) -> str:
     regime_cls, regime, momentum = regime_parts(s.get("regime"))
     spy_price = s.get("spy_price")

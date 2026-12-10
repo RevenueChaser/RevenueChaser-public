@@ -76,7 +76,9 @@ FAIL_GZIP_BYTES = 2_000_000
 WARN_ONLY_UNTIL_SPLIT: frozenset = frozenset()
 # Boards whose envelope ``data`` is a default view, not the payload file the v1 page reads (#1814,
 # ``write_board(..., envelope_data=...)``): for these the "data hash equals payload hash" proof does not hold.
-DEFAULT_VIEW_BOARDS = frozenset({"module_sec_13f"})
+# Fundamentals joined on 10 Dec 2026: its default view leaves each row's ``countries`` to the ``fund-countries`` part
+# (claude-coordinator plan 2026-12-09_2351 step 2b; 1.64 MB text on 8 Dec, over the 1.5 MB line).
+DEFAULT_VIEW_BOARDS = frozenset({"module_sec_13f", "module_fundamentals"})
 OK, WARN, FAIL = "ok", "warn", "fail"
 BUDGET_LEVELS = (OK, WARN, FAIL)
 
