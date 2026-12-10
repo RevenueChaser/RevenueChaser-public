@@ -414,7 +414,14 @@
 .rc-tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: var(--touch); }
 .rc-tr:hover:not(.rc-tr-head) { background: var(--hover-faint); }
 .rc-tr[data-clickable='true'] { cursor: pointer; }
-.rc-tr-head { border-bottom: 1px solid var(--border); }
+/* The head stays on screen while the page scrolls the rows under it, on the background it sits on. */
+.rc-tr-head { position: sticky; top: 0; z-index: 1; background: var(--frame-bg); border-bottom: 1px solid var(--border); }
+.rc-panel .rc-tr-head { background: var(--card); }
+/* A windowed table (over 200 rows, table.tsx) draws fixed-height rows, so the slice on screen is arithmetic (R4). */
+.rc-table[data-windowed='true'] .rc-tr:not(.rc-tr-head) { height: var(--touch); overflow: hidden; }
+.rc-table[data-windowed='true'][data-density='compact'] .rc-tr:not(.rc-tr-head) { height: var(--sp-6); }
+.rc-tr-spacer { grid-column: 1 / -1; }
+.rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
 .rc-table[data-density='compact'] .rc-tr { min-height: var(--sp-6); }
 .rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }

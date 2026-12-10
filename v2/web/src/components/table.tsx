@@ -4,11 +4,61 @@
  * sizes its own cells; a missing value stays in its place and shows "—"; every rankable column is sortable, and
  * a missing value in the sorted column sinks whichever way the column points.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/envelope';
 import { clampPart, compact, compareValues, isMissing, MISSING, nextSort, num, pct, price } from '../format/format';
 import { PriceStack, SortableHeader, SymbolTile } from './cells';
+
+/** Above this many rows only the rows on screen are drawn (plan rule R4, PP `:119-121`). */
+export const WINDOW_ABOVE = 200;
+/** The fixed row heights a windowed table draws: `--touch` and `--sp-6` (components.css, `.rc-tr`). */
+const ROW_PX = { default: 44, compact: 32 } as const;
+const OVERSCAN = 8;
+/** The phone floor of app.css: a table becomes stacked row cards instead of clipping (contract §5.2, §9). */
+const PHONE = '(max-width: 640px)';
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => window.matchMedia?.(PHONE).matches ?? false);
+  useEffect(() => {
+    const list = window.matchMedia?.(PHONE);
+    if (list === undefined) return;
+    const on = () => setNarrow(list.matches);
+    list.addEventListener('change', on);
+    return () => list.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
+/** The first and the end row of the slice on screen: the page scrolls, so the slice follows the top spacer's
+ * place in the viewport. Rows are a fixed height, so the slice is arithmetic, never a measurement per row. */
+function useWindow(count: number, rowPx: number, on: boolean) {
+  const spacer = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState<[number, number]>([0, Math.min(count, 60)]);
+  useEffect(() => {
+    if (!on) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const top = spacer.current?.getBoundingClientRect().top ?? 0;
+      const first = Math.max(0, Math.floor(-top / rowPx) - OVERSCAN);
+      const end = Math.min(count, Math.ceil((window.innerHeight - top) / rowPx) + OVERSCAN);
+      setRange((current) => (current[0] === first && current[1] === Math.max(first, end) ? current : [first, Math.max(first, end)]));
+    };
+    const soon = () => {
+      if (frame === 0) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener('scroll', soon, { passive: true });
+    window.addEventListener('resize', soon);
+    return () => {
+      window.removeEventListener('scroll', soon);
+      window.removeEventListener('resize', soon);
+      if (frame !== 0) cancelAnimationFrame(frame);
+    };
+  }, [count, rowPx, on]);
+  return { spacer, range: on ? range : ([0, count] as [number, number]) };
+}
 
 /** Alignment follows the cell's place, not its kind: leftmost left, middle centred, rightmost right (contract §11). */
 function align(index: number, last: number): 'left' | 'center' | 'right' {
@@ -87,6 +137,32 @@ export function DataTable({
     else setLocal(next);
   }
 
+  const narrow = useNarrow();
+  const windowed = !narrow && sorted.length > WINDOW_ABOVE;
+  const rowPx = ROW_PX[density];
+  const { spacer, range } = useWindow(sorted.length, rowPx, windowed);
+
+  if (narrow) {
+    return (
+      <div className="rc-table" data-rc="table" data-density={density} data-cards="true">
+        <div className="rc-table-caption">{caption}</div>
+        <div className="rc-row-cards" role="list" aria-label={caption}>
+          {windowed && <div ref={spacer} className="rc-tr-spacer" aria-hidden="true" style={{ height: range[0] * rowPx }} />}
+        {sorted.slice(range[0], range[1]).map((row) => (
+            <div
+              role="listitem"
+              key={row.id}
+              data-clickable={onRowClick !== undefined}
+              onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
+            >
+              <RowCard columns={columns} row={row} onOpenWatchLists={onOpenWatchLists} onList={onList} formatCell={formatCell} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   const last = columns.length - 1;
   const withSymbol = rows.some((row) => row.symbol !== undefined);
   // `minmax(0,max-content)` per column: the grid never grows past its pane, so a table narrows and its cells
@@ -94,7 +170,7 @@ export function DataTable({
   const tracks = `${withSymbol ? 'max-content ' : ''}${columns.map(() => 'minmax(0,max-content)').join(' ')}`;
 
   return (
-    <div className="rc-table" data-rc="table" data-density={density}>
+    <div className="rc-table" data-rc="table" data-density={density} data-windowed={windowed}>
       <div className="rc-table-caption">{caption}</div>
       <div className="rc-table-grid" role="table" aria-label={caption} style={{ gridTemplateColumns: tracks }}>
         <div className="rc-tr rc-tr-head" role="row">
@@ -125,7 +201,8 @@ export function DataTable({
             </div>
           ))}
         </div>
-        {sorted.map((row) => (
+        {windowed && <div ref={spacer} className="rc-tr-spacer" aria-hidden="true" style={{ height: range[0] * rowPx }} />}
+        {sorted.slice(range[0], range[1]).map((row) => (
           <div
             className="rc-tr"
             role="row"
@@ -180,6 +257,7 @@ export function DataTable({
             })}
           </div>
         ))}
+        {windowed && <div className="rc-tr-spacer" aria-hidden="true" style={{ height: (sorted.length - range[1]) * rowPx }} />}
       </div>
     </div>
   );

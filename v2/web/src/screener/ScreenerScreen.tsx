@@ -6,7 +6,8 @@
  * and the scanned universe's size come from the layout's head part. Step 5 adds the SCAN panel and problems (W2, W3),
  * the "About these figures" fold (W4), the rail's fixed sections (W14, W15), v1's state texts (W18), the Turnaround
  * pool (W16) and the footer line (W19, `FundParts.tsx`, `fund.ts`). Step 5b: the symbol tile opens the watch-list
- * sheet, on the main table, the Turnaround rows and the rail's card (W11, `watch.tsx`).
+ * sheet, on the main table, the Turnaround rows and the rail's card (W11, `watch.tsx`). Step 6: the status bar
+ * carries the screen's cost (R10), and a list over 200 rows is windowed by `DataTable` (R4).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -50,7 +51,31 @@ type Obj = Record<string, unknown>;
 type Loaded =
   | { status: 'loading' }
   | { status: 'down'; detail: string }
-  | { status: 'ready'; view: ScreenerView | null; runId: string; asof: string | null };
+  | { status: 'ready'; view: ScreenerView | null; runId: string; asof: string | null; cost: Cost };
+
+type Cost = { doorMs: number; workerMs: number; wireBytes: number };
+
+/** The budgets the status bar marks amber over (plan section 3.4, R10; F4's 300 kB gzip envelope). */
+const BUDGET = { doorMs: 50, wireKb: 300, heapMb: 300 };
+
+function heapMb(): number | null {
+  // Chromium only (`performance.memory` is not standard); elsewhere the item says so.
+  const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+  return memory === undefined ? null : memory.usedJSHeapSize / 1_048_576;
+}
+
+/** The status bar's cost items (R10): requests, the door's latency, the worker's time, the envelope, the heap. */
+export function costItems(cost: Cost | null, requests: number, heap: number | null) {
+  const kb = cost === null ? null : cost.wireBytes / 1024;
+  return [
+    { label: 'requests', value: String(requests) },
+    { label: 'door', value: cost === null ? '—' : `${Math.round(cost.doorMs)} ms`, over: cost !== null && cost.doorMs > BUDGET.doorMs },
+    { label: 'worker', value: cost === null ? '—' : `${Math.round(cost.workerMs)} ms` },
+    // 0 bytes is a 304 from the browser's cache: nothing crossed the wire.
+    { label: 'envelope', value: kb === null ? '—' : kb === 0 ? 'cached' : `${Math.round(kb)} kB`, over: kb !== null && kb > BUDGET.wireKb },
+    { label: 'JS heap', value: heap === null ? 'not given by this browser' : `${Math.round(heap)} MB`, over: heap !== null && heap > BUDGET.heapMb },
+  ];
+}
 
 /** `Quality-growth 555` — the tab's label carries its row count (W5). */
 export function tabLabel(title: string, rows: number): string {
@@ -76,6 +101,8 @@ export default function ScreenerScreen() {
   const watch = useWatchLists();
   const [watchFor, setWatchFor] = useState<string | null>(null);
   const onList = (ticker: string) => watch.held.has(ticker);
+  // Every request this screen sends the door: the envelope, the watch lists, then the head and countries parts.
+  const requests = useRef(2);
 
   // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
   useEffect(() => {
@@ -88,7 +115,14 @@ export default function ScreenerScreen() {
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
       const message = event.data;
       if (message.kind === 'down') setLoaded({ status: 'down', detail: message.detail });
-      else setLoaded({ status: 'ready', view: message.views.screener as ScreenerView | null, runId: message.runId, asof: message.asof });
+      else
+        setLoaded({
+          status: 'ready',
+          view: message.views.screener as ScreenerView | null,
+          runId: message.runId,
+          asof: message.asof,
+          cost: { doorMs: message.doorMs, workerMs: message.parseMs + message.selectMs, wireBytes: message.wireBytes },
+        });
     };
     worker.postMessage({ board, url: new URL(`/api/v1/boards/${board}`, window.location.href).href, screener: true });
     return () => worker.terminate();
@@ -102,6 +136,7 @@ export default function ScreenerScreen() {
   useEffect(() => {
     if (headKey === undefined) return;
     let live = true;
+    requests.current += 1;
     fetch(new URL(`/api/v1/boards/${board}/part/${headKey}`, window.location.href).href)
       .then((response) => (response.ok ? response.json() : null))
       .then((part: { data?: Obj } | null) => {
@@ -146,6 +181,7 @@ export default function ScreenerScreen() {
     const part = body?.detail?.part;
     if (part === undefined || countriesAsked.current) return;
     countriesAsked.current = true;
+    requests.current += 1;
     fetch(new URL(`/api/v1/boards/${board}/part/${part}`, window.location.href).href)
       .then((response) => (response.ok ? response.json() : null))
       .then((p: { data?: { tickers?: Record<string, Obj> } } | null) => setCountries(p?.data?.tickers ?? {}))
@@ -187,6 +223,7 @@ export default function ScreenerScreen() {
           rows={shown.length}
           build={loaded.status === 'ready' ? `build ${loaded.runId.slice(0, 8)}` : 'build —'}
           asof={loaded.status === 'ready' ? loaded.asof ?? 'unknown' : 'unknown'}
+          cost={costItems(loaded.status === 'ready' ? loaded.cost : null, requests.current, heapMb())}
         />
       }
       detail={

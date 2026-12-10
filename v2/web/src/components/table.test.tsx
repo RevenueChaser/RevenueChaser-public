@@ -165,3 +165,34 @@ describe('the row card, which is what a table becomes instead of scrolling sidew
     expect(container.querySelector('[data-rc="symbol-tile"]')).toBeTruthy();
   });
 });
+
+describe('the windowed list (plan rule R4: over 200 rows only the rows on screen are drawn)', () => {
+  function many(count: number): Row[] {
+    return Array.from({ length: count }, (_, i) => ({ id: `r${i}`, symbol: `T${i}`, cells: { name: `Name ${i}`, quote: null, mcap: i, volume: i } }));
+  }
+  function bodyRows(container: HTMLElement) {
+    return container.querySelectorAll('.rc-tr:not(.rc-tr-head)');
+  }
+
+  it('draws every row at 200', () => {
+    const { container } = render(<DataTable columns={COLUMNS} rows={many(200)} caption="Quotes" />);
+    expect(bodyRows(container)).toHaveLength(200);
+    expect(container.querySelector('.rc-tr-spacer')).toBeNull();
+  });
+
+  it('draws a slice above 200, and the spacers stand for every row left out at 44 px each', () => {
+    const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
+    const drawn = bodyRows(container).length;
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThan(100);
+    const spacers = [...container.querySelectorAll<HTMLElement>('.rc-tr-spacer')].map((s) => parseFloat(s.style.height));
+    expect(spacers).toHaveLength(2);
+    expect(drawn + (spacers[0] + spacers[1]) / 44).toBe(500);
+    expect(container.querySelector('[data-rc="table"]')?.getAttribute('data-windowed')).toBe('true');
+  });
+
+  it('keeps the head and its sort on a windowed list', () => {
+    const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
+    expect(container.querySelectorAll('.rc-tr-head [role="columnheader"]')).toHaveLength(COLUMNS.length + 1);
+  });
+});
