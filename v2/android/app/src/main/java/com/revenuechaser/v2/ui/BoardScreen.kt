@@ -105,6 +105,8 @@ fun BoardScreen(
         snapshot?.problem?.let { p ->
             if (snapshot.body != null) RcBanner(p.sentence, c.amber, c.amberSoft) else RcNotice(p.sentence + " (${snapshot.detail})")
         }
+        // Nothing stored and nothing read: the notice is the screen, never a loading card under it.
+        if (snapshot?.problem != null && snapshot.body == null) return@Column
         if (snapshot?.body != null && parsed == null) {
             RcNotice("This board's envelope is a version the app does not read.", "Open on the web") {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE)))
@@ -126,20 +128,29 @@ fun BoardScreen(
         LaunchedEffect(query) { delay(150); if (filters.q != query) filters = filters.copy(q = query) }
         val tab = parsed?.tabs?.firstOrNull { it.id == tabId } ?: parsed?.tabs?.firstOrNull()
         if (parsed != null && parsed.tabs.size > 1) {
-            Segmented(parsed.tabs.map { it.id to tabLabel(it) }, tab!!.id) { tabId = it; open = null }
+            Segmented(parsed.tabs.map { it.id to tabLabel(it) }, tab!!.id) { id ->
+                tabId = id
+                open = null
+                sort = sortFor(sort, parsed.tabs.first { it.id == id }.columns)   // a column the tab lacks sorts nothing
+            }
         }
         val turn = tab?.rowsFrom == "turnaround"
         val meta = remember(head) { filterMeta(head) }
         val now = remember(meta, nowMs) { meta.now ?: Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
         val facts = remember(tab) { tab?.rows.orEmpty().associate { it.id to factOf(it.payload) } }
         // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
-        val filtered = tab?.id == "quality-growth"
+        val filtered = filtersApply(parsed, tab)
         val mode = if (meta.earningsMode == "mark") "mark" else "filter"
-        val shown = tab?.rows?.filter { r -> !filtered || facts[r.id]?.let { passAll(it, filters, now, mode) } ?: true }
-        val rows = if (tab == null || shown == null) null else sortRows(if (turn && showPool) shown + tab.pool else shown, sort)
+        // Remembered: a keystroke in the search box recomposes before its 150 ms pause, and must not filter and sort again.
+        val shown = remember(tab, filtered, facts, filters, now, mode) {
+            tab?.rows?.filter { r -> !filtered || facts[r.id]?.let { passAll(it, filters, now, mode) } ?: true }
+        }
+        val rows = remember(tab, shown, turn, showPool, sort) {
+            if (tab == null || shown == null) null else sortRows(if (turn && showPool) shown + tab.pool else shown, sort)
+        }
         val sectors = remember(facts) { gicsNodes(facts.values.toList()) }
         val themes = remember(meta) { themeNodes(meta.themes) }
-        val bar = barFilters(filters, meta, now)
+        val bar = barFilters(filters, meta, now, rules = !preV6(head))
         val noData = noDataText(head)
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
@@ -196,7 +207,7 @@ fun BoardScreen(
                 if (sheet == "sort") SortSheet(tab.columns, sort) { sort = it }
                 else FilterSheet(
                     filters, { filters = it }, query, { query = it }, meta, now,
-                    sectors, themes, shown?.size ?: 0,
+                    sectors, themes, shown?.size ?: 0, rules = !preV6(head),
                 )
             }
         }

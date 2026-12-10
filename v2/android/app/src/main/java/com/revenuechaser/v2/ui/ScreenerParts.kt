@@ -122,15 +122,19 @@ fun FilterSheet(
     sectors: Map<String, TreeNode>,
     themes: Map<String, TreeNode>,
     shown: Int,
+    /** false on a payload scored before v6: no rule toggles, as v1 (its notice is on the board). */
+    rules: Boolean = true,
 ) {
     val c = LocalRc.current
     val bar = barFilters(state, meta, now).associateBy { it.id }
     fun title(id: String) = bar.getValue(id).let { "${it.label} · ${it.value}" }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-        SectionTitle(title("rules"))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GATE_KEYS.forEach { k ->
-                RcToggle(RULE_LABEL.getValue(k), k in state.rules) { onChange(state.copy(rules = if (k in state.rules) state.rules - k else state.rules + k)) }
+        if (rules) {
+            SectionTitle(title("rules"))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GATE_KEYS.forEach { k ->
+                    RcToggle(RULE_LABEL.getValue(k), k in state.rules) { onChange(state.copy(rules = if (k in state.rules) state.rules - k else state.rules + k)) }
+                }
             }
         }
         SectionTitle(title("index"))
@@ -220,9 +224,9 @@ fun SortSheet(columns: List<ScreenColumn>, sort: Sort?, onSort: (Sort?) -> Unit)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
         SectionTitle("Sort")
         SortItem("Default order", if (sort == null) "✓" else "", sort == null) { onSort(null) }
-        columns.filter { it.sortable }.forEach { col ->
-            val on = sort?.key == col.key
-            SortItem(col.label, if (!on) "" else if (sort!!.desc) "↓ high first" else "↑ low first", on) { onSort(nextSort(sort, col.key)) }
+        sortTargets(columns).forEach { (key, label) ->
+            val on = sort?.key == key
+            SortItem(label, if (!on) "" else if (sort!!.desc) "↓ high first" else "↑ low first", on) { onSort(nextSort(sort, key)) }
         }
         Text("A missing value sorts last either way.", color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
     }
@@ -241,8 +245,8 @@ private fun SortItem(label: String, mark: String, on: Boolean, onClick: () -> Un
 /** The bar's sort button words. */
 fun sortLabel(columns: List<ScreenColumn>, sort: Sort?): String {
     if (sort == null) return "Sort"
-    val col = columns.firstOrNull { it.key == sort.key } ?: return "Sort"
-    return "Sort: ${col.label} ${if (sort.desc) "↓" else "↑"}"
+    val label = sortTargets(columns).firstOrNull { it.first == sort.key }?.second ?: return "Sort"
+    return "Sort: $label ${if (sort.desc) "↓" else "↑"}"
 }
 
 /** The SCAN panel (W2, W3): the regime chip in the header, v1's two tiles, then the problems or one "all good" line. */

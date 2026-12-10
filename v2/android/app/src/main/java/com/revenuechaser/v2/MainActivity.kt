@@ -97,10 +97,13 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     val head = Lane(::parsePart)
     val countries = Lane(::parsePart)
 
-    /** The envelope, then its head part (`fund-head`: the footer's statements source). */
+    /** The envelope, then its head part (`fund-head`: the footer's statements source). Countries already read are
+     * read again too, so a new run's rail never shows the last run's countries (a 304 while they are unchanged). */
     fun refreshBoard(key: String) = viewModelScope.launch {
         board.run(repo, key, "api/v1/boards/$key")
         board.parsed.value?.head?.let { head.run(repo, "$key.$it", "api/v1/boards/$key/part/$it") }
+        val part = board.parsed.value?.tabs?.firstNotNullOfOrNull { it.detailPart }
+        if (part != null && countries.parsed.value != null) countries.run(repo, "$key.$part", "api/v1/boards/$key/part/$part")
     }
     /** The detail part (`fund-countries`), read on the first row tap (plan step 2b), then kept on disk. */
     fun openRow(key: String, tab: ScreenTab) {

@@ -139,6 +139,8 @@ class ScreenShotsTest {
 
     @Test fun fundamentalsDidNotLoad() {
         shot { BoardScreen("module_fundamentals", Snapshot(null, null, Problem.TailnetOff, "UnknownHostException"), null, null, null, now, false, {}) }
+        // Nothing stored and nothing read: the notice is the screen, with no loading card and skeleton under it.
+        compose.onNodeWithText("Fundamentals · loading").assertDoesNotExist()
         capture()
     }
 

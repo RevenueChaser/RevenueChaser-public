@@ -285,8 +285,12 @@ fun mcText(f: FilterState): String {
 
 data class BarFilter(val id: String, val label: String, val value: String, val on: Boolean)
 
-/** The bar's filters, in v1's order, each saying in words what it does. */
-fun barFilters(f: FilterState, meta: FilterMeta, now: LocalDate): List<BarFilter> {
+/** The bar's filters, in v1's order, each saying in words what it does. [rules] false leaves Rules out: v1 draws no
+ * rule toggles on a payload scored before v6, only its notice (`report.py` `rules_row`). */
+fun barFilters(f: FilterState, meta: FilterMeta, now: LocalDate, rules: Boolean = true): List<BarFilter> =
+    barAll(f, meta, now).filter { rules || it.id != "rules" }
+
+private fun barAll(f: FilterState, meta: FilterMeta, now: LocalDate): List<BarFilter> {
     val rules = GATE_KEYS.filter { it in f.rules }.map { RULE_LABEL.getValue(it) }
     val mc = mcText(f)
     val marked = if (meta.earningsMode == "mark" && !f.earnFilter) " (marked)" else ""
@@ -345,6 +349,17 @@ fun compareValues(a: Any?, b: Any?, desc: Boolean): Int {
     val order = if (an != null && bn != null) an.compareTo(bn).coerceIn(-1, 1) else collator.compare(a.toString(), b.toString())
     return if (desc) -order else order
 }
+
+/** What the sort sheet offers: every sortable column, and under a price its `1D` and `1W` (contract §11, avo D2). */
+fun sortTargets(columns: List<ScreenColumn>): List<Pair<String, String>> = columns.filter { it.sortable }.flatMap { col ->
+    listOf(col.key to col.label) + if (col.kind == "price") listOf("d1" to "${col.label} · 1D", "w1" to "${col.label} · 1W") else emptyList()
+}
+
+/** A sort carries over to another tab only when that tab offers it. */
+fun sortFor(sort: Sort?, columns: List<ScreenColumn>): Sort? = sort?.takeIf { s -> sortTargets(columns).any { it.first == s.key } }
+
+/** v1 filters only its main list, the layout's first table (Fundamentals' Quality-growth), whatever its id. */
+fun filtersApply(board: ScreenerBoard?, tab: ScreenTab?): Boolean = tab != null && tab.id == board?.tabs?.firstOrNull()?.id
 
 /** The rows in [sort]'s order (stable); no sort keeps v1's order. */
 fun sortRows(rows: List<ScreenRow>, sort: Sort?): List<ScreenRow> =

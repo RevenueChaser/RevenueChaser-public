@@ -15,6 +15,9 @@ import com.revenuechaser.v2.ui.earnKey
 import com.revenuechaser.v2.ui.factOf
 import com.revenuechaser.v2.ui.filterContext
 import com.revenuechaser.v2.ui.filterMeta
+import com.revenuechaser.v2.ui.sortTargets
+import com.revenuechaser.v2.ui.sortFor
+import com.revenuechaser.v2.ui.filtersApply
 import com.revenuechaser.v2.ui.gicsKeys
 import com.revenuechaser.v2.ui.gicsNodes
 import com.revenuechaser.v2.ui.nextSort
@@ -215,5 +218,29 @@ class FiltersTest {
         assertEquals("Sort: Ro40 ↓", sortLabel(cols, Sort("ro40", true)))
         assertEquals(listOf("ticker", "rev_growth_ttm", "fcf_margin", "price", "market_cap", "roic", "ro40", "quality_score", "momentum_score"),
             cols.filter { it.sortable }.map { it.key })   // Period is not a ranking column
+    }
+
+    @Test fun priceSortsByItsOneDayAndOneWeekToo() {
+        // Contract §11 and avo D2: 1D and 1W under the price are sort targets of their own, as on the web.
+        val cols = board.tabs[0].columns
+        val keys = sortTargets(cols).map { it.first }
+        assertEquals(listOf("price", "d1", "w1"), keys.subList(keys.indexOf("price"), keys.indexOf("price") + 3))
+        assertEquals("Sort: Price · 1D ↓", sortLabel(cols, Sort("d1", true)))
+        assertEquals(listOf("ALFA", "BRVO", "CHRL", "DLTX"), sortRows(board.tabs[0].rows, Sort("d1", true)).map { it.id })   // CHRL, DLTX: no 1D
+    }
+
+    @Test fun aSortTheNextTabLacksIsDropped() {
+        assertEquals(null, sortFor(Sort("ro40", true), board.tabs[1].columns))
+        assertEquals(Sort("market_cap", false), sortFor(Sort("market_cap", false), board.tabs[1].columns))
+    }
+
+    @Test fun onlyTheFirstTableIsFiltered() {
+        assertTrue(filtersApply(board, board.tabs[0]))
+        assertFalse(filtersApply(board, board.tabs[1]))
+        assertFalse(filtersApply(board, board.tabs[0].copy(id = "elsewhere")))
+    }
+
+    @Test fun preV6HasNoRulesControl() {
+        assertEquals(listOf("index", "mc", "gics", "theme", "earnings", "search"), barFilters(FilterState(), meta, now, rules = false).map { it.id })
     }
 }
