@@ -99,7 +99,10 @@ export default function ScreenerScreen() {
   const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
   const now = useMemo(() => toDate(head.meta.now) ?? new Date(nowMs), [head.meta.now, nowMs]);
   const mode = head.meta.earnings_mode === 'mark' ? 'mark' : 'filter';
+  // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
+  const filtered = open?.id === 'quality-growth';
   const shown = rows.filter((item) => {
+    if (!filtered) return true;
     const fact = facts[item.id];
     return fact === undefined || passAll(fact, filters, now, mode);
   });
