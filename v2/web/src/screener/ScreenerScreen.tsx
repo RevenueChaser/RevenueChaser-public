@@ -45,7 +45,8 @@ import {
   preV6,
 } from './fund';
 import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
-import { columnsAt, keepsAt, screenerText, SLIDER_START, type ScreenerView } from './select';
+import { loadActive, loadProfiles, thresholdsOf } from './profiles';
+import { columnsAt, keepsAt, screenerText, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
@@ -150,7 +151,11 @@ export default function ScreenerScreen() {
   const [reload, setReload] = useState(0);
   // The board's sub-sections on the top strip (avo 10 Dec 2026): the screener, then Rules.
   const [section, setSection] = useState<'screener' | 'rules'>('screener');
-  const [thresholds, setThresholds] = useState<Record<string, number>>(SLIDER_START);
+  // The profile in use last time comes back (avo 11 Dec 2026); Default is the scan's own thresholds.
+  const [thresholds, setThresholds] = useState<Record<string, number>>(() => {
+    const profiles = loadProfiles();
+    return thresholdsOf(loadActive(profiles), profiles);
+  });
 
   function refresh() {
     setRefreshing(true);
@@ -360,7 +365,6 @@ export default function ScreenerScreen() {
             scope={scopeSentence(rows.length, head.universe)}
             onClear={() => {
               setFilters(defaults());
-              setThresholds(SLIDER_START);
               setQuery('');
               setEditing(null);
             }}

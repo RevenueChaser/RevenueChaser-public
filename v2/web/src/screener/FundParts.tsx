@@ -33,7 +33,8 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { cellTone, COMMODITY, COMMODITY_TITLE, covers, gateChip, GATES, gateVerdict, move, periodAge, movedSliders, rulesCoverage, SLIDER_START, SLIDERS, type Slider } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, covers, gateChip, GATES, gateVerdict, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
+import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
 
 type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
@@ -167,54 +168,97 @@ function sliderText(s: Slider, t: number): string {
 /** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
  * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
 export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[]; at: Record<string, number>; onChange: (at: Record<string, number>) => void; shown: number }) {
-  const moved = movedSliders(at).length;
+  const [profiles, setProfiles] = useState(loadProfiles);
+  const [active, setActive] = useState(() => loadActive(profiles));
+  const [name, setName] = useState('');
   const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
+  const unsaved = !matching(at, active, profiles);
+  const use = (n: string) => {
+    setActive(n);
+    saveActive(n);
+    onChange(thresholdsOf(n, profiles));
+  };
+  const save = () => {
+    const n = name.trim();
+    if (n === '' || n === DEFAULT_PROFILE) return;
+    const next = { ...profiles, [n]: at };
+    setProfiles(next);
+    saveProfiles(next);
+    setActive(n);
+    saveActive(n);
+    setName('');
+  };
+  const drop = () => {
+    const rest = { ...profiles };
+    delete rest[active];
+    setProfiles(rest);
+    saveProfiles(rest);
+    use(DEFAULT_PROFILE);
+  };
   return (
-    // avo 11 Dec 2026: on the main page, folded so the list stays near the top.
+    // avo 11 Dec 2026: on the main page, folded, compact; each set of thresholds can be kept as a named profile.
     <details className="rc-panel rc-thresholds" data-rc="thresholds">
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
-          Thresholds · what if, over these {cards.length} cards
-          {moved > 0 && ` · ${moved} moved, the list shows ${shown}`}
+          Thresholds · {active}
+          {unsaved ? ' (changed)' : ''} · list {shown} of {cards.length}
         </h2>
-        {moved > 0 && (
-          <button type="button" className="rc-button" data-rc="thresholds-reset" onClick={(e) => {
-              e.preventDefault(); // inside <summary>: reset without folding the panel
-              onChange(SLIDER_START);
-            }}>
-            Scan's thresholds
-          </button>
-        )}
       </summary>
-      <div className="rc-panel-body rc-sliders" data-rc="sliders">
-        {SLIDERS.map((s) => {
-          const t = at[s.id];
-          const pair = s.id === 'growth' ? 'roic' : s.id === 'roic' ? 'growth' : null;
-          const c = covers(cards, s, t, pair === null ? undefined : { slider: byId[pair], t: at[pair] });
-          return (
-            <label className="rc-slider" key={s.id} data-rc="slider">
-              <span className="rc-slider-rule">{s.rule}</span>
-              <span className="rc-slider-label">{s.label}</span>
-              <input
-                type="range"
-                min={s.min}
-                max={s.max}
-                step={s.step}
-                value={t}
-                aria-label={`${s.rule}: ${s.label}`}
-                onChange={(e) => onChange({ ...at, [s.id]: Number(e.target.value) })}
-              />
-              <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
-              <span
-                className="rc-slider-count"
-                data-rc="slider-count"
-                title={c.fixed > 0 ? `${c.fixed} of these have no number (Net cash or Net debt) and keep the scan's verdict at every threshold` : undefined}
-              >
-                {c.pass} of {c.data} judged{c.fixed > 0 && ` · ${c.fixed} fixed`}
-              </span>
-            </label>
-          );
-        })}
+      <div className="rc-panel-body">
+        <div className="rc-threshold-bar" data-rc="profiles">
+          <select className="rc-input" aria-label="Threshold profile" value={unsaved ? '' : active} onChange={(e) => use(e.target.value)}>
+            {unsaved && <option value="">Changed, not saved</option>}
+            {[DEFAULT_PROFILE, ...Object.keys(profiles)].map((n) => (
+              <option key={n} value={n}>
+                {n === DEFAULT_PROFILE ? "Default (scan's thresholds)" : n}
+              </option>
+            ))}
+          </select>
+          {unsaved && (
+            <>
+              <input className="rc-input" aria-label="Profile name" placeholder="Profile name" value={name} onChange={(e) => setName(e.target.value)} />
+              <button type="button" className="rc-button" data-rc="profile-save" disabled={name.trim() === '' || name.trim() === DEFAULT_PROFILE} onClick={save}>
+                Save
+              </button>
+              <button type="button" className="rc-button" data-rc="thresholds-reset" onClick={() => onChange(thresholdsOf(active, profiles))}>
+                Undo changes
+              </button>
+            </>
+          )}
+          {!unsaved && active !== DEFAULT_PROFILE && (
+            <button type="button" className="rc-button" data-rc="profile-delete" onClick={drop}>
+              Remove profile
+            </button>
+          )}
+        </div>
+        <div className="rc-sliders" data-rc="sliders">
+          {SLIDERS.map((s) => {
+            const t = at[s.id];
+            const pair = s.id === 'growth' ? 'roic' : s.id === 'roic' ? 'growth' : null;
+            const c = covers(cards, s, t, pair === null ? undefined : { slider: byId[pair], t: at[pair] });
+            const fixed = c.fixed > 0 ? `; ${c.fixed} have no number (Net cash or Net debt) and keep the scan's verdict` : '';
+            return (
+              <label className="rc-slider" key={s.id} data-rc="slider">
+                <span className="rc-slider-label">
+                  <span className="rc-slider-rule">{s.rule}</span> {s.label}
+                </span>
+                <input
+                  type="range"
+                  min={s.min}
+                  max={s.max}
+                  step={s.step}
+                  value={t}
+                  aria-label={`${s.rule}: ${s.label}`}
+                  onChange={(e) => onChange({ ...at, [s.id]: Number(e.target.value) })}
+                />
+                <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
+                <span className="rc-slider-count" data-rc="slider-count" title={`${c.pass} of ${c.data} judged cards clear it${fixed}`}>
+                  {c.pass}/{c.data}
+                </span>
+              </label>
+            );
+          })}
+        </div>
       </div>
     </details>
   );
