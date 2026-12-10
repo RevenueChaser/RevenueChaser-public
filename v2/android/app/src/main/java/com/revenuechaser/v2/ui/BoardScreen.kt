@@ -6,7 +6,10 @@ import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,9 +20,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -30,94 +36,66 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.BuildConfig
-import com.revenuechaser.v2.contract.ENVELOPE_SCHEMA_VERSION
-import com.revenuechaser.v2.contract.FundamentalsEnvelope
 import com.revenuechaser.v2.repo.Snapshot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 val json = Json { ignoreUnknownKeys = true }
 
-/** The Screeners destination (contract §5.2): the boards the door serves in that group. */
+/** The Screeners group (contract §5.2), opened as a menu upward from the bottom bar (P1). */
 val SCREENERS = listOf(
-    "module_asymmetric_growth" to "Asym. Growth",
-    "module_swing_potential" to "Swing",
+    "module_asymmetric_growth" to "Asymmetric Growth",
+    "module_swing_potential" to "Swing Potential",
     "module_fundamentals" to "Fundamentals",
 )
 
 /** Boards this app draws itself; any other shows "open on the web" (plan section 5, "Layout"). */
 val NATIVE_BOARDS = setOf("module_fundamentals")
 
-data class FundRow(val ticker: String, val name: String?, val ro40: Double?, val fcf: Double?, val mcap: Double?)
+// W18 and W16: v1's sentences, as the web's `screener/fund.ts`.
+const val NO_LAYOUT_TEXT = "This board has no layout yet."
+const val NO_MATCH_TEXT = "No names matched the rules."
+const val NO_TURN_TEXT = "No turnaround list yet: run a Fetch."
+const val TURN_NOTE =
+    "Fiscal year FY0 against FY-1, market cap $300M-$5B. Selected: at least 2 of the 3 signals, no one-off flag, " +
+        "FY0 EBIT margin at or above -30%. Pool: enough signals, but flagged or under the floor. Momentum is not read."
+fun poolButton(shown: Boolean, n: Int) = "${if (shown) "Hide" else "Show"} the pool ($n)"
 
-data class FundBoard(val rows: List<FundRow>, val asof: String, val runId: String, val builtAt: String)
-
-/** Parsed off the main thread by the caller; null when the bytes are not an envelope this app reads. */
-fun parseFundamentals(body: ByteArray): FundBoard? = runCatching {
-    val e = json.decodeFromString(FundamentalsEnvelope.serializer(), body.decodeToString())
-    if (e.schemaVersion != ENVELOPE_SCHEMA_VERSION) return null
-    FundBoard(e.data.rows.map(::fundRow), e.dataAsof, e.runId, e.builtAt)
-}.getOrNull()
-
-private fun fundRow(o: JsonObject) = FundRow(
-    ticker = o["ticker"]?.jsonPrimitive?.contentOrNull ?: "?",
-    name = o["name"]?.jsonPrimitive?.contentOrNull,
-    ro40 = o["ro40"]?.jsonPrimitive?.doubleOrNull,
-    fcf = o["fcf_margin"]?.jsonPrimitive?.doubleOrNull,
-    mcap = o["market_cap"]?.jsonPrimitive?.doubleOrNull,
-)
-
-private enum class Col(val label: String, val weight: Float, val place: Place, val value: (FundRow) -> Comparable<*>?) {
-    Name("Name", 1.6f, Place.Left, { it.ticker }),
-    Ro40("Rule of 40", 0.9f, Place.Middle, { it.ro40 }),
-    Fcf("FCF margin", 0.9f, Place.Middle, { it.fcf }),
-    Mcap("Mkt cap", 0.9f, Place.Right, { it.mcap }),
-}
-
-/** Missing values sink to the bottom whichever way the column points (contract §11). */
-@Suppress("UNCHECKED_CAST")
-private fun sorted(rows: List<FundRow>, col: Col, desc: Boolean): List<FundRow> {
-    val (some, none) = rows.partition { col.value(it) != null }
-    val cmp = compareBy<FundRow> { col.value(it) as Comparable<Any> }
-    return some.sortedWith(if (desc) cmp.reversed() else cmp) + none
-}
-
+/** The generic screener (Fundamentals plan step 7): the layout's tables as one segmented control (W5) and row cards
+ * (P3); a tap opens the detail sheet (W14, W15). [countries] is the `fund-countries` part, asked for by [onOpenRow]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardScreen(
     board: String,
-    onBoard: (String) -> Unit,
     snapshot: Snapshot?,
-    parsed: FundBoard?,
+    parsed: ScreenerBoard?,
+    head: JsonObject?,
+    countries: JsonObject?,
     nowMs: Long,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    onOpenRow: (ScreenTab) -> Unit = {},
 ) {
     val c = LocalRc.current
     val context = LocalContext.current
     ReportDrawnWhen { parsed != null }   // A9: time to full display is the board drawn from disk
     Column(Modifier.fillMaxSize()) {
-        Segmented(SCREENERS, board, onBoard)
         if (board !in NATIVE_BOARDS) {
             RcNotice(
-                "${SCREENERS.first { it.first == board }.second} is not drawn in the app yet.",
+                "${SCREENERS.firstOrNull { it.first == board }?.second ?: board} is not drawn in the app yet.",
                 "Open on the web",
             ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE))) }
             return@Column
         }
-        var sortCol by rememberSaveable { mutableStateOf(Col.Ro40) }
-        var desc by rememberSaveable { mutableStateOf(true) }
-        val rows = remember(parsed, sortCol, desc) { parsed?.let { sorted(it.rows, sortCol, desc) } }
         snapshot?.problem?.let { p ->
             if (snapshot.body != null) RcBanner(p.sentence, c.amber, c.amberSoft) else RcNotice(p.sentence + " (${snapshot.detail})")
         }
@@ -127,78 +105,208 @@ fun BoardScreen(
             }
             return@Column
         }
+        if (parsed != null && parsed.tabs.isEmpty()) {
+            RcNotice(NO_LAYOUT_TEXT)
+            return@Column
+        }
+        var tabId by rememberSaveable { mutableStateOf<String?>(null) }
+        var showPool by rememberSaveable { mutableStateOf(false) }
+        var open by rememberSaveable { mutableStateOf<String?>(null) }
+        val tab = parsed?.tabs?.firstOrNull { it.id == tabId } ?: parsed?.tabs?.firstOrNull()
+        if (parsed != null && parsed.tabs.size > 1) {
+            Segmented(parsed.tabs.map { it.id to tabLabel(it) }, tab!!.id) { tabId = it; open = null }
+        }
+        val turn = tab?.rowsFrom == "turnaround"
+        val rows = tab?.let { if (turn && showPool) it.rows + it.pool else it.rows }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                if (turn) item { Text(TURN_NOTE, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
                 item {
                     Column(Modifier.clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)).background(c.card)) {
-                        RcPanelHeader("Fundamentals", "all candidates", rows?.size)
-                        HorizontalDivider(color = c.border)
-                        Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Col.entries.forEach { col ->
-                                Cell(col.weight, col.place) {
-                                    val on = col == sortCol
-                                    Text(
-                                        col.label + if (on) (if (desc) " ▾" else " ▴") else "",
-                                        color = if (on) c.accent else c.muted, fontSize = 11.sp, maxLines = 1,
-                                        modifier = Modifier.clickable {
-                                            if (on) desc = !desc else { sortCol = col; desc = col != Col.Name }
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                        RcPanelHeader(parsed?.title ?: "Fundamentals", tab?.title ?: "loading", tab?.rows?.size)
                         HorizontalDivider(color = c.border)
                     }
                 }
-                if (rows == null) {
-                    item { Column(Modifier.background(c.card)) { RcSkeletonRows(Col.entries.map { it.weight }) } }
+                if (tab == null || rows == null) {
+                    item { Column(Modifier.background(c.card)) { RcSkeletonRows(listOf(1.6f, 1f, 1f)) } }
+                } else if (turn && tab.rows.isEmpty() && tab.pool.isEmpty()) {
+                    item { CardText(NO_TURN_TEXT) }
+                } else if (!turn && tab.rows.isEmpty()) {
+                    item { CardText(NO_MATCH_TEXT) }
                 } else {
-                    items(rows, key = { it.ticker }) { r -> FundRowView(r) }
+                    items(rows, key = { it.id + it.muted }) { r -> RowCardView(r) { open = r.id; onOpenRow(tab) } }
                 }
                 item {
                     Column(Modifier.clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).background(c.card)) {
-                        RcFooter(footer(parsed, snapshot, nowMs))
+                        if (turn && tab!!.pool.isNotEmpty()) {
+                            RcButton(poolButton(showPool, tab.pool.size), { showPool = !showPool }, Modifier.padding(12.dp, 8.dp, 12.dp, 0.dp))
+                        }
+                        RcFooter(footer(parsed, tab, head, snapshot, nowMs))
                     }
                     Spacer(Modifier.height(8.dp))
                 }
             }
         }
+        val row = tab?.let { t -> (t.rows + t.pool).firstOrNull { it.id == open } }
+        if (row != null) {
+            ModalBottomSheet(onDismissRequest = { open = null }, containerColor = c.card) {
+                DetailSheet(row, countries?.obj("tickers")?.obj(row.id), nowMs)
+            }
+        }
     }
 }
 
-private fun footer(parsed: FundBoard?, s: Snapshot?, nowMs: Long): String {
-    if (parsed == null) return "Fundamentals · loading"
+private fun footer(parsed: ScreenerBoard?, tab: ScreenTab?, head: JsonObject?, s: Snapshot?, nowMs: Long): String {
+    if (parsed == null || tab == null) return "Fundamentals · loading"
     val checked = s?.savedAtMs?.let { " · checked ${age(nowMs - it)}" } ?: ""
-    return "Fundamentals · as of ${parsed.asof} · build ${parsed.runId.take(8)}$checked"
+    return fundFooter(tab.rows.size, tab.rows.size, head, parsed.asof, nowMs, parsed.runId) + checked
 }
 
 @Composable
-private fun FundRowView(r: FundRow) {
+private fun CardText(text: String) {
     val c = LocalRc.current
-    Column(Modifier.background(c.card)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Cell(Col.Name.weight, Place.Left) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SymbolTile(r.ticker)
-                    Spacer(Modifier.width(8.dp))
-                    Column {   // figure · detail: the ticker, then the name muted under it (contract §11)
-                        Text(r.ticker, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(r.name ?: DASH, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, color = c.fg, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().background(c.card).padding(12.dp))
+}
+
+/** The phone's unit of a table row (contract §9 `RcRowCard`, P3): line 1 tile · ticker · name, line 2 three figures,
+ * each a 36 dp row. */
+@Composable
+fun RowCardView(r: ScreenRow, onClick: () -> Unit) {
+    val c = LocalRc.current
+    Column(Modifier.background(c.card).clickable(onClick = onClick).alpha(if (r.muted) 0.55f else 1f)) {
+        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SymbolTile(r.ticker ?: "?")
+            Spacer(Modifier.width(8.dp))
+            Text(r.ticker ?: r.id, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Spacer(Modifier.width(8.dp))
+            Text(r.name ?: "", color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            r.face.forEachIndexed { i, l ->
+                Cell(1f, if (i == 0) Place.Left else if (i == r.face.lastIndex) Place.Right else Place.Middle) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(l.label, color = c.muted, fontSize = 11.sp, maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        Text(l.value, color = tone(l), fontSize = 13.sp, style = Tabular, maxLines = 1)
                     }
                 }
             }
-            Cell(Col.Ro40.weight, Place.Middle) { Num(number(r.ro40)) }
-            Cell(Col.Fcf.weight, Place.Middle) { Num(percent(r.fcf), tone = r.fcf?.let { if (it < 0) c.neg else null }) }
-            Cell(Col.Mcap.weight, Place.Right) { Num(money(r.mcap)) }
         }
         HorizontalDivider(color = c.border)
     }
 }
 
+/** W16's red FY0 EBIT margin when negative; W17's amber where a figure is partial. */
 @Composable
-private fun Num(text: String, tone: androidx.compose.ui.graphics.Color? = null) {
-    Text(text, color = tone ?: LocalRc.current.fg, fontSize = 13.sp, style = Tabular, maxLines = 1)
+private fun tone(l: Line): Color {
+    val c = LocalRc.current
+    return when {
+        l.partial -> c.amber
+        l.key == "ebit_margin_fy0" && l.value.startsWith("-") -> c.neg
+        else -> c.fg
+    }
+}
+
+/** The detail sheet's content (contract `RcDetailSheet`): the row's figures, then the web rail's five sections in
+ * one order; an empty section shows "—" (W14). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DetailSheet(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
+    val c = LocalRc.current
+    val rail = remember(r, countries) { railFor(r.payload, countries, nowMs) }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
+        Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            SymbolTile(r.ticker ?: "?")
+            Spacer(Modifier.width(8.dp))
+            Text(r.ticker ?: r.id, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(8.dp))
+            Text(r.name ?: "", color = c.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        r.lines.forEach { l ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(l.label + if (l.partial) " *" else "", color = c.muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(l.value, color = tone(l), fontSize = 13.sp, style = Tabular)
+                    l.detail?.let { Text(it, color = c.muted, fontSize = 11.sp, style = Tabular) }
+                }
+            }
+            HorizontalDivider(color = c.border)
+        }
+        RAIL_SECTIONS.forEach { title ->
+            Text(title.uppercase(), color = c.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            when (title) {
+                "Gates" -> if (rail.gates.isEmpty()) SheetLine(DASH) else rail.gates.forEach { GateBlock(it) }
+                "Period and statements" -> if (rail.period.isEmpty()) SheetLine(DASH) else rail.period.forEach { SheetLine(it) }
+                "Countries" -> rail.countries?.let { Countries(it) } ?: SheetLine(DASH)
+                "Events and audit" -> if (rail.event == null && rail.audit.isEmpty()) SheetLine(DASH) else {
+                    rail.event?.let { SheetLine(it) }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { rail.audit.forEach { Chip(it, c.amber, c.amberSoft) } }
+                    rail.events.forEach { SheetLine(it) }
+                }
+                else -> if (rail.badges.isEmpty()) SheetLine(DASH) else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rail.badges.forEach { b -> if (b == "DISTORTED" || b == "OLD YEAR") Chip(b, c.amber, c.amberSoft) else Chip(b, c.fg, c.card2) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetLine(text: String) {
+    Text(text, color = LocalRc.current.fg, fontSize = 12.5.sp, modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(vertical = 8.dp))
+}
+
+@Composable
+private fun Chip(label: String, fg: Color, bg: Color) {
+    Box(Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(999.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp)) {
+        Text(label, color = fg, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/** One gate (W15): the window verdict, the score and the period, then three rule lines and "Show all rules" (D5 = B). */
+@Composable
+private fun GateBlock(g: GateView) {
+    val c = LocalRc.current
+    var all by remember(g) { mutableStateOf(false) }
+    Row(Modifier.heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(g.name, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(8.dp))
+        when (g.verdict) {
+            "PASS" -> Chip(g.verdict, c.pos, c.posSoft)
+            "FAIL" -> Chip(g.verdict, c.neg, c.negSoft)
+            else -> Chip(g.verdict, c.amber, c.amberSoft)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(g.head, color = c.muted, fontSize = 12.sp, style = Tabular, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    (if (all) g.rules else g.rules.take(RULE_LINES)).forEach { SheetLine(it) }
+    if (!all && g.rules.size > RULE_LINES) RcButton(SHOW_ALL_RULES, { all = true }, Modifier.padding(bottom = 6.dp))
+}
+
+/** Countries (W12, W14): each row's own currency symbol, v1's mark, the sub-line and the note. */
+@Composable
+private fun Countries(v: CountriesView) {
+    val c = LocalRc.current
+    Text(v.sub, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(bottom = 4.dp))
+    Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf("Area", "Annual report", "Compustat", "Difference").forEachIndexed { i, h ->
+            Cell(1f, if (i == 0) Place.Left else if (i == 3) Place.Right else Place.Middle) { Text(h, color = c.muted, fontSize = 11.sp) }
+        }
+    }
+    v.rows.forEach { r ->
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cell(1f, Place.Left) { Text(r.label, color = c.fg, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Cell(1f, Place.Middle) { Text(r.report, color = c.fg, fontSize = 12.5.sp, style = Tabular) }
+            Cell(1f, Place.Middle) { Text(r.compustat, color = c.fg, fontSize = 12.5.sp, style = Tabular) }
+            Cell(1f, Place.Right) {
+                val tone = when (r.kind) { "agree" -> c.pos; "far" -> c.neg; "near" -> c.amber; else -> c.muted }
+                Text(r.diff + if (r.weak) " weak" else "", color = tone, fontSize = 12.5.sp, style = Tabular)
+            }
+        }
+        HorizontalDivider(color = c.border)
+    }
+    Text(COUNTRIES_NOTE, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
 }
 
 /** Exclusive choices, never a dropdown at five or fewer (contract §7). */
@@ -209,7 +317,7 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         options.forEach { (key, label) ->
             val on = key == selected
-            androidx.compose.foundation.layout.Box(
+            Box(
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
                     .background(if (on) c.accentSoft else c.card2).clickable { onSelect(key) },
                 contentAlignment = Alignment.Center,

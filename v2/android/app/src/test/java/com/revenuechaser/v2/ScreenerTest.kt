@@ -1,0 +1,135 @@
+package com.revenuechaser.v2
+
+import com.revenuechaser.v2.ui.ScreenRow
+import com.revenuechaser.v2.ui.fmtPct
+import com.revenuechaser.v2.ui.fundFooter
+import com.revenuechaser.v2.ui.parsePart
+import com.revenuechaser.v2.ui.parseScreener
+import com.revenuechaser.v2.ui.pts
+import com.revenuechaser.v2.ui.railFor
+import com.revenuechaser.v2.ui.tabLabel
+import com.revenuechaser.v2.ui.usd
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+/** Fixture bytes under `src/test/resources/fixtures/` (invented tickers and figures). */
+fun fixture(name: String): ByteArray = requireNotNull(ScreenerTest::class.java.classLoader!!.getResource("fixtures/$name")) { name }.readBytes()
+
+/** The phone's screener mapping (Fundamentals plan step 7): layout + data give the web's figures (`select.ts`). */
+class ScreenerTest {
+    private val now = Instant.parse("2026-12-10T00:00:00Z").toEpochMilli()
+    private val board = parseScreener(fixture("fundamentals.json"), now)!!
+    private val main = board.tabs[0]
+    private val turn = board.tabs[1]
+
+    private fun ScreenRow.text() = lines.associate { it.key to it.value }
+    private fun ScreenRow.detail() = lines.associate { it.key to it.detail }
+
+    @Test fun layoutGivesTheTabsInOrder() {
+        assertEquals(listOf("Quality-growth 4", "Turnaround 2"), board.tabs.map(::tabLabel))
+        assertEquals("fund-head", board.head)
+        assertEquals("fund-countries", main.detailPart)
+        assertNull(turn.detailPart)
+        assertEquals(listOf("ALFA", "BRVO", "CHRL", "DLTX"), main.rows.map { it.id })   // v1's order, untouched
+    }
+
+    @Test fun cellsInV1NumberForms() {
+        val a = main.rows[0]
+        assertEquals("Alfa Systems Inc", a.name)
+        assertEquals(
+            mapOf("period" to "TTM Q3 FY2026", "rev_growth_ttm" to "48.2%", "fcf_margin" to "31.1%", "price" to "$1,234.50",
+                "market_cap" to "$412.35B", "roic" to "27.4%", "ro40" to "79", "quality_score" to "4/5", "momentum_score" to "3/3"),
+            a.text(),
+        )
+        assertEquals("ended 2 mo ago", a.detail()["period"])
+        assertEquals("+1.23% | -3.41%", a.detail()["price"])
+        assertEquals(listOf("Ro40 79", "FCF margin 31.1%", "Mkt cap $412.35B"), a.face.map { "${it.label} ${it.value}" })
+        val b = main.rows[1]
+        assertEquals("$0.88", b.text()["price"])                   // the column's precision, as the web's `price`
+        assertEquals("-0.40% | +2.10%", b.detail()["price"])
+        assertEquals("⚠ ADR", b.detail()["market_cap"])
+        assertEquals(setOf("rev_growth_ttm", "period"), b.lines.filter { it.partial }.map { it.key }.toSet())   // W17
+        assertEquals("$845.0M", main.rows[2].text()["market_cap"])
+        assertNull(main.rows[2].detail()["price"])                 // no 1D and no 1W: no second line
+    }
+
+    @Test fun missingIsEmpty() {
+        val d = main.rows[3]
+        assertTrue(d.lines.all { it.value.isEmpty() })
+        assertNull(d.detail()["period"])
+    }
+
+    @Test fun turnaroundAndItsPool() {
+        val e = turn.rows[0]
+        assertEquals(
+            listOf("$1.23B", "Consumer Cyclical", "✓", "✓", "—", "-4.2%", "+12.3", "FY2025", "Selected"),
+            e.lines.map { it.value },
+        )
+        assertEquals(listOf("Mkt cap", "FY0 EBIT margin", "Ro40 change"), e.face.map { it.label })
+        assertEquals("-0.0", turn.rows[1].text()["ro40_change"])  // JS `(-0.04).toFixed(1)`
+        val g = turn.pool.single()
+        assertTrue(g.muted)
+        assertEquals("Pool", g.text()["status"])
+        assertEquals("EBIT under -30%, one-off", g.detail()["status"])
+    }
+
+    @Test fun formsMatchJsRounding() {
+        assertEquals("$1.00B", usd(1.005e9))                      // JS toFixed reads the binary value; %.2f says 1.01
+        assertEquals("-$2.5M", usd(-2.5e6))
+        assertEquals("$1000", usd(999.5))
+        assertEquals("$12.3K", usd(12_345.0))
+        assertEquals("55.6%", fmtPct(0.5562309796851375))
+        assertEquals("+12.3", pts(12.34))
+    }
+
+    @Test fun footerCarriesDateAndAgeInDays() {
+        val head = parsePart(fixture("fund-head.json"))
+        assertEquals(
+            "4 of 4 names · Fundamentals: SEC company facts (10-K + 10-Q), the fundamentals layer · as of 8 Dec · 2 days ago · build 01234567",
+            fundFooter(4, 4, head, board.asof, now, board.runId),
+        )
+        assertEquals("0 of 0 names · Fundamentals: SEC EDGAR (10-K + 10-Q) · as of unknown · build 01234567", fundFooter(0, 0, null, null, now, board.runId))
+    }
+
+    @Test fun railSections() {
+        val countries = parsePart(fixture("fund-countries.json"))!!["tickers"]!!.jsonObject["ALFA"]!!.jsonObject
+        val r = railFor(main.rows[0].payload, countries, now)
+        assertEquals(listOf("PASS", "FAIL", "PASS"), r.gates.map { it.verdict })
+        assertEquals("79.3 · trailing year to 2026-09-30", r.gates[0].head)
+        assertEquals(
+            listOf("✓ Gross margin · ≥ 40% · 62.0%", "✓ ROIC · ≥ 15% · 31.0%", "✓ Net debt / EBITDA · ≤ 2× · 0.40×",
+                "✓ FCF positive · yes · Yes", "✗ Margin trend · ≥ 0 pp · -1.2 pp"),
+            r.gates[1].rules,
+        )
+        assertEquals(listOf("TTM Q3 FY2026 · ended 2 mo ago", "SEC statements filed 2026-10-28, read 2026-10-29"), r.period)
+        assertEquals("8-K items 5.02 2026-11-03", r.event)
+        assertEquals(listOf("CEO/CFO change · 2026-08"), r.audit)
+        assertEquals(listOf("2026-08-14 8-K CFO resigned"), r.events)
+        assertEquals(listOf("Technology", "S&P 500"), r.badges)
+        val g = r.countries!!
+        assertEquals("fiscal year to 2025-12-31 · 3 areas · 1 of 2 countries within 2% of Compustat · not compared: 1 regions", g.sub)
+        assertEquals(listOf("$210.00B", "$209.00B", "✓ 0.5%", "agree"), g.rows[0].let { listOf(it.report, it.compustat, it.diff, it.kind) })
+        assertEquals(listOf("-7.4%", "near"), g.rows[1].let { listOf(it.diff, it.kind) })
+        assertEquals(listOf("—", "region", "nc"), g.rows[2].let { listOf(it.compustat, it.diff, it.kind) })
+        assertTrue(g.rows[2].weak)
+        val b = railFor(main.rows[1].payload, null, now)
+        assertEquals(listOf("PASS", "UNKNOWN", "FAIL"), b.gates.map { it.verdict })   // an unknown rule and no failed one
+        assertEquals(listOf("Healthcare", "DISTORTED", "OLD YEAR"), b.badges)
+        assertNull(b.countries)
+    }
+
+    @Test fun anotherEnvelopeVersionIsRefusedNotMisread() {
+        assertNull(parseScreener(fixture("fundamentals.json").decodeToString().replace("\"schema_version\": 1", "\"schema_version\": 2").toByteArray(), now))
+        assertNull(parseScreener("not json".toByteArray(), now))
+    }
+
+    @Test fun noLayoutGivesNoTabs() {
+        val bare = """{"schema_version":1,"board":"module_fundamentals","run_id":"r","data_asof":null,"built_at":"x","private":false,
+            "renderer":"generic","layout":null,"data":{"rows":[]}}""".toByteArray()
+        assertTrue(parseScreener(bare, now)!!.tabs.isEmpty())
+    }
+}

@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -40,7 +42,6 @@ import com.revenuechaser.v2.repo.FileStore
 import com.revenuechaser.v2.repo.Repository
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.ui.BoardScreen
-import com.revenuechaser.v2.ui.FundBoard
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.NATIVE_BOARDS
 import com.revenuechaser.v2.ui.RcTheme
@@ -48,7 +49,10 @@ import com.revenuechaser.v2.ui.RcTopBar
 import com.revenuechaser.v2.ui.ThemePref
 import com.revenuechaser.v2.ui.WatchList
 import com.revenuechaser.v2.ui.WatchListScreen
-import com.revenuechaser.v2.ui.parseFundamentals
+import com.revenuechaser.v2.ui.SCREENERS
+import com.revenuechaser.v2.ui.ScreenTab
+import com.revenuechaser.v2.ui.parsePart
+import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.parseWatchLists
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -88,10 +92,23 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
             cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
         }),
     )
-    val board = Lane(::parseFundamentals)
+    val board = Lane { parseScreener(it, System.currentTimeMillis()) }
     val lists = Lane(::parseWatchLists)
+    val head = Lane(::parsePart)
+    val countries = Lane(::parsePart)
 
-    fun refreshBoard(key: String) = viewModelScope.launch { board.run(repo, key, "api/v1/boards/$key") }
+    /** The envelope, then its head part (`fund-head`: the footer's statements source). */
+    fun refreshBoard(key: String) = viewModelScope.launch {
+        board.run(repo, key, "api/v1/boards/$key")
+        board.parsed.value?.head?.let { head.run(repo, "$key.$it", "api/v1/boards/$key/part/$it") }
+    }
+    /** The detail part (`fund-countries`), read on the first row tap (plan step 2b), then kept on disk. */
+    fun openRow(key: String, tab: ScreenTab) {
+        val part = tab.detailPart ?: return
+        if (countries.parsed.value == null && !countries.refreshing.value) {
+            viewModelScope.launch { countries.run(repo, "$key.$part", "api/v1/boards/$key/part/$part") }
+        }
+    }
     fun refreshLists() = viewModelScope.launch { lists.run(repo, "watchlists", "api/v1/proxy/api/watchlists") }
 }
 
@@ -151,14 +168,31 @@ fun App(vm: RcViewModel) {
                     } else {
                         val parsed by vm.board.parsed.collectAsState()
                         val busy by vm.board.refreshing.collectAsState()
-                        BoardScreen(board, { board = it }, snap, parsed as FundBoard?, now, busy) { vm.refreshBoard(board) }
+                        val head by vm.head.parsed.collectAsState()
+                        val countries by vm.countries.parsed.collectAsState()
+                        BoardScreen(board, snap, parsed, head, countries, now, busy, { vm.refreshBoard(board) }) {
+                            vm.openRow(board, it)
+                        }
                     }
                 }
+                var menu by remember { mutableStateOf(false) }
                 NavigationBar(containerColor = c.sidebar) {
                     listOf("Watch lists", "Screeners").forEachIndexed { i, label ->
                         NavigationBarItem(
-                            selected = tab == i, onClick = { tab = i },
-                            icon = {}, label = { Text(label, fontSize = 12.5.sp) },
+                            selected = tab == i, onClick = { tab = i; menu = i == 1 },
+                            icon = {},
+                            label = {
+                                // Screeners ▴ opens its group's boards upward from the bar (contract §5.2, P1).
+                                Text(if (i == 1) "$label ▴" else label, fontSize = 12.5.sp)
+                                if (i == 1) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.card) {
+                                    SCREENERS.forEach { (key, name) ->
+                                        DropdownMenuItem(
+                                            text = { Text(name, color = if (key == board) c.accent else c.fg, fontSize = 13.sp) },
+                                            onClick = { board = key; menu = false },
+                                        )
+                                    }
+                                }
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedTextColor = c.accent, unselectedTextColor = c.muted, indicatorColor = c.accentSoft,
                             ),

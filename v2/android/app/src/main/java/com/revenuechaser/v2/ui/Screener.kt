@@ -1,0 +1,250 @@
+package com.revenuechaser.v2.ui
+
+import com.revenuechaser.v2.contract.ENVELOPE_SCHEMA_VERSION
+import com.revenuechaser.v2.contract.Envelope
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToLong
+
+/*
+ * The generic screener's data side on the phone (Fundamentals plan step 7, rows P3, W8, W9, W16): a board's `layout`
+ * plus its envelope `data` become row cards of label and value lines. A port of the web's `v2/web/src/screener/
+ * select.ts`, so both surfaces print the same figures: v1's number forms (`usd`, `fmtPct`, `pts`, `periodAge`), and
+ * a missing value is an empty value (contract §11). Pure Kotlin, so the JVM unit test pins it.
+ */
+
+/** One column of a layout table (`envelope.ts` `ColumnSpec`), the fields the phone reads. */
+data class ScreenColumn(val key: String, val label: String, val kind: String, val precision: Int?, val symbol: String, val detailKey: String?)
+
+/** A label and value line of a row card; `detail` is the muted second line (`figure · detail`, contract §11). */
+data class Line(val key: String, val label: String, val value: String, val detail: String? = null, val partial: Boolean = false)
+
+data class ScreenRow(
+    val id: String,
+    val ticker: String?,
+    val name: String?,
+    /** Line 2 of the card (P3): three figures. */
+    val face: List<Line>,
+    /** Every column after the first, in the layout's order: the sheet's first block. */
+    val lines: List<Line>,
+    /** A Turnaround pool row: shown for reference, drawn muted (W16). */
+    val muted: Boolean,
+    /** The payload row, for the detail sheet (`fund.kt`). */
+    val payload: JsonObject,
+)
+
+data class ScreenTab(val id: String, val title: String, val rows: List<ScreenRow>, val pool: List<ScreenRow>, val rowsFrom: String?, val detailPart: String?)
+
+data class ScreenerBoard(val title: String, val head: String?, val tabs: List<ScreenTab>, val asof: String?, val runId: String)
+
+// ── v1's number forms (`module_fundamentals/report.py`, as `select.ts`) ──
+
+/** JS `toFixed`: the exact binary value rounded half away from zero, so a figure prints as on the web. */
+internal fun fixed(v: Double, digits: Int, grouped: Boolean = false): String {
+    val pattern = (if (grouped) "#,##0" else "0") + if (digits > 0) "." + "0".repeat(digits) else ""
+    return DecimalFormat(pattern, DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(BigDecimal(v))
+}
+
+/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. */
+fun usd(v: Double): String {
+    val a = abs(v)
+    val s = if (v < 0) "-" else ""
+    return when {
+        a >= 1e9 -> "$s$${fixed(a / 1e9, 2)}B"
+        a >= 1e6 -> "$s$${fixed(a / 1e6, 1)}M"
+        a >= 1e3 -> "$s$${fixed(a / 1e3, 1)}K"
+        else -> "$s$${a.roundToLong()}"
+    }
+}
+
+/** v1 `fmtPct`: a fraction as a percentage with one decimal, no sign. */
+fun fmtPct(v: Double): String = "${fixed(v * 100, 1)}%"
+
+/** v1 `pts` (Turnaround's Ro40 change): signed, one decimal. */
+fun pts(v: Double): String = "${if (v >= 0) "+" else ""}${fixed(v, 1)}"
+
+/** The web's `price` (contract §3): grouped, two places, four under 1. */
+fun priceText(v: Double, symbol: String, precision: Int?): String = symbol + fixed(v, precision ?: if (abs(v) < 1) 4 else 2, grouped = true)
+
+/** The web's `pct` under a price: signed, two places; missing is "—". */
+fun signedPct(v: Double?): String = if (v == null) DASH else "${if (v > 0) "+" else ""}${fixed(v, 2)}%"
+
+/** v1 `periodAge`: "ended N mo ago", "" when no end is known. */
+fun periodAge(c: JsonObject, nowMs: Long): String {
+    val end = c.str("quality_period_end") ?: c.str("anchor_period_end") ?: return ""
+    val ms = runCatching { nowMs - LocalDate.parse(end.take(10)).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+    if (ms == null || ms < 0) return ""
+    return "ended ${Math.round(ms / (30.44 * 864e5))} mo ago"
+}
+
+// ── JSON helpers ──
+
+internal fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.ifEmpty { null }
+internal fun JsonObject.num(key: String): Double? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it.isFinite() }
+internal fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+internal fun JsonObject.arr(key: String): List<JsonElement> = (this[key] as? JsonArray) ?: emptyList()
+internal fun JsonObject.truthy(key: String): Boolean = when (val p = this[key]) {
+    null, JsonNull -> false
+    is JsonPrimitive -> if (p.isString) p.content.isNotEmpty() else p.booleanOrNull ?: p.doubleOrNull?.let { it != 0.0 } ?: false
+    else -> true
+}
+
+/** JS `String(v)` of a JSON scalar: a whole number has no `.0`. */
+internal fun jsString(e: JsonElement?): String? {
+    val p = e as? JsonPrimitive ?: return null
+    if (p is JsonNull) return null
+    if (p.isString) return p.content
+    p.booleanOrNull?.let { return it.toString() }
+    val d = p.doubleOrNull ?: return p.content
+    return if (d == Math.floor(d) && abs(d) < 1e15) d.toLong().toString() else d.toString()
+}
+
+// ── The mapping ──
+
+// The second lines W8 puts under a figure. shortcut: keyed to Fundamentals' column keys, as `select.ts` DETAIL.
+private val DETAIL = mapOf("period" to "_age", "market_cap" to "_adr", "status" to "_reasons")
+
+// v1 `TURN_WHY`: a pool row's reasons, in words.
+private val TURN_WHY = mapOf(
+    "base" to "growth base", "event" to "8-K 2.01", "fyshift" to "FY change", "oneoff" to "one-off",
+    "ebit_floor" to "EBIT under -30%", "no_ebit" to "no EBIT",
+)
+
+// W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is.
+private val MARKS = listOf("distorted" to "rev_growth_ttm", "old_period" to "period")
+
+// P3: the card's second line, the first three of these a tab has. shortcut: Fundamentals' keys; move into the layout
+// (a `phone` flag per column) when the second screener lands.
+private val FACE = listOf("ro40", "fcf_margin", "market_cap", "ebit_margin_fy0", "ro40_change", "status")
+
+fun parseColumn(o: JsonObject) = ScreenColumn(
+    key = o.str("key") ?: "",
+    label = o.str("label") ?: "",
+    kind = o.str("kind") ?: "text",
+    precision = (o["precision"] as? JsonPrimitive)?.intOrNull,
+    symbol = o.str("symbol") ?: "",
+    detailKey = o.str("detailKey") ?: o.str("key")?.let { DETAIL[it] },
+)
+
+/** A cell's text in v1's forms; a missing value is "" (contract §11). */
+fun cellText(col: ScreenColumn, c: JsonObject): String {
+    val e = c[col.key]
+    if (e == null || e is JsonNull) return ""
+    val p = e as? JsonPrimitive ?: return ""
+    if (!p.isString) p.booleanOrNull?.let { return if (it) "✓" else DASH }   // v1 `yn`: a no is a value, not a missing one
+    if (p.isString) return if (col.key == "fy0" && p.content.isNotEmpty()) "FY${p.content}" else p.content
+    val v = p.doubleOrNull ?: return ""
+    if (col.key == "fy0") return "FY${jsString(p)}"
+    if (col.key == "ro40_change") return pts(v)
+    return when (col.kind) {
+        "currency" -> usd(v)
+        "percent" -> fmtPct(v)
+        "number" -> fixed(v, col.precision ?: 0)
+        "price" -> priceText(v, col.symbol, col.precision)
+        else -> jsString(p) ?: ""
+    }
+}
+
+/** A cell's muted second line, from the row keys v1 already reads (W8, W16). */
+private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Boolean): String? = when {
+    col.kind == "price" -> if (c.num("d1") == null && c.num("w1") == null) null
+        else "${signedPct(c.num("d1")?.times(100))} | ${signedPct(c.num("w1")?.times(100))}"
+    col.detailKey == "_age" -> periodAge(c, nowMs).ifEmpty { null }
+    col.detailKey == "_adr" -> if (c.truthy("adr")) "⚠ ADR" else null
+    col.detailKey == "_reasons" -> if (!pool) null
+        else c.arr("reasons").mapNotNull { (it as? JsonPrimitive)?.content }.joinToString(", ") { TURN_WHY[it] ?: it }.ifEmpty { null }
+    col.detailKey != null -> jsString(c[col.detailKey])
+    else -> null
+}
+
+/** Payload rows → row cards; `from` is the `data` list (`rows`, `turnaround`, `turnaround_pool`). */
+fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: Long): List<ScreenRow> {
+    val pool = from == "turnaround_pool"
+    val first = columns.firstOrNull()
+    val face = FACE.filter { k -> columns.drop(1).any { it.key == k } }.take(3)
+    return data.arr(from).mapIndexedNotNull { index, e ->
+        val c = e as? JsonObject ?: return@mapIndexedNotNull null
+        val marked = MARKS.filter { (flag, _) -> c.truthy(flag) }.map { it.second }.toSet()
+        val lines = columns.drop(1).map { col ->
+            var value = cellText(col, c)
+            if (col.key == "status") value = if (pool) "Pool" else value.ifEmpty { "Selected" }
+            Line(col.key, col.label, value, detailText(col, c, nowMs, pool), col.key in marked)
+        }
+        val ticker = c.str("ticker")
+        ScreenRow(
+            id = ticker ?: "row-$index",
+            ticker = ticker,
+            name = first?.detailKey?.let { jsString(c[it]) } ?: c.str("name"),
+            face = face.map { k -> lines.first { it.key == k } },
+            lines = lines,
+            muted = pool,
+            payload = c,
+        )
+    }
+}
+
+/** The envelope's layout tables with their rows; null when the bytes are not an envelope this app reads. A board
+ * with no layout yet gives a board with no tabs. */
+fun parseScreener(body: ByteArray, nowMs: Long): ScreenerBoard? = runCatching {
+    val e = json.decodeFromString(Envelope.serializer(), body.decodeToString())
+    if (e.schemaVersion != ENVELOPE_SCHEMA_VERSION) return null
+    val layout = e.layout
+    val tabs = layout?.arr("panels").orEmpty().mapNotNull { p ->
+        val panel = p as? JsonObject ?: return@mapNotNull null
+        val tbl = panel.obj("body")?.takeIf { it.str("kind") == "table" } ?: return@mapNotNull null
+        val columns = tbl.arr("columns").mapNotNull { (it as? JsonObject)?.let(::parseColumn) }
+        val from = tbl.str("rowsFrom")
+        ScreenTab(
+            id = panel.str("id") ?: "",
+            title = panel.str("title") ?: "",
+            rows = if (from == null) emptyList() else rowsFor(columns, e.data, from, nowMs),
+            pool = if (from == "turnaround") rowsFor(columns, e.data, "turnaround_pool", nowMs) else emptyList(),
+            rowsFrom = from,
+            detailPart = tbl.obj("detail")?.str("part"),
+        )
+    }
+    ScreenerBoard(layout?.str("title") ?: e.board, layout?.str("head"), tabs, e.dataAsof, e.runId)
+}.getOrNull()
+
+/** A board part's `data` (`fund-head`, `fund-countries`); null when the bytes are not one. */
+fun parsePart(body: ByteArray): JsonObject? = runCatching {
+    json.parseToJsonElement(body.decodeToString()).let { (it as JsonObject).obj("data") }
+}.getOrNull()
+
+/** `Quality-growth 555` — the tab's label carries its row count (W5). */
+fun tabLabel(tab: ScreenTab) = "${tab.title} ${tab.rows.size}"
+
+// ── Footer (W19, avo D6 = A) ──
+
+/** v1 `statements_foot`. */
+fun statementsFoot(head: JsonObject?) =
+    if (head?.str("statements_source") == "layer") "SEC company facts (10-K + 10-Q), the fundamentals layer" else "SEC EDGAR (10-K + 10-Q)"
+
+/** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8>`, as the web's
+ * `fundFooter`: the date is the data's day (`data_asof`), never `built_at`. */
+fun fundFooter(shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String): String {
+    val day = asof?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+    val when_ = if (day == null) "as of unknown" else {
+        val now = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).toLocalDate()
+        val days = ((nowMs - day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()) / 864e5).toLong().coerceAtLeast(0)
+        val month = day.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
+        val text = "${day.dayOfMonth} $month" + if (day.year == now.year) "" else " ${day.year}"
+        "as of $text · ${when (days) { 0L -> "today"; 1L -> "1 day ago"; else -> "$days days ago" }}"
+    }
+    return "$shown of $total names · Fundamentals: ${statementsFoot(head)} · $when_ · build ${runId.take(8)}"
+}

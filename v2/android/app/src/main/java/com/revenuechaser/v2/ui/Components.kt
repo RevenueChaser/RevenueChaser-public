@@ -116,7 +116,7 @@ fun RcSkeletonRows(columns: List<Float>, rows: Int = 12) {
     val c = LocalRc.current
     Column {
         repeat(rows) {
-            Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 columns.forEach { w -> Box(Modifier.weight(w).height(10.dp).clip(RoundedCornerShape(3.dp)).background(c.card2)) }
             }
