@@ -1,0 +1,129 @@
+/** @vitest-environment jsdom */
+import { fireEvent, render } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { ALL_GOOD_TEXT, COUNTRIES_NOTE, DISCLAIMER } from './fund';
+import { AboutFold, RailSections, ScanPanel } from './FundParts';
+
+/** Fundamentals plan step 5: the rail's fixed sections (W14, W15), the SCAN panel (W2, W3) and the fold (W4). */
+const NOW = Date.parse('2026-12-10T09:00:00Z');
+const ORDER = ['Gates', 'Period and statements', 'Countries', 'Events and audit', 'Badges'];
+
+function rule(i: number, passed: boolean | null) {
+  return { label: `rule ${i}`, threshold: `≥ ${i}`, actual: 0.1 * i, unit: 'pct', passed };
+}
+
+const ROW = {
+  period: 'FY2026',
+  quality_basis: 'FY',
+  quality_period_end: '2026-06-30',
+  gates: {
+    rule_of_40: { name: 'Rule of 40', passed: true, score: '62.0', rules: [rule(1, true)] },
+    quality: { name: 'Quality', passed: false, score: '5/7', rules: [1, 2, 3, 4, 5, 6, 7].map((i) => rule(i, i !== 2)) },
+    momentum: { name: 'Momentum', passed: false, score: '2/4', rules: [rule(1, true), rule(2, null)] },
+  },
+  corporate_event: { items: ['2.01', '5.02'], last_filing_date: '2026-11-03' },
+  audit: [{ kind: 'restatement', date: '2026-08-14', form: '10-K/A' }],
+  sector: 'Technology',
+  index: ['S&P 500'],
+  distorted: true,
+};
+
+function sections(container: HTMLElement) {
+  return [...container.querySelectorAll('[data-rc="rail-section"]')];
+}
+
+describe('detail rail (W14)', () => {
+  it('draws the five sections in one fixed order, for any row', () => {
+    const { container } = render(<RailSections row={ROW} countries={null} nowMs={NOW} />);
+    expect(sections(container).map((s) => s.getAttribute('aria-label'))).toEqual(ORDER);
+  });
+
+  it('an empty section stays in its place and shows "—"', () => {
+    const { container } = render(<RailSections row={null} countries={null} nowMs={NOW} />);
+    const all = sections(container);
+    expect(all.map((s) => s.getAttribute('aria-label'))).toEqual(ORDER);
+    for (const s of all) expect(s.querySelector('p')?.textContent).toBe('—');
+  });
+
+  it('fills period, events, audit and badges in v1 words', () => {
+    const { container } = render(<RailSections row={ROW} countries={null} nowMs={NOW} />);
+    const [, period, countries, events, badges] = sections(container);
+    expect(period.textContent).toContain('FY2026 · ended 5 mo ago');
+    expect(countries.textContent).toContain('—');
+    expect(events.textContent).toContain('8-K items 2.01 · 5.02 2026-11-03');
+    expect(events.textContent).toContain('Restatement · 2026-08');
+    expect(events.textContent).toContain('2026-08-14 10-K/A');
+    expect(badges.textContent).toContain('Technology');
+    expect(badges.textContent).toContain('DISTORTED');
+  });
+
+  it('countries: v1 table, its own currency, and the note', () => {
+    const g = {
+      period_end: '2025-12-31',
+      unit: 'CAD',
+      summary: { areas: 2, agree: 1, compared: 2 },
+      rows: [
+        { label: 'Canada', value: 2e9, compustat: 2.01e9, kind: 'agree', diff: 0.005 },
+        { label: 'Americas', value: 5e8, compustat: null, kind: 'region', weak: true },
+      ],
+    };
+    const { container } = render(<RailSections row={ROW} countries={g} nowMs={NOW} />);
+    const text = sections(container)[2].textContent ?? '';
+    expect(text).toContain('fiscal year to 2025-12-31 · 2 areas · 1 of 2 countries within 2% of Compustat');
+    expect(text).toContain('C$2.00B');
+    expect(text).toContain('✓ 0.5%');
+    expect(text).toContain('weak');
+    expect(text).toContain(COUNTRIES_NOTE);
+  });
+});
+
+describe('gates in the rail (W15, avo D5 = B)', () => {
+  it('the window verdict: PASS, FAIL when a rule failed, else UNKNOWN', () => {
+    const { container } = render(<RailSections row={ROW} countries={null} nowMs={NOW} />);
+    const gates = [...container.querySelectorAll('[data-rc="gate"]')];
+    expect(gates.map((g) => g.querySelector('[data-rc="chip"]')?.textContent)).toEqual(['PASS', 'FAIL', 'UNKNOWN']);
+    expect(gates[1].textContent).toContain('5/7 · fiscal year to 2026-06-30');
+  });
+
+  it('three rule lines, then "Show all rules" opens the rest', () => {
+    const { container, getByText } = render(<RailSections row={ROW} countries={null} nowMs={NOW} />);
+    const quality = () => container.querySelectorAll('[data-rc="gate"]')[1];
+    expect(quality().querySelectorAll('[data-rc="rule"]')).toHaveLength(3);
+    expect(quality().querySelectorAll('[data-rc="rule"]')[1].textContent).toBe('✗ rule 2 · ≥ 2 · 20.0%');
+    // Momentum has two rules: no link.
+    expect(container.querySelectorAll('[data-rc="gate"]')[2].querySelector('button')).toBeNull();
+    fireEvent.click(getByText('Show all rules'));
+    expect(quality().querySelectorAll('[data-rc="rule"]')).toHaveLength(7);
+    expect(quality().querySelector('button')).toBeNull();
+  });
+});
+
+describe('SCAN panel and the fold', () => {
+  it('a clean run shows the tiles and one all-good line', () => {
+    const { container } = render(<ScanPanel head={{ universe_total: 4210, distorted_count: 0, regime: 'RISK-OFF', data_quality: { non_usd_measured: 3 } }} />);
+    expect([...container.querySelectorAll('[data-rc="tile"]')].map((t) => t.textContent)).toEqual([
+      'Scanned Universe4210US-listed · all caps',
+      'DISTORTED0manual review',
+    ]);
+    expect(container.querySelector('[data-rc="chip"]')?.textContent).toBe('RegimeRISK-OFF');
+    expect(container.querySelector('[data-rc="all-good"]')?.textContent).toBe(ALL_GOOD_TEXT);
+    expect(container.querySelector('[data-rc="banner"]')).toBeNull();
+  });
+
+  it('a problem shows as an amber banner and no all-good line', () => {
+    const { container } = render(<ScanPanel head={{ summary: { spy_missing: true }, data_quality: { non_usd_measured: 3 } }} />);
+    expect(container.querySelectorAll('[data-rc="banner"]')).toHaveLength(1);
+    expect(container.querySelector('[data-rc="all-good"]')).toBeNull();
+  });
+
+  it('the fold is closed and carries the disclaimer', () => {
+    const { container } = render(<AboutFold head={{}} />);
+    const fold = container.querySelector('details[data-rc="about"]') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')?.textContent).toBe('About these figures');
+    expect(fold.textContent).toContain(DISCLAIMER);
+    expect(fold.textContent).not.toContain('Refresh');
+    expect(fold.textContent).not.toContain('Relatedness');
+  });
+});

@@ -88,7 +88,15 @@ export function screenerText(column: ColumnSpec, value: Value | PriceCell): stri
 
 // The second lines W8 puts under a figure, from row keys v1 already reads. shortcut: keyed to Fundamentals' column
 // keys; move them into the layout (`detailKey`) when a second screener needs its own.
-const DETAIL: Record<string, string> = { period: '_age', market_cap: '_adr' };
+const DETAIL: Record<string, string> = { period: '_age', market_cap: '_adr', status: '_reasons' };
+
+// v1 `TURN_WHY`: a pool row's reasons, in words.
+const TURN_WHY: Record<string, string> = {
+  base: 'growth base', event: '8-K 2.01', fyshift: 'FY change', oneoff: 'one-off', ebit_floor: 'EBIT under -30%', no_ebit: 'no EBIT',
+};
+
+// W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is.
+const MARKS: Array<[string, string]> = [['distorted', 'rev_growth_ttm'], ['old_period', 'period']];
 
 /** The table's columns, with the second lines the rows carry. */
 export function columnsFor(body: TableBody): ColumnSpec[] {
@@ -106,8 +114,8 @@ function num(v: unknown): number | null {
 }
 
 /** Payload rows → table rows, one cell per column key; anything missing is `null`. */
-export function rowsFor(body: TableBody, data: unknown, nowMs: number): Row[] {
-  const list = body.rowsFrom === undefined ? null : (data as Payload | null)?.[body.rowsFrom];
+export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = body.rowsFrom): Row[] {
+  const list = from === undefined ? null : (data as Payload | null)?.[from];
   if (!Array.isArray(list)) return body.rows;
   return (list as Payload[]).map((c, index) => {
     const cells: Row['cells'] = {};
@@ -125,7 +133,13 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number): Row[] {
       }
       if (column.detailKey !== undefined) cells[column.detailKey] = value(c[column.detailKey]);
     }
-    if (body.rowsFrom === 'turnaround' && 'status' in cells && cells.status === null) cells.status = 'Selected';
+    const pool = from === 'turnaround_pool';
+    if (from === 'turnaround' && 'status' in cells && cells.status === null) cells.status = 'Selected';
+    if (pool && 'status' in cells) {
+      cells.status = 'Pool';
+      cells._reasons = strings(c.reasons).map((r) => TURN_WHY[r] ?? r).join(', ') || null;
+    }
+    const partial = MARKS.filter(([flag, key]) => c[flag] && key in cells).map(([, key]) => key);
     const age = periodAge(c, nowMs);
     cells._age = age === '' ? null : age;
     cells._adr = c.adr ? '⚠ ADR' : null;
@@ -136,7 +150,13 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number): Row[] {
       cells[`verdict.${k}`] = gateVerdict(gates[k]);
     }
     const ticker = typeof c.ticker === 'string' ? c.ticker : null;
-    return { id: ticker ?? `row-${index}`, symbol: ticker ?? undefined, cells };
+    return {
+      id: ticker ?? `row-${index}`,
+      symbol: ticker ?? undefined,
+      cells,
+      ...(partial.length ? { partial } : {}),
+      ...(pool ? { muted: true } : {}),
+    };
   });
 }
 
@@ -181,18 +201,42 @@ export type ScreenerView = {
   panels: PanelSpec[];
   /** Per table panel id, its rows' filter fields by row id. */
   facts: Record<string, Record<string, FilterRow>>;
+  /** Per table panel id, what the detail rail reads of each row (W14), by row id. */
+  rails: Record<string, Record<string, Payload>>;
+  /** Per table panel id, the muted pool rows (Turnaround, W16). */
+  pools: Record<string, Row[]>;
 };
+
+// The payload keys the detail rail reads; the rest of a row stays in the worker (R6).
+const RAIL_KEYS = ['period', 'quality_basis', 'quality_period_end', 'anchor_period_end', 'gates', 'statements',
+  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period'];
+
+/** A column whose cells carry a W17 mark gets a `*` in its header. */
+function starred(columns: ColumnSpec[], rows: Row[]): ColumnSpec[] {
+  const marked = new Set(rows.flatMap((r) => r.partial ?? []));
+  return columns.map((c) => (marked.has(c.key) ? { ...c, label: `${c.label} *` } : c));
+}
 
 /** The worker's `select` for a screener board: the layout's table panels with their rows filled in. */
 export function selectScreener(envelope: { layout?: Layout | null; data?: unknown }, nowMs: number): ScreenerView | null {
   const layout = envelope.layout;
   if (!layout) return null;
-  const panels = layout.panels.map((panel) =>
-    panel.body.kind !== 'table'
-      ? panel
-      : { ...panel, body: { ...panel.body, columns: columnsFor(panel.body), rows: rowsFor(panel.body, envelope.data, nowMs) } },
-  );
   const facts: ScreenerView['facts'] = {};
-  for (const panel of layout.panels) if (panel.body.kind === 'table') facts[panel.id] = factsFor(panel.body, envelope.data);
-  return { title: layout.title, scope: layout.scope, source: layout.source, head: layout.head, panels, facts };
+  const rails: ScreenerView['rails'] = {};
+  const pools: ScreenerView['pools'] = {};
+  const panels = layout.panels.map((panel) => {
+    if (panel.body.kind !== 'table') return panel;
+    const body = { ...panel.body, columns: columnsFor(panel.body) };
+    const rows = rowsFor(body, envelope.data, nowMs);
+    facts[panel.id] = factsFor(panel.body, envelope.data);
+    if (body.rowsFrom === 'turnaround') pools[panel.id] = rowsFor(body, envelope.data, nowMs, 'turnaround_pool');
+    const list = (envelope.data as Payload | null)?.[body.rowsFrom ?? ''];
+    rails[panel.id] = {};
+    if (Array.isArray(list))
+      (list as Payload[]).forEach((c, index) => {
+        rails[panel.id][rows[index]?.id ?? `row-${index}`] = Object.fromEntries(RAIL_KEYS.filter((k) => k in c).map((k) => [k, c[k]]));
+      });
+    return { ...panel, body: { ...body, columns: starred(body.columns, rows), rows } };
+  });
+  return { title: layout.title, scope: layout.scope, source: layout.source, head: layout.head, panels, facts, rails, pools };
 }

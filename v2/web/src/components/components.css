@@ -457,6 +457,7 @@
 .rc-td[data-align='center'] { align-items: center; text-align: center; }
 /* Stale or partial is marked where the number is, not only in a note elsewhere (contract §8). */
 .rc-td[data-partial='true'] { border-bottom: 1px dotted var(--amber); }
+.rc-tr[data-muted='true'] .rc-td-figure { color: var(--muted); }
 .rc-td-figure { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-td-code { color: var(--muted); }
 .rc-td-detail { color: var(--muted); font-size: var(--fs-xs); }

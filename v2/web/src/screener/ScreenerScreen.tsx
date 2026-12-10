@@ -3,8 +3,9 @@
  * The envelope is fetched and its rows are built in the hub's worker (rule R6, `select.ts`); this screen draws the
  * tabs as one segmented control (W5), the open tab's table with the sort in the URL (W20), and a row click opens
  * the detail rail. The filter bar (step 4, W6) narrows the open tab's rows with v1's filters (`filters.ts`); its meta
- * and the scanned universe's size come from the layout's head part. Tiles, fold and the rail's sections (step 5) and
- * the watch list (5b) come later.
+ * and the scanned universe's size come from the layout's head part. Step 5 adds the SCAN panel and problems (W2, W3),
+ * the "About these figures" fold (W4), the rail's fixed sections (W14, W15), v1's state texts (W18), the Turnaround
+ * pool (W16) and the footer line (W19, `FundParts.tsx`, `fund.ts`). The watch list (5b) comes later.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -26,9 +27,23 @@ import type { FromWorker } from '../hub/messages';
 import { searchWithSort, sortFromSearch } from '../state/url';
 import { FilterEditor } from './editors';
 import { barFilters, defaults, gicsNodes, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
-import { GATES, screenerText, type ScreenerView } from './select';
+import {
+  LOADING_TEXT,
+  NO_FILTER_MATCH_TEXT,
+  NO_MATCH_TEXT,
+  NO_TURN_TEXT,
+  PRE_V6_TEXT,
+  TURN_NOTE,
+  didNotLoadText,
+  fundFooter,
+  noDataText,
+  poolButton,
+  preV6,
+} from './fund';
+import { AboutFold, RailSections, ScanPanel } from './FundParts';
+import { screenerText, type ScreenerView } from './select';
 
-const GATE_LABEL = { rule_of_40: 'Ro40', quality: 'Q', momentum: 'M' } as const;
+type Obj = Record<string, unknown>;
 
 type Loaded =
   | { status: 'loading' }
@@ -51,7 +66,10 @@ export default function ScreenerScreen() {
   const [filters, setFilters] = useState(defaults);
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [head, setHead] = useState<{ universe: number | null; meta: FilterMeta }>({ universe: null, meta: {} });
+  const [headData, setHeadData] = useState<Obj | null>(null);
+  const [countries, setCountries] = useState<Record<string, Obj> | null>(null);
+  const countriesAsked = useRef(false);
+  const [showPool, setShowPool] = useState(false);
   const searchBox = useRef<HTMLInputElement>(null);
 
   // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
@@ -81,10 +99,8 @@ export default function ScreenerScreen() {
     let live = true;
     fetch(new URL(`/api/v1/boards/${board}/part/${headKey}`, window.location.href).href)
       .then((response) => (response.ok ? response.json() : null))
-      .then((part: { data?: { universe_total?: unknown; filters?: FilterMeta } } | null) => {
-        const data = part?.data;
-        if (!live || !data) return;
-        setHead({ universe: typeof data.universe_total === 'number' ? data.universe_total : null, meta: data.filters ?? {} });
+      .then((part: { data?: Obj } | null) => {
+        if (live && part?.data) setHeadData(part.data);
       })
       .catch(() => undefined);
     return () => {
@@ -92,6 +108,11 @@ export default function ScreenerScreen() {
     };
   }, [board, headKey]);
 
+  const universe = headData?.universe_total;
+  const head = {
+    universe: typeof universe === 'number' ? universe : null,
+    meta: (headData?.filters ?? {}) as FilterMeta,
+  };
   const tables = (view?.panels ?? []).filter((panel) => panel.body.kind === 'table');
   const open = tables[Math.min(tab, Math.max(tables.length - 1, 0))];
   const body = open?.body as TableBody | undefined;
@@ -108,7 +129,23 @@ export default function ScreenerScreen() {
   });
   const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
   const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
-  const row = selected === null ? undefined : rows.find((item) => item.id === selected);
+  const pool = (open && view?.pools[open.id]) || [];
+  const row = selected === null ? undefined : [...rows, ...pool].find((item) => item.id === selected);
+  const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
+  const noData = noDataText(headData);
+  const isTurn = body?.rowsFrom === 'turnaround';
+
+  // The countries part (`fund-countries`), fetched once, on the first row click (plan step 2b).
+  function openRow(id: string) {
+    setSelected(id);
+    const part = body?.detail?.part;
+    if (part === undefined || countriesAsked.current) return;
+    countriesAsked.current = true;
+    fetch(new URL(`/api/v1/boards/${board}/part/${part}`, window.location.href).href)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((p: { data?: { tickers?: Record<string, Obj> } } | null) => setCountries(p?.data?.tickers ?? {}))
+      .catch(() => (countriesAsked.current = false));
+  }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
 
   function applySort(next: { key: string; direction: SortDirection }) {
@@ -151,21 +188,17 @@ export default function ScreenerScreen() {
         row === undefined || body === undefined ? undefined : (
           <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
             <RowCard columns={body.columns} row={row} formatCell={screenerText} />
-            {/* The gate window's verdict (W15); the rules as rows come with step 5. */}
-            {GATES.filter((k) => row.cells[`verdict.${k}`] !== undefined).map((k) => (
-              <div className="rc-rail-item" key={k}>
-                <span className="rc-rail-label">{GATE_LABEL[k]}</span>
-                <span className="rc-rail-value">{String(row.cells[`verdict.${k}`])}</span>
-              </div>
-            ))}
+            <RailSections row={rail} countries={countries?.[row.id] ?? null} nowMs={nowMs} />
           </DetailRail>
         )
       }
     >
       <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
-        {loaded.status === 'loading' && <Notice>Loading the scan…</Notice>}
-        {loaded.status === 'down' && <Notice tone="neg" detail={loaded.detail}>The scan did not load.</Notice>}
+        {loaded.status === 'loading' && <Notice>{LOADING_TEXT}</Notice>}
+        {loaded.status === 'down' && <Notice tone="neg">{didNotLoadText(loaded.detail)}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
+        {view !== null && <ScanPanel head={headData} />}
+        {preV6(headData) && <Notice tone="amber">{PRE_V6_TEXT}</Notice>}
         {labels.length > 1 && (
           <SegmentedControl
             label="Tab"
@@ -177,7 +210,8 @@ export default function ScreenerScreen() {
             }}
           />
         )}
-        {body !== undefined && rows.length > 0 && (
+        {isTurn && <p data-rc="turn-note">{TURN_NOTE}</p>}
+        {body !== undefined && rows.length > 0 && !isTurn && (
           <FilterBar
             filters={barFilters(filters, head.meta, now)}
             scope={scopeSentence(rows.length, head.universe)}
@@ -213,21 +247,36 @@ export default function ScreenerScreen() {
           </FilterBar>
         )}
         {body !== undefined &&
-          (rows.length === 0 ? (
-            <Notice>No names matched the rules.</Notice>
-          ) : shown.length === 0 ? (
-            <Notice>No names match the current filters.</Notice>
+          (noData !== null ? (
+            <Notice>{noData}</Notice>
+          ) : isTurn && rows.length === 0 && pool.length === 0 ? (
+            <Notice>{NO_TURN_TEXT}</Notice>
+          ) : rows.length === 0 && !isTurn ? (
+            <Notice>{NO_MATCH_TEXT}</Notice>
+          ) : shown.length === 0 && !isTurn ? (
+            <Notice>{NO_FILTER_MATCH_TEXT}</Notice>
           ) : (
             <DataTable
               columns={body.columns}
-              rows={shown}
+              rows={showPool ? [...shown, ...pool] : shown}
               sort={sort}
               onSortChange={applySort}
-              onRowClick={setSelected}
+              onRowClick={openRow}
               caption={open.title}
               formatCell={screenerText}
             />
           ))}
+        {isTurn && pool.length > 0 && (
+          <button type="button" className="rc-button" onClick={() => setShowPool(!showPool)}>
+            {poolButton(showPool, pool.length)}
+          </button>
+        )}
+        {view !== null && <AboutFold head={headData} />}
+        {loaded.status === 'ready' && body !== undefined && (
+          <p className="rc-panel-footer" data-rc="panel-footer">
+            {fundFooter({ shown: shown.length, total: rows.length, head: headData, asof: loaded.asof, nowMs, runId: loaded.runId })}
+          </p>
+        )}
       </div>
     </Shell>
   );

@@ -128,6 +128,7 @@ export function DataTable({
             role="row"
             key={row.id}
             data-clickable={onRowClick !== undefined}
+            data-muted={row.muted === true}
             onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
           >
             {withSymbol && (
