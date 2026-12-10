@@ -32,6 +32,7 @@ FAR_CONTRACT_SOURCE = "uw/far_contracts"
 IBKR_FAR_CONTRACT_SOURCE = "ibkr/far_contracts"   # #746 step 6: the same table from the IBKR evening snapshot
 ALPACA_CHAIN_SOURCE = "alpaca/option_chain"        # the nightly Alpaca chain (alpaca_chain.py, F34)
 SPX_CHAIN_SOURCE = "ibkr/spx_chain"                # the evening SPX/SPXW chain (ibkr_spx_chain.py, A5/M35)
+THETADATA_SPX_CHAIN_SOURCE = "thetadata/spx_chain"  # the same table from ThetaData (thetadata_spx_chain.py, F36)
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
@@ -260,7 +261,7 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
        # close, M47); NULL on IBKR rows, which never wrote a session
        ("oi_date", "DATE")]
     + PROVENANCE,
-    ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE,))
+    ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE, THETADATA_SPX_CHAIN_SOURCE), owner="thetadata")
 
 # The Implied Probability board without UW (options 6, #2001): one row per session and contract of the served names
 # (option watch list and names reporting within 28 days, minus SPX), projected from the nightly Alpaca chain.

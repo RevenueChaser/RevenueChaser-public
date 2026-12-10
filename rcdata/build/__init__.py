@@ -86,6 +86,7 @@ from .options import ibkr_far_contracts as _options_ibkr_far_contracts  # noqa: 
 from .options import ibkr_earnings_straddle as _options_ibkr_earnings_straddle  # noqa: E402
 from .options import alpaca_chain as _options_alpaca_chain  # noqa: E402
 from .options import ibkr_spx_chain as _options_ibkr_spx_chain  # noqa: E402
+from .options import thetadata_spx_chain as _options_thetadata_spx_chain  # noqa: E402
 from .options import uw_screener as _options_uw_screener  # noqa: E402
 
 DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_screener.DATASET,
@@ -93,7 +94,7 @@ DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_scree
                                      _options_uw_iv_history.DATASET, _options_ibkr_spx_chain.DATASET,
                                      _options_ibkr_far_contracts.DATASET,
                                      _options_ibkr_earnings_straddle.DATASET,
-                                     _options_alpaca_chain.DATASET)})
+                                     _options_alpaca_chain.DATASET, _options_thetadata_spx_chain.DATASET)})
 
 # The SEC form reader (#757, serving kind ``sec_forms``): one dataset, cutting what ``sec/filings`` already stored.
 from .sec_forms import forms as sec_forms_forms  # noqa: E402

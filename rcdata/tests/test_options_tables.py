@@ -28,7 +28,7 @@ def test_the_options_kind_is_served_at_version_7():
     assert tables.TABLES["option_daily"].sources == (tables.LIST_SOURCE,)
     assert tables.TABLES["option_daily"].owner is None
     assert tables.TABLES["spx_chain_expiry_strike"].key == ("session_date", "expiry", "strike")
-    assert tables.TABLES["spx_chain_expiry_strike"].sources == ("ibkr/spx_chain",)
+    assert tables.TABLES["spx_chain_expiry_strike"].sources == ("ibkr/spx_chain", "thetadata/spx_chain")
     assert tables.TABLES["spx_chain_expiry_strike"].window is None, "every session is served"
     assert {"option_far_print", "earnings_tape", "option_far_contract", "option_expiry_liquidity",
             "option_quote"} <= set(tables.TABLES)

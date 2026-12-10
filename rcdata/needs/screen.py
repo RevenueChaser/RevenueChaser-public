@@ -138,6 +138,7 @@ DATASETS: dict[str, DatasetCard] = {
     'ibkr/far_contracts': DatasetCard('Far-dated contracts: evening open interest and volume (IBKR)', coverage_target=0.95, step=11, role='first'),
     'ibkr/earnings_straddle': DatasetCard('Earnings straddle: expected move of the coming reporters (IBKR)', coverage_target=0.95, step=11, role='first'),
     'ibkr/spx_chain': DatasetCard('SPX and SPXW evening chain, +-10 % of spot, IBKR model greeks (IBKR)', coverage_target=0.95, step=11, role='first'),
+    'thetadata/spx_chain': DatasetCard('SPX and SPXW evening chain, whole, 16:15 quote, our greeks (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'alpaca/option_chain': DatasetCard('Nightly option chain of my_universe, our IV and greeks (Alpaca)', coverage_target=0.95, step=11, role='first'),
     'uw/option_screener': DatasetCard('Earnings options: calendar, screener and earnings set (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/spot_expiry_strike': DatasetCard('SPX expiry-strike (Unusual Whales)', coverage_target=0.95, step=11, role='first'),

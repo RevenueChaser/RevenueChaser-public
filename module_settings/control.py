@@ -122,6 +122,10 @@ ICONS: dict[str, str] = {
               "14m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z M12 4l0 10 M12 19l0 1 M16 "
               "5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z M18 4l0 1 M18 11l0 9",
     "yfinance": "M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4",
+    # ThetaData's option chains: the same Tabler ``chart-candle`` as Alpaca.
+    "thetadata": "M4 6m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z M6 4l0 2 M6 11l0 9 M10 "
+                 "14m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z M12 4l0 10 M12 19l0 1 M16 "
+                 "5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z M18 4l0 1 M18 11l0 9",
     # TradingView's public stock scanner, a chart site like Yahoo (the same Tabler ``chart-line``).
     "tradingview": "M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4",
     "uw": "M16.69 7.44a6.973 6.973 0 0 0 -1.69 4.56c0 1.747 .64 3.345 1.699 4.571 M2 9.504c7.715 8.647 14.75 10.265 "
