@@ -447,6 +447,8 @@
   cursor: pointer;
 }
 .rc-th-sub { min-height: var(--sp-4); text-transform: none; }
+/* A header that does not sort (Period) reads like the sortable ones beside it (avo 10 Dec 2026). */
+.rc-th[data-rc='header-cell'] > .rc-th-label { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-th-button:hover, .rc-th-sub:hover { color: var(--bright); }
 .rc-th-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A header never runs into the next column's (contract §11; seen at 411 px, #1812): the cell clips, the label ends in … */
@@ -474,7 +476,9 @@
 .rc-td-code { color: var(--muted); }
 /* W16: a figure a board tones by its own value (the screener's negative FY0 EBIT margin). */
 .rc-td-tone[data-tone='neg'] { color: var(--neg); }
-.rc-td-detail { color: var(--muted); font-size: var(--fs-xs); }
+/* One line, cut with … and the whole text as its title: a wrapped detail grew the row and ran into the next one at
+   1187 px (ETON, ARQT; avo 10 Dec 2026). ui-design.md "Same order, same place": a value fits one line. */
+.rc-td-detail { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; text-overflow: ellipsis; }
 
 /* The price cell: `1D` left of the centre line, `1W` right of it, the line down the price's own middle. */
 .rc-price { display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; }
@@ -591,7 +595,7 @@
 /* Fundamentals screener at phone width: the SCAN panel goes below the table so rows start on the first screen
    (plan F9 at 412 px). The phone's own design is the APK (contract §5.1); a page here only stays readable. */
 @media (max-width: 640px) {
-  [data-rc="screener"] { display: flex; flex-direction: column; }
+  /* The column layout is set below for every width; at phone width only the order changes. */
   [data-rc="screener"] > [data-rc="scan"] { order: 1; }
   [data-rc="screener"] > [data-rc="about"] { order: 2; }
 }
@@ -610,3 +614,36 @@
 .rc-geo td[data-kind='near'] { color: var(--amber); font-weight: 600; }
 .rc-geo td[data-kind='far'] { color: var(--neg); font-weight: 600; }
 .rc-geo td[data-kind='nc'] { color: var(--muted); }
+
+/* Fundamentals' upper panels, compact (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"):
+   the SCAN strip is one thin line, and the tabs, filters and search share one row of 28 px controls
+   (ui-design.md "Phone controls are 28 px high, everywhere", at least 6 px apart: --sp-2). */
+.rc-scan-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+}
+.rc-scan-strip .rc-panel-tick { min-height: var(--sp-3); }
+.rc-scan-strip .rc-chip { min-height: 0; padding: 0 var(--sp-2); }
+.rc-scan-label { color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+.rc-scan-value { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The note is the line's rightmost box, so its text is right-aligned (ui-design.md "Cell grid"). */
+.rc-scan-note { flex: 1 1 0; min-width: 0; margin-left: auto; color: var(--muted); text-align: right; }
+.rc-scan-note > summary { overflow: hidden; color: var(--amber); white-space: nowrap; text-overflow: ellipsis; cursor: pointer; list-style: none; }
+.rc-scan-note > summary::-webkit-details-marker { display: none; }
+.rc-scan-note[open] { flex-basis: 100%; text-align: left; }
+.rc-scan-note[open] > summary { white-space: normal; }
+[data-rc="screener"] > .rc-filter-bar, [data-rc="screener"] > .rc-segmented { --touch: 28px; }
+.rc-filter-bar .rc-segmented { margin-right: var(--sp-2); }
+.rc-filter-search { display: inline-flex; flex: 1 1 200px; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
+.rc-filter-search .rc-input { flex: 0 1 220px; min-width: 0; }
+[data-rc="names-shown"] { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+[data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
+[data-rc="screener"] > .rc-segmented, [data-rc="screener"] > .rc-button { align-self: flex-start; }

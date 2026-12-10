@@ -173,15 +173,19 @@ export type FilterBarProps = {
   scope?: string;
   /** The editor of the open filter, drawn under the strip. */
   children?: ReactNode;
+  /** Drawn first on the strip's row (a screen's tabs) and last on it (its search box), so one row carries all. */
+  lead?: ReactNode;
+  trail?: ReactNode;
 };
 
 /** `filter-bar`: the strip, plus the sentence that says what it is doing to the rows below (contract §9). */
-export function FilterBar({ filters, onClear, onOpen, scope, children }: FilterBarProps) {
+export function FilterBar({ filters, onClear, onOpen, scope, children, lead, trail }: FilterBarProps) {
   const on = filters.filter((filter) => filter.on);
   const said = on.map((filter) => `${filter.label} ${filter.value}`).join(', ');
   return (
     <div className="rc-filter-bar" data-rc="filter-bar">
       <div className="rc-filter-row">
+        {lead}
         {filters.map((filter) => (
           <button
             type="button"
@@ -199,6 +203,7 @@ export function FilterBar({ filters, onClear, onOpen, scope, children }: FilterB
             Clear
           </button>
         )}
+        {trail}
       </div>
       {children}
       <p className="rc-filter-context" data-rc="filter-context">

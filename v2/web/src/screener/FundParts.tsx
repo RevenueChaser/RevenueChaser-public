@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row } from '../board/envelope';
-import { Banner, Chip, PriceStack, Tile } from '../components';
+import { Banner, Chip, PriceStack } from '../components';
 import {
   ALL_GOOD_TEXT,
   AUDIT_TITLE,
@@ -39,27 +39,39 @@ type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
 type Gate = { name?: unknown; passed?: boolean; score?: unknown; rules?: Rule[] };
 
-/** The SCAN panel: the regime chip in the header, v1's two tiles, then the problems or one "all good" line. */
+/** The SCAN strip (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"): one thin line, title,
+ * v1's two counts, the regime chip, then the problems as one note at the line's end (opens to every banner) or the
+ * one "all good" line (W2, W3). A count's v1 comparison text is its title. */
 export function ScanPanel({ head }: { head: Obj | null }) {
   const r = regime(head?.regime ?? (head?.summary as Obj | undefined)?.regime);
   const lines = problems(head);
+  const more = lines.length > 1 ? ` +${lines.length - 1} more` : '';
   return (
-    <section className="rc-panel" data-rc="scan" aria-label="Scan">
-      <header className="rc-panel-head">
-        <span className="rc-panel-tick" data-tone={lines.length ? 'amber' : 'neutral'} aria-hidden="true" />
-        <h2 className="rc-panel-title">SCAN</h2>
-        <span className="rc-panel-spacer" />
-        <Chip label="Regime" value={r.label} tone={r.tone} />
-      </header>
-      <div className="rc-panel-body">
-        <div className="rc-tile-strip">
-          {scanTiles(head).map((t) => (
-            <Tile key={t.label} label={t.label} value={t.value} comparison={t.comparison} />
-          ))}
-        </div>
-        {head !== null &&
-          (lines.length ? lines.map((line) => <Banner key={line}>{line}</Banner>) : <p data-rc="all-good">{ALL_GOOD_TEXT}</p>)}
-      </div>
+    <section className="rc-scan-strip" data-rc="scan" aria-label="Scan">
+      <span className="rc-panel-tick" data-tone={lines.length ? 'amber' : 'neutral'} aria-hidden="true" />
+      <h2 className="rc-panel-title">SCAN</h2>
+      {scanTiles(head).map((t) => (
+        <span key={t.label} className="rc-scan-item" data-rc="scan-item" title={t.comparison}>
+          <span className="rc-scan-label">{t.label}</span> <span className="rc-scan-value">{t.value}</span>
+        </span>
+      ))}
+      <Chip label="Regime" value={r.label} tone={r.tone} />
+      {head !== null &&
+        (lines.length ? (
+          <details className="rc-scan-note" data-rc="scan-notes">
+            <summary title={lines[0]}>
+              {lines[0]}
+              {more}
+            </summary>
+            {lines.map((line) => (
+              <Banner key={line}>{line}</Banner>
+            ))}
+          </details>
+        ) : (
+          <span className="rc-scan-note" data-rc="all-good">
+            {ALL_GOOD_TEXT}
+          </span>
+        ))}
     </section>
   );
 }

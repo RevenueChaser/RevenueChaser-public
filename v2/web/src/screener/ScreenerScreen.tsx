@@ -234,6 +234,7 @@ export default function ScreenerScreen() {
   const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
   const noData = noDataText(headData);
   const isTurn = body?.rowsFrom === 'turnaround';
+  const barOn = body !== undefined && rows.length > 0 && filtered;
 
   // The countries part (`fund-countries`), fetched once, on the first row click (plan step 2b).
   function openRow(id: string) {
@@ -262,6 +263,22 @@ export default function ScreenerScreen() {
     setSort(next);
     window.history.replaceState(null, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}`);
   }
+
+  // The tabs sit on the filter bar's row when the bar is drawn (avo 10 Dec 2026: compact upper panels), else alone.
+  const tabs = (
+    <SegmentedControl
+      label="Tab"
+      options={labels}
+      selected={labels[tables.indexOf(open)]}
+      onSelect={(option) => {
+        const next = labels.indexOf(option);
+        setTab(next);
+        setSelected(null);
+        // A sort on a column the next tab lacks would sort nothing and stay in the URL: it is dropped.
+        if (sort !== null && sortFor(sort, (tables[next]?.body as TableBody | undefined)?.columns ?? []) === null) applySort(null);
+      }}
+    />
+  );
 
   const boards = [{ key: board, name: view?.title ?? board }];
   return (
@@ -314,22 +331,9 @@ export default function ScreenerScreen() {
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
         {view !== null && <ScanPanel head={headData} />}
         {preV6(headData) && <Notice tone="amber">{PRE_V6_TEXT}</Notice>}
-        {labels.length > 1 && (
-          <SegmentedControl
-            label="Tab"
-            options={labels}
-            selected={labels[tables.indexOf(open)]}
-            onSelect={(option) => {
-              const next = labels.indexOf(option);
-              setTab(next);
-              setSelected(null);
-              // A sort on a column the next tab lacks would sort nothing and stay in the URL: it is dropped.
-              if (sort !== null && sortFor(sort, (tables[next]?.body as TableBody | undefined)?.columns ?? []) === null) applySort(null);
-            }}
-          />
-        )}
+        {labels.length > 1 && !barOn && tabs}
         {isTurn && <p data-rc="turn-note">{TURN_NOTE}</p>}
-        {body !== undefined && rows.length > 0 && filtered && (
+        {barOn && (
           <FilterBar
             filters={barFilters(filters, head.meta, now, !preV6(headData))}
             scope={scopeSentence(rows.length, head.universe)}
@@ -339,6 +343,21 @@ export default function ScreenerScreen() {
               setEditing(null);
             }}
             onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
+            lead={labels.length > 1 ? tabs : undefined}
+            trail={
+              <span className="rc-filter-search">
+                <input
+                  ref={searchBox}
+                  className="rc-input"
+                  type="search"
+                  placeholder="Search ticker / company"
+                  aria-label="Search ticker / company"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <span data-rc="names-shown">{shown.length} names shown</span>
+              </span>
+            }
           >
             {editing !== null && (
               <FilterEditor
@@ -351,18 +370,6 @@ export default function ScreenerScreen() {
                 themes={themes}
               />
             )}
-            <div className="rc-filter-row">
-              <input
-                ref={searchBox}
-                className="rc-input"
-                type="search"
-                placeholder="Search ticker / company"
-                aria-label="Search ticker / company"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <span data-rc="names-shown">{shown.length} names shown</span>
-            </div>
           </FilterBar>
         )}
         {body !== undefined &&

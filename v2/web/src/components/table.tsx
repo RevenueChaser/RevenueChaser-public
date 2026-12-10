@@ -322,7 +322,7 @@ export function DataTable({
               {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
             </span>
             {detail !== undefined && !isMissing(detail) && (
-              <span className="rc-td-detail">{String(detail)}</span>
+              <span className="rc-td-detail" title={String(detail)}>{String(detail)}</span>
             )}
           </>
         )}

@@ -117,23 +117,28 @@ describe('gates in the rail (W15, avo D5 = B)', () => {
 });
 
 describe('SCAN panel and the fold', () => {
-  it('a clean run shows the tiles and one all-good line', () => {
+  it('a clean run is one thin strip: the counts, the regime chip and one all-good line', () => {
     const { container } = render(<ScanPanel head={{ universe_total: 4210, distorted_count: 0, regime: 'RISK-OFF', data_quality: { non_usd_measured: 3 } }} />);
-    expect([...container.querySelectorAll('[data-rc="tile"]')].map((t) => t.textContent)).toEqual([
-      'Scanned Universe4210US-listed · all caps',
-      'DISTORTED0manual review',
-    ]);
+    const items = [...container.querySelectorAll('[data-rc="scan-item"]')];
+    expect(items.map((t) => t.textContent)).toEqual(['Scanned Universe 4210', 'DISTORTED 0']);
+    // v1's comparison texts stay, as each count's title.
+    expect(items.map((t) => t.getAttribute('title'))).toEqual(['US-listed · all caps', 'manual review']);
     expect(container.querySelector('[data-rc="chip"]')?.textContent).toBe('RegimeRISK-OFF');
     expect(container.querySelector('[data-rc="all-good"]')?.textContent).toBe(ALL_GOOD_TEXT);
     expect(container.querySelector('[data-rc="banner"]')).toBeNull();
-    // The panel head of contract §7: the tick, the title, the spacer, then the chip.
-    expect(container.querySelector('.rc-panel-head > .rc-panel-tick')).toBeTruthy();
-    expect(container.querySelector('.rc-panel-head > .rc-panel-spacer')).toBeTruthy();
+    // avo 10 Dec 2026 (compact upper panels): no panel head or body, no tiles; every part is a child of the strip.
+    expect(container.querySelector('.rc-panel-head, .rc-panel-body, [data-rc="tile"]')).toBeNull();
+    expect(container.querySelector('[data-rc="scan"].rc-scan-strip > [data-rc="all-good"]')).toBeTruthy();
   });
 
-  it('a problem shows as an amber banner and no all-good line', () => {
-    const { container } = render(<ScanPanel head={{ summary: { spy_missing: true }, data_quality: { non_usd_measured: 3 } }} />);
-    expect(container.querySelectorAll('[data-rc="banner"]')).toHaveLength(1);
+  it('problems are one note at the strip\'s end that opens to every banner', () => {
+    const { container } = render(
+      <ScanPanel head={{ summary: { spy_missing: true, ifrs_quality_unjudged: 4 }, data_quality: { non_usd_measured: 3 } }} />,
+    );
+    const note = container.querySelector('[data-rc="scan"] > details[data-rc="scan-notes"]') as HTMLDetailsElement;
+    expect(note.open).toBe(false);
+    expect(note.querySelector('summary')?.textContent).toMatch(/ \+1 more$/);
+    expect(note.querySelectorAll('[data-rc="banner"]')).toHaveLength(2);
     expect(container.querySelector('[data-rc="all-good"]')).toBeNull();
   });
 
