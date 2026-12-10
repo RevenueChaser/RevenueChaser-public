@@ -206,6 +206,17 @@ def test_a_run_stopped_by_its_budget_with_names_left_stays_due_the_same_session(
     assert row["calls"] == 1 and str(row["next_check_due"])[:10] > nxt.isoformat(), "every name read: not due again"
 
 
+def test_a_stopped_run_that_read_only_refusals_waits_for_the_next_session(gateway, monkeypatch):
+    # #2039 review: a refusal on every name (10197, a competing live session) must not spend the budget every hour
+    monkeypatch.setattr(ibkr_iv.names, "iv_names", lambda as_of: ["BAD", "SPX"])
+    gateway.errors["BAD"] = (10197, "No market data during competing live session")
+    asked, real = [], ibkr.TWSClient.history
+    monkeypatch.setattr(ibkr.TWSClient, "history", lambda self, *a, **k: (asked.append(1), real(self, *a, **k))[1])
+    row = _run(clock=lambda: 10.0 ** 6 if asked else 0.0)   # the budget runs out right after the refusal
+    assert row["calls"] == 1, "BAD was asked, then the budget stopped the run before SPX"
+    assert str(row["next_check_due"])[:10] > SESSION.isoformat(), "nothing read: not due again this session"
+
+
 def test_names_reporting_in_the_next_28_days_join_the_iv_set(gateway, monkeypatch):
     from revenuechaser.rcdata import read
     from revenuechaser.rcdata.build.options import names

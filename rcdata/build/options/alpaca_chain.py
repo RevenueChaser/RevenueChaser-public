@@ -603,10 +603,10 @@ class AlpacaOptionChain:
             for _ in range(alpaca.MAX_PAGES):
                 if field and not names:
                     return out                 # every name of the batch is one Alpaca does not list
-                shared.wait()
                 q = {**params, **({field: ",".join(names)} if field else {}), **({"page_token": token} if token else {})}
+                # The pacer goes in, so a retried 429/5xx waits its turn too
                 r = base.http_get(ctx, PROVIDER, url, params=q, headers=auth, keyed=True,
-                                  accept=REFUSED if field else ())
+                                  accept=REFUSED if field else (), pacer=shared)
                 state["calls"] += 1
                 try:
                     body = r.json()
