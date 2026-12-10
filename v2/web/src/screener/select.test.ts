@@ -4,7 +4,7 @@ import type { ColumnSpec, Envelope, Row, TableBody } from '../board/envelope';
 import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
-import { fmtPct, gateVerdict, periodAge, rowsFor, ruleState, screenerText, selectScreener, usd } from './select';
+import { cellTone, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, rowsFor, ruleState, screenerText, selectScreener, usd } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -148,5 +148,27 @@ describe('sort', () => {
         expect(order.at(-1)?.id).toBe('SNOW');
       }
     }
+  });
+});
+
+describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () => {
+  it('a gate column is a chip: the label and score, toned pass pos, fail neg, unknown amber', () => {
+    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'NVDA'))).toEqual({ label: 'Ro40 161', tone: 'pos' });
+    expect(gateChip(col(MAIN, 'momentum_score'), row(MAIN, 'ADBE'))).toEqual({ label: 'M 0/3', tone: 'neg' });
+    expect(gateChip(col(MAIN, 'ro40'), row(MAIN, 'SNOW'))).toEqual({ label: 'Ro40 —', tone: 'amber' });
+    expect(gateChip(col(MAIN, 'roic'), row(MAIN, 'NVDA'))).toBeNull();
+  });
+
+  it('the commodity key is on a row only when the payload says commodity', () => {
+    const data = { turnaround: [{ ticker: 'XOM', commodity: true }, { ticker: 'INTC', commodity: false }] };
+    const [xom, intc] = rowsFor(TURN, data, NOW);
+    expect(xom.cells.commodity).toBe(COMMODITY);
+    expect(intc.cells.commodity).toBeUndefined();
+  });
+
+  it('a negative FY0 EBIT margin takes the negative tone; a missing one none', () => {
+    expect(cellTone(col(TURN, 'ebit_margin_fy0'), row(TURN, 'INTC'))).toBe('neg');
+    expect(cellTone(col(TURN, 'ebit_margin_fy0'), row(TURN, 'BA'))).toBeNull();
+    expect(cellTone(col(TURN, 'ro40_change'), row(TURN, 'INTC'))).toBeNull();
   });
 });

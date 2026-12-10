@@ -2,6 +2,7 @@
  * figures" fold (W4), the detail rail's fixed sections (W14, W15) and the footer line (W19). Texts: `fund.ts`. */
 import { useState, type ReactNode } from 'react';
 
+import type { ColumnSpec, Row } from '../board/envelope';
 import { Banner, Chip, Tile } from '../components';
 import {
   ALL_GOOD_TEXT,
@@ -31,7 +32,7 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { GATES, gateVerdict, periodAge } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, gateChip, GATES, gateVerdict, periodAge } from './select';
 
 type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
@@ -200,4 +201,25 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
       ))}
     </>
   );
+}
+
+/** The screener's own cells (`DataTable`'s `renderCell`): W10's gate chips, W16's commodity badge on the Sector cell
+ * and its negative FY0 EBIT margin; undefined leaves the text. The same rules as Android's `RowCardView`. */
+export function screenerCell(column: ColumnSpec, row: Row, text: string): ReactNode | undefined {
+  const chip = gateChip(column, row);
+  if (chip !== null) return <Chip label={chip.label} tone={chip.tone} />;
+  if (column.key === 'sector' && row.cells.commodity === COMMODITY)
+    return (
+      <>
+        {text} <Chip label={COMMODITY} tone="amber" title={COMMODITY_TITLE} />
+      </>
+    );
+  const tone = cellTone(column, row);
+  if (tone !== null)
+    return (
+      <span className="rc-td-tone" data-tone={tone}>
+        {text}
+      </span>
+    );
+  return undefined;
 }

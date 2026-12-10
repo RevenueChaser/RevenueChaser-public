@@ -4,7 +4,7 @@
  * sizes its own cells; a missing value stays in its place and shows "—"; every rankable column is sortable, and
  * a missing value in the sorted column sinks whichever way the column points.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/envelope';
 import { clampPart, compact, compareValues, isMissing, MISSING, nextSort, num, pct, price } from '../format/format';
@@ -104,7 +104,12 @@ export type DataTableProps = {
   caption: string;
   /** A board's own number forms (the screener prints v1's); `cellText` otherwise. */
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
+  /** A board's own drawing of a cell (the screener's gate chips, W10); undefined keeps the text. */
+  renderCell?: RenderCell;
 };
+
+/** Draws a cell from its formatted text; the cell's value, and so its sort, stays the row's. */
+export type RenderCell = (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
 
 /** `table`: one grid on the parent, fixed tracks, and nothing that scrolls sideways (contract §11). */
 export function DataTable({
@@ -118,6 +123,7 @@ export function DataTable({
   density = 'default',
   caption,
   formatCell = cellText,
+  renderCell,
 }: DataTableProps) {
   const [local, setLocal] = useState<{ key: string; direction: SortDirection } | null>(sort);
   const active = onSortChange ? sort : local;
@@ -155,7 +161,14 @@ export function DataTable({
               data-clickable={onRowClick !== undefined}
               onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
             >
-              <RowCard columns={columns} row={row} onOpenWatchLists={onOpenWatchLists} onList={onList} formatCell={formatCell} />
+              <RowCard
+                columns={columns}
+                row={row}
+                onOpenWatchLists={onOpenWatchLists}
+                onList={onList}
+                formatCell={formatCell}
+                renderCell={renderCell}
+              />
             </div>
           ))}
         </div>
@@ -244,7 +257,7 @@ export function DataTable({
                     <>
                       {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
                       <span className="rc-td-figure" title={shown === text ? undefined : text}>
-                        {shown}
+                        {renderCell?.(column, row, shown) ?? shown}
                         {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
                       </span>
                       {detail !== undefined && !isMissing(detail) && (
@@ -279,10 +292,11 @@ export type RowCardProps = {
   onOpenWatchLists?: (ticker: string) => void;
   onList?: (ticker: string) => boolean;
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
+  renderCell?: RenderCell;
 };
 
 /** `row-card`: one table row as a card — the shape a table takes instead of scrolling sideways (contract §5.2). */
-export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = cellText }: RowCardProps) {
+export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = cellText, renderCell }: RowCardProps) {
   const [head, ...rest] = columns;
   return (
     <div className="rc-row-card" data-rc="row-card">
@@ -303,7 +317,13 @@ export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = c
           return (
             <div className="rc-row-card-line" key={column.key}>
               <dt>{column.label}</dt>
-              <dd>{isPriceCell(raw) ? <PriceStack cell={raw} symbol={column.symbol ?? ''} /> : formatCell(column, raw)}</dd>
+              <dd>
+                {isPriceCell(raw) ? (
+                  <PriceStack cell={raw} symbol={column.symbol ?? ''} />
+                ) : (
+                  renderCell?.(column, row, formatCell(column, raw)) ?? formatCell(column, raw)
+                )}
+              </dd>
             </div>
           );
         })}

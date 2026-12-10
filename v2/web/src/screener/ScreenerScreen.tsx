@@ -42,7 +42,7 @@ import {
   poolButton,
   preV6,
 } from './fund';
-import { AboutFold, RailSections, ScanPanel } from './FundParts';
+import { AboutFold, RailSections, ScanPanel, screenerCell } from './FundParts';
 import { screenerText, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
@@ -229,7 +229,7 @@ export default function ScreenerScreen() {
       detail={
         row === undefined || body === undefined ? undefined : (
           <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
-            <RowCard columns={body.columns} row={row} formatCell={screenerText} onList={onList} onOpenWatchLists={setWatchFor} />
+            <RowCard columns={body.columns} row={row} formatCell={screenerText} renderCell={screenerCell} onList={onList} onOpenWatchLists={setWatchFor} />
             <RailSections row={rail} countries={countries?.[row.id] ?? null} nowMs={nowMs} />
           </DetailRail>
         )
@@ -308,6 +308,7 @@ export default function ScreenerScreen() {
               onOpenWatchLists={setWatchFor}
               caption={open.title}
               formatCell={screenerText}
+              renderCell={screenerCell}
             />
           ))}
         {isTurn && pool.length > 0 && (

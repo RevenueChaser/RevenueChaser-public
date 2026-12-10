@@ -3,7 +3,8 @@ import { fireEvent, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { ALL_GOOD_TEXT, COUNTRIES_NOTE, DISCLAIMER } from './fund';
-import { AboutFold, RailSections, ScanPanel } from './FundParts';
+import type { ColumnSpec, Row } from '../board/envelope';
+import { AboutFold, RailSections, ScanPanel, screenerCell } from './FundParts';
 
 /** Fundamentals plan step 5: the rail's fixed sections (W14, W15), the SCAN panel (W2, W3) and the fold (W4). */
 const NOW = Date.parse('2026-12-10T09:00:00Z');
@@ -125,5 +126,31 @@ describe('SCAN panel and the fold', () => {
     expect(fold.textContent).toContain(DISCLAIMER);
     expect(fold.textContent).not.toContain('Refresh');
     expect(fold.textContent).not.toContain('Relatedness');
+  });
+});
+
+describe('screenerCell (W10, W16)', () => {
+  const sector: ColumnSpec = { key: 'sector', label: 'Sector', kind: 'text' };
+  const margin: ColumnSpec = { key: 'ebit_margin_fy0', label: 'FY0 EBIT margin', kind: 'percent', precision: 1 };
+  const ro40: ColumnSpec = { key: 'ro40', label: 'Ro40', kind: 'number', precision: 0 };
+  const row = (cells: Row['cells']): Row => ({ id: 'X', cells });
+
+  it('draws a gate column as a toned chip', () => {
+    const { container } = render(<>{screenerCell(ro40, row({ ro40: 62, 'gate.rule_of_40': 'fail' }), '62')}</>);
+    const chip = container.querySelector('[data-rc="chip"]')!;
+    expect(chip.textContent).toBe('Ro40 62');
+    expect(chip.getAttribute('data-tone')).toBe('neg');
+  });
+
+  it('puts the commodity badge on the Sector cell only on a commodity row', () => {
+    const on = render(<>{screenerCell(sector, row({ sector: 'Energy', commodity: 'commodity' }), 'Energy')}</>).container;
+    expect(on.querySelector('[data-rc="chip"]')?.getAttribute('title')).toBe("Energy or Basic Materials: the turn may be the cycle's");
+    expect(screenerCell(sector, row({ sector: 'Technology' }), 'Technology')).toBeUndefined();
+  });
+
+  it('tones a negative FY0 EBIT margin and leaves a positive one as text', () => {
+    const { container } = render(<>{screenerCell(margin, row({ ebit_margin_fy0: -0.042 }), '-4.2%')}</>);
+    expect(container.querySelector('[data-tone="neg"]')?.textContent).toBe('-4.2%');
+    expect(screenerCell(margin, row({ ebit_margin_fy0: 0.1 }), '10.0%')).toBeUndefined();
   });
 });

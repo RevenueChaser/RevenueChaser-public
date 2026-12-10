@@ -7,7 +7,7 @@
  * ported as pure functions with the same output. One change from v1, on purpose: a missing value leaves its cell
  * empty (contract §11) where v1 printed "N/A".
  */
-import type { ColumnSpec, Layout, PanelSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
+import type { ColumnSpec, Layout, PanelSpec, PriceCell, Row, TableBody, Tone, Value } from '../board/envelope';
 import { isMissing } from '../format/format';
 import type { FilterRow } from './filters';
 
@@ -86,6 +86,28 @@ export function screenerText(column: ColumnSpec, value: Value | PriceCell): stri
   }
 }
 
+// W10: the columns drawn as gate chips (`v2_layout.py`: "Ro40, Q and M are the gate chips"), by gate; as Android's.
+const GATE_COLUMNS: Record<string, GateKey> = { ro40: 'rule_of_40', quality_score: 'quality', momentum_score: 'momentum' };
+const STATE_TONE: Record<string, Tone> = { pass: 'pos', fail: 'neg' };
+
+/** W10: a gate column's chip, `Ro40 62` toned by v1 `ruleState` (pass pos, fail neg, else amber); null elsewhere. */
+export function gateChip(column: ColumnSpec, row: Row): { label: string; tone: Tone } | null {
+  const k = GATE_COLUMNS[column.key];
+  if (k === undefined) return null;
+  const score = screenerText(column, row.cells[column.key]) || '—';
+  return { label: `${column.label} ${score}`, tone: STATE_TONE[String(row.cells[`gate.${k}`])] ?? 'amber' };
+}
+
+/** W16: Turnaround's commodity badge (v1 `report.py`, `b-comm`), on the Sector cell of an Energy / Basic Materials row. */
+export const COMMODITY = 'commodity';
+export const COMMODITY_TITLE = "Energy or Basic Materials: the turn may be the cycle's";
+
+/** W16: a negative FY0 EBIT margin is drawn in the negative tone. */
+export function cellTone(column: ColumnSpec, row: Row): Tone | null {
+  const v = row.cells[column.key];
+  return column.key === 'ebit_margin_fy0' && typeof v === 'number' && v < 0 ? 'neg' : null;
+}
+
 // The second lines W8 puts under a figure, from row keys v1 already reads. shortcut: keyed to Fundamentals' column
 // keys; move them into the layout (`detailKey`) when a second screener needs its own.
 const DETAIL: Record<string, string> = { period: '_age', market_cap: '_adr', status: '_reasons' };
@@ -143,6 +165,7 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = bo
     const age = periodAge(c, nowMs);
     cells._age = age === '' ? null : age;
     cells._adr = c.adr ? '⚠ ADR' : null;
+    if (c.commodity) cells.commodity = COMMODITY;
     const gates = c.gates as Record<string, Gate> | undefined;
     for (const k of GATES) {
       if (!gates) continue;
