@@ -45,7 +45,7 @@ import statistics
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from datetime import time as dtime
 from pathlib import Path
 
@@ -64,6 +64,7 @@ OWNED = ("option_quote",)
 READ_FROM = dtime(17, 20)       # New York on D: after the 17:15 end-of-day report
 WORKERS = thetadata.SLOTS
 RUN_BUDGET_S = 45 * 60          # a pass stops asking here; the next pass goes on where it stopped (as the Alpaca chain)
+FAILED_SHARE = 0.01             # roots not served that may fail for good and still let the evening end (done lists them)
 STEMS = ("quote", "oi", "greeks")
 QUERY = {
     "quote": ("option/at_time/quote", lambda d, cut: {"start_date": d, "end_date": d,
@@ -119,8 +120,11 @@ def parquet_path(session: date, root: str) -> Path:
 
 
 def evening_open(session: date, now: datetime | None = None) -> bool:
+    """From ``READ_FROM`` on D to midnight New York: after midnight the Terminal moves to the next day and may answer
+    472 for D (plan section 4), which would be kept as "no data"."""
     now = now or calendar.now_ny()
-    return calendar.is_trading_day(session) and now >= datetime.combine(session, READ_FROM, tzinfo=calendar.NY)
+    start = datetime.combine(session, READ_FROM, tzinfo=calendar.NY)
+    return calendar.is_trading_day(session) and start <= now < start.replace(hour=0, minute=0) + timedelta(days=1)
 
 
 # ── small rules ──
@@ -171,25 +175,27 @@ def ny_time(ts: str | None) -> datetime | None:
         return None
 
 
-def _key(r: dict[str, str]) -> tuple[str, str, str]:
-    return r["expiration"][:10], r["strike"], thetadata.right(r["right"])
+def _key(r: dict[str, str]) -> tuple[str, float, str]:
+    return r["expiration"][:10], float(r["strike"]), thetadata.right(r["right"])
 
 
 # ── rows ──
 
 def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: datetime,
-              prov: dict) -> list[dict]:
-    """One row per contract of one root, keyed on the quote and end-of-day answers."""
+              prov: dict, close: float | None = None) -> list[dict]:
+    """One row per contract of one root, keyed on the quote and end-of-day answers. The spot is ``close`` (the
+    16:00 close the Alpaca chain read, when it has the name), else the median ``underlying_price`` (about 16:04:
+    after a 16:01 report it is the price after the news, so the close is preferred)."""
     quotes, ois, eods = ({_key(r): r for r in answers.get(s, [])} for s in STEMS)
     spots = [x for x in (_pos(r.get("underlying_price")) for r in eods.values()) if x]
-    spot = statistics.median(spots) if spots else None
+    spot = close or (statistics.median(spots) if spots else None)
     oi_date = thetadata_spx_chain.oi_date_of(session)
     ticker = alpaca_chain.spine_ticker(root)
     rows = []
     for key in sorted(quotes.keys() | eods.keys()):
-        exp, strike_s, right = key
+        exp, strike, right = key
         q, o, e = quotes.get(key, {}), ois.get(key, {}), eods.get(key, {})
-        expiry, strike = date.fromisoformat(exp), float(strike_s)
+        expiry = date.fromisoformat(exp)
         bid, ask = _pos(q.get("bid")), _pos(q.get("ask"))
         mid = alpaca_chain.mid(bid, ask)
         qt = ny_time(q.get("timestamp"))
@@ -217,11 +223,19 @@ def root_rows(session: date, root: str, answers: dict[str, list[dict]], cutoff: 
     return rows
 
 
+def _of_session(r: dict) -> bool:
+    qt = ny_time(r.get("quote_time"))
+    return qt is not None and qt.date() == r["session_date"]
+
+
 def quote_rows(rows: list[dict]) -> list[dict]:
-    """``option_quote`` rows of one root's chain rows: ``quote_at`` is the cutoff asked for (plan step 2.2)."""
+    """``option_quote`` rows of one root's chain rows: ``quote_at`` is the cutoff asked for (plan step 2.2), or NULL
+    when the quote ThetaData holds at the cutoff is of an earlier day: the board's session filter drops it, as it
+    drops such an Alpaca quote."""
     return [{"session_date": r["session_date"], "ticker": r["ticker"], "option_symbol": r["contract"],
              "expiry": r["expiry"], "strike": r["strike"], "option_type": "call" if r["right"] == "C" else "put",
-             "bid": r["bid"], "ask": r["ask"], "quote_at": r["quote_cutoff"], "quote_stale": r["quote_stale"],
+             "bid": r["bid"], "ask": r["ask"], "quote_at": r["quote_cutoff"] if _of_session(r) else None,
+             "quote_stale": r["quote_stale"],
              "last_price": r["day_close"], "volume": r["day_volume"], "open_interest": r["open_interest"],
              "oi_date": r["oi_date"], "spot": r["spot"], "quote_cutoff": r["quote_cutoff"], "iv": r["iv"],
              "delta": r["delta"], "gamma": r["gamma"],
@@ -278,6 +292,8 @@ class ThetaDataOptionChain:
             state["stopped"] = f"no contract list for {session} yet"
             return
         roots, etfs = plan["roots"], set(plan["etfs"])
+        names = alpaca_chain.served_names(session)
+        served = {r for r in roots if alpaca_chain.spine_ticker(r) in names}
         state["roots"] = len(roots)
         d = session.strftime("%Y%m%d")
         start = ctx.clock()
@@ -287,6 +303,7 @@ class ThetaDataOptionChain:
         # is the cost.
         count = ctx.count
         ctx.count = lambda *a, **k: _locked(lock, count, *a, **k)
+        ctx.http                              # the client once, before the workers (it is made lazily)
 
         def one(job: tuple[str, str]) -> str | None:
             stem, root = job
@@ -296,9 +313,7 @@ class ThetaDataOptionChain:
             try:
                 got = thetadata.get(ctx, path, {"symbol": root, "expiration": "*",
                                                 **params(d, cutoff_of(session, root, etfs))})
-            except base.SourceError as e:
-                if isinstance(e, base.ProviderStop):
-                    raise
+            except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
                 return f"{stem} {root}: {e}"        # TooLarge included: the root stays open, counted, reported
             with lock:
                 state["calls"] += 1
@@ -307,19 +322,34 @@ class ThetaDataOptionChain:
             state["written"] = True
             return None
 
+        jobs = missing(session, roots)
         try:
             with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-                results = list(pool.map(one, missing(session, roots)))
+                results = list(pool.map(one, jobs))
         finally:
             ctx.count = count
         failed = [e for e in results if e and e != "budget"]
-        left = len(missing(session, roots))
-        if left:
-            why = f"{left} answers left for the next pass"
+        failed_roots = {root for (_, root), e in zip(jobs, results) if e and e != "budget"}
+        # A served name's quote or greeks answered 472 (no data yet, or a late report): not an answer. The empty
+        # file goes, so the session stays open and the next pass asks again (plan step 0 "Done", G35).
+        empty = [p for r in served for stem in ("quote", "greeks")
+                 if (p := answer_path(session, stem, r)).exists() and not base.read_raw(p)]
+        for p in empty:
+            p.unlink()
+        left = missing(session, roots)
+        # Roots not served that failed this pass may end the evening when they are few: they are listed in done.
+        given_up = sorted({r for _, r in left}) if left and all(
+            r in failed_roots and r not in served for _, r in left) and \
+            len({r for _, r in left}) <= FAILED_SHARE * len(roots) else []
+        if left and not given_up:
+            why = f"{len(left)} answers left for the next pass"
+            if empty:
+                why += f"; {len(empty)} served answers with no data yet"
             state["stopped"] = why + (f"; {len(failed)} failed (first: {failed[0]})" if failed else "")
             return
         base.write_raw_json(done_path(session), {"session_date": session.isoformat(), "done_at": time.time(),
-                                                 "roots": len(roots), "run_id": ctx.run_id})
+                                                 "roots": len(roots), "failed_roots": given_up,
+                                                 "run_id": ctx.run_id})
 
     # ── type ──
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
@@ -330,13 +360,18 @@ class ThetaDataOptionChain:
             plan = base.read_raw_json(plan_path(session))
             etfs = set(plan["etfs"])
             served = alpaca_chain.served_names(session)
+            if not served:
+                continue                      # the watch list is unreadable: typed on a later pass, not marked
+            a_plan = alpaca_chain.read_plan(session)
+            closes = alpaca_chain.spot_closes(session, a_plan) if a_plan else {}
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),
                     "run_id": ctx.run_id, "observed": True}
             quotes: list[dict] = []
             contracts = 0
             for root in plan["roots"]:
                 answers = {s: _csv(answer_path(session, s, root)) for s in STEMS}
-                rows = root_rows(session, root, answers, cutoff_of(session, root, etfs), prov)
+                close = closes.get(alpaca_chain.alpaca_symbol(alpaca_chain.spine_ticker(root)))
+                rows = root_rows(session, root, answers, cutoff_of(session, root, etfs), prov, close)
                 if not rows:
                     continue
                 contracts += len(rows)
@@ -344,10 +379,21 @@ class ThetaDataOptionChain:
                                                  list(THETADATA_OPTION_CHAIN.key), parquet_path(session, root)))
                 if rows[0]["ticker"] in served:
                     quotes += quote_rows(rows)
-            if quotes:
+            # A served name Alpaca holds and ThetaData does not (a root spelled otherwise) would vanish from the
+            # session, which the owner order serves from ThetaData alone: then the session stays Alpaca's.
+            con = base.scratch_con()
+            try:
+                lacking = sorted(alpaca_chain._quote_tickers(session, con) - {q["ticker"] for q in quotes})
+            finally:
+                con.close()
+            if lacking:
+                ctx.notes.append(f"{NAME} {session}: option_quote left to Alpaca, ThetaData lacks {len(lacking)} "
+                                 f"served names ({', '.join(lacking[:10])})")
+            elif quotes:
                 out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
-                                                      "quote_rows": len(quotes), "run_id": ctx.run_id})
+                                                      "quote_rows": 0 if lacking else len(quotes),
+                                                      "lacking": lacking, "run_id": ctx.run_id})
         return out
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import contextlib
+import csv
+import io
 from datetime import date, datetime
 
 import duckdb
@@ -58,7 +60,7 @@ def env(market_roots, tmp_path, monkeypatch):
     monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 9, 18, 0, tzinfo=calendar.NY))
 
 
-def _handler(broken: str | None = None):
+def _handler(broken: str | None = None, no_quote: str | None = None):
     asked = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -68,6 +70,8 @@ def _handler(broken: str | None = None):
             return httpx.Response(200, text=_list())
         if sym == broken:
             return httpx.Response(500, text="")
+        if sym == no_quote and path.endswith("at_time/quote"):
+            return httpx.Response(472, text="")
         for key, body in ANSWERS.get(sym, {}).items():
             if path.endswith(key):
                 return httpx.Response(200, text=body)
@@ -143,6 +147,46 @@ def test_a_pass_over_its_budget_stops_and_keeps_what_it_has(monkeypatch):
         oc.DATASET.fetch(ctx, D)
         assert "answers left" in ctx.pending[oc.NAME]["stopped"]
     assert [p for p, s, _ in asked if s] == [] and oc.plan_path(D).exists() and not oc.done_path(D).exists()
+
+
+def test_a_served_name_with_no_quote_yet_keeps_the_session_open():
+    handler, _ = _handler(no_quote="AAA")
+    with _ctx(handler) as ctx:
+        oc.DATASET.fetch(ctx, D)
+        assert "served answers with no data yet" in ctx.pending[oc.NAME]["stopped"]
+    assert not oc.done_path(D).exists() and not oc.answer_path(D, "quote", "AAA").exists(), "asked again next pass"
+    assert oc.answer_path(D, "quote", "CCC").exists(), "a root that is not served keeps its 472"
+
+
+def test_a_few_roots_not_served_that_fail_let_the_evening_end(monkeypatch):
+    monkeypatch.setattr(oc, "FAILED_SHARE", 0.5)
+    handler, _ = _handler(broken="BBB")
+    with _ctx(handler) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    assert base.read_raw_json(oc.done_path(D))["failed_roots"] == ["BBB"]
+
+
+def test_an_earlier_day_quote_has_no_quote_at():
+    prov = {"source": "thetadata", "source_as_of": D, "fetched_at": 1.0, "run_id": "r", "observed": True}
+    old = {k: v.replace(f"{D.isoformat()}T15:59:58", "2026-12-08T15:59:58") for k, v in ANSWERS["AAA"].items()}
+    answers = {stem: list(csv.DictReader(io.StringIO(old[key])))
+               for stem, key in (("quote", "at_time/quote"), ("oi", "open_interest"), ("greeks", "greeks/eod"))}
+    cut = datetime(2026, 12, 9, 16, 0, tzinfo=calendar.NY)
+    rows = oc.root_rows(D, "AAA", answers, cut, prov, close=100.0)
+    call = next(r for r in oc.quote_rows(rows) if r["option_type"] == "call")
+    assert call["quote_at"] is None and call["spot"] == 100.0, "the board drops it; the Alpaca close is the spot"
+
+
+def test_a_served_name_alpaca_holds_and_thetadata_lacks_leaves_the_session_to_alpaca(monkeypatch):
+    monkeypatch.setattr(alpaca_chain, "served_names", lambda session: {"AAA", "EEE", "ZZZ"})
+    tables.upsert(tables.ALPACA_CHAIN_SOURCE, tables.OPTION_QUOTE, [{**_quote_row(D, "ZZZ1", "alpaca"),
+                                                                    "ticker": "ZZZ"}])
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+        assert any("ThetaData lacks 1 served names (ZZZ)" in n for n in ctx.notes)
+    assert not tables.partition_path(oc.SOURCE, "option_quote", D).exists()
+    assert oc.parquet_path(D, "AAA").exists(), "the chain itself is still typed"
 
 
 def test_nothing_asked_before_the_1720_evening(monkeypatch):
