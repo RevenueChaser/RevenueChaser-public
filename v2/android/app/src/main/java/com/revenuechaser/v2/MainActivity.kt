@@ -39,11 +39,14 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.FileStore
+import com.revenuechaser.v2.repo.RefreshState
+import com.revenuechaser.v2.repo.runRefresh
 import com.revenuechaser.v2.repo.Repository
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.NATIVE_BOARDS
+import com.revenuechaser.v2.ui.RcBanner
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.RcTopBar
 import com.revenuechaser.v2.ui.ThemePref
@@ -86,12 +89,10 @@ class Lane<T>(private val parse: (ByteArray) -> T?) {
 
 class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
-    private val repo = Repository(
-        FileStore(app.filesDir.resolve("door")),
-        Door(BuildConfig.DOOR_BASE.toHttpUrl(), vpnUp = {
-            cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
-        }),
-    )
+    private val door = Door(BuildConfig.DOOR_BASE.toHttpUrl(), vpnUp = {
+        cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+    })
+    private val repo = Repository(FileStore(app.filesDir.resolve("door")), door)
     val board = Lane { parseScreener(it, System.currentTimeMillis()) }
     val lists = Lane(::parseWatchLists)
     val head = Lane(::parsePart)
@@ -110,6 +111,17 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         val part = tab.detailPart ?: return
         if (countries.parsed.value == null && !countries.refreshing.value) {
             viewModelScope.launch { countries.run(repo, "$key.$part", "api/v1/boards/$key/part/$part") }
+        }
+    }
+    /** REFRESH (D7 = B): run the board's job, then read the envelope again so the new run shows. */
+    val refresh = MutableStateFlow<RefreshState>(RefreshState.Idle)
+    fun pressRefresh(key: String) {
+        if (refresh.value == RefreshState.Running) return
+        refresh.value = RefreshState.Running
+        viewModelScope.launch {
+            val note = withContext(Dispatchers.IO) { runRefresh(door) }
+            if (note == null) refreshBoard(key).join()
+            refresh.value = note?.let { RefreshState.Failed(it) } ?: RefreshState.Idle
         }
     }
     fun refreshLists() = viewModelScope.launch { lists.run(repo, "watchlists", "api/v1/proxy/api/watchlists") }
@@ -160,9 +172,16 @@ fun App(vm: RcViewModel) {
                     snap?.checked == true -> c.pos
                     else -> c.muted
                 }
-                RcTopBar(dot, when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" }) {
+                val refresh by vm.refresh.collectAsState()
+                val canRefresh = tab == 1 && board in NATIVE_BOARDS
+                RcTopBar(
+                    dot, when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" },
+                    refreshLabel = if (!canRefresh) null else if (refresh == RefreshState.Running) "Running" else "Refresh",
+                    onRefresh = { vm.pressRefresh(board) }.takeIf { refresh != RefreshState.Running },
+                ) {
                     theme = ThemePref.next(theme).also { ThemePref.set(context, it) }
                 }
+                (refresh as? RefreshState.Failed)?.let { if (canRefresh) RcBanner(it.sentence, c.neg, c.negSoft) }
                 Box(Modifier.weight(1f)) {
                     if (tab == 0) {
                         val lists by vm.lists.parsed.collectAsState()

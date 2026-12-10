@@ -29,6 +29,7 @@ import {
 import type { FromWorker } from '../hub/messages';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
+import { runRefresh } from './refresh';
 import { barFilters, defaults, gicsNodes, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
 import {
   LOADING_TEXT,
@@ -143,6 +144,20 @@ export default function ScreenerScreen() {
   // Every request this screen sends the door: the envelope, the watch lists, then the head and countries parts.
   const requests = useRef(2);
   const wide = useWide();
+  // REFRESH (D7 = B): while the job runs the toolbar reads `running`; when it is done the envelope and head reload.
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+
+  function refresh() {
+    setRefreshing(true);
+    setRefreshNote(null);
+    void runRefresh().then((note) => {
+      setRefreshing(false);
+      setRefreshNote(note);
+      if (note === null) setReload((n) => n + 1);
+    });
+  }
 
   // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
   useEffect(() => {
@@ -166,7 +181,7 @@ export default function ScreenerScreen() {
     };
     worker.postMessage({ board, url: new URL(`/api/v1/boards/${board}`, window.location.href).href, screener: true });
     return () => worker.terminate();
-  }, [board]);
+  }, [board, reload]);
 
   const view = loaded.status === 'ready' ? loaded.view : null;
   const headKey = view?.head;
@@ -186,7 +201,7 @@ export default function ScreenerScreen() {
     return () => {
       live = false;
     };
-  }, [board, headKey]);
+  }, [board, headKey, reload]);
 
   const universe = headData?.universe_total;
   const head = {
@@ -265,11 +280,13 @@ export default function ScreenerScreen() {
       toolbar={
         <ScreenToolbar
           name={view?.title ?? board}
-          state={loaded.status}
+          state={refreshing ? 'running' : loaded.status}
           count={shown.length}
           scope={view?.scope ?? ''}
-          disabled={['LAYOUTS', 'COMPACT', 'REFRESH', 'ADD', 'SAVE', 'RESET']}
-          onAction={() => undefined}
+          disabled={['LAYOUTS', 'COMPACT', 'ADD', 'SAVE', 'RESET', ...(refreshing ? ['REFRESH'] : [])]}
+          onAction={(action) => {
+            if (action === 'REFRESH') refresh();
+          }}
         />
       }
       statusBar={
@@ -292,6 +309,7 @@ export default function ScreenerScreen() {
     >
       <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
         {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={LOADING_TEXT} />}
+        {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {loaded.status === 'down' && <Notice tone="neg">{didNotLoadText(loaded.detail)}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
         {view !== null && <ScanPanel head={headData} />}
