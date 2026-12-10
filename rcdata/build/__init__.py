@@ -69,10 +69,11 @@ from .fundamentals import yf_earnings as fundamentals_yf_earnings  # noqa: E402
 from .fundamentals import wrds_fund as fundamentals_wrds  # noqa: E402
 from .fundamentals import fx_rates as fundamentals_fx  # noqa: E402
 from .fundamentals import finnhub_earnings as fundamentals_finnhub_earnings  # noqa: E402
+from .fundamentals import nasdaq_earnings as fundamentals_nasdaq_earnings  # noqa: E402
 from .fundamentals import recommendation as fundamentals_recommendation  # noqa: E402
 
 DATASETS.update({d.name: d for d in (fundamentals_companyfacts.DATASET, fundamentals_filings.DATASET,
-                                     fundamentals_earnings.DATASET, fundamentals_finnhub_earnings.DATASET,
+                                     fundamentals_earnings.DATASET, fundamentals_finnhub_earnings.DATASET, fundamentals_nasdaq_earnings.DATASET,
                                      fundamentals_estimates.DATASET, fundamentals_fx.DATASET, fundamentals_fsds.DATASET,
                                      fundamentals_transcripts.DATASET, fundamentals_recommendation.DATASET,
                                      fundamentals_av_earnings.DATASET, fundamentals_yf_earnings.DATASET,
