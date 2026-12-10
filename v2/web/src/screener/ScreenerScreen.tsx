@@ -317,7 +317,7 @@ export default function ScreenerScreen() {
           </button>
         )}
         {watchFor !== null && (
-          <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} onClose={() => setWatchFor(null)} />
+          <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchFor(null)} />
         )}
         {view !== null && <AboutFold head={headData} />}
         {loaded.status === 'ready' && body !== undefined && (

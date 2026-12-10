@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Row } from '../board/envelope';
 import { DataTable } from '../components';
-import { useWatchLists, WatchSheet } from './watch';
+import { LISTS_IN_V1, useWatchLists, WatchSheet } from './watch';
 
 /** Fundamentals plan step 5b (W11): the symbol tile is the watch-list control, its mark and ticks from the lists. */
 const COLUMNS: ColumnSpec[] = [{ key: 'name', label: 'Ticker', kind: 'text' }];
@@ -37,7 +37,9 @@ function Harness({ fetchFn, onRow }: { fetchFn: typeof fetch; onRow: (id: string
         onList={(t) => watch.held.has(t)}
         onOpenWatchLists={setOpen}
       />
-      {open !== null && <WatchSheet ticker={open} lists={watch.lists} onToggle={watch.toggle} onClose={() => setOpen(null)} />}
+      {open !== null && (
+        <WatchSheet ticker={open} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setOpen(null)} />
+      )}
     </>
   );
 }
@@ -88,7 +90,7 @@ describe('the watch-list tile (W11)', () => {
     expect(tile(container, 'MSFT').getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('leaves the ticks alone when the press is refused', async () => {
+  it('leaves the ticks alone when the press is refused, and says so in the menu (contract §8)', async () => {
     const fetchFn = vi.fn((url: string) =>
       url.includes('/tick/') ? Promise.resolve({ ok: false } as Response) : answer(LISTS),
     ) as unknown as typeof fetch;
@@ -99,5 +101,17 @@ describe('the watch-list tile (W11)', () => {
     await act(async () => fireEvent.click(core));
     expect(core.getAttribute('aria-checked')).toBe('true');
     expect(tile(container, 'AAPL').getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(container.querySelector('[data-rc="watch-refused"]')?.textContent).toBe(LISTS_IN_V1));
+  });
+
+  it('says where lists are edited on + New list, instead of closing silently', async () => {
+    const fetchFn = vi.fn(() => answer(LISTS)) as unknown as typeof fetch;
+    const { container } = render(<Harness fetchFn={fetchFn} onRow={() => undefined} />);
+    await waitFor(() => expect(tile(container, 'AAPL').getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(tile(container, 'AAPL'));
+    expect(container.querySelector('[data-rc="watch-refused"]')).toBeNull();
+    fireEvent.click(container.querySelector('[data-new="true"]') as HTMLElement);
+    expect(container.querySelector('[data-rc="watchlist-sheet"]')).toBeTruthy();
+    expect(container.querySelector('[data-rc="watch-refused"]')?.textContent).toBe(LISTS_IN_V1);
   });
 });

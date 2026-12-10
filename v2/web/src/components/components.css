@@ -590,3 +590,6 @@
   [data-rc="screener"] > [data-rc="scan"] { order: 1; }
   [data-rc="screener"] > [data-rc="about"] { order: 2; }
 }
+
+/* The watch sheet's refusal line (screener `watch.tsx`): a refused press says why, never a silent no-op (§8). */
+.rc-sheet-note { margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); background: var(--card); color: var(--amber); border-radius: var(--r-sm); font-size: var(--fs-xs); }
