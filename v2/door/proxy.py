@@ -133,6 +133,9 @@ ROUTES: tuple[Route, ...] = (
         "/api/build/switch/{name}",
         "/api/job/{job_id}/cancel",
         "/api/automations/{name}/{action}",
+        # avo D7 (10 Dec 2026, card "B: Önce v2'ye Refresh ekle"): the Fundamentals board's REFRESH press, v1's own
+        # job route; v2 sends ``no_fetch=1`` (model-only, no network), as v1's "Refresh Tab" does.
+        "/run/module_fundamentals",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(
