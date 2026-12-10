@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Row } from '../board/envelope';
 import { DataTable, RowCard } from './index';
@@ -194,5 +194,19 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
   it('keeps the head and its sort on a windowed list', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
     expect(container.querySelectorAll('.rc-tr-head [role="columnheader"]')).toHaveLength(COLUMNS.length + 1);
+  });
+
+  it('scrolled past the end of the list, the spacers still stand for exactly the list, never more', () => {
+    // The top spacer 50,000 px above the viewport: far below the 500 rows' 22,000 px.
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: -50_000 } as DOMRect);
+    try {
+      const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
+      const spacers = [...container.querySelectorAll<HTMLElement>('.rc-tr-spacer')].map((s) => parseFloat(s.style.height));
+      expect(spacers[0]).toBeLessThanOrEqual(500 * 44);
+      expect(spacers[1]).toBeGreaterThanOrEqual(0);
+      expect(bodyRows(container).length + (spacers[0] + spacers[1]) / 44).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

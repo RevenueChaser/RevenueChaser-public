@@ -41,7 +41,9 @@ function useWindow(count: number, rowPx: number, on: boolean) {
     const measure = () => {
       frame = 0;
       const top = spacer.current?.getBoundingClientRect().top ?? 0;
-      const first = Math.max(0, Math.floor(-top / rowPx) - OVERSCAN);
+      // Clamped to `count`: scrolled past the list's end (or the list shrank under a scrolled page), an unclamped
+      // first row grew the top spacer past the list and the page with it, on every scroll.
+      const first = Math.min(count, Math.max(0, Math.floor(-top / rowPx) - OVERSCAN));
       const end = Math.min(count, Math.ceil((window.innerHeight - top) / rowPx) + OVERSCAN);
       setRange((current) => (current[0] === first && current[1] === Math.max(first, end) ? current : [first, Math.max(first, end)]));
     };
@@ -270,7 +272,7 @@ export function DataTable({
             })}
           </div>
         ))}
-        {windowed && <div className="rc-tr-spacer" aria-hidden="true" style={{ height: (sorted.length - range[1]) * rowPx }} />}
+        {windowed && <div className="rc-tr-spacer" aria-hidden="true" style={{ height: Math.max(0, sorted.length - range[1]) * rowPx }} />}
       </div>
     </div>
   );
