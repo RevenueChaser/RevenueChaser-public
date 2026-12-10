@@ -195,18 +195,24 @@ def test_repair_scan_projects_every_date_folder_and_repairs_missing_names():
 
 def test_served_names_includes_reporting_names_and_excludes_spx(monkeypatch):
     wl_store.job_set("option", "AAPL", True, by="test")
-    monkeypatch.setattr(read, "earnings_events", lambda **kw: [{"ticker": "EARN", "confirmed": False}])
-    _write_plan(SESSION, ["AAPL", "EARN", "SPX", "OUTSIDE"], [])
+    monkeypatch.setattr(read, "earnings_events", lambda **kw: [{"ticker": "EARN", "confirmed": False},
+                                                              {"ticker": "THIN", "confirmed": False}])
+    _write_plan(SESSION, ["AAPL", "EARN", "THIN", "SPX", "OUTSIDE"], [])
     for sym in ("AAPL", "EARN", "SPX", "OUTSIDE"):
         _write_chain(SESSION, sym, _chain_rows(SESSION, sym, 100.0, quote_at="2026-12-08T20:55:00Z"))
+    # THIN: served, but every quote is stamped after the stock close, so no expiry of it could be fitted.
+    _write_chain(SESSION, "THIN", _chain_rows(SESSION, "THIN", 100.0, quote_at="2026-12-08T21:10:00Z"))
 
     ctx = base.RunContext(run_id="r3", dataset=ac.NAME, sleep=lambda s: None)
     ac.DATASET.to_parquet_all(ctx, [])
     _build_options()
 
-    assert read.option_quote_tickers() == ["AAPL", "EARN"]
+    assert read.option_quote_tickers() == ["AAPL", "EARN", "THIN"]
     assert read.option_quotes("SPX") == [] and read.option_quotes("OUTSIDE") == []
+    # The board's list leaves out the name with no fittable expiry (avo, 10 Dec 2026); it is still served.
+    assert read.option_quote_tickers(6) == ["AAPL", "EARN"]
     assert engine.list_names() == ["AAPL", "EARN"]
+    assert "enough quotes" in engine.build("THIN")["error"]
 
 
 def test_plan_without_etfs_key_leaves_session_unprojected_and_reports_it():

@@ -245,11 +245,13 @@ def _empty_payload(ticker: str, message: str) -> dict:
 def list_names() -> list[str]:
     """The names the build stores a quoted chain for: the option watch list (``read.watched``, the one list source;
     strict, so an unreadable list raises ``read.JobListUnreadable``) without SPX, plus the names on the newest
-    ``option_quote`` session."""
+    ``option_quote`` session that hold an expiry with enough usable quotes for a fit (avo, 10 Dec 2026: a name with
+    no expiry to show is left out of the list; a watch-list name always stays, its page says why it did not fit)."""
     from revenuechaser.rcdata import read
     # Not SPX: SPY stands for the S&P 500 here (avo's G1, 18 Nov 2026; #1061; SPX is not on Alpaca).
     names = set(read.watched("option")) - {"SPX"}
-    names.update(t for t in read.option_quote_tickers() if t != "SPX")
+    names.update(t for t in read.option_quote_tickers(config.MIN_CONTRACTS, config.MIN_DTE, config.MAX_DTE,
+                                                      config.MAX_REL_SPREAD) if t != "SPX")
     return sorted(names)
 
 
@@ -344,7 +346,7 @@ def build(ticker: str | None = None, session: str | None = None) -> dict:
     default = config.DEFAULT_TICKER if config.DEFAULT_TICKER in names else (names[0] if names else None)
     ticker = (ticker or default or config.DEFAULT_TICKER).upper()
     if ticker not in names:
-        p = _empty_payload(ticker, f"{ticker} is not on the option list nor in the newest served chain. Add it on the Watchlists board; "
+        p = _empty_payload(ticker, f"{ticker} is not on the option list, and the newest served chain holds no expiry of it with enough quotes to fit. Add it on the Watchlists board; "
                                    "its chain comes with the next session's build.")
         p["names"] = names
         return p
