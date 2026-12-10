@@ -185,7 +185,7 @@ describe('the detail rail of a Turnaround pool row (W16)', () => {
     const data = { rows: [], turnaround: [{ ticker: 'INTC', sector: 'Technology' }], turnaround_pool: [{ ticker: 'GOLF', sector: 'Basic Materials' }] };
     const view = selectScreener({ layout: ENVELOPE.layout, data }, NOW)!;
     const turn = view.panels.find((p) => p.body.kind === 'table' && p.body.rowsFrom === 'turnaround')!;
-    expect(view.rails[turn.id].GOLF).toEqual({ sector: 'Basic Materials' });
-    expect(view.rails[turn.id].INTC).toEqual({ sector: 'Technology' });
+    expect(view.rails[turn.id].GOLF).toEqual({ ticker: 'GOLF', sector: 'Basic Materials' });
+    expect(view.rails[turn.id].INTC).toEqual({ ticker: 'INTC', sector: 'Technology' });
   });
 });

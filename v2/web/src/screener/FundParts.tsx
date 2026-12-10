@@ -177,7 +177,8 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
     ...(c.old_period ? ['OLD YEAR'] : []),
   ];
   const body: Record<(typeof RAIL_SECTIONS)[number], ReactNode> = {
-    Gates: gateList.length ? <>{gateList.map((g, i) => <GateBlock key={i} gate={g} period={period} />)}</> : null,
+    // Keyed by the row's ticker: another row's gates start with three rules again, never with this one's "all" (D5).
+    Gates: gateList.length ? <>{gateList.map((g, i) => <GateBlock key={`${String(c.ticker ?? '')}:${i}`} gate={g} period={period} />)}</> : null,
     'Period and statements': periodLines.length ? <>{periodLines.map((l) => <p key={l}>{l}</p>)}</> : null,
     Countries: countries && Array.isArray(countries.rows) && countries.rows.length ? <Countries g={countries} /> : null,
     'Events and audit':

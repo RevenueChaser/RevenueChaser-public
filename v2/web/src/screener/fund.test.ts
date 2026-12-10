@@ -177,6 +177,6 @@ describe('select: Turnaround pool (W16) and DISTORTED / OLD YEAR marks (W17)', (
   });
 
   it('the rail keeps only the keys it reads', () => {
-    expect(view.rails['quality-growth'].AAA).toEqual({ period: 'FY2018', distorted: true, old_period: true, sector: 'Tech' });
+    expect(view.rails['quality-growth'].AAA).toEqual({ ticker: 'AAA', period: 'FY2018', distorted: true, old_period: true, sector: 'Tech' });
   });
 });

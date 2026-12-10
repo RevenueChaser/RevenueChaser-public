@@ -107,6 +107,13 @@ describe('gates in the rail (W15, avo D5 = B)', () => {
     expect(quality().querySelectorAll('[data-rc="rule"]')).toHaveLength(7);
     expect(quality().querySelector('button')).toBeNull();
   });
+
+  it('another row opens with three rule lines again, not with the last row\'s "all"', () => {
+    const { container, getByText, rerender } = render(<RailSections row={{ ...ROW, ticker: 'AAA' }} countries={null} nowMs={NOW} />);
+    fireEvent.click(getByText('Show all rules'));
+    rerender(<RailSections row={{ ...ROW, ticker: 'BBB' }} countries={null} nowMs={NOW} />);
+    expect(container.querySelectorAll('[data-rc="gate"]')[1].querySelectorAll('[data-rc="rule"]')).toHaveLength(3);
+  });
 });
 
 describe('SCAN panel and the fold', () => {
