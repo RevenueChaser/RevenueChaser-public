@@ -88,3 +88,24 @@ def test_the_model_version_hashes_the_rule_and_not_the_days_rate(monkeypatch):
     before = config.model_version()
     monkeypatch.setattr(config, "RISK_FREE_SOURCE", config.RISK_FREE_SOURCE + "x")
     assert config.model_version() != before
+
+
+# ── #1859: the stored country premium, read beside the yield ───────────────────────────────────────────────────
+
+def test_the_newest_country_premium_is_read_as_a_fraction_with_its_day_and_reason(market_roots):  # noqa: F811
+    from revenuechaser.core import risk_free
+    assert risk_free.stored_country_premium("XA")["reason"] == "not in the list"        # no market file yet
+    with serving.build("market") as b:
+        b.con.execute("CREATE TABLE market_series (series_id TEXT, obs_date DATE, source TEXT, value DOUBLE, "
+                      "frequency TEXT, session_date DATE, source_as_of DATE, fetched_at DOUBLE, run_id TEXT)")
+        for day, value in (("2026-10-01", 0.008), ("2026-11-01", 0.009)):
+            b.con.execute("INSERT INTO market_series VALUES ('CRP_XA', ?, 'finnhub', ?, 'monthly', ?, ?, 1.0, 'r1')",
+                          [day, value, day, day])
+        b.swap({"market_series": 2})
+    assert risk_free.stored_country_premium(" xa ", today="2026-11-20") == {
+        "country": "XA", "value": 0.009, "as_of": "2026-11-01", "reason": "country"}
+    assert risk_free.stored_country_premium("XA", today="2027-01-20")["reason"] == "older than 45 days"
+    assert risk_free.stored_country_premium("XB", today="2026-11-20") == {
+        "country": "XB", "value": 0.0, "as_of": None, "reason": "not in the list"}
+    assert risk_free.stored_country_premium(None) == {
+        "country": None, "value": 0.0, "as_of": None, "reason": "no country"}
