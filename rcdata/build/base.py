@@ -207,8 +207,8 @@ def parquet_root() -> Path:
 
 # Per-DuckDB storage (avo 9 Dec 2026): ``<RC_STORAGE_DIR>/<kind>/{raw,parquet}/<provider>/<dataset>``. The folders
 # moved there, by the kind whose dataset stages them; a ``provider/*`` line covers a provider whose folder names carry
-# a version. A folder that is not listed stays under the old roots above (every ``uw/*``, ``sec/daily_index``,
-# ``finnhub/*``, ``ibkr/news``, ``ibkr/news_tape``, and any new dataset until it gets a line here).
+# a version. A folder that is not listed stays under the old roots above: those of :data:`NOT_MOVED`, on purpose.
+# A new dataset gets a line here or there (``test_storage_layout``), so none lands on the old root unseen.
 _STORAGE_FOLDERS = {
     "market": "bls/calendar cboe/index cftc/cot cftc_schedule/release fed/fomc fred/series treasury/par_yield "
               "yahoo/history public/economic_calendar public/fda_calendar tickerinside/ai_debt tickerinside/archive",
@@ -223,12 +223,15 @@ _STORAGE_FOLDERS = {
     "ownership": "sec/13f sec/13f_sets sec/13f_sets_listed sec/13f_list sec/form4 sec/form345_sets sec/13dg "
                  "sec/nport sec/ftd sec/adv sec/full_index finra/short_interest ibkr/shortable regsho/threshold "
                  "house/ptr senate/ptr gleif/lei tickerinside/ownership",
-    "options": "alpaca/option_chain ibkr/far_contracts ibkr/iv_history",
+    "options": "alpaca/option_chain ibkr/far_contracts ibkr/iv_history ibkr/spx_chain ibkr/earnings_straddle",
     "sec_forms": "sec_forms/* sec/forms sec/forms.pre-650",
     "sec_reads": "sec/reads",
 }
 STORAGE_KIND = {folder: kind for kind, folders in _STORAGE_FOLDERS.items() for folder in folders.split()}
 LAYERS = ("raw", "parquet")
+#: The folders left under the old roots on purpose (plan of 9 Dec 2026, 4.1): the frozen UW provider, the daily
+#: index three kinds fetch, and the folders no DuckDB owns.
+NOT_MOVED = ("uw/*", "sec/daily_index", "finnhub/*", "ibkr/news", "ibkr/news_tape")
 
 
 def dataset_dir(provider_dataset: str, layer: str) -> Path:

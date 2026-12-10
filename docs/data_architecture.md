@@ -1037,7 +1037,7 @@ renders at once with what is stored.
 |---|---|---|
 | `RC_MARKET_DIR` | `MARKET_DIR` | The serving DuckDB files and `ops.sqlite` (the server's SSD); with `RC_REDIS_URL` set and no `RC_REDIS_NAMESPACE`, also the key of the Redis namespace the ops state lives in |
 | `RC_MARKET_RAW_DIR` | `MARKET_RAW_DIR` | `raw/<source>/<dataset>/...` and `parquet/<source>/<dataset>/<partition>/` (the HDD) |
-| `RC_STORAGE_DIR` | `STORAGE_DIR` | `<kind>/raw/<source>/<dataset>/...` and `<kind>/parquet/<source>/<dataset>/<partition>/` for the folders `rcdata.build.base.STORAGE_KIND` lists (the HDD; on the server `/mnt/data/apps/revenuechaser/storage`). Every other folder, and all of them while it is unset, stays under `RC_MARKET_RAW_DIR`. Manifest keys stay `<source>/<dataset>/...` (`base.logical_key`) |
+| `RC_STORAGE_DIR` | `STORAGE_DIR` | `<kind>/raw/<source>/<dataset>/...` and `<kind>/parquet/<source>/<dataset>/<partition>/` for the folders `rcdata.build.base.STORAGE_KIND` lists (the HDD; on the server `/mnt/data/apps/revenuechaser/storage`). Every other folder (`base.NOT_MOVED`), and all of them while it is unset, stays under `RC_MARKET_RAW_DIR`. Refused at import when set inside `RC_MARKET_RAW_DIR/raw` or `/parquet`. Manifest keys stay `<source>/<dataset>/...` (`base.logical_key`) |
 | `RC_MARKET_RAW_MARKER` | `rcdata.build.base.RAW_MARKER_ENV` | Optional: a file name under `RC_MARKET_RAW_DIR` that only the mounted HDD holds; when set, a run without that file refuses before its fetch (#292 N-2). Unset, nothing is checked |
 
 The same gate (`base.raw_disk_problem`, called once in `run_request` before the fetch) also refuses while

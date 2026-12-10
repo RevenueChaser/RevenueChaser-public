@@ -130,6 +130,9 @@ def _all_dataset_dirs() -> list[Path]:
     names = {f"{p.name}/{d.name}" for p in (old.iterdir() if old.is_dir() else ()) if p.is_dir()
              for d in p.iterdir() if d.is_dir()}
     names |= {k for k in base.STORAGE_KIND if not k.endswith("/*")}
+    if base.config.STORAGE_DIR:                         # a ``provider/*`` line names no folder: read the disk
+        names |= {f"{p.name}/{d.name}" for p in Path(base.config.STORAGE_DIR).glob("*/parquet/*") if p.is_dir()
+                  for d in p.iterdir() if d.is_dir()}
     return [base.dataset_dir(n, "parquet") for n in sorted(names)]
 
 

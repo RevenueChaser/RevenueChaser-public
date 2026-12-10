@@ -52,6 +52,39 @@ def test_the_map_agrees_with_the_registry():
     assert not wrong, "a dataset's folder sits under the kind that builds it"
 
 
+#: The datasets that stage no folder of their own: each builds its served tables from the other datasets' Parquet.
+NO_FOLDER = {"market_series", "spine/security", "prices/serving", "fundamentals/tables", "ownership/serve",
+             "delisted/serving"}
+
+
+def _listed(name, names):
+    return name in names or name.partition("/")[0] + "/*" in names
+
+
+def test_every_dataset_is_placed_on_purpose():
+    """A new dataset is in the map, in ``NOT_MOVED`` or stages nothing: it never lands on the old root unseen."""
+    unplaced = sorted(n for n in DATASETS
+                      if not (_listed(n, base.STORAGE_KIND) or _listed(n, base.NOT_MOVED) or n in NO_FOLDER))
+    assert not unplaced, "give each a line in base._STORAGE_FOLDERS or base.NOT_MOVED"
+    both = sorted(n for n in base.STORAGE_KIND if _listed(n, base.NOT_MOVED))
+    assert not both, "a folder is moved or not moved, never both"
+    for name in ("ibkr/spx_chain", "ibkr/earnings_straddle"):
+        assert base.STORAGE_KIND[name] == DATASETS[name].kind == "options"
+
+
+def test_a_storage_root_inside_the_old_roots_is_refused(monkeypatch):
+    monkeypatch.setenv("RC_STORAGE_DIR", str(base.parquet_root() / "storage"))
+    with pytest.raises(ValueError):
+        config._storage_root()
+    monkeypatch.setenv("RC_STORAGE_DIR", str(base.parquet_root().parent / "storage"))
+    assert config._storage_root() == (base.parquet_root().parent / "storage").resolve(), "beside them is fine"
+
+
+def test_the_root_walk_finds_a_folder_a_pattern_line_covers(storage):
+    part = _part(storage / "sec_forms" / "parquet" / "sec_forms" / "cutter-9")
+    assert part in dirty.changed_partitions(None), "``sec_forms/*`` names no folder: the walk reads the disk"
+
+
 def _part(folder, mtime=1_700_000_000):
     path = folder / "quarter=2026Q3" / "part-0.parquet"
     path.parent.mkdir(parents=True, exist_ok=True)

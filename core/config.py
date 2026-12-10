@@ -84,7 +84,17 @@ MARKET_RAW_DIR = _root("RC_MARKET_RAW_DIR", BASE_DIR / ".market_raw")
 # Per-DuckDB raw and Parquet (avo 9 Dec 2026): <RC_STORAGE_DIR>/<kind>/{raw,parquet}/<provider>/<dataset>; on the server
 # /mnt/data/apps/revenuechaser/storage, set in its paths file. Unset (None: a checkout, the tests, the cloud), every
 # dataset stays under MARKET_RAW_DIR/{raw,parquet}, so nothing here ever points at a server path by default.
-STORAGE_DIR = _root("RC_STORAGE_DIR", None)
+def _storage_root() -> Path | None:
+    """``RC_STORAGE_DIR``, refused inside the old raw or Parquet root: ``build.base.logical_key`` reads those roots
+    first, so a file there would be keyed by its physical path and every kind would build whole."""
+    root = _root("RC_STORAGE_DIR", None)
+    old = [Path(MARKET_RAW_DIR).resolve() / layer for layer in ("raw", "parquet")]
+    if root is not None and any(root.is_relative_to(o) for o in old):
+        raise ValueError(f"RC_STORAGE_DIR={root} is inside the old raw or Parquet root of {MARKET_RAW_DIR}")
+    return root
+
+
+STORAGE_DIR = _storage_root()
 
 
 def resolved_roots() -> dict[str, Path]:
