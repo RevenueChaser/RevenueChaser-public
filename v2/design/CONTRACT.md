@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 4
+    contract_version: 5
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -42,6 +42,9 @@ marked amber over its budget (plan rule R10, #1790). No other row changed.
 `contract_version 4` (9 Dec 2026, the v2 board redesign): §5.2 brought in line with the rules that win over this
 file (§0 item 2): Android buttons and other controls are 28 dp (rows stay 36 dp), and the screenshots avo is shown
 are light only, taken with Roborazzi. No token, state or component changed.
+`contract_version 5` (10 Dec 2026, Fundamentals v2, avo's card D6 = A): §7's footer line takes the date and the
+age in days for a board whose data is daily (`as of 9 Dec · 1 day ago`), because such data has no truthful HH:MM and
+`built_at` is never freshness (`core/v2_envelope.py`). Intraday data keeps HH:MM. No token, state or component changed.
 
 ## 1. Where every value in this file comes from
 
@@ -269,6 +272,8 @@ Eight rows in the reference terminal; v2 keeps seven and drops one (spec §2). B
        source · as of <HH:MM Amsterdam> · <age> · <delay or build id>
 
    for example `WRDS · as of 23:36 · 44m ago · build 1f2c9ab`.
+   Daily data writes the date and the age in days instead: `SEC filings · as of 9 Dec · 1 day ago · build ab12cd34`
+   (contract_version 5).
 
 Every panel also carries **a one-sentence description and an honest scope** (spec §6), shown in the widget
 catalogue and in the panel menu. A board showing a subset says so in a sentence above the table: *"From the 120
