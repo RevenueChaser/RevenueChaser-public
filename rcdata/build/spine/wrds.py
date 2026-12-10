@@ -276,11 +276,11 @@ def query(ctx: base.RunContext, sql: str, out: Path) -> int:
 # ── Files ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def raw_dir(dataset: str) -> Path:
-    return base.raw_root() / "wrds" / dataset.split("/", 1)[1]
+    return base.dataset_dir(dataset, "raw")
 
 
 def parquet_dir(dataset: str) -> Path:
-    return base.parquet_root() / "wrds" / dataset.split("/", 1)[1]
+    return base.dataset_dir(dataset, "parquet")
 
 
 def _meta(raw: Path) -> Path:

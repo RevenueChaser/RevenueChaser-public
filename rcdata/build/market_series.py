@@ -50,15 +50,15 @@ def save_raw(ctx: base.RunContext, path: Path, content: bytes, as_of: date, url:
 
 
 def _source_of(raw: Path):
-    rel = raw.relative_to(base.raw_root())
+    key = base.logical_key(raw)
     for src in SOURCES:
-        if rel.parts[:2] == (src.SOURCE, src.DATASET_DIR):
+        if key.startswith(f"{src.SOURCE}/{src.DATASET_DIR}/"):
             return src
     raise ValueError(f"{raw} is not a market_series raw file")
 
 
 def partition_path(src, year: int) -> Path:
-    return base.parquet_root() / src.SOURCE / src.DATASET_DIR / f"year={year}" / "part-0.parquet"
+    return base.dataset_dir(f"{src.SOURCE}/{src.DATASET_DIR}", "parquet") / f"year={year}" / "part-0.parquet"
 
 
 def _session_dates(ctx: base.RunContext, source: str, rows: list[dict]) -> None:
@@ -115,7 +115,7 @@ class MarketSeries:
         meta = base.read_raw_json(meta_path(raw))
         rows = src.parse(base.read_raw(raw).decode("utf-8", errors="replace"), meta)
         if not rows:
-            ctx.issue("no_rows", raw.relative_to(base.raw_root()).as_posix(), "the raw file parsed to no rows")
+            ctx.issue("no_rows", base.logical_key(raw), "the raw file parsed to no rows")
         as_of = date.fromisoformat(meta["as_of"])
         for r in rows:
             r.update(source=src.SOURCE, source_as_of=as_of, fetched_at=meta["fetched_at"], run_id=meta["run_id"])
@@ -167,7 +167,7 @@ class MarketSeries:
 
 
 def _source_dir(src) -> Path:
-    return base.parquet_root() / src.SOURCE / src.DATASET_DIR
+    return base.dataset_dir(f"{src.SOURCE}/{src.DATASET_DIR}", "parquet")
 
 
 def _where(key: str) -> str:

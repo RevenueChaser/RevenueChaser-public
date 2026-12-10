@@ -83,7 +83,7 @@ def contracts_file() -> Path:
 
 
 def session_root(session: date) -> Path:
-    return base.raw_root() / "ibkr" / "far_contracts" / session.isoformat()
+    return base.dataset_dir("ibkr/far_contracts", "raw") / session.isoformat()
 
 
 def snapshot_path(session: date) -> Path:
@@ -246,7 +246,7 @@ class IBKRFarContracts:
     def _raws(self, state: dict) -> list[Path]:
         """The snapshots of the sessions to type: the newest ``RETYPE_SESSIONS``, the ones written this run and the
         session before each (its rows read this one's open interest), and any not typed yet."""
-        root = base.raw_root() / "ibkr" / "far_contracts"
+        root = base.dataset_dir("ibkr/far_contracts", "raw")
         days = sorted(date.fromisoformat(p.parent.name) for p in root.glob("*/snapshot.jsonl.gz")) \
             if root.exists() else []
         touched = set(state.get("written", ()))

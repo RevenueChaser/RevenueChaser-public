@@ -25,7 +25,7 @@ _MEETING = re.compile(r'fomc-meeting__month[^>]*>\s*(?:<[^>]+>\s*)*([A-Za-z/]+)\
 
 def fetch(ctx, as_of: date) -> list[Path]:
     from ..market_series import save_raw
-    path = base.raw_root() / SOURCE / DATASET_DIR / f"{as_of.isoformat()}.htm"
+    path = base.dataset_dir(f"{SOURCE}/{DATASET_DIR}", "raw") / f"{as_of.isoformat()}.htm"
     if not path.exists():
         url = BASE + PATH
         save_raw(ctx, path, base.http_get(ctx, SOURCE, url).content, as_of, url)

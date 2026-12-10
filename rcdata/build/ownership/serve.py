@@ -832,8 +832,7 @@ class OwnershipServe:
     def _filed(ctx: base.RunContext) -> bool:
         """A ``sec/13f`` Parquet file changed since the live file was built. shortcut: an unknown change set reads as
         none, as before; that build is whole and led by hand, upgrade if a scheduled one ever is."""
-        root, own = base.parquet_root(), tuple(sec13f.NAME.split("/"))
-        return any(p.relative_to(root).parts[:2] == own for p in (getattr(ctx, "changed", None) or ()))
+        return any(base.logical_key(p).startswith(sec13f.NAME + "/") for p in (getattr(ctx, "changed", None) or ()))
 
     @staticmethod
     def _kept(con: duckdb.DuckDBPyConnection) -> dict[str, int] | None:
@@ -877,10 +876,10 @@ class OwnershipServe:
             return None, "its build code changed"
         if self._kept(con) is None or not common.has_table(con, FAMILY_TABLE):
             return None, "the live file holds no 13F tables of this shape, or no family map"
-        root, own = base.parquet_root(), tuple(sec13f.NAME.split("/"))
+        own = tuple(sec13f.NAME.split("/"))
         days = set()
         for p in plan.changed:
-            parts = p.relative_to(root).parts
+            parts = tuple(base.logical_key(p).split("/"))
             if "/".join(parts[:2]) in self.parquet_reads:
                 return None, f"{'/'.join(parts[:2])} changed"
             if parts[:2] == own and len(parts) > 3 and parts[3].startswith("day="):

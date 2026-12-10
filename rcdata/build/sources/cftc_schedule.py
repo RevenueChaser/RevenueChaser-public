@@ -35,7 +35,7 @@ _CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.S | re.I)
 def fetch(ctx, as_of: date) -> list[Path]:
     from ..market_series import save_raw
     week = as_of - timedelta(days=as_of.weekday())      # one file per Monday-to-Sunday week: weekly, not daily
-    path = base.raw_root() / SOURCE / DATASET_DIR / f"{week.isoformat()}.htm"
+    path = base.dataset_dir(f"{SOURCE}/{DATASET_DIR}", "raw") / f"{week.isoformat()}.htm"
     if not path.exists():
         url = BASE + PATH
         save_raw(ctx, path, base.http_get(ctx, PROVIDER, url).content, as_of, url)

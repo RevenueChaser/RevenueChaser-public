@@ -39,7 +39,7 @@ def load_truth(path: Path = TRUTH) -> dict:
 
 
 def _documents() -> Path:
-    return base.raw_root() / "sec" / "filings" / "documents"
+    return base.dataset_dir("sec/filings", "raw") / "documents"
 
 
 def _read(path: Path) -> str:

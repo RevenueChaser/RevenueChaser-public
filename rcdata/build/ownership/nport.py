@@ -193,7 +193,7 @@ def raw_dir_for_free() -> Path:
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "sec" / "nport"
+    return base.dataset_dir("sec/nport", "parquet")
 
 
 def quarter_of(name: str) -> str:

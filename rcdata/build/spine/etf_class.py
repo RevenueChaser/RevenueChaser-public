@@ -304,7 +304,7 @@ def _norm(name) -> str:
 
 def newest_quarter() -> tuple[str, Path] | None:
     """``(quarter, folder)`` of the newest N-PORT quarter that has both Parquet files, or None."""
-    root = base.parquet_root().joinpath(*NPORT.split("/"))
+    root = base.dataset_dir(NPORT, "parquet")
     held = [(q, f.parent) for q, f in stage.partitions(root, "quarter", "fund.parquet")
             if (f.parent / "holdings.parquet").is_file()]
     return held[-1] if held else None

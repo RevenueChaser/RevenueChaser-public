@@ -57,7 +57,7 @@ def fetch(ctx, as_of: date, download=None) -> list[Path]:
     get = download or _history
     out, failed = [], 0
     for series, symbol in SYMBOLS.items():
-        path = base.raw_root() / SOURCE / DATASET_DIR / as_of.isoformat() / f"{series}.json"
+        path = base.dataset_dir(f"{SOURCE}/{DATASET_DIR}", "raw") / as_of.isoformat() / f"{series}.json"
         if not path.exists():
             ctx.check_cap(PROVIDER)
             # shortcut: one history() is counted as one call, but yfinance also fetches its own cookie and crumb, so

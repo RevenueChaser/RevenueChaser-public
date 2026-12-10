@@ -82,11 +82,11 @@ def instance_url(cik: str, accession: str, primary_document: str) -> str:
 
 
 def index_path(day: date) -> Path:
-    return base.raw_root() / "sec" / "daily_index" / f"master.{day:%Y%m%d}.idx.gz"
+    return base.dataset_dir("sec/daily_index", "raw") / f"master.{day:%Y%m%d}.idx.gz"
 
 
 def cik_dir(cik: str) -> Path:
-    return base.raw_root() / "sec" / "cover_shares" / f"cik={cik}"
+    return base.dataset_dir("sec/cover_shares", "raw") / f"cik={cik}"
 
 
 def filing_path(cik: str, accession: str) -> Path:
@@ -98,7 +98,7 @@ def none_path(cik: str, accession: str) -> Path:
 
 
 def partition_path(year: int) -> Path:
-    return base.parquet_root() / "sec" / "cover_shares" / f"year={year}" / "part-0.parquet"
+    return base.dataset_dir("sec/cover_shares", "parquet") / f"year={year}" / "part-0.parquet"
 
 
 #: The ``source`` of the ``shares_class`` rows the company facts history gives.
@@ -108,7 +108,7 @@ DEI_SCHEMA = [("cik", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("filed"
 
 
 def dei_dir() -> Path:
-    return base.parquet_root() / "sec" / "cover_shares_dei"
+    return base.dataset_dir("sec/cover_shares_dei", "parquet")
 
 
 def dei_path(cik: str) -> Path:
@@ -373,10 +373,10 @@ class SecCoverShares:
 
     def _untyped(self) -> list[Path]:
         """Raw filings no Parquet row holds yet (a run cut off between its fetch and its typing)."""
-        root = base.raw_root() / "sec" / "cover_shares"
+        root = base.dataset_dir("sec/cover_shares", "raw")
         files = [p for p in root.glob("cik=*/*.json.gz") if not p.name.startswith("_")
                  and not p.name.endswith(".none.json.gz")] if root.is_dir() else []
-        parts = sorted((base.parquet_root() / "sec" / "cover_shares").glob("year=*/part-0.parquet"))
+        parts = sorted((base.dataset_dir("sec/cover_shares", "parquet")).glob("year=*/part-0.parquet"))
         if not files or not parts:
             return sorted(files)
         con = base.scratch_con()
@@ -445,7 +445,7 @@ class SecCoverShares:
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         from ..fundamentals import common as fcommon
         stage.create(con, "stg_sec_cover", SCHEMA,
-                     [f for _, f in stage.partitions(base.parquet_root() / "sec" / "cover_shares", "year")])
+                     [f for _, f in stage.partitions(base.dataset_dir("sec/cover_shares", "parquet"), "year")])
         fcommon.stage_glob(con, "stg_sec_dei", DEI_SCHEMA, dei_dir(), "cik=*/part-0.parquet")
         return {}
 

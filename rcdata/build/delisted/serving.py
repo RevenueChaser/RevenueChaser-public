@@ -215,7 +215,7 @@ DIVIDEND_SQL = f"""
 
 
 def _parquet_dir(table: str):
-    return base.parquet_root() / "wrds" / "prices" / table
+    return base.dataset_dir("wrds/prices", "parquet") / table
 
 
 def _year_files(table: str) -> list:

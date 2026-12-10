@@ -124,7 +124,7 @@ OWNED = (STRIKE_TABLE,)
 # ── where things are ──
 
 def session_root(session: date) -> Path:
-    return base.raw_root() / "ibkr" / "spx_chain" / session.isoformat()
+    return base.dataset_dir("ibkr/spx_chain", "raw") / session.isoformat()
 
 
 def spot_path(session: date) -> Path:

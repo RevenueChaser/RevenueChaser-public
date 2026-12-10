@@ -67,11 +67,11 @@ def url(quarter: str) -> str:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "sec" / "ncen"
+    return base.dataset_dir("sec/ncen", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "sec" / "ncen"
+    return base.dataset_dir("sec/ncen", "parquet")
 
 
 def raw_path(quarter: str) -> Path:

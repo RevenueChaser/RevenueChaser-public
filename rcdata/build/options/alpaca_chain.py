@@ -129,7 +129,7 @@ def trading_base() -> str:
 
 
 def session_root(session: date) -> Path:
-    return base.raw_root() / "alpaca" / "option_chain" / session.isoformat()
+    return base.dataset_dir("alpaca/option_chain", "raw") / session.isoformat()
 
 
 def plan_path(session: date) -> Path:
@@ -161,7 +161,7 @@ def snapshot_path(session: date, name: str) -> Path:
 
 
 def parquet_path(session: date, name: str) -> Path:
-    return tables.source_root(SOURCE) / TABLE_NAME / f"date={session.isoformat()}" / f"{name}.parquet"
+    return tables.table_dir(SOURCE, TABLE_NAME) / f"date={session.isoformat()}" / f"{name}.parquet"
 
 
 # ── the window ──
@@ -500,7 +500,7 @@ def _note_quote_skip(ctx: base.RunContext, session: date, why: str) -> None:
 def project_missing_quotes(ctx: base.RunContext) -> list[Path]:
     """Repair scan: walk every ``alpaca_option_chain/date=<D>/`` folder and project any served name whose chain
     Parquet exists but whose ``option_quote`` rows are missing for that session."""
-    chain_root = tables.source_root(SOURCE) / TABLE_NAME
+    chain_root = tables.table_dir(SOURCE, TABLE_NAME)
     if not chain_root.is_dir():
         return []
     out: list[Path] = []

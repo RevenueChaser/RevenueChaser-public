@@ -69,11 +69,11 @@ DELISTED_RETRY_S = 5.0
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "alphavantage" / "listing_status"
+    return base.dataset_dir("alphavantage/listing_status", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "alphavantage" / "listing_status"
+    return base.dataset_dir("alphavantage/listing_status", "parquet")
 
 
 def raw_path(as_of: date) -> Path:

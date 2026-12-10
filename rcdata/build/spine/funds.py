@@ -412,11 +412,11 @@ _BY_RAW = {f.raw_name(): f for f in FILES}
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "funds" / "index_holdings"
+    return base.dataset_dir("funds/index_holdings", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "funds" / "index_holdings"
+    return base.dataset_dir("funds/index_holdings", "parquet")
 
 
 def _meta(raw: Path) -> Path:

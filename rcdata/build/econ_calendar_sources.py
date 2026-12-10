@@ -87,11 +87,11 @@ def event_ts(value) -> float | None:
 
 
 def day_dir(day: date) -> Path:
-    return base.raw_root() / "public" / "economic_calendar" / day.isoformat()
+    return base.dataset_dir("public/economic_calendar", "raw") / day.isoformat()
 
 
 def partition_path(day: date) -> Path:
-    return base.parquet_root() / "public" / "economic_calendar" / f"date={day.isoformat()}" / "part-0.parquet"
+    return base.dataset_dir("public/economic_calendar", "parquet") / f"date={day.isoformat()}" / "part-0.parquet"
 
 
 def tradingview_request(as_of: date) -> tuple[str, dict, dict]:
@@ -249,7 +249,7 @@ class PublicEconomicCalendar:
 
 
 def _source_dir(folder: str) -> Path:
-    return base.parquet_root() / folder / "economic_calendar"
+    return base.dataset_dir(f"{folder}/economic_calendar", "parquet")
 
 
 def _where(key: str) -> str:

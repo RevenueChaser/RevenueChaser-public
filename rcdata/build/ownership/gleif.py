@@ -59,11 +59,11 @@ SERVED = SCHEMA + [("source", "TEXT")]
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "gleif" / "lei"
+    return base.dataset_dir("gleif/lei", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "gleif" / "lei"
+    return base.dataset_dir("gleif/lei", "parquet")
 
 
 def _meta(raw: Path) -> Path:

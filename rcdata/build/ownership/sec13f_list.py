@@ -41,11 +41,11 @@ def page_url() -> str:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "sec" / "13f_list"
+    return base.dataset_dir("sec/13f_list", "raw")
 
 
 def parquet_path() -> Path:
-    return base.parquet_root() / "sec" / "13f_list" / "part-0.parquet"
+    return base.dataset_dir("sec/13f_list", "parquet") / "part-0.parquet"
 
 
 def links(html: str, page: str) -> dict[str, str]:

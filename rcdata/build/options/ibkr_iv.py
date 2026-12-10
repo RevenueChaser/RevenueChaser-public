@@ -59,7 +59,7 @@ STALE_ISSUE = "iv_history_stale"
 
 
 def raw_path(ticker: str) -> Path:
-    return base.raw_root() / "ibkr" / "iv_history" / f"{ticker}.json.gz"
+    return base.dataset_dir("ibkr/iv_history", "raw") / f"{ticker}.json.gz"
 
 
 def _behind(raw: Path, as_of: date) -> bool:

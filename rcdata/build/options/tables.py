@@ -293,20 +293,20 @@ NAMES = Table(
 
 # ── Parquet ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def source_root(source: str) -> Path:
-    return base.parquet_root() / source
+def table_dir(source: str, table: str) -> Path:
+    return base.dataset_dir(f"{source}/{table}", "parquet")
 
 
 def partition_path(source: str, table: str, session: date) -> Path:
-    return source_root(source) / table / f"date={session.isoformat()}" / "part-0.parquet"
+    return table_dir(source, table) / f"date={session.isoformat()}" / "part-0.parquet"
 
 
 def ticker_partition_path(source: str, table: str, ticker: str) -> Path:
-    return source_root(source) / table / f"ticker={ticker}" / "part-0.parquet"
+    return table_dir(source, table) / f"ticker={ticker}" / "part-0.parquet"
 
 
 def partitions(table: Table) -> list[Path]:
-    return sorted(p for s in table.sources for p in (source_root(s) / table.name).glob("*/part-0.parquet"))
+    return sorted(p for s in table.sources for p in table_dir(s, table.name).glob("*/part-0.parquet"))
 
 
 def upsert(source: str, table: Table, rows: list[dict]) -> list[Path]:
@@ -402,7 +402,7 @@ def _reload(con: duckdb.DuckDBPyConnection, t: Table, changed) -> int:
     as the whole build does. A gone partition is in ``changed`` (the manifest's); a live file built before the
     manifest is built whole (:func:`full_rebuild_reason`), since its ``built_at`` cannot show one."""
     from .. import dirty
-    folders = [source_root(s) / t.name for s in t.sources]
+    folders = [table_dir(s, t.name) for s in t.sources]
     if any(dirty.keys_of(changed, f, "ticker") for f in folders):
         con.execute(f'DELETE FROM "{t.name}"')
         parts, first = _windowed(t, partitions(t))

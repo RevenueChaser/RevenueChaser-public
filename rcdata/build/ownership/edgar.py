@@ -83,7 +83,7 @@ ROLES = ("FILER", "SUBJECT COMPANY", "FILED BY", "REPORTING-OWNER", "ISSUER")
 # ── The daily index ────────────────────────────────────────────────────────────────────────────────────────────
 
 def index_dir() -> Path:
-    return base.raw_root() / "sec" / "daily_index"
+    return base.dataset_dir("sec/daily_index", "raw")
 
 
 def index_path(day: date) -> Path:
@@ -103,7 +103,7 @@ def quarter(day: date) -> int:
 
 
 def quarter_dir() -> Path:
-    return base.raw_root() / "sec" / "full_index"
+    return base.dataset_dir("sec/full_index", "raw")
 
 
 def quarter_path(day: date) -> Path:
@@ -438,10 +438,10 @@ class Feed:
 
     # Paths
     def raw_dir(self) -> Path:
-        return base.raw_root() / "sec" / self.sub
+        return base.dataset_dir(f"sec/{self.sub}", "raw")
 
     def parquet_dir(self) -> Path:
-        return base.parquet_root() / "sec" / self.sub
+        return base.dataset_dir(f"sec/{self.sub}", "parquet")
 
     def day_dir(self, day: date) -> Path:
         return self.raw_dir() / day.isoformat()

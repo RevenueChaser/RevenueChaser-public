@@ -101,7 +101,7 @@ COMPARE = ("open", "high", "low", "close", "volume")
 
 
 def revision_path(as_of: date, run_id: str) -> Path:
-    return base.parquet_root() / "yfinance" / "bars_revision" / f"date={as_of.isoformat()}" / f"part-{run_id}.parquet"
+    return base.dataset_dir("yfinance/bars_revision", "parquet") / f"date={as_of.isoformat()}" / f"part-{run_id}.parquet"
 #: Yahoo's splits and cash dividends as ``prices/serving`` actions (avo, 24 Nov 2026, D2 "Evet, Yahoo'dan al"),
 #: in the columns of ``wrds_history``'s actions. ``PricesServing._wrds_actions`` takes one only on a day whose served
 #: bar is Yahoo's and that no Alpaca or Compustat action of the kind already holds. One of a kind per id and day: two
@@ -278,7 +278,7 @@ class YahooBars:
         return calendar.today_ny()
 
     def raw_dir(self, as_of: date) -> Path:
-        return base.raw_root() / "yfinance" / "bars" / as_of.isoformat()
+        return base.dataset_dir("yfinance/bars", "raw") / as_of.isoformat()
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         names = asked(ctx.scope, as_of)
@@ -343,7 +343,7 @@ class YahooBars:
                      "run_id": p["run_id"]}
                     for r in nominal(p["rows"])
                     if r["close"] is not None and COMPUSTAT_START.isoformat() <= r["date"] <= last.isoformat()]
-            final = base.parquet_root() / "yfinance" / "bars" / f"ticker={ticker}" / "part-0.parquet"
+            final = base.dataset_dir("yfinance/bars", "parquet") / f"ticker={ticker}" / "part-0.parquet"
             con = base.scratch_con()
             try:
                 base.rows_table(con, "new_rows", SCHEMA, rows)
@@ -367,11 +367,11 @@ class YahooBars:
         return out
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        files = [f for _, f in stage.partitions(base.parquet_root() / "yfinance" / "bars", "ticker")]
+        files = [f for _, f in stage.partitions(base.dataset_dir("yfinance/bars", "parquet"), "ticker")]
         stage.create(con, STAGING, SCHEMA, files, select="SELECT * FROM {src} QUALIFY row_number() OVER ("
                      "PARTITION BY ticker, session_date ORDER BY fetched_at DESC) = 1")
         stage.create(con, REVISIONS, REVISION_SCHEMA,
-                     sorted((base.parquet_root() / "yfinance" / "bars_revision").glob("date=*/part-*.parquet")))
+                     sorted((base.dataset_dir("yfinance/bars_revision", "parquet")).glob("date=*/part-*.parquet")))
         return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

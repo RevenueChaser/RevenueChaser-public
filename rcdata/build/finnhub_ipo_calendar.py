@@ -54,7 +54,7 @@ _PRICE = re.compile(r"^\s*(\d+(?:\.\d+)?)(?:\s*-\s*(\d+(?:\.\d+)?))?\s*$")
 
 
 def day_dir(day: date) -> Path:
-    return base.raw_root() / "finnhub" / "ipo_calendar" / day.isoformat()
+    return base.dataset_dir("finnhub/ipo_calendar", "raw") / day.isoformat()
 
 
 def partition_path(day: date) -> Path:
@@ -183,7 +183,7 @@ class FinnhubIpoCalendar:
 
 
 def _source_dir(folder: str) -> Path:
-    return base.parquet_root() / folder / "ipo_calendar"
+    return base.dataset_dir(f"{folder}/ipo_calendar", "parquet")
 
 
 def _where(key: str) -> str:
