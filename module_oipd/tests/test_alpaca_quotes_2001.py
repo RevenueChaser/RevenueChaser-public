@@ -76,8 +76,10 @@ def test_quote_time_filter_with_parquet_utc_strings():
     spy_1610 = _qrow("SPY", "C", 100.0, 4.0, 4.2, quote_at="2026-12-08T21:10:00Z", quote_cutoff=_ETF_CUTOFF)
     aapl_1610 = _qrow("AAPL", "C", 100.0, 4.0, 4.2, quote_at="2026-12-08T21:10:00Z", quote_cutoff=_STOCK_CUTOFF)
     aapl_exact = _qrow("AAPL", "C", 102.0, 3.0, 3.2, quote_at="2026-12-08T21:00:00Z", quote_cutoff=_STOCK_CUTOFF)
-    aapl_ns_over = _qrow("AAPL", "C", 104.0, 2.0, 2.2, quote_at="2026-12-08T21:00:00.000000001Z",
-                         quote_cutoff=_STOCK_CUTOFF)
+    aapl_closing_second = _qrow("AAPL", "C", 104.0, 2.0, 2.2, quote_at="2026-12-08T21:00:00.999999999Z",
+                                quote_cutoff=_STOCK_CUTOFF)
+    aapl_next_second = _qrow("AAPL", "C", 116.0, 2.0, 2.2, quote_at="2026-12-08T21:00:01Z",
+                             quote_cutoff=_STOCK_CUTOFF)
     aapl_stale_ok = _qrow("AAPL", "C", 106.0, 1.5, 1.7, quote_at="2026-12-08T19:30:00Z",
                           quote_cutoff=_STOCK_CUTOFF, quote_stale=True)
     aapl_prev_day = _qrow("AAPL", "C", 108.0, 1.0, 1.2, quote_at="2026-12-07T20:59:00Z", quote_cutoff=_STOCK_CUTOFF)
@@ -86,13 +88,14 @@ def test_quote_time_filter_with_parquet_utc_strings():
     aapl_naive = _qrow("AAPL", "C", 114.0, 1.0, 1.2, quote_at="2026-12-08T15:55:00", quote_cutoff=_STOCK_CUTOFF)
 
     mapped = uw_chain.map_quote_rows([
-        spy_1610, aapl_1610, aapl_exact, aapl_ns_over, aapl_stale_ok,
-        aapl_prev_day, aapl_missing, aapl_bad, aapl_naive,
+        spy_1610, aapl_1610, aapl_exact, aapl_closing_second, aapl_stale_ok,
+        aapl_prev_day, aapl_missing, aapl_bad, aapl_naive, aapl_next_second,
     ])
     kept = uw_chain.filter_session_quotes(mapped, _ASOF)
     assert [(c["root"], c["strike"]) for c in kept] == [
         ("SPY", 100.0),      # 16:10 NY <= 16:15 NY ETF cutoff -> kept
         ("AAPL", 102.0),     # 21:00:00Z == 16:00:00 NY exact stock cutoff -> kept
+        ("AAPL", 104.0),     # 16:00:00.999999999 NY: the closing second is the close -> kept (16:00:01 is not)
         ("AAPL", 106.0),     # quote_stale=True but 14:30 NY <= 16:00 NY -> kept
     ]
 

@@ -69,8 +69,7 @@ def map_rows(rows: list[dict]) -> list[dict]:
 
 def parse_instant(ts) -> datetime | None:
     """Parse an RFC-3339 / ISO-8601 timestamp with timezone (or tz-aware ``datetime``) into an aware ``datetime``.
-    Nanosecond fractions past 6 digits are rounded up by 1 us when non-zero so a quote nanoseconds after a cutoff
-    never compares equal to the cutoff; missing, naive or unparseable values return None."""
+    Fractions past 6 digits (Alpaca stamps nanoseconds) are cut; missing, naive or unparseable values return None."""
     if ts is None or ts == "":
         return None
     if isinstance(ts, datetime):
@@ -82,7 +81,6 @@ def parse_instant(ts) -> datetime | None:
         return None
     if s.endswith(("Z", "z")):
         s = s[:-1] + "+00:00"
-    bump = False
     if "." in s:
         head, _, rest = s.partition(".")
         n = 0
@@ -91,17 +89,14 @@ def parse_instant(ts) -> datetime | None:
         digits, tz = rest[:n], rest[n:]
         if not digits:
             return None
-        if len(digits) > 6:
-            bump = any(ch != "0" for ch in digits[6:])
-            digits = digits[:6]
-        s = f"{head}.{digits}{tz}"
+        s = f"{head}.{digits[:6]}{tz}"
     try:
         dt = datetime.fromisoformat(s)
     except ValueError:
         return None
     if dt.tzinfo is None:
         return None
-    return dt + timedelta(microseconds=1) if bump else dt
+    return dt
 
 
 def map_quote_rows(rows: list[dict]) -> list[dict]:
@@ -137,9 +132,14 @@ def map_quote_rows(rows: list[dict]) -> list[dict]:
 
 
 def filter_session_quotes(contracts: list[dict], asof: str) -> list[dict]:
-    """Keep ``option_quote`` contracts stamped on ``asof``'s New York day at or before their ``quote_cutoff``
-    instant. Exactly at the cutoff is kept; missing or unparseable ``quote_at`` (or ``quote_cutoff``) is dropped;
-    ``quote_stale`` is not used."""
+    """Keep ``option_quote`` contracts stamped on ``asof``'s New York day up to the end of their ``quote_cutoff``
+    second (16:00:00.999 for a 16:00:00 cutoff); missing or unparseable ``quote_at`` (or ``quote_cutoff``) is
+    dropped; ``quote_stale`` is not used.
+
+    The closing second counts as the close: the exchanges' last quote update of the session is stamped some
+    milliseconds after 16:00:00 (9 Dec 2026, BAC: 69 % of its two-sided quotes at 21:00:00.1Z), and a cut at the
+    exact instant left BAC with no fitted expiry and the option list at 84.3 % of its picked expiries (88.0 % with
+    the second kept; #2001 live check)."""
     try:
         session = _date.fromisoformat(str(asof)[:10])
     except (ValueError, TypeError):
@@ -150,7 +150,7 @@ def filter_session_quotes(contracts: list[dict], asof: str) -> list[dict]:
         cutoff = parse_instant(c.get("quote_cutoff"))
         if qat is None or cutoff is None:
             continue
-        if qat.astimezone(calendar.NY).date() == session and qat <= cutoff:
+        if qat.astimezone(calendar.NY).date() == session and qat < cutoff + timedelta(seconds=1):
             out.append(c)
     return out
 
