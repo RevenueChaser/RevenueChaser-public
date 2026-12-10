@@ -24,6 +24,9 @@ Four datasets, all daily and started by hand the first time:
 - ``thetadata/spx_chain`` (``thetadata_spx_chain.py``, ThetaData plan v3.2 step 1, F36): every evening the whole SPX
   and SPXW chain from ThetaData with the 16:15 quote, OI with its date and our greeks; it owns
   ``spx_chain_expiry_strike``.
+- ``thetadata/far_contracts`` (``thetadata_far_contracts.py``, avo 10 Dec 2026): every evening the far-dated
+  contracts of the whole market from ThetaData, typed as ``ibkr/far_contracts`` types its snapshot; first in
+  ``option_far_contract``'s owner order.
 
 The tables are in ``tables.py``, the reads in ``rcdata/read.py``.
 

@@ -160,6 +160,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "ibkr/earnings_straddle": "the names reporting in the next two sessions (earnings_event), not a scope (#1640)",
         "alpaca/option_chain": "every my_universe name, the whole chain each night (#1947, F34)",
         "ibkr/spx_chain": "SPX and SPXW only, the SPX Gamma board's chain (A5, M35)",
+        "thetadata/far_contracts": "the whole market's far roots of the evening's contract list (avo's A: Tum piyasa)",
         "thetadata/spx_chain": "SPX and SPXW only, the SPX Gamma board's chain from ThetaData (plan v3.2 step 1)",
         "uw/far_contracts": "UW's contract screener pages the whole market (#746, avo's universe A)",
         "uw/greek_expiry_strike": "SPX only",

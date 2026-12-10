@@ -2203,7 +2203,8 @@ def option_screener(session_date=None, passing_only: bool = False) -> list[dict]
 
 # #746 step 6: ``option_far_contract`` holds UW's sessions (source ``uw``) and IBKR's (``ibkr``); each row's status is
 # its own source's dataset's newest check, not only the table's builder's.
-_FAR_DATASET_OF_SOURCE = {"uw": "uw/far_contracts", "ibkr": "ibkr/far_contracts"}
+_FAR_DATASET_OF_SOURCE = {"uw": "uw/far_contracts", "ibkr": "ibkr/far_contracts",
+                          "thetadata": "thetadata/far_contracts"}
 
 
 def _far_status(rows: list[dict]) -> list[dict]:
@@ -2283,8 +2284,9 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
                  "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
-                 # #746 step 6: only IBKR sessions count toward the 20 (UW's are another source)
-                 "count(*) FILTER (WHERE oi_status = 'matched' AND source = 'ibkr') AS ibkr_matched "
+                 # #746 step 6: only the evening sources' sessions count toward the 20 (UW's are another source);
+                 # ThetaData's since the move (avo 10 Dec 2026), under the same name
+                 "count(*) FILTER (WHERE oi_status = 'matched' AND source IN ('ibkr', 'thetadata')) AS ibkr_matched "
                  "FROM option_far_contract GROUP BY session_date ORDER BY session_date DESC", [], missing_table_ok=True))
 
 
