@@ -642,8 +642,11 @@
 .rc-scan-note[open] > summary { white-space: normal; }
 [data-rc="screener"] > .rc-filter-bar, [data-rc="screener"] > .rc-segmented { --touch: 28px; }
 .rc-filter-bar .rc-segmented { margin-right: var(--sp-2); }
-.rc-filter-search { display: inline-flex; flex: 1 1 140px; justify-content: flex-end; min-width: 0; }
-.rc-filter-search .rc-input { flex: 0 1 200px; min-width: 0; }
+.rc-filter-search { display: inline-flex; flex: 1 1 110px; justify-content: flex-end; min-width: 0; }
+.rc-filter-search .rc-input { flex: 0 1 180px; min-width: 110px; }
+/* Tighter chips on the compact strip, so tabs, six filters and search fit one row at 1187 (Dell measure, 10 Dec). */
+.rc-filter-bar .rc-filter { padding: 0 var(--sp-2); }
+.rc-filter-bar .rc-segment { padding: 0 var(--sp-2); }
 /* The open tab already names the table: its caption stays only as the grid's accessible name (aria-label). */
 [data-rc="screener"] .rc-table-caption { display: none; }
 [data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
