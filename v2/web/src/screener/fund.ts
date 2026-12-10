@@ -48,7 +48,7 @@ export const TURN_NOTE =
   'Fiscal year FY0 against FY-1, market cap $300M-$5B. Selected: at least 2 of the 3 signals, no one-off flag, ' +
   'FY0 EBIT margin at or above -30%. Pool: enough signals, but flagged or under the floor. Momentum is not read.';
 export function poolButton(shown: boolean, n: number): string {
-  return shown ? 'Hide the pool' : `Show the pool (${n})`;
+  return `${shown ? 'Hide' : 'Show'} the pool (${n})`;  // v1 report.py:746-747
 }
 
 // ── SCAN panel (W2) ──

@@ -56,7 +56,7 @@ describe('states (W18): each sentence is v1\'s', () => {
 
   it('the pool button', () => {
     expect(poolButton(false, 92)).toBe('Show the pool (92)');
-    expect(poolButton(true, 92)).toBe('Hide the pool');
+    expect(poolButton(true, 92)).toBe('Hide the pool (92)');
   });
 });
 
