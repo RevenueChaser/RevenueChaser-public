@@ -1,8 +1,8 @@
 /** The browser tier for the Fundamentals screener (plan step 6): F7, F8 and F9 of the plan's acceptance table, at
  * 412, 1187 and 1884 px, against a mocked door.
  *
- * The door is mocked at the HTTP boundary: the envelope is the curated sample of the unit tier
- * (`src/screener/fundamentals.sample.json`, no ETFs, hand-entered figures) with its main list repeated to 300 rows,
+ * The door is mocked at the HTTP boundary: the envelope is the unit tier's sample (`src/screener/fundamentals.sample.json`)
+ * carrying real rows of a live run (`tests/fixtures/fundamentals-real.json`, no ETFs) with its main list repeated to 300 rows,
  * so the windowed list (over 200 rows, rule R4) is what is measured. The head part is the APK's invented
  * `fund-head` fixture (problems included), so F9 is measured under a full SCAN panel, not an empty one; the
  * countries part answers 404.
@@ -16,15 +16,17 @@ import { expect, test, type Page } from '@playwright/test';
 
 const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
 const SAMPLE = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'fundamentals.sample.json'), 'utf8'));
+const REAL = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'fundamentals-real.json'), 'utf8'));
+const DATA = { rows: REAL.rows, turnaround: REAL.turnaround, turnaround_pool: REAL.turnaround_pool };
 const MAIN_ROWS = 300;
 const HEAD = readFileSync(
   join(import.meta.dirname, '..', '..', 'android', 'app', 'src', 'test', 'resources', 'fixtures', 'fund-head.json'),
   'utf8',
 );
 
-/** The sample's ten rows, repeated with a numbered ticker until the main list has `MAIN_ROWS`. */
+/** The real rows, repeated with a numbered ticker until the main list has `MAIN_ROWS`. */
 function envelope() {
-  const base = SAMPLE.data.rows as Array<Record<string, unknown>>;
+  const base = DATA.rows as Array<Record<string, unknown>>;
   const rows = Array.from({ length: MAIN_ROWS }, (_, i) => {
     const row = base[i % base.length];
     const round = Math.floor(i / base.length);
@@ -32,7 +34,7 @@ function envelope() {
   });
   // The widest name only at the very bottom: the columns must not move when the slice reaches it.
   rows[MAIN_ROWS - 1] = { ...rows[MAIN_ROWS - 1], name: 'Northwind Semiconductor Manufacturing Holdings Ltd' };
-  return { ...SAMPLE, data: { ...SAMPLE.data, rows } };
+  return { ...SAMPLE, data: { ...DATA, rows } };
 }
 
 /** The viewport heights: avo's laptop as the frame spec opens it, and the phone viewport of contract §5.2. */
@@ -56,7 +58,7 @@ async function openScreener(page: Page, width: number, height: number) {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ ok: true, lists: [{ id: 'core', name: 'Core', tickers: [String(SAMPLE.data.rows[0].ticker)] }] }),
+      body: JSON.stringify({ ok: true, lists: [{ id: 'core', name: 'Core', tickers: [String(DATA.rows[0].ticker)] }] }),
     }),
   );
   await page.addInitScript(() => {
@@ -180,7 +182,7 @@ test('the status bar carries rows, build, as-of and the cost (R10)', async ({ pa
 
 test('the symbol tile opens the watch lists and wears the mark for a listed name (W11)', async ({ page }) => {
   await openScreener(page, 1187, 900);
-  const listed = String(SAMPLE.data.rows[0].ticker);
+  const listed = String(DATA.rows[0].ticker);
   const tile = page.locator(`[aria-label="${listed} — watch lists"]`).first();
   await expect(tile).toHaveAttribute('aria-pressed', 'true');
   await tile.click();
