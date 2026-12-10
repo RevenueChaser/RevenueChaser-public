@@ -170,8 +170,12 @@ def test_the_chain_is_paced_only_by_the_runs_shared_alpaca_pacer(alpaca, monkeyp
     # avo 10 Dec 2026 01:19: the chain's own 95-a-minute brake is gone; Alpaca's 200 a minute is the one pace
     made, real = [], base.Pacer
     monkeypatch.setattr(base, "Pacer", lambda *a, **k: made.append(a) or real(*a, **k))
+    paced, get = [], base.http_get
+    monkeypatch.setattr(base, "http_get", lambda *a, **k: paced.append(k.get("pacer")) or get(*a, **k))
     run()
     assert made == [caps.WINDOWS["alpaca"]]
+    # #2039 review: the pacer goes into http_get, so its retries of a 429/5xx wait their turn too
+    assert paced and all(p is not None for p in paced)
 
 
 def test_registered_with_its_per_expiry_sums_served_and_started_by_hand():
