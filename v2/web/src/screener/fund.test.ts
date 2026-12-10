@@ -155,7 +155,7 @@ describe('select: Turnaround pool (W16) and DISTORTED / OLD YEAR marks (W17)', (
       ],
     },
     data: {
-      rows: [{ ticker: 'AAA', period: 'FY2018', rev_growth_ttm: 0.5, distorted: true, old_period: true, sector: 'Tech' }, { ticker: 'BBB' }],
+      rows: [{ ticker: 'AAA', period: 'FY2018', rev_growth_ttm: 0.5, distorted: true, old_period: true, sector: 'Tech', price: 9 }, { ticker: 'BBB' }],
       turnaround: [{ ticker: 'TTT' }],
       turnaround_pool: [{ ticker: 'PPP', reasons: ['oneoff', 'base'] }],
     },
@@ -178,7 +178,8 @@ describe('select: Turnaround pool (W16) and DISTORTED / OLD YEAR marks (W17)', (
   });
 
   it('the rail keeps only the keys it reads', () => {
-    expect(view.rails['quality-growth'].AAA).toEqual({ ticker: 'AAA', period: 'FY2018', distorted: true, old_period: true, sector: 'Tech' });
+    // rev_growth_ttm is a rail key now: the Rules tab's growth slider reads it; price is not.
+    expect(view.rails['quality-growth'].AAA).toEqual({ ticker: 'AAA', period: 'FY2018', rev_growth_ttm: 0.5, distorted: true, old_period: true, sector: 'Tech' });
   });
 });
 
