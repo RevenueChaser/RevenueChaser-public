@@ -4,7 +4,7 @@
  * dozen rows per widget and the timings. The browser's HTTP cache works in a worker as on the page, so the door's
  * ETag (#1757) turns a repeat into a 304 without any code here.
  */
-import { selectScreener } from '../screener/select';
+import { selectScreener, versionProblem } from '../screener/select';
 import { ALL_WIDGETS, asofOf, topicOf } from './widgets';
 import type { FromWorker, ToWorker } from './messages';
 
@@ -28,6 +28,12 @@ scope.onmessage = async (event: MessageEvent<ToWorker>) => {
     } else {
       const envelope = (await response.json()) as Record<string, unknown>;
       const parsed = performance.now();
+      // An unknown envelope version is refused, never half-drawn (the APK's `parseScreener` does the same).
+      const problem = screener ? versionProblem(envelope, board) : null;
+      if (problem !== null) {
+        scope.postMessage({ kind: 'down', board, detail: problem, fetchMs: fetched - started });
+        return;
+      }
       const views: Record<string, unknown> = {};
       // A screener board's rows are built here too, so its whole `data` never reaches the main thread (R6).
       if (screener) views.screener = selectScreener(envelope, Date.now());

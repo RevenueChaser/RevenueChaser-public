@@ -256,6 +256,15 @@ function starred(columns: ColumnSpec[], rows: Row[]): ColumnSpec[] {
   return columns.map((c) => (marked.has(c.key) ? { ...c, label: `${c.label} *` } : c));
 }
 
+/** The envelope version this page reads (`board/envelope.ts`); the APK refuses any other in `parseScreener`. */
+export const SCHEMA_VERSION = 1;
+
+/** Why an envelope must not be drawn, as the did-not-load detail; null when its version is the one this page reads. */
+export function versionProblem(envelope: { schema_version?: unknown }, board: string): string | null {
+  if (envelope.schema_version === SCHEMA_VERSION) return null;
+  return `${board} sent envelope schema_version ${String(envelope.schema_version)}; this page reads ${SCHEMA_VERSION}`;
+}
+
 /** The worker's `select` for a screener board: the layout's table panels with their rows filled in. */
 export function selectScreener(envelope: { layout?: Layout | null; data?: unknown }, nowMs: number): ScreenerView | null {
   const layout = envelope.layout;

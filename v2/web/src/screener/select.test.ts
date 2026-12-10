@@ -4,7 +4,7 @@ import type { ColumnSpec, Envelope, Row, TableBody } from '../board/envelope';
 import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
-import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, rowsFor, ruleState, screenerText, selectScreener, usd } from './select';
+import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, rowsFor, ruleState, screenerText, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -196,5 +196,15 @@ describe('W8: the Sector column at 1884 px', () => {
     expect(columnsAt(MAIN.columns, true).slice(0, 3).map((c) => c.key)).toEqual(['ticker', 'sector', 'period']);
     expect(columnsAt(TURN.columns, true)).toBe(TURN.columns); // Turnaround has its own Sector column
     expect(row(MAIN, 'NVDA').cells.sector).toBe('Technology');
+  });
+});
+
+describe('the envelope version (as the APK `parseScreener`)', () => {
+  it('reads version 1 and refuses any other, so the screen shows its did-not-load state', () => {
+    expect(versionProblem(ENVELOPE, 'module_fundamentals')).toBeNull();
+    expect(versionProblem({ ...ENVELOPE, schema_version: 2 }, 'module_fundamentals')).toBe(
+      'module_fundamentals sent envelope schema_version 2; this page reads 1',
+    );
+    expect(versionProblem({}, 'module_fundamentals')).not.toBeNull();
   });
 });
