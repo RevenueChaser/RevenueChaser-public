@@ -364,7 +364,8 @@ def test_an_ibkr_session_says_ibkr_its_evening_read_and_lists_by_volume(monkeypa
     assert "Source: IBKR, read each evening" in _counts_of(page)
     assert '<option value="volume" selected>Sort: volume</option>' in page
     assert "16:15 New York" in page and "From 7 Dec 2026, IBKR" in page, "the help names IBKR's evening read"
-    assert "Read next evening, 16:15 NY" in board._JS and "LP_DATA.source === 'ibkr'" in board._JS
+    assert "'Read next evening'" in board._JS and "IBKR, from 16:15 New York" in board._JS
+    assert "ThetaData, from 17:20 New York" in board._JS and "LP_DATA.source !== 'uw'" in board._JS
 
 
 def test_a_uw_session_keeps_its_premium_floor_and_says_uw_ended(monkeypatch):
