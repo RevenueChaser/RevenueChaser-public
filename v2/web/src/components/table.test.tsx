@@ -249,6 +249,24 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
     expect(container.querySelectorAll('.rc-tr-head [role="columnheader"]')).toHaveLength(COLUMNS.length + 1);
   });
 
+  it('on a phone, a list above 200 mounts its first cards only, and the rest as its end nears the screen', () => {
+    const phone = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as MediaQueryList;
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue(phone);
+    const far = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 100_000 } as DOMRect);
+    try {
+      const { container, unmount } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
+      expect(container.querySelectorAll('[data-rc="row-card"]')).toHaveLength(60);
+      unmount();
+      far.mockReturnValue({ top: 0 } as DOMRect); // the end on screen: cards mount until the list is whole
+      const near = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />).container;
+      expect(near.querySelectorAll('[data-rc="row-card"]')).toHaveLength(500);
+      expect(near.querySelector('[data-rc="cards-end"]')).toBeNull();
+    } finally {
+      far.mockRestore();
+      media.mockRestore();
+    }
+  });
+
   it('scrolled past the end of the list, the spacers still stand for exactly the list, never more', () => {
     // The top spacer 50,000 px above the viewport: far below the 500 rows' 22,000 px.
     const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: -50_000 } as DOMRect);

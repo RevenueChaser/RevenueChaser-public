@@ -62,6 +62,37 @@ function useWindow(count: number, rowPx: number, on: boolean) {
   return { spacer, range: on ? range : ([0, count] as [number, number]) };
 }
 
+/** The phone's row cards: their height follows their lines, so they cannot be windowed by arithmetic as the rows
+ * are. Above `WINDOW_ABOVE` the first `CARD_STEP` cards mount, and `CARD_STEP` more each time the list's end comes
+ * within two screens (R4: a 555-row list no longer mounts every card at load).
+ * shortcut: cards scrolled past stay mounted; measure the heap at the list's end (F13) before windowing them. */
+const CARD_STEP = 60;
+function useGrow(count: number, on: boolean) {
+  const end = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(CARD_STEP);
+  useEffect(() => {
+    if (!on) return;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const top = end.current?.getBoundingClientRect().top ?? Infinity;
+      if (top < 2 * window.innerHeight) setShown((n) => (n < count ? n + CARD_STEP : n));
+    };
+    const soon = () => {
+      if (frame === 0) frame = requestAnimationFrame(check);
+    };
+    check();
+    window.addEventListener('scroll', soon, { passive: true });
+    window.addEventListener('resize', soon);
+    return () => {
+      window.removeEventListener('scroll', soon);
+      window.removeEventListener('resize', soon);
+      if (frame !== 0) cancelAnimationFrame(frame);
+    };
+  }, [count, on, shown]);
+  return { end, shown: on ? Math.min(shown, count) : count };
+}
+
 /** Alignment follows the cell's place, not its kind: leftmost left, middle centred, rightmost right (contract §11). */
 function align(index: number, last: number): 'left' | 'center' | 'right' {
   if (index === 0) return 'left';
@@ -149,6 +180,7 @@ export function DataTable({
   const windowed = !narrow && sorted.length > WINDOW_ABOVE;
   const rowPx = ROW_PX[density];
   const { spacer, range } = useWindow(sorted.length, rowPx, windowed);
+  const cards = useGrow(sorted.length, narrow && sorted.length > WINDOW_ABOVE);
   // A windowed grid sizes its tracks from the rows it draws, so a wide value out of the slice would move every
   // column as the page scrolls. One hidden row carries, per column, the cell of the row with the longest text.
   // shortcut: longest by characters, not by measured pixels; measure when a board's widths still move.
@@ -168,8 +200,7 @@ export function DataTable({
       <div className="rc-table" data-rc="table" data-density={density} data-cards="true">
         <div className="rc-table-caption">{caption}</div>
         <div className="rc-row-cards" role="list" aria-label={caption}>
-          {windowed && <div ref={spacer} className="rc-tr-spacer" aria-hidden="true" style={{ height: range[0] * rowPx }} />}
-        {sorted.slice(range[0], range[1]).map((row) => (
+          {sorted.slice(0, cards.shown).map((row) => (
             <div
               role="listitem"
               key={row.id}
@@ -187,6 +218,7 @@ export function DataTable({
             </div>
           ))}
         </div>
+        {cards.shown < sorted.length && <div ref={cards.end} data-rc="cards-end" aria-hidden="true" />}
       </div>
     );
   }
