@@ -45,7 +45,7 @@ import {
   preV6,
 } from './fund';
 import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
-import { columnsAt, screenerText, type ScreenerView } from './select';
+import { columnsAt, keepsAt, screenerText, SLIDER_START, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
@@ -150,6 +150,7 @@ export default function ScreenerScreen() {
   const [reload, setReload] = useState(0);
   // The board's sub-sections on the top strip (avo 10 Dec 2026): the screener, then Rules.
   const [section, setSection] = useState<'screener' | 'rules'>('screener');
+  const [thresholds, setThresholds] = useState<Record<string, number>>(SLIDER_START);
 
   function refresh() {
     setRefreshing(true);
@@ -220,14 +221,18 @@ export default function ScreenerScreen() {
   // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
   const filtered = filtersApply(tables, open);
   // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
+  const cardRails = (open && view?.rails[open.id]) || undefined;
   const shown = useMemo(
     () =>
       rows.filter((item) => {
         if (!filtered) return true;
         const fact = facts[item.id];
+        // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
+        const card = cardRails?.[item.id];
+        if (card !== undefined && !keepsAt(card, thresholds)) return false;
         return fact === undefined || passAll(fact, filters, now, mode);
       }),
-    [rows, filtered, facts, filters, now, mode],
+    [rows, filtered, facts, filters, now, mode, cardRails, thresholds],
   );
   const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
   const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
@@ -355,6 +360,7 @@ export default function ScreenerScreen() {
             scope={scopeSentence(rows.length, head.universe)}
             onClear={() => {
               setFilters(defaults());
+              setThresholds(SLIDER_START);
               setQuery('');
               setEditing(null);
             }}
@@ -387,7 +393,9 @@ export default function ScreenerScreen() {
             )}
           </FilterBar>
         )}
-        {view !== null && !isTurn && tables[0] && <ThresholdSliders cards={Object.values(view.rails[tables[0].id] ?? {})} />}
+        {view !== null && !isTurn && filtered && cardRails && (
+          <ThresholdSliders cards={Object.values(cardRails)} at={thresholds} onChange={setThresholds} shown={shown.length} />
+        )}
         {body !== undefined &&
           (noData !== null ? (
             <Notice>{noData}</Notice>

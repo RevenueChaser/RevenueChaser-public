@@ -33,7 +33,7 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { cellTone, COMMODITY, COMMODITY_TITLE, covers, gateChip, GATES, gateVerdict, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, covers, gateChip, GATES, gateVerdict, move, periodAge, movedSliders, rulesCoverage, SLIDER_START, SLIDERS, type Slider } from './select';
 
 type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
@@ -166,14 +166,25 @@ function sliderText(s: Slider, t: number): string {
 
 /** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
  * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
-export function ThresholdSliders({ cards }: { cards: Obj[] }) {
-  const [at, setAt] = useState<Record<string, number>>(() => Object.fromEntries(SLIDERS.map((s) => [s.id, s.start])));
+export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[]; at: Record<string, number>; onChange: (at: Record<string, number>) => void; shown: number }) {
+  const moved = movedSliders(at).length;
   const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
   return (
     // avo 11 Dec 2026: on the main page, folded so the list stays near the top.
     <details className="rc-panel rc-thresholds" data-rc="thresholds">
       <summary className="rc-panel-head">
-        <h2 className="rc-panel-title">Thresholds · what if, over these {cards.length} cards</h2>
+        <h2 className="rc-panel-title">
+          Thresholds · what if, over these {cards.length} cards
+          {moved > 0 && ` · ${moved} moved, the list shows ${shown}`}
+        </h2>
+        {moved > 0 && (
+          <button type="button" className="rc-button" data-rc="thresholds-reset" onClick={(e) => {
+              e.preventDefault(); // inside <summary>: reset without folding the panel
+              onChange(SLIDER_START);
+            }}>
+            Scan's thresholds
+          </button>
+        )}
       </summary>
       <div className="rc-panel-body rc-sliders" data-rc="sliders">
         {SLIDERS.map((s) => {
@@ -191,7 +202,7 @@ export function ThresholdSliders({ cards }: { cards: Obj[] }) {
                 step={s.step}
                 value={t}
                 aria-label={`${s.rule}: ${s.label}`}
-                onChange={(e) => setAt({ ...at, [s.id]: Number(e.target.value) })}
+                onChange={(e) => onChange({ ...at, [s.id]: Number(e.target.value) })}
               />
               <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
               <span

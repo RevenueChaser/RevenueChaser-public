@@ -388,17 +388,43 @@ export function covers(cards: readonly Payload[], s: Slider, t: number, other?: 
   let data = 0;
   let fixed = 0;
   for (const c of cards) {
-    const r = gateRules(c, s.gate).find((x) => x.id === s.ruleId);
-    if (r === undefined || (r.passed !== true && r.passed !== false)) continue;
+    const v = clears(c, s, t, other);
+    if (v === null) continue;
     data += 1;
-    const v = s.value(c, r);
-    const w = other === undefined ? null : other.slider.value(c, r);
-    if (v === null && w === null) {
-      fixed += 1;
-      if (r.passed) pass += 1;
-      continue;
-    }
-    if ((v !== null && s.pass(v, t)) || (other !== undefined && w !== null && other.slider.pass(w, other.t))) pass += 1;
+    if (v.fixed) fixed += 1;
+    if (v.pass) pass += 1;
   }
   return { pass, data, fixed };
 }
+
+/** One card against one slider: null when the scan left the rule unknown, else whether it clears `t` and whether its
+ * verdict is `fixed` (no number, so the scan's own verdict at every threshold). */
+export function clears(c: Payload, s: Slider, t: number, other?: { slider: Slider; t: number }): { pass: boolean; fixed: boolean } | null {
+  const r = gateRules(c, s.gate).find((x) => x.id === s.ruleId);
+  if (r === undefined || (r.passed !== true && r.passed !== false)) return null;
+  const v = s.value(c, r);
+  const w = other === undefined ? null : other.slider.value(c, r);
+  if (v === null && w === null) return { pass: r.passed, fixed: true };
+  return { pass: (v !== null && s.pass(v, t)) || (other !== undefined && w !== null && other.slider.pass(w, other.t)), fixed: false };
+}
+
+/** The sliders avo moved off the scan's own value (avo 11 Dec 2026: "slider değişince ne oluyor görebileyim"). */
+export function movedSliders(at: Record<string, number>): string[] {
+  return SLIDERS.filter((s) => at[s.id] !== s.start).map((s) => s.id);
+}
+
+/** Whether a card stays in the list at the thresholds `at`: it must clear every moved slider; a rule the scan left
+ * unknown is not shown to clear it. Growth and ROIC are one rule, so moving either tests the pair once. */
+export function keepsAt(c: Payload, at: Record<string, number>): boolean {
+  const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
+  const moved = new Set(movedSliders(at));
+  if (moved.has('roic')) moved.add('growth');
+  moved.delete('roic');
+  for (const id of moved) {
+    const other = id === 'growth' ? { slider: byId.roic, t: at.roic } : undefined;
+    if (clears(c, byId[id], at[id], other)?.pass !== true) return false;
+  }
+  return true;
+}
+
+export const SLIDER_START: Readonly<Record<string, number>> = Object.fromEntries(SLIDERS.map((s) => [s.id, s.start]));

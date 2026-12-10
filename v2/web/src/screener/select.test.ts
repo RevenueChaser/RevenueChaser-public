@@ -5,7 +5,7 @@ import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
 import real from '../../tests/fixtures/fundamentals-real.json';
-import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, covers, rowsFor, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
+import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, covers, keepsAt, rowsFor, SLIDER_START, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -280,5 +280,17 @@ describe('the threshold sliders (avo 10 Dec 2026)', () => {
     // At the scan's own thresholds every real card the scan passed still passes.
     const passed = rows.filter((r) => (r.gates as { quality: { rules: { passed: unknown }[] } }).quality.rules[0].passed === true).length;
     expect(covers(rows, slider('growth'), 0.2, { slider: slider('roic'), t: 0.15 }).pass).toBe(passed);
+  });
+
+  it('a moved slider keeps only the cards that clear it; a rule the scan left unknown drops out (avo 11 Dec 2026)', () => {
+    expect(keepsAt(ro40(672.5, null), SLIDER_START)).toBe(true);
+    const at = { ...SLIDER_START, ro40: 60 };
+    expect(keepsAt(ro40(55, true), at)).toBe(false);
+    expect(keepsAt(ro40(80, true), at)).toBe(true);
+    expect(keepsAt(ro40(672.5, null), at)).toBe(false);
+    // Moving ROIC tests growth-or-ROIC as one rule: CRMD's distorted growth does not carry it past ROIC 50%.
+    const crmd = (real as unknown as { rows: Record<string, unknown>[] }).rows.find((r) => r.ticker === 'CRMD')!;
+    expect(keepsAt(crmd, { ...SLIDER_START, roic: 0.4 })).toBe(true);
+    expect(keepsAt(crmd, { ...SLIDER_START, roic: 0.5 })).toBe(false);
   });
 });
