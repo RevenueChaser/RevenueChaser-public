@@ -149,6 +149,19 @@ export function DataTable({
   const windowed = !narrow && sorted.length > WINDOW_ABOVE;
   const rowPx = ROW_PX[density];
   const { spacer, range } = useWindow(sorted.length, rowPx, windowed);
+  // A windowed grid sizes its tracks from the rows it draws, so a wide value out of the slice would move every
+  // column as the page scrolls. One hidden row carries, per column, the cell of the row with the longest text.
+  // shortcut: longest by characters, not by measured pixels; measure when a board's widths still move.
+  const widest = useMemo(() => {
+    if (!windowed) return null;
+    const size = (row: Row, column: ColumnSpec) => {
+      const raw = row.cells[column.key];
+      const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
+      const text = isPriceCell(raw) ? String(raw.price ?? '') : clampPart(formatCell(column, raw));
+      return Math.max(text.length, detail === undefined || isMissing(detail) ? 0 : String(detail).length);
+    };
+    return columns.map((column) => sorted.reduce((best, row) => (size(row, column) > size(best, column) ? row : best), sorted[0]));
+  }, [windowed, columns, sorted, formatCell]);
 
   if (narrow) {
     return (
@@ -216,6 +229,12 @@ export function DataTable({
             </div>
           ))}
         </div>
+        {widest !== null && (
+          <div className="rc-tr-sizer" aria-hidden="true" data-rc="table-sizer">
+            {withSymbol && <div className="rc-td" />}
+            {columns.map((column, index) => cellOf(widest[index], column, index))}
+          </div>
+        )}
         {windowed && <div ref={spacer} className="rc-tr-spacer" aria-hidden="true" style={{ height: range[0] * rowPx }} />}
         {sorted.slice(range[0], range[1]).map((row) => (
           <div
@@ -238,44 +257,46 @@ export function DataTable({
                 )}
               </div>
             )}
-            {columns.map((column, index) => {
-              const raw = row.cells[column.key];
-              const partial = row.partial?.includes(column.key) ?? false;
-              const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
-              const code = column.codeKey === undefined ? undefined : row.cells[column.codeKey];
-              const text = isPriceCell(raw) ? '' : formatCell(column, raw);
-              const shown = clampPart(text);
-              return (
-                <div
-                  className="rc-td"
-                  role="cell"
-                  key={column.key}
-                  data-align={align(index, last)}
-                  data-partial={partial}
-                >
-                  {isPriceCell(raw) ? (
-                    <PriceStack cell={raw} symbol={column.symbol ?? ''} precision={column.precision} />
-                  ) : (
-                    <>
-                      {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
-                      <span className="rc-td-figure" title={shown === text ? undefined : text}>
-                        {renderCell?.(column, row, shown) ?? shown}
-                        {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
-                      </span>
-                      {detail !== undefined && !isMissing(detail) && (
-                        <span className="rc-td-detail">{String(detail)}</span>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })}
+            {columns.map((column, index) => cellOf(row, column, index))}
           </div>
         ))}
         {windowed && <div className="rc-tr-spacer" aria-hidden="true" style={{ height: Math.max(0, sorted.length - range[1]) * rowPx }} />}
       </div>
     </div>
   );
+
+  function cellOf(row: Row, column: ColumnSpec, index: number) {
+    const raw = row.cells[column.key];
+    const partial = row.partial?.includes(column.key) ?? false;
+    const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
+    const code = column.codeKey === undefined ? undefined : row.cells[column.codeKey];
+    const text = isPriceCell(raw) ? '' : formatCell(column, raw);
+    const shown = clampPart(text);
+    return (
+      <div
+        className="rc-td"
+        role="cell"
+        key={column.key}
+        data-align={align(index, last)}
+        data-partial={partial}
+      >
+        {isPriceCell(raw) ? (
+          <PriceStack cell={raw} symbol={column.symbol ?? ''} precision={column.precision} />
+        ) : (
+          <>
+            {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
+            <span className="rc-td-figure" title={shown === text ? undefined : text}>
+              {renderCell?.(column, row, shown) ?? shown}
+              {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
+            </span>
+            {detail !== undefined && !isMissing(detail) && (
+              <span className="rc-td-detail">{String(detail)}</span>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
 }
 
 /** A sorted key may point inside a stacked price cell: `price.d1` is its own sort target (contract §11). */

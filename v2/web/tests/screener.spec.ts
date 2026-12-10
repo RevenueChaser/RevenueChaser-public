@@ -25,6 +25,8 @@ function envelope() {
     const round = Math.floor(i / base.length);
     return round === 0 ? row : { ...row, ticker: `${String(row.ticker)}${round}` };
   });
+  // The widest name only at the very bottom: the columns must not move when the slice reaches it.
+  rows[MAIN_ROWS - 1] = { ...rows[MAIN_ROWS - 1], name: 'Northwind Semiconductor Manufacturing Holdings Ltd' };
   return { ...SAMPLE, data: { ...SAMPLE.data, rows } };
 }
 
@@ -80,12 +82,20 @@ async function gridMisses(page: Page) {
     let edge = 0;
     let align = 0;
     let cells = 0;
+    // How far any cell sticks out of its fixed-height row (a clipped chip or second line), in px.
+    let clip = 0;
     const offsets: number[][] = head.map(() => []);
     for (const row of rows) {
       const tds = [...row.querySelectorAll(':scope > [role="cell"]')];
-      if (tds.length !== head.length) return { rows: rows.length, cells: -1, edge: Infinity, align: Infinity };
+      if (tds.length !== head.length) return { rows: rows.length, cells: -1, edge: Infinity, align: Infinity, clip: Infinity, widths: [] };
+      const line = row.getBoundingClientRect();
       tds.forEach((td, i) => {
         const box = td.getBoundingClientRect();
+        // What is drawn, not hit areas: the symbol tile's hit area is the row's height by design (contract §9.1).
+        for (const part of td.querySelectorAll('[data-rc="chip"], .rc-td-figure, .rc-td-detail, [data-rc="price-cell"], .rc-symbol-tile')) {
+          const r = part.getBoundingClientRect();
+          if (r.height > 0) clip = Math.max(clip, line.top - r.top, r.bottom - line.bottom);
+        }
         edge = Math.max(edge, Math.abs(box.left - head[i].left), Math.abs(box.right - head[i].right));
         const figure = td.firstElementChild?.getBoundingClientRect();
         if (figure === undefined || figure.width === 0) return;
@@ -97,7 +107,7 @@ async function gridMisses(page: Page) {
     }
     // Left and right columns: the figure's distance from its edge is the same in every row.
     for (const list of offsets) if (list.length > 0) align = Math.max(align, Math.max(...list) - Math.min(...list));
-    return { rows: rows.length, cells, edge, align };
+    return { rows: rows.length, cells, edge, align, clip, widths: head.map((h) => h.width) };
   });
 }
 
@@ -120,6 +130,7 @@ for (const { width, height } of VIEWPORTS) {
       expect(drawn).toBeLessThan(MAIN_ROWS);
 
       // F8 on the first screen, then again at the bottom of the list, where the windowed slice is another one.
+      const widths: number[][] = [];
       for (const where of ['top', 'bottom'] as const) {
         if (where === 'bottom') {
           await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -130,7 +141,11 @@ for (const { width, height } of VIEWPORTS) {
         expect(miss.cells, `${where}: every row has one cell per column`).toBeGreaterThan(0);
         expect(miss.edge, `${where}: column edges`).toBeLessThanOrEqual(0.5);
         expect(miss.align, `${where}: alignment by position`).toBeLessThanOrEqual(0.5);
+        expect(miss.clip, `${where}: nothing clipped by its row`).toBeLessThanOrEqual(0.5);
+        widths.push(miss.widths);
       }
+      // The tracks hold while the slice moves: the bottom's widest name was sized in from the start.
+      widths[1].forEach((w, i) => expect(Math.abs(w - widths[0][i]), `column ${i} width, top vs bottom`).toBeLessThanOrEqual(0.5));
       expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
       await page.evaluate(() => window.scrollTo(0, 0));
     }

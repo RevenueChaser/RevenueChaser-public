@@ -234,6 +234,16 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
     expect(container.querySelector('[data-rc="table"]')?.getAttribute('data-windowed')).toBe('true');
   });
 
+  it('sizes the tracks from the widest cell of the whole list, not only the rows drawn', () => {
+    const rows = many(500);
+    rows[499] = { ...rows[499], cells: { ...rows[499].cells, name: 'A long name far below the slice' } };
+    const { container } = render(<DataTable columns={COLUMNS} rows={rows} caption="Quotes" />);
+    const sizer = container.querySelector('[data-rc="table-sizer"]') as HTMLElement;
+    expect(sizer.getAttribute('aria-hidden')).toBe('true');
+    expect(sizer.textContent).toContain('A long name far below the slice');
+    expect(bodyRows(container)[0].textContent).not.toContain('A long name');
+  });
+
   it('keeps the head and its sort on a windowed list', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
     expect(container.querySelectorAll('.rc-tr-head [role="columnheader"]')).toHaveLength(COLUMNS.length + 1);
