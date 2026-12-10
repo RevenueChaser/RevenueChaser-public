@@ -240,7 +240,7 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
     const { container } = render(<DataTable columns={COLUMNS} rows={rows} caption="Quotes" />);
     const sizer = container.querySelector('[data-rc="table-sizer"]') as HTMLElement;
     expect(sizer.getAttribute('aria-hidden')).toBe('true');
-    expect(sizer.textContent).toContain('A long name far below the slice');
+    expect(sizer.textContent).toContain('A long name fa…');   // drawn as every cell is: clamped to 15 (CONTRACT §11)
     expect(bodyRows(container)[0].textContent).not.toContain('A long name');
   });
 

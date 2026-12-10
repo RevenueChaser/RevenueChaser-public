@@ -83,7 +83,7 @@ describe('detail rail (W14)', () => {
     expect(diffs.map((d) => d.getAttribute('data-kind'))).toEqual(['agree', 'nc']);
     expect(diffs[1].getAttribute('title')).toBe('Not compared: Compustat has no one region code for this label (Asia Pacific, EMEA)');
     expect(diffs[0].getAttribute('title')).toBeNull();
-    const css = readFileSync(new URL('../components/components.css', import.meta.url).pathname, 'utf8');
+    const css = readFileSync(`${process.cwd()}/src/components/components.css`, 'utf8')  // jsdom: import.meta.url is no file URL;
     for (const kind of ['agree', 'near', 'far', 'nc']) expect(css).toContain(`.rc-geo td[data-kind='${kind}']`);
   });
 });
