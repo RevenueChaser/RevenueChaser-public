@@ -48,13 +48,13 @@ class ScreenerTest {
             a.text(),
         )
         assertEquals("ended 2 mo ago", a.detail()["period"])
-        assertEquals("+1.23% | -3.41%", a.detail()["price"])
+        assertEquals("+1.2% | -3.4%", a.detail()["price"])      // v1 `priceMoves`: `fmtPct`, one decimal
         // P3: line 2 is the layout's first three figure columns; Ro40, Q and M are line 1's gate chips (W10).
         assertEquals(listOf("Growth 48.2%", "FCF margin 31.1%", "Mkt cap $412.35B"), a.face.map { "${it.label} ${it.value}" })
         assertEquals(listOf("Ro40 79.3" to "pass", "Q 4/5" to "fail", "M 3/3" to "pass"), a.gates.map { it.label to it.state })
         val b = main.rows[1]
         assertEquals("$0.88", b.text()["price"])                   // the column's precision, as the web's `price`
-        assertEquals("-0.40% | +2.10%", b.detail()["price"])
+        assertEquals("-0.4% | +2.1%", b.detail()["price"])
         assertEquals("⚠ ADR", b.detail()["market_cap"])
         assertEquals(setOf("rev_growth_ttm", "period"), b.lines.filter { it.partial }.map { it.key }.toSet())   // W17
         assertEquals(listOf("Ro40 40.6" to "pass", "Q 3/5" to "unknown", "M 1/3" to "fail"), b.gates.map { it.label to it.state })
@@ -70,6 +70,12 @@ class ScreenerTest {
         val x = rowsFor(main.columns, data, "rows", now).single()
         assertEquals("Ro40 39.9" to "fail", x.gates.first().let { it.label to it.state })
         assertEquals("39.9", x.text()["ro40"])
+    }
+
+    @Test fun priceMovesAreV1sText() {
+        // v1 `priceMoves`: `(d1 >= 0 ? "+" : "") + fmtPct(d1)`, so a flat day is `+0.0%`; a missing move is left empty.
+        val data = Json.parseToJsonElement("""{"rows":[{"ticker":"X","price":10,"d1":0,"w1":null}]}""").jsonObject
+        assertEquals("+0.0% | ", rowsFor(main.columns, data, "rows", now).single().detail()["price"])
     }
 
     @Test fun missingIsEmpty() {

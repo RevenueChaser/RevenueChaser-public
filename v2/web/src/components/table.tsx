@@ -110,7 +110,7 @@ export type DataTableProps = {
   renderCell?: RenderCell;
 };
 
-/** Draws a cell from its formatted text; the cell's value, and so its sort, stays the row's. */
+/** Draws a cell from its formatted text ("" for a price cell); the cell's value, and so its sort, stays the row's. */
 export type RenderCell = (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
 
 /** `table`: one grid on the parent, fixed tracks, and nothing that scrolls sideways (contract §11). */
@@ -281,7 +281,7 @@ export function DataTable({
         data-partial={partial}
       >
         {isPriceCell(raw) ? (
-          <PriceStack cell={raw} symbol={column.symbol ?? ''} precision={column.precision} />
+          (renderCell?.(column, row, '') ?? <PriceStack cell={raw} symbol={column.symbol ?? ''} precision={column.precision} />)
         ) : (
           <>
             {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
@@ -348,7 +348,7 @@ export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = c
               <dt>{column.label}</dt>
               <dd>
                 {isPriceCell(raw) ? (
-                  <PriceStack cell={raw} symbol={column.symbol ?? ''} precision={column.precision} />
+                  (renderCell?.(column, row, '') ?? <PriceStack cell={raw} symbol={column.symbol ?? ''} precision={column.precision} />)
                 ) : (
                   renderCell?.(column, row, formatCell(column, raw)) ?? formatCell(column, raw)
                 )}

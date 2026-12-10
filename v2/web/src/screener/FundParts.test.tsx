@@ -161,6 +161,16 @@ describe('screenerCell (W10, W16)', () => {
     expect(chip.getAttribute('data-tone')).toBe('neg');
   });
 
+  it("prints 1D and 1W as v1's priceMoves: one decimal, + from zero up, a missing move empty (D2)", () => {
+    const priceCol: ColumnSpec = { key: 'price', label: 'Price', kind: 'price', symbol: '$', precision: 2 };
+    const c = render(<>{screenerCell(priceCol, row({ price: { price: 10, d1: 1.23, w1: -3.41 } }), '')}</>).container;
+    expect(c.querySelector('.rc-price-d1')?.textContent).toBe('+1.2%');
+    expect(c.querySelector('.rc-price-w1')?.textContent).toBe('-3.4%');
+    const flat = render(<>{screenerCell(priceCol, row({ price: { price: 10, d1: 0, w1: null } }), '')}</>).container;
+    expect(flat.querySelector('.rc-price-d1')?.textContent).toBe('+0.0%');
+    expect(flat.querySelector('.rc-price-w1')?.textContent).toBe('');
+  });
+
   it('puts the commodity badge on the Sector cell only on a commodity row', () => {
     const on = render(<>{screenerCell(sector, row({ sector: 'Energy', commodity: 'commodity' }), 'Energy')}</>).container;
     expect(on.querySelector('[data-rc="chip"]')?.getAttribute('title')).toBe("Energy or Basic Materials: the turn may be the cycle's");

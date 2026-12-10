@@ -95,8 +95,8 @@ fun pts(v: Double): String = "${if (v >= 0) "+" else ""}${fixed(v, 1)}"
 /** The web's `price` (contract §3): grouped, two places, four under 1. */
 fun priceText(v: Double, symbol: String, precision: Int?): String = symbol + fixed(v, precision ?: if (abs(v) < 1) 4 else 2, grouped = true)
 
-/** The web's `pct` under a price: signed, two places; missing is "—". */
-fun signedPct(v: Double?): String = if (v == null) DASH else "${if (v > 0) "+" else ""}${fixed(v, 2)}%"
+/** v1 `priceMoves` (D2): a move in percent, `+` from zero up, one decimal (`fmtPct`); missing is "" (contract §11). */
+fun movePct(v: Double?): String = if (v == null) "" else "${pts(v)}%"
 
 /** v1 `periodAge`: "ended N mo ago", "" when no end is known. */
 fun periodAge(c: JsonObject, nowMs: Long): String {
@@ -187,7 +187,7 @@ fun cellText(col: ScreenColumn, c: JsonObject): String {
 /** A cell's muted second line, from the row keys v1 already reads (W8, W16). */
 private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Boolean): String? = when {
     col.kind == "price" -> if (c.num("d1") == null && c.num("w1") == null) null
-        else "${signedPct(c.num("d1")?.times(100))} | ${signedPct(c.num("w1")?.times(100))}"
+        else "${movePct(c.num("d1")?.times(100))} | ${movePct(c.num("w1")?.times(100))}"
     col.detailKey == "_age" -> periodAge(c, nowMs).ifEmpty { null }
     col.detailKey == "_adr" -> if (c.truthy("adr")) "⚠ ADR" else null
     col.detailKey == "_reasons" -> if (!pool) null

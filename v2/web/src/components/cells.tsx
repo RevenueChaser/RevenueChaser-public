@@ -163,7 +163,18 @@ export function SortableHeader({
 /** The price cell: the price, then `1D` and `1W` under it, split by the column's own centre line (contract §3).
  * A missing value leaves its place empty (contract §11): no price, no `1D` and no `1W` is an empty cell, and with
  * neither horizon the second line is left out. `precision` is the column's, as the table's other cells use it. */
-export function PriceStack({ cell, symbol = '', precision }: { cell: PriceCell; symbol?: string; precision?: number }) {
+export function PriceStack({
+  cell,
+  symbol = '',
+  precision,
+  move = pct,
+}: {
+  cell: PriceCell;
+  symbol?: string;
+  precision?: number;
+  /** How a `1D` / `1W` move prints; a board with its own v1 form passes it (Fundamentals: `screener/select.ts` `move`). */
+  move?: (value: number | null) => string;
+}) {
   const moves = !isMissing(cell.d1) || !isMissing(cell.w1);
   if (isMissing(cell.price) && !moves) return null;
   return (
@@ -172,13 +183,13 @@ export function PriceStack({ cell, symbol = '', precision }: { cell: PriceCell; 
       {moves && (
         <span className="rc-price-changes">
           <span className="rc-price-d1" data-tone={signTone(cell.d1)}>
-            {pct(cell.d1)}
+            {move(cell.d1)}
           </span>
           <span className="rc-price-split" aria-hidden="true">
             |
           </span>
           <span className="rc-price-w1" data-tone={signTone(cell.w1)}>
-            {pct(cell.w1)}
+            {move(cell.w1)}
           </span>
         </span>
       )}

@@ -34,6 +34,11 @@ export function pts(v: number): string {
   return `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
 }
 
+/** v1 `priceMoves` (D2) for a move already in percent: `+` from zero up, one decimal as `fmtPct`; missing is "". */
+export function move(v: number | null): string {
+  return v === null ? '' : `${pts(v)}%`;
+}
+
 /** v1 `periodAge`, as text: how long ago the card's one period ended; "" when no end is known. */
 export function periodAge(c: Payload, nowMs: number): string {
   const end = (c.quality_period_end || c.anchor_period_end) as string | null | undefined;
