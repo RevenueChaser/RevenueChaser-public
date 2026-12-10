@@ -229,31 +229,44 @@ describe('the Rules section counts (avo 10 Dec 2026)', () => {
     expect(passed).toEqual([
       { gate: 'Rule of 40', count: 1 },
       { gate: 'Quality', count: 1 },
+      { gate: 'Momentum', count: 0 },
     ]);
+  });
+
+  it("keys a sub-rule by its id, so a card's own FY or TTM label does not split it (Fable H1)", () => {
+    const card = (label: string, passed: boolean) => ({ gates: { rule_of_40: { name: 'Rule of 40', passed, rules: [{ id: 'ro40', label, passed }] } } });
+    const { rows } = rulesCoverage({ A: card('Revenue growth + FCF margin (FY)', true), B: card('Revenue growth + FCF margin (TTM)', false) });
+    expect(rows.map((r) => [r.id, r.label, r.pass, r.fail])).toEqual([['ro40', 'Revenue growth + FCF margin', 1, 1]]);
   });
 });
 
 describe('the threshold sliders (avo 10 Dec 2026)', () => {
   const slider = (id: string) => SLIDERS.find((s) => s.id === id)!;
-  const ro40 = (v: number | null) => ({ gates: { rule_of_40: { rules: [{ id: 'ro40', actual: v }] } } });
+  const ro40 = (actual: unknown, passed: boolean | null) => ({ gates: { rule_of_40: { rules: [{ id: 'ro40', actual, passed }] } } });
 
-  it('counts the cards that clear a threshold, of those with the input', () => {
-    const cards = [ro40(55), ro40(40), ro40(12), ro40(null)];
+  it('counts the cards that clear a threshold, of the cards the scan judged', () => {
+    const cards = [ro40(55, true), ro40(40, true), ro40(12, false), ro40(null, null)];
     expect(covers(cards, slider('ro40'), 40)).toEqual({ pass: 2, data: 3 });
     expect(covers(cards, slider('ro40'), 60)).toEqual({ pass: 0, data: 3 });
     // Starts where the scan's own rule stands.
     expect(slider('ro40').start).toBe(40);
   });
 
-  it('net debt / EBITDA clears below its threshold, and growth or ROIC is one rule', () => {
-    const debt = (v: number) => ({ gates: { quality: { rules: [{ id: 'net_debt_ebitda', actual: v }] } } });
-    expect(covers([debt(2.9), debt(3)], slider('net_debt_ebitda'), 3)).toEqual({ pass: 1, data: 2 });
-    const cards = [
-      { rev_growth_ttm: 0.25, roic: 0.05 },
-      { rev_growth_ttm: 0.1, roic: 0.2 },
-      { rev_growth_ttm: null, roic: 0.1 },
-      { rev_growth_ttm: null, roic: null },
-    ];
+  it('a value the scan set aside stays unknown, and a judged text value keeps its verdict (Fable H2)', () => {
+    // CRMD: Ro40 672.5 that the scan distrusts (passed null) is not counted at any threshold.
+    expect(covers([ro40(672.5, null)], slider('ro40'), 40)).toEqual({ pass: 0, data: 0 });
+    // AGPU: net debt / EBITDA "Net cash" passed in the scan, and still passes here.
+    const debt = (actual: unknown, passed: boolean) => ({ gates: { quality: { rules: [{ id: 'net_debt_ebitda', actual, passed }] } } });
+    expect(covers([debt('Net cash', true), debt(2.9, true), debt(3, false)], slider('net_debt_ebitda'), 3)).toEqual({ pass: 2, data: 3 });
+  });
+
+  it('growth or ROIC is one rule with two sliders', () => {
+    const q = (g: number | null, r: number | null, passed: boolean | null) => ({
+      rev_growth_ttm: g,
+      roic: r,
+      gates: { quality: { rules: [{ id: 'growth_or_roic', actual: g ?? r, passed }] } },
+    });
+    const cards = [q(0.25, 0.05, true), q(0.1, 0.2, true), q(null, 0.1, false), q(null, null, null)];
     expect(covers(cards, slider('growth'), 0.2, { slider: slider('roic'), t: 0.15 })).toEqual({ pass: 2, data: 3 });
   });
 });

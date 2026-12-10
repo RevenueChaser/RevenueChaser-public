@@ -293,23 +293,30 @@ export function selectScreener(envelope: { layout?: Layout | null; data?: unknow
   return { title: layout.title, scope: layout.scope, source: layout.source, head: layout.head, panels, facts, rails, pools };
 }
 
-export type CoverageRow = { gate: string; label: string; threshold: string; pass: number; fail: number; unknown: number };
+export type CoverageRow = { gate: string; id: string; label: string; threshold: string; pass: number; fail: number; unknown: number };
+
+export type RuleOut = { id?: unknown; label?: unknown; threshold?: unknown; actual?: unknown; passed?: boolean | null };
+
+function gateRules(c: Payload, gate: GateKey): RuleOut[] {
+  return ((((c.gates ?? {}) as Record<string, Gate | undefined>)[gate]?.rules ?? []) as RuleOut[]);
+}
 
 /** The Rules section (avo 10 Dec 2026, "put this table on a second tab"): per sub-rule, how many cards passed, failed
- * or could not be judged (an input missing), over the rail rows of the main list; and per rule, the cards it passed. */
+ * or could not be judged (an input missing or set aside), over the rail rows of the main list; and per rule, the cards
+ * it passed. Keyed by the rule's id: the scan writes a card's own label (FY or TTM basis), so a label splits a rule. */
 export function rulesCoverage(rails: Record<string, Payload>): { rows: CoverageRow[]; passed: Array<{ gate: string; count: number }> } {
   const rows = new Map<string, CoverageRow>();
-  const passed = new Map<string, number>();
+  const passed = new Map<string, { gate: string; count: number }>();
+  for (const k of GATES) passed.set(k, { gate: GATE_NAMES[k], count: 0 });
   for (const c of Object.values(rails)) {
     const gates = (c.gates ?? {}) as Record<string, Gate | undefined>;
     for (const k of GATES) {
       const g = gates[k];
       if (!g) continue;
-      const name = String(g.name ?? k);
-      passed.set(name, (passed.get(name) ?? 0) + (gateVerdict(g) === 'PASS' ? 1 : 0));
-      for (const r of g.rules ?? []) {
-        const key = `${name}|${String(r.label ?? '')}`;
-        const row = rows.get(key) ?? { gate: name, label: String(r.label ?? ''), threshold: String(r.threshold ?? ''), pass: 0, fail: 0, unknown: 0 };
+      if (gateVerdict(g) === 'PASS') passed.get(k)!.count += 1;
+      for (const r of gateRules(c, k)) {
+        const key = `${k}|${String(r.id ?? r.label ?? '')}`;
+        const row = rows.get(key) ?? { gate: GATE_NAMES[k], id: String(r.id ?? ''), label: RULE_NAMES[String(r.id)] ?? String(r.label ?? ''), threshold: String(r.threshold ?? ''), pass: 0, fail: 0, unknown: 0 };
         if (r.passed === true) row.pass += 1;
         else if (r.passed === false) row.fail += 1;
         else row.unknown += 1;
@@ -317,11 +324,23 @@ export function rulesCoverage(rails: Record<string, Payload>): { rows: CoverageR
       }
     }
   }
-  return { rows: [...rows.values()], passed: [...passed].map(([gate, count]) => ({ gate, count })) };
+  return { rows: [...rows.values()], passed: [...passed.values()] };
 }
 
+const GATE_NAMES: Record<GateKey, string> = { rule_of_40: 'Rule of 40', quality: 'Quality', momentum: 'Momentum' };
+/** One name per rule id, whatever basis a card's own label names. */
+const RULE_NAMES: Record<string, string> = {
+  ro40: 'Revenue growth + FCF margin',
+  growth_or_roic: 'Growth ≥20% or ROIC ≥15%',
+  gross_margin: 'Gross margin ≥30%',
+  net_debt_ebitda: 'Net debt / EBITDA < 3×',
+  near_52w_high: 'Within 25% of the 52-week high',
+  rs_6m: '6-month RS vs SPY positive',
+  above_200d: 'Price above the 200-day MA',
+};
+
 /** One threshold slider of the Rules section (avo 10 Dec 2026: "design these as sliders, and show how many stocks
- * each covers"). `value` reads the card's input for the slider; `pass` says whether it clears the threshold `t`. */
+ * each covers"). `rule` is the scan's sub-rule it moves; `value` reads the number the threshold applies to. */
 export type Slider = {
   id: string;
   rule: string;
@@ -331,39 +350,44 @@ export type Slider = {
   step: number;
   start: number;
   unit: 'pct' | 'pts' | 'x';
-  value: (c: Payload) => number | null;
+  gate: GateKey;
+  ruleId: string;
+  value: (c: Payload, r: RuleOut) => number | null;
   pass: (v: number, t: number) => boolean;
 };
 
-function ruleActual(c: Payload, gate: GateKey, id: string): number | null {
-  const rules = (((c.gates ?? {}) as Record<string, Gate | undefined>)[gate]?.rules ?? []) as Array<{ id?: unknown; actual?: unknown }>;
-  return num(rules.find((r) => r.id === id)?.actual);
-}
-
 const atLeast = (v: number, t: number) => v >= t;
+const actual = (_c: Payload, r: RuleOut) => num(r.actual);
 
 /** The scan's thresholds as sliders, each starting at the value the scan used (`module_fundamentals` gates). Quality's
  * "growth or ROIC" rule has two inputs, so two sliders; the price-above-200-day rule is yes/no and has none. */
 export const SLIDERS: readonly Slider[] = [
-  { id: 'ro40', rule: 'Rule of 40', label: 'Revenue growth + FCF margin', min: 0, max: 100, step: 5, start: 40, unit: 'pts', value: (c) => ruleActual(c, 'rule_of_40', 'ro40'), pass: atLeast },
-  { id: 'growth', rule: 'Quality', label: 'Revenue growth (or ROIC below)', min: 0, max: 1, step: 0.05, start: 0.2, unit: 'pct', value: (c) => num(c.rev_growth_ttm), pass: atLeast },
-  { id: 'roic', rule: 'Quality', label: 'ROIC (or growth above)', min: 0, max: 0.5, step: 0.01, start: 0.15, unit: 'pct', value: (c) => num(c.roic), pass: atLeast },
-  { id: 'gross_margin', rule: 'Quality', label: 'Gross margin', min: 0, max: 1, step: 0.05, start: 0.3, unit: 'pct', value: (c) => ruleActual(c, 'quality', 'gross_margin'), pass: atLeast },
-  { id: 'net_debt_ebitda', rule: 'Quality', label: 'Net debt / EBITDA below', min: 0, max: 10, step: 0.5, start: 3, unit: 'x', value: (c) => ruleActual(c, 'quality', 'net_debt_ebitda'), pass: (v, t) => v < t },
-  { id: 'near_52w_high', rule: 'Momentum', label: 'Share of the 52-week high', min: 0.5, max: 1, step: 0.05, start: 0.75, unit: 'pct', value: (c) => ruleActual(c, 'momentum', 'near_52w_high'), pass: atLeast },
-  { id: 'rs_6m', rule: 'Momentum', label: '6-month return vs SPY above', min: -0.5, max: 0.5, step: 0.05, start: 0, unit: 'pct', value: (c) => ruleActual(c, 'momentum', 'rs_6m'), pass: (v, t) => v > t },
+  { id: 'ro40', rule: 'Rule of 40', label: 'Revenue growth + FCF margin', min: 0, max: 100, step: 5, start: 40, unit: 'pts', gate: 'rule_of_40', ruleId: 'ro40', value: actual, pass: atLeast },
+  { id: 'growth', rule: 'Quality', label: 'Revenue growth (or ROIC below)', min: 0, max: 1, step: 0.05, start: 0.2, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: (c) => num(c.rev_growth_ttm), pass: atLeast },
+  { id: 'roic', rule: 'Quality', label: 'ROIC (or growth above)', min: 0, max: 0.5, step: 0.01, start: 0.15, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: (c) => num(c.roic), pass: atLeast },
+  { id: 'gross_margin', rule: 'Quality', label: 'Gross margin', min: 0, max: 1, step: 0.05, start: 0.3, unit: 'pct', gate: 'quality', ruleId: 'gross_margin', value: actual, pass: atLeast },
+  { id: 'net_debt_ebitda', rule: 'Quality', label: 'Net debt / EBITDA below', min: 0, max: 10, step: 0.5, start: 3, unit: 'x', gate: 'quality', ruleId: 'net_debt_ebitda', value: actual, pass: (v, t) => v < t },
+  { id: 'near_52w_high', rule: 'Momentum', label: 'Share of the 52-week high', min: 0.5, max: 1, step: 0.05, start: 0.75, unit: 'pct', gate: 'momentum', ruleId: 'near_52w_high', value: actual, pass: atLeast },
+  { id: 'rs_6m', rule: 'Momentum', label: '6-month return vs SPY above', min: -0.5, max: 0.5, step: 0.05, start: 0, unit: 'pct', gate: 'momentum', ruleId: 'rs_6m', value: actual, pass: (v, t) => v > t },
 ];
 
-/** How many cards clear a slider at `t`, of those with the input. Growth and ROIC are one rule: a card clears it when
- * either clears its own slider (`other` carries the second threshold). */
+/** How many cards clear a slider at `t`, of the cards the scan judged on that rule. A rule the scan could not judge
+ * (an input missing, or a value it set aside, such as a distorted growth) stays unknown at every threshold; a judged
+ * rule with no number (the scan's "Net cash") keeps the scan's verdict. Growth and ROIC are one rule: a card clears it
+ * when either clears its own slider (`other` carries the second threshold). */
 export function covers(cards: readonly Payload[], s: Slider, t: number, other?: { slider: Slider; t: number }): { pass: number; data: number } {
   let pass = 0;
   let data = 0;
   for (const c of cards) {
-    const v = s.value(c);
-    const w = other === undefined ? null : other.slider.value(c);
-    if (v === null && w === null) continue;
+    const r = gateRules(c, s.gate).find((x) => x.id === s.ruleId);
+    if (r === undefined || (r.passed !== true && r.passed !== false)) continue;
     data += 1;
+    const v = s.value(c, r);
+    const w = other === undefined ? null : other.slider.value(c, r);
+    if (v === null && w === null) {
+      if (r.passed) pass += 1;
+      continue;
+    }
     if ((v !== null && s.pass(v, t)) || (other !== undefined && w !== null && other.slider.pass(w, other.t))) pass += 1;
   }
   return { pass, data };
