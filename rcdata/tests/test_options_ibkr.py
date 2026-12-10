@@ -204,17 +204,14 @@ def test_a_run_stopped_by_its_budget_with_names_left_stays_due_the_same_session(
     monkeypatch.setattr(ibkr_iv.uw, "RUN_BUDGET_S", 3600)
     row = _run()
     assert row["calls"] == 1 and str(row["next_check_due"])[:10] > nxt.isoformat(), "every name read: not due again"
-
-
-def test_a_stopped_run_that_read_only_refusals_waits_for_the_next_session(gateway, monkeypatch):
-    # #2039 review: a refusal on every name (10197, a competing live session) must not spend the budget every hour
-    monkeypatch.setattr(ibkr_iv.names, "iv_names", lambda as_of: ["BAD", "SPX"])
-    gateway.errors["BAD"] = (10197, "No market data during competing live session")
+    # #2039 review: a stopped run that read nothing but refusals (10197, a competing live session) waits for the
+    # next session, or it would spend the whole budget again every hour
+    monkeypatch.setattr(ibkr_iv.names, "iv_names", lambda as_of: ["BAD", "BAD2"])
+    gateway.errors["BAD"] = gateway.errors["BAD2"] = (10197, "No market data during competing live session")
     asked, real = [], ibkr.TWSClient.history
     monkeypatch.setattr(ibkr.TWSClient, "history", lambda self, *a, **k: (asked.append(1), real(self, *a, **k))[1])
     row = _run(clock=lambda: 10.0 ** 6 if asked else 0.0)   # the budget runs out right after the refusal
-    assert row["calls"] == 1, "BAD was asked, then the budget stopped the run before SPX"
-    assert str(row["next_check_due"])[:10] > SESSION.isoformat(), "nothing read: not due again this session"
+    assert len(asked) == 1 and str(row["next_check_due"])[:10] > nxt.isoformat(), "only refusals: not due again"
 
 
 def test_names_reporting_in_the_next_28_days_join_the_iv_set(gateway, monkeypatch):
