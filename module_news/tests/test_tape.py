@@ -242,9 +242,11 @@ def _story(headline, fetched_at=NOW - 30, at=NOW - 60, **more):
 
 
 def test_load_finnhub_copies_new_market_stories_once_and_moves_the_mark(monkeypatch):
-    market = [_story("Invented rate decision surprises"), _story("  "), _story("Old invented story", at=NOW - 3 * 86400)]
+    market = [_story("Invented rate decision surprises"), _story("  "), _story("Old invented story", at=NOW - 3 * 86400),
+              _story("Invented buyer&apos;s offer &amp; terms")]
     _finnhub(monkeypatch, market)
-    assert headlines.load_finnhub(now=NOW, run_id="r1") == {"read": 3, "stored": 1}
+    assert headlines.load_finnhub(now=NOW, run_id="r1") == {"read": 4, "stored": 2}
+    assert "Invented buyer's offer & terms" in _heads()
     row = _heads()["Invented rate decision surprises"]
     assert (row["provider"], row["source"], row["url"], row["tickers"]) == (
         "finnhub", "Example Wire", "https://news.example/a", "[]")

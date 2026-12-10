@@ -19,6 +19,7 @@ load: same ids, ``tickers`` empty (the page's "Market" lane). A story also met u
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 import time
@@ -250,7 +251,7 @@ def load_finnhub(now: float | None = None, run_id: str | None = None) -> dict:
     stories = read.market_news(fetched_after=mark) if _market_file() else []
     found: dict[str, dict] = {}
     for s in stories:
-        text = clean(s.get("headline"))
+        text = clean(html.unescape(str(s.get("headline") or "")))       # the source sends &apos; and &amp;
         if not text or float(s["published_at"]) < now - WINDOW_S:
             continue
         found.setdefault(story_id(text), {
@@ -392,7 +393,7 @@ def ticker_rows(name: str, now: float | None = None) -> dict:
     # reading. A story both carry is IBKR's row, with Finnhub's link when IBKR has none.
     by_id = {r["headline_id"]: r for r in rows}
     for s in (read.company_news(name, since) if _market_file() else []):
-        text = clean(s.get("headline"))
+        text = clean(html.unescape(str(s.get("headline") or "")))       # the source sends &apos; and &amp;
         if not text:
             continue
         hid = story_id(text)
