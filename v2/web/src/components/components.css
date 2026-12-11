@@ -423,9 +423,10 @@
 .rc-tr-spacer { grid-column: 1 / -1; }
 /* The windowed grid's hidden row of the widest cells (table.tsx): it sizes the tracks, so they hold while scrolling. */
 .rc-tr-sizer { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; height: 0; overflow: hidden; visibility: hidden; }
-/* A chip in a cell is read, not pressed (the row is the control), so it drops the 44 px touch floor and fits a
-   fixed-height row instead of being clipped by it. */
-.rc-td .rc-chip { min-height: 0; }
+/* A chip in a cell or a phone row card's body is read, not pressed (the row is the control), so it drops the 44 px touch
+   floor and fits a fixed-height row instead of being clipped by it. */
+.rc-td .rc-chip,
+.rc-row-card-body .rc-chip { min-height: 0; }
 .rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
 .rc-table[data-density='compact'] .rc-tr { min-height: var(--sp-6); }
 .rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
