@@ -454,7 +454,7 @@ def _class_shares(con: duckdb.DuckDBPyConnection, held: list[Path], pairs: list[
         SELECT series_id, accession, report_date, net_assets, etf_ticker, aum, aum_day,
                CASE WHEN aum > 0 AND net_assets > 0
                          AND aum_day > report_date - INTERVAL {SHARE_WINDOW_DAYS} DAY
-                    THEN aum / net_assets END AS share
+                    THEN least(aum / net_assets, 1.0) END AS share
         FROM a
         QUALIFY row_number() OVER (PARTITION BY series_id, accession ORDER BY share DESC NULLS LAST, etf_ticker) = 1""")
 
