@@ -520,8 +520,8 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
     all_payloads = list((raw.get("strike_expiry_all") or {}).values())
     strike_expiry_rows = _drop_settled(
         normalize_strike_expiry_rows(zero_payloads + all_payloads, asof_str), settled_expiry)
-    # The DTE-band walls' grid (#291). The store holds the same endpoint's answer for the whole chain
-    # (``uw/greek_expiry_strike``, #384) and is the one source when it has the day; the day's own per-expiry files
+    # The DTE-band walls' grid (#291). The store holds the whole chain (the evening ThetaData chain ``thetadata/spx_chain``
+    # since A5/M35, else UW's ``uw/greek_expiry_strike``, #384) and is the one source when it has the day; the day's own per-expiry files
     # are the fallback, so a backfill gap never empties the bands. Measured on 2026-11-03 and 2026-11-04: the two
     # give the same wall on every band, 24 values over two sessions.
     grid = raw.get("greek_grid") if isinstance(raw.get("greek_grid"), dict) else None
