@@ -1003,6 +1003,8 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
         # Review F3 (G6): the store this Fetch read its statements from (the page says so; a Refresh keeps it).
         from revenuechaser.core import fundamentals_layer
         payload["statements_source"] = fundamentals_layer.source_state()["effective"]
+        # The saved values this run scored with, which the freeze hashes (Grok correction 2).
+        payload["setting_overrides"] = dict(eff.override_values)
     return payload
 
 
