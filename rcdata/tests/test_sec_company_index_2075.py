@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 
 from revenuechaser.core.providers import sec_edgar
-from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build import base, company_index
 from revenuechaser.rcdata.build.fundamentals import sec_index
 from revenuechaser.rcdata.build.ownership import edgar, sec
 from revenuechaser.rcdata.build.prices import cover_shares
@@ -48,8 +48,8 @@ def _rows(text: str) -> list[tuple]:
 
 
 def test_the_company_index_is_rewritten_into_the_masters_lines():
-    text = base.company_as_master(COMPANY).decode("latin-1")
-    assert base.MASTER_HEADER in text.splitlines()
+    text = company_index.company_as_master(COMPANY).decode("latin-1")
+    assert company_index.MASTER_HEADER in text.splitlines()
     assert _rows(text) == ROWS
     # Every other reader of the master parses it the same.
     assert [r["form"] for r in cover_shares.parse_index(text)] == [r[2] for r in ROWS]
@@ -59,7 +59,7 @@ def test_the_company_index_is_rewritten_into_the_masters_lines():
 
 def test_a_body_that_is_not_the_company_index_is_refused():
     with pytest.raises(base.SourceError, match="company index"):
-        base.company_as_master(b"<html>Your Request Originates from an Undeclared Automated Tool</html>")
+        company_index.company_as_master(b"<html>Your Request Originates from an Undeclared Automated Tool</html>")
 
 
 @pytest.fixture

@@ -40,7 +40,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar, sec_throttle
-from .. import base
+from .. import base, company_index
 from . import KIND, Spacer, spine_rows, stage
 
 NAME = "sec/cover_shares"
@@ -279,7 +279,7 @@ class SecCoverShares:
         except MissingObject:
             try:
                 # #2075: the day's company index lists the same filings when the master one is not there.
-                content = base.company_as_master(get(base.company_index_url(index_url(day))).content)
+                content = company_index.company_as_master(get(company_index.company_index_url(index_url(day))).content)
                 ctx.notes.append(f"{day}: no daily master index, read the company index instead")
             except base.CapReached:
                 raise

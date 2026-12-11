@@ -59,7 +59,7 @@ from typing import NamedTuple
 import duckdb
 
 from ....core import calendar
-from .. import base
+from .. import base, company_index
 from ..spine.stage import partitions
 from . import KIND, common, sec
 
@@ -257,12 +257,12 @@ def read_index(ctx: base.RunContext, pacer: sec.Pacer, day: date) -> Index:
     content = r.content
     if base.is_missing(r):
         # #2075: the day's company index lists the same filings when the master one is not there.
-        url = base.company_index_url(url)
+        url = company_index.company_index_url(url)
         r = sec.get(ctx, pacer, url, accept=(403, 404))
         if base.is_missing(r):
             return Index(None)
         if r.status_code < 400:
-            content = base.company_as_master(r.content)
+            content = company_index.company_as_master(r.content)
             ctx.notes.append(f"{day}: no daily master index, read the company index instead")
     if r.status_code >= 400:
         raise base.SourceError(f"{sec.PROVIDER} {url}: HTTP {r.status_code}{base.refusal_note()}")
@@ -675,7 +675,7 @@ class Feed:
         r = sec.get(ctx, pacer, index_url(kept[-1]), accept=(403, 404))
         if base.is_missing(r):
             # #2075: a day kept from the company index may have no master index at all.
-            r = sec.get(ctx, pacer, base.company_index_url(index_url(kept[-1])), accept=(403, 404))
+            r = sec.get(ctx, pacer, company_index.company_index_url(index_url(kept[-1])), accept=(403, 404))
         return r.status_code == 200
 
     def _streak(self, ctx: base.RunContext, pacer: sec.Pacer) -> base.MissingStreak:
