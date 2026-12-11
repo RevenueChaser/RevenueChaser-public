@@ -86,7 +86,7 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
     ctx, out = _run()
     assert [str(r.url).rsplit("/", 1)[1] for r in sets.calls(FOLDER)] == [NEW]
     assert (nport.raw_dir() / NEW).exists() and not (nport.raw_dir() / (NEW + ".tmp")).exists()
-    assert nport.typed(NEW) and len(out) == 4
+    assert nport.typed(NEW) and len(out) == 5
     assert _read("fund.parquet", "SELECT quarter, cik, registrant, series_id, form, filed, report_date, total_assets, "
                                  "net_assets, run_id FROM {t}") == [
         ("2026q3", "36405", "VANGUARD INDEX FUNDS", "S000002848", "NPORT-P", date(2026, 8, 28),
@@ -97,7 +97,8 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
                     ("12", None, None, None, 1.0, 5.0, 0.01, "STIV"),              # N/A is no CUSIP
                     ("13", None, "DE0000000001", None, None, None, None, "EC")]    # nor all zeros; "x" no number
     assert any("3 holdings (2 without a CUSIP)" in n for n in ctx.notes)
-    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS, nport.PRIVATE, nport.MF, nport.MF_TICKER)
+    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS, nport.PRIVATE, nport.MF, nport.MF_TICKER,
+                                     nport.DEBT)
 
 
 def test_a_held_set_is_not_asked_again_and_one_not_typed_is_typed(sets):
@@ -146,7 +147,8 @@ def test_no_spine_gives_an_empty_table_not_a_failed_build(sets, monkeypatch):
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [])
     con = duckdb.connect()
     assert nport.DATASET.build(base.RunContext(run_id="b2", dataset=nport.NAME), con) == {
-        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0, nport.PRIVATE: 0, nport.MF: 0, nport.MF_TICKER: 0}
+        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0, nport.PRIVATE: 0, nport.MF: 0, nport.MF_TICKER: 0,
+        nport.DEBT: 0}
 
 
 # ── #1448: single-name swaps (avo, 4 Dec 2026) ──────────────────────────────────────────────────────────────────
