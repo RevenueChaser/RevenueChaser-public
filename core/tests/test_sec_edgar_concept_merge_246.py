@@ -414,6 +414,7 @@ def test_capex_components_are_never_summed_the_largest_positive_wins():
     assert got["2025"] == 30.0                                               # a 0 gives way to a positive component
     assert got["2024"] == 0.0                                                # a lone 0 stays 0
     assert _capex({_OIL_GAS: {"2025-12-31": 20.0}, _MACHINES: {"2025-12-31": 30.0}})["2025"] == 30.0
+    assert _capex({"PaymentsForCapitalImprovements": {"2025-12-31": -10.0}, _MACHINES: {"2025-12-31": 0.0}})["2025"] == 0.0
 
 
 def test_partnership_equity_fills_a_year_without_stockholders_equity():
@@ -424,7 +425,7 @@ def test_partnership_equity_fills_a_year_without_stockholders_equity():
     assert (got["2024"], got["2025"]) == (100.0, 568.3)                      # HESM: the partners' capital, add-only
 
 
-def test_a_capex_component_is_last_resort_on_quarters():
+def test_capex_components_are_never_read_on_quarters():
     def q(end, val):
         start = (date.fromisoformat(end) - timedelta(days=90)).isoformat()
         return {"start": start, "end": end, "val": val, "form": "10-Q", "fp": "Q1", "filed": f"{end[:4]}-05-01"}
@@ -434,8 +435,8 @@ def test_a_capex_component_is_last_resort_on_quarters():
     got = se._quarterly_facts(facts, se.CONCEPTS["capex"][0], "USD")
     assert {e: v[0] for e, v in got.items()} == {"2025-03-31": 5.0}           # newer and longer, still never picked
     del facts["facts"]["us-gaap"][_CAPEX]
-    got = se._quarterly_facts(facts, se.CONCEPTS["capex"][0], "USD")
-    assert {e: v[0] for e, v in got.items()} == {"2025-03-31": 4.0, "2025-06-30": 6.0}
+    # without a total, no component is read on quarters: the Rule of 40 reads the year (Gemini review 3)
+    assert se._quarterly_facts(facts, se.CONCEPTS["capex"][0], "USD") == {}
 
 
 # ── unknown-rules E4, case B: the year key of a 52/53-week year that ends in early January ──
@@ -449,5 +450,24 @@ def test_a_year_ending_in_the_first_week_of_january_is_keyed_to_the_year_before(
 
 
 def test_the_key_rule_leaves_other_ends_alone():
-    assert [se._year_key(e) for e in ("2025-01-08", "2025-01-31", "2024-12-31", "2025-06-30", "2025-01-07")] == [
+    assert [se._year_key(e) for e in ("2025-01-04", "2025-01-31", "2024-12-31", "2025-06-30", "2025-01-03")] == [
         "2025", "2025", "2024", "2025", "2024"]
+    # a 52-week year anchored near 7 January keeps its calendar keys (Gemini review 6)
+    facts = _facts(flow={REV: {"2021-01-09": 1.0, "2022-01-08": 2.0, "2023-01-07": 3.0, "2024-01-06": 4.0}})
+    assert _rev(facts) == {"2021": 1.0, "2022": 2.0, "2023": 3.0, "2024": 4.0}
+
+
+def test_an_opening_balance_on_a_spill_day_never_replaces_the_year_end_balance():
+    # Gemini review 2: an instant dated 2025-01-02 in the FY2025 10-K (keyed 2024) against the FY2024 balance
+    def inst(end, val, filed):
+        return {"end": end, "val": val, "form": "10-K", "fp": "FY", "filed": filed}
+    facts = {"entityName": "Synthetic Co", "facts": {"us-gaap": {
+        REV: {"units": {"USD": [_flow("2024-12-31", 100.0), _flow("2025-12-31", 110.0)]}},
+        "Assets": {"units": {"USD": [inst("2024-12-31", 1_000.0, "2025-02-20"), inst("2025-01-02", 50.0, "2026-02-20"),
+                                     inst("2025-12-31", 1_100.0, "2026-02-20")]}}}}}
+    got = {fy: (r["total_assets"], r["period_ends"]["total_assets"]) for fy, r in _recs(facts).items()}
+    assert got["2024"] == (1_000.0, "2024-12-31") and got["2025"] == (1_100.0, "2025-12-31")
+    # one filing, two ends under one key: the later end
+    facts = _facts(flow={REV: {"2023-01-03": 2.0}})
+    facts["facts"]["us-gaap"][REV]["units"]["USD"].append({**_flow("2022-12-27", 1.0), "filed": "2024-03-01"})
+    assert _rev(facts) == {"2022": 2.0}
