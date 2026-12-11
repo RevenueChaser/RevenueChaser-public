@@ -69,7 +69,8 @@ DATASET_OF_TABLE.update({"sec13f_ticker_period": "ownership/serve", "sec13f_peri
                          "uw_institution": "ownership/serve",                 # frozen since F31 (uw_frozen)
                          "uw_institution_succession": "ownership/serve", "etf_holdings_nport": "sec/nport",
                          "etf_holdings_nport_history": "sec/nport", "fund_swap_exposure": "sec/nport",
-                         "fund_private_holding": "sec/nport", "mf_holdings_nport": "sec/nport",
+                         "fund_private_holding": "sec/nport", "fund_debt_holding": "sec/nport",
+                         "mf_holdings_nport": "sec/nport",
                          "mf_ticker_ownership": "sec/nport",
                          "etf_passive_ownership": "tickerinside/ownership", "house_ptr": "house/ptr", "senate_ptr": "senate/ptr",
                          "gleif_isin_lei": "gleif/lei"})
@@ -86,7 +87,8 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "insider_transactions", "beneficial_ownership",
                                                "uw_institution", "uw_institution_succession",
                                                "etf_holdings_nport", "etf_holdings_nport_history", "fund_swap_exposure",
-                                               "fund_private_holding", "mf_holdings_nport", "mf_ticker_ownership",
+                                               "fund_private_holding", "fund_debt_holding", "mf_holdings_nport",
+                                               "mf_ticker_ownership",
                                                "etf_passive_ownership",
                                                "house_ptr", "senate_ptr",
                                                "gleif_isin_lei")})
@@ -1352,6 +1354,17 @@ def fund_private_marks(keys: Iterable[str] | None = None) -> list[dict]:
     return _rows("fund_private_holding", f"SELECT * FROM fund_private_holding WHERE company_key IN "
                  f"({', '.join('?' * len(wanted))}) ORDER BY value_usd DESC NULLS LAST, company_key", wanted,
                  missing_table_ok=True)
+
+
+def fund_debt(tickers: Iterable[str]) -> list[dict]:
+    """``fund_debt_holding`` rows of ``tickers`` (#1925): per company and N-PORT quarter, the debt registered funds
+    hold (``funds``, ``value_usd``, straight and convertible apart), oldest quarter first. A store built before the
+    table existed gives no rows."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("fund_debt_holding", f"SELECT * FROM fund_debt_holding WHERE ticker IN "
+                 f"({', '.join('?' * len(wanted))}) ORDER BY ticker, quarter", wanted, missing_table_ok=True)
 
 
 def mf_ownership(tickers: Iterable[str]) -> list[dict]:

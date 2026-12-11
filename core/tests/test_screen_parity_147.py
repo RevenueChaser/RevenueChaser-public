@@ -74,6 +74,7 @@ Live-funnel PR 4 added the additive Fundamentals key ``setting_overrides`` (``{}
 as the only difference, edited in by hand.
 Live-funnel PR 5 added the additive ``summary.excluded_sectors`` (the run's sector cut, both by default); edited in by
 hand the same way.
+Unknown-rules PR 1 (11 Dec 2026) moved Fundamentals' ``selection_version`` to 15; CI showed it as the only difference.
 """
 from __future__ import annotations
 
