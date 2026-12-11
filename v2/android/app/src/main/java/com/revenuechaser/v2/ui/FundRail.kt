@@ -132,7 +132,8 @@ fun railFor(c: JsonObject, countries: JsonObject?, nowMs: Long): Rail {
         )
     }
     val age = periodAge(c, nowMs)
-    val periodLines = listOfNotNull(c.str("period")?.let { it + if (age.isNotEmpty()) " · $age" else "" }, statementsLine(c))
+    val periodLines = listOfNotNull(c.str("period")?.let { it + if (age.isNotEmpty()) " · $age" else "" }, latestQuarterLine(c),
+        statementsLine(c))
     val audit = c.arr("audit").mapNotNull { it as? JsonObject }
     val kinds = audit.mapNotNull { it.str("kind") }.distinct()
     val countryRows = countries?.arr("rows").orEmpty().mapNotNull { it as? JsonObject }

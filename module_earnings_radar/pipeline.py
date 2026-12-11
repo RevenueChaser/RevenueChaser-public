@@ -169,6 +169,10 @@ def nrc_quality(card) -> float | None:
         return None
 
 
+#: The pre-score of a name with no screener row: above 0 (it is ranked), below any name that passed the gates on a row
+#: (OptVol >= 500 alone gives 0.35 * log 501 > 2).
+NO_ROW_PRE_SCORE = 0.001
+
 class EarningsPipeline:
     def __init__(self, tickers: list[str], cal_meta: dict = None, nrc_results: dict = None, etf_quadrant_map: dict = None):
         self.tickers = tickers
@@ -535,15 +539,14 @@ class EarningsPipeline:
                 self._filter_outcome[t] = ("bypassed", [])
                 continue
 
-            # ER-D option 1 (#372): a name with no screener row is unknown liquidity, so it is not
-            # scored against gates the missing row would fail anyway — it is excluded as such (#383 E2).
+            # A name with no screener row is unknown liquidity, not thin (#383 E2): it is not held to gates the
+            # missing row would fail, and keeps its card with liquidity N/A, ranked after every name with a row
+            # (avo, 11 Dec 2026 13:00 Amsterdam: "kartlar kalsin liqidite n.a. olsun"; was ER-D option 1, #372).
             if t not in cache:
-                scored.append((t, 0.0))
-                self._filter_stats["filtered"] += 1
-                self._filter_outcome[t] = ("excluded", ["no screener row"])
-                self._filter_stats["excluded"].append({"ticker": t, "reasons": ["no screener row"]})
-                self._filter_stats["by_reason"]["no screener row"] = (
-                    self._filter_stats["by_reason"].get("no screener row", 0) + 1)
+                scored.append((t, NO_ROW_PRE_SCORE))
+                self._filter_stats["passed"] += 1
+                self._filter_outcome[t] = ("passed", ["no screener row"])
+                self._filter_stats["no_row"] = self._filter_stats.get("no_row", 0) + 1
                 continue
 
             opt_vol = int(float(scr.get("call_volume", 0) or 0) + float(scr.get("put_volume", 0) or 0))

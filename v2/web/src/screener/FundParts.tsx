@@ -33,7 +33,7 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, MATRIX_RULES, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, latestQuarterLine, MATRIX_RULES, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
 
 type Obj = Record<string, unknown>;
@@ -208,7 +208,7 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen }: {
     <details className="rc-panel rc-thresholds" data-rc="thresholds" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
-          Thresholds · {active}
+          Screen · {active}
           {unsaved ? ' (changed)' : ''} · list {shown} of {cards.length}
         </h2>
       </summary>
@@ -441,7 +441,7 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
   const period = qualityAsOf(c) || String(c.period ?? '');
   const gateList = GATES.map((k) => gates[k]).filter((g): g is Gate => g !== undefined);
   const age = periodAge(c, nowMs);
-  const periodLines = [c.period ? `${String(c.period)}${age ? ` · ${age}` : ''}` : null, statementsLine(c)].filter(Boolean);
+  const periodLines = [c.period ? `${String(c.period)}${age ? ` · ${age}` : ''}` : null, latestQuarterLine(c), statementsLine(c)].filter(Boolean);
   const audit = auditLines(c);
   const event = eventLine(c);
   const badges = [

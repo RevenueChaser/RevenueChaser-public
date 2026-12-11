@@ -61,7 +61,7 @@ def test_a_calendar_name_passes_the_gates_on_the_stored_chain():
     p = EarningsPipeline(ts, cal_meta=cal)
     p._dgs10_cache = {}
     scoring = p.preselect(set())
-    assert set(scoring) == set(ts[:20])
+    assert set(scoring[:20]) == set(ts[:20]) and set(scoring[20:]) == set(ts[20:])
     assert all(p._filter_outcome[t] == ("passed", []) for t in ts[:20])
-    assert p._filter_outcome["T21"] == ("excluded", ["no screener row"])
+    assert p._filter_outcome["T21"] == ("passed", ["no screener row"])
     assert p.input_sources["screener"] == {"alpaca": 20, "none": 2}

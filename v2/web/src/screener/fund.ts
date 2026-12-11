@@ -62,7 +62,7 @@ export function regime(r: unknown): { label: string; momentum: string; tone: 'po
 export function scanTiles(head: Obj | null): Array<{ label: string; value: string; comparison: string }> {
   const n = (v: unknown) => (typeof v === 'number' ? String(v) : '—');
   return [
-    { label: 'Scanned Universe', value: n(head?.universe_total), comparison: 'US-listed · all caps' },
+    { label: 'Universe', value: n(head?.universe_total), comparison: 'US-listed · all caps' },
     { label: 'DISTORTED', value: n(head?.distorted_count), comparison: 'manual review' },
   ];
 }

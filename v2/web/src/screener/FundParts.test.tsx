@@ -120,7 +120,7 @@ describe('SCAN panel and the fold', () => {
   it('a clean run is one thin strip: the counts, the regime chip and one all-good line', () => {
     const { container } = render(<ScanPanel head={{ universe_total: 4210, distorted_count: 0, regime: 'RISK-OFF', data_quality: { non_usd_measured: 3 } }} />);
     const items = [...container.querySelectorAll('[data-rc="scan-item"]')];
-    expect(items.map((t) => t.textContent)).toEqual(['Scanned Universe 4210', 'DISTORTED 0']);
+    expect(items.map((t) => t.textContent)).toEqual(['Universe 4210', 'DISTORTED 0']);
     // v1's comparison texts stay, as each count's title.
     expect(items.map((t) => t.getAttribute('title'))).toEqual(['US-listed · all caps', 'manual review']);
     expect(container.querySelector('[data-rc="chip"]')?.textContent).toBe('RegimeRISK-OFF');
