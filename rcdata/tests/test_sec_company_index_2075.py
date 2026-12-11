@@ -99,7 +99,7 @@ def test_the_ownership_walk_reads_the_company_index_when_master_is_missing(archi
     assert edgar.index_path(DAY).exists()
 
 
-def test_both_indexes_missing_is_still_a_day_with_no_index(archive):
+def test_a_missing_company_index_is_a_day_with_no_index_and_a_refused_one_fails_the_run(archive):
     archive.routes.insert(0, ("company.20261204.idx", MISSING_OBJECT, 403, dict(MISSING_HEADERS)))
     ctx = _ctx()
     assert sec_index.fetch_day(ctx, DAY, AS_OF) is None
@@ -107,13 +107,20 @@ def test_both_indexes_missing_is_still_a_day_with_no_index(archive):
     assert edgar.read_index(ctx, sec.Pacer(ctx), DAY).rows is None
     assert not sec_index.raw_path(DAY).exists() and not edgar.index_path(DAY).exists()
 
-
-def test_a_refused_company_index_fails_the_run(archive):
     archive.routes.insert(0, ("company.20261204.idx", REFUSED_PAGE, 403, dict(REFUSED_HEADERS)))
-    ctx = _ctx()
     with pytest.raises(base.SourceError, match="HTTP 403"):
         sec_index.fetch_day(ctx, DAY, AS_OF)
     with pytest.raises(base.SourceError, match="HTTP 403"):
         cover_shares.DATASET._index(ctx, DAY, AS_OF, cover_shares.DATASET._getter(ctx))
     with pytest.raises(base.SourceError, match="HTTP 403"):
         edgar.read_index(ctx, sec.Pacer(ctx), DAY)
+
+
+def test_the_probes_accept_a_kept_day_that_only_the_company_index_holds(archive):
+    """A day kept from the company index has no master index; the probe a stretch of missing days asks must not read
+    that as a path refusing everything."""
+    ctx = _ctx()
+    assert sec_index.fetch_day(ctx, DAY, AS_OF) is not None
+    assert sec_index.kept_answers(ctx)
+    assert edgar.read_index(ctx, sec.Pacer(ctx), DAY).answered
+    assert edgar.Feed._archive_answers(None, ctx, sec.Pacer(ctx))

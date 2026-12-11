@@ -133,7 +133,10 @@ def kept_answers(ctx: base.RunContext) -> bool:
         day = date.fromisoformat(kept[-1].name[:10])
     except ValueError:
         return False
-    return common.sec_get(ctx, url(day), missing_object=True) is not None
+    if common.sec_get(ctx, url(day), missing_object=True) is not None:
+        return True
+    # #2075: a day kept from the company index may have no master index at all.
+    return common.sec_get(ctx, base.company_index_url(url(day)), missing_object=True) is not None
 
 
 def parse(text: str) -> list[dict]:

@@ -673,6 +673,9 @@ class Feed:
         if not kept:
             return False
         r = sec.get(ctx, pacer, index_url(kept[-1]), accept=(403, 404))
+        if base.is_missing(r):
+            # #2075: a day kept from the company index may have no master index at all.
+            r = sec.get(ctx, pacer, base.company_index_url(index_url(kept[-1])), accept=(403, 404))
         return r.status_code == 200
 
     def _streak(self, ctx: base.RunContext, pacer: sec.Pacer) -> base.MissingStreak:
