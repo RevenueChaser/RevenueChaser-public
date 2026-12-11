@@ -270,6 +270,7 @@ WRITTEN_COLUMN: dict[str, str] = {
     'sec13f_filer_type': 'as_of',
     'fund_swap_exposure': 'report_date',
     'fund_private_holding': 'period_to',
+    'fund_debt_holding': 'period_to',
     'mf_holdings_nport': 'report_date',
     'mf_ticker_ownership': 'report_date',
     'etf_passive_ownership': 'as_of',
