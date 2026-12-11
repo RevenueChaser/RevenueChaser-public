@@ -176,9 +176,20 @@ fun periodShort(p: String): String {
 fun newerQuarter(c: JsonObject): String? {
     val q = c.str("latest_quarter_end")?.take(10) ?: return null
     val end = (c.str("quality_period_end") ?: c.str("anchor_period_end"))?.take(10) ?: return null
-    if (q.length < 7 || q <= end) return null
-    val month = q.substring(5, 7).toIntOrNull() ?: return null
-    return "newer 10-Q Q${(month - 1) / 3 + 1}/${q.take(4)}"
+    if (q <= end) return null
+    return quarterOf(q)?.let { "newer 10-Q $it" }
+}
+
+/** `Q3/2026` for a period end (`pipeline._q_label`), or null. */
+private fun quarterOf(iso: String): String? {
+    val month = iso.takeIf { it.length >= 7 }?.substring(5, 7)?.toIntOrNull() ?: return null
+    return "Q${(month - 1) / 3 + 1}/${iso.take(4)}"
+}
+
+/** The profile's line for the newest quarter filed (avo, 11 Dec 2026), as the web's `latestQuarterLine`. */
+fun latestQuarterLine(c: JsonObject): String? {
+    val q = c.str("latest_quarter_end")?.take(10) ?: return null
+    return quarterOf(q)?.let { "Newest 10-Q: $it, ended $q" }
 }
 
 /** A cell's text in v1's forms; a missing value is "" (contract §11). A gate column prints v1's gate score, never the

@@ -5,7 +5,7 @@ import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
 import real from '../../tests/fixtures/fundamentals-real.json';
-import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, newerQuarter, periodAge, periodShort, covers, keepsAt, rowsFor, SLIDER_START, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
+import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, latestQuarterLine, newerQuarter, periodAge, periodShort, covers, keepsAt, rowsFor, SLIDER_START, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -43,6 +43,8 @@ describe('v1 formatters', () => {
     expect(newerQuarter({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' })).toBe('newer 10-Q Q3/2026');
     expect(newerQuarter({ quality_period_end: '2026-09-30', latest_quarter_end: '2026-09-30' })).toBeNull();
     expect(newerQuarter({ anchor_period_end: '2025-12-31' })).toBeNull();
+    expect(latestQuarterLine({ latest_quarter_end: '2026-09-30' })).toBe('Newest 10-Q: Q3/2026, ended 2026-09-30');
+    expect(latestQuarterLine({})).toBeNull();
   });
 
   it('periodShort: the Rule of 40 window, TTM or FY, without the comparison', () => {

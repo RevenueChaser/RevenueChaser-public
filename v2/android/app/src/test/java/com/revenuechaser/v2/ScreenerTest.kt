@@ -4,6 +4,7 @@ import com.revenuechaser.v2.ui.ScreenRow
 import com.revenuechaser.v2.ui.fmtPct
 import com.revenuechaser.v2.ui.fundFooter
 import com.revenuechaser.v2.ui.parsePart
+import com.revenuechaser.v2.ui.latestQuarterLine
 import com.revenuechaser.v2.ui.newerQuarter
 import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.periodShort
@@ -179,5 +180,7 @@ class ScreenerTest {
         assertEquals("newer 10-Q Q3/2026", newerQuarter(o("""{"anchor_period_end":"2025-12-31","latest_quarter_end":"2026-09-30"}""")))
         assertNull(newerQuarter(o("""{"quality_period_end":"2026-09-30","latest_quarter_end":"2026-09-30"}""")))
         assertNull(newerQuarter(o("""{"anchor_period_end":"2025-12-31"}""")))
+        assertEquals("Newest 10-Q: Q3/2026, ended 2026-09-30", latestQuarterLine(o("""{"latest_quarter_end":"2026-09-30"}""")))
+        assertNull(latestQuarterLine(o("{}")))
     }
 }

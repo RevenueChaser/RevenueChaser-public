@@ -162,7 +162,18 @@ export function newerQuarter(c: Payload): string | null {
   const q = c.latest_quarter_end;
   const end = (c.quality_period_end || c.anchor_period_end) as string | null | undefined;
   if (typeof q !== 'string' || !end || q.slice(0, 10) <= String(end).slice(0, 10)) return null;
-  return `newer 10-Q Q${Math.floor((Number(q.slice(5, 7)) - 1) / 3) + 1}/${q.slice(0, 4)}`;
+  return `newer 10-Q ${quarterOf(q)}`;
+}
+
+/** `Q3/2026` for a period end (`pipeline._q_label`). */
+function quarterOf(iso: string): string {
+  return `Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}/${iso.slice(0, 4)}`;
+}
+
+/** The profile's line for the newest quarter filed (avo, 11 Dec 2026): `Newest 10-Q: Q3/2026, ended 2026-09-30`. */
+export function latestQuarterLine(c: Payload): string | null {
+  const q = c.latest_quarter_end;
+  return typeof q === 'string' && /^\d{4}-\d{2}/.test(q) ? `Newest 10-Q: ${quarterOf(q)}, ended ${q.slice(0, 10)}` : null;
 }
 
 /** Payload rows → table rows, one cell per column key; anything missing is `null`. */
