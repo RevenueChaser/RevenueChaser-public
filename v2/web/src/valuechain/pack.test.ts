@@ -138,6 +138,21 @@ describe('pack (V8)', () => {
     expect(at.F.labelY - 9).toBeGreaterThanOrEqual(0);
   });
 
+  it('a link between two companies of one column loops out on the inner side, never through a bar', () => {
+    const chart = [
+      link({ src: 'S1', dst: 'F', relation: 'customer', focal_relation: 'supplier', incoming: true }),
+      link({ src: 'S2', dst: 'F', relation: 'customer', focal_relation: 'supplier', incoming: true }),
+      link({ src: 'S1', dst: 'S2', hop: 2, relation: 'supplier' }),
+    ];
+    const g = sankey(pack(chart, 'F', {}, measure), new Set());
+    const s1 = g.bars.find((b) => b.id === 'S1') as (typeof g.bars)[number];
+    const loop = g.ribbons[2].d.match(/-?[\d.]+/g)?.map(Number) as number[];
+    // M x1,y1 C c,y1 c,y2 x2,y2: both ends on S1's and S2's inner (right) edge, the bend further right.
+    expect(loop[0]).toBe(s1.x + BAR_W);
+    expect(loop[6]).toBe(s1.x + BAR_W);
+    expect(loop[2]).toBeGreaterThan(loop[0]);
+  });
+
   it('a self-link draws no ribbon and throws nothing', () => {
     expect(sankey(pack([link({ src: 'F', dst: 'F' })], 'F', {}, measure), new Set()).ribbons).toEqual([]);
   });

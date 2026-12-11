@@ -50,14 +50,24 @@ export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
   // Ports: each ribbon leaves a bar on the side that faces its other end, ordered by that end's height.
   const ports = new Map<string, { edge: string; other: string }[]>();
   const live = packed.edges.filter((e) => e.source !== e.target);
+  const byId = new Map(packed.nodes.map((n) => [n.id, n]));
+  // The sides a ribbon uses: facing each other, or both on the inner side when the two share a column (a hop-2
+  // link between two hop-1 companies), so it never runs back through a bar.
+  const sides = (e: Packed['edges'][number]): ['l' | 'r', 'l' | 'r'] => {
+    const sx = barX.get(e.source) as number;
+    const tx = barX.get(e.target) as number;
+    if (sx === tx) {
+      const inner = left(byId.get(e.source) as Packed['nodes'][number]) ? 'r' : 'l';
+      return [inner, inner];
+    }
+    return tx > sx ? ['r', 'l'] : ['l', 'r'];
+  };
   for (const e of live) {
-    const forward = (barX.get(e.target) as number) >= (barX.get(e.source) as number);
+    const [a, b] = sides(e);
     const add = (key: string, other: string) => ports.set(key, [...(ports.get(key) ?? []), { edge: e.id, other }]);
-    add(`${e.source}|${forward ? 'r' : 'l'}`, e.target);
-    add(`${e.target}|${forward ? 'l' : 'r'}`, e.source);
+    add(`${e.source}|${a}`, e.target);
+    add(`${e.target}|${b}`, e.source);
   }
-  const yOf = new Map(packed.nodes.map((n) => [n.id, n.y]));
-  for (const list of ports.values()) list.sort((a, b) => (yOf.get(a.other) as number) - (yOf.get(b.other) as number));
   const count = (id: string, side: 'l' | 'r') => ports.get(`${id}|${side}`)?.length ?? 0;
   const height = (id: string) => Math.max(MIN_BAR, RIBBON * Math.max(count(id, 'l'), count(id, 'r')));
 
@@ -79,6 +89,9 @@ export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
     list.forEach((n, i) => centre.set(n.id, y[i]));
   }
 
+  // Ports in the order of their other ends' final heights, so ribbons cross as little as the columns allow.
+  for (const list of ports.values()) list.sort((a, b) => (centre.get(a.other) as number) - (centre.get(b.other) as number));
+
   const bars: SankeyBar[] = packed.nodes.map((n) => {
     const h = height(n.id);
     const x = barX.get(n.id) as number;
@@ -91,7 +104,9 @@ export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
   });
 
   // Fit the box to what is drawn: the focal label above its bar, a tall bar past the packed rows.
-  const top = Math.min(...bars.map((b) => (b.kind === 'focal' ? b.y - FOCAL_LABEL_ROOM : b.y)));
+  // A label is taller than a one-ribbon bar: the box holds both.
+  const reach = (b: SankeyBar) => Math.max(b.h / 2, LABEL_HALF);
+  const top = Math.min(...bars.map((b) => b.y + b.h / 2 - reach(b) - (b.kind === 'focal' ? FOCAL_LABEL_ROOM : 0)));
   const shift = Math.max(0, INSET - top);
   for (const b of bars) {
     b.y += shift;
@@ -107,16 +122,17 @@ export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
   const ribbons: SankeyRibbon[] = live.map((e) => {
     const s = bar.get(e.source) as SankeyBar;
     const t = bar.get(e.target) as SankeyBar;
-    const forward = t.x >= s.x;
-    const x1 = forward ? s.x + BAR_W : s.x;
-    const x2 = forward ? t.x : t.x + BAR_W;
-    const y1 = portY(e.source, forward ? 'r' : 'l', e.id);
-    const y2 = portY(e.target, forward ? 'l' : 'r', e.id);
-    const mx = (x1 + x2) / 2;
-    return { id: e.id, relation: e.relation, d: `M${x1},${y1}C${mx},${y1} ${mx},${y2} ${x2},${y2}`, title: sentence(e.link) };
+    const [a, b] = sides(e);
+    const x1 = a === 'r' ? s.x + BAR_W : s.x;
+    const x2 = b === 'r' ? t.x + BAR_W : t.x;
+    const y1 = portY(e.source, a, e.id);
+    const y2 = portY(e.target, b, e.id);
+    // Same column: a loop out on the inner side; else the usual S between the two.
+    const c1 = a === b ? x1 + (a === 'r' ? 40 : -40) : (x1 + x2) / 2;
+    return { id: e.id, relation: e.relation, d: `M${x1},${y1}C${c1},${y1} ${c1},${y2} ${x2},${y2}`, title: sentence(e.link) };
   });
 
-  const bottom = Math.max(...bars.map((b) => b.y + b.h));
+  const bottom = Math.max(...bars.map((b) => b.y + b.h / 2 + reach(b)));
   return { bars, ribbons, width: packed.width, height: Math.max(packed.height + shift, Math.ceil(bottom + INSET)) };
 }
 
@@ -139,7 +155,9 @@ export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDra
 
   useEffect(() => {
     let gone = false;
-    requestAnimationFrame(() => requestAnimationFrame(() => !gone && drawn.current?.()));
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => !gone && drawn.current?.());
+    });
     const el = svg.current;
     // Test hook (plan G5 V6, V7): each company's label and bar box, and the label colour on the panel's fill.
     if (el !== null)
@@ -158,6 +176,7 @@ export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDra
       };
     return () => {
       gone = true;
+      cancelAnimationFrame(frame);
     };
   }, [g]);
 
