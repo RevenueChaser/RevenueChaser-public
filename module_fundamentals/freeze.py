@@ -27,15 +27,23 @@ _HASHED = (
 _HASHED_ELSEWHERE = ((_debt, "INTEREST_FLOOR_USD"), (_debt, "NOTE_DAYS"), (fiscal_year, "STALE_DAYS"))
 
 
-def effective_config() -> dict:
+def _overrides(overrides: dict | None) -> dict:
+    """The run's own saved values (the payload's ``setting_overrides``, Grok correction 2: a Save between the scan and
+    the freeze must not tag the run), else the store's now."""
+    if overrides is not None:
+        return dict(overrides)
     from revenuechaser.module_fundamentals import settings as fund_settings
+    return fund_settings.stored_overrides()
+
+
+def effective_config(overrides: dict | None = None) -> dict:
     return {**{name: getattr(config, name) for name in _HASHED},
             **{name: getattr(mod, name) for mod, name in _HASHED_ELSEWHERE},
-            **fund_settings.stored_overrides()}
+            **_overrides(overrides)}
 
 
-def model_version() -> str:
-    return ledger.model_version(config.SELECTION_VERSION, effective_config())
+def model_version(overrides: dict | None = None) -> str:
+    return ledger.model_version(config.SELECTION_VERSION, effective_config(overrides))
 
 
 def picks(candidates: list[dict]) -> list[dict]:
@@ -60,7 +68,8 @@ def freeze_payload(payload: dict, *, run_id: str | None = None, now=None) -> led
     Swing's: SPY and each frozen name must end on one complete session D.
     """
     return ledger.freeze_board(
-        SOURCE, LABEL, payload, rows_key="candidates", to_rows=picks, model_version=model_version(),
+        SOURCE, LABEL, payload, rows_key="candidates", to_rows=picks,
+        model_version=model_version(payload.get("setting_overrides")),
         run_id=run_id, now=now, anchor=ledger.spy_anchor_problem,
         bar_gaps=ledger.ohlc_gaps)
 
@@ -77,16 +86,15 @@ _TURN_HASHED = (
 )
 
 
-def turnaround_effective_config() -> dict:
-    from revenuechaser.module_fundamentals import settings as fund_settings
+def turnaround_effective_config(overrides: dict | None = None) -> dict:
     from revenuechaser.core.board_settings import FUND_THRESHOLD_KEYS
     # The seven rule thresholds score the board, not the mode: a saved one moves only the board's model version.
     return {**{name: getattr(config, name) for name in _TURN_HASHED}, "STALE_DAYS": fiscal_year.STALE_DAYS,
-            **{k: v for k, v in fund_settings.stored_overrides().items() if k not in FUND_THRESHOLD_KEYS}}
+            **{k: v for k, v in _overrides(overrides).items() if k not in FUND_THRESHOLD_KEYS}}
 
 
-def turnaround_model_version() -> str:
-    return ledger.model_version(config.TURN_SELECTION_VERSION, turnaround_effective_config())
+def turnaround_model_version(overrides: dict | None = None) -> str:
+    return ledger.model_version(config.TURN_SELECTION_VERSION, turnaround_effective_config(overrides))
 
 
 def turnaround_picks(items: list[dict]) -> list[dict]:
@@ -103,5 +111,5 @@ def freeze_turnaround(payload: dict, *, run_id: str | None = None, now=None) -> 
     """Freeze the turnaround list under the board's rule (SPY anchor, every pick's complete session bar)."""
     return ledger.freeze_board(
         TURN_SOURCE, TURN_LABEL, payload, rows_key="turnaround", to_rows=turnaround_picks,
-        model_version=turnaround_model_version(), run_id=run_id, now=now, anchor=ledger.spy_anchor_problem,
+        model_version=turnaround_model_version(payload.get("setting_overrides")), run_id=run_id, now=now, anchor=ledger.spy_anchor_problem,
         bar_gaps=ledger.ohlc_gaps)

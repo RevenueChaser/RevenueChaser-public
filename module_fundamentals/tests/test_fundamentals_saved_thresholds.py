@@ -47,3 +47,11 @@ def test_the_sector_cut_and_the_model_versions(monkeypatch):
     # A rule threshold scores the board, not the turnaround mode.
     _saved(monkeypatch, {"RO40_MIN": 50.0})
     assert freeze.model_version() != board and freeze.turnaround_model_version() == turn
+
+
+def test_the_freeze_hashes_the_runs_own_saved_values(monkeypatch):
+    _saved(monkeypatch, {})
+    board = freeze.model_version()
+    _saved(monkeypatch, {"RO40_MIN": 50.0})              # saved after the run scored at the defaults
+    assert freeze.model_version({}) == board != freeze.model_version()
+    assert freeze.model_version({"RO40_MIN": 50.0}) == freeze.model_version()
