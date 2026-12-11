@@ -1,761 +1,761 @@
 {
-  "_source": "live v2 door, module_welcome parts, run e012772849ef built 2026-12-11T16:35:18Z (read 11 Dec 2026) macro-boards: welcome.widgets.boards_part() on the live stores of 12 Dec 2026 00:50 Amsterdam (ledger, sector_rotation.duckdb); its swing tile from swing.head.part() over the stored Swing payload of 8 Dec.",
-  "macro-breadth": {
-    "as_of": "2026-12-10",
-    "source": "prices store (daily bars, split basis) over the board universe's operating companies",
-    "universe": 5325,
-    "names": 5299,
-    "advancers": 798,
-    "decliners": 4381,
-    "above_50d": 1458,
-    "above_50d_of": 5257,
-    "pct_above_50d": 27.7,
-    "near_high": 297,
-    "near_high_of": 4974,
-    "pct_near_high": 6.0,
-    "rule": {
-      "ma_sessions": 50,
-      "high_sessions": 252,
-      "near_high": 0.05
-    },
-    "line": {
-      "session_date": [
-        "2026-11-12",
-        "2026-11-13",
-        "2026-11-16",
-        "2026-11-17",
-        "2026-11-18",
-        "2026-11-19",
-        "2026-11-20",
-        "2026-11-23",
-        "2026-11-24",
-        "2026-11-25",
-        "2026-11-27",
-        "2026-11-30",
-        "2026-12-01",
-        "2026-12-02",
-        "2026-12-03",
-        "2026-12-04",
-        "2026-12-07",
-        "2026-12-08",
-        "2026-12-09",
-        "2026-12-10"
-      ],
-      "pct_above_50d": [
-        38.5,
-        38.6,
-        35.3,
-        31.1,
-        31.3,
-        26.3,
-        22.0,
-        27.2,
-        29.8,
-        31.9,
-        35.7,
-        35.4,
-        35.9,
-        37.7,
-        38.3,
-        37.7,
-        34.6,
-        33.7,
-        35.3,
-        27.7
-      ],
-      "ad_net": [
-        -2673,
-        -419,
-        -2807,
-        -2685,
-        -514,
-        -3442,
-        -3546,
-        3179,
-        543,
-        1394,
-        2918,
-        -35,
-        501,
-        673,
-        -235,
-        -780,
-        -2515,
-        -811,
-        799,
-        -3583
-      ]
-    }
+ "_source": "live v2 door, module_welcome parts, run e012772849ef built 2026-12-11T16:35:18Z (read 11 Dec 2026) macro-boards: welcome.widgets.boards_part() on the live stores of 12 Dec 2026 00:50 Amsterdam (ledger, sector_rotation.duckdb); its swing tile from swing.head.part() over the stored Swing payload of 8 Dec.",
+ "macro-breadth": {
+  "as_of": "2026-12-10",
+  "source": "prices store (daily bars, split basis) over the board universe's operating companies",
+  "universe": 5325,
+  "names": 5299,
+  "advancers": 798,
+  "decliners": 4381,
+  "above_50d": 1458,
+  "above_50d_of": 5257,
+  "pct_above_50d": 27.7,
+  "near_high": 297,
+  "near_high_of": 4974,
+  "pct_near_high": 6.0,
+  "rule": {
+   "ma_sessions": 50,
+   "high_sessions": 252,
+   "near_high": 0.05
   },
-  "macro-curve": {
-    "as_of": "2026-12-10",
-    "source": "US Treasury daily par yield curve (par, not CMT)",
-    "unit": "%",
-    "tenors": [
-      {
-        "tenor": "1M",
-        "months": 1.0,
-        "value": 4.29
-      },
-      {
-        "tenor": "1.5M",
-        "months": 1.5,
-        "value": 4.32
-      },
-      {
-        "tenor": "2M",
-        "months": 2.0,
-        "value": 4.38
-      },
-      {
-        "tenor": "3M",
-        "months": 3.0,
-        "value": 4.36
-      },
-      {
-        "tenor": "4M",
-        "months": 4.0,
-        "value": 4.47
-      },
-      {
-        "tenor": "6M",
-        "months": 6.0,
-        "value": 4.54
-      },
-      {
-        "tenor": "1Y",
-        "months": 12.0,
-        "value": 4.7
-      },
-      {
-        "tenor": "2Y",
-        "months": 24.0,
-        "value": 4.78
-      },
-      {
-        "tenor": "3Y",
-        "months": 36.0,
-        "value": 4.75
-      },
-      {
-        "tenor": "5Y",
-        "months": 60.0,
-        "value": 4.78
-      },
-      {
-        "tenor": "7Y",
-        "months": 84.0,
-        "value": 4.84
-      },
-      {
-        "tenor": "10Y",
-        "months": 120.0,
-        "value": 4.93
-      },
-      {
-        "tenor": "20Y",
-        "months": 240.0,
-        "value": 5.35
-      },
-      {
-        "tenor": "30Y",
-        "months": 360.0,
-        "value": 5.3
-      }
-    ],
-    "tenors_older": 0,
-    "spreads": {
-      "2s10s": {
-        "value": 0.14,
-        "change": -0.03999999999999998,
-        "as_of": "2026-12-09",
-        "line": [
-          0.25,
-          0.24,
-          0.27,
-          0.29,
-          0.3,
-          0.27,
-          0.28,
-          0.29,
-          0.29,
-          0.28,
-          0.24,
-          0.25,
-          0.19,
-          0.22,
-          0.21,
-          0.22,
-          0.22,
-          0.22,
-          0.18,
-          0.14
-        ],
-        "source": "FRED T10Y2Y"
-      },
-      "3m10y": {
-        "value": 0.57,
-        "as_of": "2026-12-10",
-        "source": "UST_PAR_10Y - UST_PAR_3M, same session",
-        "line": [
-          0.78,
-          0.83,
-          0.78,
-          0.77,
-          0.73,
-          0.7,
-          0.6,
-          0.55,
-          0.55,
-          0.51,
-          0.59,
-          0.61,
-          0.74,
-          0.74,
-          0.74,
-          0.67,
-          0.64,
-          0.64,
-          0.54,
-          0.57
-        ]
-      }
-    }
-  },
-  "macro-vix": {
-    "as_of": "2026-12-09",
-    "source": "Cboe volatility indices (index term structure, not futures)",
-    "curve": [
-      {
-        "series": "VIX9D",
-        "days": 9,
-        "value": 21.69,
-        "change": -1.6799999999999997
-      },
-      {
-        "series": "VIX",
-        "days": 30,
-        "value": 20.73,
-        "change": -1.0999999999999979
-      },
-      {
-        "series": "VIX3M",
-        "days": 93,
-        "value": 22.08,
-        "change": -0.740000000000002
-      },
-      {
-        "series": "VIX6M",
-        "days": 183,
-        "value": 23.18,
-        "change": -0.5100000000000016
-      },
-      {
-        "series": "VIX1Y",
-        "days": 365,
-        "value": 23.67,
-        "change": -0.28999999999999915
-      }
-    ],
-    "vix3m_over_vix": 1.0651,
-    "vvix": {
-      "value": 99.33,
-      "change": -1.4500000000000028,
-      "as_of": "2026-12-09",
-      "line": [
-        90.47,
-        96.71,
-        101.53,
-        114.23,
-        121.28,
-        118.37,
-        127.1,
-        138.03,
-        117.36,
-        114.07,
-        115.38,
-        107.84,
-        100.91,
-        89.93,
-        86.95,
-        88.18,
-        101.44,
-        105.57,
-        100.78,
-        99.33
-      ]
-    }
-  },
-  "macro-series": {
-    "as_of": "2026-12-10",
-    "source": "market store (FRED, Yahoo)",
-    "tiles": [
-      {
-        "series": "DGS2",
-        "label": "US 2-year yield",
-        "unit": "%",
-        "source": "FRED DGS2",
-        "value": 4.78,
-        "change": -0.04999999999999982,
-        "as_of": "2026-12-09",
-        "line": [
-          4.73,
-          4.86,
-          4.88,
-          4.83,
-          4.8,
-          4.8,
-          4.76,
-          4.63,
-          4.63,
-          4.63,
-          4.61,
-          4.69,
-          4.74,
-          4.84,
-          4.86,
-          4.86,
-          4.79,
-          4.79,
-          4.83,
-          4.78
-        ]
-      },
-      {
-        "series": "US10Y",
-        "label": "US 10-year yield",
-        "unit": "%",
-        "source": "FRED DGS10",
-        "value": 4.92,
-        "change": -0.08999999999999986,
-        "as_of": "2026-12-09",
-        "line": [
-          4.98,
-          5.1,
-          5.15,
-          5.12,
-          5.1,
-          5.07,
-          5.04,
-          4.92,
-          4.92,
-          4.91,
-          4.85,
-          4.94,
-          4.93,
-          5.06,
-          5.07,
-          5.08,
-          5.01,
-          5.01,
-          5.01,
-          4.92
-        ]
-      },
-      {
-        "series": "DGS30",
-        "label": "US 30-year yield",
-        "unit": "%",
-        "source": "FRED DGS30",
-        "value": 5.31,
-        "change": -0.07000000000000028,
-        "as_of": "2026-12-09",
-        "line": [
-          5.35,
-          5.43,
-          5.47,
-          5.46,
-          5.46,
-          5.41,
-          5.4,
-          5.31,
-          5.29,
-          5.3,
-          5.24,
-          5.33,
-          5.31,
-          5.41,
-          5.42,
-          5.42,
-          5.37,
-          5.37,
-          5.38,
-          5.31
-        ]
-      },
-      {
-        "series": "T10YIE",
-        "label": "10-year breakeven inflation",
-        "unit": "%",
-        "source": "FRED T10YIE",
-        "value": 2.11,
-        "change": -0.020000000000000018,
-        "as_of": "2026-12-09",
-        "line": [
-          2.2,
-          2.24,
-          2.24,
-          2.2,
-          2.21,
-          2.19,
-          2.16,
-          2.15,
-          2.13,
-          2.12,
-          2.12,
-          2.15,
-          2.15,
-          2.18,
-          2.16,
-          2.13,
-          2.11,
-          2.12,
-          2.13,
-          2.11
-        ]
-      },
-      {
-        "series": "BAMLH0A0HYM2",
-        "label": "High-yield OAS",
-        "unit": "%",
-        "source": "FRED BAMLH0A0HYM2 (held from 2023-10-30)",
-        "value": 3.65,
-        "change": 0.04999999999999982,
-        "as_of": "2026-12-09",
-        "line": [
-          3.2,
-          3.23,
-          3.34,
-          3.43,
-          3.47,
-          3.52,
-          3.76,
-          3.63,
-          3.72,
-          3.77,
-          3.77,
-          3.68,
-          3.6,
-          3.51,
-          3.48,
-          3.48,
-          3.55,
-          3.63,
-          3.6,
-          3.65
-        ]
-      },
-      {
-        "series": "BAMLC0A0CM",
-        "label": "Investment-grade OAS",
-        "unit": "%",
-        "source": "FRED BAMLC0A0CM (held from 2023-10-30)",
-        "value": 0.95,
-        "change": 0.0,
-        "as_of": "2026-12-09",
-        "line": [
-          0.89,
-          0.89,
-          0.9,
-          0.92,
-          0.93,
-          0.94,
-          0.98,
-          0.97,
-          0.98,
-          0.99,
-          0.99,
-          0.97,
-          0.96,
-          0.95,
-          0.94,
-          0.93,
-          0.94,
-          0.96,
-          0.95,
-          0.95
-        ]
-      },
-      {
-        "series": "MORTGAGE30US",
-        "label": "30-year mortgage rate",
-        "unit": "%",
-        "source": "FRED MORTGAGE30US (weekly)",
-        "value": 7.23,
-        "change": 0.020000000000000462,
-        "as_of": "2026-12-10",
-        "line": [
-          7.4,
-          7.32,
-          7.24,
-          7.18,
-          7.11,
-          7.28,
-          7.21,
-          7.21,
-          7.23
-        ]
-      },
-      {
-        "series": "WALCL",
-        "label": "Fed balance sheet",
-        "unit": "USD mn",
-        "source": "FRED WALCL (weekly)",
-        "value": 6743107.0,
-        "change": 5334.0,
-        "as_of": "2026-12-09",
-        "line": [
-          6755639.0,
-          6753604.0,
-          6745635.0,
-          6748145.0,
-          6758867.0,
-          6741452.0,
-          6732044.0,
-          6737773.0,
-          6743107.0
-        ]
-      },
-      {
-        "series": "RRPONTSYD",
-        "label": "Overnight reverse repo",
-        "unit": "USD bn",
-        "source": "FRED RRPONTSYD",
-        "value": 2.645,
-        "change": 2.364,
-        "as_of": "2026-12-10",
-        "line": [
-          0.25,
-          0.325,
-          0.182,
-          0.351,
-          0.331,
-          0.405,
-          0.401,
-          0.35,
-          0.301,
-          0.3,
-          0.35,
-          0.242,
-          0.57,
-          0.876,
-          0.94,
-          0.504,
-          0.686,
-          0.481,
-          0.281,
-          2.645
-        ]
-      },
-      {
-        "series": "DCOILWTICO",
-        "label": "WTI crude",
-        "unit": "USD",
-        "source": "FRED DCOILWTICO",
-        "value": 84.21,
-        "change": 0.6299999999999955,
-        "as_of": "2026-12-08",
-        "line": [
-          89.62,
-          89.62,
-          92.3,
-          91.96,
-          89.24,
-          89.53,
-          86.81,
-          86.78,
-          87.59,
-          81.42,
-          82.24,
-          84.02,
-          83.44,
-          82.77,
-          86.72,
-          87.39,
-          84.71,
-          85.15,
-          83.58,
-          84.21
-        ]
-      },
-      {
-        "series": "MOVE",
-        "label": "MOVE (bond volatility)",
-        "unit": "",
-        "source": "Yahoo ^MOVE",
-        "value": 86.0886001586914,
-        "change": -2.651397705078125,
-        "as_of": "2026-12-10",
-        "line": [
-          98.43000030517578,
-          98.79000091552734,
-          101.27999877929688,
-          101.87999725341797,
-          98.1500015258789,
-          96.04000091552734,
-          106.30999755859375,
-          100.91000366210938,
-          98.83999633789062,
-          97.54000091552734,
-          95.30000305175781,
-          94.37000274658203,
-          90.55000305175781,
-          89.43000030517578,
-          92.72000122070312,
-          90.43000030517578,
-          94.25,
-          93.51000213623047,
-          88.73999786376953,
-          86.0886001586914
-        ]
-      }
-    ]
-  },
-  "macro-calendar": {
-    "as_of": "2026-12-11T16:35:18Z",
-    "source": "News board calendar (TradingView, Federal Reserve Board)",
-    "note": "Fed: Board members only; regional Fed presidents' speeches have no source",
-    "days": 7,
-    "events": [
-      {
-        "ts": 1797015600.0,
-        "event": "Discussion - Governor Christopher J. Waller",
-        "type": "fed-speaker",
-        "importance": 2,
-        "forecast": null,
-        "prev": null,
-        "period": "Payments"
-      },
-      {
-        "ts": 1797016500.0,
-        "event": "Speech - Governor Lisa D. Cook",
-        "type": "fed-speaker",
-        "importance": 2,
-        "forecast": null,
-        "prev": null,
-        "period": "Continuous Improvement in Financial Stability Analysis"
-      },
-      {
-        "ts": 1797336000.0,
-        "event": "Speech - Vice Chair for Supervision Michelle W. Bowman",
-        "type": "fed-speaker",
-        "importance": 2,
-        "forecast": null,
-        "prev": null,
-        "period": "Opening Remarks (via pre-recorded video)"
-      },
-      {
-        "ts": 1797341400.0,
-        "event": "Core PPI MoM",
-        "type": "report",
-        "importance": 2,
-        "forecast": "0.2",
-        "prev": "0.3",
-        "period": "Nov. 2026"
-      },
-      {
-        "ts": 1797341400.0,
-        "event": "PPI Machinery Manufacturing",
-        "type": "report",
-        "importance": 2,
-        "forecast": null,
-        "prev": "200.8",
-        "period": "Nov. 2026"
-      },
-      {
-        "ts": 1797341400.0,
-        "event": "PPI MoM",
-        "type": "report",
-        "importance": 2,
-        "forecast": "-0.1",
-        "prev": "0.3",
-        "period": "Nov. 2026"
-      },
-      {
-        "ts": 1797346800.0,
-        "event": "Testimony - Vice Chair for Supervision Michelle W. Bowman",
-        "type": "fed-speaker",
-        "importance": 2,
-        "forecast": null,
-        "prev": null,
-        "period": "Hearing on Oversight of Prudential Regulators"
-      },
-      {
-        "ts": 1797427800.0,
-        "event": "Retail Sales Ex Autos MoM",
-        "type": "report",
-        "importance": 3,
-        "forecast": null,
-        "prev": "0.6",
-        "period": "Nov. 2026"
-      },
-      {
-        "ts": 1797427800.0,
-        "event": "Retail Sales MoM",
-        "type": "report",
-        "importance": 3,
-        "forecast": null,
-        "prev": "0.2",
-        "period": "Nov. 2026"
-      },
-      {
-        "ts": 1797429600.0,
-        "event": "Speech - Vice Chair for Supervision Michelle W. Bowman",
-        "type": "fed-speaker",
-        "importance": 2,
-        "forecast": null,
-        "prev": null,
-        "period": "Monetary Policy and Supervision and Regulation"
-      },
-      {
-        "ts": 1797514200.0,
-        "event": "Housing Starts",
-        "type": "report",
-        "importance": 2,
-        "forecast": null,
-        "prev": "1.309",
-        "period": "Nov. 2026"
-      },
-      {
-        "ts": 1797514200.0,
-        "event": "Housing Starts MoM",
-        "type": "report",
-        "importance": 2,
-        "forecast": null,
-        "prev": "9.9",
-        "period": "Nov. 2026"
-      }
-    ]
-  },
-  "macro-boards": {
-    "as_of": "2026-12-10",
-    "source": "Swing Potential, Fundamentals (Turnaround), Sector Rotation and Earnings Radar stored output",
-    "tiles": {
-      "swing": {
-        "as_of": "2026-12-08",
-        "regime": "RISK-OFF",
-        "spy_price": 724.36,
-        "spy_sma200": 732.84,
-        "spy_stale": false,
-        "spy_missing": false
-      },
-      "turnaround": {
-        "as_of": "2026-12-10",
-        "count": 54,
-        "model_version": "1+20e423c8"
-      },
-      "earnings": {
-        "as_of": "2026-12-10",
-        "count": 51,
-        "model_version": "3+c6264de5"
-      },
-      "sector": {
-        "ticker": "XLY",
-        "name": "Consumer Cyclical",
-        "rs_ratio": "102.3",
-        "as_of": "2026-12-10",
-        "benchmark": "SPY"
-      }
-    }
+  "line": {
+   "session_date": [
+    "2026-11-12",
+    "2026-11-13",
+    "2026-11-16",
+    "2026-11-17",
+    "2026-11-18",
+    "2026-11-19",
+    "2026-11-20",
+    "2026-11-23",
+    "2026-11-24",
+    "2026-11-25",
+    "2026-11-27",
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+    "2026-12-03",
+    "2026-12-04",
+    "2026-12-07",
+    "2026-12-08",
+    "2026-12-09",
+    "2026-12-10"
+   ],
+   "pct_above_50d": [
+    38.5,
+    38.6,
+    35.3,
+    31.1,
+    31.3,
+    26.3,
+    22.0,
+    27.2,
+    29.8,
+    31.9,
+    35.7,
+    35.4,
+    35.9,
+    37.7,
+    38.3,
+    37.7,
+    34.6,
+    33.7,
+    35.3,
+    27.7
+   ],
+   "ad_net": [
+    -2673,
+    -419,
+    -2807,
+    -2685,
+    -514,
+    -3442,
+    -3546,
+    3179,
+    543,
+    1394,
+    2918,
+    -35,
+    501,
+    673,
+    -235,
+    -780,
+    -2515,
+    -811,
+    799,
+    -3583
+   ]
   }
+ },
+ "macro-curve": {
+  "as_of": "2026-12-10",
+  "source": "US Treasury daily par yield curve (par, not CMT)",
+  "unit": "%",
+  "tenors": [
+   {
+    "tenor": "1M",
+    "months": 1.0,
+    "value": 4.29
+   },
+   {
+    "tenor": "1.5M",
+    "months": 1.5,
+    "value": 4.32
+   },
+   {
+    "tenor": "2M",
+    "months": 2.0,
+    "value": 4.38
+   },
+   {
+    "tenor": "3M",
+    "months": 3.0,
+    "value": 4.36
+   },
+   {
+    "tenor": "4M",
+    "months": 4.0,
+    "value": 4.47
+   },
+   {
+    "tenor": "6M",
+    "months": 6.0,
+    "value": 4.54
+   },
+   {
+    "tenor": "1Y",
+    "months": 12.0,
+    "value": 4.7
+   },
+   {
+    "tenor": "2Y",
+    "months": 24.0,
+    "value": 4.78
+   },
+   {
+    "tenor": "3Y",
+    "months": 36.0,
+    "value": 4.75
+   },
+   {
+    "tenor": "5Y",
+    "months": 60.0,
+    "value": 4.78
+   },
+   {
+    "tenor": "7Y",
+    "months": 84.0,
+    "value": 4.84
+   },
+   {
+    "tenor": "10Y",
+    "months": 120.0,
+    "value": 4.93
+   },
+   {
+    "tenor": "20Y",
+    "months": 240.0,
+    "value": 5.35
+   },
+   {
+    "tenor": "30Y",
+    "months": 360.0,
+    "value": 5.3
+   }
+  ],
+  "tenors_older": 0,
+  "spreads": {
+   "2s10s": {
+    "value": 0.14,
+    "change": -0.03999999999999998,
+    "as_of": "2026-12-09",
+    "line": [
+     0.25,
+     0.24,
+     0.27,
+     0.29,
+     0.3,
+     0.27,
+     0.28,
+     0.29,
+     0.29,
+     0.28,
+     0.24,
+     0.25,
+     0.19,
+     0.22,
+     0.21,
+     0.22,
+     0.22,
+     0.22,
+     0.18,
+     0.14
+    ],
+    "source": "FRED T10Y2Y"
+   },
+   "3m10y": {
+    "value": 0.57,
+    "as_of": "2026-12-10",
+    "source": "UST_PAR_10Y - UST_PAR_3M, same session",
+    "line": [
+     0.78,
+     0.83,
+     0.78,
+     0.77,
+     0.73,
+     0.7,
+     0.6,
+     0.55,
+     0.55,
+     0.51,
+     0.59,
+     0.61,
+     0.74,
+     0.74,
+     0.74,
+     0.67,
+     0.64,
+     0.64,
+     0.54,
+     0.57
+    ]
+   }
+  }
+ },
+ "macro-vix": {
+  "as_of": "2026-12-09",
+  "source": "Cboe volatility indices (index term structure, not futures)",
+  "curve": [
+   {
+    "series": "VIX9D",
+    "days": 9,
+    "value": 21.69,
+    "change": -1.6799999999999997
+   },
+   {
+    "series": "VIX",
+    "days": 30,
+    "value": 20.73,
+    "change": -1.0999999999999979
+   },
+   {
+    "series": "VIX3M",
+    "days": 93,
+    "value": 22.08,
+    "change": -0.740000000000002
+   },
+   {
+    "series": "VIX6M",
+    "days": 183,
+    "value": 23.18,
+    "change": -0.5100000000000016
+   },
+   {
+    "series": "VIX1Y",
+    "days": 365,
+    "value": 23.67,
+    "change": -0.28999999999999915
+   }
+  ],
+  "vix3m_over_vix": 1.0651,
+  "vvix": {
+   "value": 99.33,
+   "change": -1.4500000000000028,
+   "as_of": "2026-12-09",
+   "line": [
+    90.47,
+    96.71,
+    101.53,
+    114.23,
+    121.28,
+    118.37,
+    127.1,
+    138.03,
+    117.36,
+    114.07,
+    115.38,
+    107.84,
+    100.91,
+    89.93,
+    86.95,
+    88.18,
+    101.44,
+    105.57,
+    100.78,
+    99.33
+   ]
+  }
+ },
+ "macro-series": {
+  "as_of": "2026-12-10",
+  "source": "market store (FRED, Yahoo)",
+  "tiles": [
+   {
+    "series": "DGS2",
+    "label": "US 2-year yield",
+    "unit": "%",
+    "source": "FRED DGS2",
+    "value": 4.78,
+    "change": -0.04999999999999982,
+    "as_of": "2026-12-09",
+    "line": [
+     4.73,
+     4.86,
+     4.88,
+     4.83,
+     4.8,
+     4.8,
+     4.76,
+     4.63,
+     4.63,
+     4.63,
+     4.61,
+     4.69,
+     4.74,
+     4.84,
+     4.86,
+     4.86,
+     4.79,
+     4.79,
+     4.83,
+     4.78
+    ]
+   },
+   {
+    "series": "US10Y",
+    "label": "US 10-year yield",
+    "unit": "%",
+    "source": "FRED DGS10",
+    "value": 4.92,
+    "change": -0.08999999999999986,
+    "as_of": "2026-12-09",
+    "line": [
+     4.98,
+     5.1,
+     5.15,
+     5.12,
+     5.1,
+     5.07,
+     5.04,
+     4.92,
+     4.92,
+     4.91,
+     4.85,
+     4.94,
+     4.93,
+     5.06,
+     5.07,
+     5.08,
+     5.01,
+     5.01,
+     5.01,
+     4.92
+    ]
+   },
+   {
+    "series": "DGS30",
+    "label": "US 30-year yield",
+    "unit": "%",
+    "source": "FRED DGS30",
+    "value": 5.31,
+    "change": -0.07000000000000028,
+    "as_of": "2026-12-09",
+    "line": [
+     5.35,
+     5.43,
+     5.47,
+     5.46,
+     5.46,
+     5.41,
+     5.4,
+     5.31,
+     5.29,
+     5.3,
+     5.24,
+     5.33,
+     5.31,
+     5.41,
+     5.42,
+     5.42,
+     5.37,
+     5.37,
+     5.38,
+     5.31
+    ]
+   },
+   {
+    "series": "T10YIE",
+    "label": "10-year breakeven inflation",
+    "unit": "%",
+    "source": "FRED T10YIE",
+    "value": 2.11,
+    "change": -0.020000000000000018,
+    "as_of": "2026-12-09",
+    "line": [
+     2.2,
+     2.24,
+     2.24,
+     2.2,
+     2.21,
+     2.19,
+     2.16,
+     2.15,
+     2.13,
+     2.12,
+     2.12,
+     2.15,
+     2.15,
+     2.18,
+     2.16,
+     2.13,
+     2.11,
+     2.12,
+     2.13,
+     2.11
+    ]
+   },
+   {
+    "series": "BAMLH0A0HYM2",
+    "label": "High-yield OAS",
+    "unit": "%",
+    "source": "FRED BAMLH0A0HYM2 (held from 2023-10-30)",
+    "value": 3.65,
+    "change": 0.04999999999999982,
+    "as_of": "2026-12-09",
+    "line": [
+     3.2,
+     3.23,
+     3.34,
+     3.43,
+     3.47,
+     3.52,
+     3.76,
+     3.63,
+     3.72,
+     3.77,
+     3.77,
+     3.68,
+     3.6,
+     3.51,
+     3.48,
+     3.48,
+     3.55,
+     3.63,
+     3.6,
+     3.65
+    ]
+   },
+   {
+    "series": "BAMLC0A0CM",
+    "label": "Investment-grade OAS",
+    "unit": "%",
+    "source": "FRED BAMLC0A0CM (held from 2023-10-30)",
+    "value": 0.95,
+    "change": 0.0,
+    "as_of": "2026-12-09",
+    "line": [
+     0.89,
+     0.89,
+     0.9,
+     0.92,
+     0.93,
+     0.94,
+     0.98,
+     0.97,
+     0.98,
+     0.99,
+     0.99,
+     0.97,
+     0.96,
+     0.95,
+     0.94,
+     0.93,
+     0.94,
+     0.96,
+     0.95,
+     0.95
+    ]
+   },
+   {
+    "series": "MORTGAGE30US",
+    "label": "30-year mortgage rate",
+    "unit": "%",
+    "source": "FRED MORTGAGE30US (weekly)",
+    "value": 7.23,
+    "change": 0.020000000000000462,
+    "as_of": "2026-12-10",
+    "line": [
+     7.4,
+     7.32,
+     7.24,
+     7.18,
+     7.11,
+     7.28,
+     7.21,
+     7.21,
+     7.23
+    ]
+   },
+   {
+    "series": "WALCL",
+    "label": "Fed balance sheet",
+    "unit": "USD mn",
+    "source": "FRED WALCL (weekly)",
+    "value": 6743107.0,
+    "change": 5334.0,
+    "as_of": "2026-12-09",
+    "line": [
+     6755639.0,
+     6753604.0,
+     6745635.0,
+     6748145.0,
+     6758867.0,
+     6741452.0,
+     6732044.0,
+     6737773.0,
+     6743107.0
+    ]
+   },
+   {
+    "series": "RRPONTSYD",
+    "label": "Overnight reverse repo",
+    "unit": "USD bn",
+    "source": "FRED RRPONTSYD",
+    "value": 2.645,
+    "change": 2.364,
+    "as_of": "2026-12-10",
+    "line": [
+     0.25,
+     0.325,
+     0.182,
+     0.351,
+     0.331,
+     0.405,
+     0.401,
+     0.35,
+     0.301,
+     0.3,
+     0.35,
+     0.242,
+     0.57,
+     0.876,
+     0.94,
+     0.504,
+     0.686,
+     0.481,
+     0.281,
+     2.645
+    ]
+   },
+   {
+    "series": "DCOILWTICO",
+    "label": "WTI crude",
+    "unit": "USD",
+    "source": "FRED DCOILWTICO",
+    "value": 84.21,
+    "change": 0.6299999999999955,
+    "as_of": "2026-12-08",
+    "line": [
+     89.62,
+     89.62,
+     92.3,
+     91.96,
+     89.24,
+     89.53,
+     86.81,
+     86.78,
+     87.59,
+     81.42,
+     82.24,
+     84.02,
+     83.44,
+     82.77,
+     86.72,
+     87.39,
+     84.71,
+     85.15,
+     83.58,
+     84.21
+    ]
+   },
+   {
+    "series": "MOVE",
+    "label": "MOVE (bond volatility)",
+    "unit": "",
+    "source": "Yahoo ^MOVE",
+    "value": 86.0886001586914,
+    "change": -2.651397705078125,
+    "as_of": "2026-12-10",
+    "line": [
+     98.43000030517578,
+     98.79000091552734,
+     101.27999877929688,
+     101.87999725341797,
+     98.1500015258789,
+     96.04000091552734,
+     106.30999755859375,
+     100.91000366210938,
+     98.83999633789062,
+     97.54000091552734,
+     95.30000305175781,
+     94.37000274658203,
+     90.55000305175781,
+     89.43000030517578,
+     92.72000122070312,
+     90.43000030517578,
+     94.25,
+     93.51000213623047,
+     88.73999786376953,
+     86.0886001586914
+    ]
+   }
+  ]
+ },
+ "macro-calendar": {
+  "as_of": "2026-12-11T16:35:18Z",
+  "source": "News board calendar (TradingView, Federal Reserve Board)",
+  "note": "Fed: Board members only; regional Fed presidents' speeches have no source",
+  "days": 7,
+  "events": [
+   {
+    "ts": 1797015600.0,
+    "event": "Discussion - Governor Christopher J. Waller",
+    "type": "fed-speaker",
+    "importance": 2,
+    "forecast": null,
+    "prev": null,
+    "period": "Payments"
+   },
+   {
+    "ts": 1797016500.0,
+    "event": "Speech - Governor Lisa D. Cook",
+    "type": "fed-speaker",
+    "importance": 2,
+    "forecast": null,
+    "prev": null,
+    "period": "Continuous Improvement in Financial Stability Analysis"
+   },
+   {
+    "ts": 1797336000.0,
+    "event": "Speech - Vice Chair for Supervision Michelle W. Bowman",
+    "type": "fed-speaker",
+    "importance": 2,
+    "forecast": null,
+    "prev": null,
+    "period": "Opening Remarks (via pre-recorded video)"
+   },
+   {
+    "ts": 1797341400.0,
+    "event": "Core PPI MoM",
+    "type": "report",
+    "importance": 2,
+    "forecast": "0.2",
+    "prev": "0.3",
+    "period": "Nov. 2026"
+   },
+   {
+    "ts": 1797341400.0,
+    "event": "PPI Machinery Manufacturing",
+    "type": "report",
+    "importance": 2,
+    "forecast": null,
+    "prev": "200.8",
+    "period": "Nov. 2026"
+   },
+   {
+    "ts": 1797341400.0,
+    "event": "PPI MoM",
+    "type": "report",
+    "importance": 2,
+    "forecast": "-0.1",
+    "prev": "0.3",
+    "period": "Nov. 2026"
+   },
+   {
+    "ts": 1797346800.0,
+    "event": "Testimony - Vice Chair for Supervision Michelle W. Bowman",
+    "type": "fed-speaker",
+    "importance": 2,
+    "forecast": null,
+    "prev": null,
+    "period": "Hearing on Oversight of Prudential Regulators"
+   },
+   {
+    "ts": 1797427800.0,
+    "event": "Retail Sales Ex Autos MoM",
+    "type": "report",
+    "importance": 3,
+    "forecast": null,
+    "prev": "0.6",
+    "period": "Nov. 2026"
+   },
+   {
+    "ts": 1797427800.0,
+    "event": "Retail Sales MoM",
+    "type": "report",
+    "importance": 3,
+    "forecast": null,
+    "prev": "0.2",
+    "period": "Nov. 2026"
+   },
+   {
+    "ts": 1797429600.0,
+    "event": "Speech - Vice Chair for Supervision Michelle W. Bowman",
+    "type": "fed-speaker",
+    "importance": 2,
+    "forecast": null,
+    "prev": null,
+    "period": "Monetary Policy and Supervision and Regulation"
+   },
+   {
+    "ts": 1797514200.0,
+    "event": "Housing Starts",
+    "type": "report",
+    "importance": 2,
+    "forecast": null,
+    "prev": "1.309",
+    "period": "Nov. 2026"
+   },
+   {
+    "ts": 1797514200.0,
+    "event": "Housing Starts MoM",
+    "type": "report",
+    "importance": 2,
+    "forecast": null,
+    "prev": "9.9",
+    "period": "Nov. 2026"
+   }
+  ]
+ },
+ "macro-boards": {
+  "as_of": "2026-12-10",
+  "source": "Swing Potential, Fundamentals (Turnaround), Sector Rotation and Earnings Radar stored output",
+  "tiles": {
+   "swing": {
+    "as_of": "2026-12-08",
+    "regime": "RISK-OFF",
+    "spy_price": 724.36,
+    "spy_sma200": 732.84,
+    "spy_stale": false,
+    "spy_missing": false
+   },
+   "turnaround": {
+    "as_of": "2026-12-10",
+    "count": 54,
+    "model_version": "1+20e423c8"
+   },
+   "earnings": {
+    "as_of": "2026-12-10",
+    "count": 51,
+    "model_version": "3+c6264de5"
+   },
+   "sector": {
+    "ticker": "XLY",
+    "name": "Consumer Cyclical",
+    "rs_ratio": "102.3",
+    "as_of": "2026-12-10",
+    "benchmark": "SPY"
+   }
+  }
+ }
 }
