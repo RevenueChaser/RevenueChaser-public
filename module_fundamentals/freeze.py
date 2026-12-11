@@ -13,9 +13,9 @@ from revenuechaser.module_fundamentals import debt as _debt
 SOURCE = "fundamentals"
 LABEL = "Fundamentals"
 
-# The thresholds the board scores with; ``model_version`` hashes exactly these. A saved setting (PR 2: the two
-# prefilter floors and the type filter, ``module_fundamentals/settings.py``) replaces its config value or, for the
-# type filter, joins the hash only when overridden, so the default leaves today's model version as it was.
+# The thresholds the board scores with; ``model_version`` hashes exactly these. A saved setting (the two prefilter
+# floors, the type filter, the seven rule thresholds and the sector cuts, ``module_fundamentals/settings.py``)
+# replaces its config value or joins the hash only when overridden, so the default leaves the model version as it was.
 _HASHED = (
     "MIN_PRICE", "MIN_DOLLAR_VOLUME",
     "RO40_MIN", "GROWTH_MIN", "ROIC_MIN", "ROIC_IC_MIN_SHARE", "GM_MIN", "ND_EBITDA_MAX",
@@ -79,8 +79,10 @@ _TURN_HASHED = (
 
 def turnaround_effective_config() -> dict:
     from revenuechaser.module_fundamentals import settings as fund_settings
+    from revenuechaser.core.board_settings import FUND_THRESHOLD_KEYS
+    # The seven rule thresholds score the board, not the mode: a saved one moves only the board's model version.
     return {**{name: getattr(config, name) for name in _TURN_HASHED}, "STALE_DAYS": fiscal_year.STALE_DAYS,
-            **fund_settings.stored_overrides()}
+            **{k: v for k, v in fund_settings.stored_overrides().items() if k not in FUND_THRESHOLD_KEYS}}
 
 
 def turnaround_model_version() -> str:
