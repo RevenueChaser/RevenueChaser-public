@@ -18,7 +18,7 @@ from .charts.tornado import build_tornado_fig
 from .config import DATA_ROOT, TICKER, UW_API_TOKEN
 from . import store
 from .brier import record_probs, score_pending
-from .normalize import normalize_snapshot
+from .normalize import day_source, normalize_snapshot
 from .render import render_html, render_markdown
 from .scenarios import build_scenarios, scenario_bands
 from .raw_day import load_raw_day
@@ -61,6 +61,7 @@ def gex_record(snapshot: dict, asof_date: str) -> dict:
         "source_chip": snapshot.get("source_chip"),
         "regime": snapshot.get("regime"),
         "vix": vix,
+        "source": day_source(snapshot),  # the 1D/1W deltas compare only days of one fetch (K6)
     }
 
 

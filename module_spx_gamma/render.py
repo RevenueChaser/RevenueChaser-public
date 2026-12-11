@@ -14,7 +14,7 @@ from .brier import scorecard
 from .snapshot import HISTORY_ORIGIN
 from .flow_signals import evaluate_flow_signal
 from .narrative import build_walkthrough
-from .normalize import compute_positioning_deltas
+from .normalize import compute_positioning_deltas, day_source
 from .relations import causal_chain, greek_relations
 from .regime import change_conditions, net_delta_trend
 from .scenarios import build_scenarios
@@ -341,7 +341,7 @@ CHAIN_SOURCE_LABEL = "ThetaData evening chain (levels: our rule)"
 
 def _from_chain(snapshot: dict) -> bool:
     """A day built from the stored ThetaData chain (#2014 step 1.9): its spot came from the chain."""
-    return snapshot.get("spot_source") == "thetadata/spx_chain"
+    return day_source(snapshot) == "chain"
 
 
 def _put_wall_source(snapshot: dict, role: str) -> dict:
@@ -480,17 +480,18 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         _hist = _lh()
     except Exception:  # noqa: BLE001 — history is best-effort
         _hist = {}
-    _g_d = compute_positioning_deltas(snapshot.get("net_gamma_total"), "net_gex_oi", _hist, asof=snapshot.get("asof_date"))
-    _dex_d = compute_positioning_deltas(snapshot.get("net_dex"), "net_dex", _hist, asof=snapshot.get("asof_date"))
+    _src = day_source(snapshot)
+    _g_d = compute_positioning_deltas(snapshot.get("net_gamma_total"), "net_gex_oi", _hist, asof=snapshot.get("asof_date"), source=_src)
+    _dex_d = compute_positioning_deltas(snapshot.get("net_dex"), "net_dex", _hist, asof=snapshot.get("asof_date"), source=_src)
     # Each card's pill and 1D/1W deltas measure the number the card shows (DF19).
     _card_delta_key = {"Delta": "net_dex", "Gamma": "net_gex"}
     _card_deltas = {
         "Delta": _dex_d,        # Net DEX
         "Gamma": _g_d,          # Net GEX (OI)
         "Vanna": compute_positioning_deltas(snapshot.get("vanna_at_spot"), "vanna_at_spot", _hist,
-                                            asof=snapshot.get("asof_date")),   # Net Vanna at spot
+                                            asof=snapshot.get("asof_date"), source=_src),   # Net Vanna at spot
         "Charm": compute_positioning_deltas(snapshot.get("charm_live_sum"), "charm_live_sum", _hist,
-                                            asof=snapshot.get("asof_date")),   # Live charm (summed)
+                                            asof=snapshot.get("asof_date"), source=_src),   # Live charm (summed)
     }
     for c in cards:
         k = _card_delta_key.get(c.get("title"))

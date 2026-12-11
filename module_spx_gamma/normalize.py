@@ -738,7 +738,15 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
     }
 
 
-def compute_positioning_deltas(current_val, metric_key, history_data, asof=None) -> dict:
+CHAIN_SPOT_SOURCE = "thetadata/spx_chain"
+
+
+def day_source(snapshot: dict) -> str:
+    """Which fetch built the day: ``"chain"`` (the ThetaData evening chain) or ``"uw"`` (Unusual Whales)."""
+    return "chain" if snapshot.get("spot_source") == CHAIN_SPOT_SOURCE else "uw"
+
+
+def compute_positioning_deltas(current_val, metric_key, history_data, asof=None, source=None) -> dict:
     """Compute 1D (previous record) and 1W (last Friday close) deltas, relative to ``asof``.
 
     ``history_data`` maps ISO date -> record dicts (as written to
@@ -746,8 +754,11 @@ def compute_positioning_deltas(current_val, metric_key, history_data, asof=None)
     row (written after its render on a Fetch, present on a Refresh) and records newer than the
     day shown never leak into its deltas (G17). 1D uses the newest earlier record; 1W the newest
     earlier record flagged ``is_friday_close``. Without ``asof`` the newest record is taken to be
-    the current day.
+    the current day. With ``source`` only records of that fetch count (a record without one is a UW day): the
+    series restarts at the UW -> ThetaData seam (#2014 1.9 K6), as the two scales are not one series.
     """
+    if source is not None:
+        history_data = {d: r for d, r in history_data.items() if (r.get("source") or "uw") == source}
     sorted_dates = sorted(history_data.keys(), reverse=True)
     if asof is not None:
         earlier = [d for d in sorted_dates if d < str(asof)]

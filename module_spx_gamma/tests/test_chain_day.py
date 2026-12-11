@@ -6,8 +6,9 @@ from datetime import date
 
 import pytest
 
-from revenuechaser.module_spx_gamma import chain_day, run as spx_run, store as spx_store
-from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
+from revenuechaser.module_spx_gamma import brier, chain_day, run as spx_run, store as spx_store
+from revenuechaser.module_spx_gamma.normalize import compute_positioning_deltas, day_source, normalize_snapshot
+from revenuechaser.module_spx_gamma.scenarios import REPORT_AS_OF
 from revenuechaser.module_spx_gamma.snapshot import SnapshotError
 
 SESSION = date(2026, 12, 10)          # Thursday
@@ -139,3 +140,31 @@ def test_a_fetch_with_no_chain_session_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(chain_day, "chain", lambda d: [])
     with pytest.raises(SnapshotError, match="holds no session"):
         spx_run.run("2026-12-11", data_root=tmp_path)
+
+
+def test_the_deltas_restart_at_the_uw_to_chain_seam():
+    """K6: a chain day's 1D/1W deltas compare only chain days; a record with no source is a UW day."""
+    hist = {"2026-12-04": {"net_gex_oi": 50.0, "is_friday_close": True},             # UW, no source
+            "2026-12-09": {"net_gex_oi": 90.0, "source": "uw"},
+            "2026-12-10": {"net_gex_oi": 70.0, "source": "chain"}}
+    out = compute_positioning_deltas(100.0, "net_gex_oi", hist, asof="2026-12-11", source="chain")
+    assert out["delta_1d"] == 30.0 and out["delta_1w"] is None
+    first = compute_positioning_deltas(100.0, "net_gex_oi", hist, asof="2026-12-10", source="chain")
+    assert first["delta_1d"] is None, "the first chain day has no earlier chain day"
+    uw = compute_positioning_deltas(100.0, "net_gex_oi", hist, asof="2026-12-11", source="uw")
+    assert uw["delta_1d"] == 10.0 and uw["delta_1w"] == 50.0
+
+
+def test_a_chain_day_record_carries_its_source():
+    assert day_source({"spot_source": "thetadata/spx_chain"}) == "chain"
+    assert spx_run.gex_record({"spot_source": "thetadata/spx_chain"}, "2026-12-10")["source"] == "chain"
+    assert spx_run.gex_record({}, "2026-12-10")["source"] == "uw"
+
+
+def test_the_brier_scorecard_restarts_on_the_chain(monkeypatch):
+    """K6: the chain fetch scores under its own rule, so UW-era records stay for the audit, uncounted."""
+    monkeypatch.setattr(spx_run, "FETCH_SOURCE", "chain")
+    rule = brier.current_rule()
+    assert rule != REPORT_AS_OF and rule.startswith(REPORT_AS_OF)
+    old = {"date": "2026-12-01", "brier": 0.5, "rule": REPORT_AS_OF}
+    assert brier.scored_under_current_rule([old]) == []
