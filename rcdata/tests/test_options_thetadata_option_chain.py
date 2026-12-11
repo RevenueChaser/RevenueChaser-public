@@ -14,6 +14,7 @@ from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.build import base, thetadata
 from revenuechaser.rcdata.build.options import alpaca_chain, tables
+from revenuechaser.rcdata.build.options import thetadata_far_contracts as far
 from revenuechaser.rcdata.build.options import thetadata_option_chain as oc
 
 D = date(2026, 12, 9)                                 # a Wednesday
@@ -42,6 +43,22 @@ ANSWERS = {"AAA": _root("AAA", "101.0", "15:59:58.000"), "BBB": _root("BBB", "99
            "EEE": _root("EEE", "100.5", "16:14:59.000")}
 
 
+EOD = ("symbol,expiration,strike,right,created,last_trade,open,high,low,close,volume,count,bid_size,bid_exchange,bid,"
+       "bid_condition,ask_size,ask_exchange,ask,ask_condition\n")
+
+
+def _far(session: date = D, done: bool = True) -> None:
+    """far_contracts' whole-market answers of ``session``: BBB (not served) and AAA (served, so not read from here)."""
+    s = session.isoformat()
+    eod = EOD + "".join(f'"{r}","{EXP}",100.000,"CALL",{s}T17:20:00.375,{s}T00:00:00.000,2,3,2,2.5,15,4,3,22,{b},50,'
+                        f'4,22,{a},50\n' for r, b, a in (("AAA", "9.90", "9.95"), ("BBB", "2.40", "2.60")))
+    oi = OI + "".join(f'"{r}","{EXP}",100.000,"CALL",{s}T06:30:01.000,77\n' for r in ("AAA", "BBB"))
+    base.write_raw(far.answer_path(session, "eod"), eod.encode())
+    base.write_raw(far.answer_path(session, "oi"), oi.encode())
+    if done:
+        base.write_raw_json(far.done_path(session), {"session_date": s, "roots": 2})
+
+
 def _list() -> str:
     return LIST + "".join(f'"{r}","{EXP}",100.000,"CALL"\n' for r in ("AAA", "BBB", "CCC", "EEE"))
 
@@ -58,6 +75,7 @@ def env(market_roots, tmp_path, monkeypatch):
                                                               {"ticker": "EEE", "kind": "etf"}])
     monkeypatch.setattr(alpaca_chain, "served_names", lambda session: {"AAA", "EEE"})
     monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 9, 18, 0, tzinfo=calendar.NY))
+    _far()
 
 
 def _handler(broken: str | None = None, no_quote: str | None = None):
@@ -106,16 +124,16 @@ def test_the_whole_evening_types_every_root_and_serves_only_the_served_names():
         raws = oc.DATASET.fetch(ctx, D)
         assert oc.done_path(D).exists() and raws == [oc.done_path(D)]
         oc.DATASET.to_parquet_all(ctx, raws)
-    assert {s for _, s, _ in asked if s} == {"AAA", "BBB", "CCC", "EEE"}, "every listed root, no universe filter"
+    assert {s for _, s, _ in asked if s} == {"AAA", "EEE"}, "only the served roots are asked (avo's B)"
     assert {p.split("/v3/")[-1] for p, s, _ in asked if s} == {
         "option/at_time/quote", "option/history/open_interest", "option/history/greeks/eod"}
     cut = {s: t for p, s, t in asked if p.endswith("at_time/quote")}
     assert cut == {"AAA": "16:00:00.000", "EEE": "16:15:00.000"}, "the cutoff quote only for served names (avo's A)"
-    assert oc.answer_path(D, "greeks", "CCC").exists() and base.read_raw(oc.answer_path(D, "greeks", "CCC")) == b""
+    assert not oc.parquet_path(D, "CCC").exists(), "not served and not in far_contracts' answers: no row"
     assert oc.parquet_path(D, "BBB").exists(), "a root not served is still in the chain"
-    bbb = duckdb.connect().execute(f"SELECT quote_kind, bid, ask, quote_stale FROM read_parquet("
+    bbb = duckdb.connect().execute(f"SELECT quote_kind, bid, ask, quote_stale, open_interest, day_volume FROM read_parquet("
                                    f"{base.sql_path(oc.parquet_path(D, 'BBB'))}) WHERE \"right\" = 'C'").fetchone()
-    assert bbb == ("close", 2.4, 2.6, False), "a root not served takes the closing bid/ask of greeks/eod"
+    assert bbb == ("close", 2.4, 2.6, False, 77, 15), "a root not served reads far_contracts' eod and open interest"
     q = _quotes(D)
     assert {r["ticker"] for r in q} == {"AAA", "EEE"}, "BBB is not a served name"
     call = next(r for r in q if r["option_symbol"] == "AAA270115C00100000")
@@ -129,7 +147,7 @@ def test_the_whole_evening_types_every_root_and_serves_only_the_served_names():
 
 
 def test_a_failed_root_leaves_the_session_open_and_types_nothing():
-    handler, _ = _handler(broken="BBB")
+    handler, _ = _handler(broken="EEE")
     with _ctx(handler) as ctx:
         raws = oc.DATASET.fetch(ctx, D)
         assert raws == [] and not oc.done_path(D).exists()
@@ -140,7 +158,7 @@ def test_a_failed_root_leaves_the_session_open_and_types_nothing():
     with _ctx(handler) as ctx:
         oc.DATASET.fetch(ctx, D)
     assert oc.done_path(D).exists()
-    assert {s for _, s, _ in asked if s} == {"BBB"}, "the next pass asks only what is missing"
+    assert {s for _, s, _ in asked if s} == {"EEE"}, "the next pass asks only what is missing"
 
 
 def test_a_pass_over_its_budget_stops_and_keeps_what_it_has(monkeypatch):
@@ -158,15 +176,21 @@ def test_a_served_name_with_no_quote_yet_keeps_the_session_open():
         oc.DATASET.fetch(ctx, D)
         assert "served answers with no data yet" in ctx.pending[oc.NAME]["stopped"]
     assert not oc.done_path(D).exists() and not oc.answer_path(D, "quote", "AAA").exists(), "asked again next pass"
-    assert oc.answer_path(D, "greeks", "CCC").exists(), "a root that is not served keeps its 472"
 
 
-def test_a_few_roots_not_served_that_fail_let_the_evening_end(monkeypatch):
-    monkeypatch.setattr(oc, "FAILED_SHARE", 0.5)
-    handler, _ = _handler(broken="BBB")
+def test_the_session_waits_for_far_contracts_and_closes_after_the_evening(monkeypatch):
+    far.done_path(D).unlink()
+    handler, asked = _handler()
     with _ctx(handler) as ctx:
         oc.DATASET.fetch(ctx, D)
-    assert base.read_raw_json(oc.done_path(D))["failed_roots"] == ["BBB"]
+        assert "waits for thetadata/far_contracts" in ctx.pending[oc.NAME]["stopped"]
+    assert not oc.done_path(D).exists() and oc.answer_path(D, "greeks", "AAA").exists()
+    _far()
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 3, 0, tzinfo=calendar.NY))
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        assert oc.DATASET.fetch(ctx, D) == [oc.done_path(D)]
+    assert asked == [], "past the evening nothing is asked; the held answers close the session"
 
 
 def test_an_earlier_day_quote_has_no_quote_at():

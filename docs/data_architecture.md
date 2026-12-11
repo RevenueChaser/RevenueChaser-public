@@ -2460,18 +2460,22 @@ CLI or Settings):
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
   `rcdata/build/options/thetadata_far_contracts.py`.
-- `thetadata/option_chain` (plan v3.2 step 2, #2015; avo 10 Dec 2026: the whole market, "B"): from 17:20 New York on
-  session D, the evening's contract list (one call) gives every optionable root (about 5,000); per root, every
-  expiration at once and four in flight, the quote at the root's cutoff (`option/at_time/quote`, 16:15 New York for
+- `thetadata/option_chain` (plan v3.2 step 2, #2015; avo 10 Dec 2026: the whole market, "B"; 11 Dec, after the
+  500-root measurement, "B": only the served names are asked): from 17:20 New York on session D, the evening's
+  contract list (one call) gives every optionable root. The served names (about 220) are asked per root, every
+  expiration at once and four in flight: the quote at the root's cutoff (`option/at_time/quote`, 16:15 New York for
   an ETF of `my_universe`, else 16:00), the open interest of D (the close of the session before D) and
   `option/history/greeks/eod` (the day's bar, the closing bid and ask, ThetaData's greeks and IV, the underlying's
-  price; its end-of-day fields are `option/history/eod`'s, which is not asked). One raw file per root and endpoint
-  under `raw/thetadata/option_chain/<D>/<stem>/` (empty for a 472), so a pass stopped by its 45-minute budget or a
-  failed root goes on where it stopped; `done` once every root holds its three files. Only a done session is typed:
-  Parquet `thetadata_option_chain` (one file per root, one row per contract: the cutoff quote and its own time,
-  `quote_stale`, the bar, OI with `oi_date`, the spot as the median `underlying_price`, our IV, delta and gamma on
-  the cutoff mid, ThetaData's where a contract has no mid, ThetaData's own kept beside), and the served names into
-  `option_quote` with `quote_at` the cutoff. `option_quote` serves a session from ThetaData first, then Alpaca. The
+  price). Every other root asks nothing: it reads `thetadata/far_contracts`' whole-market `eod` and `open_interest`
+  of D, with the closing bid and ask (measured 11 Dec: `greeks/eod` about two minutes a root, some 41 hours for the
+  whole market). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
+  for a 472), so a pass stopped by its 45-minute budget or a failed root goes on where it stopped; `done` once every
+  served root holds its three files and far_contracts of D is done. Only a done session is typed: Parquet
+  `thetadata_option_chain` (one file per root, one row per contract: the cutoff quote and its own time for a served
+  root, the closing bid and ask for the others (`quote_kind`), `quote_stale`, the bar, OI with `oi_date`, the spot
+  as the Alpaca chain's close or the median `underlying_price`, our IV, delta and gamma on the mid, ThetaData's
+  where a contract has no mid), and the served names into `option_quote` with `quote_at` the cutoff.
+  `option_quote` serves a session from ThetaData first, then Alpaca. The
   check note compares the two on the served names (contracts in both, equal OI, mid within 5 %, equal volume).
   Alpaca keeps fetching as the check and stays `option_expiry_liquidity`'s source.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
