@@ -855,7 +855,7 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `security_master` | `ticker`, `cik`, `cik_source`, `exchange`, `name`, `name_source`, `security_type`, `type_source`, `type_asof`, `sector`, `sector_source`, `industry_group`, `group_source`, `industry`, `industry_source`, `sub_industry`, `sub_source`, `gics_asof`, `updated_at`, `figi`, `composite_figi`, `share_class_figi`, `exch_code`, `security_description`, `figi_source`, `sic`, `sic_description`, `sic_group2`, `sic_source`, `cusip`, `cusip_source`, `isin`, `isin_source` (one row per ticker; every field carries its `<field>_source`; since #265 `sector` is one of the 11 Morningstar names, from the S&P 1500 list for its own names, else UW / Yahoo / SIC / type rule (#272), `industry` is UW's text, and `industry_group`, `group_source`, `sub_industry`, `sub_source` are NULL; since #272 `sic` is the 4-digit code (TEXT, leading zero kept), `sic_group2` its two-digit major group and `sic_source` `sec_submissions` or `sec_company_sic`, raw and independent of the sector; since #267 the five FIGI columns are copied from the last good `openfigi` row, never blanked, with `figi_source` `openfigi`; since #127 `cusip` is the OpenFIGI 13F map inverted by ticker (`cusip_source` `openfigi_13f`; two CUSIPs for one ticker keep the newest `valid_from`, then the lowest CUSIP) and `isin` is the ISO 6166 value derived from a digit-leading valid CUSIP (`isin_source` `derived_cusip`; a CINS or a name with no CUSIP is NULL in `isin`, and NULL in both when the map has no CUSIP); nothing reads the FIGI columns yet) | — |
 | `identity_conflicts` | `ticker`, `kind`, `field`, `side_a`, `side_b`, `note`, `first_seen`, `last_seen` (key `(ticker, kind, field)`) | — |
 | `identity_runs` | `run_id`, `started_at`, `finished_at`, `status` | `sources` (per-source status/counts/error), `counts` |
-| `board_settings` | `board`, `key`, `value DOUBLE`, `updated_at`, `value_text TEXT` (a text setting, #360: each LLM job's `<JOB>_WRITER` / `<JOB>_MODEL` on the `llm_writers` board, `core/llm_jobs.py`, #404; a row fills `value` or `value_text`; nullable, added by `ALTER TABLE ADD COLUMN`, no schema bump) (key `(board, key)`; only user overrides — defaults are read from the board's config, and a Save is one transaction and a Reset deletes the board's rows in one statement, serialized by a lock; every save, drop and Reset is kept in `board_settings_changes`, a Reset as one change (#306); `core/board_settings.py`, issue #40; read by Co-movement (`module_comovement/settings.py`) and by Swing for its screen/score thresholds (`module_swing_potential/settings.py`, #384 SW-S4), whose stored overrides also feed the forecast ledger's model version) | — |
+| `board_settings` | Gone with the old store (#860); saved settings now live in the ops store's `board_setting_change`. Was: `board`, `key`, `value DOUBLE`, `updated_at`, `value_text TEXT` (a text setting, #360: each LLM job's `<JOB>_WRITER` / `<JOB>_MODEL` on the `llm_writers` board, `core/llm_jobs.py`, #404; a row fills `value` or `value_text`; nullable, added by `ALTER TABLE ADD COLUMN`, no schema bump) (key `(board, key)`; only user overrides — defaults are read from the board's config, and a Save is one transaction and a Reset deletes the board's rows in one statement, serialized by a lock; every save, drop and Reset is kept in `board_settings_changes`, a Reset as one change (#306); `core/board_settings.py`, issue #40; read by Co-movement (`module_comovement/settings.py`) and by Swing for its screen/score thresholds (`module_swing_potential/settings.py`, #384 SW-S4), whose stored overrides also feed the forecast ledger's model version) | — |
 | `watchlist` | `ticker` (one row per pinned ticker until PR 4; unwritten since, the stock watch list in `ops.sqlite` replaced it) | — |
 | `migration_manifest` | `dataset`, `migrated_at`, `schema_version`, `source_count`, `source_bytes`, `source_hash`, `verify` | — |
 | `store_meta` | `key`, `value` | — |
@@ -1011,7 +1011,8 @@ touching every file of a board, and that does not apply there.
 **The first board on it: SPX Gamma (PR 3, D7).** `module_spx_gamma/store_reads.py` is the board's one reader (D4:
 no SQL of its own, no kept connection; a missing day is a "not stored" marker, never an exception or a provider call).
 Since #330 it reads through the needs layer, `needs.ask(need, as_of=day)` over `market.spx_expiry_strike`,
-`market.spx_greek_expiry_strike`, `market.vix`, `market.cot`, `market.cot_release`, `market.spx_close` and, since #1433, `market.economic_calendar` for the week's volatility calendar (its `READS`;
+`market.spx_greek_expiry_strike`, `market.vix`, `market.cot`, `market.cot_release`, `market.spx_close`, since #1433 `market.economic_calendar` for the week's volatility calendar and, since A5/M35, `options.spx_chain` (its `READS`;
+the 0-1 DTE slice and the greek grid come from the evening ThetaData chain `thetadata/spx_chain` (table `spx_chain_expiry_strike`) when it holds the day, else from the two UW datasets, kept as the history of the days before it;
 the greek grid feeds the DTE-band walls, falling back to the day's own per-expiry files when the day is not stored, #291). VIX and COT are judged against the day rendered, not
 the newest session, with the catalog's lag limits; the closes and the 0-1 DTE slice keep their own rules, and a day
 the calendar's holiday table does not cover keeps its rows with the lag left undecided: the 0-1 DTE dollar OI gamma per strike (`call_gamma_oi + put_gamma_oi` over the
@@ -1370,6 +1371,7 @@ by `ALTER`, so nothing is rewritten and the builder's rows keep their values):
 | `kind_automation` | The old file-level mode (Settings, 6 Nov 2026): kept, no longer read; `ops.copy_kind_modes` moved it onto each dataset (10 Nov 2026) |
 | `switch` | The board's two switches (#527): `fetch` stops every fetch, build and RC timer task but the backups and the IBKR login check; `backup` stops the three backups. No row, or `off_at` NULL, is on |
 | `dataset_automation` | One source's own automation (#527): `off`, `raw`, `parquet` or `full`; no row is `off`. The only mode the hourly pass reads (avo, 10 Nov 2026) |
+| `board_setting_change` | A board's saved settings, append-only (live-funnel plan PR 3): `id`, `change_id` (one per Save or Reset, the set's first row's id), `board`, `key`, `value` (NULL = back to the default), `at`, `by`. A key's newest row is its override (`core/settings_store.py`); only `module_fundamentals` reads it. Written by `board_settings.save` / `reset` through the dashboard's `/api/settings/board/module_fundamentals` routes; nothing is updated or deleted |
 | `request_log` | The per-request log (#715): one row a read (`kind` `read`), a need ask (`need`) and a provider call (`call`), with the time, the process, what was asked (a table, a need, or the provider and for an HTTP call the method and `host/path`, never the query, a header or a body), the dataset of a build, the answer (an HTTP status, an error's name, `sent`, `failed`) and the milliseconds of an HTTP call. Collected in memory and written with the read log's flush (once a minute and at exit); every write keeps only the newest 100,000 rows (`ops.REQUEST_LOG_KEEP`, about seven days). Not in any backup. `RC_REQUEST_LOG=0` turns it off. Read by `GET /api/settings/requests` |
 
 **How long a run's rows are kept** (avo, 20 Nov 2026: "Bir yil yeterli ama her seyi tuttugundan emin ol, hangi
@@ -1519,7 +1521,7 @@ under `<RAW_STORE_BACKUP_DIR>/weekly-v2/<step>/` and refuses an empty `RAW_STORE
 written). Its `duckdb` step copies each serving file from one open handle, verifies it by row count and
 `sum(hash(row))` per table before the rename, and writes the sha256 of every copy to the step's `.manifest.json`,
 the newest 4 kept per kind. Its `ops` step keeps only the needed tables (the watch lists and their changes,
-`dataset_schedule`, `dataset_slot`, `kind_fetch_hours`, `switch`, `kind_automation`, `dataset_automation`, `job_runs2`; the queue, the read log and the
+`dataset_schedule`, `dataset_slot`, `kind_fetch_hours`, `switch`, `kind_automation`, `dataset_automation`, `job_runs2`, `board_setting_change`; the queue, the read log and the
 counters are emptied in the copy) as `ops_<stamp>.sqlite`: on `ops.sqlite` through SQLite's online backup API, built
 on local storage and copied once finished; on Redis a snapshot of every table read by one Lua script, filtered,
 written into a new ops file in one transaction and compared with it row for row. It restores with
@@ -2355,7 +2357,7 @@ name, and the earnings set of the evening. Built by the same builder, swapped th
 | `option_far_contract` | session date, option symbol | The market's far-dated contracts of a session (#746): every contract the contract screener returns at 183 days or more and $50k premium or more, every underlying, with its volume by side, multi-leg volume, premium and the open interest at the session's start; then, read from the name's chain the next morning, `oi_next` and `oi_change`, `opened_share` (`oi_change / volume`, raw, not clipped; `out_of_range` when the change is larger than the volume), `ask_share`, `multileg_share`, and the `roll` flag with its `roll_partner`. `oi_status` is `pending`, `matched`, `stale` or `missing`; only `matched` rows carry the open-interest numbers. Sources `uw`, `ibkr` and `thetadata` (since 10 Dec 2026); a session is served from the first of thetadata, ibkr, uw it holds rows of. Every session is served. No label, no score |
 | `option_expiry_liquidity` | session date, ticker, expiry | The nightly Alpaca chain (`alpaca/option_chain`) summed per name and expiry (options 4): the day's call and put volume, open interest (one session late, as Alpaca serves it) and premium (`day_volume x day_vwap x 100`, the close when no VWAP; a contract that did not trade on the session adds nothing), the spot, and the call and put mid at the at-the-money strike (nearest the spot with both mids). The last 5 sessions. The Earnings Radar reads it (need `options.liquidity`, reader `module_earnings_radar/stored_inputs.liquidity_rows`) for every calendar name UW has no screener row for: the gates' volume, open interest and premium, and the expected move = ATM call + put mid over the spot of the first expiry that holds the report |
 | `spx_chain_expiry_strike` | session date, expiry, strike | The evening SPX and SPXW chain from IBKR (`ibkr/spx_chain`, options 5), both classes summed on a shared strike: per side the open interest, the day's volume, the open-interest-weighted IV, and the exposures `*_gamma_oi = gamma x OI x spot^2` (UW's spot-exposure convention) and `*_gex`, `*_delta`, `*_charm`, `*_vanna` x OI x 100 (UW's greek-exposure convention; charm and vanna ours, Black-Scholes on IBKR's IV), puts' gamma negative; `dte` in NYSE sessions and `dte_days` in calendar days; the spot; the contracts behind the row and how many had the model's gamma; `oi_date`, the session whose close the open interest is (options 7; NULL on IBKR rows). From `thetadata/spx_chain` too (same columns; a session it holds is served from it alone). Every session. The SPX Gamma board's source instead of UW's two tables (need `options.spx_chain`) |
-| `option_quote` | session date, option symbol | The nightly Alpaca chain (`alpaca/option_chain`, options 6, #2001) projected for the served names (option watch list and names reporting within 28 days, minus SPX): `bid`, `ask`, `quote_at`, `quote_stale`, `last_price`, `volume`, `open_interest` (NULL stays NULL), `oi_date`, `spot`, `quote_cutoff` (16:15 New York for ETFs in that session's `plan.json.gz`, else 16:00 New York), and our `iv`, `delta`, `gamma`. The last 30 sessions. The Implied Probability board's source instead of `option_eod` (need `options.quotes`) |
+| `option_quote` | session date, option symbol | The nightly Alpaca chain (`alpaca/option_chain`, options 6, #2001) projected for the Option watch + earnings names (option watch list and names reporting within 28 days, minus SPX): `bid`, `ask`, `quote_at`, `quote_stale`, `last_price`, `volume`, `open_interest` (NULL stays NULL), `oi_date`, `spot`, `quote_cutoff` (16:15 New York for ETFs in that session's `plan.json.gz`, else 16:00 New York), and our `iv`, `delta`, `gamma`. From `thetadata/option_chain` too (plan v3.2 step 2: the same columns, `quote_at` the cutoff asked for; a session it holds, typed only once its whole evening is in, is served from it alone, Alpaca otherwise). The last 30 sessions. The Implied Probability board's source instead of `option_eod` (need `options.quotes`) |
 
 **Datasets.** Four, all daily and all `starts_by_hand` (no automatic first run: the first one is started from the
 CLI or Settings):
@@ -2461,11 +2463,29 @@ CLI or Settings):
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
   `rcdata/build/options/thetadata_far_contracts.py`.
+- `thetadata/option_chain` (plan v3.2 step 2, #2015; avo 10 Dec 2026: the whole market, "B"; 11 Dec, after the
+  500-root measurement, "B": only the Option watch + earnings names are asked): from 17:20 New York on session D, the evening's
+  contract list (one call) gives every optionable root. The Option watch + earnings names (about 220) are asked per root, every
+  expiration at once and four in flight: the quote at the root's cutoff (`option/at_time/quote`, 16:15 New York for
+  an ETF of `my_universe`, else 16:00), the open interest of D (the close of the session before D) and
+  `option/history/greeks/eod` (the day's bar, the closing bid and ask, ThetaData's greeks and IV, the underlying's
+  price). Every other root asks nothing: it reads `thetadata/far_contracts`' whole-market `eod` and `open_interest`
+  of D, with the closing bid and ask (measured 11 Dec: `greeks/eod` about two minutes a root, some 41 hours for the
+  whole market). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
+  for a 472), so a pass stopped by its 45-minute budget or a failed root goes on where it stopped; `done` once every
+  served root holds its three files and far_contracts of D is done. Only a done session is typed: Parquet
+  `thetadata_option_chain` (one file per root, one row per contract: the cutoff quote and its own time for a served
+  root, the closing bid and ask for the others (`quote_kind`), `quote_stale`, the bar, OI with `oi_date`, the spot
+  as the Alpaca chain's close or the median `underlying_price`, our IV, delta and gamma on the mid, ThetaData's
+  where a contract has no mid), and the Option watch + earnings names into `option_quote` with `quote_at` the cutoff.
+  `option_quote` serves a session from ThetaData first, then Alpaca. The
+  check note compares the two on the Option watch + earnings names (contracts in both, equal OI, mid within 5 %, equal volume).
+  Alpaca keeps fetching as the check and stays `option_expiry_liquidity`'s source.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
-  `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
+  `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the Option watch + earnings list, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and
   session, resumable on the raw file, at most 1,000 a minute.
-- `ibkr/iv_history`: one year of IBKR's daily 30-day option implied volatility per name of the IV set (SPX, the
+- `ibkr/iv_history`: one year of IBKR's daily 30-day option implied volatility per name of the Option watch + earnings list (SPX, the
   option watch list and the names reporting in the next 28 days on `earnings_event`; #1640), kept growing: a new name
   gets its year, a known name whose raw file is older than the latest complete session gets a `1 M` catch-up whose
   rows are upserted. Through `core/providers/ibkr_tws.py`, a minimal TWS socket client that sends
@@ -2487,29 +2507,14 @@ after today (New York), each name's `report_date` on or after today. With no opt
 read, it reads the stored D26 `earnings_calendar` as before (#304), and Yahoo's `earningsTimestampStart` where neither
 has the name.
 
-**The Earnings Radar calendar (E5a, #273).** `app/runners._fetch_calendar_days` reads the same
-`option_screener_daily` session as the calendar it used to ask UW for, through
-`module_earnings_radar/stored_inputs.calendar_items`: one answer per `(report day, report session)` pair the
-newest built session covers, empty pair included, with the calendar's own `expected_move_perc`,
-`street_mean_est`, `full_name`, `marketcap`, `report_time` and closes. The session may lag the board's day by the
-`options.screener` need's one session; the days it covers are `session < day <= session + DAYS_AHEAD` (the
-builder's own 28). UW is still called for every pair outside that — and always for today's and the next trading
-day's pairs, because UW moves the expected move, the estimate and the report time during the day for the names
-about to report. Either path builds the event with `_calendar_event`, so `source` stays `UW` and the run
-downstream cannot tell them apart; `input_sources["calendar"]` counts the stored and the live pairs and names the
-session.
-
-**The watch-list augmentation (#1138).** A watch-list name whose earnings time is "unknown" or whose date is only
-an estimate is missing from the `/earnings/{premarket,afterhours}` calendar, so
-`module_earnings_radar/watchlist_augment.augment_calendar` adds it from its screener row (#198 E15). That row came
-from one live UW `screener_batch` until #1138 — the last UW calendar call the Earnings Fetch made. It now comes
-from the served screener set first (`stored_inputs.screener_rows`: `next_earnings_date`, `er_time`,
-`implied_move_perc`, `sector`, `full_name` and `marketcap` off the same `option_screener_daily` session, under the
-same freshness gate), and the `screener_batch` is spent only on the names the store does not cover: a name absent
-from the set, a row with no `next_earnings_date`, or a name reporting today or the next trading day (live for the
-same reason the calendar pairs are). `input_sources["watchlist"]` counts the names each path answered, and a Fetch
-whose watch-list names are all covered makes no UW calendar call at all. A store read that fails leaves every name
-to UW; a `screener_batch` that fails keeps the names the store answered and the run goes on.
+**The Earnings Radar calendar (#1860, 9 Dec 2026).** The Radar asks no provider: its job is registered with
+`requires_uw=False`. `app/runners._fetch_calendar_days` reads only the served calendar of
+`fundamentals.earnings_event` through `module_earnings_radar/stored_inputs.av_calendar_items` (Finnhub's first, then
+Alpha Vantage's; a report with no time of day goes under `afterhours` as "Other"). A `(report day, report session)`
+pair the store does not cover has no events and is counted as `missing` in `input_sources["calendar"]`. The
+`option_screener_daily` calendar reader (E5a, #273) and the watch-list augmentation (#1138), which read that table as a
+calendar and asked UW for the rest, were removed: the table is frozen since 4 Dec 2026, and the served calendar
+already lists names with no time of day.
 
 **UW calls a session** (`rcdata/build/options/__init__.py`, the plan's arithmetic: list names x (chain + stats +
 prints) + screener pages + earnings-set names + far-print pages). A list name is 11 calls plus 2 per expiry plus one
@@ -2762,7 +2767,7 @@ Two separate things, deliberately not conflated:
     `rawstore`'s peer-lock budget (a dashboard holding the file is waited out), so the `.wal` is in the main file,
     then copied and verified like a `duckdb` copy; the manifest records the file's `store_schema` version.
   - `ops` — the operational state, only the tables worth keeping: the watch lists (`watchlist_*` and their changes),
-    `dataset_schedule`, `dataset_slot`, `kind_fetch_hours`, `switch`, `kind_automation`, `dataset_automation`, `job_runs2`. The queue, the read log, the
+    `dataset_schedule`, `dataset_slot`, `kind_fetch_hours`, `switch`, `kind_automation`, `dataset_automation`, `job_runs2`, `board_setting_change`. The queue, the read log, the
     counters and the check rows are left empty in the copy. On `ops.sqlite` SQLite's online backup API, built on
     local storage and copied once finished; on Redis a filtered snapshot written in one transaction and compared row
     for row.

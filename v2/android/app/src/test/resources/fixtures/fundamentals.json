@@ -1,0 +1,502 @@
+{
+ "schema_version": 1,
+ "board": "module_fundamentals",
+ "run_id": "0123456789abcdef",
+ "data_asof": "2026-12-08",
+ "built_at": "2026-12-08T22:00:00+00:00",
+ "private": false,
+ "renderer": "generic",
+ "layout": {
+  "layout_version": 1,
+  "title": "Fundamentals",
+  "scope": "US-listed · all caps",
+  "source": "SEC EDGAR filings · the prices layer (daily bars)",
+  "head": "fund-head",
+  "panels": [
+   {
+    "id": "quality-growth",
+    "title": "Quality-growth",
+    "description": "Names that pass at least one of the Rule of 40, Quality and Momentum screens.",
+    "honestScope": "Every candidate of the last scan; filters narrow it in the browser.",
+    "body": {
+     "kind": "table",
+     "columns": [
+      {
+       "key": "ticker",
+       "label": "Ticker",
+       "kind": "text",
+       "detailKey": "name"
+      },
+      {
+       "key": "period",
+       "label": "Period",
+       "kind": "text",
+       "sortable": false
+      },
+      {
+       "key": "rev_growth_ttm",
+       "label": "Growth",
+       "kind": "percent",
+       "precision": 1
+      },
+      {
+       "key": "fcf_margin",
+       "label": "FCF margin",
+       "kind": "percent",
+       "precision": 1
+      },
+      {
+       "key": "price",
+       "label": "Price",
+       "kind": "price",
+       "symbol": "$",
+       "precision": 2
+      },
+      {
+       "key": "market_cap",
+       "label": "Mkt cap",
+       "kind": "currency",
+       "symbol": "$"
+      },
+      {
+       "key": "roic",
+       "label": "ROIC",
+       "kind": "percent",
+       "precision": 1
+      },
+      {
+       "key": "ro40",
+       "label": "Ro40",
+       "kind": "number",
+       "precision": 0
+      },
+      {
+       "key": "quality_score",
+       "label": "Q",
+       "kind": "number",
+       "precision": 0
+      },
+      {
+       "key": "momentum_score",
+       "label": "M",
+       "kind": "number",
+       "precision": 0
+      }
+     ],
+     "rows": [],
+     "rowsFrom": "rows",
+     "detail": {
+      "part": "fund-countries"
+     },
+     "sort": null
+    }
+   },
+   {
+    "id": "turnaround",
+    "title": "Turnaround",
+    "description": "Names whose cash flow, margin or Rule of 40 turned up over the last fiscal year.",
+    "honestScope": "The turnaround list of the last Fetch; the pool is shown on request.",
+    "body": {
+     "kind": "table",
+     "columns": [
+      {
+       "key": "ticker",
+       "label": "Ticker",
+       "kind": "text"
+      },
+      {
+       "key": "market_cap",
+       "label": "Mkt cap",
+       "kind": "currency",
+       "symbol": "$"
+      },
+      {
+       "key": "sector",
+       "label": "Sector",
+       "kind": "text"
+      },
+      {
+       "key": "fcf_turn",
+       "label": "FCF turns +",
+       "kind": "text"
+      },
+      {
+       "key": "margin_up3",
+       "label": "Margin +3 pts",
+       "kind": "text"
+      },
+      {
+       "key": "ro40_up10",
+       "label": "Ro40 +10",
+       "kind": "text"
+      },
+      {
+       "key": "ebit_margin_fy0",
+       "label": "FY0 EBIT margin",
+       "kind": "percent",
+       "precision": 1
+      },
+      {
+       "key": "ro40_change",
+       "label": "Ro40 change",
+       "kind": "number",
+       "precision": 1
+      },
+      {
+       "key": "fy0",
+       "label": "FY0",
+       "kind": "text"
+      },
+      {
+       "key": "status",
+       "label": "Status",
+       "kind": "text",
+       "sortable": false
+      }
+     ],
+     "rows": [],
+     "rowsFrom": "turnaround",
+     "detail": null,
+     "sort": null
+    }
+   }
+  ]
+ },
+ "data": {
+  "rows": [
+   {
+    "ticker": "ALFA",
+    "name": "Alfa Systems Inc",
+    "period": "TTM Q3 FY2026",
+    "quality_basis": "TTM",
+    "quality_period_end": "2026-09-30",
+    "rev_growth_ttm": 0.482,
+    "fcf_margin": 0.311,
+    "price": 1234.5,
+    "d1": 0.0123,
+    "w1": -0.0341,
+    "market_cap": 412345678901.0,
+    "adr": false,
+    "roic": 0.274,
+    "ro40": 79.3,
+    "quality_score": "4/5",
+    "momentum_score": "3/3",
+    "sector": "Technology",
+    "index": [
+     "S&P 500"
+    ],
+    "gates": {
+     "rule_of_40": {
+      "name": "Rule of 40",
+      "passed": true,
+      "score": "79.3",
+      "rules": [
+       {
+        "id": "r0",
+        "label": "Growth + FCF margin",
+        "passed": true,
+        "threshold": "≥ 40",
+        "actual": 79.3,
+        "unit": "pts"
+       }
+      ]
+     },
+     "quality": {
+      "name": "Quality",
+      "passed": false,
+      "score": "4/5",
+      "rules": [
+       {
+        "id": "r0",
+        "label": "Gross margin",
+        "passed": true,
+        "threshold": "≥ 40%",
+        "actual": 0.62,
+        "unit": "pct"
+       },
+       {
+        "id": "r1",
+        "label": "ROIC",
+        "passed": true,
+        "threshold": "≥ 15%",
+        "actual": 0.31,
+        "unit": "pct"
+       },
+       {
+        "id": "r2",
+        "label": "Net debt / EBITDA",
+        "passed": true,
+        "threshold": "≤ 2×",
+        "actual": 0.4,
+        "unit": "ratio"
+       },
+       {
+        "id": "r3",
+        "label": "FCF positive",
+        "passed": true,
+        "threshold": "yes",
+        "actual": true,
+        "unit": "bool"
+       },
+       {
+        "id": "r4",
+        "label": "Margin trend",
+        "passed": false,
+        "threshold": "≥ 0 pp",
+        "actual": -0.012,
+        "unit": "pp"
+       }
+      ]
+     },
+     "momentum": {
+      "name": "Momentum",
+      "passed": true,
+      "score": "3/3",
+      "rules": [
+       {
+        "id": "r0",
+        "label": "Above 200DMA",
+        "passed": true,
+        "threshold": "yes",
+        "actual": true,
+        "unit": "bool"
+       },
+       {
+        "id": "r1",
+        "label": "6-month RS",
+        "passed": true,
+        "threshold": "≥ 0",
+        "actual": 0.12,
+        "unit": "pct"
+       },
+       {
+        "id": "r2",
+        "label": "Near the high",
+        "passed": true,
+        "threshold": "≥ 85% of high",
+        "actual": 0.93,
+        "unit": "pct_high"
+       }
+      ]
+     }
+    },
+    "statements": {
+     "source": "layer",
+     "filed": "2026-10-28",
+     "read": "2026-10-29"
+    },
+    "corporate_event": {
+     "items": [
+      "5.02"
+     ],
+     "last_filing_date": "2026-11-03"
+    },
+    "audit": [
+     {
+      "kind": "officer_change",
+      "date": "2026-08-14",
+      "form": "8-K",
+      "action": "CFO resigned",
+      "flags": []
+     }
+    ],
+    "distorted": false,
+    "old_period": false,
+    "gics": [
+     "Technology",
+     "Software & Services",
+     "Application Software"
+    ],
+    "theme_ids": [
+     "t1"
+    ],
+    "earnings_date": "2026-12-09"
+   },
+   {
+    "ticker": "BRVO",
+    "name": "Bravo Medical Corp",
+    "period": "FY2025",
+    "quality_basis": "FY",
+    "anchor_period_end": "2025-12-31",
+    "rev_growth_ttm": 0.214,
+    "fcf_margin": 0.192,
+    "price": 0.8765,
+    "d1": -0.004,
+    "w1": 0.021,
+    "market_cap": 2345678901.0,
+    "adr": true,
+    "roic": 0.12,
+    "ro40": 40.6,
+    "quality_score": "3/5",
+    "momentum_score": "1/3",
+    "sector": "Healthcare",
+    "index": [],
+    "distorted": true,
+    "old_period": true,
+    "gates": {
+     "rule_of_40": {
+      "name": "Rule of 40",
+      "passed": true,
+      "score": "40.6",
+      "rules": [
+       {
+        "id": "r0",
+        "label": "Growth + FCF margin",
+        "passed": true,
+        "threshold": "≥ 40",
+        "actual": 40.6,
+        "unit": "pts"
+       }
+      ]
+     },
+     "quality": {
+      "name": "Quality",
+      "passed": false,
+      "score": "3/5",
+      "rules": [
+       {
+        "id": "r0",
+        "label": "Gross margin",
+        "passed": true,
+        "threshold": "≥ 40%",
+        "actual": 0.62,
+        "unit": "pct"
+       },
+       {
+        "id": "r1",
+        "label": "ROIC",
+        "passed": true,
+        "threshold": "≥ 15%",
+        "actual": 0.31,
+        "unit": "pct"
+       },
+       {
+        "id": "r2",
+        "label": "Net debt / EBITDA",
+        "passed": true,
+        "threshold": "≤ 2×",
+        "actual": 0.4,
+        "unit": "ratio"
+       },
+       {
+        "id": "r3",
+        "label": "FCF positive",
+        "passed": null,
+        "threshold": "yes",
+        "actual": null,
+        "unit": "bool"
+       }
+      ]
+     },
+     "momentum": {
+      "name": "Momentum",
+      "passed": false,
+      "score": "1/3",
+      "rules": [
+       {
+        "id": "r0",
+        "label": "Above 200DMA",
+        "passed": false,
+        "threshold": "yes",
+        "actual": false,
+        "unit": "bool"
+       }
+      ]
+     }
+    },
+    "gics": [
+     "Healthcare",
+     "Pharmaceuticals"
+    ],
+    "theme_ids": [],
+    "earnings_date": "2026-12-16"
+   },
+   {
+    "ticker": "CHRL",
+    "name": "Charlie Logistics Ltd",
+    "period": "TTM Q2 FY2026",
+    "quality_basis": "TTM",
+    "quality_period_end": "2026-06-30",
+    "rev_growth_ttm": -0.051,
+    "fcf_margin": 0.452,
+    "price": 56.0,
+    "d1": null,
+    "w1": null,
+    "market_cap": 845000000.0,
+    "roic": 0.083,
+    "ro40": 40.1,
+    "quality_score": "2/5",
+    "momentum_score": "0/3",
+    "sector": "Industrials",
+    "index": [
+     "Russell 2000"
+    ],
+    "industry": "Trucking",
+    "theme_ids": [
+     "t1a"
+    ],
+    "earnings_date": 1801526400
+   },
+   {
+    "ticker": "DLTX",
+    "name": "Delta Exploration Co",
+    "period": null,
+    "rev_growth_ttm": null,
+    "fcf_margin": null,
+    "price": null,
+    "market_cap": null,
+    "roic": null,
+    "ro40": null,
+    "quality_score": null,
+    "momentum_score": null
+   }
+  ],
+  "turnaround": [
+   {
+    "ticker": "ECHO",
+    "name": "Echo Retail Inc",
+    "market_cap": 1230000000.0,
+    "sector": "Consumer Cyclical",
+    "fcf_turn": true,
+    "margin_up3": true,
+    "ro40_up10": false,
+    "ebit_margin_fy0": -0.042,
+    "ro40_change": 12.34,
+    "fy0": "2025",
+    "commodity": false
+   },
+   {
+    "ticker": "FXTR",
+    "name": "Foxtrot Energy Corp",
+    "market_cap": 456000000.0,
+    "sector": "Energy",
+    "fcf_turn": true,
+    "margin_up3": false,
+    "ro40_up10": true,
+    "ebit_margin_fy0": 0.081,
+    "ro40_change": -0.04,
+    "fy0": "2025",
+    "commodity": true
+   }
+  ],
+  "turnaround_pool": [
+   {
+    "ticker": "GOLF",
+    "name": "Golf Materials Ltd",
+    "market_cap": 3300000000.0,
+    "sector": "Basic Materials",
+    "fcf_turn": true,
+    "margin_up3": true,
+    "ro40_up10": true,
+    "ebit_margin_fy0": -0.35,
+    "ro40_change": 25.0,
+    "fy0": "2025",
+    "reasons": [
+     "ebit_floor",
+     "oneoff"
+    ],
+    "commodity": true
+   }
+  ]
+ }
+}

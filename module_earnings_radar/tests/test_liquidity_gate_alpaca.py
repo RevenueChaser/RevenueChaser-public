@@ -1,6 +1,6 @@
 """The Earnings Radar liquidity gate without UW (UW off since 7 Dec 2026).
 
-A calendar name UW has no screener row for takes the nightly Alpaca chain's sums (``option_expiry_liquidity``,
+Every calendar name takes the nightly Alpaca chain's sums (no UW screener since #1860) (``option_expiry_liquidity``,
 ``stored_inputs.liquidity_rows``): its volume, open interest and premium feed the gates, and the at-the-money
 straddle of the first expiry that holds the report is its expected move. Before this every such name was excluded
 as "no screener row" (8 Dec 2026: 47 calendar names, 2 cards, both watch-list names)."""
@@ -11,7 +11,6 @@ from datetime import date
 from revenuechaser.core import calendar
 from revenuechaser.module_earnings_radar import stored_inputs
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-from revenuechaser.module_earnings_radar.tests.test_screener_gap_e2 import _ScreenerUW
 from revenuechaser.rcdata.build.options import tables
 from revenuechaser.rcdata.tests import screener_fixture
 
@@ -52,17 +51,17 @@ def test_a_session_older_than_the_calendar_lag_answers_nothing():
     assert stored_inputs.liquidity_rows(["AAA"], {}, today=date(2026, 12, 8)) == {}
 
 
-def test_a_name_uw_has_no_row_for_passes_the_gates_on_the_stored_chain():
+def test_a_calendar_name_passes_the_gates_on_the_stored_chain():
     today = calendar.today_ny()
     ts = [f"T{i:02d}" for i in range(22)]
     report = calendar.next_trading_day(calendar.next_trading_day(today))
     expiry = calendar.next_trading_day(report)
     screener_fixture._write(tables.OPTION_EXPIRY_LIQUIDITY, [_row(t, today, expiry) for t in ts[:20]])
     cal = {t: {"earnings_date": report.isoformat(), "report_time": "afterhours", "full_name": t} for t in ts}
-    p = EarningsPipeline(ts, uw=_ScreenerUW({}, status="failed", error={"status": 401}), cal_meta=cal)
+    p = EarningsPipeline(ts, cal_meta=cal)
     p._dgs10_cache = {}
     scoring = p.preselect(set())
-    assert set(scoring) == set(ts[:20])
+    assert set(scoring[:20]) == set(ts[:20]) and set(scoring[20:]) == set(ts[20:])
     assert all(p._filter_outcome[t] == ("passed", []) for t in ts[:20])
-    assert p._filter_outcome["T21"] == ("excluded", ["no screener row"])
-    assert p.input_sources["screener"] == {"uw": 0, "alpaca": 20, "none": 2}
+    assert p._filter_outcome["T21"] == ("passed", ["no screener row"])
+    assert p.input_sources["screener"] == {"alpaca": 20, "none": 2}

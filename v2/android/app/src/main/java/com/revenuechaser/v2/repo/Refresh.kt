@@ -1,0 +1,49 @@
+package com.revenuechaser.v2.repo
+
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import java.io.IOException
+
+/** The REFRESH press's state (D7 = B): the top bar reads [Running] and disables the press; [Failed] is the notice. */
+sealed interface RefreshState {
+    data object Idle : RefreshState
+    data object Running : RefreshState
+    data class Failed(val sentence: String) : RefreshState
+}
+
+const val RUN_PATH = "api/v1/proxy/run/module_fundamentals"
+const val JOB_PATH = "api/v1/proxy/api/job/"
+private const val POLL_MS = 2_000L
+
+private fun answer(body: String): JsonObject =
+    runCatching { Json.parseToJsonElement(body).jsonObject }.getOrDefault(JsonObject(emptyMap()))
+
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/** v1's job route through the door: `POST run/module_fundamentals` with `no_fetch=1` (model only, no network), then
+ * `GET api/job/<id>` until it ends. Returns null when the job is done, else the dashboard's words for the notice. */
+suspend fun runRefresh(door: Door, pollMs: Long = POLL_MS): String? = try {
+    val (code, body) = door.send(RUN_PATH, mapOf("no_fetch" to "1"))
+    val started = answer(body)
+    val id = started.text("job_id")
+    if (code !in 200..299 || id == null) "Refresh refused: ${started.text("error") ?: "HTTP $code"}"
+    else {
+        var result: String? = null
+        while (true) {
+            delay(pollMs)
+            val (pollCode, pollBody) = door.send(JOB_PATH + id)
+            val poll = answer(pollBody)
+            if (pollCode !in 200..299) { result = "Refresh failed: ${poll.text("error") ?: "HTTP $pollCode"}"; break }
+            val job = poll["job"] as? JsonObject
+            val status = job?.text("status")
+            if (status == "done") break
+            if (status == "error" || status == "cancelled") { result = "Refresh failed: ${job?.text("error") ?: status}"; break }
+        }
+        result
+    }
+} catch (e: IOException) {
+    "Refresh failed: ${e.javaClass.simpleName}"
+}

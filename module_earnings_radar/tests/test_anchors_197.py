@@ -167,7 +167,7 @@ class TestExpectedMoveUnits:
         assert _expected_move_pct({}, {"expected_move": 7.5}) == pytest.approx(7.5)
 
     def test_binary_name_is_excluded_by_the_em_gate(self):
-        p = EarningsPipeline(["BIO"], uw=None, cal_meta={"BIO": {"expected_move_perc": 1.2}})
+        p = EarningsPipeline(["BIO"], cal_meta={"BIO": {"expected_move_perc": 1.2}})
         p._screener_cache = {"BIO": {"call_volume": "5000", "put_volume": "5000",
                                        "total_open_interest": "50000", "call_premium": "400000",
                                        "put_premium": "300000"}}
@@ -177,9 +177,9 @@ class TestExpectedMoveUnits:
 
 class TestIvRvRatioWiring:
     def test_card_reads_the_ratio_r4_writes(self, rawstore_tmp_db):
-        from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _FakeUW, _make_pipeline
+        from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _make_pipeline
         scr = {"AAPL": {"close": 100.0, "iv30d": 0.60, "realized_volatility": 0.40}}
         cal = {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",
                         "sector": "Technology", "expected_move_perc": 0.05}}
-        card = _make_pipeline(_FakeUW(), scr, cal)._score("AAPL")
+        card = _make_pipeline(scr, cal)._score("AAPL")
         assert card.iv_rv_ratio == pytest.approx(1.5)   # was always 0

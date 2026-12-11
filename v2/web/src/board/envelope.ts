@@ -47,6 +47,8 @@ export type Row = {
   etf?: boolean;
   /** Per-cell marks: the key of a cell whose value is partial or stale (contract §8). */
   partial?: string[];
+  /** A row drawn muted: shown for reference, not part of the result (Fundamentals' Turnaround pool, W16). */
+  muted?: boolean;
 };
 
 export type TableBody = {

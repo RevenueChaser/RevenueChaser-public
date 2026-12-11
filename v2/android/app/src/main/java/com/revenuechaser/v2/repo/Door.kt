@@ -1,5 +1,6 @@
 package com.revenuechaser.v2.repo
 
+import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -52,5 +53,17 @@ class Door(
             val tailnet = !vpnUp() || e is UnknownHostException
             Fetch.Failed(if (tailnet) Problem.TailnetOff else Problem.ServerDown, e.javaClass.simpleName)
         }
+    }
+
+    /** One plain call for a press (D7 = B): a form POST with the panel header when [form] is given, else a GET.
+     * Returns the HTTP code and body; an IOException is the caller's to say. */
+    fun send(path: String, form: Map<String, String>? = null): Pair<Int, String> {
+        val request = Request.Builder().url(base.resolve(path)!!).apply {
+            if (form != null) {
+                header("X-RC-Panel", "v2")
+                post(FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build())
+            }
+        }.build()
+        return http.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
     }
 }

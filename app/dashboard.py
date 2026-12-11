@@ -244,7 +244,7 @@ def _no_cache(resp):
 
 # Register module runners with the job queue. ``produces`` lists which iframes
 # to reload when the job completes.
-jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"])
+jobs.register("earnings", runners.run_earnings_range, ["module_earnings_radar"], requires_uw=False)  # store only, #1860
 # The old LEAPS scan is NOT registered (#730) and stays off: the board is now built from the rcdata layer's
 # ``option_far_contract`` (#746), which the builder's ``ibkr/far_contracts`` dataset fills on its own schedule, so the
 # board has no Fetch of its own. Leaving the name out of the registry is the gate: ``jobs.submit`` has no runner for
@@ -1348,6 +1348,46 @@ def api_automations_action(name: str, action: str):
         return jsonify({"ok": True, "row": automations.apply(name, action)})
     except automations.AutomationError as exc:
         return jsonify({"ok": False, "error": str(exc)}), exc.http_status
+
+
+def _setting_by() -> str:
+    """Who saved: the Tailscale login the door forwards, else the panel header (``_requested_by``)."""
+    login = (request.headers.get("Tailscale-User-Login") or "").strip()[:_REQUESTED_BY_MAX]
+    return login or _requested_by()
+
+
+@app.route("/api/settings/board/module_fundamentals")
+def api_settings_board_fundamentals():
+    """Fundamentals' editable settings (``board_settings.describe``) and its saved change sets, newest first
+    (live-funnel plan PR 3). Read-only."""
+    from revenuechaser.core import board_settings
+    board = "module_fundamentals"
+    return jsonify({"ok": True, "board": board, "settings": board_settings.describe(board),
+                    "history": board_settings.history(board)})
+
+
+@app.route("/api/settings/board/module_fundamentals/save", methods=["POST"])
+def api_settings_board_fundamentals_save():
+    """Save ``{"changes": {KEY: number}}`` as one change set; 400 with every broken rule, and nothing written. It
+    takes effect at the next scan (decision G1)."""
+    from revenuechaser.core import board_settings
+    body = request.get_json(silent=True) or {}
+    changes = body.get("changes") if isinstance(body, dict) else None
+    if not isinstance(changes, dict) or not changes:
+        return jsonify({"ok": False, "errors": ["body must be {\"changes\": {KEY: number}}"]}), 400
+    try:
+        cid = board_settings.save("module_fundamentals", changes, by=_setting_by())
+    except board_settings.SettingsError as exc:
+        return jsonify({"ok": False, "errors": exc.messages}), 400
+    return jsonify({"ok": True, "change_id": cid, "settings": board_settings.describe("module_fundamentals")})
+
+
+@app.route("/api/settings/board/module_fundamentals/reset", methods=["POST"])
+def api_settings_board_fundamentals_reset():
+    """Every saved Fundamentals setting back to its default, as one change set (nothing is deleted)."""
+    from revenuechaser.core import board_settings
+    cid = board_settings.reset("module_fundamentals", by=_setting_by())
+    return jsonify({"ok": True, "change_id": cid, "settings": board_settings.describe("module_fundamentals")})
 
 
 @app.route("/api/settings/lookup/<ticker>")

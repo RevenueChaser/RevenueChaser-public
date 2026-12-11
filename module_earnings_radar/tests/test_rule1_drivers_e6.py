@@ -15,7 +15,6 @@ from revenuechaser.module_earnings_radar import store_reads
 from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve_estimates
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline, nrc_from_card
 from revenuechaser.module_earnings_radar.rules import rule1_drivers
-from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _FakeUW
 
 SESSION = date(2026, 10, 14)
 NOW = datetime(2026, 10, 14, 21, 0, tzinfo=timezone.utc)
@@ -130,8 +129,7 @@ def test_estimates_of_an_empty_store_is_empty():
 # ── the pipeline ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _pipeline():
-    fake = _FakeUW()
-    p = EarningsPipeline(["AAPL"], uw=fake, cal_meta={"AAPL": {
+    p = EarningsPipeline(["AAPL"], cal_meta={"AAPL": {
         "earnings_date": "2026-11-05", "full_name": "Aple", "sector": "Technology",
         "expected_move_perc": 0.05}})
     p._screener_cache = {"AAPL": {"close": "100", "call_volume": "0", "put_volume": "0",

@@ -37,6 +37,7 @@ from . import config
 from . import countries
 from . import debt as _debt
 from . import events
+from . import matrix
 from . import turnaround
 from .screeners import evaluate_momentum, evaluate_quality, evaluate_rule_of_40, is_distorted
 
@@ -712,6 +713,8 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         # Re-review F4 (18 Nov 2026): on a fiscal-year basis (D1's fallback included) the label names the years.
         "period": _period_label([] if str(ttm["ro40_basis"] or "").startswith("FY") else quarterly, annual),
         "anchor_period_end": anchor_end.isoformat() if anchor_end else None,
+        # avo 11 Dec 2026: the newest quarter filed, so a card left on an older period says so (display only).
+        "latest_quarter_end": max((str(q.get("period"))[:10] for q in quarterly or [] if q.get("period")), default=None),
         # G6 (build plan PR 13): Quality's basis and the day it reads to (TTM on the quarters, else the anchor year).
         "quality_basis": qual.get("quality_basis"), "quality_period_end": qual.get("quality_period_end"),
         "metrics": metrics,
@@ -810,7 +813,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "momentum_score": gates["momentum"]["score"],
             "ro40": m.get("ro40"), "ro40_basis": m.get("ro40_basis"),
             "rev_growth_ttm": m.get("rev_growth_ttm"), "fcf_margin": m.get("fcf_margin"),
-            "anchor_period_end": r.get("anchor_period_end"),
+            "anchor_period_end": r.get("anchor_period_end"), "latest_quarter_end": r.get("latest_quarter_end"),
             "quality_basis": r.get("quality_basis"), "quality_period_end": r.get("quality_period_end"),
             "statements": r.get("statements"),
             # avo F1 (17 Nov 2026): the card shows ROIC; P/E and P/B left the card (they stay in the metrics).
@@ -826,6 +829,11 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     candidates.sort(key=lambda c: (-c["passed_count"], c["distorted"],
                                    -c["ro40"] if c["ro40"] is not None else float("inf"), c["ticker"]))
     run_stats["passed_screens"] = len(candidates)       # before any top_n cut (the C16 funnel)
+    # Live-funnel plan PR 1: every scanned name's rule inputs and the scan's own verdict, before any top_n cut.
+    exits = {**{t: "j" for t in unjudged}, **{t: "m" for t in momentum_only}, **{c["ticker"]: "k" for c in candidates}}
+    # By ticker: ``results`` comes in the worker pool's completion order, which differs run to run.
+    fund_matrix = matrix.build([(r["ticker"], r["metrics"], exits.get(r["ticker"], "n"))
+                                for r in sorted(results, key=lambda r: r["ticker"])])
     # Re-review F9 (18 Nov 2026): momentum-only names are their own funnel step, not "passed none of the three".
     run_stats["screen_drops"] = [("momentum_only", "Passed Momentum only (a card needs the Rule of 40 or Quality)",
                                   momentum_only),
@@ -904,6 +912,8 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "top_n": len(candidates),
         },
         "candidates": candidates,
+        "thresholds": matrix.thresholds(),
+        "fund_matrix": fund_matrix,
         # #1351: present only when some card has a country block (a store without segments adds no key).
         **({"country_summary": countries.board_summary(geo)} if geo else {}),
         # #67: the turnaround mode (``turnaround``: selected, frozen as its own ledger source; the pool; counts).

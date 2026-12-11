@@ -193,7 +193,7 @@ def test_repair_scan_projects_every_date_folder_and_repairs_missing_names():
     assert len(read.option_quotes("SPY", SESSION)) == 42
 
 
-def test_served_names_includes_reporting_names_and_excludes_spx(monkeypatch):
+def test_watch_earnings_served_includes_reporting_names_and_excludes_spx(monkeypatch):
     wl_store.job_set("option", "AAPL", True, by="test")
     monkeypatch.setattr(read, "earnings_events", lambda **kw: [{"ticker": "EARN", "confirmed": False}])
     _write_plan(SESSION, ["AAPL", "EARN", "SPX", "OUTSIDE"], [])
@@ -270,7 +270,7 @@ def test_option_quotes_missing_table_ok_and_needs_registration():
     assert read.KIND_OF_TABLE["option_quote"] == "options"
     need = needs.NEEDS["options.quotes"]
     assert need.reader is read.option_quotes
-    assert need.table == "option_quote" and need.providers == ("alpaca",)
+    assert need.table == "option_quote" and need.providers == ("thetadata", "alpaca")
     assert "options.quotes" in boards.PLANNED_READS["module_oipd"]
     assert "earnings.options" not in boards.PLANNED_READS["module_oipd"]
     assert "earnings_options" not in boards.read_calls("module_oipd")

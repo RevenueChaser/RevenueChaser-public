@@ -143,7 +143,7 @@ def test_an_index_not_published_yet_is_asked_again_and_a_settled_missing_one_is_
     assert not edgar.index_none(date(2026, 10, 27)).exists()     # yesterday: not published yet
     http_mock.requests.clear()
     _run("2026-11-02")
-    days = [str(c.url).rsplit("master.", 1)[1][:8] for c in http_mock.calls("daily-index")]
+    days = [str(c.url).rsplit("master.", 1)[1][:8] for c in http_mock.calls("/master.2")]
     assert "20261027" in days and edgar.index_none(date(2026, 10, 27)).exists()
 
 
@@ -542,7 +542,7 @@ def test_a_day_held_at_the_end_of_a_run_is_written_once_the_archive_answers(feed
     assert edgar.index_none(date(2026, 10, 12)).exists()
     assert sec13f.DATASET.is_done(date(2026, 10, 12))
     # The check re-asks a day whose index is already kept, not the missing one.
-    asked = [str(c.url).rsplit("master.", 1)[1][:8] for c in http_mock.calls("daily-index")]
+    asked = [str(c.url).rsplit("master.", 1)[1][:8] for c in http_mock.calls("/master.2")]
     assert asked == ["20261012", "20261027"]
 
 

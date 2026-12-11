@@ -136,8 +136,8 @@ def _no_events_text(start: date, end: date) -> tuple[str, str]:
         hint = ("That date is a weekend — US issuers do not report. Pick a "
                 "weekday, or use the range picker to load the week ahead.")
     else:
-        hint = ("The provider returned an empty calendar for this range. Try a "
-                "wider range, or check the Unusual Whales key if every board is empty.")
+        hint = ("The stored calendar (Finnhub, then Alpha Vantage) has no report in this range. Try a "
+                "wider range, or check that the weekly calendar fetch ran.")
     return message, hint
 
 
@@ -170,8 +170,8 @@ def _no_events_text_days(days: list[date]) -> tuple[str, str]:
         return _no_events_text(days[0], days[-1])
     when = ", ".join(d.isoformat() for d in days)
     message = f"No earnings events scheduled for {when}."
-    hint = ("The provider returned an empty calendar for these days. Try other "
-            "weekdays, or check the Unusual Whales key if every board is empty.")
+    hint = ("The stored calendar (Finnhub, then Alpha Vantage) has no report on these days. Try other "
+            "weekdays, or check that the weekly calendar fetch ran.")
     return message, hint
 
 
@@ -215,17 +215,14 @@ def _compute_nrc_results(cards) -> dict:
 
 
 def _calendar_event(item: dict, d: date, session: str) -> dict | None:
-    """One UW calendar row as the run's event dict, or None when the row names no ticker.
-
-    ``source`` stays "UW" for a stored row too: ``history._input_problems`` counts these against
-    ``UW_CALENDAR_ROW_LIMIT``, the most rows the client reads per session, whichever path served them.
-    """
+    """One served calendar row (``stored_inputs.av_calendar_items``) as the run's event dict, or None when the row
+    names no ticker. ``source`` is the row's own: "Finnhub" first since #1860, else "AV"."""
     t = item.get("symbol") or item.get("ticker", "")
     if not t:
         return None
     return {
         "ticker": t, "earnings_date": d,
-        "earnings_time": "BMO" if session == "premarket" else "AMC",
+        "earnings_time": item.get("earnings_time") or ("BMO" if session == "premarket" else "AMC"),
         "sector": item.get("sector", ""),
         "full_name": item.get("full_name", ""),
         "marketcap": item.get("marketcap", ""),
@@ -234,7 +231,7 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
         "pre_earnings_close": item.get("pre_earnings_close"),
         "post_earnings_close": item.get("post_earnings_close"),
         "report_time": item.get("report_time", ""),
-        "source": "UW",
+        "source": item.get("source") or "AV",
     }
 
 
@@ -243,118 +240,80 @@ def _calendar_event(item: dict, d: date, session: str) -> dict | None:
 _CALENDAR_SOURCES: dict = {}
 
 
-def _fetch_calendar_days(uw: UWClient, days: list[date]) -> tuple[list, dict]:
+def _fetch_calendar_days(days: list[date]) -> tuple[list, dict]:
     """Calendar events for the given days (weekends skipped), premarket first so ``raw_cal``'s "premarket wins"
     rule holds.
 
-    The served calendar answers first, pair by pair (``stored_inputs.calendar_items``: the newest built session's
-    ``option_screener_daily`` rows, which carry the UW calendar's own expected move since #273's data half). UW is
-    asked only for the pairs the store does not cover — a day outside the built session's window, a session too
-    old to read, and always today and the next trading day, whose numbers UW still moves. Either way the event is
-    built by ``_calendar_event``, so a stored pair and a live pair cannot drift apart, and ``source`` stays "UW".
+    Only the served calendar answers (``stored_inputs.av_calendar_items``: Finnhub's, then Alpha Vantage's, #1860).
+    No provider is asked (UW is off since 7 Dec 2026): a pair the store does not cover has no events and is counted
+    as ``missing``.
     """
-    from revenuechaser.module_earnings_radar.stored_inputs import calendar_items
-    try:
-        stored, session = calendar_items(days)
-    except Exception as e:  # noqa: BLE001 - a store error is "nothing stored", never a failed Fetch
-        logger.warning(f"Stored calendar read failed, asking UW for every day: {e}")
-        stored, session = {}, None
-
-    # #1983: UW calls are off since 7 Dec 2026, so the served calendar (Finnhub's, then Alpha Vantage's, #1860)
-    # answers the pairs the stored UW calendar does not cover, before any live UW call.
     from revenuechaser.module_earnings_radar.stored_inputs import av_calendar_items
     try:
         av, av_as_of = av_calendar_items(days)
-    except Exception as e:  # noqa: BLE001 - same rule as the UW reader above
-        logger.warning(f"Stored AV calendar read failed: {e}")
+    except Exception as e:  # noqa: BLE001 - a store error is "nothing stored", never a failed Fetch
+        logger.warning(f"Stored calendar read failed: {e}")
         av, av_as_of = {}, None
 
     events = []
     raw_cal = {}
-    n_live = n_stored = n_av = 0
+    n_av = n_missing = 0
     for d in days:
         if d.weekday() >= 5:
             continue
         for sess in ("premarket", "afterhours"):
-            items, from_av = stored.get((d, sess)), False
-            if items is not None:
-                n_stored += 1
-            elif (d, sess) in av:
-                items, from_av = av[(d, sess)], True
-                n_av += 1
-            else:
-                n_live += 1
-                items = uw.calendar_day_raw(d, sess)
-            for item in items:
+            if (d, sess) not in av:
+                n_missing += 1
+                continue
+            n_av += 1
+            for item in av[(d, sess)]:
                 ev = _calendar_event(item, d, sess)
                 if ev is None:
                     continue
-                if from_av:
-                    ev["source"] = item.get("source") or "AV"      # "Finnhub" first since #1860
-                    ev["earnings_time"] = item.get("earnings_time") or ev["earnings_time"]
                 events.append(ev)
                 t = ev["ticker"]
                 if t not in raw_cal or sess == "premarket":
                     raw_cal[t] = ev
     _CALENDAR_SOURCES.clear()
-    _CALENDAR_SOURCES.update({"stored": n_stored, "live": n_live,
-                              "session": session.isoformat() if session and n_stored else None,
-                              "av": n_av, "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
+    _CALENDAR_SOURCES.update({"av": n_av, "missing": n_missing,
+                              "av_as_of": av_as_of.isoformat() if av_as_of and n_av else None})
     return events, raw_cal
 
 
-def _fetch_calendar_range(uw: UWClient, start: date, end: date) -> tuple[list, dict]:
-    """Fetch UW calendar events for [start, end], returning (events, raw_cal)."""
-    return _fetch_calendar_days(uw, _coerce_earnings_days(start, end))
+def _fetch_calendar_range(start: date, end: date) -> tuple[list, dict]:
+    """Served calendar events for [start, end], returning (events, raw_cal)."""
+    return _fetch_calendar_days(_coerce_earnings_days(start, end))
 
 
-def _no_cards_text(n_tickers: int, stats: dict | None, gap: str | None) -> str:
+def _no_cards_text(n_tickers: int, stats: dict | None) -> str:
     """Why a run with calendar events scored nothing (E23)."""
     stats = stats or {}
     if stats.get("filtered") and not stats.get("passed") and not stats.get("bypassed"):
         by_reason = stats.get("by_reason") or {}
         if set(by_reason) == {"no screener row"}:      # E2, #372: unknown liquidity, not a failed gate
-            return (f"No UW screener row for any of the {n_tickers} calendar tickers; nothing was scored."
-                    + (f" {gap}" if gap else ""))
+            return f"No stored options liquidity row for any of the {n_tickers} calendar tickers; nothing was scored."
         reasons = ", ".join(f"{k} {v}" for k, v in sorted(by_reason.items(), key=lambda kv: -kv[1]))
-        return (f"All {n_tickers} calendar tickers failed the filter gates ({reasons}); nothing was scored."
-                + (f" {gap}" if gap else ""))
-    return (f"{n_tickers} calendar tickers could not be scored; see the dashboard log."
-            + (f" {gap}" if gap else ""))
+        return f"All {n_tickers} calendar tickers failed the filter gates ({reasons}); nothing was scored."
+    return f"{n_tickers} calendar tickers could not be scored; see the dashboard log."
 
 
-def run_earnings_range(uw: UWClient, start: date | None = None, end: date | None = None,
+def run_earnings_range(uw=None, start: date | None = None, end: date | None = None,
                        dates=None) -> Path:
-    """Run the earnings pipeline for a date range or a discrete day list."""
+    """Run the earnings pipeline for a date range or a discrete day list, from the store only.
+
+    Registered with ``requires_uw=False``: ``uw`` is the job queue's slot and is never used (#1860).
+    """
     days = _coerce_earnings_days(start, end, dates)
     run_at = time.time()   # one clock for the board stamp and the history header (ER-9, #372)
     _CALENDAR_SOURCES.clear()          # a patched calendar read leaves the slot empty, not the last run's
     if dates:
-        events, raw_cal = _fetch_calendar_days(uw, days)
+        events, raw_cal = _fetch_calendar_days(days)
         empty_msg = _no_events_text_days(days)
-        span = (min(days), max(days)) if days else None
     else:
-        events, raw_cal = _fetch_calendar_range(uw, start, end if end is not None else start)
+        events, raw_cal = _fetch_calendar_range(start, end if end is not None else start)
         empty_msg = _no_events_text(start, end if end is not None else start)
-        span = (start, end if end is not None else start)
-    watchlist_sources = None
-    if span:
-        # The CLI adds the watchlist names the session calendar omits (unknown time, estimated
-        # date); the dashboard Fetch did not, so they dropped off the board (#198 E15).
-        from revenuechaser.module_earnings_radar.watchlist_augment import augment_calendar
-        # Served first, UW only for the names the store does not cover (#1138).
-        watchlist_sources = augment_calendar(uw, events, raw_cal, _load_watchlist(), span[0], span[1],
-                                             days=days if dates else None)
-    calendar_sources = dict(_CALENDAR_SOURCES) or {"stored": 0, "live": 0, "session": None}
+    calendar_sources = dict(_CALENDAR_SOURCES) or {"av": 0, "missing": 0, "av_as_of": None}
     if not events:
-        gap = _provider_gap_text(uw)
-        if gap:
-            # ER-1: an empty calendar after a rejected key or an outage is not
-            # "no earnings scheduled" — say what actually happened.
-            message = f"Could not load the earnings calendar: {gap}"
-            _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message,
-                               "Run Fetch again later; the previous calendar is not shown.")
-            raise JobMessage(message)
         message, hint = empty_msg
         _write_empty_board(EARNINGS_LATEST, "Earnings Radar", message, hint)
         raise JobMessage(message, counts=_earnings_counts(0, 0, {"calendar": calendar_sources}))
@@ -363,30 +322,23 @@ def run_earnings_range(uw: UWClient, start: date | None = None, end: date | None
 
     try:
         from revenuechaser.module_sector_rotation.engine import rotation_quadrant_map
-        etf_quadrant_map = rotation_quadrant_map(uw)
+        etf_quadrant_map = rotation_quadrant_map()      # stored closes; no provider client
     except Exception as e:
         logger.warning(f"Rotation engine failed: {e}")
         etf_quadrant_map = {}
 
-    pipeline = EarningsPipeline(tickers, uw, raw_cal, etf_quadrant_map=etf_quadrant_map)
-    # What the calendar read came from (E5a, #372): pairs covered by the store vs pairs asked of UW live.
+    pipeline = EarningsPipeline(tickers, raw_cal, etf_quadrant_map=etf_quadrant_map)
+    # What the calendar read came from (E5a, #372): pairs the served calendar covers vs pairs it lacks.
     sources = getattr(pipeline, "input_sources", None)
     if isinstance(sources, dict):
         sources["calendar"] = calendar_sources
-        if isinstance(watchlist_sources, dict):
-            # The watchlist augmentation's own coverage (#1138): names answered by the served screener set vs asked
-            # of UW. ``None`` (a run with no span) leaves the slot out rather than claiming a zero.
-            sources["watchlist"] = watchlist_sources
     cards = pipeline.run(use_preselect=True)
 
-    from revenuechaser.module_earnings_radar.report import export_html, screener_problem
+    from revenuechaser.module_earnings_radar.report import export_html
 
     nrc = _compute_nrc_results(cards)
-    # A partial/failed screener answer is told on the board (E2, #372).
-    screener = getattr(pipeline, "screener_result", None)
     export_html(cards, events, nrc, filename=str(EARNINGS_LATEST.relative_to(OUTPUT_DIR)),
-                filter_stats=pipeline._filter_stats, provider_health=_uw_health(uw),
-                notice=screener_problem(screener), run_at=run_at)
+                filter_stats=pipeline._filter_stats, run_at=run_at)
     # Last step of the Fetch, after the board file is written (#580). The Earnings Radar has no Refresh, so every
     # run is a Fetch. A refused freeze is a note, never a JobMessage; a freeze *error* propagates, so the job shows it.
     from revenuechaser.module_earnings_radar import freeze as earnings_freeze
@@ -394,13 +346,13 @@ def run_earnings_range(uw: UWClient, start: date | None = None, end: date | None
     counts = _earnings_counts(len(tickers), len(cards), sources)
     if not cards:
         # E23: an empty table with a "done" job reads as a broken Fetch. Say why.
-        raise JobMessage(_no_cards_text(len(tickers), pipeline._filter_stats, _provider_gap_text(uw)), counts=counts)
+        raise JobMessage(_no_cards_text(len(tickers), pipeline._filter_stats), counts=counts)
     return {"path": EARNINGS_LATEST, "counts": counts}
 
 
 def _earnings_counts(n_tickers: int, n_cards: int, sources) -> dict:
     """The Fetch's job-record counts (``ops.job_runs2.counts``): how many calendar names and cards, and the run's
-    ``input_sources`` (calendar: UW stored / AV / live, ``av_as_of``), which before this lived only on the pipeline
+    ``input_sources`` (calendar: served pairs / missing pairs, ``av_as_of``), which before this lived only on the pipeline
     object and were lost when the job ended (#1983 follow-up)."""
     return {"calendar_tickers": n_tickers, "cards": n_cards,
             "input_sources": dict(sources) if isinstance(sources, dict) else None}
@@ -1023,7 +975,8 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
     ``no_fetch=True`` (model-only) runs purely from cached per-ticker data.
     """
     from revenuechaser.module_fundamentals.pipeline import run_scan, save_payload
-    from revenuechaser.module_fundamentals.report import render_fundamental_board, v2_head_part, v2_split
+    from revenuechaser.module_fundamentals.report import (render_fundamental_board, v2_head_part, v2_matrix_part,
+                                                          v2_split)
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
@@ -1031,7 +984,8 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
     view, detail = v2_split(data)         # the v2 envelope's default view; the payload file keeps every key
     from revenuechaser.module_fundamentals.v2_layout import layout as fund_layout
     _write_board(FUNDAMENTALS_LATEST, html, data, asof=_run_asof(payload), parts=v2_widget_parts.fundamentals,
-                 extras={**v2_head_part(payload), **detail}, envelope_data=view, layout=fund_layout())
+                 extras={**v2_head_part(payload), **v2_matrix_part(payload), **detail}, envelope_data=view,
+                 layout=fund_layout())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())

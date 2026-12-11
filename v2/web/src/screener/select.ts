@@ -1,0 +1,459 @@
+/** The generic screener's data side: a board's `layout` plus its envelope `data` become table rows, in the worker.
+ *
+ * Step 3 of the v2 Fundamentals board plan (claude-coordinator `repos/revenuechaser/board_fundamentals/plans/
+ * 2026-12-09_2351_claude-b_v2-fundamentals-board-plan.md`, rows W5, W8, W9, W15, W20). The screen computes nothing
+ * v1 does not already compute in the browser: the formatters and the two gate rules below are v1's own page rules
+ * (`module_fundamentals/report.py`: `usd`, `fmtPct`, `periodAge`, `ruleState`, and the gate window's verdict),
+ * ported as pure functions with the same output. One change from v1, on purpose: a missing value leaves its cell
+ * empty (contract §11) where v1 printed "N/A".
+ */
+import type { ColumnSpec, Layout, PanelSpec, PriceCell, Row, TableBody, Tone, Value } from '../board/envelope';
+import { isMissing } from '../format/format';
+import type { FilterRow } from './filters';
+
+type Payload = Record<string, unknown>;
+type Gate = { name?: unknown; passed?: boolean; score?: unknown; rules?: Array<{ label?: unknown; threshold?: unknown; passed?: boolean | null }> };
+
+/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. */
+export function usd(v: number): string {
+  const a = Math.abs(v);
+  const s = v < 0 ? '-' : '';
+  if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(1)}M`;
+  if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(1)}K`;
+  return `${s}$${Math.round(a)}`;
+}
+
+/** v1 `fmtPct`: a fraction as a percentage with one decimal, no sign. */
+export function fmtPct(v: number): string {
+  return `${(v * 100).toFixed(1)}%`;
+}
+
+/** v1 `pts` (Turnaround's Ro40 change): signed, one decimal. */
+export function pts(v: number): string {
+  return `${v >= 0 ? '+' : ''}${v.toFixed(1)}`;
+}
+
+/** v1 `priceMoves` (D2) for a move already in percent: `+` from zero up, one decimal as `fmtPct`; missing is "". */
+export function move(v: number | null): string {
+  return v === null ? '' : `${pts(v)}%`;
+}
+
+/** v1 `periodAge`, as text: how long ago the card's one period ended; "" when no end is known. */
+export function periodAge(c: Payload, nowMs: number): string {
+  const end = (c.quality_period_end || c.anchor_period_end) as string | null | undefined;
+  const ms = end ? nowMs - Date.parse(end) : NaN;
+  if (!(ms >= 0)) return '';
+  return `ended ${Math.round(ms / (30.44 * 864e5))} mo ago`;
+}
+
+export const GATES = ['rule_of_40', 'quality', 'momentum'] as const;
+export type GateKey = (typeof GATES)[number];
+export type RuleState = 'pass' | 'fail' | 'unknown';
+
+/** v1 `ruleState`: the chip's state. The Rule of 40 reads its one rule; the others pass, or any unknown input
+ * makes them unknown, else they fail. */
+export function ruleState(c: Payload, k: GateKey): RuleState {
+  const g = ((c.gates ?? {}) as Record<string, Gate | undefined>)[k];
+  if (!g) return 'unknown';
+  if (k === 'rule_of_40') {
+    const r = (g.rules ?? [])[0];
+    const p = r === undefined || r === null ? null : r.passed;
+    return p === true ? 'pass' : p === false ? 'fail' : 'unknown';
+  }
+  if (g.passed) return 'pass';
+  for (const r of g.rules ?? []) if (r.passed === null || r.passed === undefined) return 'unknown';
+  return 'fail';
+}
+
+/** v1's gate window verdict: PASS if the gate passed, else FAIL if any rule failed, else UNKNOWN. */
+export function gateVerdict(gate: Gate | null | undefined): 'PASS' | 'FAIL' | 'UNKNOWN' {
+  if (!gate) return 'UNKNOWN';
+  if (gate.passed) return 'PASS';
+  return (gate.rules ?? []).some((r) => r.passed === false) ? 'FAIL' : 'UNKNOWN';
+}
+
+/** A cell's string on a screener, in v1's number forms; a missing value is an empty cell (contract §11). */
+export function screenerText(column: ColumnSpec, value: Value | PriceCell): string {
+  if (typeof value === 'object' && value !== null) return '';
+  if (isMissing(value)) return '';
+  if (column.key === 'ro40_change' && typeof value === 'number') return pts(value);
+  if (typeof value !== 'number') return String(value);
+  switch (column.kind) {
+    case 'currency':
+      return usd(value);
+    case 'percent':
+      return fmtPct(value);
+    case 'number':
+      return value.toFixed(column.precision ?? 0);
+    default:
+      return String(value);
+  }
+}
+
+// W10: the columns drawn as gate chips (`v2_layout.py`: "Ro40, Q and M are the gate chips"), by gate; as Android's.
+const GATE_COLUMNS: Record<string, GateKey> = { ro40: 'rule_of_40', quality_score: 'quality', momentum_score: 'momentum' };
+const STATE_TONE: Record<string, Tone> = { pass: 'pos', fail: 'neg' };
+
+/** W10: a gate column's chip, toned by v1 `ruleState` (pass pos, fail neg, else amber); null elsewhere. The text is
+ * v1's chip text, `label + ' ' + gates[k].score` (`report.py`), never the column's own rounding: `ro40` 39.96 is
+ * `Ro40 39.9`, not `Ro40 40` (DF86, `screeners.py` `_ro40_text`). The column's number stays the sort value. */
+export function gateChip(column: ColumnSpec, row: Row): { label: string; tone: Tone } | null {
+  const k = GATE_COLUMNS[column.key];
+  if (k === undefined) return null;
+  const score = isMissing(row.cells[`score.${k}`]) ? '—' : String(row.cells[`score.${k}`]);
+  return { label: `${column.label} ${score}`, tone: STATE_TONE[String(row.cells[`gate.${k}`])] ?? 'amber' };
+}
+
+/** W16: Turnaround's commodity badge (v1 `report.py`, `b-comm`), on the Sector cell of an Energy / Basic Materials row. */
+export const COMMODITY = 'commodity';
+export const COMMODITY_TITLE = "Energy or Basic Materials: the turn may be the cycle's";
+
+/** W16: a negative FY0 EBIT margin is drawn in the negative tone. */
+export function cellTone(column: ColumnSpec, row: Row): Tone | null {
+  const v = row.cells[column.key];
+  return column.key === 'ebit_margin_fy0' && typeof v === 'number' && v < 0 ? 'neg' : null;
+}
+
+// The second lines W8 puts under a figure, from row keys v1 already reads. shortcut: keyed to Fundamentals' column
+// keys; move them into the layout (`detailKey`) when a second screener needs its own.
+const DETAIL: Record<string, string> = { period: '_age', market_cap: '_adr', status: '_reasons' };
+
+// v1 `TURN_WHY`: a pool row's reasons, in words.
+const TURN_WHY: Record<string, string> = {
+  base: 'growth base', event: '8-K 2.01', fyshift: 'FY change', oneoff: 'one-off', ebit_floor: 'EBIT under -30%', no_ebit: 'no EBIT',
+};
+
+// W17: DISTORTED marks Growth, OLD YEAR marks Period, where the number is.
+const MARKS: Array<[string, string]> = [['distorted', 'rev_growth_ttm'], ['old_period', 'period']];
+
+/** W8: at 1884 px a Sector column follows the ticker (at 1187 the sector is in the detail rail). */
+export const SECTOR_COLUMN: ColumnSpec = { key: 'sector', label: 'Sector', kind: 'text' };
+export function columnsAt(columns: ColumnSpec[], wide: boolean): ColumnSpec[] {
+  if (!wide || columns.length === 0 || columns.some((c) => c.key === SECTOR_COLUMN.key)) return columns;
+  return [columns[0], SECTOR_COLUMN, ...columns.slice(1)];
+}
+
+/** The table's columns, with the second lines the rows carry. */
+export function columnsFor(body: TableBody): ColumnSpec[] {
+  return body.columns.map((c) => (c.detailKey === undefined && DETAIL[c.key] ? { ...c, detailKey: DETAIL[c.key] } : c));
+}
+
+function value(v: unknown): Value {
+  if (typeof v === 'boolean') return v ? '✓' : '—'; // v1 `yn`: a no is a value, not a missing one
+  if (typeof v === 'number' || typeof v === 'string') return v;
+  return null;
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+/** The Period cell names the window the Rule of 40 read (avo, 11 Dec 2026): `Q3/2026 vs Q3/2025` is `TTM Q3/2026`,
+ * `FY2025 vs FY2024` is `FY2025`; the comparison stays whole in the profile. Anything else is left as it is. */
+export function periodShort(p: string): string {
+  const m = /^(Q\d\/\d{4}|FY\d{4}) vs /.exec(p);
+  return m === null ? p : m[1].startsWith('Q') ? `TTM ${m[1]}` : m[1];
+}
+
+/** `newer 10-Q Q3/2026` when the newest quarter filed ended after the period the card read (avo, 11 Dec 2026), else
+ * null: a card left on an older year says what it is missing. */
+export function newerQuarter(c: Payload): string | null {
+  const q = c.latest_quarter_end;
+  const end = (c.quality_period_end || c.anchor_period_end) as string | null | undefined;
+  if (typeof q !== 'string' || !end || q.slice(0, 10) <= String(end).slice(0, 10)) return null;
+  return `newer 10-Q ${quarterOf(q)}`;
+}
+
+/** `Q3/2026` for a period end (`pipeline._q_label`). */
+function quarterOf(iso: string): string {
+  return `Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}/${iso.slice(0, 4)}`;
+}
+
+/** The profile's line for the newest quarter filed (avo, 11 Dec 2026): `Newest 10-Q: Q3/2026, ended 2026-09-30`. */
+export function latestQuarterLine(c: Payload): string | null {
+  const q = c.latest_quarter_end;
+  return typeof q === 'string' && /^\d{4}-\d{2}/.test(q) ? `Newest 10-Q: ${quarterOf(q)}, ended ${q.slice(0, 10)}` : null;
+}
+
+/** Payload rows → table rows, one cell per column key; anything missing is `null`. */
+export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = body.rowsFrom): Row[] {
+  const list = from === undefined ? null : (data as Payload | null)?.[from];
+  if (!Array.isArray(list)) return body.rows;
+  return (list as Payload[]).map((c, index) => {
+    const cells: Row['cells'] = {};
+    for (const column of body.columns) {
+      const v = c[column.key];
+      if (column.kind === 'price') {
+        // The stack prints 1D and 1W as percentages; the payload holds them as fractions (v1 `priceMoves`).
+        const d1 = num(c.d1);
+        const w1 = num(c.w1);
+        cells[column.key] = { price: num(v), d1: d1 === null ? null : d1 * 100, w1: w1 === null ? null : w1 * 100 };
+      } else if (column.key === 'period' && typeof v === 'string') {
+        cells.period = periodShort(v);
+      } else if (column.key === 'fy0' && !isMissing(v as Value)) {
+        cells.fy0 = `FY${String(v)}`;
+      } else {
+        cells[column.key] = value(v);
+      }
+      if (column.detailKey !== undefined) cells[column.detailKey] = value(c[column.detailKey]);
+    }
+    if (!('sector' in cells)) cells.sector = value(c.sector); // W8's 1884 px column reads it
+    const pool = from === 'turnaround_pool';
+    if (from === 'turnaround' && 'status' in cells && cells.status === null) cells.status = 'Selected';
+    if (pool && 'status' in cells) {
+      cells.status = 'Pool';
+      cells._reasons = strings(c.reasons).map((r) => TURN_WHY[r] ?? r).join(', ') || null;
+    }
+    const partial = MARKS.filter(([flag, key]) => c[flag] && key in cells).map(([, key]) => key);
+    const age = periodAge(c, nowMs);
+    cells._age = newerQuarter(c) ?? (age === '' ? null : age);
+    cells._adr = c.adr ? '⚠ ADR' : null;
+    if (c.commodity) cells.commodity = COMMODITY;
+    const gates = c.gates as Record<string, Gate> | undefined;
+    for (const k of GATES) {
+      if (!gates) continue;
+      cells[`gate.${k}`] = ruleState(c, k);
+      cells[`score.${k}`] = value(gates[k]?.score);
+      cells[`verdict.${k}`] = gateVerdict(gates[k]);
+    }
+    const ticker = typeof c.ticker === 'string' ? c.ticker : null;
+    return {
+      id: ticker ?? `row-${index}`,
+      symbol: ticker ?? undefined,
+      cells,
+      ...(partial.length ? { partial } : {}),
+      ...(pool ? { muted: true } : {}),
+    };
+  });
+}
+
+function strings(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+/** One payload row's filter fields (step 4, `filters.ts`): what v1's filter bar and rule chips read of a row. */
+export function factOf(c: Payload): FilterRow {
+  const ed = c.earnings_date;
+  return {
+    ticker: typeof c.ticker === 'string' ? c.ticker : '',
+    name: typeof c.name === 'string' ? c.name : '',
+    index: strings(c.index),
+    market_cap: num(c.market_cap),
+    gics: Array.isArray(c.gics) ? strings(c.gics) : undefined,
+    sector: typeof c.sector === 'string' ? c.sector : undefined,
+    industry: typeof c.industry === 'string' ? c.industry : undefined,
+    theme_ids: strings(c.theme_ids),
+    earnings_date: typeof ed === 'number' || typeof ed === 'string' ? ed : null,
+    rules: { rule_of_40: ruleState(c, 'rule_of_40'), quality: ruleState(c, 'quality'), momentum: ruleState(c, 'momentum') },
+  };
+}
+
+/** Each table row's filter fields, by the row's id (`rowsFor`'s: the ticker, else `row-<n>`). */
+export function factsFor(body: TableBody, data: unknown): Record<string, FilterRow> {
+  const list = body.rowsFrom === undefined ? null : (data as Payload | null)?.[body.rowsFrom];
+  const out: Record<string, FilterRow> = {};
+  if (Array.isArray(list))
+    (list as Payload[]).forEach((c, index) => {
+      out[typeof c.ticker === 'string' ? c.ticker : `row-${index}`] = factOf(c);
+    });
+  return out;
+}
+
+export type ScreenerView = {
+  title: string;
+  scope: string;
+  source: string;
+  /** The head part's key (`fund-head`): the filter meta and the scanned universe's size. */
+  head?: string;
+  panels: PanelSpec[];
+  /** Per table panel id, its rows' filter fields by row id. */
+  facts: Record<string, Record<string, FilterRow>>;
+  /** Per table panel id, what the detail rail reads of each row (W14), by row id. */
+  rails: Record<string, Record<string, Payload>>;
+  /** Per table panel id, the muted pool rows (Turnaround, W16). */
+  pools: Record<string, Row[]>;
+};
+
+// The payload keys the detail rail reads; the rest of a row stays in the worker (R6).
+const RAIL_KEYS = ['ticker', 'period', 'quality_basis', 'quality_period_end', 'anchor_period_end', 'gates', 'statements',
+  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period', 'rev_growth_ttm', 'roic'];
+
+/** A column whose cells carry a W17 mark gets a `*` in its header. */
+function starred(columns: ColumnSpec[], rows: Row[]): ColumnSpec[] {
+  const marked = new Set(rows.flatMap((r) => r.partial ?? []));
+  return columns.map((c) => (marked.has(c.key) ? { ...c, label: `${c.label} *` } : c));
+}
+
+/** The envelope version this page reads (`board/envelope.ts`); the APK refuses any other in `parseScreener`. */
+export const SCHEMA_VERSION = 1;
+
+/** Why an envelope must not be drawn, as the did-not-load detail; null when its version is the one this page reads. */
+export function versionProblem(envelope: { schema_version?: unknown }, board: string): string | null {
+  if (envelope.schema_version === SCHEMA_VERSION) return null;
+  return `${board} sent envelope schema_version ${String(envelope.schema_version)}; this page reads ${SCHEMA_VERSION}`;
+}
+
+/** The worker's `select` for a screener board: the layout's table panels with their rows filled in. */
+export function selectScreener(envelope: { layout?: Layout | null; data?: unknown }, nowMs: number): ScreenerView | null {
+  const layout = envelope.layout;
+  if (!layout) return null;
+  const facts: ScreenerView['facts'] = {};
+  const rails: ScreenerView['rails'] = {};
+  const pools: ScreenerView['pools'] = {};
+  const panels = layout.panels.map((panel) => {
+    if (panel.body.kind !== 'table') return panel;
+    const body = { ...panel.body, columns: columnsFor(panel.body) };
+    const rows = rowsFor(body, envelope.data, nowMs);
+    facts[panel.id] = factsFor(panel.body, envelope.data);
+    if (body.rowsFrom === 'turnaround') pools[panel.id] = rowsFor(body, envelope.data, nowMs, 'turnaround_pool');
+    rails[panel.id] = {};
+    // A pool row opens the rail too (W16), so its payload row is read as the list's are.
+    const lists: Array<[string | undefined, Row[]]> = [[body.rowsFrom, rows], ...(pools[panel.id] ? [['turnaround_pool', pools[panel.id]] as [string, Row[]]] : [])];
+    for (const [from, drawn] of lists) {
+      const list = (envelope.data as Payload | null)?.[from ?? ''];
+      if (Array.isArray(list))
+        (list as Payload[]).forEach((c, index) => {
+          rails[panel.id][drawn[index]?.id ?? `row-${index}`] = Object.fromEntries(RAIL_KEYS.filter((k) => k in c).map((k) => [k, c[k]]));
+        });
+    }
+    return { ...panel, body: { ...body, columns: starred(body.columns, rows), rows } };
+  });
+  return { title: layout.title, scope: layout.scope, source: layout.source, head: layout.head, panels, facts, rails, pools };
+}
+
+export type CoverageRow = { gate: string; id: string; label: string; threshold: string; pass: number; fail: number; unknown: number };
+
+export type RuleOut = { id?: unknown; label?: unknown; threshold?: unknown; actual?: unknown; passed?: boolean | null };
+
+function gateRules(c: Payload, gate: GateKey): RuleOut[] {
+  return ((((c.gates ?? {}) as Record<string, Gate | undefined>)[gate]?.rules ?? []) as RuleOut[]);
+}
+
+/** The Rules section (avo 10 Dec 2026, "put this table on a second tab"): per sub-rule, how many cards passed, failed
+ * or could not be judged (an input missing or set aside), over the rail rows of the main list; and per rule, the cards
+ * it passed. Keyed by the rule's id: the scan writes a card's own label (FY or TTM basis), so a label splits a rule. */
+export function rulesCoverage(rails: Record<string, Payload>): { rows: CoverageRow[]; passed: Array<{ gate: string; count: number }> } {
+  const rows = new Map<string, CoverageRow>();
+  const passed = new Map<string, { gate: string; count: number }>();
+  for (const k of GATES) passed.set(k, { gate: GATE_NAMES[k], count: 0 });
+  for (const c of Object.values(rails)) {
+    const gates = (c.gates ?? {}) as Record<string, Gate | undefined>;
+    for (const k of GATES) {
+      const g = gates[k];
+      if (!g) continue;
+      if (gateVerdict(g) === 'PASS') passed.get(k)!.count += 1;
+      for (const r of gateRules(c, k)) {
+        const key = `${k}|${String(r.id ?? r.label ?? '')}`;
+        const row = rows.get(key) ?? { gate: GATE_NAMES[k], id: String(r.id ?? ''), label: RULE_NAMES[String(r.id)] ?? String(r.label ?? ''), threshold: String(r.threshold ?? ''), pass: 0, fail: 0, unknown: 0 };
+        if (r.passed === true) row.pass += 1;
+        else if (r.passed === false) row.fail += 1;
+        else row.unknown += 1;
+        rows.set(key, row);
+      }
+    }
+  }
+  return { rows: [...rows.values()], passed: [...passed.values()] };
+}
+
+const GATE_NAMES: Record<GateKey, string> = { rule_of_40: 'Rule of 40', quality: 'Quality', momentum: 'Momentum' };
+/** One name per rule id, whatever basis a card's own label names. */
+const RULE_NAMES: Record<string, string> = {
+  ro40: 'Revenue growth + FCF margin',
+  growth_or_roic: 'Growth ≥20% or ROIC ≥15%',
+  gross_margin: 'Gross margin ≥30%',
+  net_debt_ebitda: 'Net debt / EBITDA < 3×',
+  near_52w_high: 'Within 25% of the 52-week high',
+  rs_6m: '6-month RS vs SPY positive',
+  above_200d: 'Price above the 200-day MA',
+};
+
+/** One threshold slider of the Rules section (avo 10 Dec 2026: "design these as sliders, and show how many stocks
+ * each covers"). `rule` is the scan's sub-rule it moves; `value` reads the number the threshold applies to. */
+export type Slider = {
+  id: string;
+  rule: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  start: number;
+  unit: 'pct' | 'pts' | 'x';
+  gate: GateKey;
+  ruleId: string;
+  value: (c: Payload, r: RuleOut) => number | null;
+  pass: (v: number, t: number) => boolean;
+};
+
+const atLeast = (v: number, t: number) => v >= t;
+const actual = (_c: Payload, r: RuleOut) => num(r.actual);
+/** The card's growth, unless the scan set it aside (`screeners.data_mark`: beyond ±200%, or a revenue under $10M), so a
+ * distorted growth never decides the rule on a slider either (Grok round 1: CRMD's 617% passed at any ROIC).
+ * shortcut: the micro-revenue case is read off the scan's label note, as `ttm_revenue` is not on the card; ship a flag
+ * from the scan if that note's wording changes. */
+const growth = (c: Payload, r: RuleOut) => {
+  const g = num(c.rev_growth_ttm);
+  return g === null || Math.abs(g) > 2 || /distorted, unknown/.test(String(r.label ?? '')) ? null : g;
+};
+
+/** The scan's thresholds as sliders, each starting at the value the scan used (`module_fundamentals` gates). Quality's
+ * "growth or ROIC" rule has two inputs, so two sliders; the price-above-200-day rule is yes/no and has none. */
+export const SLIDERS: readonly Slider[] = [
+  { id: 'ro40', rule: 'Rule of 40', label: 'Revenue growth + FCF margin', min: 0, max: 200, step: 5, start: 40, unit: 'pts', gate: 'rule_of_40', ruleId: 'ro40', value: actual, pass: atLeast },
+  { id: 'growth', rule: 'Quality', label: 'Growth (or ROIC)', min: 0, max: 2, step: 0.05, start: 0.2, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: growth, pass: atLeast },
+  { id: 'roic', rule: 'Quality', label: 'ROIC (or growth)', min: 0, max: 2, step: 0.01, start: 0.15, unit: 'pct', gate: 'quality', ruleId: 'growth_or_roic', value: (c) => num(c.roic), pass: atLeast },
+  { id: 'gross_margin', rule: 'Quality', label: 'Gross margin', min: 0, max: 1, step: 0.05, start: 0.3, unit: 'pct', gate: 'quality', ruleId: 'gross_margin', value: actual, pass: atLeast },
+  { id: 'net_debt_ebitda', rule: 'Quality', label: 'Net debt / EBITDA below', min: 0, max: 10, step: 0.5, start: 3, unit: 'x', gate: 'quality', ruleId: 'net_debt_ebitda', value: actual, pass: (v, t) => v < t },
+  { id: 'near_52w_high', rule: 'Momentum', label: 'Share of 52-week high', min: 0.5, max: 1, step: 0.05, start: 0.75, unit: 'pct', gate: 'momentum', ruleId: 'near_52w_high', value: actual, pass: atLeast },
+  { id: 'rs_6m', rule: 'Momentum', label: '6-month return vs SPY', min: -0.5, max: 2, step: 0.05, start: 0, unit: 'pct', gate: 'momentum', ruleId: 'rs_6m', value: actual, pass: (v, t) => v > t },
+];
+
+/** How many cards clear a slider at `t`, of the cards the scan judged on that rule. A rule the scan could not judge
+ * (an input missing, or a value it set aside, such as a distorted growth) stays unknown at every threshold; a judged
+ * rule with no number (the scan's "Net cash") keeps the scan's verdict and is counted as `fixed`. Growth and ROIC are one rule: a card clears it
+ * when either clears its own slider (`other` carries the second threshold). */
+export function covers(cards: readonly Payload[], s: Slider, t: number, other?: { slider: Slider; t: number }): { pass: number; data: number; fixed: number } {
+  let pass = 0;
+  let data = 0;
+  let fixed = 0;
+  for (const c of cards) {
+    const v = clears(c, s, t, other);
+    if (v === null) continue;
+    data += 1;
+    if (v.fixed) fixed += 1;
+    if (v.pass) pass += 1;
+  }
+  return { pass, data, fixed };
+}
+
+/** One card against one slider: null when the scan left the rule unknown, else whether it clears `t` and whether its
+ * verdict is `fixed` (no number, so the scan's own verdict at every threshold). */
+export function clears(c: Payload, s: Slider, t: number, other?: { slider: Slider; t: number }): { pass: boolean; fixed: boolean } | null {
+  const r = gateRules(c, s.gate).find((x) => x.id === s.ruleId);
+  if (r === undefined || (r.passed !== true && r.passed !== false)) return null;
+  const v = s.value(c, r);
+  const w = other === undefined ? null : other.slider.value(c, r);
+  if (v === null && w === null) return { pass: r.passed, fixed: true };
+  return { pass: (v !== null && s.pass(v, t)) || (other !== undefined && w !== null && other.slider.pass(w, other.t)), fixed: false };
+}
+
+/** The sliders avo moved off the scan's own value (avo 11 Dec 2026: "slider değişince ne oluyor görebileyim"). */
+export function movedSliders(at: Record<string, number>): string[] {
+  return SLIDERS.filter((s) => at[s.id] !== s.start).map((s) => s.id);
+}
+
+/** Whether a card stays in the list at the thresholds `at`: it must clear every moved slider; a rule the scan left
+ * unknown is not shown to clear it. Growth and ROIC are one rule, so moving either tests the pair once. */
+export function keepsAt(c: Payload, at: Record<string, number>): boolean {
+  const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
+  const moved = new Set(movedSliders(at));
+  if (moved.has('roic')) moved.add('growth');
+  moved.delete('roic');
+  for (const id of moved) {
+    const other = id === 'growth' ? { slider: byId.roic, t: at.roic } : undefined;
+    if (clears(c, byId[id], at[id], other)?.pass !== true) return false;
+  }
+  return true;
+}
+
+export const SLIDER_START: Readonly<Record<string, number>> = Object.fromEntries(SLIDERS.map((s) => [s.id, s.start]));

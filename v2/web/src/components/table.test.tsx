@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Row } from '../board/envelope';
 import { DataTable, RowCard } from './index';
@@ -55,6 +55,14 @@ describe('the data table', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={ROWS} caption="Quotes" />);
     expect(container.querySelectorAll('.rc-tr:not(.rc-tr-head)')).toHaveLength(3);
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+  });
+
+  it('aligns a cell by its place: first left, middle centred, last right', () => {
+    // CONTRACT §11 wins over the visual spec's right-aligned numbers (plan W9): place, not kind, sets alignment.
+    const { container } = render(<DataTable columns={COLUMNS} rows={ROWS} caption="Quotes" />);
+    const cells = [...(container.querySelector('.rc-tr:not(.rc-tr-head)') as HTMLElement).querySelectorAll('.rc-td')];
+    // The symbol tile's own cell first, then one per column.
+    expect(cells.slice(1).map((cell) => cell.getAttribute('data-align'))).toEqual(['left', 'center', 'center', 'right']);
   });
 
   it('marks a stale or partial cell where the number is, not only in a note elsewhere', () => {
@@ -155,5 +163,121 @@ describe('the row card, which is what a table becomes instead of scrolling sidew
     expect(container.querySelector('.rc-row-card-title')?.textContent).toBe('Apple');
     expect(container.querySelectorAll('.rc-row-card-line')).toHaveLength(COLUMNS.length - 1);
     expect(container.querySelector('[data-rc="symbol-tile"]')).toBeTruthy();
+  });
+});
+
+describe('the price cell keeps a missing value empty (contract §11)', () => {
+  const cols: ColumnSpec[] = [
+    { key: 'name', label: 'Name', kind: 'text' },
+    { key: 'quote', label: 'Price', kind: 'price', symbol: '$', precision: 2 },
+  ];
+  const cell = (quote: Row['cells'][string]) =>
+    render(<DataTable columns={cols} rows={[{ id: 'x', cells: { name: 'X', quote } }]} caption="Q" />).container;
+
+  it('draws nothing when price, 1D and 1W are all missing', () => {
+    const c = cell({ price: null, d1: null, w1: null });
+    expect(c.querySelector('[data-rc="price-cell"]')).toBeNull();
+    expect(c.textContent).not.toContain('—');
+  });
+
+  it('leaves out the 1D | 1W line when neither horizon is known', () => {
+    const c = cell({ price: 56, d1: null, w1: null });
+    expect(c.querySelector('.rc-price-value')?.textContent).toBe('$56.00');
+    expect(c.querySelector('.rc-price-changes')).toBeNull();
+  });
+
+  it("uses the column's precision under $1, as the APK does", () => {
+    expect(cell({ price: 0.8765, d1: -0.4, w1: 2.1 }).querySelector('.rc-price-value')?.textContent).toBe('$0.88');
+  });
+});
+
+describe("the row card keeps what the table row says (the web's 412 px list and the detail rail)", () => {
+  it('draws each second line, the partial mark and the muted pool row', () => {
+    const columns: ColumnSpec[] = [
+      { key: 'ticker', label: 'Ticker', kind: 'text', detailKey: 'name' },
+      { key: 'mcap', label: 'Mkt cap', kind: 'currency', symbol: '$', detailKey: '_adr' },
+      { key: 'status', label: 'Status', kind: 'text', detailKey: '_reasons' },
+    ];
+    const row: Row = {
+      id: 'TSM', symbol: 'TSM', muted: true, partial: ['mcap'],
+      cells: { ticker: 'TSM', name: 'Taiwan Semiconductor', mcap: 1e12, _adr: '⚠ ADR', status: 'Pool', _reasons: 'one-off' },
+    };
+    const { container } = render(<RowCard columns={columns} row={row} />);
+    expect([...container.querySelectorAll('.rc-td-detail')].map((d) => d.textContent)).toEqual(['Taiwan Semiconductor', '⚠ ADR', 'one-off']);
+    expect(container.querySelector('[data-rc="row-card"]')?.getAttribute('data-muted')).toBe('true');
+    expect(container.querySelector('.rc-row-card-line[data-partial="true"] dt')?.textContent).toBe('Mkt cap');
+  });
+});
+
+describe('the windowed list (plan rule R4: over 200 rows only the rows on screen are drawn)', () => {
+  function many(count: number): Row[] {
+    return Array.from({ length: count }, (_, i) => ({ id: `r${i}`, symbol: `T${i}`, cells: { name: `Name ${i}`, quote: null, mcap: i, volume: i } }));
+  }
+  function bodyRows(container: HTMLElement) {
+    return container.querySelectorAll('.rc-tr:not(.rc-tr-head)');
+  }
+
+  it('draws every row at 200', () => {
+    const { container } = render(<DataTable columns={COLUMNS} rows={many(200)} caption="Quotes" />);
+    expect(bodyRows(container)).toHaveLength(200);
+    expect(container.querySelector('.rc-tr-spacer')).toBeNull();
+  });
+
+  it('draws a slice above 200, and the spacers stand for every row left out at 44 px each', () => {
+    const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
+    const drawn = bodyRows(container).length;
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThan(100);
+    const spacers = [...container.querySelectorAll<HTMLElement>('.rc-tr-spacer')].map((s) => parseFloat(s.style.height));
+    expect(spacers).toHaveLength(2);
+    expect(drawn + (spacers[0] + spacers[1]) / 44).toBe(500);
+    expect(container.querySelector('[data-rc="table"]')?.getAttribute('data-windowed')).toBe('true');
+  });
+
+  it('sizes the tracks from the widest cell of the whole list, not only the rows drawn', () => {
+    const rows = many(500);
+    rows[499] = { ...rows[499], cells: { ...rows[499].cells, name: 'A long name far below the slice' } };
+    const { container } = render(<DataTable columns={COLUMNS} rows={rows} caption="Quotes" />);
+    const sizer = container.querySelector('[data-rc="table-sizer"]') as HTMLElement;
+    expect(sizer.getAttribute('aria-hidden')).toBe('true');
+    expect(sizer.textContent).toContain('A long name fa…');   // drawn as every cell is: clamped to 15 (CONTRACT §11)
+    expect(bodyRows(container)[0].textContent).not.toContain('A long name');
+  });
+
+  it('keeps the head and its sort on a windowed list', () => {
+    const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
+    expect(container.querySelectorAll('.rc-tr-head [role="columnheader"]')).toHaveLength(COLUMNS.length + 1);
+  });
+
+  it('on a phone, a list above 200 mounts its first cards only, and the rest as its end nears the screen', () => {
+    const phone = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined } as unknown as MediaQueryList;
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue(phone);
+    const far = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: 100_000 } as DOMRect);
+    try {
+      const { container, unmount } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
+      expect(container.querySelectorAll('[data-rc="row-card"]')).toHaveLength(60);
+      unmount();
+      far.mockReturnValue({ top: 0 } as DOMRect); // the end on screen: cards mount until the list is whole
+      const near = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />).container;
+      expect(near.querySelectorAll('[data-rc="row-card"]')).toHaveLength(500);
+      expect(near.querySelector('[data-rc="cards-end"]')).toBeNull();
+    } finally {
+      far.mockRestore();
+      media.mockRestore();
+    }
+  });
+
+  it('scrolled past the end of the list, the spacers still stand for exactly the list, never more', () => {
+    // The top spacer 50,000 px above the viewport: far below the 500 rows' 22,000 px.
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top: -50_000 } as DOMRect);
+    try {
+      const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
+      const spacers = [...container.querySelectorAll<HTMLElement>('.rc-tr-spacer')].map((s) => parseFloat(s.style.height));
+      expect(spacers[0]).toBeLessThanOrEqual(500 * 44);
+      expect(spacers[1]).toBeGreaterThanOrEqual(0);
+      expect(bodyRows(container).length + (spacers[0] + spacers[1]) / 44).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

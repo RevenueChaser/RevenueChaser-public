@@ -431,12 +431,12 @@ def expiry_rows(rows: list[dict]) -> list[dict]:
     return out
 
 
-def served_names(session: date) -> set[str]:
-    """Spine tickers served in ``option_quote`` for ``session``: ``names.iv_names`` minus SPX."""
+def watch_earnings_served(session: date) -> set[str]:
+    """Spine tickers served in ``option_quote`` for ``session``: ``names.watch_earnings_names`` minus SPX."""
     from ... import read
     from . import names
     try:
-        return {n for n in names.iv_names(session) if n != "SPX"}
+        return {n for n in names.watch_earnings_names(session) if n != "SPX"}
     except read.JobListUnreadable as exc:
         # The chain typing and its sums must not stop on the watch list: no quotes this pass, the repair scan
         # of the next pass projects them.
@@ -514,7 +514,7 @@ def project_missing_quotes(ctx: base.RunContext) -> list[Path]:
                 session = date.fromisoformat(folder.name.removeprefix("date="))
             except ValueError:
                 continue
-            served = served_names(session)
+            served = watch_earnings_served(session)
             if not served:
                 continue
             candidates = [(f, f.stem) for f in sorted(folder.glob("*.parquet")) if spine_ticker(f.stem) in served]
@@ -694,7 +694,7 @@ class AlpacaOptionChain:
             spots = spot_closes(session, plan)
             etfs = set(plan.get("etfs") or ())
             q_etfs, q_why = plan_etfs(session, plan)
-            served = served_names(session)
+            served = watch_earnings_served(session)
             dropped = ctx.pending.setdefault(NAME, {}).setdefault("dropped", {})
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(), "run_id": ctx.run_id,
                     "observed": True}

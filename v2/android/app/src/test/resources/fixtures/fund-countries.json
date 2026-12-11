@@ -1,0 +1,43 @@
+{
+ "key": "fund-countries",
+ "data": {
+  "tickers": {
+   "ALFA": {
+    "unit": "USD",
+    "period_end": "2025-12-31",
+    "summary": {
+     "areas": 3,
+     "agree": 1,
+     "compared": 2,
+     "region": 1
+    },
+    "rows": [
+     {
+      "label": "United States",
+      "member": "us",
+      "value": 210000000000.0,
+      "compustat": 209000000000.0,
+      "kind": "agree",
+      "diff": 0.0048
+     },
+     {
+      "label": "China",
+      "member": "cn",
+      "value": 51200000000.0,
+      "compustat": 55300000000.0,
+      "kind": "differ",
+      "diff": -0.074
+     },
+     {
+      "label": "Americas",
+      "member": "am",
+      "value": 12000000000.0,
+      "compustat": null,
+      "kind": "region",
+      "weak": true
+     }
+    ]
+   }
+  }
+ }
+}

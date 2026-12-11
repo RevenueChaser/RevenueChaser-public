@@ -131,16 +131,11 @@ def test_the_need_counts_calendar_days_of_the_settlement_date():
 
 # ── the board's warm step ──
 
-class _NoShortsUW:
-    def short_screener(self, tickers):                   # pragma: no cover - the failure this test is about
-        raise AssertionError("the board must not ask UW for short interest (#287 B)")
-
-
-def test_the_run_warms_r5_from_the_ownership_store_and_asks_uw_nothing(store):
+def test_the_run_warms_r5_from_the_ownership_store(store):
     from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
 
     store["finra"] = [_finra("AAPL", SETTLED, 3_000_000, 4.5)]
-    p = EarningsPipeline(["AAPL", "MSFT"], uw=_NoShortsUW(), cal_meta={})
+    p = EarningsPipeline(["AAPL", "MSFT"], cal_meta={})
     p._spine_gics = {}
 
     cache = p._warm_short_interest()
