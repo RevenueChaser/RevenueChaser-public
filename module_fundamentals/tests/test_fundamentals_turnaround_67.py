@@ -131,7 +131,7 @@ def test_build_payload_carries_the_mode_and_leaves_the_board_alone():
 
 # ── ledger: its own source and model version ─────────────────────────────────
 
-GOLDEN_TURN_MODEL_VERSION = "2+20e423c8"
+GOLDEN_TURN_MODEL_VERSION = "3+20e423c8"
 
 
 def test_the_turnaround_model_version_is_golden_and_apart_from_the_board():

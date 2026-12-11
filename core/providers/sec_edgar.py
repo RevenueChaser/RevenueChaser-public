@@ -283,11 +283,23 @@ _STI_HTM_TAGS = ["HeldToMaturitySecuritiesCurrent",
 # and otherwise only adds the years the primary lacks (any missing year, not just a contiguous run).
 # ``RegulatedAndUnregulatedOperatingRevenue`` (#105): a utility's total, measured on 14 filers' newest year (6 Nov
 # 2026), 4 of which tag no other revenue line; a total, not a part, so it follows the same add-only rule.
+# Unknown-rules E4 (avo G1, 11 Dec 2026): capex COMPONENT tags (GPOR tags only the oil-and-gas one), the wide IFRS
+# purchase line, the IFRS continuing-operations cash flow and partnership equity (HESM, WLKP) follow the same rule, so
+# none can replace a total a filer also tags. Components are never summed: of several capex components for one
+# missing year, the largest positive value is taken (``_ADD_ONLY_LARGEST``); a lone 0 stays 0.
+_CAPEX_ADD_ONLY = ("PaymentsForCapitalImprovements", "PaymentsToAcquireMachineryAndEquipment",
+                   "PaymentsToAcquireOilAndGasProperty", "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+                   "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets")
+_OCF_ADD_ONLY = ("CashFlowsFromUsedInOperatingActivitiesContinuingOperations",)
+_EQUITY_ADD_ONLY = ("PartnersCapital", "PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest")
+_ADD_ONLY_LARGEST = frozenset(_CAPEX_ADD_ONLY)
 _ADD_ONLY_CONCEPTS = frozenset({"RevenueFromContractWithCustomerIncludingAssessedTax",
-                                "RegulatedAndUnregulatedOperatingRevenue"})
+                                "RegulatedAndUnregulatedOperatingRevenue",
+                                *_CAPEX_ADD_ONLY, *_OCF_ADD_ONLY, *_EQUITY_ADD_ONLY})
 # On quarters the utility total is read only when the field's other tags hold no quarter at all; it can never take
 # a filer's quarterly pick nor fill one (the including-tax tag keeps its older rule).
-_QUARTERLY_LAST_RESORT = frozenset({"RegulatedAndUnregulatedOperatingRevenue"})
+_QUARTERLY_LAST_RESORT = frozenset({"RegulatedAndUnregulatedOperatingRevenue",
+                                    *_CAPEX_ADD_ONLY, *_OCF_ADD_ONLY, *_EQUITY_ADD_ONLY})
 
 
 CONCEPTS = {
@@ -305,9 +317,9 @@ CONCEPTS = {
     "ebit": (["OperatingIncomeLoss"], "USD"),
     "net_income": (["NetIncomeLoss", "ProfitLoss"], "USD"),
     "operating_cash_flow": (["NetCashProvidedByUsedInOperatingActivities",
-                             "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"], "USD"),
+                             "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", *_OCF_ADD_ONLY], "USD"),
     "capex": (["PaymentsToAcquirePropertyPlantAndEquipment",
-               "PaymentsToAcquireProductiveAssets"], "USD"),
+               "PaymentsToAcquireProductiveAssets", *_CAPEX_ADD_ONLY], "USD"),
     "depreciation": (["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet"], "USD"),
     # #271: the lines the fundamentals layer's D&A rungs 3 and 4 read (``rcdata/build/fundamentals/facts.py``);
     # ``depreciation`` itself stays the two rungs above, so the old store's records do not move.
@@ -317,7 +329,8 @@ CONCEPTS = {
     "current_assets": (["AssetsCurrent"], "USD"),
     "current_liabilities": (["LiabilitiesCurrent"], "USD"),
     "total_assets": (["Assets"], "USD"),
-    "total_equity": (["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "USD"),
+    "total_equity": (["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                      *_EQUITY_ADD_ONLY], "USD"),
     "cash": (["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"], "USD"),
     "short_term_investments": (_STI_TOTAL_TAGS + _STI_AFS_TAGS + _STI_HTM_TAGS, "USD"),
     "marketable_securities_noncurrent": (["MarketableSecuritiesNoncurrent",
@@ -699,11 +712,16 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
         if not best or max(series) > max(best) or (max(series) == max(best) and len(series) > len(best)):
             best = series
     merged = _backfill_history(best, list(found.values())) if best else {}
+    added: dict[str, str] = {}
     for concept in concepts:  # the years the pick lacks, older, newer or inside a hole — adjacent or not (#435)
         if concept not in _ADD_ONLY_CONCEPTS:
             continue
         for year, val_end in _one(concept).items():
-            merged.setdefault(year, val_end)
+            if year not in merged:
+                merged[year], added[year] = val_end, concept
+            elif (concept in _ADD_ONLY_LARGEST and added.get(year) in _ADD_ONLY_LARGEST
+                  and val_end[0] > max(merged[year][0], 0)):
+                merged[year], added[year] = val_end, concept    # capex components: the largest, never a sum
     # #105 period matching, last of all: a year no tag reports under ``fp: "FY"``, taken from an annual-form fact
     # stamped with a quarter, in the field's tag order. It runs after every merge above, so it can only add.
     for concept in concepts:

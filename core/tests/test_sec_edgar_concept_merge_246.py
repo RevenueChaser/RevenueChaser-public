@@ -389,3 +389,50 @@ def test_the_property_run_adds_something():
     # ... and against one where the restored #246 assertions would hold vacuously (no added year)
     assert backfilled >= 50
 
+
+
+# ── unknown-rules E4 (avo G1, 11 Dec 2026): capex components and partnership equity are add-only ──
+
+_CAPEX = "PaymentsToAcquirePropertyPlantAndEquipment"
+_OIL_GAS = "PaymentsToAcquireOilAndGasProperty"
+_MACHINES = "PaymentsToAcquireMachineryAndEquipment"
+
+
+def _capex(flow: dict) -> dict:
+    return {fy: r["capex"] for fy, r in _recs(_facts(flow={REV: _s(range(2022, 2026), 1000), **flow})).items()}
+
+
+def test_a_capex_component_never_replaces_the_total_and_fills_a_year_without_one():
+    got = _capex({_CAPEX: {"2023-12-31": 50.0, "2024-12-31": 60.0},
+                  _OIL_GAS: {"2023-12-31": 40.0, "2024-12-31": 45.0, "2025-12-31": 528.0}})
+    assert (got["2023"], got["2024"], got["2025"]) == (50.0, 60.0, 528.0)    # GPOR: the newest year from the component
+
+
+def test_capex_components_are_never_summed_the_largest_positive_wins():
+    got = _capex({_OIL_GAS: {"2025-12-31": 0.0}, _MACHINES: {"2025-12-31": 30.0},
+                  "PaymentsForCapitalImprovements": {"2024-12-31": 0.0}})
+    assert got["2025"] == 30.0                                               # a 0 gives way to a positive component
+    assert got["2024"] == 0.0                                                # a lone 0 stays 0
+    assert _capex({_OIL_GAS: {"2025-12-31": 20.0}, _MACHINES: {"2025-12-31": 30.0}})["2025"] == 30.0
+
+
+def test_partnership_equity_fills_a_year_without_stockholders_equity():
+    facts = _facts(flow={REV: _s([2024, 2025], 1000)},
+                   inst={"StockholdersEquity": {"2024-12-31": 100.0},
+                         "PartnersCapital": {"2024-12-31": 90.0, "2025-12-31": 568.3}})
+    got = {fy: r["total_equity"] for fy, r in _recs(facts).items()}
+    assert (got["2024"], got["2025"]) == (100.0, 568.3)                      # HESM: the partners' capital, add-only
+
+
+def test_a_capex_component_is_last_resort_on_quarters():
+    def q(end, val):
+        start = (date.fromisoformat(end) - timedelta(days=90)).isoformat()
+        return {"start": start, "end": end, "val": val, "form": "10-Q", "fp": "Q1", "filed": f"{end[:4]}-05-01"}
+    facts = {"entityName": "Synthetic Co", "facts": {"us-gaap": {
+        _CAPEX: {"units": {"USD": [q("2025-03-31", 5.0)]}},
+        _OIL_GAS: {"units": {"USD": [q("2025-03-31", 4.0), q("2025-06-30", 6.0)]}}}}}
+    got = se._quarterly_facts(facts, se.CONCEPTS["capex"][0], "USD")
+    assert {e: v[0] for e, v in got.items()} == {"2025-03-31": 5.0}           # newer and longer, still never picked
+    del facts["facts"]["us-gaap"][_CAPEX]
+    got = se._quarterly_facts(facts, se.CONCEPTS["capex"][0], "USD")
+    assert {e: v[0] for e, v in got.items()} == {"2025-03-31": 4.0, "2025-06-30": 6.0}

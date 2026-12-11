@@ -988,3 +988,22 @@ def test_an_ifrs_only_filer_with_no_mapped_concept_is_still_read_from_ifrs_full(
     assert facts.reads_ifrs(filer) is True
     rows, company, _ = facts.fact_rows(filer, "6")
     assert not rows and company["us_gaap"] is False
+
+
+# Unknown-rules E4 (avo G1, 11 Dec 2026): two ifrs-full lines under their own names, add-only.
+def test_the_wide_ifrs_purchase_line_fills_capex_only_when_the_mapped_line_is_absent():
+    wide = "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"
+    y = date(2025, 12, 31)
+    alone = _ifrs_with(**{wide: 70})
+    alone["facts"]["ifrs-full"][wide]["units"]["USD"][0]["start"] = "2025-01-01"
+    by = _by_key(facts.fact_rows(alone, "2")[0])
+    assert by[("capex", "annual", y)]["value"] == 70                                   # SAP's shape: the wide line alone
+    both = _ifrs_with(**{wide: 70, "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities": 40})
+    for tag in (wide, "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"):
+        both["facts"]["ifrs-full"][tag]["units"]["USD"][0]["start"] = "2025-01-01"
+    assert _by_key(facts.fact_rows(both, "2")[0])[("capex", "annual", y)]["value"] == 40   # the mapped line wins
+
+
+def test_the_add_only_ifrs_lines_never_flip_a_movers_taxonomy():
+    filer = _gaap_filer_with("CashFlowsFromUsedInOperatingActivitiesContinuingOperations")
+    assert facts.reads_ifrs(filer) is False

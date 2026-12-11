@@ -126,6 +126,16 @@ IFRS_AS_GAAP = {
     "BasicEarningsLossPerShare": "EarningsPerShareBasic",
     "DilutedEarningsLossPerShare": "EarningsPerShareDiluted",
 }
+# Unknown-rules E4 (avo, 11 Dec 2026): two more ifrs-full lines, each under its OWN name, which
+# ``sec_edgar._ADD_ONLY_CONCEPTS`` reads add-only (annual) and last-resort (quarterly). A shared target would overwrite
+# the mapped line (the dict comprehension in ``as_gaap``), and a us-gaap target would let it win the pick. Measured on
+# the raw store (11 Dec 2026): 66 IFRS filers tag the wide purchase line, 30 of them without the mapped one; 57 tag
+# the continuing-operations cash flow. They are kept out of ``reads_ifrs``, so no mover's taxonomy flips.
+IFRS_ADD_ONLY = {
+    "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets":
+        "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets",
+    "CashFlowsFromUsedInOperatingActivitiesContinuingOperations": "CashFlowsFromUsedInOperatingActivitiesContinuingOperations",
+}
 
 
 # A rate counts for a day when one is held at most this many days before it (weekends, holidays, a late fetch).
@@ -226,7 +236,8 @@ def as_gaap(facts: dict, fx: dict | None = None) -> dict:
     ifrs = branches.get("ifrs-full") or {}
     if not reads_ifrs(facts):
         return facts
-    gaap = {IFRS_AS_GAAP[c]: _in_usd(body, fx or {}) for c, body in ifrs.items() if c in IFRS_AS_GAAP}
+    mapped = {**IFRS_AS_GAAP, **IFRS_ADD_ONLY}
+    gaap = {mapped[c]: _in_usd(body, fx or {}) for c, body in ifrs.items() if c in mapped}
     return {**facts, "facts": {"us-gaap": gaap}}
 
 
