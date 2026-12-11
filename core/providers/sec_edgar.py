@@ -590,8 +590,8 @@ def _backfill_history(primary: dict[str, tuple[float, str]],
     it is (a) a hole inside the primary's span that a whole run of other-tag years closes, or
     (b) one of a contiguous run directly below the primary's earliest year, and in both cases only
     if its period end is one fiscal year (``_YEAR_DAYS``) from the year next to it. A calendar-year
-    key one apart is not always an adjacent fiscal year: a 52/53-week filer's FY2014 can end on
-    2015-01-03. The chain stops at the first year that is missing or fails, and nothing is added
+    key one apart is not always an adjacent fiscal year (a fiscal-year end change, or a key from before
+    ``_year_key``). The chain stops at the first year that is missing or fails, and nothing is added
     above the newest year. So THIS function never bridges a gap: the readers take the last two
     NON-NULL revenues as year-on-year growth, and 2026 against 2024 must stay "unknown". Of several
     tags reporting one added year, the first in concept-list order whose end fits wins.
@@ -644,6 +644,20 @@ def _backfill_history(primary: dict[str, tuple[float, str]],
 _ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A", "40-F", "40-F/A"})
 
 
+# Unknown-rules E4, case B (BJRI, CAKE, NDLS, TTMI): a 52/53-week year that ends in the first days of January is the
+# fiscal year before, so its key is that year. Keyed by ``end[:4]`` alone, a filer's FY2022 (ended 2023-01-03) and
+# FY2023 (ended 2023-12-30) shared the key 2023 and one shadowed the other; KTB's FY2025 (ended 2026-01-03) was keyed
+# 2026 and left 2025 empty. A 52/53-week year ends at most 6 days into January.
+_JANUARY_SPILL_DAYS = 7
+
+
+def _year_key(end: str) -> str:
+    """The fiscal-year key of an annual period end (``YYYY-MM-DD``)."""
+    if end[5:7] == "01" and end[8:10].isdigit() and int(end[8:10]) <= _JANUARY_SPILL_DAYS and end[:4].isdigit():
+        return str(int(end[:4]) - 1)
+    return end[:4]
+
+
 class _Fact(tuple):
     """``(value, period_end)`` that also carries ``.info``, the provenance of the chosen fact.
 
@@ -694,10 +708,10 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
                         continue
                 except ValueError:
                     pass
-            year = end[:4]
+            year = _year_key(end)
             filed = f.get("filed") or ""
             cur = by_year.get(year)
-            if cur is None or filed > cur[0]:
+            if cur is None or (filed, end) > (cur[0], cur[2]):   # a same-filing tie: the later end
                 by_year[year] = (filed, val, end, f.get("accn") or "", start)
         return {y: _Fact(v, e, {"filed": fl, "accn": ac, "start": st or None})
                 for y, (fl, v, e, ac, st) in by_year.items()}

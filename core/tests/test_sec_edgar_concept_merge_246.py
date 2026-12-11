@@ -143,8 +143,8 @@ def test_a_candidate_whose_end_fails_is_skipped_for_the_next_tag():
 # ── the end-date guard (52/53-week and fiscal-year-end changes) ─────────────
 
 def test_a_52_53_week_boundary_collision_is_not_chained():
-    # The old tag's key "2015" ends 2015-01-03: the FY2014 of a 52/53-week filer, 728 days before
-    # the primary's earliest year end. FY2015 itself is shadowed by the "2016" key.
+    # The old tag's year ending 2015-01-03 is the FY2014 of a 52/53-week filer (``_year_key``), 728 days
+    # before the primary's earliest year end: no FY2015 lies between, so nothing is chained.
     facts = _facts(flow={REV: {"2016-12-31": 1.0, "2017-12-30": 2.0, "2018-12-29": 3.0},
                          SALES: {"2015-01-03": 9.0}})
     assert _rev(facts) == {"2016": 1.0, "2017": 2.0, "2018": 3.0}
@@ -436,3 +436,18 @@ def test_a_capex_component_is_last_resort_on_quarters():
     del facts["facts"]["us-gaap"][_CAPEX]
     got = se._quarterly_facts(facts, se.CONCEPTS["capex"][0], "USD")
     assert {e: v[0] for e, v in got.items()} == {"2025-03-31": 4.0, "2025-06-30": 6.0}
+
+
+# ── unknown-rules E4, case B: the year key of a 52/53-week year that ends in early January ──
+
+def test_a_year_ending_in_the_first_week_of_january_is_keyed_to_the_year_before():
+    # CAKE's shape: FY2022 ended 2023-01-03 and FY2023 2023-01-02 + 362 days; KTB's FY2025 ended 2026-01-03
+    facts = _facts(flow={REV: {"2022-01-04": 1.0, "2023-01-03": 2.0, "2023-12-30": 3.0, "2024-12-28": 4.0,
+                               "2026-01-03": 5.0}})
+    assert _rev(facts) == {"2021": 1.0, "2022": 2.0, "2023": 3.0, "2024": 4.0, "2025": 5.0}
+    assert {fy: r["period_ends"]["revenue"] for fy, r in _recs(facts).items()}["2025"] == "2026-01-03"
+
+
+def test_the_key_rule_leaves_other_ends_alone():
+    assert [se._year_key(e) for e in ("2025-01-08", "2025-01-31", "2024-12-31", "2025-06-30", "2025-01-07")] == [
+        "2025", "2025", "2024", "2025", "2024"]
