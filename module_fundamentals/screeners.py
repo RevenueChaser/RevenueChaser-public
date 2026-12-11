@@ -79,6 +79,8 @@ def evaluate_rule_of_40(m: dict) -> dict:
 INFERRED_DEBT_NOTE = "debt not tagged, no interest: counted 0"
 #: #737: the total came from the filing's debt note, read by the SEC service, not from a tagged figure.
 NOTE_DEBT_NOTE = "debt read from the filing's note"
+# Unknown-rules C1 (avo, 11 Dec 2026): the filer tags its cost of revenue only before D&A.
+BEFORE_DA_NOTE = "cost before D&A: reads a little high"
 _BASIS_NOTE = {debt.INFERRED_NONE: INFERRED_DEBT_NOTE, debt.NOTE: NOTE_DEBT_NOTE}
 
 
@@ -150,6 +152,8 @@ def evaluate_quality(m: dict) -> dict:
         rules[0]["label"] += f" ({mark})"
     if micro and not old:
         rules[1]["label"] += f" ({_micro_note()})"
+    elif m.get("gross_margin_before_da") and gm is not None and not old:
+        rules[1]["label"] += f" ({BEFORE_DA_NOTE})"
     if old:
         for r in rules:
             r["passed"] = None

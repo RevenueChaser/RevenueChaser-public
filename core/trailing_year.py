@@ -70,6 +70,10 @@ def ytd_point(quarterly: list[dict], fields, start: str, months: int, near_end: 
     return None
 
 
+# Flows that only stand in for a gross profit the filer did not tag: a trailing year is built without them.
+_COST_STAND_INS = ("cost_of_revenue", "cost_of_revenue_ex_da")
+
+
 def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, balance=(), *,
                   months: int | None = None, near: str | None = None) -> dict | None:
     """The trailing-year record on fiscal year ``annual[i]``, or None.
@@ -119,7 +123,7 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
             rec[f] = _float(a[f]) + y[2] - prior[1][f]
     if "gross_profit" not in rec and "cost_of_revenue" in rec and "revenue" in rec:
         rec["gross_profit"] = rec["revenue"] - rec["cost_of_revenue"]
-    if any(f not in rec for f in present if f != "cost_of_revenue"):
+    if any(f not in rec for f in present if f not in _COST_STAND_INS):
         return None
     for f in balance:
         if _float(a.get(f)) is not None:

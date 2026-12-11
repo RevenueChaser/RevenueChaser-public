@@ -125,6 +125,7 @@ TAX_RATE = 0.21
 # 16: quarters a filer reported under an older tag fill the quarterly pick (sec_edgar._backfill_quarters, unknown-rules
 #     F; CRMD); moves cards only after the fundamentals re-extract build.
 # 17: capex components, the wide IFRS purchase line, IFRS continuing-operations cash flow and partnership equity fill
-#     the years the totals lack (unknown-rules E4, avo G1); moves cards only after the re-extract build.
+#     the years the totals lack (unknown-rules E4, avo G1); a cost tagged only before D&A gives a gross margin with a
+#     note (C1); moves cards only after the re-extract build.
 SELECTION_VERSION = "17"
 

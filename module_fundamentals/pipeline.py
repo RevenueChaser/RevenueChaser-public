@@ -328,7 +328,7 @@ def _ttm_metrics(quarterly: list[dict], annual: list[dict]) -> dict:
 # Quality's inputs (G6, build plan PR 13): the flows a trailing year is built for and the balance-sheet fields read on
 # the newest quarter. ``cost_of_revenue`` only stands in for a gross profit the filer did not tag (the extraction's
 # ``gross_profit_derived``: revenue minus cost of revenue).
-_QUALITY_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "depreciation")
+_QUALITY_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "depreciation", "cost_of_revenue_ex_da")
 _QUALITY_BALANCE = ("total_debt", "cash", "short_term_investments", "total_equity")
 
 
@@ -345,7 +345,7 @@ def _quality_of(a: dict, debt_free: bool = False, note: float | None = None) -> 
     give none: basis ``note``, ahead of the inference (filed > note > inferred).
     """
     out = {"gross_margin": None, "roic": None, "net_debt_ebitda": None, "net_cash": None,
-           "net_income": None, "total_equity": None, "debt_basis": None}
+           "net_income": None, "total_equity": None, "debt_basis": None, "gross_margin_before_da": False}
     ebit = _to_float(a.get("ebit"))
     dep = _to_float(a.get("depreciation"))
     debt = _to_float(a.get("total_debt"))
@@ -363,6 +363,12 @@ def _quality_of(a: dict, debt_free: bool = False, note: float | None = None) -> 
 
     # Review N4: the C18 comparability rule every board uses (revenue <= 0 or gross profit > revenue is unknown).
     out["gross_margin"] = fiscal_year.gross_margin(a)[0]
+    rev, ex_da = _to_float(a.get("revenue")), _to_float(a.get("cost_of_revenue_ex_da"))
+    if a.get("gross_profit") is None and a.get("cost_of_revenue") is None and rev is not None and ex_da is not None:
+        # Unknown-rules C1 (avo, 11 Dec 2026): only a cost tagged before D&A; the margin reads a little high, and the
+        # card says so (``screeners.BEFORE_DA_NOTE``). The same C18 rule as a full-cost margin.
+        out["gross_margin"] = fiscal_year.gross_margin({"revenue": rev, "gross_profit": rev - ex_da})[0]
+        out["gross_margin_before_da"] = out["gross_margin"] is not None
 
     ebitda = (ebit + dep) if (ebit is not None and dep is not None) else ebit
     liquid, _basis = liquid_assets(a)  # cash + short-term investments of this record (#187)
@@ -676,6 +682,7 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         "ro40_basis": ttm["ro40_basis"],
         "ttm_revenue": ttm["ttm_revenue"],
         "gross_margin": qual["gross_margin"],
+        "gross_margin_before_da": qual.get("gross_margin_before_da", False),
         "roic": qual["roic"],
         "net_debt_ebitda": qual["net_debt_ebitda"],
         "net_cash": qual.get("net_cash"),

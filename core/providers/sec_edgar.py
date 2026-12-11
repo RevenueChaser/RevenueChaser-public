@@ -323,6 +323,10 @@ CONCEPTS = {
     "depreciation": (["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet"], "USD"),
     # #271: the lines the fundamentals layer's D&A rungs 3 and 4 read (``rcdata/build/fundamentals/facts.py``);
     # ``depreciation`` itself stays the two rungs above, so the old store's records do not move.
+    # Unknown-rules C1 (avo, 11 Dec 2026): cost of revenue tagged EXCLUDING D&A (DASH, GDDY, HWM, APPF, ANIP, AXSM,
+    # USAC). A field of its own, layer-only, so ``cost_of_revenue`` and every gross profit it derives stay full-cost;
+    # only the Fundamentals board reads it, as a margin before D&A with a note on the card.
+    "cost_of_revenue_ex_da": (["CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"], "USD"),
     "depreciation_and_amortization": (["DepreciationAndAmortization"], "USD"),
     "depreciation_tangible": (["Depreciation"], "USD"),
     "amortization_intangibles": (["AmortizationOfIntangibleAssets"], "USD"),
@@ -466,7 +470,8 @@ _PRIORITY_FIELDS = frozenset({"cost_of_revenue", "marketable_securities_noncurre
                               "interest_expense_borrowings", "interest_expense_other"}) | _DEBT_COMPONENT_FIELDS
 
 # #271: the fields only the fundamentals layer reads (its D&A rungs, the current lines), so no old record moves.
-_LAYER_ONLY_FIELDS = frozenset({"depreciation_and_amortization", "depreciation_tangible", "amortization_intangibles",
+_LAYER_ONLY_FIELDS = frozenset({"cost_of_revenue_ex_da",
+                                "depreciation_and_amortization", "depreciation_tangible", "amortization_intangibles",
                                 "current_assets", "current_liabilities",
                                 "income_tax_expense", "pretax_income", "interest_expense",
                                 "interest_expense_borrowings", "interest_expense_other"})
@@ -488,7 +493,7 @@ _NEVER_A_RECORD = frozenset({"cost_of_revenue", "short_term_investments",
 # The two bank top lines (#450) are deliberately out: ``RevenuesNetOfInterestExpense`` can be
 # genuinely negative (net interest expense plus large securities losses), unlike ``revenue``, so a
 # negative derived quarter of theirs is kept and carries no ``_suspect`` flag.
-_NON_NEGATIVE_FLOWS = frozenset({"revenue", "cost_of_revenue", "capex", "depreciation", "rd_expense",
+_NON_NEGATIVE_FLOWS = frozenset({"revenue", "cost_of_revenue", "cost_of_revenue_ex_da", "capex", "depreciation", "rd_expense",
                                  "depreciation_and_amortization", "depreciation_tangible", "amortization_intangibles",
                                  "share_repurchases", "share_based_compensation"})
 
