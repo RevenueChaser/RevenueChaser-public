@@ -33,7 +33,7 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { cellTone, COMMODITY, COMMODITY_TITLE, covers, gateChip, GATES, gateVerdict, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, MATRIX_RULES, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
 
 type Obj = Record<string, unknown>;
@@ -167,7 +167,15 @@ function sliderText(s: Slider, t: number): string {
 
 /** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
  * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
-export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[]; at: Record<string, number>; onChange: (at: Record<string, number>) => void; shown: number }) {
+export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen }: {
+  cards: Obj[];
+  at: Record<string, number>;
+  onChange: (at: Record<string, number>) => void;
+  shown: number;
+  /** The live funnel over every scanned name (`fund-matrix`), once loaded and checked; null keeps the card counts. */
+  live?: LiveFunnel | null;
+  onOpen?: () => void;
+}) {
   const [profiles, setProfiles] = useState(loadProfiles);
   const [active, setActive] = useState(() => loadActive(profiles));
   const [name, setName] = useState('');
@@ -197,7 +205,7 @@ export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[];
   };
   return (
     // avo 11 Dec 2026: on the main page, folded, compact; each set of thresholds can be kept as a named profile.
-    <details className="rc-panel rc-thresholds" data-rc="thresholds">
+    <details className="rc-panel rc-thresholds" data-rc="thresholds" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
           Thresholds · {active}
@@ -239,15 +247,20 @@ export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[];
               {SLIDERS.filter((s) => s.rule === rule).map((s) => {
                 const t = at[s.id];
                 const pair = s.id === 'growth' ? 'roic' : s.id === 'roic' ? 'growth' : null;
-                const c = covers(cards, s, t, pair === null ? undefined : { slider: byId[pair], t: at[pair] });
-                const fixed = c.fixed > 0 ? `; ${c.fixed} have no number (Net cash or Net debt) and keep the scan's verdict` : '';
+                const row = live ? live.now.rules[MATRIX_RULES.find((r) => r.sliders.includes(s.id))!.id] : null;
+                const c = row
+                  ? { pass: row.pass, data: row.pass + row.fail }
+                  : covers(cards, s, t, pair === null ? undefined : { slider: byId[pair], t: at[pair] });
+                const fixed = row
+                  ? ` of all scanned names; ${row.none} have no input and ${row.aside} were set aside by the scan`
+                  : 'fixed' in c && c.fixed > 0 ? `; ${c.fixed} have no number (Net cash or Net debt) and keep the scan's verdict` : '';
                 return (
                   // avo 11 Dec 2026 ("click to expand"): one line per slider; a click opens its track.
                   <details className="rc-slider" key={s.id} data-rc="slider">
                     <summary className="rc-slider-head">
                       <span className="rc-slider-label">{s.label}</span>
                       <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
-                      <span className="rc-slider-count" data-rc="slider-count" title={`${c.pass} of ${c.data} judged cards clear it${fixed}`}>
+                      <span className="rc-slider-count" data-rc="slider-count" title={`${c.pass} of ${c.data} judged ${row ? 'names' : 'cards'} clear it${fixed}`}>
                         {c.pass}/{c.data}
                       </span>
                     </summary>
@@ -266,8 +279,52 @@ export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[];
             </section>
           ))}
         </div>
+        {live && <LiveFunnelRows live={live} />}
       </div>
     </details>
+  );
+}
+
+/** The live funnel (live-funnel plan section 2): the fixed line, then the four exits over every scanned name, the
+ * scan's count beside the count at the sliders' thresholds; names that would newly be cards are listed by ticker. */
+export type LiveFunnel = { scan: Funnel; now: Funnel; n: number; universe: number | null; entering: string[] };
+function LiveFunnelRows({ live }: { live: LiveFunnel }) {
+  const moved = live.entering.length > 0 || EXITS.some((e) => live.now.exits[e.key] !== live.scan.exits[e.key]);
+  return (
+    <div className="rc-live-funnel" data-rc="live-funnel">
+      <p className="rc-live-funnel-fixed" data-rc="funnel-fixed">
+        Universe{live.universe !== null ? ` · ${live.universe.toLocaleString('en-US')}` : ''} → {live.n.toLocaleString('en-US')} scanned · general filters, fixed
+      </p>
+      <table className="rc-table rc-live-funnel-table">
+        <thead>
+          <tr>
+            <th scope="col">Where a name leaves</th>
+            <th scope="col">Scan</th>
+            {moved && <th scope="col">Now</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {EXITS.map((e) => {
+            const d = live.now.exits[e.key] - live.scan.exits[e.key];
+            return (
+              <tr key={e.key} data-rc="funnel-exit">
+                <td>{e.label}</td>
+                <td>{live.scan.exits[e.key]}</td>
+                {moved && <td>{live.now.exits[e.key]}{d !== 0 && ` (${d > 0 ? '+' : ''}${d})`}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {live.entering.length > 0 && (
+        // shortcut: entering names are listed by ticker only (no card in the envelope until the next scan); make them
+        // table rows with their rule values if avo wants to sort them.
+        <p className="rc-live-funnel-enter" data-rc="funnel-entering">
+          Would enter at the next scan ({live.entering.length}): {live.entering.slice(0, 40).join(', ')}
+          {live.entering.length > 40 ? ', …' : ''}
+        </p>
+      )}
+    </div>
   );
 }
 
