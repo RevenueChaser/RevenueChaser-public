@@ -49,7 +49,7 @@ class FundTextTest {
 
     @Test fun scanTilesAndRegime() {
         assertEquals(
-            listOf(listOf("Scanned Universe", "4210", "US-listed · all caps"), listOf("DISTORTED", "3", "manual review")),
+            listOf(listOf("Universe", "4210", "US-listed · all caps"), listOf("DISTORTED", "3", "manual review")),
             scanTiles(o("""{"universe_total": 4210, "distorted_count": 3}""")).map { listOf(it.label, it.value, it.comparison) },
         )
         assertEquals(listOf("—", "—"), scanTiles(null).map { it.value })

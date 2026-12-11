@@ -48,16 +48,18 @@ def test_a_present_row_with_zero_oi_is_still_thin_and_avoid():
     assert "NO SCREENER ROW" not in json.loads(card.badges_json)
 
 
-def test_preselect_excludes_a_name_with_no_screener_row_before_the_gates():
+def test_preselect_keeps_a_name_with_no_screener_row_after_every_name_with_one():
+    """avo, 11 Dec 2026: "kartlar kalsin liqidite n.a. olsun" -- no row is no reason to drop the card."""
     ts = [f"T{i:02d}" for i in range(25)]
     missing = {t for i, t in enumerate(ts) if i % 5 == 0}
     rows = {t: dict(_STRONG) for t in ts if t not in missing}
     p = _pipeline(rows, ts)
     scoring = p.preselect(set())
-    assert missing.isdisjoint(set(scoring))
-    excluded = {e["ticker"]: e["reasons"] for e in p._filter_stats["excluded"]}
-    assert all(excluded[t] == ["no screener row"] for t in missing)
-    assert p._filter_stats["by_reason"]["no screener row"] == len(missing)
+    assert set(scoring) == set(ts)
+    assert set(scoring[-len(missing):]) == missing                  # ranked after every name with a row
+    assert all(p._filter_outcome[t] == ("passed", ["no screener row"]) for t in missing)
+    assert "no screener row" not in p._filter_stats["by_reason"]
+    assert p._filter_stats["no_row"] == len(missing)
 
 
 def test_a_watchlist_name_with_no_screener_row_is_still_bypassed():

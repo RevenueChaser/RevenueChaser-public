@@ -709,6 +709,8 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         # Re-review F4 (18 Nov 2026): on a fiscal-year basis (D1's fallback included) the label names the years.
         "period": _period_label([] if str(ttm["ro40_basis"] or "").startswith("FY") else quarterly, annual),
         "anchor_period_end": anchor_end.isoformat() if anchor_end else None,
+        # avo 11 Dec 2026: the newest quarter filed, so a card left on an older period says so (display only).
+        "latest_quarter_end": max((str(q.get("period"))[:10] for q in quarterly or [] if q.get("period")), default=None),
         # G6 (build plan PR 13): Quality's basis and the day it reads to (TTM on the quarters, else the anchor year).
         "quality_basis": qual.get("quality_basis"), "quality_period_end": qual.get("quality_period_end"),
         "metrics": metrics,
@@ -807,7 +809,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "momentum_score": gates["momentum"]["score"],
             "ro40": m.get("ro40"), "ro40_basis": m.get("ro40_basis"),
             "rev_growth_ttm": m.get("rev_growth_ttm"), "fcf_margin": m.get("fcf_margin"),
-            "anchor_period_end": r.get("anchor_period_end"),
+            "anchor_period_end": r.get("anchor_period_end"), "latest_quarter_end": r.get("latest_quarter_end"),
             "quality_basis": r.get("quality_basis"), "quality_period_end": r.get("quality_period_end"),
             "statements": r.get("statements"),
             # avo F1 (17 Nov 2026): the card shows ROIC; P/E and P/B left the card (they stay in the metrics).

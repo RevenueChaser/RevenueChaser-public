@@ -149,6 +149,33 @@ function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
+/** The Period cell names the window the Rule of 40 read (avo, 11 Dec 2026): `Q3/2026 vs Q3/2025` is `TTM Q3/2026`,
+ * `FY2025 vs FY2024` is `FY2025`; the comparison stays whole in the profile. Anything else is left as it is. */
+export function periodShort(p: string): string {
+  const m = /^(Q\d\/\d{4}|FY\d{4}) vs /.exec(p);
+  return m === null ? p : m[1].startsWith('Q') ? `TTM ${m[1]}` : m[1];
+}
+
+/** `newer 10-Q Q3/2026` when the newest quarter filed ended after the period the card read (avo, 11 Dec 2026), else
+ * null: a card left on an older year says what it is missing. */
+export function newerQuarter(c: Payload): string | null {
+  const q = c.latest_quarter_end;
+  const end = (c.quality_period_end || c.anchor_period_end) as string | null | undefined;
+  if (typeof q !== 'string' || !end || q.slice(0, 10) <= String(end).slice(0, 10)) return null;
+  return `newer 10-Q ${quarterOf(q)}`;
+}
+
+/** `Q3/2026` for a period end (`pipeline._q_label`). */
+function quarterOf(iso: string): string {
+  return `Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}/${iso.slice(0, 4)}`;
+}
+
+/** The profile's line for the newest quarter filed (avo, 11 Dec 2026): `Newest 10-Q: Q3/2026, ended 2026-09-30`. */
+export function latestQuarterLine(c: Payload): string | null {
+  const q = c.latest_quarter_end;
+  return typeof q === 'string' && /^\d{4}-\d{2}/.test(q) ? `Newest 10-Q: ${quarterOf(q)}, ended ${q.slice(0, 10)}` : null;
+}
+
 /** Payload rows → table rows, one cell per column key; anything missing is `null`. */
 export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = body.rowsFrom): Row[] {
   const list = from === undefined ? null : (data as Payload | null)?.[from];
@@ -162,6 +189,8 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = bo
         const d1 = num(c.d1);
         const w1 = num(c.w1);
         cells[column.key] = { price: num(v), d1: d1 === null ? null : d1 * 100, w1: w1 === null ? null : w1 * 100 };
+      } else if (column.key === 'period' && typeof v === 'string') {
+        cells.period = periodShort(v);
       } else if (column.key === 'fy0' && !isMissing(v as Value)) {
         cells.fy0 = `FY${String(v)}`;
       } else {
@@ -178,7 +207,7 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = bo
     }
     const partial = MARKS.filter(([flag, key]) => c[flag] && key in cells).map(([, key]) => key);
     const age = periodAge(c, nowMs);
-    cells._age = age === '' ? null : age;
+    cells._age = newerQuarter(c) ?? (age === '' ? null : age);
     cells._adr = c.adr ? '⚠ ADR' : null;
     if (c.commodity) cells.commodity = COMMODITY;
     const gates = c.gates as Record<string, Gate> | undefined;

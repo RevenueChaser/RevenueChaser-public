@@ -65,7 +65,7 @@ data class Tile(val label: String, val value: String, val comparison: String)
 /** v1's two banner tiles, in v1's order; a missing value is "—" and keeps its place. */
 fun scanTiles(head: JsonObject?): List<Tile> {
     fun n(k: String) = head?.let { h -> h.num(k)?.let { jsString(h[k]) } } ?: DASH
-    return listOf(Tile("Scanned Universe", n("universe_total"), "US-listed · all caps"), Tile("DISTORTED", n("distorted_count"), "manual review"))
+    return listOf(Tile("Universe", n("universe_total"), "US-listed · all caps"), Tile("DISTORTED", n("distorted_count"), "manual review"))
 }
 
 // ── Problems first (W3) ──
