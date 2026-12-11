@@ -355,7 +355,7 @@ _NEEDS = (
     # The Earnings Radar liquidity gate and expected move without UW (options 4): the nightly Alpaca chain's sums.
     Need("options.liquidity", "expiry_liquidity", "option_expiry_liquidity", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("alpaca",)),
-    # The Implied Probability board without UW (options 6, #2001): the served names' chain, from ThetaData since
+    # The Implied Probability board without UW (options 6, #2001): the Option watch + earnings names' chain, from ThetaData since
     # plan v3.2 step 2 (#2015), Alpaca's for the sessions ThetaData has none of.
     Need("options.quotes", "option_quotes", "option_quote", "session_date", "ticker", 1,
          ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "alpaca")),

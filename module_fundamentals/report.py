@@ -202,8 +202,15 @@ def _theme_catalog() -> dict:
 # 8 Dec 2026 it was 246,630 B of the envelope's 1,642,126 B text, over the 1.5 MB line (``v2_envelope``).
 V2_HEAD_PART = "fund-head"
 V2_COUNTRIES_PART = "fund-countries"
-_ROW_LISTS = ("candidates", "turnaround", "turnaround_pool")
+V2_MATRIX_PART = "fund-matrix"
+_ROW_LISTS = ("candidates", "turnaround", "turnaround_pool", "fund_matrix")
 _DETAIL_KEYS = ("countries",)
+
+
+def v2_matrix_part(payload: dict) -> dict:
+    """``{"fund-matrix": ...}`` (``matrix.build``): the live funnel's input, or nothing for a run without one."""
+    m = (payload or {}).get("fund_matrix")
+    return {V2_MATRIX_PART: m} if m else {}
 
 
 def v2_head_part(payload: dict) -> dict:

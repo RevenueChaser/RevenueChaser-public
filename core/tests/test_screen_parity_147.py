@@ -68,6 +68,10 @@ zero); CI showed them as the only difference, edited in by hand. D2 (avo, 10 Dec
 per-candidate ``d1`` and ``w1`` keys (the price's 1-day and 1-week change), captured in CI and edited in by hand.
 avo (11 Dec 2026) added the additive per-candidate ``latest_quarter_end`` (None here: the scenario files no quarters);
 captured with ``RC_PARITY_CAPTURE``, the only difference.
+The live-funnel plan PR 1 (11 Dec 2026) added the additive Fundamentals keys ``thresholds`` and ``fund_matrix``; captured
+with ``RC_PARITY_CAPTURE``, the only difference.
+Live-funnel PR 4 added the additive Fundamentals key ``setting_overrides`` (``{}`` here: nothing is saved); CI showed it
+as the only difference, edited in by hand.
 """
 from __future__ import annotations
 

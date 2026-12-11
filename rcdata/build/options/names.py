@@ -9,7 +9,7 @@
   which has their full chain already. Each is fetched once an evening, so a name is fetched on each of the
   ``REPORT_DAYS`` evenings before its report (avo's D1, 10 Nov 2026: the evening set widened to two days; no
   intraday mode, 11 Nov 2026).
-- **The IV set** (``ibkr/iv_history``, #1640): the list set, then every name with a coming report in the next
+- **The Option watch + earnings list** (was "the Option watch + earnings list"; avo 11 Dec 2026, "B") (``ibkr/iv_history``, #1640): the list set, then every name with a coming report in the next
   ``IV_REPORT_WINDOW`` days on the fundamentals calendar (``earnings_event``, not UW's screener, which ends with UW),
   so Earnings Radar has IBKR's IV30 and IV rank for the names it shows.
 """
@@ -31,7 +31,7 @@ def list_names() -> list[str]:
     return [*ALWAYS, *sorted(read.watched("option") - set(ALWAYS))]
 
 
-def iv_names(today: date) -> list[str]:
+def watch_earnings_names(today: date) -> list[str]:
     """The list set, then the names with a coming report from ``today`` to ``today + IV_REPORT_WINDOW``, each once."""
     from datetime import timedelta
     from ... import read

@@ -24,11 +24,18 @@ class Effective:
     min_price: float
     min_dollar_volume: float
     operating_only: bool
+    thresholds: dict = None               # the seven rule thresholds (``board_settings.FUND_THRESHOLDS``), None = config
+    excluded_sectors: tuple = tuple(config.EXCLUDED_SECTORS)
     override_values: tuple = ()           # ((KEY, stored value), ...): what the ledger's model version hashes
 
     def prefilter_cfg(self) -> SimpleNamespace:
         """The ``cfg`` ``core.screen_common.prefilter`` reads (it knows only these two names)."""
         return SimpleNamespace(MIN_PRICE=self.min_price, MIN_DOLLAR_VOLUME=self.min_dollar_volume)
+
+
+#: The saved keys a scan reads (live-funnel PR 4: the seven thresholds and the two sector cuts joined the floors).
+_READ = ("MIN_PRICE", "MIN_DOLLAR_VOLUME", "OPERATING_ONLY", *board_settings.FUND_THRESHOLD_KEYS,
+         *board_settings.FUND_SECTOR_CUTS)
 
 
 def _stored() -> dict:
@@ -46,8 +53,17 @@ def effective() -> Effective:
         min_price=float(v.get("MIN_PRICE", config.MIN_PRICE)),
         min_dollar_volume=float(v.get("MIN_DOLLAR_VOLUME", config.MIN_DOLLAR_VOLUME)),
         operating_only=bool(int(v.get("OPERATING_ONLY", config.OPERATING_ONLY))),
-        override_values=tuple((k, v[k]) for k in over if k in v),
+        thresholds={k: float(v.get(k, getattr(config, k))) for k in board_settings.FUND_THRESHOLD_KEYS},
+        excluded_sectors=excluded_sectors(v),
+        # Only the keys this scan reads move the model version.
+        override_values=tuple((k, v[k]) for k in over if k in v and k in _READ),
     )
+
+
+def excluded_sectors(v: dict) -> tuple:
+    """The sectors the scan drops: a cut's saved 0/1, else whether ``config.EXCLUDED_SECTORS`` names its sector."""
+    return tuple(sector for key, sector in board_settings.FUND_SECTOR_CUTS.items()
+                 if int(v.get(key, sector in config.EXCLUDED_SECTORS)))
 
 
 def stored_overrides() -> dict:

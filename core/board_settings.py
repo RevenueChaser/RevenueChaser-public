@@ -1,9 +1,9 @@
 """Per-board settings (issue #40): one registry of every board knob, its kind, its config default and its bounds.
 
-A value is read from the board's config module at call time. The user overrides that lived in the old store's
-``board_settings`` table (``raw.duckdb``), and the Save and Reset that wrote them, went with the old store (#860):
-every board now runs on its config defaults, and ``values`` reports none overridden. ``validate`` still checks a
-change set against the bounds and the cross-rules, so a later store for overrides has its rules ready.
+A value is read from the board's config module at call time. A board in ``settings_store.SAVEABLE`` (Fundamentals,
+live-funnel plan PR 3) keeps its saved overrides in the ops store: ``save``, ``reset`` and ``history`` write and read
+them; every other board runs on its config defaults (#860). ``validate`` checks a change set against the bounds and
+the cross-rules.
 """
 from __future__ import annotations
 
@@ -180,8 +180,8 @@ def _fund_cfg():
 
 
 def _fund_specs() -> dict[str, Setting]:
-    """Fundamentals' editable inputs (PR 2): the 7-A prefilter's two floors, no longer fixed, and the type filter.
-    The score thresholds (Rule of 40, Quality, Momentum) stay config-only."""
+    """Fundamentals' editable inputs: the 7-A prefilter's two floors and the type filter (PR 2), the seven rule
+    thresholds (live-funnel PR 3) and the sector cut (PR 4)."""
     cfg = _fund_cfg()
 
     def default(name: str):
@@ -194,7 +194,41 @@ def _fund_specs() -> dict[str, Setting]:
                                      lo=cfg.MIN_DOLLAR_VOLUME_LO, hi=cfg.MIN_DOLLAR_VOLUME_HI,
                                      label="Minimum daily dollar volume ($)"),
         "OPERATING_ONLY": _operating_only(default("OPERATING_ONLY")),
+        # Live-funnel plan PR 3: the seven slider thresholds, bounded by the sliders' ranges. DIST_52W_MAX is on its
+        # config scale (0-0.5); the page's slider shows 1 - DIST_52W_MAX (Grok correction 5).
+        **{k: Setting(k, "float", default(k), lo=lo, hi=hi, label=label) for k, lo, hi, label in FUND_THRESHOLDS},
+        # Live-funnel PR 4 (avo J1): 1 drops the sector before any EDGAR read, 0 scores it.
+        **{k: Setting(k, "int", _cut_default(sector), choices=lambda: (0, 1),
+                      label=f"Drop {sector}: 1 = drop, 0 = score it") for k, sector in FUND_SECTOR_CUTS.items()},
     }
+
+
+def _cut_default(sector: str) -> Callable[[], int]:
+    return lambda: int(sector in _fund_cfg().EXCLUDED_SECTORS)
+
+
+#: (key, lo, hi, label) of the seven thresholds; ``FUND_GRID`` the decimals each may carry, the ``fund-matrix``
+#: rounding (``module_fundamentals/matrix.py``): a value off that grid could sit between a rounded value and its raw
+#: one, so a Save refuses it (Grok correction 1).
+FUND_THRESHOLDS = (
+    ("RO40_MIN", 0.0, 200.0, "Rule of 40: revenue growth + FCF margin at least"),
+    ("GROWTH_MIN", 0.0, 2.0, "Quality: revenue growth at least"),
+    ("ROIC_MIN", 0.0, 2.0, "Quality: ROIC at least"),
+    ("GM_MIN", 0.0, 1.0, "Quality: gross margin at least"),
+    ("ND_EBITDA_MAX", 0.0, 10.0, "Quality: net debt / EBITDA below"),
+    ("DIST_52W_MAX", 0.0, 0.5, "Momentum: at most this far under the 52-week high"),
+    ("RS_6M_MIN", -0.5, 2.0, "Momentum: 6-month return vs SPY above"),
+)
+FUND_THRESHOLD_KEYS = tuple(k for k, _, _, _ in FUND_THRESHOLDS)
+#: avo J1 (11 Dec 2026): the sector cut, one 0/1 setting per excluded sector (the store holds numbers only).
+FUND_SECTOR_CUTS = {"CUT_FINANCIALS": "Financial Services", "CUT_REAL_ESTATE": "Real Estate"}
+FUND_GRID = {"RO40_MIN": 1, "GROWTH_MIN": 3, "ROIC_MIN": 3, "GM_MIN": 3, "ND_EBITDA_MAX": 2, "DIST_52W_MAX": 3,
+             "RS_6M_MIN": 3}
+
+
+def _fund_rules(v: dict) -> list[str]:
+    return [f"{k} must have at most {d} decimals; got {v[k]!r}" for k, d in FUND_GRID.items()
+            if k in v and abs(round(float(v[k]), d) - float(v[k])) > 1e-9]
 
 
 def _no_rules(_v: dict) -> list[str]:
@@ -251,7 +285,7 @@ def _rel_rules(v: dict) -> list[str]:
 
 SPEC: dict[str, tuple[Callable[[], dict[str, Setting]], Callable[[dict], list[str]]]] = {
     "module_comovement": (_comov_specs, _comov_rules),
-    "module_fundamentals": (_fund_specs, _no_rules),
+    "module_fundamentals": (_fund_specs, _fund_rules),
     "module_swing_potential": (_swing_specs, _swing_rules),
     "module_settings": (_universe_specs, _universe_rules),
     # The profile writer (#360): two text settings, the pair and the credential checked by the rules.
@@ -300,12 +334,12 @@ def defaults(board: str) -> dict:
 def values(board: str) -> dict:
     """``{"values": effective, "defaults": config defaults, "overridden": [keys]}``.
 
-    The overrides come from :mod:`core.settings_store`, the one reader of a saved value; it has none to give
-    until a settings store exists (#860), so today every board reports its config defaults and nothing
-    overridden.
+    The overrides come from :mod:`core.settings_store`, the one reader of a saved value (only a board in its
+    ``SAVEABLE`` has any), each read as its spec's kind.
     """
     eff = defaults(board)
-    saved = {k: v for k, v in settings_store.overrides(board).items() if k in eff}
+    specs = _specs(board)
+    saved = {k: _typed(specs[k], v) for k, v in settings_store.overrides(board).items() if k in eff}
     return {"values": {**eff, **saved}, "defaults": dict(eff), "overridden": sorted(saved)}
 
 
@@ -390,3 +424,50 @@ def validate(board: str, changes: dict) -> list[str]:
     return SPEC[board][1](merged)
 
 
+def save(board: str, changes: dict, *, by: str) -> int | None:
+    """Validate ``changes`` and append them as one change set; its id, or None when nothing would move. A value
+    equal to the default is stored as NULL ("back to the default"), so a no-op Save cannot move a model version.
+    ``SettingsError`` names every broken rule; nothing is written then."""
+    if board not in settings_store.SAVEABLE:
+        raise SettingsError([f"{board} has no saved settings"])
+    msgs = validate(board, changes)
+    if msgs:
+        raise SettingsError(msgs)
+    specs, vals = _specs(board), values(board)
+    rows: dict = {}
+    for key, raw in changes.items():
+        v = _coerce(specs[key], raw)
+        stored = None if v == vals["defaults"][key] else v
+        if stored != (vals["values"][key] if key in vals["overridden"] else None):
+            rows[key] = stored
+    if not rows:
+        return None
+    from revenuechaser.rcdata import ops
+    return ops.setting_change(board, rows, by=by)
+
+
+def reset(board: str, *, by: str) -> int | None:
+    """Every overridden key back to its default, as one change set; None when nothing was overridden."""
+    if board not in settings_store.SAVEABLE:
+        raise SettingsError([f"{board} has no saved settings"])
+    over = values(board)["overridden"]
+    if not over:
+        return None
+    from revenuechaser.rcdata import ops
+    return ops.setting_change(board, {k: None for k in over}, by=by)
+
+
+def history(board: str, limit: int = 20) -> list[dict]:
+    """The change sets of ``board``, newest first: ``{change_id, at, by, changes: [{key, from, to}]}``; ``from`` and
+    ``to`` are the effective values (None in the store reads as the default)."""
+    defaults_now = defaults(board) if board in SPEC else {}
+    now: dict = {}
+    sets: dict[int, dict] = {}
+    for r in settings_store.changes(board):
+        k = r["key"]
+        before = now.get(k, defaults_now.get(k))
+        after = defaults_now.get(k) if r["value"] is None else r["value"]
+        now[k] = after
+        cs = sets.setdefault(r["change_id"], {"change_id": r["change_id"], "at": r["at"], "by": r["by"], "changes": []})
+        cs["changes"].append({"key": k, "from": before, "to": after, "default": r["value"] is None})
+    return sorted(sets.values(), key=lambda c: -c["change_id"])[:limit]

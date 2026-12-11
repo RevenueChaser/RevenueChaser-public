@@ -40,7 +40,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar, sec_throttle
-from .. import base
+from .. import base, company_index
 from . import KIND, Spacer, spine_rows, stage
 
 NAME = "sec/cover_shares"
@@ -273,17 +273,25 @@ class SecCoverShares:
         if missing.exists():
             return None
         try:
-            r = get(index_url(day))
+            content = get(index_url(day)).content
         except base.CapReached:
             raise
         except MissingObject:
-            # The archive answers the same for an index it does not hold and for a path that refuses everything, so
-            # a day is written off only when EDGAR's closure explains it; a stretch of open weekdays raises instead.
-            if as_of - day >= MISSING_AFTER and (streak or base.MissingStreak("daily index")).missing(ctx, day):
-                base.write_raw(missing, b"")
-            return None
-        base.write_raw(path, r.content)
-        return r.content.decode("latin-1")
+            try:
+                # #2075: the day's company index lists the same filings when the master one is not there.
+                content = company_index.company_as_master(get(company_index.company_index_url(index_url(day))).content)
+                ctx.notes.append(f"{day}: no daily master index, read the company index instead")
+            except base.CapReached:
+                raise
+            except MissingObject:
+                # The archive answers the same for an index it does not hold and for a path that refuses
+                # everything, so a day is written off only when EDGAR's closure explains it; a stretch of open
+                # weekdays raises instead.
+                if as_of - day >= MISSING_AFTER and (streak or base.MissingStreak("daily index")).missing(ctx, day):
+                    base.write_raw(missing, b"")
+                return None
+        base.write_raw(path, content)
+        return content.decode("latin-1")
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         tier_a = sorted({str(r["cik"]) for r in spine_rows() if r.get("tier") == "A" and r.get("cik")}, key=int)

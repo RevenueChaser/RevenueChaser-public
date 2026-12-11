@@ -1,6 +1,6 @@
 """``ibkr/iv_history``: the IBKR year of 30-day implied volatility per name, kept growing every session.
 
-The names are the IV set (``names.iv_names``: SPX, the option watch list, and the names reporting in the next 28 days,
+The names are the Option watch + earnings list (``names.watch_earnings_names``: SPX, the option watch list, and the names reporting in the next 28 days,
 read at each run; #1640). A name without its raw file gets one request: daily ``OPTION_IMPLIED_VOLATILITY`` bars over
 ``1 Y``, regular hours (``core/providers/ibkr_tws.py``, the minimal TWS client: market data only, no positions
 request). A name whose raw file is older than the latest complete session gets ``1 M`` (``CATCH_UP``) and its rows are
@@ -85,7 +85,7 @@ class IBKRIVHistory:
         return calendar.latest_complete_session()
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        wanted = names.iv_names(as_of)
+        wanted = names.watch_earnings_names(as_of)
         untyped = [raw_path(t) for t in wanted if raw_path(t).exists() and not partition(t).exists()]
         missing = [t for t in wanted if not raw_path(t).exists() or _behind(raw_path(t), as_of)]
         state = ctx.pending.setdefault(NAME, {"names": wanted, "stopped": None})
@@ -156,7 +156,7 @@ class IBKRIVHistory:
         return [p for raw in raws for p in self.to_parquet(ctx, raw)]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        """The same as the daily run: each IV-set name's year, or its catch-up month."""
+        """The same as the daily run: each name of the Option watch + earnings list's year, or its catch-up month."""
         ctx.as_of = end
         self.to_parquet_all(ctx, self.fetch(ctx, end))
 
@@ -171,7 +171,7 @@ class IBKRIVHistory:
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()
         state = ctx.pending.get(NAME) or {}
-        wanted = state.get("names") or names.iv_names(as_of)
+        wanted = state.get("names") or names.watch_earnings_names(as_of)
         have = [t for t in wanted if partition(t).exists()]
         rows = int(con.execute("SELECT count(*) FROM iv_daily WHERE source = ?", [ROW_SOURCE]).fetchone()[0])
         live = 0
@@ -181,7 +181,7 @@ class IBKRIVHistory:
                     live = int(old.execute("SELECT count(*) FROM iv_daily WHERE source = ?",
                                                            [ROW_SOURCE]).fetchone()[0])
         added, removed = max(rows - live, 0), max(live - rows, 0)
-        note = [f"{len(have)}/{len(wanted)} IV-set names have their IBKR year"]
+        note = [f"{len(have)}/{len(wanted)} watch+earnings names have their IBKR year"]
         note.append(self._freshness(ctx, con, as_of))
         if state.get("stopped"):
             note.append(f"stopped: {state['stopped']}")
