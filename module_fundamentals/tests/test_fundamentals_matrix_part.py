@@ -79,8 +79,8 @@ def test_the_exits_match_the_funnel(rawstore_tmp_db):
     stats: dict = {}
     p = pipeline.build_payload(rows, run_stats=stats)
     fm = p["fund_matrix"]
-    assert fm["n"] == 4 and fm["tickers"] == ["CARD", "MOMO", "UNJD", "NONE"]
-    assert fm["exit"] == "kmjn"
+    assert fm["n"] == 4 and fm["tickers"] == ["CARD", "MOMO", "NONE", "UNJD"]      # by ticker
+    assert fm["exit"] == "kmnj"
     drops = {k: names for k, _, names in stats["screen_drops"]}
     assert fm["exit"].count("k") == stats["passed_screens"]
     assert fm["exit"].count("m") == len(drops["momentum_only"]) and fm["exit"].count("j") == len(drops["not_judged"])

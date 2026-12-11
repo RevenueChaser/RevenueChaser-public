@@ -827,7 +827,9 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     run_stats["passed_screens"] = len(candidates)       # before any top_n cut (the C16 funnel)
     # Live-funnel plan PR 1: every scanned name's rule inputs and the scan's own verdict, before any top_n cut.
     exits = {**{t: "j" for t in unjudged}, **{t: "m" for t in momentum_only}, **{c["ticker"]: "k" for c in candidates}}
-    fund_matrix = matrix.build([(r["ticker"], r["metrics"], exits.get(r["ticker"], "n")) for r in results])
+    # By ticker: ``results`` comes in the worker pool's completion order, which differs run to run.
+    fund_matrix = matrix.build([(r["ticker"], r["metrics"], exits.get(r["ticker"], "n"))
+                                for r in sorted(results, key=lambda r: r["ticker"])])
     # Re-review F9 (18 Nov 2026): momentum-only names are their own funnel step, not "passed none of the three".
     run_stats["screen_drops"] = [("momentum_only", "Passed Momentum only (a card needs the Rule of 40 or Quality)",
                                   momentum_only),

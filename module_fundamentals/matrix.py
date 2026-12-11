@@ -3,7 +3,7 @@
 Plan: claude-coordinator ``repos/revenuechaser/board_fundamentals/plans/2026-12-11_0010_live-funnel-and-saved-thresholds-plan.md``
 section 1, with the Grok corrections of section 8 (rounding direction, measured size).
 
-Column form, one entry per scanned name, the same index everywhere::
+Column form, one entry per scanned name (by ticker), the same index everywhere::
 
     {"n": 2248, "tickers": [...], "exit": "kkmjn...",
      "rules": {"ro40": {"s": "vvan...", "a": [41.2, ...]}, ..., "above_200d": {"s": "PFn..."}},
@@ -94,7 +94,7 @@ _HALVES = ("rev_growth_ttm", "roic")
 
 
 def build(rows: list[tuple[str, dict, str]]) -> dict:
-    """The part from ``(ticker, metrics, exit)`` per scanned name, in the scan's order."""
+    """The part from ``(ticker, metrics, exit)`` per scanned name, in the order given."""
     cols: dict[str, tuple[list[str], list]] = {k: ([], []) for k in (*_RULES, *_HALVES, "above_200d")}
     for _, m, _ in rows:
         for key, (st, val) in states(m).items():
