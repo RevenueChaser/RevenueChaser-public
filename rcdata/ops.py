@@ -185,6 +185,11 @@ _DDL = {
     # #527: one source's own automation, over its kind's; no row follows the kind. A new table: no upgrade step.
     "dataset_automation": """CREATE TABLE IF NOT EXISTS dataset_automation (
         dataset TEXT PRIMARY KEY, mode TEXT NOT NULL, set_at REAL, set_by TEXT)""",
+    # Live-funnel plan PR 3: a board's saved settings, append-only. A key's newest row is its override; a NULL value is
+    # "back to the default". One ``change_id`` per Save or Reset. A new table, no upgrade step.
+    "board_setting_change": """CREATE TABLE IF NOT EXISTS board_setting_change (
+        id INTEGER PRIMARY KEY, change_id INTEGER NOT NULL, board TEXT NOT NULL, key TEXT NOT NULL, value REAL,
+        at REAL NOT NULL, by TEXT)""",
     # #715, the per-request log. A new table, no upgrade step; trimmed to its newest REQUEST_LOG_KEEP rows by every
     # write, and never part of a backup (a log, not state).
     "request_log": """CREATE TABLE IF NOT EXISTS request_log (
@@ -1714,6 +1719,27 @@ def watch_last_change() -> float | None:
 def watch_rows(kind: str) -> list[dict]:
     """The rows of one watch list, by ticker: ``ticker``, ``added_at`` (epoch seconds), ``added_by``, ``note``."""
     return _select(f"SELECT ticker, added_at, added_by, note FROM watchlist_{_watch_kind(kind)} ORDER BY ticker")
+
+
+@_routed
+def setting_change(board: str, changes: dict, *, by: str) -> int:
+    """Append one change set for ``board`` (``{key: value or None}``, None = back to the default); its ``change_id``."""
+    now = time.time()
+    with _open() as con, _tx(con):
+        # A change set is named by its first row's id, the same rule as the Redis twin.
+        cid = con.execute("SELECT coalesce(max(id), 0) + 1 FROM board_setting_change").fetchone()[0]
+        con.executemany("INSERT INTO board_setting_change (id, change_id, board, key, value, at, by) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        [(cid + n, cid, board, k, None if v is None else float(v), now, by)
+                         for n, (k, v) in enumerate(sorted(changes.items()))])
+    return cid
+
+
+@_routed
+def setting_changes(board: str) -> list[dict]:
+    """Every saved change of ``board``, oldest first; never creates the file."""
+    return _select("SELECT id, change_id, key, value, at, by FROM board_setting_change WHERE board = ? ORDER BY id",
+                   (board,))
 
 
 # ── Whole tables, either backend (the one-time copy, the backup and the tests) ─────────────────────────────────

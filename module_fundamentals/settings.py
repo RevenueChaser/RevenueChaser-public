@@ -31,6 +31,11 @@ class Effective:
         return SimpleNamespace(MIN_PRICE=self.min_price, MIN_DOLLAR_VOLUME=self.min_dollar_volume)
 
 
+# shortcut: the seven thresholds can be saved (live-funnel PR 3) but the scan reads them only from PR 4; add them here
+# then.
+_READ = ("MIN_PRICE", "MIN_DOLLAR_VOLUME", "OPERATING_ONLY")
+
+
 def _stored() -> dict:
     try:
         return board_settings.values(BOARD)
@@ -46,7 +51,8 @@ def effective() -> Effective:
         min_price=float(v.get("MIN_PRICE", config.MIN_PRICE)),
         min_dollar_volume=float(v.get("MIN_DOLLAR_VOLUME", config.MIN_DOLLAR_VOLUME)),
         operating_only=bool(int(v.get("OPERATING_ONLY", config.OPERATING_ONLY))),
-        override_values=tuple((k, v[k]) for k in over if k in v),
+        # Only the keys this scan reads move the model version: a saved threshold waits for PR 4, which reads it.
+        override_values=tuple((k, v[k]) for k in over if k in v and k in _READ),
     )
 
 
