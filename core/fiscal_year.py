@@ -4,9 +4,9 @@ exactly before it (#150 U8, shared with Fundamentals by #148's review fix).
 ``annual`` records carry ``fiscal_year`` (EDGAR) or none (yfinance shapes). A gap or a record without a revenue
 figure never turns into a growth figure over two or more years.
 
-#247 (Common K5): an EDGAR record also carries ``period_ends`` (#239). Its key is the calendar year of the period end
-(``sec_edgar._period_ends``), so a 52/53-week filer's two fiscal years can share a key and key-adjacent records can be
-two fiscal years apart. Two records with period ends count as one year apart only when the ends are
+#247 (Common K5): an EDGAR record also carries ``period_ends`` (#239). Its key is the calendar year of the period end,
+except that a year ending in the first week of January is the year before's (``sec_edgar._year_key``, unknown-rules
+E4); still, key-adjacent records can be two fiscal years apart (a fiscal-year end change). Two records with period ends count as one year apart only when the ends are
 ``ADJACENT_DAYS`` apart; a record without them keeps the key rule.
 
 C18 (Common K5): the comparability rules the screeners adopt in their own waves (AG S1, Fundamentals F1): a growth

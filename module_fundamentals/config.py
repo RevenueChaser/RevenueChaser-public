@@ -92,7 +92,8 @@ TURN_COMMODITY_SECTORS = ["Energy", "Basic Materials"]
 # 1: the 6 Dec 2026 design (2 signals, EBIT floor -30 %).
 # 2: a key that skips a year (52/53-week filers) reads the three years by period end (``fiscal_year.prior``;
 #    unknown-rules plan v2, E1); consecutive keys keep the key rule and the fyshift flag.
-TURN_SELECTION_VERSION = "2"
+# 3: capex components and IFRS lines fill the years the totals lack (unknown-rules E4).
+TURN_SELECTION_VERSION = "3"
 
 # ── ROIC ──
 TAX_RATE = 0.21
@@ -123,5 +124,8 @@ TAX_RATE = 0.21
 #     fiscal-year basis the $10M revenue mark reads that year (AGPU) (unknown-rules plan v2, E1 and E2)
 # 16: quarters a filer reported under an older tag fill the quarterly pick (sec_edgar._backfill_quarters, unknown-rules
 #     F; CRMD); moves cards only after the fundamentals re-extract build.
-SELECTION_VERSION = "16"
+# 17: capex components, the wide IFRS purchase line, IFRS continuing-operations cash flow and partnership equity fill
+#     the years the totals lack (unknown-rules E4, avo G1); a cost tagged only before D&A gives a gross margin with a
+#     note (C1); moves cards only after the re-extract build.
+SELECTION_VERSION = "17"
 

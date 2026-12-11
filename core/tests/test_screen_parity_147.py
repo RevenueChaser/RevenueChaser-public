@@ -76,6 +76,7 @@ Live-funnel PR 5 added the additive ``summary.excluded_sectors`` (the run's sect
 hand the same way.
 Unknown-rules PR 1 (11 Dec 2026) moved Fundamentals' ``selection_version`` to 15; CI showed it as the only difference.
 Unknown-rules PR 5 moved it to 16 (no scenario filer switches its quarterly tag), edited by hand.
+Unknown-rules PR 3 moved it to 17 (no scenario filer tags a component, an IFRS line or a cost before D&A), by hand.
 """
 from __future__ import annotations
 
