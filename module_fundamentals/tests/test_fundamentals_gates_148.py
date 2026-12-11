@@ -181,7 +181,7 @@ def test_year_ends_with_no_fourth_quarter_do_not_make_a_ttm():
 def test_four_contiguous_quarters_give_a_ttm_but_growth_comes_from_the_years():
     ends = ["2024-12-31", "2025-03-31", "2025-06-30", "2025-09-30"]
     ttm = _ttm_metrics(_quarters([100, 110, 120, 130], ends), _ANNUAL)
-    assert ttm["ttm_revenue"] == pytest.approx(460.0)
+    assert ttm["ttm_revenue"] == 1100.0                         # E2: on a fiscal-year basis, that year's revenue
     assert ttm["rev_growth_ttm"] == pytest.approx(0.10)
     assert ttm["fcf_margin"] == pytest.approx(150.0 / 1100.0)   # one basis: growth and margin both from the years
     assert ttm["ro40_basis"] == "FY"
@@ -194,7 +194,7 @@ def test_a_missing_quarter_inside_the_window_breaks_the_run():
     q.insert(0, _q("2023-12-31", 100))
     ttm = _ttm_metrics(q, _ANNUAL)
     assert ttm["rev_growth_ttm"] == pytest.approx(0.10)         # 8 records but not 8 consecutive quarters
-    assert ttm["ttm_revenue"] == pytest.approx(800.0)           # the newest four are consecutive
+    assert ttm["ttm_revenue"] == 1100.0                         # E2: the fiscal-year basis reads that year
     assert _period_label(q, _ANNUAL) == "FY2024 vs FY2023"
 
 

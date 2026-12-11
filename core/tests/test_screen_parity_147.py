@@ -72,6 +72,7 @@ The live-funnel plan PR 1 (11 Dec 2026) added the additive Fundamentals keys ``t
 with ``RC_PARITY_CAPTURE``, the only difference.
 Live-funnel PR 4 added the additive Fundamentals key ``setting_overrides`` (``{}`` here: nothing is saved); CI showed it
 as the only difference, edited in by hand.
+Unknown-rules PR 1 (11 Dec 2026) moved Fundamentals' ``selection_version`` to 15; CI showed it as the only difference.
 """
 from __future__ import annotations
 
