@@ -1518,7 +1518,7 @@ def _liquidity_cell(card) -> str:
     # Liquidity is a quality/info signal — never green.
     tone = {"Excellent": "info", "Tradeable": "muted", "Thin": "bear"}.get(lbl, "muted")
     if lbl == "N/A":
-        tip = "No UW screener row for this name in this run: liquidity unknown, not scored as thin."
+        tip = "No stored options liquidity row for this name in this run: liquidity unknown, not scored as thin."
     else:
         tip = "Options tradability from OptVol + OI (Excellent / Tradeable / Thin)."
     return _badge(tone, lbl, title=tip)
@@ -1638,7 +1638,7 @@ def _gex_profile_cell(card) -> str:
         levels.append({"letter": letter, "cls": cls, "short": short,
                        "full": full, "value": val})
     if not levels:
-        return '<span style="color:#484f58">N/A</span>'
+        return '<span style="color:#484f58" title="waiting for ThetaData (#2015 GEX)">N/A</span>'
 
     xs = [l["value"] for l in levels]
     lo, hi = min(xs), max(xs)
@@ -1696,7 +1696,7 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     rows = [
         ("OptVol", f"≥ {MIN_OPTION_VOLUME:,} contracts", "Dead options", "Ensures at least minimal option activity — removes stocks nobody is trading options on. Earnings plays need option liquidity."),
         ("OI (Open Interest)", "≥ 200", "No options chain", "Even a thin chain has 200+ OI. Without it, there is no options market to trade the earnings reaction."),
-        ("$Vol (call + put premium)", "≥ $50K", "Penny options / dead tickers", "The day's call plus put premium as the UW screener served it; a name without it fails this gate."),
+        ("$Vol (call + put premium)", "≥ $50K", "Penny options / dead tickers", "The day's call plus put premium from the stored options chain; a name without it fails this gate."),
         ("Exp. Move Min", "≥ 1.5%", "Dull / no-reaction stocks", "If the market expects less than 1.5% move, there is no edge to capture. The stock is too stable."),
         ("Exp. Move Max", "≤ 25%", "Binary / biotech events", "Above 25% expected move, directional signals break down. These are lottery-ticket events, not systematic trades."),
         ("Watchlist ★", "Always pass", "Your selected tickers", "Tick from watchlist_tickers.json always get scored regardless of filters."),
@@ -1727,12 +1727,12 @@ def _methodology_tables(filter_stats: dict = None) -> str:
     rule_rows = [
         ("R1 · Drivers", "reserved 0%", "Demand drivers before the print — not yet wired", "Future: street revenue revisions / alt-data"),
         ("R2 · EPS surprise history", "logged (0%)", "Recency-weighted EPS surprise + median; recorded, no vote until the forward record shows an edge (#1980)", "earnings_reported (EPS vs consensus)"),
-        ("R3 · Financials", "direction 20%", "GAAP operating-margin vote + opex/franchise tag", "/stock/{t}/financials (IS+BS)"),
-        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "UW options + /spot-exposures/strike"),
-        ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "/stock/{t}/flow-recent + FINRA short interest (settlement) + IBKR borrow fee"),
-        ("R6 · Macro", "veto 0%", "Badge on extreme 10Y rate beta; NO_TRADE only w/ FOMC/CPI", "FRED DGS10 or UW 10Y daily"),
-        ("R7 · Accounting", "direction 15%", "Signed Sloan accruals, last filed quarter", "cash-flows + balance-sheets (NI cross-check)"),
-        ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "/stock/{t}/flow-recent (size < 10)"),
+        ("R3 · Financials", "direction 20%", "GAAP operating-margin vote + opex/franchise tag", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R4 · Volatility", "vehicle 0%", "Expected-move box, volume-book GEX regime, last-4 straddle", "The stored evening options set (GEX levels, strikes, term structure) and stored IV history; when they lapse: waiting for ThetaData (#2015 GEX, #2019 IV history)"),
+        ("R5 · Positioning", "tag 0% (no vote)", "Lean / Thin / package-risk / squeeze read", "FINRA short interest (settlement) + IBKR borrow fee; the flow lean has no data since 9 Dec 2026, waiting for ThetaData (#2018 flow)"),
+        ("R6 · Macro", "veto 0%", "Badge on extreme 10Y rate beta; NO_TRADE only w/ FOMC/CPI", "FRED DGS10 (stored)"),
+        ("R7 · Accounting", "direction 15%", "Signed Sloan accruals, last filed quarter", "None since 9 Dec 2026 (UW removed): unavailable"),
+        ("R8 · Sentiment", "momentum 10%", "Retail call share > 65% → +20; no call premium → unavailable", "None since 9 Dec 2026 (no stored option tape): unavailable, waiting for ThetaData (#2018 flow)"),
     ]
     for rule, wt, what, src in rule_rows:
         h += f'<tr><td style="color:#c9d1d9;font-weight:600">{rule}</td><td>{wt}</td><td style="color:#8b949e">{what}</td><td style="color:#8b949e;font-size:10px">{src}</td></tr>'
@@ -1796,15 +1796,6 @@ def _kit_themes() -> dict:
         return universe.theme_catalog()
     except Exception:  # noqa: BLE001 - an empty catalog just leaves the Theme facet empty
         return {}
-
-
-def screener_problem(screener) -> str | None:
-    """The board notice when the UW screener answered partial/failed, else None (E2, #372)."""
-    if not screener or screener.get("status") not in ("partial", "failed"):
-        return None
-    err = screener.get("error") or {}
-    return (f"the UW screener answered {screener['status']} ({err.get('failed_chunks', '?')} of "
-            f"{err.get('chunks', '?')} chunks failed): cards without a screener row read liquidity N/A")
 
 
 def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: dict = None, filename: str = None, filter_stats: dict = None,

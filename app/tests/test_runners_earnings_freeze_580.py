@@ -22,7 +22,6 @@ class FakePipeline:
     input_sources: dict = {}
 
     def __init__(self, *a, **k):
-        self.screener_result = None
         self._filter_stats = {"total": 1, "filtered": 0, "passed": 1, "bypassed": 0, "by_reason": {}}
         self.input_sources = {}
 
@@ -37,14 +36,10 @@ def order(monkeypatch):
     from revenuechaser.module_earnings_radar import report as er_report
 
     monkeypatch.setattr(runners, "_fetch_calendar_range",
-                        lambda uw, start, end: (calls.append("calendar"), ([{"ticker": "AAA"}], {}))[1])
-    monkeypatch.setattr(runners, "_load_watchlist", lambda: set())
+                        lambda start, end: (calls.append("calendar"), ([{"ticker": "AAA"}], {}))[1])
     monkeypatch.setattr(runners, "EarningsPipeline", FakePipeline)
     monkeypatch.setattr(runners, "_compute_nrc_results", lambda cards: {})
-    monkeypatch.setattr(runners, "_uw_health", lambda uw: None)
-    monkeypatch.setattr(runners, "_provider_gap_text", lambda uw: None)
     monkeypatch.setattr(er_report, "export_html", lambda *a, **k: calls.append("render"))
-    monkeypatch.setattr(er_report, "screener_problem", lambda r: None)
     ledger.take_notes()
     return calls
 

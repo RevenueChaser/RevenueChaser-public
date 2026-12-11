@@ -7,9 +7,9 @@ someone presses Refresh once (#266 part 2). The cut belongs at start-up, and hom
 
 **It is not a blanket ``rm .cache/*_latest.html``.** A plain load self-heals only for a board the dashboard can
 re-derive from the store with no provider call -- ``_STORE_REFRESHABLE`` in ``app/dashboard.py``. Earnings Radar
-is not one of them: it has no Refresh, every run of it is a Fetch, and its ``run_earnings_range`` calls Unusual
-Whales (``app/runners.py:294``). Removing its page would turn a working board into the "no data yet" empty state
-until someone pressed Fetch, which is the provider call the issue picked this option to avoid. So the set of
+is not one of them: it has no Refresh, and every run of it is a Fetch (``run_earnings_range``; it reads the store
+only since #1860, but it is still a scoring run, not a re-render). Removing its page would turn a working board into
+the "no data yet" empty state until someone pressed Fetch. So the set of
 artifacts comes from the dashboard itself rather than from a glob, and a board that cannot rebuild itself is kept
 and named in the report.
 

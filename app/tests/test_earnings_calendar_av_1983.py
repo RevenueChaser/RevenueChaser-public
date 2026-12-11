@@ -1,7 +1,8 @@
-"""#1983: with UW off (7 Dec 2026), the Earnings Fetch reads its calendar from the served Alpha Vantage calendar
-(``fundamentals.earnings_event``) for every pair the stored UW calendar does not cover, before any live UW call.
+"""#1983 / #1860: the Earnings Fetch reads its calendar only from the served calendar of ``fundamentals.earnings_event``
+(Finnhub first, then Alpha Vantage). Since #1860 there is no UW calendar, stored or live: a pair the served calendar
+does not cover is counted missing.
 
-Offline: the two board readers are patched in the runner tests; the AV reader's own cases patch its one store call.
+Offline: the board reader is patched in the runner tests; the reader's own cases patch its one store call.
 """
 from __future__ import annotations
 
@@ -17,41 +18,39 @@ AS_OF = date(2026, 12, 6)        # the Sunday the weekly AV fetch ran
 AV = "alphavantage/earnings_calendar"
 
 
-class _UW:
-    def __init__(self):
-        self.calls = []
-
-    def calendar_day_raw(self, d, session):
-        self.calls.append((d, session))
-        return []
-
-
 @pytest.fixture
 def readers(monkeypatch):
     def make(av_pairs, av_as_of=AS_OF):
-        monkeypatch.setattr(stored_inputs, "calendar_items", lambda days, today=None: ({}, None))
         monkeypatch.setattr(stored_inputs, "av_calendar_items", lambda days, today=None: (dict(av_pairs), av_as_of))
     return make
 
 
-def test_an_av_pair_is_not_asked_of_uw(readers):
+def test_an_av_pair_builds_the_event(readers):
     readers({(DAY, "premarket"): [{"symbol": "AAA", "street_mean_est": 1.1, "report_time": "pre-market"}],
              (DAY, "afterhours"): []})
-    fake = _UW()
 
-    events, raw_cal = runners._fetch_calendar_days(fake, [DAY])
+    events, raw_cal = runners._fetch_calendar_days([DAY])
 
-    assert fake.calls == [], "UW was asked for a pair the AV calendar answered"
     assert [(e["ticker"], e["earnings_time"], e["source"]) for e in events] == [("AAA", "BMO", "AV")]
     assert raw_cal["AAA"]["street_mean_est"] == 1.1
-    assert runners._CALENDAR_SOURCES["av"] == 2 and runners._CALENDAR_SOURCES["live"] == 0
+    assert runners._CALENDAR_SOURCES == {"av": 2, "missing": 0, "av_as_of": AS_OF.isoformat()}
+
+
+def test_a_pair_the_served_calendar_lacks_is_missing(readers):
+    later = date(2026, 12, 10)
+    readers({(DAY, "premarket"): [{"symbol": "AAA"}], (DAY, "afterhours"): []})
+
+    events, _ = runners._fetch_calendar_days([DAY, later])
+
+    assert [e["ticker"] for e in events] == ["AAA"]
+    assert runners._CALENDAR_SOURCES == {"av": 2, "missing": 2, "av_as_of": AS_OF.isoformat()}
 
 
 def test_an_av_report_with_no_time_is_an_other_event(readers):
     readers({(DAY, "premarket"): [], (DAY, "afterhours"): [{"symbol": "BBB", "report_time": "",
                                                            "earnings_time": "Other"}]})
 
-    events, _ = runners._fetch_calendar_days(_UW(), [DAY])
+    events, _ = runners._fetch_calendar_days([DAY])
 
     assert [(e["ticker"], e["earnings_time"]) for e in events] == [("BBB", "Other")]
 
@@ -86,13 +85,18 @@ def test_a_stale_av_snapshot_answers_nothing(monkeypatch):
     assert stored_inputs.av_calendar_items([DAY], today=DAY) == ({}, None)
 
 
-def test_a_day_past_the_snapshot_is_left_to_uw(monkeypatch):
+def test_a_day_past_the_snapshot_is_not_covered(monkeypatch):
     monkeypatch.setattr(stored_inputs.market_read, "earnings_events", _rows(_av("AAA", DAY)))
     later = date(2026, 12, 10)
 
     got, _ = stored_inputs.av_calendar_items([DAY, later], today=DAY)
 
     assert (later, "premarket") not in got and (DAY, "afterhours") in got
+    # #1860: no UW calendar takes the uncovered day; the Fetch counts its two pairs missing.
+    monkeypatch.setattr(stored_inputs.calendar, "today_ny", lambda: DAY)
+    events, _ = runners._fetch_calendar_days([DAY, later])
+    assert [e["ticker"] for e in events] == ["AAA"]
+    assert runners._CALENDAR_SOURCES["missing"] == 2
 
 
 def test_an_unreadable_store_answers_nothing(monkeypatch):
@@ -115,7 +119,6 @@ def test_finnhub_answers_first_and_the_event_says_so(monkeypatch):
     assert as_of == DAY
     assert [(i["symbol"], i["source"]) for i in got[(DAY, "premarket")]] == [("AAA", "Finnhub")]
     assert [(i["symbol"], i["source"]) for i in got[(DAY, "afterhours")]] == [("BBB", "AV")]
-    monkeypatch.setattr(stored_inputs, "calendar_items", lambda days, today=None: ({}, None))
     monkeypatch.setattr(stored_inputs, "av_calendar_items", lambda days, today=None: (got, as_of))
-    events, _ = runners._fetch_calendar_days(_UW(), [DAY])
+    events, _ = runners._fetch_calendar_days([DAY])
     assert sorted((e["ticker"], e["source"]) for e in events) == [("AAA", "Finnhub"), ("BBB", "AV")]

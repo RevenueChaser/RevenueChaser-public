@@ -1,16 +1,14 @@
 """E2 (#372 ER-D / ER-1, DF10, DF12): a missing screener row is liquidity N/A, never AVOID.
 
-A name the UW screener did not answer for is unknown liquidity, not thin liquidity, and the run is
-partial. Offline: fake UW, ``rawstore_tmp_db`` keeps the history write off the real store.
+A name the stored liquidity rows (the nightly Alpaca chain, #1860) do not cover is unknown liquidity, not thin
+liquidity. Offline: the rows are pre-set on the pipeline.
 """
 import json
 from datetime import date, datetime, timezone
 
 import pytest
 
-from revenuechaser.core.providers.result import ProviderResult
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _FakeUW
 
 HEALTHY = {"calls": 1, "failed": 0, "failures": [], "auth_error": None, "breaker_open": False,
            "skipped_calls": 0}
@@ -19,36 +17,18 @@ _STRONG = {"close": "50", "call_volume": "5000", "put_volume": "5000", "total_op
            "call_premium": "400000", "put_premium": "300000"}
 
 
-class _ScreenerUW(_FakeUW):
-    """Fake UW whose screener batch carries the request outcome (the real client's ``*_result``)."""
-
-    def __init__(self, rows, status="ok", error=None, **ov):
-        super().__init__(**ov)
-        self._rows, self._status, self._error = rows, status, error
-        self.result_calls = 0
-
-    def screener_batch_result(self, tickers, date=None):
-        self.result_calls += 1
-        return ProviderResult(self._status, self._rows, self._error, "/screener/stocks")
-
-    def screener_batch(self, tickers, date=None):
-        raise AssertionError("the Earnings pipeline must read screener_batch_result when it exists")
-
-
-def _pipeline(uw, tickers):
+def _pipeline(rows, tickers):
     cal = {t: {"earnings_date": "2026-08-14", "full_name": t, "sector": "Technology",
                "expected_move_perc": 0.05} for t in tickers}
-    p = EarningsPipeline(tickers, uw=uw, cal_meta=cal)
+    p = EarningsPipeline(tickers, cal_meta=cal)
+    p._screener_cache = rows
     p._dgs10_cache = {}
     return p
 
 
 def test_a_missing_screener_row_reads_n_a_never_thin():
-    uw = _ScreenerUW({"AAA": dict(_STRONG)}, status="partial",
-                     error={"failed_chunks": 1, "chunks": 2})
-    p = _pipeline(uw, ["AAA", "BBB"])
+    p = _pipeline({"AAA": dict(_STRONG)}, ["AAA", "BBB"])
     cards = {c.ticker: c for c in p.run(use_preselect=False)}
-    assert p.screener_result == {"status": "partial", "error": {"failed_chunks": 1, "chunks": 2}}
     assert set(cards) == {"AAA", "BBB"}
     miss = cards["BBB"]
     assert miss.liquidity_label == "N/A"
@@ -61,9 +41,8 @@ def test_a_missing_screener_row_reads_n_a_never_thin():
 
 
 def test_a_present_row_with_zero_oi_is_still_thin_and_avoid():
-    uw = _ScreenerUW({"AAA": {"close": "50", "call_volume": "0", "put_volume": "0",
-                              "total_open_interest": "0"}}, status="ok")
-    p = _pipeline(uw, ["AAA"])
+    p = _pipeline({"AAA": {"close": "50", "call_volume": "0", "put_volume": "0",
+                           "total_open_interest": "0"}}, ["AAA"])
     (card,) = p.run(use_preselect=False)
     assert card.liquidity_label == "Thin" and card.trade_read == "AVOID"
     assert "NO SCREENER ROW" not in json.loads(card.badges_json)
@@ -73,8 +52,7 @@ def test_preselect_excludes_a_name_with_no_screener_row_before_the_gates():
     ts = [f"T{i:02d}" for i in range(25)]
     missing = {t for i, t in enumerate(ts) if i % 5 == 0}
     rows = {t: dict(_STRONG) for t in ts if t not in missing}
-    uw = _ScreenerUW(rows, status="partial", error={"failed_chunks": 1, "chunks": 2})
-    p = _pipeline(uw, ts)
+    p = _pipeline(rows, ts)
     scoring = p.preselect(set())
     assert missing.isdisjoint(set(scoring))
     excluded = {e["ticker"]: e["reasons"] for e in p._filter_stats["excluded"]}
@@ -85,8 +63,7 @@ def test_preselect_excludes_a_name_with_no_screener_row_before_the_gates():
 def test_a_watchlist_name_with_no_screener_row_is_still_bypassed():
     ts = [f"T{i:02d}" for i in range(25)]
     rows = {t: dict(_STRONG) for t in ts if t != "T00"}
-    uw = _ScreenerUW(rows, status="partial", error={"failed_chunks": 1, "chunks": 2})
-    p = _pipeline(uw, ts)
+    p = _pipeline(rows, ts)
     assert "T00" in p.preselect({"T00"})
     assert p._filter_outcome["T00"][0] == "bypassed"
 
@@ -103,9 +80,8 @@ def test_the_board_marks_n_a_liquidity_zero_and_carries_the_new_drawer_fields():
                      past_1w="+1.2%", past_1d="+0.3%")
     content = export_html(
         [card], [], {},
-        notice="the UW screener answered partial (1 of 2 chunks failed): cards without a screener row "
-               "read liquidity N/A").read_text(encoding="utf-8")
+        notice="cards without a stored liquidity row read liquidity N/A").read_text(encoding="utf-8")
     assert 'data-liq="0"' in content
-    assert "the UW screener answered partial" in content
+    assert "cards without a stored liquidity row" in content
     assert '"trade_read_reason": "Mixed — no clear edge"' in content
     assert '"past_1w": "+1.2%"' in content

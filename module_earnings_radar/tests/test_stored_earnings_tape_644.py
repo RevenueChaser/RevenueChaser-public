@@ -5,10 +5,10 @@ The earnings set's evening fetch has stored that answer as ``earnings_tape`` sin
 ``/earnings/{t}`` live for **every** scored name — one request each, on a board that scores up to the day's cap.
 This reads it instead, under the same rules the board's other stored inputs follow: the newest session the tape
 holds **for that name** (a name is only in the set on the two evenings before its report), a one-session freshness
-gate, and a name whose event is today or the next trading day always live, because UW still moves its expected
-move, estimate and report time during the day.
+gate, and a name whose event is today or the next trading day not served, because UW moved its expected move,
+estimate and report time during the day. Since #1860 nothing is asked live: a name the tape lacks has no tape.
 
-Offline: the reader's one store call is patched, as in ``test_stored_calendar_273`` and ``test_er_options_o1``;
+Offline: the reader's one store call is patched, as in ``test_er_options_o1``;
 ``test_the_served_rows_come_newest_report_first`` drives a real ``options.duckdb`` through the fixture so the
 serving function's own SQL and its ordering are covered, because the order is what ``rows[0]`` relies on.
 """
@@ -129,18 +129,22 @@ def test_no_names_asked_is_no_read_at_all(monkeypatch):
 
 @pytest.mark.parametrize("session, served", [(SESSION, True), (date(2026, 10, 9), False)])
 def test_a_session_past_the_one_session_gate_is_not_served(monkeypatch, session, served):
-    """The same freshness gate the calendar and the screener rows apply (``calendar_max_lag``)."""
+    """The same freshness gate the liquidity rows apply (``calendar_max_lag``)."""
     assert stored_inputs.calendar_max_lag() == 1
     _served(monkeypatch, [_row(session_date=session)])
     assert (stored_inputs.earnings_tape(["AAA"]) != {}) is served
 
 
 @pytest.mark.parametrize("day", [TODAY, TOMORROW])
-def test_a_name_reporting_today_or_tomorrow_stays_live(monkeypatch, day):
+def test_a_name_reporting_today_or_tomorrow_is_not_served(monkeypatch, day):
     """UW moves the expected move, the estimate and the report time during the day for a name about to report, so
-    its whole tape is live — the rule ``calendar_items`` and ``screener_rows`` already keep."""
+    its whole tape is not served. Since #1860 nothing fetches it live either: the pipeline has no tape for it."""
+    from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
     _served(monkeypatch, [_row(report_date=day), _row(report_date=date(2026, 7, 17))])
     assert stored_inputs.earnings_tape(["AAA"]) == {}
+    p = EarningsPipeline(["AAA"], cal_meta={})
+    p._warm_earnings_tape(["AAA"])
+    assert p._earnings_rows("AAA") == ({}, []) and p._tape_missing == {"AAA"}
 
 
 # ── the serving function's own ordering, against a real file ──────────────────────────────────────────────────
@@ -162,34 +166,18 @@ def test_the_served_rows_come_newest_report_first(market_roots):  # noqa: F811
         ["2026-10-16", "2026-04-17"]
 
 
-# ── the pipeline: the stored tape replaces the per-name request ───────────────────────────────────────────────
+# ── the pipeline: the stored tape is the only source (#1860) ─────────────────────────────────────────────────────
 
 CAL = {"AAPL": {"earnings_date": "2026-10-16", "full_name": "Apple", "expected_move_perc": 0.05}}
-
-
-class _UW:
-    """Counts the ``/earnings/{t}`` reads; every other answer is empty."""
-
-    def __init__(self):
-        self.calls: list[str] = []
-
-    def __getattr__(self, name):
-        return lambda *a, **k: {} if name in ("ticker_info", "aggregate_flow") else []
-
-    def earnings_rows(self, ticker):
-        self.calls.append(ticker)
-        return [{"report_date": "2026-10-16", "report_time": "premarket", "company_name": "Apple",
-                 "street_mean_est": 2.0, "price": 60.0, "expected_move_perc": 0.06}]
 
 
 def _pipeline(monkeypatch, stored: dict):
     from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
     monkeypatch.setattr(stored_inputs, "earnings_tape", lambda tickers, today=None: stored)
-    uw = _UW()
-    p = EarningsPipeline(["AAPL"], uw=uw, cal_meta=CAL)
+    p = EarningsPipeline(["AAPL"], cal_meta=CAL)
     p._screener_cache = {"AAPL": {"close": 100.0}}
     p._warm_earnings_tape(["AAPL"])
-    return p, uw
+    return p
 
 
 def _tape(**over):
@@ -197,51 +185,23 @@ def _tape(**over):
              "expected_move_perc": 0.052, "actual_eps": None, "source": "uw", **over}]
 
 
-def test_a_stored_tape_makes_no_earnings_request(monkeypatch, rawstore_tmp_db):
-    p, uw = _pipeline(monkeypatch, {"AAPL": _tape()})
+def test_a_stored_tape_serves_the_event_and_the_history(monkeypatch, rawstore_tmp_db):
+    p = _pipeline(monkeypatch, {"AAPL": _tape()})
     earn, hist = p._earnings_rows("AAPL")
-    assert uw.calls == [], "the board asked /earnings/{t} although the tape held the name"
     assert earn is hist[0] and earn["price"] == 50.0
-    assert p._tape_stored == {"AAPL"} and p._tape_live == set()
+    assert p._tape_stored == {"AAPL"} and p._tape_missing == set()
 
 
-def test_a_name_the_tape_lacks_is_asked_live(monkeypatch, rawstore_tmp_db):
-    p, uw = _pipeline(monkeypatch, {})
-    earn, hist = p._earnings_rows("AAPL")
-    assert uw.calls == ["AAPL"]
-    assert earn["price"] == 60.0 and len(hist) == 1
-    assert p._tape_live == {"AAPL"} and p._tape_stored == set()
-
-
-def test_a_client_without_the_one_request_method_still_gets_both_reads(monkeypatch, rawstore_tmp_db):
-    """A fake without ``earnings_rows`` falls back to the two legacy calls, each returning what it did before:
-    the event dict and the history list, not one concatenated list."""
-    class _Legacy(_UW):
-        earnings_rows = None       # the attribute is there but not callable, so ``getattr`` finds nothing to call
-
-        def earnings_data(self, ticker):
-            self.calls.append(f"data:{ticker}")
-            return {"price": 70.0}
-
-        def earnings_history(self, ticker):
-            self.calls.append(f"history:{ticker}")
-            return [{"report_date": "2026-07-17", "actual_eps": 1.0}]
-
-    from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-    monkeypatch.setattr(stored_inputs, "earnings_tape", lambda tickers, today=None: {})
-    uw = _Legacy()
-    p = EarningsPipeline(["AAPL"], uw=uw, cal_meta=CAL)
-    p._warm_earnings_tape(["AAPL"])
-    earn, hist = p._earnings_rows("AAPL")
-    assert uw.calls == ["data:AAPL", "history:AAPL"]
-    assert earn == {"price": 70.0}
-    assert [h["report_date"] for h in hist] == ["2026-07-17"]
+def test_a_name_the_tape_lacks_has_no_tape(monkeypatch, rawstore_tmp_db):
+    p = _pipeline(monkeypatch, {})
+    assert p._earnings_rows("AAPL") == ({}, [])
+    assert p._tape_missing == {"AAPL"} and p._tape_stored == set()
 
 
 def test_the_run_counts_which_names_came_from_the_tape(monkeypatch, rawstore_tmp_db):
-    """The board's ``input_sources`` note already says stored-versus-live per input; the tape joins it, so a run
-    where the set was not built shows up as live rather than looking the same."""
-    p, _uw = _pipeline(monkeypatch, {"AAPL": _tape()})
+    """The board's ``input_sources`` note says stored-versus-missing per input; the tape joins it, so a run where
+    the set was not built shows up as missing rather than looking the same."""
+    p = _pipeline(monkeypatch, {"AAPL": _tape()})
     p._earnings_rows("AAPL")
     p._earnings_rows("ZZZ")
-    assert p._tape_stored == {"AAPL"} and p._tape_live == {"ZZZ"}
+    assert p._tape_stored == {"AAPL"} and p._tape_missing == {"ZZZ"}

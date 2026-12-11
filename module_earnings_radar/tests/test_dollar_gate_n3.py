@@ -1,6 +1,6 @@
 """Fable review N3 (Earnings Radar): the $Vol gate was OptVol x 100, so with the default gates (500 contracts,
 $50k) it was the OptVol gate a second time and the pre-score counted volume twice. It now reads the day's call plus
-put premium the UW screener serves, the same rule as the options data's earnings set
+put premium the stored screener row serves, the same rule as the options data's earnings set
 (``rcdata/build/options/uw_screener.premium``). Offline."""
 from revenuechaser.core.config import MIN_DOLLAR_OPTION_VOLUME
 from revenuechaser.module_earnings_radar import pipeline
@@ -11,7 +11,7 @@ BUSY = {"call_volume": 4000, "put_volume": 1000, "total_open_interest": 9000}
 
 
 def _outcome(row: dict):
-    p = EarningsPipeline(["AAA"], uw=None, cal_meta={"AAA": {"expected_move_perc": 0.05}})
+    p = EarningsPipeline(["AAA"], cal_meta={"AAA": {"expected_move_perc": 0.05}})
     p._screener_cache = {"AAA": row}
     p.preselect(watchlist=set())
     return p._filter_outcome["AAA"]

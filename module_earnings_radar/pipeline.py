@@ -1,16 +1,18 @@
-"""UW-first earnings pipeline — Unusual Whales API for all data."""
+"""The Earnings Radar pipeline: every input is read from the store (no Unusual Whales call since 9 Dec 2026, #1860).
+
+A name the store has nothing for misses that input; nothing is asked of a provider during a run.
+"""
 import json
 import logging
 from datetime import date, datetime, timedelta, timezone
 
-from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.module_earnings_radar.classifier import classify_ticker, TICKER_OVERRIDES, get_cluster_label
 from revenuechaser.module_earnings_radar.rules import (
     rule1_drivers, rule2_guidance, rule3_financial, rule4_volatility,
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import lean as lean_slice, report_move, store_reads, stored_inputs, wide_record
+from revenuechaser.module_earnings_radar import report_move, store_reads, stored_inputs, wide_record
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -27,8 +29,8 @@ from revenuechaser.rcdata import opens  # #566: pooled reads count for this run
 
 logger = logging.getLogger(__name__)
 
-# Sessions of price history per ticker, fetched in the one OHLC request (UW over-asks rows, so
-# ``days`` means sessions). Four quarterly prints span ~190 sessions; 270 leaves a margin.
+# Sessions of price history per ticker the reaction columns read from the stored bars. Four quarterly prints span
+# ~190 sessions; 270 leaves a margin.
 REACTION_OHLC_SESSIONS = 270
 READER_OHLC_SESSIONS = 60
 
@@ -168,16 +170,12 @@ def nrc_quality(card) -> float | None:
 
 
 class EarningsPipeline:
-    def __init__(self, tickers: list[str], uw: UWClient, cal_meta: dict = None, nrc_results: dict = None, etf_quadrant_map: dict = None):
+    def __init__(self, tickers: list[str], cal_meta: dict = None, nrc_results: dict = None, etf_quadrant_map: dict = None):
         self.tickers = tickers
-        self.uw = uw
         self.cal_meta = cal_meta or {}
         self.nrc = nrc_results or {}
         self.etf_quadrant_map = etf_quadrant_map or {}
         self._screener_cache = None
-        # The screener batch's outcome (``{"status", "error"}``), kept for the run's history note and
-        # the board notice (E2, #372); None until the cache is read.
-        self.screener_result = None
         self._shorts_cache = None
         self._dgs10_cache = None
         self._transcripts_cache = None
@@ -189,61 +187,47 @@ class EarningsPipeline:
         self._iv_store = None
         # The stored estimate snapshots for the tickers that will be scored (E6, #372, D14).
         self._estimates = None
-        # Which tickers read their year of bars from the store and which from UW (the input_sources note).
+        # Which tickers read their year of bars from the store and which have none (the input_sources note).
         self._ohlc_stored: set = set()
         # The evening's option set of the scored names (avo's O1 = A): R4's GEX levels, strikes and term structure.
         self._er_options = None
         # The stored ``/earnings/{ticker}`` tape of the names that will be scored (#644), read once per run.
         self._earnings_tape = None
         self._tape_stored: set = set()
-        self._tape_live: set = set()
+        self._tape_missing: set = set()
         self._options_stored: set = set()
-        self._options_live: set = set()
-        self._ohlc_live: set = set()
+        self._options_missing: set = set()
+        self._ohlc_missing: set = set()
         self._bypass_tickers = set()
         self._pre_scores = {}
         self._watchlist = set()
         self._filter_outcome = {}
         self._filter_stats = {"total": 0, "passed": 0, "bypassed": 0, "filtered": 0,
                                "by_reason": {}, "excluded": []}
-        # What this run read from the store and what it asked the provider for (E5, #372): the runner fills
+        # What this run read from the store and what the store lacked (E5, #372): the runner fills
         # "calendar" from the calendar read, each warm step fills its own slot, and the run's history records it.
         self.input_sources = {
-            "calendar": {"stored": 0, "live": 0, "session": None},
+            "calendar": {"av": 0, "missing": 0, "av_as_of": None},
             "short_interest": {"stored": 0, "missing": 0, "source_as_of": None},
             "short_interest_note": None,
             "dgs10": "none",
             "dgs10_note": None,
             "rate_events": "none",
-            "ohlc": {"stored": 0, "live": 0},
+            "ohlc": {"stored": 0, "missing": 0},
             "estimates": {"stored": 0, "missing": 0},
             "estimates_note": None,
-            "options": {"stored": 0, "live": 0},
+            "options": {"stored": 0, "missing": 0},
             "options_note": None,
         }
 
     @property
     def screener_cache(self) -> dict[str, dict]:
         if self._screener_cache is None:
-            fn = getattr(self.uw, "screener_batch_result", None)
-            if fn is not None:
-                # Keep the batch outcome: a partial/failed answer means a name can have no row at all,
-                # which is unknown liquidity, not thin liquidity (E2, #372).
-                res = fn(self.tickers)
-                self.screener_result = {"status": res.status, "error": res.error}
-                self._screener_cache = res.data or {}
-            else:                                 # fakes and older clients only offer the plain batch
-                self._screener_cache = self.uw.screener_batch(self.tickers)
-                self.screener_result = {"status": "ok", "error": None}
-            # UW is off since 7 Dec 2026: a name UW has no row for takes the nightly Alpaca chain's sums, so the
-            # gates read its real volume, open interest, premium and expected move instead of "no screener row".
-            self._screener_cache = dict(self._screener_cache or {})
-            n_uw = len(self._screener_cache)
-            missing = [t for t in self.tickers if t not in self._screener_cache]
-            stored = stored_inputs.liquidity_rows(missing, self.cal_meta) if missing else {}
-            self._screener_cache.update(stored)
-            self.input_sources["screener"] = {"uw": n_uw, "alpaca": len(stored),
-                                              "none": len(missing) - len(stored)}
+            # The liquidity gate reads the nightly Alpaca chain's sums (UW is off since 7 Dec 2026): real volume,
+            # open interest, premium and expected move. A name the chain lacks has no screener row.
+            self._screener_cache = stored_inputs.liquidity_rows(self.tickers, self.cal_meta) if self.tickers else {}
+            self.input_sources["screener"] = {"alpaca": len(self._screener_cache),
+                                              "none": len(set(self.tickers) - set(self._screener_cache))}
         return self._screener_cache
 
     def _warm_short_interest(self) -> dict[str, dict]:
@@ -310,24 +294,24 @@ class EarningsPipeline:
         return self._rate_events
 
     def _year_of_bars(self, ticker: str, report_date: date | None = None) -> list:
-        """The year of bars the reaction columns read: the stored D01 series when it is current, else UW (E5e).
+        """The year of bars the reaction columns read: the stored D01 series when it is current, else none (E5e).
 
         "Current" is the reaction columns' own anchor: the newest bar must be the latest complete session, or the
-        reactions would be measured against a stale close. One ``etf_ohlc`` request per stale/unknown ticker.
+        reactions would be measured against a stale close.
 
-        In the US session (09:30-16:30 New York) the latest complete session is yesterday, and only the live
-        answer carries today's bar. A name that reports today, or reported on the previous trading day (before
-        or after its open), measures "Current" and "Since ER" against today's bar — with the stored series both read +0.0% — so it reads
-        live (review M3). Every other name keeps the stored series.
+        In the US session (09:30-16:30 New York) the latest complete session is yesterday, and the store has no bar
+        for today. A name that reports today, or reported on the previous trading day (before or after its open),
+        measures "Current" and "Since ER" against today's bar — with the stored series both read +0.0% (review M3) —
+        so it has no bars. No provider is asked (#1860).
         """
         stored = (self._ohlc_bars or {}).get(ticker) or []
         if (stored and stored[-1].get("date") == calendar.latest_complete_session().isoformat()
                 and not self._reports_around_now(report_date)):
             self._ohlc_stored.add(ticker)
         else:
-            stored = self.uw.etf_ohlc(ticker, days=REACTION_OHLC_SESSIONS) or []
-            self._ohlc_live.add(ticker)
-        self.input_sources["ohlc"] = {"stored": len(self._ohlc_stored), "live": len(self._ohlc_live)}
+            stored = []
+            self._ohlc_missing.add(ticker)
+        self.input_sources["ohlc"] = {"stored": len(self._ohlc_stored), "missing": len(self._ohlc_missing)}
         return stored
 
     @staticmethod
@@ -355,7 +339,7 @@ class EarningsPipeline:
 
     def _warm_er_options(self, tickers) -> dict[str, dict]:
         """The options store's earnings set for the scored names (``store_reads.earnings_options``, the need
-        ``earnings.options``; avo's O1 = A). A name it lacks is asked live in ``_score``, as before."""
+        ``earnings.options``; avo's O1 = A). A name it lacks has no GEX levels, strikes or term structure."""
         if self._er_options is None:
             rows, note = store_reads.earnings_options(tickers)
             self._er_options = rows
@@ -364,30 +348,23 @@ class EarningsPipeline:
 
     def _warm_earnings_tape(self, tickers) -> dict[str, list[dict]]:
         """The stored ``/earnings/{ticker}`` tape of the scored names (``stored_inputs.earnings_tape``, the need
-        ``earnings.tape``; #644). One read for the lot, before the workers start; a name it lacks is asked live in
-        :meth:`_earnings_rows`, exactly as every other stored input on this board works."""
+        ``earnings.tape``; #644). One read for the lot, before the workers start; a name it lacks has no tape."""
         if self._earnings_tape is None:
             self._earnings_tape = stored_inputs.earnings_tape(tickers)
         return self._earnings_tape
 
     def _earnings_rows(self, ticker: str) -> tuple[dict, list[dict]]:
         """``(the upcoming event, the print history)`` of ``ticker``: the stored tape when the earnings set holds
-        a fresh one for this name (#644), else the live request the board used to make for every name.
+        a fresh one for this name (#644), else ``({}, [])``.
 
-        The stored rows carry UW's own field names and come newest report first, the order the live answer has, so
-        the scoring below reads one shape either way and ``rows[0]`` is the upcoming event in both.
+        The stored rows carry UW's own field names and come newest report first, so ``rows[0]`` is the upcoming event.
         """
         stored = (self._earnings_tape or {}).get(ticker)
         if stored:
             self._tape_stored.add(ticker)
             return stored[0], stored
-        self._tape_live.add(ticker)
-        rows_fn = getattr(self.uw, "earnings_rows", None)
-        if rows_fn is not None:
-            rows = rows_fn(ticker) or []        # one /earnings/{t} request for both reads
-            return (rows[0] if rows else {}), rows
-        # A fake without the one-request method: the two legacy calls, each as before.
-        return (self.uw.earnings_data(ticker) or {}), (self.uw.earnings_history(ticker) or [])
+        self._tape_missing.add(ticker)
+        return {}, []
 
     def _stored_options(self, ticker: str, report_date: str) -> dict:
         """The stored evening of ``ticker`` when it was fetched for this ``report_date``, else ``{}``."""
@@ -395,26 +372,25 @@ class EarningsPipeline:
         if row and row.get("report_date") is not None and row["report_date"].isoformat() == report_date:
             self._options_stored.add(ticker)
             return row
-        self._options_live.add(ticker)
+        self._options_missing.add(ticker)
         return {}
 
     def _gex_profile(self, ticker: str, spot, em_pct: float | None, capture: dict | None = None,
                      stored: list | None = None) -> dict:
         """Strike-level GEX profile (Directionalized Volume) for R4.
 
-        One extra UW call per deep-scored ticker when ``R4_GEX_PROFILE_ENABLED``
-        and the provider exposes ``spot_exposures_by_strike``. Any failure or a
-        payload without usable rows returns ``{}`` — R4 then falls back to the
-        ``gex-levels`` flip (never fabricated, never a block).
+        Read from the stored evening's strikes when ``R4_GEX_PROFILE_ENABLED``. No stored strikes, any failure or
+        rows without usable values return ``{}`` — R4 then falls back to the ``gex-levels`` flip (never fabricated,
+        never a block).
         """
         from revenuechaser.core.config import R4_GEX_PROFILE_ENABLED
         from revenuechaser.core.gex_profile import normalize_strike_rows, build_profile
         if not R4_GEX_PROFILE_ENABLED or not em_pct:
             return {}
-        if not stored and not hasattr(self.uw, "spot_exposures_by_strike"):
+        if not stored:
             return {}
         try:
-            payload = stored or self.uw.spot_exposures_by_strike(ticker) or []
+            payload = stored
             if capture is not None:
                 capture["spot_exposures"] = _strike_fields(payload)   # the fields R4 reads, kept in the history row
             rows = normalize_strike_rows(payload)
@@ -431,12 +407,11 @@ class EarningsPipeline:
                     after_close: bool = False) -> tuple[float | None, bool]:
         """Per-day ATM-IV slope (nearest expiry -> 45 DTE) for R4's slope term, and whether it is ex-event.
 
-        One extra UW call per deep-scored ticker when
-        ``R4_TERM_STRUCTURE_ENABLED`` and the provider exposes ``term_structure``
+        Read from the stored evening's term rows when ``R4_TERM_STRUCTURE_ENABLED``
         (mirrors ``_gex_profile``). When the earnings event is still ahead of the
         curve's date the slope is read on ``vol_metrics.ex_event_curve`` (the
         event's variance stripped out), else on the plain curve. Any failure, an
-        empty curve, or a curve that cannot span near -> horizon returns
+        empty or missing curve, or a curve that cannot span near -> horizon returns
         ``(None, False)`` — R4 then simply has no slope term; a slope is never
         fabricated.
         """
@@ -444,10 +419,10 @@ class EarningsPipeline:
         from revenuechaser.core.vol_metrics import ex_event_curve, term_structure_curve, term_structure_slope
         if not R4_TERM_STRUCTURE_ENABLED or not em_pct:
             return None, False
-        if not stored and not hasattr(self.uw, "term_structure"):
+        if not stored:
             return None, False
         try:
-            rows = stored or self.uw.term_structure(ticker) or []
+            rows = stored
             if capture is not None:
                 capture["term_structure"] = rows             # the answer, kept in the card's history row
             ex_curve = ex_event_curve(rows, earnings_date, after_close)
@@ -476,7 +451,7 @@ class EarningsPipeline:
         return yang_zhang(bars)
 
     def run(self, use_preselect: bool = True, watchlist: set = None) -> list[TradeCard]:
-        logger.info(f"Fetching screener batch for {len(self.tickers)} tickers...")
+        logger.info(f"Reading the stored liquidity rows for {len(self.tickers)} tickers...")
         _ = self.screener_cache  # warm cache
 
         wl = watchlist or read.picked()           # avo's own lists and the stock list, as the runner reads them
@@ -525,9 +500,9 @@ class EarningsPipeline:
                 scored = list(ex.map(score_one, scoring))
         cards = [c for c in scored if c]
         # The workers are done: the OHLC source counts are settled (E5e, #372).
-        self.input_sources["ohlc"] = {"stored": len(self._ohlc_stored), "live": len(self._ohlc_live)}
-        self.input_sources["options"] = {"stored": len(self._options_stored), "live": len(self._options_live)}
-        self.input_sources["earnings_tape"] = {"stored": len(self._tape_stored), "live": len(self._tape_live)}
+        self.input_sources["ohlc"] = {"stored": len(self._ohlc_stored), "missing": len(self._ohlc_missing)}
+        self.input_sources["options"] = {"stored": len(self._options_stored), "missing": len(self._options_missing)}
+        self.input_sources["earnings_tape"] = {"stored": len(self._tape_stored), "missing": len(self._tape_missing)}
         cards.sort(key=lambda c: (-(c.confidence_score + c.pre_score), -c.expected_move_pct))
         return cards
 
@@ -575,7 +550,7 @@ class EarningsPipeline:
             oi = int(float(scr.get("total_open_interest", 0) or 0))
             dollar_opt_vol = option_premium(scr)   # None when the screener served no premium: fails $Vol
 
-            em = _expected_move_pct(cal, scr)     # the calendar's (UW) first, else the stored chain's straddle
+            em = _expected_move_pct(cal, scr)     # the calendar's first, else the stored chain's straddle
 
             # Filter gates
             passed = True
@@ -625,19 +600,6 @@ class EarningsPipeline:
             self._filter_stats["by_reason"]["cap"] = self._filter_stats["by_reason"].get("cap", 0) + 1
         return result
 
-    def _flow_recent(self, ticker: str) -> tuple[list, bool]:
-        """``(prints, failed)``: the recent option tape and whether the request itself failed.
-
-        A client without ``flow_recent_result`` is taken at its word; a 404 is "no flow", not a failure.
-        """
-        fn = getattr(self.uw, "flow_recent_result", None)
-        if fn is not None:
-            res = fn(ticker)
-            if getattr(res, "status", None) is not None:
-                failed = res.status != "ok" and (res.error or {}).get("status") != 404
-                return res.data or [], failed
-        return self.uw.flow_recent(ticker) or [], False
-
     def _reported_series(self, ticker: str) -> list[dict]:
         """R2's input from ``earnings_reported``: the company's quarters reported by today, in the shape
         ``wide_record`` records, so the card and the wide record score the same rows. One store read per run."""
@@ -656,25 +618,20 @@ class EarningsPipeline:
         return wide_record.inputs_of(rows, today_ny()) if rows else []
 
     def _score(self, ticker: str) -> TradeCard:
-        captured: dict = {}      # UW answers behind R4 that only a derived value keeps (the history row's inputs)
-        # #644: the stored earnings set's tape when it holds this name's, else the live request.
+        captured: dict = {}      # stored answers behind R4 that only a derived value keeps (the history row's inputs)
+        # #644: the stored earnings set's tape when it holds this name's, else none.
         earn, hist = self._earnings_rows(ticker)
-        # R2 reads the raw EPS print series, not the calendar/straddle tape that feeds R4: first the served
-        # earnings_reported (#1977; UW stopped 7 Dec 2026), then UW's /stock/{t}/earnings, then the calendar
-        # history, so R2 stays available in tests whose fakes have neither.
+        # R2 reads the raw EPS print series, not the calendar/straddle tape that feeds R4: the served
+        # earnings_reported (#1977), else the stored tape's history.
         r2_hist = self._reported_series(ticker)
-        if not r2_hist and hasattr(self.uw, "stock_earnings"):
-            try:
-                r2_hist = self.uw.stock_earnings(ticker) or []
-            except Exception as e:  # noqa: BLE001 — never kill a score on R2 fetch
-                logger.debug("R2 stock_earnings %s unavailable: %s", ticker, e)
-                r2_hist = []
-        # E4 (#372 ER-5): only the endpoint's own rows are stored; the fallback copy is not.
+        # E4 (#372 ER-5): only the series' own rows are stored; the fallback copy is not.
         r2_own = bool(r2_hist)
         if not r2_hist:
             r2_hist = hist
-        flow_recent_raw, flow_failed = self._flow_recent(ticker)
-        flow = self.uw.aggregate_flow(ticker, flow_recent_raw) or {}
+        # The option tape has no store (UW is off, #1860): the flow terms (R5's lean, R8's retail share, the
+        # institutional flow column) read "no data", never a value.
+        flow_recent_raw: list = []
+        flow: dict = {}
         cal_raw = self.cal_meta.get(ticker, {})
         scr = self.screener_cache.get(ticker, {})
         # ── Identity ──
@@ -687,10 +644,7 @@ class EarningsPipeline:
         sector = gics.sector
         industry = gics.industry
         cluster = classify_ticker(ticker, sector, industry)
-        name = cal_raw.get("full_name") or earn.get("company_name")
-        if not name:
-            info = self.uw.ticker_info(ticker) or {}
-            name = info.get("company_name") or info.get("name") or ticker
+        name = cal_raw.get("full_name") or earn.get("company_name") or ticker
         report_time_raw = cal_raw.get("report_time") or cal_raw.get("earnings_time") or earn.get("report_time") or ""
         before_open = report_move.is_before_open(report_time_raw)
         report_time_label = "—" if before_open is None else "AM" if before_open else "PM"
@@ -721,18 +675,9 @@ class EarningsPipeline:
         # ── Earnings Reactions (5 columns, post-close vs today) ──
         year_closes = [float(c["close"]) for c in ohlc_year if c.get("close")]
         earn_reactions = _compute_earnings_reactions(hist, year_closes, ohlc_year)
-        fin_records = []
-        if self.uw:
-            try:
-                fin_fn = getattr(self.uw, "financials", None)
-                if fin_fn is not None:
-                    # One /financials request: R3/R7 map the body.
-                    fin_raw = fin_fn(ticker) or {}
-                    fin_records = self.uw._map_financials(ticker, fin=fin_raw) or []
-                else:                           # fakes that only offer the mapped records
-                    fin_records = self.uw._map_financials(ticker) or []
-            except Exception:
-                fin_records = []
+        # R3 and R7 read the provider's financials; no store serves them to this board yet (#1860), so both are
+        # unavailable rather than guessed.
+        fin_records: list = []
         detail_json = json.dumps(_build_earnings_detail(hist, fin_records))
 
         # ── Price Action ──
@@ -744,11 +689,10 @@ class EarningsPipeline:
         spot = scr.get("close") or earn.get("price") or None
         spot = _fmt_price_float(spot)
         current_price = f"${spot:.2f}" if spot is not None else ""
-        # O1 = A: R4's three UW answers come from the evening's option set when the store has it for this report;
-        # each part it lacks (an empty answer UW gave that evening) is asked live, as before.
+        # O1 = A: R4's three option answers come from the evening's option set when the store has it for this report;
+        # a part it lacks is missing.
         stored_opt = self._stored_options(ticker, report_date)
-        stored_gex = stored_opt.get("gex_levels") or {}
-        gex = stored_gex if any(v is not None for v in stored_gex.values()) else (self.uw.gex_levels(ticker) or {})
+        gex = stored_opt.get("gex_levels") or {}
         spot_num = _fmt_price_float(earn.get("price") or spot)
         gex_profile = self._gex_profile(ticker, spot_num, em_pct, captured, stored_opt.get("strikes"))
         scr_rv = _safe_float(scr.get("realized_volatility"))
@@ -779,13 +723,7 @@ class EarningsPipeline:
         r3 = _score_financials(ticker, cluster, fin_records)
         r4 = rule4_volatility.score(opt) if em_pct else rule4_volatility.score(None)
         shorts = (self._shorts_cache or {}).get(ticker, {})
-        # The lean reads a slice of the same answer, never a second request (#256, redesign.md R5): the last few
-        # sessions, strikes inside R4's expected-move band, expiries from the report day out. ``flow`` keeps the
-        # whole tape, because R8's retail share and the card's buckets are measured over all of it.
-        lean_prints = lean_slice.select(flow_recent_raw, spot=spot_num,
-                                        expected_move_frac=_lean_move_frac(em_pct),
-                                        earnings_date=ed if report_date else None)
-        lean_flow = (self.uw.aggregate_flow(ticker, lean_prints) or {}) if lean_prints else {}
+        lean_flow: dict = {}                # no option tape: R5 reads the squeeze only
         r5 = rule5_positioning.score(
             short_interest_pct_float=shorts.get("si_pct"),
             days_to_cover=shorts.get("days_to_cover"),
@@ -889,7 +827,7 @@ class EarningsPipeline:
         nrc_score = nrc_info.get("nrc", 0)
         nrc_tier = nrc_info.get("tier", "")
         attention = _attention_score(conf, vol_edge, liquidity, rotation_quadrant, ed)
-        inst_label, inst_net, inst_tone = _institutional_flow_comment(flow, failed=flow_failed)
+        inst_label, inst_net, inst_tone = f"No flow data, {WAIT_FLOW}", 0.0, "neutral"   # no stored option tape (#1860)
         inst_prints, inst_span = _flow_window(flow_recent_raw)
         gex_struct = _gex_structure_label(spot, gex, gex_profile)
 
@@ -909,7 +847,7 @@ class EarningsPipeline:
             "rate_event_overlap": overlap,
             "spot_exposures": captured.get("spot_exposures"),
             "term_structure": captured.get("term_structure"),
-            "options_source": (f"stored {stored_opt['session_date']}" if stored_opt else "live"),
+            "options_source": (f"stored {stored_opt['session_date']}" if stored_opt else "none"),
             "fin_records": fin_records,
             "current_price": spot,
             "calendar_event": cal_raw,
@@ -1001,38 +939,6 @@ class EarningsPipeline:
         opt_vol = _fmt_int((scr.get("call_volume") or 0) + (scr.get("put_volume") or 0))
         oi = _fmt_int(scr.get("total_open_interest") or scr.get("open_interest"))
 
-        # fallback: per-ticker endpoints if screener missed
-        if not stk_vol:
-            ohlc_latest = self.uw.ohlc_latest(ticker) or {}
-            stk_vol = _fmt_int(ohlc_latest.get("volume"))
-        if not mcap:
-            info_raw = self.uw.ticker_info(ticker) or {}
-            mcap_raw2 = info_raw.get("marketcap") or ""
-            if mcap_raw2:
-                try:
-                    val = float(mcap_raw2)
-                    mcap_value = val
-                    mcap = f"${val/1e9:.1f}B" if val >= 1e9 else f"${val/1e6:.1f}M"
-                except:
-                    pass
-        if not opt_vol or not oi:
-            opt_data = self.uw.options_volume(ticker) or {}
-            if isinstance(opt_data, list) and opt_data:
-                opts = opt_data[0]
-                if not opt_vol:
-                    cv = opts.get("call_volume", 0) or 0
-                    pv = opts.get("put_volume", 0) or 0
-                    opt_vol = _fmt_int(cv + pv)
-                if not oi:
-                    oi = _fmt_int(opts.get("total_open_interest") or opts.get("open_interest"))
-            elif isinstance(opt_data, dict):
-                if not opt_vol:
-                    cv = opt_data.get("call_volume", 0) or 0
-                    pv = opt_data.get("put_volume", 0) or 0
-                    opt_vol = _fmt_int(cv + pv)
-                if not oi:
-                    oi = _fmt_int(opt_data.get("total_open_interest") or opt_data.get("open_interest"))
-
         try:
             beats = store_reads.beat_history(ticker)
         except Exception as exc:  # noqa: BLE001 - a display column; the card stands without it
@@ -1109,7 +1015,7 @@ class EarningsPipeline:
             sweep_premium=sweep_premium,
             block_premium=block_premium,
             raw_packet_json=raw_packet_json,
-            flow_source="failed" if flow_failed else ("flow_recent" if flow_recent_raw else "none"),
+            flow_source="none",
         )
 
 
@@ -1508,6 +1414,12 @@ def _institutional_flow_comment(flow: dict, failed: bool = False):
     return label + risk, inst_net, tone
 
 
+#: Board text for the inputs UW served and nothing serves now; the store gets them from ThetaData (#1860).
+WAIT_GEX = "waiting for ThetaData (#2015 GEX)"
+WAIT_FLOW = "waiting for ThetaData (#2018 flow)"
+GEX_MISSING = f"GEX unavailable, {WAIT_GEX}"
+
+
 def _gex_structure_label(spot, gex: dict, gex_profile: dict = None) -> str:
     """Concise structural read from spot vs gamma levels. 1% proximity = 'near'.
 
@@ -1537,10 +1449,10 @@ def _gex_structure_label(spot, gex: dict, gex_profile: dict = None) -> str:
     magnet = profile.get("magnet") or {}
 
     if spot_f is None:
-        return "GEX unavailable"
+        return GEX_MISSING
     if call_wall is None and put_wall is None and gamma_flip is None \
             and prof_regime is None and magnet.get("strike") is None:
-        return "GEX unavailable"
+        return GEX_MISSING
 
     near = abs(spot_f) * 0.01
     parts = []
@@ -1568,7 +1480,7 @@ def _gex_structure_label(spot, gex: dict, gex_profile: dict = None) -> str:
         else:
             parts.append(f"put wall ${put_wall:.2f}")
 
-    return " · ".join(parts) if parts else "GEX unavailable"
+    return " · ".join(parts) if parts else GEX_MISSING
 
 
 def _compute_price_action(ohlc: list[dict], ed_str: str = "", timing: str = "") -> dict[str, str]:
@@ -1888,7 +1800,7 @@ def _fmt_gex(val) -> str:
 
 
 def _score_financials(ticker: str, cluster: str, records: list) -> RuleResult:
-    """Score R3 from already-fetched ``fin_records`` (no extra UW call)."""
+    """Score R3 from already-read ``fin_records``."""
     if not records:
         return RuleResult(score=None, available=False, coverage=0, reasons=["financial data unavailable"])
     try:
@@ -1899,7 +1811,7 @@ def _score_financials(ticker: str, cluster: str, records: list) -> RuleResult:
 
 
 def _score_accounting(records: list) -> RuleResult:
-    """Score R7 from already-fetched ``fin_records`` (no extra UW call)."""
+    """Score R7 from already-read ``fin_records``."""
     if not records:
         return RuleResult(score=None, available=False, coverage=0, reasons=["accounting data unavailable"])
     try:
