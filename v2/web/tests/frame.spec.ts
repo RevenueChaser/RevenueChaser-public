@@ -174,7 +174,7 @@ test('the Dashboard prototype draws its thirteen widgets on a drag grid, and say
   // (contract §8), and the frame must still fit 1187 px.
   await openAt(page, 'light', 1187, '&view=dashboard');
   await expect(page.locator('[data-rc="dashboard"]')).toBeVisible();
-  // Six board slices, the derivatives stress block (#64) and the price history (#1762).
+  // Six board slices, the derivatives stress block (#64), the five macro widgets (#1820) and the price history (#1762).
   await expect(page.locator('[data-widget]')).toHaveCount(13);
   await expect(page.locator('[data-widget] [data-rc="notice"]')).toHaveCount(13);
   await expect(page.locator('[data-rc="status-cost"]')).toHaveCount(4);

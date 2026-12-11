@@ -10,7 +10,7 @@
  * prints "—" in its own place (contract §11), it never breaks the panel.
  */
 import type { ChartBody, ColumnSpec, PanelBody, PriceCell, Row, TableBody, TileSpec, Value } from '../board/envelope';
-import { compact, MISSING, num as fmt } from '../format/format';
+import { asofText, compact, MISSING, num as fmt } from '../format/format';
 
 export type Widget = {
   id: string;
@@ -392,18 +392,16 @@ function net(a: unknown, b: unknown): number | null {
   return x === null || y === null ? null : x - y;
 }
 
-/** A tile's history line without its gaps: the sparkline draws numbers only. */
-function line(value: unknown): number[] {
-  return list(value).map(num).filter((n): n is number => n !== null);
+/** A tile's history line without its gaps (the sparkline draws numbers only); none at all under two points. */
+function line(value: unknown): number[] | undefined {
+  const points = list(value).map(num).filter((n): n is number => n !== null);
+  return points.length > 1 ? points : undefined;
 }
 
 /** `2026-12-09` → `9 Dec`: the day a slice is from, said on the slice itself when it can differ from the panel's. */
 function day(value: unknown): string {
   const iso = text(value);
-  const ms = iso === null ? NaN : Date.parse(iso);
-  if (!Number.isFinite(ms)) return MISSING;
-  const d = new Date(ms);
-  return `${d.getUTCDate()} ${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`;
+  return iso === null || !Number.isFinite(Date.parse(iso)) ? MISSING : asofText(iso, Date.now());
 }
 
 /** Market breadth over the board universe (#1820 step 1): four fixed tiles, in this order, whatever the part holds. */
@@ -418,9 +416,9 @@ export const BREADTH_WIDGET: PartWidget = {
   select: (data) => {
     const p = obj(data);
     const l = obj(p.line);
-    const above = line(l.pct_above_50d);
-    const lastTwo = above.slice(-2);
-    const move = lastTwo.length === 2 ? lastTwo[1] - lastTwo[0] : null;
+    // The move is the last session against the one before it, read unfiltered: a gap gives "—", never a skip.
+    const raw = list(l.pct_above_50d).map(num);
+    const move = net(raw.at(-1), raw.at(-2));
     const count = (n: unknown, of: unknown) => `${fmt(num(n))} of ${fmt(num(of))} names`;
     const tiles: TileSpec[] = [
       {
@@ -428,7 +426,7 @@ export const BREADTH_WIDGET: PartWidget = {
         label: '% above 50-day average',
         value: num(p.pct_above_50d) === null ? MISSING : `${fmt(num(p.pct_above_50d), 1)}%`,
         comparison: `${count(p.above_50d, p.above_50d_of)} · ${signed(move, 1)} pp vs prior session`,
-        sparkline: above,
+        sparkline: line(l.pct_above_50d),
       },
       {
         id: 'ad-net',
@@ -447,7 +445,6 @@ export const BREADTH_WIDGET: PartWidget = {
         id: 'coverage',
         label: 'Names with a bar',
         value: `${fmt(num(p.names))} of ${fmt(num(p.universe))}`,
-        comparison: 'Board universe, operating companies',
       },
     ];
     return { kind: 'tiles', tiles };
@@ -485,7 +482,7 @@ export const CURVE_WIDGET: PartWidget = {
       method:
         `US Treasury daily par yield curve, x in years to maturity. ${spread('2s10s', 'FRED T10Y2Y')}; ` +
         `${spread('3m10y', 'par 10Y − 3M, same session')}.` +
-        (older > 0 ? ` ${older} maturities are from an older session and left out.` : ''),
+        (older > 0 ? ` ${older} ${older === 1 ? 'maturity is' : 'maturities are'} from an older session and left out.` : ''),
     };
   },
 };
@@ -565,14 +562,14 @@ export const SERIES_WIDGET: PartWidget = {
   title: 'Macro series',
   scope: 'FRED · YAHOO',
   description: 'Treasury yields, inflation breakeven, credit spreads, mortgage rate, Fed liquidity, oil and MOVE.',
-  honestScope: 'Each tile its own last print and date; weekly series lag; credit-spread history starts 30 Oct 2023.',
+  honestScope: 'Each tile its own last print and date; weekly series lag.',
   select: (data) => {
     const tiles = new Map(list(obj(data).tiles).map(obj).map((t) => [text(t.series) ?? '', t]));
     return {
       kind: 'tiles',
       tiles: SERIES_TILES.map(([series, label]): TileSpec => {
         const t = tiles.get(series);
-        if (t === undefined) return { id: series, label, value: MISSING, comparison: 'not stored' };
+        if (t === undefined) return { id: series, label, value: MISSING };
         const unit = text(t.unit) ?? '';
         return {
           id: series,
@@ -580,7 +577,7 @@ export const SERIES_WIDGET: PartWidget = {
           value: inUnit(num(t.value), unit),
           comparison: `${inUnit(num(t.change), unit, true)} vs prior print · ${day(t.as_of)}`,
           // No line drawn rather than an empty one, and no zeros padded onto a short weekly line.
-          sparkline: line(t.line).length > 1 ? line(t.line) : undefined,
+          sparkline: line(t.line),
         };
       }),
     };
