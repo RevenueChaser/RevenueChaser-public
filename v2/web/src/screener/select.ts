@@ -149,6 +149,13 @@ function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
+/** The Period cell names the window the Rule of 40 read (avo, 11 Dec 2026): `Q3/2026 vs Q3/2025` is `TTM Q3/2026`,
+ * `FY2025 vs FY2024` is `FY2025`; the comparison stays whole in the profile. Anything else is left as it is. */
+export function periodShort(p: string): string {
+  const m = /^(Q\d\/\d{4}|FY\d{4}) vs /.exec(p);
+  return m === null ? p : m[1].startsWith('Q') ? `TTM ${m[1]}` : m[1];
+}
+
 /** Payload rows → table rows, one cell per column key; anything missing is `null`. */
 export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = body.rowsFrom): Row[] {
   const list = from === undefined ? null : (data as Payload | null)?.[from];
@@ -162,6 +169,8 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = bo
         const d1 = num(c.d1);
         const w1 = num(c.w1);
         cells[column.key] = { price: num(v), d1: d1 === null ? null : d1 * 100, w1: w1 === null ? null : w1 * 100 };
+      } else if (column.key === 'period' && typeof v === 'string') {
+        cells.period = periodShort(v);
       } else if (column.key === 'fy0' && !isMissing(v as Value)) {
         cells.fy0 = `FY${String(v)}`;
       } else {

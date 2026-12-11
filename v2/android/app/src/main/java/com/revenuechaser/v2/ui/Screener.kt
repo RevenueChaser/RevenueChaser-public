@@ -163,6 +163,14 @@ fun parseColumn(o: JsonObject) = ScreenColumn(
     sortable = (o["sortable"] as? JsonPrimitive)?.booleanOrNull ?: true,
 )
 
+/** The Period cell names the window the Rule of 40 read (avo, 11 Dec 2026), as the web's `periodShort`:
+ * `Q3/2026 vs Q3/2025` is `TTM Q3/2026`, `FY2025 vs FY2024` is `FY2025`; anything else is left as it is. */
+fun periodShort(p: String): String {
+    val m = Regex("""^(Q\d/\d{4}|FY\d{4}) vs """).find(p) ?: return p
+    val w = m.groupValues[1]
+    return if (w.startsWith("Q")) "TTM $w" else w
+}
+
 /** A cell's text in v1's forms; a missing value is "" (contract §11). A gate column prints v1's gate score, never the
  * column's own rounding: `ro40` 39.96 is `39.9`, not `40` (DF86, `screeners.py` `_ro40_text`). */
 fun cellText(col: ScreenColumn, c: JsonObject): String {
@@ -171,7 +179,11 @@ fun cellText(col: ScreenColumn, c: JsonObject): String {
     if (e == null || e is JsonNull) return ""
     val p = e as? JsonPrimitive ?: return ""
     if (!p.isString) p.booleanOrNull?.let { return if (it) "✓" else DASH }   // v1 `yn`: a no is a value, not a missing one
-    if (p.isString) return if (col.key == "fy0" && p.content.isNotEmpty()) "FY${p.content}" else p.content
+    if (p.isString) return when {
+        col.key == "fy0" && p.content.isNotEmpty() -> "FY${p.content}"
+        col.key == "period" -> periodShort(p.content)
+        else -> p.content
+    }
     val v = p.doubleOrNull ?: return ""
     if (col.key == "fy0") return "FY${jsString(p)}"
     if (col.key == "ro40_change") return pts(v)
