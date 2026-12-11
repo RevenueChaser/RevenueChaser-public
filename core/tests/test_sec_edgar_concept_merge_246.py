@@ -216,19 +216,21 @@ def test_quarters_below_the_new_tag_are_restored():
     got = _quarters(**{SALES: {"2022-03-31": 1.0, "2022-06-30": 2.0, "2022-09-30": 3.0},
                        REV: {"2022-09-30": 3.0, "2022-12-31": 4.0}})
     assert got == {"2022-03-31": 1.0, "2022-06-30": 2.0, "2022-09-30": 3.0, "2022-12-31": 4.0}
-
-
-def test_a_tag_that_shares_no_quarter_or_disagrees_on_one_never_fills():
+    # a tag that shares no quarter with the pick, or disagrees on one, never fills
     assert _quarters(**{SALES: {"2022-03-31": 1.0, "2022-06-30": 2.0},
                         REV: {"2022-09-30": 3.0, "2022-12-31": 4.0}}) == {"2022-09-30": 3.0, "2022-12-31": 4.0}
     assert _quarters(**{SALES: {"2022-06-30": 2.0, "2022-09-30": 3.1},          # 3.3 % apart: another quantity
                         REV: {"2022-09-30": 3.0, "2022-12-31": 4.0}}) == {"2022-09-30": 3.0, "2022-12-31": 4.0}
-
-
-def test_a_missing_quarter_below_the_pick_is_never_bridged():
+    # a missing quarter below the pick is never bridged
     got = _quarters(**{SALES: {"2021-12-31": 1.0, "2022-03-31": 2.0, "2022-09-30": 3.0},
                        REV: {"2022-09-30": 3.0, "2022-12-31": 4.0}})
     assert got == {"2022-09-30": 3.0, "2022-12-31": 4.0}
+    # the pick keeps every quarter it holds
+    got = _quarters(**{REV: {"2022-03-31": 1.0, "2022-06-30": 2.0},
+                       SALES: {"2022-03-31": 7.0, "2022-06-30": 8.0, "2022-09-30": 9.0}})
+    assert got == {"2022-03-31": 7.0, "2022-06-30": 8.0, "2022-09-30": 9.0}      # SALES is newest: the pick
+    got = _quarters(**{RFC: {"2022-03-31": 1.0, "2022-06-30": 2.0}, REV: {"2022-06-30": 5.0}})
+    assert got == {"2022-03-31": 1.0, "2022-06-30": 2.0}
 
 
 def test_a_hole_inside_the_pick_is_filled_only_when_the_run_closes_it():
@@ -238,14 +240,6 @@ def test_a_hole_inside_the_pick_is_filled_only_when_the_run_closes_it():
     # a two-quarter hole with one other-tag quarter stays a hole
     hole = {"2025-03-31": 30.0, "2026-03-31": 40.0}
     assert _quarters(**{RFC: hole, REV: {"2025-03-31": 30.0, "2025-06-30": 9.0}}) == hole
-
-
-def test_the_pick_keeps_every_quarter_it_holds():
-    got = _quarters(**{REV: {"2022-03-31": 1.0, "2022-06-30": 2.0},
-                       SALES: {"2022-03-31": 7.0, "2022-06-30": 8.0, "2022-09-30": 9.0}})
-    assert got == {"2022-03-31": 7.0, "2022-06-30": 8.0, "2022-09-30": 9.0}      # SALES is newest: the pick
-    got = _quarters(**{RFC: {"2022-03-31": 1.0, "2022-06-30": 2.0}, REV: {"2022-06-30": 5.0}})
-    assert got == {"2022-03-31": 1.0, "2022-06-30": 2.0}
 
 
 def test_a_filled_quarter_keeps_its_own_tags_year_to_date():
