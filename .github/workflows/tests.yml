@@ -353,8 +353,17 @@ jobs:
         with:
           packages: 'platforms;android-36 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: unit tests and a debug build
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+      - name: unit tests, Roborazzi screenshots and a debug build
+        # recordRoborazziDebug runs every unit test and writes the ScreenShotsTest images (plan Fundamentals step 7).
+        run: ./gradlew --no-daemon recordRoborazziDebug assembleDebug
+      - name: keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-screenshots
+          path: revenuechaser/v2/android/app/build/outputs/roborazzi/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: keep the test report when something fails
         if: failure()
         uses: actions/upload-artifact@v4

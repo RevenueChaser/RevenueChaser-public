@@ -4,7 +4,7 @@ avo, 2 Dec 2026 ("Tum myuniverse icin calisabilir o zaman?" ... "Tamam baslat"):
 ``uw``) while UW is still paid, so IV rank and the IV history survive the UW exit. ``uw/option_list`` keeps the daily
 row of the list names; this dataset fills the past.
 
-**Names, in order:** the IV set (``names.iv_names``: SPX, the option watch list, Earnings Radar's reporters), then the
+**Names, in order:** the Option watch + earnings list (``names.watch_earnings_names``: SPX, the option watch list, Earnings Radar's reporters), then the
 names of ``RC_UW_IV_NAMES`` (a file, one ticker a line, option volume high to low; on homesrv the ``uw_parallel``
 names file), each once.
 
@@ -85,7 +85,7 @@ def sessions(end: date) -> list[str]:
 
 
 def wanted_names(as_of: date) -> list[str]:
-    first = names.iv_names(as_of)
+    first = names.watch_earnings_names(as_of)
     path = os.environ.get(NAMES_ENV, "").strip()
     more = [ln.strip().upper() for ln in open(path)] if path and os.path.exists(path) else []
     seen = set(first)

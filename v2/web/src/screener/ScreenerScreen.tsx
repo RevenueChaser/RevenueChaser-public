@@ -1,0 +1,444 @@
+/** The generic screener (Fundamentals plan step 3), at `?view=board&board=<key>`: a board's `layout` + `data`.
+ *
+ * The envelope is fetched and its rows are built in the hub's worker (rule R6, `select.ts`); this screen draws the
+ * tabs as one segmented control (W5), the open tab's table with the sort in the URL (W20), and a row click opens
+ * the detail rail. The filter bar (step 4, W6) narrows the open tab's rows with v1's filters (`filters.ts`); its meta
+ * and the scanned universe's size come from the layout's head part. Step 5 adds the SCAN panel and problems (W2, W3),
+ * the "About these figures" fold (W4), the rail's fixed sections (W14, W15), v1's state texts (W18), the Turnaround
+ * pool (W16) and the footer line (W19, `FundParts.tsx`, `fund.ts`). Step 5b: the symbol tile opens the watch-list
+ * sheet, on the main table, the Turnaround rows and the rail's card (W11, `watch.tsx`). Step 6: the status bar
+ * carries the screen's cost (R10), and a list over 200 rows is windowed by `DataTable` (R4).
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import type { ColumnSpec, PanelSpec, SortDirection, TableBody } from '../board/envelope';
+import {
+  AppBar,
+  CommandBox,
+  DataTable,
+  DetailRail,
+  FilterBar,
+  Notice,
+  RowCard,
+  ScreenToolbar,
+  SegmentedControl,
+  Shell,
+  SkeletonRows,
+  StatusLine,
+} from '../components';
+import type { FromWorker } from '../hub/messages';
+import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
+import { FilterEditor } from './editors';
+import { runRefresh } from './refresh';
+import { barFilters, defaults, gicsNodes, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
+import {
+  LOADING_TEXT,
+  NO_FILTER_MATCH_TEXT,
+  NO_MATCH_TEXT,
+  NO_TURN_TEXT,
+  PRE_V6_TEXT,
+  TURN_NOTE,
+  didNotLoadText,
+  fundFooter,
+  noDataText,
+  poolButton,
+  preV6,
+} from './fund';
+import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
+import { loadActive, loadProfiles, thresholdsOf } from './profiles';
+import { columnsAt, keepsAt, screenerText, type ScreenerView } from './select';
+import { useWatchLists, WatchSheet } from './watch';
+
+type Obj = Record<string, unknown>;
+
+type Loaded =
+  | { status: 'loading' }
+  | { status: 'down'; detail: string }
+  | { status: 'ready'; view: ScreenerView | null; runId: string; asof: string | null; cost: Cost };
+
+type Cost = { doorMs: number; workerMs: number; wireBytes: number };
+
+/** The budgets the status bar marks amber over (plan section 3.4, R10; F4's 300 kB gzip envelope). */
+const BUDGET = { doorMs: 50, wireKb: 300, heapMb: 300 };
+
+function heapMb(): number | null {
+  // Chromium only (`performance.memory` is not standard); elsewhere the item says so.
+  const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+  return memory === undefined ? null : memory.usedJSHeapSize / 1_048_576;
+}
+
+/** The status bar's cost items (R10): requests, the door's latency, the worker's time, the envelope, the heap. */
+export function costItems(cost: Cost | null, requests: number, heap: number | null) {
+  const kb = cost === null ? null : cost.wireBytes / 1024;
+  return [
+    { label: 'requests', value: String(requests) },
+    { label: 'door', value: cost === null ? '—' : `${Math.round(cost.doorMs)} ms`, over: cost !== null && cost.doorMs > BUDGET.doorMs },
+    { label: 'worker', value: cost === null ? '—' : `${Math.round(cost.workerMs)} ms` },
+    // 0 bytes is a 304 from the browser's cache: nothing crossed the wire.
+    { label: 'envelope', value: kb === null ? '—' : kb === 0 ? 'cached' : `${Math.round(kb)} kB`, over: kb !== null && kb > BUDGET.wireKb },
+    { label: 'JS heap', value: heap === null ? 'not given by this browser' : `${Math.round(heap)} MB`, over: heap !== null && heap > BUDGET.heapMb },
+  ];
+}
+
+/** `Quality-growth 555` — the tab's label carries its row count (W5). */
+export function tabLabel(title: string, rows: number): string {
+  return `${title} ${rows}`;
+}
+
+/** The screener boards the web draws (Android's `SCREENERS`). `?board=` goes into the door's paths, so anything else
+ * falls back to Fundamentals instead of reaching a door path unchecked. */
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth'];
+export function boardFrom(search: string): string {
+  const asked = new URLSearchParams(search).get('board');
+  return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';
+}
+
+/** v1 filters only its main list, the first table panel (Fundamentals' Quality-growth); another tab shows every row
+ * and draws no filter bar, so a bar is never on screen with its filters ignored. */
+export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined): boolean {
+  return open !== undefined && open === tables[0];
+}
+
+/** A sort carries over to another tab only when that tab has the column (`price.d1` by its head key). */
+export function sortFor(sort: Sort | null, columns: readonly ColumnSpec[]): Sort | null {
+  if (sort === null) return null;
+  const head = sort.key.split('.')[0];
+  return columns.some((c) => c.key === head) ? sort : null;
+}
+
+/** W8: the 1884 px laptop has room for the Sector column. */
+const WIDE = '(min-width: 1884px)';
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => window.matchMedia?.(WIDE).matches ?? false);
+  useEffect(() => {
+    const list = window.matchMedia?.(WIDE);
+    if (list === undefined) return;
+    const on = () => setWide(list.matches);
+    list.addEventListener('change', on);
+    return () => list.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
+
+/** The skeleton's columns while the layout is not in yet: W8's eleven at 1187 px (contract §8, plan X3). */
+const SKELETON_WIDTHS = ['4%', '14%', '12%', '8%', '8%', '10%', '10%', '7%', '9%', '6%', '6%'];
+
+export default function ScreenerScreen() {
+  const search = window.location.search;
+  const board = boardFrom(search);
+  const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
+  const [tab, setTab] = useState(0);
+  const [sort, setSort] = useState(() => sortFromSearch(search));
+  const [selected, setSelected] = useState<string | null>(null);
+  const nowMs = useMemo(() => Date.now(), []);
+  const [filters, setFilters] = useState(defaults);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [headData, setHeadData] = useState<Obj | null>(null);
+  const [countries, setCountries] = useState<Record<string, Obj> | null>(null);
+  const countriesAsked = useRef(false);
+  const [showPool, setShowPool] = useState(false);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const watch = useWatchLists();
+  const [watchFor, setWatchFor] = useState<string | null>(null);
+  const onList = (ticker: string) => watch.held.has(ticker);
+  // Every request this screen sends the door: the envelope, the watch lists, then the head and countries parts.
+  const requests = useRef(2);
+  const wide = useWide();
+  // REFRESH (D7 = B): while the job runs the toolbar reads `running`; when it is done the envelope and head reload.
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  // The board's sub-sections on the top strip (avo 10 Dec 2026): the screener, then Rules.
+  const [section, setSection] = useState<'screener' | 'rules'>('screener');
+  // The profile in use last time comes back (avo 11 Dec 2026); Default is the scan's own thresholds.
+  const [thresholds, setThresholds] = useState<Record<string, number>>(() => {
+    const profiles = loadProfiles();
+    return thresholdsOf(loadActive(profiles), profiles);
+  });
+
+  function refresh() {
+    setRefreshing(true);
+    setRefreshNote(null);
+    void runRefresh().then((note) => {
+      setRefreshing(false);
+      setRefreshNote(note);
+      if (note === null) setReload((n) => n + 1);
+    });
+  }
+
+  // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
+  useEffect(() => {
+    const timer = setTimeout(() => setFilters((f) => (f.q === query ? f : { ...f, q: query })), 150);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    const worker = new Worker(new URL('../hub/worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<FromWorker>) => {
+      const message = event.data;
+      if (message.kind === 'down') setLoaded({ status: 'down', detail: message.detail });
+      else
+        setLoaded({
+          status: 'ready',
+          view: message.views.screener as ScreenerView | null,
+          runId: message.runId,
+          asof: message.asof,
+          cost: { doorMs: message.doorMs, workerMs: message.parseMs + message.selectMs, wireBytes: message.wireBytes },
+        });
+    };
+    worker.postMessage({ board, url: new URL(`/api/v1/boards/${board}`, window.location.href).href, screener: true });
+    return () => worker.terminate();
+  }, [board, reload]);
+
+  const view = loaded.status === 'ready' ? loaded.view : null;
+  const headKey = view?.head;
+
+  // The head part (`fund-head`): the filter meta and `universe_total`. Missing, the filters still work on the rows
+  // and the sentence leaves the universe out.
+  useEffect(() => {
+    if (headKey === undefined) return;
+    let live = true;
+    requests.current += 1;
+    fetch(new URL(`/api/v1/boards/${board}/part/${headKey}`, window.location.href).href)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((part: { data?: Obj } | null) => {
+        if (live && part?.data) setHeadData(part.data);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [board, headKey, reload]);
+
+  const universe = headData?.universe_total;
+  const head = {
+    universe: typeof universe === 'number' ? universe : null,
+    meta: (headData?.filters ?? {}) as FilterMeta,
+  };
+  const tables = (view?.panels ?? []).filter((panel) => panel.body.kind === 'table');
+  const open = tables[Math.min(tab, Math.max(tables.length - 1, 0))];
+  const body = open?.body as TableBody | undefined;
+  const rows = body?.rows ?? [];
+  const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
+  const now = useMemo(() => toDate(head.meta.now) ?? new Date(nowMs), [head.meta.now, nowMs]);
+  const mode = head.meta.earnings_mode === 'mark' ? 'mark' : 'filter';
+  // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
+  const filtered = filtersApply(tables, open);
+  // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
+  const cardRails = (open && view?.rails[open.id]) || undefined;
+  const shown = useMemo(
+    () =>
+      rows.filter((item) => {
+        if (!filtered) return true;
+        const fact = facts[item.id];
+        // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
+        const card = cardRails?.[item.id];
+        if (card !== undefined && !keepsAt(card, thresholds)) return false;
+        return fact === undefined || passAll(fact, filters, now, mode);
+      }),
+    [rows, filtered, facts, filters, now, mode, cardRails, thresholds],
+  );
+  const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
+  const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
+  const pool = (open && view?.pools[open.id]) || [];
+  const row = selected === null ? undefined : [...rows, ...pool].find((item) => item.id === selected);
+  const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
+  const noData = noDataText(headData);
+  const isTurn = body?.rowsFrom === 'turnaround';
+  const barOn = body !== undefined && rows.length > 0 && filtered;
+
+  // The countries part (`fund-countries`), fetched once, on the first row click (plan step 2b).
+  function openRow(id: string) {
+    setSelected(id);
+    const part = body?.detail?.part;
+    if (part === undefined || countriesAsked.current) return;
+    countriesAsked.current = true;
+    requests.current += 1;
+    // A refused or failed answer is asked again on the next row click, never kept as "no countries".
+    fetch(new URL(`/api/v1/boards/${board}/part/${part}`, window.location.href).href)
+      .then((response) => {
+        if (response.ok) return response.json();
+        countriesAsked.current = false;
+        return null;
+      })
+      .then((p: { data?: { tickers?: Record<string, Obj> } } | null) => {
+        if (p !== null) setCountries(p?.data?.tickers ?? {});
+      })
+      .catch(() => (countriesAsked.current = false));
+  }
+  const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
+  const columns = useMemo(() => (body === undefined ? [] : columnsAt(body.columns, wide)), [body, wide]);
+  const tableRows = useMemo(() => (showPool ? [...shown, ...pool] : shown), [showPool, shown, pool]);
+
+  function applySort(next: { key: string; direction: SortDirection } | null) {
+    setSort(next);
+    window.history.replaceState(null, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}`);
+  }
+
+  // The tabs sit on the filter bar's row when the bar is drawn (avo 10 Dec 2026: compact upper panels), else alone.
+  const tabs = (
+    <SegmentedControl
+      label="Tab"
+      options={labels}
+      selected={labels[tables.indexOf(open)]}
+      onSelect={(option) => {
+        const next = labels.indexOf(option);
+        setTab(next);
+        setSelected(null);
+        // A sort on a column the next tab lacks would sort nothing and stay in the URL: it is dropped.
+        if (sort !== null && sortFor(sort, (tables[next]?.body as TableBody | undefined)?.columns ?? []) === null) applySort(null);
+      }}
+    />
+  );
+
+  const boards = [{ key: board, name: view?.title ?? board, icon: board === 'module_fundamentals' ? <FundIcon /> : undefined }];
+  return (
+    <Shell
+      boards={boards}
+      active={board}
+      onSelectBoard={() => undefined}
+      sections={{
+        items: [
+          { key: 'screener', name: view?.title ?? board },
+          { key: 'rules', name: 'Rules' },
+        ],
+        active: section,
+        onSelect: (key) => setSection(key === 'rules' ? 'rules' : 'screener'),
+      }}
+      appBar={
+        <AppBar
+          command={<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />}
+          freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
+          nowMs={nowMs}
+          account="avo"
+        />
+      }
+      toolbar={
+        <ScreenToolbar
+          name={view?.title ?? board}
+          state={refreshing ? 'running' : loaded.status}
+          count={shown.length}
+          scope={view?.scope ?? ''}
+          disabled={['LAYOUTS', 'COMPACT', 'ADD', 'SAVE', 'RESET', ...(refreshing ? ['REFRESH'] : [])]}
+          onAction={(action) => {
+            if (action === 'REFRESH') refresh();
+          }}
+        />
+      }
+      statusBar={
+        <StatusLine
+          rows={shown.length}
+          running={loaded.status === 'loading' ? LOADING_TEXT : undefined}
+          build={loaded.status === 'ready' ? `build ${loaded.runId.slice(0, 8)}` : 'build —'}
+          asof={loaded.status === 'ready' ? loaded.asof ?? 'unknown' : 'unknown'}
+          cost={costItems(loaded.status === 'ready' ? loaded.cost : null, requests.current, heapMb())}
+        />
+      }
+      detail={
+        row === undefined || body === undefined ? undefined : (
+          <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
+            <RowCard columns={body.columns} row={row} formatCell={screenerText} renderCell={screenerCell} onList={onList} onOpenWatchLists={setWatchFor} />
+            <RailSections row={rail} countries={countries?.[row.id] ?? null} nowMs={nowMs} />
+          </DetailRail>
+        )
+      }
+    >
+      {section === 'rules' ? (
+        <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
+          <RulesSection rails={(tables[0] && view?.rails[tables[0].id]) || {}} head={headData} />
+        </div>
+      ) : (
+      <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
+        {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={LOADING_TEXT} />}
+        {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
+        {loaded.status === 'down' && <Notice tone="neg">{didNotLoadText(loaded.detail)}</Notice>}
+        {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
+        {view !== null && <ScanPanel head={headData} />}
+        {preV6(headData) && <Notice tone="amber">{PRE_V6_TEXT}</Notice>}
+        {labels.length > 1 && !barOn && tabs}
+        {isTurn && <p data-rc="turn-note">{TURN_NOTE}</p>}
+        {barOn && (
+          <FilterBar
+            // The search box is on the row, so an empty search needs no chip (Dell measure, 10 Dec 2026: Search "").
+            filters={barFilters(filters, head.meta, now, !preV6(headData)).filter((f) => f.id !== 'search' || f.on)}
+            scope={scopeSentence(rows.length, head.universe)}
+            onClear={() => {
+              setFilters(defaults());
+              setQuery('');
+              setEditing(null);
+            }}
+            onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
+            lead={labels.length > 1 ? tabs : undefined}
+            trail={
+              <span className="rc-filter-search">
+                <input
+                  ref={searchBox}
+                  className="rc-input"
+                  type="search"
+                  placeholder="Ticker / company"
+                  aria-label="Search ticker / company"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </span>
+            }
+          >
+            {editing !== null && (
+              <FilterEditor
+                id={editing}
+                state={filters}
+                onChange={setFilters}
+                meta={head.meta}
+                now={now}
+                sectors={sectors}
+                themes={themes}
+              />
+            )}
+          </FilterBar>
+        )}
+        {view !== null && !isTurn && filtered && cardRails && (
+          <ThresholdSliders cards={Object.values(cardRails)} at={thresholds} onChange={setThresholds} shown={shown.length} />
+        )}
+        {body !== undefined &&
+          (noData !== null ? (
+            <Notice>{noData}</Notice>
+          ) : isTurn && rows.length === 0 && pool.length === 0 ? (
+            <Notice>{NO_TURN_TEXT}</Notice>
+          ) : rows.length === 0 && !isTurn ? (
+            <Notice>{NO_MATCH_TEXT}</Notice>
+          ) : shown.length === 0 && !isTurn ? (
+            <Notice>{NO_FILTER_MATCH_TEXT}</Notice>
+          ) : (
+            <DataTable
+              columns={columns}
+              rows={tableRows}
+              sort={sort}
+              onSortChange={applySort}
+              onRowClick={openRow}
+              onList={onList}
+              onOpenWatchLists={setWatchFor}
+              caption={open.title}
+              formatCell={screenerText}
+              renderCell={screenerCell}
+            />
+          ))}
+        {isTurn && pool.length > 0 && (
+          <button type="button" className="rc-button" onClick={() => setShowPool(!showPool)}>
+            {poolButton(showPool, pool.length)}
+          </button>
+        )}
+        {watchFor !== null && (
+          <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchFor(null)} />
+        )}
+        {view !== null && <AboutFold head={headData} />}
+        {loaded.status === 'ready' && body !== undefined && (
+          <p className="rc-panel-footer" data-rc="panel-footer">
+            {fundFooter({ shown: shown.length, total: rows.length, head: headData, asof: loaded.asof, nowMs, runId: loaded.runId })}
+          </p>
+        )}
+      </div>
+      )}
+    </Shell>
+  );
+}

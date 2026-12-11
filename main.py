@@ -1,17 +1,14 @@
-"""RevenueChaser — UW-first earnings decision engine."""
+"""RevenueChaser — earnings decision engine (the Earnings Radar reads the store only, #1860)."""
 import logging, json, sys
 from datetime import date, timedelta
 from collections import defaultdict
 from pathlib import Path
 
-from .core.config import UW_API_KEY
 from revenuechaser.core import rawstore
-from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline, nrc_from_card
 from revenuechaser.module_earnings_radar.terminal import render_dashboard
 from revenuechaser.module_earnings_radar.report import export_html, open_in_browser
 from revenuechaser.module_earnings_radar.rules.nrc import export_nrc_html
-from revenuechaser.module_earnings_radar.watchlist_augment import augment_calendar, _augment_watchlist  # noqa: F401
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("revenuechaser")
@@ -47,12 +44,7 @@ def main():
     if "--test" in sys.argv:
         sys.exit(run_unit_tests())
 
-    uw = UWClient()
-    if not uw.active:
-        print("UW API key not set.")
-        return
-
-    print("\n  REVENUECHASER v1 — UW Powered")
+    print("\n  REVENUECHASER v1")
     print("  [1] Earnings Radar")
     print("  [2] Rotation Map (Sector/Theme RRG)")
     print("  [3] Run Unit Tests")
@@ -87,39 +79,9 @@ def main():
     else:
         start, end, _ = weeks[0]
 
-    print(f"\n  Fetching UW earnings {start} – {end}...")
-    events = []
-    raw_cal = {}
-    d = start
-    while d <= end:
-        if d.weekday() < 5:
-            for session in ("premarket", "afterhours"):
-                for item in uw.calendar_day_raw(d, session):
-                    t = item.get("symbol") or item.get("ticker", "")
-                    if t:
-                        time_label = "BMO" if session == "premarket" else "AMC"
-                        ev = {
-                            "ticker": t,
-                            "earnings_date": d,
-                            "earnings_time": time_label,
-                            "sector": item.get("sector", ""),
-                            "full_name": item.get("full_name", ""),
-                            "marketcap": item.get("marketcap", ""),
-                            "expected_move_perc": item.get("expected_move_perc"),
-                            "street_mean_est": item.get("street_mean_est"),
-                            "pre_earnings_close": item.get("pre_earnings_close"),
-                            "post_earnings_close": item.get("post_earnings_close"),
-                            "report_time": item.get("report_time", ""),
-                            "source": "UW",
-                        }
-                        events.append(ev)
-                        if t not in raw_cal or session == "premarket":
-                            raw_cal[t] = ev
-        d += timedelta(days=1)
-
-    # Augment with watchlist tickers reporting in-range but missing from the
-    # session calendar (e.g. "unknown" earnings time / estimated dates).
-    augment_calendar(uw, events, raw_cal, rawstore.load_watchlist(), start, end)
+    print(f"\n  Reading the stored earnings calendar {start} – {end}...")
+    from revenuechaser.app.runners import _fetch_calendar_range
+    events, raw_cal = _fetch_calendar_range(start, end)
 
     print(f"  Found {len(events)} events.")
     if not events: return
@@ -145,7 +107,7 @@ def main():
     etf_quadrant_map = {}
     try:
         from revenuechaser.module_sector_rotation.engine import rotation_quadrant_map
-        etf_quadrant_map = rotation_quadrant_map(uw)
+        etf_quadrant_map = rotation_quadrant_map()
         if etf_quadrant_map:
             print(f"  Rotation ready: {len(etf_quadrant_map)} ETFs classified (pipeline maps tickers by cluster).")
         else:
@@ -154,7 +116,7 @@ def main():
         logger.warning(f"Rotation engine failed: {e}")
 
     print(f"  Running analysis...")
-    pipeline = EarningsPipeline(tickers, uw, raw_cal, etf_quadrant_map=etf_quadrant_map)
+    pipeline = EarningsPipeline(tickers, raw_cal, etf_quadrant_map=etf_quadrant_map)
     cards = pipeline.run(use_preselect=True)
     print(f"  Scored {len(cards)} events.")
     fs = pipeline._filter_stats

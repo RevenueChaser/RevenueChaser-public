@@ -850,6 +850,23 @@ def watch_replace(kind: str, tickers, *, by: str) -> tuple[int, int]:
                                           + [(t, "add") for t in sorted(want - have)]), by)
 
 
+def setting_change(board: str, changes: dict, *, by: str) -> int:
+    _ready()
+    now = time.time()
+    keys = sorted(changes)
+    ids = _new_ids("board_setting_change", len(keys))
+    cid = ids[0]                                         # a change set is named by its first row's id
+    _write("board_setting_change", *({"id": i, "change_id": cid, "board": board, "key": k, "at": now, "by": by,
+                                      "value": None if changes[k] is None else float(changes[k])}
+                                     for i, k in zip(ids, keys)))
+    return cid
+
+
+def setting_changes(board: str) -> list[dict]:
+    return [{k: r[k] for k in ("id", "change_id", "key", "value", "at", "by")}
+            for r in _all("board_setting_change") if r["board"] == board]
+
+
 def watch_list(kind: str) -> list[str]:
     return sorted(_client().zrange(_key(f"watchlist_{ops._watch_kind(kind)}"), 0, -1))
 

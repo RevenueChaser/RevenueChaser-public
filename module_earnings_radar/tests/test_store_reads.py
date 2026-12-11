@@ -62,7 +62,7 @@ def test_at_most_the_window_the_board_pairs():
 
 def _pipeline():
     from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-    return EarningsPipeline(["AAPL"], uw=object(), cal_meta={})
+    return EarningsPipeline(["AAPL"], cal_meta={})
 
 
 def test_the_run_warms_the_yield_series_from_the_market_store(monkeypatch):

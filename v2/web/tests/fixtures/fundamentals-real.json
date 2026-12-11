@@ -1,0 +1,1464 @@
+{
+ "_note": "Real rows of the Fundamentals envelope (run 21312dffb111, data as of 2026-12-09), copied verbatim for the browser tier so the layout is measured on real names and figures (ui-design.md \"Real data for design work\"); public SEC and price figures, no ETFs.",
+ "rows": [
+  {
+   "ticker": "AAPL",
+   "name": "Apple Inc.",
+   "price": 352.27,
+   "d1": -0.005027538483265204,
+   "w1": 0.0037612195469440834,
+   "market_cap": 5119251753140.0,
+   "adr": false,
+   "sector": "Technology",
+   "industry": "Technology Hardware & Equipment",
+   "themes": [
+    "Technology and Software"
+   ],
+   "earnings_date": null,
+   "period": "FY2026 vs FY2025",
+   "rules_passed": [
+    "rule_of_40",
+    "quality",
+    "momentum"
+   ],
+   "passed_count": 3,
+   "bucket": "rule_of_40+quality+momentum",
+   "quality_score": "3/3",
+   "momentum_score": "3/3",
+   "ro40": 43.47381896518673,
+   "ro40_basis": "FY",
+   "rev_growth_ttm": 0.1505979656911628,
+   "fcf_margin": 0.28414022396070454,
+   "anchor_period_end": "2026-09-26",
+   "quality_basis": "FY",
+   "quality_period_end": "2026-09-26",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-11-03",
+    "read": "2026-11-05"
+   },
+   "roic": 0.8009658176126851,
+   "old_period": false,
+   "debt_basis": "filed",
+   "distorted": false,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": true,
+     "score": "43.5",
+     "known": 1,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (FY)",
+       "unit": "pts",
+       "passed": true,
+       "actual": 43.47381896518673,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.8009658176126851,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.48785591666423017,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3×",
+       "unit": "ratio",
+       "passed": true,
+       "actual": 0.13639014263555044,
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": true,
+       "actual": 0.9762769171077793,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": true,
+       "actual": 0.2059797065708735,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": true,
+       "actual": true,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "S&P 500",
+    "Dow Jones",
+    "S&P 100",
+    "S&P 500 Growth",
+    "S&P 500 Value",
+    "S&P 900 Growth",
+    "S&P 900 Value",
+    "S&P Composite 1500",
+    "S&P Total Market",
+    "S&P Technology Dividend Aristocrats",
+    "S&P 500 Information Technology",
+    "Dow Jones U.S.",
+    "Russell Top 200",
+    "Russell 1000",
+    "Russell 3000",
+    "Russell Top 200 Growth",
+    "Russell Top 200 Value",
+    "Russell 1000 Growth",
+    "Russell 1000 Value",
+    "Nasdaq-100 Top 30",
+    "Nasdaq Composite"
+   ],
+   "gics": [
+    "Technology",
+    "Technology Hardware & Equipment",
+    "452020",
+    "45202030"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c24",
+    "emb-2026-11-17T15:21:26+00:00:f56",
+    "emb-2026-11-17T15:21:26+00:00:m12"
+   ]
+  },
+  {
+   "ticker": "MSFT",
+   "name": "MICROSOFT CORP",
+   "price": 457.89,
+   "d1": -0.03982133870156013,
+   "w1": -0.03913627397490249,
+   "market_cap": 3400380428550.0,
+   "adr": false,
+   "sector": "Technology",
+   "industry": "Software & Services",
+   "themes": [
+    "Technology and Software"
+   ],
+   "earnings_date": null,
+   "period": "Q3/2026 vs Q3/2025",
+   "rules_passed": [
+    "quality",
+    "momentum"
+   ],
+   "passed_count": 2,
+   "bucket": "quality+momentum",
+   "quality_score": "3/3",
+   "momentum_score": "3/3",
+   "ro40": 35.22019060244324,
+   "ro40_basis": "TTM",
+   "rev_growth_ttm": 0.17913836058431923,
+   "fcf_margin": 0.17306354544011315,
+   "anchor_period_end": "2026-06-30",
+   "quality_basis": "TTM",
+   "quality_period_end": "2026-09-30",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-10-28",
+    "read": "2026-11-05"
+   },
+   "roic": 0.26542825024860567,
+   "old_period": false,
+   "debt_basis": "filed",
+   "distorted": false,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": false,
+     "score": "35.2",
+     "known": 1,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (TTM)",
+       "unit": "pts",
+       "passed": false,
+       "actual": 35.22019060244324,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.26542825024860567,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.6765691523907114,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3×",
+       "unit": "ratio",
+       "passed": true,
+       "actual": -0.14112430782095473,
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": true,
+       "actual": 0.8189036931056067,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": true,
+       "actual": 0.15260701693087508,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": true,
+       "actual": true,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "S&P 500",
+    "Dow Jones",
+    "S&P 100",
+    "S&P 500 Growth",
+    "S&P 900 Growth",
+    "S&P Composite 1500",
+    "S&P Total Market",
+    "S&P High Yield Dividend Aristocrats",
+    "S&P Technology Dividend Aristocrats",
+    "S&P 500 Information Technology",
+    "Dow Jones U.S.",
+    "Russell Top 200",
+    "Russell 1000",
+    "Russell 3000",
+    "Russell Top 200 Growth",
+    "Russell Top 200 Value",
+    "Russell 1000 Growth",
+    "Russell 1000 Value",
+    "Nasdaq-100 Top 30",
+    "Nasdaq Composite"
+   ],
+   "gics": [
+    "Technology",
+    "Software & Services",
+    "451030",
+    "45103020"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c24",
+    "emb-2026-11-17T15:21:26+00:00:f56",
+    "emb-2026-11-17T15:21:26+00:00:m12"
+   ]
+  },
+  {
+   "ticker": "GOOG",
+   "name": "Alphabet Inc.",
+   "price": 278.59,
+   "d1": -0.005248875241019912,
+   "w1": -0.03356198636381902,
+   "market_cap": 3213800800000.0,
+   "adr": false,
+   "sector": "Communication Services",
+   "industry": "Media & Entertainment",
+   "themes": [
+    "Advertising and Media Services"
+   ],
+   "earnings_date": null,
+   "period": "FY2025 vs FY2024",
+   "rules_passed": [
+    "quality"
+   ],
+   "passed_count": 1,
+   "bucket": "quality",
+   "quality_score": "3/3",
+   "momentum_score": "0/3",
+   "ro40": 33.277631350140034,
+   "ro40_basis": "FY",
+   "rev_growth_ttm": 0.15090081081544376,
+   "fcf_margin": 0.18187550268595656,
+   "anchor_period_end": "2025-12-31",
+   "quality_basis": "FY",
+   "quality_period_end": "2025-12-31",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-10-29",
+    "read": "2026-11-05"
+   },
+   "roic": 0.23537476333410298,
+   "old_period": false,
+   "debt_basis": "filed",
+   "distorted": false,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": false,
+     "score": "33.3",
+     "known": 1,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (FY)",
+       "unit": "pts",
+       "passed": false,
+       "actual": 33.277631350140034,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.23537476333410298,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.5965231508603998,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3×",
+       "unit": "ratio",
+       "passed": true,
+       "actual": -0.6067932950503336,
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": false,
+     "score": "0/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": false,
+       "actual": 0.6887779068904986,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": false,
+       "actual": -0.2145023396019884,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": false,
+       "actual": false,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "S&P 500",
+    "S&P 100",
+    "S&P 500 Growth",
+    "S&P 900 Growth",
+    "S&P Composite 1500",
+    "S&P Total Market",
+    "S&P 500 Communication Services",
+    "Dow Jones U.S.",
+    "Russell Top 200",
+    "Russell 1000",
+    "Russell 3000",
+    "Russell Top 200 Growth",
+    "Russell 1000 Growth",
+    "Nasdaq-100 Top 30",
+    "Nasdaq Composite"
+   ],
+   "gics": [
+    "Communication Services",
+    "Media & Entertainment",
+    "502030",
+    "50203010"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c0",
+    "emb-2026-11-17T15:21:26+00:00:f19",
+    "emb-2026-11-17T15:21:26+00:00:m19"
+   ]
+  },
+  {
+   "ticker": "ONC",
+   "name": "BeOne Medicines Ltd.",
+   "price": 449.35,
+   "d1": 0.001314733933505785,
+   "w1": 0.029816198377412118,
+   "market_cap": null,
+   "adr": true,
+   "sector": "Healthcare",
+   "industry": "Pharmaceuticals, Biotechnology & Life Sciences",
+   "themes": [
+    "Biopharmaceutical Companies"
+   ],
+   "earnings_date": null,
+   "period": "Q3/2026 vs Q3/2025",
+   "rules_passed": [
+    "rule_of_40",
+    "quality",
+    "momentum"
+   ],
+   "passed_count": 3,
+   "bucket": "rule_of_40+quality+momentum",
+   "quality_score": "3/3",
+   "momentum_score": "3/3",
+   "ro40": 54.792335722607866,
+   "ro40_basis": "TTM",
+   "rev_growth_ttm": 0.32855617093937345,
+   "fcf_margin": 0.21936718628670518,
+   "anchor_period_end": "2025-12-31",
+   "quality_basis": "TTM",
+   "quality_period_end": "2026-09-30",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-11-05",
+    "read": "2026-11-05"
+   },
+   "roic": 0.7502808978805147,
+   "old_period": false,
+   "debt_basis": "filed",
+   "distorted": false,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": true,
+     "score": "54.8",
+     "known": 1,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (TTM)",
+       "unit": "pts",
+       "passed": true,
+       "actual": 54.792335722607866,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.32855617093937345,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.8938827462796455,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3×",
+       "unit": "ratio",
+       "passed": true,
+       "actual": -3.3740174884839482,
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": true,
+       "actual": 0.9815421581476628,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": true,
+       "actual": 0.7004786567278976,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": true,
+       "actual": true,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "Nasdaq Composite"
+   ],
+   "gics": [
+    "Healthcare",
+    "Pharmaceuticals, Biotechnology & Life Sciences",
+    "352010",
+    "35201010"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c4",
+    "emb-2026-11-17T15:21:26+00:00:f0",
+    "emb-2026-11-17T15:21:26+00:00:m5"
+   ]
+  },
+  {
+   "ticker": "CRMD",
+   "name": "CorMedix Inc.",
+   "price": 5.65,
+   "d1": 0.02169981916817365,
+   "w1": 0.027272727272727337,
+   "market_cap": 449389700.0,
+   "adr": false,
+   "sector": "Healthcare",
+   "industry": "Pharmaceuticals, Biotechnology & Life Sciences",
+   "themes": [
+    "Biopharmaceutical Companies"
+   ],
+   "earnings_date": null,
+   "period": "FY2025 vs FY2024",
+   "rules_passed": [
+    "quality"
+   ],
+   "passed_count": 1,
+   "bucket": "quality",
+   "quality_score": "3/3",
+   "momentum_score": "0/3",
+   "ro40": 672.4657819348964,
+   "ro40_basis": "FY",
+   "rev_growth_ttm": 6.1703395288921605,
+   "fcf_margin": 0.5543182904568043,
+   "anchor_period_end": "2025-12-31",
+   "quality_basis": "FY",
+   "quality_period_end": "2025-12-31",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-11-12",
+    "read": "2026-11-17"
+   },
+   "roic": 0.455112385849129,
+   "old_period": false,
+   "debt_basis": "filed",
+   "distorted": true,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": false,
+     "score": "672.5",
+     "known": 0,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (FY) (beyond ±150: a data problem)",
+       "unit": "pts",
+       "passed": null,
+       "actual": 672.4657819348964,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15% (growth beyond ±200%: distorted, unknown)",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.455112385849129,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.8846327824990616,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3×",
+       "unit": "ratio",
+       "passed": true,
+       "actual": -0.9009715222539316,
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": false,
+     "score": "0/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": false,
+       "actual": 0.4339477726574501,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": false,
+       "actual": -0.35988110472302437,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": false,
+       "actual": false,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "S&P Total Market",
+    "S&P Pharmaceuticals Select Industry",
+    "Russell 2000",
+    "Russell 3000",
+    "Russell Microcap",
+    "Russell 2000 Value",
+    "Nasdaq Composite"
+   ],
+   "corporate_event": {
+    "items": [
+     "4.01"
+    ],
+    "last_filing_date": "2026-07-01"
+   },
+   "gics": [
+    "Healthcare",
+    "Pharmaceuticals, Biotechnology & Life Sciences",
+    "352020",
+    "35202010"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c4",
+    "emb-2026-11-17T15:21:26+00:00:f21",
+    "emb-2026-11-17T15:21:26+00:00:m5"
+   ]
+  },
+  {
+   "ticker": "ALSN",
+   "name": "Allison Transmission Holdings Inc",
+   "price": 129.62,
+   "d1": 0.02783284434224087,
+   "w1": 0.02393553993206421,
+   "market_cap": 10646209080.0,
+   "adr": false,
+   "sector": "Industrials",
+   "industry": "Capital Goods",
+   "themes": [
+    "Automotive Retail and Suppliers"
+   ],
+   "earnings_date": null,
+   "period": "Q3/2026 vs Q3/2025",
+   "rules_passed": [
+    "rule_of_40",
+    "quality",
+    "momentum"
+   ],
+   "passed_count": 3,
+   "bucket": "rule_of_40+quality+momentum",
+   "quality_score": "3/3",
+   "momentum_score": "3/3",
+   "ro40": 86.68711068900569,
+   "ro40_basis": "TTM",
+   "rev_growth_ttm": 0.7083740632127729,
+   "fcf_margin": 0.158497043677284,
+   "anchor_period_end": "2025-12-31",
+   "quality_basis": "TTM",
+   "quality_period_end": "2026-09-30",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-11-04",
+    "read": "2026-11-05"
+   },
+   "roic": 0.13569079535299375,
+   "old_period": false,
+   "debt_basis": "filed",
+   "distorted": false,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": true,
+     "score": "86.7",
+     "known": 1,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (TTM)",
+       "unit": "pts",
+       "passed": true,
+       "actual": 86.68711068900569,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.7083740632127729,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.3391188251001335,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3×",
+       "unit": "ratio",
+       "passed": true,
+       "actual": 2.8438511326860842,
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": true,
+       "actual": 0.9418689144019765,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": true,
+       "actual": 0.1401105285927653,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": true,
+       "actual": true,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "S&P MidCap 400 Growth",
+    "S&P MidCap 400 Value",
+    "S&P 900 Growth",
+    "S&P 900 Value",
+    "S&P Composite 1500",
+    "S&P Total Market",
+    "Dow Jones U.S.",
+    "Russell 1000",
+    "Russell Midcap",
+    "Russell 3000",
+    "Russell 1000 Growth",
+    "Russell 1000 Value",
+    "Russell Midcap Growth",
+    "Russell Midcap Value"
+   ],
+   "corporate_event": {
+    "items": [
+     "2.01"
+    ],
+    "last_filing_date": "2026-01-02"
+   },
+   "gics": [
+    "Industrials",
+    "Capital Goods",
+    "201060",
+    "20106010"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c6",
+    "emb-2026-11-17T15:21:26+00:00:f50",
+    "emb-2026-11-17T15:21:26+00:00:m24"
+   ]
+  },
+  {
+   "ticker": "KTB",
+   "name": "Kontoor Brands, Inc.",
+   "price": 79.48,
+   "d1": 0.0072234190850337665,
+   "w1": -0.034738191775331106,
+   "market_cap": 4340561760.0,
+   "adr": false,
+   "sector": "Consumer Cyclical",
+   "industry": "Consumer Durables & Apparel",
+   "themes": [
+    "Apparel and Footwear Retail"
+   ],
+   "earnings_date": null,
+   "period": "FY2026",
+   "rules_passed": [
+    "quality",
+    "momentum"
+   ],
+   "passed_count": 2,
+   "bucket": "quality+momentum",
+   "quality_score": "3/3",
+   "momentum_score": "3/3",
+   "ro40": null,
+   "ro40_basis": "FY",
+   "rev_growth_ttm": null,
+   "fcf_margin": 0.13791215484054337,
+   "anchor_period_end": "2026-01-03",
+   "quality_basis": "FY",
+   "quality_period_end": "2026-01-03",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-11-05",
+    "read": "2026-11-05"
+   },
+   "roic": 0.16632452239531828,
+   "old_period": false,
+   "debt_basis": "filed",
+   "distorted": false,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": false,
+     "score": "N/A",
+     "known": 0,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (FY)",
+       "unit": "pts",
+       "passed": null,
+       "actual": null,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.16632452239531828,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.4515174835112687,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3×",
+       "unit": "ratio",
+       "passed": true,
+       "actual": 2.690855811583124,
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": true,
+       "actual": 0.8934352517985613,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": true,
+       "actual": 0.05725055410522062,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": true,
+       "actual": true,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "S&P SmallCap 600",
+    "S&P SmallCap 600 Growth",
+    "S&P SmallCap 600 Value",
+    "S&P Composite 1500",
+    "S&P Total Market",
+    "Russell 2000",
+    "Russell 3000",
+    "Russell 2000 Growth"
+   ],
+   "corporate_event": {
+    "items": [
+     "2.01"
+    ],
+    "last_filing_date": "2026-11-06"
+   },
+   "gics": [
+    "Consumer Cyclical",
+    "Consumer Durables & Apparel",
+    "252030",
+    "25203010"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c9",
+    "emb-2026-11-17T15:21:26+00:00:f59",
+    "emb-2026-11-17T15:21:26+00:00:m16"
+   ]
+  },
+  {
+   "ticker": "ETON",
+   "name": "Eton Pharmaceuticals, Inc.",
+   "price": 62.86,
+   "d1": 0.02028891413731526,
+   "w1": -0.06569560047562428,
+   "market_cap": 1813008120.0,
+   "adr": false,
+   "sector": "Healthcare",
+   "industry": "Pharmaceuticals, Biotechnology & Life Sciences",
+   "themes": [
+    "Healthcare And Life Sciences"
+   ],
+   "earnings_date": null,
+   "period": "FY2025 vs FY2024",
+   "rules_passed": [
+    "rule_of_40",
+    "quality",
+    "momentum"
+   ],
+   "passed_count": 3,
+   "bucket": "rule_of_40+quality+momentum",
+   "quality_score": "3/3",
+   "momentum_score": "3/3",
+   "ro40": 117.68891248886698,
+   "ro40_basis": "FY",
+   "rev_growth_ttm": 1.0494219579093076,
+   "fcf_margin": 0.1274671669793621,
+   "anchor_period_end": "2025-12-31",
+   "quality_basis": "FY",
+   "quality_period_end": "2025-12-31",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-11-05",
+    "read": "2026-11-05"
+   },
+   "roic": -0.021669158271043223,
+   "old_period": false,
+   "debt_basis": "filed",
+   "distorted": false,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": true,
+     "score": "117.7",
+     "known": 1,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (FY)",
+       "unit": "pts",
+       "passed": true,
+       "actual": 117.68891248886698,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 1.0494219579093076,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.5345841150719199,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3×",
+       "unit": "ratio",
+       "passed": true,
+       "actual": 1.4425,
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": true,
+       "actual": 0.8651252408477842,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": true,
+       "actual": 1.026894932693414,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": true,
+       "actual": true,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "S&P Total Market",
+    "S&P Pharmaceuticals Select Industry",
+    "Russell 2000",
+    "Russell 3000",
+    "Russell Microcap",
+    "Russell 2000 Growth",
+    "Nasdaq Composite"
+   ],
+   "corporate_event": {
+    "items": [
+     "2.01"
+    ],
+    "last_filing_date": "2026-10-14"
+   },
+   "gics": [
+    "Healthcare",
+    "Pharmaceuticals, Biotechnology & Life Sciences",
+    "352020",
+    "35202010"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c4",
+    "emb-2026-11-17T15:21:26+00:00:f57",
+    "emb-2026-11-17T15:21:26+00:00:m1"
+   ]
+  },
+  {
+   "ticker": "AGPU",
+   "name": "AXE COMPUTE INC.",
+   "price": 5.01,
+   "d1": -0.05471698113207546,
+   "w1": -0.28428571428571436,
+   "market_cap": 68386500.0,
+   "adr": false,
+   "sector": "Healthcare",
+   "industry": "Health Care Equipment & Services",
+   "themes": [
+    "Technology and Software"
+   ],
+   "earnings_date": null,
+   "period": "FY2025 vs FY2024",
+   "rules_passed": [
+    "quality"
+   ],
+   "passed_count": 1,
+   "bucket": "quality",
+   "quality_score": "3/3",
+   "momentum_score": "0/3",
+   "ro40": -7835.2015407147865,
+   "ro40_basis": "FY",
+   "rev_growth_ttm": 0.4771966231193699,
+   "fcf_margin": -78.82921203026723,
+   "anchor_period_end": "2025-12-31",
+   "quality_basis": "FY",
+   "quality_period_end": "2025-12-31",
+   "statements": {
+    "source": "layer",
+    "filed": "2026-11-17",
+    "read": "2026-11-18"
+   },
+   "roic": -3.859242823686393,
+   "old_period": false,
+   "debt_basis": "note",
+   "distorted": true,
+   "gates": {
+    "rule_of_40": {
+     "name": "Rule of 40",
+     "passed": false,
+     "score": "-7835.2",
+     "known": 0,
+     "total": 1,
+     "rules": [
+      {
+       "id": "ro40",
+       "label": "Revenue growth + FCF margin (FY) (beyond ±150: a data problem)",
+       "unit": "pts",
+       "passed": null,
+       "actual": -7835.2015407147865,
+       "threshold": "≥ 40"
+      }
+     ]
+    },
+    "quality": {
+     "name": "Quality",
+     "passed": true,
+     "score": "3/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "growth_or_roic",
+       "label": "Growth ≥20% or ROIC ≥15% (debt read from the filing's note)",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.4771966231193699,
+       "threshold": "≥20% / ≥15%"
+      },
+      {
+       "id": "gross_margin",
+       "label": "Gross margin ≥30%",
+       "unit": "pct",
+       "passed": true,
+       "actual": 0.4203409852814406,
+       "threshold": "≥ 30%"
+      },
+      {
+       "id": "net_debt_ebitda",
+       "label": "Net Debt / EBITDA < 3× (debt read from the filing's note)",
+       "unit": "text",
+       "passed": true,
+       "actual": "Net cash",
+       "threshold": "< 3.0×"
+      }
+     ]
+    },
+    "momentum": {
+     "name": "Momentum",
+     "passed": false,
+     "score": "0/3",
+     "known": 3,
+     "total": 3,
+     "rules": [
+      {
+       "id": "near_52w_high",
+       "label": "Within 25% of 52-week high",
+       "unit": "pct_high",
+       "passed": false,
+       "actual": 0.37138621200889543,
+       "threshold": "≥ 75% of high"
+      },
+      {
+       "id": "rs_6m",
+       "label": "6-month RS vs SPY positive",
+       "unit": "pp",
+       "passed": false,
+       "actual": -0.24732525482275336,
+       "threshold": "> 0 pp"
+      },
+      {
+       "id": "above_200d",
+       "label": "Price above 200-day MA",
+       "unit": "bool",
+       "passed": false,
+       "actual": false,
+       "threshold": "> 200d MA"
+      }
+     ]
+    }
+   },
+   "index": [
+    "Russell Microcap",
+    "Nasdaq Composite"
+   ],
+   "corporate_event": {
+    "items": [
+     "2.01"
+    ],
+    "last_filing_date": "2026-09-17"
+   },
+   "gics": [
+    "Healthcare",
+    "Health Care Equipment & Services",
+    "351010",
+    "35101010"
+   ],
+   "theme_ids": [
+    "emb-2026-11-17T15:21:26+00:00:c24",
+    "emb-2026-11-17T15:21:26+00:00:f22",
+    "emb-2026-11-17T15:21:26+00:00:m12"
+   ]
+  }
+ ],
+ "turnaround": [
+  {
+   "ticker": "SEDG",
+   "name": "SOLAREDGE TECHNOLOGIES, INC.",
+   "price": 20.09,
+   "market_cap": 1243852260.0,
+   "sector": "Technology",
+   "industry": "Semiconductors & Semiconductor Equipment",
+   "commodity": false,
+   "fy0": 2025,
+   "fy0_end": "2025-12-31",
+   "fcf_turn": true,
+   "margin_up3": true,
+   "ro40_up10": true,
+   "signals": 3,
+   "ebit_margin_fy0": -0.2547009398502589,
+   "ro40_change": 154.68379092876094,
+   "rev_growth_fy0": 0.31392325304840174,
+   "flags": []
+  },
+  {
+   "ticker": "MXL",
+   "name": "MAXLINEAR, INC",
+   "price": 44.9,
+   "market_cap": 4085900000.0,
+   "sector": "Technology",
+   "industry": "Semiconductors & Semiconductor Equipment",
+   "commodity": false,
+   "fy0": 2025,
+   "fy0_end": "2025-12-31",
+   "fcf_turn": true,
+   "margin_up3": true,
+   "ro40_up10": true,
+   "signals": 3,
+   "ebit_margin_fy0": -0.27134062240051665,
+   "ro40_change": 96.67433217679083,
+   "rev_growth_fy0": 0.2971003639107088,
+   "flags": []
+  }
+ ],
+ "turnaround_pool": [
+  {
+   "ticker": "SEPN",
+   "name": "Septerna, Inc.",
+   "price": 48.97,
+   "market_cap": 2328474530.0,
+   "sector": "Healthcare",
+   "industry": "Pharmaceuticals, Biotechnology & Life Sciences",
+   "commodity": false,
+   "fy0": 2025,
+   "fy0_end": "2025-12-31",
+   "fcf_turn": true,
+   "margin_up3": true,
+   "ro40_up10": true,
+   "signals": 3,
+   "ebit_margin_fy0": -1.4863006245783552,
+   "ro40_change": 10273.167527092446,
+   "rev_growth_fy0": 41.74511627906977,
+   "flags": [
+    "base"
+   ],
+   "reasons": [
+    "base",
+    "ebit_floor"
+   ]
+  },
+  {
+   "ticker": "ATEX",
+   "name": "Anterix Inc.",
+   "price": 111.96,
+   "market_cap": 2202477120.0,
+   "sector": "Communication Services",
+   "industry": "Telecommunication Services",
+   "commodity": false,
+   "fy0": 2026,
+   "fy0_end": "2026-03-31",
+   "fcf_turn": true,
+   "margin_up3": true,
+   "ro40_up10": true,
+   "signals": 3,
+   "ebit_margin_fy0": 14.448546377480387,
+   "ro40_change": 534.8364865409212,
+   "rev_growth_fy0": 0.07793069142762388,
+   "flags": [
+    "base"
+   ],
+   "reasons": [
+    "base"
+   ]
+  }
+ ]
+}

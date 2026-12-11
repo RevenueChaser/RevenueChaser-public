@@ -414,7 +414,19 @@
 .rc-tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: var(--touch); }
 .rc-tr:hover:not(.rc-tr-head) { background: var(--hover-faint); }
 .rc-tr[data-clickable='true'] { cursor: pointer; }
-.rc-tr-head { border-bottom: 1px solid var(--border); }
+/* The head stays on screen while the page scrolls the rows under it, on the background it sits on. */
+.rc-tr-head { position: sticky; top: 0; z-index: 1; background: var(--frame-bg); border-bottom: 1px solid var(--border); }
+.rc-panel .rc-tr-head { background: var(--card); }
+/* A windowed table (over 200 rows, table.tsx) draws fixed-height rows, so the slice on screen is arithmetic (R4). */
+.rc-table[data-windowed='true'] .rc-tr:not(.rc-tr-head) { height: var(--touch); overflow: hidden; }
+.rc-table[data-windowed='true'][data-density='compact'] .rc-tr:not(.rc-tr-head) { height: var(--sp-6); }
+.rc-tr-spacer { grid-column: 1 / -1; }
+/* The windowed grid's hidden row of the widest cells (table.tsx): it sizes the tracks, so they hold while scrolling. */
+.rc-tr-sizer { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; height: 0; overflow: hidden; visibility: hidden; }
+/* A chip in a cell is read, not pressed (the row is the control), so it drops the 44 px touch floor and fits a
+   fixed-height row instead of being clipped by it. */
+.rc-td .rc-chip { min-height: 0; }
+.rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
 .rc-table[data-density='compact'] .rc-tr { min-height: var(--sp-6); }
 .rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
@@ -435,6 +447,8 @@
   cursor: pointer;
 }
 .rc-th-sub { min-height: var(--sp-4); text-transform: none; }
+/* A header that does not sort (Period) reads like the sortable ones beside it (avo 10 Dec 2026). */
+.rc-th[data-rc='header-cell'] > .rc-th-label { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-th-button:hover, .rc-th-sub:hover { color: var(--bright); }
 .rc-th-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* A header never runs into the next column's (contract §11; seen at 411 px, #1812): the cell clips, the label ends in … */
@@ -457,9 +471,14 @@
 .rc-td[data-align='center'] { align-items: center; text-align: center; }
 /* Stale or partial is marked where the number is, not only in a note elsewhere (contract §8). */
 .rc-td[data-partial='true'] { border-bottom: 1px dotted var(--amber); }
+.rc-tr[data-muted='true'] .rc-td-figure { color: var(--muted); }
 .rc-td-figure { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-td-code { color: var(--muted); }
-.rc-td-detail { color: var(--muted); font-size: var(--fs-xs); }
+/* W16: a figure a board tones by its own value (the screener's negative FY0 EBIT margin). */
+.rc-td-tone[data-tone='neg'] { color: var(--neg); }
+/* One line, cut with … and the whole text as its title: a wrapped detail grew the row and ran into the next one at
+   1187 px (ETON, ARQT; avo 10 Dec 2026). ui-design.md "Same order, same place": a value fits one line. */
+.rc-td-detail { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; text-overflow: ellipsis; }
 
 /* The price cell: `1D` left of the centre line, `1W` right of it, the line down the price's own middle. */
 .rc-price { display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; }
@@ -501,6 +520,10 @@
 .rc-row-card-line { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); }
 .rc-row-card-line dt { color: var(--muted); }
 .rc-row-card-line dd { margin: 0; color: var(--fg); }
+/* A card keeps the table row's second lines, its partial mark and a pool row's muted face (contract §8, §11). */
+.rc-row-card-line dd { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.rc-row-card-line[data-partial='true'] dd { border-bottom: 1px dotted var(--amber); }
+.rc-row-card[data-muted='true'] .rc-row-card-title, .rc-row-card[data-muted='true'] dd { color: var(--muted); }
 
 /* ---- chart ------------------------------------------------------------------------------------------- */
 
@@ -568,3 +591,87 @@
   box-shadow: var(--elev-2);
   cursor: pointer;
 }
+
+/* Fundamentals screener at phone width: the SCAN panel goes below the table so rows start on the first screen
+   (plan F9 at 412 px). The phone's own design is the APK (contract §5.1); a page here only stays readable. */
+@media (max-width: 640px) {
+  /* The column layout is set below for every width; at phone width only the order changes. */
+  [data-rc="screener"] > [data-rc="scan"] { order: 1; }
+  [data-rc="screener"] > [data-rc="about"] { order: 2; }
+}
+
+/* The watch sheet's refusal line (screener `watch.tsx`): a refused press says why, never a silent no-op (§8). */
+.rc-sheet-note { margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); background: var(--card); color: var(--amber); border-radius: var(--r-sm); font-size: var(--fs-xs); }
+
+/* Fundamentals' Countries table in the detail rail (screener `FundParts.tsx`), v1's tones (`report.py` `.geo`):
+   agree green, near amber, far red, not compared muted; figures tabular, the first column left, the last right. */
+.rc-geo { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-geo th { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; text-align: center; padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border); }
+.rc-geo td { text-align: center; padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--border); }
+.rc-geo th:first-child, .rc-geo td:first-child { text-align: left; }
+.rc-geo th:last-child, .rc-geo td:last-child { text-align: right; }
+.rc-geo td[data-kind='agree'] { color: var(--pos); font-weight: 600; }
+.rc-geo td[data-kind='near'] { color: var(--amber); font-weight: 600; }
+.rc-geo td[data-kind='far'] { color: var(--neg); font-weight: 600; }
+.rc-geo td[data-kind='nc'] { color: var(--muted); }
+/* Rules tab (avo 11 Dec 2026): a rule's row, then its sub-rules indented under it; all names read from the left. */
+.rc-rules tr[data-rc='rule-row'] td:first-child { font-weight: 600; }
+.rc-rules tr[data-rc='subrule-row'] td:first-child { padding-left: var(--sp-5); }
+.rc-thresholds > summary { cursor: pointer; list-style: none; }
+
+/* Fundamentals' upper panels, compact (avo 10 Dec 2026: "more compact for upper panels, similar to Fincept"):
+   the SCAN strip is one thin line, and the tabs, filters and search share one row of 28 px controls
+   (ui-design.md "Phone controls are 28 px high, everywhere", at least 6 px apart: --sp-2). */
+.rc-scan-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-3);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+}
+.rc-scan-strip .rc-panel-tick { min-height: var(--sp-3); }
+.rc-scan-strip .rc-chip { min-height: 0; padding: 0 var(--sp-2); }
+.rc-scan-label { color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+.rc-scan-value { color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The note is the line's rightmost box, so its text is right-aligned (ui-design.md "Cell grid"). */
+.rc-scan-note { flex: 1 1 0; min-width: 0; margin-left: auto; color: var(--muted); text-align: right; }
+.rc-scan-note > summary { overflow: hidden; color: var(--amber); white-space: nowrap; text-overflow: ellipsis; cursor: pointer; list-style: none; }
+.rc-scan-note > summary::-webkit-details-marker { display: none; }
+.rc-scan-note[open] { flex-basis: 100%; text-align: left; }
+.rc-scan-note[open] > summary { white-space: normal; }
+[data-rc="screener"] > .rc-filter-bar, [data-rc="screener"] > .rc-segmented { --touch: 28px; }
+.rc-filter-bar .rc-segmented { margin-right: var(--sp-2); }
+.rc-filter-search { display: inline-flex; flex: 1 1 110px; justify-content: flex-end; min-width: 0; }
+.rc-filter-search .rc-input { flex: 0 1 180px; min-width: 110px; }
+/* Tighter chips on the compact strip, so tabs, six filters and search fit one row at 1187 (Dell measure, 10 Dec). */
+.rc-filter-bar .rc-filter { padding: 0 var(--sp-2); }
+.rc-filter-bar .rc-segment { padding: 0 var(--sp-2); }
+/* The open tab already names the table: its caption stays only as the grid's accessible name (aria-label). */
+[data-rc="screener"] .rc-table-caption { display: none; }
+[data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
+[data-rc="screener"] > .rc-segmented, [data-rc="screener"] > .rc-button { align-self: flex-start; }
+/* Thresholds (avo 11 Dec 2026: "daha compact", then "3 column"): one column per rule from 900 px. The profile bar is
+   a filter bar of the list (class rc-filter-bar), so its controls are 28 px under contract 6 §5.1 exception 3. */
+.rc-threshold-bar { display: flex; flex-direction: row; flex-wrap: wrap; --touch: 28px; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
+.rc-threshold-bar .rc-input { flex: 0 1 200px; min-width: 120px; }
+.rc-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3) var(--sp-5); font-size: var(--fs-sm); }
+@media (min-width: 900px) { .rc-sliders { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.rc-slider-group { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rc-slider-rule { margin: 0; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+/* One slider: a 28 px line (label, value, count); a click opens the track under it (avo: "click to expand"). */
+.rc-slider > summary { list-style: none; }
+.rc-slider > summary::-webkit-details-marker { display: none; }
+.rc-slider-head { display: grid; grid-template-columns: minmax(0, 1fr) 3em 4.5em; column-gap: var(--sp-2); align-items: center; min-height: 28px; cursor: pointer; }
+.rc-slider-head:hover { background: var(--hover-faint); }
+.rc-slider[open] .rc-slider-label { color: var(--bright); }
+.rc-slider-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-slider-label::before { content: '\25B8'; display: inline-block; width: 1.1em; color: var(--muted); }
+.rc-slider[open] .rc-slider-label::before { content: '\25BE'; }
+.rc-slider input[type='range'] { display: block; width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
+.rc-slider-value { text-align: right; font-variant-numeric: tabular-nums; }
+.rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }

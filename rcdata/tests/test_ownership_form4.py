@@ -191,7 +191,7 @@ def test_the_sets_fill_their_days_and_the_forms_walk_reads_only_what_they_leave(
     assert f"https://sec.test{SET_HREFS[0]}" in asked                   # resolved against the page, its own folder
     assert sorted(p.name for p in sec13f_sets.raw_dir(form345_sets.SUB).glob("*.zip")) == [Q3, Q4]
     # Only the two days no whole set covers: 2 October is the open-window set's partial day, 5 October is after it.
-    assert [str(c.url).rsplit(".", 2)[1] for c in http_mock.calls("/daily-index/")] == ["20261005", "20261002"]
+    assert [str(c.url).rsplit(".", 2)[1] for c in http_mock.calls("/master.2")] == ["20261005", "20261002"]
     assert form4.DATASET.first_day() == date(2026, 9, 1)
     assert form4.DATASET.is_done(date(2026, 9, 15)) and form4.DATASET.is_done(date(2026, 10, 1))
     assert f"{form345_sets.LABEL} data set {Q4}: its newest filing is 2026-10-01" in row["note"]

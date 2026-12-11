@@ -1,6 +1,6 @@
-"""E5/E6 (#372) through ``EarningsPipeline.run()``: with every nightly input stored and fresh, a run asks UW for no
-short-interest batch and no year of bars, does not call FRED, and scores R1 from the stored estimates (review S2).
-Since #287 the short interest is FINRA's settlement series from the ownership store, and is never asked of UW.
+"""E5/E6 (#372) through ``EarningsPipeline.run()``: with every nightly input stored and fresh, a run reads the year
+of bars, the short interest (FINRA's settlement series, #287), the yields and the estimates from the store and scores
+R1 from them (review S2). The pipeline has no provider client since #1860.
 
 The slice tests call ``_score`` with the caches set by hand; this one pins that ``run()`` itself warms them.
 """
@@ -18,7 +18,6 @@ from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve
 from revenuechaser.module_earnings_radar.tests.test_rule1_drivers_e6 import FULL
 from revenuechaser.module_earnings_radar.tests.test_stored_ohlc_e5e import _bars, _prints, _seed as _seed_bars
 from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve_short_interest
-from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _FakeUW
 
 NY = ZoneInfo("America/New_York")
 SESSION = date(2026, 10, 14)
@@ -36,22 +35,6 @@ def _store(rawstore_tmp_db):
     return rawstore_tmp_db
 
 
-class _CountingUW(_FakeUW):
-    def __init__(self):
-        super().__init__(earnings_history=_prints(),
-                         screener_batch={"AAPL": {"close": "100", "call_volume": "1000", "put_volume": "1000",
-                                                  "total_open_interest": "2000"}})
-        self.ohlc_asked, self.shorts_asked = [], []
-
-    def etf_ohlc(self, ticker, days=60, candle_size="1d"):
-        self.ohlc_asked.append(ticker)
-        return []
-
-    def short_screener(self, tickers):
-        self.shorts_asked.append(list(tickers))
-        return {}
-
-
 def _seed_everything():
     _seed_bars(_bars(300))
     serve_short_interest([{"ticker": "AAPL", "settlement_date": date(2026, 9, 30), "current_short": 1_000_000,
@@ -64,20 +47,23 @@ def _seed_everything():
         for d in (date(2026, 10, 15), date(2026, 10, 23))]})
 
 
-def test_a_run_with_every_input_stored_asks_uw_and_fred_for_none_of_them():
+def _pipeline():
+    p = EarningsPipeline(["AAPL"], cal_meta={"AAPL": {
+        "earnings_date": REPORT, "full_name": "Aple", "sector": "Technology", "expected_move_perc": 0.05}})
+    p._earnings_tape = {"AAPL": [{"report_date": REPORT}, *_prints()]}
+    return p
+
+
+def test_a_run_with_every_input_stored_reads_them_all_from_the_store():
     from revenuechaser.module_earnings_radar import macro_watch
     assert not hasattr(macro_watch, "fred_daily_map")      # the board has no FRED reader to call any more
     _seed_everything()
-    fake = _CountingUW()
-    p = EarningsPipeline(["AAPL"], uw=fake, cal_meta={"AAPL": {
-        "earnings_date": REPORT, "full_name": "Aple", "sector": "Technology", "expected_move_perc": 0.05}})
+    p = _pipeline()
 
     (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
 
-    assert fake.ohlc_asked == []                                   # the year of bars came from D01
-    assert fake.shorts_asked == []                                 # R5 read FINRA's settlement row
     assert card.rule_audit["rule1_drivers"]["available"] is True   # run() warmed the stored estimates
-    assert p.input_sources["ohlc"] == {"stored": 1, "live": 0}
+    assert p.input_sources["ohlc"] == {"stored": 1, "missing": 0}  # the year of bars came from D01
     assert p.input_sources["short_interest"] == {"stored": 1, "missing": 0, "source_as_of": "2026-09-30"}
     # read through the real ownership file: FINRA's row and IBKR's fee; no float in this store, so no si_pct
     assert p._shorts_cache["AAPL"] == {"si_pct": None, "si_basis": None, "days_to_cover": 8.0, "borrow_fee": 10.0,
@@ -87,20 +73,14 @@ def test_a_run_with_every_input_stored_asks_uw_and_fred_for_none_of_them():
     assert p.input_sources["rate_events"] == "stored"
 
 
-def test_the_same_run_with_an_empty_store_asks_uw():
-    """The reference: without the store the same run asks UW for the bars, so the zero above is the store's doing.
-    Short interest is never asked of UW (#287): an empty ownership store leaves R5 on flow only.
-
-    The yield series is the one input with no live read left: an empty store leaves R6 unavailable (``dgs10`` is
-    ``none``), it does not reach for FRED.
-    """
-    fake = _CountingUW()
-    p = EarningsPipeline(["AAPL"], uw=fake, cal_meta={"AAPL": {
-        "earnings_date": REPORT, "full_name": "Aple", "sector": "Technology", "expected_move_perc": 0.05}})
+def test_the_same_run_with_an_empty_store_has_those_inputs_missing():
+    """The reference: without the store the same run has no bars, no short interest, no yields and no estimates,
+    so the counts above are the store's doing. Nothing is asked of a provider (#1860)."""
+    p = _pipeline()
 
     (card,) = p.run(use_preselect=False, watchlist={"ZZZZ"})
 
-    assert fake.ohlc_asked == ["AAPL"]
-    assert fake.shorts_asked == []
+    assert p.input_sources["ohlc"] == {"stored": 0, "missing": 1}
+    assert p.input_sources["dgs10"] == "none"
     assert p.input_sources["short_interest"] == {"stored": 0, "missing": 1, "source_as_of": None}
     assert card.rule_audit["rule1_drivers"]["available"] is False

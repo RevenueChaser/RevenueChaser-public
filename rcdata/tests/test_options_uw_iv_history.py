@@ -25,7 +25,7 @@ def _body(day: str) -> dict:
 def uw_calls(monkeypatch, tmp_path):
     monkeypatch.setattr(calendar, "_now", lambda: AFTER_CLOSE)
     monkeypatch.setattr(uwiv, "START", START)
-    monkeypatch.setattr(names, "iv_names", lambda today: ["SPX", "AAPL"])
+    monkeypatch.setattr(names, "watch_earnings_names", lambda today: ["SPX", "AAPL"])
     monkeypatch.setenv(uwiv.ARCHIVE_ENV, str(tmp_path / "archive"))
     seen = []
 
@@ -86,7 +86,7 @@ def test_a_failed_name_stops_there_and_the_next_run_goes_on(uw_calls, monkeypatc
 
 def test_several_workers_ask_every_session_once(uw_calls, monkeypatch):
     monkeypatch.setenv(uwiv.WORKERS_ENV, "4")
-    monkeypatch.setattr(names, "iv_names", lambda today: ["SPX", "AAPL", "MSFT", "NVDA", "AMD", "TSLA"])
+    monkeypatch.setattr(names, "watch_earnings_names", lambda today: ["SPX", "AAPL", "MSFT", "NVDA", "AMD", "TSLA"])
     row = _run()
     assert sorted(uw_calls) == sorted({(f"/stock/{t}/interpolated-iv", d) for t in ("SPX", "AAPL", "MSFT", "NVDA",
                                        "AMD", "TSLA") for d in ("2026-10-26", "2026-10-27", "2026-10-28",

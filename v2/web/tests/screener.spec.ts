@@ -1,0 +1,192 @@
+/** The browser tier for the Fundamentals screener (plan step 6): F7, F8 and F9 of the plan's acceptance table, at
+ * 412, 1187 and 1884 px, against a mocked door.
+ *
+ * The door is mocked at the HTTP boundary: the envelope is the unit tier's sample (`src/screener/fundamentals.sample.json`)
+ * carrying real rows of a live run (`tests/fixtures/fundamentals-real.json`, no ETFs) with its main list repeated to 300 rows,
+ * so the windowed list (over 200 rows, rule R4) is what is measured. The head part is the APK's invented
+ * `fund-head` fixture (problems included), so F9 is measured under a full SCAN panel, not an empty one; the
+ * countries part answers 404.
+ *
+ * The screenshots are CI evidence only, never the web review (plan G23, `rules.md` section 5). Light theme.
+ */
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { expect, test, type Page } from '@playwright/test';
+
+const SHOTS = process.env.RC_SHOTS_DIR ?? join(import.meta.dirname, '..', 'shots');
+const SAMPLE = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'src', 'screener', 'fundamentals.sample.json'), 'utf8'));
+const REAL = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'fundamentals-real.json'), 'utf8'));
+const DATA = { rows: REAL.rows, turnaround: REAL.turnaround, turnaround_pool: REAL.turnaround_pool };
+const MAIN_ROWS = 300;
+const HEAD = readFileSync(
+  join(import.meta.dirname, '..', '..', 'android', 'app', 'src', 'test', 'resources', 'fixtures', 'fund-head.json'),
+  'utf8',
+);
+
+/** The real rows, repeated with a numbered ticker until the main list has `MAIN_ROWS`. */
+function envelope() {
+  const base = DATA.rows as Array<Record<string, unknown>>;
+  const rows = Array.from({ length: MAIN_ROWS }, (_, i) => {
+    const row = base[i % base.length];
+    const round = Math.floor(i / base.length);
+    return round === 0 ? row : { ...row, ticker: `${String(row.ticker)}${round}` };
+  });
+  // The widest name only at the very bottom: the columns must not move when the slice reaches it.
+  rows[MAIN_ROWS - 1] = { ...rows[MAIN_ROWS - 1], name: 'Northwind Semiconductor Manufacturing Holdings Ltd' };
+  return { ...SAMPLE, data: { ...DATA, rows } };
+}
+
+/** The viewport heights: avo's laptop as the frame spec opens it, and the phone viewport of contract §5.2. */
+const VIEWPORTS = [
+  { width: 412, height: 806 },
+  { width: 1187, height: 900 },
+  { width: 1884, height: 900 },
+] as const;
+
+async function openScreener(page: Page, width: number, height: number) {
+  // `context.route` also reaches the hub's dedicated worker, which is where the envelope is fetched (R6).
+  await page.context().route(/\/api\/v1\/boards\/module_fundamentals$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope()) }),
+  );
+  await page.context().route(/\/api\/v1\/boards\/module_fundamentals\/part\//, (route) => route.fulfill({ status: 404, body: '' }));
+  // Registered later, so it is matched first (Playwright runs routes in reverse order of registration).
+  await page.context().route(/\/api\/v1\/boards\/module_fundamentals\/part\/fund-head$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: HEAD }),
+  );
+  await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, lists: [{ id: 'core', name: 'Core', tickers: [String(DATA.rows[0].ticker)] }] }),
+    }),
+  );
+  await page.addInitScript(() => {
+    try {
+      window.localStorage.setItem('rc-theme', 'light');
+    } catch {
+      // no site data: the page is dark, and the theme assertion below says so
+    }
+  });
+  await page.setViewportSize({ width, height });
+  await page.goto('/?view=board&board=module_fundamentals');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('[data-rc="table"]').first()).toBeVisible();
+}
+
+/** F7: the pane and the page carry no sideways scroll (`scrollWidth` equals `clientWidth`). */
+async function sidewaysScroll(page: Page) {
+  return page.evaluate(() => {
+    const over = (el: Element | null) => (el === null ? null : el.scrollWidth - el.clientWidth);
+    return { page: over(document.documentElement), pane: over(document.querySelector('[data-rc="work-area"]')) };
+  });
+}
+
+/** F8: per column, every drawn row's cell has the head cell's left and right edge, and its figure sits where the
+ * column's place says: the first columns (tile, ticker) left, the last right, the rest centred. Returns the worst
+ * miss in px of each kind, so a failure prints how far off it is. */
+async function gridMisses(page: Page) {
+  return page.locator('[data-rc="table"] .rc-table-grid').first().evaluate((grid) => {
+    const head = [...grid.querySelectorAll('.rc-tr-head > [role="columnheader"]')].map((c) => c.getBoundingClientRect());
+    const rows = [...grid.querySelectorAll('.rc-tr:not(.rc-tr-head)')];
+    const last = head.length - 1;
+    let edge = 0;
+    let align = 0;
+    let cells = 0;
+    // How far any cell sticks out of its fixed-height row (a clipped chip or second line), in px.
+    let clip = 0;
+    const offsets: number[][] = head.map(() => []);
+    for (const row of rows) {
+      const tds = [...row.querySelectorAll(':scope > [role="cell"]')];
+      if (tds.length !== head.length) return { rows: rows.length, cells: -1, edge: Infinity, align: Infinity, clip: Infinity, widths: [] };
+      const line = row.getBoundingClientRect();
+      tds.forEach((td, i) => {
+        const box = td.getBoundingClientRect();
+        // What is drawn, not hit areas: the symbol tile's hit area is the row's height by design (contract §9.1).
+        for (const part of td.querySelectorAll('[data-rc="chip"], .rc-td-figure, .rc-td-detail, [data-rc="price-cell"], .rc-symbol-tile')) {
+          const r = part.getBoundingClientRect();
+          if (r.height > 0) clip = Math.max(clip, line.top - r.top, r.bottom - line.bottom);
+        }
+        edge = Math.max(edge, Math.abs(box.left - head[i].left), Math.abs(box.right - head[i].right));
+        const figure = td.firstElementChild?.getBoundingClientRect();
+        if (figure === undefined || figure.width === 0) return;
+        cells += 1;
+        if (i <= 1) offsets[i].push(figure.left - box.left);
+        else if (i === last) offsets[i].push(box.right - figure.right);
+        else align = Math.max(align, Math.abs((figure.left + figure.right) / 2 - (box.left + box.right) / 2));
+      });
+    }
+    // Left and right columns: the figure's distance from its edge is the same in every row.
+    for (const list of offsets) if (list.length > 0) align = Math.max(align, Math.max(...list) - Math.min(...list));
+    return { rows: rows.length, cells, edge, align, clip, widths: head.map((h) => h.width) };
+  });
+}
+
+for (const { width, height } of VIEWPORTS) {
+  test(`the Fundamentals screener at ${width} px: no sideways scroll (F7), its grid (F8), rows on the first screen (F9)`, async ({ page }) => {
+    await openScreener(page, width, height);
+
+    // F7 at every width.
+    expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+
+    if (width === 412) {
+      // The phone rule (contract §5.2): the table becomes stacked row cards, never a clipped grid.
+      await expect(page.locator('[data-rc="table"] [data-rc="row-card"]').first()).toBeVisible();
+      await expect(page.locator('[data-rc="table"] [role="table"]')).toHaveCount(0);
+    } else {
+      // Over 200 rows only the rows on screen are drawn (R4), and the head is there to sort them.
+      await expect(page.locator('[data-rc="table"]').first()).toHaveAttribute('data-windowed', 'true');
+      const drawn = await page.locator('[data-rc="table"] .rc-tr:not(.rc-tr-head)').count();
+      expect(drawn).toBeGreaterThan(0);
+      expect(drawn).toBeLessThan(MAIN_ROWS);
+
+      // F8 on the first screen, then again at the bottom of the list, where the windowed slice is another one.
+      const widths: number[][] = [];
+      for (const where of ['top', 'bottom'] as const) {
+        if (where === 'bottom') {
+          await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+          await page.waitForTimeout(100);
+        }
+        const miss = await gridMisses(page);
+        expect(miss.rows, `${where}: rows drawn`).toBeGreaterThan(0);
+        expect(miss.cells, `${where}: every row has one cell per column`).toBeGreaterThan(0);
+        expect(miss.edge, `${where}: column edges`).toBeLessThanOrEqual(0.5);
+        expect(miss.align, `${where}: alignment by position`).toBeLessThanOrEqual(0.5);
+        expect(miss.clip, `${where}: nothing clipped by its row`).toBeLessThanOrEqual(0.5);
+        widths.push(miss.widths);
+      }
+      // The tracks hold while the slice moves: the bottom's widest name was sized in from the start.
+      widths[1].forEach((w, i) => expect(Math.abs(w - widths[0][i]), `column ${i} width, top vs bottom`).toBeLessThanOrEqual(0.5));
+      expect(await sidewaysScroll(page)).toEqual({ page: 0, pane: 0 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+
+    // F9 (CT `:419`): rows start on the first screen, at 1187 and 412 (1884 has more room than 1187).
+    const first = width === 412 ? '[data-rc="table"] [data-rc="row-card"]' : '[data-rc="table"] .rc-tr:not(.rc-tr-head)';
+    const top = await page.locator(first).first().evaluate((el) => el.getBoundingClientRect().top);
+    expect(top, 'the first row starts above the fold').toBeLessThan(height);
+
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: join(SHOTS, `screener-fundamentals-${width}-light.png`), fullPage: true });
+  });
+}
+
+test('the status bar carries rows, build, as-of and the cost (R10)', async ({ page }) => {
+  await openScreener(page, 1187, 900);
+  const bar = page.locator('[data-rc="status-bar"]');
+  await expect(bar).toContainText(`${MAIN_ROWS} rows`);
+  await expect(bar).toContainText('build sample00');
+  await expect(bar).toContainText('as of');
+  await expect(page.locator('[data-rc="status-cost"]')).toHaveCount(5);
+});
+
+test('the symbol tile opens the watch lists and wears the mark for a listed name (W11)', async ({ page }) => {
+  await openScreener(page, 1187, 900);
+  const listed = String(DATA.rows[0].ticker);
+  const tile = page.locator(`[aria-label="${listed} — watch lists"]`).first();
+  await expect(tile).toHaveAttribute('aria-pressed', 'true');
+  await tile.click();
+  await expect(page.locator('[data-rc="watchlist-sheet"] [role="menuitemcheckbox"]')).toHaveAttribute('aria-checked', 'true');
+  // The tap is the tile's own: the row's detail rail does not open behind it.
+  await expect(page.locator('[data-rc="detail-rail"]')).toHaveCount(0);
+});

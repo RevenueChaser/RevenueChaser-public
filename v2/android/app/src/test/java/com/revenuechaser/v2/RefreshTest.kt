@@ -1,0 +1,51 @@
+package com.revenuechaser.v2
+
+import com.revenuechaser.v2.repo.Door
+import com.revenuechaser.v2.repo.runRefresh
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+
+/** The REFRESH press (D7 = B): v1's job route through the door, then the job polled until it ends. */
+class RefreshTest {
+    private val server = MockWebServer()
+
+    @Before fun start() = server.start()
+    @After fun stop() = server.shutdown()
+
+    private fun door() = Door(server.url("/"), vpnUp = { true })
+
+    @Test fun postsTheFormWithThePanelHeaderThenPollsToDone() = runTest {
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"ok":true,"job_id":"j1"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"running"}}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"done"}}"""))
+        assertNull(runRefresh(door()))
+        val press = server.takeRequest()
+        assertEquals("POST", press.method)
+        assertEquals("/api/v1/proxy/run/module_fundamentals", press.path)
+        assertEquals("v2", press.getHeader("X-RC-Panel"))
+        assertEquals("no_fetch=1", press.body.readUtf8())
+        assertEquals("application/x-www-form-urlencoded", press.getHeader("Content-Type")?.substringBefore(";"))
+        val poll = server.takeRequest()
+        assertEquals("GET", poll.method)
+        assertEquals("/api/v1/proxy/api/job/j1", poll.path)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun aRefusedPressSaysTheDashboardsAnswer() = runTest {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"ok":false,"error":"UW token expired"}"""))
+        assertEquals("Refresh refused: UW token expired", runRefresh(door()))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun aFailedJobSaysItsError() = runTest {
+        server.enqueue(MockResponse().setResponseCode(202).setBody("""{"ok":true,"job_id":"j2"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"job":{"status":"error","error":"model crashed"}}"""))
+        assertEquals("Refresh failed: model crashed", runRefresh(door()))
+    }
+}

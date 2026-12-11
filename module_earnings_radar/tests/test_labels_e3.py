@@ -63,14 +63,14 @@ def test_the_owners_header_names_the_asymmetric_growth_source():
 def test_the_pipeline_card_carries_the_spine_sector_it_was_scored_against(monkeypatch):
     """The board cell reads ``card.sector``: the pipeline sets it from the spine, not from the calendar row."""
     from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-    from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _FakeUW
     from revenuechaser.core import universe as spine
 
     from revenuechaser.core.gics_map import GicsPath
     monkeypatch.setattr(spine, "gics_of", lambda t, g=None: GicsPath("Industrials", "Machinery"))
     cal = {"AAA": {"earnings_date": "2026-08-14", "full_name": "AAA", "sector": "Technology",
                    "expected_move_perc": 0.05}}
-    p = EarningsPipeline(["AAA"], uw=_FakeUW(), cal_meta=cal)
+    p = EarningsPipeline(["AAA"], cal_meta=cal)
+    p._screener_cache = {}
     p._dgs10_cache = {}
     (card,) = p.run(use_preselect=False)
     assert card.sector == "Industrials"

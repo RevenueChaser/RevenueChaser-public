@@ -1,6 +1,7 @@
 """O1 = A (avo, 10 Nov 2026): R4's GEX levels, spot exposures by strike and term structure come from the options
-store's earnings set (``store_reads.earnings_options``) when it holds the evening for the card's report; otherwise,
-and for each part it holds empty, the pipeline asks UW live as before."""
+store's earnings set (``store_reads.earnings_options``) when it holds the evening for the card's report. Since #1860
+nothing is asked of a provider: a name without that evening, or a part it holds empty, has no such input."""
+import json
 from datetime import date
 
 import pytest
@@ -20,35 +21,12 @@ def _isolate(rawstore_tmp_db):
     return rawstore_tmp_db
 
 
-class _UW:
-    """Counts the three R4 calls; every other answer is empty."""
-
-    def __init__(self):
-        self.calls = []
-
-    def __getattr__(self, name):
-        return lambda *a, **k: {} if name in ("earnings_data", "ticker_info", "aggregate_flow") else []
-
-    def gex_levels(self, ticker):
-        self.calls.append("gex_levels")
-        return {"gamma_flip": 99.0}
-
-    def spot_exposures_by_strike(self, ticker):
-        self.calls.append("spot_exposures")
-        return STRIKES
-
-    def term_structure(self, ticker):
-        self.calls.append("term_structure")
-        return TERM
-
-
 def _pipeline(monkeypatch, stored: dict):
     monkeypatch.setattr(store_reads, "earnings_options", lambda tickers, latest=None: (stored, {"label": "x"}))
-    uw = _UW()
-    p = EarningsPipeline(["AAPL"], uw=uw, cal_meta=CAL)
+    p = EarningsPipeline(["AAPL"], cal_meta=CAL)
     p._screener_cache = {"AAPL": {"close": 100.0}}
     p._warm_er_options(["AAPL"])
-    return p, uw
+    return p
 
 
 def _row(report=REPORT, **over):
@@ -57,30 +35,34 @@ def _row(report=REPORT, **over):
             "strikes": STRIKES, "term": TERM, **over}
 
 
-def test_a_stored_evening_for_this_report_makes_no_r4_call(monkeypatch):
-    p, uw = _pipeline(monkeypatch, {"AAPL": _row()})
+def test_a_stored_evening_for_this_report_serves_r4(monkeypatch):
+    p = _pipeline(monkeypatch, {"AAPL": _row()})
     card = p._score("AAPL")
-    assert uw.calls == []
     assert card.gex_gamma_flip == "$102.50"
-    assert p._options_stored == {"AAPL"} and p._options_live == set()
+    assert p._options_stored == {"AAPL"} and p._options_missing == set()
+    assert json.loads(card.raw_packet_json)["term_structure"] == TERM
 
 
-def test_no_stored_evening_asks_uw_live(monkeypatch):
-    p, uw = _pipeline(monkeypatch, {})
-    p._score("AAPL")
-    assert sorted(uw.calls) == ["gex_levels", "spot_exposures", "term_structure"]
-    assert p._options_live == {"AAPL"}
+def test_no_stored_evening_leaves_r4_without_options(monkeypatch):
+    p = _pipeline(monkeypatch, {})
+    card = p._score("AAPL")
+    assert p._options_missing == {"AAPL"}
+    assert card.gex_gamma_flip == ""
+    packet = json.loads(card.raw_packet_json)
+    assert packet["options_source"] == "none" and packet["term_structure"] is None
 
 
 def test_an_evening_fetched_for_another_report_is_not_used(monkeypatch):
-    p, uw = _pipeline(monkeypatch, {"AAPL": _row(report="2026-05-14")})
-    p._score("AAPL")
-    assert sorted(uw.calls) == ["gex_levels", "spot_exposures", "term_structure"]
+    p = _pipeline(monkeypatch, {"AAPL": _row(report="2026-05-14")})
+    card = p._score("AAPL")
+    assert p._options_missing == {"AAPL"}
+    assert card.gex_gamma_flip == ""
 
 
-def test_a_part_the_evening_holds_empty_is_asked_live(monkeypatch):
-    p, uw = _pipeline(monkeypatch, {"AAPL": _row(strikes=[], term=[],
-                                                 gex_levels={"call_wall": None, "gamma_flip": None,
-                                                             "gamma_magnet": None, "put_wall": None})})
-    p._score("AAPL")
-    assert sorted(uw.calls) == ["gex_levels", "spot_exposures", "term_structure"]
+def test_a_part_the_evening_holds_empty_stays_empty(monkeypatch):
+    p = _pipeline(monkeypatch, {"AAPL": _row(strikes=[], term=[],
+                                            gex_levels={"call_wall": None, "gamma_flip": None,
+                                                        "gamma_magnet": None, "put_wall": None})})
+    card = p._score("AAPL")
+    assert card.gex_gamma_flip == ""
+    assert json.loads(card.raw_packet_json)["term_structure"] is None

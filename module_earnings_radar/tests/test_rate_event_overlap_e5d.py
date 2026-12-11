@@ -19,7 +19,7 @@ from revenuechaser.module_earnings_radar import stored_inputs
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
 from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve as serve_market
 from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve_economic
-from revenuechaser.module_earnings_radar.tests.test_pipeline_score import (EXTREME_DURATION, _FakeUW,
+from revenuechaser.module_earnings_radar.tests.test_pipeline_score import (EXTREME_DURATION,
                                                                           _duration_ohlc_and_yields)
 
 NY = ZoneInfo("America/New_York")
@@ -232,7 +232,8 @@ def _seed_dgs10(yields: dict):
 def _pipeline(ohlc, report=REPORT):
     cal = {"AAPL": {"earnings_date": report.isoformat(), "full_name": "Aple", "sector": "Technology",
                     "expected_move_perc": 0.05}}
-    p = EarningsPipeline(["AAPL"], uw=_FakeUW(etf_ohlc=ohlc), cal_meta=cal)
+    p = EarningsPipeline(["AAPL"], cal_meta=cal)
+    p._year_of_bars = lambda ticker, report_date=None: ohlc     # the stored year; its read is test_stored_ohlc_e5e's
     p._screener_cache = {"AAPL": {"close": "100", "call_volume": "0", "put_volume": "0",
                                   "total_open_interest": "0"}}
     return p

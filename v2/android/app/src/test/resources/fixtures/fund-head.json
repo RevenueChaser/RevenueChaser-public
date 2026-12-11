@@ -1,0 +1,93 @@
+{
+ "key": "fund-head",
+ "data": {
+  "statements_source": "layer",
+  "universe_total": 5123,
+  "selection_version": "14",
+  "regime": "RISK-ON",
+  "distorted_count": 1,
+  "universe_refreshed_by": "the nightly universe job",
+  "universe_generated_at": "2026-12-08T03:00:00Z",
+  "summary": {
+   "regime": "RISK-ON",
+   "spy_price": 612.3,
+   "spy_sma200": 580.1,
+   "spy_3m_return": 0.042,
+   "filtered_universe": 2100,
+   "passing": {
+    "rule_of_40": 300
+   },
+   "top_n": 4,
+   "distorted_count": 1,
+   "out_of_universe": 1200,
+   "data_short": 85,
+   "health_drops": {
+    "sector_excluded": 310
+   },
+   "stale_ohlc": 12,
+   "ifrs_quality_unjudged": 2
+  },
+  "data_quality": {
+   "non_usd_measured": 40,
+   "no_cik": 1
+  },
+  "country_summary": {
+   "companies": 3,
+   "areas": 9,
+   "agree": 5,
+   "compared": 6,
+   "region": 2
+  },
+  "funnel_steps": [
+   {
+    "label": "Scanned universe",
+    "kind": "keep",
+    "count": 5123
+   },
+   {
+    "label": "Financial Services / Real Estate",
+    "kind": "drop",
+    "count": 310,
+    "by_design": true,
+    "tickers": [
+     "BANK",
+     "REIT"
+    ]
+   },
+   {
+    "label": "EDGAR read failed",
+    "kind": "drop",
+    "count": 2,
+    "by_design": false,
+    "tickers": [
+     "OOPS"
+    ]
+   }
+  ],
+  "filters": {
+   "indexes": [
+    "S&P 500",
+    "Russell 2000"
+   ],
+   "index_labels": {},
+   "earnings_mode": "filter",
+   "floor_mc": 300000000,
+   "now": "2026-12-10",
+   "themes": {
+    "t1": {
+     "label": "Robotics",
+     "level": "coarse"
+    },
+    "t1a": {
+     "label": "Warehouse robots",
+     "level": "medium",
+     "parent": "t1"
+    },
+    "t2": {
+     "label": "Cloud",
+     "level": "coarse"
+    }
+   }
+  }
+ }
+}

@@ -32,7 +32,7 @@ UNDECLARED_CEILING = frozenset({
 #: now matches the raw libraries too, so a read cannot hide that way again.
 PROVIDER_FILES = {
     "module_asymmetric_growth": {"engine.py"},
-    "module_earnings_radar": {"macro_watch.py", "pipeline.py"},
+    "module_earnings_radar": {"macro_watch.py"},
     # ``run.py`` and ``engines/quick_remarks_engine.py`` left it on 21 Nov 2026 (#645: Yahoo is dropped, so the
     # board makes no provider call at all). The four that stay import ``core.providers.validator``, which is pure
     # arithmetic over a statement record and reads nothing.

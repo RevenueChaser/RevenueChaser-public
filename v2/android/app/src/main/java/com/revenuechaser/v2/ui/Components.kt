@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +39,13 @@ enum class Place(val align: TextAlign, val box: Alignment) {
 
 /** The 48 dp top bar (contract §6): mark · freshness dot · the theme button. */
 @Composable
-fun RcTopBar(fresh: Color, themeLabel: String, onTheme: () -> Unit) {
+fun RcTopBar(
+    fresh: Color,
+    themeLabel: String,
+    refreshLabel: String? = null,
+    onRefresh: (() -> Unit)? = null,
+    onTheme: () -> Unit,
+) {
     val c = LocalRc.current
     Row(
         Modifier.fillMaxWidth().height(48.dp).background(c.sidebar).padding(horizontal = 12.dp),
@@ -48,17 +55,23 @@ fun RcTopBar(fresh: Color, themeLabel: String, onTheme: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Box(Modifier.size(8.dp).clip(CircleShape).background(fresh))
         Spacer(Modifier.weight(1f))
+        // The screener's REFRESH (D7 = B): no [onRefresh] while its job runs, so the press is disabled.
+        if (refreshLabel != null) {
+            RcButton(refreshLabel, onRefresh ?: {}, enabled = onRefresh != null)
+            Spacer(Modifier.width(8.dp))
+        }
         RcButton(themeLabel, onTheme)
     }
 }
 
 /** A 28 dp control, the phone size everywhere (rules/ui-design.md "Phone first"). */
 @Composable
-fun RcButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun RcButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val c = LocalRc.current
     Box(
         modifier.height(28.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, c.inputBorder, RoundedCornerShape(6.dp))
-            .background(c.inputBg).clickable(onClick = onClick).padding(horizontal = 10.dp),
+            .background(c.inputBg).clickable(enabled = enabled, onClick = onClick).alpha(if (enabled) 1f else 0.55f)
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(label, color = c.fg, fontSize = 12.5.sp, maxLines = 1) }
 }
@@ -116,7 +129,7 @@ fun RcSkeletonRows(columns: List<Float>, rows: Int = 12) {
     val c = LocalRc.current
     Column {
         repeat(rows) {
-            Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 columns.forEach { w -> Box(Modifier.weight(w).height(10.dp).clip(RoundedCornerShape(3.dp)).background(c.card2)) }
             }

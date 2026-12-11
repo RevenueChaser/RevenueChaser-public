@@ -4,6 +4,7 @@
  * dozen rows per widget and the timings. The browser's HTTP cache works in a worker as on the page, so the door's
  * ETag (#1757) turns a repeat into a 304 without any code here.
  */
+import { selectScreener, versionProblem } from '../screener/select';
 import { ALL_WIDGETS, asofOf, topicOf } from './widgets';
 import type { FromWorker, ToWorker } from './messages';
 
@@ -14,7 +15,7 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = async (event: MessageEvent<ToWorker>) => {
-  const { board, url, fallback } = event.data;
+  const { board, url, fallback, screener } = event.data;
   const started = performance.now();
   let answer: FromWorker;
   try {
@@ -27,8 +28,16 @@ scope.onmessage = async (event: MessageEvent<ToWorker>) => {
     } else {
       const envelope = (await response.json()) as Record<string, unknown>;
       const parsed = performance.now();
+      // An unknown envelope version is refused, never half-drawn (the APK's `parseScreener` does the same).
+      const problem = screener ? versionProblem(envelope, board) : null;
+      if (problem !== null) {
+        scope.postMessage({ kind: 'down', board, detail: problem, fetchMs: fetched - started });
+        return;
+      }
       const views: Record<string, unknown> = {};
-      for (const widget of ALL_WIDGETS) if (topicOf(widget) === board) views[widget.id] = widget.select(envelope.data);
+      // A screener board's rows are built here too, so its whole `data` never reaches the main thread (R6).
+      if (screener) views.screener = selectScreener(envelope, Date.now());
+      else for (const widget of ALL_WIDGETS) if (topicOf(widget) === board) views[widget.id] = widget.select(envelope.data);
       // Resource timing gives the door's own share (request sent → first byte) and the bytes on the wire.
       const timing = performance.getEntriesByName(response.url).at(-1) as PerformanceResourceTiming | undefined;
       answer = {

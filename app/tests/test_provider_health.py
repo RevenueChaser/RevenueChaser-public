@@ -163,11 +163,12 @@ _BAD = _health(failed=5, calls=40)
 
 
 class TestEarningsBoard:
-    def test_runner_passes_health_and_the_board_shows_the_banner(self, tmp_path, monkeypatch):
-        # EARNINGS_LATEST stays under the (session-temp) OUTPUT_DIR; the capture
-        # below redirects the actual write into tmp_path.
+    """#1860: the Radar asks no provider, so it carries no provider health. A client handed to the runner (the job
+    queue's slot) is never read: its failures and a rejected key do not reach the job message or the board."""
+
+    def test_a_failing_client_adds_no_banner(self, tmp_path, monkeypatch):
         path = tmp_path / "earnings_radar_latest.html"
-        monkeypatch.setattr(runners, "_fetch_calendar_range", lambda uw, s, e: (
+        monkeypatch.setattr(runners, "_fetch_calendar_range", lambda s, e: (
             [{"ticker": "AAA", "earnings_date": date(2026, 9, 30), "earnings_time": "BMO"}],
             {}))
 
@@ -180,7 +181,7 @@ class TestEarningsBoard:
 
         monkeypatch.setattr(runners, "EarningsPipeline", _Pipe)
         import revenuechaser.module_sector_rotation.engine as rot
-        monkeypatch.setattr(rot, "rotation_quadrant_map", lambda uw: {})
+        monkeypatch.setattr(rot, "rotation_quadrant_map", lambda *a, **k: {})
         from revenuechaser.module_earnings_radar import report
         seen = {}
         real = report.export_html
@@ -193,10 +194,9 @@ class TestEarningsBoard:
         monkeypatch.setattr(report, "export_html", _capture)
         with pytest.raises(JobMessage) as exc:   # 0 cards: the board is written, the job says why (#198 E23)
             runners.run_earnings_range(_FakeUW(_BAD), date(2026, 9, 30), date(2026, 9, 30))
-        assert "5 of 40" in exc.value.message
-        assert seen["provider_health"]["failed"] == 5
-        html = path.read_text(encoding="utf-8")
-        assert "rc-provider-health" in html and "5 of 40" in html
+        assert "5 of 40" not in exc.value.message
+        assert seen.get("provider_health") is None
+        assert "rc-provider-health" not in path.read_text(encoding="utf-8")
 
     def test_clean_run_has_no_banner(self, tmp_path):
         from revenuechaser.module_earnings_radar.report import export_html
@@ -204,30 +204,17 @@ class TestEarningsBoard:
                         provider_health=_health(failed=0))
         assert "rc-provider-health" not in p.read_text(encoding="utf-8")
 
-    def test_empty_calendar_with_rejected_key_says_so(self, tmp_path, monkeypatch):
-        """ER-1: a dead key must not read as "no earnings scheduled"."""
+    def test_an_empty_calendar_never_blames_a_provider_key(self, tmp_path, monkeypatch):
         path = tmp_path / "earnings_radar_latest.html"
         monkeypatch.setattr(runners, "EARNINGS_LATEST", path)
-        monkeypatch.setattr(runners, "_fetch_calendar_range", lambda uw, s, e: ([], {}))
+        monkeypatch.setattr(runners, "_fetch_calendar_range", lambda s, e: ([], {}))
         uw = _FakeUW(_health(failed=2, auth_error={"status": 401, "endpoint": "/e"}),
                      auth_error={"status": 401, "endpoint": "/e"})
         with pytest.raises(JobMessage) as exc:
             runners.run_earnings_range(uw, date(2026, 9, 30), date(2026, 9, 30))
-        assert "401" in exc.value.message
-        assert "No earnings events" not in exc.value.message
+        assert exc.value.message.startswith("No earnings events")
         html = path.read_text(encoding="utf-8")
-        assert "No earnings events" not in html
-        assert "401" in html
-
-    def test_empty_calendar_after_outage_is_not_no_earnings(self, tmp_path, monkeypatch):
-        path = tmp_path / "earnings_radar_latest.html"
-        monkeypatch.setattr(runners, "EARNINGS_LATEST", path)
-        monkeypatch.setattr(runners, "_fetch_calendar_range", lambda uw, s, e: ([], {}))
-        with pytest.raises(JobMessage) as exc:
-            runners.run_earnings_range(_FakeUW(_BAD), date(2026, 9, 30), date(2026, 9, 30))
-        assert "calendar" in exc.value.message.lower()
-        assert "No earnings events" not in exc.value.message
-        assert "No earnings events" not in path.read_text(encoding="utf-8")
+        assert "401" not in html and "Unusual Whales" not in html
 
 
 class TestRotationBoard:

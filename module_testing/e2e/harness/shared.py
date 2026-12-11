@@ -82,7 +82,8 @@ def running_dashboard(root: Path, store: Path, cache: Path, base_env: dict[str, 
 
 
 @contextmanager
-def shared_dashboard(tmp_path_factory, mock_provider, name: str) -> Iterator[Dashboard]:
+def shared_dashboard(tmp_path_factory, mock_provider, name: str, env: dict[str, str] | None = None
+                     ) -> Iterator[Dashboard]:
     """One dashboard for several read-only tests (a module- or class-scoped fixture builds on this).
 
     Its own store and cache, the default provider routes at the start; the caller seeds it and runs its Fetch
@@ -95,7 +96,7 @@ def shared_dashboard(tmp_path_factory, mock_provider, name: str) -> Iterator[Das
     cache.mkdir()
     mock_provider.reset()
     mps.default_routes(mock_provider)
-    with running_dashboard(root, store, cache, provider_env(mock_provider.url)) as dash:
+    with running_dashboard(root, store, cache, {**provider_env(mock_provider.url), **(env or {})}) as dash:
         yield dash
 
 
@@ -129,6 +130,26 @@ def write_13f_totals(dashboard: Dashboard, totals: dict) -> dict:
     finally:
         conn.close()
     return totals
+
+
+def serve_earnings_calendar(dashboard: Dashboard, rows: list[dict]) -> None:
+    """Serve ``rows`` as ``dashboard``'s ``fundamentals.earnings_event`` (the Earnings Radar's calendar, #1860).
+
+    Each row is an ``earnings_event`` row (``cik``, ``ticker``, ``report_date``, ``report_time``, ``eps_estimate``,
+    ``source``, ``source_as_of``); the other columns stay empty. Built and swapped like any serving file, from the
+    test process; the values are invented, never a provider's."""
+    from revenuechaser.rcdata import serving
+    from revenuechaser.rcdata.build.fundamentals.tables import EARNINGS_EVENT
+
+    cols = [c for c, _ in EARNINGS_EVENT]
+    with store_of(dashboard):
+        Path(dashboard.env["RC_MARKET_DIR"]).mkdir(parents=True, exist_ok=True)
+        with serving.build("fundamentals") as b:
+            b.con.execute("CREATE TABLE earnings_event (" + ", ".join(f"{c} {t}" for c, t in EARNINGS_EVENT) + ")")
+            for r in rows:
+                b.con.execute(f"INSERT INTO earnings_event VALUES ({', '.join('?' * len(cols))})",
+                              [r.get(c, False if c == "confirmed" else None) for c in cols])
+            b.swap({"earnings_event": len(rows)})
 
 
 @contextmanager

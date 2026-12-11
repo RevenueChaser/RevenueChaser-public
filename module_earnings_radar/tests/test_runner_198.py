@@ -1,7 +1,7 @@
-"""#198 E-3: runner behaviour — preselect applied (500 cap), one /earnings call per ticker,
-bounded scoring pool (E14), shared watchlist augmentation (E15), zero cards say so (E23).
+"""#198 E-3: runner behaviour — preselect applied (500 cap), bounded scoring pool (E14), zero cards say so (E23).
 
-Offline: fake UW client, ``rawstore_tmp_db`` keeps LEAPS reads/writes off the real store.
+Offline: a probe on the per-ticker tape read counts what is scored; ``rawstore_tmp_db`` keeps reads off the real
+store. No provider client since #1860.
 """
 import threading
 import time
@@ -11,7 +11,6 @@ import pytest
 
 from revenuechaser.module_earnings_radar import pipeline as pl
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-from revenuechaser.module_earnings_radar.tests.test_pipeline_score import _FakeUW
 
 
 @pytest.fixture(autouse=True)
@@ -19,20 +18,19 @@ def _isolate(rawstore_tmp_db):
     return rawstore_tmp_db
 
 
-class _CountingUW(_FakeUW):
-    """Counts the /earnings/{t} reads; offers the one-call ``earnings_rows``."""
+class _Probe:
+    """Stands in for the per-ticker tape read, the first step of ``_score``: records which names were scored and
+    how many ran at once."""
 
-    def __init__(self, delay=0.0, boom=(), **ov):
-        super().__init__(**ov)
+    def __init__(self, delay=0.0, boom=()):
         self.rows_calls = []
-        self.legacy_calls = 0
         self.delay = delay
         self.boom = set(boom)
         self._lock = threading.Lock()
         self.active = 0
         self.peak = 0
 
-    def earnings_rows(self, ticker):
+    def __call__(self, ticker):
         with self._lock:
             self.rows_calls.append(ticker)
             self.active += 1
@@ -41,19 +39,11 @@ class _CountingUW(_FakeUW):
             if self.delay:
                 time.sleep(self.delay)
             if ticker in self.boom:
-                raise RuntimeError("provider blew up")
-            return []
+                raise RuntimeError("scoring blew up")
+            return {}, []
         finally:
             with self._lock:
                 self.active -= 1
-
-    def earnings_data(self, ticker):
-        self.legacy_calls += 1
-        return {}
-
-    def earnings_history(self, ticker):
-        self.legacy_calls += 1
-        return []
 
 
 def _strong():
@@ -66,14 +56,15 @@ def _weak():
             "call_premium": "400000", "put_premium": "300000"}
 
 
-def _run(tickers, screener, uw=None, watchlist=None, em=0.05):
-    uw = uw or _CountingUW()
+def _run(tickers, screener, probe=None, watchlist=None, em=0.05):
+    probe = probe or _Probe()
     cal = {t: {"earnings_date": "2026-08-14", "full_name": t, "sector": "Technology",
                "expected_move_perc": em} for t in tickers}
-    p = EarningsPipeline(tickers, uw=uw, cal_meta=cal)
+    p = EarningsPipeline(tickers, cal_meta=cal)
     p._screener_cache = screener
+    p._earnings_rows = probe
     cards = p.run(use_preselect=True, watchlist=watchlist or set())
-    return p, uw, cards
+    return p, probe, cards
 
 
 def _tickers(n):
@@ -84,10 +75,10 @@ class TestPreselectApplied:
     def test_failing_names_are_not_scored_and_not_fetched(self):
         ts = _tickers(25)
         scr = {t: (_weak() if i % 5 == 0 else _strong()) for i, t in enumerate(ts)}   # 5 weak
-        p, uw, cards = _run(ts, scr)
+        p, probe, cards = _run(ts, scr)
         weak = {t for i, t in enumerate(ts) if i % 5 == 0}
         assert {c.ticker for c in cards} == set(ts) - weak
-        assert not weak & set(uw.rows_calls)             # no provider call for an excluded name
+        assert not weak & set(probe.rows_calls)             # an excluded name is not scored
         assert {e["ticker"] for e in p._filter_stats["excluded"]} == weak
         assert all(p._filter_outcome[t][0] == "excluded" for t in weak)
 
@@ -95,9 +86,9 @@ class TestPreselectApplied:
         monkeypatch.setattr(pl, "MAX_DEEP_CHECKS_PER_DAY", 6)
         ts = _tickers(25)
         scr = {t: _strong() for t in ts}
-        p, uw, cards = _run(ts, scr)
+        p, probe, cards = _run(ts, scr)
         assert len(cards) == 6
-        assert len(set(uw.rows_calls)) == 6
+        assert len(set(probe.rows_calls)) == 6
         capped = [e for e in p._filter_stats["excluded"] if e["reasons"] == ["cap"]]
         assert len(capped) == 19
         assert p._filter_stats["passed"] == 6
@@ -112,61 +103,39 @@ class TestPreselectApplied:
         ts = _tickers(25)
         scr = {t: _strong() for t in ts}
         scr["T24"] = _weak()
-        p, uw, cards = _run(ts, scr, watchlist={"T24"})
+        p, probe, cards = _run(ts, scr, watchlist={"T24"})
         assert "T24" in {c.ticker for c in cards}
         assert p._filter_outcome["T24"][0] == "bypassed"
 
     def test_a_small_run_is_not_filtered(self):
         ts = _tickers(5)
         scr = {t: _weak() for t in ts}
-        p, uw, cards = _run(ts, scr)
+        p, probe, cards = _run(ts, scr)
         assert len(cards) == 5
-
-
-class TestOneEarningsCallPerTicker:
-    def test_score_reads_earnings_once(self):
-        ts = _tickers(3)
-        scr = {t: _strong() for t in ts}
-        uw = _CountingUW()
-        p = EarningsPipeline(ts, uw=uw, cal_meta={t: {"earnings_date": "2026-08-14", "expected_move_perc": 0.05} for t in ts})
-        p._screener_cache = scr
-        p._score("T00")
-        assert uw.rows_calls == ["T00"] and uw.legacy_calls == 0
-
-    def test_clients_without_the_combined_read_still_work(self):
-        # Fakes and older clients keep the two-method read.
-        fake = _FakeUW(earnings_data={"price": "10"}, earnings_history=[])
-        p = EarningsPipeline(["AAA"], uw=fake, cal_meta={"AAA": {"earnings_date": "2026-08-14", "expected_move_perc": 0.05}})
-        p._screener_cache = {"AAA": {"close": 10.0}}
-        assert p._score("AAA").ticker == "AAA"
 
 
 class TestBoundedScoringPool:
     def test_scoring_runs_concurrently_but_never_beyond_the_bound(self, monkeypatch):
         monkeypatch.setattr(pl, "SCORE_WORKERS", 3)
         ts = _tickers(24)
-        uw = _CountingUW(delay=0.02)
-        p, uw, cards = _run(ts, {t: _strong() for t in ts}, uw=uw)
+        p, probe, cards = _run(ts, {t: _strong() for t in ts}, _Probe(delay=0.02))
         assert len(cards) == 24
-        assert 1 < uw.peak <= 3
+        assert 1 < probe.peak <= 3
 
     def test_one_workers_is_serial(self, monkeypatch):
         monkeypatch.setattr(pl, "SCORE_WORKERS", 1)
         ts = _tickers(22)
-        uw = _CountingUW(delay=0.005)
-        p, uw, cards = _run(ts, {t: _strong() for t in ts}, uw=uw)
-        assert len(cards) == 22 and uw.peak == 1
+        p, probe, cards = _run(ts, {t: _strong() for t in ts}, _Probe(delay=0.005))
+        assert len(cards) == 22 and probe.peak == 1
 
     def test_a_failing_ticker_does_not_drop_the_others(self):
         ts = _tickers(22)
-        uw = _CountingUW(boom={"T03"})
-        p, uw, cards = _run(ts, {t: _strong() for t in ts}, uw=uw)
+        p, probe, cards = _run(ts, {t: _strong() for t in ts}, _Probe(boom={"T03"}))
         assert {c.ticker for c in cards} == set(ts) - {"T03"}
 
     def test_card_order_does_not_depend_on_completion_order(self):
         ts = _tickers(22)
-        uw = _CountingUW(delay=0.003)
-        _, _, cards = _run(ts, {t: _strong() for t in ts}, uw=uw)
+        _, _, cards = _run(ts, {t: _strong() for t in ts}, _Probe(delay=0.003))
         keys = [(-(c.confidence_score + c.pre_score), -c.expected_move_pct) for c in cards]
         assert keys == sorted(keys)
 
