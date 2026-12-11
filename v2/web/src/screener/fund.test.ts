@@ -64,7 +64,7 @@ describe('states (W18): each sentence is v1\'s', () => {
 describe('SCAN (W2) and problems first (W3)', () => {
   it('two tiles in v1 order; a missing value is "—"', () => {
     expect(scanTiles({ universe_total: 4210, distorted_count: 3 }).map((t) => [t.label, t.value, t.comparison])).toEqual([
-      ['Scanned Universe', '4210', 'US-listed · all caps'],
+      ['Universe', '4210', 'US-listed · all caps'],
       ['DISTORTED', '3', 'manual review'],
     ]);
     expect(scanTiles(null).map((t) => t.value)).toEqual(['—', '—']);
