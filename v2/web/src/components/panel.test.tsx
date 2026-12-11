@@ -246,6 +246,15 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
     );
     expect(container.querySelector('[data-rc="filter-context"]')?.textContent).toContain('No filter is on');
   });
+
+  it('opens the sentence with the scope when one is given (W6)', () => {
+    const { container } = render(
+      <FilterBar filters={filters} scope="555 candidates of the 6,123-name scanned universe" onClear={() => undefined} onOpen={() => undefined} />,
+    );
+    expect(container.querySelector('[data-rc="filter-context"]')?.textContent).toBe(
+      '555 candidates of the 6,123-name scanned universe; 1 filter is on — Index S&P 500.',
+    );
+  });
 });
 
 describe('the catalogue and the format preview', () => {

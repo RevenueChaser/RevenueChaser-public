@@ -1,0 +1,133 @@
+/** @vitest-environment jsdom */
+import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ColumnSpec, Envelope, PanelSpec } from '../board/envelope';
+import type { FromWorker } from '../hub/messages';
+import { LOADING_TEXT } from './fund';
+import sample from './fundamentals.sample.json';
+import ScreenerScreen, { boardFrom, filtersApply, sortFor } from './ScreenerScreen';
+import { selectScreener } from './select';
+
+/** The screener screen's own rules (review of PR 2042: findings 11, 13, 16, 18, 19), over the curated sample. */
+const NOW = Date.parse('2026-12-10T00:00:00Z');
+
+describe('the screen rules as functions', () => {
+  it('reads only a known screener board from ?board=, else Fundamentals (finding 18)', () => {
+    expect(boardFrom('?view=board&board=module_swing_potential')).toBe('module_swing_potential');
+    expect(boardFrom('?view=board&board=../proxy/api/settings/status')).toBe('module_fundamentals');
+    expect(boardFrom('?view=board')).toBe('module_fundamentals');
+  });
+
+  it('filters the first table panel only, whatever its id (finding 11)', () => {
+    const a = { id: 'swing-potential' } as PanelSpec;
+    const b = { id: 'other' } as PanelSpec;
+    expect(filtersApply([a, b], a)).toBe(true);
+    expect(filtersApply([a, b], b)).toBe(false);
+    expect(filtersApply([a, b], undefined)).toBe(false);
+  });
+
+  it('keeps a sort across tabs only where the column exists (finding 19)', () => {
+    const cols = [{ key: 'price' }, { key: 'sector' }] as ColumnSpec[];
+    expect(sortFor({ key: 'ro40', direction: 'desc' }, cols)).toBeNull();
+    expect(sortFor({ key: 'price.d1', direction: 'asc' }, cols)).toEqual({ key: 'price.d1', direction: 'asc' });
+    expect(sortFor(null, cols)).toBeNull();
+  });
+});
+
+/** The hub worker, stood in for: the test hands the screen the worker's answer. */
+class FakeWorker {
+  static last: FakeWorker | null = null;
+  onmessage: ((event: MessageEvent<FromWorker>) => void) | null = null;
+  constructor() {
+    FakeWorker.last = this;
+  }
+  postMessage() {}
+  terminate() {}
+}
+
+function ready(): FromWorker {
+  const envelope = sample as unknown as Envelope;
+  return {
+    kind: 'ready', board: 'module_fundamentals', runId: 'sample0000', asof: '2026-12-08',
+    views: { screener: selectScreener(envelope, NOW) }, fetchMs: 1, parseMs: 1, selectMs: 1, doorMs: 1, wireBytes: 1, jsonBytes: 1,
+  };
+}
+
+/** The door: the countries part refuses; everything else answers. */
+const door = (url: string) => {
+  if (url.includes('/part/fund-countries')) return Promise.resolve({ ok: false, json: () => Promise.resolve(null) } as Response);
+  return Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes('watchlists') ? { lists: [] } : { data: {} }) } as Response);
+};
+const fetchFn = vi.fn(door);
+
+describe('the screen', () => {
+  beforeEach(() => {
+    fetchFn.mockClear();
+    fetchFn.mockImplementation(door);
+    vi.stubGlobal('Worker', FakeWorker);
+    vi.stubGlobal('fetch', fetchFn);
+    window.history.replaceState(null, '', '/?view=board&board=module_fundamentals');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('loads as skeleton rows naming what runs, in the work area and the status bar (finding 13, W18)', () => {
+    const { container } = render(<ScreenerScreen />);
+    expect(container.querySelector('[data-rc="skeleton"]')?.textContent).toContain(LOADING_TEXT);
+    expect(container.querySelector('[data-rc="status-bar"]')?.textContent).toContain(LOADING_TEXT);
+  });
+
+  it('asks for the countries again after a refused answer (finding 16)', async () => {
+    const { container } = render(<ScreenerScreen />);
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    const rows = () => [...container.querySelectorAll<HTMLElement>('.rc-tr[data-clickable="true"]')];
+    await waitFor(() => expect(rows().length).toBeGreaterThan(1));
+    const asked = () => fetchFn.mock.calls.filter(([url]) => String(url).includes('/part/fund-countries')).length;
+    await act(async () => fireEvent.click(rows()[0]));
+    await waitFor(() => expect(asked()).toBe(1));
+    await act(async () => fireEvent.click(rows()[1]));
+    await waitFor(() => expect(asked()).toBe(2));
+  });
+
+  it('REFRESH runs the job, reads running and is disabled meanwhile, then reloads the envelope (D7 = B)', async () => {
+    let finish: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    fetchFn.mockImplementation((url: string) => {
+      if (url.endsWith('/proxy/run/module_fundamentals'))
+        return Promise.resolve({ ok: true, status: 202, json: () => Promise.resolve({ ok: true, job_id: 'j1' }) } as Response);
+      if (url.includes('/proxy/api/job/'))
+        return done.then(() => ({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, job: { status: 'done' } }) }) as Response);
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes('watchlists') ? { lists: [] } : { data: {} }) } as Response);
+    });
+    const { container } = render(<ScreenerScreen />);
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    const first = FakeWorker.last;
+    const button = () => [...container.querySelectorAll<HTMLButtonElement>('[data-rc="screen-toolbar"] button')].find((b) => b.textContent === 'REFRESH')!;
+    expect(button().disabled).toBe(false);
+    await act(async () => fireEvent.click(button()));
+    expect(button().disabled).toBe(true);
+    expect(container.querySelector('[data-rc="screen-toolbar"]')?.textContent).toContain('running');
+    finish();
+    // The first poll waits the press's 2 s pause.
+    await waitFor(() => expect(FakeWorker.last).not.toBe(first), { timeout: 4000 });
+    expect(button().disabled).toBe(false);
+    expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/proxy/api/job/j1'))).toBe(true);
+  });
+
+  it('a refused REFRESH shows the answer and leaves the press on (D7 = B)', async () => {
+    fetchFn.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.includes('/proxy/run/')
+          ? ({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, error: 'UW token expired' }) } as Response)
+          : ({ ok: true, json: () => Promise.resolve(url.includes('watchlists') ? { lists: [] } : { data: {} }) } as Response),
+      ),
+    );
+    const { container, findByText } = render(<ScreenerScreen />);
+    const button = [...container.querySelectorAll<HTMLButtonElement>('[data-rc="screen-toolbar"] button')].find((b) => b.textContent === 'REFRESH')!;
+    await act(async () => fireEvent.click(button));
+    await findByText('Refresh refused: UW token expired');
+    expect(button.disabled).toBe(false);
+  });
+});

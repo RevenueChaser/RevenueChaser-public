@@ -116,7 +116,7 @@ test('sorting a column reorders the rows and travels in the URL', async ({ page 
   await expect(page.locator('.rc-tr:not(.rc-tr-head)').last()).toContainText('Intuitive');
 });
 
-test('every control is 44 px, apart from the two exceptions the contract names', async ({ page }) => {
+test('every control is 44 px, apart from the three exceptions the contract names', async ({ page }) => {
   await openAt(page, 'dark', 1187);
   const small = await page.evaluate(() => {
     const out: string[] = [];
@@ -126,7 +126,9 @@ test('every control is 44 px, apart from the two exceptions the contract names',
       if (element.closest('.rc-th-sub') !== null || element.classList.contains('rc-th-sub')) continue;
       const box = element.getBoundingClientRect();
       if (box.width === 0 && box.height === 0) continue;
-      if (box.height < 44) out.push(`${element.className || element.tagName}: ${box.height.toFixed(1)}px`);
+      // The third (avo's card D8 = A): a toolbar's or filter strip's controls are 28 px.
+      const floor = element.closest('.rc-toolbar, .rc-filter-bar') !== null ? 28 : 44;
+      if (box.height < floor) out.push(`${element.className || element.tagName}: ${box.height.toFixed(1)}px`);
     }
     return out;
   });

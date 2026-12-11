@@ -1,28 +1,9 @@
 package com.revenuechaser.v2.ui
 
 import java.time.Duration
-import java.util.Locale
 
 /** Missing prints "—" in its own place (contract §11). */
 const val DASH = "—"
-
-fun money(v: Double?): String {
-    if (v == null) return DASH
-    val a = kotlin.math.abs(v)
-    val (n, s) = when {
-        a >= 1e12 -> v / 1e12 to "T"
-        a >= 1e9 -> v / 1e9 to "B"
-        a >= 1e6 -> v / 1e6 to "M"
-        else -> v / 1e3 to "K"
-    }
-    return "$" + String.format(Locale.US, if (kotlin.math.abs(n) >= 100) "%.0f" else "%.1f", n) + s
-}
-
-fun number(v: Double?, digits: Int = 1): String =
-    if (v == null) DASH else String.format(Locale.US, "%.${digits}f", v)
-
-fun percent(v: Double?, digits: Int = 1): String =
-    if (v == null) DASH else String.format(Locale.US, "%.${digits}f%%", v * 100)
 
 /** "44m ago" (board language is English, rules/ui-design.md). */
 fun age(ms: Long): String {
