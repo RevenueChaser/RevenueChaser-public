@@ -18,6 +18,7 @@ import logging
 import threading
 from datetime import date as _date
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from revenuechaser.core.index_registry import annotate_cards
 from revenuechaser.core.liquidity import liquid_assets
@@ -38,6 +39,7 @@ from . import countries
 from . import debt as _debt
 from . import events
 from . import matrix
+from . import screeners
 from . import turnaround
 from .screeners import evaluate_momentum, evaluate_quality, evaluate_rule_of_40, is_distorted
 
@@ -571,7 +573,8 @@ def _old_period(end) -> bool:
 
 def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None = None,
                  drops: list | None = None, non_usd: set[str] | None = None,
-                 non_usd_seen: list | None = None, layer: _LayerChunks | None = None) -> dict | None:
+                 non_usd_seen: list | None = None, layer: _LayerChunks | None = None,
+                 excluded_sectors=None) -> dict | None:
     """One ticker's row, or None. ``drops`` (a list) collects the reason for each None (#205). ``layer`` (a Fetch on
     the fundamentals layer) serves the statements of the run's kept names in chunks (``_LayerChunks``).
 
@@ -600,7 +603,7 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
 
     # #386 F1: the spine sector, read before EDGAR so an excluded name costs no EDGAR read (card 4 (b), Common C17).
     gics = _universe.gics_of(ticker, _universe.spine_gics([ticker]) if spine is None else spine)
-    if gics.sector in config.EXCLUDED_SECTORS:
+    if gics.sector in (config.EXCLUDED_SECTORS if excluded_sectors is None else excluded_sectors):
         return _drop("sector_excluded")
 
     try:
@@ -759,8 +762,11 @@ def _data_short(run_stats: dict):
 FUNDAMENTAL_GATES = frozenset({"rule_of_40", "quality"})
 
 
-def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict = None) -> dict:
-    """The board payload. Every candidate is kept (card 6/7, #383 R3 C12); ``top_n`` cuts only when given."""
+def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict = None,
+                  t: dict | None = None) -> dict:
+    """The board payload. Every candidate is kept (card 6/7, #383 R3 C12); ``top_n`` cuts only when given. ``t``: the
+    seven thresholds the run scores with (live-funnel PR 4: saved settings, else config; None = config's)."""
+    t = t or screeners.defaults()
     run_stats = {} if run_stats is None else run_stats      # an empty dict the caller passed is the one it reads
     results = results or []
 
@@ -773,9 +779,9 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     for r in results:
         m = r["metrics"]
         gates = {
-            "rule_of_40": evaluate_rule_of_40(m),
-            "quality": evaluate_quality(m),
-            "momentum": evaluate_momentum(m),
+            "rule_of_40": evaluate_rule_of_40(m, t),
+            "quality": evaluate_quality(m, t),
+            "momentum": evaluate_momentum(m, t),
         }
         # #386 F2: a candidate passes at least one rule; each carries the rules it passed (fixed order) rather than
         # an opaque 3x/2x/1x multiplier.
@@ -912,7 +918,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "top_n": len(candidates),
         },
         "candidates": candidates,
-        "thresholds": matrix.thresholds(),
+        "thresholds": matrix.thresholds(t),
         "fund_matrix": fund_matrix,
         # #1351: present only when some card has a country block (a store without segments adds no key).
         **({"country_summary": countries.board_summary(geo)} if geo else {}),
@@ -955,7 +961,7 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
     the last Fetch recorded (K4, ``screen_common.stored_payload``)."""
     from . import scores
     from . import settings as fund_settings
-    eff = fund_settings.effective()     # the run's type filter; ``prefilter`` resolves the two floors itself
+    eff = fund_settings.effective()     # the run's type filter, thresholds and sector cut; ``prefilter`` reads the floors
     non_usd: set[str] = set()      # #46: the currencies of the names that drop on the currency check
     non_usd_seen: list[str] = []   # #46: the names whose stored row carries the measure at all
     if not no_fetch:
@@ -974,13 +980,23 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
 
     def compute_row(row, spy_df, no_fetch: bool = False, spine: dict | None = None, drops: list | None = None):
         return _compute_row(row, spy_df, no_fetch=no_fetch, spine=spine, drops=drops, non_usd=non_usd,
-                            non_usd_seen=non_usd_seen, layer=chunks[-1] if chunks else None)
+                            non_usd_seen=non_usd_seen, layer=chunks[-1] if chunks else None,
+                            excluded_sectors=eff.excluded_sectors)
+
+    def build(results, top_n=None, run_stats=None):
+        return build_payload(results, top_n=top_n, run_stats=run_stats, t=eff.thresholds)
+
+    def persist(results):
+        return scores.persist(results, sink=rows_sink, t=eff.thresholds)
 
     payload = screen_common.run_screen(
-        board="fundamental", refreshed_by="Fundamentals", cfg=config,
+        # The sector line of the drop panel names the run's cut, not config's.
+        board="fundamental", refreshed_by="Fundamentals",
+        cfg=SimpleNamespace(**{**{k: getattr(config, k) for k in dir(config) if k.isupper()},
+                               "EXCLUDED_SECTORS": list(eff.excluded_sectors)}),
         load_universe=fetch_universe_stats, prefilter=prefilter_and_chunk,
         load_spy=screen_common.load_spy_newest,          # avo L1 (18 Nov 2026)
-        compute_row=compute_row, build_payload=build_payload, persist=scores.persist if rows_sink is None else (lambda results: scores.persist(results, sink=rows_sink)),
+        compute_row=compute_row, build_payload=build, persist=persist,
         top_n=top_n, refresh_universe=refresh_universe, no_fetch=no_fetch,
         history_board="module_fundamentals", saved=config.FUNDAMENTALS_JSON,
         operating_only=eff.operating_only)
@@ -991,6 +1007,8 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
         # Review F3 (G6): the store this Fetch read its statements from (the page says so; a Refresh keeps it).
         from revenuechaser.core import fundamentals_layer
         payload["statements_source"] = fundamentals_layer.source_state()["effective"]
+        # The saved values this run scored with, which the freeze hashes (Grok correction 2).
+        payload["setting_overrides"] = dict(eff.override_values)
     return payload
 
 
