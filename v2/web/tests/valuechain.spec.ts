@@ -172,14 +172,16 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
-test('wheel over the canvas scrolls the work area; the canvas never takes it', async ({ page }) => {
+test('wheel over the canvas scrolls the page; the canvas never takes it', async ({ page }) => {
   await open(page, 'HUBX', 'light');
-  const work = page.locator('[data-rc="work-area"]');
-  const before = await work.evaluate((el) => el.scrollTop);
+  // The page scrolls, or the work area where the shell makes it the scroller: either counts.
+  const scrolled = () =>
+    page.evaluate(() => (document.scrollingElement?.scrollTop ?? 0) + (document.querySelector('[data-rc="work-area"]')?.scrollTop ?? 0));
+  const before = await scrolled();
   const canvas = await page.locator('[data-rc="vc-graph"]').boundingBox();
   await page.mouse.move(canvas!.x + canvas!.width / 2, canvas!.y + 40);
   await page.mouse.wheel(0, 400);
-  await expect.poll(() => work.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+  await expect.poll(scrolled).toBeGreaterThan(before);
 });
 
 test('a second hop too wide to sit beside the evidence stacks it, with no sideways scroll', async ({ page }) => {
