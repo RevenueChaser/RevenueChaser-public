@@ -200,7 +200,7 @@ export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[];
     <details className="rc-panel rc-thresholds" data-rc="thresholds">
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
-          Thresholds · {active}
+          Screen · {active}
           {unsaved ? ' (changed)' : ''} · list {shown} of {cards.length}
         </h2>
       </summary>
