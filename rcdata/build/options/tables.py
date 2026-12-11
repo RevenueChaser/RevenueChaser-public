@@ -267,7 +267,7 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
     + PROVENANCE,
     ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE, THETADATA_SPX_CHAIN_SOURCE), owner="thetadata")
 
-# The Implied Probability board without UW (options 6, #2001): one row per session and contract of the served names
+# The Implied Probability board without UW (options 6, #2001): one row per session and contract of the Option watch + earnings names
 # (option watch list and names reporting within 28 days, minus SPX), projected from the nightly Alpaca chain and,
 # since plan v3.2 step 2, from the evening ThetaData chain (thetadata_option_chain.py).
 OPTION_QUOTE = Table(

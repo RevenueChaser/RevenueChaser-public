@@ -2355,7 +2355,7 @@ name, and the earnings set of the evening. Built by the same builder, swapped th
 | `option_far_contract` | session date, option symbol | The market's far-dated contracts of a session (#746): every contract the contract screener returns at 183 days or more and $50k premium or more, every underlying, with its volume by side, multi-leg volume, premium and the open interest at the session's start; then, read from the name's chain the next morning, `oi_next` and `oi_change`, `opened_share` (`oi_change / volume`, raw, not clipped; `out_of_range` when the change is larger than the volume), `ask_share`, `multileg_share`, and the `roll` flag with its `roll_partner`. `oi_status` is `pending`, `matched`, `stale` or `missing`; only `matched` rows carry the open-interest numbers. Sources `uw`, `ibkr` and `thetadata` (since 10 Dec 2026); a session is served from the first of thetadata, ibkr, uw it holds rows of. Every session is served. No label, no score |
 | `option_expiry_liquidity` | session date, ticker, expiry | The nightly Alpaca chain (`alpaca/option_chain`) summed per name and expiry (options 4): the day's call and put volume, open interest (one session late, as Alpaca serves it) and premium (`day_volume x day_vwap x 100`, the close when no VWAP; a contract that did not trade on the session adds nothing), the spot, and the call and put mid at the at-the-money strike (nearest the spot with both mids). The last 5 sessions. The Earnings Radar reads it (need `options.liquidity`, reader `module_earnings_radar/stored_inputs.liquidity_rows`) for every calendar name UW has no screener row for: the gates' volume, open interest and premium, and the expected move = ATM call + put mid over the spot of the first expiry that holds the report |
 | `spx_chain_expiry_strike` | session date, expiry, strike | The evening SPX and SPXW chain from IBKR (`ibkr/spx_chain`, options 5), both classes summed on a shared strike: per side the open interest, the day's volume, the open-interest-weighted IV, and the exposures `*_gamma_oi = gamma x OI x spot^2` (UW's spot-exposure convention) and `*_gex`, `*_delta`, `*_charm`, `*_vanna` x OI x 100 (UW's greek-exposure convention; charm and vanna ours, Black-Scholes on IBKR's IV), puts' gamma negative; `dte` in NYSE sessions and `dte_days` in calendar days; the spot; the contracts behind the row and how many had the model's gamma; `oi_date`, the session whose close the open interest is (options 7; NULL on IBKR rows). From `thetadata/spx_chain` too (same columns; a session it holds is served from it alone). Every session. The SPX Gamma board's source instead of UW's two tables (need `options.spx_chain`) |
-| `option_quote` | session date, option symbol | The nightly Alpaca chain (`alpaca/option_chain`, options 6, #2001) projected for the served names (option watch list and names reporting within 28 days, minus SPX): `bid`, `ask`, `quote_at`, `quote_stale`, `last_price`, `volume`, `open_interest` (NULL stays NULL), `oi_date`, `spot`, `quote_cutoff` (16:15 New York for ETFs in that session's `plan.json.gz`, else 16:00 New York), and our `iv`, `delta`, `gamma`. From `thetadata/option_chain` too (plan v3.2 step 2: the same columns, `quote_at` the cutoff asked for; a session it holds, typed only once its whole evening is in, is served from it alone, Alpaca otherwise). The last 30 sessions. The Implied Probability board's source instead of `option_eod` (need `options.quotes`) |
+| `option_quote` | session date, option symbol | The nightly Alpaca chain (`alpaca/option_chain`, options 6, #2001) projected for the Option watch + earnings names (option watch list and names reporting within 28 days, minus SPX): `bid`, `ask`, `quote_at`, `quote_stale`, `last_price`, `volume`, `open_interest` (NULL stays NULL), `oi_date`, `spot`, `quote_cutoff` (16:15 New York for ETFs in that session's `plan.json.gz`, else 16:00 New York), and our `iv`, `delta`, `gamma`. From `thetadata/option_chain` too (plan v3.2 step 2: the same columns, `quote_at` the cutoff asked for; a session it holds, typed only once its whole evening is in, is served from it alone, Alpaca otherwise). The last 30 sessions. The Implied Probability board's source instead of `option_eod` (need `options.quotes`) |
 
 **Datasets.** Four, all daily and all `starts_by_hand` (no automatic first run: the first one is started from the
 CLI or Settings):
@@ -2462,8 +2462,8 @@ CLI or Settings):
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
   `rcdata/build/options/thetadata_far_contracts.py`.
 - `thetadata/option_chain` (plan v3.2 step 2, #2015; avo 10 Dec 2026: the whole market, "B"; 11 Dec, after the
-  500-root measurement, "B": only the served names are asked): from 17:20 New York on session D, the evening's
-  contract list (one call) gives every optionable root. The served names (about 220) are asked per root, every
+  500-root measurement, "B": only the Option watch + earnings names are asked): from 17:20 New York on session D, the evening's
+  contract list (one call) gives every optionable root. The Option watch + earnings names (about 220) are asked per root, every
   expiration at once and four in flight: the quote at the root's cutoff (`option/at_time/quote`, 16:15 New York for
   an ETF of `my_universe`, else 16:00), the open interest of D (the close of the session before D) and
   `option/history/greeks/eod` (the day's bar, the closing bid and ask, ThetaData's greeks and IV, the underlying's
@@ -2475,15 +2475,15 @@ CLI or Settings):
   `thetadata_option_chain` (one file per root, one row per contract: the cutoff quote and its own time for a served
   root, the closing bid and ask for the others (`quote_kind`), `quote_stale`, the bar, OI with `oi_date`, the spot
   as the Alpaca chain's close or the median `underlying_price`, our IV, delta and gamma on the mid, ThetaData's
-  where a contract has no mid), and the served names into `option_quote` with `quote_at` the cutoff.
+  where a contract has no mid), and the Option watch + earnings names into `option_quote` with `quote_at` the cutoff.
   `option_quote` serves a session from ThetaData first, then Alpaca. The
-  check note compares the two on the served names (contracts in both, equal OI, mid within 5 %, equal volume).
+  check note compares the two on the Option watch + earnings names (contracts in both, equal OI, mid within 5 %, equal volume).
   Alpaca keeps fetching as the check and stays `option_expiry_liquidity`'s source.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
-  `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
+  `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the Option watch + earnings list, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and
   session, resumable on the raw file, at most 1,000 a minute.
-- `ibkr/iv_history`: one year of IBKR's daily 30-day option implied volatility per name of the IV set (SPX, the
+- `ibkr/iv_history`: one year of IBKR's daily 30-day option implied volatility per name of the Option watch + earnings list (SPX, the
   option watch list and the names reporting in the next 28 days on `earnings_event`; #1640), kept growing: a new name
   gets its year, a known name whose raw file is older than the latest complete session gets a `1 M` catch-up whose
   rows are upserted. Through `core/providers/ibkr_tws.py`, a minimal TWS socket client that sends
