@@ -171,6 +171,16 @@ fun periodShort(p: String): String {
     return if (w.startsWith("Q")) "TTM $w" else w
 }
 
+/** As the web's `newerQuarter`: `newer 10-Q Q3/2026` when the newest quarter filed ended after the period the card
+ * read (avo, 11 Dec 2026), else null. */
+fun newerQuarter(c: JsonObject): String? {
+    val q = c.str("latest_quarter_end")?.take(10) ?: return null
+    val end = (c.str("quality_period_end") ?: c.str("anchor_period_end"))?.take(10) ?: return null
+    if (q.length < 7 || q <= end) return null
+    val month = q.substring(5, 7).toIntOrNull() ?: return null
+    return "newer 10-Q Q${(month - 1) / 3 + 1}/${q.take(4)}"
+}
+
 /** A cell's text in v1's forms; a missing value is "" (contract §11). A gate column prints v1's gate score, never the
  * column's own rounding: `ro40` 39.96 is `39.9`, not `40` (DF86, `screeners.py` `_ro40_text`). */
 fun cellText(col: ScreenColumn, c: JsonObject): String {
@@ -200,7 +210,7 @@ fun cellText(col: ScreenColumn, c: JsonObject): String {
 private fun detailText(col: ScreenColumn, c: JsonObject, nowMs: Long, pool: Boolean): String? = when {
     col.kind == "price" -> if (c.num("d1") == null && c.num("w1") == null) null
         else "${movePct(c.num("d1")?.times(100))} | ${movePct(c.num("w1")?.times(100))}"
-    col.detailKey == "_age" -> periodAge(c, nowMs).ifEmpty { null }
+    col.detailKey == "_age" -> newerQuarter(c) ?: periodAge(c, nowMs).ifEmpty { null }
     col.detailKey == "_adr" -> if (c.truthy("adr")) "⚠ ADR" else null
     col.detailKey == "_reasons" -> if (!pool) null
         else c.arr("reasons").mapNotNull { (it as? JsonPrimitive)?.content }.joinToString(", ") { TURN_WHY[it] ?: it }.ifEmpty { null }

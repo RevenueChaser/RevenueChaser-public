@@ -156,6 +156,15 @@ export function periodShort(p: string): string {
   return m === null ? p : m[1].startsWith('Q') ? `TTM ${m[1]}` : m[1];
 }
 
+/** `newer 10-Q Q3/2026` when the newest quarter filed ended after the period the card read (avo, 11 Dec 2026), else
+ * null: a card left on an older year says what it is missing. */
+export function newerQuarter(c: Payload): string | null {
+  const q = c.latest_quarter_end;
+  const end = (c.quality_period_end || c.anchor_period_end) as string | null | undefined;
+  if (typeof q !== 'string' || !end || q.slice(0, 10) <= String(end).slice(0, 10)) return null;
+  return `newer 10-Q Q${Math.floor((Number(q.slice(5, 7)) - 1) / 3) + 1}/${q.slice(0, 4)}`;
+}
+
 /** Payload rows → table rows, one cell per column key; anything missing is `null`. */
 export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = body.rowsFrom): Row[] {
   const list = from === undefined ? null : (data as Payload | null)?.[from];
@@ -187,7 +196,7 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = bo
     }
     const partial = MARKS.filter(([flag, key]) => c[flag] && key in cells).map(([, key]) => key);
     const age = periodAge(c, nowMs);
-    cells._age = age === '' ? null : age;
+    cells._age = newerQuarter(c) ?? (age === '' ? null : age);
     cells._adr = c.adr ? '⚠ ADR' : null;
     if (c.commodity) cells.commodity = COMMODITY;
     const gates = c.gates as Record<string, Gate> | undefined;
