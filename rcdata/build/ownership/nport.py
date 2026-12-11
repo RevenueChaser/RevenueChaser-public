@@ -126,6 +126,18 @@ MF_SERVED = [("quarter", "TEXT"), ("series_id", "TEXT"), ("series_name", "TEXT")
              ("report_date", "DATE"), ("accession", "TEXT"), ("ticker", "TEXT"), ("cusip", "TEXT"),
              ("issuer_name", "TEXT"), ("shares", "DOUBLE"), ("value_usd", "DOUBLE"), ("pct_of_net_assets", "DOUBLE"),
              ("lines", "INTEGER")]
+# #1925 (avo, 11 Dec 2026, option A): the debt registered funds hold, per listed company and quarter.
+DEBT = "fund_debt_holding"
+DEBT_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("funds", "INTEGER"), ("value_usd", "DOUBLE"),
+               ("straight_usd", "DOUBLE"), ("convertible_usd", "DOUBLE"), ("period_from", "DATE"),
+               ("period_to", "DATE"), ("lines", "INTEGER"), ("issuer_names", "TEXT")]
+#: The N-PORT member with a debt security's terms (C.9), typed into ``debt.parquet``; a set without it types empty.
+DEBT_MEMBER = "DEBT_SECURITY"
+DEBT_COLUMNS = ("HOLDING_ID", "MATURITY_DATE", "COUPON_TYPE", "ANNUALIZED_RATE", "IS_DEFAULT",
+                "IS_CONVTIBLE_MANDATORY", "IS_CONVTIBLE_CONTINGENT")
+#: A fund's newest report counts in a quarter's debt only if it ends less than this before the quarter's newest
+#: report: 2026q3's reports end 29 May to 31 Jul, and an amendment for 31 Mar is an older quarter's (#1925).
+DEBT_WINDOW_MONTHS = 3
 MF_TICKER = "mf_ticker_ownership"
 MF_TICKER_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("kind", "TEXT"), ("funds", "INTEGER"),
                     ("shares", "DOUBLE"), ("value_usd", "DOUBLE"), ("report_date", "DATE")]
@@ -135,7 +147,7 @@ MF_KINDS = ("index", "active", "unknown")
 #: A report older than this before the quarter's newest report is stale (2026q3's file reaches back to 2024-04-30).
 MF_STALE_MONTHS = 9
 SCHEMAS = {TABLE: SERVED, HISTORY: HISTORY_SERVED, SWAPS: SWAPS_SERVED, PRIVATE: PRIVATE_SERVED, MF: MF_SERVED,
-           MF_TICKER: MF_TICKER_SERVED}
+           MF_TICKER: MF_TICKER_SERVED, DEBT: DEBT_SERVED}
 #: The swap members, typed into ``swaps.parquet`` beside the quarter's holdings (they are 10 and 12 MB, so a quarter
 #: typed before #1448 gets its swaps without reading its holdings zip member again).
 SWAP_MEMBERS = ("NONFOREIGN_EXCHANGE_SWAP", "DESC_REF_OTHER")
@@ -149,7 +161,7 @@ PRIVATE_OPTIONAL = {"FUND_REPORTED_HOLDING": ("FAIR_VALUE_LEVEL", "IS_RESTRICTED
 #: series id, one fund per registrant (737 of 2026q3's 14,066 filings); keyed by series alone it was dropped.
 FUND_KEY = "coalesce(series_id, 'cik:' || cik)"
 #: The side files a typed quarter carries beside ``holdings.parquet``; ``fund.parquet`` is written last as the mark.
-SIDE_FILES = ("swaps.parquet", "private.parquet")
+SIDE_FILES = ("swaps.parquet", "private.parquet", "debt.parquet")
 # A fund's stock list: long equity lines only (shorts, bonds, derivatives and cash stay in Parquet).
 LONG_EQUITY = "h.asset_cat = 'EC' AND h.payoff_profile = 'Long'"
 INDEX_ENV = "RC_NPORT_INDEX_URL"
@@ -434,11 +446,7 @@ def _local_listings(con: duckdb.DuckDBPyConnection, holdings: Path, names: dict[
     shortcut: the map is today's (the newest quarter's lines, GLEIF's newest file) and names every quarter of the
     history with an open period; a US line listed later still names older quarters. Upgrade to dated periods if a
     company's US line is seen to change."""
-    g = partitions(gleif.parquet_dir(), "date")[-1:]
-    # one LEI per ISIN: an ISIN GLEIF gives two LEIs is left to the funds' own
-    gleif_sql = (f"SELECT upper(isin) AS isin, min(lei) AS lei FROM read_parquet({base.sql_path(g[0][1])}) "
-                 f"GROUP BY 1 HAVING count(DISTINCT lei) = 1" if g
-                 else "SELECT NULL::TEXT AS isin, NULL::TEXT AS lei WHERE false")
+    gleif_sql = _gleif_sql()
     rows = con.execute(f"""
         WITH h AS (SELECT upper(trim(h.isin)) AS isin, h.cusip, h.issuer_lei AS lei, h.issuer_name
                    FROM read_parquet({base.sql_path(holdings)}) h WHERE {LONG_EQUITY}),
@@ -463,6 +471,61 @@ def _local_listings(con: duckdb.DuckDBPyConnection, holdings: Path, names: dict[
         WHERE x.isin NOT LIKE 'US%' AND x.isin NOT IN (SELECT isin FROM _np_isin_at WHERE isin IS NOT NULL)
         ORDER BY x.isin""").fetchall()
     return [{"isin": i, "ticker": t} for i, t, n in rows if _same_company(n, names.get(t))]
+
+
+def _gleif_sql() -> str:
+    """``(isin, lei)`` of ``gleif/lei``'s newest Parquet, one LEI per ISIN: an ISIN GLEIF gives two LEIs is left to
+    the funds' own; no Parquet, no row."""
+    g = partitions(gleif.parquet_dir(), "date")[-1:]
+    return (f"SELECT upper(isin) AS isin, min(lei) AS lei FROM read_parquet({base.sql_path(g[0][1])}) "
+            f"GROUP BY 1 HAVING count(DISTINCT lei) = 1" if g
+            else "SELECT NULL::TEXT AS isin, NULL::TEXT AS lei WHERE false")
+
+
+def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
+    """Temp table ``_np_lei (lei, ticker)``: a spine ticker's LEI, as :func:`_local_listings` reads it -- GLEIF's for
+    its in-force ISIN, or the one more than half of its CUSIP's long-equity lines report, at least
+    :data:`LOCAL_MIN_LINES` of them; an LEI two tickers carry names neither (#1925). shortcut: today's map, the
+    newest quarter's lines, used for every quarter."""
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE _np_lei AS
+        WITH h AS (SELECT h.cusip, h.issuer_lei AS lei FROM read_parquet({base.sql_path(holdings)}) h
+                   WHERE {LONG_EQUITY}),
+             g AS ({_gleif_sql()}),
+             spine_lei AS (
+                 SELECT g.lei, i.ticker FROM _np_isin i JOIN g USING (isin) WHERE NOT i.local
+                 UNION
+                 SELECT lei, ticker FROM (
+                     SELECT c.ticker, h.lei, count(*) AS n, sum(count(*)) OVER (PARTITION BY c.ticker) AS total
+                     FROM h JOIN _np_cusip c USING (cusip) WHERE length(h.lei) = 20 GROUP BY 1, 2)
+                 WHERE n >= {LOCAL_MIN_LINES} AND 2 * n > total)
+        SELECT lei, min(ticker) AS ticker FROM spine_lei GROUP BY 1 HAVING count(DISTINCT ticker) = 1""")
+
+
+def _debt_sql(quarter: str, holdings: Path) -> str:
+    """One row per holding with a ``DEBT_SECURITY`` row (#1925): its maturity, coupon type, rate, default mark and
+    whether it converts (mandatory or contingent), keyed by accession and holding id like ``swaps.parquet``."""
+    def yes(col: str) -> str:
+        return f"coalesce(upper({_text(col)}) = 'Y', false)"
+    return f"""
+        SELECT '{quarter}' AS quarter, h.accession, trim(d.HOLDING_ID) AS holding_id,
+               {sec13f_sets._day('d.MATURITY_DATE')} AS maturity, {_text('d.COUPON_TYPE')} AS coupon_type,
+               {_num('d.ANNUALIZED_RATE')} AS rate, {yes('d.IS_DEFAULT')} AS is_default,
+               {yes('d.IS_CONVTIBLE_MANDATORY')} OR {yes('d.IS_CONVTIBLE_CONTINGENT')} AS convertible
+        FROM z_debt_security d
+        JOIN (SELECT accession, holding_id FROM read_parquet({base.sql_path(holdings)})) h
+          ON h.holding_id = trim(d.HOLDING_ID)
+        ORDER BY h.accession, holding_id"""
+
+
+def _load_debt(con: duckdb.DuckDBPyConnection, raw: Path, tmp: Path, notes: list[str]) -> None:
+    """``z_debt_security`` from the zip, or empty where a set has no such member (the tests' small sets)."""
+    with zipfile.ZipFile(raw) as z:
+        held = any(m.upper().rsplit("/", 1)[-1] == DEBT_MEMBER + ".TSV" for m in z.namelist())
+    if held:
+        sec13f_sets._load(con, raw, tmp, raw.name, notes, (DEBT_MEMBER,), {DEBT_MEMBER: DEBT_COLUMNS[1:]}, LABEL)
+    else:
+        con.execute(f"CREATE TABLE z_debt_security ({', '.join(c + ' VARCHAR' for c in DEBT_COLUMNS)})")
 
 
 def _holdings_sql(quarter: str) -> str:
@@ -594,7 +657,7 @@ class Nport:
     name = NAME
     kind = KIND
     providers = (sec.PROVIDER,)
-    tables = (TABLE, HISTORY, SWAPS, PRIVATE, MF, MF_TICKER)
+    tables = (TABLE, HISTORY, SWAPS, PRIVATE, MF, MF_TICKER, DEBT)
     feeds: tuple[str, ...] = ()       # it serves its own table; no 13F table is built from its rows
     cadence = "monthly"
     backfill_needs_from = False
@@ -672,10 +735,12 @@ class Nport:
                 out = [base.write_parquet(con, _holdings_sql(quarter), folder / "holdings.parquet")]
                 out.append(base.write_parquet(con, _swaps_sql(quarter, out[0]), folder / "swaps.parquet"))
                 out.append(base.write_parquet(con, _private_sql(quarter), folder / "private.parquet"))
+                _load_debt(con, raw, Path(tmp), ctx.notes)
+                out.append(base.write_parquet(con, _debt_sql(quarter, out[0]), folder / "debt.parquet"))
                 out += [base.write_parquet(con, _fund_sql(quarter, info.get("fetched_at") or raw.stat().st_mtime,
                                                          info.get("run_id") or ctx.run_id), folder / "fund.parquet")]
                 n_fund, n_hold, no_cusip = con.execute(
-                    f"SELECT (SELECT count(*) FROM read_parquet({base.sql_path(out[3])})), count(*), "
+                    f"SELECT (SELECT count(*) FROM read_parquet({base.sql_path(out[-1])})), count(*), "
                     f"count(*) FILTER (WHERE cusip IS NULL) FROM read_parquet({base.sql_path(out[0])})").fetchone()
             finally:
                 con.close()
@@ -686,8 +751,9 @@ class Nport:
     @staticmethod
     def _side_files(ctx: base.RunContext, raw: Path, folder: Path) -> list[Path]:
         """The side files a quarter whose holdings are typed already lacks: ``swaps.parquet`` from the two swap
-        members (#1448), ``private.parquet`` from the holdings member (#1674). ``holdings.parquet`` is not written
-        again, and a side file already there is kept."""
+        members (#1448), ``private.parquet`` from the holdings member (#1674), ``debt.parquet`` from
+        ``DEBT_SECURITY`` (#1925). ``holdings.parquet`` is not written again, and a side file already there is
+        kept."""
         quarter = quarter_of(raw.name)
         want = [f for f in SIDE_FILES if not (folder / f).exists()]
         if not want:
@@ -700,15 +766,20 @@ class Nport:
             con = serving.connect_scratch_file(Path(tmp) / "side.duckdb", MEMORY_LIMIT)
             try:
                 con.execute("SET threads = 2")
-                sec13f_sets._load(con, raw, Path(tmp), raw.name, ctx.notes, members,
-                                  {**SWAP_OPTIONAL, **PRIVATE_OPTIONAL}, LABEL)
+                if members:
+                    sec13f_sets._load(con, raw, Path(tmp), raw.name, ctx.notes, members,
+                                      {**SWAP_OPTIONAL, **PRIVATE_OPTIONAL}, LABEL)
+                if "debt.parquet" in want:
+                    _load_debt(con, raw, Path(tmp), ctx.notes)
+                hold = folder / "holdings.parquet"
+                sqls = {"swaps.parquet": (lambda: _swaps_sql(quarter, hold), "single-reference swaps"),
+                        "private.parquet": (lambda: _private_sql(quarter), "level-3 or restricted holdings"),
+                        "debt.parquet": (lambda: _debt_sql(quarter, hold), "debt securities")}
                 for f in want:
-                    sql = _swaps_sql(quarter, folder / "holdings.parquet") if f == "swaps.parquet" \
-                        else _private_sql(quarter)
-                    out.append(base.write_parquet(con, sql, folder / f))
+                    sql, what = sqls[f]
+                    out.append(base.write_parquet(con, sql(), folder / f))
                     n = con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(out[-1])})").fetchone()[0]
-                    ctx.notes.append(f"{LABEL} data set {raw.name}: {n} " + (
-                        "single-reference swaps" if f == "swaps.parquet" else "level-3 or restricted holdings"))
+                    ctx.notes.append(f"{LABEL} data set {raw.name}: {n} {what}")
             finally:
                 con.close()
         return out
@@ -831,12 +902,15 @@ class Nport:
         ctx.notes.append(f"{PRIVATE}: {private} private companies two or more registered funds hold")
         mf, mf_tickers = self._mutual_funds(con, newest)
         ctx.notes.append(f"{MF}: {mf} holdings of mutual funds in {mf_tickers} tickers, quarter {newest.name[8:]}")
+        _lei_tickers(con, newest / "holdings.parquet")
+        debt = self._debt_holding(con, [f for f in held if (f / "debt.parquet").exists()])
+        ctx.notes.append(f"{DEBT}: {debt} company-quarters of debt registered funds hold")
         con.execute("DROP TABLE _np_etf; DROP TABLE _np_etf_hist; DROP TABLE _np_cusip; DROP TABLE _np_cusip_at; "
-                    "DROP TABLE _np_isin; DROP TABLE _np_isin_at")
+                    "DROP TABLE _np_isin; DROP TABLE _np_isin_at; DROP TABLE _np_lei")
         quarters, mapped = con.execute(f"SELECT count(DISTINCT quarter), count(ticker) FROM {HISTORY}").fetchone()
         ctx.notes.append(f"{HISTORY}: {hist} holdings over {quarters} quarters ({hist - mapped} without a spine ticker)")
         counts = {TABLE: n, HISTORY: hist, SWAPS: swaps, PRIVATE: private, MF: mf,
-                  MF_TICKER: common.count(con, MF_TICKER)}
+                  MF_TICKER: common.count(con, MF_TICKER), DEBT: debt}
         _refuse_shrink(ctx, con, counts)
         return counts
 
@@ -884,6 +958,51 @@ class Nport:
             LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = s.ref_isin
             WHERE s.currency = 'USD' AND coalesce(c.ticker, i.ticker) IS NOT NULL
             ORDER BY ticker, abs(s.notional) DESC, f.series_id, s.holding_id""")
+
+    @staticmethod
+    def _debt_holding(con: duckdb.DuckDBPyConnection, held: list[Path]) -> int:
+        """``fund_debt_holding`` (#1925) from every typed quarter with ``debt.parquet``, one quarter at a time: each
+        fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends less than
+        :data:`DEBT_WINDOW_MONTHS` before the quarter's newest report, and its long holdings with a debt row and a
+        value other than 0, summed per listed company. The company is the spine ticker of the holding's CUSIP-6
+        (``_np_cusip``; one issuer number, so a share class is one company), else of its LEI (``_np_lei``).
+        ``funds`` counts fund keys; ``convertible_usd`` is what converts, mandatory or contingent.
+
+        This rule reproduces TickerInside's 2026q3 figures for Beignet Investor and CoreWeave from the same set
+        (claude-coordinator ``store_ownership/notes/2026-12-11_1636_1925-nport-debt-vs-tickerinside.md``).
+        shortcut: today's CUSIP-6 and LEI maps name every quarter; a subsidiary with its own CUSIP-6 and LEI (a
+        financing vehicle) names no company until a parent map exists."""
+        common.create_table(con, DEBT, DEBT_SERVED)
+        con.execute("CREATE OR REPLACE TEMP TABLE _np_c6 AS SELECT left(cusip, 6) AS c6, min(ticker) AS ticker "
+                    "FROM _np_cusip GROUP BY 1")
+        names = ", ".join(f'"{c}"' for c, _ in DEBT_SERVED)
+        for q in held:
+            funds, holds, debt = (base.sql_path(q / n) for n in ("fund.parquet", "holdings.parquet", "debt.parquet"))
+            con.execute(f"""
+                INSERT INTO {DEBT} SELECT {names} FROM (
+                WITH f AS (SELECT {FUND_KEY} AS fund_key, report_date, accession
+                           FROM read_parquet({funds}, union_by_name = true) WHERE {FUND_KEY} IS NOT NULL
+                           QUALIFY row_number() OVER (PARTITION BY {FUND_KEY}
+                                                      ORDER BY report_date DESC NULLS LAST, filed DESC,
+                                                               accession DESC) = 1),
+                     fw AS (SELECT * FROM f WHERE report_date > (SELECT max(report_date) FROM f)
+                                                                - INTERVAL {DEBT_WINDOW_MONTHS} MONTH),
+                     x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
+                                  coalesce(c.ticker, l.ticker) AS ticker
+                           FROM fw JOIN read_parquet({holds}) h ON h.accession = fw.accession
+                           JOIN read_parquet({debt}) d ON d.accession = h.accession AND d.holding_id = h.holding_id
+                           LEFT JOIN _np_c6 c ON c.c6 = left(h.cusip, 6)
+                           LEFT JOIN _np_lei l ON c.ticker IS NULL AND l.lei = h.issuer_lei
+                           WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0)
+                SELECT '{q.name[8:]}' AS quarter, ticker, CAST(count(DISTINCT fund_key) AS INTEGER) AS funds,
+                       sum(v) AS value_usd, coalesce(sum(v) FILTER (WHERE NOT convertible), 0) AS straight_usd,
+                       coalesce(sum(v) FILTER (WHERE convertible), 0) AS convertible_usd,
+                       min(report_date) AS period_from, max(report_date) AS period_to,
+                       CAST(count(*) AS INTEGER) AS lines,
+                       string_agg(DISTINCT issuer_name, ' | ' ORDER BY issuer_name) AS issuer_names
+                FROM x WHERE ticker IS NOT NULL GROUP BY ticker)""")
+        con.execute("DROP TABLE _np_c6")
+        return common.count(con, DEBT)
 
     @staticmethod
     def _private_holding(con: duckdb.DuckDBPyConnection, q: Path) -> int:
