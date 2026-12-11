@@ -1617,7 +1617,7 @@ def fundamental_companies(tickers: Iterable[str]) -> list[dict]:
 
 def statements_many(ciks: Iterable, annual_years: int, quarters: int) -> list[dict]:
     """``fundamental_fact`` rows of several companies at once (a board's batch): per company its ``annual_years``
-    newest fiscal years and ``quarters`` newest quarter ends, every field, preliminary rows included (they carry
+    newest fiscal years and ``quarters`` newest quarter ends (and as many ends of the filer's ``ytd`` rows), every field, preliminary rows included (they carry
     ``preliminary`` true and no accession), by company, period type and period end. The window is counted per company
     over every field, as ``statements`` counts it (fiscal years for annual rows, period ends for quarterly ones)."""
     wanted = sorted({_cik(c) for c in ciks if str(c or "").strip()})
@@ -1635,7 +1635,7 @@ def statements_many(ciks: Iterable, annual_years: int, quarters: int) -> list[di
         SELECT f.* FROM fundamental_fact f JOIN ends e
           ON e.cik = f.cik AND e.period_type = f.period_type AND e.pkey = {key("f")}
         WHERE f.cik IN ({marks})
-          AND ((f.period_type = 'annual' AND e.k <= ?) OR (f.period_type = 'quarterly' AND e.k <= ?))
+          AND ((f.period_type = 'annual' AND e.k <= ?) OR (f.period_type IN ('quarterly', 'ytd') AND e.k <= ?))
         ORDER BY f.cik, f.period_type, f.period_end, f.field"""
     return _rows("fundamental_fact", sql, wanted + wanted + [int(annual_years), int(quarters)])
 

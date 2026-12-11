@@ -147,7 +147,8 @@ def _annual_records(rows: list[dict]) -> list[dict]:
     return out
 
 
-def _quarterly_records(rows: list[dict], annual_rows: list[dict]) -> tuple[list[dict], list[str]]:
+def _quarterly_records(rows: list[dict], annual_rows: list[dict],
+                       ytd_rows: list[dict] | None = None) -> tuple[list[dict], list[str]]:
     """``(records, preliminary period ends)`` of one company's quarterly rows, oldest first. A preliminary value
     (UW's, ahead of the 10-Q) fills a field only where the SEC has none for that quarter."""
     from .providers import sec_edgar
@@ -183,11 +184,12 @@ def _quarterly_records(rows: list[dict], annual_rows: list[dict]) -> tuple[list[
             rec["preliminary"] = sorted(prelim)
             preliminary.append(end)
         out.append(rec)
-    _add_ytd(out, annual_rows, additive)
+    _add_ytd(out, annual_rows, additive, ytd_rows)
     return out, preliminary
 
 
-def _add_ytd(quarterly: list[dict], annual_rows: list[dict], additive: set[str]) -> None:
+def _add_ytd(quarterly: list[dict], annual_rows: list[dict], additive: set[str],
+             ytd_rows: list[dict] | None = None) -> None:
     """Each quarter's ``ytd``: per money flow (``additive``), ``{start, months, val}`` of the fiscal year to date that ends on it,
     the sum of the year's quarters up to it (``module_fundamentals.pipeline``'s TTM Rule of 40 reads it).
 
@@ -200,46 +202,63 @@ def _add_ytd(quarterly: list[dict], annual_rows: list[dict], additive: set[str])
 
     shortcut: the sum of the discrete quarters, not the filer's own cumulative fact; equal unless a later filing
     restated one quarter and not the others. Serve the cumulative facts from the layer if the real-data check ever
-    shows the two apart."""
+    shows the two apart.
+
+    Where the quarters cannot add up (a quarter of the year is missing), the filer's own year to date stands in when
+    the store holds it (``ytd_rows``, period type ``ytd``; avo 11 Dec 2026, CRMD: no Q1 2024 revenue fact)."""
+    filer = {(r["field"], _iso(r["period_end"])): r for r in ytd_rows or ()
+             if r.get("period_start") is not None and not r.get("preliminary")}
     spans: dict[str, list[tuple[date, date]]] = {}
     for r in annual_rows:
         if r.get("period_start") is not None and r.get("period_end") is not None:
             spans.setdefault(r["field"], []).append((_day(r["period_start"]), _day(r["period_end"])))
     year_ends = sorted({_day(r["period_end"]) for r in annual_rows if r.get("period_end") is not None})
-    lo, hi = QUARTER_GAP_DAYS
     for i, rec in enumerate(quarterly):
         end = _day(rec["period"])
         ytd = {}
         for f, s in (rec.get("period_starts") or {}).items():
             if f not in additive:
                 continue
-            fy_start = next((a for a, b in spans.get(f, ()) if a <= _day(s) and end <= b), None)
-            if fy_start is None:
-                prior = [e for e in year_ends if e < end]
-                if not prior:
-                    continue
-                last = prior[-1]
-                # A quarter of a year no annual record covers yet starts the year 1-7 days after the newest year end.
-                fy_start = next((_day(q["period_starts"][f]) for q in quarterly
-                                 if f in (q.get("period_starts") or {}) and last < _day(q["period"]) <= end
-                                 and NEXT_START_DAYS[0] <= (_day(q["period_starts"][f]) - last).days
-                                 <= NEXT_START_DAYS[1]), None)
-                if fy_start is None:
-                    continue
-            run = [q for q in quarterly[:i + 1] if f in q and f in (q.get("period_starts") or {})
-                   and _day(q["period_starts"][f]) >= fy_start]
-            if not run or _day(run[0]["period_starts"][f]) != fy_start or len(run) > 3:
-                continue
-            # Delta review D1: a figure UW filled ahead of the 10-Q (``preliminary``) is no reported quarter, so no
-            # year to date runs over it (``module_fundamentals.pipeline._quarter_run``'s rule).
-            if any(f in (q.get("preliminary") or []) for q in run):
-                continue
-            ends = [_day(q["period"]) for q in run]
-            if any(not lo <= (b - a).days <= hi for a, b in zip(ends, ends[1:])):
-                continue
-            ytd[f] = {"start": fy_start.isoformat(), "months": 3 * len(run), "val": sum(float(q[f]) for q in run)}
+            own = _summed_ytd(quarterly, i, f, s, end, spans, year_ends)
+            if own is None and (f, rec["period"]) in filer and f not in (rec.get("preliminary") or []):
+                r = filer[(f, rec["period"])]
+                months = round((end - _day(r["period_start"])).days / 30.44)
+                own = {"start": _iso(r["period_start"]), "months": months, "val": float(r["value"])} \
+                    if months in (6, 9) else None
+            if own is not None:
+                ytd[f] = own
         if ytd:
             rec["ytd"] = ytd
+
+
+def _summed_ytd(quarterly: list[dict], i: int, f: str, s: str, end: date, spans: dict, year_ends: list) -> dict | None:
+    """The year to date of ``f`` on ``quarterly[i]`` as the sum of the year's discrete quarters, or None."""
+    lo, hi = QUARTER_GAP_DAYS
+    fy_start = next((a for a, b in spans.get(f, ()) if a <= _day(s) and end <= b), None)
+    if fy_start is None:
+        prior = [e for e in year_ends if e < end]
+        if not prior:
+            return None
+        last = prior[-1]
+        # A quarter of a year no annual record covers yet starts the year 1-7 days after the newest year end.
+        fy_start = next((_day(q["period_starts"][f]) for q in quarterly
+                         if f in (q.get("period_starts") or {}) and last < _day(q["period"]) <= end
+                         and NEXT_START_DAYS[0] <= (_day(q["period_starts"][f]) - last).days
+                         <= NEXT_START_DAYS[1]), None)
+        if fy_start is None:
+            return None
+    run = [q for q in quarterly[:i + 1] if f in q and f in (q.get("period_starts") or {})
+           and _day(q["period_starts"][f]) >= fy_start]
+    if not run or _day(run[0]["period_starts"][f]) != fy_start or len(run) > 3:
+        return None
+    # Delta review D1: a figure UW filled ahead of the 10-Q (``preliminary``) is no reported quarter, so no
+    # year to date runs over it (``module_fundamentals.pipeline._quarter_run``'s rule).
+    if any(f in (q.get("preliminary") or []) for q in run):
+        return None
+    ends = [_day(q["period"]) for q in run]
+    if any(not lo <= (b - a).days <= hi for a, b in zip(ends, ends[1:])):
+        return None
+    return {"start": fy_start.isoformat(), "months": 3 * len(run), "val": sum(float(q[f]) for q in run)}
 
 
 def records_many(tickers) -> dict[str, tuple[list[dict], list[dict], dict]]:
@@ -259,7 +278,7 @@ def records_many(tickers) -> dict[str, tuple[list[dict], list[dict], dict]]:
         annual_rows = [r for r in rows if r["period_type"] == "annual" and not r.get("preliminary")]
         annual = _annual_records(annual_rows)
         quarterly, preliminary = _quarterly_records([r for r in rows if r["period_type"] == "quarterly"],
-                                                    annual_rows)
+                                                    annual_rows, [r for r in rows if r["period_type"] == "ytd"])
         meta = _meta(company, bool(annual or quarterly), preliminary)
         if str(company["cik"]) in notes:
             meta["debt_note"] = notes[str(company["cik"])]

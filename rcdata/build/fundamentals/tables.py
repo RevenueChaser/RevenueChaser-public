@@ -172,8 +172,9 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "peer_group": PEER_GROUP,
 }
 TABLE_CHECKS: dict[str, list[str]] = {
-    # Every row is annual or quarterly, and a non-preliminary row carries its accession and filed date.
-    "fundamental_fact": ["CHECK (period_type IN ('annual', 'quarterly'))",
+    # Every row is annual, quarterly or a filer's year to date (``facts.YTD``), and a non-preliminary row carries its
+    # accession and filed date.
+    "fundamental_fact": ["CHECK (period_type IN ('annual', 'quarterly', 'ytd'))",
                          "CHECK (preliminary OR (accn IS NOT NULL AND filed IS NOT NULL))"],
     # Only ``item`` rows since #858: this layer cuts no document any more, so the ``document`` rows and the CHECK
     # that refused ``ok`` at the Value Chain board's cap went with the cut. The ``kind`` column stays, because the

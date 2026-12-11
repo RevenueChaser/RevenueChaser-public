@@ -32,7 +32,7 @@ ANNUAL = [{"fiscal_year": 2023 + i, "revenue": 100.0 * (i + 1), "gross_profit": 
            "net_income": 10.0}
           for i in range(3)]
 
-_USD_ROW = {"source": "sec_edgar", "entity_name": "AAA", "is_us": True, "available": True, "extract_version": 3,
+_USD_ROW = {"source": "sec_edgar", "entity_name": "AAA", "is_us": True, "available": True, "extract_version": 4,
             "non_usd_units": []}
 
 

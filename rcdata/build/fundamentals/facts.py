@@ -5,7 +5,8 @@ priority, the YTD-derived quarters of #158, the add-only concepts), so a value h
 today. What this layer adds:
 
 - **One row per value**, long: ``(cik, field, period_type, period_end)`` with ``period_type`` ``annual`` or
-  ``quarterly`` on every row, the period's start (flows), the unit, and ``derived`` (a YTD difference or a sum).
+  ``quarterly`` on every row (or ``ytd``: the filer's own year to date, only where a quarter of it is missing),
+  the period's start (flows), the unit, and ``derived`` (a YTD difference or a sum).
 - **Provenance on every row.** The accession and filed date the extraction records per field (``rec["accn"]`` /
   ``rec["filed"]``), and the form of that accession (read from the facts themselves). A field the extraction keeps
   no provenance for gets it here: a derived ``gross_profit`` (revenue minus cost) the newer of its two facts';
@@ -54,6 +55,9 @@ from datetime import date
 from ....core.providers import sec_edgar
 
 ANNUAL, QUARTERLY = "annual", "quarterly"
+# The filer's own year-to-date fact of a quarter (avo 11 Dec 2026, CRMD): served only where the quarters of that year
+# to date are not all there, so the layer cannot sum them (``core/fundamentals_layer._add_ytd`` reads it then).
+YTD = "ytd"
 SOURCE = "sec/companyfacts"
 # Total debt (#239, see the module docstring): the long-term lines in priority order, and the one tag read here
 # that the extraction does not collect.
@@ -433,6 +437,33 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
     return list(out.values())
 
 
+def _ytd_rows(quarterly: list[dict], index: _Index, counts: dict) -> list[dict]:
+    """The filer's 6- and 9-month year-to-date facts (``rec["ytd"]``) of the quarters whose year to date has a quarter
+    missing for that field, so the discrete quarters cannot add up to it (CRMD: no Q1 2024 revenue fact)."""
+    out = []
+    for rec in quarterly:
+        for field, ytd in (rec.get("ytd") or {}).items():
+            months = int(ytd.get("months") or 0)
+            if months not in (6, 9) or field not in sec_edgar.CONCEPTS:
+                continue
+            start, end = ytd.get("start"), rec["period"]
+            if not start:
+                continue
+            held = [q for q in quarterly if field in q and start <= str(q["period"]) <= end
+                    and str((q.get("period_starts") or {}).get(field) or "") >= start]
+            if len(held) >= months // 3:
+                continue
+            concepts, unit = sec_edgar.CONCEPTS[field]
+            p = index.newest(concepts, end, start)
+            if p is None:
+                counts["no_provenance"] = counts.get("no_provenance", 0) + 1
+                continue
+            out.append({"field": field, "period_type": YTD, "fiscal_year": None, "period_start": _day(start),
+                        "period_end": _day(end), "value": float(ytd["val"]), "unit": unit, "accn": p[1],
+                        "filed": _day(p[0]), "form": index.form.get(p[1]), "derived": False})
+    return out
+
+
 # The balances whose presence means a filer has something to amortize (#271, avo 8 Nov 2026).
 INTANGIBLE_BALANCES = ("Goodwill", "IntangibleAssetsNetExcludingGoodwill", "FiniteLivedIntangibleAssetsNet",
                        "IndefiniteLivedIntangibleAssetsExcludingGoodwill", "IntangibleAssetsNetIncludingGoodwill")
@@ -630,6 +661,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
         rows += _rows_of(facts, rec, ANNUAL, index, counts)
     for rec in quarterly:
         rows += _rows_of(facts, rec, QUARTERLY, index, counts)
+    rows += _ytd_rows(quarterly, index, counts)
     rows += _eps_rows(facts, index)
     for r in rows:
         r["cik"] = cik
