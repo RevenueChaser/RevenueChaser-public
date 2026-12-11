@@ -10,7 +10,7 @@
  */
 import { useSyncExternalStore } from 'react';
 
-import type { ChartBody, TableBody } from '../board/envelope';
+import type { PanelBody } from '../board/envelope';
 import type { FromWorker, WidgetState } from './messages';
 import { changedBoards, p95, type Sample } from './stats';
 import { ALL_WIDGETS, topicOf, WIDGETS } from './widgets';
@@ -144,7 +144,7 @@ export class Hub {
       if (message.kind === 'ready') {
         this.states.set(widget.id, {
           status: 'ready',
-          body: message.views[widget.id] as TableBody | ChartBody,
+          body: message.views[widget.id] as PanelBody,
           asof: message.asof,
           runId: message.runId,
         });
