@@ -33,7 +33,7 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { cellTone, COMMODITY, COMMODITY_TITLE, covers, gateChip, GATES, gateVerdict, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, covers, gateChip, GATES, gateVerdict, latestQuarterLine, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
 
 type Obj = Record<string, unknown>;
@@ -384,7 +384,7 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
   const period = qualityAsOf(c) || String(c.period ?? '');
   const gateList = GATES.map((k) => gates[k]).filter((g): g is Gate => g !== undefined);
   const age = periodAge(c, nowMs);
-  const periodLines = [c.period ? `${String(c.period)}${age ? ` · ${age}` : ''}` : null, statementsLine(c)].filter(Boolean);
+  const periodLines = [c.period ? `${String(c.period)}${age ? ` · ${age}` : ''}` : null, latestQuarterLine(c), statementsLine(c)].filter(Boolean);
   const audit = auditLines(c);
   const event = eventLine(c);
   const badges = [

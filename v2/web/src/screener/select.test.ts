@@ -5,7 +5,7 @@ import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
 import real from '../../tests/fixtures/fundamentals-real.json';
-import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, periodAge, covers, keepsAt, rowsFor, SLIDER_START, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
+import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, latestQuarterLine, newerQuarter, periodAge, periodShort, covers, keepsAt, rowsFor, SLIDER_START, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -37,6 +37,21 @@ describe('v1 formatters', () => {
   it('fmtPct: a fraction with one decimal and no sign', () => {
     expect(fmtPct(1.142)).toBe('114.2%');
     expect(fmtPct(-0.042)).toBe('-4.2%');
+  });
+
+  it('newerQuarter: names a quarter filed after the period the card read', () => {
+    expect(newerQuarter({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' })).toBe('newer 10-Q Q3/2026');
+    expect(newerQuarter({ quality_period_end: '2026-09-30', latest_quarter_end: '2026-09-30' })).toBeNull();
+    expect(newerQuarter({ anchor_period_end: '2025-12-31' })).toBeNull();
+    expect(latestQuarterLine({ latest_quarter_end: '2026-09-30' })).toBe('Newest 10-Q: Q3/2026, ended 2026-09-30');
+    expect(latestQuarterLine({})).toBeNull();
+  });
+
+  it('periodShort: the Rule of 40 window, TTM or FY, without the comparison', () => {
+    expect(periodShort('Q3/2026 vs Q3/2025')).toBe('TTM Q3/2026');
+    expect(periodShort('FY2025 vs FY2024')).toBe('FY2025');
+    expect(periodShort('FY2025')).toBe('FY2025');
+    expect(periodShort('latest')).toBe('latest');
   });
 
   it('periodAge: months since the period ended, empty when no end is known', () => {

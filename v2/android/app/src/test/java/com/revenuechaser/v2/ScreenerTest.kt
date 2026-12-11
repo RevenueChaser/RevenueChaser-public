@@ -4,7 +4,10 @@ import com.revenuechaser.v2.ui.ScreenRow
 import com.revenuechaser.v2.ui.fmtPct
 import com.revenuechaser.v2.ui.fundFooter
 import com.revenuechaser.v2.ui.parsePart
+import com.revenuechaser.v2.ui.latestQuarterLine
+import com.revenuechaser.v2.ui.newerQuarter
 import com.revenuechaser.v2.ui.parseScreener
+import com.revenuechaser.v2.ui.periodShort
 import com.revenuechaser.v2.ui.pts
 import com.revenuechaser.v2.ui.railFor
 import com.revenuechaser.v2.ui.rowsFor
@@ -163,5 +166,21 @@ class ScreenerTest {
         val bare = """{"schema_version":1,"board":"module_fundamentals","run_id":"r","data_asof":null,"built_at":"x","private":false,
             "renderer":"generic","layout":null,"data":{"rows":[]}}""".toByteArray()
         assertTrue(parseScreener(bare, now)!!.tabs.isEmpty())
+    }
+
+    @Test fun periodNamesTheRuleOf40Window() {
+        assertEquals("TTM Q3/2026", periodShort("Q3/2026 vs Q3/2025"))
+        assertEquals("FY2025", periodShort("FY2025 vs FY2024"))
+        assertEquals("FY2025", periodShort("FY2025"))
+        assertEquals("latest", periodShort("latest"))
+    }
+
+    @Test fun aNewerQuarterIsNamed() {
+        fun o(s: String) = Json.parseToJsonElement(s).jsonObject
+        assertEquals("newer 10-Q Q3/2026", newerQuarter(o("""{"anchor_period_end":"2025-12-31","latest_quarter_end":"2026-09-30"}""")))
+        assertNull(newerQuarter(o("""{"quality_period_end":"2026-09-30","latest_quarter_end":"2026-09-30"}""")))
+        assertNull(newerQuarter(o("""{"anchor_period_end":"2025-12-31"}""")))
+        assertEquals("Newest 10-Q: Q3/2026, ended 2026-09-30", latestQuarterLine(o("""{"latest_quarter_end":"2026-09-30"}""")))
+        assertNull(latestQuarterLine(o("{}")))
     }
 }
