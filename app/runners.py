@@ -55,18 +55,20 @@ def _run_asof(payload) -> str | None:
     return v2_envelope.data_asof(payload)
 
 
-def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None) -> Path:
+def _write_board(path: Path, html: str, data, asof=None, extras=None, parts=None, envelope_data=None,
+                 layout=None) -> Path:
     """Write a board's HTML, its K10 payload file and its v2 envelope (``reporting_common.write_board``).
 
     ``data=None`` drops both files. ``asof`` is the board's own as-of word for the envelope (#1241): the K10
     payload holds the rows only, so the date lives in the run payload the caller still has in hand. ``extras`` are
     the board's v2 parts (``core/v2_parts``, #1788); ``parts`` is the board's ``core/v2_widget_parts`` function, the
-    Dashboard widget's slice of ``data``, added to them.
+    Dashboard widget's slice of ``data``, added to them. ``envelope_data`` is a default view for a board in
+    ``v2_envelope.DEFAULT_VIEW_BOARDS`` (``write_board``, #1814).
     """
     from revenuechaser.core.reporting_common import write_board
     if parts is not None and data is not None:
         extras = {**(extras or {}), **parts(data)}
-    return write_board(path, html, data, asof=asof, extras=extras)
+    return write_board(path, html, data, asof=asof, extras=extras, envelope_data=envelope_data, layout=layout)
 
 
 def _price_parts() -> dict:
@@ -973,12 +975,15 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
     ``no_fetch=True`` (model-only) runs purely from cached per-ticker data.
     """
     from revenuechaser.module_fundamentals.pipeline import run_scan, save_payload
-    from revenuechaser.module_fundamentals.report import render_fundamental_board
+    from revenuechaser.module_fundamentals.report import render_fundamental_board, v2_head_part, v2_split
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
-    _write_board(FUNDAMENTALS_LATEST, *render_fundamental_board(payload), asof=_run_asof(payload),
-                 parts=v2_widget_parts.fundamentals)
+    html, data = render_fundamental_board(payload)
+    view, detail = v2_split(data)         # the v2 envelope's default view; the payload file keeps every key
+    from revenuechaser.module_fundamentals.v2_layout import layout as fund_layout
+    _write_board(FUNDAMENTALS_LATEST, html, data, asof=_run_asof(payload), parts=v2_widget_parts.fundamentals,
+                 extras={**v2_head_part(payload), **detail}, envelope_data=view, layout=fund_layout())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())
@@ -1232,6 +1237,9 @@ def _news_headlines_pass(rid: str) -> dict | None:
     tape = headlines.load_tape(run_id=rid)
     if tape["read"]:
         ledger.add_note(f"News tape: {tape['stored']} market headlines from {tape['read']} new lines")
+    finnhub = headlines.load_finnhub(run_id=rid)
+    if finnhub["read"]:
+        ledger.add_note(f"Finnhub: {finnhub['stored']} market headlines from {finnhub['read']} new stories")
     # The X option check (``module_news.x_check``) asked Unusual Whales; it stopped with the subscription (6 Dec 2026)
     # until the options lane has a prints source. Stored checks still render; new posts carry the X id badge.
     from revenuechaser.rcdata import read

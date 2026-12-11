@@ -48,6 +48,7 @@ Both are why `dirty.full_rebuild_reason` exists and why a dataset may declare on
 | `fda_event` | snapshot per day, **chosen list** | `snapshot_date` | `fda_calendar_sources.py` (`uw_fda_calendar.py`, #807, until 5 Dec 2026; its frozen folder is still read): the same rule as the economic calendar. One partition per snapshot day, replaced whole by that day's newest fetch; UW's answer is the calendar as it stands, so a catalyst it drops leaves the day it was fetched on and the table is in `serving.SHRINKS_BY_CHOICE` |
 | `ai_debt` | restated per data set, **chosen list** | `dataset` | `tickerinside_ai_debt.py` (#1753): one partition per TickerInside data set, replaced whole by the newest read; the newest history file restates every old set, so a borrower TickerInside drops leaves it and the table is in `serving.SHRINKS_BY_CHOICE` |
 | `ipo_event` | snapshot per day, **chosen list** | `snapshot_date` | `finnhub_ipo_calendar.py` (#1855): the same rule as the FDA calendar. One partition per snapshot day, replaced whole by that day's newest fetch; the source's answer is the calendar as it stands, so a listing it withdraws leaves the day it was fetched on and the table is in `serving.SHRINKS_BY_CHOICE` |
+| `market_news`, `company_news` | a window of days, **chosen list** | `news_id` with `category` or `ticker` | `finnhub_news.py` (#1857): the stories published in the last 7 days, from the Parquet of the fetch days that can hold them, one row a key (the newest fetch). Reloaded whole by every build, on the live copy too (`dirty.ALL`); both in `SHRINKS_BY_CHOICE` |
 
 ## spine
 
@@ -104,6 +105,7 @@ The four source tables are rebuilt from all their `date=` partitions on every bu
 | `fundamental_revision` | cumulative | `new_as_of` range | a log of what changed between two monthly Compustat snapshots |
 | `segment_revenue`, `customer_share` | restated | key `cik` | built from the newest annual report's inline XBRL and Compustat's segments; a new report rewrites the company's rows |
 | `estimate_latest` | derivation (whole) | — | "the newest estimates per company and period", named by the company's one ticker; the snapshots stay in Parquet |
+| `recommendation_trend` | derivation (whole) | — | "the newest valid answer per company and month"; the snapshots stay in Parquet |
 | `fundamental_company` | derivation (whole) | — | one row per company, recomputed from the facts |
 | `peer_group` | derivation (whole) | — | each company's nearest peers on the GICS ladder, ordered by the newest annual revenue: depends on every company at once |
 

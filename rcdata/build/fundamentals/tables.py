@@ -17,6 +17,7 @@ from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
 from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, finnhub_earnings, fsds,
+               recommendation,
                transcripts, uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
@@ -134,6 +135,13 @@ CUSTOMER_SHARE = [("cik", "TEXT NOT NULL"), ("period_end", "DATE NOT NULL"), ("c
                   ("customer_type", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"), ("document_date", "DATE"),
                   ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 
+# The analyst rating counts per company and month (``recommendation.py``, #1856): the newest valid answer of each
+# month, so the months this store has asked for accumulate past the source's four.
+RECOMMENDATION = ([("cik", "TEXT NOT NULL"), ("ticker", "TEXT NOT NULL"), ("period", "DATE NOT NULL")]
+                  + [(c, "INTEGER NOT NULL") for c in recommendation.COUNTS.values()]
+                  + [("source", "TEXT NOT NULL"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
+                     ("run_id", "TEXT")])
+
 # The newest analyst estimates per company, ticker and period (``estimates.py``; the snapshots stay in Parquet).
 ESTIMATE = [(c, "TEXT NOT NULL" if c in ("cik", "ticker", "period") else t) for c, t in estimates.schema()] + [
     ("source", "TEXT NOT NULL")]
@@ -160,6 +168,7 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
     "segment_revenue": SEGMENT_REVENUE,
     "customer_share": CUSTOMER_SHARE,
     "estimate_latest": ESTIMATE,
+    "recommendation_trend": RECOMMENDATION,
     "peer_group": PEER_GROUP,
 }
 TABLE_CHECKS: dict[str, list[str]] = {
@@ -183,6 +192,7 @@ TABLE_KEYS: dict[str, tuple[str, ...]] = {
     "earnings_event": ("cik", "report_date", "source"),
     "customer_share": ("cik", "period_end", "customer", "source"),
     "estimate_latest": ("cik", "ticker", "period"),
+    "recommendation_trend": ("cik", "period", "source"),
 }
 VIEWS = ("fundamental_quarter", "edgar_financials", "sec_submissions", "earnings_calendar", "estimate_snapshots")
 
@@ -201,6 +211,7 @@ STAGED: dict[str, list[tuple[str, str]]] = {
     av_earnings.FISCAL_STAGING: av_earnings.FISCAL_SCHEMA,
     yf_earnings.STAGING: yf_earnings.SCHEMA,
     estimates.STAGING: estimates.schema(),
+    recommendation.STAGING: recommendation.SCHEMA,
     fsds.STAGING: fsds.SCHEMA,
     filings.STAGING["segments"]: filings.SEGMENT,
     filings.STAGING["customers"]: filings.CUSTOMER,
@@ -440,21 +451,24 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
            "fetched_at, run_id"
     near = f"abs(date_diff('day', h.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}"
     sane = f"eps_reported IS NOT NULL AND abs(eps_reported) <= {EPS_REPORTED_MAX}"
+    after = "report_date > period_end"   # a day on or before its own quarter's end is a placeholder, not a report
     con.execute(f"""
         INSERT INTO earnings_reported
-        WITH a AS (SELECT {cols} FROM {av_earnings.STAGING} WHERE {sane}),
+        WITH a AS (SELECT {cols} FROM {av_earnings.STAGING} WHERE {sane} AND {after}),
         y AS (SELECT y.cik, y.ticker, h.period_end, y.report_date, y.eps_reported, y.eps_estimate, y.surprise_pct,
                      '{yf_earnings.NAME}' AS source, y.source_as_of, y.fetched_at, y.run_id
               FROM {yf_earnings.STAGING} y JOIN earnings_report_history h ON h.cik = y.cik
                    AND abs(date_diff('day', h.report_date, y.report_date)) <= {yf_earnings.MATCH_DAYS}
-              WHERE y.{sane}
+              WHERE y.{sane} AND y.report_date > h.period_end
               QUALIFY row_number() OVER (PARTITION BY y.cik, h.period_end
                                          ORDER BY abs(date_diff('day', h.report_date, y.report_date)),
                                                   y.report_date) = 1),
-        y2 AS (SELECT * FROM y x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
-        u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE {sane}
-              AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})
-              AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND {near})),
+        y1 AS (SELECT * FROM y   -- one Yahoo release dates one quarter: the latest that ended before it
+               QUALIFY row_number() OVER (PARTITION BY cik, report_date ORDER BY period_end DESC) = 1),
+        y2 AS (SELECT * FROM y1 x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
+        u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE {sane} AND {after}
+              AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND ({near} OR h.report_date = x.report_date))
+              AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND ({near} OR h.report_date = x.report_date))),
         allrows AS (SELECT * FROM a UNION ALL SELECT * FROM y2 UNION ALL SELECT * FROM u)
         SELECT r.cik, coalesce(t.ticker, r.ticker), r.period_end, r.report_date, r.eps_reported, r.eps_estimate,
                r.surprise_pct, r.source, r.source_as_of, r.fetched_at, r.run_id
@@ -503,10 +517,12 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
             FROM {wrds_fund.FUNDQ.staging} s JOIN {wrds_fund._links()} c ON c.gvkey = s.gvkey
             WHERE s.datadate IS NOT NULL
             QUALIFY row_number() OVER (PARTITION BY c.cik, s.datadate ORDER BY rdq NULLS LAST, s.gvkey) = 1),
+        qn AS (SELECT *, lead(period_end) OVER (PARTITION BY cik ORDER BY period_end) AS next_end FROM q),
         r AS (
             SELECT q.*, k.day, k.source_as_of AS k_as_of, k.fetched_at AS k_fetched, k.run_id AS k_run
-            FROM q LEFT JOIN k ON k.cik = q.cik AND k.day > q.period_end
+            FROM qn q LEFT JOIN k ON k.cik = q.cik AND k.day > q.period_end
                                AND k.day <= q.period_end + INTERVAL {SEC_REPORT_DAYS} DAY
+                               AND (q.next_end IS NULL OR k.day <= q.next_end)   -- else a later quarter owns it
             QUALIFY row_number() OVER (PARTITION BY q.cik, q.period_end
                                        ORDER BY abs(date_diff('day', coalesce(q.rdq, q.period_end::DATE), k.day))
                                                 NULLS LAST, k.day) = 1),
@@ -530,10 +546,11 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                    NULL::INTEGER AS fiscal_quarter
             FROM {av_earnings.STAGING} x
             WHERE x.cik IN (SELECT cik FROM fundamental_company) AND x.report_date IS NOT NULL
-              AND x.period_end IS NOT NULL
+              AND x.period_end IS NOT NULL AND x.report_date > x.period_end
               AND NOT EXISTS (SELECT 1 FROM w k WHERE k.cik = x.cik
-                              AND abs(date_diff('day', k.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS})),
-        known AS (SELECT cik, period_end FROM w UNION ALL SELECT cik, period_end FROM a)
+                              AND (abs(date_diff('day', k.period_end, x.period_end)) <= {wrds_fund.PERIOD_DAYS}
+                                   OR k.report_date = x.report_date))),
+        known AS (SELECT cik, period_end, report_date FROM w UNION ALL SELECT cik, period_end, report_date FROM a)
         SELECT * FROM w
         UNION ALL
         SELECT * FROM a
@@ -544,7 +561,8 @@ def _report_history(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         WHERE u.cik IN (SELECT cik FROM fundamental_company) AND u.report_date IS NOT NULL
           AND u.period_end IS NOT NULL AND u.report_date > u.period_end
           AND NOT EXISTS (SELECT 1 FROM known k WHERE k.cik = u.cik
-                          AND abs(date_diff('day', k.period_end, u.period_end)) <= {wrds_fund.PERIOD_DAYS})""")
+                          AND (abs(date_diff('day', k.period_end, u.period_end)) <= {wrds_fund.PERIOD_DAYS}
+                               OR k.report_date = u.report_date))""")
     return common.count(con, "earnings_report_history")
 
 
@@ -698,6 +716,23 @@ def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         QUALIFY row_number() OVER (PARTITION BY e.cik, e.period
                                    ORDER BY e.source_as_of DESC, e.fetched_at DESC) = 1""")
     return common.count(con, "estimate_latest")
+
+
+def _recommendations(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
+    """``recommendation_trend``: each company and month's newest **valid** answer (all five counts whole numbers),
+    named by :func:`_company_ticker`'s ticker. A later answer with a bad count, or an empty one, replaces nothing."""
+    _clear(con, "recommendation_trend", ciks, "true")
+    _company_ticker(con)
+    counts = ", ".join(f'e."{c}"' for c in recommendation.COUNTS.values())
+    con.execute(f"""
+        INSERT INTO recommendation_trend
+        SELECT e.cik, coalesce(t.ticker, e.ticker), e.period, {counts}, '{recommendation.NAME}', e.source_as_of,
+               e.fetched_at, e.run_id
+        FROM {recommendation.STAGING} e LEFT JOIN {COMPANY_TICKER} t ON t.cik = e.cik
+        WHERE e.cik IS NOT NULL AND e.ticker IS NOT NULL AND e.period IS NOT NULL AND e.valid
+        QUALIFY row_number() OVER (PARTITION BY e.cik, e.period
+                                   ORDER BY e.fetched_at DESC, e.source_as_of DESC, {counts}) = 1""")
+    return common.count(con, "recommendation_trend")
 
 
 def _estimate_view(con: duckdb.DuckDBPyConnection) -> None:
@@ -1028,6 +1063,7 @@ class FundamentalsTables:
         counts["segment_revenue"] = _segments(con, ciks)
         counts["customer_share"] = _customers(con, ciks)
         counts["estimate_latest"] = _estimates(con, ciks)
+        counts["recommendation_trend"] = _recommendations(con, ciks)
         counts["peer_group"] = _peers(con, run_id=ctx.run_id, ciks=ciks)
         _views(con)
         _submission_view(con)

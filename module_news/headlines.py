@@ -12,12 +12,14 @@ or met under a new name, is written; a headline id is made from the story's word
 or two providers is one row whose ``tickers`` lists every name. A gateway that is down writes nothing, moves no cursor
 and says why; a name it does not know is skipped.
 
+``load_finnhub`` (#1857) copies Finnhub's market stories from the market store into the Market lane.
 ``load_tape`` (#673) loads the market-wide headlines the listener (``module_news/tape.py``) appended since the last
 load: same ids, ``tickers`` empty (the page's "Market" lane). A story also met under a name keeps that name.
 """
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 import time
@@ -34,6 +36,7 @@ TABLE = store_reads.HEADLINES
 META = store_reads.META
 CURSOR_KEY = "headlines_cursor"
 TAPE_MARK_KEY = "tape_mark"
+FINNHUB_MARK_KEY = "finnhub_mark"
 # A client id of its own: the IV history client is 73, and a second client with the same id is refused (326).
 CLIENT_ID = 74
 PROVIDERS = "DJ-N+DJ-RT"
@@ -227,6 +230,44 @@ def load_tape(now: float | None = None, run_id: str | None = None) -> dict:
     return {"read": len(lines), "stored": len(rows)}
 
 
+def _market_file() -> bool:
+    from revenuechaser.rcdata import serving
+    return serving.live_path("market").exists()
+
+
+def load_finnhub(now: float | None = None, run_id: str | None = None) -> dict:
+    """Copy Finnhub's market stories the builder fetched since the mark (``market.market_news``, #1857) into
+    ``news_headlines`` as Market-lane rows: no name, the publisher as ``source``, the story's link. The id is the
+    words' (``story_id``), so a story the tape or a name's fetch already stored is left as it is, and one of them
+    bringing it later replaces this row. The mark moves after the write, so a pass that stops between the two only
+    repeats the copy. Stories older than ``WINDOW_S`` are not copied: the lane is the last day's."""
+    now = time.time() if now is None else now
+    run_id = run_id or f"news-{int(now)}"
+    got = store_reads.meta_value(FINNHUB_MARK_KEY)
+    try:
+        mark = float(json.loads(got)["fetched_at"]) if got is not None else None
+    except (TypeError, ValueError, KeyError):
+        mark = None
+    stories = read.market_news(fetched_after=mark) if _market_file() else []
+    found: dict[str, dict] = {}
+    for s in stories:
+        text = clean(html.unescape(str(s.get("headline") or "")))       # the source sends &apos; and &amp;
+        if not text or float(s["published_at"]) < now - WINDOW_S:
+            continue
+        found.setdefault(story_id(text), {
+            "headline_id": story_id(text), "provider": "finnhub", "published_at": float(s["published_at"]),
+            "headline": text, "source": str(s.get("publisher") or "Finnhub"), "tickers": "[]",
+            "url": s.get("url") or None, "fetched_at": now, "run_id": run_id, "run_at": now})
+    stored = _stored_ids(list(found))
+    rows = [r for hid, r in found.items() if hid not in stored]
+    if rows:
+        rawstore.write_rows(TABLE, rows)
+    if stories:
+        _move_mark(FINNHUB_MARK_KEY, {"fetched_at": mark}, {"fetched_at": max(float(s["fetched_at"]) for s in stories)},
+                   now)
+    return {"read": len(stories), "stored": len(rows)}
+
+
 def peek_tape(now: float | None = None) -> list[dict]:
     """The tape lines the next ``load_tape`` will store, as rows, without writing anything: the page's poll shows a
     market headline the moment the listener appends it, not at the next 5-minute pass (avo, 18 Nov 2026). Their
@@ -346,7 +387,23 @@ def ticker_rows(name: str, now: float | None = None) -> dict:
     last ask's answer (``None`` before the first ask)."""
     now = time.time() if now is None else now
     name = str(name).strip().upper()
-    rows = store_reads.headlines_for_ticker(name, now - ON_DEMAND_DAYS * 86400, ON_DEMAND_TOTAL)
+    since = now - ON_DEMAND_DAYS * 86400
+    rows = store_reads.headlines_for_ticker(name, since, ON_DEMAND_TOTAL)
+    # Finnhub's stories on the name (#1857) show here and nowhere else: never a lane, the poll, Welcome or the
+    # reading. A story both carry is IBKR's row, with Finnhub's link when IBKR has none.
+    by_id = {r["headline_id"]: r for r in rows}
+    for s in (read.company_news(name, since) if _market_file() else []):
+        text = clean(html.unescape(str(s.get("headline") or "")))       # the source sends &apos; and &amp;
+        if not text:
+            continue
+        hid = story_id(text)
+        if hid in by_id:
+            by_id[hid]["url"] = by_id[hid].get("url") or s.get("url") or None
+            continue
+        by_id[hid] = {"headline_id": hid, "published_at": float(s["published_at"]), "headline": text,
+                      "source": str(s.get("publisher") or "Finnhub"), "tickers": json.dumps([name]),
+                      "url": s.get("url") or None}
+    rows = sorted(by_id.values(), key=lambda r: r["published_at"], reverse=True)[:ON_DEMAND_TOTAL]
     got = store_reads.meta_value(ASK_KEY + name)
     try:
         ask = json.loads(got) if got is not None else None

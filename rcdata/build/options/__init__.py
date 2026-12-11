@@ -21,6 +21,16 @@ Four datasets, all daily and started by hand the first time:
   +-10 % of the spot with IBKR's model greeks, and its per-expiry, per-strike exposure for the SPX Gamma board;
   Parquet only until options 5 serves it. ``ibkr/far_contracts`` reads after it on the same gateway.
 - ``ibkr/iv_history`` (``ibkr_iv.py``): one year of IBKR's 30-day implied volatility, once per list name.
+- ``thetadata/spx_chain`` (``thetadata_spx_chain.py``, ThetaData plan v3.2 step 1, F36): every evening the whole SPX
+  and SPXW chain from ThetaData with the 16:15 quote, OI with its date and our greeks; it owns
+  ``spx_chain_expiry_strike``.
+- ``thetadata/far_contracts`` (``thetadata_far_contracts.py``, avo 10 Dec 2026): every evening the far-dated
+  contracts of the whole market from ThetaData, typed as ``ibkr/far_contracts`` types its snapshot; first in
+  ``option_far_contract``'s owner order.
+- ``thetadata/option_chain`` (``thetadata_option_chain.py``, plan v3.2 step 2, #2015, avo's "B" 10 Dec 2026): every
+  evening the whole chain of every optionable root (cutoff quote, OI, the end-of-day row with ThetaData's greeks), our
+  greeks; Parquet ``thetadata_option_chain``, the served names projected into ``option_quote`` (first in its owner
+  order, Alpaca after it) once the whole evening is in.
 
 The tables are in ``tables.py``, the reads in ``rcdata/read.py``.
 

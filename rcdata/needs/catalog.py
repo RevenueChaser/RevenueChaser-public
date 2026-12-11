@@ -125,6 +125,10 @@ _NEEDS = (
     # (PR 285 measured 14). Earnings rule R1 reads this number from here, not from its own reader.
     Need("fundamentals.estimates", "estimates", "estimate_latest", "source_as_of", "ticker", 14,
          max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("yfinance",)),
+    # ── The analyst rating counts (#1856): a company is asked every 30 days and a whole sweep takes about five
+    # daily runs, so the newest row of a company may be 45 calendar days old before it is late.
+    Need("fundamentals.recommendation_trend", "recommendation_trend", "recommendation_trend", "source_as_of",
+         "ticker", 45, max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("finnhub",)),
     # ── The macro series the boards read (three needs over one table: each has its own age) ──────────────────────
     # The numbers are the Earnings board's own, measured there: FRED posts the yield a day late, so a normal night
     # reads 1 or 2 sessions and 3 covers one missed night; the volatility indices are daily too; the CFTC publishes
@@ -186,6 +190,11 @@ _NEEDS = (
     Need("market.ai_debt", "ai_debt", "ai_debt", None, "row_key", 0, providers=("tickerinside",)),
     # #1855: Finnhub's IPO calendar, fetched daily; a day is its newest snapshot. Two days old is late.
     Need("market.ipo_calendar", "ipo_calendar", "ipo_event", "snapshot_date", "name", 2,
+         max_lag_unit=DAYS, providers=("finnhub",)),
+    # #1857: Finnhub's market stories (hourly) and the watch-list names' stories (daily), a week of each served.
+    Need("market.market_news", "market_news", "market_news", "source_as_of", "news_id", 1,
+         max_lag_unit=DAYS, providers=("finnhub",)),
+    Need("market.company_news", "company_news", "company_news", "source_as_of", "ticker", 2,
          max_lag_unit=DAYS, providers=("finnhub",)),
     # ── The delisted history (serving kind ``delisted``, #1219) ─────────────────────────────────────────────────
     # Served through the needs layer so its readers are visible in the registry and on Settings (avo's shape of
@@ -338,16 +347,18 @@ _NEEDS = (
          providers=("uw",)),
     # #746: the market's far-dated contracts and their next-session open interest; the LEAPS board's one read.
     Need("options.far_contracts", "far_contracts", "option_far_contract", "session_date", "ticker", 1,
-         providers=("uw", "ibkr")),
-    # The SPX Gamma board without UW (options 5): the evening SPX/SPXW chain from IBKR, by expiry and strike.
+         providers=("thetadata", "ibkr", "uw")),
+    # The SPX Gamma board without UW (options 5): the evening SPX/SPXW chain, by expiry and strike; from ThetaData
+    # since plan v3.2 step 1 (F36), IBKR's rows kept for the sessions it wrote.
     Need("options.spx_chain", "spx_chain_expiry_strike", "spx_chain_expiry_strike", "session_date", "expiry", 1,
-         providers=("ibkr",)),
+         providers=("thetadata", "ibkr")),
     # The Earnings Radar liquidity gate and expected move without UW (options 4): the nightly Alpaca chain's sums.
     Need("options.liquidity", "expiry_liquidity", "option_expiry_liquidity", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("alpaca",)),
-    # The Implied Probability board without UW (options 6, #2001): the nightly Alpaca chain for the served names.
+    # The Implied Probability board without UW (options 6, #2001): the served names' chain, from ThetaData since
+    # plan v3.2 step 2 (#2015), Alpaca's for the sessions ThetaData has none of.
     Need("options.quotes", "option_quotes", "option_quote", "session_date", "ticker", 1,
-         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("alpaca",)),
+         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "alpaca")),
     Need("earnings.options", "earnings_options", "er_options", "session_date", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("uw",)),
     # #644: the ``/earnings/{ticker}`` tape the earnings set's evening fetch stores — the print history and the

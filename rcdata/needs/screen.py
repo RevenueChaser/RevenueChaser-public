@@ -61,6 +61,8 @@ DATASETS: dict[str, DatasetCard] = {
                                                short='Alpha Vantage listing'),
     'alphavantage/earnings_calendar': DatasetCard('Earnings calendar (Alpha Vantage)', step=9, role='fills'),
     'finnhub/earnings_calendar': DatasetCard('Earnings calendar with the hour (Finnhub)', step=9, role='first'),
+    'nasdaq/earnings_calendar': DatasetCard('Earnings calendar snapshots (Nasdaq)', step=9, role='cross-check'),
+    'finnhub/recommendation': DatasetCard('Analyst rating counts by month (Finnhub)', step=9, role='first'),
     'alphavantage/earnings': DatasetCard('Reported EPS of new quarters (Alpha Vantage)', step=9, role='first'),
     'alphavantage/earnings_transcripts': DatasetCard('Earnings call transcripts (Alpha Vantage)', step=9,
                                                      role='first'),
@@ -137,6 +139,9 @@ DATASETS: dict[str, DatasetCard] = {
     'ibkr/far_contracts': DatasetCard('Far-dated contracts: evening open interest and volume (IBKR)', coverage_target=0.95, step=11, role='first'),
     'ibkr/earnings_straddle': DatasetCard('Earnings straddle: expected move of the coming reporters (IBKR)', coverage_target=0.95, step=11, role='first'),
     'ibkr/spx_chain': DatasetCard('SPX and SPXW evening chain, +-10 % of spot, IBKR model greeks (IBKR)', coverage_target=0.95, step=11, role='first'),
+    'thetadata/option_chain': DatasetCard('Whole-market evening chain, cutoff quote, OI, our greeks (ThetaData)', coverage_target=0.95, step=11, role='first'),
+    'thetadata/far_contracts': DatasetCard('Far-dated contracts of the whole market: evening OI and volume (ThetaData)', coverage_target=0.95, step=11, role='first'),
+    'thetadata/spx_chain': DatasetCard('SPX and SPXW evening chain, whole, 16:15 quote, our greeks (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'alpaca/option_chain': DatasetCard('Nightly option chain of my_universe, our IV and greeks (Alpaca)', coverage_target=0.95, step=11, role='first'),
     'uw/option_screener': DatasetCard('Earnings options: calendar, screener and earnings set (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/spot_expiry_strike': DatasetCard('SPX expiry-strike (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
@@ -148,8 +153,12 @@ DATASETS: dict[str, DatasetCard] = {
                                        'committee meetings (Federal Register)', step=11, role='first'),
     'tickerinside/ai_debt': DatasetCard('AI infrastructure debt held by US funds: each data set, kind and borrower '
                                         '(TickerInside, from SEC N-PORT)', step=11, role='first'),
-    'finnhub/ipo_calendar': DatasetCard('IPO calendar: listings of the last month and the next three, by day '
+    'finnhub/ipo_calendar': DatasetCard('IPO calendar: listings of the last four months and the next four, by day '
                                         '(Finnhub)', step=11, role='first'),
+    'finnhub/market_news': DatasetCard('Market news: general and merger stories of the last week (Finnhub)',
+                                       step=11, role='first'),
+    'finnhub/company_news': DatasetCard("Company news: the watch-list names' stories of the last week, read by the "
+                                        'list a click on a name opens (Finnhub)', step=11, role='first'),
     'tickerinside/archive': DatasetCard('TickerInside fund holdings and flows, each night\'s changed files kept '
                                         '(internal archive, not served)', step=11, role='only source'),
     'uw/greek_expiry_strike': DatasetCard('SPX greek exposure by expiry and strike, whole chain (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
@@ -205,8 +214,11 @@ WRITTEN_COLUMN: dict[str, str] = {
     'fda_event': 'snapshot_date',
     'ai_debt': 'source_as_of',
     'ipo_event': 'snapshot_date',
+    'market_news': 'source_as_of',
+    'company_news': 'source_as_of',
     'er_options': 'session_date',
     'estimate_latest': 'source_as_of',
+    'recommendation_trend': 'source_as_of',
     'etf': 'source_as_of',
     'etf_class': 'as_of',
     'etf_class_changes': 'as_of',
@@ -377,12 +389,14 @@ NO_TIER_WORDS: dict[str, str] = {
 NO_TIER_DATASET_WORDS: dict[str, str] = {
     "alphavantage/earnings_calendar": "one call brings the whole calendar, every name at once.",
     "finnhub/earnings_calendar": "one call brings the next four weeks of the calendar, every name at once.",
+    "nasdaq/earnings_calendar": "one call a day brings that day's whole calendar, every name at once.",
     "sec/fsds": "one file a quarter holds every filer at once.",
     "public/economic_calendar": "two calls bring both calendars, no names.",
     "public/fda_calendar": "one full-text search brings every 8-K that names a PDUFA date, no names asked.",
     "sec/ncen": "one file a quarter holds every fund at once.",
     "tickerinside/ai_debt": "two files hold every borrower and data set at once, no names asked.",
     "finnhub/ipo_calendar": "one call brings the whole calendar window, no names asked.",
+    "finnhub/market_news": "one call a category brings every new story, no names asked.",
     "tickerinside/archive": "the night's file list says which fund files changed; every changed one is kept, no names asked.",
 }
 #: A hand-run (attended) dataset is never filled by tier.
@@ -468,6 +482,9 @@ PROVIDERS: dict[str, ProviderWords] = {
                                   "one request a run (calendar) · two (listing status)", "25 a day (free tier)"),
     "finnhub": ProviderWords("Finnhub", "the earnings calendar with the hour (the served day, #1860) and the IPO calendar (#1855)",
                              "one request a run · one shared pacer, 1 a second", "60 a minute (free plan, personal use)"),
+    "thetadata": ProviderWords("ThetaData", "options: chains, OI, end of day, trades with the NBBO (plan step 0)",
+                               "4 calls in flight for every process together (shared slot files)",
+                               "4 concurrent requests (Options Standard), no rate limit", paid=True),
     "openfigi": ProviderWords("OpenFIGI", "the FIGI of each CUSIP", "250 a minute per key, shared with the dashboard · up to 100 CUSIPs a request",
                               "keyed: mapping 250 a minute, search 20 a minute"),
     "fred": ProviderWords("FRED", "DGS10 and the macro series", "110 a minute (politeness)", "none published"),

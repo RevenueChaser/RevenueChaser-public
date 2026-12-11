@@ -56,7 +56,12 @@ export type TableBody = {
   /** The period this table is pinned to. Contract §11: one table, one period. */
   period?: string;
   /** The default sort, which the URL may override. */
-  sort?: { key: string; direction: SortDirection };
+  sort?: { key: string; direction: SortDirection } | null;
+  /** The `data` list the rows come from (`rows`, `turnaround`); `rows` stays empty so the envelope holds each row
+   * once (Fundamentals plan step 2). The renderer maps a payload row to a `Row` by the column keys. */
+  rowsFrom?: string;
+  /** The board part a row click fetches for the detail rail (Fundamentals: `fund-countries`). */
+  detail?: { part: string } | null;
 };
 
 export type TileSpec = {
@@ -153,6 +158,8 @@ export type Layout = {
   source: string;
   /** The sentence a board shows above a table when it draws a subset (contract §7). */
   subsetNote?: string;
+  /** The board part with the run's own keys outside the rows (Fundamentals: `fund-head`). */
+  head?: string;
   panels: PanelSpec[];
   rail?: RailSpec;
 };

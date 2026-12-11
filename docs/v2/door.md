@@ -76,6 +76,10 @@ Class **Write**, the presses Settings makes:
 `/api/build/automation-ds/{dataset}/{part}` · `/api/build/switch/{name}` · `/api/job/{job_id}/cancel` ·
 `/api/automations/{name}/{action}`
 
+And the Fundamentals board's REFRESH press (avo D7, 10 Dec 2026), v1's own job route: `/run/module_fundamentals`.
+And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:
+`/api/watchlists/{list_id}/tick/{ticker}`.
+
 A dataset of one or two segments is named twice rather than once with a wildcard, because a wildcard would
 forward a depth the table never read.
 

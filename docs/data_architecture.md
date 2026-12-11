@@ -1090,10 +1090,10 @@ file, `<MARKET_DIR>/<kind>.duckdb`. The identity spine, `spine` (serving schema 
 "The identity spine" below; the prices store, `prices` (serving schema version `1`), under "The prices store"
 below; the delisted history, `delisted` (serving schema version `2`), under "The delisted serving layer" after
 it; the ownership store, `ownership` (serving schema version `10`), under "The ownership store" below; the
-fundamentals layer, `fundamentals` (serving schema version `7`), under "Fundamentals" after it; and the options
-data, `options` (serving schema version `6`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
+fundamentals layer, `fundamentals` (serving schema version `8`), under "Fundamentals" after it; and the options
+data, `options` (serving schema version `7`), under "The options data" after it; and the SEC form reader, `sec_forms` (serving schema version `1`), under "The SEC form reader"; and the SEC reader tool, `sec_reads` (serving schema version `3`), under "The SEC reader tool" last. The nine numbers live in `rcdata/serving_versions.py`, outside the builder's rules fingerprint
 (`rcdata/build/dirty.py`), so a bump makes only its own kind's next build whole (#649). The market data,
-`market` (serving schema version `8`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
+`market` (serving schema version `9`): `serving_schema_version` (one row: kind, version, build time, build id, build mode),
 `spx_gamma_expiry_strike` (key session date, expiry, strike; every numeric field UW serves, typed DOUBLE; provenance
 `source`, `source_as_of`, `fetched_at`, `run_id`, `observed`), `spx_greek_expiry_strike` (the same key, the four
 greeks per side from `greek-exposure/strike-expiry` for every expiry of the chain, same provenance; where two
@@ -1130,10 +1130,15 @@ Report board through `market.ai_debt`. Internal only (F34): no value from it goe
 by snapshot day, key snapshot day, `ipo_date`, `name`, `calendar_symbol` and `source`; `exchange`, `ipo_status`,
 `price_text` as received with `price_low` and `price_high` where it is one number or a range, `shares` and
 `total_value`. Built daily by `finnhub/ipo_calendar` (`rcdata/build/finnhub_ipo_calendar.py`, one call for the last
-30 and the next 90 days through the Finnhub client of #1854; started by hand) and read through
-`market.ipo_calendar`. `calendar_symbol` is the source's text, empty where it gives none, not a spine ticker. A day
+120 and the next 120 days through the Finnhub client of #1854, at most 200 rows an answer; started by hand) and read through
+`market.ipo_calendar` by the News board's IPO tab and the Welcome calendar card's IPO line. `calendar_symbol` is the source's text, empty where it gives none, not a spine ticker. A day
 is its newest fetch, like the FDA calendar's; an empty or misshapen answer is refused and the served day stays.
-No value from it goes into this repository (Finnhub's terms). `session_date` comes from
+No value from it goes into this repository (Finnhub's terms). Market 9 adds `market_news` and `company_news`
+(#1857, `rcdata/build/finnhub_news.py`): Finnhub's market stories (hourly, categories general and merger, key
+`category` and `news_id`, read through `market.market_news`) and the watch-list names' stories (daily, key `ticker`
+and `news_id`, read through `market.company_news` by the list a click on a name opens, never by a lane or the hourly
+reading). Each row is a headline, `publisher`, `published_at`, `url` and the source's `summary`; the article is
+never fetched. Both tables hold the stories published in the last 7 days and every Parquet day is kept. `session_date` comes from
 `core/calendar.py` and is empty outside its 1993-2028 table (its rule C: no second calendar). The previous file
 stays as `<kind>.prev.duckdb`.
 
@@ -1166,7 +1171,7 @@ does is refused (#292 N-4; before it, a build that found one session matched the
 one-session window and swapped 20 sessions away). A table whose row count the source or avo chooses rather than
 accumulates is named in `serving.SHRINKS_BY_CHOICE` (`my_universe`; `economic_event` since 14 Nov 2026, because UW's
 calendar is a forward window and a snapshot day's partition is replaced whole by that day's newest fetch;
-`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8): it may
+`fda_event` since market 5, kept the same way; `ai_debt` since market 7; `ipo_event` since market 8; `market_news` and `company_news` since market 9): it may
 shrink by any amount and still may not empty. A build also refuses
 a missing Parquet root (the raw disk not mounted). `prices` adds a guard of its own before the swap (`rcdata/build/prices/serving.py` `_refuse_shrink`): `price_bar_daily` is compared with the live file **per security id** as well as over the file, so a name it goes on serving with fewer bars refuses the build even when the table grows (#1096, avo 19 Nov 2026). The per-id check has a tolerance of `5` bars (`PER_ID_SHRINK_BARS`), which is what a source restating the last days of one name costs; a shortfall within it is named in the build note instead of refused, and the file total may not shrink at all whatever the per-id counts are. A name no source returns a bar for at all keeps its stored bars, carried over from the live file (#1088). Then the live file is copied to `<kind>.prev.duckdb` under
 `serving_prev/` of the raw root (the HDD; `RC_SERVING_PREV_DIR` moves it) and
@@ -2174,11 +2179,13 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 | `sec/filings` | daily | `data.sec.gov/submissions/CIK*.json` when the daily index shows a new filing; the primary document of the newest 10-K (else 20-F) and DEF 14A, fetched once each; the list's company header (SEC SIC, state of incorporation, business address) | `stg_sec_filings`, `stg_sec_documents`, `stg_sec_segments`, `stg_sec_customers`, `stg_sec_header` |
 | `alphavantage/earnings_transcripts` | daily | Alpha Vantage `EARNINGS_CALL_TRANSCRIPT`, one request per (ticker, fiscal quarter) for the quarters `earnings_report_history` says were reported in the last 400 days and that are not already on disk (`ALPHAVANTAGE_API_KEY`). The provider's day cap bounds the run, so a backfill climbs by what is left of it each day and the raw file is the resume marker; a refusal (`Note`/`Information`/`Error Message`) keeps nothing and the name is asked again | `stg_av_transcript` |
 | `finnhub/earnings_calendar` | daily | Finnhub `/calendar/earnings`, the next 28 days, one request a run through the shared Finnhub pacer (`FINNHUB_API_KEY`); the report day and its hour (`bmo` / `amc` / `dmh`, stored as `pre-market` / `post-market` / `during-market`). Since #1860 (avo, 9 Dec 2026) the first source of the coming report day the Earnings Radar and Welcome calendars serve, Alpha Vantage the fallback; every daily snapshot is kept for the source measurement. Terms: personal use, no Finnhub data in this repository | `stg_finnhub_calendar` |
+| `nasdaq/earnings_calendar` | daily | Nasdaq `api.nasdaq.com/api/calendar/earnings`, one request per weekday of the next 28 days with the approved browser headers; the report day and its hour. A cross-check, not served: every daily snapshot is kept for the EC02 calendar measurement (avo, 10 Dec 2026) | none |
 | `alphavantage/earnings_calendar` | weekly | Alpha Vantage `EARNINGS_CALENDAR`, three months ahead, one request a run (`ALPHAVANTAGE_API_KEY`); weekly since 21 Nov 2026 (avo), a failed run still due again the next New York day | `stg_av_calendar` |
 | (frozen) `uw/earnings` | never | **Removed 5 Dec 2026** (avo: "UW hic kullanilmasin. kodu da kaldir"): no dataset asks UW for fundamentals any more. The rows it fetched up to 30 Nov 2026 stay served ("kalsın", option A): `fundamentals/tables` stages `parquet/uw/earnings/` itself through `uw_frozen.stage`, never written again; last source of `earnings_reported` and of `earnings_report_history` | `stg_uw_earnings` |
 | `alphavantage/earnings` | daily | Alpha Vantage `EARNINGS`, one request per company that reported within the last 10 days (an `earnings_event` row) and has no answer since; the free key's 25 a day, shared with the transcripts and the spine (`ALPHAVANTAGE_API_KEY`). Each quarter's `fiscalDateEnding`, reported EPS, estimate and surprise as served; first source of `earnings_reported` (#1643) | `stg_av_earnings` |
 | `yfinance/earnings` | weekly | yfinance `get_earnings_dates`, one request per company whose answer is 30 days old or missing: report day, Yahoo's reported EPS, estimate and surprise. No period end: `fundamentals/tables` takes the quarter of `earnings_report_history` whose report day is within 3 days; second source of `earnings_reported` (#1643) | `stg_yf_earnings` |
 | `yfinance/estimates` | weekly | Yahoo's `earningsTrend` per company, its shortest ticker, when its newest answer is 7 days old; 5 failures in a row stop the run | `stg_yf_estimates` |
+| `finnhub/recommendation` | daily | Finnhub `/stock/recommendation`, one request per company whose newest answer is 30 days old or missing (its shortest ticker in Finnhub's spelling), through the shared Finnhub pacer; a run stops asking after 20 minutes and the next day's run goes on, so a whole sweep takes about five days; a name the source refuses is asked again after 7 days; 5 outages in a row stop the run | `stg_fh_recommendation` (every snapshot) -> `recommendation_trend` |
 | `yfinance/fx` | daily | Yahoo's daily close of `<CUR>USD=X` per currency in `fx_rates.CURRENCIES` (USD per unit), the whole history the first time, then from 7 days before the newest stored day. Since #1181 it fills the days `wrds/exrt` does not hold | `stg_yf_fx` |
 | `sec/fsds` | monthly | The SEC's quarterly Financial Statement Data Sets zip, the newest quarter published | `stg_sec_fsds` |
 | `wrds/fundq` | monthly | `comp.fundq`, the Tier A gvkeys, ten years | `stg_wrds_fundq`, `stg_wrds_fundq_revision` |
@@ -2262,7 +2269,7 @@ the period.
 **Starts by hand.** Every fundamentals dataset is not due until it has built once, as the spine's are, so the first
 hourly pass after a deploy calls no source before the by-hand backfill.
 
-**Served tables** (`fundamentals` serving schema version `7`):
+**Served tables** (`fundamentals` serving schema version `8`):
 
 | Table | Rows |
 |---|---|
@@ -2279,6 +2286,7 @@ hourly pass after a deploy calls no source before the by-hand backfill.
 | `segment_revenue` | revenue by business segment, product or country (`axis`), from the annual report's inline XBRL (its newest year) and from Compustat; `report_tables` (#1048, version 4): the tables of the report, as role ids of the filing's definition linkbase (`<ticker>-<date>_def.xml`, or the schema file `<ticker>-<date>.xsd` when the filing lists no `_def.xml` and embeds its linkbases there, #1066; fetched beside the document, `rcdata/build/fundamentals/linkbase.py`), in which the row's member stands on the row's axis, NULL for a Compustat row and for a filing with no linkbase stored. `rcdata.read.segment_sets(rows, total)` (pure) gives the member sets one table declares together that sum to the revenue within 2% |
 | `customer_share` | a major customer's share of revenue (or of receivables, `benchmark`), from `ConcentrationRiskPercentage1` and from Compustat |
 | `estimate_latest` | the newest analyst estimates per company and period, named by the company's one ticker (`tables._company_ticker`; the weekly snapshots stay in Parquet) |
+| `recommendation_trend` | the analyst rating counts per company and month (strong buy, buy, hold, sell, strong sell; #1856): the newest answer of each month whose five counts are whole numbers, so a bad or empty answer replaces nothing and the months accumulate past the four the source serves. A month whose `source_as_of` lies inside it is still being restated. No value from it goes into this repository (Finnhub's terms) |
 | `peer_group` | each company's 10 nearest companies on the GICS ladder (sub-industry, industry, industry group, sector), the closest annual revenue first within a rung |
 
 **Views** under the old names, with the old shapes, for the boards' move: `edgar_financials` (one row per ticker,
@@ -2344,10 +2352,10 @@ name, and the earnings set of the evening. Built by the same builder, swapped th
 | `er_options` | session date, ticker | The earnings set: one row per name and evening (each of the two before its report), with the report date it was fetched for |
 | `option_far_print` | session date, print id | The market's far-dated prints (183 days or more, $50k premium or more, every underlying): the print fields of `option_print` plus `next_earnings_date`; the last 5 sessions (the Parquet keeps every one). **The end of the session, not all of it** — the feed is newest-first and a session's three pages hit the 3 x 500 ceiling (#730 item 4). It was the LEAPS scan's input; that scan is switched off (#730) |
 | `earnings_tape` | session date, ticker, report date | `/earnings/{ticker}` of an earnings-set name on its evening: one row per report UW lists (EPS and estimate, expected move, the pre- and post-earnings moves, the straddle returns). A name fetched again lists its reports again, so a reader takes the newest session it holds **for that name** — a name is only in the set on the two evenings before its report, so one `max(session_date)` over the table would drop every other name. Read by the Earnings Radar board since #644 (need `earnings.tape`, reader `module_earnings_radar/stored_inputs.earnings_tape`), which asked `/earnings/{t}` live per scored name before that; served newest report first, the order UW's own answer has, because `rows[0]` is the upcoming event. A name whose newest session is more than one session old, or whose event is today or the next trading day, stays live |
-| `option_far_contract` | session date, option symbol | The market's far-dated contracts of a session (#746): every contract the contract screener returns at 183 days or more and $50k premium or more, every underlying, with its volume by side, multi-leg volume, premium and the open interest at the session's start; then, read from the name's chain the next morning, `oi_next` and `oi_change`, `opened_share` (`oi_change / volume`, raw, not clipped; `out_of_range` when the change is larger than the volume), `ask_share`, `multileg_share`, and the `roll` flag with its `roll_partner`. `oi_status` is `pending`, `matched`, `stale` or `missing`; only `matched` rows carry the open-interest numbers. Every session is served. No label, no score |
+| `option_far_contract` | session date, option symbol | The market's far-dated contracts of a session (#746): every contract the contract screener returns at 183 days or more and $50k premium or more, every underlying, with its volume by side, multi-leg volume, premium and the open interest at the session's start; then, read from the name's chain the next morning, `oi_next` and `oi_change`, `opened_share` (`oi_change / volume`, raw, not clipped; `out_of_range` when the change is larger than the volume), `ask_share`, `multileg_share`, and the `roll` flag with its `roll_partner`. `oi_status` is `pending`, `matched`, `stale` or `missing`; only `matched` rows carry the open-interest numbers. Sources `uw`, `ibkr` and `thetadata` (since 10 Dec 2026); a session is served from the first of thetadata, ibkr, uw it holds rows of. Every session is served. No label, no score |
 | `option_expiry_liquidity` | session date, ticker, expiry | The nightly Alpaca chain (`alpaca/option_chain`) summed per name and expiry (options 4): the day's call and put volume, open interest (one session late, as Alpaca serves it) and premium (`day_volume x day_vwap x 100`, the close when no VWAP; a contract that did not trade on the session adds nothing), the spot, and the call and put mid at the at-the-money strike (nearest the spot with both mids). The last 5 sessions. The Earnings Radar reads it (need `options.liquidity`, reader `module_earnings_radar/stored_inputs.liquidity_rows`) for every calendar name UW has no screener row for: the gates' volume, open interest and premium, and the expected move = ATM call + put mid over the spot of the first expiry that holds the report |
-| `spx_chain_expiry_strike` | session date, expiry, strike | The evening SPX and SPXW chain from IBKR (`ibkr/spx_chain`, options 5), both classes summed on a shared strike: per side the open interest, the day's volume, the open-interest-weighted IV, and the exposures `*_gamma_oi = gamma x OI x spot^2` (UW's spot-exposure convention) and `*_gex`, `*_delta`, `*_charm`, `*_vanna` x OI x 100 (UW's greek-exposure convention; charm and vanna ours, Black-Scholes on IBKR's IV), puts' gamma negative; `dte` in NYSE sessions and `dte_days` in calendar days; the spot; the contracts behind the row and how many had the model's gamma. Every session. The SPX Gamma board's source instead of UW's two tables (need `options.spx_chain`) |
-| `option_quote` | session date, option symbol | The nightly Alpaca chain (`alpaca/option_chain`, options 6, #2001) projected for the served names (option watch list and names reporting within 28 days, minus SPX): `bid`, `ask`, `quote_at`, `quote_stale`, `last_price`, `volume`, `open_interest` (NULL stays NULL), `oi_date`, `spot`, `quote_cutoff` (16:15 New York for ETFs in that session's `plan.json.gz`, else 16:00 New York), and our `iv`, `delta`, `gamma`. The last 30 sessions. The Implied Probability board's source instead of `option_eod` (need `options.quotes`) |
+| `spx_chain_expiry_strike` | session date, expiry, strike | The evening SPX and SPXW chain from IBKR (`ibkr/spx_chain`, options 5), both classes summed on a shared strike: per side the open interest, the day's volume, the open-interest-weighted IV, and the exposures `*_gamma_oi = gamma x OI x spot^2` (UW's spot-exposure convention) and `*_gex`, `*_delta`, `*_charm`, `*_vanna` x OI x 100 (UW's greek-exposure convention; charm and vanna ours, Black-Scholes on IBKR's IV), puts' gamma negative; `dte` in NYSE sessions and `dte_days` in calendar days; the spot; the contracts behind the row and how many had the model's gamma; `oi_date`, the session whose close the open interest is (options 7; NULL on IBKR rows). From `thetadata/spx_chain` too (same columns; a session it holds is served from it alone). Every session. The SPX Gamma board's source instead of UW's two tables (need `options.spx_chain`) |
+| `option_quote` | session date, option symbol | The nightly Alpaca chain (`alpaca/option_chain`, options 6, #2001) projected for the served names (option watch list and names reporting within 28 days, minus SPX): `bid`, `ask`, `quote_at`, `quote_stale`, `last_price`, `volume`, `open_interest` (NULL stays NULL), `oi_date`, `spot`, `quote_cutoff` (16:15 New York for ETFs in that session's `plan.json.gz`, else 16:00 New York), and our `iv`, `delta`, `gamma`. From `thetadata/option_chain` too (plan v3.2 step 2: the same columns, `quote_at` the cutoff asked for; a session it holds, typed only once its whole evening is in, is served from it alone, Alpaca otherwise). The last 30 sessions. The Implied Probability board's source instead of `option_eod` (need `options.quotes`) |
 
 **Datasets.** Four, all daily and all `starts_by_hand` (no automatic first run: the first one is started from the
 CLI or Settings):
@@ -2397,9 +2405,9 @@ CLI or Settings):
   `parquet/ibkr/earnings_straddle/`. Not served yet: the served table and Earnings Radar's read of it are #1640
   part 3b. The rule is the module doc of `rcdata/build/options/ibkr_earnings_straddle.py`.
 - `alpaca/option_chain` (#1947, decision F34, avo 7 Dec 2026): every night from 16:35 New York until 09:15 of the
-  next session, the whole option chain of every `my_universe` name from Alpaca's free `indicative` feed, paced at 95
-  calls a minute (under half of Alpaca's 200). Three steps, each kept raw under `raw/alpaca/option_chain/<D>/` and
-  resumable: the contract list (`/v2/options/contracts` on the paper host, `RC_ALPACA_TRADING_BASE`, 100 names a
+  next session, the whole option chain of every `my_universe` name from Alpaca's free `indicative` feed, paced only by
+  the run's shared Alpaca pacer (Alpaca's 200 calls a minute; avo 10 Dec 2026). Three steps, each kept raw under
+  `raw/alpaca/option_chain/<D>/` and resumable: the contract list (`/v2/options/contracts` on the paper host, `RC_ALPACA_TRADING_BASE`, 100 names a
   call: which contracts exist, open interest and close price with their own dates; the open interest is one session
   late), the spot (`/v2/stocks/bars`, SIP daily close of D), and the chain (`/v1beta1/options/snapshots/{name}`, 1,000
   a page, every page). Parquet `alpaca_option_chain` under `parquet/alpaca/option_chain/`, one file per name and
@@ -2411,8 +2419,9 @@ CLI or Settings):
   2026); they are Alpaca's, computed at the pull time, filled on about 62.5 %, never used in place of ours.
   A name Alpaca does not list (a 400/422 "invalid underlying symbols: X", CRMT on 8 Dec 2026, #1954) is left out of
   its batch, kept in `refused.json.gz` and named in the check note, and the batch is asked again without it.
-  `my_universe` is 8,195 names (7 Dec 2026 night: 6,137 calls, 66 minutes). A run asks for at most 45 minutes, well
-  inside the hourly storage fetch's 120-minute limit, so a night takes two passes; it is a `long_read`, so a run by
+  `my_universe` is 8,195 names (7 Dec 2026 night: 6,137 calls, 66 minutes at the old 95 a minute; about 31 at 200).
+  A run asks for at most 45 minutes, well inside the hourly storage fetch's 120-minute limit; a run that stops on it
+  with names left keeps the session due, so the next hourly pass goes on (#2033). It is a `long_read`, so a run by
   hand with `--no-duckdb` holds only its own fetch lock. A stage-only run carries the night's report as its note.
   The contracts are not served; their per-expiry sums are, as `option_expiry_liquidity`. **Known limits** (claude-coordinator `store_options/nightly_chain/logs/`, M31
   and M32): delta is within 0.02 of IBKR's on about 81-88 % of contracts, because IBKR uses its own IV and ours comes
@@ -2433,6 +2442,43 @@ CLI or Settings):
   ours, Black-Scholes on IBKR's IV) under `parquet/ibkr/spx_chain/`; the per-strike rows are served (options 5). `ibkr/far_contracts`
   waits while it reads, so the two never share the gateway's lines. The rule is the module doc of
   `rcdata/build/options/ibkr_spx_chain.py`.
+- `thetadata/spx_chain` (ThetaData plan v3.2 step 1, F36): from 17:20 New York on session D, the whole SPX and SPXW
+  chain from the local ThetaData Terminal through the gate (`rcdata/build/thetadata.py`): per class the 16:15 quote
+  (`at_time/quote`, every expiration), the open interest (stamped D 06:30, the close of the session before D, so
+  `oi_date` is that session), the day's EOD row and ThetaData's EOD greeks, and the SPX index's EOD close as the
+  spot (the intraday index is not on the FREE index tier). The session is done only when every answer is a 200 with
+  rows. IV, delta and gamma are ours (Black-76 on the 16:15 mid, as `alpaca/option_chain`), ThetaData's where a
+  contract has no mid. Parquet `thetadata_spx_chain` (one row a contract) and `spx_chain_expiry_strike` (the IBKR
+  evening's own aggregation) under `parquet/thetadata/spx_chain/`; `ibkr/spx_chain` builds the served table from
+  both folders, and a session ThetaData holds is served from it alone (owner `thetadata`). The rule is the module
+  doc of `rcdata/build/options/thetadata_spx_chain.py`.
+- `thetadata/far_contracts` (avo 10 Dec 2026): from 17:20 New York on session D, the far-dated contracts of the
+  whole market from ThetaData: the evening's contract list (one call) gives the roots with a contract 183 days or
+  more after D (about 5,000), then per root the open interest of D (the close of the session before D, the figure
+  IBKR's snapshot read as the start of D) and D's end-of-day row, every expiration at once, four in flight. Raw
+  under `raw/thetadata/far_contracts/<D>/` (`list`, `oi`, `eod`, `done`). Its rows are `ibkr/far_contracts`'s rule over
+  D's far contracts with volume (source `thetadata`); `option_far_contract` serves a session from ThetaData first,
+  then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
+  on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
+  `rcdata/build/options/thetadata_far_contracts.py`.
+- `thetadata/option_chain` (plan v3.2 step 2, #2015; avo 10 Dec 2026: the whole market, "B"; 11 Dec, after the
+  500-root measurement, "B": only the served names are asked): from 17:20 New York on session D, the evening's
+  contract list (one call) gives every optionable root. The served names (about 220) are asked per root, every
+  expiration at once and four in flight: the quote at the root's cutoff (`option/at_time/quote`, 16:15 New York for
+  an ETF of `my_universe`, else 16:00), the open interest of D (the close of the session before D) and
+  `option/history/greeks/eod` (the day's bar, the closing bid and ask, ThetaData's greeks and IV, the underlying's
+  price). Every other root asks nothing: it reads `thetadata/far_contracts`' whole-market `eod` and `open_interest`
+  of D, with the closing bid and ask (measured 11 Dec: `greeks/eod` about two minutes a root, some 41 hours for the
+  whole market). One raw file per served root and endpoint under `raw/thetadata/option_chain/<D>/<stem>/` (empty
+  for a 472), so a pass stopped by its 45-minute budget or a failed root goes on where it stopped; `done` once every
+  served root holds its three files and far_contracts of D is done. Only a done session is typed: Parquet
+  `thetadata_option_chain` (one file per root, one row per contract: the cutoff quote and its own time for a served
+  root, the closing bid and ask for the others (`quote_kind`), `quote_stale`, the bar, OI with `oi_date`, the spot
+  as the Alpaca chain's close or the median `underlying_price`, our IV, delta and gamma on the mid, ThetaData's
+  where a contract has no mid), and the served names into `option_quote` with `quote_at` the cutoff.
+  `option_quote` serves a session from ThetaData first, then Alpaca. The
+  check note compares the two on the served names (contracts in both, equal OI, mid within 5 %, equal volume).
+  Alpaca keeps fetching as the check and stays `option_expiry_liquidity`'s source.
 - `uw/iv_history`: UW's interpolated IV (days 1 to 365) of every session since 2024-01-04, per name, written to
   `iv_daily` as source `uw` (a back-fill while UW is paid; avo 2 Dec 2026). Names: the IV set, then `RC_UW_IV_NAMES`
   (option-volume order); the `uw_parallel` archive (`RC_UW_IV_ARCHIVE`) seeds a name at no call. One call per name and

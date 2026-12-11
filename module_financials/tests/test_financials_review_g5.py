@@ -298,6 +298,41 @@ def test_the_stored_ten_year_yield_is_the_risk_free_rate(financials):
     assert "Risk-free rate</span><span>4.25% (10-year Treasury, FRED, 2026-10-27)" in _html(financials, {"dcf": res})
 
 
+# ── #1859: the home country's premium is added to the cost of equity, after beta ─
+def test_the_country_premium_is_added_after_beta_and_the_card_names_it(financials):
+    base = run_dcf(financials)["wacc"]
+    assert (base["country_risk_premium"], base["country_risk_source"]) == (0.0, "no country")
+    assert "Country premium</span><span>0.00% (no country)" in _html(financials, {"dcf": run_dcf(financials)})
+    financials["country_risk"] = {"country": "XA", "value": 0.009, "as_of": "2026-10-27", "reason": "country"}
+    res = run_dcf(financials)
+    w = res["wacc"]
+    assert w["cost_of_equity"] == pytest.approx(base["cost_of_equity"] + 0.009)      # not 1.2 x 0.009
+    assert (w["country"], w["country_risk_source"], w["country_risk_as_of"]) == ("XA", "country", "2026-10-27")
+    assert ("Country premium</span><span>0.90% (XA, Finnhub, 2026-10-27; home country, not weighted by where the "
+            "sales are)") in _html(financials, {"dcf": res})
+
+
+@pytest.mark.parametrize("risk, words", [
+    ({"country": "XA", "value": 0.009, "as_of": "2026-08-01", "reason": "older than 45 days"},
+     "0.90% (XA, Finnhub, 2026-08-01, older than 45 days; home country"),
+    ({"country": "XB", "value": 0.0, "as_of": None, "reason": "not in the list"},
+     "0.00% (XB, not in the list; home country"),
+])
+def test_an_old_snapshot_is_still_used_and_a_country_off_the_list_adds_nothing(financials, risk, words):
+    financials["country_risk"] = risk
+    res = run_dcf(financials)
+    assert res["wacc"]["country_risk_premium"] == risk["value"]
+    assert "Country premium</span><span>" + words in _html(financials, {"dcf": res})
+
+
+def test_a_typed_country_premium_wins_over_the_stored_one(financials):
+    financials["country_risk"] = {"country": "XA", "value": 0.009, "as_of": "2026-10-27", "reason": "country"}
+    res = run_dcf(financials, {"country_risk_premium": 0.0})
+    w = res["wacc"]
+    assert (w["country_risk_premium"], w["country_risk_source"], w["country_risk_as_of"]) == (0.0, "assumption", None)
+    assert "Country premium</span><span>0.00% (assumption)" in _html(financials, {"dcf": res})
+
+
 def test_a_typed_risk_free_rate_wins_over_the_stored_one(financials):
     financials["risk_free_rate"] = {"value": 0.0425, "as_of": "2026-10-27"}
     w = run_dcf(financials, {"risk_free": 0.03})["wacc"]

@@ -8,8 +8,9 @@ import pytest
 
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import ops, read, serving
-from revenuechaser.rcdata.build import base, market_series as ms
-from revenuechaser.rcdata.build.sources import bls, cboe, cftc, cftc_schedule, fed, fred, treasury, yahoo
+from revenuechaser.rcdata.build import base, finnhub, market_series as ms
+from revenuechaser.rcdata.build.sources import (bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, treasury,
+                                                 yahoo)
 
 
 def _keys(rows):
@@ -74,9 +75,22 @@ def test_bls_parses_cpi_release_days_from_folded_lines(fixture_text):
 
 # ── The whole dataset, every source mocked at the HTTP boundary ──
 
+def _countries(**premium) -> list[dict]:
+    """An invented ``/country`` answer: a total of 5.5 for a premium of 0, in per cent as the source writes it."""
+    codes = {"US": 0, "CA": 0, "GB": 0.9, "DE": 0, "JP": 1.1, "HK": 0.9, "CN": 1.1, "IN": 3.0, "BR": 4.5, **premium}
+    return [{"code2": c, "country": c, "countryRiskPremium": p, "equityRiskPremium": None if p is None else 5.5 + p}
+            for c, p in codes.items()]
+
+
 @pytest.fixture
-def sources(http_mock, fixture_text, monkeypatch):
+def sources(http_mock, fixture_text, monkeypatch, tmp_path):
     monkeypatch.setenv("FRED_API_KEY", "fred-test-key")
+    monkeypatch.setenv("FINNHUB_API_KEY", "finnhub-test-key")
+    monkeypatch.setenv("RC_FINNHUB_BASE", "https://finnhub.test/api/v1")
+    (tmp_path / "pace").mkdir()
+    pace = finnhub.FilePacer(tmp_path / "pace", 0, sleep=lambda s: None)
+    monkeypatch.setattr(finnhub, "pacer", lambda ctx: pace)
+    http_mock.add("finnhub.test/api/v1/country", json.dumps(_countries()))
     monkeypatch.setattr(treasury, "BASE", "https://treasury.test/csv")
     monkeypatch.setattr(cboe, "BASE", "https://cboe.test/daily")
     monkeypatch.setattr(fred, "BASE", "https://fred.test/obs")
@@ -206,9 +220,9 @@ def test_a_daily_run_builds_every_source_and_a_second_run_makes_no_call(sources)
     row = _run()
     assert row["result"] == "changed", row
     first_calls = len(sources.requests)
-    # 1 Treasury year + 8 Cboe + 13 FRED + 2 CFTC reports + 1 FOMC + 1 BLS + 1 CFTC schedule over HTTP, and 2
-    # yfinance reads
-    assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1
+    # 1 Treasury year + 8 Cboe + 13 FRED + 2 CFTC reports + 1 FOMC + 1 BLS + 1 CFTC schedule + 1 Finnhub country
+    # list over HTTP, and 2 yfinance reads
+    assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1 + 1
     assert row["calls"] == first_calls + len(yahoo.SYMBOLS) and len(sources.yahoo) == len(yahoo.SYMBOLS)
     assert row["coverage"] == 1.0 and row["added"] == row["rows"] and row["removed"] == 0
     second = _run()
@@ -257,8 +271,8 @@ def test_a_new_as_of_with_the_same_values_is_unchanged(sources):
     first = _run()
     later = base.run_request({"dataset": ms.NAME, "params": {"as_of": "2026-10-28"}}, sleep=lambda s: None)
     # Every source fetches again for a new as-of date, except CFTC: it already holds the newest report, and the
-    # release schedule is fetched once a week (27 and 28 Oct are one week).
-    assert later["calls"] == first["calls"] - 2 - 1
+    # release schedule is fetched once a week (27 and 28 Oct are one week), and Finnhub's country list once a month.
+    assert later["calls"] == first["calls"] - 2 - 1 - 1
     assert later["result"] == "unchanged" and later["added"] == later["removed"] == 0
 
 
@@ -464,3 +478,89 @@ def test_yahoo_down_is_an_issue_and_the_other_sources_still_build(sources, monke
     row = _run()
     assert row["result"] == "changed" and "yahoo" in (row["note"] or "")
     assert not read.market_series(["MOVE"]) and read.market_series(["VIX"])
+
+
+# ── Finnhub's country risk premiums (#1859): invented answers, never the source's own numbers ──
+
+def _crp(code: str) -> list[tuple]:
+    return [(r["obs_date"], r["value"], r["source"], r["frequency"]) for r in read.market_series([f"CRP_{code}"])]
+
+
+@pytest.fixture
+def country(sources):
+    return sources
+
+
+def _on(day: str):
+    return base.run_request({"dataset": ms.NAME, "params": {"as_of": day}}, sleep=lambda s: None)
+
+
+def test_a_country_premium_is_served_as_a_fraction_on_the_day_it_was_fetched(country):
+    _run()
+    assert _crp("GB") == [(date(2026, 10, 27), 0.009, "finnhub", "monthly")]     # 0.9 per cent, not 0.9
+    assert _crp("US") == [(date(2026, 10, 27), 0.0, "finnhub", "monthly")] and _crp("BR")[0][1] == 0.045
+    assert not [r for r in ops.rows("build_issues") if r["key"].startswith("finnhub")]
+
+
+def test_the_country_list_is_asked_once_a_month_and_every_snapshot_stays(country):
+    _run()
+    _on("2026-11-25")                                    # 29 days on: not due
+    assert len(country.calls("finnhub.test")) == 1
+    country.routes.insert(0, ("finnhub.test/api/v1/country", json.dumps(_countries(GB=1.2)).encode(), 200, {}))
+    _on("2026-11-27")                                    # 31 days on
+    assert len(country.calls("finnhub.test")) == 2
+    assert [(d, v) for d, v, _, _ in _crp("GB")] == [(date(2026, 10, 27), 0.009), (date(2026, 11, 27), 0.012)]
+
+
+@pytest.mark.parametrize("answer, word", [
+    (_countries(GB=None), "GB"),                         # an anchor without a premium
+    ([c for c in _countries() if c["code2"] != "IN"], "IN"),
+    (_countries(US=0.4), "US"),                          # a list that does not rest on a US premium of 0
+    ({"error": "no"}, "lacks"),
+])
+def test_an_answer_that_is_not_whole_stores_nothing_and_the_other_sources_build(country, answer, word):
+    country.routes.insert(0, ("finnhub.test/api/v1/country", json.dumps(answer).encode(), 200, {}))
+    row = _run()
+    assert row["result"] == "changed" and "finnhub" in (row["note"] or "") and read.market_series(["VIX"])
+    assert not _crp("CA") and not finnhub_country._snapshots()
+    issue = [r for r in ops.rows("build_issues") if r["key"] == "finnhub"]
+    assert [r["kind"] for r in issue] == ["source_failed"] and word in issue[0]["detail"]
+
+
+def test_a_cut_answer_does_not_replace_the_snapshot_before_it(country):
+    wide = _countries(**{f"X{chr(65 + i)}": 2.0 for i in range(20)})
+    country.routes.insert(0, ("finnhub.test/api/v1/country", json.dumps(wide).encode(), 200, {}))
+    _run()
+    country.routes.insert(0, ("finnhub.test/api/v1/country", json.dumps(_countries()).encode(), 200, {}))
+    row = _on("2026-11-27")                              # 9 of the 29 countries of the snapshot before
+    assert "finnhub" in (row["note"] or "") and [d for d, *_ in _crp("XA")] == [date(2026, 10, 27)]
+    assert [d for d, *_ in _crp("GB")] == [date(2026, 10, 27)]
+
+
+def test_a_row_that_does_not_add_up_or_is_met_twice_is_left_out_and_named(country):
+    body = _countries(FR=0.7, IT=2.0, ES=1.5)
+    next(c for c in body if c["code2"] == "IT")["equityRiskPremium"] = 9.9      # not the US total plus its premium
+    body += [{"code2": "ES", "countryRiskPremium": 1.6, "equityRiskPremium": 7.1},
+             {"code2": "ZZ", "countryRiskPremium": None, "equityRiskPremium": None},   # no premium: not a bad row
+             {"code2": "PT", "countryRiskPremium": 60.0, "equityRiskPremium": 65.5}]
+    kept, dropped = finnhub_country.rows_of(body)
+    assert kept["FR"] == 0.007 and dropped == ["ES", "IT", "PT"] and "ZZ" not in kept
+    country.routes.insert(0, ("finnhub.test/api/v1/country", json.dumps(body).encode(), 200, {}))
+    _run()
+    assert _crp("FR") and not _crp("IT") and not _crp("ES")
+    issue = [r for r in ops.rows("build_issues") if r["kind"] == "bad_row"]
+    assert len(issue) == 1 and "ES, IT, PT" in issue[0]["detail"]
+
+
+@pytest.mark.parametrize("status", [429, 401])
+def test_a_finnhub_stop_is_this_sources_issue_and_the_others_build(country, status):
+    country.routes.insert(0, ("finnhub.test/api/v1/country", b"{}", status, {}))
+    row = _run()
+    assert row["result"] == "changed" and "finnhub" in (row["note"] or "") and read.market_series(["VIX"])
+
+
+def test_without_a_finnhub_key_the_list_is_not_asked_and_the_rest_build(country, monkeypatch):
+    monkeypatch.setenv("FINNHUB_API_KEY", "")
+    row = _run()
+    assert row["result"] == "changed" and country.calls("finnhub.test") == []
+    assert [r["kind"] for r in ops.rows("build_issues") if r["key"] == "finnhub"] == ["missing_key"]

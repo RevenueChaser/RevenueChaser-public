@@ -171,7 +171,7 @@ When the owner wants problems or improvements collected (standing rule, all repo
 
 1. **Collect.** Open one feedback thread. The owner writes every item there; acknowledge each in one short line and fix nothing until the owner says the list is done.
 2. **Reproduce.** Reproduce each item from the code or live data before promising a fix. Cite `file:line` or a measurement.
-3. **Review.** Fable reviews the list against the code without being asked, using the `avo-architecture-review` and `avo-design-suite` skills; it reports findings, order and risks and implements nothing. Fable writes the plan and argues it with Grok in one xReview session (at most 6 rounds, more only on avo's OK). The 1 Nov "Fable ile incele" gate is removed (avo 9 Dec 2026; claude-coordinator `.claude/commands/pipeline.md`).
+3. **Review.** Fable reads the list against the code as the first part of its plan, without being asked, using the `avo-architecture-review` and `avo-design-suite` skills; it reports findings, order and risks and implements nothing. Fable writes the plan and argues it with Grok in one xReview session (at most 8 rounds, more only on avo's OK). Fable only plans (avo 10 Dec 2026): a PR is reviewed by class (docs only: none; under 200 changed lines and not critical: the working thread's own careful read; 200+ lines or critical: Gemini 4 Neon high, then Grok in one session per PR), and the working thread is its own code auditor. Source: claude-coordinator `vault-memory/rules/review.md`.
 4. **Plan.** Write a plan file in `/mnt/project-files/<app>/` with ordered steps, risks, and the decisions only the owner can make. Ask only those.
 5. **Build.** One branch, one pull request, one commit per step. Tests seen red first. A design mock first for anything new.
 6. **Phone friendly.** Every UI works on a phone and in light and dark: single column, full-width cards, 44 px touch targets, charts scale to their container, tables stack instead of scrolling sideways.
@@ -194,9 +194,9 @@ as inline code. Source: claude-coordinator `vault-memory/rules/rules.md` section
 
 A fetch from any data provider the project already uses needs no approval from avo, the first run and a large pull
 included; never ask him to type a word for one. Stay inside the free quota and rate limit, use the job route, never
-run beside a build. Deletes keep their typed word. An LLM run needs no approval either, the DeepSeek API included
-(avo 5 Dec 2026 11:54). Source: claude-coordinator
-`vault-memory/rules/rules.md` section 2.
+run beside a build. Deletes keep their typed word. A paid LLM run (DeepSeek API or any fee) needs avo's typed OK each
+time; EVREN needs none (avo 10 Dec 2026 19:13). Every LLM rule: claude-coordinator `vault-memory/rules/llm-models.md`.
+Source: claude-coordinator `vault-memory/rules/rules.md` section 2.
 
 ## No code change, direct merge (avo 9 Dec 2026, all repos)
 

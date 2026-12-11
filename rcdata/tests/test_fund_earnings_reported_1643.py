@@ -105,3 +105,33 @@ def test_only_a_company_that_reported_since_its_last_answer_is_due():
     newest = {"ORCL": date(2026, 11, 20), "MSFT": date(2026, 11, 26)}.get       # MSFT answered after its report
     tickers = {ORCL: ["ORCL"], MSFT: ["MSFT"], "1": ["ONE"]}
     assert av_earnings.due(events, tickers, newest, date(2026, 12, 1)) == [(ORCL, "ORCL")]
+
+
+def test_one_yahoo_release_dates_one_quarter_and_a_placeholder_day_is_not_served(con):
+    """9 Dec 2026 store: 712 Yahoo days served for two quarters, and 9,386 UW / 417 AV rows dated on or before their
+    own quarter's end. The Yahoo release goes to the latest quarter that ended before it; a placeholder day falls
+    through to the next source."""
+    con.execute("INSERT INTO earnings_report_history (cik, period_end, report_date, source) VALUES "
+                f"('{ORCL}', DATE '2022-09-30', DATE '2023-01-20', 'sec/filings'), "
+                f"('{ORCL}', DATE '2022-12-31', DATE '2023-01-20', 'wrds/fundq')")
+    con.execute(f"INSERT INTO {yf_earnings.STAGING} (cik, ticker, report_date, eps_reported, source_as_of, "
+                f"fetched_at, run_id) VALUES ('{ORCL}', 'ORCL', DATE '2023-01-20', 0.42, DATE '2026-12-01', 1.0, 'y')")
+    _quarter(con, av_earnings.STAGING, MSFT, "2026-05-31", "2026-05-28", 4.93, av_earnings.NAME)
+    _quarter(con, uw_frozen.STAGING, MSFT, "2026-05-31", "2026-06-05", 4.90, uw_frozen.NAME)
+    _quarter(con, uw_frozen.STAGING, MSFT, "2026-02-28", "2026-02-28", 4.50, uw_frozen.NAME)
+    tables._earnings_reported(con)
+    assert _served(con) == [(ORCL, "ORCL", date(2022, 12, 31), 0.42, yf_earnings.NAME),
+                            (MSFT, "MSFT", date(2026, 5, 31), 4.90, uw_frozen.NAME)]
+
+
+def test_a_uw_quarter_on_a_day_a_newer_source_dates_is_not_a_second_quarter(con):
+    """10 Dec 2026 store: 320 days served for a Yahoo quarter and a UW quarter a month off it (52/53-week labels)."""
+    con.execute("INSERT INTO earnings_report_history (cik, period_end, report_date, source) VALUES "
+                f"('{ORCL}', DATE '2018-01-31', DATE '2018-03-06', 'wrds/fundq')")
+    con.execute(f"INSERT INTO {yf_earnings.STAGING} (cik, ticker, report_date, eps_reported, source_as_of, "
+                f"fetched_at, run_id) VALUES ('{ORCL}', 'ORCL', DATE '2018-03-06', 0.70, DATE '2026-12-01', 1.0, 'y')")
+    _quarter(con, uw_frozen.STAGING, ORCL, "2017-12-31", "2018-03-06", 0.69, uw_frozen.NAME)
+    _quarter(con, uw_frozen.STAGING, ORCL, "2017-09-30", "2017-12-14", 0.62, uw_frozen.NAME)
+    tables._earnings_reported(con)
+    assert _served(con) == [(ORCL, "ORCL", date(2017, 9, 30), 0.62, uw_frozen.NAME),
+                            (ORCL, "ORCL", date(2018, 1, 31), 0.70, yf_earnings.NAME)]

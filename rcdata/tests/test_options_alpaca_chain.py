@@ -166,8 +166,16 @@ def test_the_window_runs_from_after_the_etf_close_to_the_next_morning(monkeypatc
     assert not ac.window_open(SESSION)
 
 
-def test_the_pace_stays_under_half_of_alpacas_limit():
-    assert ac.PACE_LIMIT * 2 <= caps.WINDOWS["alpaca"][0]
+def test_the_chain_is_paced_only_by_the_runs_shared_alpaca_pacer(alpaca, monkeypatch):
+    # avo 10 Dec 2026 01:19: the chain's own 95-a-minute brake is gone; Alpaca's 200 a minute is the one pace
+    made, real = [], base.Pacer
+    monkeypatch.setattr(base, "Pacer", lambda *a, **k: made.append(a) or real(*a, **k))
+    paced, get = [], base.http_get
+    monkeypatch.setattr(base, "http_get", lambda *a, **k: paced.append(k.get("pacer")) or get(*a, **k))
+    run()
+    assert made == [caps.WINDOWS["alpaca"]]
+    # #2039 review: the pacer goes into http_get, so its retries of a 429/5xx wait their turn too
+    assert paced and all(p is not None for p in paced)
 
 
 def test_registered_with_its_per_expiry_sums_served_and_started_by_hand():
@@ -259,6 +267,18 @@ def test_the_check_note_is_the_nights_report(alpaca):
     assert res["next_check_due"] == (SESSION + timedelta(days=1)).isoformat()
 
 
+def test_a_fetch_only_run_stopped_by_its_budget_stays_due_the_same_session(alpaca, monkeypatch):
+    # #2033: the hourly fetch pass runs with --no-duckdb, so check() is not called; the night must stay due
+    monkeypatch.setattr(ac, "RUN_BUDGET_S", 0)
+    row = base.run_request({"dataset": ac.NAME, "params": {"no_duckdb": True}}, sleep=lambda s: None)
+    assert not ac.done_path(SESSION).exists()
+    assert str(row["next_check_due"])[:10] == SESSION.isoformat(), "the next pass goes on where this one stopped"
+    monkeypatch.setattr(ac, "RUN_BUDGET_S", 3600)
+    row = base.run_request({"dataset": ac.NAME, "params": {"no_duckdb": True}}, sleep=lambda s: None)
+    assert ac.done_path(SESSION).exists()
+    assert str(row["next_check_due"])[:10] > SESSION.isoformat(), "a done night waits for the next session"
+
+
 # ── #1954: a name Alpaca does not list, and a night of the whole universe ────────────────────────────────────────
 
 def refusing(answer, unknown: str, path_key: str):
@@ -300,12 +320,13 @@ def test_a_refusal_that_names_no_name_of_the_batch_still_fails(http_mock):
 
 def test_a_run_ends_well_inside_the_hourly_storage_fetch():
     # 8 Dec 2026: a 4-hour budget was killed by RC-Store-Fetch's own 120-minute limit before anything was typed. The
-    # pass also fetches every other due source, so a run leaves it most of the limit; the night then takes two passes.
+    # pass also fetches every other due source, so a run leaves it most of the limit; the night fits one pass.
     from revenuechaser.core import automations
     limit = next(e for e in automations.REGISTRY if e.name == "RC-Store-Fetch").settings.limit_minutes * 60
     assert ac.RUN_BUDGET_S <= limit / 2, "a chain run leaves the pass at least half its limit"
     calls = 6_137                     # the whole night of 7 Dec 2026 (8,195 names, 5,202 with a chain)
-    passes = math.ceil(calls / ac.PACE_LIMIT * 60 / ac.RUN_BUDGET_S)
+    passes = math.ceil(calls / caps.WINDOWS["alpaca"][0] * 60 / ac.RUN_BUDGET_S)
+    assert passes == 1
     start, end = ac.window(SESSION)
     assert passes * 3600 < (end - start).total_seconds() / 4, "the night ends in a few hourly passes"
     assert base.long_read(ac.DATASET), "a long read: a run by hand with --no-duckdb holds only its own fetch lock"

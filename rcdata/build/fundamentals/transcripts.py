@@ -134,6 +134,17 @@ def empty_lately(ticker: str, quarter: str) -> bool:
         return False
 
 
+def label_asked_path(ticker: str, as_of: date) -> Path:
+    return common.raw_dir(NAME) / str(ticker) / f"label-{as_of.isoformat()}.asked"
+
+
+def label_asked(ticker: str, as_of: date) -> bool:
+    """Whether this ticker's ``EARNINGS`` answer was asked already for ``as_of``. Its label is read from the served
+    fundamentals file, which a fetch-only run does not rebuild, so without this mark every run of the day asked
+    the same answers again (10 Dec 2026: 3 of each 2-minute run's 5 calls)."""
+    return label_asked_path(ticker, as_of).exists()
+
+
 def refuse(body: dict, name: str) -> None:
     """Raise for an Alpha Vantage refusal: ``CapReached`` when it says the key's day is over ("... requests per
     day"), so the run drops that key and goes on with the others; ``SourceError`` for any other refusal."""
@@ -337,6 +348,7 @@ class EarningsTranscripts:
             # 1. Alpha Vantage's own label first: an EARNINGS answer for each company that has none newer than its
             #    last report. Its quarters go to ``alphavantage/earnings`` as that dataset's own run would write them.
             answers, asked = [], 0
+            ask = [(cik, t) for cik, t in ask if not label_asked(t, as_of)]
             for cik, ticker in ask:
                 done, raw = self._with_key(ctx, keys, turn,
                                            lambda k: av_earnings.DATASET.ask(ctx, cik, ticker, k, as_of))
@@ -345,6 +357,9 @@ class EarningsTranscripts:
                                      f"{len(due)} transcript(s) left for the next run")
                     break
                 asked += 1
+                mark = label_asked_path(ticker, as_of)
+                mark.parent.mkdir(parents=True, exist_ok=True)
+                mark.touch()
                 if raw is not None:
                     answers.append(raw)
             if answers:
@@ -416,6 +431,13 @@ class EarningsTranscripts:
             raise                                 # this key's day is over: ``_with_key`` drops it
         except base.SourceError as exc:
             retried_issues.issue(ctx, "source", f"{ticker} {quarter}", str(exc))
+            if "Error Message" in str(exc):
+                # Alpha Vantage has no call for this quarter (10 Dec 2026: FCX 2023Q4 and LHX 2024Q3 were asked every
+                # 2 minutes). Left alone like an answer with no turns, for ``EMPTY_DAYS``; a ``Note`` or
+                # ``Information`` refusal (a rate limit) is asked again on the next run as before.
+                mark = empty_path(ticker, quarter)
+                mark.parent.mkdir(parents=True, exist_ok=True)
+                mark.touch()
             return None
         if not turns:
             # A real answer with no turns: the call is not published. No call is kept, only a mark of the day, so

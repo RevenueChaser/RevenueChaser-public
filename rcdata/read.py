@@ -36,6 +36,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
                     "spx_greek_expiry_strike": "uw/greek_expiry_strike",
                     "economic_event": "public/economic_calendar", "fda_event": "public/fda_calendar",
                     "ai_debt": "tickerinside/ai_debt", "ipo_event": "finnhub/ipo_calendar",
+                    "market_news": "finnhub/market_news", "company_news": "finnhub/company_news",
                     "security": "spine/security", "security_history": "spine/security",
                     "gics_history": "spine/security", "index_membership": "funds/index_holdings",
                     "fund": "sec/company_tickers_mf", "etf_holdings": "funds/etf_holdings", "etf": "spine/security",
@@ -45,6 +46,7 @@ DATASET_OF_TABLE = {"market_series": "market_series", "spx_gamma_expiry_strike":
 KIND_OF_TABLE = {"market_series": "market", "spx_gamma_expiry_strike": "market",
                  "spx_greek_expiry_strike": "market", "economic_event": "market",
                  "fda_event": "market", "ai_debt": "market", "ipo_event": "market",
+                 "market_news": "market", "company_news": "market",
                  "security": "spine", "security_history": "spine", "gics_history": "spine",
                  "index_membership": "spine", "fund": "spine", "etf_holdings": "spine", "etf": "spine",
                  "my_universe": "spine", "my_universe_changes": "spine",
@@ -272,6 +274,27 @@ def ipo_calendar(snapshot_date=None) -> list[dict]:
     if snapshot_date is not None:
         where, params = "snapshot_date = ?", [_day(snapshot_date)]
     return _rows("ipo_event", f"SELECT * FROM ipo_event WHERE {where} ORDER BY ipo_date, name", params,
+                 missing_table_ok=True)
+
+
+def market_news(fetched_after: float | None = None) -> list[dict]:
+    """Finnhub's market stories of the last week (#1857), oldest fetch first; ``fetched_after`` (epoch seconds)
+    keeps only the rows of newer fetches, which is how the News pass copies each story into its Market lane once.
+
+    A file built before market 9 has no ``market_news``: that reads as no rows, not an error."""
+    sql, params = "SELECT * FROM market_news", []
+    if fetched_after is not None:
+        sql, params = sql + " WHERE fetched_at > ?", [float(fetched_after)]
+    return _rows("market_news", sql + " ORDER BY fetched_at, news_id", params, missing_table_ok=True)
+
+
+def company_news(ticker: str, published_from: float = 0.0) -> list[dict]:
+    """Finnhub's stories on ``ticker`` published at or after ``published_from`` (epoch seconds), newest first
+    (#1857). Read only by the list a click on a name opens: never a lane of the News page, never the reading.
+
+    A file built before market 9 has no ``company_news``: that reads as no rows, not an error."""
+    return _rows("company_news", "SELECT * FROM company_news WHERE ticker = ? AND published_at >= ? "
+                 "ORDER BY published_at DESC, news_id", [str(ticker).strip().upper(), float(published_from)],
                  missing_table_ok=True)
 
 
@@ -1527,6 +1550,7 @@ def beneficial_ownership(tickers: Iterable[str], start=None, end=None) -> list[d
 
 # A table several datasets write maps to None: each row's ``status`` is the newest check of its ``source``.
 DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamental_fact": None, "earnings_event": None, "estimate_latest": "yfinance/estimates",
+                         "recommendation_trend": "finnhub/recommendation",
                          "filing_item": "sec/filings", "segment_revenue": None, "customer_share": None,
                          "peer_group": "fundamentals/tables", "fundamental_revision": None,
                          "earnings_reported": None, "earnings_report_history": None,
@@ -1534,6 +1558,7 @@ DATASET_OF_TABLE.update({"fundamental_company": "fundamentals/tables", "fundamen
                          "fiscal_calendar": "alphavantage/earnings",
                          "audit_flag": "wrds/audit"})
 KIND_OF_TABLE.update({t: "fundamentals" for t in ("fundamental_company", "fundamental_fact", "earnings_event", "estimate_latest",
+                                                  "recommendation_trend",
                                                   "filing_item", "segment_revenue", "customer_share", "peer_group",
                                                   "fundamental_revision", "earnings_reported",
                                                   "earnings_report_history", "earnings_transcript",
@@ -1730,6 +1755,17 @@ def earnings_events(cik=None, start=None, end=None) -> list[dict]:
         sql += " AND report_date <= ?"
         params.append(_day(end))
     return _rows("earnings_event", sql + " ORDER BY report_date, cik, source", params)
+
+
+def recommendation_trend(tickers: Iterable[str]) -> list[dict]:
+    """``recommendation_trend`` rows of ``tickers`` (upper-cased): each company's analyst rating counts by month,
+    oldest first (#1856). A month whose ``source_as_of`` lies inside it is still being restated by the source."""
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("recommendation_trend",
+                 f"SELECT * FROM recommendation_trend WHERE ticker IN ({', '.join('?' * len(wanted))}) "
+                 "ORDER BY ticker, period", wanted)
 
 
 def estimates(tickers: Iterable[str]) -> list[dict]:
@@ -2027,7 +2063,7 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                          "option_far_contract": "ibkr/far_contracts",
                          "option_expiry_liquidity": "alpaca/option_chain",
                          "option_quote": "alpaca/option_chain",
-                         "spx_chain_expiry_strike": "ibkr/spx_chain"})
+                         "spx_chain_expiry_strike": "thetadata/spx_chain"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract",
@@ -2080,13 +2116,30 @@ def option_quotes(ticker: str, session_date=None) -> list[dict]:
                                  "ORDER BY expiry, strike, option_type", [t, *params], missing_table_ok=True)
 
 
-def option_quote_tickers() -> list[str]:
+def option_quote_tickers(min_usable: int = 0, min_dte: int = 1, max_dte: int = 365,
+                         max_rel_spread: float = 0.5) -> list[str]:
     """Tickers that hold an ``option_quote`` row on the table's newest session, sorted.
-    A file built before options 6 has no such table: that reads as no tickers, not an error."""
-    rows = _rows("option_quote",
-                 "SELECT DISTINCT ticker FROM option_quote "
-                 "WHERE session_date = (SELECT max(session_date) FROM option_quote) ORDER BY ticker",
-                 [], missing_table_ok=True)
+    A file built before options 6 has no such table: that reads as no tickers, not an error.
+
+    With ``min_usable`` > 0, only the tickers with at least one expiry (``min_dte``-``max_dte`` days out) that holds
+    that many quotes a fit could use: two-sided, within the spread cap, out of the money by the spot, stamped on the
+    session's day up to the end of the cutoff second. It mirrors ``module_oipd``'s ``fit_inputs`` and
+    ``filter_session_quotes`` in SQL (out of the money by the spot, not the forward), so the board can grey a name
+    with no fittable expiry in its picker without fitting every name (avo, 10 Dec 2026: "onlari greyout göster. Ama
+    yine de seçilebilirler"; on the 9 Dec session it named the 37 of 141 reporting names that fitted, none wrongly)."""
+    newest = "session_date = (SELECT max(session_date) FROM option_quote)"
+    if min_usable <= 0:
+        sql, params = f"SELECT DISTINCT ticker FROM option_quote WHERE {newest} ORDER BY ticker", []
+    else:
+        sql = ("SELECT DISTINCT ticker FROM (SELECT ticker, expiry FROM option_quote "
+               f"WHERE {newest} AND expiry - session_date BETWEEN ? AND ? "
+               "AND strike > 0 AND bid > 0 AND ask >= bid AND (ask - bid) / ((ask + bid) / 2) <= ? "
+               "AND (option_type = 'call') = (strike >= spot) "
+               "AND CAST(TRY_CAST(quote_at AS TIMESTAMPTZ) AT TIME ZONE 'America/New_York' AS DATE) = session_date "
+               "AND TRY_CAST(quote_at AS TIMESTAMPTZ) < TRY_CAST(quote_cutoff AS TIMESTAMPTZ) + INTERVAL 1 SECOND "
+               "GROUP BY ticker, expiry HAVING count(*) >= ?) ORDER BY ticker")
+        params = [int(min_dte), int(max_dte), float(max_rel_spread), int(min_usable)]
+    rows = _rows("option_quote", sql, params, missing_table_ok=True)
     return [r["ticker"] for r in rows if r.get("ticker")]
 
 
@@ -2167,7 +2220,8 @@ def option_screener(session_date=None, passing_only: bool = False) -> list[dict]
 
 # #746 step 6: ``option_far_contract`` holds UW's sessions (source ``uw``) and IBKR's (``ibkr``); each row's status is
 # its own source's dataset's newest check, not only the table's builder's.
-_FAR_DATASET_OF_SOURCE = {"uw": "uw/far_contracts", "ibkr": "ibkr/far_contracts"}
+_FAR_DATASET_OF_SOURCE = {"uw": "uw/far_contracts", "ibkr": "ibkr/far_contracts",
+                          "thetadata": "thetadata/far_contracts"}
 
 
 def _far_status(rows: list[dict]) -> list[dict]:
@@ -2247,8 +2301,9 @@ def far_contract_sessions() -> list[dict]:
                  "count(*) FILTER (WHERE oi_status = 'pending') AS pending, "
                  "count(*) FILTER (WHERE oi_status = 'stale') AS stale, "
                  "count(*) FILTER (WHERE oi_status = 'missing') AS missing, "
-                 # #746 step 6: only IBKR sessions count toward the 20 (UW's are another source)
-                 "count(*) FILTER (WHERE oi_status = 'matched' AND source = 'ibkr') AS ibkr_matched "
+                 # #746 step 6: only the evening sources' sessions count toward the 20 (UW's are another source);
+                 # ThetaData's since the move (avo 10 Dec 2026), under the same name
+                 "count(*) FILTER (WHERE oi_status = 'matched' AND source IN ('ibkr', 'thetadata')) AS ibkr_matched "
                  "FROM option_far_contract GROUP BY session_date ORDER BY session_date DESC", [], missing_table_ok=True))
 
 

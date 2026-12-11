@@ -9,7 +9,7 @@ The ownership store's datasets (PR 16) are their own block, added after the spin
 from __future__ import annotations
 
 from .. import serving
-from . import econ_calendar_sources, fda_calendar_sources, finnhub_ipo_calendar, market_series
+from . import econ_calendar_sources, fda_calendar_sources, finnhub_ipo_calendar, finnhub_news, market_series
 from . import tickerinside_ai_debt, tickerinside_archive, uw_greek_expiry_strike, uw_spot_expiry_strike
 from .ownership import adv, finra, form4, ftd, gleif, house, ibkr, nport, senate, regsho, sched13dg, sec13f, sec13f_list, sec13f_listing
 from .ownership import ti_ownership
@@ -20,6 +20,7 @@ DATASETS = {d.name: d for d in (uw_spot_expiry_strike.DATASET, uw_greek_expiry_s
                                 market_series.DATASET, econ_calendar_sources.DATASET,
                                 fda_calendar_sources.DATASET, tickerinside_ai_debt.DATASET,
                                 finnhub_ipo_calendar.DATASET,
+                                finnhub_news.MARKET_DATASET, finnhub_news.COMPANY_DATASET,
                                 tickerinside_archive.DATASET,
                                 sec_tickers.DATASET,
                                 sec_tickers_mf.DATASET, wrds.SEC_IDHIST, wrds.CO_HGIC, wrds.IDXCST_HIS, openfigi_map.DATASET, funds.DATASET,
@@ -68,11 +69,13 @@ from .fundamentals import yf_earnings as fundamentals_yf_earnings  # noqa: E402
 from .fundamentals import wrds_fund as fundamentals_wrds  # noqa: E402
 from .fundamentals import fx_rates as fundamentals_fx  # noqa: E402
 from .fundamentals import finnhub_earnings as fundamentals_finnhub_earnings  # noqa: E402
+from .fundamentals import nasdaq_earnings as fundamentals_nasdaq_earnings  # noqa: E402
+from .fundamentals import recommendation as fundamentals_recommendation  # noqa: E402
 
 DATASETS.update({d.name: d for d in (fundamentals_companyfacts.DATASET, fundamentals_filings.DATASET,
-                                     fundamentals_earnings.DATASET, fundamentals_finnhub_earnings.DATASET,
+                                     fundamentals_earnings.DATASET, fundamentals_finnhub_earnings.DATASET, fundamentals_nasdaq_earnings.DATASET,
                                      fundamentals_estimates.DATASET, fundamentals_fx.DATASET, fundamentals_fsds.DATASET,
-                                     fundamentals_transcripts.DATASET,
+                                     fundamentals_transcripts.DATASET, fundamentals_recommendation.DATASET,
                                      fundamentals_av_earnings.DATASET, fundamentals_yf_earnings.DATASET,
                                      *fundamentals_wrds.DATASETS,
                                      fundamentals_tables.DATASET)})
@@ -85,6 +88,9 @@ from .options import ibkr_far_contracts as _options_ibkr_far_contracts  # noqa: 
 from .options import ibkr_earnings_straddle as _options_ibkr_earnings_straddle  # noqa: E402
 from .options import alpaca_chain as _options_alpaca_chain  # noqa: E402
 from .options import ibkr_spx_chain as _options_ibkr_spx_chain  # noqa: E402
+from .options import thetadata_spx_chain as _options_thetadata_spx_chain  # noqa: E402
+from .options import thetadata_far_contracts as _options_thetadata_far_contracts  # noqa: E402
+from .options import thetadata_option_chain as _options_thetadata_option_chain  # noqa: E402
 from .options import uw_screener as _options_uw_screener  # noqa: E402
 
 DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_screener.DATASET,
@@ -92,7 +98,9 @@ DATASETS.update({d.name: d for d in (_options_uw_list.DATASET, _options_uw_scree
                                      _options_uw_iv_history.DATASET, _options_ibkr_spx_chain.DATASET,
                                      _options_ibkr_far_contracts.DATASET,
                                      _options_ibkr_earnings_straddle.DATASET,
-                                     _options_alpaca_chain.DATASET)})
+                                     _options_alpaca_chain.DATASET, _options_thetadata_spx_chain.DATASET,
+                                     _options_thetadata_far_contracts.DATASET,
+                                     _options_thetadata_option_chain.DATASET)})
 
 # The SEC form reader (#757, serving kind ``sec_forms``): one dataset, cutting what ``sec/filings`` already stored.
 from .sec_forms import forms as sec_forms_forms  # noqa: E402

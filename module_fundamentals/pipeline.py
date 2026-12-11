@@ -700,6 +700,8 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
 
     return {
         "ticker": ticker, "name": name, "price": price, "market_cap": market_cap, "adr": adr,
+        # D2 (avo, 10 Dec 2026): the price's 1-day and 1-week change, already computed by the indicators.
+        "d1": ind.get("change_pct"), "w1": ind.get("change_1w"),
         "sector": gics.sector, "industry": gics.industry,
         "themes": themes,
         "earnings_date": _to_float((row.get("quote") or {}).get("earningsTimestampStart")),
@@ -794,6 +796,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             distorted_count += 1
         candidates.append({
             "ticker": r["ticker"], "name": r["name"], "price": r["price"],
+            "d1": r.get("d1"), "w1": r.get("w1"),
             "market_cap": r["market_cap"], "adr": bool(r.get("adr")), "sector": r["sector"], "industry": r["industry"],
             "themes": r["themes"], "earnings_date": r["earnings_date"], "period": r["period"],
             "rules_passed": rules_passed,

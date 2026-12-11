@@ -681,7 +681,7 @@
         var g = opt.groupLabel && !r.free ? opt.groupLabel(r) : "";
         var body = r.free ? '<span class="rcf-n">Open </span><span class="rcf-t">' + rcEsc(r.ticker) + '</span><span class="rcf-n"> (not in the list)</span>'
           : '<span class="rcf-t">' + hl(r.ticker, q) + '</span> <span class="rcf-n">' + hl(r.name || "", q) + '</span>';
-        return '<li role="option" id="' + lid + '-o' + i + '" aria-selected="' + (i === 0) + '" data-i="' + i + '"><span>' + body + '</span>' + (g ? '<span class="rcf-g">' + rcEsc(g) + '</span>' : '') + '</li>';
+        return '<li role="option" id="' + lid + '-o' + i + '" aria-selected="' + (i === 0) + '" data-i="' + i + '"' + (r.dim ? ' class="rcf-dim"' : '') + '><span>' + body + '</span>' + (g ? '<span class="rcf-g">' + rcEsc(g) + '</span>' : '') + '</li>';
       }).join("") : '<li class="rcf-cfoot" role="presentation">No matches' + (hidden ? "" : " — try fewer letters") + "</li>") +
         (hits.length > 100 ? '<li class="rcf-cfoot" role="presentation">Showing 100 of ' + fmt(hits.length) + " — keep typing to narrow</li>" : "") +
         (hidden ? '<li class="rcf-cfoot" role="presentation">' + fmt(hidden) + " more match but are hidden by your filters</li>" : "");

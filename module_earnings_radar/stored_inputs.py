@@ -218,6 +218,8 @@ def _is_rate_event(row: dict) -> bool:
     if kind != "report":
         return False
     text = str(row.get("event") or "").lower()
+    if text in ("interest rate", "fed interest rate decision"):   # the FOMC decision row served as a report
+        return True
     return "cpi" in text or "consumer price" in text or "inflation rate" in text   # TradingView: "Inflation Rate YoY"
 
 

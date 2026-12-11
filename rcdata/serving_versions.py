@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 8, "spine": 12, "ownership": 10}
+SERVING_SCHEMA_VERSION = {"market": 9, "spine": 12, "ownership": 10}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -24,6 +24,9 @@ SERVING_SCHEMA_VERSION = {"market": 8, "spine": 12, "ownership": 10}
 # market 8: ``ipo_event``, Finnhub's IPO calendar by snapshot day (``build/finnhub_ipo_calendar.py``); #1855, the
 #           first dataset on the Finnhub client of #1854. A day is that day's newest fetch and the source
 #           withdraws listings, so the table is in ``SHRINKS_BY_CHOICE`` like ``fda_event``.
+# market 9: ``market_news`` and ``company_news``, Finnhub's market and company stories (``build/finnhub_news.py``);
+#           #1857. Each holds the stories published in the last 7 days (every Parquet day stays), so both are in
+#           ``SHRINKS_BY_CHOICE``.
 # ownership 2: ``sec13f_ticker_period`` gains ``started_filers``, ``started_shares`` and ``stopped_shares``, its flows
 #              and new/exited holders count only the filers that reported both quarters, and ``sec13f_filer_breaks``
 #              lists the filers that started or stopped reporting; ``sec13f_data_sets`` (the SEC's 13F data sets
@@ -89,7 +92,7 @@ SERVING_SCHEMA_VERSION = {"market": 8, "spine": 12, "ownership": 10}
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1
 # PR 12 (G5): ``fundamentals.duckdb``, the facts, filings, earnings, estimates and checks (``build/fundamentals/``).
-SERVING_SCHEMA_VERSION["fundamentals"] = 7
+SERVING_SCHEMA_VERSION["fundamentals"] = 8
 # fundamentals 2: ``earnings_reported``, the EPS a company reported as UW serves it, in a table of its own
 #                 (``build/fundamentals/uw_earnings.py``, avo's decision of 5 Nov 2026). Bumped before the kind's
 #                 first build, so no live file had to be checkpointed for it.
@@ -112,6 +115,9 @@ SERVING_SCHEMA_VERSION["fundamentals"] = 7
 #                 The label is the one Alpha Vantage asks a transcript by (measured 21 Nov 2026: its ``quarter``
 #                 is the company's fiscal quarter), and no date arithmetic produces it for an off-calendar fiscal
 #                 year. One bump for both, one whole fundamentals build. Every other table is built as before.
+# fundamentals 8: ``recommendation_trend``, the analyst rating counts per company and month
+#                 (``finnhub/recommendation``, #1856): five counts a month, the newest valid answer of each month,
+#                 so the months accumulate past the four the source serves. Every other table is built as before.
 # PR 18 (G8): ``options.duckdb``, the option chains, exposures, prints and IV (``build/options/``).
 SERVING_SCHEMA_VERSION["options"] = 2
 # options 2: the calendar item's fields on ``option_screener_daily`` (and the screener's ``realized_volatility``,
@@ -133,6 +139,10 @@ SERVING_SCHEMA_VERSION["options"] = 5
 #            interest with its date, and our IV, delta and gamma; the Implied Probability board without UW. Every
 #            other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 6
+# options 7: ``spx_chain_expiry_strike.oi_date``, the session whose close its open interest is (ThetaData plan v3.2
+#            step 1: ThetaData's OI of D is D-1's close, M47; without the column the board cannot say so). NULL on the
+#            rows already written. Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 7
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.
 SERVING_SCHEMA_VERSION["sec_forms"] = 1
@@ -171,7 +181,10 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #     with it when the table was added (#807).
 #   ``ai_debt``: every data set is replaced by TickerInside's newest history file, which restates old sets: a
 #     borrower it moves out of the list is gone from every set it was in, by the source's choice (#1753).
+#   ``market_news``, ``company_news``: the stories published in the last 7 days (``build/finnhub_news.py``,
+#     #1857); a quiet week holds fewer than a busy one.
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
-SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "etf_class")
+SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
+                     "company_news", "etf_class")

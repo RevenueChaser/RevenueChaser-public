@@ -444,3 +444,25 @@ def test_the_doc_states_the_prefix_and_the_timeout_the_code_owns():
     assert f"{config.UPSTREAM_TIMEOUT_S:g} s" in _DOC.replace("**", "")
     for variable in ("RC_DOOR_UPSTREAM", "RC_DOOR_WRITE_LOG"):
         assert variable in _DOC, variable
+
+
+def test_the_fundamentals_refresh_press_is_a_write_that_needs_a_login():
+    """avo D7 (10 Dec 2026): v2's REFRESH on Fundamentals presses v1's own job route, as a Write."""
+    route = proxy.classify("/run/module_fundamentals")
+    assert route is not None and route.klass is proxy.RouteClass.WRITE
+    assert not proxy.decide("POST", "/run/module_fundamentals", {}).allowed, "no login, no press"
+    assert not proxy.decide("GET", "/run/module_fundamentals", {}).allowed
+    d = proxy.decide("POST", "/run/module_fundamentals", LOGIN)
+    assert d.allowed and d.upstream_path == "/run/module_fundamentals"
+
+
+def test_the_watch_list_tick_is_a_write_that_needs_a_login():
+    """avo (10 Dec 2026): v2's watch-list sheet ticks a name on or off a list through the door, as a Write."""
+    path = "/api/watchlists/core/tick/BRK.B"
+    route = proxy.classify(path)
+    assert route is not None and route.klass is proxy.RouteClass.WRITE
+    assert not proxy.decide("POST", path, {}).allowed, "no login, no press"
+    d = proxy.decide("POST", path, LOGIN)
+    assert d.allowed and d.upstream_path == path
+    # Deleting stays avo's own press.
+    assert proxy.classify("/api/watchlists/core/symbol/remove").klass is proxy.RouteClass.GUARDED

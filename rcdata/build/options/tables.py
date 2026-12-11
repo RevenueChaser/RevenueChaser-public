@@ -32,6 +32,9 @@ FAR_CONTRACT_SOURCE = "uw/far_contracts"
 IBKR_FAR_CONTRACT_SOURCE = "ibkr/far_contracts"   # #746 step 6: the same table from the IBKR evening snapshot
 ALPACA_CHAIN_SOURCE = "alpaca/option_chain"        # the nightly Alpaca chain (alpaca_chain.py, F34)
 SPX_CHAIN_SOURCE = "ibkr/spx_chain"                # the evening SPX/SPXW chain (ibkr_spx_chain.py, A5/M35)
+THETADATA_SPX_CHAIN_SOURCE = "thetadata/spx_chain"  # the same table from ThetaData (thetadata_spx_chain.py, F36)
+THETADATA_FAR_CONTRACT_SOURCE = "thetadata/far_contracts"  # thetadata_far_contracts.py
+THETADATA_OPTION_CHAIN_SOURCE = "thetadata/option_chain"  # thetadata_option_chain.py (plan v3.2 step 2)
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
@@ -115,8 +118,9 @@ class Table:
     sources: tuple[str, ...]          # the Parquet folders (under parquet/) whose partitions it unions
     window: int | None = None         # sessions served (newest first); None serves every one
     #: The row ``source`` that owns a session: where a session holds a row of it, the other sources' rows of that
-    #: session are not served, so two sources never mix in one session (#1778 review note 2).
-    owner: str | None = None
+    #: session are not served, so two sources never mix in one session (#1778 review note 2). A tuple is an order:
+    #: a session is served from the first of them it holds rows of.
+    owner: str | tuple[str, ...] | None = None
 
     @property
     def columns(self) -> list[str]:
@@ -231,9 +235,10 @@ OPTION_FAR_CONTRACT = Table(
        ("opened_share", "DOUBLE"), ("out_of_range", "BOOLEAN"), ("roll", "BOOLEAN"), ("roll_partner", "TEXT"),
        ("oi_fetched_at", "DOUBLE")]
     + PROVENANCE,
-    ("session_date", "option_symbol"), (FAR_CONTRACT_SOURCE, IBKR_FAR_CONTRACT_SOURCE),
-    # #746 step 6: a session IBKR read is IBKR's whole; UW keeps only the sessions IBKR has none of.
-    owner="ibkr")
+    ("session_date", "option_symbol"), (FAR_CONTRACT_SOURCE, IBKR_FAR_CONTRACT_SOURCE, THETADATA_FAR_CONTRACT_SOURCE),
+    # #746 step 6: a session IBKR read is IBKR's whole; UW keeps only the sessions IBKR has none of. Since the move
+    # to ThetaData (avo 10 Dec 2026) a session ThetaData read is ThetaData's whole, before IBKR's.
+    owner=("thetadata", "ibkr"))
 
 # The Earnings Radar liquidity gate without UW (options 4): one row per name, session and expiry of the nightly Alpaca
 # chain, summed from its contracts, with the at-the-money pair the expected move is read from.
@@ -255,12 +260,16 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
      ("spot", "DOUBLE")]
     + [(f"{side}_{f}", "BIGINT" if f in ("oi", "volume") else "DOUBLE")
        for side in ("call", "put") for f in SPX_SIDE_FIELDS]
-    + [("contracts", "INTEGER"), ("with_greeks", "INTEGER")]
+    + [("contracts", "INTEGER"), ("with_greeks", "INTEGER"),
+       # options 7: the session whose close the open interest is (ThetaData stamps D's OI at D 06:30 New York: D-1's
+       # close, M47); NULL on IBKR rows, which never wrote a session
+       ("oi_date", "DATE")]
     + PROVENANCE,
-    ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE,))
+    ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE, THETADATA_SPX_CHAIN_SOURCE), owner="thetadata")
 
 # The Implied Probability board without UW (options 6, #2001): one row per session and contract of the served names
-# (option watch list and names reporting within 28 days, minus SPX), projected from the nightly Alpaca chain.
+# (option watch list and names reporting within 28 days, minus SPX), projected from the nightly Alpaca chain and,
+# since plan v3.2 step 2, from the evening ThetaData chain (thetadata_option_chain.py).
 OPTION_QUOTE = Table(
     "option_quote",
     [("session_date", "DATE"), ("ticker", "TEXT"), ("option_symbol", "TEXT"), ("expiry", "DATE"),
@@ -270,7 +279,10 @@ OPTION_QUOTE = Table(
      ("spot", "DOUBLE"), ("quote_cutoff", "TEXT"),
      ("iv", "DOUBLE"), ("delta", "DOUBLE"), ("gamma", "DOUBLE")]
     + PROVENANCE,
-    ("session_date", "option_symbol"), (ALPACA_CHAIN_SOURCE,), window=EOD_SESSIONS)
+    ("session_date", "option_symbol"), (ALPACA_CHAIN_SOURCE, THETADATA_OPTION_CHAIN_SOURCE), window=EOD_SESSIONS,
+    # Plan v3.2 step 2 (#2015): a session ThetaData typed whole (its completeness gate) is ThetaData's alone;
+    # Alpaca serves the sessions ThetaData has none of.
+    owner=("thetadata", "alpaca"))
 
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,
@@ -381,9 +393,11 @@ def _load(con: duckdb.DuckDBPyConnection, t: Table, parts: list[Path], sessions:
     # A column no partition holds yet (added after the Parquet was written) is read as NULL.
     src = base.with_all(con, t.schema, f"read_parquet([{files}], union_by_name = true)")
     if t.owner is not None:
-        own = t.owner.replace("'", "''")
-        src = (f"(SELECT * FROM {src} WHERE source = '{own}' OR session_date NOT IN "
-               f"(SELECT session_date FROM {src} WHERE source = '{own}'))")
+        owners = (t.owner,) if isinstance(t.owner, str) else t.owner
+        rank = ("CASE source " + " ".join(f"WHEN '{o.replace(chr(39), chr(39) * 2)}' THEN {i}"
+                                          for i, o in enumerate(owners)) + f" ELSE {len(owners)} END")
+        src = (f"(SELECT * EXCLUDE (_rank, _best) FROM (SELECT *, {rank} AS _rank, "
+               f"min({rank}) OVER (PARTITION BY session_date) AS _best FROM {src}) WHERE _rank = _best)")
     con.execute(f'INSERT INTO "{t.name}" SELECT {names_sql} FROM {src} '
                 f"{where}QUALIFY row_number() OVER (PARTITION BY {keys} ORDER BY fetched_at DESC) = 1",
                 (sessions,) if sessions is not None else None)

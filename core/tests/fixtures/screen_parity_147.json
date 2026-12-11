@@ -6,6 +6,7 @@
      "adr": false,
      "anchor_period_end": null,
      "bucket": "rule_of_40+momentum",
+     "d1": 0.004409,
      "debt_basis": "filed",
      "distorted": false,
      "earnings_date": null,
@@ -122,12 +123,14 @@
       "source": "store"
      },
      "themes": [],
-     "ticker": "UP3"
+     "ticker": "UP3",
+     "w1": 0.019396
     },
     {
      "adr": false,
      "anchor_period_end": null,
      "bucket": "rule_of_40+momentum",
+     "d1": 0.004204,
      "debt_basis": "filed",
      "distorted": false,
      "earnings_date": null,
@@ -244,12 +247,14 @@
       "source": "store"
      },
      "themes": [],
-     "ticker": "UP1"
+     "ticker": "UP1",
+     "w1": 0.018344
     },
     {
      "adr": false,
      "anchor_period_end": null,
      "bucket": "rule_of_40+quality",
+     "d1": 0.002963,
      "debt_basis": "filed",
      "distorted": false,
      "earnings_date": null,
@@ -366,12 +371,14 @@
       "source": "store"
      },
      "themes": [],
-     "ticker": "BELOW50"
+     "ticker": "BELOW50",
+     "w1": 0.012036
     },
     {
      "adr": false,
      "anchor_period_end": null,
      "bucket": "rule_of_40+quality",
+     "d1": 0.002963,
      "debt_basis": "filed",
      "distorted": false,
      "earnings_date": null,
@@ -488,12 +495,14 @@
       "source": "store"
      },
      "themes": [],
-     "ticker": "FAR"
+     "ticker": "FAR",
+     "w1": 0.012036
     },
     {
      "adr": false,
      "anchor_period_end": null,
      "bucket": "rule_of_40+quality",
+     "d1": 0.000955,
      "debt_basis": "filed",
      "distorted": false,
      "earnings_date": null,
@@ -610,12 +619,14 @@
       "source": "store"
      },
      "themes": [],
-     "ticker": "SHORT1"
+     "ticker": "SHORT1",
+     "w1": 0.003082
     },
     {
      "adr": false,
      "anchor_period_end": null,
      "bucket": "quality+momentum",
+     "d1": 0.003779,
      "debt_basis": "filed",
      "distorted": false,
      "earnings_date": null,
@@ -732,7 +743,8 @@
       "source": "store"
      },
      "themes": [],
-     "ticker": "UP2"
+     "ticker": "UP2",
+     "w1": 0.016176
     }
    ],
    "data_as_of": "2026-10-14",
