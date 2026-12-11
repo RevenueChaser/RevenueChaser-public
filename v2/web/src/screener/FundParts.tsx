@@ -1,6 +1,6 @@
 /** Fundamentals' parts around the table (plan step 5): the SCAN panel (W2), problems first (W3), the "About these
  * figures" fold (W4), the detail rail's fixed sections (W14, W15) and the footer line (W19). Texts: `fund.ts`. */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row } from '../board/envelope';
 import { Banner, Chip, PriceStack } from '../components';
@@ -35,6 +35,7 @@ import {
 } from './fund';
 import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, latestQuarterLine, MATRIX_RULES, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
+import { changesFor, FILTER_KEYS, fmtSetting, KEY_NAMES, loadSaved, press, type Saved, savedValues, saveState, SWITCHES } from './scanSettings';
 
 type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
@@ -167,11 +168,13 @@ function sliderText(s: Slider, t: number): string {
 
 /** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
  * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
-export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen }: {
+export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, start }: {
   cards: Obj[];
   at: Record<string, number>;
   onChange: (at: Record<string, number>) => void;
   shown: number;
+  /** The thresholds the last scan ran with (`fund-head.thresholds`): Default, and where "moved" is measured from. */
+  start: Record<string, number>;
   /** The live funnel over every scanned name (`fund-matrix`), once loaded and checked; null keeps the card counts. */
   live?: LiveFunnel | null;
   onOpen?: () => void;
@@ -180,11 +183,11 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen }: {
   const [active, setActive] = useState(() => loadActive(profiles));
   const [name, setName] = useState('');
   const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
-  const unsaved = !matching(at, active, profiles);
+  const unsaved = !matching(at, active, profiles, start);
   const use = (n: string) => {
     setActive(n);
     saveActive(n);
-    onChange(thresholdsOf(n, profiles));
+    onChange(thresholdsOf(n, profiles, start));
   };
   const save = () => {
     const n = name.trim();
@@ -228,7 +231,7 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen }: {
               <button type="button" className="rc-button" data-rc="profile-save" disabled={name.trim() === '' || name.trim() === DEFAULT_PROFILE} onClick={save}>
                 Save
               </button>
-              <button type="button" className="rc-button" data-rc="thresholds-reset" onClick={() => onChange(thresholdsOf(active, profiles))}>
+              <button type="button" className="rc-button" data-rc="thresholds-reset" onClick={() => onChange(thresholdsOf(active, profiles, start))}>
                 Undo changes
               </button>
             </>
@@ -239,6 +242,7 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen }: {
             </button>
           )}
         </div>
+        <ScanSettings at={at} scan={start} />
         {/* avo 11 Dec 2026: three columns, one per rule, its sliders stacked under its name. */}
         <div className="rc-sliders" data-rc="sliders">
           {[...new Set(SLIDERS.map((s) => s.rule))].map((rule) => (
@@ -282,6 +286,105 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen }: {
         {live && <LiveFunnelRows live={live} />}
       </div>
     </details>
+  );
+}
+
+/** Save for the scan (live-funnel plan 3.3, avo J1): the sliders and the board's own filters become the next scan's
+ * settings; Defaults puts every one back; a short history says who changed what. The line beside Save is one of three
+ * states: not saved, saved for the next scan, or what the scan used. */
+function ScanSettings({ at, scan }: { at: Record<string, number>; scan: Record<string, number> }) {
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [filters, setFilters] = useState<Record<string, number>>({});
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void loadSaved().then((s) => {
+      if (!live) return;
+      if (typeof s === 'string') setNote(s);
+      else {
+        setSaved(s);
+        const v = savedValues(s);
+        setFilters(Object.fromEntries(FILTER_KEYS.filter((k) => k in v).map((k) => [k, v[k]])));
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [reload]);
+  if (saved === null) return note === null ? null : <p className="rc-scan-settings-note" data-rc="save-note">{note}</p>;
+  const changes = changesFor(at, filters, saved);
+  const pending = Object.keys(changes).length;
+  const state = saveState(pending, saved, scan);
+  const overridden = saved.settings.some((r) => r.overridden);
+  const go = (c: Record<string, number> | null) => {
+    setBusy(true);
+    setNote(null);
+    void press(c).then((n) => {
+      setBusy(false);
+      setNote(n);
+      setReload((x) => x + 1);
+    });
+  };
+  const rows = Object.fromEntries(saved.settings.map((r) => [r.key, r]));
+  return (
+    <div className="rc-scan-settings" data-rc="scan-settings">
+      <div className="rc-filter-bar rc-threshold-bar" data-rc="scan-filters">
+        {FILTER_KEYS.filter((k) => k in rows).map((k) =>
+          SWITCHES.has(k) ? (
+            <label key={k} className="rc-check">
+              <input type="checkbox" checked={filters[k] === 1} onChange={(e) => setFilters({ ...filters, [k]: e.target.checked ? 1 : 0 })} /> {KEY_NAMES[k]}
+            </label>
+          ) : (
+            <label key={k} className="rc-check">
+              {KEY_NAMES[k]}{' '}
+              <input
+                className="rc-input"
+                type="number"
+                min={rows[k].lo ?? undefined}
+                max={rows[k].hi ?? undefined}
+                value={filters[k] ?? ''}
+                onChange={(e) => setFilters({ ...filters, [k]: Number(e.target.value) })}
+              />
+            </label>
+          ),
+        )}
+      </div>
+      <div className="rc-filter-bar rc-threshold-bar" data-rc="scan-save">
+        <span data-rc="save-state">
+          {state === 'moved'
+            ? `${pending} change${pending === 1 ? '' : 's'} not saved for the scan`
+            : state === 'next'
+              ? 'Saved: applies at the next scan'
+              : 'These are the settings the scan used'}
+        </span>
+        <button type="button" className="rc-button" data-rc="scan-save-press" disabled={busy || pending === 0} onClick={() => go(changes)}>
+          Save for the next scan
+        </button>
+        {overridden && (
+          <button type="button" className="rc-button" data-rc="scan-defaults" disabled={busy} onClick={() => go(null)}>
+            Defaults
+          </button>
+        )}
+        <span className="rc-scan-settings-note">New picks carry a new model version after a change.</span>
+      </div>
+      {note !== null && <p className="rc-scan-settings-note" data-rc="save-note">{note}</p>}
+      {saved.history.length > 0 && (
+        <details className="rc-scan-history" data-rc="scan-history">
+          <summary>Changes ({saved.history.length})</summary>
+          <ul>
+            {saved.history.slice(0, 10).map((h) => (
+              <li key={h.change_id}>
+                {new Date(h.at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
+                {h.by ? ` · ${h.by}` : ''}:{' '}
+                {h.changes.map((c) => `${KEY_NAMES[c.key] ?? c.key} ${fmtSetting(c.key, c.from)} → ${fmtSetting(c.key, c.to)}${c.default ? ' (default)' : ''}`).join(', ')}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 

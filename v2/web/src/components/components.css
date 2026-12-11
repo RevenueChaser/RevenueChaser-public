@@ -659,6 +659,13 @@
    a filter bar of the list (class rc-filter-bar), so its controls are 28 px under contract 6 §5.1 exception 3. */
 .rc-threshold-bar { display: flex; flex-direction: row; flex-wrap: wrap; --touch: 28px; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
 .rc-threshold-bar .rc-input { flex: 0 1 200px; min-width: 120px; }
+/* Save for the scan (live-funnel PR 5): the board's own filters, the save line and the change history. */
+.rc-scan-settings { border-bottom: 1px solid var(--border); margin-bottom: var(--sp-2); }
+.rc-scan-settings .rc-check { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.rc-scan-settings .rc-check .rc-input { flex: 0 1 120px; min-width: 90px; }
+.rc-scan-settings-note { color: var(--muted); }
+.rc-scan-history { margin-bottom: var(--sp-2); color: var(--muted); }
+.rc-scan-history ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); }
 .rc-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3) var(--sp-5); font-size: var(--fs-sm); }
 @media (min-width: 900px) { .rc-sliders { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .rc-slider-group { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }

@@ -45,8 +45,8 @@ import {
   preV6,
 } from './fund';
 import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
-import { loadActive, loadProfiles, thresholdsOf } from './profiles';
-import { columnsAt, funnelAt, type FundMatrix, keepsAt, matrixChecked, movedSliders, screenerText, SLIDER_START, type ScreenerView } from './select';
+import { DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
+import { columnsAt, funnelAt, type FundMatrix, keepsAt, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
@@ -136,7 +136,7 @@ export default function ScreenerScreen() {
   const [query, setQuery] = useState('');
   const [headData, setHeadData] = useState<Obj | null>(null);
   // The live funnel's input (`fund-matrix`): asked for once the thresholds open or move; null until it loads and checks.
-  const [matrix, setMatrix] = useState<FundMatrix | null>(null);
+  const [matrixPart, setMatrix] = useState<unknown>(null);
   const [wantMatrix, setWantMatrix] = useState(false);
   const [countries, setCountries] = useState<Record<string, Obj> | null>(null);
   const countriesAsked = useRef(false);
@@ -155,9 +155,11 @@ export default function ScreenerScreen() {
   // The board's sub-sections on the top strip (avo 10 Dec 2026): the screener, then Rules.
   const [section, setSection] = useState<'screener' | 'rules'>('screener');
   // The profile in use last time comes back (avo 11 Dec 2026); Default is the scan's own thresholds.
-  const [thresholds, setThresholds] = useState<Record<string, number>>(() => {
+  // null is Default: the thresholds the last scan ran with, known once the head loads.
+  const [picked, setThresholds] = useState<Record<string, number> | null>(() => {
     const profiles = loadProfiles();
-    return thresholdsOf(loadActive(profiles), profiles);
+    const active = loadActive(profiles);
+    return active === DEFAULT_PROFILE ? null : thresholdsOf(active, profiles);
   });
 
   function refresh() {
@@ -214,7 +216,10 @@ export default function ScreenerScreen() {
     };
   }, [board, headKey, reload]);
 
-  const moved = movedSliders(thresholds).length > 0;
+  // The scan's own thresholds (`fund-head.thresholds`, a saved setting or config): the sliders' Default.
+  const start = useMemo(() => slidersFrom(headData?.thresholds), [headData]);
+  const thresholds = picked ?? start;
+  const moved = movedSliders(thresholds, start).length > 0;
   const askMatrix = wantMatrix || moved;
   useEffect(() => {
     if (headKey !== 'fund-head' || !askMatrix) return;
@@ -223,14 +228,16 @@ export default function ScreenerScreen() {
     fetch(new URL(`/api/v1/boards/${board}/part/fund-matrix`, window.location.href).href)
       .then((response) => (response.ok ? response.json() : null))
       .then((part: { data?: unknown } | null) => {
-        if (live) setMatrix(matrixChecked(part?.data));
+        if (live) setMatrix(part?.data ?? null);
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
   }, [board, headKey, reload, askMatrix]);
-  const scanFunnel = useMemo(() => (matrix === null ? null : funnelAt(matrix, SLIDER_START)), [matrix]);
+  // Checked against the scan's own thresholds, so a scan that ran at saved settings still loads.
+  const matrix = useMemo<FundMatrix | null>(() => (matrixPart === null ? null : matrixChecked(matrixPart, start)), [matrixPart, start]);
+  const scanFunnel = useMemo(() => (matrix === null ? null : funnelAt(matrix, start)), [matrix, start]);
   const nowFunnel = useMemo(() => (matrix === null ? null : moved ? funnelAt(matrix, thresholds) : scanFunnel), [matrix, moved, thresholds, scanFunnel]);
 
   const universe = headData?.universe_total;
@@ -260,10 +267,10 @@ export default function ScreenerScreen() {
         const card = cardRails?.[item.id];
         if (nowFunnel !== null && moved) {
           if (card !== undefined && !nowFunnel.cards.has(item.id)) return false;
-        } else if (card !== undefined && !keepsAt(card, thresholds)) return false;
+        } else if (card !== undefined && !keepsAt(card, thresholds, start)) return false;
         return fact === undefined || passAll(fact, filters, now, mode);
       }),
-    [rows, filtered, facts, filters, now, mode, cardRails, thresholds, nowFunnel, moved],
+    [rows, filtered, facts, filters, now, mode, cardRails, thresholds, start, nowFunnel, moved],
   );
   const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
   const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
@@ -427,6 +434,7 @@ export default function ScreenerScreen() {
           <ThresholdSliders
             cards={Object.values(cardRails)}
             at={thresholds}
+            start={start}
             onChange={setThresholds}
             shown={shown.length}
             onOpen={() => setWantMatrix(true)}

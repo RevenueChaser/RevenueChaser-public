@@ -119,6 +119,8 @@ ROUTES: tuple[Route, ...] = (
         "/api/runs",
         "/api/data_asof/{mod}",
         "/api/watchlists",
+        # Live-funnel plan PR 5: Fundamentals' saved scan settings and their change history (named literally).
+        "/api/settings/board/module_fundamentals",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
@@ -139,6 +141,11 @@ ROUTES: tuple[Route, ...] = (
         # avo, 10 Dec 2026 23:06 ("Ben izin verdim"): v2's watch-list sheet puts a ticker on or takes it off one list,
         # the dashboard's own tick route. Deleting a list, a section or a symbol by its remove route stays Guarded.
         "/api/watchlists/{list_id}/tick/{ticker}",
+        # avo C-J (11 Dec 2026 13:26, "fundamentals spesific filtreleri de degistirebilmek istiyorum"): Save and
+        # Defaults of the Fundamentals scan settings, effective at the next scan. Append-only in the ops store, so a
+        # Save is undone by Defaults or by saving the old value; named for this one board, never `{board}`.
+        "/api/settings/board/module_fundamentals/save",
+        "/api/settings/board/module_fundamentals/reset",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(
