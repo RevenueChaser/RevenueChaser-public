@@ -14,7 +14,7 @@ from .brier import scorecard
 from .snapshot import HISTORY_ORIGIN
 from .flow_signals import evaluate_flow_signal
 from .narrative import build_walkthrough
-from .normalize import compute_positioning_deltas
+from .normalize import compute_positioning_deltas, day_source
 from .relations import causal_chain, greek_relations
 from .regime import change_conditions, net_delta_trend
 from .scenarios import build_scenarios
@@ -336,6 +336,14 @@ def _spot_method(snapshot: dict) -> str:
     return f"Last close in the stored candle window ({snapshot.get('candle_source') or 'source unknown'})."
 
 
+CHAIN_SOURCE_LABEL = "ThetaData evening chain (levels: our rule)"
+
+
+def _from_chain(snapshot: dict) -> bool:
+    """A day built from the stored ThetaData chain (#2014 step 1.9): its spot came from the chain."""
+    return day_source(snapshot) == "chain"
+
+
 def _put_wall_source(snapshot: dict, role: str) -> dict:
     """The Put Wall row's reference and method (review N5): it called the 181-365 day band's wall a provider level
     and claimed "positive" net gamma, which the band's largest strike sum need not be."""
@@ -344,6 +352,9 @@ def _put_wall_source(snapshot: dict, role: str) -> dict:
         return {"ref": "181-365 DTE Band Wall",
                 "method": ("Strike below spot with the largest net gamma summed over the 181-365 day expiries — "
                            + floor)}
+    if _from_chain(snapshot):
+        return {"ref": "Chain GEX Level", "method": ("Strike below spot with the largest put gamma in the ThetaData "
+                                                     "chain (our rule) — " + floor)}
     return {"ref": "Provider GEX Level", "method": "Unusual Whales gex-levels put_wall — " + floor}
 
 
@@ -437,7 +448,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "sessions": f"{first} → {last}",
         "retrieved_at": snapshot.get("api_snapshot_time", ""),
         "last_sync": _last_sync(snapshot.get("api_snapshot_time"), asof),
-        "source": "Unusual Whales API",
+        "source": CHAIN_SOURCE_LABEL if _from_chain(snapshot) else "Unusual Whales API",
     }
 
     cards = build_summary(snapshot)
@@ -452,7 +463,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         vanna_note = ""     # no vanna data: no claim either way (review S1)
 
     footer = (
-        "Source: Unusual Whales API — open-position-based option exposure model. "
+        f"Source: {CHAIN_SOURCE_LABEL if _from_chain(snapshot) else 'Unusual Whales API'} — "
+        "open-position-based option exposure model. "
         f"Report date: {asof}. "
         "These levels are provider-model outputs and strike aggregations, not guaranteed "
         "support/resistance, pin certainty, forecasts, or price targets. "
@@ -468,17 +480,18 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         _hist = _lh()
     except Exception:  # noqa: BLE001 — history is best-effort
         _hist = {}
-    _g_d = compute_positioning_deltas(snapshot.get("net_gamma_total"), "net_gex_oi", _hist, asof=snapshot.get("asof_date"))
-    _dex_d = compute_positioning_deltas(snapshot.get("net_dex"), "net_dex", _hist, asof=snapshot.get("asof_date"))
+    _src = day_source(snapshot)
+    _g_d = compute_positioning_deltas(snapshot.get("net_gamma_total"), "net_gex_oi", _hist, asof=snapshot.get("asof_date"), source=_src)
+    _dex_d = compute_positioning_deltas(snapshot.get("net_dex"), "net_dex", _hist, asof=snapshot.get("asof_date"), source=_src)
     # Each card's pill and 1D/1W deltas measure the number the card shows (DF19).
     _card_delta_key = {"Delta": "net_dex", "Gamma": "net_gex"}
     _card_deltas = {
         "Delta": _dex_d,        # Net DEX
         "Gamma": _g_d,          # Net GEX (OI)
         "Vanna": compute_positioning_deltas(snapshot.get("vanna_at_spot"), "vanna_at_spot", _hist,
-                                            asof=snapshot.get("asof_date")),   # Net Vanna at spot
+                                            asof=snapshot.get("asof_date"), source=_src),   # Net Vanna at spot
         "Charm": compute_positioning_deltas(snapshot.get("charm_live_sum"), "charm_live_sum", _hist,
-                                            asof=snapshot.get("asof_date")),   # Live charm (summed)
+                                            asof=snapshot.get("asof_date"), source=_src),   # Live charm (summed)
     }
     for c in cards:
         k = _card_delta_key.get(c.get("title"))
@@ -789,7 +802,8 @@ def glance(snapshot: dict, historical: dict) -> dict:
     prem = None if (ncp is None or npp is None) else ncp - npp
     cv, pv, pc = ov.get("call_volume"), ov.get("put_volume"), ov.get("pc_ratio")
     cells = [
-        {"label": "HVL (flip)", "value": fmt_level(flip), "note": f"UW OI · vol {fmt_level(levels.get('gamma_flip_vol'))}"},
+        {"label": "HVL (flip)", "value": fmt_level(flip), "note": ("chain OI · zero gamma" if _from_chain(snapshot)
+                                                         else f"UW OI · vol {fmt_level(levels.get('gamma_flip_vol'))}")},
         {"label": "Call wall", "value": fmt_level(levels.get("upper_resistance_band")),
          "note": dist(levels.get("upper_resistance_band"))},
         {"label": "Put wall", "value": fmt_level(levels.get("lower_support_band")),
@@ -819,7 +833,7 @@ def header_chips(snapshot: dict) -> list[dict]:
                       "tone": "neg" if short else "pos"})
     else:
         chips.append({"text": "● Gamma regime unknown", "tone": ""})
-    chips.append({"text": f"UW · synced {_last_sync(snapshot.get('api_snapshot_time'), snapshot.get('asof_date'))}",
+    chips.append({"text": f"{'ThetaData' if _from_chain(snapshot) else 'UW'} · synced {_last_sync(snapshot.get('api_snapshot_time'), snapshot.get('asof_date'))}",
                   "tone": ""})
     target = (snapshot.get("week_gamma") or {}).get("target")
     if target:
@@ -925,9 +939,9 @@ def render_markdown(snapshot: dict, chart_png: str | None = None, prev_snapshot:
 HELP = help_html(
     "Where SPX option dealers are positioned for one trading day: gamma exposure by strike, the levels "
     "where hedging tends to pin or push the index, the expected move and a directional read with its "
-    "confidence. The cause-and-effect chain below walks through each step. <b>Fetch</b> downloads the "
-    "SPX option chain and flow for the chosen date from <b>Unusual Whales</b> (a past day already "
-    "stored is rebuilt from disk). <b>Refresh</b> rebuilds the newest stored day from disk with no "
+    "confidence. The cause-and-effect chain below walks through each step. <b>Fetch</b> builds the "
+    "newest session from the evening SPX option chain the store holds from <b>ThetaData</b> (days before "
+    "7 Dec 2026 came from Unusual Whales; a past day already stored is rebuilt from disk). <b>Refresh</b> rebuilds the newest stored day from disk with no "
     "network call.")
 
 

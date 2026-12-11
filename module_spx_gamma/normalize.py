@@ -543,10 +543,13 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
     spot_exposure_rows = normalize_spot_exposure_rows(raw.get("spot_exposure"))
     # Charm Peak/Pin is always derived from Mode A (directionalized volume):
     # it reflects active intraday flow, not legacy far-OTM open interest.
-    charm_qualification = qualify_charm(spot_exposure_rows, spot, MODE_DIRECTIONALIZED_VOLUME)
+    # A day from the ThetaData chain has open interest only (#2014 step 1.9, owner's K3): its cards read OI mode.
+    cv_mode = (MODE_OPEN_INTEREST if (raw.get("_meta") or {}).get("origin") == "chain"
+               else MODE_DIRECTIONALIZED_VOLUME)
+    charm_qualification = qualify_charm(spot_exposure_rows, spot, cv_mode)
     charm_pin_report = report_charm_pin(strike_expiry_rows, asof_str,
                                         _fetched_at((raw.get("_meta") or {}).get("api_snapshot_time")))
-    vanna = vanna_peaks(spot_exposure_rows, MODE_DIRECTIONALIZED_VOLUME)
+    vanna = vanna_peaks(spot_exposure_rows, cv_mode)
 
     strike_rows = enrich_strike_gamma_dollars(normalize_strike_rows(raw.get("strike_exposure")),
                                               spot_exposure_rows)
@@ -645,8 +648,8 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
         "timezone": "America/New_York",
         "candle_source": (raw.get("ohlc") or {}).get("source"),
         "spot_exposure_mode": mode,
-        "charm_mode": MODE_DIRECTIONALIZED_VOLUME,
-        "vanna_mode": MODE_DIRECTIONALIZED_VOLUME,
+        "charm_mode": cv_mode,
+        "vanna_mode": cv_mode,
         "current_level": spot,
         # Where the spot came from (review N4): the recorded source, or None when it is the stored window's last close.
         "spot_source": (raw.get("spot") or {}).get("source") if recorded is not None else None,
@@ -735,7 +738,15 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
     }
 
 
-def compute_positioning_deltas(current_val, metric_key, history_data, asof=None) -> dict:
+CHAIN_SPOT_SOURCE = "thetadata/spx_chain"
+
+
+def day_source(snapshot: dict) -> str:
+    """Which fetch built the day: ``"chain"`` (the ThetaData evening chain) or ``"uw"`` (Unusual Whales)."""
+    return "chain" if snapshot.get("spot_source") == CHAIN_SPOT_SOURCE else "uw"
+
+
+def compute_positioning_deltas(current_val, metric_key, history_data, asof=None, source=None) -> dict:
     """Compute 1D (previous record) and 1W (last Friday close) deltas, relative to ``asof``.
 
     ``history_data`` maps ISO date -> record dicts (as written to
@@ -743,8 +754,11 @@ def compute_positioning_deltas(current_val, metric_key, history_data, asof=None)
     row (written after its render on a Fetch, present on a Refresh) and records newer than the
     day shown never leak into its deltas (G17). 1D uses the newest earlier record; 1W the newest
     earlier record flagged ``is_friday_close``. Without ``asof`` the newest record is taken to be
-    the current day.
+    the current day. With ``source`` only records of that fetch count (a record without one is a UW day): the
+    series restarts at the UW -> ThetaData seam (#2014 1.9 K6), as the two scales are not one series.
     """
+    if source is not None:
+        history_data = {d: r for d, r in history_data.items() if (r.get("source") or "uw") == source}
     sorted_dates = sorted(history_data.keys(), reverse=True)
     if asof is not None:
         earlier = [d for d in sorted_dates if d < str(asof)]

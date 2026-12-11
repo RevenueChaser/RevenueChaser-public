@@ -141,10 +141,11 @@ class TestDashboardRoutes:
         assert r.status_code == 202
         assert r.get_json()["job_id"] == "stubjob"
 
-    def test_spxgamma_registered_requires_uw(self):
+    def test_spxgamma_registered_needs_no_uw(self):
+        """#2014 step 1.9: the Fetch reads the stored ThetaData chain; Unusual Whales ended on 6 Dec 2026."""
         from revenuechaser.app import jobs
         assert "spxgamma" in jobs._RUNNERS
-        assert jobs._REQUIRES_UW.get("spxgamma") is True
+        assert jobs._REQUIRES_UW.get("spxgamma") is False
         assert jobs._PRODUCES.get("spxgamma") == ["module_spx_gamma"]
 
     def test_sec13f_edgar_backfill_is_retired(self):
@@ -193,11 +194,14 @@ class TestDashboardRoutes:
         assert "start" not in captured
 
     def test_run_no_api_key(self, monkeypatch):
-        c = self._client()
+        self._client()
         monkeypatch.setattr(dashboard, "UWClient", lambda: _NoKey())
-        r = c.post("/run/spxgamma", data={"force": "1"})  # a live UW fetch -> gated on the key
-        assert r.status_code == 400
-        data = r.get_json()
+        # No Fetch route is gated on UW any more (#2014 1.9 moved the last, spxgamma); the gate is _submit's.
+        monkeypatch.setitem(dashboard.jobs._REQUIRES_UW, "uw_job", True)
+        with dashboard.app.test_request_context():
+            resp, status = dashboard._submit("uw_job", {})
+        assert status == 400
+        data = resp.get_json()
         assert data["ok"] is False
         # The refusal must name the key, the file, and where to get one -- the old "UW API key not set."
         # left the user with nothing to act on. Asserted on the LEAPS Fetch until #730 switched it off.
