@@ -655,12 +655,13 @@
 [data-rc="screener"] .rc-table-caption { display: none; }
 [data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
 [data-rc="screener"] > .rc-segmented, [data-rc="screener"] > .rc-button { align-self: flex-start; }
-/* Thresholds (avo 11 Dec 2026: "daha compact"): two columns from 900 px, one 28 px row per slider. */
-.rc-threshold-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
+/* Thresholds (avo 11 Dec 2026: "daha compact"): two columns from 900 px, one 28 px row per slider. The profile bar is
+   a filter bar of the list (class rc-filter-bar), so its controls are 28 px under contract 6 §5.1 exception 3. */
+.rc-threshold-bar { display: flex; flex-direction: row; flex-wrap: wrap; --touch: 28px; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
 .rc-threshold-bar .rc-input { flex: 0 1 200px; min-width: 120px; }
 .rc-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1) var(--sp-5); font-size: var(--fs-sm); }
 @media (min-width: 900px) { .rc-sliders { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.rc-slider { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(70px, 1fr) 3.2em 5.5em; gap: var(--sp-2); align-items: center; min-height: 28px; }
+.rc-slider { display: grid; grid-template-columns: minmax(0, 2fr) minmax(60px, 1fr) 3em 4.5em; gap: var(--sp-2); align-items: center; min-height: 28px; }
 .rc-slider-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rc-slider-rule { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-slider input[type='range'] { width: 100%; accent-color: var(--accent); }

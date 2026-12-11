@@ -205,7 +205,7 @@ export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[];
         </h2>
       </summary>
       <div className="rc-panel-body">
-        <div className="rc-threshold-bar" data-rc="profiles">
+        <div className="rc-filter-bar rc-threshold-bar" data-rc="profiles">
           <select className="rc-input" aria-label="Threshold profile" value={unsaved ? '' : active} onChange={(e) => use(e.target.value)}>
             {unsaved && <option value="">Changed, not saved</option>}
             {[DEFAULT_PROFILE, ...Object.keys(profiles)].map((n) => (
