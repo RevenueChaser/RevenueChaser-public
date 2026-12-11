@@ -159,9 +159,7 @@ def test_a_skipped_key_finds_the_year_before_by_period_end():
     annual = [_rec(2023, "2023-12-30", revenue=90.0), _rec(2024, "2024-12-28", revenue=100.0),
               _rec(2026, "2026-01-03", revenue=120.0)]
     assert fy.prior(annual, 2) == 1
-
-
-def test_a_skipped_key_without_an_adjacent_end_gives_none():
+    # and without an adjacent end, or without an end at all, it stays None
     annual = [_rec(2023, "2023-12-30", revenue=90.0), _rec(2026, "2026-01-03", revenue=120.0)]
     assert fy.prior(annual, 1) is None
     annual = [_rec(2024, "2024-12-28", revenue=100.0), _rec(2026, revenue=120.0)]   # no end: the key rule
