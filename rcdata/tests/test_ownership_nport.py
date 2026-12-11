@@ -1324,10 +1324,13 @@ def test_two_listed_etf_classes_of_one_series_each_take_their_own_share(mixed, m
 
 
 def test_a_mixed_fund_of_funds_is_never_served_as_a_mutual_fund(mixed):
-    """The fund-of-funds guard holds for a mixed series too: its stocks are its underlying funds' already."""
+    """The fund-of-funds guard holds for a mixed series too: its ETF class is split (25 of 100), but the rest is
+    never served as a mutual fund, because its stocks are its underlying funds' already."""
     _mixed_ncen(fund_of_funds=True)
     _secd(("VTI", date(2026, 6, 30), 10.0, 25.0))
     _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT balance, etf_class_share FROM {nport.TABLE} WHERE etf_ticker = 'VTI'"
+                       ).fetchall() == [(25.0, 0.25)]
     assert con.execute(f"SELECT count(*) FROM {nport.MF}").fetchone() == (0,)
 
 
