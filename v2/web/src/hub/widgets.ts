@@ -516,7 +516,7 @@ export const VIX_WIDGET: PartWidget = {
     const rows: Row[] = VIX_ROWS.map(([series, days]) => {
       const c = series === 'VVIX' ? vvix : obj(curve.get(series));
       let detail = days === null ? `volatility of VIX · ${day(vvix.as_of)}` : `${days} days`;
-      if (series === 'VIX3M' && ratio !== null) detail += ` · ${fmt(ratio, 2)}× VIX, ${ratio >= 1 ? 'contango' : 'backwardation'}`;
+      if (series === 'VIX3M' && ratio !== null) detail += ` · ${fmt(ratio, 2)}× VIX${ratio > 1 ? ', contango' : ratio < 1 ? ', backwardation' : ''}`;
       return { id: series, cells: { index: series, detail, level: num(c.value), change: num(c.change) } };
     });
     return {
@@ -565,7 +565,7 @@ export const SERIES_WIDGET: PartWidget = {
   title: 'Macro series',
   scope: 'FRED · YAHOO',
   description: 'Treasury yields, inflation breakeven, credit spreads, mortgage rate, Fed liquidity, oil and MOVE.',
-  honestScope: 'Each tile its own last print and date; weekly series lag; credit spreads held from 30 Oct 2023.',
+  honestScope: 'Each tile its own last print and date; weekly series lag; credit-spread history starts 30 Oct 2023.',
   select: (data) => {
     const tiles = new Map(list(obj(data).tiles).map(obj).map((t) => [text(t.series) ?? '', t]));
     return {
@@ -579,7 +579,8 @@ export const SERIES_WIDGET: PartWidget = {
           label: text(t.label) ?? label,
           value: inUnit(num(t.value), unit),
           comparison: `${inUnit(num(t.change), unit, true)} vs prior print · ${day(t.as_of)}`,
-          sparkline: line(t.line),
+          // No line drawn rather than an empty one, and no zeros padded onto a short weekly line.
+          sparkline: line(t.line).length > 1 ? line(t.line) : undefined,
         };
       }),
     };

@@ -64,6 +64,10 @@ describe('the VIX term structure', () => {
     expect(body.rows.map((r) => r.id)).toContain('VIX6M');
     expect(body.rows[3].cells.level).toBeNull();
   });
+
+  it('gives the real columns and no row before the part is in', () => {
+    expect(table(VIX_WIDGET.select(null)).rows).toEqual([]);
+  });
 });
 
 describe('the macro series', () => {
@@ -89,6 +93,12 @@ describe('the macro series', () => {
     expect(body.tiles[3]).toMatchObject({ id: 'T10YIE', value: '—' });
     expect(body.tiles).toHaveLength(11);
   });
+
+  it('keeps the eleven tiles, each "—", before the part is in, and drops no middle tile', () => {
+    const body = tiles(SERIES_WIDGET.select(null));
+    expect(body.tiles.map((t) => t.value)).toEqual(Array(11).fill('—'));
+    expect(body.tiles[7].id).toBe('WALCL');
+  });
 });
 
 describe('the yield curve', () => {
@@ -105,6 +115,12 @@ describe('the yield curve', () => {
   it('says "—" for a spread the part could not compute', () => {
     const body = chart(CURVE_WIDGET.select({ tenors: [], spreads: { '2s10s': null, '3m10y': null } }));
     expect(body.method).toContain('2s10s — pp');
+  });
+
+  it('draws nothing, and does not throw, before the part is in', () => {
+    const body = chart(CURVE_WIDGET.select(null));
+    expect(body.xKind).toBe('value');
+    expect((body.series[0] as { points: unknown[] }).points).toEqual([]);
   });
 });
 

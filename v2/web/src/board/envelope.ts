@@ -140,7 +140,7 @@ export type PanelSpec = {
 };
 
 export type FooterSpec = {
-  /** `source · as of <HH:MM Amsterdam> · <age> · <delay or build id>` (contract §7). */
+  /** `source · as of <HH:MM Amsterdam, or the day for a day-only as-of> · <age> · <delay or build id>` (contract §7). */
   source: string;
   asof: string | null;
   /** Milliseconds, so the age is computed here and not written by a board. */

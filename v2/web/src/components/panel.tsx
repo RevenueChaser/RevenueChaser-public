@@ -6,7 +6,7 @@ import { footerLine } from '../format/format';
 import { Badge, DeltaChip, SegmentedControl } from './primitives';
 import { Sparkline } from './cells';
 
-/** `panel-footer`: `source · as of <HH:MM Amsterdam> · <age> · <delay or build id>`, in that order (§7). */
+/** `panel-footer`: `source · as of <HH:MM Amsterdam, or the day for a day-only as-of> · <age> · <delay or build id>`, in that order (§7). */
 export function PanelFooter(spec: FooterSpec) {
   return (
     <p className="rc-panel-footer" data-rc="panel-footer">
