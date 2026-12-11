@@ -415,17 +415,7 @@ def test_capex_components_are_never_summed_the_largest_positive_wins():
     assert got["2024"] == 0.0                                                # a lone 0 stays 0
     assert _capex({_OIL_GAS: {"2025-12-31": 20.0}, _MACHINES: {"2025-12-31": 30.0}})["2025"] == 30.0
     assert _capex({"PaymentsForCapitalImprovements": {"2025-12-31": -10.0}, _MACHINES: {"2025-12-31": 0.0}})["2025"] == 0.0
-
-
-def test_partnership_equity_fills_a_year_without_stockholders_equity():
-    facts = _facts(flow={REV: _s([2024, 2025], 1000)},
-                   inst={"StockholdersEquity": {"2024-12-31": 100.0},
-                         "PartnersCapital": {"2024-12-31": 90.0, "2025-12-31": 568.3}})
-    got = {fy: r["total_equity"] for fy, r in _recs(facts).items()}
-    assert (got["2024"], got["2025"]) == (100.0, 568.3)                      # HESM: the partners' capital, add-only
-
-
-def test_capex_components_are_never_read_on_quarters():
+    # and never read on quarters (Gemini review 3)
     def q(end, val):
         start = (date.fromisoformat(end) - timedelta(days=90)).isoformat()
         return {"start": start, "end": end, "val": val, "form": "10-Q", "fp": "Q1", "filed": f"{end[:4]}-05-01"}
@@ -439,11 +429,19 @@ def test_capex_components_are_never_read_on_quarters():
     assert se._quarterly_facts(facts, se.CONCEPTS["capex"][0], "USD") == {}
 
 
+def test_partnership_equity_fills_a_year_without_stockholders_equity():
+    facts = _facts(flow={REV: _s([2024, 2025], 1000)},
+                   inst={"StockholdersEquity": {"2024-12-31": 100.0},
+                         "PartnersCapital": {"2024-12-31": 90.0, "2025-12-31": 568.3}})
+    got = {fy: r["total_equity"] for fy, r in _recs(facts).items()}
+    assert (got["2024"], got["2025"]) == (100.0, 568.3)                      # HESM: the partners' capital, add-only
+
+
 # ── unknown-rules E4, case B: the year key of a 52/53-week year that ends in early January ──
 
 def test_a_year_ending_in_the_first_week_of_january_is_keyed_to_the_year_before():
     # CAKE's shape: FY2022 ended 2023-01-03 and FY2023 2023-01-02 + 362 days; KTB's FY2025 ended 2026-01-03
-    facts = _facts(flow={REV: {"2022-01-04": 1.0, "2023-01-03": 2.0, "2023-12-30": 3.0, "2024-12-28": 4.0,
+    facts = _facts(flow={REV: {"2022-01-02": 1.0, "2023-01-03": 2.0, "2023-12-30": 3.0, "2024-12-28": 4.0,
                                "2026-01-03": 5.0}})
     assert _rev(facts) == {"2021": 1.0, "2022": 2.0, "2023": 3.0, "2024": 4.0, "2025": 5.0}
     assert {fy: r["period_ends"]["revenue"] for fy, r in _recs(facts).items()}["2025"] == "2026-01-03"
