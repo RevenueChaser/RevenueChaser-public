@@ -72,6 +72,8 @@ The live-funnel plan PR 1 (11 Dec 2026) added the additive Fundamentals keys ``t
 with ``RC_PARITY_CAPTURE``, the only difference.
 Live-funnel PR 4 added the additive Fundamentals key ``setting_overrides`` (``{}`` here: nothing is saved); CI showed it
 as the only difference, edited in by hand.
+Live-funnel PR 5 added the additive ``summary.excluded_sectors`` (the run's sector cut, both by default); edited in by
+hand the same way.
 """
 from __future__ import annotations
 

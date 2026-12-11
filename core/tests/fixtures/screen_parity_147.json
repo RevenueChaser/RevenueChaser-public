@@ -978,6 +978,10 @@
    "summary": {
     "data_short": 0,
     "distorted_count": 0,
+    "excluded_sectors": [
+     "Financial Services",
+     "Real Estate"
+    ],
     "excluded_types": 1,
     "filtered_universe": 9,
     "health_drops": {
