@@ -3,6 +3,7 @@
  * on). Clicking one opens its own address: a board replaces the view (docs/v2/fincept/v2-visual-spec.md section 2).
  * A board joins this list when its v2 screen is live on the door.
  */
+import { useSyncExternalStore } from 'react';
 import type { BoardRef } from './shell';
 
 /** Fundamentals' mark in the rail (avo 10 Dec 2026: an icon instead of the letter): a filing sheet with rising bars. */
@@ -21,8 +22,25 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain' },
 ];
 
-/** Opens a board from the rail or the command box; a key not in the list does nothing. */
+/**
+ * Opens a board from the rail or the command box without reloading the page (avo 12 Dec 2026: a reload flashed the
+ * screen): the address changes and `App` draws the board's screen again. A key not in the list does nothing.
+ */
 export function openBoard(key: string): void {
   const board = V2_BOARDS.find((item) => item.key === key);
-  if (board !== undefined) window.location.assign(board.href);
+  if (board === undefined || `?${new URLSearchParams(window.location.search)}` === board.href) return;
+  window.history.pushState(null, '', `${window.location.pathname}${board.href}`);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+/** The address's query, read again on Back, Forward and `openBoard`, so the page follows it without a reload. */
+export function useSearch(): string {
+  return useSyncExternalStore(
+    (changed) => {
+      window.addEventListener('popstate', changed);
+      return () => window.removeEventListener('popstate', changed);
+    },
+    () => window.location.search,
+    () => '',
+  );
 }
