@@ -313,7 +313,9 @@ def _ttm_metrics(quarterly: list[dict], annual: list[dict]) -> dict:
                 out["ro40_basis"] = "FY EBITDA"
                 out["fcf_margin"] = ebitda / r0
 
-    if out["ttm_revenue"] is None:
+    if out["ttm_revenue"] is None or str(out["ro40_basis"] or "").startswith("FY"):
+        # avo D1 (one period per card): on a fiscal-year basis the $10M mark reads that year's revenue, not the
+        # newest four quarters (AGPU: year 125k, quarters 10.6M; plan v2, E2).
         out["ttm_revenue"] = _to_float(a.get("revenue"))
     if out["ttm_net_income"] is None:
         out["ttm_net_income"] = _to_float(a.get("net_income"))
@@ -486,7 +488,9 @@ def _period_label(quarterly: list[dict], annual: list[dict]) -> str:
     year = fiscal_year.fy(annual[i]) if i is not None else None
     if year is None:
         return "latest"
-    return f"FY{year} vs FY{year - 1}" if fiscal_year.prior(annual, i) is not None else f"FY{year}"
+    j = fiscal_year.prior(annual, i)
+    # The prior record's own key: a 52/53-week year before key 2026 can be keyed 2024 (plan v2, E1).
+    return f"FY{year} vs FY{fiscal_year.fy(annual[j])}" if j is not None else f"FY{year}"
 
 
 def data_as_of() -> str | None:
@@ -648,7 +652,7 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     if ttm["ro40_basis"] == "TTM" and qual["quality_basis"] != "TTM":
         # avo D1: Quality could not read the trailing year, so the Rule of 40 reads the fiscal year with it.
         ttm = {**ttm, **{k: v for k, v in _ttm_metrics([], annual).items()
-                         if k in ("rev_growth_ttm", "fcf_margin", "ro40", "ro40_basis")}}
+                         if k in ("rev_growth_ttm", "fcf_margin", "ro40", "ro40_basis", "ttm_revenue")}}
     # #645 (avo 10 Nov, option A): the cap and the name are the universe (spine) row's, never Yahoo's ``.info``.
     market_cap = _to_float(row.get("market_cap"))
 

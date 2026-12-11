@@ -245,7 +245,7 @@ def test_quarters_without_ytd_never_make_a_ttm_rule_of_40():
     q = [dict(r, period=e) for r, e in zip(_reported_quarters(), ["2026-03-31", "2026-06-30", "2026-09-30", "2026-12-31"])]
     t = fp._ttm_metrics(q, annual)
     assert t["ro40_basis"] == "FY" and t["rev_growth_ttm"] == pytest.approx(0.10)
-    assert t["ttm_revenue"] == pytest.approx(460.0)
+    assert t["ttm_revenue"] == 1100.0          # unknown-rules E2: one period per card, the $10M mark reads FY2025
 
 
 # ── versioning and wiring ──

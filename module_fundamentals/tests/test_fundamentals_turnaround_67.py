@@ -46,6 +46,22 @@ def test_outside_the_mode_is_none():
     assert turnaround.signals(flat, 1e9) is None                              # no signal fires
 
 
+
+def test_three_years_are_read_by_period_end_not_by_key():
+    # unknown-rules plan v2, E1: a 52/53-week filer keyed 2023, 2024, 2026 with ends a year apart is in the mode
+    skipped = [_year(2023, 90 * M, 1 * M, 2 * M, -12 * M, end="2023-12-30"),
+               _year(2024, 100 * M, -3 * M, 2 * M, -10 * M, end="2024-12-28"),
+               _year(2026, 110 * M, 9 * M, 2 * M, -5.5 * M, end="2026-01-03")]
+    assert turnaround.signals(skipped, 1e9)["fy0"] == 2026
+    # a skipped key whose ends are not a year apart stays out
+    skipped[1] = _year(2024, 100 * M, -3 * M, 2 * M, -10 * M, end="2024-06-30")
+    assert turnaround.signals(skipped, 1e9) is None
+    # consecutive keys keep the key rule: a shifted year stays in the mode and carries the flag
+    gap = [_year(2023, 90 * M, 1 * M, 2 * M, -12 * M, end="2023-01-03"),
+           _year(2024, 100 * M, -3 * M, 2 * M, -10 * M, end="2024-01-02"),
+           _year(2025, 110 * M, 9 * M, 2 * M, -5.5 * M, end="2025-12-30")]
+    assert "fyshift" in turnaround.signals(gap, 1e9)["flags"]
+
 def test_fcf_is_unknown_without_capex_or_with_a_negative_one():
     no_capex = _turning(capex=None)
     s = turnaround.signals(no_capex, 1e9)
@@ -115,7 +131,7 @@ def test_build_payload_carries_the_mode_and_leaves_the_board_alone():
 
 # ── ledger: its own source and model version ─────────────────────────────────
 
-GOLDEN_TURN_MODEL_VERSION = "1+20e423c8"
+GOLDEN_TURN_MODEL_VERSION = "2+20e423c8"
 
 
 def test_the_turnaround_model_version_is_golden_and_apart_from_the_board():
