@@ -111,10 +111,10 @@ describe('v1 parity (V5)', () => {
     expect(nodeLabel(null)).toBe(v1.nodeLabel(null));
   });
 
-  it('keeps the hub split v1 draws: the 5 customers and 35 suppliers', () => {
+  it('keeps the hub split v1 draws: the 4 customers left after the pair drop, suppliers fill the rest', () => {
     const { links, note } = chartOf(rankLinks(hub()));
     expect(links).toHaveLength(40);
-    expect(links.filter((l) => (l.focal_relation || l.relation) === 'customer')).toHaveLength(5);
+    expect(links.filter((l) => (l.focal_relation || l.relation) === 'customer')).toHaveLength(4);
     expect(note).toBe(
       'Showing the 40 strongest of 207 links: the ones whose filing states a share, largest first, both directions kept. Every one is in the evidence list.',
     );
@@ -123,7 +123,7 @@ describe('v1 parity (V5)', () => {
   it('says why a row has no edge: the pair note or the cap note', () => {
     const ranked = rankLinks(hub());
     const drawn = new Set(chartOf(ranked).links);
-    const pair = ranked.find((l) => l.src === 'C1' && l.dst === 'FOC') as Link;
+    const pair = ranked.find((l) => l.src === 'FOC' && l.dst === 'C1') as Link;
     const capped = ranked.find((l) => l.src === 'S199') as Link;
     expect(missingReason(pair, ranked, drawn)).toBe('pair');
     expect(missingReason(capped, ranked, drawn)).toBe('cap');
