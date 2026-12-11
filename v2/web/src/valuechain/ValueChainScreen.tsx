@@ -46,8 +46,9 @@ import { pack } from './pack';
 import { MARK } from '../valuechain/marks';
 import './valuechain.css';
 
-// The graph and Cytoscape arrive after the list: the picker and the evidence do not wait for them.
-const NetworkGraph = lazy(() => import('../components/graph'));
+// Fetched with the envelope, not after the part: the graph chunk is the longest single download on open.
+const graphChunk = import('../components/graph');
+const NetworkGraph = lazy(() => graphChunk);
 
 const BOARD = 'module_value_chain';
 const HELP =

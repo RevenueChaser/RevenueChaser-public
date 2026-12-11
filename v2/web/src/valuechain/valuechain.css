@@ -17,6 +17,8 @@
 /* Side by side when the measured graph and 360 px of evidence fit (plan G2); stacked otherwise. */
 .rc-vc-panels { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .rc-vc-panels[data-side='true'] { grid-template-columns: max-content minmax(360px, 1fr); }
+/* The subset sentence wraps to the graph's width: left in, its one long line sets the column's max-content. */
+.rc-vc-panels[data-side='true'] .rc-panel-subset { contain: inline-size; }
 .rc-vc-panels > .rc-panel { min-width: 0; }
 .rc-vc-graph-scroll { overflow-x: auto; max-width: 100%; }
 .rc-vc-graph { display: block; }
