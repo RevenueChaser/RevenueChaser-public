@@ -973,6 +973,7 @@
    },
    "regime": "RISK-ON",
    "selection_version": "17",
+   "setting_overrides": {},
    "statements_source": "layer",
    "summary": {
     "data_short": 0,

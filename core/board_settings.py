@@ -180,8 +180,8 @@ def _fund_cfg():
 
 
 def _fund_specs() -> dict[str, Setting]:
-    """Fundamentals' editable inputs (PR 2): the 7-A prefilter's two floors, no longer fixed, and the type filter.
-    The score thresholds (Rule of 40, Quality, Momentum) stay config-only."""
+    """Fundamentals' editable inputs: the 7-A prefilter's two floors and the type filter (PR 2), the seven rule
+    thresholds (live-funnel PR 3) and the sector cut (PR 4)."""
     cfg = _fund_cfg()
 
     def default(name: str):
@@ -197,7 +197,14 @@ def _fund_specs() -> dict[str, Setting]:
         # Live-funnel plan PR 3: the seven slider thresholds, bounded by the sliders' ranges. DIST_52W_MAX is on its
         # config scale (0-0.5); the page's slider shows 1 - DIST_52W_MAX (Grok correction 5).
         **{k: Setting(k, "float", default(k), lo=lo, hi=hi, label=label) for k, lo, hi, label in FUND_THRESHOLDS},
+        # Live-funnel PR 4 (avo J1): 1 drops the sector before any EDGAR read, 0 scores it.
+        **{k: Setting(k, "int", _cut_default(sector), choices=lambda: (0, 1),
+                      label=f"Drop {sector}: 1 = drop, 0 = score it") for k, sector in FUND_SECTOR_CUTS.items()},
     }
+
+
+def _cut_default(sector: str) -> Callable[[], int]:
+    return lambda: int(sector in _fund_cfg().EXCLUDED_SECTORS)
 
 
 #: (key, lo, hi, label) of the seven thresholds; ``FUND_GRID`` the decimals each may carry, the ``fund-matrix``
@@ -212,6 +219,9 @@ FUND_THRESHOLDS = (
     ("DIST_52W_MAX", 0.0, 0.5, "Momentum: at most this far under the 52-week high"),
     ("RS_6M_MIN", -0.5, 2.0, "Momentum: 6-month return vs SPY above"),
 )
+FUND_THRESHOLD_KEYS = tuple(k for k, _, _, _ in FUND_THRESHOLDS)
+#: avo J1 (11 Dec 2026): the sector cut, one 0/1 setting per excluded sector (the store holds numbers only).
+FUND_SECTOR_CUTS = {"CUT_FINANCIALS": "Financial Services", "CUT_REAL_ESTATE": "Real Estate"}
 FUND_GRID = {"RO40_MIN": 1, "GROWTH_MIN": 3, "ROIC_MIN": 3, "GM_MIN": 3, "ND_EBITDA_MAX": 2, "DIST_52W_MAX": 3,
              "RS_6M_MIN": 3}
 
