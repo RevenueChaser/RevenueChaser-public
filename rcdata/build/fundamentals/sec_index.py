@@ -96,7 +96,16 @@ def fetch_day(ctx: base.RunContext, day: date, as_of: date,
     # An index the archive does not hold answers 403 (``base.is_missing``), whether it is a day EDGAR keeps closed
     # or a day not published yet; which of the two it is, is the day's age. A 403 that is not that answer is the
     # SEC refusing, and fails the run however old the day is.
-    r = common.sec_get(ctx, url(day), missing_object=True)
+    source = url(day)
+    r = common.sec_get(ctx, source, missing_object=True)
+    content = r.content if r is not None else None
+    if r is None:
+        # #2075: the day's company index lists the same filings when the master one is not there.
+        source = base.company_index_url(source)
+        r = common.sec_get(ctx, source, missing_object=True)
+        if r is not None:
+            content = base.company_as_master(r.content)
+            ctx.notes.append(f"{day}: no daily master index, read the company index instead")
     if r is None:
         # The same answer comes from a path or bucket that refuses everything, so a day is written off only when a
         # holiday explains it; a stretch of open weekdays raises and nothing is written off.
@@ -104,12 +113,13 @@ def fetch_day(ctx: base.RunContext, day: date, as_of: date,
             base.write_raw_json(absent_path(day), {"day": day.isoformat(), "fetched_at": time.time(),
                                                    "run_id": ctx.run_id, "url": url(day)})
         return None
-    rows = parse(r.text)
-    if not rows and "Form Type" not in r.text:
+    text = content.decode("latin-1")
+    rows = parse(text)
+    if not rows and "Form Type" not in text:
         raise base.SourceError(f"sec daily index {day}: not the documented shape")
     base.write_raw_json(common.meta_path(raw), {"day": day.isoformat(), "fetched_at": time.time(),
-                                                "run_id": ctx.run_id, "url": url(day), "rows": len(rows)})
-    return base.write_raw(raw, r.content)
+                                                "run_id": ctx.run_id, "url": source, "rows": len(rows)})
+    return base.write_raw(raw, content)
 
 
 def kept_answers(ctx: base.RunContext) -> bool:
@@ -123,7 +133,10 @@ def kept_answers(ctx: base.RunContext) -> bool:
         day = date.fromisoformat(kept[-1].name[:10])
     except ValueError:
         return False
-    return common.sec_get(ctx, url(day), missing_object=True) is not None
+    if common.sec_get(ctx, url(day), missing_object=True) is not None:
+        return True
+    # #2075: a day kept from the company index may have no master index at all.
+    return common.sec_get(ctx, base.company_index_url(url(day)), missing_object=True) is not None
 
 
 def parse(text: str) -> list[dict]:
