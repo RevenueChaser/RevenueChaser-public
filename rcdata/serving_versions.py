@@ -134,7 +134,7 @@ SERVING_SCHEMA_VERSION["options"] = 4
 #            (``build/options/ibkr_spx_chain.py``, A5/M35, avo 9 Dec 2026): open interest, volume, IV and the gamma,
 #            delta, charm and vanna exposures; the SPX Gamma board without UW. Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 5
-# options 6: ``option_quote``, per session and contract of the served names (option watch list and names reporting
+# options 6: ``option_quote``, per session and contract of the Option watch + earnings names (option watch list and names reporting
 #            within 28 days, minus SPX; ``build/options/alpaca_chain.py``, #2001): quotes, spot, close cutoff, open
 #            interest with its date, and our IV, delta and gamma; the Implied Probability board without UW. Every
 #            other table is built as before.
