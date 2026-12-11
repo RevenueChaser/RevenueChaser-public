@@ -21,7 +21,8 @@ def test_the_options_kind_is_served_at_version_7():
     assert serving.SERVING_SCHEMA_VERSION["options"] == 7
     assert ("oi_date", "DATE") in tables.TABLES["spx_chain_expiry_strike"].schema
     assert tables.TABLES["option_quote"].key == ("session_date", "option_symbol")
-    assert tables.TABLES["option_quote"].sources == ("alpaca/option_chain",)
+    assert tables.TABLES["option_quote"].sources == ("alpaca/option_chain", "thetadata/option_chain")
+    assert tables.TABLES["option_quote"].owner == ("thetadata", "alpaca")
     assert tables.TABLES["option_quote"].window == tables.EOD_SESSIONS
     assert tables.TABLES["option_eod"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE)
     assert tables.TABLES["option_eod"].owner is None

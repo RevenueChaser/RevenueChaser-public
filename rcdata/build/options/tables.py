@@ -34,6 +34,7 @@ ALPACA_CHAIN_SOURCE = "alpaca/option_chain"        # the nightly Alpaca chain (a
 SPX_CHAIN_SOURCE = "ibkr/spx_chain"                # the evening SPX/SPXW chain (ibkr_spx_chain.py, A5/M35)
 THETADATA_SPX_CHAIN_SOURCE = "thetadata/spx_chain"  # the same table from ThetaData (thetadata_spx_chain.py, F36)
 THETADATA_FAR_CONTRACT_SOURCE = "thetadata/far_contracts"  # thetadata_far_contracts.py
+THETADATA_OPTION_CHAIN_SOURCE = "thetadata/option_chain"  # thetadata_option_chain.py (plan v3.2 step 2)
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
@@ -267,7 +268,8 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
     ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE, THETADATA_SPX_CHAIN_SOURCE), owner="thetadata")
 
 # The Implied Probability board without UW (options 6, #2001): one row per session and contract of the served names
-# (option watch list and names reporting within 28 days, minus SPX), projected from the nightly Alpaca chain.
+# (option watch list and names reporting within 28 days, minus SPX), projected from the nightly Alpaca chain and,
+# since plan v3.2 step 2, from the evening ThetaData chain (thetadata_option_chain.py).
 OPTION_QUOTE = Table(
     "option_quote",
     [("session_date", "DATE"), ("ticker", "TEXT"), ("option_symbol", "TEXT"), ("expiry", "DATE"),
@@ -277,7 +279,10 @@ OPTION_QUOTE = Table(
      ("spot", "DOUBLE"), ("quote_cutoff", "TEXT"),
      ("iv", "DOUBLE"), ("delta", "DOUBLE"), ("gamma", "DOUBLE")]
     + PROVENANCE,
-    ("session_date", "option_symbol"), (ALPACA_CHAIN_SOURCE,), window=EOD_SESSIONS)
+    ("session_date", "option_symbol"), (ALPACA_CHAIN_SOURCE, THETADATA_OPTION_CHAIN_SOURCE), window=EOD_SESSIONS,
+    # Plan v3.2 step 2 (#2015): a session ThetaData typed whole (its completeness gate) is ThetaData's alone;
+    # Alpaca serves the sessions ThetaData has none of.
+    owner=("thetadata", "alpaca"))
 
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,
