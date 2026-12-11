@@ -28,7 +28,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
 
-from .. import base
+from .. import base, company_index
 from . import common
 
 DATASET_DIR = "sec/daily_index"
@@ -101,10 +101,10 @@ def fetch_day(ctx: base.RunContext, day: date, as_of: date,
     content = r.content if r is not None else None
     if r is None:
         # #2075: the day's company index lists the same filings when the master one is not there.
-        source = base.company_index_url(source)
+        source = company_index.company_index_url(source)
         r = common.sec_get(ctx, source, missing_object=True)
         if r is not None:
-            content = base.company_as_master(r.content)
+            content = company_index.company_as_master(r.content)
             ctx.notes.append(f"{day}: no daily master index, read the company index instead")
     if r is None:
         # The same answer comes from a path or bucket that refuses everything, so a day is written off only when a
@@ -136,7 +136,7 @@ def kept_answers(ctx: base.RunContext) -> bool:
     if common.sec_get(ctx, url(day), missing_object=True) is not None:
         return True
     # #2075: a day kept from the company index may have no master index at all.
-    return common.sec_get(ctx, base.company_index_url(url(day)), missing_object=True) is not None
+    return common.sec_get(ctx, company_index.company_index_url(url(day)), missing_object=True) is not None
 
 
 def parse(text: str) -> list[dict]:
