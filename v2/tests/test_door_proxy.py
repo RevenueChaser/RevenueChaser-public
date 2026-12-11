@@ -65,6 +65,18 @@ def test_no_route_that_spends_or_deletes_is_classified_read():
             assert verb not in route.pattern, f"{route.pattern} is Read but reads like a press"
 
 
+def test_the_fundamentals_settings_are_read_freely_and_saved_only_as_a_write():
+    """Live-funnel PR 5: the read, Save and Defaults are named for Fundamentals alone; no other board's settings
+    route, and no ``{board}`` segment, reaches the dashboard through the door."""
+    base = "/api/settings/board/module_fundamentals"
+    assert proxy.decide("GET", base, {}).allowed
+    for press in ("/save", "/reset"):
+        assert proxy.decide("POST", base + press, LOGIN).allowed
+        assert proxy.decide("POST", base + press, {"x-rc-panel": "v2"}).status == 403
+        assert proxy.decide("GET", base + press, LOGIN).status == 405
+    assert proxy.decide("POST", "/api/settings/board/module_swing_potential/save", LOGIN).status == 404
+
+
 # ── the decision ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_path_that_is_not_in_the_table_is_not_proxied():

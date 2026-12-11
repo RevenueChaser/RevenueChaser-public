@@ -1,0 +1,100 @@
+/** Fundamentals' saved scan settings (live-funnel plan PR 5, avo J1 11 Dec 2026): the seven slider thresholds and the
+ * board's own filters, saved in the ops store through the door and used by the next scan (decision G1). The store is
+ * append-only, so Defaults (or saving the old value again) undoes a Save. */
+import { keysFrom } from './select';
+
+export const SETTINGS_URL = '/api/v1/proxy/api/settings/board/module_fundamentals';
+
+export type SettingRow = {
+  key: string;
+  label: string;
+  kind: string;
+  value: number;
+  default: number;
+  overridden: boolean;
+  lo: number | null;
+  hi: number | null;
+  choices: number[] | null;
+};
+export type ChangeSet = { change_id: number; at: number; by: string | null; changes: Array<{ key: string; from: number | null; to: number | null; default: boolean }> };
+export type Saved = { settings: SettingRow[]; history: ChangeSet[] };
+
+/** The board's own filters, edited beside the sliders (J1): the two floors, the type filter, the sector cut. */
+export const FILTER_KEYS = ['MIN_PRICE', 'MIN_DOLLAR_VOLUME', 'OPERATING_ONLY', 'CUT_FINANCIALS', 'CUT_REAL_ESTATE'] as const;
+export const SWITCHES: ReadonlySet<string> = new Set(['OPERATING_ONLY', 'CUT_FINANCIALS', 'CUT_REAL_ESTATE']);
+
+export const KEY_NAMES: Readonly<Record<string, string>> = {
+  RO40_MIN: 'Rule of 40',
+  GROWTH_MIN: 'Growth',
+  ROIC_MIN: 'ROIC',
+  GM_MIN: 'Gross margin',
+  ND_EBITDA_MAX: 'Net debt / EBITDA',
+  DIST_52W_MAX: 'Distance under the 52-week high',
+  RS_6M_MIN: '6-month RS vs SPY',
+  MIN_PRICE: 'Minimum price ($)',
+  MIN_DOLLAR_VOLUME: 'Minimum daily dollar volume ($)',
+  OPERATING_ONLY: 'Operating companies only',
+  CUT_FINANCIALS: 'Drop Financial Services',
+  CUT_REAL_ESTATE: 'Drop Real Estate',
+};
+
+/** Every saved value by key. */
+export function savedValues(saved: Saved | null): Record<string, number> {
+  return Object.fromEntries((saved?.settings ?? []).map((r) => [r.key, r.value]));
+}
+
+/** What a Save would send: each key whose wanted value (the sliders, then the filters being edited) differs from the
+ * saved one. An empty object means there is nothing to save. */
+export function changesFor(at: Record<string, number>, filters: Record<string, number>, saved: Saved | null): Record<string, number> {
+  const now = savedValues(saved);
+  const want = { ...keysFrom(at), ...filters };
+  return Object.fromEntries(Object.entries(want).filter(([k, v]) => k in now && now[k] !== v));
+}
+
+/** The line beside Save, one of three states (plan 3.3): the sliders are not saved; saved but not yet scanned; or the
+ * sliders, the saved settings and the scan agree. `scan` is the thresholds the last scan ran with. */
+export function saveState(pending: number, saved: Saved | null, scan: Record<string, number>): 'moved' | 'next' | 'same' {
+  if (pending > 0) return 'moved';
+  const now = savedValues(saved);
+  return Object.entries(keysFrom(scan)).some(([k, v]) => k in now && now[k] !== v) ? 'next' : 'same';
+}
+
+export function fmtSetting(key: string, v: number | null): string {
+  if (v === null) return 'default';
+  if (SWITCHES.has(key)) return v ? 'on' : 'off';
+  return key === 'MIN_DOLLAR_VOLUME' ? v.toLocaleString('en-US') : String(v);
+}
+
+async function answer(r: Response): Promise<{ ok?: boolean; errors?: string[]; settings?: SettingRow[]; history?: ChangeSet[] }> {
+  try {
+    return (await r.json()) as { ok?: boolean; errors?: string[]; settings?: SettingRow[]; history?: ChangeSet[] };
+  } catch {
+    return {};
+  }
+}
+
+export async function loadSaved(fetchFn: typeof fetch = fetch): Promise<Saved | string> {
+  try {
+    const r = await fetchFn(SETTINGS_URL, { cache: 'no-store' });
+    const a = await answer(r);
+    if (!r.ok || !Array.isArray(a.settings)) return `Saved settings did not load (HTTP ${r.status})`;
+    return { settings: a.settings, history: a.history ?? [] };
+  } catch (error) {
+    return `Saved settings did not load: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+/** Save (`changes`) or Defaults (`null`); `null` back when it worked, else the sentence that says why not. */
+export async function press(changes: Record<string, number> | null, fetchFn: typeof fetch = fetch): Promise<string | null> {
+  try {
+    const r = await fetchFn(`${SETTINGS_URL}/${changes === null ? 'reset' : 'save'}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-RC-Panel': 'v2' },
+      body: JSON.stringify(changes === null ? {} : { changes }),
+    });
+    const a = await answer(r);
+    return r.ok && a.ok ? null : `Not saved: ${(a.errors ?? []).join('; ') || `HTTP ${r.status}`}`;
+  } catch (error) {
+    return `Not saved: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}

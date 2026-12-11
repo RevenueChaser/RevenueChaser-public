@@ -360,11 +360,12 @@ const GATE_NAMES: Record<GateKey, string> = { rule_of_40: 'Rule of 40', quality:
 /** One name per rule id, whatever basis a card's own label names. */
 const RULE_NAMES: Record<string, string> = {
   ro40: 'Revenue growth + FCF margin',
-  growth_or_roic: 'Growth ≥20% or ROIC ≥15%',
-  gross_margin: 'Gross margin ≥30%',
-  net_debt_ebitda: 'Net debt / EBITDA < 3×',
-  near_52w_high: 'Within 25% of the 52-week high',
-  rs_6m: '6-month RS vs SPY positive',
+  // No numbers here: the row's threshold column is the scan's own, which a saved setting moves (live-funnel PR 5).
+  growth_or_roic: 'Growth or ROIC',
+  gross_margin: 'Gross margin',
+  net_debt_ebitda: 'Net debt / EBITDA',
+  near_52w_high: 'Near the 52-week high',
+  rs_6m: '6-month RS vs SPY',
   above_200d: 'Price above the 200-day MA',
 };
 
@@ -438,15 +439,15 @@ export function clears(c: Payload, s: Slider, t: number, other?: { slider: Slide
 }
 
 /** The sliders avo moved off the scan's own value (avo 11 Dec 2026: "slider değişince ne oluyor görebileyim"). */
-export function movedSliders(at: Record<string, number>): string[] {
-  return SLIDERS.filter((s) => at[s.id] !== s.start).map((s) => s.id);
+export function movedSliders(at: Record<string, number>, start: Record<string, number> = SLIDER_START): string[] {
+  return SLIDERS.filter((s) => at[s.id] !== start[s.id]).map((s) => s.id);
 }
 
 /** Whether a card stays in the list at the thresholds `at`: it must clear every moved slider; a rule the scan left
  * unknown is not shown to clear it. Growth and ROIC are one rule, so moving either tests the pair once. */
-export function keepsAt(c: Payload, at: Record<string, number>): boolean {
+export function keepsAt(c: Payload, at: Record<string, number>, start: Record<string, number> = SLIDER_START): boolean {
   const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
-  const moved = new Set(movedSliders(at));
+  const moved = new Set(movedSliders(at, start));
   if (moved.has('roic')) moved.add('growth');
   moved.delete('roic');
   for (const id of moved) {
@@ -457,6 +458,31 @@ export function keepsAt(c: Payload, at: Record<string, number>): boolean {
 }
 
 export const SLIDER_START: Readonly<Record<string, number>> = Object.fromEntries(SLIDERS.map((s) => [s.id, s.start]));
+
+/** Slider id -> the scan setting it saves to (`core/board_settings.FUND_THRESHOLDS`). The 52-week slider shows the share
+ * of the high, the setting holds the distance under it (`DIST_52W_MAX` = 1 - share). */
+export const SLIDER_KEYS: Readonly<Record<string, string>> = {
+  ro40: 'RO40_MIN', growth: 'GROWTH_MIN', roic: 'ROIC_MIN', gross_margin: 'GM_MIN', net_debt_ebitda: 'ND_EBITDA_MAX',
+  near_52w_high: 'DIST_52W_MAX', rs_6m: 'RS_6M_MIN',
+};
+const flip = (id: string, v: number) => (id === 'near_52w_high' ? Math.round((1 - v) * 1000) / 1000 : Math.round(v * 1000) / 1000);
+
+/** The sliders at the thresholds a scan ran with (`fund-head.thresholds`, config scale); a missing key keeps the
+ * config default, so an older payload starts where it always did. */
+export function slidersFrom(values: unknown): Record<string, number> {
+  const v = (values ?? {}) as Record<string, unknown>;
+  const out: Record<string, number> = { ...SLIDER_START };
+  for (const s of SLIDERS) {
+    const x = v[SLIDER_KEYS[s.id]];
+    if (typeof x === 'number' && Number.isFinite(x)) out[s.id] = flip(s.id, x);
+  }
+  return out;
+}
+
+/** The sliders as the settings they save to, on the config scale and the settings' 3-decimal grid. */
+export function keysFrom(at: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(SLIDERS.map((s) => [SLIDER_KEYS[s.id], flip(s.id, at[s.id])]));
+}
 
 /** The `fund-matrix` part (`module_fundamentals/matrix.py`): every scanned name's rule inputs, in column form. A state is
  * `v` (compare `a` with the threshold), `P`/`F` (a fixed pass or fail), `n` (no input) or `a` (set aside by the scan at

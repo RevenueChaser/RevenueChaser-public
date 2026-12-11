@@ -157,7 +157,9 @@ export function summaryProse(head: Obj | null): string {
   if (s.data_short !== null && s.data_short !== undefined) elim.push(`data<252d ${fmtInt(s.data_short)}`);
   if (s.no_edgar) elim.push(`no EDGAR ${fmtInt(s.no_edgar)}`);
   const drops = obj(s.health_drops);
-  for (const [k, text] of HEALTH_DROPS) if (drops[k]) elim.push(`${text} ${fmtInt(drops[k])}`);
+  // The sector line names the run's own cut (live-funnel PR 5); an older payload has none and keeps both names.
+  const cut = Array.isArray(s.excluded_sectors) ? s.excluded_sectors.map(String).join(' / ') : null;
+  for (const [k, text] of HEALTH_DROPS) if (drops[k]) elim.push(`${k === 'sector_excluded' && cut ? cut : text} ${fmtInt(drops[k])}`);
   if (s.momentum_only) elim.push(`Momentum only (no Rule of 40 or Quality pass) ${fmtInt(s.momentum_only)}`);
   if (s.hygiene !== null && s.hygiene !== undefined) elim.push(`liquidity filter (price, dollar volume) ${fmtInt(s.hygiene)}`);
   const passing = obj(s.passing);

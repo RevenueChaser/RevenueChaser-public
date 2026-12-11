@@ -984,7 +984,10 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
                             excluded_sectors=eff.excluded_sectors)
 
     def build(results, top_n=None, run_stats=None):
-        return build_payload(results, top_n=top_n, run_stats=run_stats, t=eff.thresholds)
+        p = build_payload(results, top_n=top_n, run_stats=run_stats, t=eff.thresholds)
+        if isinstance(p.get("summary"), dict):     # the sector drop's line names the run's own cut
+            p["summary"]["excluded_sectors"] = list(eff.excluded_sectors)
+        return p
 
     def persist(results):
         return scores.persist(results, sink=rows_sink, t=eff.thresholds)
