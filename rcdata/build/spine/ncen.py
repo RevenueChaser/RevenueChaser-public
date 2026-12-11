@@ -24,9 +24,18 @@ filing (``filing_date``, then the accession). Every filer's CIK is kept as well 
 investment trust's included (SPY and DIA file as S-6 registrants with no series row): ``etf`` reads it to tell a
 trust that files no N-CEN at all (a commodity or crypto trust) from one that does.
 
+**Share classes (#1891, avo 11 Dec 2026 option A).** ``SHARES_OUTSTANDING.tsv`` lists every share class of each
+series (``CLASS_ID``, ``CLASS_NAME``, ``TICKER``); it is typed into ``class.parquet`` with ``listed``, whether the
+class's ticker is one ``SECURITY_EXCHANGE.tsv`` lists for that series (an exchange-traded class). A series whose newest
+filing lists both a listed and an unlisted class is **mixed**: a Vanguard index fund whose ETF is one class beside its
+mutual-fund classes (69 series over 2025q4-2026q3, measured 11 Dec 2026, all Vanguard; 16 more series have one class
+with no exchange row, and that class is the ETF itself, so "one listed and one unlisted" is the rule, not "any
+unlisted"). ``sec/nport`` reads it to give the ETF class its own part of the series' holdings. A zip without the
+member types an empty file; a quarter typed before this file is typed again on the next run.
+
 Raw: ``raw/sec/ncen/<YYYY>q<N>.zip`` (as served) and its ``.meta.json``. Parquet:
-``parquet/sec/ncen/quarter=<YYYY>q<N>/part-0.parquet`` (the series) and ``filer.parquet``. Staging: ``stg_ncen``
-and ``stg_ncen_filer``; ``spine/security`` reads them to build ``etf``.
+``parquet/sec/ncen/quarter=<YYYY>q<N>/part-0.parquet`` (the series), ``filer.parquet`` and ``class.parquet``.
+Staging: ``stg_ncen`` and ``stg_ncen_filer``; ``spine/security`` reads them to build ``etf``.
 """
 from __future__ import annotations
 
@@ -50,6 +59,10 @@ PROVIDER = "sec"
 STAGING = "stg_ncen"
 FILERS = "stg_ncen_filer"
 FILES = ("FUND_REPORTED_INFO.tsv", "SECURITY_EXCHANGE.tsv", "SUBMISSION.tsv")
+#: The share classes of each series (#1891); read when the zip has it, an empty ``class.parquet`` when it has not.
+CLASS_FILE = "SHARES_OUTSTANDING.tsv"
+#: The Parquet files a typed quarter holds; a quarter missing one is typed again.
+TYPED = ("part-0.parquet", "filer.parquet", "class.parquet")
 BACKFILL_QUARTERS = 4
 SCHEMA = [("quarter", "TEXT"), ("accession", "TEXT"), ("cik", "TEXT"), ("filing_date", "DATE"),
           ("report_end", "DATE"), ("series_id", "TEXT"), ("fund_name", "TEXT"), ("ticker", "TEXT"),
@@ -58,6 +71,8 @@ SCHEMA = [("quarter", "TEXT"), ("accession", "TEXT"), ("cik", "TEXT"), ("filing_
           ("monthly_avg_net_assets", "DOUBLE"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"),
           ("run_id", "TEXT")]
 FILER = [("quarter", "TEXT"), ("accession", "TEXT"), ("cik", "TEXT"), ("filing_date", "DATE")]
+CLASS = [("quarter", "TEXT"), ("accession", "TEXT"), ("series_id", "TEXT"), ("class_id", "TEXT"),
+         ("class_name", "TEXT"), ("ticker", "TEXT"), ("listed", "BOOLEAN")]
 META_SUFFIX = ".meta.json"
 
 
@@ -80,6 +95,11 @@ def raw_path(quarter: str) -> Path:
 
 def meta_path(raw: Path) -> Path:
     return raw.with_name(raw.name + META_SUFFIX)
+
+
+def class_files() -> list[Path]:
+    """Every typed quarter's ``class.parquet``, oldest first (#1891)."""
+    return [f for _, f in stage.partitions(parquet_dir(), "quarter", "class.parquet")]
 
 
 def quarters_held() -> int:
@@ -136,7 +156,7 @@ class Ncen:
             if raw.exists():
                 held += 1
                 folder = parquet_dir() / f"quarter={quarter}"
-                if not all((folder / n).exists() for n in ("part-0.parquet", "filer.parquet")):
+                if not all((folder / n).exists() for n in TYPED):
                     ctx.pending.setdefault(NAME, []).append(quarter)
                     out.append(raw)
                 continue
@@ -165,11 +185,14 @@ class Ncen:
                     zipfile.ZipFile(raw) as z:
                 names = {Path(n).name: n for n in z.namelist()}
                 fund, exch, sub = (Path(z.extract(names[n], tmp)) for n in FILES)
+                cls = Path(z.extract(names[CLASS_FILE], tmp)) if CLASS_FILE in names else None
                 con = base.scratch_con()
                 try:
                     out.append(base.write_parquet(con, self._series(fund, exch, sub, quarter, meta),
                                                   folder / "part-0.parquet"))
                     out.append(base.write_parquet(con, self._filers(sub, quarter), folder / "filer.parquet"))
+                    out.append(base.write_parquet(con, self._classes(fund, exch, cls, quarter),
+                                                  folder / "class.parquet"))
                 finally:
                     con.close()
         return out
@@ -187,6 +210,24 @@ class Ncen:
                    CAST(TRY_CAST(CIK AS BIGINT) AS VARCHAR) AS cik,
                    TRY_STRPTIME(FILING_DATE, '%d-%b-%Y')::DATE AS filing_date
             FROM {cls._table(sub)} WHERE TRY_CAST(CIK AS BIGINT) IS NOT NULL ORDER BY cik, accession"""
+
+    @classmethod
+    def _classes(cls, fund: Path, exch: Path, classes: Path | None, quarter: str) -> str:
+        """One row per share class of each series (#1891); ``listed`` when the exchange table lists the class's
+        ticker for that series. No ``SHARES_OUTSTANDING.tsv`` in the zip: no row, the file is still written."""
+        if classes is None:
+            return ("SELECT " + ", ".join(f"NULL::{t} AS {c}" for c, t in CLASS) + " WHERE false")
+        tic = "nullif(replace(upper(trim({})), '.', '-'), '')"
+        return f"""
+            WITH e AS (SELECT DISTINCT FUND_ID, {tic.format('FUND_TICKER_SYMBOL')} AS ticker FROM {cls._table(exch)})
+            SELECT '{quarter}' AS quarter, f.ACCESSION_NUMBER AS accession, trim(f.SERIES_ID) AS series_id,
+                   nullif(trim(c.CLASS_ID), '') AS class_id, nullif(trim(c.CLASS_NAME), '') AS class_name,
+                   {tic.format('c.TICKER')} AS ticker,
+                   EXISTS (SELECT 1 FROM e WHERE e.FUND_ID = c.FUND_ID AND e.ticker = {tic.format('c.TICKER')})
+                       AS listed
+            FROM {cls._table(classes)} c JOIN {cls._table(fund)} f ON f.FUND_ID = c.FUND_ID
+            WHERE coalesce(trim(f.SERIES_ID), '') <> ''
+            ORDER BY series_id, class_id"""
 
     @classmethod
     def _series(cls, fund: Path, exch: Path, sub: Path, quarter: str, meta: dict) -> str:
