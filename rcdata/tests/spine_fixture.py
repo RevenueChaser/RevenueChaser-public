@@ -664,11 +664,13 @@ def ncen_fund(accession, cik, series, name, etf=True, index="", inverse="", fof=
             "_exchange": exchange}
 
 
-def ncen_zip(funds, filings) -> bytes:
+def ncen_zip(funds, filings, classes=None) -> bytes:
     """A quarter's zip in the real one's shape (1 Nov 2026): tab-separated, a header row, ``DD-MON-YYYY`` dates.
 
     ``filings``: ``[(accession, cik, filing_date, report_end)]``, a UIT's filing among them with no series of its own
-    (the real SPY and DIA file N-CEN as S-6 registrants and have no ``FUND_REPORTED_INFO`` row)."""
+    (the real SPY and DIA file N-CEN as S-6 registrants and have no ``FUND_REPORTED_INFO`` row). ``classes``:
+    ``[(fund, class_id, class_name, ticker)]`` for ``SHARES_OUTSTANDING.tsv`` (#1891), ``fund`` one of ``funds``;
+    None leaves the member out, as the zips before it were written."""
     import zipfile
 
     def tsv(cols, rows):
@@ -683,6 +685,10 @@ def ncen_zip(funds, filings) -> bytes:
                                           "REPORT_ENDING_PERIOD"), sub))
         z.writestr("FUND_REPORTED_INFO.tsv", tsv(NCEN_FUND_COLS, funds))
         z.writestr("SECURITY_EXCHANGE.tsv", tsv(("FUND_ID", "FUND_EXCHANGE", "FUND_TICKER_SYMBOL"), exch))
+        if classes is not None:
+            z.writestr("SHARES_OUTSTANDING.tsv", tsv(
+                ("FUND_ID", "CLASS_NAME", "CLASS_ID", "TICKER"),
+                [{"FUND_ID": f["FUND_ID"], "CLASS_NAME": n, "CLASS_ID": c, "TICKER": t} for f, c, n, t in classes]))
         z.writestr("ncen_readme.htm", "<html></html>")
     return buf.getvalue()
 

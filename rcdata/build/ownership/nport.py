@@ -63,6 +63,29 @@ series (``_stale_etfs``); kept as it is on the live copy otherwise. Long equity 
 ``payoff_profile`` ``Long``): a short, a bond, a derivative or cash with a spine CUSIP is not a holding of the fund's
 stock list (#1441, measured 22 Nov 2026: ~3,950 such rows were served).
 
+**Mixed series (#1891, avo 11 Dec 2026 option A, every quarter, the history too).** N-PORT reports a **series**,
+and a Vanguard ETF (VTI, VOO, BND, ...) is one share class of a series whose mutual-fund classes (VTSAX, VFIAX, ...)
+hold most of its assets: 69 such series, about $4.0T of mutual-fund class assets that were counted as ETF. A series is
+mixed when its newest N-CEN filing lists a listed and an unlisted class (``spine.ncen``'s ``class.parquet``,
+:func:`_mixed_series`). Each listed ETF class's share of a report (:func:`_class_shares`) is its shares
+outstanding times its close (Compustat ``secd``, ``cshoc`` x ``prccd``, on the newest priced day at most
+:data:`SHARE_WINDOW_DAYS` before the report date, of the Compustat series that carries the ticker on that date: the
+spine's ``shares_x_close`` rule dated to the report) over the series' N-PORT net assets that day, capped at 1 (one
+:data:`SHARE_CAPPED` issue when it came out more than :data:`SHARE_CAP_SLACK` above). ``etf_holdings_nport`` and its
+history then serve each ETF class's part (``balance`` and ``currency_value`` times ``etf_class_share``, the raw figure
+in ``series_balance``), and ``mf_holdings_nport`` serves the rest (times ``class_share`` = 1 minus the ETF classes'
+shares; never a money market fund or a fund of funds). ``pct_of_net_assets`` is the series' weight, the same for every
+class: it is left alone in both tables and must not be summed across them. A pure ETF series has share 1. A report
+from before the ETF class's first priced day has share 0 (the mutual funds hold it all, no ETF row). A mixed report
+with no share otherwise (no claimed day in the window, no net assets) is served whole on the ETF side with
+``etf_class_share`` NULL, left out of the mutual funds, and raises one :data:`SHARE_MISSING` issue per series.
+
+shortcut: the mixed list is the newest N-CEN's (four quarters held), applied to every quarter of the history; a
+series that became mixed or stopped being so is read as it is today. The share's own date makes the split right per
+report. A Compustat restatement of an old day, or a day that lands after a build that missed it, does
+not rebuild this dataset (``dirty`` tracks the N-PORT and N-CEN Parquet, N-CEN through ``parquet_reads``, not
+``secd``, which changes every day): a :data:`SHARE_MISSING` issue stays until the next N-PORT or N-CEN change.
+
 **History (#1441, avo 22 Nov 2026):** ``etf_holdings_nport_history`` holds every typed quarter (2019q4 on): per
 quarter, each spine ETF's newest report in that quarter and its long equity, **one row per holding** (a fund reports a
 security on several lines: VXUS lists Banco Santander twice in 2026q3, 212,710,002 and 4 shares), keyed by its CUSIP,
@@ -87,7 +110,7 @@ import httpx
 
 from ....core import calendar
 from ... import private_names, serving
-from .. import base, dirty
+from .. import base, dirty, secd
 from ..spine import ncen
 from ..spine.etf import nport_reports
 from ..spine.stage import partitions
@@ -98,12 +121,13 @@ TABLE = "etf_holdings_nport"
 SERVED = [("etf_ticker", "TEXT"), ("series_id", "TEXT"), ("report_date", "DATE"), ("filed", "DATE"),
           ("accession", "TEXT"), ("ticker", "TEXT"), ("cusip", "TEXT"), ("issuer_name", "TEXT"),
           ("balance", "DOUBLE"), ("unit", "TEXT"), ("currency_value", "DOUBLE"), ("pct_of_net_assets", "DOUBLE"),
-          ("asset_cat", "TEXT"), ("quarter", "TEXT")]
+          ("asset_cat", "TEXT"), ("quarter", "TEXT"), ("etf_class_share", "DOUBLE"), ("series_balance", "DOUBLE")]
 HISTORY = "etf_holdings_nport_history"
 HISTORY_SERVED = [("etf_ticker", "TEXT"), ("series_id", "TEXT"), ("quarter", "TEXT"), ("report_date", "DATE"),
                   ("filed", "DATE"), ("accession", "TEXT"), ("ticker", "TEXT"), ("cusip", "TEXT"), ("isin", "TEXT"),
                   ("issuer_name", "TEXT"), ("country", "TEXT"), ("balance", "DOUBLE"), ("currency_value", "DOUBLE"),
-                  ("pct_of_net_assets", "DOUBLE"), ("lines", "INTEGER")]
+                  ("pct_of_net_assets", "DOUBLE"), ("lines", "INTEGER"), ("etf_class_share", "DOUBLE"),
+                  ("series_balance", "DOUBLE")]
 # #1448 (avo, 4 Dec 2026, "OK." to the plan's cut, a card per stock on the 13F board): every registered fund's
 # single-name swaps (N-PORT C.11) in the newest typed quarter, so a reader can say who is levered to a stock.
 SWAPS = "fund_swap_exposure"
@@ -125,7 +149,7 @@ MF = "mf_holdings_nport"
 MF_SERVED = [("quarter", "TEXT"), ("series_id", "TEXT"), ("series_name", "TEXT"), ("cik", "TEXT"), ("kind", "TEXT"),
              ("report_date", "DATE"), ("accession", "TEXT"), ("ticker", "TEXT"), ("cusip", "TEXT"),
              ("issuer_name", "TEXT"), ("shares", "DOUBLE"), ("value_usd", "DOUBLE"), ("pct_of_net_assets", "DOUBLE"),
-             ("lines", "INTEGER")]
+             ("lines", "INTEGER"), ("class_share", "DOUBLE")]
 # #1925 (avo, 11 Dec 2026, option A): the debt registered funds hold, per listed company and quarter.
 DEBT = "fund_debt_holding"
 DEBT_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("funds", "INTEGER"), ("value_usd", "DOUBLE"),
@@ -146,6 +170,13 @@ MF_TICKER_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("kind", "TEXT"), (
 MF_KINDS = ("index", "active", "unknown")
 #: A report older than this before the quarter's newest report is stale (2026q3's file reaches back to 2024-04-30).
 MF_STALE_MONTHS = 9
+#: #1891: the newest priced Compustat day of an ETF at most this many days before a report date dates its class share.
+SHARE_WINDOW_DAYS = 7
+#: The issue a mixed series' report with no ETF class share raises (one per series and build).
+SHARE_MISSING = "nport_class_share_missing"
+#: The issue an ETF class whose dated figure is more than this fraction above its whole series raises (it is capped).
+SHARE_CAP_SLACK = 0.05
+SHARE_CAPPED = "nport_class_share_capped"
 SCHEMAS = {TABLE: SERVED, HISTORY: HISTORY_SERVED, SWAPS: SWAPS_SERVED, PRIVATE: PRIVATE_SERVED, MF: MF_SERVED,
            MF_TICKER: MF_TICKER_SERVED, DEBT: DEBT_SERVED}
 #: The swap members, typed into ``swaps.parquet`` beside the quarter's holdings (they are 10 and 12 MB, so a quarter
@@ -382,6 +413,158 @@ def _stale_etfs() -> bool:
     live = dirty._live_rows(KIND, f"SELECT DISTINCT etf_ticker, series_id FROM {TABLE} "
                                   f"UNION SELECT DISTINCT etf_ticker, series_id FROM {HISTORY}")
     return bool(live) and not set(live) <= etfs
+
+
+def _mixed_series() -> set[str]:
+    """The series whose newest N-CEN filing (over the held ``sec/ncen`` quarters) is an ETF's and lists both a listed
+    and an unlisted share class (#1891): the ETF is one class of a series that has mutual-fund classes too. Empty
+    with no N-CEN Parquet or no ``class.parquet`` yet (a quarter typed before #1891), so nothing is split."""
+    series = [f for _, f in partitions(ncen.parquet_dir(), "quarter")]
+    classes = ncen.class_files()
+    if not series or not classes:
+        return set()
+    con = base.scratch_con()
+    try:
+        rows = con.execute(f"""
+            WITH n AS (SELECT series_id, accession, is_etf
+                       FROM read_parquet([{', '.join(base.sql_path(f) for f in series)}], union_by_name = true)
+                       WHERE series_id IS NOT NULL
+                       QUALIFY row_number() OVER (PARTITION BY series_id
+                                                  ORDER BY filing_date DESC NULLS LAST, accession DESC) = 1),
+                 c AS (SELECT series_id, accession, listed
+                       FROM read_parquet([{', '.join(base.sql_path(f) for f in classes)}], union_by_name = true))
+            SELECT n.series_id FROM n JOIN c ON c.series_id = n.series_id AND c.accession = n.accession
+            WHERE n.is_etf GROUP BY 1 HAVING bool_or(c.listed) AND bool_or(NOT c.listed)""").fetchall()
+    finally:
+        con.close()
+    return {str(r[0]) for r in rows}
+
+
+def _ncen_without_classes() -> list[str]:
+    """The held N-CEN quarters typed before #1891 (no ``class.parquet``): their filings name no mixed series."""
+    return sorted(q for q, f in partitions(ncen.parquet_dir(), "quarter") if not (f.parent / "class.parquet").exists())
+
+
+def _class_shares(con: duckdb.DuckDBPyConnection, held: list[Path], pairs: list[tuple[str, str]]) -> None:
+    """TEMP ``_np_mixed`` (``etf_ticker``, ``series_id``: the mixed series among ``pairs``) and ``_np_share``: per
+    report of a mixed series in the ``held`` quarters and per listed ETF class of it, the class's share of the series
+    on the report date (#1891), and ``_np_rest`` per report, what the mutual-fund classes hold.
+
+    The ETF's figure is ``spine.etf.shares_x_close`` dated to the report: a Compustat series (``gvkey:iid``) claims
+    the ticker when its own newest priced US-dollar day on or before the report date carries it, within
+    :data:`SHARE_WINDOW_DAYS`; ``aum`` is that series' shares outstanding times close on its newest such day with a
+    share count (``cshoc`` > 0), also within the window; two series claiming one ticker: the larger. ``ratio`` is
+    ``aum`` over the report's net assets, ``share`` that capped at 1. ``share`` is 0 when the ticker has no priced day
+    on or before the report at all and a later one (the class was not launched yet), and NULL otherwise without a
+    figure (no claim in the window, no positive net assets, no report date). ``served`` marks the report the tables
+    serve: the newest of the series in its quarter."""
+    mixed = _mixed_series()
+    rows = sorted({(t, s) for t, s in pairs if s in mixed})
+    common.temp_rows(con, "_np_mixed", [("etf_ticker", "TEXT"), ("series_id", "TEXT")],
+                     [{"etf_ticker": t, "series_id": s} for t, s in rows])
+    con.execute("CREATE OR REPLACE TEMP TABLE _np_share (series_id TEXT, accession TEXT, quarter TEXT, "
+                "report_date DATE, net_assets DOUBLE, etf_ticker TEXT, aum DOUBLE, aum_day DATE, ratio DOUBLE, "
+                "share DOUBLE, served BOOLEAN)")
+    funds = [base.sql_path(q / "fund.parquet") for q in held]
+    if rows and funds:
+        files = secd.files()
+        tickers = sorted({t for t, _ in rows})
+        # the raw ``tic`` (and its dotted form) is filtered as stored, so the Parquet scan can skip row groups
+        raw = sorted({v for t in tickers for v in (t, t.replace("-", "."))})
+        tic = "replace(upper(tic), '.', '-')"
+        empty = ("SELECT NULL::TEXT AS gid, NULL::TEXT AS ticker, NULL::DATE AS datadate, NULL::DOUBLE AS aum "
+                 "WHERE false")
+        if files:
+            src = f"read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true)"
+            gids = (f"SELECT DISTINCT gvkey || ':' || iid FROM {src} WHERE {secd.PRICED_USD} "
+                    f"AND tic IN ({', '.join(_quote(v) for v in raw)})")
+            priced = (f"SELECT gvkey || ':' || iid AS gid, {tic} AS ticker, datadate, "
+                      f"CASE WHEN cshoc > 0 THEN prccd * cshoc END AS aum FROM {src} "
+                      f"WHERE {secd.PRICED_USD} AND tic IS NOT NULL AND gvkey || ':' || iid IN ({gids})")
+        else:
+            priced = empty
+        con.execute(f"CREATE OR REPLACE TEMP TABLE _np_px AS {priced}")
+        con.execute(f"""
+            INSERT INTO _np_share
+            WITH r AS (SELECT DISTINCT f.series_id, f.accession, f.quarter, f.report_date, f.filed, f.net_assets,
+                              m.etf_ticker
+                       FROM read_parquet([{', '.join(funds)}], union_by_name = true) f
+                       JOIN _np_mixed m ON m.series_id = f.series_id),
+                 g AS (SELECT DISTINCT gid, ticker FROM _np_px),
+                 rg AS (SELECT r.*, g.gid FROM r JOIN g ON g.ticker = r.etf_ticker WHERE r.report_date IS NOT NULL),
+                 -- each Compustat series' own newest priced day on or before the report, and the ticker it carried
+                 lastday AS (SELECT rg.*, p.ticker AS gid_ticker, p.datadate AS claim_day
+                             FROM rg ASOF LEFT JOIN _np_px p ON p.gid = rg.gid AND rg.report_date >= p.datadate),
+                 claim AS (SELECT * FROM lastday
+                           WHERE gid_ticker = etf_ticker
+                             AND claim_day >= report_date - INTERVAL {SHARE_WINDOW_DAYS} DAY),
+                 counted AS (SELECT c.series_id, c.accession, c.etf_ticker, c.report_date, p.aum, p.datadate AS aum_day
+                             FROM claim c ASOF LEFT JOIN (SELECT * FROM _np_px WHERE aum IS NOT NULL) p
+                               ON p.gid = c.gid AND c.report_date >= p.datadate),
+                 best AS (SELECT series_id, accession, etf_ticker, aum, aum_day FROM counted
+                          WHERE aum_day >= report_date - INTERVAL {SHARE_WINDOW_DAYS} DAY
+                          QUALIFY row_number() OVER (PARTITION BY series_id, accession, etf_ticker
+                                                     ORDER BY aum DESC) = 1),
+                 launch AS (SELECT ticker, min(datadate) AS first_day FROM _np_px GROUP BY 1),
+                 a AS (SELECT r.*, b.aum, b.aum_day, fd.first_day,
+                              CASE WHEN b.aum > 0 AND r.net_assets > 0 THEN b.aum / r.net_assets END AS ratio
+                       FROM r LEFT JOIN best b USING (series_id, accession, etf_ticker)
+                       LEFT JOIN launch fd ON fd.ticker = r.etf_ticker)
+            SELECT series_id, accession, quarter, report_date, net_assets, etf_ticker, aum, aum_day, ratio,
+                   CASE WHEN ratio IS NOT NULL THEN least(ratio, 1.0)
+                        WHEN report_date < first_day THEN 0.0 END AS share,
+                   row_number() OVER (PARTITION BY series_id, quarter, etf_ticker
+                                      ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1 AS served
+            FROM a""")
+        con.execute("DROP TABLE _np_px")
+    con.execute("""CREATE OR REPLACE TEMP TABLE _np_rest AS
+                   SELECT series_id, accession,
+                          CASE WHEN bool_and(share IS NOT NULL) THEN greatest(1.0 - sum(share), 0.0) END AS rest
+                   FROM _np_share GROUP BY 1, 2""")
+
+
+def _quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _share_issues(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None:
+    """Over the reports the tables serve (``served``): one :data:`SHARE_MISSING` issue per mixed series with one that
+    has no ETF class share, one :data:`SHARE_CAPPED` issue per series whose ETF class came out more than
+    :data:`SHARE_CAP_SLACK` above the whole series (a wrong Compustat match looks like that), and a note with the
+    counts (#1891)."""
+    n, missing, capped, early = con.execute(
+        "SELECT count(*), count(*) FILTER (WHERE share IS NULL), count(*) FILTER (WHERE ratio > 1.0), "
+        "count(*) FILTER (WHERE share = 0.0 AND ratio IS NULL) FROM _np_share WHERE served").fetchone()
+    series, two = con.execute("SELECT count(DISTINCT series_id), count(*) - count(DISTINCT series_id) "
+                              "FROM _np_mixed").fetchone()
+    note = (f"{LABEL}: {series} mixed series, {n} reports split by the ETF class's share ({missing} without a share, "
+            f"served whole; {capped} capped at 1; {early} before the ETF class was priced, served as mutual funds)")
+    if two:
+        note += f"; {two} series with more than one listed ETF class, each served its own share"
+    unclassed = _ncen_without_classes()
+    if unclassed:
+        note += f"; N-CEN quarters with no class list (typed before #1891): {', '.join(unclassed)}"
+    ctx.notes.append(note)
+    for s, t, k, total, last in con.execute("""
+            SELECT series_id, min(etf_ticker), count(*) FILTER (WHERE share IS NULL), count(*),
+                   max(report_date) FILTER (WHERE share IS NULL)
+            FROM _np_share WHERE served GROUP BY 1 HAVING count(*) FILTER (WHERE share IS NULL) > 0
+            ORDER BY 1""").fetchall():
+        ctx.issue(SHARE_MISSING, s, f"{t}: {k} of {total} served reports have no ETF class share (newest {last}); "
+                                    f"served whole as the ETF's")
+    for s, t, day, ratio in con.execute(f"""
+            SELECT series_id, etf_ticker, report_date, ratio FROM _np_share
+            WHERE served AND ratio > 1.0 + {SHARE_CAP_SLACK}
+            QUALIFY row_number() OVER (PARTITION BY series_id ORDER BY report_date DESC, etf_ticker) = 1
+            ORDER BY 1""").fetchall():
+        ctx.issue(SHARE_CAPPED, s, f"{t}: its Compustat shares x close is {ratio:.3f} x the series' net assets on "
+                                   f"{day} (newest such report); capped at the whole series, no mutual-fund part")
+
+
+#: The ETF class's multiplier of a holding's figures: 1 for a pure ETF series (no ``_np_share`` row), the class's
+#: share for a mixed one, NULL for a mixed report with no share (the figures then stay whole). ``s`` is the holding's
+#: ``_np_share`` row, joined on the series, the accession and the ETF ticker.
+_ETF_SHARE = "CASE WHEN s.series_id IS NULL THEN 1.0 ELSE s.share END"
 
 
 def _num(col: str) -> str:
@@ -661,6 +844,7 @@ class Nport:
     feeds: tuple[str, ...] = ()       # it serves its own table; no 13F table is built from its rows
     cadence = "monthly"
     backfill_needs_from = False
+    parquet_reads = ("sec/ncen",)     # #1891: N-CEN's class list says which series are mixed (dirty.read_dirs)
     starts_by_hand = True             # the first run is a 440 MB request: avo's written word first (#354 C3)
     heavy = True
 
@@ -793,8 +977,9 @@ class Nport:
         keeps is not stale on every run); else the tables are built whole (ticker plan PR 4: the spine
         renamed SPLG to SPYM and both stayed served)."""
         changed = getattr(ctx, "changed", None)
-        root = parquet_dir().resolve()
-        if (changed is not None and not any(root in Path(p).resolve().parents for p in changed)
+        # #1891: a new N-CEN class list can make a series mixed; parquet_reads puts its Parquet in ``changed``
+        roots = (parquet_dir().resolve(), ncen.parquet_dir().resolve())
+        if (changed is not None and not any(r in Path(p).resolve().parents for p in changed for r in roots)
                 and not _stale_etfs()):
             return dirty.CLEAN
         return dirty.ALL
@@ -855,6 +1040,9 @@ class Nport:
                             [(r["isin"], r["ticker"]) for r in local])
         ctx.notes.append(f"{LABEL}: {len(local)} local listings named after their US line "
                          f"({len({r['ticker'] for r in local})} tickers)")
+        # #1891: the ETF class's share of each report of a mixed series, every held quarter
+        _class_shares(con, held, [(t, s) for t, s, _ in hist_etfs])
+        _share_issues(ctx, con)
         fund, hold = (base.sql_path(newest / n) for n in ("fund.parquet", "holdings.parquet"))
         n = common.create_table(con, TABLE, SERVED, f"""
             WITH f AS (SELECT * FROM read_parquet({fund})
@@ -870,15 +1058,19 @@ class Nport:
                                    AND f.report_date < coalesce(a.valid_to, DATE '9999-12-31')
                                  HAVING count(DISTINCT a.ticker) = 1),
                                 i.ticker) AS ticker,
-                       h.cusip, h.issuer_name, h.balance, h.unit, h.currency_value, h.pct_of_net_assets, h.asset_cat,
-                       f.quarter
+                       h.cusip, h.issuer_name, h.balance * coalesce({_ETF_SHARE}, 1.0) AS balance, h.unit,
+                       h.currency_value * coalesce({_ETF_SHARE}, 1.0) AS currency_value, h.pct_of_net_assets,
+                       h.asset_cat, f.quarter, {_ETF_SHARE} AS etf_class_share, h.balance AS series_balance
                 FROM f JOIN _np_etf e ON e.series_id = f.series_id
                 JOIN read_parquet({hold}) h ON h.accession = f.accession
+                LEFT JOIN _np_share s ON s.series_id = f.series_id AND s.accession = f.accession
+                                     AND s.etf_ticker = e.etf_ticker
                 LEFT JOIN _np_cusip c ON c.cusip = h.cusip
                 -- the ISIN wherever the CUSIP names no spine ticker, not only where it is absent (#1560)
                 LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = upper(trim(h.isin))
                 WHERE {LONG_EQUITY})
-            SELECT * FROM x WHERE ticker IS NOT NULL
+            -- a report from before the ETF class was priced is the mutual funds' alone (share 0, #1891)
+            SELECT * FROM x WHERE ticker IS NOT NULL AND coalesce(etf_class_share, 1.0) > 0
             ORDER BY etf_ticker, currency_value DESC NULLS LAST, ticker""")
         funds = con.execute(f"SELECT count(DISTINCT etf_ticker) FROM {TABLE}").fetchone()[0]
         ctx.notes.append(f"{TABLE}: {n} holdings of {funds} spine ETFs, quarter {newest.name[8:]}")
@@ -906,7 +1098,8 @@ class Nport:
         debt = self._debt_holding(con, [f for f in held if (f / "debt.parquet").exists()])
         ctx.notes.append(f"{DEBT}: {debt} company-quarters of debt registered funds hold")
         con.execute("DROP TABLE _np_etf; DROP TABLE _np_etf_hist; DROP TABLE _np_cusip; DROP TABLE _np_cusip_at; "
-                    "DROP TABLE _np_isin; DROP TABLE _np_isin_at; DROP TABLE _np_lei")
+                    "DROP TABLE _np_isin; DROP TABLE _np_isin_at; DROP TABLE _np_lei; DROP TABLE _np_mixed; "
+                    "DROP TABLE _np_share; DROP TABLE _np_rest")
         quarters, mapped = con.execute(f"SELECT count(DISTINCT quarter), count(ticker) FROM {HISTORY}").fetchone()
         ctx.notes.append(f"{HISTORY}: {hist} holdings over {quarters} quarters ({hist - mapped} without a spine ticker)")
         counts = {TABLE: n, HISTORY: hist, SWAPS: swaps, PRIVATE: private, MF: mf,
@@ -1083,23 +1276,29 @@ class Nport:
                                                   ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1),
                  n AS ({ncen_sql}),
                  k AS (SELECT f.*, CASE WHEN n.series_id IS NULL THEN 'unknown'
-                                        WHEN n.is_index THEN 'index' ELSE 'active' END AS kind
+                                        WHEN n.is_index THEN 'index' ELSE 'active' END AS kind,
+                              -- #1891: a mixed series' mutual-fund classes hold what its ETF class does not
+                              -- (1 minus its ETF classes' shares; a series served whole as an ETF has none)
+                              CASE WHEN r.series_id IS NULL THEN 1.0 ELSE r.rest END AS class_share
                        FROM f LEFT JOIN n USING (series_id)
-                       WHERE NOT coalesce(n.is_etf OR n.is_money_market OR n.is_fund_of_fund, false)
-                         AND f.series_id NOT IN (SELECT series_id FROM _np_etf)
+                       LEFT JOIN _np_rest r ON r.series_id = f.series_id AND r.accession = f.accession
+                       WHERE NOT coalesce(n.is_money_market OR n.is_fund_of_fund, false)
+                         AND ((NOT coalesce(n.is_etf, false) AND f.series_id NOT IN (SELECT series_id FROM _np_etf))
+                              OR (r.rest > 0 AND f.series_id IN (SELECT series_id FROM _np_etf)))
                          AND f.report_date >= (SELECT max(report_date) FROM f)
                                               - INTERVAL {MF_STALE_MONTHS} MONTH)
             SELECT k.quarter, k.series_id, k.series_name, k.cik, k.kind, k.report_date, k.accession,
                    coalesce(c.ticker, i.ticker) AS ticker, min(h.cusip) AS cusip, min(h.issuer_name) AS issuer_name,
                    -- a local line's shares are not the US line's (an ADR is N local shares, #1981)
-                   sum(CASE WHEN i.local THEN NULL ELSE h.balance END) AS shares,
-                   sum(h.currency_value) AS value_usd,
-                   sum(h.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines
+                   sum(CASE WHEN i.local THEN NULL ELSE h.balance END) * k.class_share AS shares,
+                   sum(h.currency_value) * k.class_share AS value_usd,
+                   sum(h.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines, k.class_share
             FROM k JOIN read_parquet({holds}) h ON h.accession = k.accession
             LEFT JOIN _np_cusip c ON c.cusip = h.cusip
             LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = upper(trim(h.isin))
             WHERE {LONG_EQUITY} AND coalesce(c.ticker, i.ticker) IS NOT NULL
-            GROUP BY ALL
+            GROUP BY k.quarter, k.series_id, k.series_name, k.cik, k.kind, k.report_date, k.accession,
+                     coalesce(c.ticker, i.ticker), k.class_share
             ORDER BY ticker, value_usd DESC NULLS LAST, k.series_id""")
         common.create_table(con, MF_TICKER, MF_TICKER_SERVED, f"""
             SELECT quarter, ticker, kind, CAST(count(DISTINCT series_id) AS INTEGER) AS funds, sum(shares) AS shares,
@@ -1111,13 +1310,18 @@ class Nport:
     def _history_quarter(q: Path) -> str:
         funds, holds = base.sql_path(q / "fund.parquet"), base.sql_path(q / "holdings.parquet")
         return f"""
-            WITH f AS (SELECT p.*, e.etf_ticker
+            WITH f AS (SELECT p.*, e.etf_ticker,
+                              -- #1891: the ETF class's share of a mixed series' report (1 for a pure ETF)
+                              {_ETF_SHARE} AS etf_class_share
                        FROM read_parquet({funds}, union_by_name = true) p
                        JOIN _np_etf_hist e ON e.series_id = p.series_id
+                       LEFT JOIN _np_share s ON s.series_id = p.series_id AND s.accession = p.accession
+                                            AND s.etf_ticker = e.etf_ticker
                        QUALIFY row_number() OVER (PARTITION BY p.quarter, e.etf_ticker
                                                   ORDER BY e.prefer, p.report_date DESC NULLS LAST, p.filed DESC,
                                                            p.accession DESC) = 1),
                  r AS (SELECT f.etf_ticker, f.series_id, f.quarter, f.report_date, f.filed, f.accession,
+                              f.etf_class_share,
                               coalesce(h.cusip, h.isin, upper(trim(h.issuer_name))) AS holding,
                               h.cusip, h.isin, h.issuer_name, h.country, h.balance, h.currency_value,
                               h.pct_of_net_assets,
@@ -1125,18 +1329,22 @@ class Nport:
                                   coalesce(h.cusip, h.isin, upper(trim(h.issuer_name)))) AS holding_isin
                        FROM f JOIN read_parquet({holds}, union_by_name = true) h
                          ON h.accession = f.accession AND h.quarter = f.quarter
-                       WHERE {LONG_EQUITY} AND coalesce(h.cusip, h.isin, h.issuer_name) IS NOT NULL)
+                       WHERE {LONG_EQUITY} AND coalesce(h.cusip, h.isin, h.issuer_name) IS NOT NULL
+                         -- a report from before the ETF class was priced is the mutual funds' alone (#1891)
+                         AND coalesce(f.etf_class_share, 1.0) > 0)
             SELECT r.etf_ticker, r.series_id, r.quarter, r.report_date, r.filed, r.accession,
                    coalesce(c.ticker, i.ticker) AS ticker,
                    min(r.cusip) AS cusip, min(r.isin) AS isin, min(r.issuer_name) AS issuer_name,
-                   min(r.country) AS country, sum(r.balance) AS balance, sum(r.currency_value) AS currency_value,
-                   sum(r.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines
+                   min(r.country) AS country, sum(r.balance) * coalesce(r.etf_class_share, 1.0) AS balance,
+                   sum(r.currency_value) * coalesce(r.etf_class_share, 1.0) AS currency_value,
+                   sum(r.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines,
+                   r.etf_class_share, sum(r.balance) AS series_balance
             FROM r LEFT JOIN _np_cusip_at c ON c.cusip = r.cusip AND c.valid_from <= r.report_date
                  AND r.report_date < coalesce(c.valid_to, DATE '9999-12-31')
                  LEFT JOIN _np_isin_at i ON c.ticker IS NULL AND i.isin = r.holding_isin
                  AND i.valid_from <= r.report_date AND r.report_date < i.valid_to
             GROUP BY r.etf_ticker, r.series_id, r.quarter, r.report_date, r.filed, r.accession, r.holding,
-                     c.ticker, i.ticker
+                     c.ticker, i.ticker, r.etf_class_share
             ORDER BY r.etf_ticker, r.quarter, currency_value DESC NULLS LAST, issuer_name"""
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
