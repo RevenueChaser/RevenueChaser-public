@@ -231,6 +231,12 @@ def test_quarters_below_the_new_tag_are_restored():
     assert got == {"2022-03-31": 7.0, "2022-06-30": 8.0, "2022-09-30": 9.0}      # SALES is newest: the pick
     got = _quarters(**{RFC: {"2022-03-31": 1.0, "2022-06-30": 2.0}, REV: {"2022-06-30": 5.0}})
     assert got == {"2022-03-31": 1.0, "2022-06-30": 2.0}
+    # a tag that agrees within the tolerance fills, and the pick still keeps its own value
+    got = _quarters(**{RFC: {"2022-06-30": 2.00, "2022-09-30": 3.0}, REV: {"2022-03-31": 1.0, "2022-06-30": 2.01}})
+    assert got == {"2022-03-31": 1.0, "2022-06-30": 2.00, "2022-09-30": 3.0}
+    # two zeros on the shared quarter prove nothing (Gemini review 5)
+    got = _quarters(**{RFC: {"2022-06-30": 0.0, "2022-09-30": 3.0}, REV: {"2022-03-31": 500.0, "2022-06-30": 0.0}})
+    assert got == {"2022-06-30": 0.0, "2022-09-30": 3.0}
 
 
 def test_a_hole_inside_the_pick_is_filled_only_when_the_run_closes_it():

@@ -915,12 +915,17 @@ def _backfill_quarters(primary: dict[str, tuple[float, str]],
     a real switch overlaps). Four quarters are summed into a TTM, and a tag that steps 8x at the switch (measured on
     the raw store, 11 Dec 2026: 40 of 505 unguarded fills) would make that sum meaningless.
     """
-    def same_quantity(series) -> bool:
-        shared = [e for e in series if e in primary]
-        return bool(shared) and all(abs(series[e][0] - primary[e][0]) <= _SAME_QUARTER_TOL * abs(primary[e][0])
-                                    for e in shared)
+    def usable(fact) -> bool:
+        # A negative YTD difference may be dropped later as suspect (``_field_series``): it neither fills a quarter
+        # nor counts as agreement, so a fill never leans on a quarter that will not be there.
+        return not (fact[0] < 0 and getattr(fact, "info", {}).get("derived"))
 
-    others = [s_ for s_ in all_series if s_ is not primary and same_quantity(s_)]
+    def same_quantity(series) -> bool:
+        shared = [e for e in series if e in primary and usable(series[e]) and usable(primary[e])]
+        return (any(primary[e][0] != 0 for e in shared)          # two zeros prove nothing
+                and all(abs(series[e][0] - primary[e][0]) <= _SAME_QUARTER_TOL * abs(primary[e][0]) for e in shared))
+
+    others = [{e: f for e, f in s_.items() if usable(f)} for s_ in all_series if s_ is not primary and same_quantity(s_)]
 
     def fits(older: str, newer: str) -> bool:
         days = _span_days(older, newer)
