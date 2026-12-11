@@ -149,6 +149,32 @@ def test_never_more_than_four_slots(theta_env):
         assert n == 0
 
 
+def test_a_run_that_cannot_get_a_slot_stops_as_a_skip_and_stays_stopped(theta_env, monkeypatch):
+    # #2084: another job held every slot; the night build waited call after call and kept the build lock 2 h.
+    monkeypatch.setattr(thetadata, "SLOT_RUN_BUDGET_S", 0.2)
+    handler, seen = _answers(200)
+    with _ctx(handler) as (ctx, _):
+        with contextlib.ExitStack() as held:
+            for _ in range(thetadata.SLOTS):
+                held.enter_context(thetadata.slot(theta_env))
+            with pytest.raises(base.ProviderStop, match="another job holds the Terminal") as stop:
+                thetadata.get(ctx, "x")
+            assert stop.value.failed is False
+        # the slots are free again, but this run's budget is spent: no call either
+        with pytest.raises(base.ProviderStop):
+            thetadata.get(ctx, "x")
+    assert seen == []
+
+
+def test_slot_waits_add_up_within_one_run(theta_env):
+    handler, seen = _answers(200)
+    with _ctx(handler) as (ctx, _):
+        thetadata.get(ctx, "x")
+        thetadata.get(ctx, "x")
+        assert 0 <= ctx.pending[thetadata._SLOT_WAITED] < thetadata.SLOT_RUN_BUDGET_S
+    assert len(seen) == 2
+
+
 def test_right_and_ny_time():
     assert [thetadata.right(t) for t in ("call", "PUT", "C", "p")] == ["C", "P", "C", "P"]
     with pytest.raises(base.SourceError):
