@@ -663,9 +663,15 @@
 @media (min-width: 900px) { .rc-sliders { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .rc-slider-group { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .rc-slider-rule { margin: 0; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-/* One slider: its label on the first line, then the track, the value and how many clear it. */
-.rc-slider { display: grid; grid-template-columns: minmax(60px, 1fr) 3em 4.5em; column-gap: var(--sp-2); align-items: center; }
-.rc-slider-label { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-slider input[type='range'] { width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
+/* One slider: a 28 px line (label, value, count); a click opens the track under it (avo: "click to expand"). */
+.rc-slider > summary { list-style: none; }
+.rc-slider > summary::-webkit-details-marker { display: none; }
+.rc-slider-head { display: grid; grid-template-columns: minmax(0, 1fr) 3em 4.5em; column-gap: var(--sp-2); align-items: center; min-height: 28px; cursor: pointer; }
+.rc-slider-head:hover { background: var(--hover-faint); }
+.rc-slider[open] .rc-slider-label { color: var(--bright); }
+.rc-slider-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-slider-label::before { content: '\25B8'; display: inline-block; width: 1.1em; color: var(--muted); }
+.rc-slider[open] .rc-slider-label::before { content: '\25BE'; }
+.rc-slider input[type='range'] { display: block; width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
 .rc-slider-value { text-align: right; font-variant-numeric: tabular-nums; }
 .rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
