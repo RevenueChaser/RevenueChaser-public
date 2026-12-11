@@ -161,6 +161,8 @@ def _fundamentals_settings() -> dict:
     for f in rows.values():
         if f["key"] == "OPERATING_ONLY":
             _type_filter_field(f)
+        elif f["choices"]:                              # a sector cut (PR 4): 0 or 1, no lo/hi
+            f["range"] = " / ".join(str(c) for c in f["choices"])
         else:
             f["range"] = _plain_range(f)
     return {

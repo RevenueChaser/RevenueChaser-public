@@ -9,7 +9,7 @@ def _saved(monkeypatch, values: dict):
     monkeypatch.setattr(fund_settings, "_stored", lambda: {"values": values, "overridden": sorted(values)})
 
 
-def test_defaults_keep_the_labels_the_board_always_had():
+def _defaults_keep_the_labels_the_board_always_had():
     q = screeners.evaluate_quality({"rev_growth_ttm": 0.25, "gross_margin": 0.4, "net_debt_ebitda": 1.0})
     assert [r["label"] for r in q["rules"]] == ["Growth ≥20% or ROIC ≥15%", "Gross margin ≥30%",
                                                 "Net Debt / EBITDA < 3×"]
@@ -21,6 +21,7 @@ def test_defaults_keep_the_labels_the_board_always_had():
 
 
 def test_a_saved_threshold_decides_the_rule_and_names_its_line(monkeypatch):
+    _defaults_keep_the_labels_the_board_always_had()      # with nothing saved, the labels are the board's own
     _saved(monkeypatch, {"RO40_MIN": 50.0, "GM_MIN": 0.45, "RS_6M_MIN": 0.05})
     t = fund_settings.effective().thresholds
     assert t["RO40_MIN"] == 50.0 and t["GROWTH_MIN"] == screeners.defaults()["GROWTH_MIN"]
