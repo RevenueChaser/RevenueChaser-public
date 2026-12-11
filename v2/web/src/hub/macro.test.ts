@@ -1,0 +1,155 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import type { ChartBody, TableBody, TileBody } from '../board/envelope';
+import fixture from './macro.fixture.json';
+import { BREADTH_WIDGET, CALENDAR_WIDGET, CURVE_WIDGET, MACRO_WIDGETS, SERIES_WIDGET, topicOf, VIX_WIDGET } from './widgets';
+
+/** The five macro widgets of #1820, over the Welcome job's real parts as the live door served them on 11 Dec 2026
+ * (`macro.fixture.json` names the run). Each widget keeps its own rows in its own order whatever the part holds, and
+ * a figure the part lacks prints "—" in its place, never a zero. */
+const PART = fixture as unknown as Record<string, unknown>;
+
+// The clock of the fixture's day, so a date prints without its year whatever day the suite runs.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-11T17:00:00Z'));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+const tiles = (body: unknown) => body as TileBody;
+const table = (body: unknown) => body as TableBody;
+const chart = (body: unknown) => body as ChartBody;
+
+describe('the macro widgets read one Welcome part each', () => {
+  it('names the part by the widget id', () => {
+    expect(MACRO_WIDGETS.map(topicOf)).toEqual([
+      'module_welcome/part/macro-breadth',
+      'module_welcome/part/macro-vix',
+      'module_welcome/part/macro-curve',
+      'module_welcome/part/macro-series',
+      'module_welcome/part/macro-calendar',
+    ]);
+  });
+});
+
+describe('market breadth', () => {
+  it('draws four tiles with the counts behind each share and the move in points', () => {
+    const body = tiles(BREADTH_WIDGET.select(PART['macro-breadth']));
+    expect(body.tiles.map((t) => t.id)).toEqual(['above-50d', 'ad-net', 'near-high', 'coverage']);
+    const [above, ad, near, coverage] = body.tiles;
+    expect(above.value).toBe('27.7%');
+    // 35.3 on 9 Dec, 27.7 on 10 Dec: a fall of 7.6 points, said in points, not as a percent change.
+    expect(above.comparison).toBe('1,458 of 5,257 names · −7.6 pp vs prior session');
+    expect(above.sparkline).toHaveLength(20);
+    expect(ad.value).toBe('−3,583');
+    expect(ad.comparison).toBe('798 up · 4,381 down');
+    expect(near.value).toBe('6.0%');
+    expect(coverage.value).toBe('5,299 of 5,325');
+  });
+
+  it('keeps the four tiles, each "—", before the part is in', () => {
+    const body = tiles(BREADTH_WIDGET.select(null));
+    expect(body.tiles).toHaveLength(4);
+    expect(body.tiles[0].value).toBe('—');
+    expect(body.tiles.map((t) => t.value)).toEqual(['—', '—', '—', '—']);
+    expect(body.tiles.every((t) => t.sparkline === undefined)).toBe(true);
+  });
+});
+
+describe('the VIX term structure', () => {
+  it('draws the indices shortest first, then VVIX, with the 3M ratio on the VIX3M row', () => {
+    const body = table(VIX_WIDGET.select(PART['macro-vix']));
+    expect(body.rows.map((r) => r.id)).toEqual(['VIX9D', 'VIX', 'VIX3M', 'VIX6M', 'VIX1Y', 'VVIX']);
+    expect(body.rows[1].cells).toMatchObject({ level: 20.73, detail: '30 days' });
+    expect(body.rows[2].cells.detail).toBe('93 days · 1.07× VIX, contango');
+    expect(body.rows[5].cells).toMatchObject({ level: 99.33, detail: 'volatility of VIX · 9 Dec' });
+    expect(body.columns.every((c) => c.sortable === false)).toBe(true);
+  });
+
+  it('keeps a row with "—" for an index the part does not carry', () => {
+    const part = PART['macro-vix'] as { curve: Array<{ series: string }> };
+    const body = table(VIX_WIDGET.select({ ...part, curve: part.curve.filter((c) => c.series !== 'VIX6M') }));
+    expect(body.rows.map((r) => r.id)).toContain('VIX6M');
+    expect(body.rows[3].cells.level).toBeNull();
+  });
+
+  it('gives the real columns and no row before the part is in', () => {
+    expect(table(VIX_WIDGET.select(null)).rows).toEqual([]);
+  });
+});
+
+describe('the macro series', () => {
+  it('draws the eleven tiles in the job order, each value in its unit and the change in its own unit', () => {
+    const body = tiles(SERIES_WIDGET.select(PART['macro-series']));
+    expect(body.tiles.map((t) => t.id)).toEqual([
+      'DGS2', 'US10Y', 'DGS30', 'T10YIE', 'BAMLH0A0HYM2', 'BAMLC0A0CM',
+      'MORTGAGE30US', 'WALCL', 'RRPONTSYD', 'DCOILWTICO', 'MOVE',
+    ]);
+    const by = Object.fromEntries(body.tiles.map((t) => [t.id, t]));
+    expect(by.DGS2.value).toBe('4.78%');
+    expect(by.DGS2.comparison).toBe('−0.05 pp vs prior print · 9 Dec');
+    expect(by.WALCL.value).toBe('$6.7T'); // 6,743,107 USD mn
+    expect(by.RRPONTSYD.value).toBe('$2.6B'); // 2.645 USD bn
+    expect(by.DCOILWTICO.value).toBe('$84.21');
+    expect(by.DCOILWTICO.comparison).toBe('+$0.63 vs prior print · 8 Dec');
+    expect(by.MOVE.value).toBe('86.1');
+  });
+
+  it('keeps a tile the part does not carry in its place, with "—"', () => {
+    const part = PART['macro-series'] as { tiles: Array<{ series: string }> };
+    const body = tiles(SERIES_WIDGET.select({ ...part, tiles: part.tiles.filter((t) => t.series !== 'T10YIE') }));
+    expect(body.tiles[3]).toMatchObject({ id: 'T10YIE', value: '—' });
+    expect(body.tiles).toHaveLength(11);
+  });
+
+  it('keeps the eleven tiles, each "—", before the part is in, and drops no middle tile', () => {
+    const body = tiles(SERIES_WIDGET.select(null));
+    expect(body.tiles.map((t) => t.value)).toEqual(Array(11).fill('—'));
+    expect(body.tiles[7].id).toBe('WALCL');
+  });
+});
+
+describe('the yield curve', () => {
+  it('plots par yields against years to maturity and dates each spread', () => {
+    const body = chart(CURVE_WIDGET.select(PART['macro-curve']));
+    expect(body.xKind).toBe('value');
+    const points = (body.series[0] as { points: Array<[number, number | null]> }).points;
+    expect(points[0]).toEqual([1 / 12, 4.29]);
+    expect(points.at(-1)).toEqual([30, 5.3]);
+    expect(body.method).toContain('2s10s +0.14 pp (FRED T10Y2Y, 9 Dec)');
+    expect(body.method).toContain('3m10y +0.57 pp (par 10Y − 3M, same session, 10 Dec)');
+  });
+
+  it('says "—" for a spread the part could not compute', () => {
+    const body = chart(CURVE_WIDGET.select({ tenors: [], spreads: { '2s10s': null, '3m10y': null } }));
+    expect(body.method).toContain('2s10s — pp');
+  });
+
+  it('draws nothing, and does not throw, before the part is in', () => {
+    const body = chart(CURVE_WIDGET.select(null));
+    expect(body.xKind).toBe('value');
+    expect((body.series[0] as { points: unknown[] }).points).toEqual([]);
+  });
+});
+
+describe('the economic calendar', () => {
+  it('lists the releases in time order, in Amsterdam time, forecast and prior as the source wrote them', () => {
+    const body = table(CALENDAR_WIDGET.select(PART['macro-calendar']));
+    expect(body.rows).toHaveLength(12);
+    expect(body.rows[0].cells).toMatchObject({ when: 'Fri 11 Dec', time: '20:00' });
+    // A name longer than a table figure is written whole on the line under it.
+    expect(body.rows[0].cells.about).toBe('Discussion - Governor Christopher J. Waller · Payments');
+    const ppi = body.rows.find((r) => r.cells.event === 'Core PPI MoM');
+    expect(ppi?.cells).toMatchObject({ when: 'Tue 15 Dec', time: '14:30', about: 'Nov. 2026', forecast: '0.2', prev: '0.3', importance: 2 });
+    expect(new Set(body.rows.map((r) => r.id)).size).toBe(12);
+  });
+
+  it('gives the real columns and no row before the part is in', () => {
+    const body = table(CALENDAR_WIDGET.select(null));
+    expect(body.columns.map((c) => c.key)).toEqual(['when', 'event', 'importance', 'forecast', 'prev']);
+    expect(body.columns.map((c) => c.detailKey)).toEqual(['time', 'about', undefined, undefined, undefined]);
+    expect(body.rows).toEqual([]);
+  });
+});

@@ -9,7 +9,8 @@
  * Field names are the boards' own, read from the live envelopes on 6 Dec 2026; a field a board does not carry
  * prints "—" in its own place (contract §11), it never breaks the panel.
  */
-import type { ChartBody, ColumnSpec, PriceCell, Row, TableBody, Value } from '../board/envelope';
+import type { ChartBody, ColumnSpec, PanelBody, PriceCell, Row, TableBody, TileSpec, Value } from '../board/envelope';
+import { asofText, compact, MISSING, num as fmt } from '../format/format';
 
 export type Widget = {
   id: string;
@@ -375,6 +376,286 @@ export const STRESS_WIDGET: Widget = {
   },
 };
 
+/** A widget drawn from one Welcome part (#1820) with any panel body: tiles, a chart or a table. */
+export type PartWidget = Omit<Widget, 'select'> & { select: (data: unknown) => PanelBody };
+
+/** A signed figure: `+0.14`, `−0.05`, `—` when missing. */
+/** The sign a figure prints with: none when it rounds to zero at the precision shown, so never `−0.00`. */
+function signOf(value: number, precision: number, plus: boolean): string {
+  if (Number(Math.abs(value).toFixed(precision)) === 0) return '';
+  return value < 0 ? '−' : plus ? '+' : '';
+}
+
+function signed(value: number | null, precision: number): string {
+  if (value === null) return MISSING;
+  return `${signOf(value, precision, true)}${fmt(Math.abs(value), precision)}`;
+}
+
+/** `a − b`, or null when either is missing. */
+function net(a: unknown, b: unknown): number | null {
+  const x = num(a);
+  const y = num(b);
+  return x === null || y === null ? null : x - y;
+}
+
+/** A tile's history line without its gaps (the sparkline draws numbers only); none at all under two points. */
+function line(value: unknown): number[] | undefined {
+  const points = list(value).map(num).filter((n): n is number => n !== null);
+  return points.length > 1 ? points : undefined;
+}
+
+/** `2026-12-09` → `9 Dec`: the day a slice is from, said on the slice itself when it can differ from the panel's. */
+function day(value: unknown): string {
+  const iso = text(value);
+  return iso === null || !Number.isFinite(Date.parse(iso)) ? MISSING : asofText(iso, Date.now());
+}
+
+/** Market breadth over the board universe (#1820 step 1): four fixed tiles, in this order, whatever the part holds. */
+export const BREADTH_WIDGET: PartWidget = {
+  id: 'macro-breadth',
+  board: 'module_welcome',
+  part: 'macro-breadth',
+  title: 'Market breadth',
+  scope: 'BOARD UNIVERSE · DAILY',
+  description: 'How many of the board universe’s companies rose, and how many trade above their 50-day average or near their 52-week high.',
+  honestScope: 'Operating companies of the board universe, split-basis daily closes; the last 20 sessions in each line.',
+  select: (data) => {
+    const p = obj(data);
+    const l = obj(p.line);
+    // The move is the last session against the one before it, read unfiltered: a gap gives "—", never a skip.
+    const raw = list(l.pct_above_50d).map(num);
+    const move = net(raw.at(-1), raw.at(-2));
+    const count = (n: unknown, of: unknown) => `${fmt(num(n))} of ${fmt(num(of))} names`;
+    const tiles: TileSpec[] = [
+      {
+        id: 'above-50d',
+        label: '% above 50-day average',
+        value: num(p.pct_above_50d) === null ? MISSING : `${fmt(num(p.pct_above_50d), 1)}%`,
+        comparison: `${count(p.above_50d, p.above_50d_of)} · ${signed(move, 1)} pp vs prior session`,
+        sparkline: line(l.pct_above_50d),
+      },
+      {
+        id: 'ad-net',
+        label: 'Advancers − decliners',
+        value: signed(net(p.advancers, p.decliners), 0),
+        comparison: `${fmt(num(p.advancers))} up · ${fmt(num(p.decliners))} down`,
+        sparkline: line(l.ad_net),
+      },
+      {
+        id: 'near-high',
+        label: 'Within 5% of 52-week high',
+        value: num(p.pct_near_high) === null ? MISSING : `${fmt(num(p.pct_near_high), 1)}%`,
+        comparison: count(p.near_high, p.near_high_of),
+      },
+      {
+        id: 'coverage',
+        label: 'Names with a bar',
+        value: num(p.names) === null ? MISSING : `${fmt(num(p.names))} of ${fmt(num(p.universe))}`,
+      },
+    ];
+    return { kind: 'tiles', tiles };
+  },
+};
+
+/** The Treasury par curve on its newest session (#1820 step 2), with 2s10s and 3m10y in the method line. */
+export const CURVE_WIDGET: PartWidget = {
+  id: 'macro-curve',
+  board: 'module_welcome',
+  part: 'macro-curve',
+  title: 'Yield curve',
+  scope: 'US TREASURY · PAR',
+  description: 'The US Treasury par yield curve on its newest session, with the 2s10s and 3m10y spreads.',
+  // shortcut: a linear years axis puts 1M-6M in the first 2% of the width; upgrade with a tenor or log axis in chart.tsx.
+  honestScope: 'Par yields, not CMT; linear maturity axis, so the 1-month to 6-month points sit at its left edge.',
+  select: (data) => {
+    const p = obj(data);
+    const spreads = obj(p.spreads);
+    const spread = (key: string, source: string) => {
+      const s = obj(spreads[key]);
+      return `${key} ${signed(num(s.value), 2)} pp (${source}, ${day(s.as_of)})`;
+    };
+    const older = num(p.tenors_older) ?? 0;
+    return {
+      kind: 'chart',
+      xKind: 'value',
+      yLabel: 'Par yield, %',
+      series: [
+        {
+          name: 'Par yield by maturity',
+          points: list(p.tenors).map(obj).filter((t) => num(t.months) !== null).map((t): [number, number | null] => [num(t.months)! / 12, num(t.value)]),
+        },
+      ],
+      method:
+        `US Treasury daily par yield curve, x in years to maturity. ${spread('2s10s', 'FRED T10Y2Y')}; ` +
+        `${spread('3m10y', 'par 10Y − 3M, same session')}.` +
+        (older > 0 ? ` ${older} ${older === 1 ? 'maturity is' : 'maturities are'} from an older session and left out.` : ''),
+    };
+  },
+};
+
+/** Cboe's VIX index term structure (#1820 step 3): fixed rows, shortest horizon first, then VVIX. */
+const VIX_ROWS: ReadonlyArray<[string, number | null]> = [
+  ['VIX9D', 9],
+  ['VIX', 30],
+  ['VIX3M', 93],
+  ['VIX6M', 183],
+  ['VIX1Y', 365],
+  ['VVIX', null],
+];
+
+export const VIX_WIDGET: PartWidget = {
+  id: 'macro-vix',
+  board: 'module_welcome',
+  part: 'macro-vix',
+  title: 'VIX term structure',
+  scope: 'CBOE INDICES',
+  description: 'Cboe’s volatility indices from 9 days to 1 year, and VVIX, with the change from the prior session.',
+  honestScope: 'Index term structure, not the futures curve; each index its own close.',
+  select: (data) => {
+    const p = obj(data);
+    const curve = new Map(list(p.curve).map(obj).map((c) => [text(c.series) ?? '', c]));
+    const vvix = obj(p.vvix);
+    const ratio = num(p.vix3m_over_vix);
+    const rows: Row[] = VIX_ROWS.map(([series, days]) => {
+      const c = series === 'VVIX' ? vvix : obj(curve.get(series));
+      let detail = days === null ? `volatility of VIX · ${day(vvix.as_of)}` : `${days} days`;
+      if (series === 'VIX3M' && ratio !== null) detail += ` · ${fmt(ratio, 2)}× VIX${ratio > 1 ? ', contango' : ratio < 1 ? ', backwardation' : ''}`;
+      return { id: series, cells: { index: series, detail, level: num(c.value), change: num(c.change) } };
+    });
+    return {
+      kind: 'table',
+      columns: [
+        { key: 'index', label: 'Index', kind: 'text', detailKey: 'detail', sortable: false },
+        { key: 'level', label: 'Level', kind: 'number', precision: 2, sortable: false },
+        { key: 'change', label: 'Change, pt', kind: 'number', precision: 2, sortable: false },
+      ],
+      rows: data === null || data === undefined ? [] : rows,
+    };
+  },
+};
+
+/** The macro tiles of #1820 step 4, in the Welcome job's `TILES` order (`module_welcome/widgets.py`). */
+const SERIES_TILES: ReadonlyArray<[string, string]> = [
+  ['DGS2', 'US 2-year yield'],
+  ['US10Y', 'US 10-year yield'],
+  ['DGS30', 'US 30-year yield'],
+  ['T10YIE', '10-year breakeven inflation'],
+  ['BAMLH0A0HYM2', 'High-yield OAS'],
+  ['BAMLC0A0CM', 'Investment-grade OAS'],
+  ['MORTGAGE30US', '30-year mortgage rate'],
+  ['WALCL', 'Fed balance sheet'],
+  ['RRPONTSYD', 'Overnight reverse repo'],
+  ['DCOILWTICO', 'WTI crude'],
+  ['MOVE', 'MOVE (bond volatility)'],
+];
+
+/** A stored value in its unit: `%` yields and spreads, `$` with the part's scale (`USD mn`, `USD bn`), plain index. */
+function inUnit(value: number | null, unit: string, change = false): string {
+  if (value === null) return MISSING;
+  const sign = signOf(value, unit === '' ? 1 : 2, change);
+  const abs = Math.abs(value);
+  if (unit === '%') return change ? `${sign}${fmt(abs, 2)} pp` : `${fmt(abs, 2)}%`;
+  if (unit === 'USD mn') return `${sign}${compact(abs * 1e6, '$')}`;
+  if (unit === 'USD bn') return `${sign}${compact(abs * 1e9, '$')}`;
+  if (unit === 'USD') return `${sign}$${fmt(abs, 2)}`;
+  return `${sign}${fmt(abs, 1)}`;
+}
+
+export const SERIES_WIDGET: PartWidget = {
+  id: 'macro-series',
+  board: 'module_welcome',
+  part: 'macro-series',
+  title: 'Macro series',
+  scope: 'FRED · YAHOO',
+  description: 'Treasury yields, inflation breakeven, credit spreads, mortgage rate, Fed liquidity, oil and MOVE.',
+  honestScope: 'Each tile its own last print and date; weekly series lag.',
+  select: (data) => {
+    const tiles = new Map(list(obj(data).tiles).map(obj).map((t) => [text(t.series) ?? '', t]));
+    return {
+      kind: 'tiles',
+      tiles: SERIES_TILES.map(([series, label]): TileSpec => {
+        const t = tiles.get(series);
+        if (t === undefined) return { id: series, label, value: MISSING };
+        const unit = text(t.unit) ?? '';
+        return {
+          id: series,
+          label: text(t.label) ?? label,
+          value: inUnit(num(t.value), unit),
+          comparison: `${inUnit(num(t.change), unit, true)} vs prior print · ${day(t.as_of)}`,
+          // No line drawn rather than an empty one, and no zeros padded onto a short weekly line.
+          sparkline: line(t.line),
+        };
+      }),
+    };
+  },
+};
+
+/** `1797341400` → `['Tue 15 Dec', '14:30']`, Amsterdam: the day as the cell's figure, the time under it (a table
+ * figure is at most 15 characters, contract §11). */
+function when(seconds: number | null): [string | null, string | null] {
+  if (seconds === null) return [null, null];
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Amsterdam',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(seconds * 1000));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return [`${get('weekday')} ${get('day')} ${get('month')}`, `${get('hour')}:${get('minute')}`];
+}
+
+/** An event name longer than a table figure (15 characters) is also written whole on the muted line under it. */
+function eventDetail(event: string | null, period: string | null): string | null {
+  const whole = event !== null && event.length > 15 ? event : null;
+  return [whole, period].filter((part) => part !== null).join(' · ') || null;
+}
+
+/** The coming week's economic releases (#1820 step 5), from the News board's calendar, in time order. */
+export const CALENDAR_WIDGET: PartWidget = {
+  id: 'macro-calendar',
+  board: 'module_welcome',
+  part: 'macro-calendar',
+  title: 'Economic calendar',
+  scope: 'NEXT 7 DAYS · TOP 12',
+  description: 'The twelve most important US releases and Fed Board appearances of the next seven days, in time order.',
+  honestScope: 'Fed Board members only; regional Fed presidents’ speeches have no source. Times in Amsterdam.',
+  select: (data) => ({
+    kind: 'table',
+    columns: [
+      { key: 'when', label: 'When', kind: 'text', detailKey: 'time', sortable: false },
+      { key: 'event', label: 'Event', kind: 'text', detailKey: 'about', sortable: false },
+      { key: 'importance', label: 'Importance', kind: 'number', sortable: false },
+      { key: 'forecast', label: 'Forecast', kind: 'text', sortable: false },
+      { key: 'prev', label: 'Prior', kind: 'text', sortable: false },
+    ],
+    rows: list(obj(data).events)
+      .map(obj)
+      .map((e, index) => {
+        const [date, time] = when(num(e.ts));
+        return {
+          // `news_events` is keyed by time, event and type; the index keeps a malformed duplicate apart too.
+          id: `${String(e.ts)}-${String(e.event)}-${String(e.type)}-${index}`,
+          cells: {
+            when: date,
+            time,
+            event: text(e.event),
+            about: eventDetail(text(e.event), text(e.period)),
+            importance: num(e.importance),
+            forecast: text(e.forecast),
+            prev: text(e.prev),
+          },
+        };
+      }),
+  }),
+};
+
+/** The five macro widgets, in their Dashboard order. The risk score (#1820 step 6) waits on account A for AUD/JPY
+ * and the two metal prices; it has no widget until its part exists. */
+export const MACRO_WIDGETS: readonly PartWidget[] = [BREADTH_WIDGET, VIX_WIDGET, CURVE_WIDGET, SERIES_WIDGET, CALENDAR_WIDGET];
+
 /** The as-of a panel's footer shows: a part that states its own `as_of` (the Welcome parts: the stress block's CFTC
  * positions date, #64) is dated by it; anything else by its board's `data_asof`, which a part only copies. */
 export function asofOf(envelope: Record<string, unknown>): string | null {
@@ -383,12 +664,12 @@ export function asofOf(envelope: Record<string, unknown>): string | null {
   return typeof envelope.data_asof === 'string' ? envelope.data_asof : null;
 }
 
-/** Every Dashboard widget: the six board slices, the stress block, then the price history. */
-export const ALL_WIDGETS: readonly (Widget | ChartWidget)[] = [...WIDGETS, STRESS_WIDGET, PRICE_WIDGET];
+/** Every Dashboard widget: the six board slices, the stress block, the five macro widgets, then the price history. */
+export const ALL_WIDGETS: readonly (Widget | ChartWidget | PartWidget)[] = [...WIDGETS, STRESS_WIDGET, ...MACRO_WIDGETS, PRICE_WIDGET];
 
 /** What the hub fetches for a widget: one part of its board (every widget names one since #1788). The worker answers
  * under the same name; a table widget falls back to its whole board in the hub. */
-export function topicOf(widget: Widget | ChartWidget): string {
+export function topicOf(widget: Widget | ChartWidget | PartWidget): string {
   return `${widget.board}/part/${widget.part}`;
 }
 

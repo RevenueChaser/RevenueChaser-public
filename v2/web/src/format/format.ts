@@ -133,12 +133,26 @@ export function parseAsof(asof: string | null): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-/** `source · as of 23:36 · 44m ago · build 1f2c9ab` — contract §7, in that exact order. */
+/** A data day with no clock time (`2026-12-10`): a daily close, a weekly print, a filing date. */
+export const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** When a value is from: `23:36` for a timestamp; `10 Dec` for a day with no clock time (`10 Dec 2025` in another
+ * year), never the `01:00` a bare date parses to (UTC midnight in Amsterdam). */
+export function asofText(asof: string | null, nowMs: number): string {
+  const ms = parseAsof(asof);
+  if (ms === null || asof === null || !DAY_ONLY.test(asof)) return amsterdamTime(ms);
+  const d = new Date(ms);
+  const day = `${d.getUTCDate()} ${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`;
+  return d.getUTCFullYear() === new Date(nowMs).getUTCFullYear() ? day : `${day} ${d.getUTCFullYear()}`;
+}
+
+/** `source · as of 23:36 · 44m ago · build 1f2c9ab` — contract §7, in that exact order; a day-only as-of prints
+ * `as of 10 Dec · 1d ago`. */
 export function footerLine(spec: { source: string; asof: string | null; nowMs: number; build: string }): string {
   const ms = parseAsof(spec.asof);
   return [
     spec.source,
-    `as of ${amsterdamTime(ms)}`,
+    `as of ${asofText(spec.asof, spec.nowMs)}`,
     age(ms, spec.nowMs),
     spec.build,
   ].join(' · ');

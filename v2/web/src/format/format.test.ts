@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   age,
   amsterdamTime,
+  asofText,
   caretFor,
   clampPart,
   compact,
@@ -89,6 +90,15 @@ describe('the panel footer (contract §7: source · as of · age · delay/build,
     expect(footerLine({ source: 'WRDS', asof, nowMs: now, build: 'build 1f2c9ab' })).toBe(
       'WRDS · as of 23:36 · 44m ago · build 1f2c9ab',
     );
+  });
+
+  it('prints a day-only as-of as its day, never as the 01:00 a bare date parses to (#1820)', () => {
+    const later = Date.parse('2026-12-11T17:00:00Z');
+    expect(footerLine({ source: 'Welcome', asof: '2026-12-10', nowMs: later, build: 'run e0127728' })).toBe(
+      'Welcome · as of 10 Dec · 1d ago · run e0127728',
+    );
+    expect(asofText('2025-12-31', later)).toBe('31 Dec 2025');
+    expect(asofText('2026-12-10T22:36:00Z', later)).toBe('23:36');
   });
 
   it('says the as-of is unknown rather than inventing one', () => {

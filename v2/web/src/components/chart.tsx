@@ -14,7 +14,7 @@ import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
 
 import type { ChartBody } from '../board/envelope';
-import { amsterdamTime, num, parseAsof } from '../format/format';
+import { amsterdamTime, asofText, DAY_ONLY, num, parseAsof } from '../format/format';
 import { Legend } from './panel';
 import { SegmentedControl } from './primitives';
 import { alignedData, CategoricalChartBlocked, lastValue, SeriesShapeError, seriesTokens } from './series';
@@ -149,12 +149,12 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
       <Legend entries={legend} />
       {body.xKind === 'time' && asofMs !== null && (
         <p className="rc-chart-asof" data-rc="chart-asof">
-          As-of rule at {amsterdamTime(asofMs)} Amsterdam.
+          As-of rule at {DAY_ONLY.test(dataAsof ?? '') ? asofText(dataAsof, Date.now()) : `${amsterdamTime(asofMs)} Amsterdam`}.
         </p>
       )}
       <p className="rc-chart-method" data-rc="chart-method">
         {body.method}
-        {body.xKind !== 'time' && asofMs !== null && ` Data as of ${amsterdamTime(asofMs)} Amsterdam.`}
+        {body.xKind !== 'time' && asofMs !== null && ` Data as of ${asofText(dataAsof, Date.now())}${DAY_ONLY.test(dataAsof ?? '') ? '' : ' Amsterdam'}.`}
       </p>
     </div>
   );
