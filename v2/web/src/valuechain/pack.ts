@@ -46,8 +46,11 @@ export function pack(
   measure: (text: string) => number,
 ): Packed {
   const column = new Map<string, number>([[focal, 0]]);
-  const place = (node: string, col: number) => {
+  // The side each node joined from: a hop-2 node can land in the focal column (a customer's supplier).
+  const sideOf = new Map<string, number>();
+  const place = (node: string, col: number, side = col) => {
     if (!column.has(node)) column.set(node, col);
+    if (!sideOf.has(node)) sideOf.set(node, side);
   };
   // Hop 1 first, as the chart reads them, so a hop-2 parent that has its own hop-1 link takes that column.
   for (const l of chart) {
@@ -64,7 +67,7 @@ export function pack(
       const x = stored[l.src]?.x;
       place(l.src, typeof x === 'number' && Number.isFinite(x) && x !== 0 ? Math.round(x) : side);
     }
-    place(l.dst, (column.get(l.src) as number) + side);
+    place(l.dst, (column.get(l.src) as number) + side, side);
   }
   // A hop-1 link whose relation is neither side, or a node only reachable that way: next to the focal company.
   for (const l of chart) {
@@ -97,13 +100,14 @@ export function pack(
       row: r,
       x: INSET + nodeW / 2 + (col - minCol) * gap,
       y: INSET + NODE_H / 2 + (r - minRow) * ROW_PITCH,
-      kind: id === focal ? 'focal' : col < 0 ? 'supplier' : 'customer',
+      kind: id === focal ? 'focal' : (col || (sideOf.get(id) as number)) < 0 ? 'supplier' : 'customer',
     };
   });
   const edges: PackedEdge[] = chart.map((l, i) => ({
     id: `e${i}`,
-    source: l.src,
-    target: l.dst,
+    // Arrows follow the goods, supplier to customer, as the legend reads; `relation` is what dst is to src.
+    source: l.relation === 'supplier' ? l.dst : l.src,
+    target: l.relation === 'supplier' ? l.src : l.dst,
     relation: focalRelation(l) === 'supplier' ? 'supplier' : 'customer',
     link: l,
   }));

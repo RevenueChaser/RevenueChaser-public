@@ -32,8 +32,8 @@ function graphs(): Record<string, { links: L[]; positions: Record<string, { x: n
   const wide: L[] = [
     link({ src: 'WIDEX', dst: 'Northwind Semiconductor Manufacturing', dst_ticker: 'NWSX' }),
     link({ src: 'WIDEX', dst: 'Contoso Precision Components', dst_ticker: 'CPCX', relation: 'supplier' }),
-    link({ src: 'NWSX', dst: 'Fabrikam Industrial Holdings', hop: 2 }),
-    link({ src: 'CPCX', dst: 'Tailspin Advanced Materials', hop: 2, relation: 'supplier' }),
+    link({ src: 'Northwind Semiconductor Manufacturing', dst: 'Fabrikam Industrial Holdings', hop: 2 }),
+    link({ src: 'Contoso Precision Components', dst: 'Tailspin Advanced Materials', hop: 2, relation: 'supplier' }),
   ];
   return {
     HUBX: { links: hub, positions: {} },

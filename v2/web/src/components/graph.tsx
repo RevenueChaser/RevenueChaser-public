@@ -63,6 +63,15 @@ export function graphElements(packed: Packed, dual: ReadonlySet<string>): Elemen
   ];
 }
 
+/** `a` with a `share` of `b` as one solid hex, so the test hook reports the fill the label really sits on. */
+export function tint(a: string, b: string, share: number): string {
+  const rgb = (h: string) => (/^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null);
+  const x = rgb(a);
+  const y = rgb(b);
+  if (x === null || y === null) return a;
+  return `#${x.map((v, i) => Math.round(v * (1 - share) + y[i] * share).toString(16).padStart(2, '0')).join('')}`;
+}
+
 function stylesheet(c: Colours, nodeW: number) {
   return [
     {
@@ -82,8 +91,9 @@ function stylesheet(c: Colours, nodeW: number) {
         'text-halign': 'center',
       },
     },
-    { selector: 'node[kind = "supplier"]', style: { 'border-color': c.data1 } },
-    { selector: 'node[kind = "customer"]', style: { 'border-color': c.data2 } },
+    // Plan G3: each column has its fill, a light tint of its data colour under the theme's text colour.
+    { selector: 'node[kind = "supplier"]', style: { 'border-color': c.data1, 'background-color': tint(c.card2, c.data1, 0.18) } },
+    { selector: 'node[kind = "customer"]', style: { 'border-color': c.data2, 'background-color': tint(c.card2, c.data2, 0.18) } },
     { selector: 'node[kind = "focal"]', style: { 'border-color': c.accent, 'border-width': 2.5, 'font-weight': 600 } },
     { selector: 'node[dual = 1]', style: { 'border-style': 'dashed' } },
     {
@@ -98,7 +108,9 @@ function stylesheet(c: Colours, nodeW: number) {
     },
     { selector: 'edge[relation = "supplier"]', style: { 'line-color': c.data1, 'target-arrow-color': c.data1 } },
     { selector: 'edge[relation = "customer"]', style: { 'line-color': c.data2, 'target-arrow-color': c.data2 } },
-    { selector: '.rc-on', style: { opacity: 1, width: 3, 'border-width': 3 } },
+    // Split by element: `width` is a stroke on an edge but the box width on a node.
+    { selector: 'edge.rc-on', style: { opacity: 1, width: 3 } },
+    { selector: 'node.rc-on', style: { opacity: 1, 'border-width': 3 } },
   ];
 }
 
@@ -113,11 +125,21 @@ export type NetworkGraphProps = {
   onDrawn?: () => void;
 };
 
+function highlight(core: Core, edgeId: string | null) {
+  core.elements('.rc-on').removeClass('rc-on');
+  if (edgeId === null) return;
+  const edge = core.getElementById(edgeId);
+  edge.addClass('rc-on');
+  edge.connectedNodes().addClass('rc-on');
+}
+
 export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDrawn }: NetworkGraphProps) {
   const box = useRef<HTMLDivElement>(null);
   const cy = useRef<Core | null>(null);
   const handlers = useRef({ onEdge, onNode, onDrawn });
   handlers.current = { onEdge, onNode, onDrawn };
+  const selected = useRef(selectedEdge);
+  selected.current = selectedEdge;
 
   useEffect(() => {
     const el = box.current;
@@ -146,10 +168,11 @@ export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDra
         autounselectify: true,
       });
       cy.current = core;
+      highlight(core, selected.current);
       core.on('tap', 'edge', (e) => handlers.current.onEdge(e.target.id()));
       core.on('tap', 'node', (e) => handlers.current.onNode(e.target.id()));
       core.ready(() => {
-        requestAnimationFrame(() => requestAnimationFrame(() => handlers.current.onDrawn?.()));
+        requestAnimationFrame(() => requestAnimationFrame(() => !gone && handlers.current.onDrawn?.()));
       });
       // The theme switch sets `data-theme` on <html>: read the tokens again.
       themeWatch = new MutationObserver(() => core?.style(stylesheet(colours(el), packed.nodeW) as never));
@@ -170,14 +193,7 @@ export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDra
   }, [packed, dual]);
 
   useEffect(() => {
-    const core = cy.current;
-    if (core === null) return;
-    core.elements('.rc-on').removeClass('rc-on');
-    if (selectedEdge !== null) {
-      const edge = core.getElementById(selectedEdge);
-      edge.addClass('rc-on');
-      edge.connectedNodes().addClass('rc-on');
-    }
+    if (cy.current !== null) highlight(cy.current, selectedEdge);
   }, [selectedEdge]);
 
   return (
@@ -185,7 +201,7 @@ export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDra
       ref={box}
       className="rc-vc-graph"
       data-rc="vc-graph"
-      role="img"
+      role="group"
       aria-label="Supply chain graph: suppliers on the left, customers on the right"
       style={{ width: packed.width, height: packed.height }}
     />

@@ -46,9 +46,9 @@ import { pack } from './pack';
 import { MARK } from '../valuechain/marks';
 import './valuechain.css';
 
-// Fetched with the envelope, not after the part: the graph chunk is the longest single download on open.
-const graphChunk = import('../components/graph');
-const NetworkGraph = lazy(() => graphChunk);
+// Cytoscape is fetched with the envelope, not after the part: it is the longest single download on open.
+void import('cytoscape');
+const NetworkGraph = lazy(() => import('../components/graph'));
 
 const BOARD = 'module_value_chain';
 const HELP =
@@ -68,6 +68,8 @@ type GraphState = { status: 'loading' } | { status: 'failed' } | { status: 'read
 /** Width the evidence panel needs beside the graph, and the gap between the two (plan G2). */
 const EVIDENCE_MIN = 360;
 const PANEL_GAP = 16;
+/** The graph panel around the canvas: its body padding (--sp-3 a side) and its 1 px border. */
+const PANEL_CHROME = 2 * 12 + 2;
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 function measureLabel(text: string): number {
@@ -92,7 +94,8 @@ export default function ValueChainScreen() {
   const [pickText, setPickText] = useState('');
   const [graphs, setGraphs] = useState<Record<string, GraphState>>({});
   const parts = useRef(new Map<string, Promise<unknown>>());
-  const [selected, setSelected] = useState<number | null>(null);
+  // The link itself, not its row: a row number from the last company would mark a row of the next one.
+  const [selectedLink, setSelectedLink] = useState<Link | null>(null);
   const [nodeInfo, setNodeInfo] = useState<string | null>(null);
   const [allEvidence, setAllEvidence] = useState(false);
   const [fontsReady, setFontsReady] = useState(false);
@@ -155,7 +158,7 @@ export default function ValueChainScreen() {
     if (focal === null) return;
     const c = byTicker.get(focal);
     setPickText(c ? `${focal} — ${c.name || focal}` : '');
-    setSelected(null);
+    setSelectedLink(null);
     setNodeInfo(null);
     setAllEvidence(false);
   }, [focal, byTicker]);
@@ -200,7 +203,7 @@ export default function ValueChainScreen() {
     () => (graph && focal && fontsReady && chart.links.length ? pack(chart.links, focal, graph.positions, measureLabel) : null),
     [graph, focal, fontsReady, chart],
   );
-  const side = packed !== null && areaWidth > 0 && packed.width + PANEL_GAP + EVIDENCE_MIN <= areaWidth;
+  const side = packed !== null && areaWidth > 0 && packed.width + PANEL_CHROME + PANEL_GAP + EVIDENCE_MIN <= areaWidth;
 
   const onDrawn = useCallback(() => {
     mark('vc-drawn');
@@ -211,6 +214,8 @@ export default function ValueChainScreen() {
     }
   }, []);
 
+  const at = selectedLink === null ? -1 : ranked.indexOf(selectedLink);
+  const selected = at < 0 ? null : at;
   const shownEvidence = allEvidence ? ranked : ranked.slice(0, EVIDENCE_PAGE);
   const evidenceRefs = useRef(new Map<number, HTMLElement>());
   const onEdge = useCallback(
@@ -219,7 +224,7 @@ export default function ValueChainScreen() {
       const i = ranked.indexOf(link);
       if (i < 0) return;
       if (i >= EVIDENCE_PAGE) setAllEvidence(true);
-      setSelected(i);
+      setSelectedLink(link);
       requestAnimationFrame(() => evidenceRefs.current.get(i)?.scrollIntoView({ block: 'nearest' }));
     },
     [chart, ranked],
@@ -349,7 +354,7 @@ export default function ValueChainScreen() {
             onChange={setPickText}
             suggestions={suggestions}
             onPick={(s) => setFocal(s.id)}
-            label="Search ticker or name"
+            label="Focal company: ticker or name"
             placeholder="Search ticker or name"
           />
           {focal !== null && (
@@ -380,9 +385,9 @@ export default function ValueChainScreen() {
                 </div>
               </Suspense>
             )}
-            {nodeInfo !== null && <p className="rc-vc-nodeinfo" data-rc="vc-nodeinfo">{nodeInfo}</p>}
+            {nodeInfo !== null && <p className="rc-vc-nodeinfo" data-rc="vc-nodeinfo" role="status">{nodeInfo}</p>}
             {missing !== null && (
-              <p className="rc-vc-nodeinfo">
+              <p className="rc-vc-nodeinfo" role="status">
                 {missing === 'pair' ? 'Not drawn: a pair both companies state is drawn once.' : 'Not drawn: past the 40 strongest links.'}
               </p>
             )}
@@ -405,7 +410,14 @@ export default function ValueChainScreen() {
                     }}
                     className="rc-vc-edge"
                     data-on={selected === i ? 'true' : 'false'}
-                    onClick={() => setSelected(selected === i ? null : i)}
+                    onClick={() => setSelectedLink(selected === i ? null : l)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault();
+                      setSelectedLink(selected === i ? null : l);
+                    }}
+                    tabIndex={0}
+                    aria-current={selected === i ? 'true' : undefined}
                   >
                     <div className="rc-vc-edge-head">
                       <span className="rc-vc-rel" data-kind={focalRelation(l) === 'supplier' ? 'supplier' : 'customer'}>

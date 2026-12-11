@@ -1,7 +1,7 @@
 /** V8 and V10 (plan v7): the pack's positions on the plan's fixtures, and the shard hash against the job's. */
 import { describe, expect, it } from 'vitest';
 
-import { graphElements } from '../components/graph';
+import { graphElements, tint } from '../components/graph';
 import { chartOf, rankLinks, type Link } from './links';
 import { EDGE_ROOM, INSET, NODE_H, NODE_PAD_X, ROW_PITCH, graphPartKey, pack } from './pack';
 
@@ -70,11 +70,15 @@ describe('pack (V8)', () => {
       link({ src: 'C', dst: 'CC', hop: 2, relation: 'customer' }),
       link({ src: 'C', dst: 'CS', hop: 2, relation: 'supplier' }),
     ];
-    const at = Object.fromEntries(pack(chart, 'F', {}, measure).nodes.map((n) => [n.id, n]));
+    const p = pack(chart, 'F', {}, measure);
+    const at = Object.fromEntries(p.nodes.map((n) => [n.id, n]));
     expect(at.D.col).toBe(-1);
     expect(at.CC.col).toBe(2);
     expect(at.CS.col).toBe(0);
     expect(at.CS.row).toBe(-1); // the focal column's others alternate around the focal company
+    expect(at.CS.kind).toBe('supplier'); // in the focal column, it keeps the side it joined from
+    // Arrows run supplier to customer: C names CS as its supplier, so the edge is CS -> C.
+    expect(p.edges.map((e) => `${e.source}>${e.target}`)).toEqual(['D>F', 'F>C', 'C>CC', 'CS>C']);
   });
 
   it('a hop-2 link whose parent was capped away takes only the column the job stored, never its row', () => {
@@ -102,5 +106,11 @@ describe('pack (V8)', () => {
     expect(node).toMatchObject({ locked: true, grabbable: false, data: { dual: 1, label: '▼ C.1 Co., Ltd' } });
     expect(node?.position).toEqual({ x: expect.any(Number), y: expect.any(Number) });
     expect(els.filter((e) => e.group === 'edges')).toEqual([expect.objectContaining({ data: expect.objectContaining({ id: 'e0' }) })]);
+  });
+
+  it('tints a fill to one solid colour, and leaves a colour it cannot read alone', () => {
+    expect(tint('#000000', '#ffffff', 0.5)).toBe('#808080');
+    expect(tint('#1F2731', '#4F93D2', 0)).toBe('#1f2731');
+    expect(tint('rgb(1,2,3)', '#ffffff', 0.5)).toBe('rgb(1,2,3)');
   });
 });
