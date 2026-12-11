@@ -44,7 +44,8 @@ import {
   poolButton,
   preV6,
 } from './fund';
-import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
+import { V2_BOARDS, openBoard } from '../components/boards';
+import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
 import { columnsAt, funnelAt, type FundMatrix, keepsAt, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
 import { useWatchLists, WatchSheet } from './watch';
@@ -325,12 +326,13 @@ export default function ScreenerScreen() {
     />
   );
 
-  const boards = [{ key: board, name: view?.title ?? board, icon: board === 'module_fundamentals' ? <FundIcon /> : undefined }];
+  // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
+  const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: view?.title ?? board }];
   return (
     <Shell
       boards={boards}
       active={board}
-      onSelectBoard={() => undefined}
+      onSelectBoard={openBoard}
       sections={{
         items: [
           { key: 'screener', name: view?.title ?? board },
@@ -341,7 +343,7 @@ export default function ScreenerScreen() {
       }}
       appBar={
         <AppBar
-          command={<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />}
+          command={<CommandBox boards={boards} onPickBoard={openBoard} onPickTicker={() => undefined} />}
           freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
           nowMs={nowMs}
           account="avo"

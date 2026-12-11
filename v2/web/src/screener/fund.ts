@@ -27,10 +27,11 @@ export const PRE_V6_TEXT = 'Scored before v6 (data-health gates and the rule tog
 export function didNotLoadText(detail: string): string {
   return `The scan did not load (${detail}).`;
 }
-// shortcut: mirrors `module_fundamentals/config.py` SELECTION_VERSION; put it in `fund-head` when it next changes.
-export const SELECTION_VERSION = '14';
+// `fund-head.scorer_version` is the version the scorer runs now; a head from before that key falls back to this
+// mirror of `module_fundamentals/config.py` SELECTION_VERSION.
+export const SELECTION_VERSION = '17';
 export function preV6(head: Obj | null): boolean {
-  return head !== null && head.selection_version !== SELECTION_VERSION;
+  return head !== null && head.selection_version !== (head.scorer_version ?? SELECTION_VERSION);
 }
 /** v1 `no_data_hint`: what to do next; empty when the message already says it. */
 function noDataHint(reason: string): string {

@@ -431,16 +431,6 @@ function LiveFunnelRows({ live }: { live: LiveFunnel }) {
   );
 }
 
-/** Fundamentals' mark in the rail (avo 10 Dec 2026: an icon instead of the letter): a filing sheet with rising bars. */
-export function FundIcon() {
-  return (
-    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
-      <path d="M4 2.5h8.5l3.5 3.5v11.5H4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M7 15v-3M10 15V9.5M13 15V7.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 /** One closed fold at the bottom: sub-line, provenance, summary, country line, funnel, help, sources, disclaimer. */
 export function AboutFold({ head }: { head: Obj | null }) {
   const prov = provenance(head);

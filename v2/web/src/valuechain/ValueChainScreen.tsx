@@ -7,6 +7,7 @@
  * fixed positions (`pack.ts`); the evidence list holds every link. Not drawn here, named in the plan's section 2:
  * v1's five tiles, its status notes, the theme filter and the corpus line of the help (no data in the envelope).
  */
+import { V2_BOARDS, openBoard } from '../components/boards';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -282,12 +283,12 @@ export default function ValueChainScreen() {
 
   return (
     <Shell
-      boards={[{ key: BOARD, name: 'Value Chain' }]}
+      boards={V2_BOARDS}
       active={BOARD}
-      onSelectBoard={() => undefined}
+      onSelectBoard={openBoard}
       appBar={
         <AppBar
-          command={<CommandBox boards={[{ key: BOARD, name: 'Value Chain' }]} onPickBoard={() => undefined} onPickTicker={(t) => setFocal(t.toUpperCase())} />}
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={(t) => setFocal(t.toUpperCase())} />}
           freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
           nowMs={nowMs}
           account="avo"

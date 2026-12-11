@@ -10,7 +10,7 @@ import copy
 
 from revenuechaser.app import runners
 from revenuechaser.core import reporting_common, v2_envelope
-from revenuechaser.module_fundamentals import pipeline, report
+from revenuechaser.module_fundamentals import config, pipeline, report
 
 GEO = [{"country": "United States", "share": 0.7}, {"country": "China", "share": 0.3}]
 DATA = {
@@ -47,6 +47,7 @@ def test_the_head_is_the_run_payload_without_its_row_lists_plus_the_filter_meta(
     assert head["data_as_of"] == "2026-12-08"
     assert head["filters"]["board"] == "fundamentals"
     assert head["filters"]["themes"] == {"ai": "AI"}
+    assert head["scorer_version"] == config.SELECTION_VERSION
 
 
 def test_fundamentals_is_a_default_view_board():

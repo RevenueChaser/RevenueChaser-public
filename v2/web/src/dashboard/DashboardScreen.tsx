@@ -8,6 +8,7 @@
  * The layout is saved in this browser only (`localStorage`, a per-viewer convenience); the saved layouts of the
  * contract (§6 LAYOUTS / SAVE) wait for the ops store.
  */
+import { V2_BOARDS, openBoard } from '../components/boards';
 import { useEffect, useMemo, useState } from 'react';
 import { GridLayout, useContainerWidth, type Layout } from 'react-grid-layout';
 // The library's own sheet places items and handles; every colour in it is overridden by `dashboard.css`.
@@ -155,12 +156,13 @@ export default function DashboardScreen() {
 
   return (
     <Shell
-      boards={BOARDS}
+      boards={V2_BOARDS}
       active="dashboard"
-      onSelectBoard={() => undefined}
+      onSelectBoard={openBoard}
+      sections={{ items: BOARDS, active: 'dashboard', onSelect: () => undefined }}
       appBar={
         <AppBar
-          command={<CommandBox boards={BOARDS} onPickBoard={() => undefined} onPickTicker={() => undefined} />}
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={() => undefined} />}
           freshness={{ tone: stats.ready === stats.total ? 'pos' : 'amber', label: `${stats.ready} of ${stats.total} panels` }}
           nowMs={nowMs}
           account="avo"
