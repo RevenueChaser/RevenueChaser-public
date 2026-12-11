@@ -66,6 +66,8 @@ hand. avo L1 added ``summary.spy_behind`` (None here: the scenario's SPY has the
 scenario filer has three consecutive fiscal years in the $300M-$5B band with a signal) and ``turnaround_summary`` (all
 zero); CI showed them as the only difference, edited in by hand. D2 (avo, 10 Dec 2026) added the additive
 per-candidate ``d1`` and ``w1`` keys (the price's 1-day and 1-week change), captured in CI and edited in by hand.
+avo (11 Dec 2026) added the additive per-candidate ``latest_quarter_end`` (None here: the scenario files no quarters);
+captured with ``RC_PARITY_CAPTURE``, the only difference.
 """
 from __future__ import annotations
 
