@@ -114,9 +114,7 @@ def build(rows: list[tuple[str, dict, str]]) -> dict:
     }
 
 
-def thresholds() -> dict:
-    """The seven slider thresholds this scan ran with (the page's slider start; ``DIST_52W_MAX`` on its config
-    scale, the page shows ``1 - DIST_52W_MAX``)."""
-    return {"RO40_MIN": config.RO40_MIN, "GROWTH_MIN": config.GROWTH_MIN, "ROIC_MIN": config.ROIC_MIN,
-            "GM_MIN": config.GM_MIN, "ND_EBITDA_MAX": config.ND_EBITDA_MAX, "DIST_52W_MAX": config.DIST_52W_MAX,
-            "RS_6M_MIN": config.RS_6M_MIN}
+def thresholds(t: dict | None = None) -> dict:
+    """The seven slider thresholds this scan ran with, ``t`` (None = config's): the page's slider start;
+    ``DIST_52W_MAX`` on its config scale, the page shows ``1 - DIST_52W_MAX``."""
+    return dict(t or screeners.defaults())

@@ -1175,7 +1175,9 @@ RULES = {
 #    bumped 6 to 7 on their own branches; the second to land takes 8.
 # 9: board review of 17 Nov 2026 (#1001): B1 debt-free inference, C1 runway not needed with positive FCF, D1 52-week
 #    high from 63 bars, F1 growth above +500 % scores unknown.
-SELECTION_VERSION = "9"
+# 10: ``fiscal_year.prior`` finds the year before by period end when the key skips a year (52/53-week filers;
+#     Fundamentals unknown-rules plan v2, E1).
+SELECTION_VERSION = "10"
 # A run where more than this share of the tickers it attempted failed to score is not frozen:
 # the board is missing too much to stand for the day (#202 counts the errors).
 FREEZE_MAX_SCORE_ERROR_RATE = 0.01

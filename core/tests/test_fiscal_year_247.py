@@ -151,3 +151,16 @@ def test_staleness_reads_the_newest_record_not_the_revenue_anchor():
 def test_comparability_of_no_records():
     c = fy.comparability([], as_of=date(2025, 3, 1))
     assert c["anchor"] is None and c["prior"] is None and c["rev_growth"] is None and c["stale"] is False
+
+
+# ── unknown-rules plan v2, E1: a key that skips a year ──────────────────────────────────────────────────────────────
+def test_a_skipped_key_finds_the_year_before_by_period_end():
+    # KTB: the 53-week year ended 2026-01-03 is keyed 2026; the year before ended 2024-12-28, keyed 2024
+    annual = [_rec(2023, "2023-12-30", revenue=90.0), _rec(2024, "2024-12-28", revenue=100.0),
+              _rec(2026, "2026-01-03", revenue=120.0)]
+    assert fy.prior(annual, 2) == 1
+    # and without an adjacent end, or without an end at all, it stays None
+    annual = [_rec(2023, "2023-12-30", revenue=90.0), _rec(2026, "2026-01-03", revenue=120.0)]
+    assert fy.prior(annual, 1) is None
+    annual = [_rec(2024, "2024-12-28", revenue=100.0), _rec(2026, revenue=120.0)]   # no end: the key rule
+    assert fy.prior(annual, 1) is None

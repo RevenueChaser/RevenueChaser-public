@@ -65,7 +65,9 @@ def prior(annual: list[dict], i: int | None) -> int | None:
 
     Records without a ``fiscal_year`` (yfinance shapes) fall back to the previous position. When both records
     carry period ends, they must be ``ADJACENT_DAYS`` apart (#247), so a gap or a shared calendar key never reads
-    as one year.
+    as one year. A 52/53-week filer's year can end early in the next calendar year (KTB: ends 2024-12-28 and
+    2026-01-03, keys 2024 and 2026), so when no record carries the key before, the record whose period end is one
+    fiscal year earlier is the year before (unknown-rules plan v2, E1).
     """
     if i is None or i <= 0:
         return None
@@ -74,13 +76,16 @@ def prior(annual: list[dict], i: int | None) -> int | None:
         j = i - 1
     else:
         j = next((k for k in range(i - 1, -1, -1) if fy(annual[k]) == year - 1), None)
-        if j is None:
+    lo, hi = ADJACENT_DAYS
+    cur = period_end(annual[i])
+    if j is None:
+        if cur is None:
             return None
-    cur, prev = period_end(annual[i]), period_end(annual[j])
-    if cur is not None and prev is not None:
-        lo, hi = ADJACENT_DAYS
-        if not lo <= (cur - prev).days <= hi:
-            return None
+        return next((k for k in range(i - 1, -1, -1)
+                     if (e := period_end(annual[k])) is not None and lo <= (cur - e).days <= hi), None)
+    prev = period_end(annual[j])
+    if cur is not None and prev is not None and not lo <= (cur - prev).days <= hi:
+        return None
     return j
 
 

@@ -323,6 +323,69 @@ def test_a_quarter_without_the_private_file_serves_an_empty_private_table(sets, 
     assert counts[nport.PRIVATE] == 0 and con.execute(f"SELECT count(*) FROM {nport.PRIVATE}").fetchone() == (0,)
 
 
+# ── #1925: a filing without a series id is a fund of its own (avo, 11 Dec 2026, option A) ──────────────────────
+# 737 of the 14,066 filings of 2026q3 carry no series id: closed-end and interval funds, one fund per registrant. Keyed
+# by series id alone, they were dropped (``WHERE series_id IS NOT NULL``) or would collapse into one fund.
+
+def _closed_end_private() -> dict:
+    """Series 1 holds Anthropic; two closed-end funds with no series id (CIK 888 and 999) hold it too; CIK 888 also
+    files an older report (left out)."""
+    a1, c8, c8_old, c9 = "0000001-26-000001", "0000888-26-000002", "0000888-26-000001", "0000999-26-000001"
+
+    def h(acc, hid, value):
+        return (acc, hid, "ANTHROPIC PBC", "N/A", "Anthropic PBC", "N/A", "1", "NS", "USD", value, "0.1", "Long",
+                "EP", "CORP", "US", "Y", "3")
+    return {**ROWS,
+            "SUBMISSION": [(a1, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "31-JUL-2026"),
+                           (c8, "25-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026"),
+                           (c8_old, "28-MAY-2026", "NPORT-P/A", "31-DEC-2026", "31-MAR-2026"),
+                           (c9, "20-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026")],
+            "REGISTRANT": [(a1, "36405", "FUND ONE"), (c8, "888", "CLOSED END ONE"),
+                           (c8_old, "888", "CLOSED END ONE"), (c9, "999", "INTERVAL TWO")],
+            "FUND_REPORTED_INFO": [(a1, "Growth One", "S000000001", "100", "100"),
+                                   (c8, "Closed End One", "", "100", "100"),
+                                   (c8_old, "Closed End One", "", "100", "100"),
+                                   (c9, "Interval Two", "", "100", "100")],
+            "FUND_REPORTED_HOLDING": [h(a1, "1", "300"), h(c8, "2", "40"), h(c8_old, "3", "999"),
+                                      h(c9, "4", "60")],
+            "IDENTIFIERS": []}
+
+
+def test_a_closed_end_fund_without_a_series_id_counts_as_its_own_fund_in_the_private_table(sets, monkeypatch):
+    """Three funds, 300 + 40 + 60: each fund without a series id is keyed by its registrant's CIK, so the two are
+    neither dropped nor folded into one, and CIK 888's older report is left out like a series' older report."""
+    sets.routes.insert(0, (FOLDER + NEW, _zip(PRIVATE_TABLES, _closed_end_private()), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("GRW", "S000000001")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="c1", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT company_key, funds, value_usd, lines FROM {nport.PRIVATE}").fetchall() == [
+        ("anthropic", 3, 400.0, 3)]
+
+
+def test_a_closed_end_funds_single_name_swap_is_served(sets, monkeypatch):
+    """A fund without a series id keeps its swap; ``series_id`` stays empty and ``series_name`` names the fund."""
+    acc = "0000888-26-000002"
+    rows = {**ROWS,
+            "SUBMISSION": ROWS["SUBMISSION"] + [(acc, "25-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026")],
+            "REGISTRANT": ROWS["REGISTRANT"] + [(acc, "888", "CLOSED END ONE")],
+            "FUND_REPORTED_INFO": ROWS["FUND_REPORTED_INFO"] + [(acc, "Closed End One", "", "100", "1000")],
+            "FUND_REPORTED_HOLDING": ROWS["FUND_REPORTED_HOLDING"] + [
+                (acc, "40", "Swap", "", "Swap", "N/A", "1", "NC", "USD", "0", "0", "N/A", "DE", "CORP", "US")],
+            "NONFOREIGN_EXCHANGE_SWAP": [("40", "250", "USD", "0", "Other", "Floating")],
+            "DESC_REF_OTHER": [("40", "1", "Microsoft", "594918104", "", "")]}
+    sets.routes.insert(0, (FOLDER + NEW, _zip(rows=rows), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id="c2", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT series_id, series_name, holding_id, ticker, notional_usd, side, "
+                       f"round(share_of_net_assets, 2) FROM {nport.SWAPS}").fetchall() == [
+        (None, "Closed End One", "40", "MSFT", 250.0, "long", 0.25)]
+
+
 # ── #1679: the mutual funds' side of a stock (avo, 6 Dec 2026 "1678 ve 1679 başlasın") ───────────────────────────
 
 def _mf_rows() -> dict:
