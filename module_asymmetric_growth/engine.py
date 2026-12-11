@@ -1177,7 +1177,8 @@ RULES = {
 #    high from 63 bars, F1 growth above +500 % scores unknown.
 # 10: ``fiscal_year.prior`` finds the year before by period end when the key skips a year (52/53-week filers;
 #     Fundamentals unknown-rules plan v2, E1).
-SELECTION_VERSION = "10"
+# 11: quarters under an older tag fill the quarterly pick (sec_edgar._backfill_quarters, Fundamentals unknown-rules F).
+SELECTION_VERSION = "11"
 # A run where more than this share of the tickers it attempted failed to score is not frozen:
 # the board is missing too much to stand for the day (#202 counts the errors).
 FREEZE_MAX_SCORE_ERROR_RATE = 0.01

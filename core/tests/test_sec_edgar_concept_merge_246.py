@@ -5,7 +5,7 @@ order on ties) and keeps every year it holds, value and end date. Other tags may
 the primary lacks: a hole inside the primary's span, or a contiguous run directly below its
 earliest year. Each added year must end 350-380 days from its adjacent year (52/53-week filers
 included), so a key one year apart that is two fiscal years apart is never chained. The chain stops
-at the first year that is missing or fails. Quarterly series are not merged.
+at the first year that is missing or fails. Quarterly series follow the same rule on quarters (unknown-rules F).
 
 Synthetic companyfacts only, no network. ``CONCEPTS["revenue"]`` lists, in order:
 ``Revenues``, ``RevenueFromContractWithCustomerExcludingAssessedTax``, ``SalesRevenueNet``, and
@@ -198,15 +198,72 @@ def test_one_concept_covering_all_years_is_unchanged():
     assert _rev(facts) == _expect(**{"10000": range(2017, 2027)})
 
 
-def test_quarterly_series_are_not_merged():
-    def q(end, val):
-        start = (date.fromisoformat(end) - timedelta(days=90)).isoformat()
-        return {"start": start, "end": end, "val": val, "form": "10-Q", "fp": "Q2", "filed": f"{end[:4]}-08-01"}
+def _q3m(end: str, val: float) -> dict:
+    start = (date.fromisoformat(end) - timedelta(days=90)).isoformat()
+    return {"start": start, "end": end, "val": val, "form": "10-Q", "fp": "Q2", "filed": f"{end[:4]}-08-01"}
+
+
+def _quarters(**tags: dict) -> dict:
     facts = {"entityName": "Synthetic Co", "facts": {"us-gaap": {
-        SALES: {"units": {"USD": [q("2022-03-31", 1.0), q("2022-06-30", 2.0)]}},
-        REV: {"units": {"USD": [q("2022-09-30", 3.0), q("2022-12-31", 4.0)]}}}}}
-    got = {r["period"]: r["revenue"] for r in se.extract_quarterly(facts) if r["revenue"] is not None}
+        name: {"units": {"USD": [_q3m(e, v) for e, v in series.items()]}} for name, series in tags.items()}}}
+    return {r["period"]: r["revenue"] for r in se.extract_quarterly(facts) if r["revenue"] is not None}
+
+
+# ── unknown-rules F (avo, 11 Dec 2026): quarters under an older tag fill the quarterly pick ──
+
+def test_quarters_below_the_new_tag_are_restored():
+    # the new tag restates the year-ago quarter (2022-09-30), so the two tags are seen to be one quantity
+    got = _quarters(**{SALES: {"2022-03-31": 1.0, "2022-06-30": 2.0, "2022-09-30": 3.0},
+                       REV: {"2022-09-30": 3.0, "2022-12-31": 4.0}})
+    assert got == {"2022-03-31": 1.0, "2022-06-30": 2.0, "2022-09-30": 3.0, "2022-12-31": 4.0}
+
+
+def test_a_tag_that_shares_no_quarter_or_disagrees_on_one_never_fills():
+    assert _quarters(**{SALES: {"2022-03-31": 1.0, "2022-06-30": 2.0},
+                        REV: {"2022-09-30": 3.0, "2022-12-31": 4.0}}) == {"2022-09-30": 3.0, "2022-12-31": 4.0}
+    assert _quarters(**{SALES: {"2022-06-30": 2.0, "2022-09-30": 3.1},          # 3.3 % apart: another quantity
+                        REV: {"2022-09-30": 3.0, "2022-12-31": 4.0}}) == {"2022-09-30": 3.0, "2022-12-31": 4.0}
+
+
+def test_a_missing_quarter_below_the_pick_is_never_bridged():
+    got = _quarters(**{SALES: {"2021-12-31": 1.0, "2022-03-31": 2.0, "2022-09-30": 3.0},
+                       REV: {"2022-09-30": 3.0, "2022-12-31": 4.0}})
     assert got == {"2022-09-30": 3.0, "2022-12-31": 4.0}
+
+
+def test_a_hole_inside_the_pick_is_filled_only_when_the_run_closes_it():
+    # CRMD's shape: the new tag restates the older quarters but not the Q4 the old tag derived from its 10-K
+    pick = {"2025-03-31": 30.0, "2025-06-30": 31.0, "2025-09-30": 32.0, "2026-03-31": 40.0}
+    assert _quarters(**{RFC: pick, REV: {"2025-12-31": 9.0, "2025-09-30": 32.0}}) == {**pick, "2025-12-31": 9.0}
+    # a two-quarter hole with one other-tag quarter stays a hole
+    hole = {"2025-03-31": 30.0, "2026-03-31": 40.0}
+    assert _quarters(**{RFC: hole, REV: {"2025-03-31": 30.0, "2025-06-30": 9.0}}) == hole
+
+
+def test_the_pick_keeps_every_quarter_it_holds():
+    got = _quarters(**{REV: {"2022-03-31": 1.0, "2022-06-30": 2.0},
+                       SALES: {"2022-03-31": 7.0, "2022-06-30": 8.0, "2022-09-30": 9.0}})
+    assert got == {"2022-03-31": 7.0, "2022-06-30": 8.0, "2022-09-30": 9.0}      # SALES is newest: the pick
+    got = _quarters(**{RFC: {"2022-03-31": 1.0, "2022-06-30": 2.0}, REV: {"2022-06-30": 5.0}})
+    assert got == {"2022-03-31": 1.0, "2022-06-30": 2.0}
+
+
+def test_a_filled_quarter_keeps_its_own_tags_year_to_date():
+    # ``ytd_incomplete_prior2`` on CRMD: the 9M fact two years back lived under the old tag only
+    def f(start, end, val, filed):
+        return {"start": start, "end": end, "val": val, "form": "10-Q", "fp": "Q3", "filed": filed}
+    facts = {"entityName": "Synthetic Co", "facts": {"us-gaap": {
+        REV: {"units": {"USD": [f("2024-01-01", "2024-09-30", 12.0, "2024-10-30"),
+                                f("2024-07-01", "2024-09-30", 11.0, "2024-10-30"),
+                                {**f("2024-01-01", "2024-12-31", 43.0, "2025-03-25"), "form": "10-K", "fp": "FY"},
+                                f("2025-01-01", "2025-03-31", 39.0, "2025-05-06")]}},   # restated under RFC
+        RFC: {"units": {"USD": [f("2025-01-01", "2025-03-31", 39.0, "2026-05-14"),
+                                f("2025-04-01", "2025-06-30", 40.0, "2026-08-13"),
+                                f("2025-07-01", "2025-09-30", 104.0, "2026-11-12")]}}}}}
+    rec = {r["period"]: r for r in se.extract_quarterly(facts)}
+    assert (rec["2024-09-30"]["revenue"], rec["2024-12-31"]["revenue"]) == (11.0, 31.0)    # Q4 = FY - 9M, one tag
+    q = se._quarterly_facts(facts, se.CONCEPTS["revenue"][0], "USD")
+    assert q["2024-09-30"].info["ytd"] == {"months": 9, "start": "2024-01-01", "val": 12.0}
 
 
 def test_the_newest_record_never_changes_when_an_older_tag_is_added():
