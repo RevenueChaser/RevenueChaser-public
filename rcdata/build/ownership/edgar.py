@@ -254,12 +254,20 @@ def read_index(ctx: base.RunContext, pacer: sec.Pacer, day: date) -> Index:
         return Index(parse_index(base.read_raw(index_path(day))))
     url = index_url(day)
     r = sec.get(ctx, pacer, url, accept=(403, 404))
+    content = r.content
     if base.is_missing(r):
-        return Index(None)
+        # #2075: the day's company index lists the same filings when the master one is not there.
+        url = base.company_index_url(url)
+        r = sec.get(ctx, pacer, url, accept=(403, 404))
+        if base.is_missing(r):
+            return Index(None)
+        if r.status_code < 400:
+            content = base.company_as_master(r.content)
+            ctx.notes.append(f"{day}: no daily master index, read the company index instead")
     if r.status_code >= 400:
         raise base.SourceError(f"{sec.PROVIDER} {url}: HTTP {r.status_code}{base.refusal_note()}")
-    rows = parse_index(r.content)
-    base.write_raw(index_path(day), r.content)
+    rows = parse_index(content)
+    base.write_raw(index_path(day), content)
     return Index(rows, True)
 
 
