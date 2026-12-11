@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 4
+    contract_version: 6
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -42,6 +42,12 @@ marked amber over its budget (plan rule R10, #1790). No other row changed.
 `contract_version 4` (9 Dec 2026, the v2 board redesign): §5.2 brought in line with the rules that win over this
 file (§0 item 2): Android buttons and other controls are 28 dp (rows stay 36 dp), and the screenshots avo is shown
 are light only, taken with Roborazzi. No token, state or component changed.
+`contract_version 5` (10 Dec 2026, Fundamentals v2, avo's card D6 = A): §7's footer line takes the date and the
+age in days for a board whose data is daily (`as of 9 Dec · 1 day ago`), because such data has no truthful HH:MM and
+`built_at` is never freshness (`core/v2_envelope.py`). Intraday data keeps HH:MM. No token, state or component changed.
+`contract_version 6` (10 Dec 2026, Fundamentals v2, avo's card D8 = A, "more compact, like Fincept"): §5.1 gained a
+third named exception: a screen's toolbar strip and filter strip draw their controls at 28 px (ui-design.md "Phone
+controls are 28 px high, everywhere"), at least 6 px apart. Rows and column headers keep 44 px.
 
 ## 1. Where every value in this file comes from
 
@@ -216,7 +222,7 @@ The surfaces are **not** two renderings of one layout. Each has its own shape, s
 | Target widths | **1187 px** (laptop; 64 px icon rail, board gets ~1123 px) and **1884 px** (extra screen; 240 px sidebar, board gets ~1644 px). avo's real `window.innerWidth`, measured 12 Nov 2026. |
 | Shell | below 1440 px a 64 px icon rail, each item a 44 px icon with its name as a tooltip; from 1440 px a 240 px sidebar. |
 | Screenshots | 1187 and 1884 from CI's `screenshots-v2-web` artifact; what avo is shown is **light only** (avo, 23 Nov 2026 13:48 and 7 Dec 2026 09:27: "Tek tema yeterli"; claude-coordinator `rules/ui-design.md`). CI may still shoot both themes. |
-| Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. |
+| Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. (3) **avo's compact strips** (card D8 = A, 10 Dec 2026): the controls of a screen's toolbar (`.rc-toolbar`) and of its filter strip (`.rc-filter-bar`, with the tabs drawn on it) are 28 px, at least 6 px apart; rows and column headers keep 44 px (contract_version 6). |
 | No sideways scroll | a board fits its pane at 1187 px: fewer columns, value and change stacked, detail behind a row click. |
 
 **v2 web is not given a phone layout.** avo decided on 21 Nov 2026 00:41 that the phone view **is** the native
@@ -269,6 +275,8 @@ Eight rows in the reference terminal; v2 keeps seven and drops one (spec §2). B
        source · as of <HH:MM Amsterdam> · <age> · <delay or build id>
 
    for example `WRDS · as of 23:36 · 44m ago · build 1f2c9ab`.
+   Daily data writes the date and the age in days instead: `SEC filings · as of 9 Dec · 1 day ago · build ab12cd34`
+   (contract_version 5).
 
 Every panel also carries **a one-sentence description and an honest scope** (spec §6), shown in the widget
 catalogue and in the panel menu. A board showing a subset says so in a sentence above the table: *"From the 120

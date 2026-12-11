@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -37,18 +39,23 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.FileStore
+import com.revenuechaser.v2.repo.RefreshState
+import com.revenuechaser.v2.repo.runRefresh
 import com.revenuechaser.v2.repo.Repository
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.ui.BoardScreen
-import com.revenuechaser.v2.ui.FundBoard
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.NATIVE_BOARDS
+import com.revenuechaser.v2.ui.RcBanner
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.RcTopBar
 import com.revenuechaser.v2.ui.ThemePref
 import com.revenuechaser.v2.ui.WatchList
 import com.revenuechaser.v2.ui.WatchListScreen
-import com.revenuechaser.v2.ui.parseFundamentals
+import com.revenuechaser.v2.ui.SCREENERS
+import com.revenuechaser.v2.ui.ScreenTab
+import com.revenuechaser.v2.ui.parsePart
+import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.parseWatchLists
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -82,16 +89,41 @@ class Lane<T>(private val parse: (ByteArray) -> T?) {
 
 class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
-    private val repo = Repository(
-        FileStore(app.filesDir.resolve("door")),
-        Door(BuildConfig.DOOR_BASE.toHttpUrl(), vpnUp = {
-            cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
-        }),
-    )
-    val board = Lane(::parseFundamentals)
+    private val door = Door(BuildConfig.DOOR_BASE.toHttpUrl(), vpnUp = {
+        cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+    })
+    private val repo = Repository(FileStore(app.filesDir.resolve("door")), door)
+    val board = Lane { parseScreener(it, System.currentTimeMillis()) }
     val lists = Lane(::parseWatchLists)
+    val head = Lane(::parsePart)
+    val countries = Lane(::parsePart)
 
-    fun refreshBoard(key: String) = viewModelScope.launch { board.run(repo, key, "api/v1/boards/$key") }
+    /** The envelope, then its head part (`fund-head`: the footer's statements source). Countries already read are
+     * read again too, so a new run's rail never shows the last run's countries (a 304 while they are unchanged). */
+    fun refreshBoard(key: String) = viewModelScope.launch {
+        board.run(repo, key, "api/v1/boards/$key")
+        board.parsed.value?.head?.let { head.run(repo, "$key.$it", "api/v1/boards/$key/part/$it") }
+        val part = board.parsed.value?.tabs?.firstNotNullOfOrNull { it.detailPart }
+        if (part != null && countries.parsed.value != null) countries.run(repo, "$key.$part", "api/v1/boards/$key/part/$part")
+    }
+    /** The detail part (`fund-countries`), read on the first row tap (plan step 2b), then kept on disk. */
+    fun openRow(key: String, tab: ScreenTab) {
+        val part = tab.detailPart ?: return
+        if (countries.parsed.value == null && !countries.refreshing.value) {
+            viewModelScope.launch { countries.run(repo, "$key.$part", "api/v1/boards/$key/part/$part") }
+        }
+    }
+    /** REFRESH (D7 = B): run the board's job, then read the envelope again so the new run shows. */
+    val refresh = MutableStateFlow<RefreshState>(RefreshState.Idle)
+    fun pressRefresh(key: String) {
+        if (refresh.value == RefreshState.Running) return
+        refresh.value = RefreshState.Running
+        viewModelScope.launch {
+            val note = withContext(Dispatchers.IO) { runRefresh(door) }
+            if (note == null) refreshBoard(key).join()
+            refresh.value = note?.let { RefreshState.Failed(it) } ?: RefreshState.Idle
+        }
+    }
     fun refreshLists() = viewModelScope.launch { lists.run(repo, "watchlists", "api/v1/proxy/api/watchlists") }
 }
 
@@ -140,9 +172,16 @@ fun App(vm: RcViewModel) {
                     snap?.checked == true -> c.pos
                     else -> c.muted
                 }
-                RcTopBar(dot, when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" }) {
+                val refresh by vm.refresh.collectAsState()
+                val canRefresh = tab == 1 && board in NATIVE_BOARDS
+                RcTopBar(
+                    dot, when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" },
+                    refreshLabel = if (!canRefresh) null else if (refresh == RefreshState.Running) "Running" else "Refresh",
+                    onRefresh = { vm.pressRefresh(board) }.takeIf { refresh != RefreshState.Running },
+                ) {
                     theme = ThemePref.next(theme).also { ThemePref.set(context, it) }
                 }
+                (refresh as? RefreshState.Failed)?.let { if (canRefresh) RcBanner(it.sentence, c.neg, c.negSoft) }
                 Box(Modifier.weight(1f)) {
                     if (tab == 0) {
                         val lists by vm.lists.parsed.collectAsState()
@@ -151,14 +190,31 @@ fun App(vm: RcViewModel) {
                     } else {
                         val parsed by vm.board.parsed.collectAsState()
                         val busy by vm.board.refreshing.collectAsState()
-                        BoardScreen(board, { board = it }, snap, parsed as FundBoard?, now, busy) { vm.refreshBoard(board) }
+                        val head by vm.head.parsed.collectAsState()
+                        val countries by vm.countries.parsed.collectAsState()
+                        BoardScreen(board, snap, parsed, head, countries, now, busy, { vm.refreshBoard(board) }) {
+                            vm.openRow(board, it)
+                        }
                     }
                 }
+                var menu by remember { mutableStateOf(false) }
                 NavigationBar(containerColor = c.sidebar) {
                     listOf("Watch lists", "Screeners").forEachIndexed { i, label ->
                         NavigationBarItem(
-                            selected = tab == i, onClick = { tab = i },
-                            icon = {}, label = { Text(label, fontSize = 12.5.sp) },
+                            selected = tab == i, onClick = { tab = i; menu = i == 1 },
+                            icon = {},
+                            label = {
+                                // Screeners ▴ opens its group's boards upward from the bar (contract §5.2, P1).
+                                Text(if (i == 1) "$label ▴" else label, fontSize = 12.5.sp)
+                                if (i == 1) DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = c.card) {
+                                    SCREENERS.forEach { (key, name) ->
+                                        DropdownMenuItem(
+                                            text = { Text(name, color = if (key == board) c.accent else c.fg, fontSize = 13.sp) },
+                                            onClick = { board = key; menu = false },
+                                        )
+                                    }
+                                }
+                            },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedTextColor = c.accent, unselectedTextColor = c.muted, indicatorColor = c.accentSoft,
                             ),

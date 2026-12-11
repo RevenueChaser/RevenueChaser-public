@@ -5,7 +5,7 @@ At avo's own screen (realme GT2 Pro, 412 px — ``harness/devices.py``) the page
 every row must stack into a card that prints its own column names, and every control the board owns must be
 at least 44 px. On a desktop the table stays a table.
 
-The rows come from one Fetch against the mock provider (demo values, not market data); the browser only reads
+The rows come from one Fetch over an invented served calendar (demo values, not market data); the browser only reads
 the page the dashboard already wrote, so nothing here starts a job or reaches a provider.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ import pytest
 
 from .harness.cdp_browser import Page, find_chrome
 from .harness.devices import REALME_GT2_PRO
-from .harness.shared import shared_dashboard
+from .harness.shared import serve_earnings_calendar, shared_dashboard
 
 # The ``e2e`` marker comes from this tier's conftest; the routes are refreshed for every test.
 pytestmark = pytest.mark.usefixtures("provider_routes")
@@ -24,13 +24,12 @@ pytestmark = pytest.mark.usefixtures("provider_routes")
 DAY = "2026-08-12"           # an explicit Wednesday: no test reads today's date (AGENTS.md)
 TAB = "module_earnings_radar"
 DESKTOP = (1280, 800)
-CALENDAR = {"data": [
-    {"symbol": "NVDA", "sector": "Technology", "full_name": "NVIDIA Corp", "marketcap": "3000000000000",
-     "expected_move_perc": "0.06", "street_mean_est": "1.2", "report_time": "premarket"},
-    {"symbol": "AMD", "sector": "Technology", "full_name": "Advanced Micro Devices Inc",
-     "marketcap": "250000000000", "expected_move_perc": "0.08", "street_mean_est": "0.9",
-     "report_time": "premarket"},
-]}
+# The dashboard's clock (``RC_E2E_NOW``): 18:00 New York on DAY, so the calendar snapshot of DAY is fresh.
+NOW = "2026-08-12T22:00:00+00:00"
+# The Radar's calendar is the served ``earnings_event`` since #1860; invented rows, not a provider's.
+CALENDAR = [{"cik": cik, "ticker": t, "report_date": DAY, "report_time": "pre-market", "eps_estimate": est,
+             "source": "finnhub/earnings_calendar", "source_as_of": DAY}
+            for cik, t, est in (("1045810", "NVDA", 1.2), ("2488", "AMD", 0.9))]
 
 
 @pytest.fixture(scope="module")
@@ -53,8 +52,8 @@ def browser(chrome):
 @pytest.fixture(scope="module")
 def board(tmp_path_factory, mock_provider):
     """One dashboard and one Fetch for the file; every test here only reads the written board."""
-    with shared_dashboard(tmp_path_factory, mock_provider, "earnings-radar-phone") as dash:
-        mock_provider.route("/api/earnings/premarket", payload=CALENDAR)
+    with shared_dashboard(tmp_path_factory, mock_provider, "earnings-radar-phone", {"RC_E2E_NOW": NOW}) as dash:
+        serve_earnings_calendar(dash, CALENDAR)
         result = dash.run_job("/run/earnings", start=DAY, end=DAY)
         assert result.ok, f"Earnings fetch failed: {result}\n{dash.logs()}"
         dash.wait_until_idle()

@@ -23,7 +23,7 @@ def latest(tmp_path, monkeypatch):
 
 
 def _no_events(monkeypatch):
-    monkeypatch.setattr(runners, "_fetch_calendar_range", lambda uw, s, e: ([], {}))
+    monkeypatch.setattr(runners, "_fetch_calendar_range", lambda s, e: ([], {}))
 
 
 class TestEmptyEarningsRange:
@@ -48,13 +48,13 @@ class TestEmptyEarningsRange:
             runners.run_earnings_range(None, date(2026, 9, 5), date(2026, 9, 5))
         assert "weekend" in latest.read_text(encoding="utf-8")
 
-    def test_weekday_suggests_checking_the_range_or_the_key(self, latest, monkeypatch):
+    def test_weekday_suggests_checking_the_range_or_the_stored_calendar(self, latest, monkeypatch):
         _no_events(monkeypatch)
         with pytest.raises(JobMessage):
             runners.run_earnings_range(None, date(2026, 9, 3), date(2026, 9, 3))
         html = latest.read_text(encoding="utf-8")
         assert "weekend" not in html
-        assert "Unusual Whales key" in html
+        assert "stored calendar" in html and "Unusual Whales" not in html
 
     def test_a_range_is_reported_as_a_range(self, latest, monkeypatch):
         _no_events(monkeypatch)
@@ -106,34 +106,30 @@ class TestCoerceEarningsDays:
 
 
 class TestFetchCalendarDays:
-    def test_only_requested_weekdays_are_fetched(self):
-        seen = []
+    @staticmethod
+    def _serve(monkeypatch, days):
+        """The served calendar answers one event per day and session it is asked for, weekend days included."""
+        from revenuechaser.module_earnings_radar import stored_inputs
+        pairs = {(d, s): [{"symbol": f"T{d.day}{s[0]}"}] for d in days for s in ("premarket", "afterhours")}
+        monkeypatch.setattr(stored_inputs, "av_calendar_items", lambda asked, today=None: (pairs, None))
 
-        class UW:
-            def calendar_day_raw(self, d, session):
-                seen.append((d, session))
-                return []
-
+    def test_only_requested_weekdays_are_read(self, monkeypatch):
         days = [date(2026, 9, 7), date(2026, 9, 9), date(2026, 9, 11)]
-        runners._fetch_calendar_days(UW(), days)
-        assert sorted({d for d, _ in seen}) == days
-        assert len(seen) == 6
+        self._serve(monkeypatch, days)
+        events, _ = runners._fetch_calendar_days(days)
+        assert sorted({e["earnings_date"] for e in events}) == days
+        assert len(events) == 6 and runners._CALENDAR_SOURCES["av"] == 6
 
-    def test_weekends_in_the_list_are_skipped(self):
-        seen = []
-
-        class UW:
-            def calendar_day_raw(self, d, session):
-                seen.append(d)
-                return []
-
-        runners._fetch_calendar_days(UW(), [date(2026, 9, 5), date(2026, 9, 7)])
-        assert seen == [date(2026, 9, 7), date(2026, 9, 7)]
+    def test_weekends_in_the_list_are_skipped(self, monkeypatch):
+        days = [date(2026, 9, 5), date(2026, 9, 7)]
+        self._serve(monkeypatch, days)
+        events, _ = runners._fetch_calendar_days(days)
+        assert [e["earnings_date"] for e in events] == [date(2026, 9, 7), date(2026, 9, 7)]
 
 
 class TestEmptyDiscreteDates:
     def test_sparse_empty_run_lists_the_days(self, latest, monkeypatch):
-        monkeypatch.setattr(runners, "_fetch_calendar_days", lambda uw, days: ([], {}))
+        monkeypatch.setattr(runners, "_fetch_calendar_days", lambda days: ([], {}))
         with pytest.raises(JobMessage) as exc:
             runners.run_earnings_range(None, dates=[date(2026, 9, 7), date(2026, 9, 9)])
         assert "2026-09-07, 2026-09-09" in exc.value.message

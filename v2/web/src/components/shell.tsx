@@ -11,7 +11,8 @@ import { Badge } from './primitives';
 import { SuggestBox, type Suggestion } from './suggest';
 import { matchTickers, useTickerNames } from './tickers';
 
-export type BoardRef = { key: string; name: string; group?: string };
+/** `icon`: the board's own mark in the rail (avo 10 Dec 2026); absent, the rail draws the name's first letter. */
+export type BoardRef = { key: string; name: string; group?: string; icon?: ReactNode };
 
 export type CommandBoxProps = {
   /** One entry point: a ticker **or** a board name (contract §9). */
@@ -271,6 +272,8 @@ export type ShellProps = {
   onSelectBoard: (key: string) => void;
   appBar: ReactNode;
   documentTabs?: ReactNode;
+  /** The board's own sub-sections on the top strip (avo 10 Dec 2026); absent, the strip lists the boards. */
+  sections?: { items: readonly BoardRef[]; active: string; onSelect: (key: string) => void };
   toolbar?: ReactNode;
   statusBar: ReactNode;
   /** The one fixed rail per board: freshness, running jobs, today's alerts, next earnings, market hours (§6). */
@@ -287,6 +290,7 @@ export function Shell({
   onSelectBoard,
   appBar,
   documentTabs,
+  sections,
   toolbar,
   statusBar,
   rail,
@@ -310,14 +314,18 @@ export function Shell({
               onClick={() => onSelectBoard(board.key)}
             >
               <span className="rc-sidebar-icon" aria-hidden="true">
-                {board.name.slice(0, 1)}
+                {board.icon ?? board.name.slice(0, 1)}
               </span>
               <span className="rc-sidebar-name">{board.name}</span>
             </button>
           ))}
         </nav>
         <div className="rc-shell-screen">
-          <BoardTabs boards={boards} active={active} onSelect={onSelectBoard} />
+          <BoardTabs
+            boards={sections?.items ?? boards}
+            active={sections?.active ?? active}
+            onSelect={sections?.onSelect ?? onSelectBoard}
+          />
           {documentTabs}
           {toolbar}
           <div className="rc-work" data-rc="work-area" ref={main}>

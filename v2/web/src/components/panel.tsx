@@ -169,14 +169,23 @@ export type FilterBarProps = {
   filters: ReadonlyArray<{ id: string; label: string; value: string; on: boolean }>;
   onClear: () => void;
   onOpen: (id: string) => void;
+  /** Opens the sentence with what the rows are, before the filters (`555 candidates of the …`, W6). */
+  scope?: string;
+  /** The editor of the open filter, drawn under the strip. */
+  children?: ReactNode;
+  /** Drawn first on the strip's row (a screen's tabs) and last on it (its search box), so one row carries all. */
+  lead?: ReactNode;
+  trail?: ReactNode;
 };
 
 /** `filter-bar`: the strip, plus the sentence that says what it is doing to the rows below (contract §9). */
-export function FilterBar({ filters, onClear, onOpen }: FilterBarProps) {
+export function FilterBar({ filters, onClear, onOpen, scope, children, lead, trail }: FilterBarProps) {
   const on = filters.filter((filter) => filter.on);
+  const said = on.map((filter) => `${filter.label} ${filter.value}`).join(', ');
   return (
     <div className="rc-filter-bar" data-rc="filter-bar">
       <div className="rc-filter-row">
+        {lead}
         {filters.map((filter) => (
           <button
             type="button"
@@ -194,13 +203,15 @@ export function FilterBar({ filters, onClear, onOpen }: FilterBarProps) {
             Clear
           </button>
         )}
+        {trail}
       </div>
+      {children}
       <p className="rc-filter-context" data-rc="filter-context">
-        {on.length === 0
-          ? 'No filter is on: every row the board holds is shown.'
-          : `${on.length === 1 ? '1 filter is' : `${on.length} filters are`} on — ${on
-              .map((filter) => `${filter.label} ${filter.value}`)
-              .join(', ')}.`}
+        {scope !== undefined
+          ? `${scope}; ${on.length === 0 ? 'no filter is on' : `${on.length === 1 ? '1 filter is' : `${on.length} filters are`} on — ${said}`}.`
+          : on.length === 0
+            ? 'No filter is on: every row the board holds is shown.'
+            : `${on.length === 1 ? '1 filter is' : `${on.length} filters are`} on — ${said}.`}
       </p>
     </div>
   );

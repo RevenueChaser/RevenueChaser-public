@@ -532,6 +532,9 @@ class Edgar:
         return 200, body, {}
 
     def index(self, request):
+        if "/company." in str(request.url):
+            # #2075: the reader's fallback when a master index is missing; no test here holds a company index.
+            return self._answer(None)
         ymd = str(request.url).rsplit("master.", 1)[1][:8]
         day = date(int(ymd[:4]), int(ymd[4:6]), int(ymd[6:]))
         if ymd in self.refuse_days:
