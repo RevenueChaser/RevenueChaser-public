@@ -1002,8 +1002,5 @@ def test_the_wide_ifrs_purchase_line_fills_capex_only_when_the_mapped_line_is_ab
     for tag in (wide, "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"):
         both["facts"]["ifrs-full"][tag]["units"]["USD"][0]["start"] = "2025-01-01"
     assert _by_key(facts.fact_rows(both, "2")[0])[("capex", "annual", y)]["value"] == 40   # the mapped line wins
-
-
-def test_the_add_only_ifrs_lines_never_flip_a_movers_taxonomy():
-    filer = _gaap_filer_with("CashFlowsFromUsedInOperatingActivitiesContinuingOperations")
-    assert facts.reads_ifrs(filer) is False
+    # the add-only lines never flip a mover's taxonomy
+    assert facts.reads_ifrs(_gaap_filer_with("CashFlowsFromUsedInOperatingActivitiesContinuingOperations")) is False
