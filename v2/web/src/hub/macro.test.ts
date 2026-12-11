@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { ChartBody, TableBody, TileBody } from '../board/envelope';
 import fixture from './macro.fixture.json';
@@ -8,6 +8,15 @@ import { BREADTH_WIDGET, CALENDAR_WIDGET, CURVE_WIDGET, MACRO_WIDGETS, SERIES_WI
  * (`macro.fixture.json` names the run). Each widget keeps its own rows in its own order whatever the part holds, and
  * a figure the part lacks prints "—" in its place, never a zero. */
 const PART = fixture as unknown as Record<string, unknown>;
+
+// The clock of the fixture's day, so a date prints without its year whatever day the suite runs.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-11T17:00:00Z'));
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 const tiles = (body: unknown) => body as TileBody;
 const table = (body: unknown) => body as TableBody;
@@ -44,7 +53,8 @@ describe('market breadth', () => {
     const body = tiles(BREADTH_WIDGET.select(null));
     expect(body.tiles).toHaveLength(4);
     expect(body.tiles[0].value).toBe('—');
-    expect(body.tiles[1].value).toBe('—');
+    expect(body.tiles.map((t) => t.value)).toEqual(['—', '—', '—', '—']);
+    expect(body.tiles.every((t) => t.sparkline === undefined)).toBe(true);
   });
 });
 
@@ -128,15 +138,18 @@ describe('the economic calendar', () => {
   it('lists the releases in time order, in Amsterdam time, forecast and prior as the source wrote them', () => {
     const body = table(CALENDAR_WIDGET.select(PART['macro-calendar']));
     expect(body.rows).toHaveLength(12);
-    expect(body.rows[0].cells.when).toBe('Fri 11 Dec 20:00');
+    expect(body.rows[0].cells).toMatchObject({ when: 'Fri 11 Dec', time: '20:00' });
+    // A name longer than a table figure is written whole on the line under it.
+    expect(body.rows[0].cells.about).toBe('Discussion - Governor Christopher J. Waller · Payments');
     const ppi = body.rows.find((r) => r.cells.event === 'Core PPI MoM');
-    expect(ppi?.cells).toMatchObject({ when: 'Tue 15 Dec 14:30', forecast: '0.2', prev: '0.3', importance: 2 });
+    expect(ppi?.cells).toMatchObject({ when: 'Tue 15 Dec', time: '14:30', about: 'Nov. 2026', forecast: '0.2', prev: '0.3', importance: 2 });
     expect(new Set(body.rows.map((r) => r.id)).size).toBe(12);
   });
 
   it('gives the real columns and no row before the part is in', () => {
     const body = table(CALENDAR_WIDGET.select(null));
     expect(body.columns.map((c) => c.key)).toEqual(['when', 'event', 'importance', 'forecast', 'prev']);
+    expect(body.columns.map((c) => c.detailKey)).toEqual(['time', 'about', undefined, undefined, undefined]);
     expect(body.rows).toEqual([]);
   });
 });

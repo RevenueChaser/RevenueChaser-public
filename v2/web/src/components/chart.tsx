@@ -149,7 +149,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
       <Legend entries={legend} />
       {body.xKind === 'time' && asofMs !== null && (
         <p className="rc-chart-asof" data-rc="chart-asof">
-          As-of rule at {amsterdamTime(asofMs)} Amsterdam.
+          As-of rule at {DAY_ONLY.test(dataAsof ?? '') ? asofText(dataAsof, Date.now()) : `${amsterdamTime(asofMs)} Amsterdam`}.
         </p>
       )}
       <p className="rc-chart-method" data-rc="chart-method">

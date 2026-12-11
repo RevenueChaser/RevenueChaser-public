@@ -380,9 +380,15 @@ export const STRESS_WIDGET: Widget = {
 export type PartWidget = Omit<Widget, 'select'> & { select: (data: unknown) => PanelBody };
 
 /** A signed figure: `+0.14`, `−0.05`, `—` when missing. */
+/** The sign a figure prints with: none when it rounds to zero at the precision shown, so never `−0.00`. */
+function signOf(value: number, precision: number, plus: boolean): string {
+  if (Number(Math.abs(value).toFixed(precision)) === 0) return '';
+  return value < 0 ? '−' : plus ? '+' : '';
+}
+
 function signed(value: number | null, precision: number): string {
   if (value === null) return MISSING;
-  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${fmt(Math.abs(value), precision)}`;
+  return `${signOf(value, precision, true)}${fmt(Math.abs(value), precision)}`;
 }
 
 /** `a − b`, or null when either is missing. */
@@ -444,7 +450,7 @@ export const BREADTH_WIDGET: PartWidget = {
       {
         id: 'coverage',
         label: 'Names with a bar',
-        value: `${fmt(num(p.names))} of ${fmt(num(p.universe))}`,
+        value: num(p.names) === null ? MISSING : `${fmt(num(p.names))} of ${fmt(num(p.universe))}`,
       },
     ];
     return { kind: 'tiles', tiles };
@@ -476,7 +482,7 @@ export const CURVE_WIDGET: PartWidget = {
       series: [
         {
           name: 'Par yield by maturity',
-          points: list(p.tenors).map(obj).map((t): [number, number | null] => [(num(t.months) ?? 0) / 12, num(t.value)]),
+          points: list(p.tenors).map(obj).filter((t) => num(t.months) !== null).map((t): [number, number | null] => [num(t.months)! / 12, num(t.value)]),
         },
       ],
       method:
@@ -546,8 +552,8 @@ const SERIES_TILES: ReadonlyArray<[string, string]> = [
 /** A stored value in its unit: `%` yields and spreads, `$` with the part's scale (`USD mn`, `USD bn`), plain index. */
 function inUnit(value: number | null, unit: string, change = false): string {
   if (value === null) return MISSING;
-  const sign = change ? (value > 0 ? '+' : value < 0 ? '−' : '') : '';
-  const abs = change ? Math.abs(value) : value;
+  const sign = signOf(value, unit === '' ? 1 : 2, change);
+  const abs = Math.abs(value);
   if (unit === '%') return change ? `${sign}${fmt(abs, 2)} pp` : `${fmt(abs, 2)}%`;
   if (unit === 'USD mn') return `${sign}${compact(abs * 1e6, '$')}`;
   if (unit === 'USD bn') return `${sign}${compact(abs * 1e9, '$')}`;
@@ -584,9 +590,10 @@ export const SERIES_WIDGET: PartWidget = {
   },
 };
 
-/** `1797341400` → `Fri 11 Dec 15:30`, Amsterdam. */
-function when(seconds: number | null): string | null {
-  if (seconds === null) return null;
+/** `1797341400` → `['Tue 15 Dec', '14:30']`, Amsterdam: the day as the cell's figure, the time under it (a table
+ * figure is at most 15 characters, contract §11). */
+function when(seconds: number | null): [string | null, string | null] {
+  if (seconds === null) return [null, null];
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/Amsterdam',
     weekday: 'short',
@@ -594,10 +601,16 @@ function when(seconds: number | null): string | null {
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).formatToParts(new Date(seconds * 1000));
   const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
-  return `${get('weekday')} ${get('day')} ${get('month')} ${get('hour')}:${get('minute')}`;
+  return [`${get('weekday')} ${get('day')} ${get('month')}`, `${get('hour')}:${get('minute')}`];
+}
+
+/** An event name longer than a table figure (15 characters) is also written whole on the muted line under it. */
+function eventDetail(event: string | null, period: string | null): string | null {
+  const whole = event !== null && event.length > 15 ? event : null;
+  return [whole, period].filter((part) => part !== null).join(' · ') || null;
 }
 
 /** The coming week's economic releases (#1820 step 5), from the News board's calendar, in time order. */
@@ -612,25 +625,30 @@ export const CALENDAR_WIDGET: PartWidget = {
   select: (data) => ({
     kind: 'table',
     columns: [
-      { key: 'when', label: 'When', kind: 'text', sortable: false },
-      { key: 'event', label: 'Event', kind: 'text', detailKey: 'period', sortable: false },
+      { key: 'when', label: 'When', kind: 'text', detailKey: 'time', sortable: false },
+      { key: 'event', label: 'Event', kind: 'text', detailKey: 'about', sortable: false },
       { key: 'importance', label: 'Importance', kind: 'number', sortable: false },
       { key: 'forecast', label: 'Forecast', kind: 'text', sortable: false },
       { key: 'prev', label: 'Prior', kind: 'text', sortable: false },
     ],
     rows: list(obj(data).events)
       .map(obj)
-      .map((e) => ({
-        id: `${String(e.ts)}-${String(e.event)}`,
-        cells: {
-          when: when(num(e.ts)),
-          event: text(e.event),
-          period: text(e.period),
-          importance: num(e.importance),
-          forecast: text(e.forecast),
-          prev: text(e.prev),
-        },
-      })),
+      .map((e, index) => {
+        const [date, time] = when(num(e.ts));
+        return {
+          // `news_events` is keyed by time, event and type; the index keeps a malformed duplicate apart too.
+          id: `${String(e.ts)}-${String(e.event)}-${String(e.type)}-${index}`,
+          cells: {
+            when: date,
+            time,
+            event: text(e.event),
+            about: eventDetail(text(e.event), text(e.period)),
+            importance: num(e.importance),
+            forecast: text(e.forecast),
+            prev: text(e.prev),
+          },
+        };
+      }),
   }),
 };
 

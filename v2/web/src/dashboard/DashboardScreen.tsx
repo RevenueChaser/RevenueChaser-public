@@ -145,7 +145,7 @@ export default function DashboardScreen() {
     };
   }, []);
 
-  const rows = WIDGETS.reduce((total, widget) => {
+  const rows = ALL_WIDGETS.reduce((total, widget) => {
     const state = hub.widget(widget.id);
     return total + (state.status === 'ready' && state.body.kind === 'table' ? state.body.rows.length : 0);
   }, 0);
@@ -170,7 +170,7 @@ export default function DashboardScreen() {
           name="Dashboard"
           state="prototype"
           count={ALL_WIDGETS.length}
-          scope="SIX BOARDS"
+          scope="SEVEN BOARDS"
           disabled={['LAYOUTS', 'COMPACT', 'ADD', 'SAVE']}
           onAction={(action) => {
             if (action === 'REFRESH') hub.refreshAll();
