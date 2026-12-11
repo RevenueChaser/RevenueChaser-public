@@ -763,6 +763,116 @@
     "stale_submissions": 0
    },
    "distorted_count": 0,
+   "fund_matrix": {
+    "exit": "kknnkkkk",
+    "n": 8,
+    "rev_growth_ttm": {
+     "a": [
+      0.3,
+      0.3,
+      -0.05,
+      0.02,
+      0.3,
+      0.2,
+      0.6,
+      0.45
+     ],
+     "s": "vvvvvvvv"
+    },
+    "roic": {
+     "a": [
+      0.197,
+      0.197,
+      0.059,
+      0.098,
+      0.197,
+      0.158,
+      0.237,
+      0.197
+     ],
+     "s": "vvvvvvvv"
+    },
+    "rules": {
+     "above_200d": {
+      "s": "PPFFnPPP"
+     },
+     "gross_margin": {
+      "a": [
+       0.325,
+       0.325,
+       0.182,
+       0.264,
+       0.325,
+       0.305,
+       0.257,
+       0.261
+      ],
+      "s": "vvvvvvvv"
+     },
+     "near_52w_high": {
+      "a": [
+       0.988,
+       0.988,
+       0.431,
+       0.969,
+       null,
+       0.99,
+       0.99,
+       0.99
+      ],
+      "s": "vvvvnvvv"
+     },
+     "net_debt_ebitda": {
+      "a": [
+       -0.87,
+       -0.87,
+       -2.23,
+       -1.54,
+       -0.87,
+       -1.06,
+       -0.75,
+       -0.87
+      ],
+      "s": "vvvvvvvv"
+     },
+     "ro40": {
+      "a": [
+       41.8,
+       41.8,
+       -2.3,
+       9.2,
+       41.8,
+       30.4,
+       69.7,
+       54.5
+      ],
+      "s": "vvvvvvvv"
+     },
+     "rs_6m": {
+      "a": [
+       -0.042,
+       -0.042,
+       -0.536,
+       -0.15,
+       null,
+       0.099,
+       0.236,
+       0.189
+      ],
+      "s": "vvvvnvvv"
+     }
+    },
+    "tickers": [
+     "FAR",
+     "BELOW50",
+     "DOWN1",
+     "FLAT1",
+     "SHORT1",
+     "UP2",
+     "UP3",
+     "UP1"
+    ]
+   },
    "funnel_steps": [
     {
      "count": 13,
@@ -889,6 +999,15 @@
     "spy_stale": false,
     "stale_ohlc": 0,
     "top_n": 6
+   },
+   "thresholds": {
+    "DIST_52W_MAX": 0.25,
+    "GM_MIN": 0.3,
+    "GROWTH_MIN": 0.2,
+    "ND_EBITDA_MAX": 3.0,
+    "RO40_MIN": 40.0,
+    "ROIC_MIN": 0.15,
+    "RS_6M_MIN": 0.0
    },
    "turnaround": [],
    "turnaround_pool": [],
