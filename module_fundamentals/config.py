@@ -121,5 +121,7 @@ TAX_RATE = 0.21
 #     whenever the Rule of 40 reads them (Fundamentals re-review, 18 Nov 2026)
 # 15: the year before is found by period end when the key skips a year (52/53-week filers: KTB, WWW, YETI); on a
 #     fiscal-year basis the $10M revenue mark reads that year (AGPU) (unknown-rules plan v2, E1 and E2)
-SELECTION_VERSION = "15"
+# 16: quarters a filer reported under an older tag fill the quarterly pick (sec_edgar._backfill_quarters, unknown-rules
+#     F; CRMD); moves cards only after the fundamentals re-extract build.
+SELECTION_VERSION = "16"
 

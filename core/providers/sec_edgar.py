@@ -242,7 +242,7 @@ _STI_HTM_TAGS = ["HeldToMaturitySecuritiesCurrent",
 # adds every year it reports that the pick lacks, so a revenue series can hold a non-adjacent pair.
 # It never lands in the newest pair (measured: 5 of 152 filers gain a non-adjacent pair, 0 at the
 # newest), so year-on-year growth — the last two non-null years — still reads the pick's own years.
-# Quarterly series are not merged.
+# Quarterly series follow the same adjacency rule on quarters (``_backfill_quarters``, unknown-rules F).
 #
 # ``revenue`` reads the ASC 606 including-assessed-tax sibling
 # (``RevenueFromContractWithCustomerIncludingAssessedTax``) LAST (#435): 341 US filers have a fresh
@@ -285,8 +285,8 @@ _STI_HTM_TAGS = ["HeldToMaturitySecuritiesCurrent",
 # 2026), 4 of which tag no other revenue line; a total, not a part, so it follows the same add-only rule.
 _ADD_ONLY_CONCEPTS = frozenset({"RevenueFromContractWithCustomerIncludingAssessedTax",
                                 "RegulatedAndUnregulatedOperatingRevenue"})
-# Quarterly series are not merged, so the utility total is read there only when the field's other tags hold no
-# quarter at all; it can never take a filer's quarterly pick (the including-tax tag keeps its older rule).
+# On quarters the utility total is read only when the field's other tags hold no quarter at all; it can never take
+# a filer's quarterly pick nor fill one (the including-tax tag keeps its older rule).
 _QUARTERLY_LAST_RESORT = frozenset({"RegulatedAndUnregulatedOperatingRevenue"})
 
 
@@ -720,6 +720,7 @@ def _series_by_year(facts: dict, concepts: list[str], unit: str) -> dict[str, fl
 # cumulative (YTD) facts of one fiscal year all start on the fiscal year's first day: 6 months
 # (~182 days), 9 months (~273) and the full year (364-371 days for 52/53-week filers).
 _QUARTER_DAYS = (60, 150)
+_SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
 
 
@@ -893,7 +894,66 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
                 best, best_key = series, (max(core), len(core))
         if best:
             break
-    return best
+    return _backfill_quarters(best, all_series) if best else best
+
+
+def _backfill_quarters(primary: dict[str, tuple[float, str]],
+                       all_series: list[dict[str, tuple[float, str]]]) -> dict[str, tuple[float, str]]:
+    """Extend the quarterly pick (``primary``) with quarters the filer reported under another tag of the field.
+
+    Unknown-rules plan F (avo, 11 Dec 2026): CRMD tagged revenue ``Revenues`` to FY2025 and
+    ``...ExcludingAssessedTax`` from its 2026 10-Qs (which restate 2025), so the pick held no 2024 quarter and no
+    Q4 2025, the TTM point found no YTD two years back (``ytd_incomplete_prior2``) and the card fell back to the
+    fiscal year. ``_backfill_history``'s rule (#246), on quarters: the pick keeps every quarter it holds, value and
+    provenance; a quarter it lacks is added only (a) inside a hole of the pick's span, when a whole run of
+    other-tag quarters, each ``_QUARTER_DAYS`` after the one before, closes it, or (b) in a contiguous run below
+    the pick's earliest quarter. Nothing is added above the newest quarter and a gap is never bridged. Of several
+    tags, the first in concept-list order whose end fits wins. A filled quarter keeps its own tag's ``ytd``.
+
+    Unlike the annual rule, a tag fills only when it is the same quantity as the pick: it shares at least one quarter
+    with it and agrees there within ``_SAME_QUARTER_TOL`` (a 10-Q restates the year-ago quarter under the new tag, so
+    a real switch overlaps). Four quarters are summed into a TTM, and a tag that steps 8x at the switch (measured on
+    the raw store, 11 Dec 2026: 40 of 505 unguarded fills) would make that sum meaningless.
+    """
+    def usable(fact) -> bool:
+        # A negative YTD difference may be dropped later as suspect (``_field_series``): it neither fills a quarter
+        # nor counts as agreement, so a fill never leans on a quarter that will not be there.
+        return not (fact[0] < 0 and getattr(fact, "info", {}).get("derived"))
+
+    def same_quantity(series) -> bool:
+        shared = [e for e in series if e in primary and usable(series[e]) and usable(primary[e])]
+        return (any(primary[e][0] != 0 for e in shared)          # two zeros prove nothing
+                and all(abs(series[e][0] - primary[e][0]) <= _SAME_QUARTER_TOL * abs(primary[e][0]) for e in shared))
+
+    others = [{e: f for e, f in s_.items() if usable(f)} for s_ in all_series if s_ is not primary and same_quantity(s_)]
+
+    def fits(older: str, newer: str) -> bool:
+        days = _span_days(older, newer)
+        return days is not None and _QUARTER_DAYS[0] <= days <= _QUARTER_DAYS[1]
+
+    def step(end: str, later: bool):
+        for series in others:
+            for e in sorted(series, reverse=not later):
+                if e not in primary and (fits(end, e) if later else fits(e, end)):
+                    return e, series[e]
+        return None
+
+    merged = dict(primary)
+    ends = sorted(primary)
+    for lower, upper in zip(ends, ends[1:]):          # holes inside the pick's span: all or nothing
+        if fits(lower, upper):
+            continue
+        run, prev = {}, lower
+        while (hit := step(prev, True)) is not None and hit[0] < upper:
+            run[hit[0]], prev = hit[1], hit[0]
+            if fits(prev, upper):
+                merged.update(run)
+                break
+    if ends:                                          # a contiguous run below the earliest quarter
+        prev = ends[0]
+        while (hit := step(prev, False)) is not None:
+            merged[hit[0]], prev = hit[1], hit[0]
+    return merged
 
 
 def _series_by_quarter(facts: dict, concepts: list[str], unit: str) -> dict[str, float]:
