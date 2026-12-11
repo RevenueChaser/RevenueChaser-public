@@ -24,7 +24,6 @@ on a production dependency outside that allowlist.
 |---|---|---|
 | [react](https://github.com/facebook/react), [react-dom](https://github.com/facebook/react), scheduler | MIT | yes |
 | [uplot](https://github.com/leeoniya/uPlot) | MIT | yes — the chart renderer of design contract §10, ~50 kB against the 4.56 MB plotly.js the old pages carry |
-| [cytoscape](https://github.com/cytoscape/cytoscape.js) 3.35.0 | MIT | yes — the Value Chain graph (`network-graph`, #1796), preset layout only, loaded only with that board; no dependencies of its own |
 | [@fontsource-variable/inter](https://github.com/fontsource/font-files) | OFL-1.1 (the font files); the package's own wrapper is MIT | yes — two woff2 subsets, latin and latin-ext |
 | [react-grid-layout](https://github.com/react-grid-layout/react-grid-layout), with [react-draggable](https://github.com/react-grid-layout/react-draggable), [react-resizable](https://github.com/react-grid-layout/react-resizable), [clsx](https://github.com/lukeed/clsx), [fast-equals](https://github.com/planttheidea/fast-equals), [prop-types](https://github.com/facebook/prop-types) (and its loose-envify, js-tokens, object-assign, react-is), [resize-observer-polyfill](https://github.com/que-etc/resize-observer-polyfill) | MIT | yes — the Dashboard's drag-and-resize widget grid (#1792), loaded only with that screen |
 | [vite](https://github.com/vitejs/vite), [vitest](https://github.com/vitest-dev/vitest) | MIT | no (build and test only) |

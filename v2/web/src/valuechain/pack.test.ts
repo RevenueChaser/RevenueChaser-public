@@ -1,7 +1,7 @@
 /** V8 and V10 (plan v7): the pack's positions on the plan's fixtures, and the shard hash against the job's. */
 import { describe, expect, it } from 'vitest';
 
-import { graphElements, tint } from '../components/graph';
+import { BAR_W, RIBBON, sankey } from '../components/graph';
 import { chartOf, rankLinks, type Link } from './links';
 import { EDGE_ROOM, INSET, NODE_H, NODE_PAD_X, ROW_PITCH, graphPartKey, pack } from './pack';
 
@@ -99,18 +99,46 @@ describe('pack (V8)', () => {
     expect(p.edges).toEqual([expect.objectContaining({ source: 'F', target: 'F' })]);
   });
 
-  it('asks Cytoscape for no layout: the elements carry their positions and cannot be dragged', () => {
+  it('draws v1\'s Sankey: a ribbon from the focal bar to a customer bar, the label on the outer side', () => {
     const p = pack([link({ src: 'F', dst: 'C.1 Co., Ltd' })], 'F', {}, measure);
-    const els = graphElements(p, new Set(['C.1 Co., Ltd']));
-    const node = els.find((e) => e.data.id === 'C.1 Co., Ltd');
-    expect(node).toMatchObject({ locked: true, grabbable: false, data: { dual: 1, label: '▼ C.1 Co., Ltd' } });
-    expect(node?.position).toEqual({ x: expect.any(Number), y: expect.any(Number) });
-    expect(els.filter((e) => e.group === 'edges')).toEqual([expect.objectContaining({ data: expect.objectContaining({ id: 'e0' }) })]);
+    const g = sankey(p, new Set(['C.1 Co., Ltd']));
+    const at = Object.fromEntries(g.bars.map((b) => [b.id, b]));
+    expect(at['C.1 Co., Ltd']).toMatchObject({ dual: true, label: '▼ C.1 Co., Ltd', anchor: 'start' });
+    expect(at.F).toMatchObject({ kind: 'focal', anchor: 'middle' });
+    expect(at['C.1 Co., Ltd'].x).toBeGreaterThan(at.F.x + BAR_W);
+    expect(g.ribbons).toEqual([expect.objectContaining({ id: 'e0', relation: 'customer' })]);
+    expect(g.ribbons[0].d.startsWith(`M${at.F.x + BAR_W},`)).toBe(true);
   });
 
-  it('tints a fill to one solid colour, and leaves a colour it cannot read alone', () => {
-    expect(tint('#000000', '#ffffff', 0.5)).toBe('#808080');
-    expect(tint('#1F2731', '#4F93D2', 0)).toBe('#1f2731');
-    expect(tint('rgb(1,2,3)', '#ffffff', 0.5)).toBe('rgb(1,2,3)');
+  it('stacks the ribbons along the focal bar in the order of their other ends, none on another', () => {
+    const chart = [0, 1, 2].map((i) => link({ src: `S${i}`, dst: 'F', relation: 'customer', focal_relation: 'supplier', incoming: true }));
+    const g = sankey(pack(chart, 'F', {}, measure), new Set());
+    const focal = g.bars.find((b) => b.id === 'F') as (typeof g.bars)[number];
+    expect(focal.h).toBe(3 * RIBBON);
+    const ends = g.ribbons.map((r) => Number(r.d.split(' ').at(-1)?.split(',')[1]));
+    const starts = g.ribbons.map((r) => Number(r.d.slice(1).split('C')[0].split(',')[1]));
+    // Sorted by the supplier's height, one ribbon apart, inside the bar.
+    const order = [...starts.keys()].sort((a, b) => starts[a] - starts[b]);
+    expect(order.map((i) => ends[i])).toEqual([...ends].sort((a, b) => a - b));
+    expect(new Set(ends).size).toBe(3);
+    for (const y of ends) expect(y > focal.y && y < focal.y + focal.h).toBe(true);
+  });
+
+  it('keeps a company in the focal column clear of the tall focal bar, and everything inside the box', () => {
+    const chart = [
+      ...Array.from({ length: 12 }, (_, i) => link({ src: `S${i}`, dst: 'F', relation: 'customer', focal_relation: 'supplier', incoming: true })),
+      link({ src: 'F', dst: 'C' }),
+      link({ src: 'C', dst: 'CS', hop: 2, relation: 'supplier' }),
+    ];
+    const g = sankey(pack(chart, 'F', {}, measure), new Set());
+    const at = Object.fromEntries(g.bars.map((b) => [b.id, b]));
+    const apart = at.CS.y + at.CS.h <= at.F.y || at.CS.y >= at.F.y + at.F.h;
+    expect(apart).toBe(true);
+    for (const b of g.bars) expect(b.y >= 0 && b.y + b.h <= g.height).toBe(true);
+    expect(at.F.labelY - 9).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a self-link draws no ribbon and throws nothing', () => {
+    expect(sankey(pack([link({ src: 'F', dst: 'F' })], 'F', {}, measure), new Set()).ribbons).toEqual([]);
   });
 });

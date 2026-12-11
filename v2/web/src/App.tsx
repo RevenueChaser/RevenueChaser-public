@@ -51,7 +51,7 @@ const StateGallery = lazy(() => import('./screen/StateGallery').then((m) => ({ d
 const LiveScreen = lazy(() => import('./live/LiveScreen'));
 // The generic screener arrives with its view (R8).
 const ScreenerScreen = lazy(() => import('./screener/ScreenerScreen'));
-// The Value Chain board draws a graph, not a table (#1796); its screen and Cytoscape arrive only with it.
+// The Value Chain board draws a graph, not a table (#1796); its screen arrives only with it.
 const ValueChainScreen = lazy(() => import('./valuechain/ValueChainScreen'));
 
 const FILTERS = [

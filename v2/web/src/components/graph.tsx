@@ -1,117 +1,123 @@
-/** `network-graph` (contract §9): a graph drawn at fixed positions. Its first board is Value Chain: Cytoscape.js (MIT, `v2/README.md` ADR) with the `preset` layout only (#1769, plan v7).
+/** `network-graph` (contract §9): a graph drawn at fixed positions, in v1's Sankey look (#1796; avo 11 Dec 2026
+ * 21:02 Amsterdam, "Supply chain icin V1 temaya bak, ayni grafik temasi olsun").
  *
- * Drawn at zoom 1 from `pack()`'s pixels; the canvas is the packed box's size, so the work area scrolls and the
- * canvas never pans or zooms (plan G1). No drag, no animation, no fit. Colours are the theme's tokens read with
- * `getComputedStyle` (a canvas cannot read `var()`), redrawn when the theme changes. The label is the text mark
- * (▲ supplier, ▼ customer, ● focal), so the side never rests on colour alone; a company on both sides has a dashed
- * outline (plan G3).
+ * Plain SVG from `pack()`'s columns and rows: each company is a thin bar with its label on the outer side, the focal
+ * company a solid bar, and each link a ribbon (blue supplier, green customer, half opaque) stacked along the bars as
+ * a Sankey stacks them. Unlike v1, suppliers sit left and customers right of the focal company, and ribbons run
+ * supplier to customer. Fixed size, no pan or zoom, so the page keeps the wheel (plan G1). Colours are the theme's
+ * tokens in `components.css`, so the theme switch needs no redraw. The label keeps its text mark (▲ ▼ ●), so the side
+ * never rests on colour alone; a company on both sides has a dashed outline (plan G3).
  */
-import { useEffect, useRef } from 'react';
-import type { Core, ElementDefinition } from 'cytoscape';
+import { useEffect, useMemo, useRef } from 'react';
 
-import { NODE_H, type Packed } from '../valuechain/pack';
-
-/** Cytoscape puts a `<style>` into <head> unless an element with this id exists; the door's CSP (`style-src
- * 'self'`) refuses that tag, so a plain element takes the id and `components.css` carries the one rule. */
-const CY_SHEET_ID = '__________cytoscape_stylesheet';
-
+import { sentence } from '../valuechain/links';
 import { MARK } from '../valuechain/marks';
+import { INSET, ROW_PITCH, type Packed } from '../valuechain/pack';
 
 export { MARK };
 
-type Colours = Record<'fg' | 'muted' | 'card' | 'card2' | 'data1' | 'data2' | 'accent', string>;
+/** Geometry, in CSS px: a bar's width, one ribbon's thickness, the shortest bar, the label's gap to its bar. */
+export const BAR_W = 10;
+export const RIBBON = 6;
+const MIN_BAR = 10;
+const LABEL_GAP = 4;
+const FOCAL_LABEL_ROOM = 18;
+const LABEL_HALF = 8;
+const BAR_GAP = 6;
 
-/** Only when a token reads empty (a canvas cannot take `var()`): the dark scheme's values of `theme/tokens.css`. */
-const FALLBACK: Colours = {
-  fg: '#D5DBE3',
-  muted: '#98A2AF',
-  card: '#192029',
-  card2: '#1F2731',
-  data1: '#4F93D2',
-  data2: '#D9773F',
-  accent: '#8DB8DA',
+export type SankeyBar = {
+  id: string;
+  kind: 'focal' | 'supplier' | 'customer';
+  dual: boolean;
+  label: string;
+  x: number;
+  y: number;
+  h: number;
+  labelX: number;
+  labelY: number;
+  anchor: 'start' | 'end' | 'middle';
 };
+export type SankeyRibbon = { id: string; relation: 'supplier' | 'customer'; d: string; title: string };
+export type Sankey = { bars: SankeyBar[]; ribbons: SankeyRibbon[]; width: number; height: number };
 
-function colours(el: Element): Colours {
-  const css = getComputedStyle(el);
-  const read = (name: string, key: keyof Colours) => css.getPropertyValue(name).trim() || FALLBACK[key];
-  return {
-    fg: read('--fg', 'fg'),
-    muted: read('--muted', 'muted'),
-    card: read('--card', 'card'),
-    card2: read('--card-2', 'card2'),
-    data1: read('--data-1', 'data1'),
-    data2: read('--data-2', 'data2'),
-    accent: read('--accent', 'accent'),
+/** Pure: bars and ribbon paths from the packed layout. A self-link draws no ribbon (its row is in the evidence). */
+export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
+  const half = packed.nodeW / 2;
+  const left = (n: Packed['nodes'][number]) => n.col < 0 || (n.col === 0 && n.kind === 'supplier');
+  const barX = new Map(
+    packed.nodes.map((n) => [n.id, n.kind === 'focal' ? n.x - BAR_W / 2 : left(n) ? n.x + half - BAR_W : n.x - half]),
+  );
+  // Ports: each ribbon leaves a bar on the side that faces its other end, ordered by that end's height.
+  const ports = new Map<string, { edge: string; other: string }[]>();
+  const live = packed.edges.filter((e) => e.source !== e.target);
+  for (const e of live) {
+    const forward = (barX.get(e.target) as number) >= (barX.get(e.source) as number);
+    const add = (key: string, other: string) => ports.set(key, [...(ports.get(key) ?? []), { edge: e.id, other }]);
+    add(`${e.source}|${forward ? 'r' : 'l'}`, e.target);
+    add(`${e.target}|${forward ? 'l' : 'r'}`, e.source);
+  }
+  const yOf = new Map(packed.nodes.map((n) => [n.id, n.y]));
+  for (const list of ports.values()) list.sort((a, b) => (yOf.get(a.other) as number) - (yOf.get(b.other) as number));
+  const count = (id: string, side: 'l' | 'r') => ports.get(`${id}|${side}`)?.length ?? 0;
+  const height = (id: string) => Math.max(MIN_BAR, RIBBON * Math.max(count(id, 'l'), count(id, 'r')));
+
+  // Bars are taller than one row where many ribbons meet: in each column, keep the packed order and move the bars
+  // away from the row nearest the focal company until no bar or label touches the next one.
+  const focal = packed.nodes.find((n) => n.kind === 'focal');
+  const focalY = focal?.y ?? 0;
+  const up = (n: Packed['nodes'][number]) => Math.max(height(n.id) / 2, LABEL_HALF) + (n.kind === 'focal' ? FOCAL_LABEL_ROOM : 0);
+  const down = (n: Packed['nodes'][number]) => Math.max(height(n.id) / 2, LABEL_HALF);
+  const centre = new Map<string, number>();
+  const columns = new Map<number, Packed['nodes']>();
+  for (const n of packed.nodes) columns.set(n.col, [...(columns.get(n.col) ?? []), n]);
+  for (const list of columns.values()) {
+    list.sort((a, b) => a.y - b.y);
+    const anchor = list.reduce((best, n, i) => (Math.abs(n.y - focalY) < Math.abs(list[best].y - focalY) ? i : best), 0);
+    const y = list.map((n) => n.y);
+    for (let i = anchor + 1; i < list.length; i++) y[i] = Math.max(y[i], y[i - 1] + Math.max(ROW_PITCH, down(list[i - 1]) + up(list[i]) + BAR_GAP));
+    for (let i = anchor - 1; i >= 0; i--) y[i] = Math.min(y[i], y[i + 1] - Math.max(ROW_PITCH, down(list[i]) + up(list[i + 1]) + BAR_GAP));
+    list.forEach((n, i) => centre.set(n.id, y[i]));
+  }
+
+  const bars: SankeyBar[] = packed.nodes.map((n) => {
+    const h = height(n.id);
+    const x = barX.get(n.id) as number;
+    const y = (centre.get(n.id) as number) - h / 2;
+    const base = { id: n.id, kind: n.kind, dual: dual.has(n.id), label: `${MARK[n.kind]} ${n.label}`, x, y, h };
+    if (n.kind === 'focal') return { ...base, labelX: n.x, labelY: y - FOCAL_LABEL_ROOM / 2, anchor: 'middle' };
+    return left(n)
+      ? { ...base, labelX: x - LABEL_GAP, labelY: y + h / 2, anchor: 'end' }
+      : { ...base, labelX: x + BAR_W + LABEL_GAP, labelY: y + h / 2, anchor: 'start' };
+  });
+
+  // Fit the box to what is drawn: the focal label above its bar, a tall bar past the packed rows.
+  const top = Math.min(...bars.map((b) => (b.kind === 'focal' ? b.y - FOCAL_LABEL_ROOM : b.y)));
+  const shift = Math.max(0, INSET - top);
+  for (const b of bars) {
+    b.y += shift;
+    b.labelY += shift;
+  }
+
+  const bar = new Map(bars.map((b) => [b.id, b]));
+  const portY = (id: string, side: 'l' | 'r', edge: string) => {
+    const list = ports.get(`${id}|${side}`) ?? [];
+    const b = bar.get(id) as SankeyBar;
+    return b.y + (b.h - list.length * RIBBON) / 2 + list.findIndex((p) => p.edge === edge) * RIBBON + RIBBON / 2;
   };
-}
+  const ribbons: SankeyRibbon[] = live.map((e) => {
+    const s = bar.get(e.source) as SankeyBar;
+    const t = bar.get(e.target) as SankeyBar;
+    const forward = t.x >= s.x;
+    const x1 = forward ? s.x + BAR_W : s.x;
+    const x2 = forward ? t.x : t.x + BAR_W;
+    const y1 = portY(e.source, forward ? 'r' : 'l', e.id);
+    const y2 = portY(e.target, forward ? 'l' : 'r', e.id);
+    const mx = (x1 + x2) / 2;
+    return { id: e.id, relation: e.relation, d: `M${x1},${y1}C${mx},${y1} ${mx},${y2} ${x2},${y2}`, title: sentence(e.link) };
+  });
 
-/** The elements, without colours: pure, so a test can check positions and that nothing asks for another layout. */
-export function graphElements(packed: Packed, dual: ReadonlySet<string>): ElementDefinition[] {
-  return [
-    ...packed.nodes.map((n) => ({
-      group: 'nodes' as const,
-      data: { id: n.id, label: `${MARK[n.kind]} ${n.label}`, kind: n.kind, dual: dual.has(n.id) ? 1 : 0 },
-      position: { x: n.x, y: n.y },
-      locked: true,
-      grabbable: false,
-    })),
-    ...packed.edges.map((e) => ({
-      group: 'edges' as const,
-      data: { id: e.id, source: e.source, target: e.target, relation: e.relation },
-    })),
-  ];
-}
-
-/** `a` with a `share` of `b` as one solid hex, so the test hook reports the fill the label really sits on. */
-export function tint(a: string, b: string, share: number): string {
-  const rgb = (h: string) => (/^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null);
-  const x = rgb(a);
-  const y = rgb(b);
-  if (x === null || y === null) return a;
-  return `#${x.map((v, i) => Math.round(v * (1 - share) + y[i] * share).toString(16).padStart(2, '0')).join('')}`;
-}
-
-function stylesheet(c: Colours, nodeW: number) {
-  return [
-    {
-      selector: 'node',
-      style: {
-        shape: 'round-rectangle',
-        width: nodeW,
-        height: NODE_H,
-        'background-color': c.card2,
-        'border-width': 1.5,
-        'border-color': c.muted,
-        label: 'data(label)',
-        color: c.fg,
-        'font-family': 'Inter, system-ui, sans-serif',
-        'font-size': 12.5,
-        'text-valign': 'center',
-        'text-halign': 'center',
-      },
-    },
-    // Plan G3: each column has its fill, a light tint of its data colour under the theme's text colour.
-    { selector: 'node[kind = "supplier"]', style: { 'border-color': c.data1, 'background-color': tint(c.card2, c.data1, 0.18) } },
-    { selector: 'node[kind = "customer"]', style: { 'border-color': c.data2, 'background-color': tint(c.card2, c.data2, 0.18) } },
-    { selector: 'node[kind = "focal"]', style: { 'border-color': c.accent, 'border-width': 2.5, 'font-weight': 600 } },
-    { selector: 'node[dual = 1]', style: { 'border-style': 'dashed' } },
-    {
-      selector: 'edge',
-      style: {
-        width: 1.5,
-        'curve-style': 'bezier',
-        'target-arrow-shape': 'triangle',
-        'arrow-scale': 0.8,
-        opacity: 0.7,
-      },
-    },
-    { selector: 'edge[relation = "supplier"]', style: { 'line-color': c.data1, 'target-arrow-color': c.data1 } },
-    { selector: 'edge[relation = "customer"]', style: { 'line-color': c.data2, 'target-arrow-color': c.data2 } },
-    // Split by element: `width` is a stroke on an edge but the box width on a node.
-    { selector: 'edge.rc-on', style: { opacity: 1, width: 3 } },
-    { selector: 'node.rc-on', style: { opacity: 1, 'border-width': 3 } },
-  ];
+  const bottom = Math.max(...bars.map((b) => b.y + b.h));
+  return { bars, ribbons, width: packed.width, height: Math.max(packed.height + shift, Math.ceil(bottom + INSET)) };
 }
 
 export type NetworkGraphProps = {
@@ -121,90 +127,84 @@ export type NetworkGraphProps = {
   selectedEdge: string | null;
   onEdge: (id: string) => void;
   onNode: (id: string) => void;
-  /** Called once the graph has painted (plan G5 V3: the second animation frame after `ready`). */
+  /** Called once the graph has painted (plan G5 V3: the second animation frame after it is in the page). */
   onDrawn?: () => void;
 };
 
-function highlight(core: Core, edgeId: string | null) {
-  core.elements('.rc-on').removeClass('rc-on');
-  if (edgeId === null) return;
-  const edge = core.getElementById(edgeId);
-  edge.addClass('rc-on');
-  edge.connectedNodes().addClass('rc-on');
-}
-
 export function NetworkGraph({ packed, dual, selectedEdge, onEdge, onNode, onDrawn }: NetworkGraphProps) {
-  const box = useRef<HTMLDivElement>(null);
-  const cy = useRef<Core | null>(null);
-  const handlers = useRef({ onEdge, onNode, onDrawn });
-  handlers.current = { onEdge, onNode, onDrawn };
-  const selected = useRef(selectedEdge);
-  selected.current = selectedEdge;
+  const g = useMemo(() => sankey(packed, dual), [packed, dual]);
+  const svg = useRef<SVGSVGElement>(null);
+  const drawn = useRef(onDrawn);
+  drawn.current = onDrawn;
 
   useEffect(() => {
-    const el = box.current;
-    if (el === null) return;
-    if (document.getElementById(CY_SHEET_ID) === null) {
-      const marker = document.createElement('meta');
-      marker.id = CY_SHEET_ID;
-      document.head.prepend(marker);
-    }
     let gone = false;
-    let core: Core | null = null;
-    let themeWatch: MutationObserver | null = null;
-    void import('cytoscape').then(({ default: cytoscape }) => {
-      if (gone) return;
-      core = cytoscape({
-        container: el,
-        elements: graphElements(packed, dual),
-        layout: { name: 'preset', fit: false, animate: false },
-        style: stylesheet(colours(el), packed.nodeW) as never,
-        zoom: 1,
-        pan: { x: 0, y: 0 },
-        userZoomingEnabled: false,
-        userPanningEnabled: false,
-        boxSelectionEnabled: false,
-        autoungrabify: true,
-        autounselectify: true,
-      });
-      cy.current = core;
-      highlight(core, selected.current);
-      core.on('tap', 'edge', (e) => handlers.current.onEdge(e.target.id()));
-      core.on('tap', 'node', (e) => handlers.current.onNode(e.target.id()));
-      core.ready(() => {
-        requestAnimationFrame(() => requestAnimationFrame(() => !gone && handlers.current.onDrawn?.()));
-      });
-      // The theme switch sets `data-theme` on <html>: read the tokens again.
-      themeWatch = new MutationObserver(() => core?.style(stylesheet(colours(el), packed.nodeW) as never));
-      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-      // Test hook (plan G5 V6, V7): label boxes and resolved colours, read by Playwright.
-      (el as HTMLElement & { rcGraph?: unknown }).rcGraph = {
-        labelBoxes: () => core?.nodes().map((n) => ({ id: n.id(), ...n.renderedBoundingBox({ includeLabels: true }) })),
+    requestAnimationFrame(() => requestAnimationFrame(() => !gone && drawn.current?.()));
+    const el = svg.current;
+    // Test hook (plan G5 V6, V7): each company's label and bar box, and the label colour on the panel's fill.
+    if (el !== null)
+      (el as SVGSVGElement & { rcGraph?: unknown }).rcGraph = {
+        labelBoxes: () =>
+          [...el.querySelectorAll<SVGGElement>('g[data-node]')].map((n) => {
+            const b = n.getBBox();
+            return { id: n.dataset.node, x1: b.x, y1: b.y, x2: b.x + b.width, y2: b.y + b.height };
+          }),
         nodeColours: () =>
-          core?.nodes().map((n) => ({ id: n.id(), fg: n.style('color'), bg: n.style('background-color') })),
+          [...el.querySelectorAll<SVGGElement>('g[data-node]')].map((n) => ({
+            id: n.dataset.node,
+            fg: getComputedStyle(n.querySelector('text') as Element).fill,
+            bg: getComputedStyle(el).backgroundColor,
+          })),
       };
-    });
     return () => {
       gone = true;
-      themeWatch?.disconnect();
-      core?.destroy();
-      cy.current = null;
     };
-  }, [packed, dual]);
+  }, [g]);
 
-  useEffect(() => {
-    if (cy.current !== null) highlight(cy.current, selectedEdge);
-  }, [selectedEdge]);
+  const on = new Set<string>();
+  const picked = packed.edges.find((e) => e.id === selectedEdge);
+  if (picked) on.add(picked.source).add(picked.target);
 
   return (
-    <div
-      ref={box}
+    <svg
+      ref={svg}
       className="rc-vc-graph"
       data-rc="vc-graph"
       role="group"
       aria-label="Supply chain graph: suppliers on the left, customers on the right"
-      style={{ width: packed.width, height: packed.height }}
-    />
+      width={g.width}
+      height={g.height}
+      viewBox={`0 0 ${g.width} ${g.height}`}
+    >
+      {g.ribbons.map((r) => (
+        <path
+          key={r.id}
+          d={r.d}
+          data-rel={r.relation}
+          data-on={r.id === selectedEdge ? 'true' : 'false'}
+          strokeWidth={RIBBON}
+          onClick={() => onEdge(r.id)}
+        >
+          <title>{r.title}</title>
+        </path>
+      ))}
+      {g.bars.map((b) => (
+        <g
+          key={b.id}
+          data-node={b.id}
+          data-kind={b.kind}
+          data-dual={b.dual ? 'true' : 'false'}
+          data-on={on.has(b.id) ? 'true' : 'false'}
+          onClick={() => onNode(b.id)}
+        >
+          <title>{b.id}</title>
+          <rect x={b.x} y={b.y} width={BAR_W} height={b.h} rx={2} />
+          <text x={b.labelX} y={b.labelY} textAnchor={b.anchor} dominantBaseline="central">
+            {b.label}
+          </text>
+        </g>
+      ))}
+    </svg>
   );
 }
 

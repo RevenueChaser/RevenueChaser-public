@@ -46,8 +46,6 @@ import { pack } from './pack';
 import { MARK } from '../valuechain/marks';
 import './valuechain.css';
 
-// Cytoscape is fetched with the envelope, not after the part: it is the longest single download on open.
-void import('cytoscape');
 const NetworkGraph = lazy(() => import('../components/graph'));
 
 const BOARD = 'module_value_chain';

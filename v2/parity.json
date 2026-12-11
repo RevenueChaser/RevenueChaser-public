@@ -320,7 +320,7 @@
       "id": "network-graph",
       "web": "NetworkGraph",
       "android": "RcNetworkGraph",
-      "note": "a graph at fixed positions, never a force layout (Value Chain, #1769); the web packs the drawn subset and reads only a stored column, never a stored row; native Canvas on the phone runs the same pack (decision 5)",
+      "note": "a graph at fixed positions in v1's Sankey look, never a force layout (Value Chain, #1769); the web packs the drawn subset and reads only a stored column, never a stored row; native Canvas on the phone runs the same pack (decision 5)",
       "web_status": "built",
       "android_status": "planned"
     }

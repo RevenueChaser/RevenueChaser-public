@@ -676,6 +676,18 @@
 .rc-slider-value { text-align: right; font-variant-numeric: tabular-nums; }
 .rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 
-/* `network-graph`: Cytoscape's one rule, which it would otherwise inject as an inline <style> that the door's CSP
- * (`style-src 'self'`) refuses (graph.tsx). */
-.__________cytoscape_container { position: relative; }
+/* `network-graph`: v1's Sankey look (#1796): blue supplier and green customer ribbons at half strength, thin
+   company bars, the focal company a solid bar. Tokens only, so the theme switch needs no redraw. */
+.rc-vc-graph { display: block; background: var(--card); font-family: var(--font-sans); }
+.rc-vc-graph path { fill: none; stroke-opacity: .5; cursor: pointer; }
+.rc-vc-graph path[data-rel='supplier'] { stroke: var(--data-1); }
+.rc-vc-graph path[data-rel='customer'] { stroke: var(--pos); }
+.rc-vc-graph path[data-on='true'] { stroke-opacity: .95; }
+.rc-vc-graph g[data-node] { cursor: pointer; }
+.rc-vc-graph rect { fill: var(--card-2); stroke: var(--muted); stroke-width: 1; }
+.rc-vc-graph g[data-kind='focal'] rect { fill: var(--pos); stroke: none; }
+.rc-vc-graph g[data-dual='true'] rect { stroke: var(--fg); stroke-dasharray: 3 2; }
+.rc-vc-graph g[data-on='true'] rect { stroke: var(--fg); stroke-width: 2; }
+/* A halo in the panel's colour keeps a label readable where a ribbon to the next column runs under it, as in v1. */
+.rc-vc-graph text { fill: var(--fg); font-size: var(--fs-sm); paint-order: stroke; stroke: var(--card); stroke-width: 3px; stroke-linejoin: round; }
+.rc-vc-graph g[data-kind='focal'] text { font-weight: 600; }

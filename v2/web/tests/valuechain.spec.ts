@@ -110,7 +110,7 @@ async function open(page: Page, focal: string, theme: 'light' | 'dark') {
   }, theme);
   await page.setViewportSize({ width: 1187, height: 800 });
   await page.goto('/?view=board&board=module_value_chain');
-  await expect(page.locator('[data-rc="vc-graph"] canvas').first()).toBeVisible();
+  await expect(page.locator('[data-rc="vc-graph"]')).toBeVisible();
   await page.waitForFunction(() => performance.getEntriesByName('vc-drawn').length > 0);
 }
 
@@ -118,7 +118,7 @@ type Box = { id: string; x1: number; y1: number; x2: number; y2: number };
 const boxes = (page: Page) =>
   page.evaluate(() => (document.querySelector('[data-rc="vc-graph"]') as unknown as { rcGraph: { labelBoxes: () => Box[] } }).rcGraph.labelBoxes());
 
-/** WCAG relative luminance contrast of two CSS colours as Cytoscape reports them (`rgb(r,g,b)`). */
+/** WCAG relative luminance contrast of two CSS colours as getComputedStyle reports them (`rgb(r,g,b)`). */
 function contrast(a: string, b: string): number {
   const lum = (c: string) => {
     const [r, g, bl] = (c.match(/\d+(\.\d+)?/g) ?? ['0', '0', '0']).slice(0, 3).map((v) => {
@@ -186,7 +186,7 @@ test('wheel over the canvas scrolls the page; the canvas never takes it', async 
 
 test('a second hop too wide to sit beside the evidence stacks it, with no sideways scroll', async ({ page }) => {
   await open(page, 'WIDEX', 'light');
-  const width = await page.locator('[data-rc="vc-graph"]').evaluate((el) => (el as HTMLElement).offsetWidth);
+  const width = await page.locator('[data-rc="vc-graph"]').evaluate((el) => el.getBoundingClientRect().width);
   const area = await page.locator('[data-rc="valuechain"]').evaluate((el) => el.clientWidth);
   // The predicate the screen uses (plan G2): the graph and 360 px of evidence do not fit.
   expect(width + 16 + 360).toBeGreaterThan(area);
