@@ -5,8 +5,9 @@
  * has to stay readable).
  *
  * Real boards have their own views: Settings, the Dashboard, the live screen, and the generic screener
- * (`?view=board&board=<key>`, Fundamentals first). With no view, the work area draws the sample layout of
- * `screen/fixture.ts`, every panel of it carrying the contract's `sample` banner.
+ * (`?view=board&board=<key>`, Fundamentals first). With no view the page opens the screener, so the root
+ * shows only what v2 has designed (avo 11 Dec 2026). The sample layout of `screen/fixture.ts`, every panel
+ * carrying the contract's `sample` banner, stays at `?view=frame` for the frame's own checks.
  */
 import { lazy, Suspense, useMemo, useState } from 'react';
 
@@ -99,7 +100,7 @@ export function App() {
     );
   }
   if (view === 'dashboard') return <DashboardScreen />;
-  if (view === 'board') {
+  if (view === null || view === 'board') {
     return (
       <Suspense fallback={null}>
         <ScreenerScreen />

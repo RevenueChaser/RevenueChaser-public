@@ -60,7 +60,7 @@ test('the rail: Database and Fetch/Health under Data, Appearance and formats und
 
 test('the app bar has a Settings link that opens the screen', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
-  await page.goto('/');
+  await page.goto('/?view=frame');
   await page.locator('[data-rc="settings-link"]').click();
   await expect(page.locator('[data-rc="settings-screen"]')).toBeVisible();
 });
@@ -140,7 +140,7 @@ test('the command box suggests tickers from the list as you type', async ({ page
   await page.route('**/api/v1/proxy/api/settings/tickers', (route) =>
     route.fulfill({ json: { ok: true, tickers: [{ ticker: 'AAPL', name: 'Apple Inc.' }, { ticker: 'NVDA', name: 'NVIDIA Corporation' }] } }));
   await page.setViewportSize({ width: 1187, height: 900 });
-  await page.goto('/');
+  await page.goto('/?view=frame');
   const box = page.locator('[data-rc="command-box"]');
   await box.getByLabel('Ticker or board').pressSequentially('nvid');
   await expect(box.getByRole('option').first()).toContainText('NVIDIA Corporation');

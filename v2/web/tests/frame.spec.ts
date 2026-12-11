@@ -26,7 +26,7 @@ async function openAt(page: Page, theme: (typeof THEMES)[number], width: number,
     }
   }, theme);
   await page.setViewportSize({ width, height: 900 });
-  await page.goto(`/?now=${NOW}${view}`);
+  await page.goto(`/?now=${NOW}${view || '&view=frame'}`);
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 }
 
