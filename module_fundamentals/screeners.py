@@ -152,7 +152,7 @@ def evaluate_quality(m: dict) -> dict:
         rules[0]["label"] += f" ({mark})"
     if micro and not old:
         rules[1]["label"] += f" ({_micro_note()})"
-    elif m.get("gross_margin_before_da") and gm is not None and not old:
+    if m.get("gross_margin_before_da") and gm is not None and not old:     # beside the micro note too (Grok)
         rules[1]["label"] += f" ({BEFORE_DA_NOTE})"
     if old:
         for r in rules:

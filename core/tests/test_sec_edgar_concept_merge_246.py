@@ -452,6 +452,9 @@ def test_a_year_ending_in_the_first_week_of_january_is_keyed_to_the_year_before(
 def test_the_key_rule_leaves_other_ends_alone():
     assert [se._year_key(e) for e in ("2025-01-04", "2025-01-31", "2024-12-31", "2025-06-30", "2025-01-03")] == [
         "2025", "2025", "2024", "2025", "2024"]
+    # a fiscal-year change from June to early January keeps the January year on its own key (Grok review)
+    facts = _facts(flow={REV: {"2023-06-30": 900.0, "2024-06-30": 1_000.0, "2025-01-03": 400.0}})
+    assert _rev(facts) == {"2023": 900.0, "2024": 1_000.0, "2025": 400.0}
     # a 52-week year anchored near 7 January keeps its calendar keys (Gemini review 6)
     facts = _facts(flow={REV: {"2021-01-09": 1.0, "2022-01-08": 2.0, "2023-01-07": 3.0, "2024-01-06": 4.0}})
     assert _rev(facts) == {"2021": 1.0, "2022": 2.0, "2023": 3.0, "2024": 4.0}

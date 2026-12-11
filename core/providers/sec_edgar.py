@@ -662,6 +662,7 @@ _ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A
 # (Gemini review 6). An INSTANT on those days (an opening balance, a subsequent event) never beats one dated inside the
 # keyed year (Gemini review 2): it is the year's balance only when the filer has none dated in the year.
 _JANUARY_SPILL_DAYS = 3
+_SAME_YEAR_DAYS = 14          # two ends this close are one fiscal year (a restated comparative's date)
 
 
 def _year_key(end: str) -> str:
@@ -702,6 +703,17 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
         if non_usd is not None and unit == "USD" and not units and annual_fp:
             # #46: a money concept with no USD fact. A share count cannot reach here: its fields are read at "shares".
             non_usd.update(set(tagged) - {unit})
+        # Grok review: a spill-day end is the year before's only when that calendar year holds no OTHER fiscal year
+        # of this concept (an end more than ``_SAME_YEAR_DAYS`` away, e.g. a June year before a fiscal-year change).
+        own_ends = sorted({f["end"] for f in units if f.get("start") and f.get("end") and f.get("form") in _ANNUAL_FORMS
+                           and (_span_days(f["start"], f["end"]) or 0) > 330})      # the concept's fiscal years
+
+        def key_of(end: str) -> str:
+            year = _year_key(end)
+            if year != end[:4] and any(e[:4] == year and e != end and (_span_days(e, end) or 0) > _SAME_YEAR_DAYS
+                                       and _year_key(e) == year for e in own_ends):
+                return end[:4]
+            return year
         by_year: dict[str, tuple[str, float, str, str, str]] = {}
         for f in units:
             if annual_fp:
@@ -721,7 +733,7 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
                         continue
                 except ValueError:
                     pass
-            year = _year_key(end)
+            year = key_of(end)
             filed = f.get("filed") or ""
             cur = by_year.get(year)
             # A flow, or an instant dated inside the keyed year, outranks a spill-day instant; then the later filing,
