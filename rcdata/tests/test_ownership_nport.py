@@ -86,7 +86,7 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
     ctx, out = _run()
     assert [str(r.url).rsplit("/", 1)[1] for r in sets.calls(FOLDER)] == [NEW]
     assert (nport.raw_dir() / NEW).exists() and not (nport.raw_dir() / (NEW + ".tmp")).exists()
-    assert nport.typed(NEW) and len(out) == 4
+    assert nport.typed(NEW) and len(out) == 5
     assert _read("fund.parquet", "SELECT quarter, cik, registrant, series_id, form, filed, report_date, total_assets, "
                                  "net_assets, run_id FROM {t}") == [
         ("2026q3", "36405", "VANGUARD INDEX FUNDS", "S000002848", "NPORT-P", date(2026, 8, 28),
@@ -97,7 +97,8 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
                     ("12", None, None, None, 1.0, 5.0, 0.01, "STIV"),              # N/A is no CUSIP
                     ("13", None, "DE0000000001", None, None, None, None, "EC")]    # nor all zeros; "x" no number
     assert any("3 holdings (2 without a CUSIP)" in n for n in ctx.notes)
-    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS, nport.PRIVATE, nport.MF, nport.MF_TICKER)
+    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS, nport.PRIVATE, nport.MF, nport.MF_TICKER,
+                                     nport.DEBT)
 
 
 def test_a_held_set_is_not_asked_again_and_one_not_typed_is_typed(sets):
@@ -146,7 +147,8 @@ def test_no_spine_gives_an_empty_table_not_a_failed_build(sets, monkeypatch):
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [])
     con = duckdb.connect()
     assert nport.DATASET.build(base.RunContext(run_id="b2", dataset=nport.NAME), con) == {
-        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0, nport.PRIVATE: 0, nport.MF: 0, nport.MF_TICKER: 0}
+        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0, nport.PRIVATE: 0, nport.MF: 0, nport.MF_TICKER: 0,
+        nport.DEBT: 0}
 
 
 # ── #1448: single-name swaps (avo, 4 Dec 2026) ──────────────────────────────────────────────────────────────────
@@ -384,6 +386,100 @@ def test_a_closed_end_funds_single_name_swap_is_served(sets, monkeypatch):
     assert con.execute(f"SELECT series_id, series_name, holding_id, ticker, notional_usd, side, "
                        f"round(share_of_net_assets, 2) FROM {nport.SWAPS}").fetchall() == [
         (None, "Closed End One", "40", "MSFT", 250.0, "long", 0.25)]
+
+
+# ── #1925: fund-held debt per company and quarter (avo, 11 Dec 2026, option A) ─────────────────────────────────
+
+DEBT_TABLES = {**TABLES, "DEBT_SECURITY": ("HOLDING_ID", "MATURITY_DATE", "COUPON_TYPE", "ANNUALIZED_RATE",
+                                           "IS_DEFAULT", "IS_CONVTIBLE_MANDATORY", "IS_CONVTIBLE_CONTINGENT")}
+MSFT_LEI = "INR2EJN1ERAN0W5ZP974"
+
+
+def _debt_rows() -> dict:
+    """Series 1's newest report (31 Jul) holds a CoreWeave note, a CoreWeave convertible, Beignet (no listed
+    company), a short CoreWeave bond, CoreWeave's share, a $0 CoreWeave loan and a note of a Microsoft vehicle known
+    only by Microsoft's LEI. Its older report (30 Jun) and a fund whose only filing is an amendment for 31 Mar are
+    left out. A closed-end fund with no series id holds a CoreWeave note too. Microsoft's share is held on three
+    lines with its LEI, which is how the vehicle's LEI names MSFT."""
+    a1, a1_old, c8, a3 = "0000001-26-000001", "0000001-26-000009", "0000888-26-000001", "0000003-26-000001"
+
+    def h(acc, hid, name, cusip, value, cat="DBT", profile="Long", lei="N/A"):
+        return (acc, hid, name, lei, name, cusip, "1", "PA", "USD", value, "0.1", profile, cat, "CORP", "US")
+
+    def d(hid, conv=""):
+        return (hid, "01-JUN-2030", "Fixed", "9.25", "N", conv, "")
+    return {"SUBMISSION": [(a1, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "31-JUL-2026"),
+                           (a1_old, "28-JUL-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026"),
+                           (c8, "25-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026"),
+                           (a3, "20-AUG-2026", "NPORT-P/A", "31-DEC-2026", "31-MAR-2026")],
+            "REGISTRANT": [(a1, "36405", "FUND ONE"), (a1_old, "36405", "FUND ONE"), (c8, "888", "CLOSED END"),
+                           (a3, "777", "FUND THREE")],
+            "FUND_REPORTED_INFO": [(a1, "Income One", "S000000001", "100", "100"),
+                                   (a1_old, "Income One", "S000000001", "100", "100"),
+                                   (c8, "Closed End", "", "100", "100"),
+                                   (a3, "Income Three", "S000000003", "100", "100")],
+            "FUND_REPORTED_HOLDING": [
+                h(a1, "1", "CoreWeave Inc", "21873SAA1", "100"),
+                h(a1, "2", "CoreWeave Inc", "21873SAB9", "50"),
+                h(a1, "3", "Beignet Investor LLC", "07707MAA4", "300"),
+                h(a1, "4", "CoreWeave Inc", "21873SAC7", "-20", profile="Short"),
+                h(a1, "5", "CoreWeave Inc", "21873S108", "1000", cat="EC"),
+                h(a1, "6", "Microsoft Funding LLC", "12345XAA1", "70", lei=MSFT_LEI),
+                h(a1, "7", "Microsoft Corp", "594918104", "4000", cat="EC", lei=MSFT_LEI),
+                h(a1, "10", "CoreWeave Inc", "21873SAD5", "0", cat="LON"),
+                h(a1_old, "9", "Microsoft Corp", "594918104", "4000", cat="EC", lei=MSFT_LEI),
+                h(a1_old, "11", "CoreWeave Inc", "21873SAA1", "999"),
+                h(c8, "8", "Microsoft Corp", "594918104", "4000", cat="EC", lei=MSFT_LEI),
+                h(c8, "12", "CoreWeave Inc", "21873SAA1", "40"),
+                h(a3, "13", "CoreWeave Inc", "21873SAA1", "500")],
+            "IDENTIFIERS": [],
+            "DEBT_SECURITY": [d("1"), d("2", "Y"), d("3"), d("4"), d("6"), d("10"), d("11"), d("12"), d("13")]}
+
+
+def test_a_typed_quarter_keeps_each_debt_securitys_terms_beside_its_holdings(sets):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, _debt_rows()), 200, {}))
+    ctx, out = _run()
+    assert nport.parquet_dir() / "quarter=2026q3" / "debt.parquet" in out and nport.typed(NEW)
+    assert _read("debt.parquet", "SELECT accession, holding_id, maturity, coupon_type, rate, is_default, convertible "
+                                 "FROM {t} WHERE holding_id IN ('1', '2')") == [
+        ("0000001-26-000001", "1", date(2030, 6, 1), "Fixed", 9.25, False, False),
+        ("0000001-26-000001", "2", date(2030, 6, 1), "Fixed", 9.25, False, True)]
+    assert _read("debt.parquet", "SELECT count(*) FROM {t}") == [(9,)]
+
+
+def test_a_set_without_the_debt_member_types_an_empty_debt_file(sets):
+    _run()
+    assert _read("debt.parquet", "SELECT count(*) FROM {t}") == [(0,)] and nport.typed(NEW)
+
+
+def test_a_quarter_typed_before_the_debt_file_gets_it_without_its_holdings_typed_again(sets):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, _debt_rows()), 200, {}))
+    _run()
+    folder = nport.parquet_dir() / "quarter=2026q3"
+    (folder / "debt.parquet").unlink()
+    assert not nport.typed(NEW)
+    held = {f: (folder / f).stat().st_mtime_ns for f in ("holdings.parquet", "swaps.parquet", "private.parquet")}
+    ctx, out = _run()
+    assert out == [folder / "debt.parquet"] and nport.typed(NEW)
+    assert {f: (folder / f).stat().st_mtime_ns for f in held} == held
+    assert _read("debt.parquet", "SELECT count(*) FROM {t}") == [(9,)]
+
+
+def test_fund_held_debt_is_served_per_company_and_quarter(sets, monkeypatch):
+    """CoreWeave: a note and a convertible of series 1 and a note of the closed-end fund, by CUSIP-6 (two funds,
+    100 + 50 + 40); not the short bond, the share, the $0 loan, the older report or the old-period amendment.
+    Microsoft: its vehicle's note by LEI. Beignet names no listed company: out."""
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, _debt_rows()), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT", "21873S108": "CRWV"})
+    con = duckdb.connect()
+    counts = nport.DATASET.build(base.RunContext(run_id="d1", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT quarter, ticker, funds, value_usd, straight_usd, convertible_usd, period_from, "
+                       f"period_to, lines, issuer_names FROM {nport.DEBT} ORDER BY ticker").fetchall() == [
+        ("2026q3", "CRWV", 2, 190.0, 140.0, 50.0, date(2026, 6, 30), date(2026, 7, 31), 3, "CoreWeave Inc"),
+        ("2026q3", "MSFT", 1, 70.0, 70.0, 0.0, date(2026, 7, 31), date(2026, 7, 31), 1, "Microsoft Funding LLC")]
+    assert counts[nport.DEBT] == 2 and nport.DEBT in nport.DATASET.tables
 
 
 # ── #1679: the mutual funds' side of a stock (avo, 6 Dec 2026 "1678 ve 1679 başlasın") ───────────────────────────

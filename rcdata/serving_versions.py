@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 9, "spine": 12, "ownership": 11}
+SERVING_SCHEMA_VERSION = {"market": 9, "spine": 12, "ownership": 12}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -64,7 +64,9 @@ SERVING_SCHEMA_VERSION = {"market": 9, "spine": 12, "ownership": 11}
 # ownership 10: ``etf_passive_ownership``, TickerInside's ETF ownership ledger, each stock's lower-bound percent held
 #              by the covered US ETFs (#1678; ``build/ownership/ti_ownership.py``). Its own PR, merged in the common
 #              whole-build window (it registers a dataset in ``build/__init__.py``).
-# ownership 11: a mixed N-PORT series (a Vanguard ETF class beside mutual-fund classes, by N-CEN's
+# ownership 11: ``fund_debt_holding``, the debt registered funds hold per listed company and N-PORT quarter, from the
+#              ``DEBT_SECURITY`` member typed into ``debt.parquet`` (#1925, avo's option A of 11 Dec 2026).
+# ownership 12: a mixed N-PORT series (a Vanguard ETF class beside mutual-fund classes, by N-CEN's
 #              ``class.parquet``) is split by the ETF class's dated share: ``etf_class_share`` and ``series_balance``
 #              in ``etf_holdings_nport`` and ``etf_holdings_nport_history``, ``class_share`` in ``mf_holdings_nport``
 #              (#1891, avo 11 Dec 2026 option A, every quarter). Its own PR, with an ownership backup.
