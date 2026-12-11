@@ -324,6 +324,7 @@ def test_the_served_table_refuses_a_fact_without_its_accession_or_period_type():
         with pytest.raises(duckdb.ConstraintException):
             insert(**bad)
     insert(accn="NULL", filed="NULL", preliminary="true")                 # a preliminary row has neither
+    insert(period_type="'ytd'")                                           # the filer's year to date (#2099)
 
 
 def test_a_restated_value_replaces_the_one_it_restates():

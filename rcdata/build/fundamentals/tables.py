@@ -359,7 +359,7 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
         LEFT JOIN (SELECT cik, field, period_type, min(period_end) AS earliest FROM fundamental_fact
                    GROUP BY cik, field, period_type) s
                ON s.cik = m.cik AND s.field = f.field AND s.period_type = f.period_type
-        WHERE s.earliest IS NULL OR f.period_end < s.earliest""")
+        WHERE f.period_type <> '{facts.YTD}' AND (s.earliest IS NULL OR f.period_end < s.earliest)""")
     con.execute("DROP TABLE _predecessor")
     return common.count(con, "fundamental_fact") - before
 

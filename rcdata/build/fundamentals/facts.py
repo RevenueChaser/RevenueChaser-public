@@ -449,12 +449,16 @@ def _ytd_rows(quarterly: list[dict], index: _Index, counts: dict) -> list[dict]:
             start, end = ytd.get("start"), rec["period"]
             if not start:
                 continue
-            held = [q for q in quarterly if field in q and start <= str(q["period"]) <= end
+            held = [q for q in quarterly if q.get(field) is not None and start <= str(q["period"]) <= end
                     and str((q.get("period_starts") or {}).get(field) or "") >= start]
             if len(held) >= months // 3:
                 continue
             concepts, unit = sec_edgar.CONCEPTS[field]
-            p = index.newest(concepts, end, start)
+            # The fact itself (Gemini review of #2099): its own span, the tag whose value it is, never another tag's
+            # filing or a span merely ending that day.
+            spans = [(c, start, end) for c in concepts if (c, start, end) in index.at_span]
+            same = [index.at_span[s] for s in spans if index.usd_at_span.get(s) == float(ytd["val"])]
+            p = max(same or [index.at_span[s] for s in spans], default=None)
             if p is None:
                 counts["no_provenance"] = counts.get("no_provenance", 0) + 1
                 continue
