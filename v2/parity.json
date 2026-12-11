@@ -315,6 +315,14 @@
       "note": "search box above two groups: Shell and Data",
       "web_status": "built",
       "android_status": "planned"
+    },
+    {
+      "id": "network-graph",
+      "web": "NetworkGraph",
+      "android": "RcNetworkGraph",
+      "note": "a graph at fixed positions in v1's Sankey look, never a force layout (Value Chain, #1769); the web packs the drawn subset and reads only a stored column, never a stored row; native Canvas on the phone runs the same pack (decision 5)",
+      "web_status": "built",
+      "android_status": "planned"
     }
   ],
   "web_built": "v2 step 8 (#1316): every component of contract section 9 exists in v2/web/src/components and is exported from its barrel; v2/web/src/components/parity.test.ts fails a row this file calls built that the barrel does not export."

@@ -1,0 +1,44 @@
+/* The Value Chain board (#1796): tokens only, never a hex. */
+
+.rc-vc { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+
+.rc-vc-legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); font-size: var(--fs-sm); color: var(--muted); }
+.rc-vc-legend b { color: var(--fg); font-weight: 600; }
+.rc-vc-mark[data-kind='supplier'] { color: var(--data-1); }
+.rc-vc-mark[data-kind='customer'] { color: var(--data-2); }
+.rc-vc-mark[data-kind='focal'] { color: var(--accent); }
+.rc-vc-dual { display: inline-block; width: 18px; height: 10px; border: 1.5px dashed var(--muted); border-radius: var(--r-sm); vertical-align: middle; }
+
+.rc-vc-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); position: relative; }
+.rc-vc-pick-label { font-size: var(--fs-sm); color: var(--muted); }
+.rc-vc-pick .rc-input { min-width: 320px; }
+.rc-vc-focal { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Side by side when the measured graph and 360 px of evidence fit (plan G2); stacked otherwise. */
+.rc-vc-panels { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.rc-vc-panels[data-side='true'] { grid-template-columns: max-content minmax(360px, 1fr); }
+/* The subset sentence wraps to the graph's width: left in, its one long line sets the column's max-content. */
+.rc-vc-panels[data-side='true'] .rc-panel-subset { contain: inline-size; }
+.rc-vc-panels > .rc-panel { min-width: 0; }
+.rc-vc-graph-scroll { overflow-x: auto; max-width: 100%; }
+.rc-vc-graph { display: block; }
+
+.rc-vc-nodeinfo, .rc-vc-note { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
+
+.rc-vc-evidence { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rc-vc-edge { padding: var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--border); cursor: pointer; overflow-wrap: anywhere; }
+.rc-vc-edge[data-on='true'] { background: var(--accent-soft); }
+.rc-vc-edge-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); }
+.rc-vc-rel { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.rc-vc-rel[data-kind='supplier'] { color: var(--data-1); }
+.rc-vc-rel[data-kind='customer'] { color: var(--data-2); }
+.rc-vc-sentence { color: var(--fg); }
+.rc-vc-chip { font-size: var(--fs-xs); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--card-2); color: var(--muted); white-space: nowrap; }
+.rc-vc-chip[data-tone='amber'] { background: var(--amber-soft); color: var(--amber); }
+.rc-vc-chip[data-tone='share'] { background: var(--accent-soft); color: var(--fg); font-variant-numeric: tabular-nums; }
+.rc-vc-chip[data-tone='fund'] { background: var(--card-2); color: var(--fg); }
+.rc-vc-snip { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.rc-vc-meta { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); }
+
+.rc-vc-help { font-size: var(--fs-sm); color: var(--muted); }
+.rc-vc-help summary { cursor: pointer; color: var(--fg); }

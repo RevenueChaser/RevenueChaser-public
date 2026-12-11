@@ -1,0 +1,60 @@
+/** The envelope as the screen reads it: rows for the shared filters, the focal line, the part lookup. */
+import { describe, expect, it } from 'vitest';
+
+import { defaults, passAll } from '../screener/filters';
+import { filingLine, firstFocal, graphIn, metaOf, partKey, rowsOf, screenFor, unnamedNote, type VcData } from './data';
+
+const data: VcData = {
+  as_of: '2026-12-09',
+  companies: [
+    { ticker: 'AMZN', name: 'AMAZON COM INC', sector: 'Consumer Cyclical', industry: 'Retail', market_cap: 2.7e12, form: '10-K', filed: '2026-02-06', quality: 'ok', unnamed_customers: 0, index_set: 1, gics_codes: ['255030'], theme_ids: [] },
+    { ticker: 'NVDA', name: 'NVIDIA CORP', sector: 'Technology', industry: 'Semis', market_cap: null, quality: 'short;3', unnamed_customers: 2, index_set: 0, theme_ids: ['c24'] },
+  ],
+  index_sets: [['Nasdaq Composite'], ['S&P 500', 'Russell 1000']],
+  theme_run: null,
+  default_focal: 'AMZN',
+  graph_part_prefix: 'graph-',
+  graph_shards: 256,
+};
+
+describe('Value Chain data', () => {
+  it('reads index_set through index_sets and filters by sector', () => {
+    const rows = rowsOf(data);
+    expect(rows[0].index).toEqual(['S&P 500', 'Russell 1000']);
+    expect(rows[0].gics).toEqual(['Consumer Cyclical', 'Retail', '255030']);
+    const tech = { ...defaults(), gics: { key: 'Technology', label: 'Technology', level: 1 } };
+    const now = new Date('2026-12-11T12:00:00Z');
+    expect(rows.filter((r) => passAll(r, tech, now)).map((r) => r.ticker)).toEqual(['NVDA']);
+    const sp = { ...defaults(), index: 'S&P 500' };
+    expect(rows.filter((r) => passAll(r, sp, now)).map((r) => r.ticker)).toEqual(['AMZN']);
+    expect(metaOf(data).indexes).toEqual(['Nasdaq Composite', 'Russell 1000', 'S&P 500']);
+  });
+
+  it('opens on the default company, else the first row (v1 options())', () => {
+    const rows = rowsOf(data);
+    expect(firstFocal(data, rows)).toBe('AMZN');
+    expect(firstFocal({ ...data, default_focal: null }, rows)).toBe('AMZN');
+    expect(firstFocal(data, rows.slice(1))).toBe('NVDA');
+  });
+
+  it('writes v1 focal line and the unnamed-customers note', () => {
+    expect(filingLine(data.companies[0])).toEqual({ text: '10-K · filed 2026-02-06 · text: ok', warn: null });
+    expect(filingLine(data.companies[1])).toEqual({ text: '', warn: 'text: short;3 — item not fully extracted' });
+    expect(unnamedNote(data.companies[1])).toBe('Also 2 unnamed customers: the filing does not name them.');
+    expect(unnamedNote(data.companies[0])).toBe('');
+  });
+
+  it('finds a ticker in its part, and a missing part or ticker is a company with no links', () => {
+    expect(partKey(data, 'AMZN')).toBe('graph-bf');
+    const part = { data: { tickers: { AMZN: { links: [{ src: 'AMZN' }], positions: { AMZN: { x: 0, y: 0 } } } } } };
+    expect(graphIn(part, 'amzn').links).toHaveLength(1);
+    expect(graphIn(part, 'NVDA')).toEqual({ links: [], positions: {} });
+    expect(graphIn(null, 'AMZN')).toEqual({ links: [], positions: {} });
+  });
+
+  it('sends module_value_chain to its own screen, nothing else', () => {
+    expect(screenFor('?view=board&board=module_value_chain')).toBe('valuechain');
+    expect(screenFor('?view=board&board=module_fundamentals')).toBe('screener');
+    expect(screenFor('?view=board')).toBe('screener');
+  });
+});
