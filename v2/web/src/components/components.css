@@ -655,16 +655,17 @@
 [data-rc="screener"] .rc-table-caption { display: none; }
 [data-rc="screener"] { display: flex; flex-direction: column; gap: var(--sp-2); }
 [data-rc="screener"] > .rc-segmented, [data-rc="screener"] > .rc-button { align-self: flex-start; }
-/* Thresholds (avo 11 Dec 2026: "daha compact"): two columns from 900 px, one 28 px row per slider. The profile bar is
+/* Thresholds (avo 11 Dec 2026: "daha compact", then "3 column"): one column per rule from 900 px. The profile bar is
    a filter bar of the list (class rc-filter-bar), so its controls are 28 px under contract 6 §5.1 exception 3. */
 .rc-threshold-bar { display: flex; flex-direction: row; flex-wrap: wrap; --touch: 28px; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
 .rc-threshold-bar .rc-input { flex: 0 1 200px; min-width: 120px; }
-.rc-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1) var(--sp-5); font-size: var(--fs-sm); }
-@media (min-width: 900px) { .rc-sliders { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.rc-slider { display: grid; grid-template-columns: minmax(0, 2fr) minmax(60px, 1fr) 3em 4.5em; gap: var(--sp-2); align-items: center; min-height: 28px; }
-.rc-slider-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-slider-rule { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
-.rc-slider input[type='range'] { width: 100%; accent-color: var(--accent); }
+.rc-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3) var(--sp-5); font-size: var(--fs-sm); }
+@media (min-width: 900px) { .rc-sliders { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.rc-slider-group { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.rc-slider-rule { margin: 0; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+/* One slider: its label on the first line, then the track, the value and how many clear it. */
+.rc-slider { display: grid; grid-template-columns: minmax(60px, 1fr) 3em 4.5em; column-gap: var(--sp-2); align-items: center; }
+.rc-slider-label { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-slider input[type='range'] { width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
 .rc-slider-value { text-align: right; font-variant-numeric: tabular-nums; }
 .rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
-@media (max-width: 640px) { .rc-slider { grid-template-columns: minmax(70px, 1fr) 3.2em 5.5em; } .rc-slider-label { grid-column: 1 / -1; } }

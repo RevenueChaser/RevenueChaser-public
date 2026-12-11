@@ -231,33 +231,37 @@ export function ThresholdSliders({ cards, at, onChange, shown }: { cards: Obj[];
             </button>
           )}
         </div>
+        {/* avo 11 Dec 2026: three columns, one per rule, its sliders stacked under its name. */}
         <div className="rc-sliders" data-rc="sliders">
-          {SLIDERS.map((s) => {
-            const t = at[s.id];
-            const pair = s.id === 'growth' ? 'roic' : s.id === 'roic' ? 'growth' : null;
-            const c = covers(cards, s, t, pair === null ? undefined : { slider: byId[pair], t: at[pair] });
-            const fixed = c.fixed > 0 ? `; ${c.fixed} have no number (Net cash or Net debt) and keep the scan's verdict` : '';
-            return (
-              <label className="rc-slider" key={s.id} data-rc="slider">
-                <span className="rc-slider-label">
-                  <span className="rc-slider-rule">{s.rule}</span> {s.label}
-                </span>
-                <input
-                  type="range"
-                  min={s.min}
-                  max={s.max}
-                  step={s.step}
-                  value={t}
-                  aria-label={`${s.rule}: ${s.label}`}
-                  onChange={(e) => onChange({ ...at, [s.id]: Number(e.target.value) })}
-                />
-                <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
-                <span className="rc-slider-count" data-rc="slider-count" title={`${c.pass} of ${c.data} judged cards clear it${fixed}`}>
-                  {c.pass}/{c.data}
-                </span>
-              </label>
-            );
-          })}
+          {[...new Set(SLIDERS.map((s) => s.rule))].map((rule) => (
+            <section className="rc-slider-group" key={rule} aria-label={rule} data-rc="slider-group">
+              <h3 className="rc-slider-rule">{rule}</h3>
+              {SLIDERS.filter((s) => s.rule === rule).map((s) => {
+                const t = at[s.id];
+                const pair = s.id === 'growth' ? 'roic' : s.id === 'roic' ? 'growth' : null;
+                const c = covers(cards, s, t, pair === null ? undefined : { slider: byId[pair], t: at[pair] });
+                const fixed = c.fixed > 0 ? `; ${c.fixed} have no number (Net cash or Net debt) and keep the scan's verdict` : '';
+                return (
+                  <label className="rc-slider" key={s.id} data-rc="slider">
+                    <span className="rc-slider-label">{s.label}</span>
+                    <input
+                      type="range"
+                      min={s.min}
+                      max={s.max}
+                      step={s.step}
+                      value={t}
+                      aria-label={`${s.rule}: ${s.label}`}
+                      onChange={(e) => onChange({ ...at, [s.id]: Number(e.target.value) })}
+                    />
+                    <span className="rc-slider-value" data-rc="slider-value">{sliderText(s, t)}</span>
+                    <span className="rc-slider-count" data-rc="slider-count" title={`${c.pass} of ${c.data} judged cards clear it${fixed}`}>
+                      {c.pass}/{c.data}
+                    </span>
+                  </label>
+                );
+              })}
+            </section>
+          ))}
         </div>
       </div>
     </details>
