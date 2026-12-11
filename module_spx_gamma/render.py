@@ -801,7 +801,8 @@ def glance(snapshot: dict, historical: dict) -> dict:
     prem = None if (ncp is None or npp is None) else ncp - npp
     cv, pv, pc = ov.get("call_volume"), ov.get("put_volume"), ov.get("pc_ratio")
     cells = [
-        {"label": "HVL (flip)", "value": fmt_level(flip), "note": f"UW OI · vol {fmt_level(levels.get('gamma_flip_vol'))}"},
+        {"label": "HVL (flip)", "value": fmt_level(flip), "note": ("chain OI · zero gamma" if _from_chain(snapshot)
+                                                         else f"UW OI · vol {fmt_level(levels.get('gamma_flip_vol'))}")},
         {"label": "Call wall", "value": fmt_level(levels.get("upper_resistance_band")),
          "note": dist(levels.get("upper_resistance_band"))},
         {"label": "Put wall", "value": fmt_level(levels.get("lower_support_band")),
@@ -831,7 +832,7 @@ def header_chips(snapshot: dict) -> list[dict]:
                       "tone": "neg" if short else "pos"})
     else:
         chips.append({"text": "● Gamma regime unknown", "tone": ""})
-    chips.append({"text": f"UW · synced {_last_sync(snapshot.get('api_snapshot_time'), snapshot.get('asof_date'))}",
+    chips.append({"text": f"{'ThetaData' if _from_chain(snapshot) else 'UW'} · synced {_last_sync(snapshot.get('api_snapshot_time'), snapshot.get('asof_date'))}",
                   "tone": ""})
     target = (snapshot.get("week_gamma") or {}).get("target")
     if target:

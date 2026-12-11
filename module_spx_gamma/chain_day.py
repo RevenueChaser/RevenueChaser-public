@@ -97,8 +97,46 @@ SIDES = ("gex", "delta", "charm", "vanna", "gamma_oi")
 STRIKE_FIELDS = tuple(f"{s}_{f}" for f in SIDES for s in ("call", "put"))
 
 
-def levels(strikes: dict[float, dict], spot: float) -> dict:
-    """Call wall, put wall, flip and magnet by our rule (``core/gex.chain_profile``), as UW's ``gex-levels`` keys."""
+FLIP_RANGE = 0.10                  # the zero-gamma sweep covers spot +-10 %
+FLIP_STEPS = 80
+MIN_YEARS = 0.25 / 365.0
+
+
+def _bs_gamma(s: float, k: float, t: float, iv: float) -> float:
+    sd = iv * math.sqrt(t)
+    d1 = (math.log(s / k) + 0.5 * iv * iv * t) / sd
+    return math.exp(-0.5 * d1 * d1) / (math.sqrt(2.0 * math.pi) * s * sd)
+
+
+def zero_gamma(live: list[dict], spot: float, session: date) -> list[float]:
+    """Spot levels where the whole book's dealer gamma changes sign, nearest to ``spot`` first.
+
+    The book is re-priced at each spot of a +-10 % sweep: per strike and side, OI x Black-Scholes gamma on the side's
+    OI-weighted IV (r = 0), calls positive and puts negative, x S^2. A cumulative crossing over strikes, as UW's levels
+    were read, never crosses when the book is short gamma everywhere (2026-12-10: -1.0e11 at every strike), so the
+    flip is the zero of this profile, the usual "zero gamma" level.
+    """
+    book = []
+    for r in live:
+        t = max(_f(r.get("dte_days")) / 365.0, MIN_YEARS)
+        for side, sign in (("call", 1.0), ("put", -1.0)):
+            oi, iv = r.get(f"{side}_oi"), r.get(f"{side}_iv")
+            if oi and iv and iv > 0:
+                book.append((float(r["strike"]), t, float(iv), sign * float(oi)))
+    if not book:
+        return []
+    grid = [spot * (1 - FLIP_RANGE + 2 * FLIP_RANGE * i / FLIP_STEPS) for i in range(FLIP_STEPS + 1)]
+    prof = [(s, sum(w * _bs_gamma(s, k, t, iv) for k, t, iv, w in book) * s * s) for s in grid]
+    out = []
+    for (s0, g0), (s1, g1) in zip(prof, prof[1:]):
+        if g0 == 0 or (g0 < 0) != (g1 < 0):
+            out.append(s0 if g0 == 0 else s0 + (s1 - s0) * (-g0) / (g1 - g0))
+    return sorted(out, key=lambda x: abs(x - spot))
+
+
+def levels(strikes: dict[float, dict], spot: float, flips: list[float] | None = None) -> dict:
+    """Call wall, put wall, flip and magnet by our rule (``core/gex.chain_profile``'s walls, the zero-gamma flip), as
+    UW's ``gex-levels`` keys. ``flips`` are :func:`zero_gamma`'s; without them the cumulative crossing is used."""
     ks = sorted(strikes)
     above = [k for k in ks if k > spot]
     below = [k for k in ks if k < spot]
@@ -108,9 +146,9 @@ def levels(strikes: dict[float, dict], spot: float) -> dict:
     return {
         "call_wall": max(above, key=lambda k: strikes[k]["call_gamma_oi"]) if above else None,
         "put_wall": min(below, key=lambda k: strikes[k]["put_gamma_oi"]) if below else None,
-        "gamma_flip": nearest_crossing(crossings, spot),
+        "gamma_flip": flips[0] if flips else nearest_crossing(crossings, spot),
         "gamma_magnet": max(near, key=lambda kv: abs(kv[1]))[0] if near else None,
-        "nearby_flips": sorted(crossings, key=lambda c: abs(c - spot))[:5],
+        "nearby_flips": (flips or sorted(crossings, key=lambda c: abs(c - spot)))[:5],
         "source": f"ours ({SOURCE})",
     }
 
@@ -195,7 +233,7 @@ def raw(session: date, rows: list[dict] | None = None, prev_rows: list[dict] | N
     front = expiries[0]
     target = calendar_target(session, expiries)
     raw_day = {
-        "gex_levels": {"data": levels(strikes, spot)},
+        "gex_levels": {"data": levels(strikes, spot, zero_gamma(live, spot, session))},
         "strike_exposure": strike_payload(strikes),
         "expiry_exposure": {"data": expiry_rows},
         "strike_expiry": {},

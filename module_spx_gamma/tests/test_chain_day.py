@@ -57,6 +57,15 @@ def test_levels_are_ours_from_the_gamma_per_strike():
     assert lv["source"].startswith("ours")
 
 
+def test_the_flip_is_where_the_repriced_book_changes_sign():
+    """Puts heavy below spot and calls above: dealer gamma is negative low and positive high, so the zero-gamma level
+    lies between, even though the cumulative crossing over strikes may never cross."""
+    book = [row(FAR, 6600.0, 0, 5000, 0.0, -1e9), row(FAR, 7000.0, 5000, 0, 1e9, 0.0)]
+    flips = chain_day.zero_gamma(book, SPOT, SESSION)
+    assert flips and 6600.0 < flips[0] < 7000.0
+    assert chain_day.zero_gamma([row(FAR, 6600.0, 0, 5000, 0.0, -1e9)], SPOT, SESSION) == [], "puts only: no zero"
+
+
 def test_spot_exposure_flips_the_put_charm_and_vanna_to_uws_sign():
     se = {r["strike"]: r for r in chain_day.raw(SESSION, ROWS)["spot_exposure"]["data"]}
     assert se[6800.0]["put_charm_oi"] == -4.0 and se[6800.0]["call_charm_oi"] == 10.0
