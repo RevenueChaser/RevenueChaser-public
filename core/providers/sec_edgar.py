@@ -242,7 +242,7 @@ _STI_HTM_TAGS = ["HeldToMaturitySecuritiesCurrent",
 # adds every year it reports that the pick lacks, so a revenue series can hold a non-adjacent pair.
 # It never lands in the newest pair (measured: 5 of 152 filers gain a non-adjacent pair, 0 at the
 # newest), so year-on-year growth — the last two non-null years — still reads the pick's own years.
-# Quarterly series are not merged.
+# Quarterly series follow the same adjacency rule on quarters (``_backfill_quarters``, unknown-rules F).
 #
 # ``revenue`` reads the ASC 606 including-assessed-tax sibling
 # (``RevenueFromContractWithCustomerIncludingAssessedTax``) LAST (#435): 341 US filers have a fresh
@@ -283,11 +283,30 @@ _STI_HTM_TAGS = ["HeldToMaturitySecuritiesCurrent",
 # and otherwise only adds the years the primary lacks (any missing year, not just a contiguous run).
 # ``RegulatedAndUnregulatedOperatingRevenue`` (#105): a utility's total, measured on 14 filers' newest year (6 Nov
 # 2026), 4 of which tag no other revenue line; a total, not a part, so it follows the same add-only rule.
+# Unknown-rules E4 (avo G1, 11 Dec 2026): capex COMPONENT tags (GPOR tags only the oil-and-gas one), the wide IFRS
+# purchase line, the IFRS continuing-operations cash flow and partnership equity (HESM, WLKP) follow the same rule, so
+# none can replace a total a filer also tags. Components are never summed: of several capex components for one
+# missing year, the largest positive value is taken (``_ADD_ONLY_LARGEST``); a lone 0 stays 0.
+_CAPEX_ADD_ONLY = ("PaymentsForCapitalImprovements", "PaymentsToAcquireMachineryAndEquipment",
+                   "PaymentsToAcquireOilAndGasProperty", "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+                   "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets")
+_OCF_ADD_ONLY = ("CashFlowsFromUsedInOperatingActivitiesContinuingOperations",)
+_EQUITY_ADD_ONLY = ("PartnersCapital", "PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest")
+_ADD_ONLY_LARGEST = frozenset(_CAPEX_ADD_ONLY)
+_E4_ADD_ONLY = frozenset({*_CAPEX_ADD_ONLY, *_OCF_ADD_ONLY, *_EQUITY_ADD_ONLY})
+
+
+def _component_rank(val: float) -> tuple:
+    """Of several capex components for one year: the largest positive; a 0 beats a negative (Gemini review 8)."""
+    return (val > 0, val >= 0, val if val > 0 else 0.0)
 _ADD_ONLY_CONCEPTS = frozenset({"RevenueFromContractWithCustomerIncludingAssessedTax",
-                                "RegulatedAndUnregulatedOperatingRevenue"})
-# Quarterly series are not merged, so the utility total is read there only when the field's other tags hold no
-# quarter at all; it can never take a filer's quarterly pick (the including-tax tag keeps its older rule).
-_QUARTERLY_LAST_RESORT = frozenset({"RegulatedAndUnregulatedOperatingRevenue"})
+                                "RegulatedAndUnregulatedOperatingRevenue",
+                                *_CAPEX_ADD_ONLY, *_OCF_ADD_ONLY, *_EQUITY_ADD_ONLY})
+# On quarters the utility total is read only when the field's other tags hold no quarter at all; it can never take
+# a filer's quarterly pick nor fill one (the including-tax tag keeps its older rule). The E4 OCF and equity tags follow
+# the same rule; capex components are not read on quarters at all (``_quarterly_facts``).
+_QUARTERLY_LAST_RESORT = frozenset({"RegulatedAndUnregulatedOperatingRevenue",
+                                    *_CAPEX_ADD_ONLY, *_OCF_ADD_ONLY, *_EQUITY_ADD_ONLY})
 
 
 CONCEPTS = {
@@ -305,19 +324,24 @@ CONCEPTS = {
     "ebit": (["OperatingIncomeLoss"], "USD"),
     "net_income": (["NetIncomeLoss", "ProfitLoss"], "USD"),
     "operating_cash_flow": (["NetCashProvidedByUsedInOperatingActivities",
-                             "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"], "USD"),
+                             "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations", *_OCF_ADD_ONLY], "USD"),
     "capex": (["PaymentsToAcquirePropertyPlantAndEquipment",
-               "PaymentsToAcquireProductiveAssets"], "USD"),
+               "PaymentsToAcquireProductiveAssets", *_CAPEX_ADD_ONLY], "USD"),
     "depreciation": (["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet"], "USD"),
     # #271: the lines the fundamentals layer's D&A rungs 3 and 4 read (``rcdata/build/fundamentals/facts.py``);
     # ``depreciation`` itself stays the two rungs above, so the old store's records do not move.
+    # Unknown-rules C1 (avo, 11 Dec 2026): cost of revenue tagged EXCLUDING D&A (DASH, GDDY, HWM, APPF, ANIP, AXSM,
+    # USAC). A field of its own, layer-only, so ``cost_of_revenue`` and every gross profit it derives stay full-cost;
+    # only the Fundamentals board reads it, as a margin before D&A with a note on the card.
+    "cost_of_revenue_ex_da": (["CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"], "USD"),
     "depreciation_and_amortization": (["DepreciationAndAmortization"], "USD"),
     "depreciation_tangible": (["Depreciation"], "USD"),
     "amortization_intangibles": (["AmortizationOfIntangibleAssets"], "USD"),
     "current_assets": (["AssetsCurrent"], "USD"),
     "current_liabilities": (["LiabilitiesCurrent"], "USD"),
     "total_assets": (["Assets"], "USD"),
-    "total_equity": (["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"], "USD"),
+    "total_equity": (["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                      *_EQUITY_ADD_ONLY], "USD"),
     "cash": (["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"], "USD"),
     "short_term_investments": (_STI_TOTAL_TAGS + _STI_AFS_TAGS + _STI_HTM_TAGS, "USD"),
     "marketable_securities_noncurrent": (["MarketableSecuritiesNoncurrent",
@@ -453,7 +477,8 @@ _PRIORITY_FIELDS = frozenset({"cost_of_revenue", "marketable_securities_noncurre
                               "interest_expense_borrowings", "interest_expense_other"}) | _DEBT_COMPONENT_FIELDS
 
 # #271: the fields only the fundamentals layer reads (its D&A rungs, the current lines), so no old record moves.
-_LAYER_ONLY_FIELDS = frozenset({"depreciation_and_amortization", "depreciation_tangible", "amortization_intangibles",
+_LAYER_ONLY_FIELDS = frozenset({"cost_of_revenue_ex_da",
+                                "depreciation_and_amortization", "depreciation_tangible", "amortization_intangibles",
                                 "current_assets", "current_liabilities",
                                 "income_tax_expense", "pretax_income", "interest_expense",
                                 "interest_expense_borrowings", "interest_expense_other"})
@@ -475,7 +500,7 @@ _NEVER_A_RECORD = frozenset({"cost_of_revenue", "short_term_investments",
 # The two bank top lines (#450) are deliberately out: ``RevenuesNetOfInterestExpense`` can be
 # genuinely negative (net interest expense plus large securities losses), unlike ``revenue``, so a
 # negative derived quarter of theirs is kept and carries no ``_suspect`` flag.
-_NON_NEGATIVE_FLOWS = frozenset({"revenue", "cost_of_revenue", "capex", "depreciation", "rd_expense",
+_NON_NEGATIVE_FLOWS = frozenset({"revenue", "cost_of_revenue", "cost_of_revenue_ex_da", "capex", "depreciation", "rd_expense",
                                  "depreciation_and_amortization", "depreciation_tangible", "amortization_intangibles",
                                  "share_repurchases", "share_based_compensation"})
 
@@ -491,6 +516,9 @@ _NON_NEGATIVE_FLOWS = frozenset({"revenue", "cost_of_revenue", "capex", "depreci
 # its own it marks the whole scored universe behind (``module_fundamentals/history.py``). That is why
 # this change leaves the version at 2.
 _OMIT_WHEN_ABSENT = _BANK_TOP_LINE_FIELDS | _LAYER_ONLY_FIELDS
+# The omitted fields that still carry a period end: the cost before D&A is a flow a trailing year sums (unknown-rules
+# C1, Gemini review 1), and it ends with the revenue it is read beside, so it never moves a record's end.
+_OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 
 # Version of the extraction rules, stored in ``meta`` of every row this module writes. A row without
 # it was extracted before #158 (no YTD-derived quarters, no per-field filed/accn). Bump it whenever
@@ -572,8 +600,8 @@ def _backfill_history(primary: dict[str, tuple[float, str]],
     it is (a) a hole inside the primary's span that a whole run of other-tag years closes, or
     (b) one of a contiguous run directly below the primary's earliest year, and in both cases only
     if its period end is one fiscal year (``_YEAR_DAYS``) from the year next to it. A calendar-year
-    key one apart is not always an adjacent fiscal year: a 52/53-week filer's FY2014 can end on
-    2015-01-03. The chain stops at the first year that is missing or fails, and nothing is added
+    key one apart is not always an adjacent fiscal year (a fiscal-year end change, or a key from before
+    ``_year_key``). The chain stops at the first year that is missing or fails, and nothing is added
     above the newest year. So THIS function never bridges a gap: the readers take the last two
     NON-NULL revenues as year-on-year growth, and 2026 against 2024 must stay "unknown". Of several
     tags reporting one added year, the first in concept-list order whose end fits wins.
@@ -626,6 +654,24 @@ def _backfill_history(primary: dict[str, tuple[float, str]],
 _ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A", "40-F", "40-F/A"})
 
 
+# Unknown-rules E4, case B (BJRI, CAKE, NDLS, TTMI): a 52/53-week year that ends in the first days of January is the
+# fiscal year before, so its key is that year. Keyed by ``end[:4]`` alone, a filer's FY2022 (ended 2023-01-03) and
+# FY2023 (ended 2023-12-30) shared the key 2023 and one shadowed the other; KTB's FY2025 (ended 2026-01-03) was keyed
+# 2026 and left 2025 empty. A year anchored on 31 December ends at most 3 days into January (measured on the raw store,
+# 11 Dec 2026: every moved end is 1-3 January); a wider window would make a year anchored near 7 January collide
+# (Gemini review 6). An INSTANT on those days (an opening balance, a subsequent event) never beats one dated inside the
+# keyed year (Gemini review 2): it is the year's balance only when the filer has none dated in the year.
+_JANUARY_SPILL_DAYS = 3
+_SAME_YEAR_DAYS = 14          # two ends this close are one fiscal year (a restated comparative's date)
+
+
+def _year_key(end: str) -> str:
+    """The fiscal-year key of an annual period end (``YYYY-MM-DD``)."""
+    if end[5:7] == "01" and end[8:10].isdigit() and int(end[8:10]) <= _JANUARY_SPILL_DAYS and end[:4].isdigit():
+        return str(int(end[:4]) - 1)
+    return end[:4]
+
+
 class _Fact(tuple):
     """``(value, period_end)`` that also carries ``.info``, the provenance of the chosen fact.
 
@@ -657,6 +703,17 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
         if non_usd is not None and unit == "USD" and not units and annual_fp:
             # #46: a money concept with no USD fact. A share count cannot reach here: its fields are read at "shares".
             non_usd.update(set(tagged) - {unit})
+        # Grok review: a spill-day end is the year before's only when that calendar year holds no OTHER fiscal year
+        # of this concept (an end more than ``_SAME_YEAR_DAYS`` away, e.g. a June year before a fiscal-year change).
+        own_ends = sorted({f["end"] for f in units if f.get("start") and f.get("end") and f.get("form") in _ANNUAL_FORMS
+                           and (_span_days(f["start"], f["end"]) or 0) > 330})      # the concept's fiscal years
+
+        def key_of(end: str) -> str:
+            year = _year_key(end)
+            if year != end[:4] and any(e[:4] == year and e != end and (_span_days(e, end) or 0) > _SAME_YEAR_DAYS
+                                       and _year_key(e) == year for e in own_ends):
+                return end[:4]
+            return year
         by_year: dict[str, tuple[str, float, str, str, str]] = {}
         for f in units:
             if annual_fp:
@@ -676,10 +733,13 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
                         continue
                 except ValueError:
                     pass
-            year = end[:4]
+            year = key_of(end)
             filed = f.get("filed") or ""
             cur = by_year.get(year)
-            if cur is None or filed > cur[0]:
+            # A flow, or an instant dated inside the keyed year, outranks a spill-day instant; then the later filing,
+            # then (a same-filing tie) the later end.
+            inside, cur_inside = bool(start) or end[:4] == year, cur is not None and (bool(cur[4]) or cur[2][:4] == year)
+            if cur is None or (inside, filed, end) > (cur_inside, cur[0], cur[2]):
                 by_year[year] = (filed, val, end, f.get("accn") or "", start)
         return {y: _Fact(v, e, {"filed": fl, "accn": ac, "start": st or None})
                 for y, (fl, v, e, ac, st) in by_year.items()}
@@ -699,16 +759,30 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
         if not best or max(series) > max(best) or (max(series) == max(best) and len(series) > len(best)):
             best = series
     merged = _backfill_history(best, list(found.values())) if best else {}
+    added: dict[str, str] = {}
+
+    def add(concept: str, series: dict) -> None:
+        for year, val_end in series.items():
+            if year not in merged:
+                merged[year], added[year] = val_end, concept
+            elif (concept in _ADD_ONLY_LARGEST and added.get(year) in _ADD_ONLY_LARGEST
+                  and _component_rank(val_end[0]) > _component_rank(merged[year][0])):
+                merged[year], added[year] = val_end, concept    # capex components: the largest, never a sum
+
     for concept in concepts:  # the years the pick lacks, older, newer or inside a hole — adjacent or not (#435)
-        if concept not in _ADD_ONLY_CONCEPTS:
-            continue
-        for year, val_end in _one(concept).items():
-            merged.setdefault(year, val_end)
-    # #105 period matching, last of all: a year no tag reports under ``fp: "FY"``, taken from an annual-form fact
-    # stamped with a quarter, in the field's tag order. It runs after every merge above, so it can only add.
+        if concept in _ADD_ONLY_CONCEPTS and concept not in _E4_ADD_ONLY:
+            add(concept, _one(concept))
+    # #105 period matching: a year no tag reports under ``fp: "FY"``, taken from an annual-form fact stamped with a
+    # quarter, in the field's tag order. It runs after every merge above, so it can only add. The E4 tags come after
+    # it (Gemini review 7): a total stamped with a quarter is still the total, ahead of any component.
     for concept in concepts:
-        for year, val_end in _one(concept, annual_fp=False).items():
-            merged.setdefault(year, val_end)
+        if concept not in _E4_ADD_ONLY:
+            for year, val_end in _one(concept, annual_fp=False).items():
+                merged.setdefault(year, val_end)
+    for annual_fp in (True, False):
+        for concept in concepts:
+            if concept in _E4_ADD_ONLY:
+                add(concept, _one(concept, annual_fp=annual_fp))
     return merged
 
 
@@ -720,6 +794,7 @@ def _series_by_year(facts: dict, concepts: list[str], unit: str) -> dict[str, fl
 # cumulative (YTD) facts of one fiscal year all start on the fiscal year's first day: 6 months
 # (~182 days), 9 months (~273) and the full year (364-371 days for 52/53-week filers).
 _QUARTER_DAYS = (60, 150)
+_SAME_QUARTER_TOL = 0.01    # a filling tag agrees with the pick on every shared quarter (rounding)
 _YTD_DAYS = {6: (160, 200), 9: (250, 290), 12: (350, 380)}
 
 
@@ -882,6 +957,10 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
     def _core(series, only_reported):
         return [e for e, fact in series.items() if not only_reported or fact.info.get("v1", True)]
 
+    # Capex components are never read on quarters (Gemini review 3): the annual merge takes the largest component per
+    # year, and a quarterly pick of another component would mix two quantities in one TTM. Without a total on the
+    # quarters the Rule of 40 reads the fiscal year.
+    concepts = [c for c in concepts if c not in _ADD_ONLY_LARGEST]
     all_series = [s_ for s_ in (_one(c) for c in concepts if c not in _QUARTERLY_LAST_RESORT) if s_] or [
         s_ for s_ in (_one(c) for c in concepts if c in _QUARTERLY_LAST_RESORT) if s_]
     for only_reported in (True, False):
@@ -893,7 +972,66 @@ def _quarterly_facts(facts: dict, concepts: list[str], unit: str,
                 best, best_key = series, (max(core), len(core))
         if best:
             break
-    return best
+    return _backfill_quarters(best, all_series) if best else best
+
+
+def _backfill_quarters(primary: dict[str, tuple[float, str]],
+                       all_series: list[dict[str, tuple[float, str]]]) -> dict[str, tuple[float, str]]:
+    """Extend the quarterly pick (``primary``) with quarters the filer reported under another tag of the field.
+
+    Unknown-rules plan F (avo, 11 Dec 2026): CRMD tagged revenue ``Revenues`` to FY2025 and
+    ``...ExcludingAssessedTax`` from its 2026 10-Qs (which restate 2025), so the pick held no 2024 quarter and no
+    Q4 2025, the TTM point found no YTD two years back (``ytd_incomplete_prior2``) and the card fell back to the
+    fiscal year. ``_backfill_history``'s rule (#246), on quarters: the pick keeps every quarter it holds, value and
+    provenance; a quarter it lacks is added only (a) inside a hole of the pick's span, when a whole run of
+    other-tag quarters, each ``_QUARTER_DAYS`` after the one before, closes it, or (b) in a contiguous run below
+    the pick's earliest quarter. Nothing is added above the newest quarter and a gap is never bridged. Of several
+    tags, the first in concept-list order whose end fits wins. A filled quarter keeps its own tag's ``ytd``.
+
+    Unlike the annual rule, a tag fills only when it is the same quantity as the pick: it shares at least one quarter
+    with it and agrees there within ``_SAME_QUARTER_TOL`` (a 10-Q restates the year-ago quarter under the new tag, so
+    a real switch overlaps). Four quarters are summed into a TTM, and a tag that steps 8x at the switch (measured on
+    the raw store, 11 Dec 2026: 40 of 505 unguarded fills) would make that sum meaningless.
+    """
+    def usable(fact) -> bool:
+        # A negative YTD difference may be dropped later as suspect (``_field_series``): it neither fills a quarter
+        # nor counts as agreement, so a fill never leans on a quarter that will not be there.
+        return not (fact[0] < 0 and getattr(fact, "info", {}).get("derived"))
+
+    def same_quantity(series) -> bool:
+        shared = [e for e in series if e in primary and usable(series[e]) and usable(primary[e])]
+        return (any(primary[e][0] != 0 for e in shared)          # two zeros prove nothing
+                and all(abs(series[e][0] - primary[e][0]) <= _SAME_QUARTER_TOL * abs(primary[e][0]) for e in shared))
+
+    others = [{e: f for e, f in s_.items() if usable(f)} for s_ in all_series if s_ is not primary and same_quantity(s_)]
+
+    def fits(older: str, newer: str) -> bool:
+        days = _span_days(older, newer)
+        return days is not None and _QUARTER_DAYS[0] <= days <= _QUARTER_DAYS[1]
+
+    def step(end: str, later: bool):
+        for series in others:
+            for e in sorted(series, reverse=not later):
+                if e not in primary and (fits(end, e) if later else fits(e, end)):
+                    return e, series[e]
+        return None
+
+    merged = dict(primary)
+    ends = sorted(primary)
+    for lower, upper in zip(ends, ends[1:]):          # holes inside the pick's span: all or nothing
+        if fits(lower, upper):
+            continue
+        run, prev = {}, lower
+        while (hit := step(prev, True)) is not None and hit[0] < upper:
+            run[hit[0]], prev = hit[1], hit[0]
+            if fits(prev, upper):
+                merged.update(run)
+                break
+    if ends:                                          # a contiguous run below the earliest quarter
+        prev = ends[0]
+        while (hit := step(prev, False)) is not None:
+            merged[hit[0]], prev = hit[1], hit[0]
+    return merged
 
 
 def _series_by_quarter(facts: dict, concepts: list[str], unit: str) -> dict[str, float]:
@@ -1022,7 +1160,7 @@ def _period_ends(rec: dict, period: str, ends: dict[str, dict[str, str]]) -> dic
     gates that decide a card. These fields have no reader, so they must not reach that ``max()``.
     """
     out = {f: ends[f][period] for f in CONCEPTS
-           if period in ends[f] and f not in _OMIT_WHEN_ABSENT}
+           if period in ends[f] and f not in _OMIT_END}
     if rec.get("gross_profit_derived") and "revenue" in out:
         out["gross_profit"] = out["revenue"]
     return out

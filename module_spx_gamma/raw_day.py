@@ -8,7 +8,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import store
+from datetime import date
+
+from . import chain_day, store
 
 # file stem -> key in the raw dict. The VIX family, the CFTC COT and the 8-week window are not files of the day
 # any more (PR 3): run.build_day reads them from the market store, and an older day's copies of them are ignored.
@@ -46,8 +48,10 @@ def load_raw_day(day) -> dict:
     manifest = store.raw_manifest(day)
     if manifest is None:
         raise FileNotFoundError(f"no stored raw day {day}")
-    texts = store.raw_files(day)
     effective = manifest.get("effective_date") or manifest.get("asof_date") or day
+    if manifest.get("origin") == chain_day.ORIGIN:
+        return _chain_raw(day, manifest, effective)
+    texts = store.raw_files(day)
 
     def _read(name: str):
         return json.loads(texts[name])
@@ -79,4 +83,16 @@ def load_raw_day(day) -> dict:
     # level, and a Refresh must show that level, not the stored window's last close.
     if manifest.get("spot"):
         raw["spot"] = manifest["spot"]
+    return raw
+
+
+def _chain_raw(day: str, manifest: dict, effective: str) -> dict:
+    """A marker day (#2014 step 1.9, owner's K1): its raw dict is built from the stored chain at every read."""
+    session = date.fromisoformat(effective)
+    raw = chain_day.raw(session, prev_rows=chain_day.previous_rows(session))
+    if raw is None:
+        raise FileNotFoundError(f"stored day {day} reads the {chain_day.SOURCE} chain, which no longer holds "
+                                f"{effective}")
+    raw["_meta"] = {"requested_date": manifest.get("requested_date") or effective, "effective_date": effective,
+                    "api_snapshot_time": manifest.get("api_snapshot_time"), "origin": chain_day.ORIGIN}
     return raw

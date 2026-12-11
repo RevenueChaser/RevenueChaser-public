@@ -131,6 +131,48 @@ def test_an_answer_that_is_not_the_data_set_fails_and_is_not_served(env, body):
     assert not (ncen.parquet_dir() / "quarter=2026q3").exists()
 
 
+# ── #1891: the share classes of each series (avo 11 Dec 2026, option A) ────────────────────────────────────────
+
+def _vanguard_zip() -> bytes:
+    """VTI's series as Vanguard files it: the ETF Shares class listed, two mutual-fund classes not; and an ETF whose
+    only class has no exchange row (16 such series in 2026q3: the class is the ETF itself)."""
+    vti = fx.ncen_fund("0001-26-000040", 36405, "S000002848", "Vanguard Total Stock Market Index Fund", index="Y",
+                       ticker="VTI")
+    lone = fx.ncen_fund("0001-26-000041", 4000001, "S000099200", "Example Lone ETF", ticker=None)
+    return fx.ncen_zip([vti, lone], [("0001-26-000040", 36405, "28-JUL-2026", "31-DEC-2025"),
+                                     ("0001-26-000041", 4000001, "10-AUG-2026", "30-JUN-2026")],
+                       classes=[(vti, "C000007808", "ETF Shares", "VTI"), (vti, "C000007806", "Admiral Shares", "VTSAX"),
+                                (vti, "C000007805", "Investor Shares", "vtsmx"),
+                                (lone, "C000300001", "Example Lone ETF", "LONE")])
+
+
+def test_each_series_share_classes_are_typed_with_whether_the_exchange_lists_them(env):
+    env.routes.insert(0, ("2026q3_ncen.zip", _vanguard_zip(), 200, {}))
+    row = _run()
+    assert row["result"] == "changed", row["note"]
+    assert _read("2026q3", "class.parquet", "series_id, class_id, class_name, ticker, listed, accession",
+                 order="series_id, class_id") == [
+        ("S000002848", "C000007805", "Investor Shares", "VTSMX", False, "0001-26-000040"),
+        ("S000002848", "C000007806", "Admiral Shares", "VTSAX", False, "0001-26-000040"),
+        ("S000002848", "C000007808", "ETF Shares", "VTI", True, "0001-26-000040"),
+        ("S000099200", "C000300001", "Example Lone ETF", "LONE", False, "0001-26-000041")]
+    assert ncen.class_files()[-1].parent.name == "quarter=2026q3"
+
+
+def test_a_zip_without_the_class_member_types_an_empty_class_file(env):
+    _run()
+    assert _read("2026q2", "class.parquet", "count(*)") == [(0,)]
+
+
+def test_a_quarter_typed_before_the_class_file_is_typed_again(env):
+    _run()
+    (ncen.parquet_dir() / "quarter=2026q2" / "class.parquet").unlink()
+    env.requests.clear()
+    row = _run("2026-11-03")
+    assert not env.requests and row["result"] == "changed", row["note"]
+    assert (ncen.parquet_dir() / "quarter=2026q2" / "class.parquet").exists()
+
+
 def test_it_is_a_weekly_keyless_spine_dataset_that_starts_by_hand():
     from revenuechaser.rcdata.build import DATASETS
     ds = DATASETS[ncen.NAME]

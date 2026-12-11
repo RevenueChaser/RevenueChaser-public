@@ -293,12 +293,12 @@ def test_revenue_and_cost_ending_on_different_dates_are_not_paired():
 
 
 def test_a_restated_cost_of_the_prior_fiscal_year_is_not_paired_with_this_years_revenue():
-    """The later-filed restatement of FY ending 2023-01-01 wins the cost slot; revenue's slot is the newer FY."""
+    """The later-filed restatement of FY ending 2023-01-05 wins the cost slot; revenue's slot is the newer FY."""
     rec = _annual_2023(_raw_facts(
-        Revenues=[_fy_fact("2022-01-02", "2023-01-01", 100.0, "2023-03-01"),
-                  _fy_fact("2023-01-02", "2023-12-31", 120.0, "2024-03-01")],
-        CostOfRevenue=[_fy_fact("2022-01-02", "2023-01-01", 150.0, "2024-06-01"),
-                       _fy_fact("2023-01-02", "2023-12-31", 60.0, "2024-03-01")]))
+        Revenues=[_fy_fact("2022-01-06", "2023-01-05", 100.0, "2023-03-01"),
+                  _fy_fact("2023-01-06", "2023-12-31", 120.0, "2024-03-01")],
+        CostOfRevenue=[_fy_fact("2022-01-06", "2023-01-05", 150.0, "2024-06-01"),
+                       _fy_fact("2023-01-06", "2023-12-31", 60.0, "2024-03-01")]))
     assert rec["gross_profit"] is None
     assert "gross_profit_derived" not in rec
 

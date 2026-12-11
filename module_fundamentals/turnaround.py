@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from datetime import date
 
+from revenuechaser.core import fiscal_year
+
 from . import config
 
 SIGNALS = ("fcf_turn", "margin_up3", "ro40_up10")
@@ -42,14 +44,23 @@ def _end(rec: dict) -> date | None:
 
 def signals(annual: list[dict], market_cap) -> dict | None:
     """The three FY0-vs-FY-1 signals and the flags that need no filing list, or None when the name is outside the
-    mode (cap band, three consecutive fiscal years, positive FY-1 and FY0 revenue) or no signal fires."""
+    mode (cap band, three consecutive fiscal years, a skipped key read by period end, positive FY-1 and FY0 revenue) or no signal fires."""
     mc = _num(market_cap)
     if mc is None or not config.TURN_CAP_MIN <= mc <= config.TURN_CAP_MAX:
         return None
     years = sorted((r for r in annual or [] if _fy(r) is not None), key=_fy)
-    if len(years) < 3 or _fy(years[-1]) - _fy(years[-3]) != 2:
+    if len(years) < 3:
         return None
-    y2, y1, y0 = years[-3:]
+    if _fy(years[-1]) - _fy(years[-3]) == 2:
+        y2, y1, y0 = years[-3:]          # consecutive keys; a short or shifted year is flagged ``fyshift`` below
+    else:
+        # A 52/53-week filer's key can skip a year (KTB keyed 2023, 2024, 2026): ``fiscal_year.prior`` then finds
+        # the year before by period end (unknown-rules plan v2, E1).
+        i1 = fiscal_year.prior(years, len(years) - 1)
+        i2 = fiscal_year.prior(years, i1)
+        if i1 is None or i2 is None:
+            return None
+        y2, y1, y0 = years[i2], years[i1], years[-1]
     r = [_num(y.get("revenue")) for y in (y2, y1, y0)]
     o = [_num(y.get("operating_cash_flow")) for y in (y2, y1, y0)]
     c = [_num(y.get("capex")) for y in (y2, y1, y0)]

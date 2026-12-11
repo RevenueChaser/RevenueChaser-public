@@ -12,7 +12,7 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import ops, serving
-from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build import base, dirty
 from revenuechaser.rcdata.build.ownership import common, nport, sec
 from revenuechaser.rcdata.build.spine import ncen
 
@@ -86,7 +86,7 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
     ctx, out = _run()
     assert [str(r.url).rsplit("/", 1)[1] for r in sets.calls(FOLDER)] == [NEW]
     assert (nport.raw_dir() / NEW).exists() and not (nport.raw_dir() / (NEW + ".tmp")).exists()
-    assert nport.typed(NEW) and len(out) == 4
+    assert nport.typed(NEW) and len(out) == 5
     assert _read("fund.parquet", "SELECT quarter, cik, registrant, series_id, form, filed, report_date, total_assets, "
                                  "net_assets, run_id FROM {t}") == [
         ("2026q3", "36405", "VANGUARD INDEX FUNDS", "S000002848", "NPORT-P", date(2026, 8, 28),
@@ -97,7 +97,8 @@ def test_only_the_newest_set_is_fetched_and_typed(sets):
                     ("12", None, None, None, 1.0, 5.0, 0.01, "STIV"),              # N/A is no CUSIP
                     ("13", None, "DE0000000001", None, None, None, None, "EC")]    # nor all zeros; "x" no number
     assert any("3 holdings (2 without a CUSIP)" in n for n in ctx.notes)
-    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS, nport.PRIVATE, nport.MF, nport.MF_TICKER)
+    assert nport.DATASET.tables == (nport.TABLE, nport.HISTORY, nport.SWAPS, nport.PRIVATE, nport.MF, nport.MF_TICKER,
+                                     nport.DEBT)
 
 
 def test_a_held_set_is_not_asked_again_and_one_not_typed_is_typed(sets):
@@ -146,7 +147,8 @@ def test_no_spine_gives_an_empty_table_not_a_failed_build(sets, monkeypatch):
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [])
     con = duckdb.connect()
     assert nport.DATASET.build(base.RunContext(run_id="b2", dataset=nport.NAME), con) == {
-        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0, nport.PRIVATE: 0, nport.MF: 0, nport.MF_TICKER: 0}
+        nport.TABLE: 0, nport.HISTORY: 0, nport.SWAPS: 0, nport.PRIVATE: 0, nport.MF: 0, nport.MF_TICKER: 0,
+        nport.DEBT: 0}
 
 
 # ── #1448: single-name swaps (avo, 4 Dec 2026) ──────────────────────────────────────────────────────────────────
@@ -384,6 +386,100 @@ def test_a_closed_end_funds_single_name_swap_is_served(sets, monkeypatch):
     assert con.execute(f"SELECT series_id, series_name, holding_id, ticker, notional_usd, side, "
                        f"round(share_of_net_assets, 2) FROM {nport.SWAPS}").fetchall() == [
         (None, "Closed End One", "40", "MSFT", 250.0, "long", 0.25)]
+
+
+# ── #1925: fund-held debt per company and quarter (avo, 11 Dec 2026, option A) ─────────────────────────────────
+
+DEBT_TABLES = {**TABLES, "DEBT_SECURITY": ("HOLDING_ID", "MATURITY_DATE", "COUPON_TYPE", "ANNUALIZED_RATE",
+                                           "IS_DEFAULT", "IS_CONVTIBLE_MANDATORY", "IS_CONVTIBLE_CONTINGENT")}
+MSFT_LEI = "INR2EJN1ERAN0W5ZP974"
+
+
+def _debt_rows() -> dict:
+    """Series 1's newest report (31 Jul) holds a CoreWeave note, a CoreWeave convertible, Beignet (no listed
+    company), a short CoreWeave bond, CoreWeave's share, a $0 CoreWeave loan and a note of a Microsoft vehicle known
+    only by Microsoft's LEI. Its older report (30 Jun) and a fund whose only filing is an amendment for 31 Mar are
+    left out. A closed-end fund with no series id holds a CoreWeave note too. Microsoft's share is held on three
+    lines with its LEI, which is how the vehicle's LEI names MSFT."""
+    a1, a1_old, c8, a3 = "0000001-26-000001", "0000001-26-000009", "0000888-26-000001", "0000003-26-000001"
+
+    def h(acc, hid, name, cusip, value, cat="DBT", profile="Long", lei="N/A"):
+        return (acc, hid, name, lei, name, cusip, "1", "PA", "USD", value, "0.1", profile, cat, "CORP", "US")
+
+    def d(hid, conv=""):
+        return (hid, "01-JUN-2030", "Fixed", "9.25", "N", conv, "")
+    return {"SUBMISSION": [(a1, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "31-JUL-2026"),
+                           (a1_old, "28-JUL-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026"),
+                           (c8, "25-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026"),
+                           (a3, "20-AUG-2026", "NPORT-P/A", "31-DEC-2026", "31-MAR-2026")],
+            "REGISTRANT": [(a1, "36405", "FUND ONE"), (a1_old, "36405", "FUND ONE"), (c8, "888", "CLOSED END"),
+                           (a3, "777", "FUND THREE")],
+            "FUND_REPORTED_INFO": [(a1, "Income One", "S000000001", "100", "100"),
+                                   (a1_old, "Income One", "S000000001", "100", "100"),
+                                   (c8, "Closed End", "", "100", "100"),
+                                   (a3, "Income Three", "S000000003", "100", "100")],
+            "FUND_REPORTED_HOLDING": [
+                h(a1, "1", "CoreWeave Inc", "21873SAA1", "100"),
+                h(a1, "2", "CoreWeave Inc", "21873SAB9", "50"),
+                h(a1, "3", "Beignet Investor LLC", "07707MAA4", "300"),
+                h(a1, "4", "CoreWeave Inc", "21873SAC7", "-20", profile="Short"),
+                h(a1, "5", "CoreWeave Inc", "21873S108", "1000", cat="EC"),
+                h(a1, "6", "Microsoft Funding LLC", "12345XAA1", "70", lei=MSFT_LEI),
+                h(a1, "7", "Microsoft Corp", "594918104", "4000", cat="EC", lei=MSFT_LEI),
+                h(a1, "10", "CoreWeave Inc", "21873SAD5", "0", cat="LON"),
+                h(a1_old, "9", "Microsoft Corp", "594918104", "4000", cat="EC", lei=MSFT_LEI),
+                h(a1_old, "11", "CoreWeave Inc", "21873SAA1", "999"),
+                h(c8, "8", "Microsoft Corp", "594918104", "4000", cat="EC", lei=MSFT_LEI),
+                h(c8, "12", "CoreWeave Inc", "21873SAA1", "40"),
+                h(a3, "13", "CoreWeave Inc", "21873SAA1", "500")],
+            "IDENTIFIERS": [],
+            "DEBT_SECURITY": [d("1"), d("2", "Y"), d("3"), d("4"), d("6"), d("10"), d("11"), d("12"), d("13")]}
+
+
+def test_a_typed_quarter_keeps_each_debt_securitys_terms_beside_its_holdings(sets):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, _debt_rows()), 200, {}))
+    ctx, out = _run()
+    assert nport.parquet_dir() / "quarter=2026q3" / "debt.parquet" in out and nport.typed(NEW)
+    assert _read("debt.parquet", "SELECT accession, holding_id, maturity, coupon_type, rate, is_default, convertible "
+                                 "FROM {t} WHERE holding_id IN ('1', '2')") == [
+        ("0000001-26-000001", "1", date(2030, 6, 1), "Fixed", 9.25, False, False),
+        ("0000001-26-000001", "2", date(2030, 6, 1), "Fixed", 9.25, False, True)]
+    assert _read("debt.parquet", "SELECT count(*) FROM {t}") == [(9,)]
+
+
+def test_a_set_without_the_debt_member_types_an_empty_debt_file(sets):
+    _run()
+    assert _read("debt.parquet", "SELECT count(*) FROM {t}") == [(0,)] and nport.typed(NEW)
+
+
+def test_a_quarter_typed_before_the_debt_file_gets_it_without_its_holdings_typed_again(sets):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, _debt_rows()), 200, {}))
+    _run()
+    folder = nport.parquet_dir() / "quarter=2026q3"
+    (folder / "debt.parquet").unlink()
+    assert not nport.typed(NEW)
+    held = {f: (folder / f).stat().st_mtime_ns for f in ("holdings.parquet", "swaps.parquet", "private.parquet")}
+    ctx, out = _run()
+    assert out == [folder / "debt.parquet"] and nport.typed(NEW)
+    assert {f: (folder / f).stat().st_mtime_ns for f in held} == held
+    assert _read("debt.parquet", "SELECT count(*) FROM {t}") == [(9,)]
+
+
+def test_fund_held_debt_is_served_per_company_and_quarter(sets, monkeypatch):
+    """CoreWeave: a note and a convertible of series 1 and a note of the closed-end fund, by CUSIP-6 (two funds,
+    100 + 50 + 40); not the short bond, the share, the $0 loan, the older report or the old-period amendment.
+    Microsoft: its vehicle's note by LEI. Beignet names no listed company: out."""
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, _debt_rows()), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT", "21873S108": "CRWV"})
+    con = duckdb.connect()
+    counts = nport.DATASET.build(base.RunContext(run_id="d1", dataset=nport.NAME), con)
+    assert con.execute(f"SELECT quarter, ticker, funds, value_usd, straight_usd, convertible_usd, period_from, "
+                       f"period_to, lines, issuer_names FROM {nport.DEBT} ORDER BY ticker").fetchall() == [
+        ("2026q3", "CRWV", 2, 190.0, 140.0, 50.0, date(2026, 6, 30), date(2026, 7, 31), 3, "CoreWeave Inc"),
+        ("2026q3", "MSFT", 1, 70.0, 70.0, 0.0, date(2026, 7, 31), date(2026, 7, 31), 1, "Microsoft Funding LLC")]
+    assert counts[nport.DEBT] == 2 and nport.DEBT in nport.DATASET.tables
 
 
 # ── #1679: the mutual funds' side of a stock (avo, 6 Dec 2026 "1678 ve 1679 başlasın") ───────────────────────────
@@ -1036,3 +1132,214 @@ def test_same_company_reads_the_names_the_measure_found():
     assert not nport._same_company("ORION Holdings Corp.", "Otter Tail Corp")
     assert not nport._same_company("Taseko Mines Ltd", "Trekor Metals Ltd")
     assert not nport._same_company(None, "Walmart Inc.")
+
+
+# ── #1891: a mixed Vanguard series is split by its ETF class's dated share (avo 11 Dec 2026, option A) ───────────
+
+def _mixed_rows() -> dict:
+    """VTI's series (the ETF Shares class beside mutual-fund classes) and GRW, a pure ETF series; each reports 100
+    Microsoft shares worth 40,000 on 30 Jun 2026, net assets 1,000."""
+    acc = {"VTI": "0000036405-26-000001", "GRW": "0000000003-26-000001"}
+    series = {"VTI": "S000002848", "GRW": "S000000003"}
+
+    def h(t, hid):
+        return (acc[t], hid, "Microsoft Corp", "N/A", "Microsoft Corp", "594918104", "100", "NS", "USD", "40000",
+                "4.0", "Long", "EC", "CORP", "US")
+    return {"SUBMISSION": [(acc[t], "20-AUG-2026", "NPORT-P", "31-DEC-2026", "30-JUN-2026") for t in acc],
+            "REGISTRANT": [(acc[t], str(i), f"TRUST {t}") for i, t in enumerate(acc, 1)],
+            "FUND_REPORTED_INFO": [(acc[t], f"Fund {t}", series[t], "1000", "1000") for t in acc],
+            "FUND_REPORTED_HOLDING": [h("VTI", "1"), h("GRW", "2")], "IDENTIFIERS": []}
+
+
+def _mixed_ncen(vti_classes=(("C1", "VTI", True), ("C2", "VTSAX", False)), fund_of_funds=False) -> None:
+    """N-CEN as ``spine.ncen`` types it: the series file and ``class.parquet`` (#1891). GRW has one listed class."""
+    folder = ncen.parquet_dir() / "quarter=2026q3"
+    folder.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute("CREATE TABLE t (series_id TEXT, ticker TEXT, is_etf BOOLEAN, is_index BOOLEAN, "
+                "is_money_market BOOLEAN, is_fund_of_fund BOOLEAN, filing_date DATE, accession TEXT)")
+    con.executemany("INSERT INTO t VALUES (?, ?, TRUE, TRUE, FALSE, ?, DATE '2026-03-01', ?)",
+                    [("S000002848", "VTI", fund_of_funds, "n1"), ("S000000003", "GRW", False, "n3")])
+    con.execute(f"COPY t TO '{folder / 'part-0.parquet'}' (FORMAT parquet)")
+    con.execute("CREATE TABLE c (quarter TEXT, accession TEXT, series_id TEXT, class_id TEXT, class_name TEXT, "
+                "ticker TEXT, listed BOOLEAN)")
+    con.executemany("INSERT INTO c VALUES ('2026q3', ?, ?, ?, ?, ?, ?)",
+                    [("n1", "S000002848", c, t, t, listed) for c, t, listed in vti_classes]
+                    + [("n3", "S000000003", "C3", "GRW", "GRW", True)])
+    con.execute(f"COPY c TO '{folder / 'class.parquet'}' (FORMAT parquet)")
+    con.close()
+
+
+def _secd(*rows) -> None:
+    """Compustat ``secd`` as ``wrds/prices`` stores it: ``(tic, datadate, prccd, cshoc)``, optionally followed by
+    ``gvkey`` and ``iid`` (else ``1:01``)."""
+    from revenuechaser.rcdata.build import secd
+    folder = secd.root() / "year=2026"
+    folder.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute("CREATE TABLE s (gvkey TEXT, iid TEXT, tic TEXT, datadate DATE, prccd DOUBLE, cshoc DOUBLE, "
+                "curcdd TEXT)")
+    con.executemany("INSERT INTO s VALUES (?, ?, ?, ?, ?, ?, 'USD')",
+                    [(*(r[4:] or ("1", "01")), *r[:4]) for r in rows])
+    con.execute(f"COPY s TO '{folder / 'part-0.parquet'}' (FORMAT parquet)")
+    con.close()
+
+
+@pytest.fixture
+def mixed(sets, monkeypatch):
+    sets.routes.insert(0, (FOLDER + NEW, _zip(TABLES, _mixed_rows()), 200, {}))
+    _run()
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("GRW", "S000000003"), ("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT"})
+
+    def build(run_id="x1"):
+        con = duckdb.connect()
+        ctx = base.RunContext(run_id=run_id, dataset=nport.NAME)
+        return ctx, con, nport.DATASET.build(ctx, con)
+    return build
+
+
+def test_a_mixed_series_serves_only_its_etf_class_part_and_keeps_the_series_figure(mixed):
+    """VTI is 250 of the series' 1,000 net assets on the report date (25 shares x 10): 25 of the 100 shares."""
+    _mixed_ncen()
+    _secd(("VTI", date(2026, 6, 29), 9.0, 25.0), ("VTI", date(2026, 6, 30), 10.0, 25.0),
+          ("VTI", date(2026, 7, 2), 50.0, 25.0))
+    ctx, con, _ = mixed()
+    assert con.execute(f"SELECT etf_ticker, balance, currency_value, pct_of_net_assets, etf_class_share, "
+                       f"series_balance FROM {nport.TABLE} ORDER BY etf_ticker").fetchall() == [
+        ("GRW", 100.0, 40000.0, 4.0, 1.0, 100.0), ("VTI", 25.0, 10000.0, 4.0, 0.25, 100.0)]
+    assert con.execute(f"SELECT etf_ticker, balance, currency_value, etf_class_share, series_balance "
+                       f"FROM {nport.HISTORY} ORDER BY etf_ticker").fetchall() == [
+        ("GRW", 100.0, 40000.0, 1.0, 100.0), ("VTI", 25.0, 10000.0, 0.25, 100.0)]
+    assert any("1 mixed series, 1 reports split" in n for n in ctx.notes), ctx.notes
+
+
+def test_the_mutual_fund_classes_of_a_mixed_series_are_served_with_the_rest(mixed):
+    _mixed_ncen()
+    _secd(("VTI", date(2026, 6, 30), 10.0, 25.0))
+    _ctx, con, _ = mixed()
+    rows = con.execute(f"SELECT series_id, kind, ticker, shares, value_usd, pct_of_net_assets, class_share "
+                       f"FROM {nport.MF}").fetchall()
+    assert [(s, k, t, round(sh, 6), round(v, 6), p, round(c, 6)) for s, k, t, sh, v, p, c in rows] == [
+        ("S000002848", "index", "MSFT", 75.0, 30000.0, 4.0, 0.75)]
+    got = con.execute(f"SELECT ticker, kind, funds, shares FROM {nport.MF_TICKER}").fetchall()
+    assert [(t, k, f, round(s, 6)) for t, k, f, s in got] == [("MSFT", "index", 1, 75.0)]
+
+
+def test_a_mixed_report_with_no_dated_share_is_served_whole_and_raises_an_issue(mixed):
+    """No Compustat day within the window before the report: the series stays whole on the ETF side, no mutual-fund
+    row is invented, and one issue names the series."""
+    _mixed_ncen()
+    _secd(("VTI", date(2026, 6, 15), 10.0, 25.0))
+    ctx, con, _ = mixed()
+    assert con.execute(f"SELECT balance, etf_class_share, series_balance FROM {nport.TABLE} "
+                       f"WHERE etf_ticker = 'VTI'").fetchall() == [(100.0, None, 100.0)]
+    assert con.execute(f"SELECT count(*) FROM {nport.MF}").fetchone() == (0,)
+    assert [k for k, _ in _issues()].count(nport.SHARE_MISSING) == 1
+
+
+def test_an_etf_class_larger_than_its_series_is_capped_at_the_whole_series(mixed):
+    """A share above 1 is a dating error (the plan measured 8 of 69 on undated AUM); it is capped, never above."""
+    _mixed_ncen()
+    _secd(("VTI", date(2026, 6, 30), 10.0, 500.0))
+    _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT balance, etf_class_share FROM {nport.TABLE} WHERE etf_ticker = 'VTI'"
+                       ).fetchall() == [(100.0, 1.0)]
+    assert con.execute(f"SELECT count(*) FROM {nport.MF}").fetchone() == (0,)
+    assert [k for k, _ in _issues()].count(nport.SHARE_CAPPED) == 1, "a cap far above 1 is a wrong match: said"
+
+
+def test_a_series_with_only_listed_classes_is_not_mixed(mixed):
+    """All classes listed (or one class with no exchange row, the ETF itself): no split, whatever Compustat says."""
+    _mixed_ncen(vti_classes=(("C1", "VTI", True),))
+    _secd(("VTI", date(2026, 6, 30), 10.0, 25.0))
+    _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT balance, etf_class_share FROM {nport.TABLE} WHERE etf_ticker = 'VTI'"
+                       ).fetchall() == [(100.0, 1.0)]
+    assert nport._mixed_series() == set()
+
+
+def test_a_series_with_only_unlisted_classes_is_not_mixed(mixed):
+    """Mixed needs a listed class too: one unlisted class alone (N-CEN without an exchange row) splits nothing."""
+    _mixed_ncen(vti_classes=(("C2", "VTSAX", False),))
+    assert nport._mixed_series() == set()
+
+
+def test_a_priced_day_exactly_the_window_before_the_report_dates_the_share(mixed):
+    """30 Jun's report and 23 Jun's close: at most 7 days back, so the share is 0.25, not missing."""
+    _mixed_ncen()
+    _secd(("VTI", date(2026, 6, 23), 10.0, 25.0))
+    _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT balance, etf_class_share FROM {nport.TABLE} WHERE etf_ticker = 'VTI'"
+                       ).fetchall() == [(25.0, 0.25)]
+    assert nport.SHARE_MISSING not in [k for k, _ in _issues()]
+
+
+def test_a_report_before_the_etf_class_was_priced_is_the_mutual_funds_alone(mixed):
+    """VTI's first Compustat day is after the report: the class did not exist yet, so share 0, no ETF row, and the
+    mutual-fund classes hold the whole series (not served whole as the ETF's)."""
+    _mixed_ncen()
+    _secd(("VTI", date(2026, 7, 2), 10.0, 25.0))
+    _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT count(*) FROM {nport.TABLE} WHERE etf_ticker = 'VTI'").fetchone() == (0,)
+    assert con.execute(f"SELECT count(*) FROM {nport.HISTORY} WHERE etf_ticker = 'VTI'").fetchone() == (0,)
+    assert con.execute(f"SELECT shares, class_share FROM {nport.MF}").fetchall() == [(100.0, 1.0)]
+    assert nport.SHARE_MISSING not in [k for k, _ in _issues()]
+
+
+def test_two_compustat_series_of_one_ticker_take_the_larger_not_the_newest_day(mixed):
+    """Both series carry VTI on their own newest day before the report: the larger figure, as the spine's
+    ``shares_x_close`` (250 of iid 01 on 29 Jun, not 100 of iid 90 on 30 Jun)."""
+    _mixed_ncen()
+    _secd(("VTI", date(2026, 6, 29), 10.0, 25.0, "1", "01"), ("VTI", date(2026, 6, 30), 10.0, 10.0, "1", "90"))
+    _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT etf_class_share FROM {nport.TABLE} WHERE etf_ticker = 'VTI'").fetchall() == [
+        (0.25,)]
+
+
+def test_a_compustat_series_that_moved_to_another_ticker_no_longer_claims_it(mixed):
+    """A series whose newest day before the report carries another ticker is not VTI's any more, even though its VTI
+    day (29 Jun, 900) is newer than the live series' (26 Jun, 250): read by ticker alone it would cap the class."""
+    _mixed_ncen()
+    _secd(("VTI", date(2026, 6, 26), 10.0, 25.0), ("VTI", date(2026, 6, 29), 10.0, 90.0, "7", "01"),
+          ("ZZZ", date(2026, 6, 30), 10.0, 90.0, "7", "01"))
+    _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT etf_class_share FROM {nport.TABLE} WHERE etf_ticker = 'VTI'").fetchall() == [
+        (0.25,)]
+
+
+def test_two_listed_etf_classes_of_one_series_each_take_their_own_share(mixed, monkeypatch):
+    """VTI (250) and VTIX (100) are two listed classes of one series of 1,000: 25 and 10 of the 100 shares, and the
+    mutual funds hold the other 65; never the larger share for both (counted twice)."""
+    _mixed_ncen(vti_classes=(("C1", "VTI", True), ("C3", "VTIX", True), ("C2", "VTSAX", False)))
+    _secd(("VTI", date(2026, 6, 30), 10.0, 25.0), ("VTIX", date(2026, 6, 30), 10.0, 10.0, "2", "01"))
+    monkeypatch.setattr(nport, "_spine_etfs",
+                        lambda: [("GRW", "S000000003"), ("VTI", "S000002848"), ("VTIX", "S000002848")])
+    _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT etf_ticker, balance, etf_class_share FROM {nport.TABLE} "
+                       f"WHERE etf_ticker LIKE 'VTI%' ORDER BY 1").fetchall() == [("VTI", 25.0, 0.25),
+                                                                                 ("VTIX", 10.0, 0.1)]
+    assert [(round(sh, 6), round(c, 6)) for sh, c in con.execute(f"SELECT shares, class_share FROM {nport.MF}"
+                                                                    ).fetchall()] == [(65.0, 0.65)]
+
+
+def test_a_mixed_fund_of_funds_is_never_served_as_a_mutual_fund(mixed):
+    """The fund-of-funds guard holds for a mixed series too: its ETF class is split (25 of 100), but the rest is
+    never served as a mutual fund, because its stocks are its underlying funds' already."""
+    _mixed_ncen(fund_of_funds=True)
+    _secd(("VTI", date(2026, 6, 30), 10.0, 25.0))
+    _ctx, con, _ = mixed()
+    assert con.execute(f"SELECT balance, etf_class_share FROM {nport.TABLE} WHERE etf_ticker = 'VTI'"
+                       ).fetchall() == [(25.0, 0.25)]
+    assert con.execute(f"SELECT count(*) FROM {nport.MF}").fetchone() == (0,)
+
+
+def test_a_new_ncen_class_list_is_a_change_the_build_sees(mixed):
+    """The build plan's changed files come from ``dirty.read_dirs``: N-CEN's ``class.parquet`` must be among them,
+    or a series that turns mixed waits for the next N-PORT set (a quarter)."""
+    _mixed_ncen()
+    cls = ncen.parquet_dir() / "quarter=2026q3" / "class.parquet"
+    assert cls.relative_to(base.parquet_root()).as_posix() in dirty.scan([nport.DATASET])
+    ctx = base.RunContext(run_id="x", dataset=nport.NAME)
+    ctx.changed = [cls]
+    assert not nport.DATASET.dirty(ctx).clean

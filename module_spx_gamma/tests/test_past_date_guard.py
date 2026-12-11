@@ -172,7 +172,7 @@ def test_a_stored_past_day_click_sends_no_auth_probe(board, monkeypatch):
     assert submitted == ["spxgamma_stored"] and probes == []
     assert jobs._REQUIRES_UW["spxgamma_stored"] is False      # the worker builds no client either
     board.post("/run/spxgamma", data={"date": OLD, "force": "1"}, headers={"X-RC-Panel": "cli"})
-    assert submitted[-1] == "spxgamma" and probes == [1]
+    assert submitted[-1] == "spxgamma" and probes == [], "the chain Fetch needs no UW key (#2014 1.9)"
 
 
 def test_the_stored_job_rebuilds_from_disk_with_no_network(board, two_days, monkeypatch):

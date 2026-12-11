@@ -18,7 +18,7 @@ from revenuechaser.core.tests.panel_client import panel_test_client
 from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.tests.conftest import market_roots  # noqa: F401  (each test its own ops.sqlite)
 
-DATASETS = ("uw/spot_expiry_strike", "market_series")
+DATASETS = ("thetadata/spx_chain", "market_series")
 
 
 class _FakeUW:
@@ -106,12 +106,12 @@ def test_the_history_pull_still_refuses_the_fetch_with_409_and_nothing_is_queued
     assert _requests() == [] and ran == []
 
 
-def test_a_fetch_refused_by_the_key_probe_queues_nothing(ran, monkeypatch):
-    """Review nit: the builder was queued before _submit, so a Fetch the UW key probe refused still queued it."""
+def test_a_fetch_needs_no_uw_key(ran, monkeypatch):
+    """#2014 step 1.9: the Fetch reads the stored ThetaData chain, so a rejected (or ended) UW key refuses nothing."""
     monkeypatch.setattr(d, "UWClient", lambda: _FakeUW(ok=False))
     r = _client().post("/run/spxgamma", data={"date": "2026-10-26"})
-    assert r.status_code == 400
-    assert _requests() == [] and ran == []
+    assert r.status_code == 202
+    assert _requests() == [(ds, "spx_gamma", "queued") for ds in DATASETS] and ran[0][0] == "spxgamma"
 
 
 def test_the_route_queues_nothing_itself_the_accepted_job_does(monkeypatch):

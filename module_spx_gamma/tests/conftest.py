@@ -30,6 +30,15 @@ class FakeUW:
         return ProviderResult("ok", payload, None, ep)
 
 
+@pytest.fixture(autouse=True)
+def _uw_fetch_path(request, monkeypatch):
+    """The tests written for the UW fetch keep driving it (``run.FETCH_SOURCE``); a test marked ``chain_fetch``
+    gets the chain path (#2014 step 1.9). shortcut: goes with the PR that deletes the UW fetch code."""
+    if request.node.get_closest_marker("chain_fetch") is None:
+        from revenuechaser.module_spx_gamma import run
+        monkeypatch.setattr(run, "FETCH_SOURCE", "uw")
+
+
 def as_uw(fake):
     """Wrap an old-style fake with a ``get(path, params)`` method as a ``UWClient`` stand-in."""
     return FakeUW(fake.get)

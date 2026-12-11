@@ -65,12 +65,13 @@ export function saveActive(name: string): void {
   }
 }
 
-export function thresholdsOf(name: string, profiles: Record<string, Thresholds>): Thresholds {
-  return profiles[name] ?? SLIDER_START;
+/** A profile's sliders; Default (or a name no longer kept) is `start`, the thresholds the scan ran with. */
+export function thresholdsOf(name: string, profiles: Record<string, Thresholds>, start: Thresholds = SLIDER_START): Thresholds {
+  return profiles[name] ?? start;
 }
 
 /** Whether the sliders still show profile `name`; false once one was moved ("unsaved"). */
-export function matching(at: Thresholds, name: string, profiles: Record<string, Thresholds>): boolean {
-  const p = thresholdsOf(name, profiles);
+export function matching(at: Thresholds, name: string, profiles: Record<string, Thresholds>, start: Thresholds = SLIDER_START): boolean {
+  const p = thresholdsOf(name, profiles, start);
   return SLIDERS.every((s) => p[s.id] === at[s.id]);
 }

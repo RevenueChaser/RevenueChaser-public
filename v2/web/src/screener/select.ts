@@ -360,11 +360,12 @@ const GATE_NAMES: Record<GateKey, string> = { rule_of_40: 'Rule of 40', quality:
 /** One name per rule id, whatever basis a card's own label names. */
 const RULE_NAMES: Record<string, string> = {
   ro40: 'Revenue growth + FCF margin',
-  growth_or_roic: 'Growth ≥20% or ROIC ≥15%',
-  gross_margin: 'Gross margin ≥30%',
-  net_debt_ebitda: 'Net debt / EBITDA < 3×',
-  near_52w_high: 'Within 25% of the 52-week high',
-  rs_6m: '6-month RS vs SPY positive',
+  // No numbers here: the row's threshold column is the scan's own, which a saved setting moves (live-funnel PR 5).
+  growth_or_roic: 'Growth or ROIC',
+  gross_margin: 'Gross margin',
+  net_debt_ebitda: 'Net debt / EBITDA',
+  near_52w_high: 'Near the 52-week high',
+  rs_6m: '6-month RS vs SPY',
   above_200d: 'Price above the 200-day MA',
 };
 
@@ -438,15 +439,15 @@ export function clears(c: Payload, s: Slider, t: number, other?: { slider: Slide
 }
 
 /** The sliders avo moved off the scan's own value (avo 11 Dec 2026: "slider değişince ne oluyor görebileyim"). */
-export function movedSliders(at: Record<string, number>): string[] {
-  return SLIDERS.filter((s) => at[s.id] !== s.start).map((s) => s.id);
+export function movedSliders(at: Record<string, number>, start: Record<string, number> = SLIDER_START): string[] {
+  return SLIDERS.filter((s) => at[s.id] !== start[s.id]).map((s) => s.id);
 }
 
 /** Whether a card stays in the list at the thresholds `at`: it must clear every moved slider; a rule the scan left
  * unknown is not shown to clear it. Growth and ROIC are one rule, so moving either tests the pair once. */
-export function keepsAt(c: Payload, at: Record<string, number>): boolean {
+export function keepsAt(c: Payload, at: Record<string, number>, start: Record<string, number> = SLIDER_START): boolean {
   const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
-  const moved = new Set(movedSliders(at));
+  const moved = new Set(movedSliders(at, start));
   if (moved.has('roic')) moved.add('growth');
   moved.delete('roic');
   for (const id of moved) {
@@ -457,3 +458,134 @@ export function keepsAt(c: Payload, at: Record<string, number>): boolean {
 }
 
 export const SLIDER_START: Readonly<Record<string, number>> = Object.fromEntries(SLIDERS.map((s) => [s.id, s.start]));
+
+/** Slider id -> the scan setting it saves to (`core/board_settings.FUND_THRESHOLDS`). The 52-week slider shows the share
+ * of the high, the setting holds the distance under it (`DIST_52W_MAX` = 1 - share). */
+export const SLIDER_KEYS: Readonly<Record<string, string>> = {
+  ro40: 'RO40_MIN', growth: 'GROWTH_MIN', roic: 'ROIC_MIN', gross_margin: 'GM_MIN', net_debt_ebitda: 'ND_EBITDA_MAX',
+  near_52w_high: 'DIST_52W_MAX', rs_6m: 'RS_6M_MIN',
+};
+const flip = (id: string, v: number) => (id === 'near_52w_high' ? Math.round((1 - v) * 1000) / 1000 : Math.round(v * 1000) / 1000);
+
+/** The sliders at the thresholds a scan ran with (`fund-head.thresholds`, config scale); a missing key keeps the
+ * config default, so an older payload starts where it always did. */
+export function slidersFrom(values: unknown): Record<string, number> {
+  const v = (values ?? {}) as Record<string, unknown>;
+  const out: Record<string, number> = { ...SLIDER_START };
+  for (const s of SLIDERS) {
+    const x = v[SLIDER_KEYS[s.id]];
+    if (typeof x === 'number' && Number.isFinite(x)) out[s.id] = flip(s.id, x);
+  }
+  return out;
+}
+
+/** The sliders as the settings they save to, on the config scale and the settings' 3-decimal grid. */
+export function keysFrom(at: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(SLIDERS.map((s) => [SLIDER_KEYS[s.id], flip(s.id, at[s.id])]));
+}
+
+/** The `fund-matrix` part (`module_fundamentals/matrix.py`): every scanned name's rule inputs, in column form. A state is
+ * `v` (compare `a` with the threshold), `P`/`F` (a fixed pass or fail), `n` (no input) or `a` (set aside by the scan at
+ * any threshold). `exit` is the scan's verdict: `k` card, `m` Momentum only, `j` not judged, `n` passed nothing. */
+export type MatrixColumn = { s: string; a?: Array<number | null> };
+export type FundMatrix = {
+  n: number;
+  tickers: string[];
+  exit: string;
+  rules: Record<string, MatrixColumn>;
+  rev_growth_ttm: MatrixColumn;
+  roic: MatrixColumn;
+};
+export type Exit = 'k' | 'm' | 'j' | 'n';
+export const EXITS: ReadonlyArray<{ key: Exit; label: string }> = [
+  { key: 'k', label: 'Cards' },
+  { key: 'm', label: 'Momentum only' },
+  { key: 'j', label: 'Not judged' },
+  { key: 'n', label: 'Passed nothing' },
+];
+/** The matrix's rules in the funnel's order, each with the sliders that move it (none for the 200-day rule). */
+export const MATRIX_RULES: ReadonlyArray<{ id: string; label: string; sliders: string[] }> = [
+  { id: 'ro40', label: 'Revenue growth + FCF margin', sliders: ['ro40'] },
+  { id: 'growth_or_roic', label: 'Growth or ROIC', sliders: ['growth', 'roic'] },
+  { id: 'gross_margin', label: 'Gross margin', sliders: ['gross_margin'] },
+  { id: 'net_debt_ebitda', label: 'Net debt / EBITDA', sliders: ['net_debt_ebitda'] },
+  { id: 'near_52w_high', label: 'Share of 52-week high', sliders: ['near_52w_high'] },
+  { id: 'rs_6m', label: '6-month return vs SPY', sliders: ['rs_6m'] },
+  { id: 'above_200d', label: 'Price above the 200-day MA', sliders: [] },
+];
+
+type Tri = boolean | null;
+const SLIDER_BY_ID: Readonly<Record<string, Slider>> = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
+
+function judge(c: MatrixColumn | undefined, i: number, slider: string | null, at: Record<string, number>): Tri {
+  const s = c?.s[i];
+  if (s === 'P') return true;
+  if (s === 'F') return false;
+  if (s !== 'v' || slider === null) return null;
+  const v = c?.a?.[i];
+  return typeof v === 'number' ? SLIDER_BY_ID[slider].pass(v, at[slider]) : null;
+}
+/** `tri.either`: true when any is true, false when both are false, else unknown. */
+const either = (a: Tri, b: Tri): Tri => (a === true || b === true ? true : a === false && b === false ? false : null);
+
+/** Every rule of name `i` at the thresholds `at`, as `screeners.evaluate_*` would judge it. */
+export function rulesAt(m: FundMatrix, i: number, at: Record<string, number>): Record<string, Tri> {
+  return {
+    ro40: judge(m.rules.ro40, i, 'ro40', at),
+    growth_or_roic: either(judge(m.rev_growth_ttm, i, 'growth', at), judge(m.roic, i, 'roic', at)),
+    gross_margin: judge(m.rules.gross_margin, i, 'gross_margin', at),
+    net_debt_ebitda: judge(m.rules.net_debt_ebitda, i, 'net_debt_ebitda', at),
+    near_52w_high: judge(m.rules.near_52w_high, i, 'near_52w_high', at),
+    rs_6m: judge(m.rules.rs_6m, i, 'rs_6m', at),
+    above_200d: judge(m.rules.above_200d, i, null, at),
+  };
+}
+
+/** Where name `i` leaves the scan at `at`: a port of `pipeline.build_payload`. A card needs the Rule of 40 or Quality
+ * 3/3 (Momentum confirms, never admits alone); a name that passes nothing is "not judged" when the Rule of 40 or
+ * Quality has no failed rule. */
+export function exitAt(m: FundMatrix, i: number, at: Record<string, number>): Exit {
+  const r = rulesAt(m, i, at);
+  const quality = [r.growth_or_roic, r.gross_margin, r.net_debt_ebitda];
+  const ro40 = r.ro40 === true;
+  const q = quality.every((x) => x === true);
+  const mo = r.near_52w_high === true && r.rs_6m === true && r.above_200d === true;
+  if (ro40 || q) return 'k';
+  if (mo) return 'm';
+  return r.ro40 !== false || !quality.includes(false) ? 'j' : 'n';
+}
+
+/** The funnel at `at`: per rule pass / fail / no input / set aside over every scanned name, the four exits (they sum
+ * to `n`), and the tickers that would be cards. */
+export function funnelAt(m: FundMatrix, at: Record<string, number>) {
+  const rules: Record<string, { pass: number; fail: number; none: number; aside: number }> = {};
+  for (const r of MATRIX_RULES) rules[r.id] = { pass: 0, fail: 0, none: 0, aside: 0 };
+  const exits: Record<Exit, number> = { k: 0, m: 0, j: 0, n: 0 };
+  const cards = new Set<string>();
+  const aside = (c: MatrixColumn | undefined, i: number) => c?.s[i] === 'a';
+  for (let i = 0; i < m.n; i += 1) {
+    const r = rulesAt(m, i, at);
+    for (const { id } of MATRIX_RULES) {
+      const row = rules[id];
+      if (r[id] === true) row.pass += 1;
+      else if (r[id] === false) row.fail += 1;
+      else if (id === 'growth_or_roic' ? aside(m.rev_growth_ttm, i) || aside(m.roic, i) : aside(m.rules[id], i)) row.aside += 1;
+      else row.none += 1;
+    }
+    const e = exitAt(m, i, at);
+    exits[e] += 1;
+    if (e === 'k') cards.add(m.tickers[i]);
+  }
+  return { rules, exits, cards };
+}
+export type Funnel = ReturnType<typeof funnelAt>;
+
+/** The part, or null when it is malformed or does not reproduce the scan's own exits at the scan's thresholds (a
+ * config change the page does not know yet): the funnel then shows its did-not-load state. */
+export function matrixChecked(part: unknown, start: Record<string, number> = SLIDER_START): FundMatrix | null {
+  const m = part as FundMatrix | null;
+  if (!m || typeof m.n !== 'number' || !Array.isArray(m.tickers) || typeof m.exit !== 'string' || !m.rules) return null;
+  if (m.tickers.length !== m.n || m.exit.length !== m.n) return null;
+  for (let i = 0; i < m.n; i += 1) if (exitAt(m, i, start) !== m.exit[i]) return null;
+  return m;
+}

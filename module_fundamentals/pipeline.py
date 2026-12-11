@@ -316,7 +316,9 @@ def _ttm_metrics(quarterly: list[dict], annual: list[dict]) -> dict:
                 out["ro40_basis"] = "FY EBITDA"
                 out["fcf_margin"] = ebitda / r0
 
-    if out["ttm_revenue"] is None:
+    if out["ttm_revenue"] is None or str(out["ro40_basis"] or "").startswith("FY"):
+        # avo D1 (one period per card): on a fiscal-year basis the $10M mark reads that year's revenue, not the
+        # newest four quarters (AGPU: year 125k, quarters 10.6M; plan v2, E2).
         out["ttm_revenue"] = _to_float(a.get("revenue"))
     if out["ttm_net_income"] is None:
         out["ttm_net_income"] = _to_float(a.get("net_income"))
@@ -329,7 +331,7 @@ def _ttm_metrics(quarterly: list[dict], annual: list[dict]) -> dict:
 # Quality's inputs (G6, build plan PR 13): the flows a trailing year is built for and the balance-sheet fields read on
 # the newest quarter. ``cost_of_revenue`` only stands in for a gross profit the filer did not tag (the extraction's
 # ``gross_profit_derived``: revenue minus cost of revenue).
-_QUALITY_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "depreciation")
+_QUALITY_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "depreciation", "cost_of_revenue_ex_da")
 _QUALITY_BALANCE = ("total_debt", "cash", "short_term_investments", "total_equity")
 
 
@@ -346,7 +348,7 @@ def _quality_of(a: dict, debt_free: bool = False, note: float | None = None) -> 
     give none: basis ``note``, ahead of the inference (filed > note > inferred).
     """
     out = {"gross_margin": None, "roic": None, "net_debt_ebitda": None, "net_cash": None,
-           "net_income": None, "total_equity": None, "debt_basis": None}
+           "net_income": None, "total_equity": None, "debt_basis": None, "gross_margin_before_da": False}
     ebit = _to_float(a.get("ebit"))
     dep = _to_float(a.get("depreciation"))
     debt = _to_float(a.get("total_debt"))
@@ -364,6 +366,12 @@ def _quality_of(a: dict, debt_free: bool = False, note: float | None = None) -> 
 
     # Review N4: the C18 comparability rule every board uses (revenue <= 0 or gross profit > revenue is unknown).
     out["gross_margin"] = fiscal_year.gross_margin(a)[0]
+    rev, ex_da = _to_float(a.get("revenue")), _to_float(a.get("cost_of_revenue_ex_da"))
+    if a.get("gross_profit") is None and a.get("cost_of_revenue") is None and rev is not None and ex_da is not None:
+        # Unknown-rules C1 (avo, 11 Dec 2026): only a cost tagged before D&A; the margin reads a little high, and the
+        # card says so (``screeners.BEFORE_DA_NOTE``). The same C18 rule as a full-cost margin.
+        out["gross_margin"] = fiscal_year.gross_margin({"revenue": rev, "gross_profit": rev - ex_da})[0]
+        out["gross_margin_before_da"] = out["gross_margin"] is not None
 
     ebitda = (ebit + dep) if (ebit is not None and dep is not None) else ebit
     liquid, _basis = liquid_assets(a)  # cash + short-term investments of this record (#187)
@@ -489,7 +497,9 @@ def _period_label(quarterly: list[dict], annual: list[dict]) -> str:
     year = fiscal_year.fy(annual[i]) if i is not None else None
     if year is None:
         return "latest"
-    return f"FY{year} vs FY{year - 1}" if fiscal_year.prior(annual, i) is not None else f"FY{year}"
+    j = fiscal_year.prior(annual, i)
+    # The prior record's own key: a 52/53-week year before key 2026 can be keyed 2024 (plan v2, E1).
+    return f"FY{year} vs FY{fiscal_year.fy(annual[j])}" if j is not None else f"FY{year}"
 
 
 def data_as_of() -> str | None:
@@ -652,7 +662,7 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     if ttm["ro40_basis"] == "TTM" and qual["quality_basis"] != "TTM":
         # avo D1: Quality could not read the trailing year, so the Rule of 40 reads the fiscal year with it.
         ttm = {**ttm, **{k: v for k, v in _ttm_metrics([], annual).items()
-                         if k in ("rev_growth_ttm", "fcf_margin", "ro40", "ro40_basis")}}
+                         if k in ("rev_growth_ttm", "fcf_margin", "ro40", "ro40_basis", "ttm_revenue")}}
     # #645 (avo 10 Nov, option A): the cap and the name are the universe (spine) row's, never Yahoo's ``.info``.
     market_cap = _to_float(row.get("market_cap"))
 
@@ -676,6 +686,7 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         "ro40_basis": ttm["ro40_basis"],
         "ttm_revenue": ttm["ttm_revenue"],
         "gross_margin": qual["gross_margin"],
+        "gross_margin_before_da": qual.get("gross_margin_before_da", False),
         "roic": qual["roic"],
         "net_debt_ebitda": qual["net_debt_ebitda"],
         "net_cash": qual.get("net_cash"),
@@ -980,7 +991,10 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
                             excluded_sectors=eff.excluded_sectors)
 
     def build(results, top_n=None, run_stats=None):
-        return build_payload(results, top_n=top_n, run_stats=run_stats, t=eff.thresholds)
+        p = build_payload(results, top_n=top_n, run_stats=run_stats, t=eff.thresholds)
+        if isinstance(p.get("summary"), dict):     # the sector drop's line names the run's own cut
+            p["summary"]["excluded_sectors"] = list(eff.excluded_sectors)
+        return p
 
     def persist(results):
         return scores.persist(results, sink=rows_sink, t=eff.thresholds)

@@ -218,21 +218,21 @@ def test_period_ends_has_only_fields_that_have_a_value():
 
 
 def test_two_fiscal_year_ends_in_one_calendar_year_keep_the_one_that_supplied_the_value():
-    # A 52/53-week filer: FY2021 ends 2022-01-01 (filed early 2022), FY2022 ends 2022-12-31.
+    # FY2021 ends 2022-01-05 (filed early 2022), FY2022 ends 2022-12-31; an end on 1-3 January is keyed to the year before.
     # Both fall in calendar year 2022, so they share a record; the later filing wins, and
     # period_ends names ITS end, never the other fiscal year's and never just "2022".
     facts = {"entityName": "Synthetic Co", "facts": {"us-gaap": {
         "CashAndCashEquivalentsAtCarryingValue": {"units": {"USD": [
-            _instant("2022-01-01", 90.0, "annual", filed="2022-03-01"),
+            _instant("2022-01-05", 90.0, "annual", filed="2022-03-01"),
             _instant("2022-12-31", 100.0, "annual", filed="2023-03-01")]}},
         "ConvertibleDebtNoncurrent": {"units": {"USD": [
-            _instant("2022-01-01", 11.0, "annual", filed="2022-03-01")]}},
+            _instant("2022-01-05", 11.0, "annual", filed="2022-03-01")]}},
     }}}
     rec = _recs("annual", facts)["2022"]
     assert rec["cash"] == 100.0
     assert rec["period_ends"]["cash"] == "2022-12-31"
     assert rec["convertible_debt_noncurrent"] == 11.0
-    assert rec["period_ends"]["convertible_debt_noncurrent"] == "2022-01-01"  # its own end, unpaired
+    assert rec["period_ends"]["convertible_debt_noncurrent"] == "2022-01-05"  # its own end, unpaired
 
 
 def test_a_derived_gross_profit_ends_with_the_revenue_it_was_derived_from():

@@ -67,7 +67,7 @@ Class **Read**, what Settings shows:
 `/api/settings/sample/{table}` · `/api/settings/flow` · `/api/settings/llm-writers` ·
 `/api/build/queue` · `/api/build/datasets` · `/api/build/state` ·
 `/api/automations` · `/api/jobs` · `/api/job/{job_id}` · `/api/idle` · `/api/logs` · `/api/runs` ·
-`/api/data_asof/{mod}` · `/api/watchlists`
+`/api/data_asof/{mod}` · `/api/watchlists` · `/api/settings/board/module_fundamentals`
 
 Class **Write**, the presses Settings makes:
 
@@ -79,6 +79,9 @@ Class **Write**, the presses Settings makes:
 And the Fundamentals board's REFRESH press (avo D7, 10 Dec 2026), v1's own job route: `/run/module_fundamentals`.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:
 `/api/watchlists/{list_id}/tick/{ticker}`.
+And the Fundamentals scan settings' Save and Defaults (avo, 11 Dec 2026, decision J1), effective at the next scan:
+`/api/settings/board/module_fundamentals/save` · `/api/settings/board/module_fundamentals/reset`. Named for this one
+board, never `{board}`; the store is append-only, so Defaults or a second Save undoes one.
 
 A dataset of one or two segments is named twice rather than once with a wildcard, because a wildcard would
 forward a depth the table never read.

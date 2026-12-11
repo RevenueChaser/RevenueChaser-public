@@ -29,8 +29,12 @@ PROB_SUM_TOLERANCE = 0.01
 
 
 def current_rule() -> str:
-    """The scenario rule a record has to carry to count: the report ``scenarios.py`` implements."""
-    return REPORT_AS_OF
+    """The scenario rule a record has to carry to count: the report ``scenarios.py`` implements, plus the fetch.
+
+    The ThetaData chain day is a different input from the UW day, so the scorecard restarts at that seam (avo,
+    #2014 1.9 K6): UW-era records keep their outcome and Brier for the audit but are not counted."""
+    from .run import FETCH_SOURCE  # run imports this module; read at call time so the switch is the live one
+    return REPORT_AS_OF if FETCH_SOURCE == "uw" else f"{REPORT_AS_OF}+thetadata"
 
 
 def scored_under_current_rule(records: list[dict]) -> list[dict]:
@@ -283,8 +287,8 @@ def scorecard() -> dict:
                     f"{'do' if discriminates else 'do NOT yet'} discriminate.")
     older = [r for r in records if r.get("brier") is not None and r.get("rule") != current_rule()]
     if older:
-        verdict += (f" {len(older)} scored day(s) of an earlier scenario rule are kept for the audit but not "
-                    f"counted: their bands and probabilities were different numbers.")
+        verdict += (f" {len(older)} scored day(s) of an earlier scenario rule or data source are kept for the audit "
+                    f"but not counted: their bands, probabilities or inputs were different numbers.")
     return {
         "records": records,
         "rule": current_rule(),

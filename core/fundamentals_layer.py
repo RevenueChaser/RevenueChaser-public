@@ -110,7 +110,7 @@ def _meta(company: dict, has_rows: bool, preliminary: list[str]) -> dict:
 def _annual_records(rows: list[dict]) -> list[dict]:
     """The annual records of one company's annual rows, oldest first, in the extraction's shape."""
     from .providers import sec_edgar
-    omit = set(sec_edgar._OMIT_WHEN_ABSENT)
+    omit = set(sec_edgar._OMIT_END)
     by_year: dict[int, list[dict]] = {}
     for r in rows:
         if r.get("fiscal_year") is not None:

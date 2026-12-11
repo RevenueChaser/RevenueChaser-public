@@ -275,7 +275,8 @@ def _summary_html(s: dict, data_quality: dict | None = None) -> str:
         elim.append(f"no EDGAR {_fmt_int(s.get('no_edgar'))}")
     # The F1 data-health drops, each named (#386 review): never folded into "data<252d".
     health = s.get("health_drops") or {}
-    for key, text in (("sector_excluded", "Financial Services / Real Estate"), ("edgar_fetch_failed", "EDGAR read failed"),
+    sectors = " / ".join(s.get("excluded_sectors", ("Financial Services", "Real Estate")))
+    for key, text in (("sector_excluded", sectors), ("edgar_fetch_failed", "EDGAR read failed"),
                       ("stale_annual", "stale annual report"), ("ro40_barrier", "Rule of 40 above 150")):
         if health.get(key):
             elim.append(f"{text} {_fmt_int(health.get(key))}")
