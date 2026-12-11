@@ -259,7 +259,7 @@ jobs.register("module_sec_13f", runners.build_sec13f, ["module_sec_13f"], requir
 # Store-only: the map, holdings and money flow read stored bars and fund lists, no provider call.
 jobs.register("rotation", runners.run_rotation_latest, ["module_sector_rotation"], requires_uw=False)
 jobs.register("moneyflow", runners.run_money_flow_latest, ["module_sector_rotation"], requires_uw=False)
-jobs.register("spxgamma", runners.run_spxgamma, ["module_spx_gamma"])
+jobs.register("spxgamma", runners.run_spxgamma, ["module_spx_gamma"], requires_uw=False)  # #2014 1.9: the chain
 jobs.register("spxgamma_stored", runners.run_spxgamma_stored, ["module_spx_gamma"], requires_uw=False)  # #179 D5
 # The 2-year history pull (D1): past raw days only, so no board reloads. Checkpoints between sessions.
 # no deadline: fewer than 5 recorded runs (25 Oct); set from job_runs when measured

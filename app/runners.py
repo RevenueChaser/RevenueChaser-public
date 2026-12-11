@@ -723,7 +723,7 @@ def spxgamma_view_report() -> Path | None:
 
 # The builder datasets the SPX Gamma board reads (PR 3): its Fetch asks the builder for both and renders at once with
 # what is stored (decision A4), never waiting on them.
-SPX_BUILDER_DATASETS = ("uw/spot_expiry_strike", "market_series")
+SPX_BUILDER_DATASETS = ("thetadata/spx_chain", "market_series")   # #2014 step 1.9: the chain, not UW
 SPX_REQUESTED_BY = "spx_gamma"
 
 
@@ -747,9 +747,9 @@ def spx_builder_request() -> dict:
 
 
 def run_spxgamma(uw, asof_date: str, force: bool = False) -> Path | None:
-    """Run the SPX Option Position Map (Unusual Whales) for one as-of date.
+    """Run the SPX Option Position Map for one as-of date, from the stored ThetaData chain (#2014 step 1.9).
 
-    The module uses the job's own ``uw`` client, so its calls count in the job's provider health.
+    No provider is called (registered ``requires_uw=False``; ``uw`` is None).
     A stored past day is rebuilt from disk with no network; ``force`` refetches it (#179 D5).
     It first asks the builder for the board's two datasets (PR 3, :func:`spx_builder_request`); the board says so.
     """

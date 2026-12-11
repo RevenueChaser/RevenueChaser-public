@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import shutil
 from datetime import date
 from functools import partial
@@ -21,10 +22,15 @@ from .normalize import normalize_snapshot
 from .render import render_html, render_markdown
 from .scenarios import build_scenarios, scenario_bands
 from .raw_day import load_raw_day
-from .snapshot import fetch_snapshot
-from . import store_reads
+from .snapshot import SnapshotError, fetch_snapshot
+from . import chain_day, store_reads
 
 logger = logging.getLogger(__name__)
+
+#: Where a Fetch takes a new day from: the stored ThetaData chain since Unusual Whales ended (#2014 step 1.9).
+#: shortcut: "uw" keeps the old UW fetch path alive for the tests that drive the build through it; it goes with the
+#: PR that deletes the UW fetch code.
+FETCH_SOURCE = os.environ.get("RC_SPX_FETCH_SOURCE", "chain")
 
 HISTORY_LOOKBACK_DAYS = 10  # how far back a Fetch's backfill looks for a missing session (every day is kept, D2)
 
@@ -380,6 +386,8 @@ def run(asof_date: str, data_root=None, token: str | None = None, mode: str = "o
     root = Path(data_root) if data_root else DATA_ROOT
     if not force and serves_from_disk(asof_date, root):
         return refresh(asof_date, data_root=root, ticker=ticker, mode=mode, builder_request=builder_request)
+    if FETCH_SOURCE == "chain":
+        return _run_chain(asof_date, root, ticker, mode, force, builder_request)
     if uw is None:
         tok = token if token is not None else UW_API_TOKEN
         if not tok:
@@ -404,6 +412,56 @@ def run(asof_date: str, data_root=None, token: str | None = None, mode: str = "o
     except Exception as exc:  # noqa: BLE001 — backfill is best-effort
         logger.warning("spx history backfill failed: %s", exc)
     return result
+
+
+def _run_chain(asof_date: str, root: Path, ticker: str, mode: str, force: bool,
+               builder_request: dict | None) -> dict:
+    """A Fetch from the stored ThetaData chain (#2014 step 1.9): the newest session on or before ``asof_date`` the
+    chain holds is stored as a marker day (owner's K1) and built. No provider is called."""
+    found = chain_day.newest_session(date.fromisoformat(asof_date))
+    if found is None:
+        raise SnapshotError(f"the {chain_day.SOURCE} chain holds no session on or before {asof_date} (looked back "
+                            f"{chain_day.LOOK_BACK_SESSIONS} sessions); nothing to build. The Fetch has queued the "
+                            f"chain's build, which reads a session after 17:20 New York")
+    session, rows = found
+    effective = session.isoformat()
+    if not force and effective != asof_date and serves_from_disk(effective, root):
+        return refresh(effective, data_root=root, ticker=ticker, mode=mode, builder_request=builder_request)
+    _store_chain_day(session, rows, asof_date)
+    newest = latest_stored_day(root)
+    result = build_day(load_raw_day(effective), asof_date, root, ticker=ticker, mode=mode,
+                       update_latest=newest is None or effective >= newest, builder_request=builder_request)
+    result["fetched"] = True
+    try:
+        _backfill_chain_history(ticker)
+    except Exception as exc:  # noqa: BLE001 — backfill is best-effort
+        logger.warning("spx history backfill failed: %s", exc)
+    return result
+
+
+def _store_chain_day(session: date, rows: list[dict], requested: str) -> None:
+    """Store ``session`` as a marker day of the chain (owner's K1): its manifest, no answer files."""
+    spot = next((float(r["spot"]) for r in rows if r.get("spot") is not None), None)
+    oi_date = next((r.get("oi_date") for r in rows if r.get("oi_date") is not None), None)
+    store.put_raw_day(session.isoformat(), chain_day.manifest(session, requested, spot, oi_date), {})
+
+
+def _backfill_chain_history(ticker: str, days: int = HISTORY_LOOKBACK_DAYS) -> None:
+    """Record the Net GEX of missing recent sessions the chain holds (the store-only twin of ``_backfill_history``):
+    such a session is stored as a marker day unless a day is stored already. No provider is called."""
+    for day in _missing_backfill_days(_load_history(), today_ny(), days):
+        try:
+            if not store.has_day(day):
+                rows = chain_day.chain(date.fromisoformat(day))
+                if not rows:
+                    continue
+                _store_chain_day(date.fromisoformat(day), rows, day)
+            raw = load_raw_day(day)
+            effective = (raw.get("_meta") or {}).get("effective_date") or day
+            _record_history(normalize_snapshot(with_store_inputs(raw, effective), effective, ticker=ticker,
+                                               mode="open_interest"), effective)
+        except Exception as exc:  # noqa: BLE001 — best effort per day
+            logger.warning("spx backfill %s skipped: %s", day, exc)
 
 
 def latest_stored_day(root: Path | None = None) -> str | None:

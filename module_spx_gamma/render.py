@@ -336,6 +336,14 @@ def _spot_method(snapshot: dict) -> str:
     return f"Last close in the stored candle window ({snapshot.get('candle_source') or 'source unknown'})."
 
 
+CHAIN_SOURCE_LABEL = "ThetaData evening chain (levels: our rule)"
+
+
+def _from_chain(snapshot: dict) -> bool:
+    """A day built from the stored ThetaData chain (#2014 step 1.9): its spot came from the chain."""
+    return snapshot.get("spot_source") == "thetadata/spx_chain"
+
+
 def _put_wall_source(snapshot: dict, role: str) -> dict:
     """The Put Wall row's reference and method (review N5): it called the 181-365 day band's wall a provider level
     and claimed "positive" net gamma, which the band's largest strike sum need not be."""
@@ -344,6 +352,9 @@ def _put_wall_source(snapshot: dict, role: str) -> dict:
         return {"ref": "181-365 DTE Band Wall",
                 "method": ("Strike below spot with the largest net gamma summed over the 181-365 day expiries — "
                            + floor)}
+    if _from_chain(snapshot):
+        return {"ref": "Chain GEX Level", "method": ("Strike below spot with the largest put gamma in the ThetaData "
+                                                     "chain (our rule) — " + floor)}
     return {"ref": "Provider GEX Level", "method": "Unusual Whales gex-levels put_wall — " + floor}
 
 
@@ -437,7 +448,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "sessions": f"{first} → {last}",
         "retrieved_at": snapshot.get("api_snapshot_time", ""),
         "last_sync": _last_sync(snapshot.get("api_snapshot_time"), asof),
-        "source": "Unusual Whales API",
+        "source": CHAIN_SOURCE_LABEL if _from_chain(snapshot) else "Unusual Whales API",
     }
 
     cards = build_summary(snapshot)
@@ -452,7 +463,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         vanna_note = ""     # no vanna data: no claim either way (review S1)
 
     footer = (
-        "Source: Unusual Whales API — open-position-based option exposure model. "
+        f"Source: {CHAIN_SOURCE_LABEL if _from_chain(snapshot) else 'Unusual Whales API'} — "
+        "open-position-based option exposure model. "
         f"Report date: {asof}. "
         "These levels are provider-model outputs and strike aggregations, not guaranteed "
         "support/resistance, pin certainty, forecasts, or price targets. "
@@ -925,9 +937,9 @@ def render_markdown(snapshot: dict, chart_png: str | None = None, prev_snapshot:
 HELP = help_html(
     "Where SPX option dealers are positioned for one trading day: gamma exposure by strike, the levels "
     "where hedging tends to pin or push the index, the expected move and a directional read with its "
-    "confidence. The cause-and-effect chain below walks through each step. <b>Fetch</b> downloads the "
-    "SPX option chain and flow for the chosen date from <b>Unusual Whales</b> (a past day already "
-    "stored is rebuilt from disk). <b>Refresh</b> rebuilds the newest stored day from disk with no "
+    "confidence. The cause-and-effect chain below walks through each step. <b>Fetch</b> builds the "
+    "newest session from the evening SPX option chain the store holds from <b>ThetaData</b> (days before "
+    "7 Dec 2026 came from Unusual Whales; a past day already stored is rebuilt from disk). <b>Refresh</b> rebuilds the newest stored day from disk with no "
     "network call.")
 
 

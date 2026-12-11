@@ -56,7 +56,10 @@ def _board(tmp_path, e2e_env, market_roots, *, stored: bool):
         rcdata_fixture.serve()
     ssd, hdd = market_roots
     env = {**e2e_env, "RC_MARKET_DIR": str(ssd), "RC_MARKET_RAW_DIR": str(hdd),
-           "RC_E2E_NOW": NOW}
+           "RC_E2E_NOW": NOW,
+           # shortcut: these tests drive the old UW fetch against the mock (run.FETCH_SOURCE); the chain path is
+           # covered by module_spx_gamma/tests/test_chain_day.py until a chain fixture exists here.
+           "RC_SPX_FETCH_SOURCE": "uw"}
     store, cache = tmp_path / ".store", tmp_path / ".cache"
     store.mkdir()
     cache.mkdir()
@@ -73,7 +76,7 @@ def test_a_fetch_queues_the_two_datasets_and_renders_from_the_store(tmp_path, e2
     with _board(tmp_path, e2e_env, market_roots, stored=True) as dash:
         job = dash.run_job("/run/spxgamma", date=DAY)
         assert job.ok, job
-        assert _queued(market_roots[0]) == [("uw/spot_expiry_strike", "spx_gamma", "queued"),
+        assert _queued(market_roots[0]) == [("thetadata/spx_chain", "spx_gamma", "queued"),
                                             ("market_series", "spx_gamma", "queued")]
         html = dash.view(TAB).text
         assert "builder requested at" in html and "the builder runs hourly at :05" in html

@@ -1,0 +1,132 @@
+"""#2014 step 1.9: the SPX Gamma Fetch builds its day from the stored ThetaData chain (``chain_day``), stored as a
+marker day (owner's K1), with no provider call. The rows here are invented."""
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from revenuechaser.module_spx_gamma import chain_day, run as spx_run, store as spx_store
+from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
+from revenuechaser.module_spx_gamma.snapshot import SnapshotError
+
+SESSION = date(2026, 12, 10)          # Thursday
+NEXT = date(2026, 12, 11)             # Friday: the target expiry
+FAR = date(2027, 1, 15)
+SPOT = 6800.0
+
+
+def row(expiry, strike, call_oi, put_oi, call_gamma_oi, put_gamma_oi, call_charm=10.0, put_charm=4.0,
+        call_delta=None, put_delta=None, call_iv=0.2, put_iv=0.22):
+    greeks = expiry > SESSION
+    return {"session_date": SESSION, "expiry": expiry, "strike": strike, "dte": 1, "dte_days": (expiry - SESSION).days,
+            "spot": SPOT, "oi_date": date(2026, 12, 9),
+            "call_oi": call_oi, "put_oi": put_oi, "call_volume": 7, "put_volume": 3,
+            "call_iv": call_iv if greeks else None, "put_iv": put_iv if greeks else None,
+            "call_gamma_oi": call_gamma_oi if greeks else None, "put_gamma_oi": put_gamma_oi if greeks else None,
+            "call_gex": call_gamma_oi / 1e4 if greeks else None, "put_gex": put_gamma_oi / 1e4 if greeks else None,
+            "call_delta": (call_delta if call_delta is not None else 0.5 * call_oi * 100) if greeks else None,
+            "put_delta": (put_delta if put_delta is not None else -0.5 * put_oi * 100) if greeks else None,
+            "call_charm": call_charm if greeks else None, "put_charm": put_charm if greeks else None,
+            "call_vanna": 2.0 if greeks else None, "put_vanna": 3.0 if greeks else None}
+
+
+ROWS = [
+    row(SESSION, 6800.0, 999, 999, 9e12, -9e12),         # the session's own expiry: settled, no greeks
+    row(NEXT, 6700.0, 100, 400, 1e9, -6e9),
+    row(NEXT, 6800.0, 300, 300, 4e9, -4e9),
+    row(NEXT, 6900.0, 500, 50, 8e9, -1e9),
+    row(FAR, 6900.0, 20, 0, 1e9, 0.0),
+]
+
+
+def test_the_day_sums_live_expiries_per_strike_and_drops_the_settled_one():
+    raw = chain_day.raw(SESSION, ROWS)
+    by = {r["strike"]: r for r in raw["strike_exposure"]["data"]}
+    assert set(by) == {6700.0, 6800.0, 6900.0}
+    assert by[6900.0]["call_gex"] == pytest.approx((8e9 + 1e9) / 1e4), "both live expiries, never the settled one"
+    assert [e["expiry"] for e in raw["expiry_exposure"]["data"]] == [NEXT.isoformat(), FAR.isoformat()]
+    assert set(raw["strike_expiry_all"]) == {NEXT.isoformat(), FAR.isoformat()}
+    assert raw["spot"] == {"source": chain_day.SOURCE, "value": SPOT}
+
+
+def test_levels_are_ours_from_the_gamma_per_strike():
+    lv = chain_day.raw(SESSION, ROWS)["gex_levels"]["data"]
+    assert lv["call_wall"] == 6900.0, "largest call gamma above spot"
+    assert lv["put_wall"] == 6700.0, "largest put gamma below spot"
+    assert lv["source"].startswith("ours")
+
+
+def test_spot_exposure_flips_the_put_charm_and_vanna_to_uws_sign():
+    se = {r["strike"]: r for r in chain_day.raw(SESSION, ROWS)["spot_exposure"]["data"]}
+    assert se[6800.0]["put_charm_oi"] == -4.0 and se[6800.0]["call_charm_oi"] == 10.0
+    assert se[6800.0]["put_vanna_oi"] == -3.0
+
+
+def test_max_pain_is_the_strike_that_pays_holders_least():
+    rows = [{"strike": 90.0, "call_oi": 0, "put_oi": 100}, {"strike": 100.0, "call_oi": 50, "put_oi": 50},
+            {"strike": 110.0, "call_oi": 100, "put_oi": 0}]
+    assert chain_day.max_pain(rows) == 100.0
+    assert chain_day.max_pain([]) is None
+
+
+def test_contracts_carry_the_mean_delta_and_no_quote():
+    chain = chain_day.raw(SESSION, ROWS)["target_chain"]["data"]
+    call = next(c for c in chain if c["option_symbol"].endswith("C06900000"))
+    assert call["delta"] == pytest.approx(0.5) and call["open_interest"] == 500
+    assert "nbbo_bid" not in call, "no quote on this table: the price is modeled"
+
+
+def test_a_session_with_no_live_expiry_is_no_day():
+    assert chain_day.raw(SESSION, [ROWS[0]]) is None
+
+
+def test_the_cards_read_oi_mode_on_a_chain_day():
+    raw = chain_day.raw(SESSION, ROWS)
+    raw["_meta"] = {"effective_date": SESSION.isoformat(), "origin": chain_day.ORIGIN,
+                    "api_snapshot_time": chain_day.snapshot_time(SESSION)}
+    snap = normalize_snapshot(raw, SESSION.isoformat())
+    assert snap["charm_mode"] == snap["vanna_mode"] == "open_interest"
+    assert snap["current_level"] == SPOT
+
+
+@pytest.fixture
+def chain_store(monkeypatch):
+    asked: list[date] = []
+
+    def chain(d):
+        asked.append(d)
+        return [dict(r) for r in ROWS] if d == SESSION else []
+    monkeypatch.setattr(chain_day, "chain", chain)
+    monkeypatch.setattr(spx_run, "today_ny", lambda: date(2026, 12, 11))
+
+    def no_uw(*a, **k):
+        raise AssertionError("the chain Fetch calls no provider")
+    monkeypatch.setattr(spx_run, "UWClient", no_uw)
+    monkeypatch.setattr(spx_run, "fetch_snapshot", no_uw)
+    return asked
+
+
+@pytest.mark.chain_fetch
+def test_a_fetch_stores_a_marker_day_of_the_newest_chain_session_and_builds_it(tmp_path, chain_store):
+    out = spx_run.run("2026-12-11", data_root=tmp_path)
+    manifest = spx_store.raw_manifest(SESSION.isoformat())
+    assert manifest["origin"] == chain_day.ORIGIN and manifest["source"] == "thetadata/spx_chain"
+    assert spx_store.raw_files(SESSION.isoformat()) == {}, "a marker: the chain is read at render time"
+    assert out["latest"]["effective_date"] == SESSION.isoformat() and out["fetched"] is True
+    assert out["snapshot"]["levels"]["upper_resistance_band"] == 6900.0
+    assert chain_store[:2] == [date(2026, 12, 11), SESSION], "today first, then back to the newest session held"
+
+
+@pytest.mark.chain_fetch
+def test_a_refresh_of_a_marker_day_reads_the_chain_again(tmp_path, chain_store):
+    spx_run.run("2026-12-11", data_root=tmp_path)
+    again = spx_run.refresh(SESSION.isoformat(), data_root=tmp_path)
+    assert again["snapshot"]["levels"]["lower_support_band"] is not None
+
+
+@pytest.mark.chain_fetch
+def test_a_fetch_with_no_chain_session_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(chain_day, "chain", lambda d: [])
+    with pytest.raises(SnapshotError, match="holds no session"):
+        spx_run.run("2026-12-11", data_root=tmp_path)

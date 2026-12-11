@@ -141,10 +141,11 @@ class TestDashboardRoutes:
         assert r.status_code == 202
         assert r.get_json()["job_id"] == "stubjob"
 
-    def test_spxgamma_registered_requires_uw(self):
+    def test_spxgamma_registered_needs_no_uw(self):
+        """#2014 step 1.9: the Fetch reads the stored ThetaData chain; Unusual Whales ended on 6 Dec 2026."""
         from revenuechaser.app import jobs
         assert "spxgamma" in jobs._RUNNERS
-        assert jobs._REQUIRES_UW.get("spxgamma") is True
+        assert jobs._REQUIRES_UW.get("spxgamma") is False
         assert jobs._PRODUCES.get("spxgamma") == ["module_spx_gamma"]
 
     def test_sec13f_edgar_backfill_is_retired(self):
@@ -195,7 +196,7 @@ class TestDashboardRoutes:
     def test_run_no_api_key(self, monkeypatch):
         c = self._client()
         monkeypatch.setattr(dashboard, "UWClient", lambda: _NoKey())
-        r = c.post("/run/spxgamma", data={"force": "1"})  # a live UW fetch -> gated on the key
+        r = c.post("/run/module_asymmetric_growth")  # a UW job -> gated on the key
         assert r.status_code == 400
         data = r.get_json()
         assert data["ok"] is False
