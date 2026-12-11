@@ -10,7 +10,7 @@
  * prints "—" in its own place (contract §11), it never breaks the panel.
  */
 import type { ChartBody, ColumnSpec, PanelBody, PriceCell, Row, TableBody, TileSpec, Value } from '../board/envelope';
-import { asofText, compact, MISSING, num as fmt } from '../format/format';
+import { asofText, clampPart, compact, MISSING, num as fmt } from '../format/format';
 
 export type Widget = {
   id: string;
@@ -617,14 +617,16 @@ export const BOARDS_WIDGET: PartWidget = {
     return {
       kind: 'tiles',
       tiles: BOARD_TILES.map(([id, label]): TileSpec => {
-        if (!(id in tiles)) return { id, label, value: MISSING };
-        const t = obj(tiles[id]);
+        const raw = tiles[id];
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { id, label, value: MISSING };
+        const t = obj(raw);
         if (id === 'swing') {
+          if (t.spy_missing === true) return { id, label, value: MISSING, comparison: `SPY bar missing · ${day(t.as_of)}` };
           const stale = t.spy_stale === true ? ' · SPY bar stale' : '';
           return {
             id,
             label,
-            value: t.spy_missing === true ? MISSING : (text(t.regime) ?? MISSING),
+            value: clampPart(text(t.regime) ?? MISSING),
             comparison: `SPY ${fmt(num(t.spy_price), 2)} vs 200-day ${fmt(num(t.spy_sma200), 2)} · ${day(t.as_of)}${stale}`,
           };
         }
@@ -634,11 +636,11 @@ export const BOARDS_WIDGET: PartWidget = {
           return {
             id,
             label,
-            value: ticker === null || rs === null ? MISSING : `${ticker} ${rs}`,
+            value: ticker === null || rs === null ? MISSING : clampPart(`${ticker} ${rs}`),
             comparison: `${text(t.name) ?? MISSING} · RS-Ratio vs ${text(t.benchmark) ?? MISSING} · ${day(t.as_of)}`,
           };
         }
-        return { id, label, value: fmt(num(t.count)), comparison: frozen(t) };
+        return { id, label, value: clampPart(fmt(num(t.count))), comparison: frozen(t) };
       }),
     };
   },
@@ -718,7 +720,7 @@ export function asofOf(envelope: Record<string, unknown>): string | null {
   return typeof envelope.data_asof === 'string' ? envelope.data_asof : null;
 }
 
-/** Every Dashboard widget: the six board slices, the stress block, the five macro widgets, then the price history. */
+/** Every Dashboard widget: the six board slices, the stress block, the six macro widgets, then the price history. */
 export const ALL_WIDGETS: readonly (Widget | ChartWidget | PartWidget)[] = [...WIDGETS, STRESS_WIDGET, ...MACRO_WIDGETS, PRICE_WIDGET];
 
 /** What the hub fetches for a widget: one part of its board (every widget names one since #1788). The worker answers

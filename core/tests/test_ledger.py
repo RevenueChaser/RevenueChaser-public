@@ -68,6 +68,12 @@ def test_newest_day_counts_the_newest_frozen_day_of_one_source(rawstore_tmp_db):
     assert ledger.newest_day("nothing") is None
 
 
+def test_newest_day_names_no_model_version_when_the_day_mixes_them(rawstore_tmp_db):
+    _write([_pick("AAA", 1)], forecast_date=D)
+    rawstore.write_rows("forecast_ledger", [{**_stored()[0], "subject": "ZZZ", "model_version": "v2+other"}])
+    assert ledger.newest_day("swing") == {"forecast_date": "2026-10-02", "count": 2, "model_version": None}
+
+
 def test_rank_is_one_based(rawstore_tmp_db):
     with pytest.raises(ValueError):
         _write([_pick("AAA", 0)])

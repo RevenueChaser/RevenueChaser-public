@@ -7,7 +7,7 @@ The part key is the web widget's id, as for the six board widgets (#1788).
 
 Store-only: every part is read from the board's own file through ``store_reads``, except the stress block
 (``stress.py``, #64), which reads its CFTC rows from the market serving file through its need, the calendar, which
-reads the News board through that board's reader, and the boards block (#1834 N7), which reads three other boards'
+reads the News board through that board's reader, and the boards block (#1834 N7), which reads four other boards'
 stored numbers through their owners' readers only (``boards_part``); nothing here fetches.
 """
 from __future__ import annotations

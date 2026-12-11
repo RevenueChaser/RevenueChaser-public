@@ -1,6 +1,9 @@
 """The Swing board's ``swing-head`` part (#1834 N7): the regime as the board prints it, and its one reader."""
 from __future__ import annotations
 
+import gzip
+import json
+
 from revenuechaser.core import v2_parts
 from revenuechaser.module_swing_potential import head
 
@@ -27,8 +30,25 @@ def test_the_reader_returns_what_the_board_wrote(tmp_path):
     assert head.read(html) == head.part(PAYLOAD)["swing-head"]
 
 
+def test_the_default_path_is_the_boards_page_at_call_time(tmp_path, monkeypatch):
+    from revenuechaser.module_swing_potential import config
+    html = tmp_path / "swing_potential_latest.html"
+    monkeypatch.setattr(config, "SWING_LATEST", html)
+    envelope = {"board": "module_swing_potential", "run_id": "r1", "data_asof": "2026-12-08"}
+    for path, gz in v2_parts.build_all(html, envelope, head.part(PAYLOAD)).items():
+        path.write_bytes(gz)
+    assert head.read()["regime"] == "RISK-OFF"
+
+
+def test_the_summary_word_wins_as_in_the_board_header():
+    payload = {**PAYLOAD, "regime": None}
+    assert head.part(payload)["swing-head"]["regime"] == "RISK-OFF"
+
+
 def test_no_part_file_or_a_broken_one_reads_as_none(tmp_path):
     html = tmp_path / "swing_potential_latest.html"
     assert head.read(html) is None
     v2_parts.part_path(html, head.KEY).write_bytes(b"not gzip")
+    assert head.read(html) is None
+    v2_parts.part_path(html, head.KEY).write_bytes(gzip.compress(json.dumps({"data": []}).encode()))
     assert head.read(html) is None

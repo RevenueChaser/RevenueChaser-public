@@ -335,7 +335,8 @@ def newest_day(source: str) -> dict | None:
     exactly one (one freeze writes one, so a second means a fault worth not hiding behind either value).
     """
     rows = rawstore.query(
-        f"SELECT forecast_date, count(*) AS n, min(model_version) AS mv, count(DISTINCT model_version) AS mvs "
+        f"SELECT forecast_date, count(*) AS n, min(model_version) AS mv, count(DISTINCT model_version) AS mvs, "
+        f"count(model_version) AS mv_n "
         f"FROM {TABLE} WHERE source = ? AND target_type = ? "
         f"GROUP BY forecast_date ORDER BY forecast_date DESC LIMIT 1",
         [source, PICK], db="forecast")
@@ -344,7 +345,7 @@ def newest_day(source: str) -> dict | None:
     r = rows[0]
     day = r["forecast_date"]
     return {"forecast_date": day.isoformat() if hasattr(day, "isoformat") else str(day), "count": int(r["n"]),
-            "model_version": r["mv"] if r["mvs"] == 1 else None}
+            "model_version": r["mv"] if r["mvs"] == 1 and r["mv_n"] == r["n"] else None}
 
 
 def write_picks(source: str, label: str, rows: list[dict], *, model_version: str,

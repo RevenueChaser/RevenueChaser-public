@@ -16,7 +16,7 @@ import json
 import logging
 
 from revenuechaser.core import v2_parts
-from revenuechaser.module_swing_potential.config import SWING_LATEST
+from revenuechaser.module_swing_potential import config
 
 logger = logging.getLogger(__name__)
 
@@ -30,16 +30,23 @@ def part(payload: dict | None) -> dict:
     payload = payload or {}
     summary = payload.get("summary") or {}
     head = {k: summary.get(k) for k in SUMMARY_KEYS}
-    head["regime"] = payload.get("regime", head["regime"])
+    if head["regime"] is None:            # the board header reads the summary's word first (report._render)
+        head["regime"] = payload.get("regime")
     head["data_as_of"] = payload.get("data_as_of")
     return {KEY: head}
 
 
-def read(html_path=SWING_LATEST) -> dict | None:
-    """The stored ``swing-head`` data, or ``None`` when the board has written none (or it does not read)."""
-    path = v2_parts.part_path(html_path, KEY)
+def read(html_path=None) -> dict | None:
+    """The stored ``swing-head`` data, or ``None`` when the board has written none (or it does not read).
+
+    The board's page path is looked up at call time, so a test's own output folder is the one read.
+    """
+    path = v2_parts.part_path(config.SWING_LATEST if html_path is None else html_path, KEY)
     try:
-        return json.loads(gzip.decompress(path.read_bytes()))["data"]
+        data = json.loads(gzip.decompress(path.read_bytes()))["data"]
+        if not isinstance(data, dict):
+            raise TypeError(f"swing-head data is {type(data).__name__}, not an object")
+        return data
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError):

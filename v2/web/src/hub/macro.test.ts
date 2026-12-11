@@ -4,7 +4,7 @@ import type { ChartBody, TableBody, TileBody } from '../board/envelope';
 import fixture from './macro.fixture.json';
 import { BOARDS_WIDGET, BREADTH_WIDGET, CALENDAR_WIDGET, CURVE_WIDGET, MACRO_WIDGETS, SERIES_WIDGET, topicOf, VIX_WIDGET } from './widgets';
 
-/** The five macro widgets of #1820, over the Welcome job's real parts as the live door served them on 11 Dec 2026
+/** The six macro widgets of #1820 and #1834 N7, over the Welcome job's real parts as the live door served them on 11 Dec 2026
  * (`macro.fixture.json` names the run). Each widget keeps its own rows in its own order whatever the part holds, and
  * a figure the part lacks prints "—" in its place, never a zero. */
 const PART = fixture as unknown as Record<string, unknown>;
@@ -182,6 +182,28 @@ describe('the boards tiles (#1834 N7)', () => {
     const stale = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_stale: true } } };
     expect(tiles(BOARDS_WIDGET.select(stale)).tiles[0].comparison).toContain('SPY bar stale');
     const none = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_missing: true } } };
-    expect(tiles(BOARDS_WIDGET.select(none)).tiles[0].value).toBe('—');
+    const missing = tiles(BOARDS_WIDGET.select(none)).tiles[0];
+    expect([missing.value, missing.comparison]).toEqual(['—', 'SPY bar missing · 8 Dec']);
+  });
+
+  it('clamps a long value, drops an unknown model version and treats a null tile as missing', () => {
+    const part = PART['macro-boards'] as { tiles: Record<string, Record<string, unknown>> };
+    const odd = {
+      ...part,
+      tiles: {
+        ...part.tiles,
+        swing: null,
+        turnaround: { ...part.tiles.turnaround, model_version: null },
+        sector: { ...part.tiles.sector, ticker: 'VERYLONGTICKER' },
+        earnings: { ...part.tiles.earnings, ticker: undefined },
+      },
+    };
+    const out = tiles(BOARDS_WIDGET.select(odd)).tiles;
+    expect([out[0].value, out[0].comparison]).toEqual(['—', undefined]);
+    expect(out[1].comparison).toBe('frozen 10 Dec');
+    expect(out[2].value).toBe('VERYLONGTICKER…');
+    expect(String(out[2].value).length).toBe(15);
+    const noRs = { ...part, tiles: { ...part.tiles, sector: { ...part.tiles.sector, rs_ratio: null } } };
+    expect(tiles(BOARDS_WIDGET.select(noRs)).tiles[2].value).toBe('—');
   });
 });

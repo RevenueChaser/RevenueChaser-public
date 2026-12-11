@@ -804,7 +804,7 @@ def strongest_sector() -> dict | None:
     row = next((r for r in rows if r.get("ticker") == s.ticker), {})
     return {"ticker": s.ticker, "name": rotation_reference.rotation_etfs().get(s.ticker, {}).get("name", ""),
             "rs_ratio": rs_ratio_text(s.rs_ratio_z), "as_of": s.as_of_date.isoformat(),
-            "benchmark": row.get("benchmark")}
+            "benchmark": row.get("benchmark") or "SPY"}
 
 
 def _rank_card(title: str, items: list[ETFRotationSnapshot], n: int = 4) -> str:

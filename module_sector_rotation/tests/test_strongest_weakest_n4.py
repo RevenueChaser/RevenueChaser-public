@@ -110,3 +110,19 @@ def test_no_stored_session_is_no_strongest_sector(monkeypatch):
     from revenuechaser.module_sector_rotation import report, store_reads
     monkeypatch.setattr(store_reads, "newest_snapshot_date", lambda: None)
     assert report.strongest_sector() is None
+
+
+def test_a_session_with_no_sector_fund_is_no_strongest_sector(monkeypatch):
+    from revenuechaser.module_sector_rotation import report, store_reads
+    rows = [_row(_snap("SMH", 9.0, group="theme")), _row(_snap("US10Y", 9.5))]
+    monkeypatch.setattr(store_reads, "newest_snapshot_date", lambda: "2026-12-04")
+    monkeypatch.setattr(store_reads, "snapshot_rows", lambda as_of: rows)
+    assert report.strongest_sector() is None
+
+
+def test_a_row_without_a_benchmark_says_spy_as_the_board_does(monkeypatch):
+    from revenuechaser.module_sector_rotation import report, store_reads
+    rows = [_row(s, benchmark=None) for s in _board()]
+    monkeypatch.setattr(store_reads, "newest_snapshot_date", lambda: "2026-12-04")
+    monkeypatch.setattr(store_reads, "snapshot_rows", lambda as_of: rows)
+    assert report.strongest_sector()["benchmark"] == "SPY"
