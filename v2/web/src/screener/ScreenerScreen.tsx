@@ -46,7 +46,7 @@ import {
 } from './fund';
 import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
 import { loadActive, loadProfiles, thresholdsOf } from './profiles';
-import { columnsAt, keepsAt, screenerText, type ScreenerView } from './select';
+import { columnsAt, funnelAt, type FundMatrix, keepsAt, matrixChecked, movedSliders, screenerText, SLIDER_START, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
@@ -135,6 +135,9 @@ export default function ScreenerScreen() {
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [headData, setHeadData] = useState<Obj | null>(null);
+  // The live funnel's input (`fund-matrix`): asked for once the thresholds open or move; null until it loads and checks.
+  const [matrix, setMatrix] = useState<FundMatrix | null>(null);
+  const [wantMatrix, setWantMatrix] = useState(false);
   const [countries, setCountries] = useState<Record<string, Obj> | null>(null);
   const countriesAsked = useRef(false);
   const [showPool, setShowPool] = useState(false);
@@ -211,6 +214,25 @@ export default function ScreenerScreen() {
     };
   }, [board, headKey, reload]);
 
+  const moved = movedSliders(thresholds).length > 0;
+  const askMatrix = wantMatrix || moved;
+  useEffect(() => {
+    if (headKey !== 'fund-head' || !askMatrix) return;
+    let live = true;
+    requests.current += 1;
+    fetch(new URL(`/api/v1/boards/${board}/part/fund-matrix`, window.location.href).href)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((part: { data?: unknown } | null) => {
+        if (live) setMatrix(matrixChecked(part?.data));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [board, headKey, reload, askMatrix]);
+  const scanFunnel = useMemo(() => (matrix === null ? null : funnelAt(matrix, SLIDER_START)), [matrix]);
+  const nowFunnel = useMemo(() => (matrix === null ? null : moved ? funnelAt(matrix, thresholds) : scanFunnel), [matrix, moved, thresholds, scanFunnel]);
+
   const universe = headData?.universe_total;
   const head = {
     universe: typeof universe === 'number' ? universe : null,
@@ -233,11 +255,15 @@ export default function ScreenerScreen() {
         if (!filtered) return true;
         const fact = facts[item.id];
         // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
+        // With the matrix, the list is what the scan would keep at these thresholds (decision F1); without it, the
+        // cards that clear every moved slider.
         const card = cardRails?.[item.id];
-        if (card !== undefined && !keepsAt(card, thresholds)) return false;
+        if (nowFunnel !== null && moved) {
+          if (card !== undefined && !nowFunnel.cards.has(item.id)) return false;
+        } else if (card !== undefined && !keepsAt(card, thresholds)) return false;
         return fact === undefined || passAll(fact, filters, now, mode);
       }),
-    [rows, filtered, facts, filters, now, mode, cardRails, thresholds],
+    [rows, filtered, facts, filters, now, mode, cardRails, thresholds, nowFunnel, moved],
   );
   const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
   const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
@@ -398,7 +424,24 @@ export default function ScreenerScreen() {
           </FilterBar>
         )}
         {view !== null && !isTurn && filtered && cardRails && (
-          <ThresholdSliders cards={Object.values(cardRails)} at={thresholds} onChange={setThresholds} shown={shown.length} />
+          <ThresholdSliders
+            cards={Object.values(cardRails)}
+            at={thresholds}
+            onChange={setThresholds}
+            shown={shown.length}
+            onOpen={() => setWantMatrix(true)}
+            live={
+              matrix && scanFunnel && nowFunnel
+                ? {
+                    scan: scanFunnel,
+                    now: nowFunnel,
+                    n: matrix.n,
+                    universe: head.universe,
+                    entering: matrix.tickers.filter((t, i) => matrix.exit[i] !== 'k' && nowFunnel.cards.has(t)),
+                  }
+                : null
+            }
+          />
         )}
         {body !== undefined &&
           (noData !== null ? (
