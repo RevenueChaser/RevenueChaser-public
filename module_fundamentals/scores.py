@@ -35,19 +35,19 @@ def _pass_count(score) -> int | None:
         return None
 
 
-def _gates(m: dict) -> dict:
+def _gates(m: dict, t: dict | None = None) -> dict:
     return {
-        "rule_of_40": evaluate_rule_of_40(m),
-        "quality": evaluate_quality(m),
-        "momentum": evaluate_momentum(m),
+        "rule_of_40": evaluate_rule_of_40(m, t),
+        "quality": evaluate_quality(m, t),
+        "momentum": evaluate_momentum(m, t),
     }
 
 
-def score_rows(results: list[dict]) -> list[dict]:
+def score_rows(results: list[dict], t: dict | None = None) -> list[dict]:
     rows = []
     for r in results:
         m = r.get("metrics") or {}
-        g = _gates(m)
+        g = _gates(m, t)
         rows.append({
             "ticker": r["ticker"], "period": r.get("period"),
             "multiplier": sum(1 for x in g.values() if x["passed"]),
@@ -74,10 +74,10 @@ def score_rows(results: list[dict]) -> list[dict]:
     return rows
 
 
-def gate_rows(results: list[dict]) -> list[dict]:
+def gate_rows(results: list[dict], t: dict | None = None) -> list[dict]:
     rows = []
     for r in results:
-        g = _gates(r.get("metrics") or {})
+        g = _gates(r.get("metrics") or {}, t)
         for gate_name, gate in g.items():
             for rule in gate.get("rules", []):
                 rows.append({
@@ -98,14 +98,14 @@ def edgar_versions(results: list[dict]) -> dict[str, int]:
     return out
 
 
-def persist(results: list[dict], sink: dict | None = None) -> dict:
+def persist(results: list[dict], sink: dict | None = None, t: dict | None = None) -> dict:
     """Full-refresh both tables from one scan. The pipeline never persists an empty scan; an empty
     ``results`` is refused by ``rawstore.sync_rows`` (#284) instead of wiping the last scores.
 
     ``sink`` (a dict) receives the rows just written under ``scores`` and ``gates``, and the EDGAR extract versions
     behind them under ``edgar_versions``, so the result history (``history.record``) records exactly what the latest
-    tables got (#278)."""
-    srows, grows = score_rows(results), gate_rows(results)
+    tables got (#278). ``t``: the thresholds the run scored with (None = config's)."""
+    srows, grows = score_rows(results, t), gate_rows(results, t)
     rawstore.sync_rows("fundamentals_scores", srows)
     rawstore.sync_rows("fundamentals_gates", grows)
     if sink is not None:

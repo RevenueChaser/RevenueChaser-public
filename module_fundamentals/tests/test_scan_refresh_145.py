@@ -148,7 +148,7 @@ def test_a_scan_with_no_spy_bars_reports_no_regime(seeded, monkeypatch, mod, ren
 
     This ran as a Refresh before K4 (#383 R1); a Refresh no longer scores, so it is a Fetch now."""
     drop_d01("SPY")
-    monkeypatch.setattr(scores, "persist", lambda r: None)
+    monkeypatch.setattr(scores, "persist", lambda r, **_: None)
     for name in ("Ticker", "download"):
         monkeypatch.setattr(f"yfinance.{name}", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     payload = mod.run_scan()
@@ -161,7 +161,7 @@ def test_a_scan_with_no_spy_bars_reports_no_regime(seeded, monkeypatch, mod, ren
 @pytest.mark.parametrize("mod,render,scores,cfg", MODS)
 def test_refresh_does_not_persist_scores(seeded, yf_calls, monkeypatch, mod, render, scores, cfg):
     persisted = []
-    monkeypatch.setattr(scores, "persist", lambda r: persisted.append(len(r)))
+    monkeypatch.setattr(scores, "persist", lambda r, **_: persisted.append(len(r)))
     payload = mod.run_scan(no_fetch=True)
     # K4 (#383 R1): a Refresh never re-scores; with no recorded Fetch it says there is no stored scan.
     assert payload["no_data"] is True and payload["no_data_reason"] == "no_scan_stored"
@@ -171,7 +171,7 @@ def test_refresh_does_not_persist_scores(seeded, yf_calls, monkeypatch, mod, ren
 @pytest.mark.parametrize("mod,render,scores,cfg", MODS)
 def test_fetch_persists_scores(seeded, monkeypatch, mod, render, scores, cfg):
     persisted = []
-    monkeypatch.setattr(scores, "persist", lambda r: persisted.append(len(r)))
+    monkeypatch.setattr(scores, "persist", lambda r, **_: persisted.append(len(r)))
     # A Fetch may reach yfinance for stale bars; the seeded bars are fresh, so give it a dead network.
     monkeypatch.setattr("yfinance.Ticker", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
     mod.run_scan()
