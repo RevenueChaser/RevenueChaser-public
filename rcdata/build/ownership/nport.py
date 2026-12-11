@@ -145,6 +145,9 @@ SWAP_OPTIONAL = {"NONFOREIGN_EXCHANGE_SWAP": ("NOTIONAL_AMOUNT", "CURRENCY_CODE"
 #1674 (avo, 6 Dec 2026, option B "özel şirket çipi"): the two holding columns that tell a private share apart,
 #: typed into ``private.parquet`` beside the quarter's holdings, so a quarter typed before them is not typed again.
 PRIVATE_OPTIONAL = {"FUND_REPORTED_HOLDING": ("FAIR_VALUE_LEVEL", "IS_RESTRICTED_SECURITY")}
+#: One fund in ``fund.parquet``: its series, else its registrant (#1925). A closed-end or interval fund files with no
+#: series id, one fund per registrant (737 of 2026q3's 14,066 filings); keyed by series alone it was dropped.
+FUND_KEY = "coalesce(series_id, 'cik:' || cik)"
 #: The side files a typed quarter carries beside ``holdings.parquet``; ``fund.parquet`` is written last as the mark.
 SIDE_FILES = ("swaps.parquet", "private.parquet")
 # A fund's stock list: long equity lines only (shorts, bonds, derivatives and cash stay in Parquet).
@@ -859,8 +862,9 @@ class Nport:
 
     @staticmethod
     def _swap_exposure(con: duckdb.DuckDBPyConnection, q: Path) -> int:
-        """``fund_swap_exposure`` (#1448) from quarter ``q``: each fund series' newest report (report date, filing
-        date, accession; a quarter's set holds up to three monthly reports, and summing them would triple a fund),
+        """``fund_swap_exposure`` (#1448) from quarter ``q``: each fund's newest report (report date, filing date,
+        accession; a fund may file twice in a set, and summing both would double it; a fund is its series, else its
+        registrant, :data:`FUND_KEY`),
         its USD swaps whose one reference today's spine names by CUSIP, else by ISIN (the reference's own ticker
         field is not trusted). ``side`` is the sign of the notional (positive long, negative short: right on all 571
         rows of the 161 single-stock funds whose name states a direction, 4 Dec 2026); the legs say only what kind of
@@ -868,7 +872,7 @@ class Nport:
         funds, swaps = base.sql_path(q / "fund.parquet"), base.sql_path(q / "swaps.parquet")
         return common.create_table(con, SWAPS, SWAPS_SERVED, f"""
             WITH f AS (SELECT * FROM read_parquet({funds}, union_by_name = true)
-                       QUALIFY row_number() OVER (PARTITION BY series_id
+                       QUALIFY row_number() OVER (PARTITION BY {FUND_KEY}
                                                   ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1)
             SELECT s.quarter, f.report_date, f.series_id, f.series_name, f.net_assets, s.accession, s.holding_id,
                    s.ref_cusip AS cusip, s.ref_isin AS isin, coalesce(c.ticker, i.ticker) AS ticker,
@@ -878,7 +882,7 @@ class Nport:
             FROM f JOIN read_parquet({swaps}) s ON s.accession = f.accession
             LEFT JOIN _np_cusip c ON c.cusip = s.ref_cusip
             LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = s.ref_isin
-            WHERE f.series_id IS NOT NULL AND s.currency = 'USD' AND coalesce(c.ticker, i.ticker) IS NOT NULL
+            WHERE s.currency = 'USD' AND coalesce(c.ticker, i.ticker) IS NOT NULL
             ORDER BY ticker, abs(s.notional) DESC, f.series_id, s.holding_id""")
 
     @staticmethod
@@ -893,13 +897,14 @@ class Nport:
         funds, holds, marks = (base.sql_path(q / n) for n in ("fund.parquet", "holdings.parquet", "private.parquet"))
         con.execute(f"""
             CREATE OR REPLACE TEMP TABLE _np_newest AS
-            SELECT series_id, report_date, filed, accession FROM read_parquet({funds}, union_by_name = true)
-            WHERE series_id IS NOT NULL
-            QUALIFY row_number() OVER (PARTITION BY series_id
+            SELECT {FUND_KEY} AS fund_key, report_date, filed, accession
+            FROM read_parquet({funds}, union_by_name = true)
+            WHERE {FUND_KEY} IS NOT NULL
+            QUALIFY row_number() OVER (PARTITION BY {FUND_KEY}
                                        ORDER BY report_date DESC NULLS LAST, filed DESC, accession DESC) = 1""")
         con.execute(f"""
             CREATE OR REPLACE TEMP TABLE _np_private AS
-            SELECT f.series_id, f.report_date, f.filed, h.issuer_name, h.currency_value
+            SELECT f.fund_key, f.report_date, f.filed, h.issuer_name, h.currency_value
             FROM _np_newest f JOIN read_parquet({holds}) h ON h.accession = f.accession
             JOIN read_parquet({marks}) m ON m.accession = h.accession AND m.holding_id = h.holding_id
             WHERE m.fair_value_level = '3' AND h.asset_cat IN ('EC', 'EP', 'OTHER')
@@ -920,13 +925,13 @@ class Nport:
             SELECT '{q.name[8:]}' AS quarter, k.company_key,
                    (SELECT arg_max(b.issuer_name, b.v) FROM by_name b WHERE b.company_key = k.company_key)
                        AS company_name,
-                   CAST(count(DISTINCT p.series_id) AS INTEGER) AS funds, sum(p.currency_value) AS value_usd,
+                   CAST(count(DISTINCT p.fund_key) AS INTEGER) AS funds, sum(p.currency_value) AS value_usd,
                    min(p.report_date) AS period_from, max(p.report_date) AS period_to, max(p.filed) AS filed_last,
                    CAST(count(*) AS INTEGER) AS lines,
                    string_agg(DISTINCT p.issuer_name, ' | ' ORDER BY p.issuer_name) AS issuer_names
             FROM _np_private p JOIN _np_pkey k USING (issuer_name)
             GROUP BY k.company_key
-            HAVING count(DISTINCT p.series_id) >= {PRIVATE_MIN_FUNDS}
+            HAVING count(DISTINCT p.fund_key) >= {PRIVATE_MIN_FUNDS}
             ORDER BY value_usd DESC NULLS LAST, k.company_key""")
         con.execute("DROP TABLE _np_newest; DROP TABLE _np_private; DROP TABLE _np_pkey")
         return n
