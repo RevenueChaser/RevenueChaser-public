@@ -675,3 +675,7 @@
 .rc-slider input[type='range'] { display: block; width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
 .rc-slider-value { text-align: right; font-variant-numeric: tabular-nums; }
 .rc-slider-count { color: var(--bright); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* `network-graph`: Cytoscape's one rule, which it would otherwise inject as an inline <style> that the door's CSP
+ * (`style-src 'self'`) refuses (graph.tsx). */
+.__________cytoscape_container { position: relative; }

@@ -31,6 +31,7 @@ import {
   WidgetCatalogue,
 } from './components';
 import { PanelFromSpec } from './screen/BoardScreen';
+import { screenFor } from './valuechain/data';
 import DashboardScreen from './dashboard/DashboardScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
 import {
@@ -50,6 +51,8 @@ const StateGallery = lazy(() => import('./screen/StateGallery').then((m) => ({ d
 const LiveScreen = lazy(() => import('./live/LiveScreen'));
 // The generic screener arrives with its view (R8).
 const ScreenerScreen = lazy(() => import('./screener/ScreenerScreen'));
+// The Value Chain board draws a graph, not a table (#1796); its screen and Cytoscape arrive only with it.
+const ValueChainScreen = lazy(() => import('./valuechain/ValueChainScreen'));
 
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
@@ -100,6 +103,13 @@ export function App() {
     );
   }
   if (view === 'dashboard') return <DashboardScreen />;
+  if (view === 'board' && screenFor(search) === 'valuechain') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Value Chain board…</p>}>
+        <ValueChainScreen />
+      </Suspense>
+    );
+  }
   if (view === null || view === 'board') {
     return (
       <Suspense fallback={null}>

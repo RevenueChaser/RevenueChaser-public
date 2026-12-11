@@ -351,6 +351,7 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `ask-bubble` | `AskBubble` | `RcAskFab` | bottom right on every screen |
 | `format-preview` | `FormatPreview` | `RcFormatPreview` | the live preview of §3's formatting rules |
 | `settings-rail` | `SettingsRail` | `RcSettingsList` | search box above two groups: Shell and Data |
+| `network-graph` | `NetworkGraph` | `RcNetworkGraph` | a graph at fixed positions, never a force layout (Value Chain, #1769); the web packs the drawn subset and reads only a stored column, never a stored row; native Canvas on the phone runs the same pack (decision 5) |
 
 ### 9.1 The symbol tile
 

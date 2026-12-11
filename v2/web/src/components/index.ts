@@ -27,3 +27,4 @@ export { ThemeSwitch } from './theme-switch';
 export { WidgetCatalogue, SettingsRail, FormatPreview } from './catalogue';
 export { monogramLetters, monogramTint, markIsATile, hashTicker, MAX_MARK_ASPECT, TILE_PX } from './monogram';
 export { seriesTokens, foldToOther, CategoricalChartBlocked, SERIES_TOKENS, CATEGORICAL_TOKENS, OTHER_LABEL } from './series';
+export { NetworkGraph } from './graph';
