@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { ChartBody, TableBody, TileBody } from '../board/envelope';
 import fixture from './macro.fixture.json';
-import { BREADTH_WIDGET, CALENDAR_WIDGET, CURVE_WIDGET, MACRO_WIDGETS, SERIES_WIDGET, topicOf, VIX_WIDGET } from './widgets';
+import { BOARDS_WIDGET, BREADTH_WIDGET, CALENDAR_WIDGET, CURVE_WIDGET, MACRO_WIDGETS, SERIES_WIDGET, topicOf, VIX_WIDGET } from './widgets';
 
 /** The five macro widgets of #1820, over the Welcome job's real parts as the live door served them on 11 Dec 2026
  * (`macro.fixture.json` names the run). Each widget keeps its own rows in its own order whatever the part holds, and
@@ -26,6 +26,7 @@ describe('the macro widgets read one Welcome part each', () => {
   it('names the part by the widget id', () => {
     expect(MACRO_WIDGETS.map(topicOf)).toEqual([
       'module_welcome/part/macro-breadth',
+      'module_welcome/part/macro-boards',
       'module_welcome/part/macro-vix',
       'module_welcome/part/macro-curve',
       'module_welcome/part/macro-series',
@@ -151,5 +152,36 @@ describe('the economic calendar', () => {
     expect(body.columns.map((c) => c.key)).toEqual(['when', 'event', 'importance', 'forecast', 'prev']);
     expect(body.columns.map((c) => c.detailKey)).toEqual(['time', 'about', undefined, undefined, undefined]);
     expect(body.rows).toEqual([]);
+  });
+});
+
+describe('the boards tiles (#1834 N7)', () => {
+  it('prints each board\'s stored number with its own day, in a fixed order', () => {
+    const body = tiles(BOARDS_WIDGET.select(PART['macro-boards']));
+    expect(body.tiles.map((t) => [t.id, t.label, t.value, t.comparison])).toEqual([
+      ['swing', 'Swing regime', 'RISK-OFF', 'SPY 724.36 vs 200-day 732.84 · 8 Dec'],
+      ['turnaround', 'Turnaround kept', '54', 'frozen 10 Dec · model 1+20e423c8'],
+      ['sector', 'Strongest sector', 'XLY 102.3', 'Consumer Cyclical · RS-Ratio vs SPY · 10 Dec'],
+      ['earnings', 'Earnings Radar cards', '51', 'frozen 10 Dec · model 3+c6264de5'],
+    ]);
+    for (const t of body.tiles) expect(String(t.value).length).toBeLessThanOrEqual(15);
+  });
+
+  it('keeps every tile in its place with "—" when a board stored nothing', () => {
+    const part = PART['macro-boards'] as { tiles: Record<string, unknown> };
+    const { swing: _swing, ...rest } = part.tiles;
+    const body = tiles(BOARDS_WIDGET.select({ ...part, tiles: rest }));
+    expect(body.tiles.map((t) => [t.id, t.value])).toEqual([
+      ['swing', '—'], ['turnaround', '54'], ['sector', 'XLY 102.3'], ['earnings', '51'],
+    ]);
+    expect(tiles(BOARDS_WIDGET.select(null)).tiles.map((t) => t.value)).toEqual(['—', '—', '—', '—']);
+  });
+
+  it('says when the regime rests on a stale SPY bar, and prints none without SPY', () => {
+    const part = PART['macro-boards'] as { tiles: { swing: Record<string, unknown> } };
+    const stale = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_stale: true } } };
+    expect(tiles(BOARDS_WIDGET.select(stale)).tiles[0].comparison).toContain('SPY bar stale');
+    const none = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_missing: true } } };
+    expect(tiles(BOARDS_WIDGET.select(none)).tiles[0].value).toBe('—');
   });
 });

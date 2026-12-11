@@ -84,3 +84,29 @@ def test_a_short_board_keeps_four_rows_with_dashes(tmp_path, monkeypatch, rawsto
     html = _page(tmp_path, monkeypatch, [_snap("XLK", 1.0), _snap("XLE", -1.0)])
     assert html.count('class="rank-row"') == 8
     assert html.count('<span class="rk-id">—</span>') == 6
+
+
+def _row(s, benchmark="SPY"):
+    return {"as_of_date": s.as_of_date.isoformat(), "ticker": s.ticker, "group": s.group_name,
+            "close_price": s.close_price, "rs_1w": s.rs_1w, "rs_1m": s.rs_1m, "rs_3m": s.rs_3m, "rs_ratio": None,
+            "rs_momentum": None, "rs_ratio_z": s.rs_ratio_z, "rs_momentum_z": s.rs_momentum_z,
+            "quadrant": s.rrg_quadrant, "benchmark": benchmark}
+
+
+def test_the_strongest_sector_is_the_boards_first_strong_row_with_the_boards_figure(monkeypatch):
+    """#1834 N7: the Welcome tile reads this; same rows, same ranking, same printed RS-Ratio as the N4 card."""
+    from revenuechaser.module_sector_rotation import report, store_reads
+    rows = [_row(s) for s in _board()]
+    monkeypatch.setattr(store_reads, "newest_snapshot_date", lambda: "2026-12-04")
+    monkeypatch.setattr(store_reads, "snapshot_rows", lambda as_of: rows if as_of == date(2026, 12, 4) else [])
+    top = report.strongest_sector()
+    strong, _ = strongest_weakest(report._rows_to_snapshots(rows))
+    assert top["ticker"] == strong[0].ticker == "XLK"
+    assert top["rs_ratio"] == report.rs_ratio_text(strong[0].rs_ratio_z) == "102.0"
+    assert (top["as_of"], top["benchmark"]) == ("2026-12-04", "SPY")
+
+
+def test_no_stored_session_is_no_strongest_sector(monkeypatch):
+    from revenuechaser.module_sector_rotation import report, store_reads
+    monkeypatch.setattr(store_reads, "newest_snapshot_date", lambda: None)
+    assert report.strongest_sector() is None

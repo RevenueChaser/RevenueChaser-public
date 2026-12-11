@@ -327,6 +327,26 @@ def _day_frozen(source: str, forecast_date: date) -> bool:
     return bool(rows)
 
 
+def newest_day(source: str) -> dict | None:
+    """The newest frozen day of ``source``: ``{forecast_date, count, model_version}``, or ``None`` when it has none.
+
+    The one reader of the day's pick count outside the Hit Rate board (the Welcome tiles, #1834 N7). A refused day
+    was never written, so "newest" is the newest day that froze. ``model_version`` is ``None`` unless the day has
+    exactly one (one freeze writes one, so a second means a fault worth not hiding behind either value).
+    """
+    rows = rawstore.query(
+        f"SELECT forecast_date, count(*) AS n, min(model_version) AS mv, count(DISTINCT model_version) AS mvs "
+        f"FROM {TABLE} WHERE source = ? AND target_type = ? "
+        f"GROUP BY forecast_date ORDER BY forecast_date DESC LIMIT 1",
+        [source, PICK], db="forecast")
+    if not rows:
+        return None
+    r = rows[0]
+    day = r["forecast_date"]
+    return {"forecast_date": day.isoformat() if hasattr(day, "isoformat") else str(day), "count": int(r["n"]),
+            "model_version": r["mv"] if r["mvs"] == 1 else None}
+
+
 def write_picks(source: str, label: str, rows: list[dict], *, model_version: str,
                 forecast_date: date, run_id: str, frozen_at: float | None = None) -> Outcome:
     """Append one day of picks for ``source``; the first freeze of (source, day) wins.

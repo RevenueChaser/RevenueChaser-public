@@ -1,0 +1,34 @@
+"""The Swing board's ``swing-head`` part (#1834 N7): the regime as the board prints it, and its one reader."""
+from __future__ import annotations
+
+from revenuechaser.core import v2_parts
+from revenuechaser.module_swing_potential import head
+
+PAYLOAD = {"regime": "RISK-OFF", "data_as_of": "2026-12-08", "candidates": [{"ticker": "AAA"}],
+           "summary": {"regime": "RISK-OFF", "spy_price": 724.36, "spy_sma200": 732.84, "spy_stale": False,
+                       "spy_missing": False, "spy_3m_return": 1.2}}
+
+
+def test_the_part_carries_the_regime_its_inputs_and_the_data_day():
+    assert head.part(PAYLOAD) == {"swing-head": {"regime": "RISK-OFF", "spy_price": 724.36, "spy_sma200": 732.84,
+                                                 "spy_stale": False, "spy_missing": False,
+                                                 "data_as_of": "2026-12-08"}}
+
+
+def test_no_payload_is_a_part_with_no_regime():
+    assert head.part(None)["swing-head"]["regime"] is None
+
+
+def test_the_reader_returns_what_the_board_wrote(tmp_path):
+    html = tmp_path / "swing_potential_latest.html"
+    envelope = {"board": "module_swing_potential", "run_id": "r1", "data_asof": "2026-12-08"}
+    for path, gz in v2_parts.build_all(html, envelope, head.part(PAYLOAD)).items():
+        path.write_bytes(gz)
+    assert head.read(html) == head.part(PAYLOAD)["swing-head"]
+
+
+def test_no_part_file_or_a_broken_one_reads_as_none(tmp_path):
+    html = tmp_path / "swing_potential_latest.html"
+    assert head.read(html) is None
+    v2_parts.part_path(html, head.KEY).write_bytes(b"not gzip")
+    assert head.read(html) is None

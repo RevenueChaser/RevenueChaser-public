@@ -57,6 +57,17 @@ def test_write_picks_stores_one_row_per_pick_with_the_exact_columns(rawstore_tmp
     assert rows[1]["stop"] is None and rows[1]["target"] is None
 
 
+def test_newest_day_counts_the_newest_frozen_day_of_one_source(rawstore_tmp_db):
+    """#1834 N7: the Welcome tiles read the count, the day and the model version of the newest freeze."""
+    assert ledger.newest_day("swing") is None
+    _write([_pick("AAA", 1), _pick("BBB", 2)], forecast_date=date(2026, 10, 1))
+    _write([_pick("CCC", 1)], forecast_date=D)
+    _write([_pick("DDD", 1), _pick("EEE", 2), _pick("FFF", 3)], source="other", forecast_date=date(2026, 10, 5))
+    assert ledger.newest_day("swing") == {"forecast_date": "2026-10-02", "count": 1, "model_version": "v1+abcd1234"}
+    assert ledger.newest_day("other")["count"] == 3
+    assert ledger.newest_day("nothing") is None
+
+
 def test_rank_is_one_based(rawstore_tmp_db):
     with pytest.raises(ValueError):
         _write([_pick("AAA", 0)])
