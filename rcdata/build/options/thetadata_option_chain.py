@@ -1,5 +1,5 @@
 """``thetadata/option_chain``: every evening, the whole option chain of every optionable root ThetaData lists, from
-the local ThetaData Terminal, into Parquet ``thetadata_option_chain``; the served names are projected into
+the local ThetaData Terminal, into Parquet ``thetadata_option_chain``; the Option watch + earnings names are projected into
 ``option_quote`` (ThetaData plan v3.2 step 2, #2015; scope widened to the whole market by avo, 10 Dec 2026 21:12
 Amsterdam: "B"; build alongside the review, 21:44: "Adim 2 kodu paralel baslasin"; the cutoff quote for the served
 names only, 23:32: "A").
@@ -8,7 +8,7 @@ names only, 23:32: "A").
 
 1. ``option/list/contracts/quote`` of D (one call): the roots. Kept with the ETF set and the served roots in
    ``plan.json.gz`` at the session's first run, so a resumed pass asks the same roots.
-2. Per **served** root only (``alpaca_chain.served_names``, about 220), every expiration at once, ``WORKERS`` in
+2. Per **served** root only (``alpaca_chain.watch_earnings_served``, about 220), every expiration at once, ``WORKERS`` in
    flight (the account's four slots):
    - ``option/at_time/quote`` at its cutoff: 16:15 New York for an ETF in ``my_universe``, else 16:00
      (``alpaca_chain.close_of``);
@@ -39,7 +39,7 @@ thetadata, then alpaca):
   close of the name, else the median ``underlying_price`` of a served root's rows), our IV, delta and gamma (``alpaca_chain.ours`` on the cutoff mid, as the
   Alpaca chain and the SPX chain), ThetaData's where a contract has no mid (``greek_source``), ThetaData's own kept
   beside.
-- ``option_quote``, the served names only (``alpaca_chain.served_names``: the option watch list and the names
+- ``option_quote``, the Option watch + earnings names only (``alpaca_chain.watch_earnings_served``: the option watch list and the names
   reporting within 28 days, minus SPX), ``quote_at`` the cutoff asked for (the plan's rule, #2012).
 
 Alpaca keeps fetching: it is the check and the backup, and stays the source of ``option_expiry_liquidity`` (F36).
@@ -308,7 +308,7 @@ class ThetaDataOptionChain:
     name = NAME
     kind = KIND
     providers = (PROVIDER,)
-    tables = OWNED                    # the contracts stay Parquet only; the served names' quotes are served
+    tables = OWNED                    # the contracts stay Parquet only; the Option watch + earnings names' quotes are served
     starts_by_hand = True
     long_read = True                  # about 660 calls an evening: a pass stages it under its own fetch lock
 
@@ -344,7 +344,7 @@ class ThetaDataOptionChain:
         etfs = sorted({r["ticker"] for r in read.my_universe() if r.get("ticker")
                        and str(r.get("kind") or "").lower() == "etf"})
         base.write_raw(list_path(session), r.content)
-        names = alpaca_chain.served_names(session)
+        names = alpaca_chain.watch_earnings_served(session)
         plan = {"session_date": session.isoformat(), "roots": roots, "etfs": etfs,
                 # avo 10 Dec 2026 23:32 "A", 11 Dec 08:26 "B": only the served roots are asked; the others read
                 # thetadata/far_contracts' eod and open interest
@@ -427,7 +427,7 @@ class ThetaDataOptionChain:
                 continue                      # the completeness gate: nothing of a partial night is typed
             plan = base.read_raw_json(plan_path(session))
             etfs = set(plan["etfs"])
-            served = alpaca_chain.served_names(session)
+            served = alpaca_chain.watch_earnings_served(session)
             if not served:
                 continue                      # the watch list is unreadable: typed on a later pass, not marked
             a_plan = alpaca_chain.read_plan(session)
@@ -464,7 +464,7 @@ class ThetaDataOptionChain:
                 con.close()
             if lacking:
                 ctx.notes.append(f"{NAME} {session}: option_quote left to Alpaca, ThetaData lacks {len(lacking)} "
-                                 f"served names ({', '.join(lacking[:10])})")
+                                 f"watch + earnings names ({', '.join(lacking[:10])})")
             elif quotes:
                 out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
@@ -516,7 +516,7 @@ def evening_report(session: date) -> str:
 
 
 def agreement(con: duckdb.DuckDBPyConnection, session: date) -> str:
-    """ThetaData against Alpaca on the served names of one session (plan step 2.4: shares, no target yet): the
+    """ThetaData against Alpaca on the Option watch + earnings names of one session (plan step 2.4: shares, no target yet): the
     contracts both hold, and among them the shares with equal open interest, a bid and ask within 5 % of each other's
     mid, and an equal day volume. Read from the two Parquet folders, not the served table (the owner order serves
     only one of them)."""

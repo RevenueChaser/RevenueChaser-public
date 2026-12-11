@@ -174,7 +174,7 @@ def test_the_dataset_starts_by_hand_and_needs_no_first_day():
     assert ibkr_iv.DATASET.backfill_needs_from is False
 
 
-# ── #1640 / #1415 G-3: the IV set grows every session ─────────────────────────────────────────────────────────
+# ── #1640 / #1415 G-3: the Option watch + earnings list grows every session ─────────────────────────────────────────────────────────
 
 def test_a_known_name_behind_the_latest_session_gets_a_one_month_catch_up(gateway, monkeypatch):
     _run()
@@ -206,7 +206,7 @@ def test_a_run_stopped_by_its_budget_with_names_left_stays_due_the_same_session(
     assert row["calls"] == 1 and str(row["next_check_due"])[:10] > nxt.isoformat(), "every name read: not due again"
     # #2039 review: a stopped run that read nothing but refusals (10197, a competing live session) waits for the
     # next session, or it would spend the whole budget again every hour
-    monkeypatch.setattr(ibkr_iv.names, "iv_names", lambda as_of: ["BAD", "BAD2"])
+    monkeypatch.setattr(ibkr_iv.names, "watch_earnings_names", lambda as_of: ["BAD", "BAD2"])
     gateway.errors["BAD"] = gateway.errors["BAD2"] = (10197, "No market data during competing live session")
     asked, real = [], ibkr.TWSClient.history
     monkeypatch.setattr(ibkr.TWSClient, "history", lambda self, *a, **k: (asked.append(1), real(self, *a, **k))[1])
@@ -224,7 +224,7 @@ def test_names_reporting_in_the_next_28_days_join_the_iv_set(gateway, monkeypatc
         return [{"ticker": "orcl", "confirmed": False}, {"ticker": "SPX", "confirmed": False},
                 {"ticker": "ADBE", "confirmed": True}, {"ticker": None, "confirmed": False}]
     monkeypatch.setattr(read, "earnings_events", events)
-    assert names.iv_names(SESSION) == ["SPX", "ORCL"], "a reported (confirmed) row and a row without a ticker are not"
+    assert names.watch_earnings_names(SESSION) == ["SPX", "ORCL"], "a reported (confirmed) row and a row without a ticker are not"
     assert seen["window"] == (SESSION, SESSION + timedelta(days=names.IV_REPORT_WINDOW))
     _run()
     assert [r[3] for r in gateway.history_requests()] == ["SPX", "ORCL"]

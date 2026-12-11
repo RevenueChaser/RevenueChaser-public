@@ -37,6 +37,7 @@ from . import config
 from . import countries
 from . import debt as _debt
 from . import events
+from . import matrix
 from . import turnaround
 from .screeners import evaluate_momentum, evaluate_quality, evaluate_rule_of_40, is_distorted
 
@@ -824,6 +825,11 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
     candidates.sort(key=lambda c: (-c["passed_count"], c["distorted"],
                                    -c["ro40"] if c["ro40"] is not None else float("inf"), c["ticker"]))
     run_stats["passed_screens"] = len(candidates)       # before any top_n cut (the C16 funnel)
+    # Live-funnel plan PR 1: every scanned name's rule inputs and the scan's own verdict, before any top_n cut.
+    exits = {**{t: "j" for t in unjudged}, **{t: "m" for t in momentum_only}, **{c["ticker"]: "k" for c in candidates}}
+    # By ticker: ``results`` comes in the worker pool's completion order, which differs run to run.
+    fund_matrix = matrix.build([(r["ticker"], r["metrics"], exits.get(r["ticker"], "n"))
+                                for r in sorted(results, key=lambda r: r["ticker"])])
     # Re-review F9 (18 Nov 2026): momentum-only names are their own funnel step, not "passed none of the three".
     run_stats["screen_drops"] = [("momentum_only", "Passed Momentum only (a card needs the Rule of 40 or Quality)",
                                   momentum_only),
@@ -902,6 +908,8 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "top_n": len(candidates),
         },
         "candidates": candidates,
+        "thresholds": matrix.thresholds(),
+        "fund_matrix": fund_matrix,
         # #1351: present only when some card has a country block (a store without segments adds no key).
         **({"country_summary": countries.board_summary(geo)} if geo else {}),
         # #67: the turnaround mode (``turnaround``: selected, frozen as its own ledger source; the pool; counts).

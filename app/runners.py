@@ -975,7 +975,8 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
     ``no_fetch=True`` (model-only) runs purely from cached per-ticker data.
     """
     from revenuechaser.module_fundamentals.pipeline import run_scan, save_payload
-    from revenuechaser.module_fundamentals.report import render_fundamental_board, v2_head_part, v2_split
+    from revenuechaser.module_fundamentals.report import (render_fundamental_board, v2_head_part, v2_matrix_part,
+                                                          v2_split)
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
@@ -983,7 +984,8 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
     view, detail = v2_split(data)         # the v2 envelope's default view; the payload file keeps every key
     from revenuechaser.module_fundamentals.v2_layout import layout as fund_layout
     _write_board(FUNDAMENTALS_LATEST, html, data, asof=_run_asof(payload), parts=v2_widget_parts.fundamentals,
-                 extras={**v2_head_part(payload), **detail}, envelope_data=view, layout=fund_layout())
+                 extras={**v2_head_part(payload), **v2_matrix_part(payload), **detail}, envelope_data=view,
+                 layout=fund_layout())
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_fundamentals import freeze as fundamentals_freeze
         fundamentals_freeze.freeze_payload(payload, run_id=_freeze_run_id())

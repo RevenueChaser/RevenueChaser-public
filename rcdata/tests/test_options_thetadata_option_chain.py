@@ -73,7 +73,7 @@ def env(market_roots, tmp_path, monkeypatch):
     monkeypatch.setenv(thetadata.BASE_ENV, "http://theta.test/v3")
     monkeypatch.setattr(read, "my_universe", lambda *a, **k: [{"ticker": "AAA", "kind": "stock"},
                                                               {"ticker": "EEE", "kind": "etf"}])
-    monkeypatch.setattr(alpaca_chain, "served_names", lambda session: {"AAA", "EEE"})
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"AAA", "EEE"})
     monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 9, 18, 0, tzinfo=calendar.NY))
     _far()
 
@@ -118,7 +118,7 @@ def _quotes(session: date) -> list[dict]:
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
-def test_the_whole_evening_types_every_root_and_serves_only_the_served_names():
+def test_the_whole_evening_types_every_root_and_serves_only_the_watch_earnings_names():
     handler, asked = _handler()
     with _ctx(handler) as ctx:
         raws = oc.DATASET.fetch(ctx, D)
@@ -128,7 +128,7 @@ def test_the_whole_evening_types_every_root_and_serves_only_the_served_names():
     assert {p.split("/v3/")[-1] for p, s, _ in asked if s} == {
         "option/at_time/quote", "option/history/open_interest", "option/history/greeks/eod"}
     cut = {s: t for p, s, t in asked if p.endswith("at_time/quote")}
-    assert cut == {"AAA": "16:00:00.000", "EEE": "16:15:00.000"}, "the cutoff quote only for served names (avo's A)"
+    assert cut == {"AAA": "16:00:00.000", "EEE": "16:15:00.000"}, "the cutoff quote only for watch + earnings names (avo's A)"
     assert not oc.parquet_path(D, "CCC").exists(), "not served and not in far_contracts' answers: no row"
     assert oc.parquet_path(D, "BBB").exists(), "a root not served is still in the chain"
     bbb = duckdb.connect().execute(f"SELECT quote_kind, bid, ask, quote_stale, open_interest, day_volume FROM read_parquet("
@@ -205,13 +205,13 @@ def test_an_earlier_day_quote_has_no_quote_at():
 
 
 def test_a_served_name_alpaca_holds_and_thetadata_lacks_leaves_the_session_to_alpaca(monkeypatch):
-    monkeypatch.setattr(alpaca_chain, "served_names", lambda session: {"AAA", "EEE", "ZZZ"})
+    monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"AAA", "EEE", "ZZZ"})
     tables.upsert(tables.ALPACA_CHAIN_SOURCE, tables.OPTION_QUOTE, [{**_quote_row(D, "ZZZ1", "alpaca"),
                                                                     "ticker": "ZZZ"}])
     handler, _ = _handler()
     with _ctx(handler) as ctx:
         oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
-        assert any("ThetaData lacks 1 served names (ZZZ)" in n for n in ctx.notes)
+        assert any("ThetaData lacks 1 watch + earnings names (ZZZ)" in n for n in ctx.notes)
     assert not tables.partition_path(oc.SOURCE, "option_quote", D).exists()
     assert oc.parquet_path(D, "AAA").exists(), "the chain itself is still typed"
 

@@ -115,7 +115,7 @@ def test_the_sets_fill_their_days_and_the_forms_walk_reads_only_the_days_after_t
     assert sorted(u.rsplit("/", 1)[1] for u in asked) == [SUMMER, SPRING]          # not 2013q1
     assert f"https://sec.test{HREFS[0]}" in asked                   # resolved against the page, its own folder
     # The walk reads the days after the newest set, and the spring set's days after its newest filing (15 May).
-    assert [str(c.url).rsplit(".", 2)[1] for c in http_mock.calls("/daily-index/")] == [
+    assert [str(c.url).rsplit(".", 2)[1] for c in http_mock.calls("/master.2")] == [
         "20260902", "20260901", "20260529", "20260528", "20260527", "20260526", "20260525", "20260522", "20260521",
         "20260520", "20260519", "20260518"]
     spring, summer = f"set:{SPRING}", f"set:{SUMMER}"
@@ -249,7 +249,7 @@ def test_a_short_backfill_reads_the_forms_and_never_the_sets(feed, http_mock):
                                                [ox.f13_holding("NVR INC", "62944T105", 1_000, 1)], "06-30-2026"))])
     row = _backfill("2026-07-29", "2026-07-31")
     assert not http_mock.calls(ox.SETS_PAGE_PATH) and not http_mock.calls("_form13f.zip")
-    assert [str(c.url).rsplit(".", 2)[1] for c in http_mock.calls("/daily-index/")] == ["20260731", "20260730",
+    assert [str(c.url).rsplit(".", 2)[1] for c in http_mock.calls("/master.2")] == ["20260731", "20260730",
                                                                                         "20260729"]
     assert _served(f"SELECT accession, origin FROM {sec13f.TABLE}") == [("0001000007-26-000099", "edgar")]
     assert "a backfill of 3 weekdays reads the forms; the data sets fill a range of 20 weekdays or more" in row["note"]
