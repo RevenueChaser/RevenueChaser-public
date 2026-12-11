@@ -654,7 +654,7 @@ export const CALENDAR_WIDGET: PartWidget = {
 
 /** The five macro widgets, in their Dashboard order. The risk score (#1820 step 6) waits on account A for AUD/JPY
  * and the two metal prices; it has no widget until its part exists. */
-export const MACRO_WIDGETS: readonly PartWidget[] = [BREADTH_WIDGET, VIX_WIDGET, SERIES_WIDGET, CURVE_WIDGET, CALENDAR_WIDGET];
+export const MACRO_WIDGETS: readonly PartWidget[] = [BREADTH_WIDGET, VIX_WIDGET, CURVE_WIDGET, SERIES_WIDGET, CALENDAR_WIDGET];
 
 /** The as-of a panel's footer shows: a part that states its own `as_of` (the Welcome parts: the stress block's CFTC
  * positions date, #64) is dated by it; anything else by its board's `data_asof`, which a part only copies. */

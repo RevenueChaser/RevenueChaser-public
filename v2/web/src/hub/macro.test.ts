@@ -27,8 +27,8 @@ describe('the macro widgets read one Welcome part each', () => {
     expect(MACRO_WIDGETS.map(topicOf)).toEqual([
       'module_welcome/part/macro-breadth',
       'module_welcome/part/macro-vix',
-      'module_welcome/part/macro-series',
       'module_welcome/part/macro-curve',
+      'module_welcome/part/macro-series',
       'module_welcome/part/macro-calendar',
     ]);
   });
