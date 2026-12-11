@@ -13,6 +13,7 @@ this client sends no key and talks to ``RC_THETADATA_URL`` (default ``http://127
 **One door, one limit.** The account allows 4 calls in flight for every process together. Each call holds one of
 four ``flock`` slot files in ``RC_THETADATA_SLOTS`` (default ``/run/lock/rc-thetadata``) for its whole length; the
 research gate on the box takes the same files. A caller that cannot open the slot folder makes no call (fails closed).
+A run's slot waits add up; past ``SLOT_RUN_BUDGET_S`` the run stops as a skip and gives the build lock back (#2084).
 
 **Answers.** 200 = rows. 472 = no data: an empty answer, returned to the caller. 474 / 571 (Terminal disconnected or
 restarting) and a transport error are retried after 5, 15 and 45 s; once one call spent that ladder the circuit is
@@ -52,6 +53,10 @@ SLOT_ENV = "RC_THETADATA_SLOTS"
 SLOTS = 4
 SLOT_POLL_S = 0.05
 SLOT_WAIT_S = 1800.0
+#: Seconds one run may spend waiting for slots, all its calls together (#2084): past it another job holds the
+#: Terminal, and the run stops as a skip (its files stay, the next pass resumes) instead of holding the build lock.
+SLOT_RUN_BUDGET_S = 600.0
+_SLOT_WAITED = "_thetadata_slot_waited_s"
 
 NO_DATA = 472
 TOO_LARGE = 570
@@ -79,6 +84,10 @@ def base_url() -> str:
 
 def slot_dir() -> Path:
     return Path(os.getenv(SLOT_ENV) or SLOT_DIR)
+
+
+class NoSlot(base.SourceError):
+    """No slot came free within the wait: no call was made."""
 
 
 @contextlib.contextmanager
@@ -114,7 +123,7 @@ def slot(folder: Path | None = None, *, wait_s: float = SLOT_WAIT_S, clock=time.
                     fcntl.flock(fd, fcntl.LOCK_UN)
                 return
             if clock() >= deadline:
-                raise base.SourceError(f"thetadata: no free slot in {folder} for {wait_s:.0f} s; no call made")
+                raise NoSlot(f"thetadata: no free slot in {folder} for {wait_s:.0f} s; no call made")
             sleep(SLOT_POLL_S)
     finally:
         for fd in fds:
@@ -122,14 +131,30 @@ def slot(folder: Path | None = None, *, wait_s: float = SLOT_WAIT_S, clock=time.
 
 
 def _once(ctx: base.RunContext, url: str, params: dict) -> httpx.Response | None:
-    """One call under one slot; ``None`` for a transport error (logged and counted by ``http_get``)."""
-    with slot():
-        try:
-            return base.http_get(ctx, PROVIDER, url, params, attempts=1, accept=_ACCEPT, follow_redirects=False)
-        except base.SourceError as e:
-            if e.transport:
-                return None
-            raise
+    """One call under one slot; ``None`` for a transport error (logged and counted by ``http_get``).
+
+    The slot waits of a run add up against ``SLOT_RUN_BUDGET_S``; when it is spent the run stops (a skip).
+    """
+    waited = ctx.pending.get(_SLOT_WAITED, 0.0)
+    left = SLOT_RUN_BUDGET_S - waited
+    stop = (f"thetadata: this run waited {SLOT_RUN_BUDGET_S:.0f} s for a free slot; another job holds the "
+            "Terminal. Stopped; the files so far stay and the next pass resumes")
+    if left <= 0:
+        raise base.ProviderStop(stop, failed=False)
+    t0 = time.monotonic()
+    try:
+        with slot(wait_s=left):
+            # shortcut: worker threads add to this total unguarded; a lost add lets a run wait a little longer.
+            ctx.pending[_SLOT_WAITED] = waited + (time.monotonic() - t0)
+            try:
+                return base.http_get(ctx, PROVIDER, url, params, attempts=1, accept=_ACCEPT, follow_redirects=False)
+            except base.SourceError as e:
+                if e.transport:
+                    return None
+                raise
+    except NoSlot:
+        ctx.pending[_SLOT_WAITED] = SLOT_RUN_BUDGET_S
+        raise base.ProviderStop(stop, failed=False) from None
 
 
 def get(ctx: base.RunContext, path: str, params: dict | None = None) -> httpx.Response:
