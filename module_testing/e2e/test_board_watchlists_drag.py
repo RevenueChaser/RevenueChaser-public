@@ -1,7 +1,8 @@
 """The Watch lists board's drag and drop, in a real browser (Watchlists overhaul plan v6, PR 1 step 2).
 
 A1: a row dropped above another row of its own section takes that place. A2: a row dropped into another section
-moves there, at the place of the line. The drag is the page's own HTML5 events (dragstart, dragover, drop) fired on
+moves there, at the place of the line. A3: a sorted view shows no grip (it is not avo's order), and a third click on
+the sorted column gives his order and the grips back. The drag is the page's own HTML5 events (dragstart, dragover, drop) fired on
 the grip and the rows, so what is checked is the board's script, and the order is read back from the store.
 
 Until 11 Dec 2026 the dragover handler read an undefined ``COLS`` and threw, so no drop line was drawn and every
@@ -108,3 +109,17 @@ def test_a2_a_row_dropped_into_another_section_moves_there(dashboard, browser):
     assert browser.eval("window.__wlErr") is None
     assert _order(dashboard, list_id) == {"chips": ["NASDAQ:NVDA", "NASDAQ:AVGO"],
                                           "cloud": ["NASDAQ:AMD", "NASDAQ:MSFT", "NASDAQ:AMZN"]}
+
+
+def test_a3_a_sorted_view_has_no_grip_and_the_third_click_gives_the_order_back(dashboard, browser):
+    list_id = _seed(dashboard)
+    _open(dashboard, browser, list_id)
+    click = "document.querySelector('#wl-head th[data-col=\"t\"] button').click()"
+    grips = "document.querySelectorAll('tr.wl-row .wl-grip').length"
+    browser.eval(click)
+    assert browser.eval(grips) == 0
+    browser.eval(click)
+    assert browser.eval(grips) == 0
+    browser.eval(click)
+    assert browser.eval(grips) == 5
+    assert browser.eval("document.querySelectorAll('#wl-head th[aria-sort]').length") == 0

@@ -873,6 +873,7 @@ _JS = r"""
   }
   function grip(kind, id){
     if(data.list.job) return '';   // the option and stock lists are flat sets of tickers: nothing to reorder
+    if(sort.length) return '';     // a sorted view is not avo's order, so a drop in it could not say where it goes
     return '<button class="wl-grip" type="button" draggable="true" data-drag="' + kind + '" data-id="' +
       rcEsc(id) + '" aria-label="Reorder">' + GRIP + '</button>';
   }
@@ -929,7 +930,7 @@ _JS = r"""
       if(section.name) html += sectionHtml(section);
       if(!shut[section.id]) sorted(section.rows).forEach(function(row){ html += rowHtml(row, section.id); });
     });
-    body.innerHTML = html || '<tr><td colspan="' + cols().length +
+    body.innerHTML = html || '<tr><td colspan="' + (cols().length + 1) +
       '"><div class="wl-empty">This list is empty. Type a ticker above to add one.</div></td></tr>';
     drawHead();
   }
@@ -952,7 +953,9 @@ _JS = r"""
     if(!button) return;
     var col = button.parentNode.getAttribute('data-col');
     var found = sort.filter(function(s){ return s.col === col; })[0];
-    if(found && (ev.shiftKey || sort.length === 1)){ found.dir = found.dir === 'asc' ? 'desc' : 'asc'; }
+    // A third click on the one sorted column gives avo's own order back, and with it the drag grips.
+    if(found && !ev.shiftKey && sort.length === 1 && found.dir !== (col === 't' ? 'asc' : 'desc')){ sort = []; }
+    else if(found && (ev.shiftKey || sort.length === 1)){ found.dir = found.dir === 'asc' ? 'desc' : 'asc'; }
     else if(!ev.shiftKey){ sort = [{col: col, dir: col === 't' ? 'asc' : 'desc'}]; }
     else if(!found){ sort.push({col: col, dir: col === 't' ? 'asc' : 'desc'}); sort = sort.slice(-2); }
     draw();
@@ -1153,12 +1156,17 @@ _JS = r"""
     ev.preventDefault();
     var over = ev.target.closest('tr');
     if(!over || over.classList.contains('dropline')) return;
+    // A map list's short-name line belongs to the row above it: the drop line never goes between the two.
+    var hand = over.classList.contains('wl-hand');
+    if(hand) over = over.previousElementSibling;
+    var tail = over.nextElementSibling && over.nextElementSibling.classList.contains('wl-hand')
+      ? over.nextElementSibling : over;
     clearLine();
     line = document.createElement('tr');
     line.className = 'dropline';
-    line.innerHTML = '<td colspan="' + COLS.length + '"></td>';
-    var below = (ev.clientY - over.getBoundingClientRect().top) > over.offsetHeight / 2;
-    over.parentNode.insertBefore(line, below ? over.nextSibling : over);
+    line.innerHTML = '<td colspan="' + (cols().length + 1) + '"></td>';
+    var below = hand || (ev.clientY - over.getBoundingClientRect().top) > over.offsetHeight / 2;
+    over.parentNode.insertBefore(line, below ? tail.nextSibling : over);
   });
   body.addEventListener('dragend', function(){
     clearLine();
