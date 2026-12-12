@@ -112,6 +112,8 @@ def test_a_dropped_row_moves_into_the_section_and_takes_the_order_it_was_dropped
                           "order": ["NASDAQ:NVDA", "NASDAQ:MSFT", "NASDAQ:AMD"]})
     assert r.status_code == 200
     assert [i["symbol"] for i in store.items(a_list, chips)] == ["NASDAQ:NVDA", "NASDAQ:MSFT", "NASDAQ:AMD"]
+    assert [(r["symbol"], r["action"], r["changed_by"]) for r in store.changes(a_list)][0] == (
+        "NASDAQ:MSFT", "move", "test")
 
 
 def test_a_move_into_a_section_of_another_list_is_a_400(client, a_list):
