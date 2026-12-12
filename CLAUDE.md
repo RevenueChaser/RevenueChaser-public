@@ -31,6 +31,16 @@ Before touching what a board shows, read the universal design rules (claude-coor
 [`docs/dashboard_ui.md`](docs/dashboard_ui.md). One rule that was missed before: the watch-list bookmark stands
 **left of the ticker**, never after it (avo, 18 Nov 2026).
 
+**V1 is frozen where v2 has the same thing; new work goes to v2** (avo 12 Dec 2026 02:50 Amsterdam, verbatim:
+"bunlarda yaptigimiz islerin karsiligi olanlari v1 de dondur, yeni bir sey eklenecekse v2 ye eklensin", when he
+approved v2 Fundamentals, PR #2100). Frozen in v1: the Fundamentals board's page (`module_fundamentals/report.py`
+`render_fundamental_*` and the HTML helpers under them) and what it offers: its filter pickers and their look (Rules,
+Index, Market cap, Sector, Theme, Earnings), its threshold and scan-floor settings, and moving between boards. No new
+feature, control or look change goes into these; it is built in `v2/web/` instead. Still allowed: a fix that keeps v1
+working as it is today; changes to the scan itself (`module_fundamentals` scoring, payload, envelope parts), which v1
+and v2 share; and a change to the shared `core/static/rc_filters.js` that a board without a v2 screen needs, as long as
+it adds nothing to Fundamentals' v1 page. Other boards' v1 pages are not frozen until avo says so for that board. Decision log: claude-coordinator `repos/revenuechaser/decisions/boards-and-llm-jobs.md` C14.
+
 ## Language
 
 Code, comments, commit messages, issues and docs are written in **English**.
