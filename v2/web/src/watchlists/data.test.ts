@@ -11,6 +11,7 @@ const PRICE: V1Column[] = [
 ];
 const OPTIONS: V1Column[] = [
   ['t', 'Symbol', null, 'sym'],
+  ['note', 'In the set because', null, 'text'],
   ['qto', 'Quotes to', null, 'date'],
 ];
 const ROWS: V1Row[] = [
@@ -47,8 +48,11 @@ describe('Watch lists data', () => {
   });
 
   it("merges a tab's numbers by the symbol as written, or by ticker for the option view, and marks an old date", () => {
-    const rows = rowsOf(ROWS, OPTIONS, { NVDA: { qto: '2026-12-10', qto_old: true } });
+    const rows = rowsOf(ROWS, OPTIONS, { NVDA: { qto: '2026-12-10 · ibkr', qto_old: true, note: 'list, reports 2026-12-18' } });
     expect(rows[0].cells.qto).toBe('2026-12-10');
+    expect(rows[0].cells['qto~detail']).toBe('ibkr');
+    expect([rows[0].cells.note, rows[0].cells['note~detail']]).toEqual(['list', 'reports 2026-12-18']);
+    expect(columnsOf(OPTIONS)[2].detailKey).toBe('qto~detail');
     expect(rows[0].partial).toEqual(['qto']);
     expect(rows[1].cells.qto).toBeNull();
   });
