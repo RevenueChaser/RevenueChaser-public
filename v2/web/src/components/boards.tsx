@@ -3,23 +3,55 @@
  * on). Clicking one opens its own address: a board replaces the view (docs/v2/fincept/v2-visual-spec.md section 2).
  * A board joins this list when its v2 screen is live on the door.
  */
-import { useSyncExternalStore } from 'react';
-import type { BoardRef } from './shell';
+import { useSyncExternalStore } from "react";
+import type { BoardRef } from "./shell";
 
-/** Fundamentals' mark in the rail (avo 10 Dec 2026: an icon instead of the letter): a filing sheet with rising bars. */
-export function FundIcon() {
+/**
+ * A board's mark in the rail: the v1 sidebar's own outline icon (avo 12 Dec 2026: "RC deki V1 simgelerini kullan"),
+ * path copied from `NAV_ICONS` in app/dashboard.py, drawn as v1 draws it (24 px box, stroke 1.6, no fill).
+ */
+function V1Icon({ d }: { d: string }) {
   return (
-    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
-      <path d="M4 2.5h8.5l3.5 3.5v11.5H4z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M7 15v-3M10 15V9.5M13 15V7.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d={d}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
 
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
-  { key: 'dashboard', name: 'Welcome', href: '?view=dashboard' },
-  { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <FundIcon /> },
-  { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain' },
+  {
+    key: "dashboard",
+    name: "Welcome",
+    href: "?view=dashboard",
+    icon: <V1Icon d="M3 11l9-8 9 8M5 10v10h14V10" />,
+  },
+  {
+    key: "module_fundamentals",
+    name: "Fundamentals",
+    href: "?view=board&board=module_fundamentals",
+    icon: <V1Icon d="M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3" />,
+  },
+  {
+    key: "module_value_chain",
+    name: "Value Chain",
+    href: "?view=board&board=module_value_chain",
+    icon: (
+      <V1Icon d="M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0" />
+    ),
+  },
 ];
 
 /**
@@ -28,19 +60,27 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
  */
 export function openBoard(key: string): void {
   const board = V2_BOARDS.find((item) => item.key === key);
-  if (board === undefined || `?${new URLSearchParams(window.location.search)}` === board.href) return;
-  window.history.pushState(null, '', `${window.location.pathname}${board.href}`);
-  window.dispatchEvent(new PopStateEvent('popstate'));
+  if (
+    board === undefined ||
+    `?${new URLSearchParams(window.location.search)}` === board.href
+  )
+    return;
+  window.history.pushState(
+    null,
+    "",
+    `${window.location.pathname}${board.href}`,
+  );
+  window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
 /** The address's query, read again on Back, Forward and `openBoard`, so the page follows it without a reload. */
 export function useSearch(): string {
   return useSyncExternalStore(
     (changed) => {
-      window.addEventListener('popstate', changed);
-      return () => window.removeEventListener('popstate', changed);
+      window.addEventListener("popstate", changed);
+      return () => window.removeEventListener("popstate", changed);
     },
     () => window.location.search,
-    () => '',
+    () => "",
   );
 }
