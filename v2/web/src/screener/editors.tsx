@@ -1,18 +1,17 @@
-/** The editors behind the screener's filter bar (Fundamentals plan step 4, W6): one at a time, under the strip.
+/** The editors behind the screener's filter bar (Fundamentals plan step 4, W6): one at a time, in the menu that drops
+ * down under the filter's box.
  *
- * Each editor only changes the `FilterState`; what a state lets through is `filters.ts`. The Sector and Theme
- * editors are cascades of selects, one per level, as deep as the picked node has children.
+ * Each editor only changes the `FilterState`; what a state lets through is `filters.ts`. Index, Sector and Theme are
+ * one tree menu each, folders opening in place (avo 12 Dec 2026).
  */
 import { useState, type ReactElement } from 'react';
 
 import { GATES } from './select';
 import {
   EARN_KEYS,
-  GICS_LEVELS,
   MC_BUCKETS,
   MC_PRESET,
   RULE_LABEL,
-  THEME_LEVELS,
   UNTHEMED,
   childrenOf,
   indexFamilies,
@@ -38,91 +37,73 @@ type Props = {
   onDone?: () => void;
 };
 
-function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
+/** Every tree filter's menu (avo 12 Dec 2026: "subfolder şeklinde gruplandır", "tekrardan bir alt menüye gitmeye gerek
+ * yok", and no second select inside the menu): the top level is listed in the menu itself and a folder opens in place
+ * to its children. A pickable row's name picks it (Sector at any level keeps every name under it); a family that is not
+ * a filter of its own (Index's S&P, Russell, ...) only opens. The picked row's folders start open. */
+function TreeMenu({ label, all, top, kids, name, count, pickable, picked, onPick }: {
   label: string;
-  levels: string[];
-  nodes: Tree;
-  picked: Choice | null;
-  onPick: (choice: Choice | null) => void;
-  unthemed?: boolean;
-}) {
-  const path = picked === null || picked.key === UNTHEMED ? [] : pathTo(nodes, picked.key);
-  const choose = (key: string, parent: string) => {
-    if (key === UNTHEMED) onPick({ key, label: 'Unthemed', level: 1 });
-    else if (key !== '') onPick({ key, label: nodes[key].label, level: nodes[key].level });
-    else onPick(parent ? { key: parent, label: nodes[parent].label, level: nodes[parent].level } : null);
-  };
-  const selects: ReactElement[] = [];
-  for (let i = 0, parent = ''; i <= path.length; parent = path[i], i += 1) {
-    const kids = childrenOf(nodes, parent);
-    if (kids.length === 0 && !(i === 0 && unthemed)) break;
-    const value = i === 0 && picked?.key === UNTHEMED ? UNTHEMED : path[i] ?? '';
-    const p = parent;
-    selects.push(
-      <select className="rc-input" key={`${i}-${p}`} aria-label={`${label}: ${levels[i] ?? ''}`} value={value} onChange={(e) => choose(e.target.value, p)}>
-        <option value="">{i === 0 ? `All ${label.toLowerCase()}s` : `Any ${levels[i] ?? ''}`}</option>
-        {kids.map((k) => (
-          <option key={k} value={k}>
-            {nodes[k].label}
-          </option>
-        ))}
-        {i === 0 && unthemed && <option value={UNTHEMED}>Unthemed (no 10-K profile yet)</option>}
-      </select>,
-    );
-  }
-  return <div className="rc-filter-row">{selects}</div>;
-}
-
-/** The Index menu (avo 12 Dec 2026: "subfolder şeklinde gruplandır", confirmed 01:37): first only the families (S&P,
- * Dow Jones, Russell, Nasdaq), each a folder whose indexes open as a submenu beside it on hover or click. Counts, when
- * the screen gives them, are names: a family's is the names in any of its indexes (`family:<name>`). */
-function IndexMenu({ keys, name, counts, picked, onPick }: {
-  keys: readonly string[];
+  all: string;
+  top: readonly string[];
+  kids: (key: string) => readonly string[];
   name: (key: string) => string;
-  counts?: Record<string, number>;
-  picked: string;
-  onPick: (key: string) => void;
+  count?: (key: string) => number | undefined;
+  pickable: (key: string) => boolean;
+  /** The picked key, null for all; `path` gives the folders above it. */
+  picked: { key: string; path: readonly string[] } | null;
+  onPick: (key: string | null) => void;
 }) {
-  const [open, setOpen] = useState<string | null>(null);
-  const count = (k: string) => counts !== undefined && <span className="rc-index-count">{(counts[k] ?? 0).toLocaleString('en-US')}</span>;
-  const item = (k: string) => (
-    <button type="button" key={k} role="menuitemradio" aria-checked={picked === k} className="rc-index-item" onClick={() => onPick(k)}>
-      <span>{name(k)}</span>
-      {count(k)}
-    </button>
-  );
-  return (
-    <div className="rc-index-menu" role="menu" aria-label="Index">
-      <div onMouseEnter={() => setOpen(null)}>{item('all')}</div>
-      {indexFamilies(keys, name).map((f) => (
-        <div key={f.family} className="rc-index-fam" onMouseEnter={() => setOpen(f.family)}>
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(picked?.path ?? []));
+  const toggle = (k: string) => setOpen((now) => (now.has(k) ? new Set([...now].filter((x) => x !== k)) : new Set([...now, k])));
+  const num = (k: string) => {
+    const n = count?.(k);
+    return n === undefined ? null : <span className="rc-index-count">{n.toLocaleString('en-US')}</span>;
+  };
+  const row = (k: string, depth: number): ReactElement => {
+    const children = kids(k);
+    const folder = children.length > 0;
+    const isOpen = open.has(k);
+    return (
+      <div key={k} role="none">
+        <div className="rc-tree-row" style={{ paddingLeft: `${depth * 1.25}em` }}>
+          {folder ? (
+            <button type="button" className="rc-tree-caret" aria-label={`${isOpen ? 'Close' : 'Open'} ${name(k)}`} aria-expanded={isOpen} onClick={() => toggle(k)}>
+              {isOpen ? '▾' : '▸'}
+            </button>
+          ) : (
+            <span className="rc-tree-caret" aria-hidden="true" />
+          )}
           <button
             type="button"
-            role="menuitem"
-            className="rc-index-folder"
-            aria-haspopup="menu"
-            aria-expanded={open === f.family}
-            data-picked={f.keys.includes(picked)}
-            onClick={() => setOpen(open === f.family ? null : f.family)}
+            role="treeitem"
+            className="rc-index-item"
+            data-folder={folder && !pickable(k)}
+            aria-selected={picked?.key === k}
+            onClick={() => (pickable(k) ? onPick(k) : toggle(k))}
           >
-            <span>{f.family}</span>
-            <span className="rc-index-side">
-              {count(`family:${f.family}`)}
-              <span className="rc-index-caret" aria-hidden="true">
-                ▸
-              </span>
-            </span>
+            <span>{name(k)}</span>
+            {num(k)}
           </button>
-          {open === f.family && (
-            <div className="rc-index-sub" role="menu" aria-label={f.family} data-rc="index-submenu">
-              {f.keys.map(item)}
-            </div>
-          )}
         </div>
-      ))}
+        {folder && isOpen && <div role="group">{children.map((c) => row(c, depth + 1))}</div>}
+      </div>
+    );
+  };
+  return (
+    <div className="rc-index-menu" role="tree" aria-label={label}>
+      <div className="rc-tree-row">
+        <span className="rc-tree-caret" aria-hidden="true" />
+        <button type="button" role="treeitem" className="rc-index-item" aria-selected={picked === null} onClick={() => onPick(null)}>
+          <span>{all}</span>
+          {num('all')}
+        </button>
+      </div>
+      {top.map((k) => row(k, 0))}
     </div>
   );
 }
+
+const FAMILY = 'family:';
 
 export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, indexCounts, onDone }: Props) {
   const set = (patch: Partial<FilterState>) => onChange({ ...state, ...patch });
@@ -145,15 +126,22 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, 
         </div>
       );
     case 'index': {
-      const name = (k: string) => (k === 'all' ? 'All' : meta.index_labels?.[k] ?? k);
+      const indexName = (k: string) => meta.index_labels?.[k] ?? k;
+      const families = indexFamilies(meta.indexes ?? [], indexName);
+      const members = Object.fromEntries(families.map((f) => [FAMILY + f.family, f.keys]));
+      const home = families.find((f) => f.keys.includes(state.index));
       return (
-        <IndexMenu
-          keys={meta.indexes ?? []}
-          name={name}
-          counts={indexCounts}
-          picked={state.index}
+        <TreeMenu
+          label="Index"
+          all="All"
+          top={Object.keys(members)}
+          kids={(k) => members[k] ?? []}
+          name={(k) => (k.startsWith(FAMILY) ? k.slice(FAMILY.length) : indexName(k))}
+          count={indexCounts === undefined ? undefined : (k) => indexCounts[k] ?? 0}
+          pickable={(k) => !k.startsWith(FAMILY)}
+          picked={state.index === 'all' ? null : { key: state.index, path: home ? [FAMILY + home.family] : [] }}
           onPick={(k) => {
-            set({ index: k });
+            set({ index: k ?? 'all' });
             onDone?.();
           }}
         />
@@ -200,9 +188,28 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, 
       );
     }
     case 'gics':
-      return <Cascade label="Sector" levels={GICS_LEVELS} nodes={sectors} picked={state.gics} onPick={(gics) => set({ gics })} />;
-    case 'theme':
-      return <Cascade label="Theme" levels={THEME_LEVELS} nodes={themes} picked={state.theme} onPick={(theme) => set({ theme })} unthemed />;
+    case 'theme': {
+      const nodes = id === 'gics' ? sectors : themes;
+      const choice = id === 'gics' ? state.gics : state.theme;
+      const unthemed = id === 'theme';
+      const pick = (k: string | null): Choice | null =>
+        k === null ? null : k === UNTHEMED ? { key: k, label: 'Unthemed', level: 1 } : { key: k, label: nodes[k].label, level: nodes[k].level };
+      return (
+        <TreeMenu
+          label={id === 'gics' ? 'Sector' : 'Theme'}
+          all={id === 'gics' ? 'All sectors' : 'All themes'}
+          top={[...childrenOf(nodes, ''), ...(unthemed ? [UNTHEMED] : [])]}
+          kids={(k) => (k === UNTHEMED ? [] : childrenOf(nodes, k))}
+          name={(k) => (k === UNTHEMED ? 'Unthemed (no 10-K profile yet)' : nodes[k]?.label ?? k)}
+          pickable={() => true}
+          picked={choice === null ? null : { key: choice.key, path: choice.key === UNTHEMED ? [] : pathTo(nodes, choice.key).slice(0, -1) }}
+          onPick={(k) => {
+            set(id === 'gics' ? { gics: pick(k) } : { theme: pick(k) });
+            onDone?.();
+          }}
+        />
+      );
+    }
     case 'earnings':
       return (
         <div className="rc-filter-row" role="radiogroup" aria-label="Earnings week">

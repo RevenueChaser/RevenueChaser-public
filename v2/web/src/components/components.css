@@ -405,32 +405,29 @@
 .rc-filter-pop .rc-filter-row { flex-direction: column; align-items: stretch; }
 .rc-filter-pop .rc-filter-row label { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 /* The Index menu: the families as headings, each index with its count on the right. */
-.rc-filter-pop:has(.rc-index-menu) { width: max-content; min-width: 240px; }
-.rc-index-menu { display: flex; flex-direction: column; }
-.rc-index-fam { position: relative; }
-/* A family's indexes open beside it, as a submenu (avo 12 Dec 2026, "subfolder"). */
-.rc-index-sub {
-  position: absolute;
-  top: calc(-1 * var(--sp-2));
-  left: calc(100% + var(--sp-3));
-  z-index: 31;
-  display: flex;
-  flex-direction: column;
-  width: max-content;
-  max-height: 420px;
-  overflow-y: auto;
-  padding: var(--sp-2);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  box-shadow: var(--elev-2);
+.rc-filter-pop:has(.rc-index-menu) { width: max-content; min-width: 260px; }
+/* Index, Sector and Theme: one tree menu, folders opening in place (avo 12 Dec 2026). */
+.rc-index-menu { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+.rc-tree-row { display: flex; align-items: center; }
+.rc-tree-caret {
+  flex: 0 0 28px;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: var(--r-sm);
+  font: inherit;
+  cursor: pointer;
 }
-.rc-index-item, .rc-index-folder {
+button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
+.rc-index-item {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  width: 100%;
   min-height: 28px;
   padding: 0 var(--sp-2);
   background: none;
@@ -443,10 +440,9 @@
   cursor: pointer;
 }
 .rc-index-item > span:first-child { white-space: nowrap; }
-.rc-index-item:hover, .rc-index-folder:hover, .rc-index-folder[aria-expanded='true'] { background: var(--hover); }
-.rc-index-item[aria-checked='true'], .rc-index-folder[data-picked='true'] { background: var(--accent-soft); color: var(--bright); }
-.rc-index-side { display: inline-flex; align-items: center; gap: var(--sp-2); }
-.rc-index-caret { color: var(--muted); }
+.rc-index-item[data-folder='true'] { font-weight: 600; }
+.rc-index-item:hover { background: var(--hover); }
+.rc-index-item[aria-selected='true'] { background: var(--accent-soft); color: var(--bright); }
 .rc-index-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rc-filter-context { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 
