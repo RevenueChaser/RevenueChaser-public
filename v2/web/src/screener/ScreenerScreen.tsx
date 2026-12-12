@@ -30,7 +30,7 @@ import type { FromWorker } from '../hub/messages';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { runRefresh } from './refresh';
-import { barFilters, defaults, gicsNodes, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
+import { barFilters, defaults, gicsNodes, indexFamilies, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
 import {
   LOADING_TEXT,
   NO_FILTER_MATCH_TEXT,
@@ -278,13 +278,17 @@ export default function ScreenerScreen() {
   const indexCounts = useMemo(() => {
     if (editing !== 'index') return undefined;
     const counts: Record<string, number> = { all: 0 };
+    const label = (k: string) => head.meta.index_labels?.[k] ?? k;
     for (const item of rows) {
       if (!keeps(item, { ...filters, index: 'all' })) continue;
       counts.all += 1;
-      for (const k of facts[item.id]?.index ?? []) counts[k] = (counts[k] ?? 0) + 1;
+      const mine = facts[item.id]?.index ?? [];
+      for (const k of mine) counts[k] = (counts[k] ?? 0) + 1;
+      // A folder counts a name once, however many of the family's indexes carry it.
+      for (const f of indexFamilies(mine, label)) counts[`family:${f.family}`] = (counts[`family:${f.family}`] ?? 0) + 1;
     }
     return counts;
-  }, [editing, rows, keeps, filters, facts]);
+  }, [editing, rows, keeps, filters, facts, head.meta.index_labels]);
   const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
   const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
   const pool = (open && view?.pools[open.id]) || [];

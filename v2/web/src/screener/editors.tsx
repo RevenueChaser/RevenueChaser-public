@@ -3,7 +3,7 @@
  * Each editor only changes the `FilterState`; what a state lets through is `filters.ts`. The Sector and Theme
  * editors are cascades of selects, one per level, as deep as the picked node has children.
  */
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 
 import { GATES } from './select';
 import {
@@ -73,8 +73,9 @@ function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
   return <div className="rc-filter-row">{selects}</div>;
 }
 
-/** The Index menu (avo 12 Dec 2026: "aynı açılır menü", "S&P altında diğer S&P'ye ait olanlar"): the indexes grouped
- * under their family (S&P, Dow Jones, Russell, Nasdaq), each with its count when the screen gives counts. */
+/** The Index menu as folders (avo 12 Dec 2026: "subfolder şeklinde gruplandır"): each family (S&P, Dow Jones, Russell,
+ * Nasdaq) is a folder that opens to its own indexes; the picked index's folder starts open. Counts, when the screen
+ * gives them, are names: a folder's is the names in any of its indexes (`family:<name>`). */
 function IndexMenu({ keys, name, counts, picked, onPick }: {
   keys: readonly string[];
   name: (key: string) => string;
@@ -82,19 +83,35 @@ function IndexMenu({ keys, name, counts, picked, onPick }: {
   picked: string;
   onPick: (key: string) => void;
 }) {
-  const item = (k: string) => (
-    <button type="button" key={k} role="option" aria-selected={picked === k} className="rc-index-item" onClick={() => onPick(k)}>
+  const families = indexFamilies(keys, name);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(families.filter((f) => f.keys.includes(picked)).map((f) => f.family)));
+  const count = (k: string) => counts !== undefined && <span className="rc-index-count">{(counts[k] ?? 0).toLocaleString('en-US')}</span>;
+  const item = (k: string, nested: boolean) => (
+    <button type="button" key={k} role="treeitem" aria-selected={picked === k} className="rc-index-item" data-nested={nested} onClick={() => onPick(k)}>
       <span>{name(k)}</span>
-      {counts !== undefined && <span className="rc-index-count">{(counts[k] ?? 0).toLocaleString('en-US')}</span>}
+      {count(k)}
     </button>
   );
+  const toggle = (f: string) => setOpen((now) => (now.has(f) ? new Set([...now].filter((x) => x !== f)) : new Set([...now, f])));
   return (
-    <div className="rc-index-menu" role="listbox" aria-label="Index">
-      {item('all')}
-      {indexFamilies(keys, name).map((f) => (
-        <div key={f.family} role="group" aria-label={f.family}>
-          <div className="rc-index-family">{f.family}</div>
-          {f.keys.map(item)}
+    <div className="rc-index-menu" role="tree" aria-label="Index">
+      {item('all', false)}
+      {families.map((f) => (
+        <div key={f.family} role="none">
+          <button type="button" role="treeitem" className="rc-index-folder" aria-expanded={open.has(f.family)} onClick={() => toggle(f.family)}>
+            <span>
+              <span className="rc-index-caret" aria-hidden="true">
+                {open.has(f.family) ? '▾' : '▸'}
+              </span>
+              {f.family}
+            </span>
+            {count(`family:${f.family}`)}
+          </button>
+          {open.has(f.family) && (
+            <div role="group" aria-label={f.family}>
+              {f.keys.map((k) => item(k, true))}
+            </div>
+          )}
         </div>
       ))}
     </div>
