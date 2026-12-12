@@ -49,6 +49,8 @@ export type Row = {
   partial?: string[];
   /** A row drawn muted: shown for reference, not part of the result (Fundamentals' Turnaround pool, W16). */
   muted?: boolean;
+  /** The group the row sits under in a grouped table (a watch list's section): a header row starts each group. */
+  group?: string;
 };
 
 export type TableBody = {

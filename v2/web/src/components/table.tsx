@@ -4,7 +4,7 @@
  * sizes its own cells; a missing value stays in its place and shows "—"; every rankable column is sortable, and
  * a missing value in the sorted column sinks whichever way the column points.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/envelope';
 import { clampPart, compact, compareValues, isMissing, MISSING, nextSort, num, pct, price } from '../format/format';
@@ -139,6 +139,9 @@ export type DataTableProps = {
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
   /** A board's own drawing of a cell (the screener's gate chips, W10); undefined keeps the text. */
   renderCell?: RenderCell;
+  /** Rows carry `group`: each group is drawn under its own header row, keeps its order, and sorts within itself
+   * (a watch list's sections, as v1 draws them). A grouped table is never windowed: its rows are not one height. */
+  grouped?: boolean;
 };
 
 /** Draws a cell from its formatted text ("" for a price cell); the cell's value, and so its sort, stays the row's. */
@@ -157,18 +160,28 @@ export function DataTable({
   caption,
   formatCell = cellText,
   renderCell,
+  grouped = false,
 }: DataTableProps) {
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [local, setLocal] = useState<{ key: string; direction: SortDirection } | null>(sort);
   const active = onSortChange ? sort : local;
 
   const sorted = useMemo(() => {
-    if (!active) return [...rows];
+    const order = new Map<string | undefined, number>();
+    if (grouped) for (const row of rows) if (!order.has(row.group)) order.set(row.group, order.size);
+    const byGroup = (a: Row, b: Row) => (grouped ? (order.get(a.group) ?? 0) - (order.get(b.group) ?? 0) : 0);
+    if (!active) return grouped ? [...rows].sort(byGroup) : [...rows];
     return [...rows].sort((a, b) => {
       const av = sortValue(a, active.key);
       const bv = sortValue(b, active.key);
-      return compareValues(av, bv, active.direction);
+      return byGroup(a, b) || compareValues(av, bv, active.direction);
     });
-  }, [rows, active]);
+  }, [rows, active, grouped]);
+  const groupSize = useMemo(() => {
+    const size = new Map<string, number>();
+    if (grouped) for (const row of rows) size.set(row.group ?? '', (size.get(row.group ?? '') ?? 0) + 1);
+    return size;
+  }, [rows, grouped]);
 
   function onSort(key: string) {
     const next = nextSort(active, key);
@@ -177,7 +190,7 @@ export function DataTable({
   }
 
   const narrow = useNarrow();
-  const windowed = !narrow && sorted.length > WINDOW_ABOVE;
+  const windowed = !narrow && !grouped && sorted.length > WINDOW_ABOVE;
   const rowPx = ROW_PX[density];
   const { spacer, range } = useWindow(sorted.length, rowPx, windowed);
   const cards = useGrow(sorted.length, narrow && sorted.length > WINDOW_ABOVE);
@@ -268,34 +281,61 @@ export function DataTable({
           </div>
         )}
         {windowed && <div ref={spacer} className="rc-tr-spacer" aria-hidden="true" style={{ height: range[0] * rowPx }} />}
-        {sorted.slice(range[0], range[1]).map((row) => (
-          <div
-            className="rc-tr"
-            role="row"
-            key={row.id}
-            data-clickable={onRowClick !== undefined}
-            data-muted={row.muted === true}
-            onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
-          >
-            {withSymbol && (
-              <div className="rc-td" role="cell" data-align="left">
-                {row.symbol !== undefined && (
-                  <SymbolTile
-                    ticker={row.symbol}
-                    etf={row.etf}
-                    onAList={onList?.(row.symbol) ?? false}
-                    onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
-                  />
-                )}
-              </div>
-            )}
-            {columns.map((column, index) => cellOf(row, column, index))}
-          </div>
-        ))}
+        {sorted.slice(range[0], range[1]).map((row, i, shown) => {
+          const group = row.group ?? '';
+          const starts = grouped && (i === 0 || (shown[i - 1].group ?? '') !== group);
+          const hidden = grouped && closed.has(group);
+          return (
+            <Fragment key={row.id}>
+              {starts && (
+                <div className="rc-tr rc-tr-group" role="row" data-rc="table-group">
+                  <div className="rc-td-group" role="cell">
+                    <button type="button" className="rc-group-cap" aria-expanded={!hidden} onClick={() => toggleGroup(group)}>
+                      <span className="rc-group-caret" aria-hidden="true">{hidden ? '▸' : '▾'}</span>
+                      {group}
+                      <span className="rc-group-count">{groupSize.get(group) ?? 0}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+              {!hidden && (
+                <div
+                  className="rc-tr"
+                  role="row"
+                  data-clickable={onRowClick !== undefined}
+                  data-muted={row.muted === true}
+                  onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
+                >
+                  {withSymbol && (
+                    <div className="rc-td" role="cell" data-align="left">
+                      {row.symbol !== undefined && (
+                        <SymbolTile
+                          ticker={row.symbol}
+                          etf={row.etf}
+                          onAList={onList?.(row.symbol) ?? false}
+                          onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
+                        />
+                      )}
+                    </div>
+                  )}
+                  {columns.map((column, index) => cellOf(row, column, index))}
+                </div>
+              )}
+            </Fragment>
+          );
+        })}
         {windowed && <div className="rc-tr-spacer" aria-hidden="true" style={{ height: Math.max(0, sorted.length - range[1]) * rowPx }} />}
       </div>
     </div>
   );
+
+  function toggleGroup(group: string) {
+    setClosed((now) => {
+      const next = new Set(now);
+      if (!next.delete(group)) next.add(group);
+      return next;
+    });
+  }
 
   function cellOf(row: Row, column: ColumnSpec, index: number) {
     const raw = row.cells[column.key];

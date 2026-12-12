@@ -495,8 +495,9 @@ def test_the_watch_list_tick_is_a_write_that_needs_a_login():
 
 
 def test_the_watch_list_board_and_its_tabs_are_reads():
-    """avo (12 Dec 2026): the v2 Watch lists screen reads a list's board and a tab's numbers, nothing else."""
-    for path in ("/api/watchlists/jobs.option-earnings/board", "/api/watchlists/core/columns/performance"):
+    """avo (12 Dec 2026): the v2 Watch lists screen reads a list's board, a tab's numbers and its export, nothing else."""
+    for path in ("/api/watchlists/jobs.option-earnings/board", "/api/watchlists/core/columns/performance",
+                 "/api/watchlists/core/export.txt"):
         route = proxy.classify(path)
         assert route is not None and route.klass is proxy.RouteClass.READ, path
         d = proxy.decide("GET", path, {})

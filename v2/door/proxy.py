@@ -120,9 +120,10 @@ ROUTES: tuple[Route, ...] = (
         "/api/data_asof/{mod}",
         "/api/watchlists",
         # avo, 12 Dec 2026 18:37 ("En sonunda RC V2 ye watchlist panosunu ekle"): the v2 Watch lists screen reads one
-        # list's board and a tab's numbers. Read only; the board's edits stay on v1.
+        # list's board, a tab's numbers and its TradingView export. Read only; the board's edits stay on v1.
         "/api/watchlists/{list_id}/board",
         "/api/watchlists/{list_id}/columns/{tab}",
+        "/api/watchlists/{list_id}/export.txt",
         # Live-funnel plan PR 5: Fundamentals' saved scan settings and their change history (named literally).
         "/api/settings/board/module_fundamentals",
     ),

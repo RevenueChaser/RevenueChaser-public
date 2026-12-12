@@ -503,6 +503,12 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-table[data-windowed='true'] .rc-tr:not(.rc-tr-head) { height: var(--touch); overflow: hidden; }
 .rc-table[data-windowed='true'][data-density='compact'] .rc-tr:not(.rc-tr-head) { height: var(--sp-6); }
 .rc-tr-spacer { grid-column: 1 / -1; }
+/* A grouped table's group header (a watch list's section): one full-width row on the card's second surface. */
+.rc-tr-group { display: block; min-height: 0; background: var(--card-2); }
+.rc-tr-group:hover { background: var(--card-2); }
+.rc-group-cap { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--sp-6); padding: 0 var(--sp-2); border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-xs); font-weight: 600; text-align: left; cursor: pointer; }
+.rc-group-cap:hover { color: var(--fg); }
+.rc-group-count { margin-left: var(--sp-1); font-weight: 400; }
 /* The windowed grid's hidden row of the widest cells (table.tsx): it sizes the tracks, so they hold while scrolling. */
 .rc-tr-sizer { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; height: 0; overflow: hidden; visibility: hidden; }
 /* A chip in a cell is read, not pressed (the row is the control), so it drops the 44 px touch floor and fits a

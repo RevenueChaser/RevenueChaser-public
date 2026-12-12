@@ -1,22 +1,25 @@
-/** The Watch lists board in v2 (avo 12 Dec 2026 18:37: "En sonunda RC V2 ye watchlist panosunu ekle").
+/** The Watch lists board in v2 (avo 12 Dec 2026 18:37: "En sonunda RC V2 ye watchlist panosunu ekle"; 19:39: "Ayni
+ * tasarimi tutarsin, sadece v2 teması ve daha once yapılan boardlardan fikir alirsin").
  *
- * v1 (`module_watchlists/board.py`) is the input and stays the one place a list is edited: this screen reads a
- * list's board and its tabs through the door's proxy (`data.ts`) and draws them with the shared table. The lists are
- * the board's own sections on the top strip, the tabs are the panel's segmented control, and each section of the list
- * is one table under its name. The symbol tile opens the watch-list sheet, whose tick is v1's own press.
- * Not here, on purpose: adding, removing, moving or renaming (the door forwards none of those presses).
+ * v1's design (`module_watchlists/board.py` `render_html`) in v2's frame and theme: the head is the list picker (avo's
+ * own lists, then those the jobs read), the list's description, the prices' date and Export; under it the column
+ * sets and the row density; then one table, each section under its own header row, sorted within itself. The data is
+ * the dashboard's (`data.ts`), read through the door's proxy. The symbol tile opens the watch-list sheet, whose tick
+ * is v1's own press. Not here: adding, moving, renaming and removing, which the door does not forward.
  */
 import { useEffect, useMemo, useState } from 'react';
 
-import { AppBar, CommandBox, DataTable, Notice, Panel, ScreenToolbar, Shell, SkeletonRows, StatusLine } from '../components';
+import { AppBar, CommandBox, DataTable, Notice, Panel, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { V2_BOARDS, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
 import { useWatchLists, WatchSheet } from '../screener/watch';
-import { cellText, columnsOf, listFrom, PROXY, rowsOf, toneOf, type Board } from './data';
+import { cellText, columnsOf, listFrom, PROXY, rowsOf, toneOf, type Board, type ListRef } from './data';
+import './watchlists.css';
 
 export const BOARD = 'module_watchlists';
 /** The id asked for when the address names no list: the dashboard then opens its first one. */
 const FIRST = 'first';
+const DENSITY = { Compact: 'compact', Default: 'default' } as const;
 
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready'; board: Board };
 type Values = Record<string, Record<string, unknown>>;
@@ -37,12 +40,53 @@ function openList(id: string) {
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
+/** v1's list picker: avo's own lists, then under a caption the lists the jobs read. */
+function ListPicker({ lists, current, name }: { lists: readonly ListRef[]; current: string; name: string }) {
+  const own = lists.filter((l) => !l.job && !l.fed);
+  const jobs = lists.filter((l) => l.job || l.fed);
+  const row = (l: ListRef) => (
+    <li key={l.id}>
+      <button
+        type="button"
+        className="rc-board-overflow-row rc-wl-pick-row"
+        role="menuitem"
+        aria-current={l.id === current ? 'true' : undefined}
+        onClick={(e) => {
+          e.currentTarget.closest('details')?.removeAttribute('open');
+          openList(l.id);
+        }}
+      >
+        <span>{l.name}</span>
+        <span className="rc-wl-pick-count">{l.symbols ?? '—'}</span>
+      </button>
+    </li>
+  );
+  return (
+    <details className="rc-board-overflow rc-wl-pick" data-rc="wl-picker">
+      <summary className="rc-wl-pick-name">
+        {name}
+        <span aria-hidden="true"> ▾</span>
+      </summary>
+      <ul className="rc-board-overflow-list rc-wl-pick-list" role="menu">
+        {own.map(row)}
+        {jobs.length > 0 && (
+          <li className="rc-wl-pick-cap" role="presentation">
+            Read by the jobs
+          </li>
+        )}
+        {jobs.map(row)}
+      </ul>
+    </details>
+  );
+}
+
 export default function WatchlistsScreen() {
   const nowMs = useMemo(() => Date.now(), []);
   const asked = listFrom(useSearch());
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [tab, setTab] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Record<string, TabState>>({});
+  const [density, setDensity] = useState<'compact' | 'default'>('compact');
   const [watchFor, setWatchFor] = useState<string | null>(null);
   const watch = useWatchLists();
 
@@ -78,8 +122,8 @@ export default function WatchlistsScreen() {
   const kinds = useMemo(() => new Map(v1.map(([key, , , kind]) => [key, kind])), [v1]);
   const tabState = shownTab === 'price' ? null : tabs[shownTab];
   const values = tabState?.status === 'ready' ? tabState.values : NO_VALUES;
-  const sections = useMemo(
-    () => (data?.sections ?? []).map((s) => ({ id: s.id, name: s.name, rows: rowsOf(s.rows, v1, values) })),
+  const rows = useMemo(
+    () => (data?.sections ?? []).flatMap((s) => rowsOf(s.rows, v1, values).map((r) => ({ ...r, id: `${s.id}:${r.id}`, group: s.name }))),
     [data, v1, values],
   );
 
@@ -93,7 +137,7 @@ export default function WatchlistsScreen() {
   const footer = { source: 'Watch lists · prices and statements stores', asof: data?.session ?? null, nowMs, build: 'live read' };
   const count = data?.counts.symbols ?? 0;
   const tabLabels = data?.tabs ?? [];
-  const lists = (data?.lists ?? []).map((l) => ({ key: l.id, name: l.symbols === null ? `${l.name} (—)` : `${l.name} (${l.symbols})` }));
+  const view = data?.list.job === 'view';
   const scope = data === null ? '' : `${count} symbols in ${data.counts.sections} sections`;
 
   return (
@@ -101,7 +145,6 @@ export default function WatchlistsScreen() {
       boards={V2_BOARDS}
       active={BOARD}
       onSelectBoard={openBoard}
-      sections={data === null ? undefined : { items: lists, active: listId, onSelect: openList }}
       appBar={
         <AppBar
           command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={setWatchFor} />}
@@ -137,45 +180,65 @@ export default function WatchlistsScreen() {
           </Notice>
         )}
         {data !== null && (
-          <Panel
-            title={data.list.name}
-            count={count}
-            description={data.list.description || 'One of your watch lists, as the v1 board shows it.'}
-            honestScope="Read only here: add, remove, move and rename on the v1 board."
-            segmented={{
-              options: tabLabels.map((t) => t.label),
-              selected: tabLabels.find((t) => t.key === shownTab)?.label ?? '',
-              onSelect: (label) => setTab(tabLabels.find((t) => t.label === label)?.key ?? 'price'),
-              label: 'Column set',
-            }}
-            footer={footer}
-            banner={
-              asked !== '' && data.asked !== null ? (
-                <Notice tone="amber">{`No list "${data.asked}"; showing ${data.list.name}.`}</Notice>
-              ) : undefined
-            }
-            subsetNote={
-              data.list.served !== null ? `${data.list.served} of ${count} with quotes on the newest session.` : data.list.description || undefined
-            }
-          >
-            {tabState?.status === 'down' && <Notice tone="neg">{`This tab's numbers could not be read: ${tabState.detail}`}</Notice>}
-            {tabState?.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%']} rows={4} running="Reading the numbers for this tab…" />}
-            {count === 0 && <Notice>This list has no symbols yet.</Notice>}
-            {sections
-              .filter((s) => s.rows.length > 0)
-              .map((s) => (
+          <>
+            <div className="rc-wl-head" data-rc="wl-head">
+              <ListPicker lists={data.lists} current={listId} name={data.list.name} />
+              <p className="rc-wl-desc">
+                {data.list.description}
+                {data.list.served !== null && ` · ${data.list.served} with quotes on the newest session`}
+              </p>
+              <span className="rc-wl-stamp">{data.session ? `Prices as of ${data.session}` : 'No stored prices yet'}</span>
+              {!view && (
+                <a className="rc-button rc-wl-export" href={`${PROXY}/${encodeURIComponent(listId)}/export.txt`} download>
+                  Export
+                </a>
+              )}
+            </div>
+            {asked !== '' && data.asked !== null && <Notice tone="amber">{`No watch list "${data.asked}": showing ${data.list.name}.`}</Notice>}
+            <div className="rc-wl-bar" data-rc="wl-bar">
+              <SegmentedControl
+                options={tabLabels.map((t) => t.label)}
+                selected={tabLabels.find((t) => t.key === shownTab)?.label ?? ''}
+                onSelect={(label) => setTab(tabLabels.find((t) => t.label === label)?.key ?? 'price')}
+                label="Column set"
+              />
+              <span className="rc-wl-dens">
+                Rows
+                <SegmentedControl
+                  options={Object.keys(DENSITY)}
+                  selected={density === 'compact' ? 'Compact' : 'Default'}
+                  onSelect={(o) => setDensity(DENSITY[o as keyof typeof DENSITY])}
+                  label="Row density"
+                />
+              </span>
+            </div>
+            <Panel
+              title={data.list.name}
+              count={count}
+              description={data.list.description || 'One of your watch lists, as the v1 board shows it.'}
+              honestScope="Read only here: add, move, rename and remove on the v1 board."
+              footer={footer}
+            >
+              {tabState?.status === 'down' && <Notice tone="neg">{`This tab's numbers could not be read: ${tabState.detail}`}</Notice>}
+              {tabState?.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%']} rows={4} running="Reading the numbers for this tab…" />}
+              {count === 0 ? (
+                <Notice>This list has no symbols yet.</Notice>
+              ) : (
                 <DataTable
-                  key={`${listId}:${s.id}`}
-                  caption={`${s.name} · ${s.rows.length}`}
+                  key={listId}
+                  caption={data.list.name}
                   columns={columns}
-                  rows={s.rows}
+                  rows={rows}
+                  grouped
+                  density={density}
                   formatCell={formatCell}
                   renderCell={renderCell}
                   onList={(t) => watch.held.has(t)}
                   onOpenWatchLists={setWatchFor}
                 />
-              ))}
-          </Panel>
+              )}
+            </Panel>
+          </>
         )}
         {watchFor !== null && (
           <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchFor(null)} />
