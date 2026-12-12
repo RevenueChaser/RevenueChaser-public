@@ -382,6 +382,10 @@ writes store the bare ticker (`store.job_set`). Every write is store-only — on
 - **`POST /api/watchlists/<list_id>`** `{name?, description?}` — rename the list or re-word its description.
 - **`POST /api/watchlists/<list_id>/delete`** — the list, its sections and its symbols; the `wl_change` rows stay.
 - **`GET /api/watchlists/<list_id>/export.txt`** — the list in TradingView's one-line format, its own spelling.
+- **`GET /api/watchlists/<list_id>/board`** -> `{ok, payload, columns}`: the list's whole board as the v1 page
+  draws it, plus the column table per tab (`[key, label, unit, kind]`), for the v2 Watch lists screen through the
+  door's proxy. An unknown list opens the first (`payload.asked` names it); 404 before any list exists; 503 when
+  the option set view's list cannot be read. Read only.
 - **`GET /api/watchlists/<list_id>/columns/<tab>`** -> `{ok, tab, values}`, keyed by the symbol as avo wrote it:
   one tab's numbers (`financials`, `performance`, `risk`, `technicals`). Not in the first payload, because
   the last three read five years of bars and Financials reads the SEC statements, which a board opened on Price
