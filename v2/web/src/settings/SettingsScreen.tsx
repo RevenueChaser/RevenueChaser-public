@@ -10,7 +10,7 @@
  */
 import { useState, type ReactNode } from 'react';
 
-import { AppBar, CommandBox, FormatPreview, SettingsRail, Shell, ThemeSwitch } from '../components';
+import { AppBar, CommandBox, FormatPreview, Shell, ThemeSwitch } from '../components';
 import { V2_BOARDS, openBoard } from '../components/boards';
 import type { SettingsGroup } from '../components/catalogue';
 import { DataFlow } from './DataFlow';
@@ -35,6 +35,8 @@ export const SETTINGS_PAGES: readonly SettingsGroup[] = [
     ],
   },
 ];
+
+const SETTINGS_TABS = SETTINGS_PAGES.flatMap((group) => group.items.map((item) => ({ key: item.id, name: item.label })));
 
 /** The page a first visit opens: the Grafana Jobs frame, until the Database page has its parts. */
 export const FIRST_PAGE = 'health';
@@ -110,10 +112,11 @@ export function SettingsScreen() {
           account="avo"
         />
       }
+      // The pages are tabs on the top strip, as Fundamentals / Rules are (avo 12 Dec 2026: "bunlar tab olmali").
+      sections={{ items: SETTINGS_TABS, active: page, onSelect: setPage }}
       statusBar={null}
     >
       <main className="rc-settings-screen" data-rc="settings-screen">
-        <SettingsRail groups={SETTINGS_PAGES} active={page} onSelect={setPage} />
         <div className="rc-settings-content">
           <Page id={page} />
         </div>

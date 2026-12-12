@@ -1,5 +1,5 @@
 /* v2 Settings (#1318): Grafana's RC group framed, full width, no chrome of ours around it. Tokens only. */
-.rc-settings-screen { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-4); align-items: start; }
+.rc-settings-screen { min-width: 0; }
 .rc-settings-content { min-width: 0; }
 /* In the Shell the work area is a panel grid (two columns from 1600 px): Settings takes the whole row. */
 .rc-work-panels > .rc-settings-screen { grid-column: 1 / -1; padding: 0; }
@@ -110,7 +110,7 @@
    phone browser reports about 720 CSS px (claude-coordinator ui-design.md "a phone rule covers at least 760 px"). */
 @media (max-width: 760px) {
   /* a phone control is 28 px high with 6 px between two of them (ui-design.md "Phone first") */
-  .rc-settings-screen { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); --touch: 28px; }
+  .rc-settings-screen { --touch: 28px; }
   .rc-settings-group { gap: 6px; }
   .rc-setting-row { flex-wrap: wrap; }
   .rc-setting-control { min-width: 0; justify-content: flex-start; }

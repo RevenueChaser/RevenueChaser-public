@@ -30,19 +30,19 @@ for (const width of WIDTHS) {
 
       const box = await frame.boundingBox();
       const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!.width; // the boards' rail, 64 or 240 px
-      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 340 - side); // the settings rail (240 px) stands left of it
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80 - side); // the pages are tabs above it, nothing beside it
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
   }
 }
 
-test('the rail: Database and Fetch/Health under Data, Appearance and formats under Shell', async ({ page }) => {
+test('the tabs: Database, Fetch/Health, Appearance and formats on the top strip', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings');
 
-  const rows = page.locator('[data-rc="settings-rail"] button');
+  const rows = page.locator('[data-rc="board-tabs"] button');
   await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Appearance', 'Currency and number format']);
   // a first visit opens the Grafana frame
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
@@ -66,12 +66,12 @@ test('the app bar has a Settings link that opens the screen', async ({ page }) =
   await expect(page.locator('[data-rc="settings-screen"]')).toBeVisible();
 });
 
-test('on a phone the rail stands above the page, which keeps the full width', async ({ page }) => {
+test('on a phone the tabs stand above the page, which keeps the full width', async ({ page }) => {
   for (const width of [412, 720]) {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/?view=settings&page=formats');
-  const rail = (await page.locator('[data-rc="settings-rail"]').boundingBox())!;
+  const rail = (await page.locator('[data-rc="board-tabs"]').boundingBox())!;
   const content = (await page.locator('.rc-settings-content').boundingBox())!;
   expect(content.y).toBeGreaterThanOrEqual(rail.y + rail.height);
   const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!;
@@ -125,19 +125,6 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   await expect(box.locator('[data-rc="notice"]')).toContainText('dashboard behind the door did not answer');
 });
 
-test('search settings finds a page by what is on it, as you type', async ({ page }) => {
-  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
-  await page.setViewportSize({ width: 1187, height: 900 });
-  await page.goto('/?view=settings');
-  const search = page.getByLabel('Search settings');
-  await search.pressSequentially('ticker');
-  await expect(page.locator('[data-rc="settings-rail"] button')).toHaveText(['Database']);
-  await search.press('Enter');
-  await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
-  await search.fill('zzzz');
-  await expect(page.locator('[data-rc="settings-rail"]')).toContainText('No setting matches that.');
-});
-
 test('the command box suggests tickers from the list as you type', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.route('**/api/v1/proxy/api/settings/tickers', (route) =>
@@ -154,7 +141,7 @@ test('picking Light on Appearance turns the page and the Grafana frame light', a
   await page.goto('/?view=settings&page=appearance');
   await page.locator('[data-rc="theme-switch"]').getByText('Light', { exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.locator('[data-rc="settings-rail"] button', { hasText: 'Fetch/Health' }).click();
+  await page.locator('[data-rc="board-tabs"] button', { hasText: 'Fetch/Health' }).click();
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toHaveAttribute('src', /theme=light/);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
