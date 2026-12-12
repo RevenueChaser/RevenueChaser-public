@@ -237,8 +237,8 @@ touch rule, for this button only; the menu rows stay 44 px; a mouse on LEAPS and
 ticker it belongs to**, never after it (avo, 18 Nov 2026: "Bookmark simgesi solda
 olmali"; the universal rule is "Row actions before the label" in claude-coordinator `ref/design-system/DESIGN.md`).
 Where the button has a line of its own (a card, a panel title), that line starts at the left edge. Pressing it opens a menu of every watch list: avo's own named lists under
-**Your lists**, then the two the jobs read under **Read by the jobs** (*Stock picks*, which prices, LEAPS and
-Earnings take, and *Option chains*, which the options build takes). Each row is a checkbox with the list's size;
+**Your lists**, then the two the jobs read under **Read by the jobs** (*Stock watch*, which prices, Earnings,
+Welcome and News take, and *Option chains*, which the options build takes). Each row is a checkbox with the list's size;
 a tick puts the ticker on that list and an untick takes it off (`POST /api/watchlists/<id>/tick/<ticker>`,
 `module_watchlists/menu.py`). The button shows how many lists hold the ticker and is tinted in the sky token when
 that is one or more. One shared snippet, `core/reporting_common.py`: `watch_buttons_html(ticker)` renders the

@@ -37,7 +37,7 @@ def test_each_job_list_says_in_its_name_what_it_is_fetched_for():
     names = {spec["kind"]: spec["name"] for spec in board.JOB_LISTS.values()}
     assert set(names) == set(ops.WATCH_KINDS)
     assert "Option chains" in names["option"] and "fetched" in names["option"]
-    assert "prices" in names["stock"] and "LEAPS" in names["stock"] and "Earnings" in names["stock"]
+    assert names["stock"] == "Stock watch · prices, Earnings, News"       # plan v6 step 12: no LEAPS, no reader
 
 
 def test_a_job_list_id_is_one_avos_own_list_can_never_take():

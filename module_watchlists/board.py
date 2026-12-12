@@ -153,9 +153,12 @@ JOB_LISTS = {
                         "index names it always takes. Add a name to get its chain from the next run."),
     },
     "jobs.stock": {
-        "kind": "stock", "name": "Stock picks · prices, LEAPS, Earnings, News",
-        "description": ("The prices build keeps every name here whatever the universe rule says, LEAPS pins "
-                        "it, Earnings marks it as watched, and News asks its headlines."),
+        # Plan v6 step 12: the effects a reader of ``read.watched("stock")`` / ``read.picked()`` gives (grep, 12 Dec
+        # 2026); LEAPS reads no list (its "My lists" is an in-page filter), so it is not named.
+        "kind": "stock", "name": "Stock watch · prices, Earnings, News",
+        "description": ("Add a stock here, one by one. The prices build keeps it whatever the universe rule says "
+                        "and the daily prices fetch asks its bars; Earnings and Welcome mark it as watched; "
+                        "News asks its headlines."),
     },
 }
 
