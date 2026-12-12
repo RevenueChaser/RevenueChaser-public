@@ -115,6 +115,10 @@ def answer_path(session: date, stem: str, root: str) -> Path:
     return session_root(session) / stem / f"{root.replace('/', '_')}.csv.gz"
 
 
+def by_hand_path(session: date) -> Path:
+    return session_root(session) / "by_hand.json.gz"
+
+
 def done_path(session: date) -> Path:
     return session_root(session) / "done.json.gz"
 
@@ -137,6 +141,17 @@ def evening_open(session: date, now: datetime | None = None) -> bool:
 
 
 # ── small rules ──
+
+def evening_over(session: date, now: datetime | None = None) -> bool:
+    """Past the evening of D (New York midnight): only a by-hand Fetch asks it then."""
+    now = now or calendar.now_ny()
+    return now >= datetime.combine(session + timedelta(days=1), dtime(0), tzinfo=calendar.NY)
+
+
+def by_hand(session: date) -> bool:
+    """A past session a Fetch with a date range started: every later pass asks what it still misses."""
+    return by_hand_path(session).exists()
+
 
 def roots_of(list_rows: list[dict[str, str]]) -> list[str]:
     return sorted({r["symbol"] for r in list_rows if r.get("symbol")})
@@ -319,7 +334,7 @@ class ThetaDataOptionChain:
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0, "roots": 0})
         if not done_path(as_of).exists():
-            if evening_open(as_of):
+            if evening_open(as_of) or by_hand(as_of):
                 self._evening(ctx, as_of, state)
             elif plan_path(as_of).exists():
                 # Past the evening, nothing is asked; done once far_contracts of the session is (it may end later).
@@ -476,7 +491,29 @@ class ThetaDataOptionChain:
         return self.to_parquet_all(ctx, [raw])
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        ctx.notes.append("no backfill: the evening chain starts with its first session (plan v3.2 step 2)")
+        """A Fetch with a date range asks each past session of it now, not only on its evening (avo 12 Dec 2026
+        21:17 Amsterdam, "Evet": the Friday session the evening missed). Measured 12 Dec 20:57: the Terminal still
+        answered 11 Dec's at_time/quote, greeks/eod and open_interest (200). A session marked so is resumed by the
+        later daily passes (``by_hand``) until it is done; a served root's empty answer is asked again as on its
+        evening."""
+        state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0, "roots": 0})
+        day, asked = start or end, []
+        while day <= end:
+            if calendar.is_trading_day(day) and not done_path(day).exists():
+                if not evening_over(day):
+                    ctx.notes.append(f"{day}: its evening is not over; the evening pass asks it")
+                else:
+                    if not by_hand(day):
+                        base.write_raw_json(by_hand_path(day), {"session_date": day.isoformat(),
+                                                                "at": time.time(), "run_id": ctx.run_id})
+                    state["stopped"] = None
+                    self._evening(ctx, day, state)
+                    asked.append(day)
+                    if state.get("stopped"):
+                        ctx.notes.append(f"{day}: {state['stopped']}")
+                        ctx.next_check_due = day.isoformat()
+            day += timedelta(days=1)
+        self.to_parquet_all(ctx, [done_path(d) for d in asked if done_path(d).exists()])
 
     # ── build and check ──
     def dirty(self, ctx: base.RunContext):
