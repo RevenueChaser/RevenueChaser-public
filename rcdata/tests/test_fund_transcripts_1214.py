@@ -522,3 +522,41 @@ def test_a_companys_earnings_answer_is_asked_once_a_day(av, monkeypatch):
     assert len([r for r in av.requests if r.url.params.get("function") == "EARNINGS"]) == 1
     fx.run(transcripts.NAME, "2026-10-29", names=["MSFT"])
     assert len([r for r in av.requests if r.url.params.get("function") == "EARNINGS"]) == 2
+
+
+# ── 12 Dec 2026: every quarter since 2017, and an old quarter with no call waits a year ────────────────────────────
+
+def test_the_panel_asks_every_quarter_reported_since_2017_up_to_the_run_day(av, monkeypatch):
+    """avo, 12 Dec 2026 "e gelsin hepsi": the window was 2023-10-01..2025-09-30, so nothing before 2023Q4 was asked
+    and the quarters reported after September 2025 stayed thin."""
+    from datetime import date
+    windows = []
+
+    def labels(t, start, end):
+        windows.append((start, end))
+        return ["2017Q2", "2026Q1"]
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
+    monkeypatch.setattr(transcripts, "PILOT_CALLS", 0)
+    monkeypatch.setattr(av_earnings, "labels_between", labels)
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert windows and all(w == (date(2017, 1, 1), date(2026, 10, 28)) for w in windows), windows
+    asked = {r.url.params.get("quarter") for r in av.requests if r.url.params.get("symbol") == "MSFT"}
+    assert {"2017Q2", "2026Q1"} <= asked, asked
+
+
+def test_an_old_quarter_with_no_call_is_not_asked_again_for_a_year(av):
+    import os
+    import time
+    from datetime import date
+    old_q = f"{date.today().year - 2}Q1"
+    mark = transcripts.empty_path("MSFT", old_q)
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.touch()
+    month = time.time() - 30 * 86400
+    os.utime(mark, (month, month))
+    assert transcripts.empty_lately("MSFT", old_q)                            # a month on: still left alone
+    year = time.time() - (transcripts.OLD_EMPTY_DAYS + 1) * 86400
+    os.utime(mark, (year, year))
+    assert not transcripts.empty_lately("MSFT", old_q)                        # a year on: asked again
