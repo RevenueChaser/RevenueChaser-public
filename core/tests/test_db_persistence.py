@@ -185,6 +185,7 @@ POPULATION: dict[str, str] = {
     "news_headlines": "module_news/tests/test_headlines.py::test_fetch_stores_clean_headlines_with_their_tickers_once",
     "news_reading": "module_news/tests/test_reading_1234.py"
                      "::test_a_pass_stores_one_row_a_field_each_with_the_sentence_it_came_from",
+    "news_sentiment": "module_news/tests/test_sentiment.py::test_a_run_scores_the_waiting_non_x_headlines_and_stores_them",
     "welcome_snapshot": "module_welcome/tests/test_build.py::test_the_snapshot_keeps_the_last_close_its_change_and_a_20_day_line",
     "spx_raw_days": "module_spx_gamma/tests/test_store.py::test_a_raw_day_round_trips_byte_exact",
     "spx_raw_files": "module_spx_gamma/tests/test_store.py::test_a_replaced_day_keeps_no_old_file",
