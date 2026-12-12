@@ -9,7 +9,7 @@
  * sheet, on the main table, the Turnaround rows and the rail's card (W11, `watch.tsx`). Step 6: the status bar
  * carries the screen's cost (R10), and a list over 200 rows is windowed by `DataTable` (R4).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ColumnSpec, PanelSpec, SortDirection, TableBody } from '../board/envelope';
 import {
@@ -257,22 +257,34 @@ export default function ScreenerScreen() {
   const filtered = filtersApply(tables, open);
   // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
   const cardRails = (open && view?.rails[open.id]) || undefined;
-  const shown = useMemo(
-    () =>
-      rows.filter((item) => {
-        if (!filtered) return true;
-        const fact = facts[item.id];
-        // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
-        // With the matrix, the list is what the scan would keep at these thresholds (decision F1); without it, the
-        // cards that clear every moved slider.
-        const card = cardRails?.[item.id];
-        if (nowFunnel !== null && moved) {
-          if (card !== undefined && !nowFunnel.cards.has(item.id)) return false;
-        } else if (card !== undefined && !keepsAt(card, thresholds, start)) return false;
-        return fact === undefined || passAll(fact, filters, now, mode);
-      }),
-    [rows, filtered, facts, filters, now, mode, cardRails, thresholds, start, nowFunnel, moved],
+  // One rule for the list and for the Index menu's counts: the menu counts with the index filter left out (v1 `base("index")`).
+  const keeps = useCallback(
+    (item: (typeof rows)[number], F: typeof filters) => {
+      if (!filtered) return true;
+      const fact = facts[item.id];
+      // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
+      // With the matrix, the list is what the scan would keep at these thresholds (decision F1); without it, the
+      // cards that clear every moved slider.
+      const card = cardRails?.[item.id];
+      if (nowFunnel !== null && moved) {
+        if (card !== undefined && !nowFunnel.cards.has(item.id)) return false;
+      } else if (card !== undefined && !keepsAt(card, thresholds, start)) return false;
+      return fact === undefined || passAll(fact, F, now, mode);
+    },
+    [filtered, facts, now, mode, cardRails, thresholds, start, nowFunnel, moved],
   );
+  const shown = useMemo(() => rows.filter((item) => keeps(item, filters)), [rows, keeps, filters]);
+  // avo 12 Dec 2026 ("ekle"): each index in the menu with its count, as v1 shows it.
+  const indexCounts = useMemo(() => {
+    if (editing !== 'index') return undefined;
+    const counts: Record<string, number> = { all: 0 };
+    for (const item of rows) {
+      if (!keeps(item, { ...filters, index: 'all' })) continue;
+      counts.all += 1;
+      for (const k of facts[item.id]?.index ?? []) counts[k] = (counts[k] ?? 0) + 1;
+    }
+    return counts;
+  }, [editing, rows, keeps, filters, facts]);
   const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
   const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
   const pool = (open && view?.pools[open.id]) || [];
@@ -428,6 +440,7 @@ export default function ScreenerScreen() {
                 now={now}
                 sectors={sectors}
                 themes={themes}
+                indexCounts={indexCounts}
               />
             )}
           </FilterBar>

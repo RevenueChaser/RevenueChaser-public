@@ -32,6 +32,8 @@ type Props = {
   now: Date;
   sectors: Tree;
   themes: Tree;
+  /** Names per index with the index filter left out (v1's count beside each index); absent, no counts. */
+  indexCounts?: Record<string, number>;
 };
 
 function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
@@ -69,7 +71,7 @@ function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
   return <div className="rc-filter-row">{selects}</div>;
 }
 
-export function FilterEditor({ id, state, onChange, meta, now, sectors, themes }: Props) {
+export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, indexCounts }: Props) {
   const set = (patch: Partial<FilterState>) => onChange({ ...state, ...patch });
   switch (id) {
     case 'rules':
@@ -91,7 +93,8 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes }
       );
     case 'index': {
       const keys = ['all', ...(meta.indexes ?? [])];
-      const label = (k: string) => (k === 'all' ? 'All' : meta.index_labels?.[k] ?? k);
+      const name = (k: string) => (k === 'all' ? 'All' : meta.index_labels?.[k] ?? k);
+      const label = (k: string) => (indexCounts === undefined ? name(k) : `${name(k)} ${(indexCounts[k] ?? 0).toLocaleString('en-US')}`);
       return (
         <SegmentedControl
           label="Index"
