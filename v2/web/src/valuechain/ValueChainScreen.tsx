@@ -329,6 +329,8 @@ export default function ValueChainScreen() {
             setEditing(null);
           }}
           onOpen={(id) => setEditing(editing === id ? null : id)}
+          openId={editing}
+          onClose={() => setEditing(null)}
           trail={
             <span className="rc-filter-search">
               <input
@@ -343,7 +345,7 @@ export default function ValueChainScreen() {
           }
         >
           {editing !== null && (
-            <FilterEditor id={editing} state={filters} onChange={setFilters} meta={meta} now={now} sectors={sectors} themes={{}} />
+            <FilterEditor id={editing} state={filters} onChange={setFilters} meta={meta} now={now} sectors={sectors} themes={{}} onDone={() => setEditing(null)} />
           )}
         </FilterBar>
         <div className="rc-vc-pick" data-rc="vc-pick">

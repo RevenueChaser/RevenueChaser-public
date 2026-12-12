@@ -258,6 +258,20 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
     expect(container.querySelector('.rc-filter-about')?.textContent).toBe('Index constituents.');
   });
 
+  it("drops the open filter's choices down under its own box, and closes on Escape (avo 12 Dec 2026)", () => {
+    let closed = false;
+    const { container } = render(
+      <FilterBar filters={filters} openId="index" onClose={() => (closed = true)} onClear={() => undefined} onOpen={() => undefined}>
+        <p>choices</p>
+      </FilterBar>,
+    );
+    const menu = container.querySelector('[data-rc="filter-menu"]');
+    expect(menu?.closest('.rc-filter-ctrl')?.querySelector('.rc-filter-label')?.textContent).toBe('Index');
+    expect(menu?.textContent).toBe('choices');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(closed).toBe(true);
+  });
+
   it('opens the sentence with the scope when one is given (W6)', () => {
     const { container } = render(
       <FilterBar filters={filters} scope="555 candidates of the 6,123-name scanned universe" onClear={() => undefined} onOpen={() => undefined} />,

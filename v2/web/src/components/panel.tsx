@@ -1,5 +1,5 @@
 /** The panel's four parts (contract §7), its footer line, and the panel-level bodies: tile strip and judgement. */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { FooterSpec, Tone } from '../board/envelope';
 import { footerLine } from '../format/format';
@@ -171,19 +171,40 @@ export type FilterBarProps = {
   onOpen: (id: string) => void;
   /** Opens the sentence with what the rows are, before the filters (`555 candidates of the …`, W6). */
   scope?: string;
-  /** The editor of the open filter, drawn under the strip. */
+  /** The editor of the open filter: under its own box when `openId` names it, else under the strip. */
   children?: ReactNode;
+  /** The filter whose editor is open. Its choices drop down under its box, as v1's pickers do (avo 12 Dec 2026:
+   * "bu seçimlerin hepsi v1'deki gibi menü açılınca olacak"). */
+  openId?: string | null;
+  /** Closes the open editor: a click outside its box and menu, or Escape. */
+  onClose?: () => void;
   /** Drawn first on the strip's row (a screen's tabs) and last on it (its search box), so one row carries all. */
   lead?: ReactNode;
   trail?: ReactNode;
 };
 
 /** `filter-bar`: the strip, plus the sentence that says what it is doing to the rows below (contract §9). */
-export function FilterBar({ filters, onClear, onOpen, scope, children, lead, trail }: FilterBarProps) {
+export function FilterBar({ filters, onClear, onOpen, scope, children, lead, trail, openId, onClose }: FilterBarProps) {
   const on = filters.filter((filter) => filter.on);
   const said = on.map((filter) => `${filter.label} ${filter.value}`).join(', ');
   const [about, setAbout] = useState<string | null>(null);
   const shownAbout = filters.find((filter) => filter.id === about)?.about;
+  const menu = useRef<HTMLDivElement | null>(null);
+  const dropped = openId !== undefined;
+  useEffect(() => {
+    if (!openId || onClose === undefined) return;
+    const outside = (e: MouseEvent) => {
+      const ctrl = menu.current?.parentElement;
+      if (ctrl && !ctrl.contains(e.target as Node)) onClose();
+    };
+    const escape = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('mousedown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('mousedown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [openId, onClose]);
   return (
     <div className="rc-filter-bar" data-rc="filter-bar">
       {/* The screen's tabs get their own row, so the labelled filters and the search fit one row at 1187. */}
@@ -211,6 +232,7 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
               className="rc-filter"
               data-on={filter.on}
               aria-label={`${filter.label}: ${filter.value}`}
+              aria-expanded={dropped ? openId === filter.id : undefined}
               onClick={() => onOpen(filter.id)}
             >
               <span className="rc-filter-value">{filter.value}</span>
@@ -218,6 +240,11 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
                 ▾
               </span>
             </button>
+            {dropped && openId === filter.id && children && (
+              <div className="rc-filter-pop" role="dialog" aria-label={filter.label} data-rc="filter-menu" ref={menu}>
+                {children}
+              </div>
+            )}
           </div>
         ))}
         {on.length > 0 && (
@@ -232,7 +259,7 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
           {shownAbout}
         </p>
       )}
-      {children}
+      {!dropped && children}
       <p className="rc-filter-context" data-rc="filter-context">
         {scope !== undefined
           ? `${scope}; ${on.length === 0 ? 'no filter is on' : `${on.length === 1 ? '1 filter is' : `${on.length} filters are`} on — ${said}`}.`

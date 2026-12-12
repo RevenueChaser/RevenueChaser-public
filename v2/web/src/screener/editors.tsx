@@ -34,6 +34,8 @@ type Props = {
   themes: Tree;
   /** Names per index with the index filter left out (v1's count beside each index); absent, no counts. */
   indexCounts?: Record<string, number>;
+  /** Closes the menu after a one-pick choice (an index). */
+  onDone?: () => void;
 };
 
 function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
@@ -71,35 +73,35 @@ function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
   return <div className="rc-filter-row">{selects}</div>;
 }
 
-/** The Index editor (avo 12 Dec 2026, "aynı açılır menü olarak"): one select like Sector's, the indexes grouped
+/** The Index menu (avo 12 Dec 2026: "aynı açılır menü", "S&P altında diğer S&P'ye ait olanlar"): the indexes grouped
  * under their family (S&P, Dow Jones, Russell, Nasdaq), each with its count when the screen gives counts. */
-function IndexSelect({ keys, name, counts, picked, onPick }: {
+function IndexMenu({ keys, name, counts, picked, onPick }: {
   keys: readonly string[];
   name: (key: string) => string;
   counts?: Record<string, number>;
   picked: string;
   onPick: (key: string) => void;
 }) {
-  const text = (k: string) => (counts === undefined ? name(k) : `${name(k)} (${(counts[k] ?? 0).toLocaleString('en-US')})`);
+  const item = (k: string) => (
+    <button type="button" key={k} role="option" aria-selected={picked === k} className="rc-index-item" onClick={() => onPick(k)}>
+      <span>{name(k)}</span>
+      {counts !== undefined && <span className="rc-index-count">{(counts[k] ?? 0).toLocaleString('en-US')}</span>}
+    </button>
+  );
   return (
-    <div className="rc-filter-row">
-      <select className="rc-input" aria-label="Index" value={picked} onChange={(e) => onPick(e.target.value)}>
-        <option value="all">{text('all')}</option>
-        {indexFamilies(keys, name).map((f) => (
-          <optgroup key={f.family} label={f.family}>
-            {f.keys.map((k) => (
-              <option key={k} value={k}>
-                {text(k)}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
+    <div className="rc-index-menu" role="listbox" aria-label="Index">
+      {item('all')}
+      {indexFamilies(keys, name).map((f) => (
+        <div key={f.family} role="group" aria-label={f.family}>
+          <div className="rc-index-family">{f.family}</div>
+          {f.keys.map(item)}
+        </div>
+      ))}
     </div>
   );
 }
 
-export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, indexCounts }: Props) {
+export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, indexCounts, onDone }: Props) {
   const set = (patch: Partial<FilterState>) => onChange({ ...state, ...patch });
   switch (id) {
     case 'rules':
@@ -121,7 +123,18 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, 
       );
     case 'index': {
       const name = (k: string) => (k === 'all' ? 'All' : meta.index_labels?.[k] ?? k);
-      return <IndexSelect keys={meta.indexes ?? []} name={name} counts={indexCounts} picked={state.index} onPick={(k) => set({ index: k })} />;
+      return (
+        <IndexMenu
+          keys={meta.indexes ?? []}
+          name={name}
+          counts={indexCounts}
+          picked={state.index}
+          onPick={(k) => {
+            set({ index: k });
+            onDone?.();
+          }}
+        />
+      );
     }
     case 'mc': {
       const millions = (v: number | null) => (v === null ? '' : String(v / 1e6));

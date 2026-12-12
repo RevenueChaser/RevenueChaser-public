@@ -446,6 +446,8 @@ export default function ScreenerScreen() {
               setEditing(null);
             }}
             onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
+            openId={editing}
+            onClose={() => setEditing(null)}
             lead={labels.length > 1 ? tabs : undefined}
             trail={
               <span className="rc-filter-search">
@@ -471,6 +473,7 @@ export default function ScreenerScreen() {
                 sectors={sectors}
                 themes={themes}
                 indexCounts={indexCounts}
+                onDone={() => setEditing(null)}
               />
             )}
           </FilterBar>

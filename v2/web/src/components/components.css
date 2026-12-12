@@ -384,6 +384,49 @@
 .rc-filter-value { color: var(--bright); white-space: nowrap; }
 .rc-filter-caret { color: var(--muted); font-size: var(--fs-xs); }
 .rc-filter-about { margin: 0; max-width: 72ch; color: var(--muted); font-size: var(--fs-xs); }
+/* A filter's choices drop down under its box, as v1's pickers do (avo 12 Dec 2026). */
+.rc-filter-ctrl { position: relative; }
+.rc-filter-pop {
+  position: absolute;
+  top: calc(100% + var(--sp-1));
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 280px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: var(--sp-3);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--elev-2);
+}
+.rc-filter-pop .rc-filter-row { flex-direction: column; align-items: stretch; }
+.rc-filter-pop .rc-filter-row label { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+/* The Index menu: the families as headings, each index with its count on the right. */
+.rc-index-menu { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+.rc-index-family { padding: var(--sp-2) var(--sp-2) var(--sp-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-index-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  background: none;
+  color: var(--fg);
+  border: 0;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.rc-index-item:hover { background: var(--hover); }
+.rc-index-item[aria-selected='true'] { background: var(--accent-soft); color: var(--bright); }
+.rc-index-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rc-filter-context { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 
 /* ---- symbol tile ------------------------------------------------------------------------------------- */
