@@ -186,8 +186,9 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
   const shownAbout = filters.find((filter) => filter.id === about)?.about;
   return (
     <div className="rc-filter-bar" data-rc="filter-bar">
+      {/* The screen's tabs get their own row, so the labelled filters and the search fit one row at 1187. */}
+      {lead !== undefined && <div className="rc-filter-row">{lead}</div>}
       <div className="rc-filter-row">
-        {lead}
         {filters.map((filter) => (
           // v1's look (avo 12 Dec 2026, "filtreleri boyle goster"): the name and its (i) above, the value in a box.
           <div className="rc-filter-ctrl" key={filter.id}>

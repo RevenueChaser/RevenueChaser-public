@@ -371,7 +371,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  min-width: 160px;
+  min-width: 140px;
   min-height: var(--touch);
   padding: 0 var(--sp-3);
   background: var(--card-2);
