@@ -471,7 +471,11 @@ def test_an_answer_with_no_turns_is_not_asked_again_for_a_week(av):
     for mark in base.raw_root().rglob("*.empty"):
         os.utime(mark, (old, old))
     fx.run(transcripts.NAME, "2026-10-28")
-    assert len(av.requests) == 2 * first                                      # a week on, asked again
+    from datetime import date as _date
+    recent = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests[:first]
+              if int(r.url.params.get("quarter")[:4]) > _date.today().year - 2]
+    again = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests[first:]]
+    assert recent and again == recent, again        # a week on, a recent quarter is asked again (an old one waits a year)
 
 
 def test_a_key_alpha_vantage_calls_spent_counts_as_spent_for_the_day(four_keys):
