@@ -35,3 +35,11 @@
 .rc-wl-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
 .rc-wl-dens { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
 [data-rc='watchlists'] .rc-table-caption { display: none; }
+.rc-wl-add { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.rc-wl-add .rc-suggest { flex: 1 1 320px; min-width: 0; }
+.rc-wl-into { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
+.rc-wl-busy { color: var(--muted); font-size: var(--fs-xs); }
+.rc-wl-more > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; }
+.rc-wl-more > summary::-webkit-details-marker { display: none; }
+.rc-wl-sec-edit { min-height: 0; min-width: 0; padding: 0 var(--sp-2); color: var(--muted); }
+.rc-wl-ask { width: 100%; }

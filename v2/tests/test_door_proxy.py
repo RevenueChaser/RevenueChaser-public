@@ -497,9 +497,25 @@ def test_the_watch_list_tick_is_a_write_that_needs_a_login():
 def test_the_watch_list_board_and_its_tabs_are_reads():
     """avo (12 Dec 2026): the v2 Watch lists screen reads a list's board, a tab's numbers and its export, nothing else."""
     for path in ("/api/watchlists/jobs.option-earnings/board", "/api/watchlists/core/columns/performance",
-                 "/api/watchlists/core/export.txt"):
+                 "/api/watchlists/core/export.txt", "/api/watchlists/search"):
         route = proxy.classify(path)
         assert route is not None and route.klass is proxy.RouteClass.READ, path
         d = proxy.decide("GET", path, {})
         assert d.allowed and d.upstream_path == path
         assert not proxy.decide("POST", path, LOGIN).allowed, "a read is never pressed"
+
+
+def test_the_watch_list_edits_are_writes_and_removing_stays_guarded():
+    """avo (12 Dec 2026 19:53): v2 edits a list as v1 does, with a login; removing stays avo's press on v1."""
+    for path in ("/api/watchlists/new", "/api/watchlists/core", "/api/watchlists/core/symbol/add",
+                 "/api/watchlists/core/symbol/note", "/api/watchlists/core/symbol/move",
+                 "/api/watchlists/core/section/add", "/api/watchlists/core/section/rename",
+                 "/api/watchlists/core/sections/order"):
+        assert proxy.classify(path).klass is proxy.RouteClass.WRITE, path
+        assert not proxy.decide("POST", path, {}).allowed, "no login, no press"
+        assert proxy.decide("POST", path, LOGIN).allowed, path
+    for path in ("/api/watchlists/core/delete", "/api/watchlists/core/symbol/remove",
+                 "/api/watchlists/core/section/delete"):
+        assert proxy.classify(path).klass is proxy.RouteClass.GUARDED, path
+        assert not proxy.decide("POST", path, LOGIN).allowed, path
+    assert proxy.classify("/api/watchlists/jobs/seed") is None, "seeding the job lists is not v2's"

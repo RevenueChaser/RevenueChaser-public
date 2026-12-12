@@ -4,7 +4,7 @@
  * sizes its own cells; a missing value stays in its place and shows "—"; every rankable column is sortable, and
  * a missing value in the sorted column sinks whichever way the column points.
  */
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/envelope';
 import { clampPart, compact, compareValues, isMissing, MISSING, nextSort, num, pct, price } from '../format/format';
@@ -142,6 +142,13 @@ export type DataTableProps = {
   /** Rows carry `group`: each group is drawn under its own header row, keeps its order, and sorts within itself
    * (a watch list's sections, as v1 draws them). A grouped table is never windowed: its rows are not one height. */
   grouped?: boolean;
+  /** A grouped table whose rows avo orders by hand: a row dropped on a row goes before it, on a group's header to the
+   * group's end (`before` null). Rows drag only while the table is unsorted: a sorted view is not his order. */
+  onMove?: (rowId: string, group: string, before: string | null) => void;
+  /** A group header dropped on another goes before it; on nothing, nowhere. Same rule as `onMove`. */
+  onMoveGroup?: (group: string, before: string) => void;
+  /** Buttons at the end of a group's header row (a section's rename, its add-here). */
+  groupActions?: (group: string) => ReactNode;
 };
 
 /** Draws a cell from its formatted text ("" for a price cell); the cell's value, and so its sort, stays the row's. */
@@ -161,8 +168,14 @@ export function DataTable({
   formatCell = cellText,
   renderCell,
   grouped = false,
+  onMove,
+  onMoveGroup,
+  groupActions,
 }: DataTableProps) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  // What is being dragged ('row' or 'group' and its key) and where it would land, so the drop line can be drawn.
+  const [drag, setDrag] = useState<{ kind: 'row' | 'group'; key: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
   const [local, setLocal] = useState<{ key: string; direction: SortDirection } | null>(sort);
   const active = onSortChange ? sort : local;
 
@@ -191,6 +204,7 @@ export function DataTable({
 
   const narrow = useNarrow();
   const windowed = !narrow && !grouped && sorted.length > WINDOW_ABOVE;
+  const canDrag = grouped && !active && (onMove !== undefined || onMoveGroup !== undefined);
   const rowPx = ROW_PX[density];
   const { spacer, range } = useWindow(sorted.length, rowPx, windowed);
   const cards = useGrow(sorted.length, narrow && sorted.length > WINDOW_ABOVE);
@@ -288,13 +302,23 @@ export function DataTable({
           return (
             <Fragment key={row.id}>
               {starts && (
-                <div className="rc-tr rc-tr-group" role="row" data-rc="table-group">
+                <div
+                  className="rc-tr rc-tr-group"
+                  role="row"
+                  data-rc="table-group"
+                  data-drop={over === `g:${group}`}
+                  {...dropTarget(`g:${group}`, () =>
+                    drag?.kind === 'row' ? onMove?.(drag.key, group, null) : drag?.kind === 'group' && drag.key !== group ? onMoveGroup?.(drag.key, group) : undefined,
+                  )}
+                >
                   <div className="rc-td-group" role="cell">
+                    {canDrag && onMoveGroup !== undefined && <span className="rc-grip" {...dragSource('group', group)} aria-label={`Move ${group}`} role="button" tabIndex={-1}>⋮⋮</span>}
                     <button type="button" className="rc-group-cap" aria-expanded={!hidden} onClick={() => toggleGroup(group)}>
                       <span className="rc-group-caret" aria-hidden="true">{hidden ? '▸' : '▾'}</span>
                       {group}
                       <span className="rc-group-count">{groupSize.get(group) ?? 0}</span>
                     </button>
+                    {groupActions?.(group)}
                   </div>
                 </div>
               )}
@@ -302,6 +326,9 @@ export function DataTable({
                 <div
                   className="rc-tr"
                   role="row"
+                  data-drop={over === `r:${row.id}`}
+                  {...(canDrag && onMove !== undefined ? dragSource('row', row.id) : {})}
+                  {...dropTarget(`r:${row.id}`, () => (drag?.kind === 'row' && drag.key !== row.id ? onMove?.(drag.key, group, row.id) : undefined))}
                   data-clickable={onRowClick !== undefined}
                   data-muted={row.muted === true}
                   onClick={onRowClick === undefined ? undefined : () => onRowClick(row.id)}
@@ -328,6 +355,37 @@ export function DataTable({
       </div>
     </div>
   );
+
+  function dragSource(kind: 'row' | 'group', key: string) {
+    return {
+      draggable: true,
+      onDragStart: (event: DragEvent) => {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', key);
+        setDrag({ kind, key });
+      },
+      onDragEnd: () => {
+        setDrag(null);
+        setOver(null);
+      },
+    };
+  }
+
+  function dropTarget(id: string, drop: () => void) {
+    if (!canDrag || drag === null) return {};
+    return {
+      onDragOver: (event: DragEvent) => {
+        event.preventDefault();
+        if (over !== id) setOver(id);
+      },
+      onDrop: (event: DragEvent) => {
+        event.preventDefault();
+        drop();
+        setDrag(null);
+        setOver(null);
+      },
+    };
+  }
 
   function toggleGroup(group: string) {
     setClosed((now) => {

@@ -5,11 +5,14 @@
  * own lists, then those the jobs read), the list's description, the prices' date and Export; under it the column
  * sets and the row density; then one table, each section under its own header row, sorted within itself. The data is
  * the dashboard's (`data.ts`), read through the door's proxy. The symbol tile opens the watch-list sheet, whose tick
- * is v1's own press. Not here: adding, moving, renaming and removing, which the door does not forward.
+ * is v1's own press. Edits are v1's own presses too (avo 19:53, "düzenlemeyi de ekle"): the add box with its
+ * section, a new section, a section's rename, rows and sections moved by drag, a list made, renamed or described.
+ * Each answer carries the list's payload again, so the board redraws from what was stored. Removing stays on v1.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { AppBar, CommandBox, DataTable, Notice, Panel, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
+import { AppBar, CommandBox, DataTable, Dialog, Notice, Panel, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
+import { SuggestBox, type Suggestion } from '../components/suggest';
 import { V2_BOARDS, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
 import { useWatchLists, WatchSheet } from '../screener/watch';
@@ -33,6 +36,54 @@ function get(path: string): Promise<Record<string, unknown>> {
     if (!r.ok || body.ok !== true) throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${r.status}`);
     return body;
   });
+}
+
+/** One of v1's edit presses through the door: the answer is the list's payload, or the refusal's words. */
+function post(path: string, body: unknown): Promise<Board['payload']> {
+  return fetch(new URL(`${PROXY}/${path}`, window.location.href).href, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-RC-Panel': 'watchlists' },
+    body: JSON.stringify(body),
+  }).then(async (r) => {
+    const answer = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; detail?: string; payload?: Board['payload']; list_id?: string };
+    if (!r.ok || answer.ok !== true) throw new Error(answer.error ?? answer.detail ?? `HTTP ${r.status}`);
+    return answer.payload ?? ({ list: { id: answer.list_id } } as unknown as Board['payload']);
+  });
+}
+
+/** v1's `prompt()`, in v2's dialog: one line of text, or nothing on Cancel. */
+type Ask = { title: string; value: string; done: (text: string) => void };
+function AskText({ ask, onClose }: { ask: Ask; onClose: () => void }) {
+  const [text, setText] = useState(ask.value);
+  const ok = () => {
+    onClose();
+    if (text.trim()) ask.done(text.trim());
+  };
+  return (
+    <Dialog
+      title={ask.title}
+      onDismiss={onClose}
+      actions={
+        <>
+          <button type="button" className="rc-button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="rc-button" data-variant="primary" onClick={ok}>
+            OK
+          </button>
+        </>
+      }
+    >
+      <input
+        className="rc-input rc-wl-ask"
+        aria-label={ask.title}
+        value={text}
+        autoFocus
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && ok()}
+      />
+    </Dialog>
+  );
 }
 
 function openList(id: string) {
@@ -89,6 +140,13 @@ export default function WatchlistsScreen() {
   const [density, setDensity] = useState<'compact' | 'default'>('compact');
   const [watchFor, setWatchFor] = useState<string | null>(null);
   const watch = useWatchLists();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<Suggestion[]>([]);
+  const [into, setInto] = useState<string | null>(null);
+  const searchSeq = useRef(0);
 
   useEffect(() => {
     let live = true;
@@ -139,6 +197,80 @@ export default function WatchlistsScreen() {
   const tabLabels = data?.tabs ?? [];
   const view = data?.list.job === 'view';
   const scope = data === null ? '' : `${count} symbols in ${data.counts.sections} sections`;
+  const jobList = data !== null && data.list.job !== '';
+  const sectionOf = (name: string) => data?.sections.find((sec) => sec.name === name);
+  const intoId = into !== null && data?.sections.some((sec) => sec.id === into) ? into : (data?.sections[0]?.id ?? null);
+
+  /** A press, then the board drawn again from the payload it answers with; a refusal is said above the table. */
+  function press(path: string, body: unknown) {
+    if (busy || board === null) return;
+    setBusy(true);
+    setRefusal(null);
+    post(path ? `${encodeURIComponent(listId)}/${path}` : encodeURIComponent(listId), body)
+      .then((payload) => {
+        setLoaded({ status: 'ready', board: { ...board, payload } });
+        setTabs({});
+      })
+      .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false));
+  }
+
+  function search(text: string) {
+    setQuery(text);
+    const seq = ++searchSeq.current;
+    if (!text.trim()) return setFound([]);
+    fetch(new URL(`${PROXY}/search?q=${encodeURIComponent(text.trim())}`, window.location.href).href, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { rows: [] }))
+      .then((d: { rows?: { symbol: string; ticker: string; name: string; exchange: string }[] }) => {
+        if (seq === searchSeq.current)
+          setFound((d.rows ?? []).map((row) => ({ id: row.symbol, label: row.ticker, detail: [row.name, row.exchange].filter(Boolean).join(' · ') })));
+      })
+      .catch(() => undefined);
+  }
+
+  function add(symbol: string) {
+    setQuery('');
+    setFound([]);
+    press('symbol/add', { symbol, ...(intoId !== null && !jobList ? { section_id: intoId } : {}) });
+  }
+
+  /** v1's drop: the row's section, then that section's order with the row in its new place (symbols as written). */
+  function moveRow(rowId: string, group: string, before: string | null) {
+    const target = sectionOf(group);
+    const moved = rows.find((r) => r.id === rowId);
+    if (target === undefined || moved === undefined) return;
+    const symbol = String(moved.cells.t);
+    const order = target.rows.map((r) => r.sym).filter((sym) => sym !== symbol);
+    const at = before === null ? -1 : order.indexOf(String(rows.find((r) => r.id === before)?.cells.t));
+    order.splice(at < 0 ? order.length : at, 0, symbol);
+    press('symbol/move', { symbol, section_id: target.id, order });
+  }
+
+  function moveSection(group: string, before: string) {
+    if (data === null) return;
+    const ids = data.sections.map((sec) => sec.id);
+    const from = sectionOf(group)?.id;
+    const to = sectionOf(before)?.id;
+    if (from === undefined || to === undefined) return;
+    const order = ids.filter((id) => id !== from);
+    order.splice(order.indexOf(to), 0, from);
+    press('sections/order', { order });
+  }
+
+  function listMenu(what: 'rename' | 'describe' | 'new') {
+    if (data === null) return;
+    if (what === 'rename') setAsk({ title: 'List name', value: data.list.name, done: (name) => press('', { name }) });
+    if (what === 'describe') setAsk({ title: 'Description', value: data.list.description, done: (description) => press('', { description }) });
+    if (what === 'new')
+      setAsk({
+        title: 'New list name',
+        value: '',
+        done: (name) =>
+          void post('new', { name })
+            .then((made) => openList(made.list.id))
+            .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
+      });
+  }
 
   return (
     <Shell
@@ -188,11 +320,31 @@ export default function WatchlistsScreen() {
                 {data.list.served !== null && ` · ${data.list.served} with quotes on the newest session`}
               </p>
               <span className="rc-wl-stamp">{data.session ? `Prices as of ${data.session}` : 'No stored prices yet'}</span>
-              {!view && (
+              {!view && !jobList && (
                 <a className="rc-button rc-wl-export" href={`${PROXY}/${encodeURIComponent(listId)}/export.txt`} download>
                   Export
                 </a>
               )}
+              <details className="rc-board-overflow rc-wl-more" data-rc="wl-list-menu">
+                <summary className="rc-button" aria-label="List menu">⋯</summary>
+                <ul className="rc-board-overflow-list" role="menu">
+                  {(jobList ? (['new'] as const) : (['rename', 'describe', 'new'] as const)).map((what) => (
+                    <li key={what}>
+                      <button
+                        type="button"
+                        className="rc-board-overflow-row"
+                        role="menuitem"
+                        onClick={(e) => {
+                          e.currentTarget.closest('details')?.removeAttribute('open');
+                          listMenu(what);
+                        }}
+                      >
+                        {{ rename: 'Rename list', describe: 'Edit description', new: 'New list' }[what]}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </div>
             {asked !== '' && data.asked !== null && <Notice tone="amber">{`No watch list "${data.asked}": showing ${data.list.name}.`}</Notice>}
             <div className="rc-wl-bar" data-rc="wl-bar">
@@ -216,9 +368,45 @@ export default function WatchlistsScreen() {
               title={data.list.name}
               count={count}
               description={data.list.description || 'One of your watch lists, as the v1 board shows it.'}
-              honestScope="Read only here: add, move, rename and remove on the v1 board."
+              honestScope="Edits are v1's own presses; removing a symbol, a section or a list is done on the v1 board."
               footer={footer}
             >
+              {!view && (
+                <div className="rc-wl-add" data-rc="wl-add">
+                  <SuggestBox
+                    value={query}
+                    onChange={search}
+                    suggestions={found}
+                    onPick={(item) => add(item.id)}
+                    onEnterFree={(text) => text.trim() && add(text.trim())}
+                    label="Add a symbol"
+                    placeholder="Add a symbol — type a ticker or a name"
+                  />
+                  {!jobList && data.sections.length > 0 && (
+                    <label className="rc-wl-into">
+                      into
+                      <select className="rc-input" value={intoId ?? ''} onChange={(e) => setInto(e.target.value)}>
+                        {data.sections.map((sec) => (
+                          <option key={sec.id} value={sec.id}>
+                            {sec.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {!jobList && (
+                    <button
+                      type="button"
+                      className="rc-button"
+                      onClick={() => setAsk({ title: 'New section name', value: '', done: (name) => press('section/add', { name }) })}
+                    >
+                      + Section
+                    </button>
+                  )}
+                  {busy && <span className="rc-wl-busy" role="status">Saving…</span>}
+                </div>
+              )}
+              {refusal !== null && <Notice tone="neg">{`Not saved: ${refusal}`}</Notice>}
               {tabState?.status === 'down' && <Notice tone="neg">{`This tab's numbers could not be read: ${tabState.detail}`}</Notice>}
               {tabState?.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%']} rows={4} running="Reading the numbers for this tab…" />}
               {count === 0 ? (
@@ -235,11 +423,33 @@ export default function WatchlistsScreen() {
                   renderCell={renderCell}
                   onList={(t) => watch.held.has(t)}
                   onOpenWatchLists={setWatchFor}
+                  onMove={jobList ? undefined : moveRow}
+                  onMoveGroup={jobList ? undefined : moveSection}
+                  groupActions={
+                    jobList
+                      ? undefined
+                      : (group) => (
+                          <button
+                            type="button"
+                            className="rc-icon-button rc-wl-sec-edit"
+                            aria-label={`Rename ${group}`}
+                            title="Rename section"
+                            onClick={() => {
+                              const sec = sectionOf(group);
+                              if (sec !== undefined)
+                                setAsk({ title: 'Section name', value: sec.name, done: (name) => press('section/rename', { section_id: sec.id, name }) });
+                            }}
+                          >
+                            ✎
+                          </button>
+                        )
+                  }
                 />
               )}
             </Panel>
           </>
         )}
+        {ask !== null && <AskText ask={ask} onClose={() => setAsk(null)} />}
         {watchFor !== null && (
           <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchFor(null)} />
         )}

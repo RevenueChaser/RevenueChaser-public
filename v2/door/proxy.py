@@ -120,10 +120,11 @@ ROUTES: tuple[Route, ...] = (
         "/api/data_asof/{mod}",
         "/api/watchlists",
         # avo, 12 Dec 2026 18:37 ("En sonunda RC V2 ye watchlist panosunu ekle"): the v2 Watch lists screen reads one
-        # list's board, a tab's numbers and its TradingView export. Read only; the board's edits stay on v1.
+        # list's board, a tab's numbers, its TradingView export and the add box's suggestions.
         "/api/watchlists/{list_id}/board",
         "/api/watchlists/{list_id}/columns/{tab}",
         "/api/watchlists/{list_id}/export.txt",
+        "/api/watchlists/search",
         # Live-funnel plan PR 5: Fundamentals' saved scan settings and their change history (named literally).
         "/api/settings/board/module_fundamentals",
     ),
@@ -146,6 +147,17 @@ ROUTES: tuple[Route, ...] = (
         # avo, 10 Dec 2026 23:06 ("Ben izin verdim"): v2's watch-list sheet puts a ticker on or takes it off one list,
         # the dashboard's own tick route. Deleting a list, a section or a symbol by its remove route stays Guarded.
         "/api/watchlists/{list_id}/tick/{ticker}",
+        # avo, 12 Dec 2026 19:53 ("Ok devam, düzenlemeyi de ekle"): the v2 Watch lists board edits as v1's does — a new
+        # list, its name and description, a symbol added, moved or given a note, a section added, renamed or
+        # reordered. Nothing here removes: a list, a section or a symbol is still removed on v1 (Guarded below).
+        "/api/watchlists/new",
+        "/api/watchlists/{list_id}",
+        "/api/watchlists/{list_id}/symbol/add",
+        "/api/watchlists/{list_id}/symbol/note",
+        "/api/watchlists/{list_id}/symbol/move",
+        "/api/watchlists/{list_id}/section/add",
+        "/api/watchlists/{list_id}/section/rename",
+        "/api/watchlists/{list_id}/sections/order",
         # avo C-J (11 Dec 2026 13:26, "fundamentals spesific filtreleri de degistirebilmek istiyorum"): Save and
         # Defaults of the Fundamentals scan settings, effective at the next scan. Append-only in the ops store, so a
         # Save is undone by Defaults or by saving the old value; named for this one board, never `{board}`.
