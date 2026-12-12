@@ -51,6 +51,9 @@ HEADLINES = "news_headlines"
 META = "news_meta"
 #: The hourly reading of the headline flow (#1234): one row per ``(window_end, field)``.
 READING = "news_reading"
+#: The sentiment of each headline (plan v5, avo 12 Dec 2026): one row per ``headline_id``, written by
+#: ``module_news/sentiment.py``.
+SENTIMENT = "news_sentiment"
 
 #: The ``type`` of an FDA catalyst row in :data:`EVENTS` (#807). It is a value in a column rather than a table
 #: name, but it cuts the table in two for every read below and for the writes in ``calendar.py``, so it is owned
@@ -329,6 +332,29 @@ def newest_reading_window() -> float | None:
     return None if value is None else float(value)
 
 
+# ── news_sentiment: the sentiment of each headline (plan v5, 12 Dec 2026) ──────────────────────────────────────────
+def headlines_to_score(model_version: str, limit: int) -> list[dict]:
+    """Non-X headlines with no stored sentiment or one from another model, newest first: what the job scores.
+
+    The X lane is cut by provider (``_x_clause``), as everywhere else on the board; its posts are not news text.
+    """
+    providers = _x_providers()
+    return _query(f"SELECT h.headline_id, h.headline FROM {HEADLINES} h "
+                  f"LEFT JOIN {SENTIMENT} s ON s.headline_id = h.headline_id "
+                  f"WHERE NOT ({_x_clause(providers)}) AND coalesce(h.headline, '') <> '' "
+                  f"AND (s.headline_id IS NULL OR s.model_version <> ?) "
+                  f"ORDER BY h.published_at DESC LIMIT {int(limit)}", [*providers, str(model_version)])
+
+
+def sentiment_of(ids) -> dict[str, dict]:
+    """``{headline_id: stored sentiment row}`` for the ids that have one."""
+    names = [str(i) for i in ids if i]
+    if not names:
+        return {}
+    rows = _query(f"SELECT * FROM {SENTIMENT} WHERE headline_id IN ({', '.join('?' for _ in names)})", names)
+    return {r["headline_id"]: r for r in rows}
+
+
 def x_headlines_since(since: float) -> list[dict]:
     """Every X-lane row published at or after ``since`` except one filed as ``other``, newest first: the set
     the option check walks to find the rows still waiting for an answer."""
@@ -352,11 +378,11 @@ def lane_freshness() -> dict[str, float | None]:
     return {name: (float(got[name]) if got.get(name) is not None else None) for name in LANES}
 
 
-__all__ = ["DB", "EVENTS", "EARNINGS", "HIGHLIGHT", "HEADLINES", "META", "READING", "FDA_TYPE", "LANES", "API_COLUMNS",
+__all__ = ["DB", "EVENTS", "EARNINGS", "HIGHLIGHT", "HEADLINES", "META", "READING", "SENTIMENT", "FDA_TYPE", "LANES", "API_COLUMNS",
            "TICKER_COLUMNS", "meta_value", "meta_values",
            "events_between", "live_economic_between", "live_fda_between", "live_economic_from",
            "live_events_in_window", "live_fda_outside_a_day", "live_events_of_types",
            "newest_event_fetch_at", "newest_event_run_at", "earnings_week", "highlight",
            "stored_headline_ids", "stored_tickers", "headlines_by_lane", "headlines_newest", "headlines_since",
            "headlines_for_ticker", "headlines_in_window", "x_headlines_since", "lane_freshness",
-           "readings_since", "reading_window", "newest_reading_window"]
+           "readings_since", "reading_window", "newest_reading_window", "headlines_to_score", "sentiment_of"]

@@ -309,6 +309,9 @@ jobs.register("news_x_follow", runners.run_news_x_follow, [], requires_uw=False)
 # fixed-schema fields, each carrying its source sentence. Queued hourly by RC-News-Reading-Hourly. Produces
 # nothing: it writes no page, and the reading is read back by GET /api/news/reading.
 jobs.register("news_reading", runners.run_news_reading, [], requires_uw=False)
+# News sentiment (plan v5): the TF-IDF classifier scores the headlines waiting for a score; no model call. Queued
+# hourly by RC-News-Sentiment-Hourly. Produces nothing: it writes no page.
+jobs.register("news_sentiment", runners.run_news_sentiment, [], requires_uw=False)
 # Welcome (decision A): store-only; builds boards/welcome.duckdb from stored inputs, then renders.
 jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], requires_uw=False)
 # Credit report (#63): store-only; checks the inbox's weekly PDFs and their readings into boards/credit_report.duckdb.
@@ -952,6 +955,15 @@ def run_news_reading():
     said = request.get_json(silent=True) or request.form
     paid = str(said.get("paid") or "").strip().lower() in ("1", "true", "yes")
     return _submit("news_reading", {"allow_paid": paid})
+
+
+@app.route("/run/news_sentiment", methods=["POST"])
+def run_news_sentiment():
+    """Queue the sentiment pass (plan v5): the stored headlines without a score get one. One at a time."""
+    refused = _busy(("news_sentiment",), "A News sentiment pass is already queued or running.")
+    if refused:
+        return refused
+    return _submit("news_sentiment", {})
 
 
 @app.route("/api/news/reading")

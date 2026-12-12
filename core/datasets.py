@@ -309,6 +309,14 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         freshness=("news_reading", "window_end"),
     ),
     DatasetSpec(
+        key="news_sentiment", label="News: the sentiment of each headline",
+        tables=("news_sentiment",),
+        db="news", source=Source.derived, writer="RC-News-Sentiment-Hourly",
+        writer_note=("a TF-IDF classifier trained once on the NOSIBLE financial-sentiment dataset scores the stored "
+                     "non-X headlines (module_news/sentiment.py, plan v5); no model call, one row per headline"),
+        freshness=("news_sentiment", "scored_at"),
+    ),
+    DatasetSpec(
         key="news_headlines", label="News: market headlines",
         tables=("news_headlines",),
         db="news", source=Source.ibkr, writer=None,

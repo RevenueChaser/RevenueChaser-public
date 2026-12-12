@@ -1344,6 +1344,23 @@ def run_news_earnings(uw=None) -> Path:
     return report.render()
 
 
+def run_news_sentiment(uw=None) -> None:
+    """The News board's sentiment pass (plan v5, avo 12 Dec 2026): score the non-X headlines that have no score
+    (or one from another model) with the TF-IDF classifier in ``RC_SENTIMENT_MODEL`` and store them in
+    ``news_sentiment``. No model call, no provider. Queued by ``RC-News-Sentiment-Hourly`` every hour at :50.
+
+    A missing or unusable model raises (``sentiment.ModelUnusable``): a failed job, so the Jobs board shows it red
+    instead of a green run that scored nothing (Grok R2-4).
+    """
+    from revenuechaser.module_news import sentiment
+    out = sentiment.run(run_id=run_id())
+    note = f"News sentiment: {out['scored']} headlines scored by model {out['model_version']}"
+    if out["waiting_left"]:
+        note += f"; more wait for the next run (at most {sentiment.MAX_ROWS} a run)"
+    ledger.add_note(note)
+    return None
+
+
 def run_news_reading(uw=None, allow_paid: bool = False) -> None:
     """The News board's hourly reading pass (#1234): EVREN reads the hour's stored headlines and the reading is
     stored as fixed-schema fields, each carrying the sentence it came from (``news_reading``).

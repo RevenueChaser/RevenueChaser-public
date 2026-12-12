@@ -325,6 +325,11 @@ and a field the model could not source is absent rather than unsourced. Read-onl
 pass that writes it is `POST /run/news_reading` (queued hourly at :20 by `RC-News-Reading-Hourly`); `paid=1` on
 that request is the only way a paid writer is ever asked, and it is avo's own word, never a default.
 
+**`POST /run/news_sentiment`** (plan v5, 12 Dec 2026) scores the stored non-X headlines that have no sentiment
+yet, or one from another model, with the TF-IDF classifier in `RC_SENTIMENT_MODEL` (`module_news/sentiment.py`),
+and writes `news_sentiment`. No model call and no provider: the classifier was trained once on the NOSIBLE
+financial-sentiment dataset. Queued hourly at :50 by `RC-News-Sentiment-Hourly`.
+
 ### The watch-list routes (PR 4)
 
 The two watch lists (D2) are lists of `boards/watchlists.duckdb` marked for the jobs (`wl_list.feeds` `option` /
