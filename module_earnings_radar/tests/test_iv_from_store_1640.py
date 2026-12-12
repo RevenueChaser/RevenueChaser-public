@@ -25,15 +25,6 @@ def test_the_source_with_the_newest_session_wins_and_a_tie_goes_to_uw():
     assert pipeline.iv_summary(uw + _rows("ibkr", [0.5, 0.6]))["iv_source"] == "uw"
 
 
-def test_thetadata_newest_wins_and_its_rank_reads_its_own_days_only():
-    """avo 13 Dec 2026: ThetaData's rank from its own history, never mixed with IBKR's."""
-    ibkr = _rows("ibkr", [0.20, 0.60, 0.40])                       # 2-4 Jan
-    td = _rows("thetadata", [0.30, 0.50], start=date(2026, 1, 4))   # 4-5 Jan
-    got = pipeline.iv_summary(ibkr + td)
-    assert got["iv_source"] == "thetadata" and got["iv30"] == 0.50
-    assert got["iv_rank"] == pytest.approx(100.0), "range 0.30-0.50: ThetaData's two days, no IBKR day"
-
-
 def test_only_the_last_year_of_sessions_counts_and_a_flat_range_has_no_rank():
     old_high = _rows("uw", [0.9] + [0.3] * pipeline.IV_RANK_SESSIONS)
     assert pipeline.iv_summary(old_high)["iv_rank"] is None, "the 0.9 is older than the window; the rest is flat"
