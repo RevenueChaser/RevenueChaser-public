@@ -46,7 +46,10 @@ def watch_earnings_rows(today: date) -> list[dict]:
     reports: dict[str, str] = {}
     for r in read.earnings_events(start=today, end=today + timedelta(days=IV_REPORT_WINDOW)):
         if r.get("ticker") and not r.get("confirmed"):
-            reports.setdefault(str(r["ticker"]).strip().upper(), str(r["report_date"])[:10])   # by date: the first
+            when = str(r["report_date"])[:10] if r.get("report_date") else "date unknown"
+            t = str(r["ticker"]).strip().upper()
+            if t not in reports or when < reports[t]:          # the first coming report, whatever the row order
+                reports[t] = when
     rows = [{"ticker": t, "reasons": ["always" if t in ALWAYS else "list"]} for t in first]
     for row in rows:
         if row["ticker"] in reports:

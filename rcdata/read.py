@@ -2183,7 +2183,7 @@ def option_coverage(tickers: Iterable[str] | str) -> dict[str, dict]:
                                    f"FROM option_quote WHERE ticker IN ({marks}) GROUP BY ticker",
                    names, missing_table_ok=True):
         out[r["ticker"]] = {"first": r["first"], "last": r["last"]}
-    for r in _rows("iv_daily", "SELECT ticker, max(session_date) AS iv_to, arg_max(source, session_date) AS iv_source "
+    for r in _rows("iv_daily", "SELECT ticker, max(session_date) AS iv_to, arg_max(source, session_date::VARCHAR || source) AS iv_source "
                                f"FROM iv_daily WHERE ticker IN ({marks}) GROUP BY ticker",
                    names, missing_table_ok=True):
         out.setdefault(r["ticker"], {}).update(iv_to=r["iv_to"], iv_source=r["iv_source"])

@@ -22,6 +22,7 @@ at once, with the unit said once in the header instead of on every row.
 from __future__ import annotations
 
 import html
+import logging
 from datetime import date, timedelta
 
 from revenuechaser.core import calendar, fundamentals_layer
@@ -31,6 +32,8 @@ from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
 from revenuechaser.module_watchlists import financials, indicators, store, symbols
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.build.options import names as option_names
+
+logger = logging.getLogger(__name__)
 
 #: This board's ``X-RC-Panel`` value, the ``added_by`` its own writes are recorded under.
 BOARD = "watchlists"
@@ -278,7 +281,8 @@ def _set_view_row() -> dict:
     other lists still open; the view itself then shows the error."""
     try:
         size = len(option_names.watch_earnings_names(calendar.today_ny()))
-    except read.JobListUnreadable:
+    except Exception:  # noqa: BLE001 - a count in the picker must never take the other lists' pages down
+        logger.warning("Option watch + earnings: set size not read", exc_info=True)
         size = None
     return {"list_id": SET_VIEW_ID, "name": SET_VIEW["name"], "symbols": size}
 
@@ -328,7 +332,7 @@ def payload(list_id: str | None = None) -> dict | None:
         "list": {"id": whole["list_id"], "name": whole["name"], "description": whole.get("description") or "",
                  "job": job or "", "fed": feed, "map": on_map,
                  # The names with quotes on the newest stored session, beside the set's size (A16).
-                 "served": len(read.option_quote_tickers()) if view else None},
+                 "served": len(set(read.option_quote_tickers()) & {p.ticker for p in parsed}) if view else None},
         "sections": sections,
         "counts": {"symbols": len(items), "sections": len(sections),
                    "unsupported": sum(1 for p in parsed if not p.is_supported)},
@@ -449,7 +453,7 @@ def columns(list_id: str, tab: str) -> dict | None:
     whole = _whole(list_id) if tab in DERIVED_TABS else None
     if whole is None:
         return None
-    job = bool(job_kind(list_id)) or bool(fed(whole))
+    job = bool(job_kind(list_id)) or list_id == SET_VIEW_ID or bool(fed(whole))   # all hold bare US tickers
     parsed = [_parse(i["symbol"], job) for s in whole["sections"] for i in s["items"]]
     wanted = sorted({p.ticker for p in parsed if p.coverage == "us_equity"})
     if tab == "financials":
@@ -479,17 +483,18 @@ def _option_state(list_id: str) -> dict | None:
     if list_id != SET_VIEW_ID:
         return None
     tickers = [i["symbol"] for s in _whole(list_id)["sections"] for i in s["items"]]
+    keys = {t: symbols.ticker_key(t) for t in tickers}         # BRK.B is stored as BRK-B, as on the Price tab
     # shortcut: ``option_quote`` serves its last 30 sessions, so "since" is the window's start once a name is older
     # than that; read the builder's partitions when avo needs the true first day.
-    found = read.option_coverage(tickers)
+    found = read.option_coverage(sorted(set(keys.values())))
     done = calendar.latest_complete_session()
     values = {}
     for t in tickers:
-        c = found.get(t) or {}
+        c = found.get(keys[t]) or {}
         last, iv_to = c.get("last"), c.get("iv_to")
         values[t] = {"since": str(c["first"]) if c.get("first") else "pending",
                      "qto": str(last) if last else None, "qto_old": bool(last) and last < done,
-                     "ivto": f"{iv_to} · {c.get('iv_source')}" if iv_to else None,
+                     "ivto": (f"{iv_to} · {c['iv_source']}" if c.get("iv_source") else str(iv_to)) if iv_to else None,
                      "ivto_old": bool(iv_to) and iv_to < done}
     return {"tab": "options", "values": values}
 
@@ -1131,8 +1136,12 @@ _JS = r"""
       .then(function(r){ return r.json(); })
       .then(function(answer){
         pending = null;
+        if(!answer || !answer.ok){                 // a 503 (the option list held) says so; it is not "no numbers"
+          soon.textContent = (answer && answer.error ? answer.error + '. ' : '') +
+            'The numbers could not be read. Reload the page to try again.';
+          return;
+        }
         soon.hidden = true;
-        if(!answer || !answer.ok){ return; }
         fetched[key] = true;
         var values = answer.values || {};
         rows().forEach(function(row){

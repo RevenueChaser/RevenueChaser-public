@@ -35,9 +35,10 @@ def setup(monkeypatch):
     monkeypatch.setattr(read, "identity", lambda *a, **k: [])
     monkeypatch.setattr(read, "earnings_events", lambda **kw: [
         {"ticker": "EARN", "confirmed": False, "report_date": date(2026, 12, 15)},
+        {"ticker": "AAPL", "confirmed": False, "report_date": date(2026, 12, 20)},     # out of date order
         {"ticker": "AAPL", "confirmed": False, "report_date": date(2026, 12, 18)},
         {"ticker": "DONE", "confirmed": True, "report_date": date(2026, 12, 12)}])
-    monkeypatch.setattr(read, "option_quote_tickers", lambda *a, **k: ["AAPL"])
+    monkeypatch.setattr(read, "option_quote_tickers", lambda *a, **k: ["AAPL", "OUTSIDE"])   # one not in the set
     monkeypatch.setattr(board.calendar, "today_ny", lambda: TODAY)
     store.create_list("Growth")
     store.job_set("option", "AAPL", True, by="test")
@@ -77,6 +78,23 @@ def test_a_name_with_no_stored_quotes_is_pending_while_another_shows_its_own_fir
     assert values["EARN"]["since"] == values["SPX"]["since"] == "pending"
     assert values["EARN"]["qto"] is None and values["EARN"]["qto_old"] is False
     assert setup.get(f"/api/watchlists/{_own()}/columns/options").status_code == 404
+
+
+def test_a_name_with_iv_but_no_quotes_is_pending_with_its_old_iv_date_marked(setup, monkeypatch):
+    monkeypatch.setattr(read, "option_coverage", lambda tickers: {"EARN": {"iv_to": date(2026, 12, 9),
+                                                                          "iv_source": None}})
+    monkeypatch.setattr(board.calendar, "latest_complete_session", lambda: date(2026, 12, 11))
+    earn = setup.get(f"/api/watchlists/{VIEW}/columns/options").get_json()["values"]["EARN"]
+    assert earn == {"since": "pending", "qto": None, "qto_old": False, "ivto": "2026-12-09", "ivto_old": True}
+
+
+def test_the_views_other_tabs_read_its_bare_tickers_as_us_listings(setup, monkeypatch):
+    """Gemini's review of PR 4: ``columns`` read the view's bare tickers as unsupported, so its Performance,
+    Risk, Technicals and Financials tabs were empty."""
+    asked = []
+    monkeypatch.setattr(board, "_history", lambda tickers, *a, **k: asked.extend(tickers) or {})
+    assert setup.get(f"/api/watchlists/{VIEW}/columns/performance").status_code == 200
+    assert {"SPX", "AAPL", "EARN"} <= set(asked)
 
 
 def test_option_coverage_reads_each_tickers_own_first_and_last_session_and_its_last_iv(setup):
@@ -119,3 +137,23 @@ def test_an_option_list_that_cannot_be_read_is_an_error_on_the_view_never_an_emp
     other = board.payload(_own())        # the other lists still open; the view's size is unknown
     assert next(r for r in other["lists"] if r["id"] == VIEW)["symbols"] is None
     assert "—" in board.render_html(other)
+
+
+def test_the_picker_count_never_takes_the_other_lists_down_and_the_guard_leaves_the_option_list_writable(setup,
+                                                                                                        monkeypatch):
+    def broken(**kw):
+        raise RuntimeError("earnings file held")
+    monkeypatch.setattr(read, "earnings_events", broken)
+    data = board.payload(_own())
+    assert next(r for r in data["lists"] if r["id"] == VIEW)["symbols"] is None
+    assert setup.post("/api/watchlists/jobs.option/symbol/add", json={"symbol": "NVDA"}).status_code == 200
+    assert read.watched("option") == {"AAPL", "NVDA"}
+
+
+def test_a_dotted_ticker_reads_its_option_data_under_the_spines_spelling(setup, monkeypatch):
+    store.job_set("option", "BRK.B", True, by="test")
+    monkeypatch.setattr(read, "option_coverage", lambda tickers: {
+        t: {"first": date(2026, 12, 7), "last": date(2026, 12, 11)} for t in tickers if t == "BRK-B"})
+    monkeypatch.setattr(board.calendar, "latest_complete_session", lambda: date(2026, 12, 11))
+    values = setup.get(f"/api/watchlists/{VIEW}/columns/options").get_json()["values"]
+    assert values["BRK.B"]["since"] == "2026-12-07" and values["BRK.B"]["qto_old"] is False
