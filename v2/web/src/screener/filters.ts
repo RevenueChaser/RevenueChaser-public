@@ -180,6 +180,18 @@ export function pathTo(nodes: Tree, key: string): string[] {
   return out;
 }
 
+/* ── the Index picker's groups (avo 12 Dec 2026: "S&P altında diğer S&P'ye ait olanlar") ── */
+const INDEX_FAMILIES = ['S&P', 'Dow Jones', 'Russell', 'Nasdaq'];
+/** The indexes by family, read from the start of each shown name, in the registry's order; the rest go to Other. */
+export function indexFamilies(keys: readonly string[], name: (key: string) => string): { family: string; keys: string[] }[] {
+  const out = new Map<string, string[]>();
+  for (const key of keys) {
+    const family = INDEX_FAMILIES.find((f) => name(key).startsWith(f)) ?? 'Other';
+    out.set(family, [...(out.get(family) ?? []), key]);
+  }
+  return [...out].map(([family, members]) => ({ family, keys: members }));
+}
+
 /* ── predicates (v1 `makeCore`, filter mode unless the meta says "mark") ── */
 export function passRules(r: FilterRow, F: FilterState): boolean {
   // v1 `rulePasses`: a row shows when it PASSES every ticked rule; an unknown is not a pass (#386 F2).
