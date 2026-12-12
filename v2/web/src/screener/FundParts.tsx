@@ -325,7 +325,7 @@ function ScanSlider({ id, row, value, onChange }: { id: string; row: SettingRow;
     return (
       <label className="rc-check">
         {KEY_NAMES[id]}{' '}
-        <input className="rc-input" type="number" min={row.lo ?? undefined} max={row.hi ?? undefined} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+        <input className="rc-input" type="number" step="any" min={row.lo ?? undefined} max={row.hi ?? undefined} value={value} onChange={(e) => onChange(Number(e.target.value))} />
       </label>
     );
   }

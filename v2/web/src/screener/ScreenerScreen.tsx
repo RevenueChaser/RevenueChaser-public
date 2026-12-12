@@ -346,7 +346,7 @@ export default function ScreenerScreen() {
       start={start}
       onChange={setThresholds}
       shown={filtered ? shown.length : null}
-      onOpen={() => setWantMatrix(true)}
+      onOpen={rules ? undefined : () => setWantMatrix(true)}
       live={
         !rules && matrix && scanFunnel && nowFunnel
           ? {
@@ -442,7 +442,7 @@ export default function ScreenerScreen() {
               setQuery('');
               setEditing(null);
             }}
-            onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
+            onOpen={(id) => (id === 'search' ? (setEditing(null), searchBox.current?.focus()) : setEditing(editing === id ? null : id))}
             openId={editing}
             onClose={() => setEditing(null)}
             lead={labels.length > 1 ? tabs : undefined}

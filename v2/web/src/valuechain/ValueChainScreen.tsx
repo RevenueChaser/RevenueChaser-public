@@ -329,7 +329,7 @@ export default function ValueChainScreen() {
             setQuery('');
             setEditing(null);
           }}
-          onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
+          onOpen={(id) => (id === 'search' ? (setEditing(null), searchBox.current?.focus()) : setEditing(editing === id ? null : id))}
           openId={editing}
           onClose={() => setEditing(null)}
           trail={

@@ -67,7 +67,15 @@ function TreeMenu({ label, all, top, kids, name, count, pickable, picked, onPick
       <div key={k}>
         <div className="rc-tree-row" style={{ paddingLeft: `${depth * 1.25}em` }}>
           {folder ? (
-            <button type="button" className="rc-tree-caret" aria-label={`${isOpen ? 'Close' : 'Open'} ${name(k)}`} aria-expanded={isOpen} onClick={() => toggle(k)}>
+            // A family's own name opens it too, so its caret is no second tab stop.
+            <button
+              type="button"
+              className="rc-tree-caret"
+              aria-label={`${isOpen ? 'Close' : 'Open'} ${name(k)}`}
+              aria-expanded={isOpen}
+              tabIndex={pickable(k) ? undefined : -1}
+              onClick={() => toggle(k)}
+            >
               {isOpen ? '▾' : '▸'}
             </button>
           ) : (
@@ -79,7 +87,7 @@ function TreeMenu({ label, all, top, kids, name, count, pickable, picked, onPick
             className="rc-index-item"
             data-folder={folder && !pickable(k)}
             aria-current={picked?.key === k ? 'true' : undefined}
-            aria-expanded={pickable(k) ? undefined : isOpen}
+            aria-expanded={folder && !pickable(k) ? isOpen : undefined}
             onClick={() => (pickable(k) ? onPick(k) : toggle(k))}
           >
             <span>{name(k)}</span>
