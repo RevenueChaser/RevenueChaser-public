@@ -291,6 +291,27 @@ def test_a_fallback_provenance_is_the_fact_of_the_same_span():
     assert index.newest(["X"], "2025-06-30", "2025-01-01") == ("2025-08-01", "k-1")     # no such span: the newest
 
 
+def test_the_filers_year_to_date_is_served_only_where_a_quarter_of_it_is_missing():
+    # CRMD's shape (avo 11 Dec 2026): no Q1 2024 revenue fact, so the quarters cannot add up to the 9-month year to
+    # date; 2025 has all its quarters, so its year to date is the layer's own sum and no ``ytd`` row is served.
+    f = fx._fact
+    rev = [f(10.0, "2023-12-31", "k23", "2024-03-01", "10-K", "FY", 2023, "2023-01-01"),
+           f(806.0, "2024-06-30", "q224", "2024-08-14", "10-Q", "Q2", 2024, "2024-04-01"),
+           f(806.0, "2024-06-30", "q224", "2024-08-14", "10-Q", "Q2", 2024, "2024-01-01"),
+           f(11_456.0, "2024-09-30", "q324", "2024-10-30", "10-Q", "Q3", 2024, "2024-07-01"),
+           f(12_262.0, "2024-09-30", "q324", "2024-10-30", "10-Q", "Q3", 2024, "2024-01-01"),
+           f(14_000.0, "2024-12-31", "k24", "2025-03-01", "10-K", "FY", 2024, "2024-01-01"),
+           f(39.0, "2025-03-31", "q125", "2025-05-06", "10-Q", "Q1", 2025, "2025-01-01"),
+           f(40.0, "2025-06-30", "q225", "2025-08-07", "10-Q", "Q2", 2025, "2025-04-01"),
+           f(79.0, "2025-06-30", "q225", "2025-08-07", "10-Q", "Q2", 2025, "2025-01-01")]
+    rows, _, _ = facts.fact_rows({"entityName": "CorMedix-like", "facts": {"us-gaap": {"Revenues": {"units": {
+        "USD": rev}}}}}, "1410098")
+    ytd = {(r["field"], r["period_end"]): (r["period_start"], r["value"], r["accn"])
+           for r in rows if r["period_type"] == facts.YTD}
+    assert ytd == {("revenue", date(2024, 6, 30)): (date(2024, 1, 1), 806.0, "q224"),
+                   ("revenue", date(2024, 9, 30)): (date(2024, 1, 1), 12_262.0, "q324")}
+
+
 def test_the_served_table_refuses_a_fact_without_its_accession_or_period_type():
     con = duckdb.connect()
     tables.create(con, "fundamental_fact")
@@ -303,6 +324,7 @@ def test_the_served_table_refuses_a_fact_without_its_accession_or_period_type():
         with pytest.raises(duckdb.ConstraintException):
             insert(**bad)
     insert(accn="NULL", filed="NULL", preliminary="true")                 # a preliminary row has neither
+    insert(period_type="'ytd'")                                           # the filer's year to date (#2099)
 
 
 def test_a_restated_value_replaces_the_one_it_restates():

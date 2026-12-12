@@ -147,6 +147,9 @@ def test_a_post_close_fetch_freezes_every_card_still_to_report(store):
     assert {r["run_id"] for r in rows} == {"job1"}
     assert {r["model_version"] for r in rows} == {freeze.model_version()}
     assert ledger.take_notes() == ["Froze 3 Earnings Radar rows for 2026-10-02."]
+    # #1834 N7: the Welcome "Earnings Radar cards" tile reads this freeze back as the run's own "Froze N" count
+    assert ledger.newest_day(freeze.SOURCE) == {
+        "forecast_date": D.isoformat(), "count": out.frozen, "model_version": freeze.model_version()}
 
 
 def test_a_second_fetch_the_same_day_with_another_set_changes_nothing(store):
@@ -154,6 +157,7 @@ def test_a_second_fetch_the_same_day_with_another_set_changes_nothing(store):
     before = _stored()
     out = freeze.freeze_cards([_card("BBB"), _card("CCC")], run_id="two", now=POST_CLOSE)
     assert out.frozen == 0 and _stored() == before
+    assert ledger.newest_day(freeze.SOURCE)["count"] == 1   # the tile keeps the first freeze of the day
 
 
 def test_an_intraday_run_freezes_nothing(store):

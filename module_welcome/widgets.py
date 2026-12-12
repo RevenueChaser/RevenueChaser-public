@@ -6,11 +6,14 @@ as-of date and source; no long history goes into a part (at most the ``SPARK_DAY
 The part key is the web widget's id, as for the six board widgets (#1788).
 
 Store-only: every part is read from the board's own file through ``store_reads``, except the stress block
-(``stress.py``, #64), which reads its CFTC rows from the market serving file through its need; nothing here fetches.
+(``stress.py``, #64), which reads its CFTC rows from the market serving file through its need, the calendar, which
+reads the News board through that board's reader, and the boards block (#1834 N7), which reads four other boards'
+stored numbers through their owners' readers only (``boards_part``); nothing here fetches.
 """
 from __future__ import annotations
 
 import json
+import logging
 import time
 
 from revenuechaser.module_welcome import build, store_reads, stress
@@ -22,6 +25,8 @@ SERIES = "macro-series"
 CALENDAR = "macro-calendar"
 #: The cross-asset derivatives stress block (#64 slice 2): CFTC positioning, rates and energy legs, one regime.
 STRESS = "macro-stress"
+#: Four other boards' stored numbers, each with its own data day (#1834 N7, NorthStar page 01).
+BOARDS = "macro-boards"
 #: The calendar part: the next releases from now, at most this many, over this many days.
 CALENDAR_DAYS = 7
 CALENDAR_LIMIT = 12
@@ -157,6 +162,53 @@ def calendar_part(now: float) -> dict | None:
                         "period": e.get("reported_period")} for e in rows]}
 
 
+logger = logging.getLogger(__name__)
+
+
+def _guarded(what: str, read):
+    """One owner's read; a failure costs that tile (logged), never the Welcome job."""
+    try:
+        return read()
+    except Exception:                     # noqa: BLE001 - the tile shows "—" and the log says why
+        logger.exception("Welcome boards tile %s not read", what)
+        return None
+
+
+def boards_part() -> dict | None:
+    """Four tiles from other boards' stored output, each the owner's own number for its own day (#1834 N7).
+
+    - ``swing``: the Swing board's regime, from its ``swing-head`` part (``module_swing_potential.head``).
+    - ``turnaround``: the Fundamentals Turnaround picks frozen on the newest day (``core.ledger.newest_day``).
+    - ``sector``: the Sector Rotation board's strongest sector fund (``module_sector_rotation.report``).
+    - ``earnings``: the Earnings Radar cards frozen on the newest day (``core.ledger.newest_day``).
+
+    A tile with nothing stored is absent (the web draws "—" in its place); no part when all four are absent.
+    """
+    from revenuechaser.core import ledger
+    from revenuechaser.module_earnings_radar.freeze import SOURCE as EARNINGS_SOURCE
+    from revenuechaser.module_fundamentals.freeze import TURN_SOURCE
+    from revenuechaser.module_sector_rotation.report import strongest_sector
+    from revenuechaser.module_swing_potential import head as swing_head
+
+    tiles = {}
+    swing = _guarded("swing", swing_head.read)
+    if swing and swing.get("data_as_of"):
+        tiles["swing"] = {"as_of": str(swing["data_as_of"]), **{k: swing.get(k) for k in swing_head.SUMMARY_KEYS}}
+    for key, source in (("turnaround", TURN_SOURCE), ("earnings", EARNINGS_SOURCE)):
+        day = _guarded(key, lambda source=source: ledger.newest_day(source))
+        if day:
+            tiles[key] = {"as_of": day["forecast_date"], "count": day["count"], "model_version": day["model_version"]}
+    sector = _guarded("sector", strongest_sector)
+    if sector:
+        tiles["sector"] = sector
+    if not tiles:
+        return None
+    days = [str(t["as_of"])[:10] for t in tiles.values() if t.get("as_of")]  # ISO days compare as text
+    return {"as_of": max(days, default=None),
+            "source": "Swing Potential, Fundamentals (Turnaround), Sector Rotation and Earnings Radar stored output",
+            "tiles": tiles}
+
+
 def parts(now: float | None = None) -> dict[str, dict]:
     """``{key: payload}`` of every widget part the board has data for; a widget with nothing stored has no part."""
     now = time.time() if now is None else now
@@ -172,6 +224,9 @@ def parts(now: float | None = None) -> dict[str, dict]:
     calendar = calendar_part(now)
     if calendar is not None:
         out[CALENDAR] = calendar
+    boards = boards_part()
+    if boards is not None:
+        out[BOARDS] = boards
     stressed = stress.part(build.ny_day(now))
     if stressed is not None:
         out[STRESS] = stressed

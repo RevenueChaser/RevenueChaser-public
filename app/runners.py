@@ -957,8 +957,9 @@ def run_swing(uw, refresh_universe: bool = False, no_fetch: bool = False) -> Pat
 
     payload = run_scan(uw, refresh_universe=refresh_universe, no_fetch=no_fetch)
     save_payload(payload)
-    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload), extras=_price_parts(),
-                 parts=v2_widget_parts.swing)
+    from revenuechaser.module_swing_potential import head as swing_head
+    _write_board(SWING_LATEST, *render_swing_board(payload), asof=_run_asof(payload),
+                 extras={**_price_parts(), **swing_head.part(payload)}, parts=v2_widget_parts.swing)
     if not no_fetch:                      # last step of a Fetch; a Refresh never freezes (see AG above)
         from revenuechaser.module_swing_potential import freeze as swing_freeze
         swing_freeze.freeze_payload(payload, run_id=_freeze_run_id())
