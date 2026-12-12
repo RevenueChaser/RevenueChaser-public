@@ -223,11 +223,16 @@ export default function ValueChainScreen() {
       const link = chart.links[Number(id.slice(1))];
       const i = ranked.indexOf(link);
       if (i < 0) return;
+      // A second click on the picked ribbon clears it (avo 12 Dec 2026, "Tekrar tıklayınca secim gider").
+      if (link === selectedLink) {
+        setSelectedLink(null);
+        return;
+      }
       if (i >= EVIDENCE_PAGE) setAllEvidence(true);
       setSelectedLink(link);
       requestAnimationFrame(() => evidenceRefs.current.get(i)?.scrollIntoView({ block: 'nearest' }));
     },
-    [chart, ranked],
+    [chart, ranked, selectedLink],
   );
   const onNode = useCallback(
     (id: string) => {

@@ -772,13 +772,14 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* `network-graph`: v1's Sankey look (#1796): blue supplier and green customer ribbons at half strength, thin
    company bars, the focal company a solid bar. Tokens only, so the theme switch needs no redraw. */
 .rc-vc-graph { display: block; background: var(--card); font-family: var(--font-sans); }
-.rc-vc-graph path { fill: none; stroke-opacity: .5; cursor: pointer; }
+.rc-vc-graph path { fill: none; stroke-opacity: .55; cursor: pointer; }
 .rc-vc-graph path[data-rel='supplier'] { stroke: var(--data-1); }
 .rc-vc-graph path[data-rel='customer'] { stroke: var(--pos); }
-.rc-vc-graph path[data-on='true'] { stroke-opacity: .95; }
+/* Hover lights a ribbon and shows it can be picked; the picked one stays lit (avo 12 Dec 2026). */
+.rc-vc-graph path:hover, .rc-vc-graph path[data-on='true'] { stroke-opacity: 1; filter: brightness(1.35); }
 .rc-vc-graph g[data-node] { cursor: pointer; }
-.rc-vc-graph rect { fill: var(--card-2); stroke: var(--muted); stroke-width: 1; }
-.rc-vc-graph g[data-kind='focal'] rect { fill: var(--pos); stroke: none; }
+.rc-vc-graph rect { fill: var(--muted); fill-opacity: .35; stroke: none; }
+.rc-vc-graph g[data-kind='focal'] rect { fill: var(--pos); fill-opacity: 1; }
 .rc-vc-graph g[data-dual='true'] rect { stroke: var(--fg); stroke-dasharray: 3 2; }
 .rc-vc-graph g[data-on='true'] rect { stroke: var(--fg); stroke-width: 2; }
 /* A halo in the panel's colour keeps a label readable where a ribbon to the next column runs under it, as in v1. */
