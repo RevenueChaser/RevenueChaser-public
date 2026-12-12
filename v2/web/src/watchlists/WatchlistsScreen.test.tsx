@@ -76,4 +76,33 @@ describe('the Watch lists screen', () => {
     await waitFor(() => expect(screen.getByText('Not saved: login required')).toBeTruthy());
     expect(screen.getByText('NASDAQ:NVDA')).toBeTruthy();
   });
+
+  it("points the add box with a section's +, and edits a map list's short name, clearing it too (plan v6 step 22)", async () => {
+    const map = payload(['NASDAQ:NVDA']);
+    map.list = { ...map.list, map: true } as typeof map.list;
+    Object.assign(map.sections[0].rows[0], { note: 'Semis', lab: 'Semiconductors' });
+    const calls: [string, RequestInit | undefined][] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        calls.push([url, init]);
+        if (url.includes('/core/symbol/note')) return answer({ ok: true, payload: map });
+        if (url.endsWith('/first/board')) return answer({ ok: true, payload: map, columns: COLUMNS });
+        return answer({ ok: true, lists: [] });
+      }),
+    );
+    render(<WatchlistsScreen />);
+    await waitFor(() => expect(screen.getByText('NASDAQ:NVDA')).toBeTruthy());
+    expect(screen.getByText('Semiconductors')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add into Later' }));
+    expect((screen.getByRole('combobox', { name: /into/ }) as HTMLSelectElement).value).toBe('s2');
+
+    fireEvent.click(screen.getByRole('button', { name: '✎ Semis' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Short name of NASDAQ:NVDA' }), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(calls.some(([u]) => u.includes('/symbol/note'))).toBe(true));
+    const [, init] = calls.find(([u]) => u.includes('/symbol/note'))!;
+    expect(JSON.parse(String(init?.body))).toEqual({ symbol: 'NASDAQ:NVDA', note: '' });
+  });
 });

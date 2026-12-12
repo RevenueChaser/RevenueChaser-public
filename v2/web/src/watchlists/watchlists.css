@@ -45,3 +45,7 @@
 .rc-wl-ask { width: 100%; }
 .rc-wl-caret { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 [data-rc='watchlists'] .rc-td-tone[data-tone='pos'] { color: var(--pos); }
+/* A map list's short name, written by hand: the pencil and the name read as text, a click edits it (v1's ✎ line). */
+.rc-wl-note { all: unset; cursor: pointer; color: var(--fg); font-weight: 600; }
+.rc-wl-note:hover { color: var(--accent); }
+.rc-wl-note:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

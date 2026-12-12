@@ -7,7 +7,8 @@
  * the dashboard's (`data.ts`), read through the door's proxy. The symbol tile opens the watch-list sheet, whose tick
  * is v1's own press. Edits are v1's own presses too (avo 19:53, "düzenlemeyi de ekle"): the add box with its
  * section, a new section, a section's rename, rows and sections moved by drag, a list made, renamed or described.
- * Each answer carries the list's payload again, so the board redraws from what was stored. Removing stays on v1.
+ * On a map list each row's hand-written short name is edited
+ * with its pencil, and a section header's + points the add box at that section. Each answer carries the list's payload again, so the board redraws from what was stored. Removing stays on v1.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -16,7 +17,7 @@ import { SuggestBox, type Suggestion } from '../components/suggest';
 import { V2_BOARDS, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
 import { useWatchLists, WatchSheet } from '../screener/watch';
-import { cellText, columnsOf, listFrom, PROXY, rowsOf, toneOf, type Board, type ListRef } from './data';
+import { cellText, columnsOf, listFrom, PROXY, rowsOf, toneOf, withNote, type Board, type ListRef } from './data';
 import './watchlists.css';
 
 export const BOARD = 'module_watchlists';
@@ -51,13 +52,13 @@ function post(path: string, body: unknown): Promise<Board['payload']> {
   });
 }
 
-/** v1's `prompt()`, in v2's dialog: one line of text, or nothing on Cancel. */
-type Ask = { title: string; value: string; done: (text: string) => void };
+/** v1's `prompt()`, in v2's dialog: one line of text, or nothing on Cancel. `empty` lets OK send an empty line. */
+type Ask = { title: string; value: string; done: (text: string) => void; empty?: boolean };
 function AskText({ ask, onClose }: { ask: Ask; onClose: () => void }) {
   const [text, setText] = useState(ask.value);
   const ok = () => {
     onClose();
-    if (text.trim()) ask.done(text.trim());
+    if (text.trim() || ask.empty) ask.done(text.trim());
   };
   return (
     <Dialog
@@ -184,7 +185,8 @@ export default function WatchlistsScreen() {
   }, [data, listId, shownTab, tabs]);
 
   const v1 = board?.columns[shownTab] ?? board?.columns.price ?? NO_COLUMNS;
-  const columns = useMemo(() => columnsOf(v1), [v1]);
+  const onMap = data?.list.map === true;
+  const columns = useMemo(() => withNote(columnsOf(v1), onMap), [v1, onMap]);
   const kinds = useMemo(() => new Map(v1.map(([key, , , kind]) => [key, kind])), [v1]);
   const tabState = shownTab === 'price' ? null : tabs[shownTab];
   const values = tabState?.status === 'ready' ? tabState.values : NO_VALUES;
@@ -196,6 +198,20 @@ export default function WatchlistsScreen() {
   const formatCell = (column: ColumnSpec, value: Value | object) =>
     column.key === 't' ? String(value ?? '') : cellText(kinds.get(column.key) ?? 'text', value as Value);
   const renderCell = (column: ColumnSpec, row: Row, text: string) => {
+    if (column.key === 'hand') {
+      const sym = String(row.cells.t);
+      const note = row.cells.hand == null ? '' : String(row.cells.hand);
+      return (
+        <button
+          type="button"
+          className="rc-wl-note"
+          title={`Short name of ${sym}, written by hand. Click to change it.`}
+          onClick={() => setAsk({ title: `Short name of ${sym}`, value: note, empty: true, done: (text) => press('symbol/note', { symbol: sym, note: text }) })}
+        >
+          ✎ {note ? text : 'no short name'}
+        </button>
+      );
+    }
     const tone = toneOf(kinds.get(column.key) ?? '', row.cells[column.key] as Value);
     return tone === null ? undefined : <span className="rc-td-tone" data-tone={tone}>{text}</span>;
   };
@@ -446,19 +462,30 @@ export default function WatchlistsScreen() {
                     jobList
                       ? undefined
                       : (group) => (
-                          <button
-                            type="button"
-                            className="rc-icon-button rc-wl-sec-edit"
-                            aria-label={`Rename ${sectionOf(group)?.name ?? ''}`}
-                            title="Rename section"
-                            onClick={() => {
-                              const sec = sectionOf(group);
-                              if (sec !== undefined)
-                                setAsk({ title: 'Section name', value: sec.name, done: (name) => press('section/rename', { section_id: sec.id, name }) });
-                            }}
-                          >
-                            ✎
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="rc-icon-button rc-wl-sec-edit"
+                              aria-label={`Add into ${sectionOf(group)?.name || 'Unsorted'}`}
+                              title="Add the next symbol to this section"
+                              onClick={() => setInto(group)}
+                            >
+                              +
+                            </button>
+                            <button
+                              type="button"
+                              className="rc-icon-button rc-wl-sec-edit"
+                              aria-label={`Rename ${sectionOf(group)?.name ?? ''}`}
+                              title="Rename section"
+                              onClick={() => {
+                                const sec = sectionOf(group);
+                                if (sec !== undefined)
+                                  setAsk({ title: 'Section name', value: sec.name, done: (name) => press('section/rename', { section_id: sec.id, name }) });
+                              }}
+                            >
+                              ✎
+                            </button>
+                          </>
                         )
                   }
                 />
