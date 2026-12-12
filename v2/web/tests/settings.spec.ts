@@ -100,7 +100,8 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
 
   const box = page.locator('[data-rc="settings-lookup"]');
   const answer = box.locator('.rc-lookup-answer');
-  const height = (await answer.boundingBox())?.height;
+  // empty, the box is only as tall as its notice (avo 12 Dec 2026: no empty space)
+  expect((await answer.boundingBox())?.height).toBeLessThan(120);
   const input = box.getByLabel('Ticker', { exact: true }).first();
   // avo's typo: APPL offers Apple as you type, no button
   await input.pressSequentially('APPL');
@@ -113,7 +114,7 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   await expect(box).toContainText('2500 rows · 2016-01-04 → 2026-12-04');
   await expect(box).toContainText('Apple Inc.');
   await expect(box).toContainText('nothing stored · 2 tables asked');
-  expect((await answer.boundingBox())?.height).toBe(height); // R4: the box keeps its height
+  expect(await answer.evaluate((el) => el.clientHeight <= el.scrollHeight)).toBe(true); // grows with its answer, no empty space below
 
   await input.fill('ZZZZ');
   await input.press('Enter');
@@ -188,7 +189,6 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   await expect(flow.locator('.flow-hb[data-file="prices.duckdb"]')).toContainText('1/1');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('5m ago');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('Stale: the last rebuild failed (OSError: locked)');
-  const height = (await flow.locator('.rc-flow-body').boundingBox())?.height;
   // 1187: the four columns fit, no sideways scroll
   expect(await flow.locator('.rc-flow-body').evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
 
@@ -207,7 +207,8 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
 
   await flow.getByRole('button', { name: 'Open the 1 tables of prices.duckdb' }).click();
   await expect(node('tab:bars')).toBeVisible();
-  expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height); // R4: the box keeps its height
+  // the box grows with the opened tables, up to the screen, then scrolls (avo 12 Dec 2026: vertically flexible)
+  expect(await flow.locator('.rc-flow-body').evaluate((box) => box.clientHeight >= Math.min(box.scrollHeight, window.innerHeight - 220))).toBe(true);
 });
 
 test('on a phone each file has its own picture in a swiped strip, as in v1', async ({ page }) => {
