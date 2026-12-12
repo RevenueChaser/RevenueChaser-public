@@ -333,7 +333,24 @@ function gateRules(c: Payload, gate: GateKey): RuleOut[] {
 /** The Rules section (avo 10 Dec 2026, "put this table on a second tab"): per sub-rule, how many cards passed, failed
  * or could not be judged (an input missing or set aside), over the rail rows of the main list; and per rule, the cards
  * it passed. Keyed by the rule's id: the scan writes a card's own label (FY or TTM basis), so a label splits a rule. */
-export function rulesCoverage(rails: Record<string, Payload>): { rows: CoverageRow[]; passed: Array<{ gate: string; count: number }> } {
+export function rulesCoverage(
+  rails: Record<string, Payload>,
+  at: Record<string, number> = SLIDER_START,
+  start: Record<string, number> = SLIDER_START,
+): { rows: CoverageRow[]; passed: Array<{ gate: string; count: number }> } {
+  // avo 12 Dec 2026 ("bunların da slider ile olması gerekiyordu"): a sub-rule whose slider moved is judged at the
+  // slider's threshold (`clears`); growth and ROIC are one rule. A gate passes when every rule is known and passed
+  // (`screeners._counted`); with no slider moved the gate is the scan's own verdict.
+  const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
+  const moved = new Set(movedSliders(at, start));
+  const judge = new Map<string, (c: Payload) => boolean | null>();
+  for (const s of SLIDERS) {
+    if (!moved.has(s.id) || judge.has(s.ruleId)) continue;
+    const pair = s.ruleId === 'growth_or_roic';
+    const main = pair ? byId.growth : s;
+    const other = pair ? { slider: byId.roic, t: at.roic } : undefined;
+    judge.set(s.ruleId, (c) => clears(c, main, at[main.id], other)?.pass ?? null);
+  }
   const rows = new Map<string, CoverageRow>();
   const passed = new Map<string, { gate: string; count: number }>();
   for (const k of GATES) passed.set(k, { gate: GATE_NAMES[k], count: 0 });
@@ -342,15 +359,20 @@ export function rulesCoverage(rails: Record<string, Payload>): { rows: CoverageR
     for (const k of GATES) {
       const g = gates[k];
       if (!g) continue;
-      if (gateVerdict(g) === 'PASS') passed.get(k)!.count += 1;
-      for (const r of gateRules(c, k)) {
+      const rules = gateRules(c, k);
+      let every = rules.length > 0;
+      for (const r of rules) {
         const key = `${k}|${String(r.id ?? r.label ?? '')}`;
         const row = rows.get(key) ?? { gate: GATE_NAMES[k], id: String(r.id ?? ''), label: RULE_NAMES[String(r.id)] ?? String(r.label ?? ''), threshold: String(r.threshold ?? ''), pass: 0, fail: 0, unknown: 0 };
-        if (r.passed === true) row.pass += 1;
-        else if (r.passed === false) row.fail += 1;
+        const j = judge.get(String(r.id));
+        const p = j !== undefined ? j(c) : r.passed === true || r.passed === false ? r.passed : null;
+        if (p === true) row.pass += 1;
+        else if (p === false) row.fail += 1;
         else row.unknown += 1;
+        if (p !== true) every = false;
         rows.set(key, row);
       }
+      if (judge.size > 0 ? every : gateVerdict(g) === 'PASS') passed.get(k)!.count += 1;
     }
   }
   return { rows: [...rows.values()], passed: [...passed.values()] };

@@ -340,6 +340,29 @@ export default function ScreenerScreen() {
 
   // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
   const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: view?.title ?? board }];
+  // The threshold sliders, on the list and on the Rules tab alike: one state, so a move on either shows on both.
+  const slidersFor = (rails: Record<string, Obj>) => (
+    <ThresholdSliders
+      cards={Object.values(rails)}
+      at={thresholds}
+      start={start}
+      onChange={setThresholds}
+      shown={shown.length}
+      onOpen={() => setWantMatrix(true)}
+      live={
+        matrix && scanFunnel && nowFunnel
+          ? {
+              scan: scanFunnel,
+              now: nowFunnel,
+              n: matrix.n,
+              universe: head.universe,
+              entering: matrix.tickers.filter((t, i) => matrix.exit[i] !== 'k' && nowFunnel.cards.has(t)),
+            }
+          : null
+      }
+    />
+  );
+  const mainRails = (tables[0] && view?.rails[tables[0].id]) || {};
   return (
     <Shell
       boards={boards}
@@ -393,7 +416,13 @@ export default function ScreenerScreen() {
     >
       {section === 'rules' ? (
         <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
-          <RulesSection rails={(tables[0] && view?.rails[tables[0].id]) || {}} head={headData} />
+          <RulesSection
+            rails={mainRails}
+            head={headData}
+            at={thresholds}
+            start={start}
+            sliders={view !== null && Object.keys(mainRails).length > 0 ? slidersFor(mainRails) : undefined}
+          />
         </div>
       ) : (
       <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
@@ -445,27 +474,7 @@ export default function ScreenerScreen() {
             )}
           </FilterBar>
         )}
-        {view !== null && !isTurn && filtered && cardRails && (
-          <ThresholdSliders
-            cards={Object.values(cardRails)}
-            at={thresholds}
-            start={start}
-            onChange={setThresholds}
-            shown={shown.length}
-            onOpen={() => setWantMatrix(true)}
-            live={
-              matrix && scanFunnel && nowFunnel
-                ? {
-                    scan: scanFunnel,
-                    now: nowFunnel,
-                    n: matrix.n,
-                    universe: head.universe,
-                    entering: matrix.tickers.filter((t, i) => matrix.exit[i] !== 'k' && nowFunnel.cards.has(t)),
-                  }
-                : null
-            }
-          />
-        )}
+        {view !== null && !isTurn && filtered && cardRails && slidersFor(cardRails)}
         {body !== undefined &&
           (noData !== null ? (
             <Notice>{noData}</Notice>

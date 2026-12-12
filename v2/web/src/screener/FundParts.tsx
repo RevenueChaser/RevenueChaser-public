@@ -97,13 +97,22 @@ export function ScanPanel({ head }: { head: Obj | null }) {
 /** The Rules section, the board's second tab (avo 10 Dec 2026): each sub-rule's pass / fail / unknown count over the
  * main list's cards, each rule's passes, and the scan's funnel from the universe to the cards. "Unknown" is a rule the
  * scan could not judge because an input is missing; "Has data" is pass + fail. */
-export function RulesSection({ rails, head }: { rails: Record<string, Obj>; head: Obj | null }) {
-  const { rows, passed } = rulesCoverage(rails);
+export function RulesSection({ rails, head, at, start, sliders }: {
+  rails: Record<string, Obj>;
+  head: Obj | null;
+  /** The sliders' thresholds and the scan's: a moved slider recounts its rule (avo 12 Dec 2026). */
+  at?: Record<string, number>;
+  start?: Record<string, number>;
+  /** The threshold sliders, drawn above the table (the same ones as on the list, one state). */
+  sliders?: ReactNode;
+}) {
+  const { rows, passed } = rulesCoverage(rails, at, start);
   const cards = Object.keys(rails).length;
   const funnel = funnelRows(head?.funnel_steps);
   const pct = (n: number) => (cards ? `${n} (${Math.round((100 * n) / cards)}%)` : String(n));
   return (
     <div data-rc="rules-section">
+      {sliders}
       <section className="rc-panel" aria-label="Rules">
         <header className="rc-panel-head">
           <h2 className="rc-panel-title">Rules and their data · {cards} cards</h2>
