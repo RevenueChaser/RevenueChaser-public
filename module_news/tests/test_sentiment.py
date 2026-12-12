@@ -102,12 +102,70 @@ def test_a_model_with_other_classes_is_refused(tmp_path):
         sentiment.load(folder)
 
 
-def test_export_refuses_settings_the_scorer_cannot_reproduce(tmp_path):
-    vec = sklearn_text.TfidfVectorizer(stop_words="english")
+def _export_refused(tmp_path, kwargs):
+    vec = sklearn_text.TfidfVectorizer(**kwargs)
     texts, labels = zip(*TRAIN)
     clf = sklearn_linear.LogisticRegression(max_iter=2000).fit(vec.fit_transform(texts), labels)
+    folder = tmp_path / "m"
     with pytest.raises(ValueError):
-        sentiment.export(vec, clf, tmp_path / "m")
+        sentiment.export(vec, clf, folder)
+    assert not (folder / sentiment.NPZ).exists()
+
+
+def test_export_refuses_settings_the_scorer_cannot_reproduce(tmp_path):
+    for i, kwargs in enumerate([{"stop_words": "english"}, {"strip_accents": "ascii"}, {"lowercase": False},
+                                {"norm": "l1"}, {"tokenizer": str.split, "token_pattern": None}]):
+        _export_refused(tmp_path / str(i), kwargs)
+
+
+@pytest.mark.parametrize("kwargs", [{"binary": True}, {"use_idf": False}])
+def test_export_refuses_binary_counts_and_no_idf(tmp_path, kwargs):
+    """The scorer always applies idf to raw counts (review finding 5)."""
+    _export_refused(tmp_path, kwargs)
+
+
+def test_export_writes_both_files_or_neither(tmp_path):
+    """A record JSON cannot hold leaves no half-written folder behind (review finding 2)."""
+    vec, clf, folder = _fit(tmp_path)
+    before = {p.name: p.read_bytes() for p in folder.iterdir()}
+    with pytest.raises(TypeError):
+        sentiment.export(vec, clf, folder, record={"bad": object()})
+    assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+    import numpy as np
+    sentiment.export(vec, clf, folder, record={"c": np.float32(4.0), "n": np.int64(9)})
+    assert json.loads((folder / sentiment.JSON).read_text(encoding="utf-8"))["record"] == {"c": 4.0, "n": 9}
+
+
+def _broken(folder, change) -> None:
+    meta = json.loads((folder / sentiment.JSON).read_text(encoding="utf-8"))
+    change(meta)
+    (folder / sentiment.JSON).write_text(json.dumps(meta), encoding="utf-8")
+
+
+@pytest.mark.parametrize("change", [
+    lambda m: m["vocabulary"].update({next(iter(m["vocabulary"])): -1}),
+    lambda m: m["vocabulary"].update({max(m["vocabulary"], key=m["vocabulary"].get): 0}),
+    lambda m: m.pop("sublinear_tf"),
+    lambda m: m.update({"ngram_range": [2, 1]}),
+])
+def test_load_refuses_a_broken_model_file(tmp_path, change):
+    """Review finding 1: a negative or repeated index, a missing sublinear_tf or a bad ngram range."""
+    _, _, folder = _fit(tmp_path)
+    _broken(folder, change)
+    with pytest.raises(sentiment.ModelUnusable):
+        sentiment.load(folder)
+
+
+def test_load_refuses_a_weight_that_is_not_finite(tmp_path):
+    import numpy as np
+    _, _, folder = _fit(tmp_path)
+    with np.load(folder / sentiment.NPZ) as a:
+        arrays = {k: a[k].copy() for k in a.files}
+    arrays["coef"][0, 0] = np.nan
+    with open(folder / sentiment.NPZ, "wb") as fh:
+        np.savez(fh, **arrays)
+    with pytest.raises(sentiment.ModelUnusable, match="finite"):
+        sentiment.load(folder)
 
 
 # ── the job ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -139,6 +197,9 @@ def test_a_run_scores_the_waiting_non_x_headlines_and_stores_them(tmp_path):
     assert got["a"]["model_version"] == model.version and got["a"]["run_id"] == "job-1"
     assert got["a"]["scored_at"] == 5_000.0
     assert sentiment.run(run_id="job-2", model=model)["scored"] == 0     # nothing waits any more
+    got = store_reads.sentiment_of(["a", "x1", "missing", ""])
+    assert set(got) == {"a"} and got["a"]["label"] == "positive"
+    assert store_reads.sentiment_of([]) == {}
 
 
 def test_a_new_model_scores_every_headline_again_in_place(tmp_path):
