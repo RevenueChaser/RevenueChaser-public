@@ -6,5 +6,6 @@
 #: like VIX or the 10-year yield stands for, and the SEC statements the Financials tab reads.
 #: Plain assignment, not an annotated one: ``boards.declared_reads`` reads this file with ``ast``
 #: and only looks at ``ast.Assign``, so ``READS: tuple[...] = ()`` would read as no declaration.
-READS = ("fundamentals.companies", "fundamentals.statements", "identity.etf", "identity.security", "market.series", "prices.actions",
-         "prices.bars", "prices.latest", "prices.security_ids")
+READS = ("fundamentals.companies", "fundamentals.earnings_event", "fundamentals.statements", "identity.etf",
+         "identity.security", "market.series", "options.iv", "options.quotes", "prices.actions", "prices.bars",
+         "prices.latest", "prices.security_ids")

@@ -2169,6 +2169,27 @@ def option_quote_tickers(min_usable: int = 0, min_dte: int = 1, max_dte: int = 3
     return [r["ticker"] for r in rows if r.get("ticker")]
 
 
+def option_coverage(tickers: Iterable[str] | str) -> dict[str, dict]:
+    """How far back and how far forward the stored option data of each name reaches, in one read for the whole set
+    (plan v6 step 16): ``{ticker: {first, last, iv_to, iv_source}}``, ``first`` / ``last`` being that ticker's own
+    first and last ``option_quote`` session and ``iv_to`` its last ``iv_daily`` session with that row's ``source``.
+    A ticker with nothing stored has no entry; a file built before ``option_quote`` existed reads as no rows."""
+    names = _ticker_list(tickers)
+    if not names:
+        return {}
+    marks = ", ".join("?" * len(names))
+    out: dict[str, dict] = {}
+    for r in _rows("option_quote", "SELECT ticker, min(session_date) AS first, max(session_date) AS last "
+                                   f"FROM option_quote WHERE ticker IN ({marks}) GROUP BY ticker",
+                   names, missing_table_ok=True):
+        out[r["ticker"]] = {"first": r["first"], "last": r["last"]}
+    for r in _rows("iv_daily", "SELECT ticker, max(session_date) AS iv_to, arg_max(source, session_date::VARCHAR || source) AS iv_source "
+                               f"FROM iv_daily WHERE ticker IN ({marks}) GROUP BY ticker",
+                   names, missing_table_ok=True):
+        out.setdefault(r["ticker"], {}).update(iv_to=r["iv_to"], iv_source=r["iv_source"])
+    return out
+
+
 def option_strikes(ticker: str, session_date, set_name: str = "list") -> list[dict]:
     """``option_strike``: spot and greek exposure by strike of one name and session, in the set ``list`` (SPX and the
     option watch list) or ``earnings`` (the evening before a report), by strike."""
