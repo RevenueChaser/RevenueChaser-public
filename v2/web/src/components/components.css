@@ -405,9 +405,26 @@
 .rc-filter-pop .rc-filter-row { flex-direction: column; align-items: stretch; }
 .rc-filter-pop .rc-filter-row label { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 /* The Index menu: the families as headings, each index with its count on the right. */
-.rc-filter-pop:has(.rc-index-menu) { width: max-content; }
-.rc-index-menu { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
-.rc-index-item > span:first-child { white-space: nowrap; }
+.rc-filter-pop:has(.rc-index-menu) { width: max-content; min-width: 240px; }
+.rc-index-menu { display: flex; flex-direction: column; }
+.rc-index-fam { position: relative; }
+/* A family's indexes open beside it, as a submenu (avo 12 Dec 2026, "subfolder"). */
+.rc-index-sub {
+  position: absolute;
+  top: calc(-1 * var(--sp-2));
+  left: calc(100% + var(--sp-3));
+  z-index: 31;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: var(--sp-2);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--elev-2);
+}
 .rc-index-item, .rc-index-folder {
   display: flex;
   align-items: center;
@@ -425,11 +442,11 @@
   text-align: left;
   cursor: pointer;
 }
-.rc-index-item:hover, .rc-index-folder:hover { background: var(--hover); }
-.rc-index-folder { font-weight: 600; }
-.rc-index-caret { display: inline-block; width: 1.2em; color: var(--muted); }
-.rc-index-item[data-nested='true'] { padding-left: calc(var(--sp-2) + 1.2em); }
-.rc-index-item[aria-selected='true'] { background: var(--accent-soft); color: var(--bright); }
+.rc-index-item > span:first-child { white-space: nowrap; }
+.rc-index-item:hover, .rc-index-folder:hover, .rc-index-folder[aria-expanded='true'] { background: var(--hover); }
+.rc-index-item[aria-checked='true'], .rc-index-folder[data-picked='true'] { background: var(--accent-soft); color: var(--bright); }
+.rc-index-side { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.rc-index-caret { color: var(--muted); }
 .rc-index-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rc-filter-context { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 

@@ -73,9 +73,9 @@ function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
   return <div className="rc-filter-row">{selects}</div>;
 }
 
-/** The Index menu as folders (avo 12 Dec 2026: "subfolder şeklinde gruplandır"): each family (S&P, Dow Jones, Russell,
- * Nasdaq) is a folder that opens to its own indexes; the picked index's folder starts open. Counts, when the screen
- * gives them, are names: a folder's is the names in any of its indexes (`family:<name>`). */
+/** The Index menu (avo 12 Dec 2026: "subfolder şeklinde gruplandır", confirmed 01:37): first only the families (S&P,
+ * Dow Jones, Russell, Nasdaq), each a folder whose indexes open as a submenu beside it on hover or click. Counts, when
+ * the screen gives them, are names: a family's is the names in any of its indexes (`family:<name>`). */
 function IndexMenu({ keys, name, counts, picked, onPick }: {
   keys: readonly string[];
   name: (key: string) => string;
@@ -83,33 +83,39 @@ function IndexMenu({ keys, name, counts, picked, onPick }: {
   picked: string;
   onPick: (key: string) => void;
 }) {
-  const families = indexFamilies(keys, name);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(families.filter((f) => f.keys.includes(picked)).map((f) => f.family)));
+  const [open, setOpen] = useState<string | null>(null);
   const count = (k: string) => counts !== undefined && <span className="rc-index-count">{(counts[k] ?? 0).toLocaleString('en-US')}</span>;
-  const item = (k: string, nested: boolean) => (
-    <button type="button" key={k} role="treeitem" aria-selected={picked === k} className="rc-index-item" data-nested={nested} onClick={() => onPick(k)}>
+  const item = (k: string) => (
+    <button type="button" key={k} role="menuitemradio" aria-checked={picked === k} className="rc-index-item" onClick={() => onPick(k)}>
       <span>{name(k)}</span>
       {count(k)}
     </button>
   );
-  const toggle = (f: string) => setOpen((now) => (now.has(f) ? new Set([...now].filter((x) => x !== f)) : new Set([...now, f])));
   return (
-    <div className="rc-index-menu" role="tree" aria-label="Index">
-      {item('all', false)}
-      {families.map((f) => (
-        <div key={f.family} role="none">
-          <button type="button" role="treeitem" className="rc-index-folder" aria-expanded={open.has(f.family)} onClick={() => toggle(f.family)}>
-            <span>
+    <div className="rc-index-menu" role="menu" aria-label="Index">
+      <div onMouseEnter={() => setOpen(null)}>{item('all')}</div>
+      {indexFamilies(keys, name).map((f) => (
+        <div key={f.family} className="rc-index-fam" onMouseEnter={() => setOpen(f.family)}>
+          <button
+            type="button"
+            role="menuitem"
+            className="rc-index-folder"
+            aria-haspopup="menu"
+            aria-expanded={open === f.family}
+            data-picked={f.keys.includes(picked)}
+            onClick={() => setOpen(open === f.family ? null : f.family)}
+          >
+            <span>{f.family}</span>
+            <span className="rc-index-side">
+              {count(`family:${f.family}`)}
               <span className="rc-index-caret" aria-hidden="true">
-                {open.has(f.family) ? '▾' : '▸'}
+                ▸
               </span>
-              {f.family}
             </span>
-            {count(`family:${f.family}`)}
           </button>
-          {open.has(f.family) && (
-            <div role="group" aria-label={f.family}>
-              {f.keys.map((k) => item(k, true))}
+          {open === f.family && (
+            <div className="rc-index-sub" role="menu" aria-label={f.family} data-rc="index-submenu">
+              {f.keys.map(item)}
             </div>
           )}
         </div>
