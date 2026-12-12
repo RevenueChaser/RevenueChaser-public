@@ -322,6 +322,7 @@ export default function WatchlistsScreen() {
             {`The watch list could not be read: ${loaded.detail}`}
           </Notice>
         )}
+        {data === null && refusal !== null && <Notice tone="neg">{`Not saved: ${refusal}`}</Notice>}
         {loaded.status === 'down' && loaded.detail === 'no watch list yet' && (
           <button type="button" className="rc-button" onClick={() => listMenu('new')}>
             New list
