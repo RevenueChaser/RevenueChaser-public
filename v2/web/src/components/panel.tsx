@@ -191,6 +191,15 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
   const shownAbout = filters.find((filter) => filter.id === about)?.about;
   const menu = useRef<HTMLDivElement | null>(null);
   const dropped = openId !== undefined;
+  // Keyboard focus follows the menu: into it when it opens, back to its box when it closes and took the focus with it.
+  const boxes = useRef<Record<string, HTMLButtonElement | null>>({});
+  const wasOpen = useRef<string | null>(null);
+  useEffect(() => {
+    const before = wasOpen.current;
+    wasOpen.current = openId ?? null;
+    if (openId) menu.current?.querySelector<HTMLElement>('button, input, [tabindex]')?.focus();
+    else if (before && (document.activeElement === null || document.activeElement === document.body)) boxes.current[before]?.focus();
+  }, [openId]);
   useEffect(() => {
     if (!openId || onClose === undefined) return;
     const outside = (e: MouseEvent) => {
@@ -229,6 +238,9 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
             </div>
             <button
               type="button"
+              ref={(el) => {
+                boxes.current[filter.id] = el;
+              }}
               className="rc-filter"
               data-on={filter.on}
               aria-label={`${filter.label}: ${filter.value}`}

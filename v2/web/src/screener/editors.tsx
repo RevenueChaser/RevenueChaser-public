@@ -64,7 +64,7 @@ function TreeMenu({ label, all, top, kids, name, count, pickable, picked, onPick
     const folder = children.length > 0;
     const isOpen = open.has(k);
     return (
-      <div key={k} role="none">
+      <div key={k}>
         <div className="rc-tree-row" style={{ paddingLeft: `${depth * 1.25}em` }}>
           {folder ? (
             <button type="button" className="rc-tree-caret" aria-label={`${isOpen ? 'Close' : 'Open'} ${name(k)}`} aria-expanded={isOpen} onClick={() => toggle(k)}>
@@ -73,27 +73,32 @@ function TreeMenu({ label, all, top, kids, name, count, pickable, picked, onPick
           ) : (
             <span className="rc-tree-caret" aria-hidden="true" />
           )}
+          {/* A list of buttons, not an ARIA tree (no arrow keys here): a pick is the current one, a family only opens. */}
           <button
             type="button"
-            role="treeitem"
             className="rc-index-item"
             data-folder={folder && !pickable(k)}
-            aria-selected={picked?.key === k}
+            aria-current={picked?.key === k ? 'true' : undefined}
+            aria-expanded={pickable(k) ? undefined : isOpen}
             onClick={() => (pickable(k) ? onPick(k) : toggle(k))}
           >
             <span>{name(k)}</span>
             {num(k)}
           </button>
         </div>
-        {folder && isOpen && <div role="group">{children.map((c) => row(c, depth + 1))}</div>}
+        {folder && isOpen && (
+          <div role="group" aria-label={name(k)}>
+            {children.map((c) => row(c, depth + 1))}
+          </div>
+        )}
       </div>
     );
   };
   return (
-    <div className="rc-index-menu" role="tree" aria-label={label}>
+    <div className="rc-index-menu" role="group" aria-label={label}>
       <div className="rc-tree-row">
         <span className="rc-tree-caret" aria-hidden="true" />
-        <button type="button" role="treeitem" className="rc-index-item" aria-selected={picked === null} onClick={() => onPick(null)}>
+        <button type="button" className="rc-index-item" aria-current={picked === null ? 'true' : undefined} onClick={() => onPick(null)}>
           <span>{all}</span>
           {num('all')}
         </button>
@@ -132,6 +137,7 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, 
       const home = families.find((f) => f.keys.includes(state.index));
       return (
         <TreeMenu
+          key={id}
           label="Index"
           all="All"
           top={Object.keys(members)}
@@ -196,6 +202,7 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, 
         k === null ? null : k === UNTHEMED ? { key: k, label: 'Unthemed', level: 1 } : { key: k, label: nodes[k].label, level: nodes[k].level };
       return (
         <TreeMenu
+          key={id}
           label={id === 'gics' ? 'Sector' : 'Theme'}
           all={id === 'gics' ? 'All sectors' : 'All themes'}
           top={[...childrenOf(nodes, ''), ...(unthemed ? [UNTHEMED] : [])]}

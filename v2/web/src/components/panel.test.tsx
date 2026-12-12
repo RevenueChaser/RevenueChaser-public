@@ -272,6 +272,18 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
     expect(closed).toBe(true);
   });
 
+  it('moves the focus into the open menu, and back to its box when the menu closes with it', () => {
+    const bar = (openId: string | null) => (
+      <FilterBar filters={filters} openId={openId} onClose={() => undefined} onClear={() => undefined} onOpen={() => undefined}>
+        {openId && <button type="button">All</button>}
+      </FilterBar>
+    );
+    const { container, rerender } = render(bar('index'));
+    expect(document.activeElement?.textContent).toBe('All');
+    rerender(bar(null));
+    expect(document.activeElement).toBe(container.querySelector('button[aria-label^="Index:"]'));
+  });
+
   it('opens the sentence with the scope when one is given (W6)', () => {
     const { container } = render(
       <FilterBar filters={filters} scope="555 candidates of the 6,123-name scanned universe" onClear={() => undefined} onOpen={() => undefined} />,

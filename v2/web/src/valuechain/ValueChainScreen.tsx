@@ -89,6 +89,7 @@ export default function ValueChainScreen() {
   const [filters, setFilters] = useState<FilterState>(defaults);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const [focal, setFocal] = useState<string | null>(null);
   const [pickText, setPickText] = useState('');
   const [graphs, setGraphs] = useState<Record<string, GraphState>>({});
@@ -328,12 +329,13 @@ export default function ValueChainScreen() {
             setQuery('');
             setEditing(null);
           }}
-          onOpen={(id) => setEditing(editing === id ? null : id)}
+          onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
           openId={editing}
           onClose={() => setEditing(null)}
           trail={
             <span className="rc-filter-search">
               <input
+                ref={searchBox}
                 className="rc-input"
                 type="search"
                 placeholder="Search ticker or name…"

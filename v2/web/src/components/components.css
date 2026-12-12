@@ -419,8 +419,8 @@
   border: 0;
   border-radius: var(--r-sm);
   font: inherit;
-  cursor: pointer;
 }
+button.rc-tree-caret { cursor: pointer; }
 button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-index-item {
   display: flex;
@@ -442,7 +442,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-index-item > span:first-child { white-space: nowrap; }
 .rc-index-item[data-folder='true'] { font-weight: 600; }
 .rc-index-item:hover { background: var(--hover); }
-.rc-index-item[aria-selected='true'] { background: var(--accent-soft); color: var(--bright); }
+.rc-index-item[aria-current='true'] { background: var(--accent-soft); color: var(--bright); }
 .rc-index-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rc-filter-context { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 
