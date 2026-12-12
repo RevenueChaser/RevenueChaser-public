@@ -74,6 +74,7 @@ function TreeMenu({ label, all, top, kids, name, count, pickable, picked, onPick
               aria-label={`${isOpen ? 'Close' : 'Open'} ${name(k)}`}
               aria-expanded={isOpen}
               tabIndex={pickable(k) ? undefined : -1}
+              aria-hidden={pickable(k) ? undefined : true}
               onClick={() => toggle(k)}
             >
               {isOpen ? '▾' : '▸'}

@@ -200,7 +200,7 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
     const before = wasOpen.current;
     wasOpen.current = openId ?? null;
     const lost = document.activeElement === null || document.activeElement === document.body;
-    if (openId) menu.current?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"]), [tabindex]:not([tabindex="-1"])')?.focus();
+    if (openId) menu.current?.querySelector<HTMLElement>('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])')?.focus();
     else if (before && lost && !clickedOut.current) boxes.current[before]?.focus({ preventScroll: true });
     clickedOut.current = false;
   }, [openId]);
