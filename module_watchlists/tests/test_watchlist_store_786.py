@@ -330,6 +330,24 @@ def test_coverage_is_read_from_the_spelling_alone(raw, coverage):
     assert symbols.parse(raw).coverage == coverage
 
 
+@pytest.mark.parametrize("raw, coverage", [
+    # The five stored spellings with a "." or "-" in the ticker (plan v6, Round 2 delta R1, measured 11 Dec 2026)
+    ("NYSE:BRK.B", "us_equity"),
+    ("BRK-B", "unsupported"),           # bare, like a bare NVDA: a job list's reader upgrades it
+    ("BRK.B", "unsupported"),
+    ("TVC:US10Y-TVC:US02Y", "market_series"),
+    ("MEXC:SP500USDT.P", "unsupported"),
+    # a single share class with a US prefix is a listing; anything wider stays an expression
+    ("NYSE:BRK-B", "us_equity"),
+    ("NYSE:BF-B", "us_equity"),
+    ("AMEX:SPY-AMEX:QQQ", "derived"),
+    ("NYSE:AB-CD", "derived"),
+    ("NYSE:BRK-B-C", "derived"),
+])
+def test_one_share_class_is_a_listing_and_not_an_expression(raw, coverage):
+    assert symbols.parse(raw).coverage == coverage
+
+
 def test_a_served_series_names_the_series_id_a_reader_asks_for():
     assert symbols.parse("TVC:US10Y").series_id == "DGS10"
     assert symbols.parse("TVC:US10Y-TVC:US02Y").series_id == "T10Y2Y"
