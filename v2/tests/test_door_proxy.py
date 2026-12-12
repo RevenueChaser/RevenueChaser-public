@@ -372,7 +372,9 @@ def test_a_write_without_a_login_is_403_and_is_never_forwarded(client):
     assert client.sent == [], "a refused write reached the dashboard"
 
 
-@pytest.mark.parametrize("path", ["/api/build/timer", "/run/module_value_chain", "/api/watchlist/stock/remove/NVDA"])
+# The watch-list delete left this list on 13 Dec 2026 (now a Write); the old job-list remove route that stays Guarded
+# is checked by class in test_the_three_presses_avo_reserved_for_himself_are_guarded.
+@pytest.mark.parametrize("path", ["/api/build/timer", "/run/module_value_chain"])
 def test_every_guarded_route_is_403_over_http_and_never_forwarded(client, path):
     for call in (client.post, client.get):
         r = call(_url(path), headers={"Tailscale-User-Login": "tester@tailnet.invalid", "X-RC-Panel": "v2"})
