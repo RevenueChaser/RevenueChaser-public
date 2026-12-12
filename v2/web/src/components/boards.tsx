@@ -30,13 +30,15 @@ export function boardFrom(search: string): string {
   return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';
 }
 
-/** The board an address shows: Welcome for `view=dashboard`; with no view, or `view=board`, the board it names
- * (Fundamentals when none, as the root opens it); '' for any other view. */
+/** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Value Chain for `view=board`
+ * naming it; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
+ * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
   const q = new URLSearchParams(search);
   const view = q.get('view');
   if (view === 'dashboard') return 'dashboard';
-  return view === null || view === 'board' ? (q.get('board') ?? 'module_fundamentals') : '';
+  if (view === 'board' && q.get('board') === 'module_value_chain') return 'module_value_chain';
+  return view === null || view === 'board' ? boardFrom(search) : '';
 }
 
 /**
