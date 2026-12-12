@@ -111,7 +111,10 @@ def run(board: str) -> int:
     route = ROUTES[board]
     try:
         r = httpx.post(f"{DASHBOARD}/run/{route}", headers=_HEADERS, data=FORM.get(board), timeout=60)
-        body = r.json()
+        try:
+            body = r.json()
+        except ValueError:                              # a 404 or proxy page answers HTML, not JSON (#2124)
+            body = {"error": r.text[:200]}
         if r.status_code != 202:
             out = {"status": "refused", "http": r.status_code, "error": body.get("error")}
         else:

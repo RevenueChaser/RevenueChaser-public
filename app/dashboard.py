@@ -988,6 +988,15 @@ def run_news_sentiment():
     return _submit("news_sentiment", {})
 
 
+@app.route("/run/news_earnings", methods=["POST"])
+def run_news_earnings():
+    """Queue the weekly News earnings pass (#886, #2124): the Sunday 09:00 timer posts here. One at a time."""
+    refused = _busy(("news_earnings",), "A News earnings pass is already queued or running.")
+    if refused:
+        return refused
+    return _submit("news_earnings", {})
+
+
 @app.route("/api/news/reading")
 def api_news_reading():
     """The stored readings of the last ``hours`` hours (#1234), newest hour first: one object a window, its
