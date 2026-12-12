@@ -345,7 +345,7 @@ _NEEDS = (
     Need("options.prints", "option_prints", "option_print", "session_date", "ticker", 1,
          ask_param="ticker", ask_list=False, normalize=TICKER, providers=("uw",)),
     Need("options.iv", "iv_history", "iv_daily", "session_date", "ticker", 1,
-         ask_param="tickers", normalize=TICKER, providers=("uw", "ibkr")),
+         ask_param="tickers", normalize=TICKER, providers=("uw", "ibkr", "thetadata")),
     Need("options.screener", "option_screener", "option_screener_daily", "session_date", "ticker", 1,
          providers=("uw",)),
     # #746: the market's far-dated contracts and their next-session open interest; the LEAPS board's one read.

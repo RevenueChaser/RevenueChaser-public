@@ -1732,7 +1732,9 @@ def iv_summary(rows: list[dict]) -> dict:
 
     The source whose newest session is the latest wins (a tie goes to ``uw``, whose back-filled history is the
     longer); IV rank is UW's definition, ``100 * (today - low) / (high - low)`` over the last ``IV_RANK_SESSIONS``
-    sessions of that source, None when the range is flat."""
+    sessions of that source, None when the range is flat. One source's own series only, never mixed (avo 13 Dec
+    2026 00:33 Amsterdam: "Direk thetadata yi cek, ibkr ile karsilastirma"): ThetaData's rank comes from its own
+    history."""
     by: dict[str, list[tuple]] = {}
     for r in rows:
         v = _safe_float(r.get("volatility"))
