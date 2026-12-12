@@ -126,10 +126,17 @@ def empty_path(ticker: str, quarter: str) -> Path:
     return common.raw_dir(NAME) / str(ticker) / f"{quarter}.empty"
 
 
+#: An old quarter's call that Alpha Vantage does not have will not appear later: asked again only after a year
+#: (avo, 12 Dec 2026: the whole history back to 2017 is fetched, so most "no call" answers are about old quarters).
+OLD_EMPTY_DAYS = 365
+
+
 def empty_lately(ticker: str, quarter: str) -> bool:
-    """Whether this (ticker, quarter) answered with no turns in the last ``EMPTY_DAYS`` days."""
+    """Whether this (ticker, quarter) answered with no turns in the last ``EMPTY_DAYS`` days, or in the last
+    ``OLD_EMPTY_DAYS`` for a quarter labelled two or more years before this year."""
+    days = OLD_EMPTY_DAYS if quarter[:4].isdigit() and int(quarter[:4]) <= date.today().year - 2 else EMPTY_DAYS
     try:
-        return time.time() - empty_path(ticker, quarter).stat().st_mtime < EMPTY_DAYS * 86400
+        return time.time() - empty_path(ticker, quarter).stat().st_mtime < days * 86400
     except OSError:
         return False
 
@@ -241,9 +248,11 @@ PILOT_CALLS = 500
 
 
 #: avo, 8 Dec 2026 00:11 Amsterdam (R8 test plan v2, section 15): the tone test reads the watch-list names' calls of
-#: the eight quarters reported in this window. Asked after each name's newest call and before the pilot's "call
-#: before", whose test (H0) is closed. Not capped by ``PILOT_CALLS``: the day cap paces it.
-PANEL_FROM, PANEL_TO = date(2023, 10, 1), date(2025, 9, 30)
+#: the quarters reported from this day on. Asked after each name's newest call and before the pilot's "call
+#: before", whose test (H0) is closed. Not capped by ``PILOT_CALLS``: the day cap paces it. Widened from
+#: 2023-10-01..2025-09-30 to every quarter reported since 2017 up to the run's day (avo, 12 Dec 2026 03:37
+#: Amsterdam, "e gelsin hepsi", on the gap before 2023Q4 and the thin 2025Q3-2026Q2; #1874 asks 2017Q1 on).
+PANEL_FROM = date(2017, 1, 1)
 #: The names the pilot's findings came from: the tone test leaves them out (pre-registration, section 1), so their
 #: panel quarters are not bought. Their newest call is still asked like any watch-list name's.
 PANEL_SKIP = frozenset({"AAOI", "ABNB", "ADBE", "AVAV", "AVGO", "C", "HEI", "ORCL", "SNPS"})
@@ -306,7 +315,7 @@ class EarningsTranscripts:
                     if (f := av_earnings.fiscal_of(t)) and f.get("previous_label") and not held(t, f["previous_label"])]
             ctx.pending["_transcript_previous"] = prev[:max(room - missing, 0)]
             taken = set(pairs) | set(ctx.pending["_transcript_previous"])
-            panel = {(t, q) for t, _ in pairs for q in av_earnings.labels_between(t, PANEL_FROM, PANEL_TO)
+            panel = {(t, q) for t, _ in pairs for q in av_earnings.labels_between(t, PANEL_FROM, as_of)
                      if norm_ticker(t) not in PANEL_SKIP and (t, q) not in taken and not held(t, q)}
             # Newest quarter first, so a run the day cap cuts short still holds whole recent quarters.
             ctx.pending["_transcript_panel"] = sorted(panel, key=lambda p: (p[1], p[0]), reverse=True)
