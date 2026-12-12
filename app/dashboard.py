@@ -1529,6 +1529,42 @@ def api_settings_llm_writers():
         return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
 
 
+@app.route("/api/settings/llm-writers/save", methods=["POST"])
+def api_settings_llm_writers_save():
+    """Save ``{"changes": {<JOB>_WRITER: slug, <JOB>_MODEL: model}, "confirm_paid": bool}`` as one change set; the
+    job uses it the next time it starts (#1318, avo 12 Dec 2026). A move to a paid writer needs avo's Tailscale login
+    and ``confirm_paid``; a 400 names every refusal and writes nothing."""
+    from revenuechaser.core import board_settings, llm_jobs
+    from revenuechaser.module_settings import boards
+    body = request.get_json(silent=True) or {}
+    changes = body.get("changes") if isinstance(body, dict) else None
+    if not isinstance(changes, dict) or not changes:
+        return jsonify({"ok": False, "errors": ["body must be {\"changes\": {KEY: text}}"]}), 400
+    errors = board_settings.validate("llm_writers", changes)
+    moves = [] if errors else llm_jobs.paid_moves(changes)
+    if moves and not (request.headers.get("Tailscale-User-Login") or "").strip():
+        errors.append("a move to a paid writer is avo's own: it needs the Tailscale login of the person saving")
+    if moves and body.get("confirm_paid") is not True:
+        errors.append(f"confirm the paid writer first: {llm_jobs.paid_text(moves)}")
+    if errors:
+        return jsonify({"ok": False, "errors": errors,
+                        "paid": llm_jobs.paid_text(moves) if moves else None}), 400
+    try:
+        cid = board_settings.save("llm_writers", changes, by=_setting_by())
+    except board_settings.SettingsError as exc:
+        return jsonify({"ok": False, "errors": exc.messages}), 400
+    return jsonify({"ok": True, "change_id": cid, **boards.llm_writers_card()})
+
+
+@app.route("/api/settings/llm-writers/reset", methods=["POST"])
+def api_settings_llm_writers_reset():
+    """Every LLM job back to its default writer (EVREN), as one change set; nothing is deleted."""
+    from revenuechaser.core import board_settings
+    from revenuechaser.module_settings import boards
+    cid = board_settings.reset("llm_writers", by=_setting_by())
+    return jsonify({"ok": True, "change_id": cid, **boards.llm_writers_card()})
+
+
 @app.route("/api/settings/sample/<table>")
 def api_settings_sample(table: str):
     """The control board's **Refresh the example rows**: five rows of one serving table, read again (design v28).
