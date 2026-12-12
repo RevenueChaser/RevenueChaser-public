@@ -62,6 +62,9 @@ def test_the_numpy_scorer_gives_sklearns_probabilities_to_1e_9(tmp_path, ngram, 
         for cls, p in zip(clf.classes_, row):
             assert abs(got[str(cls)] - float(p)) < 1e-9, (text, cls, got[str(cls)], p)
         assert model.score(text)["label"] == str(clf.classes_[row.argmax()]) or text == ""
+    dense = vec.transform(PROBES).toarray()
+    for text, row in zip(PROBES, dense):
+        assert abs(model.vector(text) - row).max() < 1e-12, text
 
 
 def test_the_score_is_one_of_three_labels_with_probabilities_that_sum_to_one(tmp_path):

@@ -126,23 +126,35 @@ class Model:
             terms += [" ".join(tokens[i:i + n]) for i in range(len(tokens) - n + 1)]
         return terms
 
-    def vector(self, text: str) -> np.ndarray:
-        """The text's TF-IDF row, as ``TfidfVectorizer.transform`` makes it (dense, one row)."""
-        row = np.zeros(len(self.idf), dtype=np.float64)
+    def _sparse(self, text: str) -> tuple[np.ndarray, np.ndarray]:
+        """The text's TF-IDF row as ``(term indices, weights)``, as ``TfidfVectorizer.transform`` makes it.
+
+        Sparse on purpose: a headline holds a dozen of the vocabulary's terms, so a dense row of every term would
+        cost the full vocabulary per headline (5,000 headlines a run)."""
+        counts: dict[int, float] = {}
         for term in self._terms(text):
             j = self.vocabulary.get(term)
             if j is not None:
-                row[j] += 1.0
-        hit = row > 0
+                counts[j] = counts.get(j, 0.0) + 1.0
+        idx = np.fromiter(counts, dtype=np.int64, count=len(counts))
+        tf = np.fromiter(counts.values(), dtype=np.float64, count=len(counts))
         if self.sublinear_tf:
-            row[hit] = np.log(row[hit]) + 1.0
-        row *= self.idf
-        norm = math.sqrt(float(row @ row))
-        return row / norm if norm > 0 else row
+            tf = np.log(tf) + 1.0
+        w = tf * self.idf[idx]
+        norm = math.sqrt(float(w @ w))
+        return idx, (w / norm if norm > 0 else w)
+
+    def vector(self, text: str) -> np.ndarray:
+        """The same row, dense (one float per vocabulary term); for checks, not for scoring."""
+        row = np.zeros(len(self.idf), dtype=np.float64)
+        idx, w = self._sparse(text)
+        row[idx] = w
+        return row
 
     def proba(self, text: str) -> dict[str, float]:
         """``{class: probability}``, the softmax of the decision values, as multinomial ``predict_proba`` gives."""
-        z = self.coef @ self.vector(text) + self.intercept
+        idx, w = self._sparse(text)
+        z = self.coef[:, idx] @ w + self.intercept
         z = np.exp(z - z.max())
         p = z / z.sum()
         return {c: float(v) for c, v in zip(self.classes, p)}
