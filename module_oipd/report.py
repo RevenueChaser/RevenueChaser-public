@@ -308,7 +308,9 @@ def _rate_line(payload: dict) -> str:
 
 
 def _is_alpaca(payload: dict) -> bool:
-    return payload.get("chain_source") == "alpaca" or "Alpaca" in str(payload.get("source") or "")
+    """A quote session (Alpaca or ThetaData, #2012), not a UW one."""
+    return (payload.get("chain_source") in ("alpaca", "thetadata")
+            or any(w in str(payload.get("source") or "") for w in ("Alpaca", "ThetaData")))
 
 
 def _source_line(payload: dict) -> str:
@@ -367,7 +369,8 @@ def render_oipd_dashboard(payload: dict) -> str:
         body = (f'<div class="err" id="err" style="display:block">{_html.escape(error)}</div>'
                 '<div class="empty">Nothing to show yet.</div>')
     else:
-        close_label = "16:00 close" if _is_alpaca(payload) else "last close"
+        close_label = ("close" if payload.get("chain_source") == "thetadata"
+                       else "16:00 close" if _is_alpaca(payload) else "last close")
         body = f"""
   <div class="warn" id="warn"></div>
   <div class="banner">
@@ -414,7 +417,11 @@ def render_oipd_dashboard(payload: dict) -> str:
     </div>
   </div>"""
 
-    if _is_alpaca(payload):
+    if payload.get("chain_source") == "thetadata":
+        source_help = "ThetaData quotes at the close; spot is the underlying's close"
+        if payload.get("quote_cutoff_ny") == "16:15":
+            source_help += ", option quotes to 16:15"
+    elif _is_alpaca(payload):
         source_help = "Alpaca indicative quotes; spot is the 16:00 close"
         if payload.get("quote_cutoff_ny") == "16:15" or "option quotes to 16:15" in str(payload.get("source") or ""):
             source_help += ", option quotes to 16:15"

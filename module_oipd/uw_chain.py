@@ -100,7 +100,8 @@ def parse_instant(ts) -> datetime | None:
 
 
 def map_quote_rows(rows: list[dict]) -> list[dict]:
-    """Normalise ``option_quote`` rows (Alpaca); unparsable symbols drop out."""
+    """Normalise ``option_quote`` rows (Alpaca or ThetaData, by the row's ``source``, #2012); unparsable symbols drop
+    out."""
     out: list[dict] = []
     for r in rows or []:
         sym = parse_option_symbol(r.get("option_symbol") or "")
@@ -126,7 +127,7 @@ def map_quote_rows(rows: list[dict]) -> list[dict]:
             "quote_cutoff": r.get("quote_cutoff"),
             "oi_date": None if r.get("oi_date") is None else str(r["oi_date"])[:10],
             "spot": to_float(r.get("spot")),
-            "quote_source": "alpaca",
+            "quote_source": "thetadata" if str(r.get("source") or "").startswith("thetadata") else "alpaca",
         })
     return out
 
