@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { changesFor, pickProvider, picksOf, readWriters, saveWriters, writerRows, type LlmJob } from './LlmWriters';
+import { changesFor, pickProvider, picksOf, readWriters, saveWriters, writerGreyed, writerRows, type LlmJob } from './LlmWriters';
 
 const JOBS: LlmJob[] = [
   { job: 'profiles', label: 'Company profiles', where: 'Value Chain', provider: 'evren', model: 'evren-large', paid: false },
@@ -43,6 +43,15 @@ describe('the picker (#1318, avo 12 Dec 2026)', () => {
     expect(moved).toEqual({ provider: 'deepseek', model: 'ds-flash' });
     expect(changesFor([NAMING], { [NAMING.job]: moved })).toEqual({ RELATEDNESS_NAMING_WRITER: 'deepseek', RELATEDNESS_NAMING_MODEL: 'ds-flash' });
     expect(changesFor([NAMING], { [NAMING.job]: { provider: 'evren', model: 'evren-a' } })).toEqual({});
+  });
+});
+
+describe('writerGreyed', () => {
+  it('greys a writer without its key or one the job refuses, never the pair the job runs with now', () => {
+    expect(writerGreyed(DEEP, NAMING)).toBe(false);
+    expect(writerGreyed({ ...DEEP, available: false, missing: 'LITELLM_RC_KEY', selectable: undefined }, NAMING)).toBe(true);
+    expect(writerGreyed({ ...DEEP, selectable: false }, NAMING)).toBe(true);
+    expect(writerGreyed({ ...EVREN, available: false, selectable: false }, NAMING)).toBe(false);
   });
 });
 

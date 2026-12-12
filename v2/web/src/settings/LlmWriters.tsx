@@ -106,6 +106,12 @@ export async function saveWriters(changes: Record<string, string> | null, confir
   }
 }
 
+/** Greyed in the menu: a writer without its key here, or one the job refuses (a paid writer for news reading). The
+ * pair a job runs with now stays offered, so the menu can show it. */
+export function writerGreyed(w: Writer, job: LlmJob): boolean {
+  return !(w.selectable ?? w.available) && w.provider !== job.provider;
+}
+
 function WriterRow({ job, pick, busy, onPick }: { job: LlmJob; pick: { provider: string; model: string }; busy: boolean; onPick: (p: { provider: string; model: string }) => void }) {
   const writers = job.writers ?? [];
   const chosen = writers.find((w) => w.provider === pick.provider);
@@ -118,7 +124,7 @@ function WriterRow({ job, pick, busy, onPick }: { job: LlmJob; pick: { provider:
         <select className="rc-input" aria-label={`${job.label}: provider`} value={pick.provider} disabled={busy || writers.length === 0}
           onChange={(e) => onPick(pickProvider(job, e.target.value, pick))}>
           {writers.map((w) => (
-            <option key={w.provider} value={w.provider} disabled={w.selectable === false && w.provider !== job.provider}>
+            <option key={w.provider} value={w.provider} disabled={writerGreyed(w, job)}>
               {w.label}{w.missing ? ` (needs ${w.missing})` : w.selectable === false ? ' (not for this job)' : ''}
             </option>
           ))}
