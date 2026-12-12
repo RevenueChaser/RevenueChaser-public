@@ -43,6 +43,9 @@ ANSWERS = {"AAA": _root("AAA", "101.0", "15:59:58.000"), "BBB": _root("BBB", "99
            "EEE": _root("EEE", "100.5", "16:14:59.000")}
 
 
+STOCK = "created,last_trade,open,high,low,close,volume\n"
+STOCK_CLOSE = {"BBB": "99.5"}
+
 EOD = ("symbol,expiration,strike,right,created,last_trade,open,high,low,close,volume,count,bid_size,bid_exchange,bid,"
        "bid_condition,ask_size,ask_exchange,ask,ask_condition\n")
 
@@ -83,6 +86,11 @@ def _handler(broken: str | None = None, no_quote: str | None = None):
 
     def handler(request: httpx.Request) -> httpx.Response:
         path, sym = request.url.path, request.url.params.get("symbol")
+        if path.endswith("stock/history/eod"):            # a root not served: its spot (kept apart from ``asked``)
+            handler.stock.append(sym)
+            if sym in STOCK_CLOSE:
+                return httpx.Response(200, text=STOCK + f'2026-12-09T17:15:05.000,x,1,1,1,{STOCK_CLOSE[sym]},9\n')
+            return httpx.Response(472, text="")
         asked.append((path, sym, request.url.params.get("time_of_day")))
         if path.endswith("list/contracts/quote"):
             return httpx.Response(200, text=_list())
@@ -95,6 +103,7 @@ def _handler(broken: str | None = None, no_quote: str | None = None):
                 return httpx.Response(200, text=body)
         return httpx.Response(472, text="")
 
+    handler.stock = []
     return handler, asked
 
 
@@ -268,3 +277,48 @@ def test_a_backfill_leaves_an_evening_not_over_to_its_evening():
         oc.DATASET.backfill(ctx, D, D)
         assert any("not over" in n for n in ctx.notes)
     assert asked == [] and not oc.by_hand(D)
+
+
+def _liquidity(session: date) -> dict[str, list[dict]]:
+    part = tables.partition_path(oc.SOURCE, "option_expiry_liquidity", session)
+    if not part.exists():
+        return {}
+    cur = duckdb.connect().execute(f"SELECT * FROM read_parquet({base.sql_path(part)}) ORDER BY ticker, expiry")
+    cols = [c[0] for c in cur.description]
+    out: dict[str, list[dict]] = {}
+    for r in cur.fetchall():
+        row = dict(zip(cols, r))
+        out.setdefault(row["ticker"], []).append(row)
+    return out
+
+
+def test_every_typed_root_writes_its_liquidity_and_a_root_not_served_takes_the_stock_close():
+    """avo 12 Dec 2026 22:47 "evet": the Earnings Radar gate from ThetaData's chain."""
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert sorted(handler.stock) == ["BBB", "CCC"], "only the roots not served ask their stock close"
+    liq = _liquidity(D)
+    assert set(liq) == {"AAA", "BBB", "EEE"}, "CCC has no contract in the answers: no row"
+    (bbb,) = liq["BBB"]
+    assert bbb["spot"] == 99.5 and bbb["source"] == "thetadata", "BBB's spot is its stock close"
+    assert (bbb["call_volume"], bbb["call_open_interest"]) == (15, 77)
+    (aaa,) = liq["AAA"]
+    assert aaa["spot"] == 101.0 and aaa["atm_strike"] is None, "AAA: the greeks' underlying; no put mid, no pair"
+    assert base.read_raw_json(oc.typed_path(D))["liquidity"] == 3
+
+
+def test_a_session_typed_before_the_liquidity_rows_is_typed_again_once_its_stock_closes_are_held():
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    typed = base.read_raw_json(oc.typed_path(D))
+    typed.pop("liquidity")
+    base.write_raw_json(oc.typed_path(D), typed)
+    assert oc.needs_typing(D)
+    oc.answer_path(D, "stock", "CCC").unlink()
+    assert not oc.needs_typing(D), "a stock close still missing: not typed again yet"
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        raws = oc.DATASET.fetch(ctx, D)            # the evening is open: it asks CCC's close again
+    assert handler.stock == ["CCC"] and asked == [] and raws == [oc.done_path(D)]

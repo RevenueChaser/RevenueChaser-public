@@ -42,7 +42,11 @@ thetadata, then alpaca):
 - ``option_quote``, the Option watch + earnings names only (``alpaca_chain.watch_earnings_served``: the option watch list and the names
   reporting within 28 days, minus SPX), ``quote_at`` the cutoff asked for (the plan's rule, #2012).
 
-Alpaca keeps fetching: it is the check and the backup, and stays the source of ``option_expiry_liquidity`` (F36).
+- ``option_expiry_liquidity``, every root's per-expiry sums (``alpaca_chain.expiry_rows``), the Earnings Radar gate and
+  expected move: owner ThetaData since avo 12 Dec 2026 22:47 Amsterdam ("evet"; Alpaca off since 10 Dec, F36 was
+  Alpaca). A root not served takes its spot from the stock's end-of-day close of D (``STOCK``).
+
+Alpaca, when on, is the check and the backup.
 Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
@@ -81,6 +85,9 @@ QUERY = {
     "oi": ("option/history/open_interest", lambda d, cut: {"date": d}),
     "greeks": ("option/history/greeks/eod", lambda d, cut: {"start_date": d, "end_date": d}),
 }
+# The spot of a root that is not served (its far_contracts eod has no underlying): the stock's end-of-day close of D,
+# one call a root (measured 12 Dec 2026: about 0.1 s; ``symbol=*`` answers 400). For option_expiry_liquidity.
+STOCK = ("stock/history/eod", lambda d, cut: {"start_date": d, "end_date": d})
 
 THETADATA_OPTION_CHAIN = tables.Table(
     TABLE_NAME,
@@ -163,10 +170,29 @@ def cutoff_of(session: date, root: str, etfs: set[str]) -> datetime:
 
 
 def missing(session: date, plan: dict) -> list[tuple[str, str]]:
-    """``(stem, root)`` of every answer the session still lacks: the three answers of every served root (the others
-    ask nothing, see the module doc)."""
-    return [(stem, r) for stem in STEMS for r in plan.get("quote_roots") or ()
-            if not answer_path(session, stem, r).exists()]
+    """``(stem, root)`` of every answer the session still lacks: the three answers of every served root, and the
+    stock close of every other root (its spot; the others ask no option data, see the module doc)."""
+    served = plan.get("quote_roots") or ()
+    return ([(stem, r) for stem in STEMS for r in served if not answer_path(session, stem, r).exists()]
+            + [("stock", r) for r in sorted(set(plan.get("roots") or ()) - set(served))
+               if not answer_path(session, "stock", r).exists()])
+
+
+def stock_close(session: date, root: str) -> float | None:
+    """D's close of ``root`` from its stored ``stock/history/eod`` answer, None without one."""
+    path = answer_path(session, "stock", root)
+    text = base.read_raw(path).decode("utf-8") if path.exists() else ""
+    return next((c for r in csv.DictReader(io.StringIO(text)) if (c := _pos(r.get("close")))), None)
+
+
+def needs_typing(session: date) -> bool:
+    """A done session not typed yet, or typed before ``option_expiry_liquidity`` (12 Dec 2026) and now holding
+    every stock close: typed again once, so its liquidity rows are written."""
+    if not typed_path(session).exists():
+        return True
+    if "liquidity" in base.read_raw_json(typed_path(session)):
+        return False
+    return not missing(session, base.read_raw_json(plan_path(session)))
 
 
 def _csv(path: Path) -> list[dict[str, str]]:
@@ -333,7 +359,8 @@ class ThetaDataOptionChain:
     # ── fetch ──
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0, "roots": 0})
-        if not done_path(as_of).exists():
+        held = plan_path(as_of).exists() and not missing(as_of, base.read_raw_json(plan_path(as_of)))
+        if not (done_path(as_of).exists() and held):  # a done session may still lack its stock closes (12 Dec 2026)
             if evening_open(as_of) or by_hand(as_of):
                 self._evening(ctx, as_of, state)
             elif plan_path(as_of).exists():
@@ -345,7 +372,7 @@ class ThetaDataOptionChain:
             ctx.next_check_due = as_of.isoformat()   # the next pass goes on where this one stopped
         root = base.raw_root() / "thetadata" / "option_chain"
         days = sorted(date.fromisoformat(p.parent.name) for p in root.glob("*/done.json.gz")) if root.exists() else []
-        return [done_path(d) for d in days if not typed_path(d).exists()]
+        return [done_path(d) for d in days if needs_typing(d)]
 
     def _plan(self, ctx: base.RunContext, session: date, state: dict) -> dict | None:
         if plan_path(session).exists():
@@ -389,10 +416,10 @@ class ThetaDataOptionChain:
             stem, root = job
             if ctx.clock() - start >= RUN_BUDGET_S:
                 return "budget"
-            path, params = QUERY[stem]
+            path, params = STOCK if stem == "stock" else QUERY[stem]
+            ask = {"symbol": root} if stem == "stock" else {"symbol": root, "expiration": "*"}
             try:
-                got = thetadata.get(ctx, path, {"symbol": root, "expiration": "*",
-                                                **params(d, cutoff_of(session, root, etfs))})
+                got = thetadata.get(ctx, path, {**ask, **params(d, cutoff_of(session, root, etfs))})
             except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
                 return f"{stem} {root}: {e}"        # TooLarge included: the root stays open, counted, reported
             with lock:
@@ -450,18 +477,21 @@ class ThetaDataOptionChain:
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),
                     "run_id": ctx.run_id, "observed": True}
             quotes: list[dict] = []
+            sums: list[dict] = []
             contracts = 0
             quoted = set(plan.get("quote_roots") or ())
 
             def typed(root: str, answers: dict[str, list[dict]]) -> None:
                 nonlocal contracts
-                close = closes.get(alpaca_chain.alpaca_symbol(alpaca_chain.spine_ticker(root)))
+                close = (closes.get(alpaca_chain.alpaca_symbol(alpaca_chain.spine_ticker(root)))
+                         or (None if root in quoted else stock_close(session, root)))
                 rows = root_rows(session, root, answers, cutoff_of(session, root, etfs), prov, close)
                 if not rows:
                     return
                 contracts += len(rows)
                 out.append(base.upsert_partition(rows, THETADATA_OPTION_CHAIN.schema,
                                                  list(THETADATA_OPTION_CHAIN.key), parquet_path(session, root)))
+                sums.extend(alpaca_chain.expiry_rows(rows))   # Earnings Radar's gate (avo 12 Dec 2026 22:47)
                 if rows[0]["ticker"] in served:
                     quotes.extend(quote_rows(rows))
 
@@ -482,7 +512,10 @@ class ThetaDataOptionChain:
                                  f"watch + earnings names ({', '.join(lacking[:10])})")
             elif quotes:
                 out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
+            if sums:
+                out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
+                                                      "liquidity": len(sums),
                                                       "quote_rows": 0 if lacking else len(quotes),
                                                       "lacking": lacking, "run_id": ctx.run_id})
         return out

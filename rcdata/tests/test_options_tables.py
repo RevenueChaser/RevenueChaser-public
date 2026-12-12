@@ -34,7 +34,8 @@ def test_the_options_kind_is_served_at_version_7():
     assert {"option_far_print", "earnings_tape", "option_far_contract", "option_expiry_liquidity",
             "option_quote"} <= set(tables.TABLES)
     assert tables.TABLES["option_expiry_liquidity"].key == ("session_date", "ticker", "expiry")
-    assert tables.TABLES["option_expiry_liquidity"].sources == ("alpaca/option_chain",)
+    assert tables.TABLES["option_expiry_liquidity"].sources == ("alpaca/option_chain", "thetadata/option_chain")
+    assert tables.TABLES["option_expiry_liquidity"].owner == ("thetadata", "alpaca")
     assert tables.TABLES["option_far_contract"].key == ("session_date", "option_symbol")
     assert tables.TABLES["option_far_contract"].window is None, "every session is served"
     assert {"expected_move_perc", "street_mean_est", "pre_earnings_close", "post_earnings_close", "report_time",

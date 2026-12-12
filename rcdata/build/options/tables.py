@@ -249,7 +249,8 @@ OPTION_EXPIRY_LIQUIDITY = Table(
      ("put_open_interest", "BIGINT"), ("call_premium", "DOUBLE"), ("put_premium", "DOUBLE"), ("spot", "DOUBLE"),
      ("atm_strike", "DOUBLE"), ("atm_call_mid", "DOUBLE"), ("atm_put_mid", "DOUBLE")]
     + PROVENANCE,
-    ("session_date", "ticker", "expiry"), (ALPACA_CHAIN_SOURCE,), window=LIQUIDITY_SESSIONS)
+    ("session_date", "ticker", "expiry"), (ALPACA_CHAIN_SOURCE, THETADATA_OPTION_CHAIN_SOURCE), window=LIQUIDITY_SESSIONS,
+    owner=("thetadata", "alpaca"))     # thetadata/option_chain's sums since 12 Dec 2026; a session it holds is its alone
 
 # The SPX Gamma board without UW (options 5): one row per session, expiry and strike of the evening SPX and SPXW chain
 # (``ibkr_spx_chain.strike_rows``), both classes summed, with the exposures in UW's two conventions. Every session.
