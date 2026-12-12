@@ -22,13 +22,33 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain' },
 ];
 
+/** The screener boards the web draws (Android's `SCREENERS`). `?board=` goes into the door's paths, so anything else
+ * falls back to Fundamentals instead of reaching a door path unchecked. */
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth'];
+export function boardFrom(search: string): string {
+  const asked = new URLSearchParams(search).get('board');
+  return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';
+}
+
+/** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Value Chain for `view=board`
+ * naming it; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
+ * does not draw); '' for any other view. */
+export function shownBoard(search: string): string {
+  const q = new URLSearchParams(search);
+  const view = q.get('view');
+  if (view === 'dashboard') return 'dashboard';
+  if (view === 'board' && q.get('board') === 'module_value_chain') return 'module_value_chain';
+  return view === null || view === 'board' ? boardFrom(search) : '';
+}
+
 /**
  * Opens a board from the rail or the command box without reloading the page (avo 12 Dec 2026: a reload flashed the
- * screen): the address changes and `App` draws the board's screen again. A key not in the list does nothing.
+ * screen): the address changes and `App` draws the board's screen again. A key not in the list, or the board already
+ * shown (the root is Fundamentals; a sort in the address stays), does nothing.
  */
 export function openBoard(key: string): void {
   const board = V2_BOARDS.find((item) => item.key === key);
-  if (board === undefined || `?${new URLSearchParams(window.location.search)}` === board.href) return;
+  if (board === undefined || shownBoard(window.location.search) === key) return;
   window.history.pushState(null, '', `${window.location.pathname}${board.href}`);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }

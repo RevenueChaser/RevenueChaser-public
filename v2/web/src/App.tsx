@@ -33,7 +33,7 @@ import {
 import { PanelFromSpec } from './screen/BoardScreen';
 import { screenFor } from './valuechain/data';
 import DashboardScreen from './dashboard/DashboardScreen';
-import { useSearch } from './components/boards';
+import { boardFrom, useSearch } from './components/boards';
 import { SettingsScreen } from './settings/SettingsScreen';
 import {
   SAMPLE_BOARDS,
@@ -114,7 +114,7 @@ export function App() {
   if (view === null || view === 'board') {
     return (
       <Suspense fallback={null}>
-        <ScreenerScreen key={new URLSearchParams(search).get('board') ?? ''} />
+        <ScreenerScreen key={boardFrom(search)} />
       </Suspense>
     );
   }

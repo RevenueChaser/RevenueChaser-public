@@ -272,6 +272,32 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
     expect(closed).toBe(true);
   });
 
+  it('moves the focus into the open menu, and back to its box when the menu closes with it', () => {
+    const bar = (openId: string | null) => (
+      <FilterBar filters={filters} openId={openId} onClose={() => undefined} onClear={() => undefined} onOpen={() => undefined}>
+        {openId && <button type="button">All</button>}
+      </FilterBar>
+    );
+    const { container, rerender } = render(bar('index'));
+    expect(document.activeElement?.textContent).toBe('All');
+    rerender(bar(null));
+    expect(document.activeElement).toBe(container.querySelector('button[aria-label^="Index:"]'));
+  });
+
+  it('leaves the focus where it fell when a click outside closed the menu (Gemini round 2)', () => {
+    let open: string | null = 'index';
+    const bar = () => (
+      <FilterBar filters={filters} openId={open} onClose={() => (open = null)} onClear={() => undefined} onOpen={() => undefined}>
+        {open && <button type="button">All</button>}
+      </FilterBar>
+    );
+    const { container, rerender } = render(bar());
+    fireEvent.mouseDown(document.body);
+    rerender(bar());
+    expect(open).toBeNull();
+    expect(document.activeElement).not.toBe(container.querySelector('button[aria-label^="Index:"]'));
+  });
+
   it('opens the sentence with the scope when one is given (W6)', () => {
     const { container } = render(
       <FilterBar filters={filters} scope="555 candidates of the 6,123-name scanned universe" onClear={() => undefined} onOpen={() => undefined} />,

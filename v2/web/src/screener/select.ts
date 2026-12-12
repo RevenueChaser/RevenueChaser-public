@@ -339,8 +339,8 @@ export function rulesCoverage(
   start: Record<string, number> = SLIDER_START,
 ): { rows: CoverageRow[]; passed: Array<{ gate: string; count: number }> } {
   // avo 12 Dec 2026 ("bunların da slider ile olması gerekiyordu"): a sub-rule whose slider moved is judged at the
-  // slider's threshold (`clears`); growth and ROIC are one rule. A gate passes when every rule is known and passed
-  // (`screeners._counted`); with no slider moved the gate is the scan's own verdict.
+  // slider's threshold (`clears`); growth and ROIC are one rule. A gate with a moved rule passes when every rule is
+  // known and passed (`screeners._counted`); a gate with none of its rules moved keeps the scan's own verdict.
   const byId = Object.fromEntries(SLIDERS.map((s) => [s.id, s]));
   const moved = new Set(movedSliders(at, start));
   const judge = new Map<string, (c: Payload) => boolean | null>();
@@ -361,10 +361,13 @@ export function rulesCoverage(
       if (!g) continue;
       const rules = gateRules(c, k);
       let every = rules.length > 0;
+      let gateMoved = false;
       for (const r of rules) {
         const key = `${k}|${String(r.id ?? r.label ?? '')}`;
-        const row = rows.get(key) ?? { gate: GATE_NAMES[k], id: String(r.id ?? ''), label: RULE_NAMES[String(r.id)] ?? String(r.label ?? ''), threshold: String(r.threshold ?? ''), pass: 0, fail: 0, unknown: 0 };
         const j = judge.get(String(r.id));
+        // A moved rule is judged at the slider, so the scan's threshold text would be wrong as its tooltip.
+        const row = rows.get(key) ?? { gate: GATE_NAMES[k], id: String(r.id ?? ''), label: RULE_NAMES[String(r.id)] ?? String(r.label ?? ''), threshold: j ? '' : String(r.threshold ?? ''), pass: 0, fail: 0, unknown: 0 };
+        if (j !== undefined) gateMoved = true;
         const p = j !== undefined ? j(c) : r.passed === true || r.passed === false ? r.passed : null;
         if (p === true) row.pass += 1;
         else if (p === false) row.fail += 1;
@@ -372,7 +375,7 @@ export function rulesCoverage(
         if (p !== true) every = false;
         rows.set(key, row);
       }
-      if (judge.size > 0 ? every : gateVerdict(g) === 'PASS') passed.get(k)!.count += 1;
+      if (gateMoved ? every : gateVerdict(g) === 'PASS') passed.get(k)!.count += 1;
     }
   }
   return { rows: [...rows.values()], passed: [...passed.values()] };
