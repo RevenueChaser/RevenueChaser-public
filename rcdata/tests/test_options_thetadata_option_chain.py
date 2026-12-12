@@ -240,3 +240,31 @@ def test_a_session_thetadata_holds_is_served_from_it_alone():
     tables.build_tables(con, ["option_quote"])
     got = {(d.isoformat(), s) for d, s in con.execute("SELECT session_date, source FROM option_quote").fetchall()}
     assert got == {("2026-12-08", "alpaca"), ("2026-12-09", "thetadata")}
+
+
+def test_a_by_hand_backfill_asks_a_past_session_and_the_daily_pass_resumes_it(monkeypatch):
+    """avo 12 Dec 2026 "Evet": a Fetch with a date range asks the session its evening missed, now."""
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 12, 14, 0, tzinfo=calendar.NY))
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    assert asked == [] and not oc.done_path(D).exists(), "the ordinary pass still asks nothing past the evening"
+    handler, asked = _handler(broken="EEE")
+    with _ctx(handler) as ctx:
+        oc.DATASET.backfill(ctx, D, D)
+    assert {s for _, s, _ in asked if s} == {"AAA", "EEE"} and oc.by_hand(D)
+    assert not oc.done_path(D).exists() and _quotes(D) == [], "a failed root leaves the session open, nothing typed"
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        raws = oc.DATASET.fetch(ctx, D)
+        oc.DATASET.to_parquet_all(ctx, raws)
+    assert {s for _, s, _ in asked if s} == {"EEE"}, "the daily pass asks only what the by-hand session misses"
+    assert oc.done_path(D).exists() and {r["ticker"] for r in _quotes(D)} == {"AAA", "EEE"}
+
+
+def test_a_backfill_leaves_an_evening_not_over_to_its_evening():
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.backfill(ctx, D, D)
+        assert any("not over" in n for n in ctx.notes)
+    assert asked == [] and not oc.by_hand(D)
