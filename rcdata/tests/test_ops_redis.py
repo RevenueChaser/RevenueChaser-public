@@ -387,3 +387,16 @@ def test_a_kinds_fetch_hours_on_redis_too():
     ops.fetch_hours_set("market", None)
     assert ops.fetch_hours_get("market") is None
     ops.fetch_hours_set("market", None)                  # dropping a row that is not there is no error
+
+
+def test_the_newest_good_check_is_found_past_the_small_first_page():
+    """12 Dec 2026 (avo, "ne kadar kazanirsak"): the check scan reads 4 rows first, then 16, then ``_PAGE``; a good check
+    under 25 skipped ones is still found, in order, and the newest row is still the first."""
+    ops.record_check("deep", "changed", rows=7)
+    ops.record_check("deep", "unchanged", rows=8)
+    for _ in range(25):
+        ops.record_check("deep", "skipped", note="paused")
+    assert ops.latest_check("deep")["result"] == "skipped"
+    assert ops.latest_unskipped_check("deep")["rows"] == 8
+    assert ops.latest_good_check("deep")["rows"] == 8
+    assert ops.ever_built("deep") and not ops.ever_built("nothing")
