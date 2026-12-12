@@ -88,22 +88,22 @@ board, never `{board}`; the store is append-only, so Defaults or a second Save u
 And the LLM writers' Save and Reset (avo, 12 Dec 2026, #1318), used the next time a job starts:
 `/api/settings/llm-writers/save` · `/api/settings/llm-writers/reset`. The dashboard refuses a move to a paid writer
 without the forwarded `Tailscale-User-Login` and `confirm_paid`.
-And the Watch lists board's edits (avo, 12 Dec 2026 19:53, "düzenlemeyi de ekle"), as v1 makes them; nothing here
-removes, which stays Guarded: `/api/watchlists/new` · `/api/watchlists/{list_id}` · `/api/watchlists/{list_id}/symbol/add` ·
+And the Watch lists board's edits (avo, 12 Dec 2026 19:53, "düzenlemeyi de ekle"), as v1 makes them, and since v1
+is frozen its removals too (avo, 13 Dec 2026 00:24, "V2 de herseyi yap, v1 i dondur"), each behind a confirm on the
+board and recorded in `wl_change`: `/api/watchlists/new` · `/api/watchlists/{list_id}` · `/api/watchlists/{list_id}/symbol/add` ·
 `/api/watchlists/{list_id}/symbol/note` · `/api/watchlists/{list_id}/symbol/move` ·
 `/api/watchlists/{list_id}/section/add` · `/api/watchlists/{list_id}/section/rename` ·
-`/api/watchlists/{list_id}/sections/order`.
+`/api/watchlists/{list_id}/sections/order` · `/api/watchlists/{list_id}/symbol/remove` ·
+`/api/watchlists/{list_id}/section/delete` · `/api/watchlists/{list_id}/delete`.
 
 A dataset of one or two segments is named twice rather than once with a wildcard, because a wildcard would
 forward a depth the table never read.
 
 Class **Guarded**, avo's own presses:
 
-`/api/build/timer` · `/run/module_value_chain` · `/api/watchlist/{kind}/remove/{ticker}` ·
-`/api/watchlists/{list_id}/delete` · `/api/watchlists/{list_id}/symbol/remove` ·
-`/api/watchlists/{list_id}/section/delete`
+`/api/build/timer` · `/run/module_value_chain` · `/api/watchlist/{kind}/remove/{ticker}`
 
-The builder timer, the Value Chain sync and a watch-list delete need avo's typed words, and the run plan says a
+The builder timer, the Value Chain sync and the old job-list remove route need avo's typed words, and the run plan says a
 thread never makes them on its own. They are **in** the table rather than left out of it on purpose: a route that
 is merely absent is a `404` today and one table edit away from being open, while a route classified Guarded has to
 be reclassified by hand.

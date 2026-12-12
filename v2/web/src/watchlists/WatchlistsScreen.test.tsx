@@ -105,4 +105,35 @@ describe('the Watch lists screen', () => {
     const [, init] = calls.find(([u]) => u.includes('/symbol/note'))!;
     expect(JSON.parse(String(init?.body))).toEqual({ symbol: 'NASDAQ:NVDA', note: '' });
   });
+
+  it('removes a symbol and deletes a section only after the confirm, now that v1 is frozen (avo, 13 Dec 2026)', async () => {
+    const calls: [string, RequestInit | undefined][] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        calls.push([url, init]);
+        if (url.includes('/core/symbol/remove') || url.includes('/core/section/delete')) return answer({ ok: true, payload: payload(['NASDAQ:NVDA']) });
+        if (url.endsWith('/first/board')) return answer({ ok: true, payload: payload(['NASDAQ:NVDA']), columns: COLUMNS });
+        return answer({ ok: true, lists: [] });
+      }),
+    );
+    render(<WatchlistsScreen />);
+    await waitFor(() => expect(screen.getByText('NASDAQ:NVDA')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove NASDAQ:NVDA' }));
+    expect(screen.getByText('Take NASDAQ:NVDA off this list?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(calls.some(([u]) => u.includes('/symbol/remove'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove NASDAQ:NVDA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(calls.some(([u]) => u.includes('/symbol/remove'))).toBe(true));
+    expect(JSON.parse(String(calls.find(([u]) => u.includes('/symbol/remove'))![1]?.body))).toEqual({ symbol: 'NASDAQ:NVDA' });
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(calls.some(([u]) => u.includes('/section/delete'))).toBe(true));
+    expect(JSON.parse(String(calls.find(([u]) => u.includes('/section/delete'))![1]?.body))).toEqual({ section_id: 's2' });
+  });
 });

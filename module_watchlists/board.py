@@ -14,8 +14,7 @@ What a row's numbers are, by the symbol's ``coverage`` (``module_watchlists/symb
 - ``derived`` and ``unsupported`` — no number at all. The row stays, because the list is avo's and must come back
   out of an export whole; it says "No data source yet" and names issue #785.
 
-The layout follows the mock avo approved on 12 Nov 2026 ("Boyle uygun"; the phone parts below are history: web is
-measured at 1187 px only since 11 Dec 2026, and the phone is the APK's): one header line with the list picker, its
+The design is the mock avo approved on 12 Nov 2026 ("Boyle uygun"): one header line with the list picker, its
 description and the list menu, the column tabs over fixed rows, a sortable header, an add bar with a ticker search
 and a + Section button, drag handles on rows and section headings, and — on a phone — every column on the screen
 at once, with the unit said once in the header instead of on every row.
@@ -1022,9 +1021,7 @@ _JS = r"""
       '<button class="cap" type="button" data-fold="' + rcEsc(section.id) + '" aria-expanded="' +
       (folded ? 'false' : 'true') + '">' + CARET + rcEsc(section.name || 'Unsorted') +
       ' <span class="n">' + rcEsc(count) + '</span></button>' +
-      '<span class="secttools"><button type="button" data-sec-into="' + rcEsc(section.id) +
-      '" title="Add the next symbol to this section" aria-label="Add into ' + rcEsc(section.name || 'Unsorted') +
-      '">+</button><span>·</span><button type="button" data-sec-rename="' + rcEsc(section.id) + '">rename</button>' +
+      '<span class="secttools"><button type="button" data-sec-rename="' + rcEsc(section.id) + '">rename</button>' +
       '<span>·</span><button type="button" data-sec-delete="' + rcEsc(section.id) +
       '">delete</button></span></div></td></tr>';
   }
@@ -1190,8 +1187,6 @@ _JS = r"""
       if(short !== null) post(LIST + '/symbol/note', {symbol: sym, note: short});
       return;
     }
-    var aim = ev.target.closest('[data-sec-into]');
-    if(aim){ into = aim.getAttribute('data-sec-into'); draw(); box.focus(); return; }   // the add box now adds here
     var rename = ev.target.closest('[data-sec-rename]');
     if(rename){
       var was = rename.closest('tr').querySelector('.cap').textContent.trim();

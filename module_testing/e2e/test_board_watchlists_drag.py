@@ -1,6 +1,4 @@
-"""The Watch lists board's drag and drop and the "+" on a section heading, in a real browser.
-
-Watchlists overhaul plan v6, PR 1 step 2 and PR 5 step 22 (A21).
+"""The Watch lists board's drag and drop, in a real browser (Watchlists overhaul plan v6, PR 1 step 2).
 
 A1: a row dropped above another row of its own section takes that place. A2: a row dropped into another section
 moves there, at the place of the line. A3: a sorted view shows no grip (it is not avo's order), and a third click on
@@ -125,18 +123,3 @@ def test_a3_a_sorted_view_has_no_grip_and_the_third_click_gives_the_order_back(d
     browser.eval(click)
     assert browser.eval(grips) == 5
     assert browser.eval("document.querySelectorAll('#wl-head th[aria-sort]').length") == 0
-
-
-def test_a21_the_plus_on_a_section_heading_points_the_add_box_at_that_section(dashboard, browser):
-    """Plan v6 step 22: before it, every add landed in the first section."""
-    list_id = _seed(dashboard)
-    _open(dashboard, browser, list_id)
-    browser.eval("document.querySelector('tr.wl-sec[data-sec=\"cloud\"] [data-sec-into]').click()")
-    assert browser.eval("document.getElementById('wl-into').textContent") == "Cloud"
-    browser.eval("""(function(){
-      var box = document.getElementById('wl-q');
-      box.value = 'NASDAQ:GOOGL';
-      box.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-    })()""")
-    browser.wait_for("!!document.querySelector('tr.wl-row[data-sym=\"NASDAQ:GOOGL\"]')")
-    assert _order(dashboard, list_id)["cloud"] == ["NASDAQ:MSFT", "NASDAQ:AMZN", "NASDAQ:GOOGL"]

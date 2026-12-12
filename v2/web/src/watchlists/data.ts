@@ -15,7 +15,7 @@ export type V1Row = Record<string, Value | boolean | undefined> & { sym: string;
 export type ListRef = { id: string; name: string; symbols: number | null; job: boolean; fed: string };
 export type Payload = {
   lists: ListRef[];
-  list: { id: string; name: string; description: string; job: string; served: number | null; map?: boolean };
+  list: { id: string; name: string; description: string; job: string; served: number | null; fed?: string; map?: boolean };
   sections: { id: string; name: string; rows: V1Row[] }[];
   counts: { symbols: number; sections: number; unsupported: number };
   session: string | null;
