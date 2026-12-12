@@ -20,7 +20,7 @@ def test_the_fundamentals_kind_is_served_at_version_8():
     4 since ``report_tables`` (#1048); 5 since ``earnings_report_history`` (#1181);
     6 since ``audit_flag`` (#1181 step C); 7 since ``earnings_transcript`` and the fiscal columns of
     ``earnings_report_history`` (#1214); 8 since ``recommendation_trend`` (#1856)."""
-    assert serving.SERVING_SCHEMA_VERSION["fundamentals"] == 8 and "fundamentals" in serving.KINDS
+    assert serving.SERVING_SCHEMA_VERSION["fundamentals"] == 9 and "fundamentals" in serving.KINDS
 
 
 def test_every_fundamentals_dataset_starts_by_hand_and_the_served_tables_build_last():
@@ -46,7 +46,7 @@ def test_a_build_with_no_source_yet_serves_the_tier_a_companies():
     rows = fx.q("SELECT ticker, cik, gvkey, gsubind, spine_as_of, source FROM fundamental_company ORDER BY ticker")
     assert [r[0] for r in rows] == fx.TIER_A                                 # WFC-PC is Tier B
     assert rows[0] == ("HEI", "46619", "005567", "20101010", date(2026, 10, 27), "spine/security")
-    assert fx.q("SELECT kind, version FROM serving_schema_version") == [("fundamentals", 8)]
+    assert fx.q("SELECT kind, version FROM serving_schema_version") == [("fundamentals", 9)]
 
 
 def test_no_spine_yet_builds_empty_tables_not_an_error():

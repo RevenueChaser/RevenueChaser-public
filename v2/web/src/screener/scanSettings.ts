@@ -38,6 +38,27 @@ export const KEY_NAMES: Readonly<Record<string, string>> = {
   CUT_REAL_ESTATE: 'Drop Real Estate',
 };
 
+/** The price and dollar-volume sliders (avo 12 Dec 2026, "burayı da slider yap"): fixed stops on a log-like scale, so
+ * the defaults ($5, $250K) sit mid-track instead of at the left edge of a 0-100 / 0-50M line. */
+export const FILTER_STOPS: Readonly<Record<string, readonly number[]>> = {
+  MIN_PRICE: [0, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 100],
+  MIN_DOLLAR_VOLUME: [0, 50_000, 100_000, 250_000, 500_000, 1e6, 2e6, 5e6, 10e6, 20e6, 50e6],
+};
+export const SLIDER_NAMES: Readonly<Record<string, string>> = { MIN_PRICE: 'Minimum price', MIN_DOLLAR_VOLUME: 'Minimum daily dollar volume' };
+
+/** The stops inside the setting's own bounds. */
+export function stopsFor(key: string, lo: number | null, hi: number | null): number[] {
+  return (FILTER_STOPS[key] ?? []).filter((v) => (lo === null || v >= lo) && (hi === null || v <= hi));
+}
+/** The index of the stop nearest a value: a value saved off the scale (from v1's settings card) sits there until moved. */
+export function nearestStop(stops: readonly number[], v: number): number {
+  return stops.reduce((best, s, i) => (Math.abs(s - v) < Math.abs(stops[best] - v) ? i : best), 0);
+}
+/** A slider's value in words: $5, $7.5, $250K, $1M. */
+export function fmtStop(key: string, v: number): string {
+  return key === 'MIN_DOLLAR_VOLUME' ? `$${new Intl.NumberFormat('en-US', { notation: 'compact' }).format(v)}` : `$${v}`;
+}
+
 /** Every saved value by key. */
 export function savedValues(saved: Saved | null): Record<string, number> {
   return Object.fromEntries((saved?.settings ?? []).map((r) => [r.key, r.value]));

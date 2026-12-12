@@ -19,7 +19,7 @@ from revenuechaser.module_fundamentals.tests.test_fundamentals_w3_386 import _an
 
 AS_OF = date(2026, 10, 27)
 LAYER_META = {"source": "sec_edgar", "available": True, "layer": True, "newest_filed": "2026-08-01",
-              "facts_as_of": "2026-10-27", "extract_version": 3}
+              "facts_as_of": "2026-10-27", "extract_version": 4}
 
 
 def _fresh_pair():

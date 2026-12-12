@@ -10,7 +10,7 @@
  * prints "—" in its own place (contract §11), it never breaks the panel.
  */
 import type { ChartBody, ColumnSpec, PanelBody, PriceCell, Row, TableBody, TileSpec, Value } from '../board/envelope';
-import { asofText, compact, MISSING, num as fmt } from '../format/format';
+import { asofText, clampPart, compact, MISSING, num as fmt } from '../format/format';
 
 export type Widget = {
   id: string;
@@ -590,6 +590,64 @@ export const SERIES_WIDGET: PartWidget = {
   },
 };
 
+/** Four other boards' stored numbers (#1834 N7, NorthStar page 01), each tile the owner's number for its own day.
+ * Fixed tiles in a fixed order; a tile the part does not hold is "—" in its place (same order, same place). */
+const BOARD_TILES = [
+  ['swing', 'Swing regime'],
+  ['turnaround', 'Turnaround kept'],
+  ['sector', 'Strongest sector'],
+  ['earnings', 'Earnings Radar cards'],
+] as const;
+
+function frozen(t: Record<string, unknown>): string {
+  const mv = text(t.model_version);
+  return `frozen ${day(t.as_of)}${mv === null ? '' : ` · model ${mv}`}`;
+}
+
+export const BOARDS_WIDGET: PartWidget = {
+  id: 'macro-boards',
+  board: 'module_welcome',
+  part: 'macro-boards',
+  title: 'Boards at a glance',
+  scope: 'STORED OUTPUT · OWN DAY EACH',
+  description: 'The Swing regime, the Turnaround picks kept, the strongest sector fund and the Earnings Radar cards, as each board stored them.',
+  honestScope: 'Each tile is its board’s own stored number for the day it prints; the boards build on their own schedules, so the days can differ.',
+  select: (data) => {
+    const tiles = obj(obj(data).tiles);
+    return {
+      kind: 'tiles',
+      tiles: BOARD_TILES.map(([id, label]): TileSpec => {
+        const raw = tiles[id];
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { id, label, value: MISSING };
+        const t = obj(raw);
+        if (id === 'swing') {
+          const value = clampPart(text(t.regime) ?? MISSING);
+          if (t.spy_missing === true) return { id, label, value, comparison: `SPY bar missing · ${day(t.as_of)}` };
+          const stale = t.spy_stale === true ? ' · SPY bar stale' : '';
+          return {
+            id,
+            label,
+            value,
+            comparison: `SPY ${fmt(num(t.spy_price), 2)} vs 200-day ${fmt(num(t.spy_sma200), 2)} · ${day(t.as_of)}${stale}`,
+          };
+        }
+        if (id === 'sector') {
+          const ticker = text(t.ticker);
+          const rs = text(t.rs_ratio);
+          return {
+            id,
+            label,
+            // The RS-Ratio is the figure that must match the board's card: a long ticker is cut, never the ratio.
+            value: ticker === null || rs === null ? MISSING : `${clampPart(ticker, Math.max(1, 14 - rs.length))} ${rs}`,
+            comparison: `${text(t.name) ?? MISSING} · RS-Ratio vs ${text(t.benchmark) ?? MISSING} · ${day(t.as_of)}`,
+          };
+        }
+        return { id, label, value: clampPart(fmt(num(t.count))), comparison: frozen(t) };
+      }),
+    };
+  },
+};
+
 /** `1797341400` → `['Tue 15 Dec', '14:30']`, Amsterdam: the day as the cell's figure, the time under it (a table
  * figure is at most 15 characters, contract §11). */
 function when(seconds: number | null): [string | null, string | null] {
@@ -652,9 +710,9 @@ export const CALENDAR_WIDGET: PartWidget = {
   }),
 };
 
-/** The five macro widgets, in their Dashboard order. The risk score (#1820 step 6) waits on account A for AUD/JPY
+/** The six macro widgets (the boards tiles of #1834 N7 among them), in their Dashboard order. The risk score (#1820 step 6) waits on account A for AUD/JPY
  * and the two metal prices; it has no widget until its part exists. */
-export const MACRO_WIDGETS: readonly PartWidget[] = [BREADTH_WIDGET, VIX_WIDGET, CURVE_WIDGET, SERIES_WIDGET, CALENDAR_WIDGET];
+export const MACRO_WIDGETS: readonly PartWidget[] = [BREADTH_WIDGET, BOARDS_WIDGET, VIX_WIDGET, CURVE_WIDGET, SERIES_WIDGET, CALENDAR_WIDGET];
 
 /** The as-of a panel's footer shows: a part that states its own `as_of` (the Welcome parts: the stress block's CFTC
  * positions date, #64) is dated by it; anything else by its board's `data_asof`, which a part only copies. */
@@ -664,7 +722,7 @@ export function asofOf(envelope: Record<string, unknown>): string | null {
   return typeof envelope.data_asof === 'string' ? envelope.data_asof : null;
 }
 
-/** Every Dashboard widget: the six board slices, the stress block, the five macro widgets, then the price history. */
+/** Every Dashboard widget: the six board slices, the stress block, the six macro widgets, then the price history. */
 export const ALL_WIDGETS: readonly (Widget | ChartWidget | PartWidget)[] = [...WIDGETS, STRESS_WIDGET, ...MACRO_WIDGETS, PRICE_WIDGET];
 
 /** What the hub fetches for a widget: one part of its board (every widget names one since #1788). The worker answers

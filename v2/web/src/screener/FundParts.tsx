@@ -35,7 +35,23 @@ import {
 } from './fund';
 import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, latestQuarterLine, MATRIX_RULES, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
-import { changesFor, FILTER_KEYS, fmtSetting, KEY_NAMES, loadSaved, press, type Saved, savedValues, saveState, SWITCHES } from './scanSettings';
+import {
+  changesFor,
+  FILTER_KEYS,
+  fmtSetting,
+  fmtStop,
+  KEY_NAMES,
+  loadSaved,
+  nearestStop,
+  press,
+  type Saved,
+  savedValues,
+  saveState,
+  type SettingRow,
+  SLIDER_NAMES,
+  stopsFor,
+  SWITCHES,
+} from './scanSettings';
 
 type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
@@ -81,13 +97,22 @@ export function ScanPanel({ head }: { head: Obj | null }) {
 /** The Rules section, the board's second tab (avo 10 Dec 2026): each sub-rule's pass / fail / unknown count over the
  * main list's cards, each rule's passes, and the scan's funnel from the universe to the cards. "Unknown" is a rule the
  * scan could not judge because an input is missing; "Has data" is pass + fail. */
-export function RulesSection({ rails, head }: { rails: Record<string, Obj>; head: Obj | null }) {
-  const { rows, passed } = rulesCoverage(rails);
+export function RulesSection({ rails, head, at, start, sliders }: {
+  rails: Record<string, Obj>;
+  head: Obj | null;
+  /** The sliders' thresholds and the scan's: a moved slider recounts its rule (avo 12 Dec 2026). */
+  at?: Record<string, number>;
+  start?: Record<string, number>;
+  /** The threshold sliders, drawn above the table (the same ones as on the list, one state). */
+  sliders?: ReactNode;
+}) {
+  const { rows, passed } = rulesCoverage(rails, at, start);
   const cards = Object.keys(rails).length;
   const funnel = funnelRows(head?.funnel_steps);
   const pct = (n: number) => (cards ? `${n} (${Math.round((100 * n) / cards)}%)` : String(n));
   return (
     <div data-rc="rules-section">
+      {sliders}
       <section className="rc-panel" aria-label="Rules">
         <header className="rc-panel-head">
           <h2 className="rc-panel-title">Rules and their data · {cards} cards</h2>
@@ -168,7 +193,7 @@ function sliderText(s: Slider, t: number): string {
 
 /** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
  * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
-export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, start }: {
+export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, start, open = false }: {
   cards: Obj[];
   at: Record<string, number>;
   onChange: (at: Record<string, number>) => void;
@@ -178,6 +203,8 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   /** The live funnel over every scanned name (`fund-matrix`), once loaded and checked; null keeps the card counts. */
   live?: LiveFunnel | null;
   onOpen?: () => void;
+  /** Drawn open (the Rules tab, avo 12 Dec 2026); the list keeps it folded (avo 11 Dec 2026). */
+  open?: boolean;
 }) {
   const [profiles, setProfiles] = useState(loadProfiles);
   const [active, setActive] = useState(() => loadActive(profiles));
@@ -208,7 +235,7 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   };
   return (
     // avo 11 Dec 2026: on the main page, folded, compact; each set of thresholds can be kept as a named profile.
-    <details className="rc-panel rc-thresholds" data-rc="thresholds" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
+    <details className="rc-panel rc-thresholds" data-rc="thresholds" open={open} onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
           Screen · {active}
@@ -289,6 +316,26 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   );
 }
 
+/** One of the scan's floors as a slider over fixed stops (avo 12 Dec 2026): the name and the value above, the track below. */
+function ScanSlider({ id, row, value, onChange }: { id: string; row: SettingRow; value: number; onChange: (v: number) => void }) {
+  const stops = stopsFor(id, row.lo, row.hi);
+  return (
+    <label className="rc-scan-slider" data-rc="scan-slider">
+      <span>{SLIDER_NAMES[id] ?? KEY_NAMES[id]}</span>
+      <span className="rc-slider-value">{fmtStop(id, value)}</span>
+      <input
+        type="range"
+        min={0}
+        max={stops.length - 1}
+        step={1}
+        value={nearestStop(stops, value)}
+        aria-valuetext={fmtStop(id, value)}
+        onChange={(e) => onChange(stops[Number(e.target.value)])}
+      />
+    </label>
+  );
+}
+
 /** Save for the scan (live-funnel plan 3.3, avo J1): the sliders and the board's own filters become the next scan's
  * settings; Defaults puts every one back; a short history says who changed what. The line beside Save is one of three
  * states: not saved, saved for the next scan, or what the scan used. */
@@ -337,17 +384,7 @@ function ScanSettings({ at, scan }: { at: Record<string, number>; scan: Record<s
               <input type="checkbox" checked={filters[k] === 1} onChange={(e) => setFilters({ ...filters, [k]: e.target.checked ? 1 : 0 })} /> {KEY_NAMES[k]}
             </label>
           ) : (
-            <label key={k} className="rc-check">
-              {KEY_NAMES[k]}{' '}
-              <input
-                className="rc-input"
-                type="number"
-                min={rows[k].lo ?? undefined}
-                max={rows[k].hi ?? undefined}
-                value={filters[k] ?? ''}
-                onChange={(e) => setFilters({ ...filters, [k]: Number(e.target.value) })}
-              />
-            </label>
+            <ScanSlider key={k} id={k} row={rows[k]} value={filters[k] ?? rows[k].value} onChange={(v) => setFilters({ ...filters, [k]: v })} />
           ),
         )}
       </div>

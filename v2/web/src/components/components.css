@@ -345,23 +345,105 @@
 
 .rc-filter-bar { display: flex; flex-direction: column; gap: var(--sp-2); }
 .rc-filter-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rc-filter-bar > .rc-filter-row { align-items: flex-end; }
+/* v1's filter look (avo 12 Dec 2026): a small-caps name with its (i) above, the value in a box with a caret. */
+.rc-filter-ctrl { display: flex; flex-direction: column; gap: var(--sp-1); }
+.rc-filter-lbl { display: flex; align-items: center; gap: var(--sp-1); min-height: 28px; }
+.rc-filter-label { color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-filter-info {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  font: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.rc-filter-info[aria-expanded='true'] { color: var(--bright); border-color: var(--accent); }
 .rc-filter {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 140px;
   min-height: var(--touch);
   padding: 0 var(--sp-3);
   background: var(--card-2);
   color: var(--fg);
   border: 1px solid var(--border);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   font: inherit;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
+  text-align: left;
   cursor: pointer;
 }
 .rc-filter[data-on='true'] { background: var(--accent-soft); border-color: var(--accent); }
-.rc-filter-label { color: var(--muted); }
-.rc-filter-value { color: var(--bright); }
+.rc-filter-value { color: var(--bright); white-space: nowrap; }
+.rc-filter-caret { color: var(--muted); font-size: var(--fs-xs); }
+.rc-filter-about { margin: 0; max-width: 72ch; color: var(--muted); font-size: var(--fs-xs); }
+/* A filter's choices drop down under its box, as v1's pickers do (avo 12 Dec 2026). */
+.rc-filter-ctrl { position: relative; }
+.rc-filter-pop {
+  position: absolute;
+  top: calc(100% + var(--sp-1));
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 280px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: var(--sp-3);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--elev-2);
+}
+.rc-filter-pop .rc-filter-row { flex-direction: column; align-items: stretch; }
+.rc-filter-pop .rc-filter-row label { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+/* The Index menu: the families as headings, each index with its count on the right. */
+.rc-filter-pop:has(.rc-index-menu) { width: max-content; min-width: 260px; }
+/* Index, Sector and Theme: one tree menu, folders opening in place (avo 12 Dec 2026). */
+.rc-index-menu { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+.rc-tree-row { display: flex; align-items: center; }
+.rc-tree-caret {
+  flex: 0 0 28px;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  border: 0;
+  border-radius: var(--r-sm);
+  font: inherit;
+  cursor: pointer;
+}
+button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
+.rc-index-item {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  background: none;
+  color: var(--fg);
+  border: 0;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.rc-index-item > span:first-child { white-space: nowrap; }
+.rc-index-item[data-folder='true'] { font-weight: 600; }
+.rc-index-item:hover { background: var(--hover); }
+.rc-index-item[aria-selected='true'] { background: var(--accent-soft); color: var(--bright); }
+.rc-index-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rc-filter-context { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 
 /* ---- symbol tile ------------------------------------------------------------------------------------- */
@@ -664,6 +746,10 @@
 .rc-scan-settings .rc-check { display: inline-flex; white-space: nowrap; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .rc-scan-settings .rc-check .rc-input { flex: 0 1 120px; min-width: 90px; }
 .rc-scan-settings-note { color: var(--muted); }
+/* The price and dollar-volume floors as sliders (avo 12 Dec 2026): name and value on one line, the track under them. */
+.rc-scan-slider { display: inline-grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; width: 250px; color: var(--muted); }
+.rc-scan-slider .rc-slider-value { color: var(--bright); }
+.rc-scan-slider input[type='range'] { grid-column: 1 / -1; width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
 .rc-scan-history { margin-bottom: var(--sp-2); color: var(--muted); }
 .rc-scan-history ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); }
 .rc-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3) var(--sp-5); font-size: var(--fs-sm); }
