@@ -194,6 +194,9 @@ def run(*, run_id: str = "", now: float | None = None, model: Model | None = Non
     """
     m = model if model is not None else load()
     at = time.time() if now is None else float(now)
+    # The join below reads news_sentiment; on a store that has never had a score the table does not exist yet, and a
+    # read of a missing table answers no rows (rawstore.query), which would score nothing for ever.
+    rawstore.ensure_table(store_reads.SENTIMENT)
     rows = store_reads.headlines_to_score(m.version, MAX_ROWS)
     out = [{"headline_id": r["headline_id"], **m.score(r["headline"]), "model_version": m.version,
             "scored_at": at, "run_id": run_id} for r in rows]
