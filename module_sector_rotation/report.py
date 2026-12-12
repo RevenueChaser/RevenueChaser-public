@@ -362,7 +362,8 @@ def _flow_cells(row: Optional[dict]) -> str:
             continue
         pct, usd = w["pct"], w["usd"]
         title = (f"{usd / 1e6:+,.0f}M $ net creations, {w['start']} to {w['end']}"
-                 + (f", {w['days']} of {w['of']} days counted" if w["days"] < w["of"] else ""))
+                 + (f", {w['days']} of {w['of']} days counted" if w["days"] < w["of"] else "")
+                 + (", SSGA's own daily count" if row.get("source") == "ssga" else ""))
         out += (f'<td class="num td-g3 c-flow {_rs_color(pct)}" data-col="flow_{key}" data-val="{pct}" '
                 f'title="{esc(title)}">{pct:+.2f}%</td>')
     return out
@@ -1255,7 +1256,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <th class="group th-g2" colspan="3">Return vs {benchmark}</th>
 <th class="group th-g3 c-rot" colspan="2">Rotation</th>
 <th class="group th-g1 c-price" colspan="1">Price</th>
-<th class="group th-g3 c-flow" colspan="2" title="Change in the fund's shares outstanding times its price, as a % of its size at the window's start (Compustat daily count, one session behind the issuer)">Net creations</th>
+<th class="group th-g3 c-flow" colspan="2" title="Change in the fund's shares outstanding times its price, as a % of its size at the window's start (SSGA's own daily count for the 11 Select Sector SPDRs; Compustat's daily count, one session behind the issuer, for the rest)">Net creations</th>
 <th class="group th-g2 c-own" colspan="2">13F owners</th>
 </tr><tr>
 <th class="th-g1">Ticker</th><th class="th-g1">Name</th><th class="th-g1 center">Quadrant</th>

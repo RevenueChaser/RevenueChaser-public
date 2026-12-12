@@ -7,6 +7,10 @@ them. The input is Compustat's daily fund shares outstanding (``comp.secd.cshoc`
 issuer's count as of S−1, so the flow of day D is ``(shares[next session] − shares[D]) × close[D]``; dated that way the
 11 sector SPDRs' monthly sums match their N-PORT sales − redemptions + reinvestment within 0.5 % of gross (median).
 
+For the 11 Select Sector SPDRs the count is SSGA's own daily one (#1908, avo 7 Dec 2026 "SPDR için kaynak SSGA
+olsun"): the stored count matched the issuer's day on only about half the days, and 1W / 4W cells were wrong on
+30-33 %. Any other fund, and an SPDR without SSGA rows, keeps the stored count.
+
 Descriptive only: no score reads it until a backtest passes and avo says so (rules section 9).
 """
 from __future__ import annotations
@@ -89,17 +93,48 @@ def changes_last_year(rows: list[dict]) -> int:
     return sum(1 for a, b in zip(so, so[1:]) if _ok(a) and _ok(b) and a != b)
 
 
-def fund_flows(rows_by_fund: dict[str, list[dict]]) -> dict[str, dict]:
-    """``{ticker: {"sparse": bool, "1w": window or None, "4w": window or None}}`` from each fund's nominal bars."""
+def with_issuer_counts(rows: list[dict], counts: dict, calendar: list) -> list[dict]:
+    """The bars with the issuer's own count in place of the stored one (#1908): the bar of session S takes the
+    issuer's count dated the session before S, the same one-session lag the stored count has, so ``daily_flows``
+    dates a flow on the day the issuer booked it. A session with no issuer count gets None (no flow, never filled)."""
+    prev = {calendar[i]: calendar[i - 1] for i in range(1, len(calendar))}
+    return [{**r, "shares_outstanding": counts.get(prev.get(r["session_date"]))} for r in rows]
+
+
+def fund_flows(rows_by_fund: dict[str, list[dict]], issuer_counts: Optional[dict[str, dict]] = None
+               ) -> dict[str, dict]:
+    """``{ticker: {"sparse": bool, "1w": window or None, "4w": window or None}}`` from each fund's nominal bars.
+    ``issuer_counts`` (``{ticker: {date: shares}}``) replaces the stored count of the funds it holds; their rows
+    carry ``"source": "ssga"``."""
     calendar = sorted({r["session_date"] for rows in rows_by_fund.values() for r in rows})
+    issuer_counts = issuer_counts or {}
     out = {}
     for t, rows in rows_by_fund.items():
         rows = sorted(rows, key=lambda r: r["session_date"])
+        if issuer_counts.get(t):
+            rows = with_issuer_counts(rows, issuer_counts[t], calendar)
         if changes_last_year(rows) < SPARSE_CHANGES:
             out[t] = {"sparse": True}
             continue
         flows = daily_flows(rows, calendar)
         out[t] = {"sparse": False, **{k: window_pct(flows, n) for k, n in WINDOWS.items()}}
+    for t in issuer_counts:
+        if t in out and issuer_counts[t]:
+            out[t]["source"] = "ssga"
+    return out
+
+
+def read_issuer_counts(tickers: Iterable[str], start: date) -> dict[str, dict]:
+    """SSGA's daily shares outstanding for the Select Sector SPDRs among ``tickers`` (#1908, ``market_series``);
+    a fund with no rows is left out and keeps the stored count."""
+    from revenuechaser.rcdata import read
+    from revenuechaser.rcdata.build.sources import ssga
+    wanted = [t for t in tickers if t in ssga.FUNDS]
+    if not wanted:
+        return {}
+    out: dict[str, dict] = {}
+    for r in read.market_series([ssga.series_id(t) for t in wanted], start=start):
+        out.setdefault(r["series_id"][: -len(ssga.SUFFIX)], {})[r["obs_date"]] = r["value"]
     return out
 
 
@@ -116,7 +151,12 @@ def read_fund_flows(tickers: Iterable[str], groups: dict[str, str], today: Optio
         rows_by_id: dict[str, list] = {}
         for r in read.bars(ids.values(), start=start, basis="nominal"):
             rows_by_id.setdefault(r["security_id"], []).append(r)
-        return fund_flows({t: rows_by_id.get(sid, []) for t, sid in ids.items()})
+        try:
+            counts = read_issuer_counts(ids, start)
+        except Exception as exc:  # noqa: BLE001 - no SSGA rows: the stored count, as before #1908
+            logger.warning("rotation SSGA counts unread, the stored count is used: %s: %s", type(exc).__name__, exc)
+            counts = {}
+        return fund_flows({t: rows_by_id.get(sid, []) for t, sid in ids.items()}, counts)
     except Exception as exc:  # noqa: BLE001 - no bars is "no flow column", never a failed board
         logger.warning("rotation fund flows unread, the columns stay empty: %s: %s", type(exc).__name__, exc)
         return {}

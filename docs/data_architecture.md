@@ -1110,7 +1110,9 @@ option series share an expiry date — SPX and SPXW on a third Friday — UW's t
 into one, because its answer has no field to tell the series apart; its `dte` is
 UW's **calendar**-day count, while `spx_gamma_expiry_strike.dte` counts NYSE sessions, so the two columns are
 different measures of different endpoints and are never substituted) and `market_series` (key series id, observation date,
-source; `value`, OHLC for the index files, `frequency`, `session_date`, provenance), `economic_event` (the economic
+source; `value`, OHLC for the index files, `frequency`, `session_date`, provenance; since #1908 also SSGA's daily
+shares outstanding of the 11 Select Sector SPDRs, `<TICKER>.shares_outstanding` from `navhist-us-en-<ticker>.xlsx`,
+which the Sector Rotation board's Net creations reads for those funds), `economic_event` (the economic
 calendar, hourly: key snapshot day, event time as epoch seconds, event, type and, since market 6 (#1433), `source`;
 `forecast`, `prev` and `reported_period` as text; each day is the newest fetch of that New York day, so a same-day
 revision is kept; the keyless `public/economic_calendar` builds it (TradingView and the Fed in one run,

@@ -2,7 +2,8 @@
 
 Sources (``rcdata/build/sources/``): Treasury par yields, Cboe index files, FRED, CFTC COT (keyed on contract code),
 FOMC meeting dates, CPI release dates, CFTC's COT release schedule (#227), Yahoo's daily chart for MOVE and wheat (PR 9)
-and Finnhub's country risk premiums (#1859, monthly). Each source writes raw files under ``raw/<source>/<dataset>/`` with a
+and Finnhub's country risk premiums (#1859, monthly), and SSGA's daily shares outstanding for the 11 Select Sector
+SPDRs (#1908; an xlsx, so ``parse`` gets bytes). Each source writes raw files under ``raw/<source>/<dataset>/`` with a
 ``<name>.meta.json`` beside each (the as-of date, the fetch time, the run id and the URL without its query; written
 first, so the raw file itself stays the resume marker), and the rows go to
 ``parquet/<source>/<dataset>/year=<YYYY>/part-0.parquet``, merged by key, the newest fetch winning a key. Nothing is
@@ -25,11 +26,11 @@ import duckdb
 from ...core import calendar
 from . import base, partitions
 from . import dirty as dirty_set
-from .sources import bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, treasury, yahoo
+from .sources import bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, ssga, treasury, yahoo
 
 NAME = "market_series"
 TABLE = "market_series"
-SOURCES = (treasury, cboe, fred, cftc, cftc_schedule, fed, bls, yahoo, finnhub_country)
+SOURCES = (treasury, cboe, fred, cftc, cftc_schedule, fed, bls, yahoo, finnhub_country, ssga)
 SCHEMA = [("series_id", "TEXT"), ("obs_date", "DATE"), ("source", "TEXT"), ("value", "DOUBLE"),
           ("open", "DOUBLE"), ("high", "DOUBLE"), ("low", "DOUBLE"), ("close", "DOUBLE"), ("frequency", "TEXT"),
           ("session_date", "DATE"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
@@ -114,7 +115,8 @@ class MarketSeries:
     def _typed_rows(self, ctx: base.RunContext, raw: Path):
         src = _source_of(raw)
         meta = base.read_raw_json(meta_path(raw))
-        rows = src.parse(base.read_raw(raw).decode("utf-8", errors="replace"), meta)
+        body = base.read_raw(raw)
+        rows = src.parse(body if getattr(src, "BINARY", False) else body.decode("utf-8", errors="replace"), meta)
         if not rows:
             ctx.issue("no_rows", raw.relative_to(base.raw_root()).as_posix(), "the raw file parsed to no rows")
         as_of = date.fromisoformat(meta["as_of"])
