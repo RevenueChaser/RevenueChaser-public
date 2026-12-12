@@ -35,7 +35,23 @@ import {
 } from './fund';
 import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, latestQuarterLine, MATRIX_RULES, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
-import { changesFor, FILTER_KEYS, fmtSetting, KEY_NAMES, loadSaved, press, type Saved, savedValues, saveState, SWITCHES } from './scanSettings';
+import {
+  changesFor,
+  FILTER_KEYS,
+  fmtSetting,
+  fmtStop,
+  KEY_NAMES,
+  loadSaved,
+  nearestStop,
+  press,
+  type Saved,
+  savedValues,
+  saveState,
+  type SettingRow,
+  SLIDER_NAMES,
+  stopsFor,
+  SWITCHES,
+} from './scanSettings';
 
 type Obj = Record<string, unknown>;
 type Rule = { label?: unknown; threshold?: unknown; actual?: unknown; unit?: unknown; passed?: boolean | null };
@@ -289,6 +305,26 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   );
 }
 
+/** One of the scan's floors as a slider over fixed stops (avo 12 Dec 2026): the name and the value above, the track below. */
+function ScanSlider({ id, row, value, onChange }: { id: string; row: SettingRow; value: number; onChange: (v: number) => void }) {
+  const stops = stopsFor(id, row.lo, row.hi);
+  return (
+    <label className="rc-scan-slider" data-rc="scan-slider">
+      <span>{SLIDER_NAMES[id] ?? KEY_NAMES[id]}</span>
+      <span className="rc-slider-value">{fmtStop(id, value)}</span>
+      <input
+        type="range"
+        min={0}
+        max={stops.length - 1}
+        step={1}
+        value={nearestStop(stops, value)}
+        aria-valuetext={fmtStop(id, value)}
+        onChange={(e) => onChange(stops[Number(e.target.value)])}
+      />
+    </label>
+  );
+}
+
 /** Save for the scan (live-funnel plan 3.3, avo J1): the sliders and the board's own filters become the next scan's
  * settings; Defaults puts every one back; a short history says who changed what. The line beside Save is one of three
  * states: not saved, saved for the next scan, or what the scan used. */
@@ -337,17 +373,7 @@ function ScanSettings({ at, scan }: { at: Record<string, number>; scan: Record<s
               <input type="checkbox" checked={filters[k] === 1} onChange={(e) => setFilters({ ...filters, [k]: e.target.checked ? 1 : 0 })} /> {KEY_NAMES[k]}
             </label>
           ) : (
-            <label key={k} className="rc-check">
-              {KEY_NAMES[k]}{' '}
-              <input
-                className="rc-input"
-                type="number"
-                min={rows[k].lo ?? undefined}
-                max={rows[k].hi ?? undefined}
-                value={filters[k] ?? ''}
-                onChange={(e) => setFilters({ ...filters, [k]: Number(e.target.value) })}
-              />
-            </label>
+            <ScanSlider key={k} id={k} row={rows[k]} value={filters[k] ?? rows[k].value} onChange={(v) => setFilters({ ...filters, [k]: v })} />
           ),
         )}
       </div>

@@ -18,7 +18,7 @@ describe('the Index menu', () => {
     expect(texts(container, '.rc-index-families .rc-index-item')).toEqual(['All1,589']);
   });
 
-  it('opens on the picked index's family and shows the names alone without counts', () => {
+  it('opens on the family of the picked index and shows the names alone without counts', () => {
     const { container } = render(<FilterEditor {...props} state={{ ...defaults(), index: 'dow' }} />);
     expect(texts(container, '.rc-index-list .rc-index-item')).toEqual(['Dow Jones']);
   });

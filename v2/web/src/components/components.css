@@ -709,6 +709,10 @@
 .rc-scan-settings .rc-check { display: inline-flex; white-space: nowrap; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .rc-scan-settings .rc-check .rc-input { flex: 0 1 120px; min-width: 90px; }
 .rc-scan-settings-note { color: var(--muted); }
+/* The price and dollar-volume floors as sliders (avo 12 Dec 2026): name and value on one line, the track under them. */
+.rc-scan-slider { display: inline-grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; width: 250px; color: var(--muted); }
+.rc-scan-slider .rc-slider-value { color: var(--bright); }
+.rc-scan-slider input[type='range'] { grid-column: 1 / -1; width: 100%; min-height: 28px; margin: 0; accent-color: var(--accent); }
 .rc-scan-history { margin-bottom: var(--sp-2); color: var(--muted); }
 .rc-scan-history ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); }
 .rc-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3) var(--sp-5); font-size: var(--fs-sm); }
