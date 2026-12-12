@@ -856,14 +856,15 @@ def setting_change(board: str, changes: dict, *, by: str) -> int:
     keys = sorted(changes)
     ids = _new_ids("board_setting_change", len(keys))
     cid = ids[0]                                         # a change set is named by its first row's id
+    cells = {k: ops._setting_cells(changes[k]) for k in keys}   # a string to value_text, a number to value
     _write("board_setting_change", *({"id": i, "change_id": cid, "board": board, "key": k, "at": now, "by": by,
-                                      "value": None if changes[k] is None else float(changes[k])}
+                                      "value": cells[k][0], "value_text": cells[k][1]}
                                      for i, k in zip(ids, keys)))
     return cid
 
 
 def setting_changes(board: str) -> list[dict]:
-    return [{k: r[k] for k in ("id", "change_id", "key", "value", "at", "by")}
+    return [{k: r.get(k) for k in ("id", "change_id", "key", "value", "at", "by", "value_text")}
             for r in _all("board_setting_change") if r["board"] == board]
 
 

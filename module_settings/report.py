@@ -1013,8 +1013,8 @@ def _llm_row(job: dict) -> str:
 
 
 def _llm_writers_card(card: dict | None) -> str:
-    """The card itself. Read-only for now, like every settings card: the store that held the overrides, and the
-    Save and Reset that wrote them, went with the old store (#860), so one fieldset is disabled over the lot."""
+    """The card itself, read-only here: the pairs are chosen and saved on v2 Settings (#1318, 12 Dec 2026), which
+    asks avo to confirm a paid writer; one fieldset stays disabled over the lot so this page cannot post one."""
     jobs = (card or {}).get("jobs") or []
     if not jobs:
         return ""
@@ -1037,8 +1037,8 @@ def _llm_writers_card(card: dict | None) -> str:
         '<fieldset disabled class="llmtbl">'
         '<div class="llmhead"><span>Job</span><span>Provider</span><span>Model</span><span>Fee</span></div>'
         f'{rows}</fieldset>'
-        '<p class="muted">These are the defaults each job runs on. They cannot be changed here yet: the saved '
-        'overrides went with the old store (#860), so Save and Reset wait for a settings store.</p></div>')
+        '<p class="muted">The pair each job runs on. It is chosen and saved on the v2 Settings page (Database '
+        'tab, LLM writers); this page only shows it.</p></div>')
 
 
 def _provider_name(source) -> str:

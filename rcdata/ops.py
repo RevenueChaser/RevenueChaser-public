@@ -187,9 +187,12 @@ _DDL = {
         dataset TEXT PRIMARY KEY, mode TEXT NOT NULL, set_at REAL, set_by TEXT)""",
     # Live-funnel plan PR 3: a board's saved settings, append-only. A key's newest row is its override; a NULL value is
     # "back to the default". One ``change_id`` per Save or Reset. A new table, no upgrade step.
+    # #1318 (avo 12 Dec 2026, LLM writers): a text setting (a provider or a model name) is kept in ``value_text``,
+    # ``value`` then NULL. An older file gains the column in ``ensure``, with no version stamp, so a rollback still
+    # opens the file and reads a text row as "back to the default" (EVREN).
     "board_setting_change": """CREATE TABLE IF NOT EXISTS board_setting_change (
         id INTEGER PRIMARY KEY, change_id INTEGER NOT NULL, board TEXT NOT NULL, key TEXT NOT NULL, value REAL,
-        at REAL NOT NULL, by TEXT)""",
+        at REAL NOT NULL, by TEXT, value_text TEXT)""",
     # #715, the per-request log. A new table, no upgrade step; trimmed to its newest REQUEST_LOG_KEEP rows by every
     # write, and never part of a backup (a log, not state).
     "request_log": """CREATE TABLE IF NOT EXISTS request_log (
@@ -371,6 +374,8 @@ def ensure(path: Path | None = None) -> None:
                 con.execute(ddl)
             for ddl in _INDEXES:
                 con.execute(ddl)
+            if "value_text" not in {r[1] for r in con.execute("PRAGMA table_info(board_setting_change)")}:
+                con.execute("ALTER TABLE board_setting_change ADD COLUMN value_text TEXT")
             if found != OPS_SCHEMA_VERSION:
                 con.execute("INSERT INTO ops_schema (version, applied_at) VALUES (?, ?)",
                             (OPS_SCHEMA_VERSION, time.time()))
@@ -1721,6 +1726,13 @@ def watch_rows(kind: str) -> list[dict]:
     return _select(f"SELECT ticker, added_at, added_by, note FROM watchlist_{_watch_kind(kind)} ORDER BY ticker")
 
 
+def _setting_cells(v) -> tuple[float | None, str | None]:
+    """``(value, value_text)`` of one saved setting: a string goes to ``value_text``, a number to ``value``."""
+    if v is None:
+        return None, None
+    return (None, v) if isinstance(v, str) else (float(v), None)
+
+
 @_routed
 def setting_change(board: str, changes: dict, *, by: str) -> int:
     """Append one change set for ``board`` (``{key: value or None}``, None = back to the default); its ``change_id``."""
@@ -1728,18 +1740,20 @@ def setting_change(board: str, changes: dict, *, by: str) -> int:
     with _open() as con, _tx(con):
         # A change set is named by its first row's id, the same rule as the Redis twin.
         cid = con.execute("SELECT coalesce(max(id), 0) + 1 FROM board_setting_change").fetchone()[0]
-        con.executemany("INSERT INTO board_setting_change (id, change_id, board, key, value, at, by) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        [(cid + n, cid, board, k, None if v is None else float(v), now, by)
-                         for n, (k, v) in enumerate(sorted(changes.items()))])
+        con.executemany("INSERT INTO board_setting_change (id, change_id, board, key, value, at, by, value_text) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        [(cid + n, cid, board, k, value, now, by, text)
+                         for n, (k, (value, text)) in enumerate(sorted((k, _setting_cells(v))
+                                                                      for k, v in changes.items()))])
     return cid
 
 
 @_routed
 def setting_changes(board: str) -> list[dict]:
     """Every saved change of ``board``, oldest first; never creates the file."""
-    return _select("SELECT id, change_id, key, value, at, by FROM board_setting_change WHERE board = ? ORDER BY id",
-                   (board,))
+    # ``*``: a file not yet given ``value_text`` (``ensure`` adds it) reads without it instead of raising
+    rows = _select("SELECT * FROM board_setting_change WHERE board = ? ORDER BY id", (board,))
+    return [{k: r.get(k) for k in ("id", "change_id", "key", "value", "at", "by", "value_text")} for r in rows]
 
 
 # ── Whole tables, either backend (the one-time copy, the backup and the tests) ─────────────────────────────────

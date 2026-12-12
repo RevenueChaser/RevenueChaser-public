@@ -51,6 +51,7 @@ class Job:
     label: str              #: what the Settings card calls it
     where: str              #: the module that makes the call, for the card's second line
     env: str = ""           #: an environment switch that still sets this job's default provider
+    paid_ok: bool = True    #: False: a paid writer is never offered nor saved for this job (#1318)
 
     @property
     def key(self) -> str:
@@ -89,7 +90,8 @@ JOBS: dict[str, Job] = {
         # The News board's hourly reading of the headline flow (#1234, avo 21 Nov 2026). EVREN by default like
         # every job here; the pass itself refuses to run on a paid writer unless it is started with
         # ``allow_paid``, because an hourly pass is a standing cost and a paid run needs avo's own word.
-        Job("news.reading", "News · hourly headline reading", "module_news/reading.py"),
+        # So a paid writer is not offered for it on Settings, nor saved (#1318): the pass would skip every hour.
+        Job("news.reading", "News · hourly headline reading", "module_news/reading.py", paid_ok=False),
     )
 }
 
@@ -153,7 +155,32 @@ def rules(v: dict) -> list[str]:
         absent = llm_writers.missing_text(slug)
         if absent and slug != default_provider(job.id):
             out.append(f"{job.writer_key} {slug} cannot be chosen: {absent}")
+        if writer.paid and not job.paid_ok and slug != default_provider(job.id):
+            out.append(f"{job.writer_key} {slug} cannot be chosen: {job.label} does not run on a paid writer")
     return out
+
+
+def paid_moves(changes: dict) -> list[tuple[Job, str, str]]:
+    """``(job, provider, model)`` of every job ``changes`` would put on a paid writer with a pair other than the one
+    it runs with now (#1318, avo 12 Dec 2026 decision D2). The Settings save asks avo to confirm these first."""
+    out = []
+    for job in JOBS.values():
+        if job.writer_key not in changes and job.model_key not in changes:
+            continue
+        now = pair(job.id)
+        slug = str(changes.get(job.writer_key, now[0])).strip()     # as the save stores it
+        model = str(changes.get(job.model_key, now[1])).strip()
+        writer = llm_writers.WRITERS.get(slug)
+        if writer is not None and writer.paid and (slug, model) != now:
+            out.append((job, slug, model))
+    return out
+
+
+def paid_text(moves: list[tuple[Job, str, str]]) -> str:
+    """The confirm a paid move asks for: every job and its writer, then that it stands until changed back."""
+    jobs = "; ".join(f"{job.label} on {llm_writers.get(slug).label} ({model})" for job, slug, model in moves)
+    return (f"{jobs}. From the next time it starts, every run is paid, until you change it back. A paid writer "
+            "runs off-peak only and stops at the day cap (RC_LLM_USD_DAY_CAP).")
 
 
 def pair(job_id: str) -> tuple[str, str]:
@@ -192,7 +219,9 @@ def options() -> list[dict]:
             "job": job.id, "label": job.label, "where": job.where,
             "provider": slug, "model": model,
             "paid": llm_writers.get(slug).paid,
-            "writers": [dict(w) for w in writers],
+            # ``selectable``: what the Settings card may offer this job (a credential here, and no paid writer
+            # where the job refuses one); the save checks the same through ``rules``
+            "writers": [{**w, "selectable": w["available"] and (job.paid_ok or not w["paid"])} for w in writers],
             "writer_key": job.writer_key, "model_key": job.model_key,
         })
     return out

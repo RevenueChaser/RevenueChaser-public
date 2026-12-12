@@ -146,6 +146,10 @@ ROUTES: tuple[Route, ...] = (
         # Save is undone by Defaults or by saving the old value; named for this one board, never `{board}`.
         "/api/settings/board/module_fundamentals/save",
         "/api/settings/board/module_fundamentals/reset",
+        # avo, 12 Dec 2026 ("provider secilebilir halini", #1318): Save and Reset of the LLM writers. The dashboard
+        # itself refuses a move to a paid writer without the forwarded Tailscale login and ``confirm_paid``.
+        "/api/settings/llm-writers/save",
+        "/api/settings/llm-writers/reset",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(

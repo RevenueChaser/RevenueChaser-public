@@ -82,6 +82,9 @@ And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one l
 And the Fundamentals scan settings' Save and Defaults (avo, 11 Dec 2026, decision J1), effective at the next scan:
 `/api/settings/board/module_fundamentals/save` · `/api/settings/board/module_fundamentals/reset`. Named for this one
 board, never `{board}`; the store is append-only, so Defaults or a second Save undoes one.
+And the LLM writers' Save and Reset (avo, 12 Dec 2026, #1318), used the next time a job starts:
+`/api/settings/llm-writers/save` · `/api/settings/llm-writers/reset`. The dashboard refuses a move to a paid writer
+without the forwarded `Tailscale-User-Login` and `confirm_paid`.
 
 A dataset of one or two segments is named twice rather than once with a wildcard, because a wildcard would
 forward a depth the table never read.

@@ -466,8 +466,9 @@ def history(board: str, limit: int = 20) -> list[dict]:
     for r in settings_store.changes(board):
         k = r["key"]
         before = now.get(k, defaults_now.get(k))
-        after = defaults_now.get(k) if r["value"] is None else r["value"]
+        value = settings_store.stored(r)
+        after = defaults_now.get(k) if value is None else value
         now[k] = after
         cs = sets.setdefault(r["change_id"], {"change_id": r["change_id"], "at": r["at"], "by": r["by"], "changes": []})
-        cs["changes"].append({"key": k, "from": before, "to": after, "default": r["value"] is None})
+        cs["changes"].append({"key": k, "from": before, "to": after, "default": value is None})
     return sorted(sets.values(), key=lambda c: -c["change_id"])[:limit]

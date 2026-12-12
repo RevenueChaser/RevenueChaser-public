@@ -77,6 +77,20 @@ def test_the_fundamentals_settings_are_read_freely_and_saved_only_as_a_write():
     assert proxy.decide("POST", "/api/settings/board/module_swing_potential/save", LOGIN).status == 404
 
 
+def test_the_llm_writers_are_read_freely_and_saved_only_as_a_write_with_the_login_forwarded():
+    """#1318 (avo 12 Dec 2026): Save and Reset of the LLM writers are writes; the login goes on to the dashboard,
+    which refuses a paid writer without it. No generic ``/api/settings/board/llm_writers`` route is opened."""
+    base = "/api/settings/llm-writers"
+    assert proxy.decide("GET", base, {}).allowed
+    for press in ("/save", "/reset"):
+        d = proxy.decide("POST", base + press, LOGIN)
+        assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == base + press
+        assert proxy.decide("POST", base + press, {"x-rc-panel": "v2"}).status == 403
+        assert proxy.decide("GET", base + press, LOGIN).status == 405
+    assert proxy.LOGIN_HEADER in proxy.FORWARD_REQUEST_HEADERS
+    assert proxy.decide("POST", "/api/settings/board/llm_writers/save", LOGIN).status == 404
+
+
 # ── the decision ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_path_that_is_not_in_the_table_is_not_proxied():

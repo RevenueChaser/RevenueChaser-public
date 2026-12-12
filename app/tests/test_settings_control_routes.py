@@ -300,7 +300,7 @@ def test_the_llm_writers_are_served_as_json_with_names_and_no_values(client, mon
     assert writers and all(w["available"] is True and w["missing"] is None for w in writers)
     # present is all it says: not the value, not a piece of it, not its length
     assert fake not in text and fake[:6] not in text and fake[-6:] not in text
-    assert all(set(w) == {"provider", "label", "models", "paid", "available", "missing"} for w in writers)
+    assert all(set(w) == {"provider", "label", "models", "paid", "available", "missing", "selectable"} for w in writers)
 
     monkeypatch.setattr(credentials, "key_for", lambda slug: None)
     writers = client.get("/api/settings/llm-writers").get_json()["jobs"][0]["writers"]
