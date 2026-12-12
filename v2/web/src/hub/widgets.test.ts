@@ -115,9 +115,9 @@ describe('each widget ranks by the figure it names', () => {
 describe('the price-history widget', () => {
   const part = { ticker: 'AAPL', t: [1796169600, 1796256000, 1796342400], c: [350.95, 346.85, 345.87] };
 
-  it('asks the hub for one part of the Swing board, so the thirteen widgets make thirteen requests', () => {
+  it('asks the hub for one part of the Swing board, so the fourteen widgets make fourteen requests', () => {
     expect(topicOf(PRICE_WIDGET)).toBe('module_swing_potential/part/close-aapl');
-    expect(new Set(ALL_WIDGETS.map(topicOf)).size).toBe(13);
+    expect(new Set(ALL_WIDGETS.map(topicOf)).size).toBe(14);
   });
 
   it('spells the part key as the producer does', () => {

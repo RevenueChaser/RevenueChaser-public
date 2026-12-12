@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime, timezone
 
 from revenuechaser.core import calendar as cal
-from revenuechaser.core import rawstore
+from revenuechaser.core import ledger, rawstore
 from revenuechaser.core.tests.d01_seed import seed_d01
 from revenuechaser.module_fundamentals import config, freeze, pipeline, turnaround
 
@@ -161,3 +161,6 @@ def test_freeze_writes_its_own_source_never_the_boards():
     assert out.frozen == 1
     rows = rawstore.query("SELECT source, subject, model_version FROM forecast_ledger", db="forecast")
     assert rows == [{"source": "fundamentals_turnaround", "subject": "AAA", "model_version": GOLDEN_TURN_MODEL_VERSION}]
+    # #1834 N7: the Welcome "Turnaround kept" tile reads this freeze back as the run's own "Froze N" count
+    assert ledger.newest_day(freeze.TURN_SOURCE) == {
+        "forecast_date": D.isoformat(), "count": out.frozen, "model_version": GOLDEN_TURN_MODEL_VERSION}

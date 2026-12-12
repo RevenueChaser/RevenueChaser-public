@@ -500,6 +500,12 @@ worker thread writes while Flask request threads read. So:
   rcdata's serving layer, not by joining another file; the cross-file dependency this bullet used to name
   (SIC → `equity_universe` sector backfill) is a Python-level two-step, not a SQL
   join. Raw HTML is the one file-based durable artifact (`edgar_docs/`).
+  The Welcome board is the one reader of other boards' stored output, read-only and only through each owner's
+  reader, never with SQL of its own: the News calendar (`module_news.store_reads`, #1820) and the four boards
+  tiles (#1834 N7): Sector Rotation's strongest fund (`module_sector_rotation.report.strongest_sector`, over its
+  `store_reads`), the forecast ledger's newest frozen day (`core.ledger.newest_day`, the ledger's reader for the newest frozen day) and
+  the Swing regime from Swing's own `swing-head` part file (`module_swing_potential.head.read`; the first
+  cache-to-cache read, since the regime lives in no table).
 
 - Every read/write is `connect → do work → close` per operation, **except inside
   `rawstore.session()`**, which shares one handle across a burst of operations

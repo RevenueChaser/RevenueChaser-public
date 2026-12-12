@@ -1,5 +1,5 @@
 {
- "_source": "live v2 door, module_welcome parts, run e012772849ef built 2026-12-11T16:35:18Z (read 11 Dec 2026)",
+ "_source": "live v2 door, module_welcome parts, run e012772849ef built 2026-12-11T16:35:18Z (read 11 Dec 2026) macro-boards: welcome.widgets.boards_part() on the live stores of 12 Dec 2026 00:50 Amsterdam (ledger, sector_rotation.duckdb); its swing tile from swing.head.part() over the stored Swing payload of 8 Dec.",
  "macro-breadth": {
   "as_of": "2026-12-10",
   "source": "prices store (daily bars, split basis) over the board universe's operating companies",
@@ -726,5 +726,36 @@
     "period": "Nov. 2026"
    }
   ]
+ },
+ "macro-boards": {
+  "as_of": "2026-12-10",
+  "source": "Swing Potential, Fundamentals (Turnaround), Sector Rotation and Earnings Radar stored output",
+  "tiles": {
+   "swing": {
+    "as_of": "2026-12-08",
+    "regime": "RISK-OFF",
+    "spy_price": 724.36,
+    "spy_sma200": 732.84,
+    "spy_stale": false,
+    "spy_missing": false
+   },
+   "turnaround": {
+    "as_of": "2026-12-10",
+    "count": 54,
+    "model_version": "1+20e423c8"
+   },
+   "earnings": {
+    "as_of": "2026-12-10",
+    "count": 51,
+    "model_version": "3+c6264de5"
+   },
+   "sector": {
+    "ticker": "XLY",
+    "name": "Consumer Cyclical",
+    "rs_ratio": "102.3",
+    "as_of": "2026-12-10",
+    "benchmark": "SPY"
+   }
+  }
  }
 }

@@ -26,14 +26,16 @@ const LAYOUT_KEY = 'rc-dashboard-layout';
 
 /** The first grid row under the six slices and the stress block. */
 const MACRO_TOP = Math.ceil(WIDGETS.length / 2) * 12 + 6;
-const [BREADTH_H, PAIR_H, SERIES_H, CALENDAR_H] = [5, 8, 10, 12];
-const MACRO_ROWS = BREADTH_H + PAIR_H + SERIES_H + CALENDAR_H;
+const [BREADTH_H, BOARDS_H, PAIR_H, SERIES_H, CALENDAR_H] = [5, 5, 8, 10, 12];
+const MACRO_ROWS = BREADTH_H + BOARDS_H + PAIR_H + SERIES_H + CALENDAR_H;
+const PAIR_Y = MACRO_TOP + BREADTH_H + BOARDS_H;
 const MACRO_PLACE: Record<string, { x: number; y: number; w: number; h: number }> = {
   'macro-breadth': { x: 0, y: MACRO_TOP, w: 12, h: BREADTH_H },
-  'macro-vix': { x: 0, y: MACRO_TOP + BREADTH_H, w: 6, h: PAIR_H },
-  'macro-curve': { x: 6, y: MACRO_TOP + BREADTH_H, w: 6, h: PAIR_H },
-  'macro-series': { x: 0, y: MACRO_TOP + BREADTH_H + PAIR_H, w: 12, h: SERIES_H },
-  'macro-calendar': { x: 0, y: MACRO_TOP + BREADTH_H + PAIR_H + SERIES_H, w: 12, h: CALENDAR_H },
+  'macro-boards': { x: 0, y: MACRO_TOP + BREADTH_H, w: 12, h: BOARDS_H },
+  'macro-vix': { x: 0, y: PAIR_Y, w: 6, h: PAIR_H },
+  'macro-curve': { x: 6, y: PAIR_Y, w: 6, h: PAIR_H },
+  'macro-series': { x: 0, y: PAIR_Y + PAIR_H, w: 12, h: SERIES_H },
+  'macro-calendar': { x: 0, y: PAIR_Y + PAIR_H + SERIES_H, w: 12, h: CALENDAR_H },
 };
 const MACRO_LAYOUT: Layout = MACRO_WIDGETS.map((widget) => ({ i: widget.id, ...MACRO_PLACE[widget.id], minW: 3, minH: 4 }));
 
@@ -50,7 +52,8 @@ export const DEFAULT_LAYOUT: Layout = [
   })),
   // The derivatives stress block (#64) under the six, the whole width: three rows and a regime need no more.
   { i: STRESS_WIDGET.id, x: 0, y: Math.ceil(WIDGETS.length / 2) * 12, w: 12, h: 6, minW: 4, minH: 4 },
-  // The five macro widgets of the Welcome job (#1820) under it: breadth's four tiles in one row, VIX beside the curve
+  // The macro widgets of the Welcome job (#1820) under it: breadth's four tiles in one row, the four boards tiles
+  // (#1834 N7) in the next, VIX beside the curve
   // (both fit eight rows), the eleven macro tiles and the twelve calendar rows the whole width. Heights measured on
   // the 1187 px screen, light and dark: no panel scrolls inside.
   ...MACRO_LAYOUT,

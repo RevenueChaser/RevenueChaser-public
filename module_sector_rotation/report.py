@@ -780,6 +780,33 @@ def strongest_weakest(snapshots: list[ETFRotationSnapshot], n: int = 4) -> tuple
     return ranked[:n], ranked[n:][::-1][:n]
 
 
+def rs_ratio_text(z: float) -> str:
+    """An RS-Ratio as the board prints it: ``100 + rs_ratio_z``, one decimal."""
+    return f"{100 + z:.1f}"
+
+
+def strongest_sector() -> dict | None:
+    """The strongest sector fund of the newest stored session, as the board's N4 card prints it (#1834 N7).
+
+    ``{ticker, name, rs_ratio, as_of, benchmark}``: the same rows (``store_reads``), the same ranking
+    (:func:`strongest_weakest`) and the same figure (:func:`rs_ratio_text`) as the board, so the Welcome tile equals
+    it for the printed session. ``None`` when nothing is stored.
+    """
+    from revenuechaser.module_sector_rotation import store_reads
+    as_of = store_reads.newest_snapshot_date()
+    if not as_of:
+        return None
+    rows = store_reads.snapshot_rows(date.fromisoformat(str(as_of)))
+    strongest, _ = strongest_weakest(_rows_to_snapshots(rows), n=1)
+    if not strongest:
+        return None
+    s = strongest[0]
+    row = next((r for r in rows if r.get("ticker") == s.ticker), {})
+    return {"ticker": s.ticker, "name": rotation_reference.rotation_etfs().get(s.ticker, {}).get("name", ""),
+            "rs_ratio": rs_ratio_text(s.rs_ratio_z), "as_of": s.as_of_date.isoformat(),
+            "benchmark": row.get("benchmark") or "SPY"}
+
+
 def _rank_card(title: str, items: list[ETFRotationSnapshot], n: int = 4) -> str:
     """One card of the strongest / weakest list: always ``n`` rows, a missing one a dash, so nothing moves."""
     rows = ""
@@ -795,7 +822,7 @@ def _rank_card(title: str, items: list[ETFRotationSnapshot], n: int = 4) -> str:
         rows += (f'<div class="rank-row"><span class="rk-id"><b class="ticker">{esc(s.ticker)}</b>'
                  f'<span class="rk-name">{esc(name)}</span></span>'
                  f'<span class="rk-q">{_quadrant_badge(s.rrg_quadrant)}</span><span>{ring}</span>'
-                 f'<span class="rk-v {_rs_color(s.rs_ratio_z)}">{100 + s.rs_ratio_z:.1f}</span></div>')
+                 f'<span class="rk-v {_rs_color(s.rs_ratio_z)}">{rs_ratio_text(s.rs_ratio_z)}</span></div>')
     return f'<div class="sum-card"><div class="sc-title">{title}</div>{rows}</div>'
 
 
