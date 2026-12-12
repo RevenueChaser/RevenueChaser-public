@@ -45,7 +45,8 @@ describe('the Watch lists screen', () => {
     );
     render(<WatchlistsScreen />);
     await waitFor(() => expect(screen.getByText('NASDAQ:NVDA')).toBeTruthy());
-    expect(screen.getByRole('button', { name: /Chips/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rename Chips' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rename Later' })).toBeTruthy(); // an empty section keeps its header, so a row can be dropped in it
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Add a symbol' }), { target: { value: 'NYSE:TSM' } });
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Add a symbol' }), { key: 'Enter' });

@@ -147,12 +147,18 @@ export default function WatchlistsScreen() {
   const [found, setFound] = useState<Suggestion[]>([]);
   const [into, setInto] = useState<string | null>(null);
   const searchSeq = useRef(0);
+  // Bumped when another list opens and when a press is stored: an answer started before it is from an older board
+  // (a tab's numbers, a press on the list left behind) and is dropped instead of drawn over the newer one.
+  const gen = useRef(0);
 
   useEffect(() => {
     let live = true;
+    gen.current += 1;
     setLoaded({ status: 'loading' });
     setTabs({});
     setTab(null);
+    setRefusal(null);
+    setInto(null);
     get(`${encodeURIComponent(asked || FIRST)}/board`)
       .then((body) => live && setLoaded({ status: 'ready', board: body as unknown as Board }))
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
@@ -169,10 +175,12 @@ export default function WatchlistsScreen() {
   // Price rides the first payload; every other tab is asked for once, the first time it is opened (v1 does the same).
   useEffect(() => {
     if (data === null || shownTab === 'price' || tabs[shownTab] !== undefined) return;
+    const g = gen.current;
+    const put = (state: TabState) => g === gen.current && setTabs((t) => ({ ...t, [shownTab]: state }));
     setTabs((t) => ({ ...t, [shownTab]: { status: 'loading' } }));
     get(`${encodeURIComponent(listId)}/columns/${encodeURIComponent(shownTab)}`)
-      .then((body) => setTabs((t) => ({ ...t, [shownTab]: { status: 'ready', values: (body.values ?? {}) as Values } })))
-      .catch((e: unknown) => setTabs((t) => ({ ...t, [shownTab]: { status: 'down', detail: e instanceof Error ? e.message : String(e) } })));
+      .then((body) => put({ status: 'ready', values: (body.values ?? {}) as Values }))
+      .catch((e: unknown) => put({ status: 'down', detail: e instanceof Error ? e.message : String(e) }));
   }, [data, listId, shownTab, tabs]);
 
   const v1 = board?.columns[shownTab] ?? board?.columns.price ?? NO_COLUMNS;
@@ -181,7 +189,7 @@ export default function WatchlistsScreen() {
   const tabState = shownTab === 'price' ? null : tabs[shownTab];
   const values = tabState?.status === 'ready' ? tabState.values : NO_VALUES;
   const rows = useMemo(
-    () => (data?.sections ?? []).flatMap((s) => rowsOf(s.rows, v1, values).map((r) => ({ ...r, id: `${s.id}:${r.id}`, group: s.name }))),
+    () => (data?.sections ?? []).flatMap((s) => rowsOf(s.rows, v1, values).map((r) => ({ ...r, id: `${s.id}:${r.id}`, group: s.id }))),
     [data, v1, values],
   );
 
@@ -198,7 +206,8 @@ export default function WatchlistsScreen() {
   const view = data?.list.job === 'view';
   const scope = data === null ? '' : `${count} symbols in ${data.counts.sections} sections`;
   const jobList = data !== null && data.list.job !== '';
-  const sectionOf = (name: string) => data?.sections.find((sec) => sec.name === name);
+  const sectionOf = (id: string) => data?.sections.find((sec) => sec.id === id);
+  const groups = useMemo(() => (data?.sections ?? []).map((sec) => ({ key: sec.id, label: sec.name })), [data]);
   const intoId = into !== null && data?.sections.some((sec) => sec.id === into) ? into : (data?.sections[0]?.id ?? null);
 
   /** A press, then the board drawn again from the payload it answers with; a refusal is said above the table. */
@@ -206,12 +215,15 @@ export default function WatchlistsScreen() {
     if (busy || board === null) return;
     setBusy(true);
     setRefusal(null);
+    const g = gen.current;
     post(path ? `${encodeURIComponent(listId)}/${path}` : encodeURIComponent(listId), body)
       .then((payload) => {
+        if (g !== gen.current) return;      // another list opened meanwhile: its board stays
+        gen.current += 1;
         setLoaded({ status: 'ready', board: { ...board, payload } });
         setTabs({});
       })
-      .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => g === gen.current && setRefusal(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false));
   }
 
@@ -249,18 +261,17 @@ export default function WatchlistsScreen() {
   function moveSection(group: string, before: string) {
     if (data === null) return;
     const ids = data.sections.map((sec) => sec.id);
-    const from = sectionOf(group)?.id;
-    const to = sectionOf(before)?.id;
-    if (from === undefined || to === undefined) return;
+    const [from, to] = [group, before];
+    if (!ids.includes(from) || !ids.includes(to)) return;
     const order = ids.filter((id) => id !== from);
     order.splice(order.indexOf(to), 0, from);
     press('sections/order', { order });
   }
 
   function listMenu(what: 'rename' | 'describe' | 'new') {
-    if (data === null) return;
-    if (what === 'rename') setAsk({ title: 'List name', value: data.list.name, done: (name) => press('', { name }) });
-    if (what === 'describe') setAsk({ title: 'Description', value: data.list.description, done: (description) => press('', { description }) });
+    if (what !== 'new' && data === null) return;
+    if (what === 'rename' && data !== null) setAsk({ title: 'List name', value: data.list.name, done: (name) => press('', { name }) });
+    if (what === 'describe' && data !== null) setAsk({ title: 'Description', value: data.list.description, done: (description) => press('', { description }) });
     if (what === 'new')
       setAsk({
         title: 'New list name',
@@ -307,9 +318,14 @@ export default function WatchlistsScreen() {
       <div className="rc-wl" data-rc="watchlists">
         {loaded.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%', '30%']} rows={8} running="Loading the watch list…" />}
         {loaded.status === 'down' && (
-          <Notice tone="neg" detail="Lists are edited in v1; this screen only reads them.">
+          <Notice tone="neg" detail="Removing a symbol, a section or a list is done on v1.">
             {`The watch list could not be read: ${loaded.detail}`}
           </Notice>
+        )}
+        {loaded.status === 'down' && loaded.detail === 'no watch list yet' && (
+          <button type="button" className="rc-button" onClick={() => listMenu('new')}>
+            New list
+          </button>
         )}
         {data !== null && (
           <>
@@ -417,7 +433,7 @@ export default function WatchlistsScreen() {
                   caption={data.list.name}
                   columns={columns}
                   rows={rows}
-                  grouped
+                  groups={groups}
                   density={density}
                   formatCell={formatCell}
                   renderCell={renderCell}
@@ -432,7 +448,7 @@ export default function WatchlistsScreen() {
                           <button
                             type="button"
                             className="rc-icon-button rc-wl-sec-edit"
-                            aria-label={`Rename ${group}`}
+                            aria-label={`Rename ${sectionOf(group)?.name ?? ''}`}
                             title="Rename section"
                             onClick={() => {
                               const sec = sectionOf(group);
