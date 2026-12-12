@@ -29,7 +29,8 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 340); // the settings rail (240 px) stands left of it
+      const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!.width; // the boards' rail, 64 or 240 px
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 340 - side); // the settings rail (240 px) stands left of it
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
@@ -73,7 +74,9 @@ test('on a phone the rail stands above the page, which keeps the full width', as
   const rail = (await page.locator('[data-rc="settings-rail"]').boundingBox())!;
   const content = (await page.locator('.rc-settings-content').boundingBox())!;
   expect(content.y).toBeGreaterThanOrEqual(rail.y + rail.height);
-  expect(content.width).toBeGreaterThan(width - 52);
+  const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!;
+  // the boards' rail: a row on top below 640 px, the 64 px icon column above
+  expect(content.width).toBeGreaterThan(width - 52 - (side.width < width ? side.width : 0));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
