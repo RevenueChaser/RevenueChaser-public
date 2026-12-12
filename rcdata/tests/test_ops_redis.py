@@ -389,14 +389,20 @@ def test_a_kinds_fetch_hours_on_redis_too():
     ops.fetch_hours_set("market", None)                  # dropping a row that is not there is no error
 
 
-def test_the_newest_good_check_is_found_past_the_small_first_page():
+def test_the_newest_good_check_is_found_past_the_small_first_page(monkeypatch):
     """12 Dec 2026 (avo, "ne kadar kazanirsak"): the check scan reads 4 rows first, then 16, then ``_PAGE``; a good check
     under 25 skipped ones is still found, in order, and the newest row is still the first."""
     ops.record_check("deep", "changed", rows=7)
     ops.record_check("deep", "unchanged", rows=8)
     for _ in range(25):
         ops.record_check("deep", "skipped", note="paused")
+    from revenuechaser.rcdata import ops_redis
+    read, fetch = [], ops_redis._fetch
+    monkeypatch.setattr(ops_redis, "_fetch", lambda table, pks: read.append(len(pks := list(pks))) or fetch(table, pks))
     assert ops.latest_check("deep")["result"] == "skipped"
+    assert read == [4]                                   # the newest row costs 4 rows, not _PAGE
+    read.clear()
     assert ops.latest_unskipped_check("deep")["rows"] == 8
+    assert read == [4, 16, 7]                            # 27 rows: 4, then 16, then the rest of a _PAGE
     assert ops.latest_good_check("deep")["rows"] == 8
     assert ops.ever_built("deep") and not ops.ever_built("nothing")
