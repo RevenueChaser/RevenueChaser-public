@@ -2958,8 +2958,8 @@ def api_watchlists_board(list_id: str):
     """
     from revenuechaser.module_watchlists import board as wl_board
     from revenuechaser.rcdata import read
-    try:
-        data = wl_board.payload(list_id)
+    try:     # re-used while no data file changed, as the v1 page is (a cold payload is ~2 s on homesrv)
+        data = _memo_render("module_watchlists_v2", list_id, lambda: wl_board.payload(list_id))
     except read.JobListUnreadable as exc:     # the option set view's list: an error, never an empty set
         return jsonify({"ok": False, "error": str(exc)[:300]}), 503
     if data is None:
