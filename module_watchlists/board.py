@@ -43,13 +43,18 @@ TABS = (("price", "Price"), ("financials", "Financials"), ("performance", "Perfo
 #: Sessions of history the derived tabs need at most (the 5-year window plus the bar it is measured from).
 HISTORY_SESSIONS = max(indicators.WINDOWS.values()) + 1
 #: Calendar days that covers, at five sessions a week, with room for holidays.
-HISTORY_DAYS = HISTORY_SESSIONS * 7 // 5 + 60
+#: 250 sessions a year, not five a week: the weekday count missed the holidays and read about 1,240 sessions of the
+#: 1,261 the 5-year column needs, so it was blank for every name (plan v6 step 7).
+HISTORY_DAYS = -(-HISTORY_SESSIONS * 36525 // 25000) + 30
 #: The Financials tab's beta is the one-year one, so it reads a year of bars and not five.
 FINANCIALS_DAYS = (indicators.WINDOWS["1Y"] + 1) * 7 // 5 + 60
 #: The index the beta columns are against, as TradingView's are against the S&P 500.
 MARKET_TICKER = "SPY"
 #: The issue that is looking for a source for the symbols we cannot serve.
 NO_SOURCE_ISSUE = "#785"
+#: What an empty row says, by the reason it is empty.
+EMPTY_WHY = {"unsupported": "No source for this market", "derived": "Spread not computed",
+             "us_equity": "No bar stored", "market_series": "No value stored"}
 
 
 def _f(value) -> float | None:
@@ -130,6 +135,8 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
     if row["last"] is not None and prev not in (None, 0):
         row["chg"] = row["last"] - prev
         row["chgp"] = (row["last"] - prev) / abs(prev) * 100.0
+    # Why a row has no number, said on the row itself (plan v6 step 9): None when it has one.
+    row["why"] = (EMPTY_WHY.get(parsed.coverage) if row["last"] is None else None)
     return row
 
 
@@ -236,7 +243,11 @@ def _parse(symbol: str, job: bool) -> symbols.Symbol:
     parser alone would call unsupported for want of an exchange prefix."""
     parsed = symbols.parse(symbol)
     if job and not parsed.exchange and parsed.coverage == "unsupported" and parsed.ticker:
-        return symbols.Symbol(parsed.raw, "", parsed.ticker, "us_equity")
+        parsed = symbols.Symbol(parsed.raw, "", parsed.ticker, "us_equity")
+    if parsed.coverage == "us_equity":
+        # Prices and names are asked for in the spine's spelling: a stored NYSE:BRK.B reads BRK-B's numbers (plan v6
+        # step 8). The stored symbol is not rewritten.
+        parsed = parsed._replace(ticker=symbols.ticker_key(parsed.ticker))
     return parsed
 
 
@@ -263,8 +274,11 @@ def payload(list_id: str | None = None) -> dict | None:
     parsed = [_parse(i["symbol"], bare) for i in items]
     equities = _equity_numbers(sorted({p.ticker for p in parsed if p.coverage == "us_equity"}))
     series = _series_numbers(sorted({p.series_id for p in parsed if p.series_id}))
-    names = {r["ticker"]: r.get("name") for r in read.identity(sorted({p.ticker for p in parsed
-                                                                      if p.coverage == "us_equity"}))}
+    wanted = sorted({p.ticker for p in parsed if p.coverage == "us_equity"})
+    names = {r["ticker"]: r.get("name") for r in read.identity(wanted)}
+    missing = [t for t in wanted if not names.get(t)]
+    # A fund the spine keeps only in ``etf`` has no ``security`` name (plan v6 step 10).
+    names.update({r["ticker"]: r.get("name") for r in (read.etf_names(missing) if missing else [])})
     labels = class_labels(sorted({p.ticker for p in parsed if p.coverage == "us_equity"})) if on_map else {}
     sections = [{"id": s["section_id"], "name": s["name"],
                  "rows": [_row(i, equities, series, names, job=bare) for i in s["items"]]}
@@ -907,8 +921,8 @@ _JS = r"""
     return '<tr class="wl-row' + (un ? ' wl-un' : '') + '" data-sym="' + rcEsc(row.sym) + '" data-sec="' +
       rcEsc(sectionId) + '"><td><div class="wl-sym">' + grip('row', row.sym) +
       '<span class="wl-badge" title="' + rcEsc(un ? row.sym : (row.nm || row.sym)) + '">' + rcEsc(row.t) + '</span>' +
-      (un ? '<span class="wl-nm" title="' + rcEsc(row.sym) + '"><span class="wl-nosrc">No source · ' +
-            rcEsc(data.issue) + '</span></span>'
+      (row.why ? '<span class="wl-nm" title="' + rcEsc(row.nm || row.sym) + '"><span class="wl-nosrc">' +
+            rcEsc(row.why) + '</span></span>'
           : '<span class="wl-nm">' + rcEsc(row.nm || row.sym) + '</span>') + '</div></td>' + cells +
       '<td class="wl-xc"><button class="wl-x" type="button" data-remove="' + rcEsc(row.sym) +
       '" aria-label="Remove ' + rcEsc(row.t) + '">×</button></td></tr>' + handHtml(row);
@@ -922,12 +936,12 @@ _JS = r"""
   }
   function sectionHtml(section){
     var folded = !!shut[section.id], n = section.rows.length;
-    var none = section.rows.filter(function(r){ return r.cov !== 'us_equity' && r.cov !== 'market_series'; }).length;
-    var count = none === n && n ? n + ' · no source' : String(n);
+    var none = section.rows.filter(function(r){ return !!r.why; }).length;
+    var count = none === n && n ? n + ' · no numbers' : String(n);
     return '<tr class="wl-sec' + (folded ? ' shut' : '') + '" data-sec="' + rcEsc(section.id) +
       '"><td colspan="' + (cols().length + 1) + '"><div class="in">' + grip('sec', section.id) +
       '<button class="cap" type="button" data-fold="' + rcEsc(section.id) + '" aria-expanded="' +
-      (folded ? 'false' : 'true') + '">' + CARET + rcEsc(section.name) +
+      (folded ? 'false' : 'true') + '">' + CARET + rcEsc(section.name || 'Unsorted') +
       ' <span class="n">' + rcEsc(count) + '</span></button>' +
       '<span class="secttools"><button type="button" data-sec-rename="' + rcEsc(section.id) + '">rename</button>' +
       '<span>·</span><button type="button" data-sec-delete="' + rcEsc(section.id) +
@@ -935,17 +949,28 @@ _JS = r"""
   }
   function draw(){
     document.getElementById('wl-name').textContent = data.list.name;
-    var counts = data.counts, desc = data.list.description;
-    var sub = counts.symbols + ' symbols' + (data.list.job ? '' : ' · ' + counts.sections + ' sections');
-    if(counts.unsupported) sub += ' · ' + counts.unsupported + ' with no source yet';
+    var desc = data.list.description;
+    // The counts are of what is drawn (plan v6 step 9): a heading that is not drawn is not counted.
+    var named = data.sections.some(function(s){ return !!s.name; });
+    function headed(section){ return !!section.name || (named && section.rows.length > 0); }
+    var rows = 0, heads = 0, empty = 0;
+    data.sections.forEach(function(section){
+      rows += section.rows.length;
+      if(headed(section)) heads++;
+      empty += section.rows.filter(function(r){ return !!r.why; }).length;
+    });
+    var sub = rows + ' symbols' + (data.list.job || !heads ? '' : ' · ' + heads + ' sections');
+    if(empty) sub += ' · ' + empty + ' without numbers';
     document.getElementById('wl-desc').textContent = desc ? desc + ' · ' + sub : sub;
     var current = data.sections.filter(function(s){ return s.id === into; })[0] || data.sections[0];
     into = current ? current.id : null;
-    document.getElementById('wl-into').textContent = (current && current.name) ? current.name : 'this list';
+    document.getElementById('wl-into').textContent = current && current.name ? current.name : (named ? 'Unsorted' : 'this list');
     var html = '';
     data.sections.forEach(function(section){
       // A list avo gave no headings has one section whose name is empty: its rows are drawn, its heading is not.
-      if(section.name) html += sectionHtml(section);
+      // A list avo gave headings may still hold rows in its unnamed section: they get an "Unsorted" heading, so
+      // they stop reading as part of the section drawn above them (plan v6 step 11).
+      if(headed(section)) html += sectionHtml(section);
       if(!shut[section.id]) sorted(section.rows).forEach(function(row){ html += rowHtml(row, section.id); });
     });
     body.innerHTML = html || '<tr><td colspan="' + (cols().length + 1) +

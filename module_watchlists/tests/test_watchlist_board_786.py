@@ -271,3 +271,42 @@ def test_the_cells_follow_the_cell_grid(no_data):
     js = board.render_html(board.payload(list_id))
     assert "colspan=\"' + (set.length - 2)" not in js, "a symbol with no source keeps one cell per column"
     assert "cells += '<td class=\"dash\">—</td>'" in js
+
+
+# ── data truth (plan v6 PR 2b) ───────────────────────────────────────────────
+
+def test_an_empty_row_says_why_it_is_empty(no_data):
+    list_id = store.create_list("Mixed")
+    for sym in ("BIST:THYAO", "AMEX:VUG/AMEX:VTV", "NASDAQ:NVDA", "TVC:US10Y"):
+        store.add_symbol(list_id, sym)
+    why = {r["sym"]: r["why"] for r in board.payload(list_id)["sections"][0]["rows"]}
+    assert why == {"BIST:THYAO": "No source for this market", "AMEX:VUG/AMEX:VTV": "Spread not computed",
+                   "NASDAQ:NVDA": "No bar stored", "TVC:US10Y": "No value stored"}
+    assert "#785" not in "".join(why.values())
+
+
+def test_a_stored_brk_dot_b_reads_the_numbers_of_brk_dash_b_and_keeps_its_spelling(monkeypatch, no_data):
+    list_id = store.create_list("Value")
+    store.add_symbol(list_id, "NYSE:BRK.B")
+    asked = {}
+    monkeypatch.setattr(board.read, "ticker_bars", lambda tickers, **k: asked.setdefault("bars", list(tickers))
+                        and _bars([("BRK-B", date.today(), 480.0, 1.0)]))
+    monkeypatch.setattr(board.read, "identity", lambda tickers=None: [{"ticker": "BRK-B", "name": "Berkshire Hathaway"}])
+    row = board.payload(list_id)["sections"][0]["rows"][0]
+    assert asked["bars"] == ["BRK-B"]
+    assert (row["sym"], row["last"], row["nm"], row["why"]) == ("NYSE:BRK.B", 480.0, "Berkshire Hathaway", None)
+    assert store.symbols(list_id) == ["NYSE:BRK.B"]
+
+
+def test_a_fund_the_spine_names_only_in_etf_gets_its_name(monkeypatch, no_data):
+    list_id = store.create_list("Funds")
+    store.add_symbol(list_id, "AMEX:XLK")
+    monkeypatch.setattr(board.read, "etf_names", lambda tickers=None: [
+        {"ticker": "XLK", "name": "Technology Select Sector SPDR Fund"}])
+    assert board.payload(list_id)["sections"][0]["rows"][0]["nm"] == "Technology Select Sector SPDR Fund"
+
+
+def test_the_history_read_covers_the_five_year_window_with_holidays():
+    # 250 sessions a year is the low end of a US year; the window must hold all 1,261 sessions the 5Y column needs.
+    assert board.HISTORY_SESSIONS == 1261
+    assert board.HISTORY_DAYS >= board.HISTORY_SESSIONS * 365.25 / 250
