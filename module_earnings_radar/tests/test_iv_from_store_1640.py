@@ -15,7 +15,7 @@ def _rows(source, values, start=date(2026, 1, 2)):
 
 def test_iv_rank_is_where_today_sits_between_the_years_low_and_high():
     got = pipeline.iv_summary(_rows("uw", [0.20, 0.40, 0.30]))
-    assert got == {"iv30": 0.30, "iv_rank": pytest.approx(50.0), "iv_source": "uw", "iv_rank_sources": ["uw"]}
+    assert got == {"iv30": 0.30, "iv_rank": pytest.approx(50.0), "iv_source": "uw"}
 
 
 def test_the_source_with_the_newest_session_wins_and_a_tie_goes_to_uw():
@@ -25,14 +25,13 @@ def test_the_source_with_the_newest_session_wins_and_a_tie_goes_to_uw():
     assert pipeline.iv_summary(uw + _rows("ibkr", [0.5, 0.6]))["iv_source"] == "uw"
 
 
-def test_thetadata_newest_wins_and_its_rank_reads_the_ibkr_year_before_it():
-    """#2019: the chain starts on 11 Dec 2026, so one ThetaData day ranks against the IBKR days before it."""
+def test_thetadata_newest_wins_and_its_rank_reads_its_own_days_only():
+    """avo 13 Dec 2026: ThetaData's rank from its own history, never mixed with IBKR's."""
     ibkr = _rows("ibkr", [0.20, 0.60, 0.40])                       # 2-4 Jan
-    td = _rows("thetadata", [0.30, 0.50], start=date(2026, 1, 4))   # 4-5 Jan: 4 Jan is ThetaData's, not IBKR's
+    td = _rows("thetadata", [0.30, 0.50], start=date(2026, 1, 4))   # 4-5 Jan
     got = pipeline.iv_summary(ibkr + td)
     assert got["iv_source"] == "thetadata" and got["iv30"] == 0.50
-    assert got["iv_rank"] == pytest.approx(75.0), "range 0.20-0.60 from IBKR's 2-3 Jan and ThetaData's 4-5 Jan"
-    assert got["iv_rank_sources"] == ["ibkr", "thetadata"]
+    assert got["iv_rank"] == pytest.approx(100.0), "range 0.30-0.50: ThetaData's two days, no IBKR day"
 
 
 def test_only_the_last_year_of_sessions_counts_and_a_flat_range_has_no_rank():

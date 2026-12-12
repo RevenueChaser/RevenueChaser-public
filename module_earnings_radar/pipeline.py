@@ -1732,9 +1732,9 @@ def iv_summary(rows: list[dict]) -> dict:
 
     The source whose newest session is the latest wins (a tie goes to ``uw``, whose back-filled history is the
     longer); IV rank is UW's definition, ``100 * (today - low) / (high - low)`` over the last ``IV_RANK_SESSIONS``
-    sessions, None when the range is flat. The sessions before the winner's first are the other sources' (the
-    newest-ending first): ThetaData's chain starts on 11 Dec 2026, so its rank reads the IBKR and UW year before it
-    (#2019); ``iv_rank_sources`` names every source the range holds."""
+    sessions of that source, None when the range is flat. One source's own series only, never mixed (avo 13 Dec
+    2026 00:33 Amsterdam: "Direk thetadata yi cek, ibkr ile karsilastirma"): ThetaData's rank comes from its own
+    history."""
     by: dict[str, list[tuple]] = {}
     for r in rows:
         v = _safe_float(r.get("volatility"))
@@ -1742,18 +1742,11 @@ def iv_summary(rows: list[dict]) -> dict:
             by.setdefault(r.get("source"), []).append((r["session_date"], v))
     if not by:
         return {}
-    order = sorted(by, key=lambda s: (max(d for d, _ in by[s]), s == "uw"), reverse=True)
-    source = order[0]
-    points = sorted(by[source])
-    for other in order[1:]:                   # fill the days before the series so far starts
-        first = points[0][0]
-        points = sorted(p for p in by[other] if p[0] < first) + points
-    window = points[-IV_RANK_SESSIONS:]
-    series = [v for _, v in window]
+    source = max(by, key=lambda s: (max(d for d, _ in by[s]), s == "uw"))
+    series = [v for _, v in sorted(by[source])][-IV_RANK_SESSIONS:]
     lo, hi, now = min(series), max(series), series[-1]
     rank = 100.0 * (now - lo) / (hi - lo) if hi > lo else None
-    used = sorted({s for s in by if any(p in window for p in by[s])})
-    return {"iv30": now, "iv_rank": rank, "iv_source": source, "iv_rank_sources": used}
+    return {"iv30": now, "iv_rank": rank, "iv_source": source}
 
 
 def iv_from_store(tickers) -> dict:
