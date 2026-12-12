@@ -36,7 +36,7 @@ def client(no_data):
 def test_each_job_list_says_in_its_name_what_it_is_fetched_for():
     names = {spec["kind"]: spec["name"] for spec in board.JOB_LISTS.values()}
     assert set(names) == set(ops.WATCH_KINDS)
-    assert "Option chains" in names["option"] and "fetched" in names["option"]
+    assert names["option"] == "Option watch · quotes and IV saved"                # plan v6 step 18
     assert names["stock"] == "Stock watch · prices, Earnings, News"       # plan v6 step 12: no LEAPS, no reader
 
 

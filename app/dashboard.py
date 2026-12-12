@@ -156,6 +156,21 @@ def _local_only():
     return None
 
 
+@app.before_request
+def _wl_view_read_only():
+    """The Watch lists board's Option watch + earnings view is no stored list (plan v6 step 17): every write and the
+    export of its id are refused here, in one place, before a route could answer with the view's payload."""
+    path = request.path
+    if not path.startswith("/api/watchlists/"):
+        return None
+    from revenuechaser.module_watchlists import board as wl_board
+    view = f"/api/watchlists/{wl_board.SET_VIEW_ID}"
+    if (path == view or path.startswith(view + "/")) and (
+            request.method not in _SAFE_METHODS or path.endswith("/export.txt")):
+        return jsonify({"ok": False, "error": "the Option watch + earnings view is read only"}), 400
+    return None
+
+
 #: Routes that never read the serving store: static files, and the Prometheus scrape (#527 plan B1), which reads only
 #: the ops store and small files and must not take raw.duckdb's lock every minute.
 _NO_STORE_SESSION = frozenset({"static", "metrics"})
@@ -756,7 +771,14 @@ def _view_watchlists() -> str:
         data = wl_board.payload(list_id)
         return None if data is None else wl_board.render_html(data)
 
-    page = _memo_render("module_watchlists", list_id, render)
+    from revenuechaser.rcdata import read
+    try:
+        page = _memo_render("module_watchlists", list_id, render)
+    except read.JobListUnreadable as exc:     # the read-only option set view (plan v6 step 17): never an empty set
+        return templating.render(
+            "empty_board.html.j2", title="Watch lists", message="The option list could not be read right now.",
+            hint=f"{exc}. Reload the page to try again; the other lists open as usual.",
+            stamp=datetime.now(timezone.utc).isoformat(timespec="seconds")), 503
     if page is not None:
         return page
     return templating.render(
@@ -2916,7 +2938,11 @@ def api_watchlists_columns(list_id: str, tab: str):
     unknown list or a tab that is not derived from the bars.
     """
     from revenuechaser.module_watchlists import board as wl_board
-    found = wl_board.columns(list_id, tab)
+    from revenuechaser.rcdata import read
+    try:
+        found = wl_board.columns(list_id, tab)
+    except read.JobListUnreadable as exc:     # the option set view's list: an error, never an empty set
+        return jsonify({"ok": False, "error": str(exc)[:300]}), 503
     if found is None:
         return jsonify({"ok": False, "error": "unknown watch list or tab"}), 404
     return jsonify({"ok": True, **found})

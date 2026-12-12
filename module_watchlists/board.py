@@ -24,12 +24,13 @@ from __future__ import annotations
 import html
 from datetime import date, timedelta
 
-from revenuechaser.core import fundamentals_layer
+from revenuechaser.core import calendar, fundamentals_layer
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.html_safe import ESC_JS, script_json
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
 from revenuechaser.module_watchlists import financials, indicators, store, symbols
 from revenuechaser.rcdata import read
+from revenuechaser.rcdata.build.options import names as option_names
 
 #: This board's ``X-RC-Panel`` value, the ``added_by`` its own writes are recorded under.
 BOARD = "watchlists"
@@ -148,9 +149,11 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
 #: ``store.derive_id`` never produces, so one of avo's lists cannot take it.
 JOB_LISTS = {
     "jobs.option": {
-        "kind": "option", "name": "Option chains · fetched every day",
-        "description": ("The options build downloads the whole option chain of every name here, next to the "
-                        "index names it always takes. Add a name to get its chain from the next run."),
+        # Plan v6 step 18: no promise of a date for the older history, which is the name's own pull.
+        "kind": "option", "name": "Option watch · quotes and IV saved",
+        "description": ("The options build saves the option quotes and IV of every name here, next to SPX and the "
+                        "names reporting soon. A name added here is saved from the next stored session; its older "
+                        "history comes only once its own pull has run."),
     },
     "jobs.stock": {
         # Plan v6 step 12: the effects a reader of ``read.watched("stock")`` / ``read.picked()`` gives (grep, 12 Dec
@@ -196,6 +199,17 @@ NEWS_LISTS = {
     },
 }
 
+#: The names the options datasets save quotes and IV for, shown read-only (plan v6 step 17; avo 11 Dec 2026 15:53:
+#: "Option watch +eranings eklensin"). Not a stored list: ``option_names.watch_earnings_rows`` of today, read
+#: strictly, so an unreadable option list is an error page, never an empty set. No write or export route takes the
+#: id (none of them knows it: ``job_kind`` is None and the store has no such list).
+SET_VIEW_ID = "jobs.option-earnings"
+SET_VIEW = {
+    "name": "Option watch + earnings · read only",
+    "description": ("The names the options build saves quotes and IV for: SPX always, every name on the option "
+                    "list, and every name reporting in the next 28 days. To add one, put it on the option list."),
+}
+
 
 def fed(row: dict | None) -> str:
     """The job group one of the map or News lists is marked for (``map`` / ``industry`` / ``news``), ``""`` for any
@@ -234,6 +248,11 @@ def _job_lists() -> list[dict]:
 def _whole(list_id: str) -> dict | None:
     """One list whole, whichever file holds it: avo's from ``store.read_list``, a job list as one unnamed
     section of its tickers. None for an unknown id."""
+    if list_id == SET_VIEW_ID:
+        items = [{"symbol": r["ticker"], "note": ", ".join(r["reasons"])}
+                 for r in option_names.watch_earnings_rows(calendar.today_ny())]
+        return {"list_id": SET_VIEW_ID, **SET_VIEW,
+                "sections": [{"section_id": store.DEFAULT_SECTION, "name": "", "items": items}]}
     spec = JOB_LISTS.get(list_id)
     if spec is None:
         return store.read_list(list_id)
@@ -254,6 +273,16 @@ def _parse(symbol: str, job: bool) -> symbols.Symbol:
     return parsed
 
 
+def _set_view_row() -> dict:
+    """The view's row in the list picker. Its size is ``None`` (shown "—") while the option list cannot be read: the
+    other lists still open; the view itself then shows the error."""
+    try:
+        size = len(option_names.watch_earnings_names(calendar.today_ny()))
+    except read.JobListUnreadable:
+        size = None
+    return {"list_id": SET_VIEW_ID, "name": SET_VIEW["name"], "symbols": size}
+
+
 def payload(list_id: str | None = None) -> dict | None:
     """Every list, and one of them whole with its Price numbers. None when no list has been made yet.
 
@@ -264,15 +293,16 @@ def payload(list_id: str | None = None) -> dict | None:
     own, maps, jobs = [r for r in stored if not fed(r)], [r for r in stored if fed(r)], _job_lists()
     if not own and not maps and not any(r["symbols"] for r in jobs):   # nothing typed anywhere yet: the empty page
         return None
-    lists = own + jobs + maps
+    lists = own + jobs + [_set_view_row()] + maps
     chosen = next((r for r in lists if r["list_id"] == list_id), lists[0])
     whole = _whole(chosen["list_id"])
     if whole is None:                                     # deleted between the two reads
         return None
-    job = job_kind(whole["list_id"])
+    view = whole["list_id"] == SET_VIEW_ID
+    job = job_kind(whole["list_id"]) or ("view" if view else None)
     feed = fed(whole)
     on_map = feed in {spec["feed"] for spec in MAP_LISTS.values()}     # the News list has no hand names or labels
-    bare = bool(job) or bool(feed)                        # both hold plain US tickers, no exchange prefix
+    bare = bool(job) or bool(feed)                        # all three hold plain US tickers, no exchange prefix
     items = [i for section in whole["sections"] for i in section["items"]]
     parsed = [_parse(i["symbol"], bare) for i in items]
     equities = _equity_numbers(sorted({p.ticker for p in parsed if p.coverage == "us_equity"}))
@@ -291,16 +321,20 @@ def payload(list_id: str | None = None) -> dict | None:
             row["lab"] = labels.get(row["t"])
     sessions = sorted({v["session"] for v in equities.values() if v.get("session")})
     return {
-        "lists": [{"id": r["list_id"], "name": r["name"], "symbols": r.get("symbols") or r.get("symbol_count") or 0,
-                   "job": bool(job_kind(r["list_id"])), "fed": fed(r)} for r in lists],
+        "lists": [{"id": r["list_id"], "name": r["name"],
+                   "symbols": (r["symbols"] if r["list_id"] == SET_VIEW_ID
+                               else r.get("symbols") or r.get("symbol_count") or 0),
+                   "job": bool(job_kind(r["list_id"])) or r["list_id"] == SET_VIEW_ID, "fed": fed(r)} for r in lists],
         "list": {"id": whole["list_id"], "name": whole["name"], "description": whole.get("description") or "",
-                 "job": job or "", "fed": feed, "map": on_map},
+                 "job": job or "", "fed": feed, "map": on_map,
+                 # The names with quotes on the newest stored session, beside the set's size (A16).
+                 "served": len(read.option_quote_tickers()) if view else None},
         "sections": sections,
         "counts": {"symbols": len(items), "sections": len(sections),
                    "unsupported": sum(1 for p in parsed if not p.is_supported)},
         "session": sessions[-1] if sessions else None,
-        "tabs": [{"key": k, "label": label} for k, label in TABS],
-        "tab": FIRST_TAB,
+        "tabs": [{"key": k, "label": label} for k, label in (VIEW_TABS if view else TABS)],
+        "tab": "options" if view else FIRST_TAB,
         "issue": NO_SOURCE_ISSUE,
         # A ``?list=`` that named no list: the board says so above the first one (plan v6 step 6).
         "asked": list_id if list_id and list_id != whole["list_id"] else None,
@@ -410,6 +444,8 @@ def columns(list_id: str, tab: str) -> dict | None:
     series, and a symbol with no source has nothing at all; both are left out and show "—" as on the Price tab.
     Beta is against ``MARKET_TICKER``, aligned by taking both series over the same window.
     """
+    if tab == "options":
+        return _option_state(list_id)
     whole = _whole(list_id) if tab in DERIVED_TABS else None
     if whole is None:
         return None
@@ -434,6 +470,28 @@ def columns(list_id: str, tab: str) -> dict | None:
         else:
             values[symbol.raw] = _technicals(found["bars"])
     return {"tab": tab, "values": values}
+
+
+def _option_state(list_id: str) -> dict | None:
+    """The view's Options tab (plan v6 step 17, A17, A18): per name the first stored quote session ("pending" while
+    it has none), the last one, and the last IV session with its source. A last date before the last finished
+    session is marked old (``*_old``). None for any list but the view."""
+    if list_id != SET_VIEW_ID:
+        return None
+    tickers = [i["symbol"] for s in _whole(list_id)["sections"] for i in s["items"]]
+    # shortcut: ``option_quote`` serves its last 30 sessions, so "since" is the window's start once a name is older
+    # than that; read the builder's partitions when avo needs the true first day.
+    found = read.option_coverage(tickers)
+    done = calendar.latest_complete_session()
+    values = {}
+    for t in tickers:
+        c = found.get(t) or {}
+        last, iv_to = c.get("last"), c.get("iv_to")
+        values[t] = {"since": str(c["first"]) if c.get("first") else "pending",
+                     "qto": str(last) if last else None, "qto_old": bool(last) and last < done,
+                     "ivto": f"{iv_to} · {c.get('iv_source')}" if iv_to else None,
+                     "ivto_old": bool(iv_to) and iv_to < done}
+    return {"tab": "options", "values": values}
 
 
 #: How many suggestions the add box offers.
@@ -551,6 +609,8 @@ _CSS = """
 /* A list the jobs read has no sections, no order of its own and no name to change: those controls are not drawn. */
 .wl-job .wl-own{display:none !important}
 .wl-fed .wl-del{display:none !important}
+.wl-view .wl-add,.wl-view .wl-x{display:none !important}
+.wl-old{border-bottom:1px dotted var(--amber)}
 /* A map list's second line: the hand-written short name (pencil) beside the label from the fund's holdings. */
 .wl-hand td{padding:0 var(--sp-3) var(--sp-2) var(--sp-4);border-top:0;text-align:left;white-space:normal;
   font-size:var(--fs-sm);color:var(--muted)}
@@ -747,6 +807,11 @@ COLUMNS = {
                    ("ma_label", "MA rating", None, "rating"), ("os_label", "Os rating", None, "rating"),
                    ("rsi", "RSI 14", None, "num"), ("mom", "Momentum 10", None, "signed")),
 }
+COLUMNS["options"] = (("t", "Symbol", None, "sym"), ("note", "In the set because", None, "text"),
+                      ("since", "Data since", None, "date"), ("qto", "Quotes to", None, "date"),
+                      ("ivto", "IV to", None, "date"))
+#: The view's tabs: its option state first, then the usual five.
+VIEW_TABS = (("options", "Options"), *TABS)
 #: The tab the board opens on, and the one whose numbers ride the first payload.
 FIRST_TAB = "price"
 #: The tabs whose numbers are fetched when the tab is first opened: Financials from the statements, the other three
@@ -764,8 +829,9 @@ def render_html(data: dict) -> str:
     """The whole board for one list's ``payload``."""
     e = html.escape
     def option(r: dict) -> str:
+        count = "—" if r["symbols"] is None else r["symbols"]
         return (f'<button type="button" data-list="{e(r["id"])}">{e(r["name"])}'
-                f'<span class="ex">{r["symbols"]}</span></button>')
+                f'<span class="ex">{count}</span></button>')
     # avo's own lists first, then the two the jobs read under a heading of their own.
     options = "".join(option(r) for r in data["lists"] if not r.get("job") and not r.get("fed"))
     read_by_jobs = "".join(option(r) for r in data["lists"] if r.get("job") or r.get("fed"))
@@ -773,10 +839,11 @@ def render_html(data: dict) -> str:
         options += f'<span class="sep"></span><span class="wl-cap">Read by the jobs</span>{read_by_jobs}'
     job = " wl-job" if data["list"].get("job") else ""
     job += " wl-fed" if data["list"].get("fed") else ""     # the store refuses to delete a list a job reads
+    job += " wl-view" if data["list"].get("job") == "view" else ""   # read only: no add box, no ×
     asked = (f'<p class="wl-desc" role="status">No watch list "{e(data["asked"])}": showing the first list.</p>'
              if data.get("asked") else "")
     tabs = "".join(f'<button class="wl-tab" type="button" role="tab" data-tab="{e(t["key"])}" '
-                   f'aria-selected="{"true" if t["key"] == "price" else "false"}">{e(t["label"])}</button>'
+                   f'aria-selected="{"true" if t["key"] == data["tab"] else "false"}">{e(t["label"])}</button>'
                    for t in data["tabs"])
     stamp = f'Prices as of {e(data["session"])}' if data["session"] else "No stored prices yet"
     return f"""<!doctype html>
@@ -866,6 +933,9 @@ _JS = r"""
   function cell(row, col){
     var v = row[col.key];
     if(v === null || v === undefined) return DASH;
+    if(col.kind === 'text') return rcEsc(v);
+    if(col.kind === 'date') return row[col.key + '_old']
+      ? '<span class="wl-old" title="Older than the last finished session">' + rcEsc(v) + '</span>' : rcEsc(v);
     if(col.kind === 'rating'){
       var score = row[col.key.replace('_label', '')];
       var word = RATING_WORDS[v] || v;
@@ -964,6 +1034,8 @@ _JS = r"""
     });
     var sub = rows + ' symbols' + (data.list.job || !heads ? '' : ' · ' + heads + ' sections');
     if(empty) sub += ' · ' + empty + ' without numbers';
+    if(data.list.served !== null && data.list.served !== undefined)
+      sub += ' · ' + data.list.served + ' with quotes on the newest session';
     document.getElementById('wl-desc').textContent = desc ? desc + ' · ' + sub : sub;
     var current = data.sections.filter(function(s){ return s.id === into; })[0] || data.sections[0];
     into = current ? current.id : null;
@@ -1259,7 +1331,7 @@ _JS = r"""
     post(LIST + '/symbol/move', {symbol: lifted.id, section_id: section, order: order});
   });
 
-  draw();
+  if(fetched[tab]) draw(); else showTab(tab);   // the view opens on its Options tab, read after the page
 })();
 """
 _JS = (f"var COLUMNS = {script_json({tab: [{'key': k, 'label': lb, 'unit': u, 'kind': kd} for k, lb, u, kd in cols] for tab, cols in COLUMNS.items()})};\n"
