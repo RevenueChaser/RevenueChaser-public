@@ -126,6 +126,11 @@ def test_a_paid_save_without_the_login_or_the_confirm_writes_nothing(client):
     assert "until you change it back" in r.get_json()["paid"]
     r = _save(client, {"changes": PAID, "confirm_paid": True}, login=False)
     assert r.status_code == 400 and "Tailscale login" in " ".join(r.get_json()["errors"])
+    for padded in (" deepseek", "deepseek ", "deepseek\n"):    # stored stripped, so gated as the paid writer
+        r = _save(client, {"changes": {**PAID, NAMING.writer_key: padded}}, login=False)
+        assert r.status_code == 400 and "Tailscale login" in " ".join(r.get_json()["errors"])
+    assert [(j.id, s) for j, s, _ in llm_jobs.paid_moves({**PAID, NAMING.writer_key: " deepseek"})] == [
+        (NAMING.id, "deepseek")]
     assert ops.setting_changes(llm_jobs.BOARD) == []
 
 

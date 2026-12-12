@@ -1540,6 +1540,8 @@ def api_settings_llm_writers_save():
     changes = body.get("changes") if isinstance(body, dict) else None
     if not isinstance(changes, dict) or not changes:
         return jsonify({"ok": False, "errors": ["body must be {\"changes\": {KEY: text}}"]}), 400
+    # the gate sees what is stored: save strips a text, so " deepseek" must not pass as no paid move (Grok, PR 2113)
+    changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
     errors = board_settings.validate("llm_writers", changes)
     moves = [] if errors else llm_jobs.paid_moves(changes)
     if moves and not (request.headers.get("Tailscale-User-Login") or "").strip():

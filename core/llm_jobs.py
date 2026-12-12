@@ -168,8 +168,8 @@ def paid_moves(changes: dict) -> list[tuple[Job, str, str]]:
         if job.writer_key not in changes and job.model_key not in changes:
             continue
         now = pair(job.id)
-        slug = changes.get(job.writer_key, now[0])
-        model = changes.get(job.model_key, now[1])
+        slug = str(changes.get(job.writer_key, now[0])).strip()     # as the save stores it
+        model = str(changes.get(job.model_key, now[1])).strip()
         writer = llm_writers.WRITERS.get(slug)
         if writer is not None and writer.paid and (slug, model) != now:
             out.append((job, slug, model))
