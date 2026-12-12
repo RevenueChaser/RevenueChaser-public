@@ -201,3 +201,14 @@ test('a click on an evidence row marks it', async ({ page }) => {
   await page.locator('[data-rc="vc-evidence"] > li').nth(1).click();
   await expect(page.locator('[data-rc="vc-evidence"] > li').nth(1)).toHaveAttribute('data-on', 'true');
 });
+
+test('a click on a ribbon picks its evidence row; a second click clears it', async ({ page }) => {
+  await open(page, 'SMALLX', 'light');
+  const ribbon = page.locator('[data-rc="vc-graph"] path').first();
+  await ribbon.click();
+  await expect(ribbon).toHaveAttribute('data-on', 'true');
+  await expect(page.locator('[data-rc="vc-evidence"] > li[data-on="true"]')).toHaveCount(1);
+  await ribbon.click();
+  await expect(ribbon).toHaveAttribute('data-on', 'false');
+  await expect(page.locator('[data-rc="vc-evidence"] > li[data-on="true"]')).toHaveCount(0);
+});

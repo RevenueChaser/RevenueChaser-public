@@ -19,8 +19,8 @@ export { MARK };
 
 /** Geometry, in CSS px: a bar's width, one ribbon's thickness, the shortest bar, the label's gap to its bar. */
 export const BAR_W = 10;
-// v1's bands: thick enough that the ribbons meet as one band on the focal bar (avo 12 Dec 2026, "A").
-export const RIBBON = 10;
+// Ribbons meet as one band on the focal bar (avo 12 Dec 2026, "A"), thinner than v1's (same day, "Çizgiler daha ince").
+export const RIBBON = 5;
 const MIN_BAR = 10;
 const LABEL_GAP = 4;
 const FOCAL_LABEL_ROOM = 18;

@@ -775,7 +775,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-vc-graph path { fill: none; stroke-opacity: .55; cursor: pointer; }
 .rc-vc-graph path[data-rel='supplier'] { stroke: var(--data-1); }
 .rc-vc-graph path[data-rel='customer'] { stroke: var(--pos); }
-.rc-vc-graph path[data-on='true'] { stroke-opacity: .95; }
+/* Hover lights a ribbon and shows it can be picked; the picked one stays lit (avo 12 Dec 2026). */
+.rc-vc-graph path:hover, .rc-vc-graph path[data-on='true'] { stroke-opacity: 1; filter: brightness(1.35); }
 .rc-vc-graph g[data-node] { cursor: pointer; }
 .rc-vc-graph rect { fill: var(--muted); fill-opacity: .35; stroke: none; }
 .rc-vc-graph g[data-kind='focal'] rect { fill: var(--pos); fill-opacity: 1; }
