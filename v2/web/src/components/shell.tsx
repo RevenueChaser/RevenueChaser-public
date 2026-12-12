@@ -272,7 +272,9 @@ export type ShellProps = {
   onSelectBoard: (key: string) => void;
   appBar: ReactNode;
   documentTabs?: ReactNode;
-  /** The board's own sub-sections on the top strip (avo 10 Dec 2026); absent, the strip lists the boards. */
+  /** The board's own sub-sections on the top strip (avo 10 Dec 2026). Absent, there is no top strip: the left rail
+   * lists the boards, and a second list of them on top was dropped (avo 12 Dec 2026 00:51, "bu ust menuye gerek yok
+   * kaldir"). */
   sections?: { items: readonly BoardRef[]; active: string; onSelect: (key: string) => void };
   toolbar?: ReactNode;
   statusBar: ReactNode;
@@ -321,11 +323,9 @@ export function Shell({
           ))}
         </nav>
         <div className="rc-shell-screen">
-          <BoardTabs
-            boards={sections?.items ?? boards}
-            active={sections?.active ?? active}
-            onSelect={sections?.onSelect ?? onSelectBoard}
-          />
+          {sections !== undefined && (
+            <BoardTabs boards={sections.items} active={sections.active} onSelect={sections.onSelect} />
+          )}
           {documentTabs}
           {toolbar}
           <div className="rc-work" data-rc="work-area" ref={main}>

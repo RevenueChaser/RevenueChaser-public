@@ -10,7 +10,8 @@
  */
 import { useState, type ReactNode } from 'react';
 
-import { FormatPreview, SettingsRail, ThemeSwitch } from '../components';
+import { AppBar, CommandBox, FormatPreview, Shell, ThemeSwitch } from '../components';
+import { V2_BOARDS, openBoard } from '../components/boards';
 import type { SettingsGroup } from '../components/catalogue';
 import { DataFlow } from './DataFlow';
 import { GrafanaFrame } from './GrafanaFrame';
@@ -34,6 +35,8 @@ export const SETTINGS_PAGES: readonly SettingsGroup[] = [
     ],
   },
 ];
+
+const SETTINGS_TABS = SETTINGS_PAGES.flatMap((group) => group.items.map((item) => ({ key: item.id, name: item.label })));
 
 /** The page a first visit opens: the Grafana Jobs frame, until the Database page has its parts. */
 export const FIRST_PAGE = 'health';
@@ -94,12 +97,30 @@ function Page({ id }: { id: string }) {
 
 export function SettingsScreen() {
   const [page, setPage] = useState(() => pageFromSearch(window.location.search));
+  const [nowMs] = useState(() => Date.now());
+  // In the boards' own frame, so the left rail stays and leads back (avo 12 Dec 2026: "V2 boardda hala settings yok").
   return (
-    <main className="rc-settings-screen" data-rc="settings-screen">
-      <SettingsRail groups={SETTINGS_PAGES} active={page} onSelect={setPage} />
-      <div className="rc-settings-content">
-        <Page id={page} />
-      </div>
-    </main>
+    <Shell
+      boards={V2_BOARDS}
+      active="module_settings"
+      onSelectBoard={openBoard}
+      appBar={
+        <AppBar
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={() => undefined} />}
+          freshness={{ tone: 'pos', label: 'settings' }}
+          nowMs={nowMs}
+          account="avo"
+        />
+      }
+      // The pages are tabs on the top strip, as Fundamentals / Rules are (avo 12 Dec 2026: "bunlar tab olmali").
+      sections={{ items: SETTINGS_TABS, active: page, onSelect: setPage }}
+      statusBar={null}
+    >
+      <main className="rc-settings-screen" data-rc="settings-screen">
+        <div className="rc-settings-content">
+          <Page id={page} />
+        </div>
+      </main>
+    </Shell>
   );
 }

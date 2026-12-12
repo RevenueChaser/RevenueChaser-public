@@ -66,11 +66,6 @@ export const DEFAULT_LAYOUT: Layout = [
 /** Plan section 3 budgets the status bar compares against (R10). */
 const BUDGET = { doorP95Ms: 50, heapMb: 300 };
 
-const BOARDS = [
-  { key: 'dashboard', name: 'Dashboard' },
-  ...WIDGETS.map((widget) => ({ key: widget.board, name: widget.title })),
-];
-
 function savedLayout(): Layout {
   try {
     const raw = window.localStorage.getItem(LAYOUT_KEY);
@@ -162,7 +157,6 @@ export default function DashboardScreen() {
       boards={V2_BOARDS}
       active="dashboard"
       onSelectBoard={openBoard}
-      sections={{ items: BOARDS, active: 'dashboard', onSelect: () => undefined }}
       appBar={
         <AppBar
           command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={() => undefined} />}

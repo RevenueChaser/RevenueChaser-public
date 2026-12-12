@@ -37,7 +37,7 @@ Fincept's frame is eight rows deep `[SEEN]`. v2 keeps the idea and drops what ou
 |---|---|---|
 | OS title bar that marquees screen names | — | noise |
 | App toolbar: menus · symbol search · LIVE dot · pin strip · clock · account | **one app bar**: our mark · **one command box** · data-freshness dot · clock (Amsterdam) · account | the command box is the single entry point: a ticker *or* a board name |
-| Screen tab row (15 buttons, active = filled block) | **board tab row**, same shape; on a phone it folds into a menu, one board at a time | |
+| Screen tab row (15 buttons, active = filled block) | **dropped for boards** (avo 12 Dec 2026 00:51, "bu ust menuye gerek yok kaldir"): the left rail lists the boards. The same strip shape stays only for a board's own sub-sections (Fundamentals: screener, Rules) | one list of boards, not two |
 | Open-document tab row (dockable) | **kept, but only for sub-screens.** Clicking a board replaces the view; opening a ticker page from a board splits the view and gives the second pane its own tab, toolbar and status line | `[SEEN]`, and it is the behaviour that makes the terminal feel like a desk |
 | Screen toolbar: name · state · item count · scope · LAYOUTS · COMPACT · REFRESH · ADD · SAVE · RESET | **kept in full.** Every board carries its own toolbar with the same button order | the count and the density switch are what make a dense board legible |
 | Ticker tape | **off by default** | our data is hourly, not live; a moving tape would lie |
