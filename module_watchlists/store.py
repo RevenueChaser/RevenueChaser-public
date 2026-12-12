@@ -356,6 +356,8 @@ def add_symbol(list_id: str, symbol: str, *, section_id: str = DEFAULT_SECTION, 
         raise WatchlistError(f"no section {section_id!r} on watch list {list_id!r}")
     if _query(f"SELECT 1 AS x FROM {ITEMS} WHERE list_id = ? AND symbol = ?", [list_id, parsed.raw]):
         return False
+    if parsed.coverage == "us_equity" and _holds_ticker(list_id, parsed.ticker):
+        return False                       # NYSE:BRK.B is on the list and BRK-B was added: one name, no second row
     now = time.time()
     at = (_next_position(ITEMS, "list_id = ? AND section_id = ?", [list_id, section_id])
           if position is None else int(position))
@@ -371,6 +373,16 @@ def add_symbol(list_id: str, symbol: str, *, section_id: str = DEFAULT_SECTION, 
         _record(list_id, parsed.raw, "add", by, note, tx=tx)
         _touch(list_id, tx=tx)
     return True
+
+
+def _holds_ticker(list_id: str, ticker: str) -> bool:
+    """Whether a US listing of ``ticker`` is on the list in any spelling of its share class (plan v6 step 5c)."""
+    key = symbols_mod.ticker_key(ticker)
+    for item in items(list_id):
+        other = symbols_mod.parse(item["symbol"])
+        if other.coverage == "us_equity" and symbols_mod.ticker_key(other.ticker) == key:
+            return True
+    return False
 
 
 def remove_symbol(list_id: str, symbol: str, *, by: str = "avo", may_empty: bool = False) -> bool:

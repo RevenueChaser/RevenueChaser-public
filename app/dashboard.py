@@ -2905,9 +2905,12 @@ def api_watchlists_symbol_add(list_id: str):
         except store.WatchlistError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return _wl_payload(list_id)
+    from revenuechaser.module_watchlists import menu
     try:
+        # A ticker typed or picked without its exchange is stored in the spine's spelling, or refused (plan v6 5b).
+        symbol = menu.resolve(symbol)
         store.add_symbol(list_id, symbol, section_id=section_id or store.DEFAULT_SECTION, by=_requested_by())
-    except store.WatchlistError as exc:
+    except (menu.MenuError, store.WatchlistError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
 

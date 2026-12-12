@@ -31,11 +31,13 @@ class MenuError(Exception):
 
 
 def _own_tickers(list_id: str) -> list[str]:
-    """The US tickers on one of avo's lists, in the list's order, each once."""
+    """The US tickers on one of avo's lists, in the list's order, each once, in the spine's share-class spelling
+    (``NYSE:BRK.B`` counts as ``BRK-B``, so a tick of ``BRK-B`` reads it as on the list)."""
     seen: dict[str, None] = {}
     for item in store.items(list_id):
-        if item.get("coverage") == "us_equity" and item.get("ticker"):
-            seen.setdefault(str(item["ticker"]).upper(), None)
+        parsed = symbols.parse(item["symbol"])
+        if parsed.coverage == "us_equity" and parsed.ticker:
+            seen.setdefault(symbols.ticker_key(parsed.ticker), None)
     return list(seen)
 
 
@@ -60,8 +62,9 @@ def lists() -> list[dict]:
 
 def spelling(ticker: str) -> str | None:
     """``NASDAQ:NVDA`` for ``NVDA``: the spine's exchange in the Watch lists' own spelling. None when the spine
-    does not know the ticker, or lists it somewhere that is not a US exchange this board reads."""
-    t = (ticker or "").strip().upper()
+    does not know the ticker, or lists it somewhere that is not a US exchange this board reads. ``BRK.B`` is asked
+    as the spine spells it, ``BRK-B``."""
+    t = symbols.ticker_key(ticker)
     for row in read.identity([t]):
         raw = str(row.get("exchange") or "").upper().strip()
         exchange = board._EXCHANGE_SPELLING.get(raw, raw)
@@ -70,12 +73,27 @@ def spelling(ticker: str) -> str | None:
     return None
 
 
+def resolve(text: str) -> str:
+    """What an add on one of avo's lists stores for ``text`` (plan v6 step 5b): with a colon, the text as typed;
+    without one, the spine's ``EXCHANGE:TICKER``. A fund the spine knows only by its ``etf`` row (which has no
+    exchange) and a ticker it does not know are refused, never stored as a symbol with no source."""
+    typed = (text or "").strip().upper()
+    if ":" in typed:
+        return typed
+    found = spelling(typed)
+    if found:
+        return found
+    if read.etf_names([symbols.ticker_key(typed)]):
+        raise MenuError(f"{typed} is a fund: type it with its exchange, as EXCHANGE:{typed}")
+    raise MenuError(f"{typed} is not a US listing the spine knows: type it with its exchange, as EXCHANGE:{typed}")
+
+
 def is_on(list_id: str, ticker: str) -> bool:
     t = (ticker or "").strip().upper()
     kind = board.job_kind(list_id)
     if kind:
         return t in {r["ticker"] for r in read.watchlists()[kind]}
-    return t in _own_tickers(list_id)
+    return symbols.ticker_key(t) in _own_tickers(list_id)
 
 
 def set_on(list_id: str, ticker: str, on: bool, *, by: str) -> bool:
@@ -94,7 +112,7 @@ def set_on(list_id: str, ticker: str, on: bool, *, by: str) -> bool:
     if store.get_list(list_id) is None:
         raise MenuError(f"no watch list {list_id!r}")
     if on:
-        if t in _own_tickers(list_id):
+        if symbols.ticker_key(t) in _own_tickers(list_id):
             return True
         symbol = spelling(t)
         if symbol is None:
@@ -102,6 +120,7 @@ def set_on(list_id: str, ticker: str, on: bool, *, by: str) -> bool:
         store.add_symbol(list_id, symbol, section_id=store.DEFAULT_SECTION, by=by)
         return True
     for item in store.items(list_id):
-        if item.get("coverage") == "us_equity" and str(item.get("ticker") or "").upper() == t:
+        parsed = symbols.parse(item["symbol"])
+        if parsed.coverage == "us_equity" and symbols.ticker_key(parsed.ticker) == symbols.ticker_key(t):
             store.remove_symbol(list_id, item["symbol"], by=by)
     return False

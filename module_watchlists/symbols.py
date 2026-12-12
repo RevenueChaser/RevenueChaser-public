@@ -113,5 +113,12 @@ def parse(symbol: str) -> Symbol:
     return Symbol(raw, exchange, ticker, "unsupported")
 
 
+def ticker_key(ticker: str) -> str:
+    """The ticker two spellings of one share class agree on: ``BRK.B`` and ``BRK-B`` are both ``BRK-B``, the spine's
+    spelling. Any other ticker is only upper-cased."""
+    t = (ticker or "").strip().upper()
+    return t.replace(".", "-") if _SHARE_CLASS.fullmatch(t) else t
+
+
 def coverage_of(symbol: str) -> str:
     return parse(symbol).coverage

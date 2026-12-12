@@ -761,6 +761,19 @@ def identity(tickers: Iterable[str] | None = None) -> list[dict]:
                              "ORDER BY ticker", wanted)
 
 
+def etf_names(tickers: Iterable[str] | None = None) -> list[dict]:
+    """The spine's funds (``etf``) of ``tickers`` (upper-cased), or every fund when None, by ticker. The table has
+    no exchange column, so a reader that needs ``EXCHANGE:TICKER`` cannot build it from here. A spine file built
+    before the table existed reads as no rows."""
+    if tickers is None:
+        return _rows("etf", "SELECT * FROM etf ORDER BY ticker", [], missing_table_ok=True)
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("etf", f"SELECT * FROM etf WHERE ticker IN ({', '.join('?' * len(wanted))}) ORDER BY ticker",
+                 wanted, missing_table_ok=True)
+
+
 def membership(index: str | None = None, on=None, source: str = "funds/index_holdings") -> list[dict]:
     """``index_membership`` rows of ``index`` (every index when None) from ``source`` that hold on day ``on``
     (``valid_from <= on < valid_to``), or the current ones (``valid_to`` NULL) when ``on`` is None.

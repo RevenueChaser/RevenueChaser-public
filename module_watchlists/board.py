@@ -285,6 +285,8 @@ def payload(list_id: str | None = None) -> dict | None:
         "tabs": [{"key": k, "label": label} for k, label in TABS],
         "tab": FIRST_TAB,
         "issue": NO_SOURCE_ISSUE,
+        # A ``?list=`` that named no list: the board says so above the first one (plan v6 step 6).
+        "asked": list_id if list_id and list_id != whole["list_id"] else None,
     }
 
 
@@ -426,7 +428,7 @@ _EXCHANGE_SPELLING = {"NASDAQ": "NASDAQ", "NYSE": "NYSE", "NYSE MKT": "AMEX", "A
 
 
 def search(q: str, limit: int = SEARCH_LIMIT) -> list[dict]:
-    """The add box's suggestions for what avo typed: the spine's names whose ticker or name matches.
+    """The add box's suggestions for what avo typed: the spine's names and funds whose ticker or name matches.
 
     A ticker that starts with the query comes first, then one that holds it, then a name that holds it, so typing
     ``CRD`` offers ``CRDO`` before ``Cardiff``. One spine read (``identity.security``) and a filter in Python: the
@@ -436,7 +438,7 @@ def search(q: str, limit: int = SEARCH_LIMIT) -> list[dict]:
     text = (q or "").strip().upper()
     if not text:
         return []
-    starts, holds, by_name = [], [], []
+    starts, holds, by_name, listed = [], [], [], set()
     for row in read.identity():
         ticker = str(row.get("ticker") or "").upper()
         if not ticker:
@@ -454,6 +456,18 @@ def search(q: str, limit: int = SEARCH_LIMIT) -> list[dict]:
                                           str(row.get("exchange") or "").upper().strip())
         bucket.append({"ticker": ticker, "name": name, "exchange": exchange,
                        "symbol": f"{exchange}:{ticker}" if exchange else ticker})
+        listed.add(ticker)
+    # The funds the spine knows only by their ``etf`` row (plan v6 step 5b): offered by ticker and name, with no
+    # exchange, because that table has none; the add route answers such a pick with how to type it.
+    for row in read.etf_names():
+        ticker = str(row.get("ticker") or "").upper()
+        name = str(row.get("name") or "")
+        if not ticker or ticker in listed:
+            continue
+        bucket = (starts if ticker.startswith(text) else holds if text in ticker
+                  else by_name if text in name.upper() else None)
+        if bucket is not None:
+            bucket.append({"ticker": ticker, "name": name, "exchange": "", "symbol": ticker})
     for bucket in (starts, holds, by_name):
         bucket.sort(key=lambda r: r["ticker"])
     return (starts + holds + by_name)[:max(1, int(limit))]
@@ -519,6 +533,7 @@ _CSS = """
   color:var(--muted)}
 /* A list the jobs read has no sections, no order of its own and no name to change: those controls are not drawn. */
 .wl-job .wl-own{display:none !important}
+.wl-fed .wl-del{display:none !important}
 /* A map list's second line: the hand-written short name (pencil) beside the label from the fund's holdings. */
 .wl-hand td{padding:0 var(--sp-3) var(--sp-2) var(--sp-4);border-top:0;text-align:left;white-space:normal;
   font-size:var(--fs-sm);color:var(--muted)}
@@ -740,6 +755,9 @@ def render_html(data: dict) -> str:
     if read_by_jobs:
         options += f'<span class="sep"></span><span class="wl-cap">Read by the jobs</span>{read_by_jobs}'
     job = " wl-job" if data["list"].get("job") else ""
+    job += " wl-fed" if data["list"].get("fed") else ""     # the store refuses to delete a list a job reads
+    asked = (f'<p class="wl-desc" role="status">No watch list "{e(data["asked"])}": showing the first list.</p>'
+             if data.get("asked") else "")
     tabs = "".join(f'<button class="wl-tab" type="button" role="tab" data-tab="{e(t["key"])}" '
                    f'aria-selected="{"true" if t["key"] == "price" else "false"}">{e(t["label"])}</button>'
                    for t in data["tabs"])
@@ -761,8 +779,8 @@ def render_html(data: dict) -> str:
 <span class="wl-menu"><button type="button" class="wl-own" data-do="rename">Rename list</button>
 <button type="button" class="wl-own" data-do="describe">Edit description</button>
 <button type="button" data-do="new">New list</button>
-<span class="sep wl-own"></span><button type="button" class="danger wl-own" data-do="delete">Delete list</button></span></span>
-</div></div>
+<span class="sep wl-own wl-del"></span><button type="button" class="danger wl-own wl-del" data-do="delete">Delete list</button></span></span>
+</div></div>{asked}
 <div class="wl-bar"><div class="wl-tabs" role="tablist">{tabs}</div>
 <div class="wl-dens">Rows<span class="wl-seg" id="wl-dens">
 <button type="button" data-dens="compact" aria-pressed="true">Compact</button>
