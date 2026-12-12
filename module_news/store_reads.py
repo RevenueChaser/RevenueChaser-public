@@ -341,8 +341,9 @@ def headlines_to_score(model_version: str, limit: int) -> list[dict]:
     providers = _x_providers()
     return _query(f"SELECT h.headline_id, h.headline FROM {HEADLINES} h "
                   f"LEFT JOIN {SENTIMENT} s ON s.headline_id = h.headline_id "
-                  f"WHERE NOT ({_x_clause(providers)}) AND coalesce(h.headline, '') <> '' "
-                  f"AND (s.headline_id IS NULL OR s.model_version <> ?) "
+                  f"WHERE NOT ({_x_clause(providers).replace('provider', 'h.provider', 1)}) "
+                  f"AND coalesce(h.headline, '') <> '' "
+                  f"AND (s.headline_id IS NULL OR s.model_version IS DISTINCT FROM ?) "
                   f"ORDER BY h.published_at DESC LIMIT {int(limit)}", [*providers, str(model_version)])
 
 

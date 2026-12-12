@@ -87,6 +87,8 @@ def export(vectorizer, classifier, folder: str | os.PathLike, *, record: dict | 
     if params.get("strip_accents") is not None or params.get("stop_words") is not None \
             or params.get("preprocessor") is not None or params.get("tokenizer") is not None:
         raise ValueError("strip_accents, stop_words, a preprocessor or a tokenizer cannot be reproduced here")
+    if params.get("binary") or not params.get("use_idf", True):
+        raise ValueError("binary=True or use_idf=False cannot be reproduced here")
     classes = [str(c) for c in classifier.classes_]
     if sorted(classes) != sorted(LABELS):
         raise ValueError(f"classes {classes}; a sentiment model has exactly {list(LABELS)}")
@@ -97,13 +99,33 @@ def export(vectorizer, classifier, folder: str | os.PathLike, *, record: dict | 
     out = Path(folder)
     out.mkdir(parents=True, exist_ok=True)
     vocab = {str(term): int(i) for term, i in vectorizer.vocabulary_.items()}
-    np.savez(out / NPZ, idf=np.asarray(vectorizer.idf_, dtype=np.float64), coef=coef,
-             intercept=np.asarray(classifier.intercept_, dtype=np.float64))
     meta = {"format": FORMAT, "classes": classes, "vocabulary": vocab,
             "ngram_range": [int(n) for n in params["ngram_range"]], "sublinear_tf": bool(params["sublinear_tf"]),
             **{k: params[k] for k in _SUPPORTED}, "sklearn_version": _sklearn_version(), "record": record or {}}
-    (out / JSON).write_text(json.dumps(meta, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    # Both files are written beside their final names first and moved in last, so a failure on either (a record
+    # value JSON cannot hold, a full disk) leaves the folder as it was, never one new file beside one old one.
+    text = json.dumps(meta, ensure_ascii=False, sort_keys=True, default=_plain)
+    tmp_json, tmp_npz = out / (JSON + ".tmp"), out / (NPZ + ".tmp")
+    try:
+        tmp_json.write_text(text, encoding="utf-8")
+        with open(tmp_npz, "wb") as fh:
+            np.savez(fh, idf=np.asarray(vectorizer.idf_, dtype=np.float64), coef=coef,
+                     intercept=np.asarray(classifier.intercept_, dtype=np.float64))
+        os.replace(tmp_npz, out / NPZ)
+        os.replace(tmp_json, out / JSON)
+    finally:
+        for tmp in (tmp_json, tmp_npz):
+            tmp.unlink(missing_ok=True)
     return out
+
+
+def _plain(value):
+    """A numpy scalar or array in the training record, as JSON can hold it."""
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    raise TypeError(f"{type(value).__name__} cannot be stored in the model record")
 
 
 # ── load and score ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -188,14 +210,24 @@ def load(folder: str | os.PathLike | None = None) -> Model:
     if not trained or trained != here:
         raise ModelUnusable(f"{path}: trained under scikit-learn {trained or '?'}, this server has {here or 'none'}")
     classes = tuple(str(c) for c in meta.get("classes") or ())
-    vocab = {str(k): int(v) for k, v in (meta.get("vocabulary") or {}).items()}
+    try:
+        vocab = {str(k): int(v) for k, v in (meta.get("vocabulary") or {}).items()}
+        lo, hi = (int(n) for n in meta["ngram_range"])
+    except (TypeError, ValueError, KeyError) as exc:
+        raise ModelUnusable(f"{path}: the vocabulary or ngram_range cannot be read ({exc})") from exc
     if sorted(classes) != sorted(LABELS) or coef.shape != (len(classes), len(idf)) \
             or intercept.shape != (len(classes),) or len(vocab) != len(idf):
         raise ModelUnusable(f"{path}: the model's shapes or classes do not agree")
+    # Every column named exactly once: a negative or repeated index would read another term's weight in silence.
+    if sorted(vocab.values()) != list(range(len(idf))):
+        raise ModelUnusable(f"{path}: the vocabulary's indices are not 0..{len(idf) - 1}, each once")
+    if not (1 <= lo <= hi) or not isinstance(meta.get("sublinear_tf"), bool):
+        raise ModelUnusable(f"{path}: ngram_range ({lo}, {hi}) or sublinear_tf {meta.get('sublinear_tf')!r} is not valid")
+    if not (np.isfinite(idf).all() and np.isfinite(coef).all() and np.isfinite(intercept).all()):
+        raise ModelUnusable(f"{path}: the model holds a weight that is not a finite number")
     digest = hashlib.sha256((path / NPZ).read_bytes() + (path / JSON).read_bytes()).hexdigest()[:12]
-    lo, hi = (int(n) for n in meta["ngram_range"])
     return Model(vocabulary=vocab, idf=idf, coef=coef, intercept=intercept, classes=classes,
-                 ngram_range=(lo, hi), sublinear_tf=bool(meta.get("sublinear_tf")), version=digest)
+                 ngram_range=(lo, hi), sublinear_tf=meta["sublinear_tf"], version=digest)
 
 
 # ── the job ──────────────────────────────────────────────────────────────────────────────────────────────────────
