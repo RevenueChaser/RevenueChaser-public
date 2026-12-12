@@ -9,17 +9,19 @@ describe('the Index menu', () => {
   const texts = (c: HTMLElement, sel: string) => [...c.querySelectorAll(sel)].map((b) => b.textContent);
   const props = { id: 'index', state: defaults(), onChange: () => undefined, meta, now: new Date(0), sectors: {}, themes: {} };
 
-  it('groups the indexes by family and shows each with its count, as v1 does', () => {
+  it('is one select, the indexes grouped under their family, each with its count (avo 12 Dec 2026)', () => {
     const { container } = render(<FilterEditor {...props} indexCounts={{ all: 1589, sp500: 142 }} />);
-    expect(texts(container, '.rc-index-family')).toEqual(['S&P›', 'Dow Jones›']);
-    expect(texts(container, '.rc-index-list .rc-index-item')).toEqual(['S&P 500142', 'S&P 1000']);
-    fireEvent.click(container.querySelectorAll('.rc-index-family')[1]);
-    expect(texts(container, '.rc-index-list .rc-index-item')).toEqual(['Dow Jones0']);
-    expect(texts(container, '.rc-index-families .rc-index-item')).toEqual(['All1,589']);
+    expect(container.querySelectorAll('select')).toHaveLength(1);
+    expect(texts(container, 'optgroup').length).toBe(2);
+    expect([...container.querySelectorAll('optgroup')].map((g) => g.getAttribute('label'))).toEqual(['S&P', 'Dow Jones']);
+    expect(texts(container, 'option')).toEqual(['All (1,589)', 'S&P 500 (142)', 'S&P 100 (0)', 'Dow Jones (0)']);
   });
 
-  it('opens on the family of the picked index and shows the names alone without counts', () => {
-    const { container } = render(<FilterEditor {...props} state={{ ...defaults(), index: 'dow' }} />);
-    expect(texts(container, '.rc-index-list .rc-index-item')).toEqual(['Dow Jones']);
+  it('picks the chosen index, and shows the names alone without counts', () => {
+    let picked = '';
+    const { container } = render(<FilterEditor {...props} onChange={(next) => (picked = next.index)} />);
+    expect(texts(container, 'option')).toEqual(['All', 'S&P 500', 'S&P 100', 'Dow Jones']);
+    fireEvent.change(container.querySelector('select') as HTMLSelectElement, { target: { value: 'dow' } });
+    expect(picked).toBe('dow');
   });
 });

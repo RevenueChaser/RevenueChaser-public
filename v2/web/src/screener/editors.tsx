@@ -3,7 +3,7 @@
  * Each editor only changes the `FilterState`; what a state lets through is `filters.ts`. The Sector and Theme
  * editors are cascades of selects, one per level, as deep as the picked node has children.
  */
-import { useState, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 
 import { GATES } from './select';
 import {
@@ -71,47 +71,30 @@ function Cascade({ label, levels, nodes, picked, onPick, unthemed }: {
   return <div className="rc-filter-row">{selects}</div>;
 }
 
-/** The Index editor: the families on the left (S&P, Dow Jones, Russell, Nasdaq), the open family's indexes on the
- * right, each with its count when the screen gives counts. It opens on the picked index's family. */
-function IndexPicker({ keys, name, counts, picked, onPick }: {
+/** The Index editor (avo 12 Dec 2026, "aynı açılır menü olarak"): one select like Sector's, the indexes grouped
+ * under their family (S&P, Dow Jones, Russell, Nasdaq), each with its count when the screen gives counts. */
+function IndexSelect({ keys, name, counts, picked, onPick }: {
   keys: readonly string[];
   name: (key: string) => string;
   counts?: Record<string, number>;
   picked: string;
   onPick: (key: string) => void;
 }) {
-  const families = indexFamilies(keys, name);
-  const [open, setOpen] = useState(() => families.find((f) => f.keys.includes(picked))?.family ?? families[0]?.family ?? '');
-  const count = (k: string) =>
-    counts === undefined ? null : <span className="rc-index-count">{(counts[k] ?? 0).toLocaleString('en-US')}</span>;
-  const item = (k: string) => (
-    <button type="button" key={k} className="rc-index-item" aria-pressed={picked === k} onClick={() => onPick(k)}>
-      <span>{name(k)}</span>
-      {count(k)}
-    </button>
-  );
+  const text = (k: string) => (counts === undefined ? name(k) : `${name(k)} (${(counts[k] ?? 0).toLocaleString('en-US')})`);
   return (
-    <div className="rc-index-picker" data-rc="index-picker">
-      <div className="rc-index-families" role="group" aria-label="Index families">
-        {item('all')}
-        {families.map((f) => (
-          <button
-            type="button"
-            key={f.family}
-            className="rc-index-family"
-            aria-expanded={f.family === open}
-            onClick={() => setOpen(f.family)}
-          >
-            <span>{f.family}</span>
-            <span className="rc-index-count" aria-hidden="true">
-              ›
-            </span>
-          </button>
+    <div className="rc-filter-row">
+      <select className="rc-input" aria-label="Index" value={picked} onChange={(e) => onPick(e.target.value)}>
+        <option value="all">{text('all')}</option>
+        {indexFamilies(keys, name).map((f) => (
+          <optgroup key={f.family} label={f.family}>
+            {f.keys.map((k) => (
+              <option key={k} value={k}>
+                {text(k)}
+              </option>
+            ))}
+          </optgroup>
         ))}
-      </div>
-      <div className="rc-index-list" role="group" aria-label={`${open} indexes`}>
-        {families.find((f) => f.family === open)?.keys.map(item)}
-      </div>
+      </select>
     </div>
   );
 }
@@ -138,7 +121,7 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, 
       );
     case 'index': {
       const name = (k: string) => (k === 'all' ? 'All' : meta.index_labels?.[k] ?? k);
-      return <IndexPicker keys={meta.indexes ?? []} name={name} counts={indexCounts} picked={state.index} onPick={(k) => set({ index: k })} />;
+      return <IndexSelect keys={meta.indexes ?? []} name={name} counts={indexCounts} picked={state.index} onPick={(k) => set({ index: k })} />;
     }
     case 'mc': {
       const millions = (v: number | null) => (v === null ? '' : String(v / 1e6));
