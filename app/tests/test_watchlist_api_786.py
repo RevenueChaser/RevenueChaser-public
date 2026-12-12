@@ -51,6 +51,30 @@ def test_an_unknown_list_in_the_query_opens_the_first_one_rather_than_404(client
     r = client.get("/view/module_watchlists?list=no-such-list")
     assert r.status_code == 200
     assert "Growth" in r.get_data(as_text=True)
+    assert 'No watch list "no-such-list": showing the first list.' in r.get_data(as_text=True)
+    assert "showing the first list" not in client.get(f"/view/module_watchlists?list={a_list}").get_data(as_text=True)
+
+
+def test_a_list_a_job_reads_offers_no_delete_and_one_of_avos_does(client, a_list):
+    store.seed_news_lists()
+    news = client.get("/view/module_watchlists?list=jobs.news").get_data(as_text=True)
+    assert '<main class="wl wl-fed">' in news
+    own = client.get(f"/view/module_watchlists?list={a_list}").get_data(as_text=True)
+    assert '<main class="wl">' in own and 'data-do="delete"' in own
+
+
+def test_a_held_file_answers_the_store_locked_page_and_the_next_load_is_not_that_answer(client, a_list, monkeypatch):
+    from revenuechaser.core import rawstore
+    real = rawstore.query
+
+    def held(*a, **k):
+        raise rawstore.StoreLockedError("watchlists.duckdb", 1, "python", "", "Could not set lock on file")
+    monkeypatch.setattr(rawstore, "query", held)
+    r = client.get(f"/view/module_watchlists?list={a_list}")
+    assert r.status_code == 503 and "No watch list yet." not in r.get_data(as_text=True)
+    monkeypatch.setattr(rawstore, "query", real)
+    r = client.get(f"/view/module_watchlists?list={a_list}")
+    assert r.status_code == 200 and "Growth" in r.get_data(as_text=True)
 
 
 # ── the writes ───────────────────────────────────────────────────────────────
@@ -124,6 +148,46 @@ def test_a_move_into_a_section_of_another_list_is_a_400(client, a_list):
                     json={"symbol": "NASDAQ:NVDA", "section_id": elsewhere})
     assert r.status_code == 400
     assert store.items(a_list)[0]["section_id"] == store.DEFAULT_SECTION
+
+
+@pytest.fixture
+def spine(monkeypatch):
+    """The spine knows NVDA on Nasdaq and Berkshire's B shares on NYSE (as ``BRK-B``); XLK only as a fund."""
+    from revenuechaser.rcdata import read
+    listed = {"NVDA": "NASDAQ", "BRK-B": "NYSE"}
+    monkeypatch.setattr(read, "identity", lambda tickers=None: [
+        {"ticker": t, "exchange": listed[t], "name": t} for t in (tickers or listed) if t in listed])
+    monkeypatch.setattr(read, "etf_names", lambda tickers=None: [
+        {"ticker": t, "name": "Technology Select Sector SPDR"} for t in (tickers or ["XLK"]) if t == "XLK"])
+
+
+@pytest.mark.parametrize("typed, stored", [
+    ("NVDA", "NASDAQ:NVDA"), ("brk.b", "NYSE:BRK-B"), ("BIST:THYAO", "BIST:THYAO"), ("AMEX:XLK", "AMEX:XLK")])
+def test_a_ticker_without_its_exchange_is_stored_in_the_spines_spelling(client, a_list, spine, typed, stored):
+    r = client.post(f"/api/watchlists/{a_list}/symbol/add", json={"symbol": typed})
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert store.symbols(a_list) == [stored]
+
+
+@pytest.mark.parametrize("typed, says", [
+    ("XLK", "XLK is a fund: type it with its exchange, as EXCHANGE:XLK"),
+    ("ZZZZ", "ZZZZ is not a US listing the spine knows"),
+])
+def test_a_fund_or_an_unknown_ticker_without_its_exchange_is_refused_and_nothing_is_written(
+        client, a_list, spine, typed, says):
+    r = client.post(f"/api/watchlists/{a_list}/symbol/add", json={"symbol": typed})
+    assert r.status_code == 400 and says in r.get_json()["error"]
+    assert store.symbols(a_list) == [] and store.changes(a_list) == []
+
+
+def test_one_share_class_in_two_spellings_is_one_name(client, a_list, spine):
+    from revenuechaser.module_watchlists import menu
+    store.add_symbol(a_list, "NYSE:BRK.B")
+    before = len(store.changes(a_list))
+    assert client.post(f"/api/watchlists/{a_list}/symbol/add", json={"symbol": "BRK-B"}).status_code == 200
+    assert store.add_symbol(a_list, "NYSE:BRK-B") is False
+    assert menu.is_on(a_list, "BRK-B") and menu.set_on(a_list, "BRK-B", True, by="test") is True
+    assert store.symbols(a_list) == ["NYSE:BRK.B"] and len(store.changes(a_list)) == before
 
 
 # ── sections ─────────────────────────────────────────────────────────────────

@@ -32,6 +32,14 @@ def test_the_tables_live_in_their_own_board_file_and_not_in_raw(a_list):
 
 
 
+def test_a_held_file_is_an_error_and_never_reads_as_no_lists(a_list, monkeypatch):
+    def held(*a, **k):
+        raise rawstore.StoreLockedError("watchlists.duckdb", 1, "python", "", "Could not set lock on file")
+    monkeypatch.setattr(rawstore, "query", held)
+    with pytest.raises(rawstore.StoreLockedError):
+        store.lists()
+
+
 # ── lists ────────────────────────────────────────────────────────────────────
 
 def test_a_new_list_gets_a_slug_id_a_description_and_a_default_section(a_list):
@@ -320,6 +328,19 @@ def test_a_history_row_that_cannot_be_written_takes_the_change_back_with_it(a_li
 ])
 def test_coverage_is_read_from_the_spelling_alone(raw, coverage):
     assert symbols.parse(raw).coverage == coverage
+
+
+def test_one_share_class_is_a_listing_and_not_an_expression():
+    """One test, not one per spelling: the five stored spellings (plan v6, Round 2 delta R1, measured 11 Dec 2026)
+    are pinned beside the ones that change, so the whole rule is red on a base that reads BRK-B as a spread."""
+    cases = {
+        "NYSE:BRK.B": "us_equity", "BRK-B": "unsupported", "BRK.B": "unsupported",   # bare: a job list's reader
+        "TVC:US10Y-TVC:US02Y": "market_series", "MEXC:SP500USDT.P": "unsupported",  # upgrades a bare ticker
+        # a single share class with a US prefix is a listing; anything wider stays an expression
+        "NYSE:BRK-B": "us_equity", "NYSE:BF-B": "us_equity",
+        "AMEX:SPY-AMEX:QQQ": "derived", "NYSE:AB-CD": "derived", "NYSE:BRK-B-C": "derived",
+    }
+    assert {raw: symbols.parse(raw).coverage for raw in cases} == cases
 
 
 def test_a_served_series_names_the_series_id_a_reader_asks_for():
