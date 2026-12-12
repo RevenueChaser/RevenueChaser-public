@@ -32,6 +32,14 @@ def test_the_tables_live_in_their_own_board_file_and_not_in_raw(a_list):
 
 
 
+def test_a_held_file_is_an_error_and_never_reads_as_no_lists(a_list, monkeypatch):
+    def held(*a, **k):
+        raise rawstore.StoreLockedError("watchlists.duckdb", 1, "python", "", "Could not set lock on file")
+    monkeypatch.setattr(rawstore, "query", held)
+    with pytest.raises(rawstore.StoreLockedError):
+        store.lists()
+
+
 # ── lists ────────────────────────────────────────────────────────────────────
 
 def test_a_new_list_gets_a_slug_id_a_description_and_a_default_section(a_list):

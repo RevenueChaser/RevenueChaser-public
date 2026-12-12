@@ -53,6 +53,20 @@ def test_an_unknown_list_in_the_query_opens_the_first_one_rather_than_404(client
     assert "Growth" in r.get_data(as_text=True)
 
 
+def test_a_held_file_answers_the_store_locked_page_and_the_next_load_is_not_that_answer(client, a_list, monkeypatch):
+    from revenuechaser.core import rawstore
+    real = rawstore.query
+
+    def held(*a, **k):
+        raise rawstore.StoreLockedError("watchlists.duckdb", 1, "python", "", "Could not set lock on file")
+    monkeypatch.setattr(rawstore, "query", held)
+    r = client.get(f"/view/module_watchlists?list={a_list}")
+    assert r.status_code == 503 and "No watch list yet." not in r.get_data(as_text=True)
+    monkeypatch.setattr(rawstore, "query", real)
+    r = client.get(f"/view/module_watchlists?list={a_list}")
+    assert r.status_code == 200 and "Growth" in r.get_data(as_text=True)
+
+
 # ── the writes ───────────────────────────────────────────────────────────────
 
 def test_a_write_without_the_panel_header_is_refused_and_stores_nothing(client, a_list):

@@ -62,13 +62,10 @@ class WatchlistError(Exception):
 # ── reads ────────────────────────────────────────────────────────────────────
 
 def _query(sql: str, params: list | None = None) -> list[dict]:
-    """A read of the file; a file or a table that is not there yet is no rows, never an error — the first start
-    of a dashboard on a machine with no lists must render an empty page, not a stack trace."""
-    try:
-        return rawstore.query(sql, params, db=DB)
-    except Exception as exc:                      # noqa: BLE001 - a missing table is an empty file
-        logger.debug("watch-list read: %s", exc)
-        return []
+    """A read of the file. A file or a table that is not there yet is no rows (``rawstore.query``): the first start
+    of a dashboard on a machine with no lists renders an empty page. Any other error (a held file, bad SQL) is
+    raised, never read as "no lists": until Dec 2026 a held file drew an empty board that the render memo kept."""
+    return rawstore.query(sql, params, db=DB)
 
 
 def lists() -> list[dict]:
