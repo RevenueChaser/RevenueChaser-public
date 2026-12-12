@@ -2948,6 +2948,26 @@ def api_watchlists_columns(list_id: str, tab: str):
     return jsonify({"ok": True, **found})
 
 
+@app.route("/api/watchlists/<list_id>/board")
+def api_watchlists_board(list_id: str):
+    """One list's whole board as JSON, for the v2 Watch lists screen: ``{ok, payload, columns}``.
+
+    ``payload`` is the one the v1 page draws (``module_watchlists.board.payload``): an unknown ``list_id`` opens
+    the first list and says so in ``payload.asked``, as ``?list=`` does on v1. ``columns`` is the board's own
+    column table per tab, ``[key, label, unit, kind]``, so v2 never keeps a second copy of it. Read only.
+    """
+    from revenuechaser.module_watchlists import board as wl_board
+    from revenuechaser.rcdata import read
+    try:     # re-used while no data file changed, as the v1 page is (a cold payload is ~2 s on homesrv)
+        data = _memo_render("module_watchlists_v2", list_id, lambda: wl_board.payload(list_id))
+    except read.JobListUnreadable as exc:     # the option set view's list: an error, never an empty set
+        return jsonify({"ok": False, "error": str(exc)[:300]}), 503
+    if data is None:
+        return jsonify({"ok": False, "error": "no watch list yet"}), 404
+    return jsonify({"ok": True, "payload": data,
+                    "columns": {tab: [list(c) for c in cols] for tab, cols in wl_board.COLUMNS.items()}})
+
+
 @app.route("/api/watchlists/<list_id>/symbol/add", methods=["POST"])
 def api_watchlists_symbol_add(list_id: str):
     """Put one symbol on a list, in the section the body names. A symbol already there is no error and no write."""

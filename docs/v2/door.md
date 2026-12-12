@@ -69,6 +69,9 @@ Class **Read**, what Settings shows:
 `/api/automations` · `/api/jobs` · `/api/job/{job_id}` · `/api/idle` · `/api/logs` · `/api/runs` ·
 `/api/data_asof/{mod}` · `/api/watchlists` · `/api/settings/board/module_fundamentals`
 
+And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}/board` ·
+`/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.
+
 Class **Write**, the presses Settings makes:
 
 `/api/build/request/{dataset}` · `/api/build/request/{dataset}/{part}` · `/api/build/schedule/{dataset}/{action}` ·
@@ -85,6 +88,11 @@ board, never `{board}`; the store is append-only, so Defaults or a second Save u
 And the LLM writers' Save and Reset (avo, 12 Dec 2026, #1318), used the next time a job starts:
 `/api/settings/llm-writers/save` · `/api/settings/llm-writers/reset`. The dashboard refuses a move to a paid writer
 without the forwarded `Tailscale-User-Login` and `confirm_paid`.
+And the Watch lists board's edits (avo, 12 Dec 2026 19:53, "düzenlemeyi de ekle"), as v1 makes them; nothing here
+removes, which stays Guarded: `/api/watchlists/new` · `/api/watchlists/{list_id}` · `/api/watchlists/{list_id}/symbol/add` ·
+`/api/watchlists/{list_id}/symbol/note` · `/api/watchlists/{list_id}/symbol/move` ·
+`/api/watchlists/{list_id}/section/add` · `/api/watchlists/{list_id}/section/rename` ·
+`/api/watchlists/{list_id}/sections/order`.
 
 A dataset of one or two segments is named twice rather than once with a wildcard, because a wildcard would
 forward a depth the table never read.

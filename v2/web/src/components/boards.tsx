@@ -16,10 +16,21 @@ export function FundIcon() {
   );
 }
 
+/** Watch lists' mark in the rail: a list with a star, so it does not read as Welcome's W. */
+export function WatchIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+      <path d="M3 5h8M3 10h8M3 15h8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M15.5 4.5l1.1 2.2 2.4.3-1.8 1.7.5 2.4-2.2-1.2-2.2 1.2.5-2.4L12 7l2.4-.3z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', href: '?view=dashboard' },
   { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <FundIcon /> },
   { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain' },
+  { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <WatchIcon /> },
 ];
 
 /** The screener boards the web draws (Android's `SCREENERS`). `?board=` goes into the door's paths, so anything else
@@ -30,13 +41,15 @@ export function boardFrom(search: string): string {
   return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';
 }
 
-/** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Value Chain for `view=board`
+/** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
+ * `view=watchlists`; Value Chain for `view=board`
  * naming it; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
  * does not draw); '' for any other view. */
 export function shownBoard(search: string): string {
   const q = new URLSearchParams(search);
   const view = q.get('view');
   if (view === 'dashboard') return 'dashboard';
+  if (view === 'watchlists') return 'module_watchlists';
   if (view === 'board' && q.get('board') === 'module_value_chain') return 'module_value_chain';
   return view === null || view === 'board' ? boardFrom(search) : '';
 }
