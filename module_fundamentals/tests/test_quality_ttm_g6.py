@@ -175,3 +175,21 @@ def test_the_layer_builds_no_year_to_date_over_a_uw_preliminary_quarter():
     assert quarters[0]["ytd"]["revenue"]["val"] == 100.0
     assert "revenue" not in quarters[1].get("ytd", {}) and "revenue" not in quarters[2].get("ytd", {})
     assert quarters[2]["ytd"]["ebit"] == {"start": "2026-01-01", "months": 9, "val": 30.0}
+
+
+def test_the_layer_takes_the_filers_year_to_date_only_where_a_quarter_is_missing():
+    # avo 11 Dec 2026 (CRMD): no Q1 2024 revenue fact, so the 9-month year to date is the filer's own (a ``ytd``
+    # row); a year with all its quarters keeps the sum of them even when a ``ytd`` row says otherwise.
+    from revenuechaser.core import fundamentals_layer
+    quarters = [{"period": e, "revenue": v, "period_starts": {"revenue": s}} for e, v, s in (
+        ("2024-06-30", 806.0, "2024-04-01"), ("2024-09-30", 11_456.0, "2024-07-01"),
+        ("2025-03-31", 39.0, "2025-01-01"), ("2025-06-30", 40.0, "2025-04-01"))]
+    annual_rows = [{"field": "revenue", "period_start": s, "period_end": e}
+                   for s, e in (("2024-01-01", "2024-12-31"), ("2025-01-01", "2025-12-31"))]
+    ytd_rows = [{"field": "revenue", "period_start": s, "period_end": e, "value": v}
+                for s, e, v in (("2024-01-01", "2024-09-30", 12_262.0), ("2025-01-01", "2025-06-30", 999.0),
+                                ("2023-10-01", "2024-06-30", 5.0))]          # a start off the fiscal year is never read
+    fundamentals_layer._add_ytd(quarters, annual_rows, {"revenue"}, ytd_rows)
+    assert "ytd" not in quarters[0]                                    # no filer row for the half year: none
+    assert quarters[1]["ytd"]["revenue"] == {"start": "2024-01-01", "months": 9, "val": 12_262.0}
+    assert quarters[3]["ytd"]["revenue"] == {"start": "2025-01-01", "months": 6, "val": 79.0}
