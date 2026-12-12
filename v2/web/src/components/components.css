@@ -405,7 +405,9 @@
 .rc-filter-pop .rc-filter-row { flex-direction: column; align-items: stretch; }
 .rc-filter-pop .rc-filter-row label { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 /* The Index menu: the families as headings, each index with its count on the right. */
+.rc-filter-pop:has(.rc-index-menu) { width: max-content; }
 .rc-index-menu { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+.rc-index-item > span:first-child { white-space: nowrap; }
 .rc-index-family { padding: var(--sp-2) var(--sp-2) var(--sp-1); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-index-item {
   display: flex;
