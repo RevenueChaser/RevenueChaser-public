@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { changesFor, press, type Saved, saveState, SETTINGS_URL } from './scanSettings';
+import { changesFor, fmtStop, nearestStop, press, type Saved, saveState, SETTINGS_URL, stopsFor } from './scanSettings';
 import { keysFrom, movedSliders, SLIDER_START, slidersFrom } from './select';
 
 const row = (key: string, value: number, overridden = false) => ({ key, label: key, kind: 'float', value, default: value, overridden, lo: 0, hi: 1e9, choices: null });
@@ -46,5 +46,24 @@ describe('saved scan settings', () => {
     expect(JSON.parse(String(calls[0][1]?.body))).toEqual({ changes: { RO40_MIN: 50 } });
     const refused = (async () => new Response(JSON.stringify({ ok: false, errors: ['RO40_MIN must be between 0 and 200'] }), { status: 400 })) as unknown as typeof fetch;
     expect(await press({ RO40_MIN: 500 }, refused)).toBe('Not saved: RO40_MIN must be between 0 and 200');
+  });
+});
+
+describe('the price and dollar-volume sliders', () => {
+  it('step over fixed stops inside the setting\'s bounds', () => {
+    expect(stopsFor('MIN_PRICE', 0, 100)).toEqual([0, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 100]);
+    expect(stopsFor('MIN_PRICE', 1, 20)).toEqual([1, 2, 3, 5, 7.5, 10, 15, 20]);
+  });
+
+  it('put an off-scale saved value on its nearest stop', () => {
+    const stops = stopsFor('MIN_DOLLAR_VOLUME', 0, 50e6);
+    expect(stops[nearestStop(stops, 250_000)]).toBe(250_000);
+    expect(stops[nearestStop(stops, 300_000)]).toBe(250_000);
+  });
+
+  it('say the value in dollars', () => {
+    expect(fmtStop('MIN_PRICE', 7.5)).toBe('$7.5');
+    expect(fmtStop('MIN_DOLLAR_VOLUME', 250_000)).toBe('$250K');
+    expect(fmtStop('MIN_DOLLAR_VOLUME', 1e6)).toBe('$1M');
   });
 });

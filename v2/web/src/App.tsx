@@ -33,6 +33,7 @@ import {
 import { PanelFromSpec } from './screen/BoardScreen';
 import { screenFor } from './valuechain/data';
 import DashboardScreen from './dashboard/DashboardScreen';
+import { useSearch } from './components/boards';
 import { SettingsScreen } from './settings/SettingsScreen';
 import {
   SAMPLE_BOARDS,
@@ -71,7 +72,7 @@ function nowFromSearch(search: string): number {
 }
 
 export function App() {
-  const search = typeof window === 'undefined' ? '' : window.location.search;
+  const search = useSearch();
   const view = new URLSearchParams(search).get('view');
   const nowMs = useMemo(() => nowFromSearch(search), [search]);
 
@@ -113,7 +114,7 @@ export function App() {
   if (view === null || view === 'board') {
     return (
       <Suspense fallback={null}>
-        <ScreenerScreen />
+        <ScreenerScreen key={new URLSearchParams(search).get('board') ?? ''} />
       </Suspense>
     );
   }

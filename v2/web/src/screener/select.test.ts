@@ -249,6 +249,18 @@ describe('the Rules section counts (avo 10 Dec 2026)', () => {
     ]);
   });
 
+  it('recounts a rule at a moved slider and its gate with it (avo 12 Dec 2026)', () => {
+    const card = (actual: number | null, passed: boolean | null) => ({
+      gates: { rule_of_40: { name: 'Rule of 40', passed: passed === true, rules: [{ id: 'ro40', actual, passed }] } },
+    });
+    const rails = { A: card(55, true), B: card(30, false), C: card(null, null) };
+    const at = (ro40: number) => rulesCoverage(rails, { ...SLIDER_START, ro40 });
+    expect(at(40).rows[0]).toMatchObject({ pass: 1, fail: 1, unknown: 1 });
+    expect(at(25).rows[0]).toMatchObject({ pass: 2, fail: 0, unknown: 1 });
+    expect(at(25).passed[0]).toEqual({ gate: 'Rule of 40', count: 2 });
+    expect(at(60).passed[0]).toEqual({ gate: 'Rule of 40', count: 0 });
+  });
+
   it("keys a sub-rule by its id, so a card's own FY or TTM label does not split it (Fable H1)", () => {
     const card = (label: string, passed: boolean) => ({ gates: { rule_of_40: { name: 'Rule of 40', passed, rules: [{ id: 'ro40', label, passed }] } } });
     const { rows } = rulesCoverage({ A: card('Revenue growth + FCF margin (FY)', true), B: card('Revenue growth + FCF margin (TTM)', false) });

@@ -217,6 +217,9 @@ def v2_head_part(payload: dict) -> dict:
     """``{"fund-head": ...}``: the run payload without its row lists, plus ``filters`` (the K1 filter meta)."""
     head = {k: v for k, v in (payload or {}).items() if k not in _ROW_LISTS}
     head["filters"] = filters_meta("fundamentals", earnings_mode="filter", themes=_theme_catalog())
+    # The version the scorer runs now, so v2 says "scored before" the way v1 does (report.py stale_payload).
+    from . import config as _config
+    head["scorer_version"] = _config.SELECTION_VERSION
     return {V2_HEAD_PART: head}
 
 

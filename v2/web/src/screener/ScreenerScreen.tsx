@@ -9,7 +9,7 @@
  * sheet, on the main table, the Turnaround rows and the rail's card (W11, `watch.tsx`). Step 6: the status bar
  * carries the screen's cost (R10), and a list over 200 rows is windowed by `DataTable` (R4).
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ColumnSpec, PanelSpec, SortDirection, TableBody } from '../board/envelope';
 import {
@@ -30,7 +30,7 @@ import type { FromWorker } from '../hub/messages';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { runRefresh } from './refresh';
-import { barFilters, defaults, gicsNodes, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
+import { barFilters, defaults, gicsNodes, indexFamilies, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
 import {
   LOADING_TEXT,
   NO_FILTER_MATCH_TEXT,
@@ -44,7 +44,8 @@ import {
   poolButton,
   preV6,
 } from './fund';
-import { AboutFold, FundIcon, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
+import { V2_BOARDS, openBoard } from '../components/boards';
+import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
 import { columnsAt, funnelAt, type FundMatrix, keepsAt, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
 import { useWatchLists, WatchSheet } from './watch';
@@ -256,22 +257,38 @@ export default function ScreenerScreen() {
   const filtered = filtersApply(tables, open);
   // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
   const cardRails = (open && view?.rails[open.id]) || undefined;
-  const shown = useMemo(
-    () =>
-      rows.filter((item) => {
-        if (!filtered) return true;
-        const fact = facts[item.id];
-        // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
-        // With the matrix, the list is what the scan would keep at these thresholds (decision F1); without it, the
-        // cards that clear every moved slider.
-        const card = cardRails?.[item.id];
-        if (nowFunnel !== null && moved) {
-          if (card !== undefined && !nowFunnel.cards.has(item.id)) return false;
-        } else if (card !== undefined && !keepsAt(card, thresholds, start)) return false;
-        return fact === undefined || passAll(fact, filters, now, mode);
-      }),
-    [rows, filtered, facts, filters, now, mode, cardRails, thresholds, start, nowFunnel, moved],
+  // One rule for the list and for the Index menu's counts: the menu counts with the index filter left out (v1 `base("index")`).
+  const keeps = useCallback(
+    (item: (typeof rows)[number], F: typeof filters) => {
+      if (!filtered) return true;
+      const fact = facts[item.id];
+      // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
+      // With the matrix, the list is what the scan would keep at these thresholds (decision F1); without it, the
+      // cards that clear every moved slider.
+      const card = cardRails?.[item.id];
+      if (nowFunnel !== null && moved) {
+        if (card !== undefined && !nowFunnel.cards.has(item.id)) return false;
+      } else if (card !== undefined && !keepsAt(card, thresholds, start)) return false;
+      return fact === undefined || passAll(fact, F, now, mode);
+    },
+    [filtered, facts, now, mode, cardRails, thresholds, start, nowFunnel, moved],
   );
+  const shown = useMemo(() => rows.filter((item) => keeps(item, filters)), [rows, keeps, filters]);
+  // avo 12 Dec 2026 ("ekle"): each index in the menu with its count, as v1 shows it.
+  const indexCounts = useMemo(() => {
+    if (editing !== 'index') return undefined;
+    const counts: Record<string, number> = { all: 0 };
+    const label = (k: string) => head.meta.index_labels?.[k] ?? k;
+    for (const item of rows) {
+      if (!keeps(item, { ...filters, index: 'all' })) continue;
+      counts.all += 1;
+      const mine = facts[item.id]?.index ?? [];
+      for (const k of mine) counts[k] = (counts[k] ?? 0) + 1;
+      // A folder counts a name once, however many of the family's indexes carry it.
+      for (const f of indexFamilies(mine, label)) counts[`family:${f.family}`] = (counts[`family:${f.family}`] ?? 0) + 1;
+    }
+    return counts;
+  }, [editing, rows, keeps, filters, facts, head.meta.index_labels]);
   const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
   const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
   const pool = (open && view?.pools[open.id]) || [];
@@ -325,12 +342,37 @@ export default function ScreenerScreen() {
     />
   );
 
-  const boards = [{ key: board, name: view?.title ?? board, icon: board === 'module_fundamentals' ? <FundIcon /> : undefined }];
+  // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
+  const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: view?.title ?? board }];
+  // The threshold sliders, on the list and on the Rules tab alike: one state, so a move on either shows on both.
+  const slidersFor = (rails: Record<string, Obj>, open = false) => (
+    <ThresholdSliders
+      open={open}
+      cards={Object.values(rails)}
+      at={thresholds}
+      start={start}
+      onChange={setThresholds}
+      shown={shown.length}
+      onOpen={() => setWantMatrix(true)}
+      live={
+        matrix && scanFunnel && nowFunnel
+          ? {
+              scan: scanFunnel,
+              now: nowFunnel,
+              n: matrix.n,
+              universe: head.universe,
+              entering: matrix.tickers.filter((t, i) => matrix.exit[i] !== 'k' && nowFunnel.cards.has(t)),
+            }
+          : null
+      }
+    />
+  );
+  const mainRails = (tables[0] && view?.rails[tables[0].id]) || {};
   return (
     <Shell
       boards={boards}
       active={board}
-      onSelectBoard={() => undefined}
+      onSelectBoard={openBoard}
       sections={{
         items: [
           { key: 'screener', name: view?.title ?? board },
@@ -341,7 +383,7 @@ export default function ScreenerScreen() {
       }}
       appBar={
         <AppBar
-          command={<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />}
+          command={<CommandBox boards={boards} onPickBoard={openBoard} onPickTicker={() => undefined} />}
           freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
           nowMs={nowMs}
           account="avo"
@@ -379,7 +421,13 @@ export default function ScreenerScreen() {
     >
       {section === 'rules' ? (
         <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
-          <RulesSection rails={(tables[0] && view?.rails[tables[0].id]) || {}} head={headData} />
+          <RulesSection
+            rails={mainRails}
+            head={headData}
+            at={thresholds}
+            start={start}
+            sliders={view !== null && Object.keys(mainRails).length > 0 ? slidersFor(mainRails, true) : undefined}
+          />
         </div>
       ) : (
       <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
@@ -402,6 +450,8 @@ export default function ScreenerScreen() {
               setEditing(null);
             }}
             onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
+            openId={editing}
+            onClose={() => setEditing(null)}
             lead={labels.length > 1 ? tabs : undefined}
             trail={
               <span className="rc-filter-search">
@@ -426,31 +476,13 @@ export default function ScreenerScreen() {
                 now={now}
                 sectors={sectors}
                 themes={themes}
+                indexCounts={indexCounts}
+                onDone={() => setEditing(null)}
               />
             )}
           </FilterBar>
         )}
-        {view !== null && !isTurn && filtered && cardRails && (
-          <ThresholdSliders
-            cards={Object.values(cardRails)}
-            at={thresholds}
-            start={start}
-            onChange={setThresholds}
-            shown={shown.length}
-            onOpen={() => setWantMatrix(true)}
-            live={
-              matrix && scanFunnel && nowFunnel
-                ? {
-                    scan: scanFunnel,
-                    now: nowFunnel,
-                    n: matrix.n,
-                    universe: head.universe,
-                    entering: matrix.tickers.filter((t, i) => matrix.exit[i] !== 'k' && nowFunnel.cards.has(t)),
-                  }
-                : null
-            }
-          />
-        )}
+        {view !== null && !isTurn && filtered && cardRails && slidersFor(cardRails)}
         {body !== undefined &&
           (noData !== null ? (
             <Notice>{noData}</Notice>

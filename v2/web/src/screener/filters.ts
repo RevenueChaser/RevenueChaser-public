@@ -180,6 +180,18 @@ export function pathTo(nodes: Tree, key: string): string[] {
   return out;
 }
 
+/* ── the Index picker's groups (avo 12 Dec 2026: "S&P altında diğer S&P'ye ait olanlar") ── */
+const INDEX_FAMILIES = ['S&P', 'Dow Jones', 'Russell', 'Nasdaq'];
+/** The indexes by family, read from the start of each shown name, in the registry's order; the rest go to Other. */
+export function indexFamilies(keys: readonly string[], name: (key: string) => string): { family: string; keys: string[] }[] {
+  const out = new Map<string, string[]>();
+  for (const key of keys) {
+    const family = INDEX_FAMILIES.find((f) => name(key).startsWith(f)) ?? 'Other';
+    out.set(family, [...(out.get(family) ?? []), key]);
+  }
+  return [...out].map(([family, members]) => ({ family, keys: members }));
+}
+
 /* ── predicates (v1 `makeCore`, filter mode unless the meta says "mark") ── */
 export function passRules(r: FilterRow, F: FilterState): boolean {
   // v1 `rulePasses`: a row shows when it PASSES every ticked rule; an unknown is not a pass (#386 F2).
@@ -244,7 +256,7 @@ export function mcText(F: FilterState): string {
   return parts.join(' + ');
 }
 
-export type BarFilter = { id: string; label: string; value: string; on: boolean };
+export type BarFilter = { id: string; label: string; value: string; on: boolean; about?: string };
 
 /** The bar's buttons, in v1's order, each saying in words what it does. `rules` false leaves the Rules button out:
  * v1 draws no rule toggles on a payload scored before v6, only its notice (`report.py` `rules_row`). */
@@ -255,22 +267,52 @@ function barAll(F: FilterState, meta: FilterMeta, now: Date): BarFilter[] {
   const rules = GATES.filter((k) => F.rules[k]).map((k) => RULE_LABEL[k]);
   const mc = mcText(F);
   const marked = meta.earnings_mode === 'mark' && !F.earnFilter ? ' (marked)' : '';
+  const floor = meta.floor_mc ? ` This board only covers names of ${fmtCap(meta.floor_mc)} and up, so smaller buckets are empty here.` : '';
   return [
-    { id: 'rules', label: 'Rules', value: rules.length ? rules.join(' + ') : 'None', on: rules.length > 0 },
-    { id: 'index', label: 'Index', value: F.index === 'all' ? 'All' : meta.index_labels?.[F.index] ?? F.index, on: F.index !== 'all' },
-    { id: 'mc', label: 'Market cap', value: mc || 'All sizes', on: !!mc },
-    { id: 'gics', label: 'Sector', value: F.gics ? `${F.gics.label} · ${GICS_LEVELS[F.gics.level - 1] ?? ''}` : 'All sectors', on: !!F.gics },
+    {
+      id: 'rules',
+      label: 'Rules',
+      value: rules.length ? rules.join(' + ') : 'None',
+      on: rules.length > 0,
+      about: 'Show only the names that pass every rule you tick: Rule of 40, Quality, Momentum. None ticked shows every name.',
+    },
+    {
+      id: 'index',
+      label: 'Index',
+      value: F.index === 'all' ? 'All' : meta.index_labels?.[F.index] ?? F.index,
+      on: F.index !== 'all',
+      about:
+        "Index constituents, read from the index funds' daily holdings files (the identity spine). Counts are names on this board that pass your other filters, not the size of the index.",
+    },
+    {
+      id: 'mc',
+      label: 'Market cap',
+      value: mc || 'All sizes',
+      on: !!mc,
+      about: `Latest market value from the prices store's daily market cap. Pick one or more size buckets, or type a custom range in $ millions (min ≤ cap < max).${floor}`,
+    },
+    {
+      id: 'gics',
+      label: 'Sector',
+      value: F.gics ? `${F.gics.label} · ${GICS_LEVELS[F.gics.level - 1] ?? ''}` : 'All sectors',
+      on: !!F.gics,
+      about:
+        'Up to four GICS levels: sector → industry group → industry → sub-industry, from the identity spine. A level keeps every name under it; names the spine cannot place show as Unclassified.',
+    },
     {
       id: 'theme',
       label: 'Theme (10-K)',
       value: !F.theme ? 'All themes' : F.theme.key === UNTHEMED ? 'Unthemed' : `${F.theme.label} · ${THEME_LEVELS[F.theme.level - 1] ?? ''}`,
       on: !!F.theme,
+      about:
+        "Built by Relatedness from each company's 10-K business description, at three levels (coarse → medium → fine). Only profiled companies have themes; the rest are listed as Unthemed.",
     },
     {
       id: 'earnings',
       label: 'Earnings',
       value: F.earn === 'any' ? 'Any date' : weekLabel(F.earn, now).split(' · ')[0] + marked,
       on: F.earn !== 'any',
+      about: `Next reported earnings date, by calendar week (Mon–Sun).${meta.earnings_mode === 'mark' ? ' On this board it marks matching names instead of removing them; tick Filter in the picker to remove the others.' : ''}`,
     },
     { id: 'search', label: 'Search', value: `“${F.q.trim()}”`, on: F.q.trim() !== '' },
   ];
