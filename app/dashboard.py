@@ -2812,7 +2812,7 @@ def api_watchlists_update(list_id: str):
     if _wl_job_kind(list_id):
         return jsonify({"ok": False, "error": "a job list keeps its name"}), 400
     try:
-        store.update_list(list_id, name=name, description=description)
+        store.update_list(list_id, name=name, description=description, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -2956,9 +2956,7 @@ def api_watchlists_symbol_move(list_id: str):
     if not isinstance(order, list) or any(not isinstance(s, str) for s in order):
         return jsonify({"ok": False, "error": "order must be a list of symbols"}), 400
     try:
-        store.move_symbol(list_id, symbol, section_id=section_id)
-        if order:
-            store.reorder(list_id, section_id, order)
+        store.move_symbol(list_id, symbol, section_id=section_id, order=order, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -2972,7 +2970,7 @@ def api_watchlists_section_add(list_id: str):
     if error:
         return jsonify({"ok": False, "error": error}), 400
     try:
-        store.add_section(list_id, name)
+        store.add_section(list_id, name, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -2990,7 +2988,7 @@ def api_watchlists_section_rename(list_id: str):
     if name_error:
         return jsonify({"ok": False, "error": name_error}), 400
     try:
-        store.rename_section(list_id, section_id, name)
+        store.rename_section(list_id, section_id, name, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -3004,7 +3002,7 @@ def api_watchlists_section_delete(list_id: str):
     if error:
         return jsonify({"ok": False, "error": error}), 400
     try:
-        store.delete_section(list_id, section_id)
+        store.delete_section(list_id, section_id, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -3019,7 +3017,7 @@ def api_watchlists_sections_order(list_id: str):
         return jsonify({"ok": False, "error": "order must be a list of section ids"}), 400
     if store.get_list(list_id) is None:
         return jsonify({"ok": False, "error": "no such watch list"}), 404
-    store.reorder_sections(list_id, order)
+    store.reorder_sections(list_id, order, by=_requested_by())
     return _wl_payload(list_id)
 
 

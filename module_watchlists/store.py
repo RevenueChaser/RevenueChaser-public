@@ -9,7 +9,10 @@ The one module that writes the file. Four tables (``core/rawstore.py`` MANIFEST,
   A list with no headings has one section whose name is empty, so a reader never special-cases "no sections".
 - ``wl_item``: one row per symbol on a list, in its section, at its position, with avo's spelling kept
   exactly (``module_watchlists/symbols.py``).
-- ``wl_change``: one row per add or remove, so a list that loses a name can say when and by whom.
+- ``wl_change``: one row per user action (an add, a remove, a move, a note, a section or list edit), written in the
+  same transaction as the change itself, so a list that loses a name can say when and by whom. A section action
+  puts the section id in ``symbol``, a list action ``*``; ``note`` holds what was there before (a name, a place, an
+  order) as JSON. Making a list writes no row: ``wl_list`` already keeps ``created_at`` and ``created_by``.
 
 The names are ``wl_*`` and not ``watchlist*`` because the old store already owns ``watchlist`` and
 ``watchlist_changes`` (the pre-PR-4 tables, unwritten until their retirement).
@@ -26,6 +29,7 @@ clash gets a numeric suffix.
 """
 from __future__ import annotations
 
+import json
 import threading
 import logging
 import re
@@ -220,11 +224,12 @@ def create_list(name: str, *, description: str = "", by: str = "avo", feeds: str
 
 
 def update_list(list_id: str, *, name: str | None = None, description: str | None = None,
-                feeds: str | None = None) -> None:
+                feeds: str | None = None, by: str = "avo") -> None:
     """Rename a list, give it a description, or say which job group it feeds. Only what is passed changes."""
-    if get_list(list_id) is None:
+    found = get_list(list_id)
+    if found is None:
         raise WatchlistError(f"no watch list {list_id!r}")
-    sets, params = [], []
+    sets, params, was = [], [], {}
     if name is not None:
         name = _clean_name(name)
         clash = _query(f"SELECT list_id FROM {LISTS} WHERE name = ? AND list_id <> ?", [name, list_id])
@@ -232,20 +237,26 @@ def update_list(list_id: str, *, name: str | None = None, description: str | Non
             raise WatchlistError(f"a watch list called {name!r} is already there")
         sets.append("name = ?")
         params.append(name)
+        was["name"] = found.get("name")
     if description is not None:
         sets.append("description = ?")
         params.append((description or "").strip()[:MAX_DESCRIPTION])
+        was["description"] = found.get("description")
     if feeds is not None:
         sets.append("feeds = ?")
         params.append(feeds or "")
+        was["feeds"] = found.get("feeds")
     if not sets:
         return
     sets.append("updated_at = ?")
     params.append(time.time())
-    rawstore.execute(f"UPDATE {LISTS} SET {', '.join(sets)} WHERE list_id = ?", params + [list_id], db=DB)
+    with rawstore.transaction(db=DB) as tx:
+        tx.execute(f"UPDATE {LISTS} SET {', '.join(sets)} WHERE list_id = ?", params + [list_id])
+        _record(list_id, "*", "list_edit", by, _was(was), tx=tx)
 
 
-def add_section(list_id: str, name: str, *, section_id: str | None = None, position: int | None = None) -> str:
+def add_section(list_id: str, name: str, *, section_id: str | None = None, position: int | None = None,
+                by: str = "avo") -> str:
     """Add a heading to a list, at the end unless ``position`` says otherwise. A name the list already carries
     returns that section instead of making a second one with the same heading."""
     if get_list(list_id) is None:
@@ -258,30 +269,33 @@ def add_section(list_id: str, name: str, *, section_id: str | None = None, posit
     section_id = (section_id or derive_id(name, taken)).strip() or derive_id(name, taken)
     if section_id in taken:
         raise WatchlistError(f"the section id {section_id!r} is already on {list_id!r}")
-    rawstore.write_rows(SECTIONS, [{
-        "list_id": list_id, "section_id": section_id, "name": name,
-        "position": _next_position(SECTIONS, "list_id = ?", [list_id]) if position is None else int(position),
-        "created_at": time.time(),
-    }])
+    at = _next_position(SECTIONS, "list_id = ?", [list_id]) if position is None else int(position)
+    with rawstore.transaction(db=DB) as tx:
+        tx.write_rows(SECTIONS, [{"list_id": list_id, "section_id": section_id, "name": name, "position": at,
+                                  "created_at": time.time()}])
+        _record(list_id, section_id, "section_add", by, None, tx=tx)
+        _touch(list_id, tx=tx)
     return section_id
 
 
-def rename_section(list_id: str, section_id: str, name: str) -> None:
+def rename_section(list_id: str, section_id: str, name: str, *, by: str = "avo") -> None:
     """Give one heading another name. The id stays as it is, so the symbols under it do not move and an export
     keeps the same id for a heading avo only re-worded."""
-    if not _query(f"SELECT 1 AS x FROM {SECTIONS} WHERE list_id = ? AND section_id = ?", [list_id, section_id]):
+    old = _query(f"SELECT name FROM {SECTIONS} WHERE list_id = ? AND section_id = ?", [list_id, section_id])
+    if not old:
         raise WatchlistError(f"no section {section_id!r} on watch list {list_id!r}")
     name = _clean_name(name, what="section name")
     clash = _query(f"SELECT section_id FROM {SECTIONS} WHERE list_id = ? AND name = ? AND section_id <> ?",
                    [list_id, name, section_id])
     if clash:
         raise WatchlistError(f"the watch list {list_id!r} already has a section called {name!r}")
-    rawstore.execute(f"UPDATE {SECTIONS} SET name = ? WHERE list_id = ? AND section_id = ?",
-                     [name, list_id, section_id], db=DB)
-    _touch(list_id)
+    with rawstore.transaction(db=DB) as tx:
+        tx.execute(f"UPDATE {SECTIONS} SET name = ? WHERE list_id = ? AND section_id = ?", [name, list_id, section_id])
+        _record(list_id, section_id, "section_rename", by, _was({"name": old[0]["name"]}), tx=tx)
+        _touch(list_id, tx=tx)
 
 
-def delete_section(list_id: str, section_id: str) -> int:
+def delete_section(list_id: str, section_id: str, *, by: str = "avo") -> int:
     """Remove one heading and move its symbols to the list's first remaining section, at the end of it.
 
     The symbols are kept, never deleted with the heading: a list is avo's and a heading is only how it is read.
@@ -294,6 +308,7 @@ def delete_section(list_id: str, section_id: str) -> int:
     if not rest:
         raise WatchlistError("a watch list keeps at least one section")
     into = rest[0]["section_id"]
+    gone = next(s for s in rows if s["section_id"] == section_id)
     moved = [r["symbol"] for r in items(list_id, section_id)]
     at = _next_position(ITEMS, "list_id = ? AND section_id = ?", [list_id, into])
     with rawstore.transaction(db=DB) as tx:
@@ -304,20 +319,26 @@ def delete_section(list_id: str, section_id: str) -> int:
         for position, section in enumerate(rest):
             tx.execute(f"UPDATE {SECTIONS} SET position = ? WHERE list_id = ? AND section_id = ?",
                        [position, list_id, section["section_id"]])
-    _touch(list_id)
+        _record(list_id, section_id, "section_delete", by,
+                _was({"name": gone["name"], "at": gone["position"], "moved": moved, "into": into}), tx=tx)
+        _touch(list_id, tx=tx)
     return len(moved)
 
 
-def reorder_sections(list_id: str, ordered: list[str]) -> None:
-    """Give a list's sections the order of ``ordered``; a section not named keeps its place after them."""
+def reorder_sections(list_id: str, ordered: list[str], *, by: str = "avo") -> None:
+    """Give a list's sections the order of ``ordered``; a section not named keeps its place after them. An order
+    that is already the list's writes nothing."""
     current = [s["section_id"] for s in sections(list_id)]
     wanted = [s for s in ordered if s in current]
     rest = [s for s in current if s not in wanted]
+    if wanted + rest == current:
+        return
     with rawstore.transaction(db=DB) as tx:
         for at, section_id in enumerate(wanted + rest):
             tx.execute(f"UPDATE {SECTIONS} SET position = ? WHERE list_id = ? AND section_id = ?",
                        [at, list_id, section_id])
-    _touch(list_id)
+        _record(list_id, "*", "section_order", by, _was({"order": current}), tx=tx)
+        _touch(list_id, tx=tx)
 
 
 def add_symbol(list_id: str, symbol: str, *, section_id: str = DEFAULT_SECTION, by: str = "avo",
@@ -334,23 +355,24 @@ def add_symbol(list_id: str, symbol: str, *, section_id: str = DEFAULT_SECTION, 
     if not parsed.raw:
         raise WatchlistError("a watch-list symbol cannot be empty")
     known = {s["section_id"] for s in sections(list_id)}
-    if section_id not in known:
-        if section_id != DEFAULT_SECTION:
-            raise WatchlistError(f"no section {section_id!r} on watch list {list_id!r}")
-        rawstore.write_rows(SECTIONS, [{"list_id": list_id, "section_id": DEFAULT_SECTION, "name": "",
-                                        "position": 0, "created_at": time.time()}])
+    if section_id not in known and section_id != DEFAULT_SECTION:
+        raise WatchlistError(f"no section {section_id!r} on watch list {list_id!r}")
     if _query(f"SELECT 1 AS x FROM {ITEMS} WHERE list_id = ? AND symbol = ?", [list_id, parsed.raw]):
         return False
     now = time.time()
-    rawstore.write_rows(ITEMS, [{
-        "list_id": list_id, "symbol": parsed.raw, "section_id": section_id,
-        "position": (_next_position(ITEMS, "list_id = ? AND section_id = ?", [list_id, section_id])
-                     if position is None else int(position)),
-        "exchange": parsed.exchange, "ticker": parsed.ticker, "coverage": parsed.coverage,
-        "note": note, "added_at": now, "added_by": by,
-    }])
-    _record(list_id, parsed.raw, "add", by, note)
-    _touch(list_id)
+    at = (_next_position(ITEMS, "list_id = ? AND section_id = ?", [list_id, section_id])
+          if position is None else int(position))
+    with rawstore.transaction(db=DB) as tx:
+        if section_id not in known:
+            tx.write_rows(SECTIONS, [{"list_id": list_id, "section_id": DEFAULT_SECTION, "name": "",
+                                      "position": 0, "created_at": now}])
+        tx.write_rows(ITEMS, [{
+            "list_id": list_id, "symbol": parsed.raw, "section_id": section_id, "position": at,
+            "exchange": parsed.exchange, "ticker": parsed.ticker, "coverage": parsed.coverage,
+            "note": note, "added_at": now, "added_by": by,
+        }])
+        _record(list_id, parsed.raw, "add", by, note, tx=tx)
+        _touch(list_id, tx=tx)
     return True
 
 
@@ -364,16 +386,18 @@ def remove_symbol(list_id: str, symbol: str, *, by: str = "avo", may_empty: bool
     feeds = (get_list(list_id) or {}).get("feeds")
     if feeds and not may_empty and len(symbols(list_id)) == 1:
         raise WatchlistError(f"{parsed.raw!r} is the last symbol of a list the {feeds!r} jobs read")
-    rawstore.execute(f"DELETE FROM {ITEMS} WHERE list_id = ? AND symbol = ?", [list_id, parsed.raw], db=DB)
-    _record(list_id, parsed.raw, "remove", by, None)
-    _touch(list_id)
+    with rawstore.transaction(db=DB) as tx:
+        tx.execute(f"DELETE FROM {ITEMS} WHERE list_id = ? AND symbol = ?", [list_id, parsed.raw])
+        _record(list_id, parsed.raw, "remove", by, None, tx=tx)
+        _touch(list_id, tx=tx)
     return True
 
 
 def delete_list(list_id: str, *, by: str = "avo") -> bool:
     """Remove a list, its sections and its symbols. The change rows are kept, so what the list held is still
-    readable afterwards. False when there is no such list. A list a job reads is refused: take its job mark off
-    first (``update_list(feeds="")``), so the job fails loudly instead of running on nothing."""
+    readable afterwards: one ``remove`` row per symbol it held, or one ``*`` row when it held none. False when there
+    is no such list. A list a job reads is refused: take its job mark off first (``update_list(feeds="")``), so the
+    job fails loudly instead of running on nothing."""
     found = get_list(list_id)
     if found is None:
         return False
@@ -384,8 +408,10 @@ def delete_list(list_id: str, *, by: str = "avo") -> bool:
         tx.execute(f"DELETE FROM {ITEMS} WHERE list_id = ?", [list_id])
         tx.execute(f"DELETE FROM {SECTIONS} WHERE list_id = ?", [list_id])
         tx.execute(f"DELETE FROM {LISTS} WHERE list_id = ?", [list_id])
-    for symbol in held:
-        _record(list_id, symbol, "remove", by, "list deleted")
+        for symbol in held:
+            _record(list_id, symbol, "remove", by, "list deleted", tx=tx)
+        if not held:
+            _record(list_id, "*", "list_delete", by, _was({"name": found["name"]}), tx=tx)
     return True
 
 
@@ -432,11 +458,11 @@ def seed_map_lists(*, by: str = "seed") -> dict[str, dict]:
             # Marked for the job last: a seed that stops half way leaves an unmarked list, which no job reads.
             create_list(spec["name"], description=spec["description"], by=by, list_id=list_id)
             for r in rows:
-                add_section(list_id, r["name"], section_id=r["section"])
+                add_section(list_id, r["name"], section_id=r["section"], by=by)
                 if r["ticker"]:
                     add_symbol(list_id, r["ticker"], section_id=r["section"], by=by, note=r["note"])
-            delete_section(list_id, DEFAULT_SECTION)
-            update_list(list_id, feeds=feed)
+            delete_section(list_id, DEFAULT_SECTION, by=by)
+            update_list(list_id, feeds=feed, by=by)
         was, now = _by_section(rows), _by_section(read.job_sections(feed))
         out[feed] = {"created": created, "seed": sum(map(len, was.values())), "list": sum(map(len, now.values())),
                      "same": was == now}
@@ -456,7 +482,7 @@ def seed_news_lists(*, by: str = "seed") -> dict[str, dict]:
             create_list(spec["name"], description=spec["description"], by=by, list_id=list_id)
             for ticker in spec["seed"]:
                 add_symbol(list_id, ticker, by=by)
-            update_list(list_id, feeds=spec["feed"])
+            update_list(list_id, feeds=spec["feed"], by=by)
         out[spec["feed"]] = {"created": created, "seed": len(spec["seed"]), "list": len(read.job_list(spec["feed"]))}
     return out
 
@@ -474,10 +500,10 @@ def set_note(list_id: str, symbol: str, note: str | None, *, by: str = "avo") ->
     if not _query(f"SELECT 1 AS x FROM {ITEMS} WHERE list_id = ? AND symbol = ?", [list_id, parsed.raw]):
         raise WatchlistError(f"{parsed.raw!r} is not on watch list {list_id!r}")
     note = (note or "").strip()[:MAX_NAME] or None
-    rawstore.execute(f"UPDATE {ITEMS} SET note = ? WHERE list_id = ? AND symbol = ?", [note, list_id, parsed.raw],
-                     db=DB)
-    _record(list_id, parsed.raw, "note", by, note)
-    _touch(list_id)
+    with rawstore.transaction(db=DB) as tx:
+        tx.execute(f"UPDATE {ITEMS} SET note = ? WHERE list_id = ? AND symbol = ?", [note, list_id, parsed.raw])
+        _record(list_id, parsed.raw, "note", by, note, tx=tx)
+        _touch(list_id, tx=tx)
 
 
 def _job_tickers(list_id: str) -> dict[str, str]:
@@ -520,39 +546,70 @@ def job_toggle(kind: str, ticker: str, *, by: str) -> bool:
         return on
 
 
-def move_symbol(list_id: str, symbol: str, *, section_id: str, position: int | None = None) -> None:
-    """Move one symbol to another section of the same list, or to another place in its own."""
+def move_symbol(list_id: str, symbol: str, *, section_id: str, position: int | None = None,
+                order: list[str] | None = None, by: str = "avo") -> None:
+    """Move one symbol to another section of the same list, or to another place in its own: a dropped row.
+
+    With ``order`` the target section then takes that order (symbols by name; one not named keeps its place after
+    them), in the same transaction, so a drop is one write and one history row. A drop that changes nothing writes
+    nothing."""
     parsed = symbols_mod.parse(symbol)
-    if not _query(f"SELECT 1 AS x FROM {ITEMS} WHERE list_id = ? AND symbol = ?", [list_id, parsed.raw]):
+    found = _query(f"SELECT section_id, position FROM {ITEMS} WHERE list_id = ? AND symbol = ?",
+                   [list_id, parsed.raw])
+    if not found:
         raise WatchlistError(f"{parsed.raw!r} is not on watch list {list_id!r}")
     if section_id not in {s["section_id"] for s in sections(list_id)}:
         raise WatchlistError(f"no section {section_id!r} on watch list {list_id!r}")
-    at = (_next_position(ITEMS, "list_id = ? AND section_id = ?", [list_id, section_id])
-          if position is None else int(position))
-    rawstore.execute(f"UPDATE {ITEMS} SET section_id = ?, position = ? WHERE list_id = ? AND symbol = ?",
-                     [section_id, at, list_id, parsed.raw], db=DB)
-    _touch(list_id)
+    before = [r["symbol"] for r in items(list_id, section_id)]
+    if order:
+        current = [s for s in before if s != parsed.raw] + [parsed.raw]
+        wanted = [s for s in dict.fromkeys(symbols_mod.parse(x).raw for x in order) if s in current]
+        places = {s: at for at, s in enumerate(wanted + [s for s in current if s not in wanted])}
+    else:
+        at = (_next_position(ITEMS, "list_id = ? AND section_id = ?", [list_id, section_id])
+              if position is None else int(position))
+        places = {parsed.raw: at}
+    was = found[0]
+    if was["section_id"] == section_id and (
+            sorted(places, key=places.get) == before if order else places[parsed.raw] == was["position"]):
+        return
+    with rawstore.transaction(db=DB) as tx:
+        tx.execute(f"UPDATE {ITEMS} SET section_id = ? WHERE list_id = ? AND symbol = ?",
+                   [section_id, list_id, parsed.raw])
+        for sym, at in places.items():
+            tx.execute(f"UPDATE {ITEMS} SET position = ? WHERE list_id = ? AND symbol = ?", [at, list_id, sym])
+        _record(list_id, parsed.raw, "move", by, _was({"section": was["section_id"], "at": was["position"]}), tx=tx)
+        _touch(list_id, tx=tx)
 
 
-def reorder(list_id: str, section_id: str, ordered: list[str]) -> None:
+def reorder(list_id: str, section_id: str, ordered: list[str], *, by: str = "avo") -> None:
     """Give a section's symbols the order of ``ordered``; any symbol of the section not named keeps its place
-    after them, in its old order."""
+    after them, in its old order. An order that is already the section's writes nothing."""
     current = [r["symbol"] for r in items(list_id, section_id)]
-    wanted = [s for s in (symbols_mod.parse(x).raw for x in ordered) if s in current]
+    wanted = [s for s in dict.fromkeys(symbols_mod.parse(x).raw for x in ordered) if s in current]
     rest = [s for s in current if s not in wanted]
+    if wanted + rest == current:
+        return
     with rawstore.transaction(db=DB) as tx:
         for at, symbol in enumerate(wanted + rest):
             tx.execute(f"UPDATE {ITEMS} SET position = ? WHERE list_id = ? AND symbol = ?", [at, list_id, symbol])
-    _touch(list_id)
+        _record(list_id, section_id, "reorder", by, _was({"order": current}), tx=tx)
+        _touch(list_id, tx=tx)
 
 
 # ── bookkeeping ──────────────────────────────────────────────────────────────
 
-def _record(list_id: str, symbol: str, action: str, by: str, note: str | None) -> None:
-    rawstore.write_rows(CHANGES, [{
+def _record(list_id: str, symbol: str, action: str, by: str, note: str | None, *, tx) -> None:
+    """One history row, on the handle of the change it describes: the change and its row land together or not."""
+    tx.write_rows(CHANGES, [{
         "list_id": list_id, "symbol": symbol, "action": action, "changed_at": time.time(), "changed_by": by, "note": note,
     }])
 
 
-def _touch(list_id: str) -> None:
-    rawstore.execute(f"UPDATE {LISTS} SET updated_at = ? WHERE list_id = ?", [time.time(), list_id], db=DB)
+def _was(before: dict) -> str:
+    """What a change replaced, as the ``note`` of its history row."""
+    return json.dumps(before, ensure_ascii=False, default=str)
+
+
+def _touch(list_id: str, *, tx) -> None:
+    tx.execute(f"UPDATE {LISTS} SET updated_at = ? WHERE list_id = ?", [time.time(), list_id])
