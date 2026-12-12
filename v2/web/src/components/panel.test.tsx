@@ -247,6 +247,17 @@ describe('the filter bar says in words whether a filter is on (contract §9)', (
     expect(container.querySelector('[data-rc="filter-context"]')?.textContent).toContain('No filter is on');
   });
 
+  it('puts each name above its value, and its (i) opens the explanation (v1 look, avo 12 Dec 2026)', () => {
+    const { container } = render(
+      <FilterBar filters={filters.map((f) => ({ ...f, about: 'Index constituents.' }))} onClear={() => undefined} onOpen={() => undefined} />,
+    );
+    const ctrl = container.querySelector('.rc-filter-ctrl');
+    expect(ctrl?.querySelector('.rc-filter-label')?.textContent).toBe(filters[0].label);
+    expect(container.querySelector('.rc-filter-about')).toBeNull();
+    fireEvent.click(ctrl?.querySelector('.rc-filter-info') as Element);
+    expect(container.querySelector('.rc-filter-about')?.textContent).toBe('Index constituents.');
+  });
+
   it('opens the sentence with the scope when one is given (W6)', () => {
     const { container } = render(
       <FilterBar filters={filters} scope="555 candidates of the 6,123-name scanned universe" onClear={() => undefined} onOpen={() => undefined} />,

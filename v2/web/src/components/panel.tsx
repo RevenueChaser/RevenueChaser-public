@@ -1,5 +1,5 @@
 /** The panel's four parts (contract §7), its footer line, and the panel-level bodies: tile strip and judgement. */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import type { FooterSpec, Tone } from '../board/envelope';
 import { footerLine } from '../format/format';
@@ -166,7 +166,7 @@ export function Legend({ entries }: LegendProps) {
 
 export type FilterBarProps = {
   /** A context strip says **in words** whether a filter is on (contract §9). */
-  filters: ReadonlyArray<{ id: string; label: string; value: string; on: boolean }>;
+  filters: ReadonlyArray<{ id: string; label: string; value: string; on: boolean; about?: string }>;
   onClear: () => void;
   onOpen: (id: string) => void;
   /** Opens the sentence with what the rows are, before the filters (`555 candidates of the …`, W6). */
@@ -182,21 +182,42 @@ export type FilterBarProps = {
 export function FilterBar({ filters, onClear, onOpen, scope, children, lead, trail }: FilterBarProps) {
   const on = filters.filter((filter) => filter.on);
   const said = on.map((filter) => `${filter.label} ${filter.value}`).join(', ');
+  const [about, setAbout] = useState<string | null>(null);
+  const shownAbout = filters.find((filter) => filter.id === about)?.about;
   return (
     <div className="rc-filter-bar" data-rc="filter-bar">
       <div className="rc-filter-row">
         {lead}
         {filters.map((filter) => (
-          <button
-            type="button"
-            key={filter.id}
-            className="rc-filter"
-            data-on={filter.on}
-            onClick={() => onOpen(filter.id)}
-          >
-            <span className="rc-filter-label">{filter.label}</span>
-            <span className="rc-filter-value">{filter.value}</span>
-          </button>
+          // v1's look (avo 12 Dec 2026, "filtreleri boyle goster"): the name and its (i) above, the value in a box.
+          <div className="rc-filter-ctrl" key={filter.id}>
+            <div className="rc-filter-lbl">
+              <span className="rc-filter-label">{filter.label}</span>
+              {filter.about !== undefined && (
+                <button
+                  type="button"
+                  className="rc-filter-info"
+                  aria-label={`About ${filter.label}`}
+                  aria-expanded={about === filter.id}
+                  onClick={() => setAbout(about === filter.id ? null : filter.id)}
+                >
+                  i
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className="rc-filter"
+              data-on={filter.on}
+              aria-label={`${filter.label}: ${filter.value}`}
+              onClick={() => onOpen(filter.id)}
+            >
+              <span className="rc-filter-value">{filter.value}</span>
+              <span className="rc-filter-caret" aria-hidden="true">
+                ▾
+              </span>
+            </button>
+          </div>
         ))}
         {on.length > 0 && (
           <button type="button" className="rc-button" onClick={onClear}>
@@ -205,6 +226,11 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
         )}
         {trail}
       </div>
+      {shownAbout !== undefined && (
+        <p className="rc-filter-about" role="note">
+          {shownAbout}
+        </p>
+      )}
       {children}
       <p className="rc-filter-context" data-rc="filter-context">
         {scope !== undefined
