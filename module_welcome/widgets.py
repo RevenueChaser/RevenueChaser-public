@@ -203,7 +203,8 @@ def boards_part() -> dict | None:
         tiles["sector"] = sector
     if not tiles:
         return None
-    return {"as_of": max(t["as_of"] for t in tiles.values()),
+    days = [str(t["as_of"])[:10] for t in tiles.values() if t.get("as_of")]  # ISO days compare as text
+    return {"as_of": max(days, default=None),
             "source": "Swing Potential, Fundamentals (Turnaround), Sector Rotation and Earnings Radar stored output",
             "tiles": tiles}
 

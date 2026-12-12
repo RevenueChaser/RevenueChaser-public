@@ -52,3 +52,17 @@ def test_no_part_file_or_a_broken_one_reads_as_none(tmp_path):
     assert head.read(html) is None
     v2_parts.part_path(html, head.KEY).write_bytes(gzip.compress(json.dumps({"data": []}).encode()))
     assert head.read(html) is None
+
+
+def test_the_part_regime_is_the_header_regime_with_spy_normal_stale_or_missing():
+    """One resolver (Grok PR review, #2101): the tile prints the regime the board header prints, SPY missing too."""
+    import re
+
+    from revenuechaser.module_swing_potential import report
+
+    for flags in ({}, {"spy_stale": True}, {"spy_missing": True}):
+        for word in ("RISK-ON", "RISK-OFF", None, "SIDEWAYS"):
+            summary = {**PAYLOAD["summary"], **flags, "regime": word}
+            shown = re.search(r"Regime ([^<]+)</span>", report._summary_html(summary)).group(1)
+            stored = head.part({**PAYLOAD, "regime": None, "summary": summary})["swing-head"]["regime"]
+            assert (stored or "—") == shown, (flags, word)

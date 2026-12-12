@@ -503,7 +503,7 @@ worker thread writes while Flask request threads read. So:
   The Welcome board is the one reader of other boards' stored output, read-only and only through each owner's
   reader, never with SQL of its own: the News calendar (`module_news.store_reads`, #1820) and the four boards
   tiles (#1834 N7): Sector Rotation's strongest fund (`module_sector_rotation.report.strongest_sector`, over its
-  `store_reads`), the forecast ledger's newest frozen day (`core.ledger.newest_day`, the ledger's one writer) and
+  `store_reads`), the forecast ledger's newest frozen day (`core.ledger.newest_day`, the ledger's reader for the newest frozen day) and
   the Swing regime from Swing's own `swing-head` part file (`module_swing_potential.head.read`; the first
   cache-to-cache read, since the regime lives in no table).
 

@@ -621,12 +621,13 @@ export const BOARDS_WIDGET: PartWidget = {
         if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { id, label, value: MISSING };
         const t = obj(raw);
         if (id === 'swing') {
-          if (t.spy_missing === true) return { id, label, value: MISSING, comparison: `SPY bar missing · ${day(t.as_of)}` };
+          const value = clampPart(text(t.regime) ?? MISSING);
+          if (t.spy_missing === true) return { id, label, value, comparison: `SPY bar missing · ${day(t.as_of)}` };
           const stale = t.spy_stale === true ? ' · SPY bar stale' : '';
           return {
             id,
             label,
-            value: clampPart(text(t.regime) ?? MISSING),
+            value,
             comparison: `SPY ${fmt(num(t.spy_price), 2)} vs 200-day ${fmt(num(t.spy_sma200), 2)} · ${day(t.as_of)}${stale}`,
           };
         }
@@ -636,7 +637,8 @@ export const BOARDS_WIDGET: PartWidget = {
           return {
             id,
             label,
-            value: ticker === null || rs === null ? MISSING : clampPart(`${ticker} ${rs}`),
+            // The RS-Ratio is the figure that must match the board's card: a long ticker is cut, never the ratio.
+            value: ticker === null || rs === null ? MISSING : `${clampPart(ticker, Math.max(1, 14 - rs.length))} ${rs}`,
             comparison: `${text(t.name) ?? MISSING} · RS-Ratio vs ${text(t.benchmark) ?? MISSING} · ${day(t.as_of)}`,
           };
         }

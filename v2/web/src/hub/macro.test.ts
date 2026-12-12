@@ -177,13 +177,13 @@ describe('the boards tiles (#1834 N7)', () => {
     expect(tiles(BOARDS_WIDGET.select(null)).tiles.map((t) => t.value)).toEqual(['—', '—', '—', '—']);
   });
 
-  it('says when the regime rests on a stale SPY bar, and prints none without SPY', () => {
+  it('says when the regime rests on a stale SPY bar, and keeps the header regime without SPY', () => {
     const part = PART['macro-boards'] as { tiles: { swing: Record<string, unknown> } };
     const stale = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_stale: true } } };
     expect(tiles(BOARDS_WIDGET.select(stale)).tiles[0].comparison).toContain('SPY bar stale');
     const none = { ...part, tiles: { ...part.tiles, swing: { ...part.tiles.swing, spy_missing: true } } };
     const missing = tiles(BOARDS_WIDGET.select(none)).tiles[0];
-    expect([missing.value, missing.comparison]).toEqual(['—', 'SPY bar missing · 8 Dec']);
+    expect([missing.value, missing.comparison]).toEqual(['RISK-OFF', 'SPY bar missing · 8 Dec']);
   });
 
   it('clamps a long value, drops an unknown model version and treats a null tile as missing', () => {
@@ -201,7 +201,7 @@ describe('the boards tiles (#1834 N7)', () => {
     const out = tiles(BOARDS_WIDGET.select(odd)).tiles;
     expect([out[0].value, out[0].comparison]).toEqual(['—', undefined]);
     expect(out[1].comparison).toBe('frozen 10 Dec');
-    expect(out[2].value).toBe('VERYLONGTICKER…');
+    expect(out[2].value).toBe('VERYLONG… 102.3');
     expect(String(out[2].value).length).toBe(15);
     const noRs = { ...part, tiles: { ...part.tiles, sector: { ...part.tiles.sector, rs_ratio: null } } };
     expect(tiles(BOARDS_WIDGET.select(noRs)).tiles[2].value).toBe('—');
