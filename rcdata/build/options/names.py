@@ -33,12 +33,27 @@ def list_names() -> list[str]:
 
 def watch_earnings_names(today: date) -> list[str]:
     """The list set, then the names with a coming report from ``today`` to ``today + IV_REPORT_WINDOW``, each once."""
+    return [r["ticker"] for r in watch_earnings_rows(today)]
+
+
+def watch_earnings_rows(today: date) -> list[dict]:
+    """:func:`watch_earnings_names` with why each name is in the set: ``{ticker, reasons}``, ``reasons`` being
+    ``"always"`` (SPX), ``"list"`` (the option watch list) and ``"reports <date>"`` (its first coming report in the
+    window), every one that holds. Same names in the same order; the Watch lists board shows it (plan v6 step 15)."""
     from datetime import timedelta
     from ... import read
     first = list_names()
-    coming = {str(r["ticker"]).strip().upper() for r in read.earnings_events(
-        start=today, end=today + timedelta(days=IV_REPORT_WINDOW)) if r.get("ticker") and not r.get("confirmed")}
-    return [*first, *sorted(coming - set(first))]
+    reports: dict[str, str] = {}
+    for r in read.earnings_events(start=today, end=today + timedelta(days=IV_REPORT_WINDOW)):
+        if r.get("ticker") and not r.get("confirmed"):
+            reports.setdefault(str(r["ticker"]).strip().upper(), str(r["report_date"])[:10])   # by date: the first
+    rows = [{"ticker": t, "reasons": ["always" if t in ALWAYS else "list"]} for t in first]
+    for row in rows:
+        if row["ticker"] in reports:
+            row["reasons"].append(f"reports {reports[row['ticker']]}")
+    on = set(first)
+    rows += [{"ticker": t, "reasons": [f"reports {reports[t]}"]} for t in sorted(set(reports) - on)]
+    return rows
 
 
 def earnings_set(session: date, screener_rows: list[dict], on_list: set[str]) -> list[dict]:
