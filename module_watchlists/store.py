@@ -578,7 +578,6 @@ def move_symbol(list_id: str, symbol: str, *, section_id: str, position: int | N
                    [section_id, list_id, parsed.raw])
         for sym, at in places.items():
             tx.execute(f"UPDATE {ITEMS} SET position = ? WHERE list_id = ? AND symbol = ?", [at, list_id, sym])
-        _record(list_id, parsed.raw, "move", by, _was({"section": was["section_id"], "at": was["position"]}), tx=tx)
         _touch(list_id, tx=tx)
 
 
