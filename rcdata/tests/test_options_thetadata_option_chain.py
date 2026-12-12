@@ -322,3 +322,37 @@ def test_a_session_typed_before_the_liquidity_rows_is_typed_again_once_its_stock
     with _ctx(handler) as ctx:
         raws = oc.DATASET.fetch(ctx, D)            # the evening is open: it asks CCC's close again
     assert handler.stock == ["CCC"] and asked == [] and raws == [oc.done_path(D)]
+
+
+def _iv_rows(expiry: date, strike_ivs: dict[float, tuple], spot: float = 100.0) -> list[dict]:
+    """Contract rows of one expiry: ``{strike: (call IV, put IV)}``, None for a side without one."""
+    return [{"expiry": expiry, "strike": k, "right": right, "iv": iv, "spot": spot}
+            for k, pair in strike_ivs.items() for right, iv in zip("CP", pair)]
+
+
+def test_iv30_interpolates_the_at_the_money_iv_in_total_variance():
+    s = date(2026, 12, 11)
+    near = _iv_rows(date(2026, 12, 31), {95.0: (0.9, 0.9), 100.0: (0.20, 0.30), 105.0: (0.5, None)})   # 20 days
+    far = _iv_rows(date(2027, 1, 20), {100.0: (0.40, 0.40), 110.0: (0.1, 0.1)})                       # 40 days
+    zero = _iv_rows(date(2026, 12, 12), {100.0: (2.0, 2.0)})                                          # 1 day: left out
+    assert oc.atm_iv(near) == pytest.approx(0.25), "the strike nearest the spot with both sides"
+    want = ((0.5 * 0.25 ** 2 * 20 + 0.5 * 0.40 ** 2 * 40) / 30) ** 0.5
+    assert oc.iv30(s, near + far + zero) == pytest.approx(want)
+
+
+def test_iv30_takes_one_side_only_within_reach_and_is_none_without_an_iv():
+    s = date(2026, 12, 11)
+    assert oc.iv30(s, _iv_rows(date(2027, 1, 15), {100.0: (0.3, 0.3)})) == 0.3, "35 days: within reach"
+    assert oc.iv30(s, _iv_rows(date(2027, 3, 19), {100.0: (0.3, 0.3)})) is None, "98 days: too far"
+    assert oc.iv30(s, _iv_rows(date(2027, 1, 15), {100.0: (None, None)})) is None
+
+
+def test_the_typed_session_writes_iv_daily_rows_of_source_thetadata():
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    part = tables.partition_path(oc.SOURCE, "iv_daily", D)
+    rows = duckdb.connect().execute(f"SELECT ticker, days, source, volatility FROM read_parquet({base.sql_path(part)}) "
+                                    "ORDER BY ticker").fetchall()
+    assert rows and {r[1] for r in rows} == {30} and {r[2] for r in rows} == {"thetadata"}
+    assert all(r[3] > 0 for r in rows) and base.read_raw_json(oc.typed_path(D))["iv"] == len(rows)

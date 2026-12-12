@@ -186,11 +186,11 @@ def stock_close(session: date, root: str) -> float | None:
 
 
 def needs_typing(session: date) -> bool:
-    """A done session not typed yet, or typed before ``option_expiry_liquidity`` (12 Dec 2026) and now holding
-    every stock close: typed again once, so its liquidity rows are written."""
+    """A done session not typed yet, or typed before ``option_expiry_liquidity`` or ``iv_daily`` (12-13 Dec 2026) and
+    now holding every stock close: typed again once, so those rows are written."""
     if not typed_path(session).exists():
         return True
-    if "liquidity" in base.read_raw_json(typed_path(session)):
+    if {"liquidity", "iv"} <= set(base.read_raw_json(typed_path(session))):
         return False
     return not missing(session, base.read_raw_json(plan_path(session)))
 
@@ -343,6 +343,47 @@ def quote_rows(rows: list[dict]) -> list[dict]:
             for r in rows]
 
 
+IV_DAYS = 30                      # iv_daily's tenor, as IBKR's and UW's 30-day rows
+IV_MIN_DTE = 2                    # a nearer expiry (0DTE, 1DTE) is left out of the 30-day curve
+IV_REACH = 10                     # with no expiry on each side of 30 days, the nearest within this many days stands in
+
+
+def atm_iv(group: list[dict]) -> float | None:
+    """One expiry's at-the-money IV: the mean of our call and put IV at the strike nearest the spot that has both,
+    else the one side's IV at the nearest strike that has one."""
+    spot = group[0].get("spot")
+    by: dict[float, dict[str, float]] = {}
+    for r in group:
+        if r.get("iv") and r.get("strike") is not None:
+            by.setdefault(r["strike"], {})[r["right"]] = r["iv"]
+    if not spot or not by:
+        return None
+    both = [k for k, v in by.items() if len(v) == 2]
+    k = min(both or by, key=lambda k: (abs(k - spot), k))
+    return sum(by[k].values()) / len(by[k])
+
+
+def iv30(session: date, rows: list[dict]) -> float | None:
+    """The 30-day IV of one root's contract rows: the at-the-money IV of the expiries on each side of 30 calendar
+    days, interpolated in total variance (``sigma^2 T``, linear in ``T``); with none on one side, the nearest expiry
+    within ``IV_REACH`` days of 30 stands in. None without one."""
+    by: dict[date, list[dict]] = {}
+    for r in rows:
+        if (r["expiry"] - session).days >= IV_MIN_DTE:
+            by.setdefault(r["expiry"], []).append(r)
+    pts = sorted(((e - session).days, v) for e, g in by.items() if (v := atm_iv(g)))
+    below = [p for p in pts if p[0] <= IV_DAYS]
+    above = [p for p in pts if p[0] >= IV_DAYS]
+    if below and above:
+        (d1, v1), (d2, v2) = below[-1], above[0]
+        if d1 == d2:
+            return v1
+        w = (d2 - IV_DAYS) / (d2 - d1)
+        return ((w * v1 * v1 * d1 + (1 - w) * v2 * v2 * d2) / IV_DAYS) ** 0.5
+    near = min(pts, key=lambda p: abs(p[0] - IV_DAYS), default=None)
+    return near[1] if near and abs(near[0] - IV_DAYS) <= IV_REACH else None
+
+
 # ── the dataset ──
 
 class ThetaDataOptionChain:
@@ -478,6 +519,7 @@ class ThetaDataOptionChain:
                     "run_id": ctx.run_id, "observed": True}
             quotes: list[dict] = []
             sums: list[dict] = []
+            ivs: list[dict] = []
             contracts = 0
             quoted = set(plan.get("quote_roots") or ())
 
@@ -492,6 +534,9 @@ class ThetaDataOptionChain:
                 out.append(base.upsert_partition(rows, THETADATA_OPTION_CHAIN.schema,
                                                  list(THETADATA_OPTION_CHAIN.key), parquet_path(session, root)))
                 sums.extend(alpaca_chain.expiry_rows(rows))   # Earnings Radar's gate (avo 12 Dec 2026 22:47)
+                if (v := iv30(session, rows)) is not None:     # IV30 and IV rank (#2019; avo 13 Dec 2026 00:22)
+                    ivs.append({"session_date": session, "ticker": rows[0]["ticker"], "days": IV_DAYS,
+                                "volatility": v, "implied_move_perc": None, "percentile": None, **prov})
                 if rows[0]["ticker"] in served:
                     quotes.extend(quote_rows(rows))
 
@@ -514,8 +559,10 @@ class ThetaDataOptionChain:
                 out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
             if sums:
                 out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
+            if ivs:
+                out += tables.upsert(SOURCE, tables.IV_DAILY, ivs)
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
-                                                      "liquidity": len(sums),
+                                                      "liquidity": len(sums), "iv": len(ivs),
                                                       "quote_rows": 0 if lacking else len(quotes),
                                                       "lacking": lacking, "run_id": ctx.run_id})
         return out
