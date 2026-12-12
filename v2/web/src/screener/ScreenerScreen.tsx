@@ -341,8 +341,9 @@ export default function ScreenerScreen() {
   // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
   const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: view?.title ?? board }];
   // The threshold sliders, on the list and on the Rules tab alike: one state, so a move on either shows on both.
-  const slidersFor = (rails: Record<string, Obj>) => (
+  const slidersFor = (rails: Record<string, Obj>, open = false) => (
     <ThresholdSliders
+      open={open}
       cards={Object.values(rails)}
       at={thresholds}
       start={start}
@@ -421,7 +422,7 @@ export default function ScreenerScreen() {
             head={headData}
             at={thresholds}
             start={start}
-            sliders={view !== null && Object.keys(mainRails).length > 0 ? slidersFor(mainRails) : undefined}
+            sliders={view !== null && Object.keys(mainRails).length > 0 ? slidersFor(mainRails, true) : undefined}
           />
         </div>
       ) : (

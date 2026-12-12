@@ -193,7 +193,7 @@ function sliderText(s: Slider, t: number): string {
 
 /** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
  * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
-export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, start }: {
+export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, start, open = false }: {
   cards: Obj[];
   at: Record<string, number>;
   onChange: (at: Record<string, number>) => void;
@@ -203,6 +203,8 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   /** The live funnel over every scanned name (`fund-matrix`), once loaded and checked; null keeps the card counts. */
   live?: LiveFunnel | null;
   onOpen?: () => void;
+  /** Drawn open (the Rules tab, avo 12 Dec 2026); the list keeps it folded (avo 11 Dec 2026). */
+  open?: boolean;
 }) {
   const [profiles, setProfiles] = useState(loadProfiles);
   const [active, setActive] = useState(() => loadActive(profiles));
@@ -233,7 +235,7 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   };
   return (
     // avo 11 Dec 2026: on the main page, folded, compact; each set of thresholds can be kept as a named profile.
-    <details className="rc-panel rc-thresholds" data-rc="thresholds" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
+    <details className="rc-panel rc-thresholds" data-rc="thresholds" open={open} onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
           Screen · {active}
