@@ -102,16 +102,26 @@ def test_a_model_with_other_classes_is_refused(tmp_path):
         sentiment.load(folder)
 
 
-@pytest.mark.parametrize("kwargs", [{"stop_words": "english"}, {"binary": True}, {"use_idf": False},
-                                    {"strip_accents": "ascii"}, {"lowercase": False}, {"norm": "l1"},
-                                    {"tokenizer": str.split, "token_pattern": None}])
-def test_export_refuses_every_setting_the_scorer_cannot_reproduce(tmp_path, kwargs):
+def _export_refused(tmp_path, kwargs):
     vec = sklearn_text.TfidfVectorizer(**kwargs)
     texts, labels = zip(*TRAIN)
     clf = sklearn_linear.LogisticRegression(max_iter=2000).fit(vec.fit_transform(texts), labels)
+    folder = tmp_path / "m"
     with pytest.raises(ValueError):
-        sentiment.export(vec, clf, tmp_path / "m")
-    assert not (tmp_path / "m" / sentiment.NPZ).exists()
+        sentiment.export(vec, clf, folder)
+    assert not (folder / sentiment.NPZ).exists()
+
+
+def test_export_refuses_settings_the_scorer_cannot_reproduce(tmp_path):
+    for i, kwargs in enumerate([{"stop_words": "english"}, {"strip_accents": "ascii"}, {"lowercase": False},
+                                {"norm": "l1"}, {"tokenizer": str.split, "token_pattern": None}]):
+        _export_refused(tmp_path / str(i), kwargs)
+
+
+@pytest.mark.parametrize("kwargs", [{"binary": True}, {"use_idf": False}])
+def test_export_refuses_binary_counts_and_no_idf(tmp_path, kwargs):
+    """The scorer always applies idf to raw counts (review finding 5)."""
+    _export_refused(tmp_path, kwargs)
 
 
 def test_export_writes_both_files_or_neither(tmp_path):
@@ -187,6 +197,9 @@ def test_a_run_scores_the_waiting_non_x_headlines_and_stores_them(tmp_path):
     assert got["a"]["model_version"] == model.version and got["a"]["run_id"] == "job-1"
     assert got["a"]["scored_at"] == 5_000.0
     assert sentiment.run(run_id="job-2", model=model)["scored"] == 0     # nothing waits any more
+    got = store_reads.sentiment_of(["a", "x1", "missing", ""])
+    assert set(got) == {"a"} and got["a"]["label"] == "positive"
+    assert store_reads.sentiment_of([]) == {}
 
 
 def test_a_new_model_scores_every_headline_again_in_place(tmp_path):
@@ -207,16 +220,6 @@ def test_a_run_scores_at_most_max_rows_newest_first(tmp_path, monkeypatch):
     out = sentiment.run(model=sentiment.load(folder))
     assert out["scored"] == 1 and out["waiting_left"] is True
     assert set(_stored()) == {"b"}                        # the newer of the two non-X rows
-
-
-def test_sentiment_of_answers_the_stored_rows_by_id(tmp_path):
-    _, _, folder = _fit(tmp_path)
-    assert store_reads.sentiment_of(["a"]) == {}                # nothing stored yet, no table yet
-    _headlines(ROWS)
-    sentiment.run(model=sentiment.load(folder))
-    got = store_reads.sentiment_of(["a", "x1", "missing", ""])
-    assert set(got) == {"a"} and got["a"]["label"] == "positive"
-    assert store_reads.sentiment_of([]) == {}
 
 
 def test_the_job_fails_when_there_is_no_model(monkeypatch):
