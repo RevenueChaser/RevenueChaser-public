@@ -43,3 +43,4 @@
 .rc-wl-more > summary::-webkit-details-marker { display: none; }
 .rc-wl-sec-edit { min-height: 0; min-width: 0; padding: 0 var(--sp-2); color: var(--muted); }
 .rc-wl-ask { width: 100%; }
+.rc-wl-caret { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }

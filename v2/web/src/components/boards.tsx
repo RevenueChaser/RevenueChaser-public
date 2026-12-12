@@ -16,11 +16,21 @@ export function FundIcon() {
   );
 }
 
+/** Watch lists' mark in the rail: a list with a star, so it does not read as Welcome's W. */
+export function WatchIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+      <path d="M3 5h8M3 10h8M3 15h8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M15.5 4.5l1.1 2.2 2.4.3-1.8 1.7.5 2.4-2.2-1.2-2.2 1.2.5-2.4L12 7l2.4-.3z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', href: '?view=dashboard' },
   { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <FundIcon /> },
   { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain' },
-  { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists' },
+  { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <WatchIcon /> },
 ];
 
 /** The screener boards the web draws (Android's `SCREENERS`). `?board=` goes into the door's paths, so anything else

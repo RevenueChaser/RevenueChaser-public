@@ -297,7 +297,8 @@ export function DataTable({
         {windowed && <div ref={spacer} className="rc-tr-spacer" aria-hidden="true" style={{ height: range[0] * rowPx }} />}
         {sorted.slice(range[0], range[1]).map((row, i, shown) => {
           const group = row.group ?? '';
-          const starts = grouped && (i === 0 || (shown[i - 1].group ?? '') !== group);
+          // An unnamed group (a list's one default section) draws no header, as v1 does.
+          const starts = grouped && group !== '' && (i === 0 || (shown[i - 1].group ?? '') !== group);
           const hidden = grouped && closed.has(group);
           return (
             <Fragment key={row.id}>

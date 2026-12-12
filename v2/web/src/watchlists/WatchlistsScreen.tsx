@@ -116,7 +116,7 @@ function ListPicker({ lists, current, name }: { lists: readonly ListRef[]; curre
     <details className="rc-board-overflow rc-wl-pick" data-rc="wl-picker">
       <summary className="rc-wl-pick-name">
         {name}
-        <span aria-hidden="true"> ▾</span>
+        <span className="rc-wl-caret" aria-hidden="true">▾</span>
       </summary>
       <ul className="rc-board-overflow-list rc-wl-pick-list" role="menu">
         {own.map(row)}
