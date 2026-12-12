@@ -416,14 +416,17 @@ def record_check(dataset: str, result: str, *, source_as_of: str | None = None, 
 
 
 def _checks_newest_first(dataset: str) -> Iterable[dict]:
-    """``dataset``'s check rows, newest first, read a page at a time."""
-    start = 0
+    """``dataset``'s check rows, newest first, read a page at a time: the first page small, since a caller mostly wants
+    the newest row (the Grafana dataset list read 50 rows a call for it, 12 Dec 2026), then four times larger up to
+    ``_PAGE``."""
+    start, size = 0, 4
     while True:
-        page = _client().zrevrange(_key("dataset_check", "ds", dataset), start, start + _PAGE - 1)
+        page = _client().zrevrange(_key("dataset_check", "ds", dataset), start, start + size - 1)
         if not page:
             return
         yield from _fetch("dataset_check", page)
-        start += _PAGE
+        start += size
+        size = min(size * 4, _PAGE)
 
 
 def latest_check(dataset: str) -> dict | None:
