@@ -224,6 +224,9 @@
 /* ---- segmented control -------------------------------------------------------------------------------- */
 
 .rc-segmented { display: inline-flex; background: var(--card-2); border: 1px solid var(--border); border-radius: var(--r-sm); }
+/* The Index menu holds 60+ indexes with their counts (avo 12 Dec 2026): it wraps inside the pane instead of running sideways. */
+.rc-segmented[aria-label="Index"] { display: flex; flex-wrap: wrap; }
+.rc-segmented[aria-label="Index"] .rc-segment { white-space: nowrap; }
 .rc-segment {
   min-height: var(--touch);
   padding: 0 var(--sp-3);
