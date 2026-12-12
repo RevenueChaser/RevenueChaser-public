@@ -70,8 +70,9 @@ def test_an_older_sqlite_file_gains_the_column_and_keeps_its_rows(sqlite_ops):
     assert settings_store.overrides(FUND) == {"RO40_MIN": 0.0}
 
 
-def test_the_reader_of_before_this_change_reads_a_text_row_as_the_default():
-    """The rollback: the old ``fold`` looked at ``value`` alone, so a text row is "back to the default" (EVREN)."""
+def test_the_reader_of_before_this_change_reads_a_text_row_as_the_default(backend):
+    """The rollback: the old ``fold`` looked at ``value`` alone, so a saved text row is "back to the default" (EVREN)
+    there, on either backend, and a number beside it keeps its value."""
     def old_fold(rows):
         out = {}
         for r in rows:
@@ -80,8 +81,10 @@ def test_the_reader_of_before_this_change_reads_a_text_row_as_the_default():
             else:
                 out[r["key"]] = r["value"]
         return out
-    rows = [{"key": "RO40_MIN", "value": 0.0}, {"key": NAMING.writer_key, "value": None, "value_text": "deepseek"}]
-    assert old_fold(rows) == {"RO40_MIN": 0.0}
+    board_settings.save(llm_jobs.BOARD, PAID, by="avo")
+    ops.setting_change(FUND, {"RO40_MIN": 0.0}, by="avo")
+    assert old_fold(ops.setting_changes(llm_jobs.BOARD)) == {}
+    assert old_fold(ops.setting_changes(FUND)) == {"RO40_MIN": 0.0}
 
 
 def test_a_paid_move_is_listed_and_a_free_or_unchanged_one_is_not(monkeypatch):
