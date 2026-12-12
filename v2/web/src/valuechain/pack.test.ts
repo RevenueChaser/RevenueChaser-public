@@ -103,7 +103,7 @@ describe('pack (V8)', () => {
     const p = pack([link({ src: 'F', dst: 'C.1 Co., Ltd' })], 'F', {}, measure);
     const g = sankey(p, new Set(['C.1 Co., Ltd']));
     const at = Object.fromEntries(g.bars.map((b) => [b.id, b]));
-    expect(at['C.1 Co., Ltd']).toMatchObject({ dual: true, label: '▼ C.1 Co., Ltd', anchor: 'start' });
+    expect(at['C.1 Co., Ltd']).toMatchObject({ dual: true, label: 'C.1 Co., Ltd', anchor: 'start' });
     expect(at.F).toMatchObject({ kind: 'focal', anchor: 'middle' });
     expect(at['C.1 Co., Ltd'].x).toBeGreaterThan(at.F.x + BAR_W);
     expect(g.ribbons).toEqual([expect.objectContaining({ id: 'e0', relation: 'customer' })]);

@@ -5,8 +5,9 @@
  * company a solid bar, and each link a ribbon (blue supplier, green customer, half opaque) stacked along the bars as
  * a Sankey stacks them. Unlike v1, suppliers sit left and customers right of the focal company, and ribbons run
  * supplier to customer. Fixed size, no pan or zoom, so the page keeps the wheel (plan G1). Colours are the theme's
- * tokens in `components.css`, so the theme switch needs no redraw. The label keeps its text mark (▲ ▼ ●), so the side
- * never rests on colour alone; a company on both sides has a dashed outline (plan G3).
+ * tokens in `components.css`, so the theme switch needs no redraw. Labels are plain, as in v1 (avo 12 Dec, "A"):
+ * the side never rests on colour alone because suppliers are left and customers right; a company on both sides has a
+ * dashed outline (plan G3).
  */
 import { useEffect, useMemo, useRef } from 'react';
 
@@ -18,7 +19,8 @@ export { MARK };
 
 /** Geometry, in CSS px: a bar's width, one ribbon's thickness, the shortest bar, the label's gap to its bar. */
 export const BAR_W = 10;
-export const RIBBON = 6;
+// v1's bands: thick enough that the ribbons meet as one band on the focal bar (avo 12 Dec 2026, "A").
+export const RIBBON = 10;
 const MIN_BAR = 10;
 const LABEL_GAP = 4;
 const FOCAL_LABEL_ROOM = 18;
@@ -96,7 +98,7 @@ export function sankey(packed: Packed, dual: ReadonlySet<string>): Sankey {
     const h = height(n.id);
     const x = barX.get(n.id) as number;
     const y = (centre.get(n.id) as number) - h / 2;
-    const base = { id: n.id, kind: n.kind, dual: dual.has(n.id), label: `${MARK[n.kind]} ${n.label}`, x, y, h };
+    const base = { id: n.id, kind: n.kind, dual: dual.has(n.id), label: n.label, x, y, h };
     if (n.kind === 'focal') return { ...base, labelX: n.x, labelY: y - FOCAL_LABEL_ROOM / 2, anchor: 'middle' };
     return left(n)
       ? { ...base, labelX: x - LABEL_GAP, labelY: y + h / 2, anchor: 'end' }
