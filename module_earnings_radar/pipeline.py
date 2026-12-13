@@ -4,6 +4,7 @@ A name the store has nothing for misses that input; nothing is asked of a provid
 """
 import json
 import logging
+import statistics
 from datetime import date, datetime, timedelta, timezone
 
 from revenuechaser.module_earnings_radar.classifier import classify_ticker, TICKER_OVERRIDES, get_cluster_label
@@ -1284,7 +1285,7 @@ def _compute_edge(hist: list[dict], em_pct: float):
             pass
     if len(moves) < 3 or not em_pct or em_pct <= 0:
         return None, None
-    median = sorted(moves)[len(moves) // 2]
+    median = statistics.median(moves)        # 4 prints: the mean of the two middle ones (#2128)
     return median, median / em_pct
 
 
@@ -1310,7 +1311,7 @@ def _straddle_payoff_median(hist: list[dict]):
             continue
     if len(pays) < 3:
         return None
-    return sorted(pays)[len(pays) // 2]
+    return statistics.median(pays)
 
 
 def _trade_read(direction: float, confidence: float, veto: bool, binary: bool, liquidity: str) -> str:
