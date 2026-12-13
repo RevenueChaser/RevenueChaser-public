@@ -113,7 +113,7 @@ def test_value_chain_refresh_is_a_write_while_its_fetch_stays_guarded():
 
 def test_the_lower_database_parts_are_reads_only():
     """#2190: the need catalog and the Board inputs are reads; neither path takes a press."""
-    for base in ("/api/settings/needs", "/api/settings/board-inputs"):
+    for base in ("/api/settings/needs", "/api/settings/board-inputs", "/api/settings/fetch-extras"):
         d = proxy.decide("GET", base, {})
         assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == base
         assert proxy.decide("POST", base, LOGIN).status == 405

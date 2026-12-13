@@ -2784,7 +2784,7 @@ def flow_model() -> dict:
     view = _control_view(newdata.collect(), {})
     if view.get("error"):
         raise RuntimeError(view["error"])
-    return {"flow": view["flow"], "board_cards": view["board_cards"], "extras": settings_extras()}
+    return {"flow": view["flow"], "board_cards": view["board_cards"], "extras": settings_extras(view)}
 
 
 def _extra(read) -> dict:
@@ -2840,13 +2840,39 @@ def _board_inputs() -> dict:
     return {"boards": [{**card, "reads": _board_reads(card)} for card in boards.board_cards()]}
 
 
-def settings_extras() -> dict:
+def fetch_extras(view: dict) -> dict:
+    """The part under the Fetch/Health frame as data, for v2 Settings (#2190; avo 13 Dec 2026 17:25 "hem dugme hemde
+    bilgisini istiyorum"): what ``control_render.render_fetch`` draws and ``client(view)`` hands its script, less what
+    Grafana's Jobs RC rows already carry (coverage, open problems, the last runs, the IBKR gateway). The universe with
+    its tickers per part of B (a Fill of only part of B names them, as v1's ``scopeOf``), the funnel, the Identity and
+    Our universe cards, the datasets that have a Fill or a Backfill, their calendars, and the Fill switch."""
+    cl = control_render.client(view)
+    u = view["universe"]
+    spine = next((d for f in view["files"] for d in f["datasets"] if d["dataset"] == "spine/security"), None)
+    files = [{"name": f["name"], "color": f.get("color"),
+              "datasets": [{"dataset": d["dataset"], "providers": list(d.get("providers") or []), "fill": d["fill"],
+                            "calendar": bool(d.get("calendar"))}
+                           for d in f["datasets"] if control_render._has_fill(d)]}
+             for f in view["files"]]
+    return {"read_at": view.get("read_at_iso"), "today": cl["today"],
+            "fill_enabled": bool(view.get("fill_enabled")), "fill_off_why": view.get("fill_off_why"),
+            "universe": {k: u.get(k) for k in ("sets", "include", "size", "total", "as_of", "filled", "funnel",
+                                               "tickers")},
+            "spine": {"cadence": spine.get("cadence"), "checked_on": spine.get("checked_on")} if spine else None,
+            "identity": view.get("identity"), "my_universe": view.get("my_universe"),
+            "files": [f for f in files if f["datasets"]], "calendars": cl["calendars"]}
+
+
+def settings_extras(view: dict | None = None) -> dict:
     """The v2 Database page's lower parts (#2190), built with the flow model and kept beside it in its cache:
     the need catalog with the routes, and the Board inputs cards (``boards.board_cards()``: inputs at their
     effective values, ``overridden`` where a saved value stands, plus the read lines as data). Reads only. Passed
     through JSON once (a date becomes its text), so the cache file and the route never meet a value they cannot
     write."""
-    return json.loads(json.dumps({"needs": _extra(_needs_catalog), "boards": _extra(_board_inputs)}, default=str))
+    parts = {"needs": _extra(_needs_catalog), "boards": _extra(_board_inputs)}
+    if view is not None:
+        parts["fetch"] = _extra(lambda: fetch_extras(view))
+    return json.loads(json.dumps(parts, default=str))
 
 
 def _collect_newdata() -> dict:

@@ -1632,6 +1632,14 @@ def api_settings_needs():
     return _flow_extra("needs")
 
 
+@app.route("/api/settings/fetch-extras")
+def api_settings_fetch_extras():
+    """What v2 Settings draws under the Fetch/Health frame (#2190): the universe, the Fill and Backfill of the datasets
+    that have one, their calendars, the Fill switch. Read-only, from the flow cache; the presses it offers go through
+    the build routes that already exist."""
+    return _flow_extra("fetch")
+
+
 @app.route("/api/settings/board-inputs")
 def api_settings_board_inputs():
     """The Board inputs cards as JSON, for v2 Settings' Database (#2190): what each board reads and its inputs at
