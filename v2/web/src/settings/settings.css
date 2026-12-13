@@ -226,6 +226,7 @@
 .rc-fx-mbwide { height: 6px; margin-top: var(--sp-1); }
 .rc-fx-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rc-fx-lg { padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-xs); }
+.rc-settings-screen .rc-button[data-variant='primary']:disabled { background: var(--card-2); color: var(--muted); border-color: var(--border); }
 .rc-fx-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 
 /* The phone: the menu stands above its page and a table stacks, one labelled line a value. 760, not 640: avo's
