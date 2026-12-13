@@ -37,13 +37,13 @@ for (const width of WIDTHS) {
   }
 }
 
-test('the tabs: Database, Fetch/Health, Appearance and formats on the top strip', async ({ page }) => {
+test('the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top strip', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings');
 
   const rows = page.locator('[data-rc="board-tabs"] button');
-  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Appearance', 'Currency and number format']);
+  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Logs', 'Appearance', 'Currency and number format']);
   // a first visit opens the Grafana frame
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
@@ -52,7 +52,12 @@ test('the tabs: Database, Fetch/Health, Appearance and formats on the top strip'
   await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
   await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
 
+  // Logs frames Grafana's Logs RC group, not the Jobs one (#2190)
   await rows.nth(2).click();
+  await expect(page.locator('[data-rc="grafana-rc-logs"] iframe')).toHaveAttribute('src', /:3000\/d\/logs\/logs\?theme=\w+&part=rc&kiosk$/);
+  await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
+
+  await rows.nth(3).click();
   await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
 
   await page.goto('/?view=settings&page=formats');
