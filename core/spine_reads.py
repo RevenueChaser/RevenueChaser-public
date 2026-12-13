@@ -74,13 +74,6 @@ def my_universe_tickers(kinds=()) -> set[str] | None:
     return None if kept is None else set(kept)
 
 
-def my_universe(kinds=()) -> list[dict]:
-    """avo's list rows (``SELECT *``), as ``read.my_universe(kinds)``; [] for a spine without the table."""
-    from ..rcdata import read
-    kinds = tuple(str(k) for k in kinds)
-    return _kept("my_universe", kinds, lambda: read.my_universe(kinds))
-
-
 def membership(index: str | None = None) -> list[dict]:
     """Current membership (``on`` None, the fund files), as ``read.membership(index)``."""
     from ..rcdata import read
