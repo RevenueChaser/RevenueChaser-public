@@ -64,7 +64,21 @@ def test_a_bad_name_is_refused(backend, name):
     {"v": 1, "screen": {"filters": {"evil": 1}}},
     {"v": 1, "screen": {"sort": {"key": "x", "direction": "up"}}},
     {"v": 1, "screen": {"tab": "x" * 61}},
-    {"v": 1, "screen": {"query": "x" * 9000}},
+    {"v": 1, "screen": {"query": "x" * 61}},
+    {"v": True, "screen": {}}, {"v": 1.0, "screen": {}},
+    {"v": 1, "screen": {"sort": {"key": "", "direction": "asc"}}},
+    {"v": 1, "screen": {"sort": {"key": "a\nb", "direction": "asc"}}},
+    {"v": 1, "screen": {"filters": {"q": {"x": 1}}}},
+    {"v": 1, "screen": {"filters": {"rules": "x"}}},
+    {"v": 1, "screen": {"filters": {"rules": {"quality": "yes"}}}},
+    {"v": 1, "screen": {"filters": {"mc": {"b": ["micro"], "min": float("inf"), "max": None}}}},
+    {"v": 1, "screen": {"filters": {"gics": {"key": "45", "label": "IT", "level": "x"}}}},
+    {"v": 1, "screen": {"filters": {"earn": "soon"}}},
+    {"v": 1, "screen": {"filters": {"earn": []}}},
+    {"v": 1, "screen": {"query": "\ud800"}},
+    {"v": 1, "screen": {"filters": {"earnFilter": 1}}},
+    {"v": 1, "screen": {"filters": {"index": "x" * 61}}},
+    {"v": 1, "screen": {"thresholds": {"ROIC_MIN": 10 ** 400}}},
 ])
 def test_a_bad_fundamentals_view_is_refused_and_nothing_is_written(backend, view):
     with pytest.raises(view_store.ViewError):
@@ -86,9 +100,17 @@ def test_a_bad_fundamentals_view_is_refused_and_nothing_is_written(backend, view
     {"i": "AG TOP", "x": 0, "y": 0, "w": 6, "h": 12},        # not a panel id
     {"i": "ag-top", "x": 0, "y": 0, "w": 6, "h": 12, "z": 1},  # an extra key
 ])
-def test_each_grid_bound_is_enforced(backend, item):
+def test_each_grid_bound_is_enforced(item):
     with pytest.raises(view_store.ViewError):
         view_store.validate("dashboard", {"v": 1, "screen": {"layout": [item]}})
+
+
+def test_the_grid_edges_themselves_are_allowed_and_a_panel_twice_is_not():
+    edge = [{"i": "a", "x": 11, "y": 200, "w": 1, "h": 60}, {"i": "b", "x": 0, "y": 0, "w": 12, "h": 1}]
+    view_store.validate("dashboard", {"v": 1, "screen": {"layout": edge}})
+    twice = [{"i": "a", "x": 0, "y": 0, "w": 6, "h": 1}, {"i": "a", "x": 6, "y": 0, "w": 6, "h": 1}]
+    with pytest.raises(view_store.ViewError, match="twice"):
+        view_store.validate("dashboard", {"v": 1, "screen": {"layout": twice}})
 
 
 def test_path_values_follow_the_door_segment_rule_and_focal_may_be_null():
@@ -114,10 +136,31 @@ def test_the_cap_of_thirty_views_refuses_a_new_name_but_replaces_an_old_one(back
     assert len(view_store.views(FUND)) == view_store.VIEWS_MAX
 
 
-def test_the_size_cap_is_enforced_at_eight_kilobytes():
-    filters = {"q": "x" * 8200}
-    with pytest.raises(view_store.ViewError):
-        view_store.validate(FUND, {"v": 1, "screen": {"filters": filters}})
+def test_the_size_cap_counts_utf8_bytes(monkeypatch):
+    """Every field is capped, so no valid view reaches 8 KB today; the cap is the backstop for a later key. Pinned
+    here on a lowered cap: the bytes counted are UTF-8, so four-byte characters count four."""
+    view = {"v": 1, "screen": {"query": "𝕏" * 50}}                       # 50 characters, 200 bytes of text
+    size = len(json.dumps(view, separators=(",", ":"), ensure_ascii=False).encode())
+    monkeypatch.setattr(view_store, "VIEW_BYTES_MAX", size)
+    view_store.validate(FUND, view)
+    monkeypatch.setattr(view_store, "VIEW_BYTES_MAX", size - 1)
+    with pytest.raises(view_store.ViewError, match=f"over {size - 1} bytes"):
+        view_store.validate(FUND, view)
+
+
+def test_a_value_that_is_not_plain_json_is_a_400_not_a_500(client):
+    r = client.post(f"/api/settings/views/{FUND}/save", data='{"name":"x","view":{"v":1,"screen":{"filters":{"mc":'
+                    '{"b":[],"min":1e309,"max":null}}}}}', content_type="application/json")
+    assert r.status_code == 400
+    r = client.post(f"/api/settings/views/{FUND}/save", json={"name": "", "view": {"v": 9}})
+    assert r.status_code == 400 and len(r.get_json()["errors"]) == 2      # the name and the view, both named
+
+
+def test_each_screen_keeps_its_own_views(backend):
+    view_store.save(FUND, "a", GOOD_FUND, by="avo")
+    view_store.save("dashboard", "a", GOOD_DASH, by="avo")
+    assert view_store.views(FUND) == {"a": GOOD_FUND} and view_store.views("dashboard") == {"a": GOOD_DASH}
+    assert view_store.views("module_value_chain") == {}
 
 
 # ── the routes ──────────────────────────────────────────────────────────────
@@ -140,6 +183,8 @@ def test_routes_save_list_delete_and_record_who(client):
     r = client.post(f"/api/settings/views/{FUND}/delete", json={"name": "Sabah"}, headers=LOGIN)
     assert r.status_code == 200 and r.get_json()["views"] == {}
     assert client.post(f"/api/settings/views/{FUND}/delete", json={"name": "Sabah"}).status_code == 404
+    assert client.post(f"/api/settings/views/{FUND}/delete", json=["Sabah"]).status_code == 400
+    assert client.post(f"/api/settings/views/{FUND}/delete", json={"name": 3}).status_code == 400
 
 
 def test_routes_refuse_a_bad_body_or_screen_and_write_nothing(client):
@@ -151,15 +196,52 @@ def test_routes_refuse_a_bad_body_or_screen_and_write_nothing(client):
     assert ops.setting_changes(view_store.board(FUND)) == []
 
 
-def test_value_chain_refresh_reaches_the_runner_as_model_only_whatever_the_body(client, monkeypatch):
-    """Through the queue's own invoke (``jobs.execute``), not by calling the runner by hand."""
+@pytest.fixture
+def queued_jobs_only(monkeypatch):
+    """The house pattern (app/tests/test_writer_locks_pl6a.py): no worker, an empty registry and a queue of this
+    test's own, so a live worker thread of another test in the same process can never take the job."""
+    import queue
+
     from revenuechaser.app import jobs
-    seen = []
-    monkeypatch.setitem(jobs._RUNNERS, "module_value_chain", lambda uw, **params: seen.append(params))
-    monkeypatch.setattr(jobs, "_WORKER_STARTED", True)       # no background worker: this test runs the job
-    monkeypatch.setattr(jobs, "_LONG_STARTED", True, raising=False)
-    r = client.post("/run/module_value_chain/refresh", data={"no_fetch": "0", "force": "1"})
+    monkeypatch.setattr(jobs, "_ensure_worker", lambda: None)
+    monkeypatch.setattr(jobs, "_ensure_long_worker", lambda: None)
+    monkeypatch.setattr(jobs, "_JOBS", {})
+    monkeypatch.setattr(jobs, "_SEQ", {})
+    monkeypatch.setattr(jobs, "_JOB_QUEUE", queue.Queue())
+    return jobs
+
+
+class _Stop(Exception):
+    pass
+
+
+@pytest.mark.parametrize("body", [{"data": {"no_fetch": "0", "force": "1"}},
+                                  {"json": {"no_fetch": False, "force": True}}])
+def test_value_chain_refresh_reaches_the_real_runner_as_model_only_whatever_the_body(client, monkeypatch, body,
+                                                                                    queued_jobs_only):
+    """Through the queue's own invoke (``jobs.execute``) into the registered ``run_value_chain``: the engine is asked
+    for the zero-network path and no freeze. The engine is stopped there, so nothing is read or written."""
+    from revenuechaser.app import jobs, runners
+    from revenuechaser.module_value_chain import engine
+    asked = []
+
+    def stop(**kwargs):
+        asked.append(kwargs)
+        raise _Stop
+
+    assert jobs._RUNNERS["module_value_chain"] is runners.run_value_chain
+    assert jobs._REQUIRES_UW["module_value_chain"] is False                 # no UW client on this path
+    monkeypatch.setattr(engine, "run", stop)
+    r = client.post("/run/module_value_chain/refresh", **body)
     assert r.status_code == 202
     jobs.execute(r.get_json()["job_id"])
-    assert seen == [{"no_fetch": True}]
-    assert json.dumps(seen)                                  # plain data, nothing else rode along
+    assert asked == [{"no_fetch": True, "run_id": None}]
+
+
+def test_the_fetch_route_is_unchanged_and_still_submits_a_fetch(client, monkeypatch, queued_jobs_only):
+    from revenuechaser.app import dashboard
+    sent = []
+    monkeypatch.setattr(dashboard, "_submit", lambda module, params: sent.append((module, params)) or ("", 202))
+    client.post("/run/module_value_chain")
+    client.post("/run/module_value_chain/refresh")
+    assert sent == [("module_value_chain", {}), ("module_value_chain", {"no_fetch": True})]

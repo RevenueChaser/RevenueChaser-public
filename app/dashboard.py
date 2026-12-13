@@ -1475,7 +1475,9 @@ def api_settings_views_delete(screen: str):
     if screen not in view_store.SCREENS:
         return jsonify({"ok": False, "error": "unknown screen"}), 404
     body = request.get_json(silent=True)
-    cid = view_store.delete(screen, body.get("name") if isinstance(body, dict) else None, by=_setting_by())
+    if not isinstance(body, dict) or not isinstance(body.get("name"), str):
+        return jsonify({"ok": False, "errors": ['body must be {"name": ...}']}), 400
+    cid = view_store.delete(screen, body["name"], by=_setting_by())
     if cid is None:
         return jsonify({"ok": False, "error": "no saved view by that name"}), 404
     return jsonify({"ok": True, "change_id": cid, "views": view_store.views(screen)})
