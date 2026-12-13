@@ -27,6 +27,7 @@ import {
 import { SuggestBox } from '../components/suggest';
 import { FilterEditor } from '../screener/editors';
 import { barFilters, defaults, gicsNodes, passAll, themeNodes, type FilterState } from '../screener/filters';
+import { runRefresh } from '../screener/refresh';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { filingLine, firstFocal, graphIn, headOf, metaOf, partKey, rowsOf, unnamedNote, type Graph, type VcData, type VcHead } from './data';
 import {
@@ -115,6 +116,24 @@ export default function ValueChainScreen() {
   const area = useRef<HTMLDivElement>(null);
   const watch = useWatchLists();
   const [watchOpen, setWatchOpen] = useState(false);
+  // REFRESH (#2187, as Fundamentals' D7 = B): v1's model-only run, then the envelope, head and parts reload.
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+
+  function refresh() {
+    setRefreshing(true);
+    setRefreshNote(null);
+    void runRefresh(fetch, undefined, 'module_value_chain').then((note) => {
+      setRefreshing(false);
+      setRefreshNote(note);
+      if (note === null) {
+        parts.current.clear();
+        setGraphs({});
+        setReload((n) => n + 1);
+      }
+    });
+  }
 
   useEffect(() => {
     let live = true;
@@ -140,7 +159,7 @@ export default function ValueChainScreen() {
     return () => {
       live = false;
     };
-  }, []);
+  }}, [reload]);
 
   useEffect(() => {
     const el = area.current;
@@ -322,11 +341,13 @@ export default function ValueChainScreen() {
       toolbar={
         <ScreenToolbar
           name="Value Chain"
-          state={loaded.status}
+          state={refreshing ? 'running' : loaded.status}
           count={visible.length}
           scope={`${visible.length.toLocaleString('en-US')} names`}
-          disabled={['LAYOUTS', 'COMPACT', 'REFRESH', 'ADD', 'SAVE', 'RESET']}
-          onAction={() => undefined}
+          disabled={['LAYOUTS', 'COMPACT', 'ADD', 'SAVE', 'RESET', ...(refreshing ? ['REFRESH'] : [])]}
+          onAction={(action) => {
+            if (action === 'REFRESH') refresh();
+          }}
         />
       }
       statusBar={
@@ -339,6 +360,7 @@ export default function ValueChainScreen() {
       }
     >
       <div className="rc-vc" data-rc="valuechain" ref={area}>
+        {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {head !== null && (
           <>
             <div className="rc-tile-strip" data-rc="vc-tiles">
