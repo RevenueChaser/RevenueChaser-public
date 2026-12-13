@@ -102,4 +102,5 @@ def test_the_board_job_writes_the_envelope_and_the_graph_parts(monkeypatch):
     monkeypatch.setattr(engine, "run", lambda no_fetch=False, **kw: payload)
     assert runners.run_value_chain(None, no_fetch=True) == runners.VALUE_CHAIN_LATEST
     assert env.envelope_path(runners.VALUE_CHAIN_LATEST).exists()
-    assert set(v2_parts.existing(runners.VALUE_CHAIN_LATEST)) == set(layout.graph_parts(payload))
+    # The graph parts, plus the head part (#2094).
+    assert set(v2_parts.existing(runners.VALUE_CHAIN_LATEST)) == set(layout.graph_parts(payload)) | {"vc-head"}
