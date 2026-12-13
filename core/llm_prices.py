@@ -46,6 +46,9 @@ MEASURED_USD_PER_CALL: dict[str, float] = {
     # 400 names in 668 calls for about 1 USD, the 10 Nov 2026 pilot (#712, review of PR #557). A chunked filing is
     # several calls, each counted.
     "deepseek-v4-flash": 0.0018,
+    # NS01 (13 Dec 2026): 300 headlines, 51,440 in + 6,737 out tokens at 2 / 10 USD per Mtok = 0.17 USD. The
+    # fallback when an answer reports no tokens, so the day cap never counts a Claude call as free.
+    "claude-sonnet-5-5-low-a": 0.0006,
 }
 
 #: A millionth of a USD: the ledger's unit (``rcdata.ops.provider_spend_daily``).

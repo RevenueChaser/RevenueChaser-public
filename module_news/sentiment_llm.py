@@ -9,9 +9,9 @@ Why an LLM: the step-0 measurement on 300 hand-labelled headlines (claude-coordi
 0.60 for the TF-IDF model, 0.85-0.88 for EVREN and the DeepSeek API with this prompt; the price check over 7,670
 headlines put the LLM labels in line with the same day's move.
 
-The writer is the job ``news.sentiment`` of :mod:`core.llm_jobs`: EVREN by default (no fee), the DeepSeek API when avo
-picks it on Settings (that pick is his OK for the job, ``vault-memory/rules/llm-models.md``). The paid writer's own
-gates hold: off-peak only, and the New York day cap ``RC_LLM_USD_DAY_CAP``; a gate that refuses ends the run with a
+The writer is the job ``news.sentiment`` of :mod:`core.llm_jobs`: EVREN by default (no fee), the DeepSeek API or Claude when
+avo picks one on Settings (that pick is his OK for the job, ``vault-memory/rules/llm-models.md``). The paid writer's
+own gates hold: DeepSeek off-peak only, both the New York day cap ``RC_LLM_USD_DAY_CAP``; a gate that refuses ends the run with a
 note and the headlines wait for the next hour. Every paid answer is recorded in the day's spend by the client
 (:mod:`core.llm_spend`).
 
@@ -43,7 +43,9 @@ PAID_MAX_ROWS = 200
 #: Parallel calls per writer, under the rule's ceilings (EVREN 4, the DeepSeek API 8; vault-memory/rules/llm-models.md
 #: "Concurrency"). EVREN takes 1: the account behind the gate answers one request at a time, and the second worker of
 #: the 13 Dec 13:50 run only drew HTTP 429 (6 in 14 minutes) and counted toward MAX_ERRORS.
-WORKERS = {"evren": 1, "deepseek": 8, "claude": 8}
+#: Claude takes 3: the RC gate key allows 8 parallel requests for every caller (NS01, 13 Dec 2026: 8 at once drew 60
+#: HTTP 429 "max_parallel_requests"; 3 ran 300 headlines in 80 s with none).
+WORKERS = {"evren": 1, "deepseek": 8, "claude": 3}
 #: Failed calls (timeouts, 429, 5xx) after which a run stops asking: a gate that is down fails every row alike.
 MAX_ERRORS = 5
 #: Room for the thinking tokens before the one-word answer (measured ~150 a row on the DeepSeek API).

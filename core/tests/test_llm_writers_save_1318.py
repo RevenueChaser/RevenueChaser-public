@@ -100,7 +100,7 @@ def test_the_hourly_news_reading_never_takes_a_paid_writer(monkeypatch):
     msgs = board_settings.validate(llm_jobs.BOARD, {NEWS.writer_key: "deepseek", NEWS.model_key: "deepseek-v4-flash"})
     assert any(NEWS.writer_key in m and "paid" in m for m in msgs)
     row = {r["job"]: r for r in llm_jobs.options()}[NEWS.id]
-    assert {w["provider"]: w["selectable"] for w in row["writers"]} == {"evren": True, "deepseek": False}
+    assert {w["provider"]: w["selectable"] for w in row["writers"]} == {"evren": True, "deepseek": False, "claude": False}
     other = {r["job"]: r for r in llm_jobs.options()}[NAMING.id]
     assert {w["provider"]: w["selectable"] for w in other["writers"]} == {"evren": True, "deepseek": True}
 

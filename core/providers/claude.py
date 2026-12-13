@@ -15,7 +15,6 @@ the request left the machine. A 5xx or a failure after the send may already be b
 """
 from __future__ import annotations
 
-import os
 import time
 
 import httpx
@@ -34,7 +33,7 @@ _sleep = time.sleep
 
 
 def base_url() -> str:
-    return (os.getenv("RC_CLAUDE_BASE") or "").strip().rstrip("/") or DEFAULT_BASE
+    return DEFAULT_BASE
 
 
 def _scrub(text: str) -> str:
