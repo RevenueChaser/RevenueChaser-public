@@ -1316,6 +1316,16 @@ def run_module_value_chain():
     return _submit("module_value_chain", {})
 
 
+@app.route("/run/module_value_chain/refresh", methods=["POST"])
+def run_module_value_chain_refresh():
+    """v2's Value Chain REFRESH (avo 13 Dec 2026, "5A"): the model-only re-render from the stored links, never a Fetch.
+    The body is ignored on purpose: this route cannot start the SEC read that ``/run/module_value_chain`` does."""
+    busy = _busy(("module_value_chain",), "a Value Chain run is already queued or running")
+    if busy:
+        return busy
+    return _submit("module_value_chain", {"no_fetch": True})
+
+
 @app.route("/run/module_relatedness", methods=["POST"])
 def run_module_relatedness():
     """The Relatedness board's whole-board Fetch, for the weekly task alone (#1255).
@@ -1431,6 +1441,46 @@ def api_settings_board_fundamentals_reset():
     from revenuechaser.core import board_settings
     cid = board_settings.reset("module_fundamentals", by=_setting_by())
     return jsonify({"ok": True, "change_id": cid, "settings": board_settings.describe("module_fundamentals")})
+
+
+@app.route("/api/settings/views/<screen>")
+def api_settings_views(screen: str):
+    """A v2 screen's saved views by name (RC-public #2187, avo 13 Dec 2026 "4B"); 404 for a screen that keeps none."""
+    from revenuechaser.core import view_store
+    if screen not in view_store.SCREENS:
+        return jsonify({"ok": False, "error": "unknown screen"}), 404
+    return jsonify({"ok": True, "screen": screen, "views": view_store.views(screen)})
+
+
+@app.route("/api/settings/views/<screen>/save", methods=["POST"])
+def api_settings_views_save(screen: str):
+    """Save ``{"name": ..., "view": {...}}``; 400 with every broken rule, and nothing written."""
+    from revenuechaser.core import view_store
+    if screen not in view_store.SCREENS:
+        return jsonify({"ok": False, "error": "unknown screen"}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"ok": False, "errors": ['body must be {"name": ..., "view": {...}}']}), 400
+    try:
+        cid = view_store.save(screen, body.get("name"), body.get("view"), by=_setting_by())
+    except view_store.ViewError as exc:
+        return jsonify({"ok": False, "errors": exc.messages}), 400
+    return jsonify({"ok": True, "change_id": cid, "views": view_store.views(screen)})
+
+
+@app.route("/api/settings/views/<screen>/delete", methods=["POST"])
+def api_settings_views_delete(screen: str):
+    """Delete ``{"name": ...}`` (avo "8A"): a NULL row, the history kept; 404 when no live view has that name."""
+    from revenuechaser.core import view_store
+    if screen not in view_store.SCREENS:
+        return jsonify({"ok": False, "error": "unknown screen"}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("name"), str):
+        return jsonify({"ok": False, "errors": ['body must be {"name": ...}']}), 400
+    cid = view_store.delete(screen, body["name"], by=_setting_by())
+    if cid is None:
+        return jsonify({"ok": False, "error": "no saved view by that name"}), 404
+    return jsonify({"ok": True, "change_id": cid, "views": view_store.views(screen)})
 
 
 @app.route("/api/settings/lookup/<ticker>")
