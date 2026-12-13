@@ -319,7 +319,9 @@ def test_the_flow_model_makes_no_housekeeping_write(monkeypatch):
     monkeypatch.setattr(ops, "fail_dead_requests", lambda: (_ for _ in ()).throw(AssertionError("a write")))
     monkeypatch.setattr(newdata, "collect", lambda: {"marker": 1})
     monkeypatch.setattr(report, "_control_view", lambda nd, payload: {"flow": nd, "board_cards": [], "error": None})
-    assert report.flow_model() == {"flow": {"marker": 1}, "board_cards": []}
+    # #2190: the lower parts are built from the same view, in the same pass
+    monkeypatch.setattr(report, "settings_extras", lambda view: {"from": view["flow"]})
+    assert report.flow_model() == {"flow": {"marker": 1}, "board_cards": [], "extras": {"from": {"marker": 1}}}
     monkeypatch.setattr(report, "_control_view", lambda nd, payload: {"error": "KeyError: x"})
     try:
         report.flow_model()
