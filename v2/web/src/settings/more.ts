@@ -133,3 +133,12 @@ export function stateNote(card: BoardCard): { tone: 'neutral' | 'neg'; text: str
   if (card.state === 'invalid' || card.state === 'error') return { tone: 'neg', text: `${card.label}: ${card.error ?? card.state}` };
   return null;
 }
+
+/** A run time as avo reads it: day, month and Amsterdam clock ("13 Dec, 04:23"); a bare day stays a day. */
+export function whenWords(iso: string | null): string | null {
+  if (!iso) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(ms);
+}

@@ -16,6 +16,7 @@ import {
   pickNeeds,
   readPart,
   stateNote,
+  whenWords,
   type BoardCard,
   type NeedRow,
   type Needs,
@@ -196,8 +197,8 @@ function Board({ card }: { card: BoardCard }) {
   return (
     <details className="rc-more-group" data-rc="board-input" data-board={card.key}>
       <summary>
-        <span className="rc-more-file">{card.label}</span>
-        {card.as_of && <span className="rc-more-dim"> as of {card.as_of}</span>}
+        <span className="rc-more-board-name">{card.label}</span>
+        {card.as_of && <span className="rc-more-dim"> as of {whenWords(card.as_of)}</span>}
       </summary>
       <div className="rc-more-board-body">
         {card.reads.length > 0 && (

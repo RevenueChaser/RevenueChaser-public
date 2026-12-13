@@ -136,6 +136,9 @@
 .rc-more-board[data-own='false'] { border-style: dashed; border-color: var(--muted); color: var(--muted); }
 .rc-more-legend { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 .rc-more-routes { grid-template-columns: 56px minmax(0, 1fr) minmax(0, 2fr); }
+.rc-more-cell .rc-chip { min-height: 22px; padding: 0 var(--sp-2); }
+.rc-more-cell .rc-chip-label { color: inherit; }
+.rc-more-board-name { font-weight: 600; color: var(--bright); font-size: var(--fs-sm); }
 .rc-more-verb { font: 600 var(--fs-xs) ui-monospace, Menlo, Consolas, monospace; color: var(--accent); }
 .rc-more-what { color: var(--fg); }
 .rc-more-board-body { padding: 0 0 var(--sp-3) var(--sp-4); }
