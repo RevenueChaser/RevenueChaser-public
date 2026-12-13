@@ -228,7 +228,7 @@ def sync() -> tuple[dict, dict, bool]:
         # No build to take: show what the file holds, merged over nothing, and leave it as it is.
         stored = stored_totals(strict=True)
         return (stored or src_totals), (stored_breaks(strict=True) if stored else src_breaks), False
-    stored = stored_totals(strict=True)
+    stored = stored_totals()
     totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), src_breaks)
     frozen = closed_periods(stored)
     held = {(t, p) for t, periods in stored.items() for p in periods if p in frozen}
