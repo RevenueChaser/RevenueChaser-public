@@ -77,7 +77,7 @@ def test_a_served_root_gets_its_month_and_a_30_day_iv_row_of_source_thetadata():
     with _ctx(handler) as ctx:
         raws = ih.DATASET.fetch(ctx, date(2026, 12, 11))
         ih.DATASET.to_parquet_all(ctx, raws)
-    assert sorted(asked) == [("option/history/eod", "AAA", "20261102"), ("stock/history/eod", "AAA", "20261102")]
+    assert sorted(asked) == [("option/history/eod", "AAA", "20261101"), ("stock/history/eod", "AAA", "20261101")]
     part = tables.partition_path(ih.SOURCE, "iv_daily", D)
     rows = duckdb.connect().execute(f"SELECT ticker, days, source, volatility, fetched_at FROM read_parquet("
                                     f"{base.sql_path(part)})").fetchall()

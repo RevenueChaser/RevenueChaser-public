@@ -2474,6 +2474,11 @@ CLI or Settings):
   then IBKR, then UW (`tables.Table.owner` as an order). Measured on 9 Dec: 85 s against IBKR's 5 h 50 min, OI equal
   on 98.8 %, IBKR's evening volume 0 on 22,113 contracts that traded. The rule is the module doc of
   `rcdata/build/options/thetadata_far_contracts.py`.
+- `thetadata/iv_history` (#2019; avo 13 Dec 2026: IV rank from ThetaData alone): the year before the evening
+  chain's first session (2025-11-01 to 2026-12-10), per root the evening chain served and per month one
+  `option/history/eod` (`expiration=*`) and one `stock/history/eod`; our IV of the strikes nearest the close in the
+  expiries the 30-day rule picks, then that rule, into `iv_daily` with source `thetadata` (one series with the
+  evening chain's rows, which win a shared day). Resumable within a 45-minute budget per pass.
 - `thetadata/option_chain` (plan v3.2 step 2, #2015; avo 10 Dec 2026: the whole market, "B"; 11 Dec, after the
   500-root measurement, "B": only the Option watch + earnings names are asked): from 17:20 New York on session D, the evening's
   contract list (one call) gives every optionable root. The Option watch + earnings names (about 220) are asked per root, every
