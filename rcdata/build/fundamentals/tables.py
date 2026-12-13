@@ -338,7 +338,8 @@ def _predecessor_facts(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     keeps the predecessor's own ``accn``, ``form`` and ``filed``, which say which registrant filed it.
 
     A dirty build reaches here only for a dirty successor, because a changed predecessor partition marks its
-    successor dirty (``common.dirty_ciks``), whose rows were just cleared and rebuilt above.
+    successor dirty (``common.dirty_ciks``), whose rows were just cleared and rebuilt above; and a dirty successor
+    marks its predecessors dirty (#2126), so their rows are in the staging this reads.
     """
     pairs = common.predecessor_ciks()
     if ciks is not None:

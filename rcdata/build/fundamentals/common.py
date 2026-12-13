@@ -311,6 +311,7 @@ def dirty_ciks(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> frozense
 
     The keys of the changed partitions of every :data:`KEYED` dataset, and every company of the universe the live
     file serves no row of (one that joined the list: its partitions may be old, but it has no company row yet).
+    None as well when a :data:`KEYED` dataset is dirty as a whole (#2173).
     Worked out once per build (the plan's memo) and written to :data:`DIRTY_TABLE`."""
     plan = getattr(ctx, "incremental", None)
     if plan is None:
@@ -319,6 +320,11 @@ def dirty_ciks(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> frozense
         keys: set[str] = set()
         for name in KEYED:
             d = plan.dirty.get(name)
+            if d is not None and d.all:
+                # #2173: a dataset whose own build code changed restates every company (``dirty.ALL`` carries no
+                # key, which is not "no company is dirty"): the build is whole, as ``partitions._everything`` has it.
+                plan.memo["ciks"] = None
+                return None
             if d is not None:
                 keys |= set(d.keys)
         served = {r[0] for r in con.execute("SELECT DISTINCT cik FROM fundamental_company").fetchall()}
@@ -328,7 +334,12 @@ def dirty_ciks(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> frozense
         keys |= {c for c in ciks(rows) if c not in served}
         # A company whose predecessor's partition changed is dirty too: its served facts hold that predecessor's
         # older periods (``tables._facts``), so they have to be built again (#749).
-        keys |= {cik for cik, pres in predecessor_ciks(rows).items() if keys & set(pres)}
+        pairs = predecessor_ciks(rows)
+        keys |= {cik for cik, pres in pairs.items() if keys & set(pres)}
+        # #2126: and the other way: a dirty company's predecessors are reloaded with it, so
+        # ``tables._predecessor_facts`` finds their rows in the staging (it reads only the staging) and the copied
+        # older periods come back.
+        keys |= {pre for cik, pres in pairs.items() if cik in keys for pre in pres}
         con.execute(f"CREATE OR REPLACE TEMP TABLE {DIRTY_TABLE} (cik TEXT PRIMARY KEY)")
         if keys:
             con.execute(f"INSERT INTO {DIRTY_TABLE} SELECT unnest(?)", (sorted(keys),))

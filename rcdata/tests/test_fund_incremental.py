@@ -335,3 +335,62 @@ def test_a_partition_gone_before_the_first_manifest_is_still_dropped(monkeypatch
     assert "built on the live file" in _note(check) and "1 key(s) dirty" in _note(check), _note(check)
     assert fx.q("SELECT count(*) FROM filing_item WHERE cik = ?", HEI) == [(0,)]
     _same_as_whole(monkeypatch)
+
+
+# ── the two holes of the incremental build (#2173, #2126; Fundamentals plan of 13 Dec 2026, step A1) ─────────────
+
+def test_a_keyed_dataset_dirty_as_a_whole_reloads_every_company(monkeypatch):
+    """#2173: a dataset whose own build code changed is ``dirty.ALL``, which carries no key: that is "every company",
+    not "no company", so the build is whole (None), as ``partitions._everything`` has it for the other kinds."""
+    import types
+    monkeypatch.setattr(common, "universe", lambda: [])
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
+    con = duckdb.connect()
+    con.execute("CREATE TABLE fundamental_company (cik TEXT)")
+    plan = types.SimpleNamespace(dirty={"sec/companyfacts": dirty.ALL, "sec/filings": dirty.CLEAN}, memo={},
+                                 fallback=False)
+    assert common.dirty_ciks(types.SimpleNamespace(incremental=plan), con) is None
+    assert plan.memo["ciks"] is None
+
+
+XOM_OLD, XOM_NEW = "34088", "2115436"
+XOM = {"ticker": "XOM", "cik": XOM_NEW, "name": "EXXON MOBIL CORP", "exchange": "NYSE", "tier": "A",
+       "gvkey": "004503", "gsector": "10", "ggroup": "1010", "gind": "101020", "gsubind": "10102010",
+       "sector": "Energy", "industry": "Energy"}
+
+
+def _xom_bodies(net_income: bool = False) -> tuple[dict, dict]:
+    """The successor files 2025 (and, once it files again, a net income line); the predecessor 2023 and 2024."""
+    def body(cik, concepts):
+        return {"cik": int(cik), "entityName": "EXXON MOBIL CORP",
+                "facts": {"us-gaap": {c: {"units": {"USD": units}} for c, units in concepts.items()}}}
+    s1, p2 = "0002115436-26-000001", "0000034088-25-000001"
+    successor = {"Revenues": [fx._fact(400.0, "2025-12-31", s1, "2026-02-10", "10-K", "FY", 2025, "2025-01-01")]}
+    if net_income:
+        successor["NetIncomeLoss"] = [fx._fact(40.0, "2025-12-31", s1, "2026-02-10", "10-K", "FY", 2025,
+                                               "2025-01-01")]
+    old = {"Revenues": [fx._fact(300.0, "2024-12-31", p2, "2025-02-12", "10-K", "FY", 2024, "2024-01-01"),
+                        fx._fact(200.0, "2023-12-31", p2, "2025-02-12", "10-K", "FY", 2023, "2023-01-01")]}
+    return body(XOM_NEW, successor), body(XOM_OLD, old)
+
+
+def _xom_years() -> list[int]:
+    return [r[0].year for r in fx.q("SELECT period_end FROM fundamental_fact WHERE cik = ? AND field = 'revenue' "
+                                    "AND period_type = 'annual' ORDER BY period_end", XOM_NEW)]
+
+
+def test_a_dirty_successor_keeps_its_predecessors_older_periods(monkeypatch):
+    """#2126: the successor files again, its predecessor does not. The successor's rows are cleared and rebuilt, and
+    the copy of the predecessor's older years needs the predecessor in the staging: it is reloaded with it."""
+    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {XOM_NEW: [XOM_OLD]})
+    _seed([XOM, *fx.COMPANIES])
+    successor, old = _xom_bodies()
+    _write_facts(XOM_NEW, successor)
+    _write_facts(XOM_OLD, old)
+    _build()
+    assert _xom_years() == [2023, 2024, 2025]
+    _write_facts(XOM_NEW, _xom_bodies(net_income=True)[0], date(2026, 10, 29))
+    check = _build()
+    assert "built on the live file" in _note(check), _note(check)
+    assert _xom_years() == [2023, 2024, 2025]
+    _same_as_whole(monkeypatch)
