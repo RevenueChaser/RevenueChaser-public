@@ -40,12 +40,11 @@ DEFAULT_BASE = "http://127.0.0.1:9720/v1"  # the LiteLLM gate on homesrv (one mo
 MODEL = os.getenv("RC_EVREN_MODEL") or "evren-deepseek-v4.1-flash"  # a name of home-server etc/litellm/config.yaml
 COST_USD_PER_CALL = 0.0
 MAX_ATTEMPTS = 2
-# Four requests at a time. EVREN's policy of 17 Nov 2026 allows 8 open requests per account across all models, with a
-# per-model fair share under load; 4 leaves room for the account's other callers (idea-creator, opencode). It was 1
-# from 15 Nov 2026 11:22 (avo: "4 yerine 1 istek gonder madem yogun"), when the limit was 4 per model and a fair-share
-# 429 came at 4 workers. An over-limit 429 is waited out below, so a busy model slows a run instead of stopping it.
-# A pool that sends to EVREN stays at this; the LiteLLM gate (home-server etc/litellm/config.yaml) holds the same cap.
-MAX_WORKERS = 4
+# One request at a time (avo 13 Dec 2026 17:40 Amsterdam: "EVREN icin 4 paralel baglanti yapiliyor ama model bir tane
+# kabul ediyor buna gore duzeltme yapalim"; measured that day: a second call to the same model gets 429 "en fazla 1
+# eszamanli istek", two different models answer side by side). It was 4 from 30 Nov 2026. A pool that sends to EVREN
+# stays at this; the LiteLLM gate (home-server etc/litellm/config.yaml) holds the same cap per model name.
+MAX_WORKERS = 1
 # EVREN answers HTTP 503 ``model_capacity_exhausted`` with ``error.evren.resets_at`` when the shared model is full
 # (measured 15 Nov 2026 10:54-10:58: 12 calls, every one refused, the run stopped as transient). Such a reply is
 # waited out until ``resets_at`` (bounded) and retried up to CAPACITY_ATTEMPTS times; any other 5xx stays final. A 429
@@ -57,7 +56,7 @@ _CAPACITY_CODE = "model_capacity_exhausted"
 # The over-limit 429 codes of the 17 Nov 2026 policy (the reply also names ``concurrency_limit`` and sends
 # ``Retry-After``); matched without case, because the policy names them in capitals and the measured body in lower case.
 _LIMIT_CODES = ("concurrency_limit_exceeded", "fair_share_limit_exceeded",
-                # The box's own gate: LiteLLM's 429 when every EVREN slot of the proxy (max_parallel_requests 4,
+                # The box's own gate: LiteLLM's 429 when every EVREN slot of the proxy (max_parallel_requests 1,
                 # shared by all EVREN callers) is in flight. A slot frees in seconds, so it is waited out the same
                 # way (avo 13 Dec 2026 13:05, "Bir proxi acik ve kullaniliyor ise beklensin"; measured 12:46 that day).
                 "max_parallel_requests slots in use")
