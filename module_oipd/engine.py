@@ -165,7 +165,7 @@ def _fit_payload(ticker: str, contracts: list[dict], meta: dict,
         by_expiry.setdefault(c["expiry"], []).append(c)
 
     entries, curves = [], []
-    quote_filter = meta.get("chain_source") == "alpaca"
+    quote_filter = meta.get("chain_source") in QUOTE_CHAINS
     for expiry in sorted(by_expiry):
         chain, dropped = uw_chain.one_root(by_expiry[expiry])
         if dropped:
@@ -292,9 +292,18 @@ def stored_chain(ticker: str, session: str | None = None) -> tuple[str | None, l
     return day, uw_chain.map_rows(rows), spot, _iso_time(fetched)
 
 
+#: The ``option_quote`` owners: a quote session, filtered by its cutoff (#2001), named by its owner (#2012).
+QUOTE_CHAINS = ("alpaca", "thetadata")
+_QUOTE_LABEL = {"alpaca": "Alpaca indicative quotes; spot is the 16:00 close",
+                "thetadata": "ThetaData quotes at the close; spot is the underlying's close"}
+
+
 def _source_meta(contracts: list[dict]) -> dict:
-    """Session source label and Alpaca quote metadata derived from the mapped contracts."""
-    if not any(c.get("quote_source") == "alpaca" for c in contracts):
+    """Session source label and quote metadata derived from the mapped contracts. ``option_quote`` holds one owner per
+    session (``tables.OPTION_QUOTE.owner``), so ThetaData wins when any of its rows is there."""
+    owners = {c.get("quote_source") for c in contracts}
+    chain = next((o for o in ("thetadata", "alpaca") if o in owners), None)
+    if chain is None:
         return {"source": "Unusual Whales, nightly options build", "chain_source": "uw",
                 "oi_date": None, "no_oi_share": None, "quote_cutoff_ny": None}
     cut_dt = next((dt for c in contracts if (dt := uw_chain.parse_instant(c.get("quote_cutoff"))) is not None), None)
@@ -303,14 +312,14 @@ def _source_meta(contracts: list[dict]) -> dict:
     oi_date = max(oi_dates) if oi_dates else None
     no_oi = sum(1 for c in contracts if c.get("open_interest") is None)
     no_oi_share = round(no_oi / len(contracts), 4) if contracts else None
-    parts = ["Alpaca indicative quotes; spot is the 16:00 close"]
+    parts = [_QUOTE_LABEL[chain]]
     if cutoff_ny == "16:15":
         parts.append("option quotes to 16:15")
     if oi_date:
         parts.append(f"OI as of {oi_date}")
     if no_oi_share is not None:
         parts.append(f"{no_oi_share:.1%} without OI")
-    return {"source": " · ".join(parts), "chain_source": "alpaca",
+    return {"source": " · ".join(parts), "chain_source": chain,
             "oi_date": oi_date, "no_oi_share": no_oi_share, "quote_cutoff_ny": cutoff_ny}
 
 
