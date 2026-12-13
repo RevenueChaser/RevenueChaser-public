@@ -130,7 +130,7 @@ def test_the_runner_writes_a_note_and_never_fails(writer, monkeypatch):
     _headlines(ROWS)
     assert runners.run_news_sentiment() is None
     assert notes == ["News sentiment: 2 headlines labelled by evren evren-deepseek-v4.1-flash (3 asked, 1 unusable); "
-                     "more wait for the next run (at most 200 a run)"]
+                     "more wait for the next run (at most 25 a run)"]
 
 
 def test_the_job_offers_a_paid_writer_and_defaults_to_evren():
