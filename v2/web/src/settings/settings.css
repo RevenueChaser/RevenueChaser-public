@@ -1,6 +1,8 @@
 /* v2 Settings (#1318): Grafana's RC group framed, full width, no chrome of ours around it. Tokens only. */
-.rc-settings-screen { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-4); align-items: start; }
+.rc-settings-screen { min-width: 0; }
 .rc-settings-content { min-width: 0; }
+/* In the Shell the work area is a panel grid (two columns from 1600 px): Settings takes the whole row. */
+.rc-work-panels > .rc-settings-screen { grid-column: 1 / -1; padding: 0; }
 .rc-settings-page { padding: var(--sp-4); }
 .rc-settings-heading { margin: 0 0 var(--sp-3); color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
 .rc-setting-row { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sp-4); min-height: 44px; }
@@ -20,12 +22,13 @@
 .rc-lookup-label { color: var(--muted); overflow-wrap: anywhere; }
 .rc-lookup-value { text-align: right; font-variant-numeric: tabular-nums; }
 /* A fixed answer box (R4): the page does not jump between the notice, the skeleton and the table. */
-.rc-lookup-answer { height: max(420px, calc(100vh - 280px)); margin-top: var(--sp-3); overflow-y: auto; }
+/* Content-sized, scrolling only past the screen (avo 12 Dec 2026: "bir sey yoksa bu kadar genis durmasin"). */
+.rc-lookup-answer { max-height: max(420px, calc(100vh - 280px)); margin-top: var(--sp-3); overflow-y: auto; }
 .rc-lookup-identity { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
 .rc-settings-stack { display: grid; gap: var(--sp-4); }
 /* The data flow: v1's drawn diagram (module_settings/static/control.css), in a fixed box (R4) that scrolls. */
 .rc-flow-about { max-width: none; }
-.rc-flow-body { height: max(520px, calc(100vh - 220px)); margin-top: var(--sp-3); overflow: auto; scrollbar-gutter: stable; }
+.rc-flow-body { max-height: max(520px, calc(100vh - 220px)); margin-top: var(--sp-3); overflow: auto; scrollbar-gutter: stable; }
 .rc-flowwrap { overflow-x: auto; }
 .rc-flowsvg { display: block; }
 .rc-flowsvg text { fill: var(--fg); font: 11.5px/1.2 var(--font-sans); }
@@ -75,7 +78,7 @@
 .rc-bch { font: 600 12.5px/24px var(--font-sans); }
 .rc-bfile.rc-bread { background: none; color: var(--muted); border: 1px dashed var(--border); }
 /* LLM writers (R4): a fixed box; a longer list scrolls inside it. */
-.rc-llm-body { height: 320px; margin-top: var(--sp-3); overflow-y: auto; }
+.rc-llm-body { margin-top: var(--sp-3); }
 /* A table of names: fixed row height, text written whole and wrapped, figures right-aligned. */
 .rc-plain-table { display: grid; align-items: baseline; max-width: 100%; justify-content: start; }
 .rc-plain-row { display: contents; }
@@ -108,7 +111,7 @@
    phone browser reports about 720 CSS px (claude-coordinator ui-design.md "a phone rule covers at least 760 px"). */
 @media (max-width: 760px) {
   /* a phone control is 28 px high with 6 px between two of them (ui-design.md "Phone first") */
-  .rc-settings-screen { grid-template-columns: minmax(0, 1fr); padding: var(--sp-3); --touch: 28px; }
+  .rc-settings-screen { --touch: 28px; }
   .rc-settings-group { gap: 6px; }
   .rc-setting-row { flex-wrap: wrap; }
   .rc-setting-control { min-width: 0; justify-content: flex-start; }

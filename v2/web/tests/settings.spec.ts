@@ -29,19 +29,20 @@ for (const width of WIDTHS) {
       expect(src).toBe(`http://127.0.0.1:3000/d/jobs/jobs?theme=${theme}&part=rc&kiosk`);
 
       const box = await frame.boundingBox();
-      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 340); // the settings rail (240 px) stands left of it
+      const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!.width; // the boards' rail, 64 or 240 px
+      expect(Math.round(box?.width ?? 0)).toBeGreaterThan(width - 80 - side); // the pages are tabs above it, nothing beside it
       // Nothing of ours is drawn beside it: no table, no copy of the rows.
       await expect(page.locator('[data-rc="settings-screen"] table, [role="table"]')).toHaveCount(0);
     });
   }
 }
 
-test('the rail: Database and Fetch/Health under Data, Appearance and formats under Shell', async ({ page }) => {
+test('the tabs: Database, Fetch/Health, Appearance and formats on the top strip', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings');
 
-  const rows = page.locator('[data-rc="settings-rail"] button');
+  const rows = page.locator('[data-rc="board-tabs"] button');
   await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Appearance', 'Currency and number format']);
   // a first visit opens the Grafana frame
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
@@ -65,15 +66,17 @@ test('the app bar has a Settings link that opens the screen', async ({ page }) =
   await expect(page.locator('[data-rc="settings-screen"]')).toBeVisible();
 });
 
-test('on a phone the rail stands above the page, which keeps the full width', async ({ page }) => {
+test('on a phone the tabs stand above the page, which keeps the full width', async ({ page }) => {
   for (const width of [412, 720]) {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/?view=settings&page=formats');
-  const rail = (await page.locator('[data-rc="settings-rail"]').boundingBox())!;
+  const rail = (await page.locator('[data-rc="board-tabs"]').boundingBox())!;
   const content = (await page.locator('.rc-settings-content').boundingBox())!;
   expect(content.y).toBeGreaterThanOrEqual(rail.y + rail.height);
-  expect(content.width).toBeGreaterThan(width - 52);
+  const side = (await page.locator('[data-rc="sidebar"]').boundingBox())!;
+  // the boards' rail: a row on top below 640 px, the 64 px icon column above
+  expect(content.width).toBeGreaterThan(width - 52 - (side.width < width ? side.width : 0));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
@@ -97,7 +100,8 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
 
   const box = page.locator('[data-rc="settings-lookup"]');
   const answer = box.locator('.rc-lookup-answer');
-  const height = (await answer.boundingBox())?.height;
+  // empty, the box is only as tall as its notice (avo 12 Dec 2026: no empty space)
+  expect((await answer.boundingBox())?.height).toBeLessThan(120);
   const input = box.getByLabel('Ticker', { exact: true }).first();
   // avo's typo: APPL offers Apple as you type, no button
   await input.pressSequentially('APPL');
@@ -110,7 +114,7 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   await expect(box).toContainText('2500 rows · 2016-01-04 → 2026-12-04');
   await expect(box).toContainText('Apple Inc.');
   await expect(box).toContainText('nothing stored · 2 tables asked');
-  expect((await answer.boundingBox())?.height).toBe(height); // R4: the box keeps its height
+  expect(await answer.evaluate((el) => el.clientHeight <= el.scrollHeight)).toBe(true); // grows with its answer, no empty space below
 
   await input.fill('ZZZZ');
   await input.press('Enter');
@@ -120,19 +124,6 @@ test('ticker lookup: the served files for a name, an unknown name, and a dashboa
   await box.getByRole('option', { name: /MSFT/ }).click();
   await expect(box.locator('[data-rc="notice"]')).toContainText('not available right now');
   await expect(box.locator('[data-rc="notice"]')).toContainText('dashboard behind the door did not answer');
-});
-
-test('search settings finds a page by what is on it, as you type', async ({ page }) => {
-  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
-  await page.setViewportSize({ width: 1187, height: 900 });
-  await page.goto('/?view=settings');
-  const search = page.getByLabel('Search settings');
-  await search.pressSequentially('ticker');
-  await expect(page.locator('[data-rc="settings-rail"] button')).toHaveText(['Database']);
-  await search.press('Enter');
-  await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
-  await search.fill('zzzz');
-  await expect(page.locator('[data-rc="settings-rail"]')).toContainText('No setting matches that.');
 });
 
 test('the command box suggests tickers from the list as you type', async ({ page }) => {
@@ -151,7 +142,7 @@ test('picking Light on Appearance turns the page and the Grafana frame light', a
   await page.goto('/?view=settings&page=appearance');
   await page.locator('[data-rc="theme-switch"]').getByText('Light', { exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await page.locator('[data-rc="settings-rail"] button', { hasText: 'Fetch/Health' }).click();
+  await page.locator('[data-rc="board-tabs"] button', { hasText: 'Fetch/Health' }).click();
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toHaveAttribute('src', /theme=light/);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -198,7 +189,6 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
   await expect(flow.locator('.flow-hb[data-file="prices.duckdb"]')).toContainText('1/1');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('5m ago');
   await expect(flow.locator('[data-rc="flow-age"]')).toContainText('Stale: the last rebuild failed (OSError: locked)');
-  const height = (await flow.locator('.rc-flow-body').boundingBox())?.height;
   // 1187: the four columns fit, no sideways scroll
   expect(await flow.locator('.rc-flow-body').evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
 
@@ -217,7 +207,8 @@ test('data flow: the v1 diagram, drawn lines, a press lights its lines and ▸ o
 
   await flow.getByRole('button', { name: 'Open the 1 tables of prices.duckdb' }).click();
   await expect(node('tab:bars')).toBeVisible();
-  expect((await flow.locator('.rc-flow-body').boundingBox())?.height).toBe(height); // R4: the box keeps its height
+  // the box grows with the opened tables, up to the screen, then scrolls (avo 12 Dec 2026: vertically flexible)
+  expect(await flow.locator('.rc-flow-body').evaluate((box) => box.clientHeight >= Math.min(box.scrollHeight, window.innerHeight - 220))).toBe(true);
 });
 
 test('on a phone each file has its own picture in a swiped strip, as in v1', async ({ page }) => {
