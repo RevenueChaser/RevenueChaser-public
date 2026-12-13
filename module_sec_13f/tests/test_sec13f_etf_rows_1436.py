@@ -40,3 +40,25 @@ def test_an_etf_row_shows_holders_where_a_stock_shows_pct_out():
     assert cells["pct_out"][:2] == ["12 (+2)", None]
     assert "no % of units outstanding" in cells["pct_out"][3]
     assert cells["short"][0] == "—"
+
+
+def test_a_fund_the_spine_holds_only_in_etf_is_named(monkeypatch):
+    """#2163: ``security`` names stocks and some funds; a fund the spine holds only in ``etf`` (IVV) is named from
+    there, one only avo's list names (HELD) from the list, and a ``security`` row with no name (SPY) from ``etf``.
+    A fund is an ETF on the board, an ``etp`` row included (it used to read as a Stock)."""
+    from revenuechaser.module_sec_13f import engine
+    monkeypatch.setattr(engine, "load_totals", lambda: {t: {} for t in ("AAA", "SPY", "IVV", "HELD", "NONE")})
+    monkeypatch.setattr(rcread, "identity", lambda ts: [
+        {"ticker": "AAA", "name": "A Co", "sector": "Technology", "security_type": "common"},
+        {"ticker": "SPY", "name": "", "sector": None, "security_type": "etp"}])
+    monkeypatch.setattr(rcread, "etf_names", lambda ts: [
+        {"ticker": t, "name": n} for t, n in (("IVV", "iShares Core S&P 500 ETF"), ("SPY", "SPDR S&P 500"))
+        if t in set(ts)])
+    monkeypatch.setattr(rcread, "my_universe", lambda kinds=(): [
+        {"ticker": "HELD", "name": "Held Fund", "kind": "etf"}, {"ticker": "AAA", "name": "List A", "kind": "stock"}])
+    meta = engine.load_sec13f_meta()
+    assert meta["IVV"] == {"name": "iShares Core S&P 500 ETF", "sector": "Unclassified", "type": "ETF"}
+    assert meta["HELD"] == {"name": "Held Fund", "sector": "Unclassified", "type": "ETF"}
+    assert meta["SPY"]["name"] == "SPDR S&P 500" and meta["SPY"]["type"] == "ETF"
+    assert meta["AAA"] == {"name": "A Co", "sector": "Technology", "type": "Stock"}
+    assert "NONE" not in meta

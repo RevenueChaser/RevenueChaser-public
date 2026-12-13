@@ -84,19 +84,37 @@ def release_schedule(n: int = 8, today: date = None) -> list:
     return out
 
 
+def _meta_type(kind) -> str:
+    """The board's type of a spine ``security_type`` or a ``my_universe`` ``kind``: a fund (``etp``, ``etf``,
+    ``trust``) is an ETF; anything else typed is a Stock."""
+    k = str(kind or "").lower()
+    return "ETF" if k in ("etp", "etf", "trust") else ("Stock" if k else "Other")
+
+
 def load_sec13f_meta() -> dict:
     """``{ticker: {"name", "sector", "type"}}`` of the 13F tickers, from the spine's ``security`` rows.
 
-    The cached ``sec13f_security_meta`` (a UW screener pass) went with raw.duckdb (#860); a ticker the spine does not
-    hold has no entry, so the board shows it unnamed and Unclassified."""
-    from revenuechaser.core.gics_map import sector_or_unclassified
+    A ticker those rows do not name (#2163: a fund the spine holds only in its ``etf`` table) is named from ``etf``,
+    then from avo's list (``my_universe``), as the Watch lists board does; it is a fund there and Unclassified. The list
+    only names here, it decides no 13F row (the board is exempt from it, DECISIONS S7). The cached
+    ``sec13f_security_meta`` (a UW screener pass) went with raw.duckdb (#860); a ticker none of them names has no
+    entry, so the board shows it unnamed and Unclassified."""
+    from revenuechaser.core.gics_map import UNCLASSIFIED, sector_or_unclassified
     from revenuechaser.rcdata import read
     tickers = [t for t in load_totals() if t]
     out = {}
     for r in read.identity(tickers):
-        kind = str(r.get("security_type") or "").upper()
         out[r["ticker"]] = {"name": r.get("name") or "", "sector": sector_or_unclassified(r.get("sector")),
-                            "type": "ETF" if "ETF" in kind else ("Stock" if kind else "Other")}
+                            "type": _meta_type(r.get("security_type"))}
+    missing = {t for t in tickers if not (out.get(t) or {}).get("name")}
+    if missing:
+        named = {r["ticker"]: (r["name"], "etf") for r in read.etf_names(missing) if r.get("name")}
+        if missing - set(named):
+            named.update({r["ticker"]: (r["name"], r.get("kind")) for r in read.my_universe()
+                          if r.get("ticker") in missing - set(named) and r.get("name")})
+        for t, (name, kind) in named.items():
+            out[t] = {**out[t], "name": name} if t in out else {"name": name, "sector": UNCLASSIFIED,
+                                                                 "type": _meta_type(kind)}
     return out
 
 
