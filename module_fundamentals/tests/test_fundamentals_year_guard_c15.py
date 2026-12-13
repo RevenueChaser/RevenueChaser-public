@@ -87,6 +87,7 @@ def test_ftv_reads_the_fiscal_years_not_the_mixed_trailing_year():
 
 def test_the_same_quarters_restated_keep_the_trailing_year():
     annual, quarterly = _records(CONSISTENT)
+    assert ty.year_adds_up(annual[0], quarterly, "revenue") is True                  # 2024 now adds up to 4,080.9
     point, growth, why = fp._ro40_point(quarterly, annual)
     assert why is None and point is not None
     # TTM 4,159.1 + 3,273.7 - 3,036.6 = 4,396.2 against 4,080.9 + 3,036.6 - 3,008.1 = 4,109.4
