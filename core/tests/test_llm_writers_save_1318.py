@@ -102,7 +102,7 @@ def test_the_hourly_news_reading_never_takes_a_paid_writer(monkeypatch):
     row = {r["job"]: r for r in llm_jobs.options()}[NEWS.id]
     assert {w["provider"]: w["selectable"] for w in row["writers"]} == {"evren": True, "deepseek": False, "claude": False}
     other = {r["job"]: r for r in llm_jobs.options()}[NAMING.id]
-    assert {w["provider"]: w["selectable"] for w in other["writers"]} == {"evren": True, "deepseek": True}
+    assert {w["provider"]: w["selectable"] for w in other["writers"]} == {"evren": True, "deepseek": True, "claude": True}
 
 
 # ── the routes ──────────────────────────────────────────────────────────────
