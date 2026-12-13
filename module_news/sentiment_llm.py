@@ -32,14 +32,16 @@ JOB = "news.sentiment"
 PROMPT_VERSION = "p1"
 VERSION_PREFIX = f"llm-{PROMPT_VERSION}/"
 LABELS = ("positive", "neutral", "negative")
-#: The headlines one run reads, newest first. The busiest hour brought 118 (measured 5-12 Dec 2026), so new rows
-#: keep up and the backlog drains by the rest; at EVREN's 4 parallel calls (1.1 s a row on 12 Dec, slower under
-#: load) a full run ends inside the timer's 10-minute wait, the DeepSeek API's in about a minute.
-MAX_ROWS = 200
+#: The headlines one run reads, newest first. The run sits on the dashboard's short lane, so while it runs the
+#: 5-minute headline pass waits behind it: it must end inside the timer's 10-minute wait. EVREN's account takes one
+#: request at a time (HTTP 429 "en fazla 1 eşzamanlı istek", 13 Dec 2026); the 13:50 run labelled about 3 rows a
+#: minute, so 200 held the short lane for about an hour (headlines queued 13:52 behind it). 25 is about 8 minutes.
+#: shortcut: one cap for both writers; the DeepSeek API could take 200 in a minute, raise it when avo picks DeepSeek.
+MAX_ROWS = 25
 #: Parallel calls per writer, under the rule's ceilings (EVREN 4, the DeepSeek API 8; vault-memory/rules/llm-models.md
-#: "Concurrency"). EVREN takes 2: the gate holds 4 slots for every EVREN caller of the box, and the first live run
-#: with 4 (13 Dec 2026 12:46) met HTTP 429 "all max_parallel_requests slots in use" beside the other EVREN jobs.
-WORKERS = {"evren": 2, "deepseek": 8}
+#: "Concurrency"). EVREN takes 1: the account behind the gate answers one request at a time, and the second worker of
+#: the 13 Dec 13:50 run only drew HTTP 429 (6 in 14 minutes) and counted toward MAX_ERRORS.
+WORKERS = {"evren": 1, "deepseek": 8}
 #: Failed calls (timeouts, 429, 5xx) after which a run stops asking: a gate that is down fails every row alike.
 MAX_ERRORS = 5
 #: Room for the thinking tokens before the one-word answer (measured ~150 a row on the DeepSeek API).
