@@ -119,7 +119,7 @@ function UniverseBox({ x, applied, onApply }: { x: Extras; applied: Applied; onA
   const dn = d.n + draft.hand.length;
   const changed = !sameApplied(draft, applied);
   const anySet = offered(u).some((s) => draft.on[s.key]);
-  const shades: Record<string, string> = { A: 'var(--fx-a)', E: 'var(--fx-e)', R: 'var(--fx-r)' };
+  const shades: Record<string, string> = { A: 'var(--data-1)', E: 'var(--pos)', R: 'var(--amber)' };
   const add = () => {
     setDraft({ ...draft, hand: addNames(draft.hand, typed) });
     setTyped('');
@@ -142,7 +142,7 @@ function UniverseBox({ x, applied, onApply }: { x: Extras; applied: Applied; onA
           s.offered ? (
             <button type="button" key={s.key} className="rc-fx-useg" data-tier={s.key} aria-pressed={!!draft.on[s.key]}
               data-diff={!!draft.on[s.key] !== !!applied.on[s.key] || undefined}
-              style={{ flexGrow: Math.max(s.n ?? 0, 1), ['--c' as string]: shades[s.key] ?? 'var(--fx-a)' }}
+              style={{ flexGrow: Math.max(s.n ?? 0, 1), borderLeftColor: shades[s.key] ?? 'var(--data-1)' }}
               title={`${s.label} · ${s.words}`} onClick={() => setDraft({ ...draft, on: { ...draft.on, [s.key]: !draft.on[s.key] } })}>
               <b>{s.label}</b> <span className="rc-fx-un">{fmt(s.n)}</span> <span className="rc-fx-uw">{s.words}</span>
             </button>

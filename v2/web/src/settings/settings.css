@@ -151,14 +151,13 @@
 .rc-more-params { margin: var(--sp-2) 0; padding-left: var(--sp-5); color: var(--fg); font-size: var(--fs-sm); }
 
 /* Under the Fetch/Health frame (#2190): v1's Universe and fills (module_settings/static/control.css), tokens only. */
-.rc-settings-screen { --fx-a: var(--data-1); --fx-e: var(--pos); --fx-r: var(--amber); }
 .rc-fx-uni { display: grid; gap: var(--sp-3); }
 .rc-fx-uhd { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-4); }
 .rc-fx-ulab { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-fx-uval { font-size: var(--fs-sm); }
 .rc-fx-uact { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
 .rc-fx-ubar { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
-.rc-fx-useg { flex: 1 1 120px; min-width: 0; min-height: 44px; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--border); border-left: 4px solid var(--c, var(--fx-a)); border-radius: var(--r-sm); background: var(--card-2); color: var(--fg); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; overflow: hidden; }
+.rc-fx-useg { flex: 1 1 120px; min-width: 0; min-height: 44px; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--border); border-left: 4px solid var(--data-1); border-radius: var(--r-sm); background: var(--card-2); color: var(--fg); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; overflow: hidden; }
 .rc-fx-useg[aria-pressed='false'] { background: transparent; color: var(--muted); }
 .rc-fx-useg[aria-pressed='true'] { background: var(--accent-soft); }
 .rc-fx-useg[data-diff] { outline: 2px dashed var(--accent); outline-offset: 1px; }
