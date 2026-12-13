@@ -1,7 +1,11 @@
 """Tests for Phase 1B trade summary helpers (edge, liquidity, trade read, attention)."""
 from datetime import date
 
-from revenuechaser.module_earnings_radar.pipeline import _liquidity_label, _compute_edge, _trade_read, _attention_score
+import pytest
+
+from revenuechaser.module_earnings_radar.pipeline import (
+    _attention_score, _compute_edge, _liquidity_label, _straddle_payoff_median, _trade_read,
+)
 
 
 class TestLiquidityLabel:
@@ -48,6 +52,24 @@ class TestComputeEdge:
         ]
         median, _ = _compute_edge(hist, 10.0)
         assert median == 12.0
+
+
+def _prints(field, values):
+    """Four completed prints, newest first, carrying ``field`` (a decimal fraction, as the tape stores it)."""
+    days = ["2026-05-01", "2026-02-01", "2025-11-01", "2025-08-01"]
+    return [{"report_date": d, "actual_eps": 0.1, field: v} for d, v in zip(days, values)]
+
+
+def test_edge_median_of_four_prints_is_the_mean_of_the_two_middle_moves():
+    """#2128: with 4 prints the median is (2 + 10) / 2, not the upper middle value 10."""
+    median, ratio = _compute_edge(_prints("post_earnings_move_1d", [0.01, -0.11, 0.02, 0.10]), 10.0)
+    assert median == pytest.approx(6.0)
+    assert ratio == pytest.approx(0.6)
+
+
+def test_straddle_payoff_median_of_four_prints_is_the_mean_of_the_two_middle_payoffs():
+    """#2128: payoffs -4, 1, 3, 20 % have the median 2.0, not the upper middle value 3.0."""
+    assert _straddle_payoff_median(_prints("long_straddle_1d", [0.20, -0.04, 0.03, 0.01])) == pytest.approx(2.0)
 
 
 class TestTradeRead:

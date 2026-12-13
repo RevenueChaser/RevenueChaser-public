@@ -106,8 +106,10 @@ GOLDEN_CONFIG = {
              "WATCH_DIRECTION": 12, "WATCH_CONFIDENCE": 50, "OPTIONS_DIRECTION": 25, "OPTIONS_VOL_EDGE": 50,
              "SHARES_DIRECTION": 18},
 }
-GOLDEN_VERSION = "3"                    # 1: the first frozen board (#580); 2: R8 text is shadow only (#1868); 3: R2 0 (#1980)
-GOLDEN_MODEL_VERSION = "3+c6264de5"
+# 1: the first frozen board (#580); 2: R8 text is shadow only (#1868); 3: R2 0 (#1980);
+# 4: no UW input, liquidity from the nightly chain, true medians (#1860, #2148, #2128, #2167)
+GOLDEN_VERSION = "4"
+GOLDEN_MODEL_VERSION = "4+c6264de5"
 
 
 def test_the_effective_config_is_the_golden_config():

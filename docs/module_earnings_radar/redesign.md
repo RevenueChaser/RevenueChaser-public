@@ -173,9 +173,9 @@ vote, not the OPTIONS gate.
   — a separate study. When R4 falls back to `hist_move_ratio` (the same edge
   ratio) because `long_straddle_1d` is missing, the fallback must not be
   interpreted as VRP.
-- Optional cleanup: `_compute_edge` picks `sorted(moves)[len//2]` — an upper
-  median on even counts; a true even-median (mean of the two middle values) is
-  a minor, display-only refinement.
+- `_compute_edge` and `_straddle_payoff_median` take the true median
+  (`statistics.median`): on 4 prints the mean of the two middle values (#2128;
+  until then the upper middle value).
 
 ---
 

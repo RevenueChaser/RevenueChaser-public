@@ -32,9 +32,10 @@ Rules (decisions D1 / 4-A):
   with another candidate set would add its new tickers and turn the day into a union of two
   runs; ``write_picks`` therefore checks the whole (source, day) before writing.
 
-The writer calls ``rawstore.write_rows`` and ``rawstore.query`` only, and never ``update_columns``,
-``replace_all``, ``delete`` or ``clear``: rawstore does not refuse those for this table, so the
-append-only guarantee is this module's discipline (a test pins it).
+The writer calls ``rawstore.write_rows``, ``rawstore.atomic`` and ``rawstore.query`` only, and never
+``update_columns``, ``replace_all``, ``delete`` or ``clear``: rawstore does not refuse those for this table, so the
+append-only guarantee is this module's discipline (a test pins it). ``atomic`` is used only when a board hands in
+``extra`` rows that must land with its ledger rows or not at all (the Earnings Radar rule record, #2129).
 
 ``forecast_date`` and ``target_date`` are always ``datetime.date`` (``rawstore._dedupe`` keys on the
 Python value, so text, ``datetime`` and ``date`` would be three different keys).
@@ -245,13 +246,19 @@ def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, flo
     is answered with that session's own bar instead of a later one (#881). Without it the ticker's newest bar
     comes back, which is what the staleness readers want (``screen_common.bars_reference_session``).
 
+    A row with neither ``open`` nor ``volume`` is not a session bar (#2165): Compustat's daily file keeps a row for a
+    name after its trading ended, the previous high, low and close carried with ``prcod`` and ``cshtrd`` NULL, and
+    read as a bar it hid the halt from the scan's ``stale_bars`` drop and from the freeze. An ordinary no-trade day
+    (``open`` NULL, ``volume`` 0) is still a bar.
+
     A store without the price file or the table reads as no bars, and so does a failed read (logged): ``ohlc_gaps``
     then refuses every pick, and ``spy_anchor_problem`` refuses the board.
     """
     tickers = sorted({_norm(t) for t in tickers if _norm(t)})
     if not tickers:
         return {}
-    where, params = "ticker IN (SELECT unnest(?))", [tickers]
+    # A carried-forward row of a name that stopped trading is not a session bar (#2165).
+    where, params = "ticker IN (SELECT unnest(?)) AND NOT (open IS NULL AND volume IS NULL)", [tickers]
     if upto is not None:
         where, params = where + " AND session_date <= ?", [tickers, upto]
     try:
@@ -349,13 +356,17 @@ def newest_day(source: str) -> dict | None:
 
 
 def write_picks(source: str, label: str, rows: list[dict], *, model_version: str,
-                forecast_date: date, run_id: str, frozen_at: float | None = None) -> Outcome:
+                forecast_date: date, run_id: str, frozen_at: float | None = None, extra=None) -> Outcome:
     """Append one day of picks for ``source``; the first freeze of (source, day) wins.
 
     ``rows`` carry ``subject``, ``rank`` (1-based), ``score``, ``bucket``, ``market_cap``,
     ``sector``, ``shown_price``, ``stop``, ``target``; the rest of the ledger row is filled here.
     Returns an ``Outcome``: ``frozen == 0`` with a reason when the day was already frozen or
     nothing usable was handed in. Raises on a bad ``forecast_date`` or ``rank`` (a code error).
+
+    ``extra(picks)`` (optional) gets the built ledger rows and returns ``(table, rows)``: rows of another table in
+    the ledger's file that are written in the same transaction, so both land or neither does (#2129). It is called
+    once, after the day check, and must not read the ledger or take ``_LOCK``. Without it the write is unchanged.
     """
     if type(forecast_date) is not date:
         raise TypeError(f"forecast_date must be a datetime.date, got {type(forecast_date).__name__}")
@@ -388,7 +399,12 @@ def write_picks(source: str, label: str, rows: list[dict], *, model_version: str
     with _LOCK:
         if _day_frozen(source, forecast_date):
             return skipped(source, label, f"already frozen for {forecast_date}", forecast_date)
-        rawstore.write_rows(TABLE, list(built.values()))
+        if extra is None:
+            rawstore.write_rows(TABLE, list(built.values()))
+        else:
+            picks = list(built.values())
+            table, more = extra(picks)      # built before the transaction: ``atomic`` may re-run its function
+            rawstore.atomic(lambda tx: (tx.write_rows(TABLE, picks), tx.write_rows(table, more)), db="forecast")
     return Outcome(source, label, frozen=len(built), forecast_date=forecast_date,
                    dropped=duplicates, dropped_why="duplicate ticker" if duplicates else "")
 
@@ -397,7 +413,7 @@ def write_picks(source: str, label: str, rows: list[dict], *, model_version: str
 
 def freeze_board(source: str, label: str, payload: dict, *, rows_key: str, to_rows, model_version: str,
                  run_id: str | None = None, now=None, check_spy: bool = True, payload_check=None,
-                 anchor=None, bar_gaps=None) -> Outcome:
+                 anchor=None, bar_gaps=None, extra=None) -> Outcome:
     """Apply the freeze rule to one board's payload, write what passes, and note the outcome.
 
     ``to_rows(items)`` maps the board's shown items to ledger picks (the mapping stays in each
@@ -407,10 +423,11 @@ def freeze_board(source: str, label: str, payload: dict, *, rows_key: str, to_ro
     is not one complete ``session`` bar (``ohlc_gaps``); any entry refuses the whole board, never a
     part of it. Never raises for a refused freeze: the runners call this after the board files are
     written, and a refusal is a note, not an error. A code error (a bad mapping, a store failure) does
-    propagate, so the job shows "error".
+    propagate, so the job shows "error". ``extra`` is handed to ``write_picks``: rows of another table that land in
+    the ledger's transaction.
     """
     outcome = _freeze_board(source, label, payload, rows_key, to_rows, model_version,
-                            run_id or new_run_id(), now, check_spy, payload_check, anchor, bar_gaps)
+                            run_id or new_run_id(), now, check_spy, payload_check, anchor, bar_gaps, extra)
     add_note(outcome.message)
     logger.info("forecast ledger: %s", outcome.message)
     return outcome
@@ -453,7 +470,7 @@ def _gap_refusal(session: date, rows: list[dict], bar_gaps) -> str | None:
 
 
 def _freeze_board(source, label, payload, rows_key, to_rows, model_version, run_id, now, check_spy,
-                  payload_check, anchor, bar_gaps) -> Outcome:
+                  payload_check, anchor, bar_gaps, extra=None) -> Outcome:
     session, why = session_gate(now)
     if why:
         return skipped(source, label, why)
@@ -471,4 +488,4 @@ def _freeze_board(source, label, payload, rows_key, to_rows, model_version, run_
         if why:
             return skipped(source, label, why, session)
     return write_picks(source, label, rows, model_version=model_version,
-                       forecast_date=session, run_id=run_id)
+                       forecast_date=session, run_id=run_id, extra=extra)

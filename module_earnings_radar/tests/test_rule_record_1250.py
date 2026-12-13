@@ -117,8 +117,54 @@ def test_only_the_cards_the_ledger_froze_are_recorded_and_the_first_copy_wins(st
     assert rows[("AAA", "direction")]["score"] == 24.5
 
 
+def test_a_past_report_copy_first_does_not_take_the_frozen_copys_record(store):
+    """The ledger freezes the later AAA (report ahead); the record must carry that card's audit, not the first AAA's
+    whose report is already out (PR 2185 review: Grok, Fable, Muse)."""
+    cards = [_card("AAA", earnings_date=D, direction=-50.0), _card("AAA")]
+    assert freeze.freeze_cards(cards, run_id="x", now=POST_CLOSE).frozen == 1
+    rows = _record()
+    assert len(rows) == 11 and rows[("AAA", "direction")]["score"] == 24.5
+
+
 def test_the_record_cannot_be_rewritten(store):
     freeze.freeze_cards([_card("AAA")], run_id="x", now=POST_CLOSE)
     with pytest.raises(rawstore.RawStoreError, match="history table"):
         rawstore.delete("earnings_rule_record", {"subject": "AAA"})
     assert rawstore.count("earnings_rule_record") == 11
+
+
+# ── #2129: the ledger rows and the record land in one transaction ───────────
+
+def _no_record_built(card, frozen):
+    raise RuntimeError("the rule record could not be built")
+
+
+def _a_record_the_table_refuses(card, frozen):
+    return [{"forecast_date": frozen["forecast_date"], "subject": None, "component": "rule1_drivers"}]
+
+
+def test_a_failed_record_leaves_the_ledger_day_unfrozen_too(store, monkeypatch):
+    """Before #2129 the ledger committed first: a record that failed to build or to write left the day frozen in the
+    ledger with no record, and every later Fetch of the session said "already frozen"."""
+    for broken in (_no_record_built, _a_record_the_table_refuses):   # fails before the write / inside it
+        monkeypatch.setattr(freeze, "record_rows", broken)
+        with pytest.raises(Exception):
+            freeze.freeze_cards([_card("AAA")], run_id="job1", now=POST_CLOSE)
+        assert rawstore.count("forecast_ledger") == 0
+        assert rawstore.count("earnings_rule_record") == 0
+
+
+def test_the_next_fetch_of_the_session_freezes_the_day_with_its_record(store, monkeypatch):
+    real = freeze.record_rows
+    monkeypatch.setattr(freeze, "record_rows", _no_record_built)
+    with pytest.raises(RuntimeError):
+        freeze.freeze_cards([_card("AAA")], run_id="job1", now=POST_CLOSE)
+    monkeypatch.setattr(freeze, "record_rows", real)      # the fault is gone (not ``undo``: the store is patched too)
+
+    assert freeze.freeze_cards([_card("AAA")], run_id="job2", now=POST_CLOSE).frozen == 1
+    (led,) = rawstore.query("SELECT * FROM forecast_ledger WHERE source = 'earnings_radar'", db="forecast")
+    rows = _record("AAA")
+    assert len(rows) == 11
+    assert {(r["run_id"], r["frozen_at"], r["model_version"]) for r in rows.values()} == \
+           {(led["run_id"], led["frozen_at"], led["model_version"])}
+    assert led["run_id"] == "job2"
