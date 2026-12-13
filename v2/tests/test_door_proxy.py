@@ -91,6 +91,14 @@ def test_the_llm_writers_are_read_freely_and_saved_only_as_a_write_with_the_logi
     assert proxy.decide("POST", "/api/settings/board/llm_writers/save", LOGIN).status == 404
 
 
+def test_the_lower_database_parts_are_reads_only():
+    """#2190: the need catalog and the Board inputs are reads; neither path takes a press."""
+    for base in ("/api/settings/needs", "/api/settings/board-inputs", "/api/settings/fetch-extras"):
+        d = proxy.decide("GET", base, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == base
+        assert proxy.decide("POST", base, LOGIN).status == 405
+
+
 def test_saved_views_are_read_freely_and_saved_or_deleted_only_as_a_write():
     """#2187 (avo 13 Dec 2026, "4B", "8A"): a v2 screen's views; the screen allowlist is the dashboard's."""
     base = "/api/settings/views/module_fundamentals"

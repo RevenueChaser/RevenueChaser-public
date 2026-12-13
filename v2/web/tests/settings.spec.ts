@@ -37,13 +37,13 @@ for (const width of WIDTHS) {
   }
 }
 
-test('the tabs: Database, Fetch/Health, Appearance and formats on the top strip', async ({ page }) => {
+test('the tabs: Database, Fetch/Health, Logs, Appearance and formats on the top strip', async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings');
 
   const rows = page.locator('[data-rc="board-tabs"] button');
-  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Appearance', 'Currency and number format']);
+  await expect(rows).toHaveText(['Database', 'Fetch/Health', 'Logs', 'Appearance', 'Currency and number format']);
   // a first visit opens the Grafana frame
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('[data-rc="grafana-rc"] iframe')).toBeVisible();
@@ -52,7 +52,12 @@ test('the tabs: Database, Fetch/Health, Appearance and formats on the top strip'
   await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
   await expect(page.locator('[data-rc="settings-lookup"]')).toBeVisible();
 
+  // Logs frames Grafana's Logs RC group, not the Jobs one (#2190)
   await rows.nth(2).click();
+  await expect(page.locator('[data-rc="grafana-rc-logs"] iframe')).toHaveAttribute('src', /:3000\/d\/logs\/logs\?theme=\w+&part=rc&kiosk$/);
+  await expect(page.locator('[data-rc="grafana-rc"]')).toHaveCount(0);
+
+  await rows.nth(3).click();
   await expect(page.locator('[data-rc="theme-switch"]')).toBeVisible();
 
   await page.goto('/?view=settings&page=formats');
@@ -287,3 +292,103 @@ test('LLM writers: one row a job, and the paid ones named above the table', asyn
   expect(await table.evaluate((x) => x.scrollWidth <= x.clientWidth)).toBe(true);
   await expect(table.getByRole('cell').first()).toHaveAttribute('data-label', /.+/);
 });
+
+test('the lower Database parts: folded, read-only, a failed part says so in its own place (#2190)', async ({ page }) => {
+  const need = (n: string, kind: string, state: string) => ({
+    need: n, kind, table: 'price_bar_daily', dataset: 'alpaca/bars', day_column: 'day', max_lag: 1, unit: 'sessions',
+    ask_param: 'tickers', ask_required: true, declared: ['Fundamentals'], planned: ['Swing'], state, newest_day: '2026-12-12',
+    lag: state === 'stale' ? 3 : 0, rows: 1200, keys: 40, error: null,
+  });
+  await page.route('**/api/v1/proxy/api/settings/needs', (route) =>
+    route.fulfill({ json: { ok: true, read_at: '12:00', counts: { fresh: 1, stale: 1 }, readers_error: null,
+      catalog: [need('prices.daily', 'prices', 'fresh'), need('market.series', 'market', 'stale')],
+      routes: [{ method: 'GET', path: '/needs', what: 'The catalog as JSON.' }], built_at: '2026-12-13T11:00:00+00:00' } }));
+  await page.route('**/api/v1/proxy/api/settings/board-inputs', (route) =>
+    route.fulfill({ status: 503, json: { ok: false, error: 'OSError: locked' } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+
+  const catalog = page.locator('[data-rc="settings-needs"]');
+  await expect(catalog.locator('[data-rc="more-count"]')).toHaveText('2 needs · 1 fresh · 1 stale');
+  await catalog.locator('summary').first().click();
+  // the group with a stale need leads and is open; the fresh one is closed
+  const groups = catalog.locator('[data-rc="need-group"]');
+  await expect(groups).toHaveCount(2);
+  await expect(groups.nth(0)).toHaveAttribute('data-file', 'market');
+  await expect(groups.nth(0)).toHaveAttribute('open', '');
+  await expect(groups.nth(1)).not.toHaveAttribute('open', '');
+  await expect(groups.nth(0).locator('[data-need="market.series"]')).toContainText('3 sessions behind');
+
+  await expect(page.locator('[data-rc="settings-routes"] [data-rc="more-count"]')).toHaveText('1 routes · read-only');
+  await expect(page.locator('[data-rc="settings-board-inputs"] [data-rc="notice"]')).toContainText('Board inputs could not be read.');
+  // nothing on these parts sends anything
+  await expect(page.locator('[data-rc="settings-needs"] button, [data-rc="settings-board-inputs"] button')).toHaveCount(0);
+});
+
+for (const fillOn of [false, true]) {
+test(`under the Fetch/Health frame: the universe, Apply, and the fills ${fillOn ? 'on' : 'off'} as the server says (#2190)`, async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  const sets = [
+    { key: 'A', label: 'A · operating', tier: 'A', words: 'listed', offered: true, n: 5345, on: true },
+    { key: 'E', label: 'B · ETF + CEF', tier: 'B', words: 'funds', offered: true, n: 728, on: true },
+    { key: 'R', label: 'B · the rest', tier: 'B', words: 'other', offered: true, n: 1567, on: true },
+    { key: 'C', label: 'C · over the counter', tier: 'C', words: 'otc', offered: false, n: 10, on: false },
+  ];
+  const posted: { url: string; body: unknown; panel: string | null; method: string }[] = [];
+  await page.route('**/api/v1/proxy/api/build/request/**', (route) => {
+    const r = route.request();
+    posted.push({ url: r.url(), body: r.postDataJSON(), panel: r.headers()['x-rc-panel'] ?? null, method: r.method() });
+    return route.fulfill({ status: 202, json: { id: 1 } });
+  });
+  await page.route('**/api/v1/proxy/api/settings/fetch-extras', (route) =>
+    route.fulfill({ json: { ok: true, read_at: '2026-12-13T11:00:00+00:00', today: '2026-12-13', fill_enabled: fillOn,
+      fill_off_why: 'off until your word: no fill starts before it (RC_FILL_ENABLED is not set on this server)',
+      universe: { sets, include: [{ key: 'anchors', words: 'the benchmarks', on: true }], size: 7640, total: 7650, as_of: '2026-12-12', filled: 7000,
+        funnel: null, tickers: { E: ['SPY'], R: ['ZZZ'] } },
+      spine: { cadence: 'daily', checked_on: '2026-12-13' }, identity: null, my_universe: null,
+      files: [{ name: 'prices', color: null, datasets: [
+        { dataset: 'alpaca/bars', providers: ['Alpaca'], calendar: true,
+          fill: { cells: sets.filter((s) => s.offered).map((s) => ({ key: s.key, label: s.label, n: s.n, picked: true })), why: null, calendar: true } },
+        { dataset: 'fmp/profile', providers: ['FMP'], calendar: false,
+          fill: { cells: sets.filter((s) => s.offered).map((s) => ({ key: s.key, label: s.label, n: s.n, picked: true })), why: null } }] }],
+      calendars: { 'alpaca-bars': { dataset: 'alpaca/bars', provider: 'Alpaca', first: 'first bar 2016', from: '2026-11-02', groups: true, page: 10000,
+        names_per_session: { '2026-12-01': { A: 5345, E: 728, R: 1567 } }, sets: [{ k: 'A', label: 'A · operating', n: 5345 }], cap: null, used: 0 } } } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=health');
+
+  const box = page.locator('[data-rc="settings-fetch-extras"]');
+  await expect(box.locator('[data-rc="fx-applied"]')).toHaveText('A · operating + B · ETF + CEF + B · the rest · 7,640 names');
+  // a draft, then Apply: kept in this browser under v1's key
+  await box.locator('.rc-fx-useg[data-tier="R"]').click();
+  await expect(box.locator('[data-rc="fx-draft"]')).toContainText('Draft:');
+  await box.locator('[data-rc="fx-apply"]').click();
+  await expect(box.locator('[data-rc="fx-applied"]')).toHaveText('A · operating + B · ETF + CEF · 6,073 names');
+  expect(await page.evaluate(() => localStorage.getItem('rc-ctl-universe'))).toBe('{"sets":["A","E"],"include":["anchors"]}');
+
+  // Fill follows the server's switch: off, its cells are drawn and cannot be pressed
+  await box.locator('[data-rc="fx-file"] summary').click();
+  const fill = box.locator('[data-dataset="fmp/profile"] [data-rc="fx-fill"]').first();
+  if (fillOn) await expect(fill).toBeEnabled();
+  else await expect(fill).toBeDisabled();
+  // a calendar cell opens the calendar with that set; a range picked with sessions to fill (2026 twice: start, end)
+  await box.locator('[data-dataset="alpaca/bars"] .rc-fx-fc').first().click();
+  await expect(box.locator('[data-rc="fx-calendar"]')).toBeVisible();
+  const year = box.locator('[data-rc="fx-calendar"] .rc-fx-day').first();
+  await year.click();
+  await year.click();
+  await expect(box.locator('[data-rc="fx-calendar"]')).toContainText('What a fill would fetch · 2 Nov 2026 → 12 Dec 2026');
+  const range = box.locator('[data-rc="fx-fill-range"]');
+  if (!fillOn) {
+    // the switch is the only thing in the way: the range is picked and has days to fill
+    await expect(range).toBeDisabled();
+    expect(posted).toEqual([]);
+    return;
+  }
+  await range.click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].url).toMatch(/\/api\/v1\/proxy\/api\/build\/request\/alpaca\/bars$/);
+  expect(posted[0].method).toBe('POST');
+  expect(posted[0].panel).toBe('v2');
+  expect(posted[0].body).toEqual({ tiers: ['A'], names: [], include: ['anchors'], backfill_from: '2026-11-02', backfill_to: '2026-12-12' });
+});
+}

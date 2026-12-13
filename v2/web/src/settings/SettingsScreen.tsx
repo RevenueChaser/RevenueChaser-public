@@ -1,6 +1,7 @@
 /** The v2 Settings screen (#1318), at `?view=settings`: the settings rail (contract §9) and the chosen page.
  *
- * avo, 6 Dec 2026 23:32-23:34: two pages of data for now, Database and Fetch/Health ("Logs a ihtiaycim yok"); the
+ * avo, 6 Dec 2026 23:32-23:34: two pages of data for now, Database and Fetch/Health ("Logs a ihtiaycim yok"); Logs
+ * came back on 13 Dec 2026 ("Evet ayri bir thraddda bakalim", #2190), Grafana's Logs RC group framed; the
  * theme and the number formats belong here too; and the shape is Fincept Terminal's Settings page — a rail with a
  * search box and grouped rows on the left, the page on the right, each row a label with a dim explanation and its
  * control at the far edge (`docs/v2/fincept/live-walk-2026-11-21.md` §4, §23).
@@ -14,7 +15,10 @@ import { AppBar, CommandBox, FormatPreview, Shell, ThemeSwitch } from '../compon
 import { V2_BOARDS, openBoard } from '../components/boards';
 import type { SettingsGroup } from '../components/catalogue';
 import { DataFlow } from './DataFlow';
+import { DatabaseMore } from './DatabaseMore';
+import { FetchExtras } from './FetchExtras';
 import { GrafanaFrame } from './GrafanaFrame';
+import { LOGS_BOARD } from './grafana';
 import { LlmWriters } from './LlmWriters';
 import { TickerLookup } from './TickerLookup';
 import './settings.css';
@@ -23,8 +27,9 @@ export const SETTINGS_PAGES: readonly SettingsGroup[] = [
   {
     name: 'Data',
     items: [
-      { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers' },
-      { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers' },
+      { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers need catalog routes board inputs' },
+      { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers universe tier fill backfill calendar' },
+      { id: 'logs', label: 'Logs', words: 'logs requests job runs counters grafana' },
     ],
   },
   {
@@ -66,6 +71,7 @@ function Page({ id }: { id: string }) {
         <TickerLookup />
         <DataFlow />
         <LlmWriters />
+        <DatabaseMore />
       </div>
     );
   }
@@ -92,7 +98,14 @@ function Page({ id }: { id: string }) {
       </section>
     );
   }
-  return <GrafanaFrame />;
+  if (id === 'logs') return <GrafanaFrame board={LOGS_BOARD} title="Job run logs (Grafana, RC group)" />;
+  // Fetch/Health: Grafana's Jobs RC group, then what it does not carry (#2190): the universe and the fills.
+  return (
+    <div className="rc-settings-stack">
+      <GrafanaFrame />
+      <FetchExtras />
+    </div>
+  );
 }
 
 export function SettingsScreen() {

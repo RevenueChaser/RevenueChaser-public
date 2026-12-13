@@ -14,6 +14,9 @@ export const GRAFANA_PORT = 3000;
 /** The Jobs board's uid, which is also its slug. */
 export const JOBS_BOARD = 'jobs';
 
+/** The Logs board's uid: its RC group is v1 Settings' Logs tab (avo, 21 Nov 2026: "RC Logs da ayni sekilde"). */
+export const LOGS_BOARD = 'logs';
+
 export function grafanaAddress(where: { protocol: string; hostname: string }, theme: 'dark' | 'light', board = JOBS_BOARD): string {
   return `${where.protocol}//${where.hostname}:${GRAFANA_PORT}/d/${board}/${board}?theme=${theme}&part=rc&kiosk`;
 }
