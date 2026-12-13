@@ -292,3 +292,35 @@ test('LLM writers: one row a job, and the paid ones named above the table', asyn
   expect(await table.evaluate((x) => x.scrollWidth <= x.clientWidth)).toBe(true);
   await expect(table.getByRole('cell').first()).toHaveAttribute('data-label', /.+/);
 });
+
+test('the lower Database parts: folded, read-only, a failed part says so in its own place (#2190)', async ({ page }) => {
+  const need = (n: string, kind: string, state: string) => ({
+    need: n, kind, table: 'price_bar_daily', dataset: 'alpaca/bars', day_column: 'day', max_lag: 1, unit: 'sessions',
+    ask_param: 'tickers', ask_required: true, declared: ['Fundamentals'], planned: ['Swing'], state, newest_day: '2026-12-12',
+    lag: state === 'stale' ? 3 : 0, rows: 1200, keys: 40, error: null,
+  });
+  await page.route('**/api/v1/proxy/api/settings/needs', (route) =>
+    route.fulfill({ json: { ok: true, read_at: '12:00', counts: { fresh: 1, stale: 1 }, readers_error: null,
+      catalog: [need('prices.daily', 'prices', 'fresh'), need('market.series', 'market', 'stale')],
+      routes: [{ method: 'GET', path: '/needs', what: 'The catalog as JSON.' }], built_at: '2026-12-13T11:00:00+00:00' } }));
+  await page.route('**/api/v1/proxy/api/settings/board-inputs', (route) =>
+    route.fulfill({ status: 503, json: { ok: false, error: 'OSError: locked' } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=data');
+
+  const catalog = page.locator('[data-rc="settings-needs"]');
+  await expect(catalog.locator('[data-rc="more-count"]')).toHaveText('2 needs · 1 fresh · 1 stale');
+  await catalog.locator('summary').first().click();
+  // the group with a stale need leads and is open; the fresh one is closed
+  const groups = catalog.locator('[data-rc="need-group"]');
+  await expect(groups).toHaveCount(2);
+  await expect(groups.nth(0)).toHaveAttribute('data-file', 'market');
+  await expect(groups.nth(0)).toHaveAttribute('open', '');
+  await expect(groups.nth(1)).not.toHaveAttribute('open', '');
+  await expect(groups.nth(0).locator('[data-need="market.series"]')).toContainText('3 sessions behind');
+
+  await expect(page.locator('[data-rc="settings-routes"] [data-rc="more-count"]')).toHaveText('1 routes · read-only');
+  await expect(page.locator('[data-rc="settings-board-inputs"] [data-rc="notice"]')).toContainText('Board inputs could not be read.');
+  // nothing on these parts sends anything
+  await expect(page.locator('[data-rc="settings-needs"] button, [data-rc="settings-board-inputs"] button')).toHaveCount(0);
+});

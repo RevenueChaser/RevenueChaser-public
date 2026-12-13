@@ -15,6 +15,7 @@ import { AppBar, CommandBox, FormatPreview, Shell, ThemeSwitch } from '../compon
 import { V2_BOARDS, openBoard } from '../components/boards';
 import type { SettingsGroup } from '../components/catalogue';
 import { DataFlow } from './DataFlow';
+import { DatabaseMore } from './DatabaseMore';
 import { GrafanaFrame } from './GrafanaFrame';
 import { LOGS_BOARD } from './grafana';
 import { LlmWriters } from './LlmWriters';
@@ -25,7 +26,7 @@ export const SETTINGS_PAGES: readonly SettingsGroup[] = [
   {
     name: 'Data',
     items: [
-      { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers' },
+      { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers need catalog routes board inputs' },
       { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers' },
       { id: 'logs', label: 'Logs', words: 'logs requests job runs counters grafana' },
     ],
@@ -69,6 +70,7 @@ function Page({ id }: { id: string }) {
         <TickerLookup />
         <DataFlow />
         <LlmWriters />
+        <DatabaseMore />
       </div>
     );
   }
