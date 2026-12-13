@@ -39,10 +39,13 @@ for (const width of WIDTHS) {
     test(`the frame renders at ${width} px in ${theme}`, async ({ page }) => {
       await openAt(page, theme, width);
 
-      // The seven frame rows design contract §6 keeps.
-      for (const part of ['shell', 'app-bar', 'command-box', 'board-tabs', 'screen-toolbar', 'work-area', 'status-bar', 'ask-bubble']) {
+      // The frame rows design contract §6 keeps.
+      for (const part of ['shell', 'app-bar', 'command-box', 'screen-toolbar', 'work-area', 'status-bar', 'ask-bubble']) {
         await expect(page.locator(`[data-rc="${part}"]`)).toBeVisible();
       }
+      // No board tab row on top: the left rail lists the boards (avo 12 Dec 2026); the strip is for a board's own
+      // sub-sections only.
+      await expect(page.locator('[data-rc="board-tabs"]')).toHaveCount(0);
       // The ticker tape is off: our data is hourly and a moving tape would lie (contract §6).
       await expect(page.locator('[data-rc="ticker-tape"]')).toHaveCount(0);
 
