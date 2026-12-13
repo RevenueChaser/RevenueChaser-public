@@ -70,6 +70,9 @@ def test_a_run_labels_the_waiting_non_x_headlines(writer):
     assert got["a"]["label"] == "positive" and got["b"]["label"] == "negative"
     assert got["a"]["model_version"] == "llm-p1/evren-deepseek-v4.1-flash" and got["a"]["run_id"] == "job-1"
     assert got["a"]["p_pos"] is None and got["a"]["scored_at"] == 5_000.0
+    read = store_reads.sentiment_of(["a", "x1", "missing", ""])     # the reader, pinned when the TF-IDF test went
+    assert set(read) == {"a"} and read["a"]["label"] == "positive"
+    assert store_reads.sentiment_of([]) == {}
     writer.asked.clear()
     sentiment_llm.run()
     assert [t for t, _ in writer.asked] == ["the board meets on tuesday"]

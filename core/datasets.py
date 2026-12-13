@@ -312,8 +312,8 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         key="news_sentiment", label="News: the sentiment of each headline",
         tables=("news_sentiment",),
         db="news", source=Source.derived, writer="RC-News-Sentiment-Hourly",
-        writer_note=("a TF-IDF classifier trained once on the NOSIBLE financial-sentiment dataset scores the stored "
-                     "non-X headlines (module_news/sentiment.py, plan v5); no model call, one row per headline"),
+        writer_note=("the LLM job news.sentiment labels the stored non-X headlines (module_news/sentiment_llm.py, "
+                     "writer on Settings, EVREN by default); one row per headline"),
         freshness=("news_sentiment", "scored_at"),
     ),
     DatasetSpec(

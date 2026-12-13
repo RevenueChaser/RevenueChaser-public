@@ -52,7 +52,7 @@ META = "news_meta"
 #: The hourly reading of the headline flow (#1234): one row per ``(window_end, field)``.
 READING = "news_reading"
 #: The sentiment of each headline (plan v5, avo 12 Dec 2026): one row per ``headline_id``, written by
-#: ``module_news/sentiment.py``.
+#: ``module_news/sentiment_llm.py``.
 SENTIMENT = "news_sentiment"
 
 #: The ``type`` of an FDA catalyst row in :data:`EVENTS` (#807). It is a value in a column rather than a table

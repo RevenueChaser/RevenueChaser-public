@@ -2,7 +2,7 @@
 
 avo, 13 Dec 2026 12:02-12:03 Amsterdam: the board's sentiment runs on an LLM, the DeepSeek API is the writer for this
 job alone, and the choice lives on Settings ("sadece bu is icin, o da settings de olsun"). It replaces the TF-IDF pass
-of plan v5 as the hourly job; :mod:`module_news.sentiment` keeps its scorer and files, unused by the job.
+of plan v5 as the hourly job (that scorer was removed, Muse review, avo 13 Dec 2026).
 
 Why an LLM: the step-0 measurement on 300 hand-labelled headlines (claude-coordinator
 ``repos/revenuechaser/board_news/logs/2026-12-12_0504_claude-a_news-sentiment-step0.md`` and its follow-ups): macro-F1
