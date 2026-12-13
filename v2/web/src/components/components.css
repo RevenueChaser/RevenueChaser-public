@@ -568,7 +568,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* The symbol tile's cell gives its whole height to the hit area (§9.1); Tight (28 px rows) trims the other cells'
    vertical padding so a two-line figure fits its step (#2187). */
 :root[data-density='tight'] .rc-td { padding-top: 1px; padding-bottom: 1px; }
-.rc-tr .rc-td:has(.rc-symbol-hit) { padding-top: 0; padding-bottom: 0; }
+.rc-tr .rc-td:has(.rc-symbol-hit) { align-self: stretch; padding-top: 0; padding-bottom: 0; }
+.rc-tr .rc-td > .rc-symbol-hit { flex: 1 0 auto; } /* fills a row a two-line cell made taller than its step */
 .rc-td[data-align='right'] { align-items: flex-end; text-align: right; }
 .rc-td[data-align='center'] { align-items: center; text-align: center; }
 /* Stale or partial is marked where the number is, not only in a note elsewhere (contract §8). */
