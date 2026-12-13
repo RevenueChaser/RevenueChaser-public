@@ -9,9 +9,9 @@ Why an LLM: the step-0 measurement on 300 hand-labelled headlines (claude-coordi
 0.60 for the TF-IDF model, 0.85-0.88 for EVREN and the DeepSeek API with this prompt; the price check over 7,670
 headlines put the LLM labels in line with the same day's move.
 
-The writer is the job ``news.sentiment`` of :mod:`core.llm_jobs`: EVREN by default (no fee), the DeepSeek API when avo
-picks it on Settings (that pick is his OK for the job, ``vault-memory/rules/llm-models.md``). The paid writer's own
-gates hold: off-peak only, and the New York day cap ``RC_LLM_USD_DAY_CAP``; a gate that refuses ends the run with a
+The writer is the job ``news.sentiment`` of :mod:`core.llm_jobs`: EVREN by default (no fee), the DeepSeek API or Claude when
+avo picks one on Settings (that pick is his OK for the job, ``vault-memory/rules/llm-models.md``). The paid writer's
+own gates hold: DeepSeek off-peak only, both the New York day cap ``RC_LLM_USD_DAY_CAP``; a gate that refuses ends the run with a
 note and the headlines wait for the next hour. Every paid answer is recorded in the day's spend by the client
 (:mod:`core.llm_spend`).
 
@@ -37,12 +37,15 @@ LABELS = ("positive", "neutral", "negative")
 #: request at a time (HTTP 429 "en fazla 1 eşzamanlı istek", 13 Dec 2026); the 13:50 run labelled about 3 rows a
 #: minute with two workers, so 200 held the short lane for about an hour (headlines queued 13:52 behind it). With one
 #: worker the 17:50 run took 12 min 49 s for 25 rows (about 31 s a row, 0 HTTP 429), past the wait: 15 is about 8 min.
-#: shortcut: one cap for both writers; the DeepSeek API could take 200 in a minute, raise it when avo picks DeepSeek.
 MAX_ROWS = 15
+#: A paid writer answers in parallel (WORKERS below) and is not held to EVREN's one-at-a-time cap: 200 a run.
+PAID_MAX_ROWS = 200
 #: Parallel calls per writer, under the rule's ceilings (EVREN 4, the DeepSeek API 8; vault-memory/rules/llm-models.md
 #: "Concurrency"). EVREN takes 1: the account behind the gate answers one request at a time, and the second worker of
 #: the 13 Dec 13:50 run only drew HTTP 429 (6 in 14 minutes) and counted toward MAX_ERRORS.
-WORKERS = {"evren": 1, "deepseek": 8}
+#: Claude takes 3: the RC gate key allows 8 parallel requests for every caller (NS01, 13 Dec 2026: 8 at once drew 60
+#: HTTP 429 "max_parallel_requests"; 3 ran 300 headlines in 80 s with none).
+WORKERS = {"evren": 1, "deepseek": 8, "claude": 3}
 #: Failed calls (timeouts, 429, 5xx) after which a run stops asking: a gate that is down fails every row alike.
 MAX_ERRORS = 5
 #: Room for the thinking tokens before the one-word answer (measured ~150 a row on the DeepSeek API).
@@ -67,6 +70,11 @@ def parse(reply: str) -> str | None:
     return word if word in LABELS else None
 
 
+def max_rows_for(provider: str) -> int:
+    """The headlines one run of ``provider`` reads: EVREN's short-lane cap, or a paid writer's."""
+    return MAX_ROWS if provider == "evren" else PAID_MAX_ROWS
+
+
 def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = None) -> dict:
     """Read the waiting headlines and store their labels.
 
@@ -75,8 +83,8 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
     nothing a timer must handle, like the hourly reading (:mod:`module_news.reading`).
     """
     at = time.time() if now is None else float(now)
-    limit = MAX_ROWS if max_rows is None else int(max_rows)
     provider, model = llm_jobs.pair(JOB)
+    limit = max_rows_for(provider) if max_rows is None else int(max_rows)
     client = llm_jobs.client(JOB)
     out = {"scored": 0, "asked": 0, "unusable": 0, "provider": provider, "model": model, "stopped": None,
            "waiting_left": False, "spent_usd": None}

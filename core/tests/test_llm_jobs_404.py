@@ -46,7 +46,7 @@ def test_every_llm_job_the_repo_runs_is_in_the_registry():
 def test_the_writers_are_one_registry_in_core():
     assert (REPO / "core" / "llm_writers.py").exists()
     assert not (REPO / "module_relatedness" / "writers.py").exists()   # no second copy
-    assert llm_writers.DEFAULT == "evren" and set(llm_writers.WRITERS) == {"evren", "deepseek"}
+    assert llm_writers.DEFAULT == "evren" and set(llm_writers.WRITERS) == {"evren", "deepseek", "claude"}
 
 
 def test_no_module_still_imports_the_writers_registry_from_module_relatedness():

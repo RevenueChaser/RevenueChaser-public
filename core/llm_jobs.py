@@ -183,8 +183,9 @@ def paid_moves(changes: dict) -> list[tuple[Job, str, str]]:
 def paid_text(moves: list[tuple[Job, str, str]]) -> str:
     """The confirm a paid move asks for: every job and its writer, then that it stands until changed back."""
     jobs = "; ".join(f"{job.label} on {llm_writers.get(slug).label} ({model})" for job, slug, model in moves)
-    return (f"{jobs}. From the next time it starts, every run is paid, until you change it back. A paid writer "
-            "runs off-peak only and stops at the day cap (RC_LLM_USD_DAY_CAP).")
+    return (f"{jobs}. From the next time it starts, every run is paid, until you change it back. The DeepSeek "
+            "API runs off-peak only; Claude runs at any hour. Every paid writer stops at the day cap "
+            "(RC_LLM_USD_DAY_CAP).")
 
 
 def pair(job_id: str) -> tuple[str, str]:

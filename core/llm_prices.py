@@ -4,10 +4,10 @@ The money half of the spend record needs a figure per answer, and this module is
 Two sources, in this order, because only the first is the provider's own number:
 
 1. **A published per-token price**, when the box has been told one: ``RC_LLM_PRICES`` is a JSON object
-   ``{"<model>": [usd per million input tokens, usd per million output tokens]}``. The table in this file is
-   **empty on purpose** -- the names in :mod:`core.llm_writers` are the aliases of our own LiteLLM gate
-   (``deepseek-v4-flash``), not a provider's published model, so no published price can be attached to one here
-   without inventing it. Where avo knows the gate's mapping, the variable states it and the ledger's USD becomes
+   ``{"<model>": [usd per million input tokens, usd per million output tokens]}``. The table in this file holds
+   only gate names that are one published model (Claude Sonnet 5.5): the other names in :mod:`core.llm_writers`
+   are aliases of our own LiteLLM gate (``deepseek-v4-flash``), not a provider's published model, so no published
+   price can be attached to one here without inventing it. Where avo knows the gate's mapping, the variable states it and the ledger's USD becomes
    the provider's unit.
 2. **The measured cost of a call**, :data:`MEASURED_USD_PER_CALL`, which is what the repository already knows.
    DeepSeek Flash: the 10 Nov 2026 pilot wrote 400 names in 668 calls for about 1 USD, so 0.0018 USD a call
@@ -35,13 +35,20 @@ logger = logging.getLogger(__name__)
 PRICES_ENV = "RC_LLM_PRICES"
 
 #: Per-million-token prices known in the code. Empty: see the module docstring (the names are our gate's aliases).
-PER_MTOK: dict[str, tuple[float, float]] = {}
+PER_MTOK: dict[str, tuple[float, float]] = {
+    # The one gate name that is a published model: Claude Sonnet 5.5 (2 / 10 USD per million tokens, Anthropic's
+    # price list, Nov 2026); "-high-a" is the gate's effort and key, not another model.
+    "claude-sonnet-5-5-high-a": (2.0, 10.0),
+}
 
 #: USD a call, measured on our own prompts. Each entry names what measured it.
 MEASURED_USD_PER_CALL: dict[str, float] = {
     # 400 names in 668 calls for about 1 USD, the 10 Nov 2026 pilot (#712, review of PR #557). A chunked filing is
     # several calls, each counted.
     "deepseek-v4-flash": 0.0018,
+    # NS01 (13 Dec 2026): 300 headlines at high effort, 53,552 in + 13,379 out tokens at 2 / 10 USD per Mtok = 0.24
+    # USD. The fallback when an answer reports no tokens, so the day cap never counts a Claude call as free.
+    "claude-sonnet-5-5-high-a": 0.0008,
 }
 
 #: A millionth of a USD: the ledger's unit (``rcdata.ops.provider_spend_daily``).

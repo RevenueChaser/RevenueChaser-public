@@ -310,9 +310,9 @@ def test_uncontended_burst_stays_cheap(monkeypatch, tmp_path):
     for _ in range(n):
         assert sec_throttle.pace() is True
     elapsed = time.perf_counter() - started
-    # Today's in-process take is microseconds. 0.05 s for the whole burst still fails if each take
-    # sleeps an interval (2 * 0.125 s = 0.25 s).
-    assert elapsed < 0.05, f"burst of {n} took {elapsed:.3f}s"
+    # Today's in-process take is microseconds. 0.1 s for the whole burst still fails if a take sleeps one
+    # interval (0.125 s); 0.05 s failed on a busy Dell runner with a burst of 1 (0.059 s, PR 2206, 13 Dec 2026).
+    assert elapsed < 0.1, f"burst of {n} took {elapsed:.3f}s"
 
 
 def test_every_sec_request_takes_one_shared_token(monkeypatch):
