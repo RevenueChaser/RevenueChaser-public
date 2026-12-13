@@ -55,8 +55,8 @@ export const pickFetch = (body: Record<string, unknown>): FetchExtras | undefine
 
 export const fmt = (n: number | null | undefined) => Number(n ?? 0).toLocaleString('en-US');
 
-/** The calendar's key for a dataset, as v1's `_cal_key`: the slash becomes an underscore. */
-export const calKey = (dataset: string) => dataset.replace(/\//g, '_');
+/** The calendar's key for a dataset, as v1's `_cal_key`: the slash becomes a dash. */
+export const calKey = (dataset: string) => dataset.replace(/\//g, '-');
 
 // ── The universe (v1 control.js 234-333) ─────────────────────────────────────────────────────────────────────────
 

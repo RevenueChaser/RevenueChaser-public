@@ -125,7 +125,7 @@ describe('the Backfill calendar', () => {
 
 describe('a press', () => {
   it('names the calendar as v1 does', () => {
-    expect(calKey('alpaca/bars')).toBe('alpaca_bars');
+    expect(calKey('alpaca/bars')).toBe('alpaca-bars');
   });
 
   it('puts one request in the queue and says a refusal', async () => {

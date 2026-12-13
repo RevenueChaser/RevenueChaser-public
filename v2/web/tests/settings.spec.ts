@@ -349,7 +349,7 @@ test('under the Fetch/Health frame: the universe, Apply, and the fills off while
           fill: { cells: sets.filter((s) => s.offered).map((s) => ({ key: s.key, label: s.label, n: s.n, picked: true })), why: null, calendar: true } },
         { dataset: 'fmp/profile', providers: ['FMP'], calendar: false,
           fill: { cells: sets.filter((s) => s.offered).map((s) => ({ key: s.key, label: s.label, n: s.n, picked: true })), why: null } }] }],
-      calendars: { alpaca_bars: { dataset: 'alpaca/bars', provider: 'Alpaca', first: 'first bar 2016', from: '2026-11-02', groups: true, page: 10000,
+      calendars: { 'alpaca-bars': { dataset: 'alpaca/bars', provider: 'Alpaca', first: 'first bar 2016', from: '2026-11-02', groups: true, page: 10000,
         names_per_session: { '2026-12-01': { A: 5345, E: 728, R: 1567 } }, sets: [{ k: 'A', label: 'A · operating', n: 5345 }], cap: null, used: 0 } } } }));
   await page.setViewportSize({ width: 1187, height: 900 });
   await page.goto('/?view=settings&page=health');
