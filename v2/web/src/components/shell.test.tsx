@@ -1,0 +1,47 @@
+/** @vitest-environment jsdom */
+import { act, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { setDensity } from '../theme/density';
+import { ScreenToolbar } from './shell';
+
+/** #2187 (avo "tam bir universal design"): six controls in one order on every screen; a greyed one says why. */
+describe('screen toolbar', () => {
+  afterEach(() => act(() => void setDensity('normal')));
+
+  it('draws the five presses and the density slider in the contract order', () => {
+    const { container } = render(<ScreenToolbar name="X" state="ready" count={1} scope="" onAction={() => undefined} />);
+    const bar = container.querySelector('[data-rc="screen-toolbar"]')!;
+    const order = [...bar.querySelectorAll('button, [data-rc="density-slider"]')].map((el) =>
+      el.getAttribute('data-rc') === 'density-slider' ? 'COMPACT' : el.textContent,
+    );
+    expect(order).toEqual(['LAYOUTS', 'COMPACT', 'REFRESH', 'ADD', 'SAVE', 'RESET']);
+  });
+
+  it('greys a press with its reason, keeps it in place and focusable, and reports the reason when pressed', () => {
+    const onAction = vi.fn();
+    const onRefused = vi.fn();
+    const { getByText } = render(
+      <ScreenToolbar name="X" state="ready" count={1} scope="" onAction={onAction} onRefused={onRefused} off={{ ADD: 'Not built yet' }} />,
+    );
+    const add = getByText('ADD') as HTMLButtonElement;
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.title).toBe('Not built yet');
+    expect(add.disabled).toBe(false);
+    fireEvent.click(add);
+    expect(onAction).not.toHaveBeenCalled();
+    expect(onRefused).toHaveBeenCalledWith('Not built yet');
+    fireEvent.click(getByText('REFRESH'));
+    expect(onAction).toHaveBeenCalledWith('REFRESH');
+  });
+
+  it('moves the density in three steps and names the step', () => {
+    const { container } = render(<ScreenToolbar name="X" state="ready" count={1} scope="" onAction={() => undefined} />);
+    const range = container.querySelector<HTMLInputElement>('[data-rc="density-slider"] input')!;
+    expect(range.value).toBe('1');
+    expect(range.getAttribute('aria-valuetext')).toBe('Normal');
+    fireEvent.change(range, { target: { value: '2' } });
+    expect(document.documentElement.getAttribute('data-density')).toBe('tight');
+    expect(container.querySelector('.rc-density-label')?.textContent).toBe('Tight');
+  });
+});

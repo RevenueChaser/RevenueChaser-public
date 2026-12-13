@@ -14,7 +14,7 @@ these summaries exist to tell you *which*, not to replace it.
 | Dashboard UI (filters + ticker pickers) | [`docs/dashboard_ui.md`](docs/dashboard_ui.md) |
 | Data health / settings board (universe refetch, 10-K sync) | [`docs/data_health.md`](docs/data_health.md) |
 | Areas & data flow (system map) | [`docs/system_map.md`](docs/system_map.md) |
-| Board measurements (what a board was decided on) | homesrv `/srv/life/handoff/repos/revenuechaser/board_relatedness/` and `.../board_value_chain/` (moved out of `docs/`, HN1-HN6) |
+| Board measurements (what a board was decided on) | RevenueChaser/claude-coordinator `repos/revenuechaser/board_relatedness/` and `.../board_value_chain/` (moved out of `docs/`, HN1-HN6; `/srv/life/handoff` retired 28 Nov 2026, HN11) |
 | Agent orchestration (who plans, who codes) | §5 below |
 
 **Plans are not docs.** A plan — a dated work order with a status — does not belong
@@ -247,9 +247,9 @@ These rules apply to every agent:
   - **Routes:** a ticker taken from a URL is normalised (`strip().upper()`) and then checked
     with `_valid_ticker`; an invalid one is a `400` that does not echo it.
   - **The guard:** `core/tests/board_fixtures.py` renders each board from a payload in which
-    every text field holds `H(field)`, and the static (`test_board_html_guard.py`) and
-    browser (`module_testing/e2e/test_board_html_browser.py`) tiers fail if it executes
-    or lands raw. Do not mark a board `open_item` to get green; fix the sink.
+    every text field holds `H(field)`, and the static tier (`test_board_html_guard.py`)
+    fails if it executes or lands raw (the browser tier `test_board_html_browser.py` was
+    removed in `106678d2`, #860). Do not mark a board `open_item` to get green; fix the sink.
 
 ## 7. Conventions
 

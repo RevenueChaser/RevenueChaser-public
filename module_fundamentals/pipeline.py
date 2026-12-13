@@ -259,6 +259,7 @@ def _ro40_point(quarterly: list[dict], annual: list[dict]):
     gap = _days(e1, p["fy_start"])
     if gap is None or not _NEXT_START_DAYS[0] <= gap <= _NEXT_START_DAYS[1]:
         return None, None, "prior_fy_not_adjacent"
+
     p2 = _ytd_point(quarterly, ("revenue",), s1, p["months"], p["prior_end"])
     if p2 is None:
         return None, None, "ytd_incomplete_prior2"
@@ -268,6 +269,14 @@ def _ro40_point(quarterly: list[dict], annual: list[dict]):
     prev_ttm = v1["revenue"] + p["ytd_prior"]["revenue"] - y2
     if prev_ttm <= 0:
         return None, None, "nonpositive_prior_ttm"
+    # C15 (avo 12 Dec 2026 "A", code review H1), after every other reason: a year whose figure does not agree with the
+    # quarters and the year to date the trailing year reads was restated beside quarters as first filed, so the trailing
+    # year would mix two bases; the card reads the fiscal years.
+    if any(trailing_year.year_adds_up(annual[i], quarterly, f, (p["prior_end"], p["months"], p["ytd_prior"][f]))
+           is False for f in _RO40_FIELDS):
+        return None, None, "year_inconsistent"
+    if trailing_year.year_adds_up(annual[j], quarterly, "revenue", (p2[0], p["months"], y2)) is False:
+        return None, None, "prior_year_inconsistent"          # FTV: FY2024 restated, Q1-Q2 2024 not
     p = {**p, "ttm_prior_revenue": prev_ttm}
     return p, (p["ttm"]["revenue"] - prev_ttm) / prev_ttm, None
 
@@ -333,6 +342,10 @@ def _ttm_metrics(quarterly: list[dict], annual: list[dict]) -> dict:
 # ``gross_profit_derived``: revenue minus cost of revenue).
 _QUALITY_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "depreciation", "cost_of_revenue_ex_da")
 _QUALITY_BALANCE = ("total_debt", "cash", "short_term_investments", "total_equity")
+# C15: the flows whose quarters must add up to the anchor year for a trailing Quality year. Depreciation is left out:
+# its annual concept is narrower than the quarterly one for some filers (code review H2, RC-public #2172), so a
+# check on it would refuse 53 trailing years and still leave the narrow annual figure on the card.
+_QUALITY_WHOLE_YEARS = ("revenue", "gross_profit", "cost_of_revenue", "cost_of_revenue_ex_da", "ebit")
 
 
 def _quality_of(a: dict, debt_free: bool = False, note: float | None = None) -> dict:
@@ -395,7 +408,8 @@ def _quality_of(a: dict, debt_free: bool = False, note: float | None = None) -> 
 def _quality_ttm(annual: list[dict], quarterly: list[dict], i: int) -> dict | None:
     """A trailing-year record for Quality on the anchor year ``annual[i]`` (``core.trailing_year``: the Rule of 40's
     TTM rule per flow, the balance sheet of the quarter it ends on), or None."""
-    rec = trailing_year.trailing_year(annual, quarterly, i, _QUALITY_FLOWS, _QUALITY_BALANCE)
+    rec = trailing_year.trailing_year(annual, quarterly, i, _QUALITY_FLOWS, _QUALITY_BALANCE,
+                                      whole_years=_QUALITY_WHOLE_YEARS)
     if rec is not None:
         rec["net_income"] = _to_float(annual[i].get("net_income"))
         # #831: total assets of the quarter the record ends on, for the ROIC floor; not required, so no TTM is lost.

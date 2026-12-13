@@ -73,6 +73,9 @@ function nowFromSearch(search: string): number {
   return Date.now();
 }
 
+/** The frame sample keeps no views and reads no board (#2187: a greyed press says why). */
+const SAMPLE_ONLY = 'The frame sample keeps no saved views and reads no board';
+
 export function App() {
   const search = useSearch();
   const view = new URLSearchParams(search).get('view');
@@ -85,7 +88,6 @@ export function App() {
   const [watchFor, setWatchFor] = useState<string | null>(null);
   const [lists, setLists] = useState(SAMPLE_WATCH_LISTS);
   const [detail, setDetail] = useState<string | null>(null);
-  const [density, setDensity] = useState<'default' | 'compact'>('default');
   const [filters, setFilters] = useState(FILTERS);
   const [catalogue, setCatalogue] = useState(false);
   const [setting, setSetting] = useState('theme');
@@ -184,9 +186,8 @@ export function App() {
           state="sample"
           count={rows}
           scope={SAMPLE_LAYOUT.scope}
-          disabled={['LAYOUTS', 'SAVE', 'RESET']}
+          off={{ LAYOUTS: SAMPLE_ONLY, SAVE: SAMPLE_ONLY, RESET: SAMPLE_ONLY, REFRESH: SAMPLE_ONLY }}
           onAction={(action) => {
-            if (action === 'COMPACT') setDensity((current) => (current === 'compact' ? 'default' : 'compact'));
             if (action === 'ADD') setCatalogue(true);
           }}
         />
@@ -236,7 +237,6 @@ export function App() {
           spec={panel}
           footer={footer}
           dataAsof={null}
-          density={density}
           sort={panel.body.kind === 'table' ? sort : null}
           onSortChange={applySort}
           onOpenWatchLists={setWatchFor}

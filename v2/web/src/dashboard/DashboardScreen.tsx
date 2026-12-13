@@ -5,8 +5,8 @@
  * react-grid-layout; why it and not gridstack.js is in `v2/README.md`. This screen and its library load only
  * when this view is opened (rule R8: `App.tsx` imports it lazily), so the shell's first load does not carry them.
  *
- * The layout is saved in this browser only (`localStorage`, a per-viewer convenience); the saved layouts of the
- * contract (§6 LAYOUTS / SAVE) wait for the ops store.
+ * The working layout is kept in this browser (`localStorage`, a per-viewer convenience); named layouts are the
+ * toolbar's LAYOUTS / SAVE, kept on the server (#2187, avo "4B"); picking one writes it into the working layout.
  */
 import { V2_BOARDS, openBoard } from '../components/boards';
 import { useEffect, useMemo, useState } from 'react';
@@ -20,6 +20,8 @@ import { age, num, parseAsof } from '../format/format';
 import { hub, useHubStats, useWidget } from '../hub/hub';
 import { ALL_WIDGETS, MACRO_WIDGETS, STRESS_WIDGET, WIDGETS, type ChartWidget, type PartWidget, type Widget } from '../hub/widgets';
 import { PanelFromSpec } from '../screen/BoardScreen';
+import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { useDensity } from '../theme/density';
 import { NARROW_PX, stacked } from './layout';
 import './dashboard.css';
 
@@ -78,6 +80,19 @@ function savedLayout(): Layout {
   return DEFAULT_LAYOUT;
 }
 
+/** A saved view's layout over the default: each panel takes the saved place and size when it is a whole number in
+ * the 12-column grid, else its default one; a panel the view does not name keeps its default place (plan M3, M9). */
+export function layoutFrom(raw: unknown): Layout {
+  const saved = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [];
+  const whole = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+  return DEFAULT_LAYOUT.map((item) => {
+    const s = saved.find((x) => x !== null && typeof x === 'object' && x.i === item.i);
+    if (s === undefined) return item;
+    const { x, y, w, h } = s as { x: number; y: number; w: number; h: number };
+    return whole(x, 0, 11) && whole(w, 1, 12) && x + w <= 12 && whole(y, 0, 200) && whole(h, 1, 60) ? { ...item, x, y, w, h } : item;
+  });
+}
+
 function saveLayout(layout: Layout): void {
   try {
     window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
@@ -116,7 +131,6 @@ function WidgetPanel({ widget, nowMs }: { widget: Widget | ChartWidget | PartWid
       spec={spec}
       footer={footer}
       dataAsof={footer.asof}
-      density="compact"
       text={{
         running: `Reading the ${widget.title} board`,
         sentence: 'The door did not hand this board over.',
@@ -132,6 +146,19 @@ export default function DashboardScreen() {
   const [heap, setHeap] = useState<number | null>(heapMb);
   const stats = useHubStats();
   const { width, containerRef, mounted } = useContainerWidth({ debounceTimeout: 100 });
+  // The grid's units (44 px) were measured with 52 px table rows; Normal and Tight rows are shorter, so they keep them.
+  // Wide's 14 px type makes the macro tiles taller, so Wide takes larger units; measured live per step at 1187 px:
+  // no panel scrolls inside (#2187, plan M6).
+  const rowHeight = useDensity() === 'wide' ? 52 : 44;
+  const views = useScreenViews(
+    'dashboard',
+    () => ({ layout: layout.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })) }),
+    (state: ScreenState | null) => {
+      const next = state === null ? DEFAULT_LAYOUT : layoutFrom(state.layout);
+      setLayout(next);
+      saveLayout(next);
+    },
+  );
 
   useEffect(() => {
     hub.start();
@@ -166,20 +193,23 @@ export default function DashboardScreen() {
         />
       }
       toolbar={
-        <ScreenToolbar
-          name="Dashboard"
-          state="prototype"
-          count={ALL_WIDGETS.length}
-          scope="SEVEN BOARDS"
-          disabled={['LAYOUTS', 'COMPACT', 'ADD', 'SAVE']}
-          onAction={(action) => {
-            if (action === 'REFRESH') hub.refreshAll();
-            if (action === 'RESET') {
-              setLayout(DEFAULT_LAYOUT);
-              saveLayout(DEFAULT_LAYOUT);
-            }
-          }}
-        />
+        <>
+          <ScreenToolbar
+            name="Dashboard"
+            state="prototype"
+            count={ALL_WIDGETS.length}
+            scope="SEVEN BOARDS"
+            off={{ ADD: ADD_LATER, ...views.off }}
+            layouts={views.layouts}
+            onRefused={views.setNote}
+            onAction={(action) => {
+              if (action === 'REFRESH') hub.refreshAll();
+              else views.onPress(action);
+            }}
+          />
+          {views.dialog}
+          {views.note !== null && <p className="rc-toolbar-note" role="status">{views.note}</p>}
+        </>
       }
       statusBar={
         <StatusLine
@@ -208,7 +238,7 @@ export default function DashboardScreen() {
           <GridLayout
             width={width}
             layout={narrow ? stacked(layout) : layout}
-            gridConfig={{ cols: 12, rowHeight: 44, margin: [12, 12], containerPadding: [0, 0] }}
+            gridConfig={{ cols: 12, rowHeight, margin: [12, 12], containerPadding: [0, 0] }}
             dragConfig={{ handle: '.rc-panel-head', cancel: 'button, summary, input, a' }}
             onLayoutChange={(next) => {
               if (narrow) return; // the one-column view is drawn from the saved layout, never saved over it

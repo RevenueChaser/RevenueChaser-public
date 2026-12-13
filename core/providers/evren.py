@@ -56,7 +56,11 @@ CAPACITY_WAIT_MAX_S = 120.0
 _CAPACITY_CODE = "model_capacity_exhausted"
 # The over-limit 429 codes of the 17 Nov 2026 policy (the reply also names ``concurrency_limit`` and sends
 # ``Retry-After``); matched without case, because the policy names them in capitals and the measured body in lower case.
-_LIMIT_CODES = ("concurrency_limit_exceeded", "fair_share_limit_exceeded")
+_LIMIT_CODES = ("concurrency_limit_exceeded", "fair_share_limit_exceeded",
+                # The box's own gate: LiteLLM's 429 when every EVREN slot of the proxy (max_parallel_requests 4,
+                # shared by all EVREN callers) is in flight. A slot frees in seconds, so it is waited out the same
+                # way (avo 13 Dec 2026 13:05, "Bir proxi acik ve kullaniliyor ise beklensin"; measured 12:46 that day).
+                "max_parallel_requests slots in use")
 _PRE_SEND_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 _calls = 0
 _calls_lock = threading.Lock()

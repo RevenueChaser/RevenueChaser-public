@@ -72,6 +72,8 @@ Class **Read**, what Settings shows:
 
 And the Watch lists board's reads (avo, 12 Dec 2026): `/api/watchlists/{list_id}/board` ·
 `/api/watchlists/{list_id}/columns/{tab}` · `/api/watchlists/{list_id}/export.txt` · `/api/watchlists/search`.
+And a v2 screen's saved views (avo, 13 Dec 2026, "4B", #2187): `/api/settings/views/{screen}`; the dashboard keeps the
+screen allowlist (`core/view_store.SCREENS`).
 
 Class **Write**, the presses Settings makes:
 
@@ -81,6 +83,10 @@ Class **Write**, the presses Settings makes:
 `/api/automations/{name}/{action}`
 
 And the Fundamentals board's REFRESH press (avo D7, 10 Dec 2026), v1's own job route: `/run/module_fundamentals`.
+And the Value Chain board's REFRESH press (avo, 13 Dec 2026, "5A", #2187): `/run/module_value_chain/refresh`, a
+dashboard route that can only submit the model-only re-render; `/run/module_value_chain`, which Fetches, stays Guarded.
+And a v2 screen's saved-view Save and Delete (avo, 13 Dec 2026, "4B", "8A", #2187): `/api/settings/views/{screen}/save` ·
+`/api/settings/views/{screen}/delete`. Append-only in the ops store; a delete is a NULL row, the history stays.
 And the watch-list sheet's tick (avo, 10 Dec 2026), which puts a ticker on one list or takes it off:
 `/api/watchlists/{list_id}/tick/{ticker}`.
 And the Fundamentals scan settings' Save and Defaults (avo, 11 Dec 2026, decision J1), effective at the next scan:

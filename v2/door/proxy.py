@@ -131,6 +131,9 @@ ROUTES: tuple[Route, ...] = (
         "/api/watchlists/search",
         # Live-funnel plan PR 5: Fundamentals' saved scan settings and their change history (named literally).
         "/api/settings/board/module_fundamentals",
+        # avo, 13 Dec 2026 ("4B", RC-public #2187): a v2 screen's saved views. The dashboard keeps the screen
+        # allowlist (`core/view_store.SCREENS`), so a new screen needs no line here.
+        "/api/settings/views/{screen}",
     ),
     # ── Write: the presses Settings makes ───────────────────────────────────────────────────────────────────────
     # `/api/build/request/<path:dataset>` upstream takes a dataset of one or two segments ("spine/security"), so
@@ -176,6 +179,13 @@ ROUTES: tuple[Route, ...] = (
         # itself refuses a move to a paid writer without the forwarded Tailscale login and ``confirm_paid``.
         "/api/settings/llm-writers/save",
         "/api/settings/llm-writers/reset",
+        # avo, 13 Dec 2026 ("4B", "8A", RC-public #2187): save or delete one saved view of a v2 screen. A view changes
+        # no scan, job or model; the dashboard validates it and appends it to the ops store (history kept).
+        "/api/settings/views/{screen}/save",
+        "/api/settings/views/{screen}/delete",
+        # avo, 13 Dec 2026 ("5A"): Value Chain's REFRESH. The dashboard route can only submit the model-only
+        # re-render (`no_fetch`); `/run/module_value_chain`, which Fetches, stays Guarded below.
+        "/run/module_value_chain/refresh",
     ),
     # ── Guarded: avo's own presses, refused here and never forwarded ────────────────────────────────────────────
     *_guarded(

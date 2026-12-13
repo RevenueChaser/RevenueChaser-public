@@ -92,7 +92,7 @@ describe('the screen', () => {
     await waitFor(() => expect(asked()).toBe(2));
   });
 
-  it('REFRESH runs the job, reads running and is disabled meanwhile, then reloads the envelope (D7 = B)', async () => {
+  it('REFRESH runs the job, reads running and is greyed with its reason meanwhile, then reloads the envelope (D7 = B)', async () => {
     let finish: () => void = () => undefined;
     const done = new Promise<void>((resolve) => (finish = resolve));
     fetchFn.mockImplementation((url: string) => {
@@ -106,14 +106,15 @@ describe('the screen', () => {
     act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
     const first = FakeWorker.last;
     const button = () => [...container.querySelectorAll<HTMLButtonElement>('[data-rc="screen-toolbar"] button')].find((b) => b.textContent === 'REFRESH')!;
-    expect(button().disabled).toBe(false);
+    expect(button().getAttribute('aria-disabled')).toBeNull();
     await act(async () => fireEvent.click(button()));
-    expect(button().disabled).toBe(true);
+    expect(button().getAttribute('aria-disabled')).toBe('true');
+    expect(button().title).toBe('A refresh is running');
     expect(container.querySelector('[data-rc="screen-toolbar"]')?.textContent).toContain('running');
     finish();
     // The first poll waits the press's 2 s pause.
     await waitFor(() => expect(FakeWorker.last).not.toBe(first), { timeout: 4000 });
-    expect(button().disabled).toBe(false);
+    expect(button().getAttribute('aria-disabled')).toBeNull();
     expect(fetchFn.mock.calls.some(([url]) => String(url).endsWith('/proxy/api/job/j1'))).toBe(true);
   });
 
@@ -129,6 +130,6 @@ describe('the screen', () => {
     const button = [...container.querySelectorAll<HTMLButtonElement>('[data-rc="screen-toolbar"] button')].find((b) => b.textContent === 'REFRESH')!;
     await act(async () => fireEvent.click(button));
     await findByText('Refresh refused: UW token expired');
-    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
   });
 });

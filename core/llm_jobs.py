@@ -92,6 +92,10 @@ JOBS: dict[str, Job] = {
         # ``allow_paid``, because an hourly pass is a standing cost and a paid run needs avo's own word.
         # So a paid writer is not offered for it on Settings, nor saved (#1318): the pass would skip every hour.
         Job("news.reading", "News · hourly headline reading", "module_news/reading.py", paid_ok=False),
+        # The News headline sentiment (avo 13 Dec 2026 12:03, "sadece bu is icin, o da settings de olsun"): the one
+        # job a paid writer is offered for on an hourly pass. EVREN by default; avo's pick of the DeepSeek API on
+        # Settings is his OK for it, and the paid client's off-peak gate and day cap still hold.
+        Job("news.sentiment", "News · headline sentiment", "module_news/sentiment_llm.py"),
     )
 }
 

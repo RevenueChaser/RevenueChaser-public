@@ -21,14 +21,15 @@ never from the rendered "$1.2B" / "$12.34" strings, which are rounded for the sc
 **The rule record (#1250).** When the ledger froze the day, every card it froze also leaves one
 ``earnings_rule_record`` row per rule and per result (``RECORD_COMPONENTS``, 11 a card) with the card's own
 ``rule_audit``: the score, weight, coverage, contribution, flags, reasons and the figures behind the score. The
-ledger row's ``run_id``, ``frozen_at`` and ``model_version`` are read back from the ledger, so the two join on
-``(forecast_date, subject)``. A day the ledger refuses, or has already frozen, writes no record.
+record rows are built from the ledger rows themselves and written in the ledger's own transaction (#2129), so they
+carry the ledger row's ``run_id``, ``frozen_at`` and ``model_version``, join on ``(forecast_date, subject)``, and
+land together with the ledger rows or not at all. A day the ledger refuses, or has already frozen, writes no record.
 """
 from __future__ import annotations
 
 from datetime import date, datetime
 
-from revenuechaser.core import ledger, rawstore
+from revenuechaser.core import ledger
 from revenuechaser.core.config import (
     FLOW_SWEEP_BLOCK_MIN, INST_FLOW_MIN_NET, MAX_DEEP_CHECKS_PER_DAY, MAX_EXPECTED_MOVE_PCT,
     MIN_DOLLAR_OPTION_VOLUME, MIN_EXPECTED_MOVE_PCT, MIN_OPTION_VOLUME, MIN_TOTAL_OI, RULE_WEIGHTS,
@@ -132,13 +133,10 @@ def freeze_cards(cards: list, *, run_id: str | None = None, now=None) -> ledger.
     Never raises for a refused freeze: the runner calls this after the board file is written.
     """
     payload = {"cards": list(cards or ())}
-    outcome = ledger.freeze_board(
+    return ledger.freeze_board(
         SOURCE, LABEL, payload, rows_key="cards", to_rows=lambda items: picks(items, _session(now)),
         model_version=model_version(), run_id=run_id, now=now, check_spy=False,
-        anchor=ledger.spy_anchor_problem)
-    if outcome.frozen:
-        record_rules(payload["cards"], outcome.forecast_date)
-    return outcome
+        anchor=ledger.spy_anchor_problem, extra=lambda frozen: record_rules(payload["cards"], frozen))
 
 
 def _num(value):
@@ -168,26 +166,27 @@ def record_rows(card, frozen: dict) -> list[dict]:
     return rows
 
 
-def record_rules(cards: list, forecast_date: date) -> int:
-    """Write the rule record of the cards the ledger froze for ``forecast_date``; returns the rows handed in.
+def record_rules(cards: list, frozen_rows: list[dict]) -> tuple[str, list[dict]]:
+    """``(RECORD_TABLE, rows)``: the rule record of the cards behind ``frozen_rows``, the ledger rows being written.
 
-    The frozen set is read back from the ledger, so a card the ledger left out (report not ahead, a second copy of
-    a ticker) gets no record, and the record carries the ledger row's own ``run_id``, ``frozen_at`` and
-    ``model_version``. The first card of a ticker wins, as in the ledger.
+    ``core.ledger.write_picks`` calls this as its ``extra`` and writes both in one transaction (#2129), so it reads
+    nothing from the store: a card the ledger leaves out (report not ahead, a second copy of a ticker) is absent from
+    ``frozen_rows`` and gets no record, and the record carries the ledger row's own ``run_id``, ``frozen_at`` and
+    ``model_version``. The first card of a ticker that ``picks`` keeps wins, as in the ledger: a copy whose report is
+    not ahead is skipped here too, so it cannot take the record of the copy the ledger froze.
     """
-    frozen = {r["subject"]: r for r in rawstore.query(
-        "SELECT forecast_date, subject, model_version, run_id, frozen_at FROM forecast_ledger "
-        "WHERE source = ? AND forecast_date = ? AND target_type = ?",
-        [SOURCE, forecast_date, ledger.PICK], db="forecast")}
+    frozen = {r["subject"]: r for r in frozen_rows}
     rows, seen = [], set()
     for card in cards:
         subject = str(getattr(card, "ticker", "") or "").strip().upper()
-        if subject in frozen and subject not in seen:
-            seen.add(subject)
-            rows.extend(record_rows(card, frozen[subject]))
-    if rows:
-        rawstore.write_rows(RECORD_TABLE, rows)
-    return len(rows)
+        if subject not in frozen or subject in seen:
+            continue
+        day = _report_date(card)
+        if day is None or day <= frozen[subject]["forecast_date"]:   # the cards ``picks`` leaves out
+            continue
+        seen.add(subject)
+        rows.extend(record_rows(card, frozen[subject]))
+    return RECORD_TABLE, rows
 
 
 def _session(now) -> date:

@@ -455,9 +455,10 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* The tile is drawn at 26 px but its hit area is the row's height (contract §9.1, avo's one exception). */
+  /* The tile is drawn at 26 px but its hit area is the row's height (contract §9.1, avo's one exception): the
+     density step's row less the cell's padding, so the tile never makes a row taller than its step (#2187). */
   min-width: var(--touch);
-  min-height: var(--touch);
+  min-height: var(--row);
   padding: 0 var(--sp-1);
   background: none;
   border: 0;
@@ -495,15 +496,16 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* `grid-template-columns` is set inline by `DataTable`: the tracks are the board's columns, and a CSS custom
  * property here would be a `var()` name the token file does not define (DESIGN.md §1, tokens.test.ts). */
 .rc-table-grid { display: grid; min-width: 0; }
-.rc-tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: var(--touch); }
+/* A body row's height and type follow the density slider (`--row`, `--fs-row`, #2187); the header row keeps its
+   44 px sort target at every step. */
+.rc-tr { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: var(--row); }
 .rc-tr:hover:not(.rc-tr-head) { background: var(--hover-faint); }
 .rc-tr[data-clickable='true'] { cursor: pointer; }
 /* The head stays on screen while the page scrolls the rows under it, on the background it sits on. */
-.rc-tr-head { position: sticky; top: 0; z-index: 1; background: var(--frame-bg); border-bottom: 1px solid var(--border); }
+.rc-tr-head { position: sticky; top: 0; z-index: 1; min-height: var(--touch); background: var(--frame-bg); border-bottom: 1px solid var(--border); }
 .rc-panel .rc-tr-head { background: var(--card); }
 /* A windowed table (over 200 rows, table.tsx) draws fixed-height rows, so the slice on screen is arithmetic (R4). */
-.rc-table[data-windowed='true'] .rc-tr:not(.rc-tr-head) { height: var(--touch); overflow: hidden; }
-.rc-table[data-windowed='true'][data-density='compact'] .rc-tr:not(.rc-tr-head) { height: var(--sp-6); }
+.rc-table[data-windowed='true'] .rc-tr:not(.rc-tr-head) { height: var(--row); overflow: hidden; }
 .rc-tr-spacer { grid-column: 1 / -1; }
 /* A grouped table's group header (a watch list's section): one full-width row on the card's second surface. */
 /* `contain`: a row that spans every track must not widen the tracks it spans (grid gives a spanning item's size to them). */
@@ -524,7 +526,6 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
    fixed-height row instead of being clipped by it. */
 .rc-td .rc-chip { min-height: 0; }
 .rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
-.rc-table[data-density='compact'] .rc-tr { min-height: var(--sp-6); }
 .rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
 .rc-th[data-align='center'] { align-items: center; }
@@ -560,10 +561,15 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   justify-content: center;
   min-width: 0;
   padding: var(--sp-1) var(--sp-2);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-row);
   /* A cell never overlaps the next column (contract §11). */
   overflow: hidden;
 }
+/* The symbol tile's cell gives its whole height to the hit area (§9.1); Tight (28 px rows) trims the other cells'
+   vertical padding so a two-line figure fits its step (#2187). */
+:root[data-density='tight'] .rc-td { padding-top: 1px; padding-bottom: 1px; }
+.rc-tr .rc-td:has(.rc-symbol-hit) { align-self: stretch; padding-top: 0; padding-bottom: 0; }
+.rc-tr .rc-td > .rc-symbol-hit { flex: 1 0 auto; } /* fills a row a two-line cell made taller than its step */
 .rc-td[data-align='right'] { align-items: flex-end; text-align: right; }
 .rc-td[data-align='center'] { align-items: center; text-align: center; }
 /* Stale or partial is marked where the number is, not only in a note elsewhere (contract §8). */

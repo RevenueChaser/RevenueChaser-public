@@ -142,6 +142,18 @@ def test_an_over_limit_429_waits_its_retry_after_and_is_not_a_failure(monkeypatc
     assert len(c.posts) == 4 and waits == [7.0] * 3
 
 
+def test_a_full_gate_429_waits_for_a_slot(monkeypatch):
+    # The body LiteLLM sent on 13 Dec 2026 12:46 when the proxy's 4 EVREN slots were all in flight.
+    waits = []
+    monkeypatch.setattr(evren, "_sleep", waits.append)
+    full = _Resp(429, {"error": {"message": "litellm.RateLimitError: Deployment has all max_parallel_requests slots in "
+                                            "use. Deployment model_group=evren-deepseek-v4.1-flash already has "
+                                            "max_parallel_requests=4 requests in flight.", "code": "429"}})
+    c = _Client(full, full, full, _ok())
+    assert evren.complete("s", "u", client=c, use_cache=False)
+    assert len(c.posts) == 4 and waits == [evren.CAPACITY_WAIT_MIN_S] * 3
+
+
 def test_the_retry_after_wait_is_bounded():
     assert evren._capacity_wait(_over_limit("x", "9999")) == evren.CAPACITY_WAIT_MAX_S
     assert evren._capacity_wait(_over_limit("x", "0")) == evren.CAPACITY_WAIT_MIN_S

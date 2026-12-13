@@ -84,31 +84,56 @@ def test_the_model_version_is_the_golden_version():
 
 # ── the whole freeze ─────────────────────────────────────────────────────────
 
+# #2165: Compustat keeps a row for a name after its trading ended, the previous high, low and close carried with open
+# and volume NULL. Such a row is not a session bar: the scan drops the name as stale and the freeze refuses it.
+
+PREV = date(2026, 10, 1)
 
 
+def _bar(ticker, day, close=20.0, **kw):
+    return {"ticker": ticker, "session_date": day, "open": close, "high": close + 1, "low": close - 1,
+            "close": close, "volume": 1000.0, "source": "wrds/compustat", **kw}
 
 
+def _carried(ticker, day, prev):
+    """``prev`` carried to ``day`` the way the Compustat row arrives: open and volume NULL, the rest repeated."""
+    return {**prev, "session_date": day, "open": None, "volume": None}
 
 
+def _seed(names, extra=()):
+    """Real bars of PREV and D for ``names`` (SPY among them), then ``extra`` rows, in a file built after D's close."""
+    rows = [_bar(t, d) for t in names for d in (PREV, D)]
+    prices_store.put_bars([*rows, *extra], built_at=_close_plus(45))
 
 
+def _halt_rows():
+    prev = _bar("HALT", PREV, close=72.99)
+    return [prev, _carried("HALT", D, prev)]
 
 
+def test_a_carried_forward_row_is_not_the_names_newest_bar(rawstore_tmp_db):
+    quiet_prev = _bar("QUIET", PREV, close=8.0)
+    _seed(["SPY", "AAA"], [*_halt_rows(), quiet_prev, {**quiet_prev, "session_date": D, "open": None, "volume": 0.0}])
+    got = ledger.d01_last_bars(["HALT", "AAA", "QUIET"], upto=D)
+    assert got["HALT"][0] == PREV.isoformat()
+    assert got["AAA"][0] == D.isoformat()
+    assert got["QUIET"][0] == D.isoformat()       # an ordinary no-trade day (open NULL, volume 0) is still a bar
+    assert ledger.d01_last_bars(["HALT"])["HALT"][0] == PREV.isoformat()      # the unbounded read too
 
 
+def test_the_scan_drops_a_name_whose_d_row_is_carried_forward(rawstore_tmp_db):
+    """20 names, so one stale name stays under ``STALE_DROP_MAX_SHARE`` and the drop applies."""
+    from revenuechaser.core import screen_common
+    names = [f"N{i:02d}" for i in range(1, 20)]
+    _seed(["SPY", *names], _halt_rows())
+    assert screen_common.stale_names([*names, "HALT"], D) == {"HALT"}
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+def test_the_freeze_refuses_a_pick_whose_d_row_is_carried_forward(rawstore_tmp_db):
+    _seed(["SPY", "AAA"], _halt_rows())
+    ledger.take_notes()
+    out = freeze.freeze_payload(_payload([_cand("AAA", 90.0), _cand("HALT", 80.0, price=72.99)]),
+                                run_id="r1", now=POST_CLOSE)
+    assert out.frozen == 0 and rawstore.count("forecast_ledger") == 0
+    (note,) = ledger.take_notes()
+    assert "HALT" in note and "no 2026-10-02 bar after the close" in note and "AAA" not in note

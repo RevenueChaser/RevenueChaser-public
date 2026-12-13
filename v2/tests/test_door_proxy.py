@@ -99,6 +99,26 @@ def test_the_lower_database_parts_are_reads_only():
         assert proxy.decide("POST", base, LOGIN).status == 405
 
 
+def test_saved_views_are_read_freely_and_saved_or_deleted_only_as_a_write():
+    """#2187 (avo 13 Dec 2026, "4B", "8A"): a v2 screen's views; the screen allowlist is the dashboard's."""
+    base = "/api/settings/views/module_fundamentals"
+    assert proxy.decide("GET", base, {}).allowed
+    for press in ("/save", "/delete"):
+        d = proxy.decide("POST", base + press, LOGIN)
+        assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == base + press
+        assert proxy.decide("POST", base + press, {"x-rc-panel": "v2"}).status == 403
+        assert proxy.decide("GET", base + press, LOGIN).status == 405
+    assert proxy.decide("GET", "/api/settings/views/a/b", {}).status == 404
+
+
+def test_value_chain_refresh_is_a_write_while_its_fetch_stays_guarded():
+    """avo "5A": only the model-only route is opened; the Fetch route is still refused and never forwarded."""
+    d = proxy.decide("POST", "/run/module_value_chain/refresh", LOGIN)
+    assert d.allowed and d.klass is proxy.RouteClass.WRITE
+    assert proxy.classify("/run/module_value_chain").klass is proxy.RouteClass.GUARDED
+    assert not proxy.decide("POST", "/run/module_value_chain", LOGIN).allowed
+
+
 # ── the decision ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_path_that_is_not_in_the_table_is_not_proxied():

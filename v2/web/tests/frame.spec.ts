@@ -130,7 +130,9 @@ test('every control is 44 px, apart from the three exceptions the contract names
       const box = element.getBoundingClientRect();
       if (box.width === 0 && box.height === 0) continue;
       // The third (avo's card D8 = A): a toolbar's or filter strip's controls are 28 px.
-      const floor = element.closest('.rc-toolbar, .rc-filter-bar') !== null ? 28 : 44;
+      // The symbol tile's hit area is its row's height (§9.1), and the row follows the density step (contract 7).
+      const row = element.classList.contains('rc-symbol-hit') ? element.closest('.rc-tr') : null;
+      const floor = row !== null ? row.getBoundingClientRect().height : element.closest('.rc-toolbar, .rc-filter-bar') !== null ? 28 : 44;
       if (box.height < floor) out.push(`${element.className || element.tagName}: ${box.height.toFixed(1)}px`);
     }
     return out;
@@ -144,7 +146,9 @@ test('the symbol tile is 26 px drawn and at least a row high to hit', async ({ p
   expect(Math.round(tile?.width ?? 0)).toBe(26);
   expect(Math.round(tile?.height ?? 0)).toBe(26);
   const hit = await page.locator('[data-rc="symbol-tile"]').first().boundingBox();
-  expect(hit?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // At least the row's height: 36 px at the default Normal step (contract_version 7, #2187).
+  const row = await page.locator('[data-rc="symbol-tile"]').first().locator('xpath=ancestor::*[contains(@class,"rc-tr")][1]').boundingBox();
+  expect(hit?.height ?? 0).toBeGreaterThanOrEqual(Math.floor(row?.height ?? 44));
   // The separate watch-list box of the old dashboard does not exist in v2 (contract §9.1).
   await expect(page.locator('[data-rc="bookmark"]')).toHaveCount(0);
 });
