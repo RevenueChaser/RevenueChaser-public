@@ -1466,8 +1466,8 @@ MANIFEST: dict[str, dict] = {
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "spx_gamma", "sources": [],
     },
     # 13F board (#732, owner 12 Nov 2026): its own file boards/sec_13f.duckdb, written only by
-    # module_sec_13f/store.py. The board reads it until the ownership build or the New York date changes; a period
-    # stored as closed is never rewritten.
+    # module_sec_13f/store.py. The board reads it until the ownership build or the New York date changes; a cell
+    # stored in a closed period is never rewritten, and a (ticker, period) it lacks is inserted once (#2152).
     "sec13f_board_cells": {
         "key": ["ticker", "period"],
         "columns": [
@@ -2677,6 +2677,16 @@ class _Tx:
             return 0
         _ensure_table(self._conn, name)
         _apply_write(self._conn, name, spec, _json_rows(name, rows))
+        return len(rows)
+
+    def insert_new(self, name: str, rows: list[dict]) -> int:
+        """Insert the ``rows`` whose key ``name`` does not hold yet; a stored row is left as it is (``ON CONFLICT
+        DO NOTHING``), whatever the table's write mode. A closed 13F quarter takes its new cells this way (#2152)."""
+        spec = self._own(name)
+        if not rows:
+            return 0
+        _ensure_table(self._conn, name)
+        _apply_write(self._conn, name, {**spec, "write": "append"}, _json_rows(name, rows))
         return len(rows)
 
 

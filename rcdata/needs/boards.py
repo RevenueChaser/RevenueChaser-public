@@ -77,9 +77,11 @@ PLANNED_READS: dict[str, tuple[str, ...]] = {
                             "fundamentals.filings", "earnings.next", "sec.read", "fundamentals.audit_flags",
                             "fundamentals.segments"),        # #1351: revenue by country on the card
     # #646 / #576: % Out reads the shared shares reader (``prices.latest``, ``prices.shares``), Short% FINRA.
+    # #2163: a fund with no ``security`` name is named from ``etf``, then from avo's list (``load_sec13f_meta``).
     "module_sec_13f": ("ownership.filer_breaks_13f", "ownership.holders_13f", "ownership.periods_13f",
                        "ownership.type_holdings_13f", "prices.actions", "identity.security", "prices.latest",
-                       "prices.shares", "prices.security_ids", "ownership.short_interest"),
+                       "prices.shares", "prices.security_ids", "ownership.short_interest", "identity.etf",
+                       "identity.my_universe"),
     # #490: ``engine.py`` reads the company records and the served filing texts.
     # #400 WP6: the B input adds the filing's XBRL major customers (``fundamentals.customers``).
     # ``identity.etf_holdings`` (#642 PR 2b): the theme-to-ETF ranks read the spine's holdings (D4, 9 Nov 2026).

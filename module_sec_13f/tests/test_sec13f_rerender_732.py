@@ -28,7 +28,7 @@ def builder(monkeypatch):
         rows = state["totals"]
         return {t: p for t, p in rows.items() if tickers is None or t in tickers}
     monkeypatch.setattr(ownership, "sec13f_totals", totals)
-    monkeypatch.setattr(ownership, "sec13f_filer_breaks", lambda tickers: {})
+    monkeypatch.setattr(ownership, "sec13f_filer_breaks", lambda tickers, **_kw: {})
     monkeypatch.setattr(store, "source_stamp", lambda: state["stamp"])
     return state
 
