@@ -339,18 +339,20 @@ def test_a_partition_gone_before_the_first_manifest_is_still_dropped(monkeypatch
 
 # ── the two holes of the incremental build (#2173, #2126; Fundamentals plan of 13 Dec 2026, step A1) ─────────────
 
-def test_a_keyed_dataset_dirty_as_a_whole_reloads_every_company(monkeypatch):
-    """#2173: a dataset whose own build code changed is ``dirty.ALL``, which carries no key: that is "every company",
-    not "no company", so the build is whole (None), as ``partitions._everything`` has it for the other kinds."""
-    import types
-    monkeypatch.setattr(common, "universe", lambda: [])
-    monkeypatch.setattr(common, "predecessor_ciks", lambda *a, **k: {})
-    con = duckdb.connect()
-    con.execute("CREATE TABLE fundamental_company (cik TEXT)")
-    plan = types.SimpleNamespace(dirty={"sec/companyfacts": dirty.ALL, "sec/filings": dirty.CLEAN}, memo={},
-                                 fallback=False)
-    assert common.dirty_ciks(types.SimpleNamespace(incremental=plan), con) is None
-    assert plan.memo["ciks"] is None
+def test_a_recoded_keyed_dataset_restates_every_company_on_the_live_copy(monkeypatch):
+    """#2173: a dataset whose own build code changed is ``dirty.ALL`` (the plan's recode), which carries no key: that is
+    every company, not none. The live copy keeps its tables and reloads every company in them; a row the old code
+    wrote (here a doubled revenue) is restated, and the file serves what a whole build serves."""
+    _seed()
+    _build()
+    with duckdb.connect(str(serving.live_path("fundamentals"))) as con:
+        con.execute("UPDATE fundamental_fact SET value = value * 2 WHERE cik = ? AND field = 'revenue'", (MSFT,))
+        con.execute(f"UPDATE {dirty.RULES_TABLE} SET fingerprint = 'the code of a deploy ago' WHERE dataset = ?",
+                    (companyfacts.NAME,))
+    check = _build()
+    assert check["result"] != "failed", _note(check)
+    assert "built on the live file" in _note(check) and "restated for new build code" in _note(check), _note(check)
+    _same_as_whole(monkeypatch)
 
 
 XOM_OLD, XOM_NEW = "34088", "2115436"
