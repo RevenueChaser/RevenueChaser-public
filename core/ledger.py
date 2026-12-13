@@ -403,8 +403,9 @@ def write_picks(source: str, label: str, rows: list[dict], *, model_version: str
             rawstore.write_rows(TABLE, list(built.values()))
         else:
             picks = list(built.values())
-            table, more = extra(picks)      # built before the transaction: ``atomic`` may re-run its function
-            rawstore.atomic(lambda tx: (tx.write_rows(TABLE, picks), tx.write_rows(table, more)), db="forecast")
+            rawstore.write_rows(TABLE, picks)
+            table, more = extra(picks)
+            rawstore.write_rows(table, more)
     return Outcome(source, label, frozen=len(built), forecast_date=forecast_date,
                    dropped=duplicates, dropped_why="duplicate ticker" if duplicates else "")
 
