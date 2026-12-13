@@ -18,28 +18,27 @@ function V1Icon({ d }: { d: string }) {
   );
 }
 
+/** Watch lists' mark in the rail: a list with a star, so it does not read as Welcome's W. */
+export function WatchIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+      <path d="M3 5h8M3 10h8M3 15h8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M15.5 4.5l1.1 2.2 2.4.3-1.8 1.7.5 2.4-2.2-1.2-2.2 1.2.5-2.4L12 7l2.4-.3z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 const WELCOME = 'M3 11l9-8 9 8M5 10v10h14V10';
 const FUNDAMENTALS = 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3';
 const SETTINGS =
   'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2';
-const WATCHLISTS = 'M6 4h12v16l-6-4-6 4zM9 9h6';
 const VALUE_CHAIN = 'M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0';
 
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
-  {
-    key: 'module_fundamentals',
-    name: 'Fundamentals',
-    href: '?view=board&board=module_fundamentals',
-    icon: <V1Icon d={FUNDAMENTALS} />,
-  },
-  {
-    key: 'module_value_chain',
-    name: 'Value Chain',
-    href: '?view=board&board=module_value_chain',
-    icon: <V1Icon d={VALUE_CHAIN} />,
-  },
-  { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <V1Icon d={WATCHLISTS} /> },
+  { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
+  { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
+  { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <WatchIcon /> },
   { key: 'module_settings', name: 'Settings', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 

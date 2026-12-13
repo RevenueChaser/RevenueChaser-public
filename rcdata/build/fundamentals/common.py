@@ -242,9 +242,11 @@ def stage_glob(con: duckdb.DuckDBPyConnection, name: str, schema: list[tuple[str
     cols = ", ".join(f'"{c}" {t}' for c, t in schema)
     con.execute(f"CREATE OR REPLACE TEMP TABLE {name} ({cols})")
     names = ", ".join(f'"{c}"' for c, _ in schema)
+    if ciks is not None and "cik=*" not in pattern:
+        raise ValueError(f"{pattern!r} is not partitioned by company")
+    if ciks is not None and folder.is_dir() and {p.name[4:] for p in folder.glob("cik=*")} <= set(ciks):
+        ciks = None             # every company's partition (#2173): the one glob a whole build reads, not a list
     if ciks is not None:
-        if "cik=*" not in pattern:
-            raise ValueError(f"{pattern!r} is not partitioned by company")
         files = [p for c in sorted(ciks) if folder.is_dir()
                  for p in sorted(folder.glob(pattern.replace("cik=*", f"cik={c}")))]
         if files:
@@ -311,29 +313,50 @@ def dirty_ciks(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> frozense
 
     The keys of the changed partitions of every :data:`KEYED` dataset, and every company of the universe the live
     file serves no row of (one that joined the list: its partitions may be old, but it has no company row yet).
+    Every company served or held in a partition when a :data:`KEYED` dataset is dirty as a whole (#2173).
     Worked out once per build (the plan's memo) and written to :data:`DIRTY_TABLE`."""
     plan = getattr(ctx, "incremental", None)
     if plan is None:
         return None
     if "ciks" not in plan.memo:
         keys: set[str] = set()
+        everything = False
         for name in KEYED:
             d = plan.dirty.get(name)
-            if d is not None:
+            if d is not None and d.all:
+                everything = True
+            elif d is not None:
                 keys |= set(d.keys)
         served = {r[0] for r in con.execute("SELECT DISTINCT cik FROM fundamental_company").fetchall()}
+        if everything:
+            # #2173: a dataset whose own build code changed is ``dirty.ALL`` (the plan's recode), which carries no key
+            # and means every company, not none. On the live copy every company served or held in a partition is
+            # deleted and reloaded table by table, as ``partitions._everything`` does for the other kinds; the
+            # tables stay (None would be a fresh file's ``CREATE``).
+            keys |= served | _served_ciks(con) | {p.name[4:] for name in KEYED if parquet_dir(name).is_dir()
+                                                  for p in parquet_dir(name).glob("cik=*")}
         if plan.fallback:
             keys |= _gone_companies(con)
         rows = universe()
         keys |= {c for c in ciks(rows) if c not in served}
         # A company whose predecessor's partition changed is dirty too: its served facts hold that predecessor's
         # older periods (``tables._facts``), so they have to be built again (#749).
-        keys |= {cik for cik, pres in predecessor_ciks(rows).items() if keys & set(pres)}
+        pairs = predecessor_ciks(rows)
+        keys |= {cik for cik, pres in pairs.items() if keys & set(pres)}
+        # #2126: and the other way: a dirty company's predecessors are reloaded with it, so
+        # ``tables._predecessor_facts`` finds their rows in the staging (it reads only the staging) and the copied
+        # older periods come back.
+        keys |= {pre for cik, pres in pairs.items() if cik in keys for pre in pres}
         con.execute(f"CREATE OR REPLACE TEMP TABLE {DIRTY_TABLE} (cik TEXT PRIMARY KEY)")
         if keys:
             con.execute(f"INSERT INTO {DIRTY_TABLE} SELECT unnest(?)", (sorted(keys),))
         plan.memo["ciks"] = frozenset(keys)
     return plan.memo["ciks"]
+
+
+def _served_ciks(con: duckdb.DuckDBPyConnection) -> set[str]:
+    """Every company the live copy serves a fact or a filing of (#2173: all of them are reloaded on a recode)."""
+    return {r[0] for r in con.execute("SELECT cik FROM fundamental_fact UNION SELECT cik FROM filing_item").fetchall()}
 
 
 def _gone_companies(con: duckdb.DuckDBPyConnection) -> set[str]:
