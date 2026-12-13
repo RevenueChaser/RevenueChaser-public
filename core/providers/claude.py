@@ -2,8 +2,8 @@
 
 avo 13 Dec 2026 19:30 Amsterdam, verbatim: "evet, news sentiment için Claude A anahtarıyla Sonnet kullanılsın".
 The gate holds the account A key (home-server ``etc/litellm/config.yaml``, model names ending ``-a``); this module
-only ever sees the gate key ``LITELLM_RC_KEY``. The model is the gate's ``claude-sonnet-5-5-low-a``: Sonnet 5.5 at
-low effort, enough for a one-word label.
+only ever sees the gate key ``LITELLM_RC_KEY``. The model is the gate's ``claude-sonnet-5-5-high-a``: Sonnet 5.5 at
+high effort, avo's pick after NS01 (13 Dec 2026 21:20 Amsterdam, "A" to "Sonnet high ile çalışsın").
 
 Access order: **money gate -> HTTP**. There is no off-peak window (Anthropic has no peak price) and no cache (the
 one caller asks each headline once). The day cap and the record are :mod:`core.llm_spend`'s, shared with DeepSeek.
@@ -25,7 +25,7 @@ from .deepseek import (BudgetSpentError, DeepSeekAuthError, DeepSeekError, DeepS
                        PeakHoursError)
 
 DEFAULT_BASE = "http://127.0.0.1:9720/v1"
-MODEL = "claude-sonnet-5-5-low-a"
+MODEL = "claude-sonnet-5-5-high-a"
 SLUG = "claude"
 MAX_ATTEMPTS = 2
 _PRE_SEND_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)

@@ -12,7 +12,7 @@ from revenuechaser.core import llm_jobs, llm_prices, llm_spend, llm_writers
 from revenuechaser.core.providers import claude
 from revenuechaser.rcdata import ops
 
-MODEL = "claude-sonnet-5-5-low-a"
+MODEL = "claude-sonnet-5-5-high-a"
 
 
 class _Resp:
