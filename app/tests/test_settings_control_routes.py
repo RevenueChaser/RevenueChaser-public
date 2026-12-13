@@ -440,3 +440,33 @@ def test_one_lower_part_that_fails_is_its_own_error_line(monkeypatch):
     assert card["as_of"] == "2026-12-13", "a date reaches the cache file and the route as its text"
     assert card["reads"] == [{"from": "You (Opt / Stk)", "name": "Stock watch list", "table": "watchlist_stock",
                               "to": "ops.sqlite", "planned": False, "note": None}]
+
+
+def test_the_fetch_part_is_served_from_the_flow_cache(client, monkeypatch, tmp_path):
+    """#2190: the part under the Fetch/Health frame comes from the same cache; the flow route does not carry it."""
+    from revenuechaser.module_settings import report
+    _fresh_flow_cache(monkeypatch, tmp_path)
+    fetch = {"fill_enabled": False, "universe": {"sets": []}, "files": [], "calendars": {}}
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {}, "board_cards": [], "extras": {"fetch": fetch}})
+    body = client.get("/api/settings/fetch-extras").get_json()
+    assert body["ok"] is True and body["fill_enabled"] is False and body["files"] == []
+    assert "fetch" not in client.get("/api/settings/flow").get_json()
+
+
+def test_the_fetch_part_leaves_out_what_grafana_draws_and_keeps_only_datasets_with_a_fill(monkeypatch):
+    """#2190 (Fable B1): no coverage, problems, runs or gateway; a file with no Fill or Backfill is left out."""
+    from revenuechaser.module_settings import control_render, report
+    monkeypatch.setattr(control_render, "client", lambda view: {"today": "2026-12-13", "calendars": {"alpaca_bars": {}}})
+    filled = {"dataset": "alpaca/bars", "providers": ["alpaca"], "calendar": True, "coverage": {"share": 0.9},
+              "issues_open": 3, "fill": {"cells": [{"key": "A", "label": "A", "n": 5, "picked": True}], "why": None,
+                                         "calendar": True}}
+    plain = {"dataset": "sec/forms", "providers": [], "calendar": False, "coverage": None, "issues_open": 0,
+             "fill": {"cells": [], "why": "no tier"}}
+    view = {"read_at_iso": "2026-12-13T11:00:00+00:00", "fill_enabled": False, "fill_off_why": "off",
+            "gateway": {"login": "https://x"}, "universe": {"sets": [], "include": [], "tickers": {"E": ["SPY"]}},
+            "files": [{"name": "prices", "color": "#1", "datasets": [filled]},
+                      {"name": "sec_forms", "color": "#2", "datasets": [plain]}]}
+    got = report.fetch_extras(view)
+    assert [f["name"] for f in got["files"]] == ["prices"]
+    assert set(got["files"][0]["datasets"][0]) == {"dataset", "providers", "fill", "calendar"}
+    assert "gateway" not in got and got["universe"]["tickers"] == {"E": ["SPY"]} and got["spine"] is None

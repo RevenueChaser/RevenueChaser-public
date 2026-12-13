@@ -111,6 +111,7 @@ ROUTES: tuple[Route, ...] = (
         # #2190: the Database page's lower parts, both from the dashboard's flow cache.
         "/api/settings/needs",
         "/api/settings/board-inputs",
+        "/api/settings/fetch-extras",
         "/api/build/queue",
         "/api/build/datasets",
         "/api/build/state",
