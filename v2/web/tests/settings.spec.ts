@@ -324,3 +324,51 @@ test('the lower Database parts: folded, read-only, a failed part says so in its 
   // nothing on these parts sends anything
   await expect(page.locator('[data-rc="settings-needs"] button, [data-rc="settings-board-inputs"] button')).toHaveCount(0);
 });
+
+test('under the Fetch/Health frame: the universe, Apply, and the fills off while the server says so (#2190)', async ({ page }) => {
+  await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
+  const sets = [
+    { key: 'A', label: 'A · operating', tier: 'A', words: 'listed', offered: true, n: 5345, on: true },
+    { key: 'E', label: 'B · ETF + CEF', tier: 'B', words: 'funds', offered: true, n: 728, on: true },
+    { key: 'R', label: 'B · the rest', tier: 'B', words: 'other', offered: true, n: 1567, on: true },
+    { key: 'C', label: 'C · over the counter', tier: 'C', words: 'otc', offered: false, n: 10, on: false },
+  ];
+  const posted: string[] = [];
+  await page.route('**/api/v1/proxy/api/build/request/**', (route) => {
+    posted.push(route.request().url());
+    return route.fulfill({ status: 202, json: { id: 1 } });
+  });
+  await page.route('**/api/v1/proxy/api/settings/fetch-extras', (route) =>
+    route.fulfill({ json: { ok: true, read_at: '2026-12-13T11:00:00+00:00', today: '2026-12-13', fill_enabled: false,
+      fill_off_why: 'off until your word: no fill starts before it (RC_FILL_ENABLED is not set on this server)',
+      universe: { sets, include: [{ key: 'anchors', words: 'the benchmarks', on: true }], size: 7640, total: 7650, as_of: '2026-12-12', filled: 7000,
+        funnel: null, tickers: { E: ['SPY'], R: ['ZZZ'] } },
+      spine: { cadence: 'daily', checked_on: '2026-12-13' }, identity: null, my_universe: null,
+      files: [{ name: 'prices', color: null, datasets: [
+        { dataset: 'alpaca/bars', providers: ['Alpaca'], calendar: true,
+          fill: { cells: sets.filter((s) => s.offered).map((s) => ({ key: s.key, label: s.label, n: s.n, picked: true })), why: null, calendar: true } },
+        { dataset: 'fmp/profile', providers: ['FMP'], calendar: false,
+          fill: { cells: sets.filter((s) => s.offered).map((s) => ({ key: s.key, label: s.label, n: s.n, picked: true })), why: null } }] }],
+      calendars: { alpaca_bars: { dataset: 'alpaca/bars', provider: 'Alpaca', first: 'first bar 2016', from: '2026-11-02', groups: true, page: 10000,
+        names_per_session: { '2026-12-01': { A: 5345, E: 728, R: 1567 } }, sets: [{ k: 'A', label: 'A · operating', n: 5345 }], cap: null, used: 0 } } } }));
+  await page.setViewportSize({ width: 1187, height: 900 });
+  await page.goto('/?view=settings&page=health');
+
+  const box = page.locator('[data-rc="settings-fetch-extras"]');
+  await expect(box.locator('[data-rc="fx-applied"]')).toHaveText('A · operating + B · ETF + CEF + B · the rest · 7,640 names');
+  // a draft, then Apply: kept in this browser under v1's key
+  await box.locator('.rc-fx-useg[data-tier="R"]').click();
+  await expect(box.locator('[data-rc="fx-draft"]')).toContainText('Draft:');
+  await box.locator('[data-rc="fx-apply"]').click();
+  await expect(box.locator('[data-rc="fx-applied"]')).toHaveText('A · operating + B · ETF + CEF · 6,073 names');
+  expect(await page.evaluate(() => localStorage.getItem('rc-ctl-universe'))).toBe('{"sets":["A","E"],"include":["anchors"]}');
+
+  // Fill is off on this server: its cells are drawn and cannot be pressed
+  await box.locator('[data-rc="fx-file"] summary').click();
+  await expect(box.locator('[data-dataset="fmp/profile"] [data-rc="fx-fill"]').first()).toBeDisabled();
+  // a calendar cell opens the calendar with that set; "Fill this range" stays off and nothing was sent
+  await box.locator('[data-dataset="alpaca/bars"] .rc-fx-fc').first().click();
+  await expect(box.locator('[data-rc="fx-calendar"]')).toBeVisible();
+  await expect(box.locator('[data-rc="fx-fill-range"]')).toBeDisabled();
+  expect(posted).toEqual([]);
+});

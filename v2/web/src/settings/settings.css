@@ -147,6 +147,84 @@
 .rc-more-kv dd { margin: 0; }
 .rc-more-params { margin: var(--sp-2) 0; padding-left: var(--sp-5); color: var(--fg); font-size: var(--fs-sm); }
 
+/* Under the Fetch/Health frame (#2190): v1's Universe and fills (module_settings/static/control.css), tokens only. */
+.rc-settings-screen { --fx-a: var(--data-1); --fx-e: var(--pos); --fx-r: var(--amber); }
+.rc-fx-uni { display: grid; gap: var(--sp-3); }
+.rc-fx-uhd { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2) var(--sp-4); }
+.rc-fx-ulab { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
+.rc-fx-uval { font-size: var(--fs-sm); }
+.rc-fx-uact { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
+.rc-fx-ubar { display: flex; gap: 6px; min-width: 0; }
+.rc-fx-useg { flex: 1 1 0; min-width: 96px; min-height: 44px; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--border); border-left: 4px solid var(--c, var(--fx-a)); border-radius: var(--r-sm); background: var(--card-2); color: var(--fg); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; overflow: hidden; }
+.rc-fx-useg[aria-pressed='false'] { background: transparent; color: var(--muted); }
+.rc-fx-useg[aria-pressed='true'] { background: var(--accent-soft); }
+.rc-fx-useg[data-diff] { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.rc-fx-useg[data-off] { border-left-color: var(--border); color: var(--muted); cursor: default; display: inline-flex; align-items: center; gap: 4px; }
+.rc-fx-un { font-variant-numeric: tabular-nums; }
+.rc-fx-uw { display: block; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-fx-inc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rc-fx-chip { min-height: 28px; padding: 0 var(--sp-3); border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.rc-fx-chip[aria-pressed='true'] { background: var(--accent-soft); color: var(--fg); border-color: var(--accent); }
+.rc-fx-chip[data-diff] { outline: 2px dashed var(--accent); outline-offset: 1px; }
+.rc-fx-draft { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--accent); border-radius: var(--r-md); background: var(--accent-soft); font-size: var(--fs-sm); }
+.rc-fx-draft[data-empty] { border-color: var(--amber); background: var(--amber-soft); }
+.rc-fx-draft p { flex: 1 1 100%; margin: 0; }
+.rc-fx-hand { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-sm); }
+.rc-fx-hand .rc-input { width: 260px; }
+.rc-fx-hchip { display: inline-flex; align-items: center; gap: 2px; padding: 0 0 0 var(--sp-2); border: 1px solid var(--border); border-radius: 999px; font: var(--fs-xs) ui-monospace, Menlo, Consolas, monospace; }
+.rc-fx-hchip button, .rc-fx-link { min-height: 24px; padding: 0 var(--sp-2); border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.rc-fx-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-3); }
+.rc-fx-card { padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--card); font-size: var(--fs-sm); }
+.rc-fx-card h3, .rc-fx-funnel h4, .rc-fx-fcol h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-base); color: var(--bright); }
+.rc-fx-card details { margin-top: var(--sp-2); }
+.rc-fx-card summary { cursor: pointer; color: var(--accent); font-size: var(--fs-sm); }
+.rc-fx-kv { grid-template-columns: minmax(0, 1fr) max-content; margin: var(--sp-1) 0; }
+.rc-fx-fcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); }
+.rc-fx-fcol h4 { font-size: var(--fs-sm); }
+.rc-fx-dsgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--sp-3); padding: var(--sp-2) 0 var(--sp-3); }
+.rc-fx-ds { display: grid; gap: var(--sp-2); align-content: start; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--card); }
+.rc-fx-ds:has(.rc-fx-cal) { grid-column: 1 / -1; }
+.rc-fx-ds .rc-button { justify-self: start; }
+.rc-fx-dsname { font-size: var(--fs-sm); }
+.rc-fx-ds p { margin: 0; }
+.rc-fx-fcells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rc-fx-fcwrap { display: grid; gap: 2px; }
+.rc-fx-fc { display: grid; gap: 1px; min-height: 44px; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card-2); color: var(--fg); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; }
+.rc-fx-fc:disabled { color: var(--muted); cursor: not-allowed; }
+.rc-fx-pk { color: var(--accent); }
+.rc-fx-press { font-size: var(--fs-xs); padding: 0 var(--sp-2); border-radius: 999px; background: var(--card-2); color: var(--muted); }
+.rc-fx-press[data-tone='r'] { color: var(--accent); }
+.rc-fx-press[data-tone='d'] { color: var(--pos); background: var(--pos-soft); }
+.rc-fx-press[data-tone='f'] { color: var(--neg); background: var(--neg-soft); }
+.rc-fx-cal { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--accent); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.rc-fx-cal p { margin: 0; }
+.rc-fx-calhd { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.rc-fx-calctl { display: flex; align-items: center; gap: var(--sp-3); }
+.rc-fx-crumb { display: flex; align-items: center; gap: var(--sp-1); }
+.rc-fx-crumb button { min-height: 28px; padding: 0 var(--sp-2); border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.rc-fx-crumb button[aria-current] { color: var(--fg); font-weight: 600; }
+.rc-fx-calgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.rc-fx-calgrid[data-level='d'] { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.rc-fx-wd { color: var(--muted); font-size: var(--fs-xs); text-align: center; }
+.rc-fx-calcell { display: flex; gap: 2px; min-width: 0; }
+.rc-fx-day { flex: 1 1 auto; display: grid; gap: 2px; min-width: 0; min-height: 44px; padding: var(--sp-1); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card); color: var(--fg); font: inherit; font-size: var(--fs-xs); text-align: center; cursor: pointer; }
+.rc-fx-day[data-state='filled'], .rc-fx-lg[data-state='filled'] { background: var(--pos-soft); }
+.rc-fx-day[data-state='partly'], .rc-fx-lg[data-state='partly'] { background: var(--amber-soft); }
+.rc-fx-day[data-state='missing'], .rc-fx-lg[data-state='missing'] { background: var(--neg-soft); }
+.rc-fx-day[data-state='notoff'], .rc-fx-lg[data-state='notoff'] { background: transparent; border-style: dashed; color: var(--muted); }
+.rc-fx-day[data-state='nosess'], .rc-fx-day[data-state='future'], .rc-fx-lg[data-state='nosess'] { background: transparent; color: var(--muted); }
+.rc-fx-day[data-in] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rc-fx-day:disabled { cursor: default; }
+.rc-fx-dn { flex: none; width: 24px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card-2); color: var(--muted); cursor: pointer; }
+.rc-fx-mb { display: flex; height: 4px; border-radius: 2px; background: var(--neg-soft); overflow: hidden; }
+.rc-fx-mb i { display: block; height: 100%; }
+.rc-fx-mb i.f { background: var(--pos); }
+.rc-fx-mb i.p { background: var(--amber); }
+.rc-fx-mbwide { height: 6px; margin-top: var(--sp-1); }
+.rc-fx-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rc-fx-lg { padding: 0 var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); font-size: var(--fs-xs); }
+.rc-fx-go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
 /* The phone: the menu stands above its page and a table stacks, one labelled line a value. 760, not 640: avo's
    phone browser reports about 720 CSS px (claude-coordinator ui-design.md "a phone rule covers at least 760 px"). */
 @media (max-width: 760px) {

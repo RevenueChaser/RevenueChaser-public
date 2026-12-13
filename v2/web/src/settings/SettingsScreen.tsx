@@ -16,6 +16,7 @@ import { V2_BOARDS, openBoard } from '../components/boards';
 import type { SettingsGroup } from '../components/catalogue';
 import { DataFlow } from './DataFlow';
 import { DatabaseMore } from './DatabaseMore';
+import { FetchExtras } from './FetchExtras';
 import { GrafanaFrame } from './GrafanaFrame';
 import { LOGS_BOARD } from './grafana';
 import { LlmWriters } from './LlmWriters';
@@ -27,7 +28,7 @@ export const SETTINGS_PAGES: readonly SettingsGroup[] = [
     name: 'Data',
     items: [
       { id: 'data', label: 'Database', words: 'ticker lookup name served files tables rows data flow storage llm writers need catalog routes board inputs' },
-      { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers' },
+      { id: 'health', label: 'Fetch/Health', words: 'jobs fetch build schedule timers grafana health providers universe tier fill backfill calendar' },
       { id: 'logs', label: 'Logs', words: 'logs requests job runs counters grafana' },
     ],
   },
@@ -98,7 +99,13 @@ function Page({ id }: { id: string }) {
     );
   }
   if (id === 'logs') return <GrafanaFrame board={LOGS_BOARD} title="Job run logs (Grafana, RC group)" />;
-  return <GrafanaFrame />;
+  // Fetch/Health: Grafana's Jobs RC group, then what it does not carry (#2190): the universe and the fills.
+  return (
+    <div className="rc-settings-stack">
+      <GrafanaFrame />
+      <FetchExtras />
+    </div>
+  );
 }
 
 export function SettingsScreen() {
