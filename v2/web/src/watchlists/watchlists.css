@@ -49,5 +49,5 @@
 .rc-wl-note:hover { color: var(--accent); }
 .rc-wl-note:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .rc-wl-question { margin: 0; color: var(--fg); }
-.rc-wl-x { min-height: 0; min-width: 0; padding: 0 var(--sp-2); color: var(--muted); }
+.rc-wl-x { width: auto; height: calc(var(--row) - 2 * var(--sp-1)); min-height: 0; min-width: 0; padding: 0 var(--sp-2); color: var(--muted); } /* the row's step, #2187 */
 .rc-wl-x:hover { color: var(--neg, var(--fg)); }
