@@ -226,7 +226,7 @@ function IdentityCard({ f }: { f: Dict | null }) {
           <div className="rc-more-grid rc-fx-kv" role="table">{list(f.drops).map((d, i) => <Row key={i} k={String(d.label ?? '')} v={num(d.count)} />)}</div>
         </details>
       )}
-      {f.indexes && Object.keys(f.indexes as Dict).length > 0 && (
+      {!!f.indexes && Object.keys(f.indexes as Dict).length > 0 && (
         <details><summary>Members per index</summary>
           <div className="rc-more-grid rc-fx-kv" role="table">{Object.entries(f.indexes as Dict).map(([k, n]) => <Row key={k} k={k} v={num(n)} />)}</div>
         </details>
