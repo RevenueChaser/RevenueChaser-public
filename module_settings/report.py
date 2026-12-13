@@ -13,6 +13,7 @@ enqueues that dataset's async job. See ``docs/data_health.md`` §2.
 from __future__ import annotations
 
 import html as _html
+import json
 import os
 from datetime import datetime
 from functools import lru_cache as _lru_cache
@@ -2771,7 +2772,8 @@ def _control_view(nd: dict | None, payload: dict) -> dict:
 
 
 def flow_model() -> dict:
-    """The Data flow's data as JSON for v2 Settings (#1318): ``{"flow", "board_cards"}``, exactly what this page draws.
+    """The Data flow's data as JSON for v2 Settings (#1318): ``{"flow", "board_cards"}``, exactly what this page draws,
+    and ``extras``, the lower Database parts built in the same pass (#2190, ``settings_extras``).
 
     Reads only: ``newdata.collect`` and the control model, without ``_collect_newdata``'s housekeeping write
     (``ops.fail_dead_requests``), because the door forwards this as a Read. A model that could not be built raises
@@ -2782,7 +2784,95 @@ def flow_model() -> dict:
     view = _control_view(newdata.collect(), {})
     if view.get("error"):
         raise RuntimeError(view["error"])
-    return {"flow": view["flow"], "board_cards": view["board_cards"]}
+    return {"flow": view["flow"], "board_cards": view["board_cards"], "extras": settings_extras(view)}
+
+
+def _extra(read) -> dict:
+    """One lower-Database part, or its own error line: a part that cannot be read never takes the flow down."""
+    try:
+        return read()
+    except Exception as exc:  # noqa: BLE001 - said in its own panel, never a failed flow build
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+def _needs_catalog() -> dict:
+    """The need catalog and the routes (#2190), without the request log: the log is Grafana's (rc-logs), so the
+    reader of ``need_reads`` is never called here."""
+    model = needs_tab.build(read_log=lambda _first: [])
+    return {k: model[k] for k in ("read_at", "catalog", "counts", "readers_error", "routes")}
+
+
+def _board_reads(card: dict) -> list[dict]:
+    """A board card's "What this board reads" lines as data (#2190), in v1's order and words: the needs first,
+    then the store tables, then the ops tables (``_board_card``). ``to`` is the served or store file, ``note`` the
+    words for a line that has none."""
+    from revenuechaser.rcdata.needs import catalog as needs_catalog
+    out = []
+    declared = bool(card.get("needs_declared"))
+    for need in card.get("needs") or []:
+        spec = needs_catalog.NEEDS.get(str(need))
+        if spec is None:
+            out.append({"from": "need", "name": str(need), "table": None, "to": None, "planned": not declared,
+                        "note": "not in the need catalog"})
+            continue
+        kind = _served_file_of_table().get(spec.table)
+        out.append({"from": ", ".join(_provider_name(p) for p in (spec.providers or ())) or "Provider not recorded",
+                    "name": str(need), "table": spec.table, "to": f"{kind}.duckdb" if kind else None,
+                    "planned": not declared, "note": None if kind else "no served file named"})
+    for flow in _board_flows(card, {}):
+        if not flow.get("claimed"):
+            out.append({"from": "store table", "name": None, "table": flow["table"], "to": None, "planned": False,
+                        "note": ("claimed by more than one dataset" if flow.get("shared")
+                                 else "not claimed by any dataset")})
+            continue
+        db = flow.get("db")
+        out.append({"from": flow["provider"], "name": flow["dataset"], "table": flow["table"],
+                    "to": f"{db}.duckdb" if db else None, "planned": False,
+                    "note": None if db else "no store file named"})
+    for table in card.get("ops_tables") or []:
+        out.append({"from": "You (Opt / Stk)", "name": OPS_TABLE_LABELS.get(str(table), str(table)),
+                    "table": str(table), "to": "ops.sqlite", "planned": False, "note": None})
+    return out
+
+
+def _board_inputs() -> dict:
+    from revenuechaser.module_settings import boards
+    return {"boards": [{**card, "reads": _board_reads(card)} for card in boards.board_cards()]}
+
+
+def fetch_extras(view: dict) -> dict:
+    """The part under the Fetch/Health frame as data, for v2 Settings (#2190; avo 13 Dec 2026 17:25 "hem dugme hemde
+    bilgisini istiyorum"): what ``control_render.render_fetch`` draws and ``client(view)`` hands its script, less what
+    Grafana's Jobs RC rows already carry (coverage, open problems, the last runs, the IBKR gateway). The universe with
+    its tickers per part of B (a Fill of only part of B names them, as v1's ``scopeOf``), the funnel, the Identity and
+    Our universe cards, the datasets that have a Fill or a Backfill, their calendars, and the Fill switch."""
+    cl = control_render.client(view)
+    u = view["universe"]
+    spine = next((d for f in view["files"] for d in f["datasets"] if d["dataset"] == "spine/security"), None)
+    files = [{"name": f["name"], "color": f.get("color"),
+              "datasets": [{"dataset": d["dataset"], "providers": list(d.get("providers") or []), "fill": d["fill"],
+                            "calendar": bool(d.get("calendar"))}
+                           for d in f["datasets"] if control_render._has_fill(d)]}
+             for f in view["files"]]
+    return {"read_at": view.get("read_at_iso"), "today": cl["today"],
+            "fill_enabled": bool(view.get("fill_enabled")), "fill_off_why": view.get("fill_off_why"),
+            "universe": {k: u.get(k) for k in ("sets", "include", "size", "total", "as_of", "filled", "funnel",
+                                               "tickers")},
+            "spine": {"cadence": spine.get("cadence"), "checked_on": spine.get("checked_on")} if spine else None,
+            "identity": view.get("identity"), "my_universe": view.get("my_universe"),
+            "files": [f for f in files if f["datasets"]], "calendars": cl["calendars"]}
+
+
+def settings_extras(view: dict | None = None) -> dict:
+    """The v2 Database page's lower parts (#2190), built with the flow model and kept beside it in its cache:
+    the need catalog with the routes, and the Board inputs cards (``boards.board_cards()``: inputs at their
+    effective values, ``overridden`` where a saved value stands, plus the read lines as data). Reads only. Passed
+    through JSON once (a date becomes its text), so the cache file and the route never meet a value they cannot
+    write."""
+    parts = {"needs": _extra(_needs_catalog), "boards": _extra(_board_inputs)}
+    if view is not None:
+        parts["fetch"] = _extra(lambda: fetch_extras(view))
+    return json.loads(json.dumps(parts, default=str))
 
 
 def _collect_newdata() -> dict:
