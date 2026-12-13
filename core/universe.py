@@ -27,7 +27,8 @@ The types come from the spine alone (#860: the old `security_master` is gone).
 
 **The source** (build plan PR 5; the only one since #642 PR 6): the identity spine through ``rcdata.read``. The
 members are avo's ``my_universe`` list (the spine's listed names, Tier A and B, where it holds no list), with the
-spine's name, sector, industry and security type, and the same two-part rule applied to them; the market cap and
+spine's name, sector, industry and security type, and the same two-part rule applied to them. A fund the list took
+from the spine's ``etf`` table has no ``security`` row; its row is the list's own, typed ``etp`` (#2163, ``_list_only``); the market cap and
 price come from the prices store (PR 7, ``rcdata.read.latest_market``) only (#860). The index badges of ``filter_fields`` come
 from the spine's current membership (``index_registry``). No spine file reads as no names; ``source_state`` says why.
 """
@@ -147,12 +148,31 @@ def _universe_ids() -> list[dict]:
 
     Its own function so that ``has_universe`` asks the same question as ``_spine_universe`` (Fable review of
     PR 6): the gate used to test Tiers A and B alone, so a list naming only a Tier C or D name left the
-    "Loading universe…" gate closed over a board that had rows.
+    "Loading universe…" gate closed over a board that had rows. A list member with no ``security`` row comes from
+    the list itself (``_list_only``, #2163).
     """
     from . import spine_reads
     kept = spine_reads.my_universe_tickers()
     ids = spine_reads.universe(LISTED_TIERS if kept is None else ALL_TIERS)
-    return ids if kept is None else [r for r in ids if r["ticker"] in kept]
+    if kept is None:
+        return ids
+    return sorted([r for r in ids if r["ticker"] in kept] + _list_only(), key=lambda r: r["ticker"])
+
+
+def _list_only() -> list[dict]:
+    """The funds of avo's list that the spine has no ``security`` row for (#2163): the list takes ETFs from the
+    spine's ``etf`` table, which holds funds ``security`` does not (VOO, IVV, QQQ). Each in the ``security`` row's
+    shape, typed ``etp``, the spine's word for a fund (the list writes ``etf``, which ``EXCLUDED_TYPES`` does not
+    hold), so an operating-only board still leaves it out. Only fund kinds: any other name with no ``security`` row
+    stays out (step 0 found none). [] without a list."""
+    from . import spine_reads
+    from ..rcdata.build.spine.my_universe import FUNDS
+    if spine_reads.my_universe_tickers() is None:
+        return []
+    listed = {r["ticker"] for r in spine_reads.universe(ALL_TIERS)}
+    return [{"ticker": r["ticker"], "name": r.get("name") or "", "security_type": "etp"}
+            for r in spine_reads.my_universe() if r.get("ticker") and r["ticker"] not in listed
+            and r.get("kind") in FUNDS]
 
 
 def _spine_universe() -> list[dict]:
@@ -208,6 +228,8 @@ def _security_types() -> dict[str, str]:
     from . import spine_reads
     rows = [r for r in spine_reads.identity_all() if r.get("ticker")]
     spine = {r["ticker"]: r["security_type"] for r in rows}
+    for r in _list_only():                             # a security row wins
+        spine.setdefault(r["ticker"], r["security_type"])
     return spine
 
 
@@ -223,7 +245,8 @@ def classification_universe(mc_min: float = DEFAULT_MC_MIN, *, operating_only: b
     identity-master type is excluded (``identity.types.EXCLUDED_TYPES``); untyped names stay.
     """
     excluded = excluded_tickers() if operating_only else set()
-    return [r["ticker"] for r in _by_cap(_spine_universe(), mc_min) if r["ticker"] not in excluded]
+    return [r["ticker"] for r in _by_cap(_spine_universe(), mc_min)
+            if r["ticker"] not in excluded and not (operating_only and r.get("security_type") in EXCLUDED_TYPES)]
 
 
 def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_only: bool = False) -> list[dict]:

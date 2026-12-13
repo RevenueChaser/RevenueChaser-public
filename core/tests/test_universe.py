@@ -418,3 +418,32 @@ def test_load_cached_universe_is_empty_without_rows(rawstore_tmp_db):
 
 
 
+
+
+def test_a_listed_fund_with_no_security_row_is_in_the_universe_as_a_fund(rawstore_tmp_db):
+    """#2163: avo's list takes ETFs from the spine's ``etf`` table, which holds funds ``security`` does not (VOO). The
+    universe is the list whole, so VOO is in it, typed ``etp``: the boards that keep funds (Co-movement) get it, and an
+    operating-only board still leaves it out. An emptied list still keeps no name."""
+    universe_store.replace([
+        {"ticker": "AAA", "name": "A Co", "market_cap": 2e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "SPY", "name": "SPDR S&P 500", "market_cap": 5e11, "price": 600.0, "security_type": "etp",
+         "tier": "B"}])
+    universe_store.my_list([
+        {"ticker": "AAA", "kind": "stock", "name": "A Co"},
+        {"ticker": "SPY", "kind": "etf", "security_type": "etf", "name": "SPDR S&P 500"},
+        {"ticker": "VOO", "kind": "etf", "security_type": "etf", "name": "Vanguard S&P 500 ETF",
+         "market_cap": 1e12, "price": 550.0}])
+
+    assert set(universe.classification_universe()) == {"AAA", "SPY", "VOO"}
+    assert universe.classification_universe(operating_only=True) == ["AAA"]
+    assert [r["ticker"] for r in universe.classification_universe_rows(operating_only=True)] == ["AAA"]
+    assert "VOO" in universe.excluded_tickers()
+    counts = universe.universe_counts()
+    assert (counts["scanned_total"], counts["funds_etfs"], counts["operating_total"]) == (3, 2, 1)
+    voo = universe.filter_fields(["VOO"])["VOO"]
+    assert voo["name"] == "Vanguard S&P 500 ETF" and voo["market_cap"] == 1e12
+    rows = {r["ticker"]: r for r in universe.load_cached_universe()}
+    assert rows["VOO"]["security_type"] == "etp" and rows["VOO"]["market_cap"] == 1e12
+
+    universe_store.my_list([])                            # an emptied list keeps no name; no list is another answer
+    assert universe.classification_universe() == []
