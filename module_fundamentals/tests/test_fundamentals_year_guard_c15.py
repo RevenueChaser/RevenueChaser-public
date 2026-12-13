@@ -63,6 +63,11 @@ def test_a_year_whose_quarters_add_up_is_whole_and_one_that_does_not_is_not():
     assert ty.year_adds_up(annual[1], quarterly, "revenue") is True            # 2025: 4,159.1 = its four quarters
     assert ty.year_adds_up(annual[0], quarterly, "revenue") is False           # 2024: 4,080.9 against 5,153.4
     assert ty.year_adds_up(annual[0], quarterly, "capex") is True              # the same year, a field that adds up
+    # The year to date a trailing year reads: the summed nine months (4,080.6) leave 0.3 m for a fourth quarter of
+    # 1,072.8 m; a filer's own restated nine months (3,008.1, C13) reconcile with it, whatever the early quarters say.
+    assert ty.year_adds_up(annual[0], quarterly, "revenue", ("2024-09-27", 9, 4080.6)) is False
+    assert ty.year_adds_up(annual[0], quarterly, "revenue", ("2024-09-27", 9, 3008.1)) is True
+    assert ty.year_adds_up(annual[0], quarterly, "revenue", ("2024-09-27", 8, 3008.1)) is None     # no such length
 
 
 def test_a_year_that_cannot_be_told_is_none():

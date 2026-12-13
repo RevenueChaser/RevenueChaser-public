@@ -72,19 +72,32 @@ def ytd_point(quarterly: list[dict], fields, start: str, months: int, near_end: 
     return None
 
 
-def year_adds_up(annual_rec: dict, quarterly: list[dict], field: str, tol: float = YEAR_TOLERANCE) -> bool | None:
-    """Whether the stored quarters of ``field`` inside fiscal year ``annual_rec`` add up to its annual figure.
+def year_adds_up(annual_rec: dict, quarterly: list[dict], field: str, upto=None,
+                 tol: float = YEAR_TOLERANCE) -> bool | None:
+    """Whether fiscal year ``annual_rec``'s figure of ``field`` agrees with the quarters a trailing year reads.
 
-    True or False when the year holds exactly four quarters of ``field`` (a derived fourth quarter counted, Grok
-    review of 12 Dec 2026); None when it cannot be told (no annual figure or span, a zero year, not four quarters, or a
-    UW preliminary quarter). False is a year the filer restated (a divestiture) while its early quarters stay as first
-    filed: a year to date summed from them mixes two bases (Fundamentals code review H1, decision C15, avo 12 Dec 2026
-    "A"; FTV: FY2024 4,080.9 m against its four quarters' 5,153.4 m)."""
+    Without ``upto``: the year against its four stored quarters (a derived fourth quarter counted, Grok review of
+    12 Dec 2026). With ``upto = (end, months, value)``, the year to date a trailing year uses (``value``, the first
+    ``months`` of the year, ending on ``end``): the year minus that value against the stored quarters after ``end``.
+    The two are the same check when the year to date is the sum of the stored quarters (the layer's rule); the second
+    one also accepts a filer's own restated year to date that reconciles to the year (RC-public #2099, C13; the
+    ``ttm_filings_148`` C3b case). True or False when the quarters it needs are there; None when it cannot be told (no
+    annual figure or span, a zero year, a quarter missing or doubled, a UW preliminary quarter).
+
+    False is a year the filer restated (a divestiture) while its early quarters stay as first filed: a trailing year
+    built on them mixes two bases (Fundamentals code review H1, decision C15, avo 12 Dec 2026 "A"; FTV: FY2024
+    4,080.9 m, its nine months summed 4,080.6 m, its fourth quarter 1,072.8 m)."""
     total = _float(annual_rec.get(field))
     start = _day((annual_rec.get("period_starts") or {}).get(field))
     end = _day((annual_rec.get("period_ends") or {}).get(field))
     if not total or start is None or end is None:
         return None
+    want, part = 4, 0.0
+    if upto is not None:
+        after, months, value = _day(upto[0]), upto[1], _float(upto[2])
+        if after is None or value is None or months not in YTD_MONTHS:
+            return None
+        want, part, start = (12 - months) // 3, value, after + timedelta(days=1)
     slack = timedelta(days=EDGE_DAYS)
     vals = []
     for q in quarterly or ():
@@ -96,9 +109,9 @@ def year_adds_up(annual_rec: dict, quarterly: list[dict], field: str, tol: float
         v = _float(q.get(field))
         if v is not None:
             vals.append(v)
-    if len(vals) != 4:
+    if len(vals) != want:
         return None
-    return abs(sum(vals) - total) <= tol * abs(total)
+    return abs(part + sum(vals) - total) <= tol * abs(total)
 
 
 # Flows that only stand in for a gross profit the filer did not tag: a trailing year is built without them. The cost
@@ -125,8 +138,6 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
     starts, ends = a.get("period_starts") or {}, a.get("period_ends") or {}
     present = [f for f in flows if _float(a.get(f)) is not None and starts.get(f) and ends.get(f)]
     if "revenue" not in present:
-        return None
-    if any(year_adds_up(a, quarterly, f) is False for f in present if f in whole_years):
         return None
     e0, s0 = str(ends["revenue"])[:10], starts["revenue"]
     ordered = sorted(quarterly or [], key=lambda r: str(r.get("period")))
@@ -156,6 +167,8 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
         y = ytd(cur, f) if f not in prelim else None
         prior = (ytd_point(ordered, (f,), s0, m, cur_end)
                  if y and y[0] == cur_start and y[1] == m and starts[f] == s0 else None)
+        if prior is not None and f in whole_years and year_adds_up(a, ordered, f, (prior[0], m, prior[1][f])) is False:
+            return None                     # C15: the year and the year to date it is cut by are two bases
         if prior is not None:
             rec[f] = _float(a[f]) + y[2] - prior[1][f]
     if "gross_profit" not in rec and "cost_of_revenue" in rec and "revenue" in rec:
