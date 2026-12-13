@@ -30,6 +30,8 @@ import json
 import logging
 import time
 
+import duckdb
+
 from revenuechaser.core import calendar, ownership, rawstore
 
 logger = logging.getLogger(__name__)
@@ -48,13 +50,27 @@ def _iso(v) -> str | None:
     return v.isoformat() if hasattr(v, "isoformat") else v
 
 
-def _query(sql: str, params: list | None = None) -> list[dict]:
-    """A read of the board file; a file or a table that is not there yet is no rows, never an error."""
-    try:
-        return rawstore.query(sql, params, db=DB)
-    except Exception as exc:                      # noqa: BLE001 - a missing table is an empty board file
-        logger.debug("13F board file read: %s", exc)
+def _query(sql: str, params: list | None = None, *, strict: bool = False, table: str = "") -> list[dict]:
+    """A read of the board file; a file or a table that is not there yet is no rows, never an error.
+
+    The page reads stay lenient: any error reads as no rows. ``strict`` is the write path's (``sync``, #2180): only a
+    file or a ``table`` not there yet is no rows, and any other error raises. Read leniently, a locked or broken file
+    looked empty, so the write that followed kept no closed quarter and rewrote them all."""
+    if not strict:
+        try:
+            return rawstore.query(sql, params, db=DB)
+        except Exception as exc:                      # noqa: BLE001 - a missing table is an empty board file
+            logger.debug("13F board file read: %s", exc)
+            return []
+    if not rawstore.board_db_path(DB).exists():
         return []
+    try:
+        # Not read-only: that branch of ``rawstore.query`` answers [] for every catalog error, not only a missing table.
+        return rawstore.query(sql, params, read_only=False, db=DB)
+    except duckdb.CatalogException as exc:
+        if "does not exist" in str(exc) and table in str(exc):
+            return []
+        raise
 
 
 # ── the stamp ────────────────────────────────────────────────────────────────
@@ -71,8 +87,8 @@ def source_stamp() -> str | None:
     return f"{st.st_size}:{st.st_mtime_ns}:{calendar.today_ny().isoformat()}"
 
 
-def stored_stamp() -> str | None:
-    rows = _query(f"SELECT value FROM {META} WHERE key = ?", [SOURCE_KEY])
+def stored_stamp(*, strict: bool = False) -> str | None:
+    rows = _query(f"SELECT value FROM {META} WHERE key = ?", [SOURCE_KEY], strict=strict, table=META)
     return json.loads(rows[0]["value"]) if rows and rows[0]["value"] is not None else None
 
 
@@ -91,7 +107,7 @@ def is_current() -> bool:
 
 # ── what the file holds ──────────────────────────────────────────────────────
 
-def stored_totals(tickers=None) -> dict[str, dict]:
+def stored_totals(tickers=None, *, strict: bool = False) -> dict[str, dict]:
     """``{ticker: {period: cell}}`` from the file, in ``core.ownership.sec13f_totals``' shape; only ``tickers`` when
     given (the chart route reads one ticker, not the whole file: #732)."""
     out: dict[str, dict] = {}
@@ -101,7 +117,7 @@ def stored_totals(tickers=None) -> dict[str, dict]:
         if not params:
             return {}
         sql += f" WHERE ticker IN ({', '.join('?' * len(params))})"
-    for r in _query(sql + " ORDER BY ticker, period", params):
+    for r in _query(sql + " ORDER BY ticker, period", params, strict=strict, table=CELLS):
         cell = {m: r.get(m) for m in METRICS}
         cell["complete"] = bool(r["complete"])
         if r.get("closed") is not None:
@@ -110,7 +126,7 @@ def stored_totals(tickers=None) -> dict[str, dict]:
     return out
 
 
-def stored_breaks(tickers=None) -> dict[str, list[dict]]:
+def stored_breaks(tickers=None, *, strict: bool = False) -> dict[str, list[dict]]:
     """``{ticker: [break]}`` from the file, in ``core.ownership.sec13f_filer_breaks``' shape."""
     sql, params = f"SELECT * FROM {BREAKS}", []
     wanted = sorted({str(t).strip().upper() for t in tickers if t}) if tickers is not None else None
@@ -120,7 +136,7 @@ def stored_breaks(tickers=None) -> dict[str, list[dict]]:
         sql += f" WHERE ticker IN ({', '.join('?' * len(wanted))})"
         params = wanted
     out: dict[str, list[dict]] = {}
-    for r in _query(sql + " ORDER BY ticker, period, kind, shares DESC, cik", params):
+    for r in _query(sql + " ORDER BY ticker, period, kind, shares DESC, cik", params, strict=strict, table=BREAKS):
         out.setdefault(r["ticker"], []).append({"period": _iso(r["period"]), **{k: r.get(k) for k in BREAK_FIELDS}})
     return out
 
@@ -159,9 +175,10 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
     return totals, breaks
 
 
-def _from_builder() -> tuple[dict, dict]:
+def _from_builder(strict_breaks: bool = False) -> tuple[dict, dict]:
+    # ``sec13f_totals`` has no catch of its own: a failed read raises, and a missing file is no rows (nothing written).
     totals = ownership.sec13f_totals()
-    return totals, ownership.sec13f_filer_breaks(list(totals))
+    return totals, ownership.sec13f_filer_breaks(list(totals), strict=strict_breaks)
 
 
 def read_totals() -> dict:
@@ -190,17 +207,20 @@ def read_breaks(tickers) -> dict[str, list[dict]]:
 def sync() -> tuple[dict, dict, bool]:
     """``(totals, breaks, written)``: bring the file up to the live build when it is not current, then return what
     it holds. Nothing is written when the file is current or there is no ownership store; a closed quarter in the
-    file is never rewritten."""
+    file is never rewritten.
+
+    Every read here is strict (#2180): a read that fails raises before anything is deleted, and the caller
+    (``app.runners.run_sec_13f_latest``) says so on the board, which renders from the builder."""
     stamp = source_stamp()
-    if stamp is not None and stamp == stored_stamp():
-        return stored_totals(), stored_breaks(), False
-    src_totals, src_breaks = _from_builder()
+    if stamp is not None and stamp == stored_stamp(strict=True):
+        return stored_totals(strict=True), stored_breaks(strict=True), False
+    src_totals, src_breaks = _from_builder(strict_breaks=True)
     if stamp is None or not src_totals:
         # No build to take: show what the file holds, merged over nothing, and leave it as it is.
-        stored = stored_totals()
-        return (stored or src_totals), (stored_breaks() if stored else src_breaks), False
-    stored = stored_totals()
-    totals, breaks = merge(stored, src_totals, stored_breaks(), src_breaks)
+        stored = stored_totals(strict=True)
+        return (stored or src_totals), (stored_breaks(strict=True) if stored else src_breaks), False
+    stored = stored_totals(strict=True)
+    totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), src_breaks)
     frozen = closed_periods(stored)
     write(totals, breaks, stamp, keep=frozen)
     return totals, breaks, True
@@ -222,6 +242,12 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) 
     def _write(tx):
         tx.ensure_table(CELLS)
         tx.ensure_table(BREAKS)
+        # #2180: a closed quarter the file holds and ``keep`` lacks (a read that came back short, or an overlapping
+        # sync's older read) would be deleted below. Nothing is written then.
+        closed = {_iso(r[0]) for r in tx.execute(f"SELECT DISTINCT period FROM {CELLS} WHERE closed").fetchall()}
+        if closed - set(kept):
+            raise RuntimeError(f"13F board file: closed period(s) {sorted(closed - set(kept))} not kept; nothing "
+                               "written")
         tx.execute(f"DELETE FROM {CELLS}{not_kept}", kept)
         tx.execute(f"DELETE FROM {BREAKS}{not_kept}", kept)
         tx.write_rows(CELLS, cells)

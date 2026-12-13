@@ -7,12 +7,14 @@ quarter the file holds as closed keeps its rows whatever a later build says.
 """
 from __future__ import annotations
 
+import duckdb
 import pytest
 
 from revenuechaser.core import ownership, rawstore
 from revenuechaser.module_sec_13f import engine, store
 
 Q1, Q2, Q3 = "2026-03-31", "2026-06-30", "2026-09-30"
+_BREAKS = ownership.sec13f_filer_breaks           # the real reader, before a fixture replaces it
 
 
 def _cell(shares, complete=True, closed=None):
@@ -37,7 +39,7 @@ def builder(monkeypatch):
         return state["totals"]
     monkeypatch.setattr(ownership, "sec13f_totals", totals)
     monkeypatch.setattr(ownership, "sec13f_filer_breaks",
-                        lambda tickers: {t: b for t, b in state["breaks"].items() if t in set(tickers)})
+                        lambda tickers, **_kw: {t: b for t, b in state["breaks"].items() if t in set(tickers)})
     monkeypatch.setattr(store, "source_stamp", lambda: state["stamp"])
     return state
 
@@ -98,3 +100,71 @@ def test_with_no_ownership_store_nothing_is_written(builder):
 
 def test_an_empty_or_missing_file_reads_as_no_rows():
     assert store.stored_totals() == {} and store.stored_breaks() == {} and store.stored_stamp() is None
+
+
+def _cells_read_fails(monkeypatch):
+    """The board file's cells cannot be read (a lock held past the retries, an IO error); every other read works."""
+    real = rawstore.query
+
+    def query(sql, *args, **kwargs):
+        if f"FROM {store.CELLS}" in sql:
+            raise RuntimeError("locked")
+        return real(sql, *args, **kwargs)
+    monkeypatch.setattr(rawstore, "query", query)
+
+
+def test_a_failed_read_of_the_file_writes_nothing_and_keeps_the_closed_quarter(builder, monkeypatch):
+    """#2180: the read error itself reaches the caller (it says so on the board); the file keeps its closed quarter
+    and its stamp, where a read that came back as no rows used to rewrite every period from the builder."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"AAA": {Q1: _cell(999.0, closed=True)}}
+    with monkeypatch.context() as m:
+        _cells_read_fails(m)
+        with pytest.raises(RuntimeError, match="locked"):
+            store.sync()
+    assert store.stored_totals()["AAA"][Q1]["shares"] == 100.0
+    assert store.stored_stamp() == "build-1"
+
+
+def test_a_failed_read_of_the_builders_breaks_writes_nothing(builder, monkeypatch):
+    """#2180 R3: ``sec13f_filer_breaks`` reads as no breaks when its store fails, which is right for a page and wrong
+    for the write, which would then drop the open quarter's stored breaks."""
+    from revenuechaser.rcdata import read as rcread
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True), Q2: _cell(110.0, closed=False)}}
+    builder["breaks"] = {"AAA": [_brk(Q2, 5.0)]}
+    store.sync()
+    builder["stamp"] = "build-2"
+    monkeypatch.setattr(ownership, "sec13f_filer_breaks", _BREAKS)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("ownership store locked")
+    monkeypatch.setattr(rcread, "filer_breaks_13f", boom)
+    with pytest.raises(RuntimeError, match="ownership store locked"):
+        store.sync()
+    assert store.stored_breaks() == {"AAA": [_brk(Q2, 5.0)]} and store.stored_stamp() == "build-1"
+
+
+def test_a_file_whose_table_does_not_read_raises_on_the_write_path(builder):
+    """#2180 S3: a table that is there but cannot be read (here: no ``period`` column) is an error on the write path,
+    not an empty file; the page read stays lenient. A table that is not there at all is still no rows (the first sync,
+    ``test_a_sync_writes_the_builders_rows_and_the_board_then_reads_the_file``)."""
+    path = rawstore.board_db_path(store.DB)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect(str(path))
+    con.execute(f"CREATE TABLE {store.CELLS} (ticker TEXT, shares DOUBLE)")
+    con.close()
+    with pytest.raises(duckdb.Error, match="period"):
+        store.stored_totals(strict=True)
+    assert store.stored_totals() == {}
+
+
+def test_a_write_that_would_delete_a_closed_quarter_writes_nothing(builder):
+    """#2180 S3 (b): the write itself checks, in its transaction, that every closed quarter of the file is kept, so a
+    short read or an overlapping sync's older read can never delete one."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    with pytest.raises(RuntimeError, match="not kept"):
+        store.write({"AAA": {Q1: _cell(999.0, closed=True)}}, {}, "build-2", keep=set())
+    assert store.stored_totals()["AAA"][Q1]["shares"] == 100.0 and store.stored_stamp() == "build-1"
