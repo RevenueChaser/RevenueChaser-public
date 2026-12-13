@@ -278,7 +278,11 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
         tx.write_rows(CELLS, cells)
         tx.write_rows(BREAKS, brk)
         tx.insert_new(CELLS, new_cells)
-        tx.insert_new(BREAKS, new_brk)
+        # A closed quarter takes a break only with the cell this write inserted (an overlapping sync may have
+        # inserted it first: then its breaks are that sync's, plan S1).
+        mine = {(t, _iso(p)) for t, p in tx.execute(
+            f"SELECT ticker, period FROM {CELLS} WHERE stored_at = ?", [now]).fetchall()} if new_cells else set()
+        tx.insert_new(BREAKS, [r for r in new_brk if (r["ticker"], r["period"]) in mine])
         tx.write_rows(META, [{"key": SOURCE_KEY, "value": json.dumps(stamp), "updated_at": now}])
 
     rawstore.atomic(_write, db=DB)

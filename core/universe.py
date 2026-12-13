@@ -228,8 +228,9 @@ def _security_types() -> dict[str, str]:
     from . import spine_reads
     rows = [r for r in spine_reads.identity_all() if r.get("ticker")]
     spine = {r["ticker"]: r["security_type"] for r in rows}
-    for r in _list_only():                             # a security row wins
-        spine.setdefault(r["ticker"], r["security_type"])
+    for r in _list_only():                             # a security row's type wins, a NULL one does not
+        if spine.get(r["ticker"]) is None:
+            spine[r["ticker"]] = r["security_type"]
     return spine
 
 

@@ -447,3 +447,17 @@ def test_a_listed_fund_with_no_security_row_is_in_the_universe_as_a_fund(rawstor
 
     universe_store.my_list([])                            # an emptied list keeps no name; no list is another answer
     assert universe.classification_universe() == []
+
+
+def test_a_listed_fund_whose_security_row_has_no_type_is_typed_by_the_list(rawstore_tmp_db):
+    """Fable review of PR 2205, finding 5: a list fund with a ``security`` row outside the universe's tiers and a NULL
+    type is still a fund: the list's ``etp`` wins over the NULL, so an operating-only board leaves it out."""
+    universe_store.replace([
+        {"ticker": "AAA", "name": "A Co", "market_cap": 2e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "VOO", "name": "Vanguard S&P 500 ETF", "tier": "E", "security_type": None}])
+    universe_store.my_list([
+        {"ticker": "AAA", "kind": "stock", "name": "A Co"},
+        {"ticker": "VOO", "kind": "etf", "name": "Vanguard S&P 500 ETF", "market_cap": 1e12, "price": 550.0}])
+    assert "VOO" in universe.excluded_tickers()
+    counts = universe.universe_counts()
+    assert (counts["funds_etfs"], counts["operating_total"]) == (1, 1)

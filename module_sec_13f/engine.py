@@ -109,9 +109,10 @@ def load_sec13f_meta() -> dict:
     missing = {t for t in tickers if not (out.get(t) or {}).get("name")}
     if missing:
         named = {r["ticker"]: (r["name"], "etf") for r in read.etf_names(missing) if r.get("name")}
-        if missing - set(named):
+        rest = missing - set(named)
+        if rest:
             named.update({r["ticker"]: (r["name"], r.get("kind")) for r in read.my_universe()
-                          if r.get("ticker") in missing - set(named) and r.get("name")})
+                          if r.get("ticker") in rest and r.get("name")})
         for t, (name, kind) in named.items():
             out[t] = {**out[t], "name": name} if t in out else {"name": name, "sector": UNCLASSIFIED,
                                                                  "type": _meta_type(kind)}

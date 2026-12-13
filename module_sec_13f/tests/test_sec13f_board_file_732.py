@@ -262,3 +262,14 @@ def test_a_closed_quarter_takes_a_builder_break_only_with_its_cell(builder):
     assert store.read_breaks(["DDD", "EEE"]) == {"DDD": [_brk(Q1, 3.0)]}
     store.sync()
     assert store.stored_breaks() == {"DDD": [_brk(Q1, 3.0)]}
+
+
+def test_a_second_write_adds_no_break_to_a_cell_the_first_one_inserted(builder):
+    """Fable review of PR 2205, finding 4: two writes from the same old read both offer BBB's new Q1 cell; the first
+    inserts it with its break, and the second, whose cell insert does nothing, adds none of its own breaks to it."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    for shares, cik in ((7.0, "1"), (70.0, "9")):
+        store.write({"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(shares, closed=True)}},
+                    {"BBB": [_brk(Q1, shares, cik=cik)]}, "build-2", keep={Q1}, held={("AAA", Q1)})
+    assert store.stored_breaks()["BBB"] == [_brk(Q1, 7.0)]
