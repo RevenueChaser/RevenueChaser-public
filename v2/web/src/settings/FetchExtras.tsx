@@ -62,13 +62,22 @@ function usePress(): [PressState, (dataset: string, body: unknown) => void, bool
   const [state, setState] = useState<PressState>(null);
   const [busy, setBusy] = useState(false);
   const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // The request being followed: a newer press, or leaving the page, ends the older chain (Grok, PR 2204).
+  const live = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      live.current = null;
+      window.clearTimeout(timer.current);
+    },
+    [],
+  );
   const follow = (id: string, left: number) => {
-    if (left <= 0) return;
+    if (left <= 0 || live.current !== id) return;
     timer.current = window.setTimeout(() => {
       void fetch(QUEUE_URL, { cache: 'no-store' })
         .then((r) => r.json())
         .then((q) => {
+          if (live.current !== id) return;
           const s = queueState(q, id);
           setState(s.state);
           if (s.again) follow(id, left - 1);
@@ -77,10 +86,13 @@ function usePress(): [PressState, (dataset: string, body: unknown) => void, bool
     }, 15000);
   };
   const press = (dataset: string, body: unknown) => {
+    window.clearTimeout(timer.current);
+    live.current = null;
     setBusy(true);
     void sendRequest(dataset, body).then((got) => {
       setBusy(false);
       if ('id' in got) {
+        live.current = got.id;
         setState({ tone: 'q', text: `queued · request ${got.id}` });
         follow(got.id, 20);
       } else setState({ tone: 'f', text: got.error });
