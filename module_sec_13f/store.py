@@ -270,7 +270,7 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
         tx.execute(f"DELETE FROM {BREAKS}{not_kept}", kept)
         tx.write_rows(CELLS, cells)
         tx.write_rows(BREAKS, brk)
-        tx.insert_new(CELLS, new_cells)
+        tx.write_rows(CELLS, new_cells)
         tx.insert_new(BREAKS, new_brk)
         tx.write_rows(META, [{"key": SOURCE_KEY, "value": json.dumps(stamp), "updated_at": now}])
 
