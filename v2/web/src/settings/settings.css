@@ -192,7 +192,7 @@
 .rc-fx-fcells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .rc-fx-fcwrap { display: grid; gap: 2px; }
 .rc-fx-fc { display: grid; gap: 1px; min-height: 44px; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--card-2); color: var(--fg); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; }
-.rc-fx-fc:disabled { opacity: .55; cursor: not-allowed; }
+.rc-fx-fc:disabled { cursor: not-allowed; border-style: dashed; }
 .rc-fx-pk { color: var(--accent); }
 .rc-fx-press { font-size: var(--fs-xs); padding: 0 var(--sp-2); border-radius: 999px; background: var(--card-2); color: var(--muted); }
 .rc-fx-press[data-tone='r'] { color: var(--accent); }

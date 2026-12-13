@@ -137,6 +137,8 @@ describe('a press', () => {
     expect(await sendRequest('alpaca/bars', { tiers: ['A'] }, ok)).toEqual({ id: '42' });
     expect(calls[0][0]).toBe('/api/v1/proxy/api/build/request/alpaca/bars');
     expect(calls[0][1].body).toBe('{"tiers":["A"]}');
+    expect(calls[0][1].method).toBe('POST');
+    expect((calls[0][1].headers as Record<string, string>)['X-RC-Panel']).toBe('v2');
     const no = (async () => new Response(JSON.stringify({ error: 'a fetch is running' }), { status: 409 })) as unknown as typeof fetch;
     expect(await sendRequest('spine/security', undefined, no)).toEqual({ error: 'a fetch is running' });
   });

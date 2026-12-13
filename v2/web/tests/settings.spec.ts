@@ -325,7 +325,8 @@ test('the lower Database parts: folded, read-only, a failed part says so in its 
   await expect(page.locator('[data-rc="settings-needs"] button, [data-rc="settings-board-inputs"] button')).toHaveCount(0);
 });
 
-test('under the Fetch/Health frame: the universe, Apply, and the fills off while the server says so (#2190)', async ({ page }) => {
+for (const fillOn of [false, true]) {
+test(`under the Fetch/Health frame: the universe, Apply, and the fills ${fillOn ? 'on' : 'off'} as the server says (#2190)`, async ({ page }) => {
   await page.route(/:3000\//, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>grafana</p>' }));
   const sets = [
     { key: 'A', label: 'A · operating', tier: 'A', words: 'listed', offered: true, n: 5345, on: true },
@@ -333,13 +334,14 @@ test('under the Fetch/Health frame: the universe, Apply, and the fills off while
     { key: 'R', label: 'B · the rest', tier: 'B', words: 'other', offered: true, n: 1567, on: true },
     { key: 'C', label: 'C · over the counter', tier: 'C', words: 'otc', offered: false, n: 10, on: false },
   ];
-  const posted: string[] = [];
+  const posted: { url: string; body: unknown; panel: string | null; method: string }[] = [];
   await page.route('**/api/v1/proxy/api/build/request/**', (route) => {
-    posted.push(route.request().url());
+    const r = route.request();
+    posted.push({ url: r.url(), body: r.postDataJSON(), panel: r.headers()['x-rc-panel'] ?? null, method: r.method() });
     return route.fulfill({ status: 202, json: { id: 1 } });
   });
   await page.route('**/api/v1/proxy/api/settings/fetch-extras', (route) =>
-    route.fulfill({ json: { ok: true, read_at: '2026-12-13T11:00:00+00:00', today: '2026-12-13', fill_enabled: false,
+    route.fulfill({ json: { ok: true, read_at: '2026-12-13T11:00:00+00:00', today: '2026-12-13', fill_enabled: fillOn,
       fill_off_why: 'off until your word: no fill starts before it (RC_FILL_ENABLED is not set on this server)',
       universe: { sets, include: [{ key: 'anchors', words: 'the benchmarks', on: true }], size: 7640, total: 7650, as_of: '2026-12-12', filled: 7000,
         funnel: null, tickers: { E: ['SPY'], R: ['ZZZ'] } },
@@ -363,12 +365,30 @@ test('under the Fetch/Health frame: the universe, Apply, and the fills off while
   await expect(box.locator('[data-rc="fx-applied"]')).toHaveText('A · operating + B · ETF + CEF · 6,073 names');
   expect(await page.evaluate(() => localStorage.getItem('rc-ctl-universe'))).toBe('{"sets":["A","E"],"include":["anchors"]}');
 
-  // Fill is off on this server: its cells are drawn and cannot be pressed
+  // Fill follows the server's switch: off, its cells are drawn and cannot be pressed
   await box.locator('[data-rc="fx-file"] summary').click();
-  await expect(box.locator('[data-dataset="fmp/profile"] [data-rc="fx-fill"]').first()).toBeDisabled();
-  // a calendar cell opens the calendar with that set; "Fill this range" stays off and nothing was sent
+  const fill = box.locator('[data-dataset="fmp/profile"] [data-rc="fx-fill"]').first();
+  if (fillOn) await expect(fill).toBeEnabled();
+  else await expect(fill).toBeDisabled();
+  // a calendar cell opens the calendar with that set; a range picked with sessions to fill (2026 twice: start, end)
   await box.locator('[data-dataset="alpaca/bars"] .rc-fx-fc').first().click();
   await expect(box.locator('[data-rc="fx-calendar"]')).toBeVisible();
-  await expect(box.locator('[data-rc="fx-fill-range"]')).toBeDisabled();
-  expect(posted).toEqual([]);
+  const year = box.locator('[data-rc="fx-calendar"] .rc-fx-day').first();
+  await year.click();
+  await year.click();
+  await expect(box.locator('[data-rc="fx-calendar"]')).toContainText('What a fill would fetch · 2 Nov 2026 → 12 Dec 2026');
+  const range = box.locator('[data-rc="fx-fill-range"]');
+  if (!fillOn) {
+    // the switch is the only thing in the way: the range is picked and has days to fill
+    await expect(range).toBeDisabled();
+    expect(posted).toEqual([]);
+    return;
+  }
+  await range.click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].url).toMatch(/\/api\/v1\/proxy\/api\/build\/request\/alpaca\/bars$/);
+  expect(posted[0].method).toBe('POST');
+  expect(posted[0].panel).toBe('v2');
+  expect(posted[0].body).toEqual({ tiers: ['A'], names: [], include: ['anchors'], backfill_from: '2026-11-02', backfill_to: '2026-12-12' });
 });
+}

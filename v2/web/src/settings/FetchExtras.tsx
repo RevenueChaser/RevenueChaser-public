@@ -438,7 +438,10 @@ function CalendarBox({ x, c, applied, startSet, onClose }: { x: Extras; c: Calen
       <div className="rc-fx-go">
         <PressNote state={state} />
         <button type="button" className="rc-button" data-variant="primary" data-rc="fx-fill-range" disabled={!ready || busy}
-          onClick={() => press(c.dataset, rangeBody(u, c, applied, groups, rg.lo, rg.hi))}>
+          onClick={() => {
+            if (!ready) return; // v1 Cal.run's own guard, beside the disabled button
+            press(c.dataset, rangeBody(u, c, applied, groups, rg.lo, rg.hi));
+          }}>
           Fill this range{c.groups ? ` · ${sets.length} of ${(c.sets ?? []).length} sets` : ''}
         </button>
         <span className="rc-more-dim">{x.fill_enabled ? 'puts one request in the queue for the range and the sets' : x.fill_off_why}</span>
@@ -462,7 +465,10 @@ function FillCellButton({ x, d, cell, applied, onOpen }: { x: Extras; d: FetchDa
   return (
     <span className="rc-fx-fcwrap">
       <button type="button" className="rc-fx-fc" data-rc="fx-fill" disabled={!x.fill_enabled || busy} aria-label={`${cell.label}: ${words}. Fill this set`}
-        onClick={() => press(d.dataset, scopeOf(x.universe, { [cell.key]: true }, applied))}>
+        onClick={() => {
+          if (!x.fill_enabled) return; // v1 fill()'s own guard, beside the disabled button
+          press(d.dataset, scopeOf(x.universe, { [cell.key]: true }, applied));
+        }}>
         <b>{cell.label}</b><span>{words}</span><span className="rc-more-dim">{fmt(cell.n)} names</span>
       </button>
       <PressNote state={state} />
@@ -520,13 +526,15 @@ export function FetchExtras() {
   const x = state.status === 'ready' ? state.data : null;
   const start = useMemo(() => (x ? restoreApplied(x.universe, read) : null), [x]);
   const [applied, setApplied] = useState<Applied | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const now = applied ?? start;
   const apply = (a: Applied) => {
     if (!x) return;
     try {
       storeApplied(x.universe, a, (k, v) => localStorage.setItem(k, v));
+      setNote(null);
     } catch {
-      /* this browser keeps nothing: the choice holds for this page only */
+      setNote('Applied for this page only: this browser does not keep it');
     }
     setApplied(a);
   };
@@ -543,6 +551,7 @@ export function FetchExtras() {
       {state.status === 'failed' && <Notice tone="neg" detail={state.detail}>The universe and the fills could not be read.</Notice>}
       {x && now && (
         <>
+          {note && <Notice tone="amber">{note}</Notice>}
           <UniverseBox x={x} applied={now} onApply={apply} />
           {x.files.map((f) => <FileGroup key={f.name} x={x} f={f} applied={now} />)}
           {isDefault(x.universe, now) ? null : <p className="rc-more-dim" data-rc="fx-not-default">The universe applied in this browser is not the daily run&apos;s: a Fill sends its scope.</p>}
