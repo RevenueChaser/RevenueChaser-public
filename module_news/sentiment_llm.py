@@ -38,6 +38,8 @@ LABELS = ("positive", "neutral", "negative")
 MAX_ROWS = 200
 #: Parallel calls per writer: EVREN 4, the DeepSeek API 8 (vault-memory/rules/llm-models.md "Concurrency").
 WORKERS = {"evren": 4, "deepseek": 8}
+#: Failed calls (timeouts, 429, 5xx) after which a run stops asking: a gate that is down fails every row alike.
+MAX_ERRORS = 5
 #: Room for the thinking tokens before the one-word answer (measured ~150 a row on the DeepSeek API).
 MAX_TOKENS = 2048
 
@@ -77,6 +79,7 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
     rows = store_reads.headlines_to_score(VERSION_PREFIX, limit, prefix=True)
     version = f"{VERSION_PREFIX}{model}"
     stop: list[str] = []
+    errors: list[str] = []
 
     def one(row: dict) -> dict | None:
         if stop:
@@ -88,7 +91,10 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
         except (llm_jobs.PeakHours, llm_jobs.BudgetSpent, llm_jobs.AuthError) as exc:
             stop.append(str(exc))            # every later call would be refused the same way
             return None
-        except llm_jobs.Error:
+        except llm_jobs.Error as exc:
+            errors.append(str(exc))
+            if len(errors) >= MAX_ERRORS:
+                stop.append(f"{len(errors)} calls failed, the last: {exc}")
             return {"headline_id": row["headline_id"], "label": None}
         return {"headline_id": row["headline_id"], "label": parse(reply)}
 

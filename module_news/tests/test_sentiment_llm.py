@@ -44,6 +44,7 @@ class FakeWriter:
 
     def complete(self, system, user, **kw):
         assert system == sentiment_llm.SYSTEM and kw["json_mode"] is False and kw["use_cache"] is False
+        self.calls = getattr(self, "calls", 0) + 1
         if self.refuse is not None:
             raise self.refuse
         text = user.removeprefix("Headline: ")
@@ -106,6 +107,18 @@ def test_a_refusing_gate_stops_the_run_and_stores_nothing(writer, error):
     _headlines(ROWS)
     out = sentiment_llm.run()
     assert out["scored"] == 0 and out["asked"] == 0 and out["stopped"] and out["waiting_left"] is True
+    assert writer.calls == 1                              # no parallel call after the first refusal
+    assert _stored() == {}
+
+
+def test_failing_calls_stop_the_run_after_max_errors(writer, monkeypatch):
+    from revenuechaser.core.providers import deepseek
+    monkeypatch.setattr(sentiment_llm, "MAX_ERRORS", 2)
+    monkeypatch.setitem(sentiment_llm.WORKERS, "evren", 1)
+    writer.refuse = deepseek.DeepSeekTransientError("HTTP 503")
+    _headlines(ROWS)
+    out = sentiment_llm.run()
+    assert writer.calls == 2 and out["asked"] == 2 and out["unusable"] == 2 and "2 calls failed" in out["stopped"]
     assert _stored() == {}
 
 
