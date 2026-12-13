@@ -333,17 +333,21 @@ def newest_reading_window() -> float | None:
 
 
 # ── news_sentiment: the sentiment of each headline (plan v5, 12 Dec 2026) ──────────────────────────────────────────
-def headlines_to_score(model_version: str, limit: int) -> list[dict]:
+def headlines_to_score(model_version: str, limit: int, *, prefix: bool = False) -> list[dict]:
     """Non-X headlines with no stored sentiment or one from another model, newest first: what the job scores.
 
     The X lane is cut by provider (``_x_clause``), as everywhere else on the board; its posts are not news text.
+    ``prefix``: a stored ``model_version`` that starts with ``model_version`` counts as scored (the LLM pass,
+    :mod:`module_news.sentiment_llm`, where the writer's model follows the prompt version).
     """
     providers = _x_providers()
+    scored = ("starts_with(coalesce(s.model_version, ''), ?)" if prefix
+              else "s.headline_id IS NOT NULL AND s.model_version IS NOT DISTINCT FROM ?")
     return _query(f"SELECT h.headline_id, h.headline FROM {HEADLINES} h "
                   f"LEFT JOIN {SENTIMENT} s ON s.headline_id = h.headline_id "
                   f"WHERE NOT ({_x_clause(providers).replace('provider', 'h.provider', 1)}) "
                   f"AND coalesce(h.headline, '') <> '' "
-                  f"AND (s.headline_id IS NULL OR s.model_version IS DISTINCT FROM ?) "
+                  f"AND NOT ({scored}) "
                   f"ORDER BY h.published_at DESC LIMIT {int(limit)}", [*providers, str(model_version)])
 
 
