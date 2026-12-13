@@ -1346,18 +1346,23 @@ def run_news_earnings(uw=None) -> Path:
 
 
 def run_news_sentiment(uw=None) -> None:
-    """The News board's sentiment pass (plan v5, avo 12 Dec 2026): score the non-X headlines that have no score
-    (or one from another model) with the TF-IDF classifier in ``RC_SENTIMENT_MODEL`` and store them in
-    ``news_sentiment``. No model call, no provider. Queued by ``RC-News-Sentiment-Hourly`` every hour at :50.
+    """The News board's sentiment pass (avo 13 Dec 2026): the job ``news.sentiment``'s writer (Settings; EVREN by
+    default) reads the non-X headlines that have no label under the current prompt and the labels are stored in
+    ``news_sentiment``. Queued by ``RC-News-Sentiment-Hourly`` every hour at :50.
 
-    A missing or unusable model raises (``sentiment.ModelUnusable``): a failed job, so the Jobs board shows it red
-    instead of a green run that scored nothing (Grok R2-4).
+    A writer that refuses (peak hours, the day cap, the gate) is a note, never a failed job, like the hourly
+    reading: the headlines wait for the next hour.
     """
-    from revenuechaser.module_news import sentiment
-    out = sentiment.run(run_id=run_id())
-    note = f"News sentiment: {out['scored']} headlines scored by model {out['model_version']}"
+    from revenuechaser.module_news import sentiment_llm
+    out = sentiment_llm.run(run_id=run_id())
+    note = (f"News sentiment: {out['scored']} headlines labelled by {out['provider']} {out['model']}"
+            f" ({out['asked']} asked, {out['unusable']} unusable)")
+    if out["spent_usd"] is not None:
+        note += f"; {out['provider']} spend today {out['spent_usd']:.4f} USD"
+    if out["stopped"]:
+        note += f"; stopped: {out['stopped']}"
     if out["waiting_left"]:
-        note += f"; more wait for the next run (at most {sentiment.MAX_ROWS} a run)"
+        note += f"; more wait for the next run (at most {sentiment_llm.MAX_ROWS} a run)"
     ledger.add_note(note)
     return None
 

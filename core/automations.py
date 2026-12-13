@@ -467,21 +467,19 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "(POST /run/news_reading, the one writer): the task only queues it and waits; with the "
                     "dashboard down it exits 1.",
         settings=TaskSettings(time_limit_minutes=30)),
-    # The News headline sentiment (plan v5, avo 12 Dec 2026): a TF-IDF classifier trained once on the NOSIBLE
-    # financial-sentiment dataset scores the stored headlines; no model call. Hourly at :50, a minute no other
-    # hourly row uses. Enabled on the server only after the model file and RC_SENTIMENT_MODEL are there (Grok R3-2).
+    # The News headline sentiment (avo 13 Dec 2026): the LLM job news.sentiment labels the stored headlines (it
+    # replaced the TF-IDF pass of plan v5). Hourly at :50, a minute no other hourly row uses.
     AutomationEntry(
         name="RC-News-Sentiment-Hourly", label="News sentiment (hourly)",
         args=("-m", "revenuechaser.scripts.board_fetch", "news-sentiment"), time="00:50", hourly=True,
         unit_name="life-rc-fetch-news-sentiment", tables_written=("news_sentiment",),
-        description="The News board's headline sentiment (plan v5): every hour at :50 the non-X headlines with no "
-                    "score, or a score from another model, get positive, neutral or negative and three "
-                    "probabilities from the TF-IDF classifier in RC_SENTIMENT_MODEL (module_news/sentiment.py), "
-                    "newest first, at most 5,000 a run, written to boards/news.duckdb (news_sentiment). No model "
-                    "call, no fee, no provider: the classifier was trained once on the NOSIBLE dataset and runs "
-                    "on the dashboard's CPU in seconds. A missing or unusable model fails the run. The pass runs "
-                    "in the dashboard (POST /run/news_sentiment, the one writer): the task only queues it and "
-                    "waits; with the dashboard down it exits 1.",
+        description="The News board's headline sentiment (avo 13 Dec 2026): every hour at :50 the non-X headlines "
+                    "with no label under the current prompt get positive, neutral or negative from the LLM job "
+                    "news.sentiment (module_news/sentiment_llm.py; writer on Settings, EVREN by default, the DeepSeek "
+                    "API when avo picks it), newest first, at most 200 a run, written to boards/news.duckdb "
+                    "(news_sentiment). A paid writer keeps its off-peak gate and day cap; a refusal is a note and "
+                    "the headlines wait. The pass runs in the dashboard (POST /run/news_sentiment, the one writer): "
+                    "the task only queues it and waits; with the dashboard down it exits 1.",
         settings=TaskSettings(time_limit_minutes=15)),
     # The News board's own Fetch (#1836): it had no timer, so news_events was as old as the last Fetch by hand and the
     # Welcome macro calendar went empty (6 Dec 2026). Hourly by the standing rule, at :15: clear of the builder (:05),

@@ -222,16 +222,6 @@ def test_a_run_scores_at_most_max_rows_newest_first(tmp_path, monkeypatch):
     assert set(_stored()) == {"b"}                        # the newer of the two non-X rows
 
 
-def test_the_job_fails_when_there_is_no_model(monkeypatch):
-    """Grok R2-4: a missing model is a failed job (red on the Jobs board), not a green run that scored nothing."""
-    from revenuechaser.app import runners
-    monkeypatch.delenv(sentiment.MODEL_ENV, raising=False)
-    _headlines(ROWS)
-    with pytest.raises(sentiment.ModelUnusable):
-        runners.run_news_sentiment()
-    assert _stored() == {}
-
-
 # ── the wiring ───────────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_registry_row_runs_hourly_at_fifty_through_the_dashboard():
     e = automations.entry("RC-News-Sentiment-Hourly")
