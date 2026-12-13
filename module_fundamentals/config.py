@@ -127,5 +127,7 @@ TAX_RATE = 0.21
 # 17: capex components, the wide IFRS purchase line, IFRS continuing-operations cash flow and partnership equity fill
 #     the years the totals lack (unknown-rules E4, avo G1); a cost tagged only before D&A gives a gross margin with a
 #     note (C1); moves cards only after the re-extract build.
-SELECTION_VERSION = "17"
+# 18: a fiscal year whose stored quarters miss its annual figure by more than 2 % gives no trailing year, for the
+#     Rule of 40 (the anchor year and the year before) and for Quality's flows (C15, code review H1, RC-public #2170).
+SELECTION_VERSION = "18"
 
