@@ -91,6 +91,14 @@ def test_the_llm_writers_are_read_freely_and_saved_only_as_a_write_with_the_logi
     assert proxy.decide("POST", "/api/settings/board/llm_writers/save", LOGIN).status == 404
 
 
+def test_the_lower_database_parts_are_reads_only():
+    """#2190: the need catalog and the Board inputs are reads; neither path takes a press."""
+    for base in ("/api/settings/needs", "/api/settings/board-inputs"):
+        d = proxy.decide("GET", base, {})
+        assert d.allowed and d.klass is proxy.RouteClass.READ and d.upstream_path == base
+        assert proxy.decide("POST", base, LOGIN).status == 405
+
+
 # ── the decision ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_path_that_is_not_in_the_table_is_not_proxied():
