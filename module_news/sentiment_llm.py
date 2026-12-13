@@ -35,9 +35,10 @@ LABELS = ("positive", "neutral", "negative")
 #: The headlines one run reads, newest first. The run sits on the dashboard's short lane, so while it runs the
 #: 5-minute headline pass waits behind it: it must end inside the timer's 10-minute wait. EVREN's account takes one
 #: request at a time (HTTP 429 "en fazla 1 eşzamanlı istek", 13 Dec 2026); the 13:50 run labelled about 3 rows a
-#: minute, so 200 held the short lane for about an hour (headlines queued 13:52 behind it). 25 is about 8 minutes.
+#: minute with two workers, so 200 held the short lane for about an hour (headlines queued 13:52 behind it). With one
+#: worker the 17:50 run took 12 min 49 s for 25 rows (about 31 s a row, 0 HTTP 429), past the wait: 15 is about 8 min.
 #: shortcut: one cap for both writers; the DeepSeek API could take 200 in a minute, raise it when avo picks DeepSeek.
-MAX_ROWS = 25
+MAX_ROWS = 15
 #: Parallel calls per writer, under the rule's ceilings (EVREN 4, the DeepSeek API 8; vault-memory/rules/llm-models.md
 #: "Concurrency"). EVREN takes 1: the account behind the gate answers one request at a time, and the second worker of
 #: the 13 Dec 13:50 run only drew HTTP 429 (6 in 14 minutes) and counted toward MAX_ERRORS.

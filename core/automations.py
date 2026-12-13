@@ -476,7 +476,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         description="The News board's headline sentiment (avo 13 Dec 2026): every hour at :50 the non-X headlines "
                     "with no label under the current prompt get positive, neutral or negative from the LLM job "
                     "news.sentiment (module_news/sentiment_llm.py; writer on Settings, EVREN by default, the DeepSeek "
-                    "API when avo picks it), newest first, at most 25 a run, written to boards/news.duckdb "
+                    "API when avo picks it), newest first, at most 15 a run, written to boards/news.duckdb "
                     "(news_sentiment). A paid writer keeps its off-peak gate and day cap; a refusal is a note and "
                     "the headlines wait. The pass runs in the dashboard (POST /run/news_sentiment, the one writer): "
                     "the task only queues it and waits; with the dashboard down it exits 1.",
