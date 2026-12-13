@@ -258,7 +258,7 @@ def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, flo
     if not tickers:
         return {}
     # A carried-forward row of a name that stopped trading is not a session bar (#2165).
-    where, params = "ticker IN (SELECT unnest(?)) AND NOT (open IS NULL AND volume IS NULL)", [tickers]
+    where, params = "ticker IN (SELECT unnest(?))", [tickers]
     if upto is not None:
         where, params = where + " AND session_date <= ?", [tickers, upto]
     try:
