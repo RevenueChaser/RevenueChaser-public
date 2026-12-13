@@ -311,6 +311,8 @@
 .rc-tile-label { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
 .rc-tile-value { color: var(--bright); font-size: var(--fs-xl); line-height: 1.1; }
 .rc-tile-comparison { color: var(--muted); font-size: var(--fs-xs); }
+.rc-tile[data-tone='warn'] { border-color: var(--amber); }
+.rc-tile[data-tone='warn'] .rc-tile-value { color: var(--amber); }
 
 .rc-judgement {
   display: flex;

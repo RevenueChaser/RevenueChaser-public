@@ -1,8 +1,8 @@
 /** The envelope as the screen reads it: rows for the shared filters, the focal line, the part lookup. */
 import { describe, expect, it } from 'vitest';
 
-import { defaults, passAll } from '../screener/filters';
-import { filingLine, firstFocal, graphIn, metaOf, partKey, rowsOf, screenFor, unnamedNote, type VcData } from './data';
+import { defaults, passAll, passTheme, UNTHEMED } from '../screener/filters';
+import { filingLine, firstFocal, fullThemeIds, graphIn, headOf, metaOf, partKey, rowsOf, screenFor, unnamedNote, type VcData } from './data';
 
 const data: VcData = {
   as_of: '2026-12-09',
@@ -56,5 +56,36 @@ describe('Value Chain data', () => {
     expect(screenFor('?view=board&board=module_value_chain')).toBe('valuechain');
     expect(screenFor('?view=board&board=module_fundamentals')).toBe('screener');
     expect(screenFor('?view=board')).toBe('screener');
+  });
+
+  it("puts the pinned theme run back on each id, so v1's catalogue keys match (#2094 H4)", () => {
+    const run = 'emb-2026-11-17T15:21:26+00:00';
+    const themed: VcData = {
+      ...data,
+      theme_run: run,
+      companies: [
+        { ...data.companies[0], theme_ids: ['c1', 'm3', 'f9'] },
+        { ...data.companies[1], theme_ids: ['c2'] },
+        { ...data.companies[1], ticker: 'NONE', theme_ids: [] },
+      ],
+    };
+    const rows = rowsOf(themed);
+    expect(rows[0].theme_ids).toEqual([`${run}:c1`, `${run}:m3`, `${run}:f9`]);
+    const pick = (key: string, level = 1) =>
+      rows.filter((r) => passTheme(r, { ...defaults(), theme: { key, label: key, level } })).map((r) => r.ticker);
+    expect(pick(`${run}:c1`)).toEqual(['AMZN']);
+    expect(pick(`${run}:m3`, 2)).toEqual(['AMZN']);
+    expect(pick(`${run}:c2`)).toEqual(['NVDA']);
+    expect(pick(UNTHEMED)).toEqual(['NONE']);
+    expect(fullThemeIds([`${run}:c1`, 'c2'], run)).toEqual([`${run}:c1`, `${run}:c2`]);
+    expect(fullThemeIds(['x:c1'], null)).toEqual(['x:c1']);
+  });
+
+  it('reads the head part body and refuses anything else (#2094 H7)', () => {
+    const head = { tiles: [{ value: '1', label: 'Filings', detail: 'latest annual report', warn: false }], notes: [], help: { profile: 'p', fetch: 'f' }, filters: { themes: {} } };
+    expect(headOf({ data: head })).toEqual(head);
+    expect(headOf(null)).toBeNull();
+    expect(headOf({ data: { tiles: [] } })).toBeNull();
+    expect(headOf({ detail: 'not found' })).toBeNull();
   });
 });
