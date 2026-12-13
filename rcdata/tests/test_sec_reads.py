@@ -182,8 +182,8 @@ def one_evren_worker(monkeypatch):
     monkeypatch.setitem(asker.POOLS, "evren", 1)
 
 
-def test_evren_gets_four_requests_at_a_time_and_deepseek_eight():
-    assert asker.POOLS == {"evren": 4, "deepseek": 8}
+def test_evren_gets_one_request_at_a_time_and_deepseek_eight():
+    assert asker.POOLS == {"evren": 1, "deepseek": 8}
 
 
 def _in_flight(http_mock, path: str) -> list[int]:
