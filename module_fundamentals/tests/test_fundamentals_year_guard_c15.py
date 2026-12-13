@@ -113,3 +113,12 @@ def test_only_the_boards_that_ask_check_the_year():
     assert ty.trailing_year(annual, quarterly, 1, ("revenue",), whole_years=("revenue",)) is None
     annual, quarterly = _records(CONSISTENT)
     assert ty.trailing_year(annual, quarterly, 1, ("revenue",), whole_years=("revenue",)) is not None
+
+
+def test_fundamentals_quality_year_asks_for_whole_years():
+    # Grok review of PR 2178: lock the Fundamentals call itself, not only the helper. Q1 2025 as first filed: the
+    # anchor year no longer adds up, so Quality's trailing year is refused; restated, it is built.
+    annual, quarterly = _records(_restated(CONSISTENT, **{"2025-03-28": 1474.2}))
+    assert fp._quality_ttm(annual, quarterly, 1) is None
+    annual, quarterly = _records(CONSISTENT)
+    assert fp._quality_ttm(annual, quarterly, 1)["revenue"] == pytest.approx(4396.2)
