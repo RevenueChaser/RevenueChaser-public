@@ -102,6 +102,8 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 | `--elev-1` | 0 1px 2px var(--shadow) |
 | `--elev-2` | 0 12px 32px var(--shadow) |
 | `--touch` | 44px |
+| `--row` | 36px |
+| `--fs-row` | var(--fs-sm) |
 
 ### 2.2 Colour tokens — "Gece" dark, "Mürekkep" light
 

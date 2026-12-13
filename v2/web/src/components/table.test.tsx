@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Row } from '../board/envelope';
+import { ROW_PX } from '../theme/density';
 import { DataTable, RowCard } from './index';
 
 /** Contract §11 is the section a dense board breaks first. These are its rules, over rendered output. */
@@ -223,14 +224,14 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
     expect(container.querySelector('.rc-tr-spacer')).toBeNull();
   });
 
-  it('draws a slice above 200, and the spacers stand for every row left out at 44 px each', () => {
+  it('draws a slice above 200, and the spacers stand for every row left out at the Normal step (36 px, #2187)', () => {
     const { container } = render(<DataTable columns={COLUMNS} rows={many(500)} caption="Quotes" />);
     const drawn = bodyRows(container).length;
     expect(drawn).toBeGreaterThan(0);
     expect(drawn).toBeLessThan(100);
     const spacers = [...container.querySelectorAll<HTMLElement>('.rc-tr-spacer')].map((s) => parseFloat(s.style.height));
     expect(spacers).toHaveLength(2);
-    expect(drawn + (spacers[0] + spacers[1]) / 44).toBe(500);
+    expect(drawn + (spacers[0] + spacers[1]) / ROW_PX.normal).toBe(500);
     expect(container.querySelector('[data-rc="table"]')?.getAttribute('data-windowed')).toBe('true');
   });
 
@@ -275,7 +276,7 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
       const spacers = [...container.querySelectorAll<HTMLElement>('.rc-tr-spacer')].map((s) => parseFloat(s.style.height));
       expect(spacers[0]).toBeLessThanOrEqual(500 * 44);
       expect(spacers[1]).toBeGreaterThanOrEqual(0);
-      expect(bodyRows(container).length + (spacers[0] + spacers[1]) / 44).toBe(500);
+      expect(bodyRows(container).length + (spacers[0] + spacers[1]) / ROW_PX.normal).toBe(500);
     } finally {
       spy.mockRestore();
     }
