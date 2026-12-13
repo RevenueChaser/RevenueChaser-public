@@ -141,6 +141,7 @@ DATASETS: dict[str, DatasetCard] = {
     'ibkr/spx_chain': DatasetCard('SPX and SPXW evening chain, +-10 % of spot, IBKR model greeks (IBKR)', coverage_target=0.95, step=11, role='first'),
     'thetadata/option_chain': DatasetCard('Whole-market evening chain, cutoff quote, OI, our greeks (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'thetadata/far_contracts': DatasetCard('Far-dated contracts of the whole market: evening OI and volume (ThetaData)', coverage_target=0.95, step=11, role='first'),
+    'thetadata/iv_history': DatasetCard('A year of 30-day IV before the evening chain, served names (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'thetadata/spx_chain': DatasetCard('SPX and SPXW evening chain, whole, 16:15 quote, our greeks (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'alpaca/option_chain': DatasetCard('Nightly option chain of my_universe, our IV and greeks (Alpaca)', coverage_target=0.95, step=11, role='first'),
     'uw/option_screener': DatasetCard('Earnings options: calendar, screener and earnings set (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
