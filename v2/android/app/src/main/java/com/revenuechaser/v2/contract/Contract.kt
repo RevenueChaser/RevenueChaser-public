@@ -177,7 +177,7 @@ data class ValueChainData(
     @SerialName("graph_shards") val graphShards: Long,
 )
 
-/** The picker's companies and the default focal company (module_value_chain/report.board_payload, #1796). Each company's graph and its preset positions are board parts graph-<nn> (module_value_chain/layout.graph_parts, #1769). */
+/** The picker's companies and the default focal company (module_value_chain/report.board_payload, #1796). Each company's graph and its preset positions are board parts graph-<nn> (module_value_chain/layout.graph_parts, #1769); the head tiles, notes, help sentences and filter meta are the part vc-head (module_value_chain/report.v2_head_part, #2094). */
 @Serializable
 data class ValueChainEnvelope(
     @SerialName("schema_version") val schemaVersion: Int,
