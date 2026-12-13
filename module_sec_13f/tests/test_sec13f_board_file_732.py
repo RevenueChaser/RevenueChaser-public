@@ -14,6 +14,7 @@ from revenuechaser.core import ownership, rawstore
 from revenuechaser.module_sec_13f import engine, store
 
 Q1, Q2, Q3 = "2026-03-31", "2026-06-30", "2026-09-30"
+P0 = "2018-12-31"                                   # before engine.START_QUARTER: the board does not show it
 _BREAKS = ownership.sec13f_filer_breaks           # the real reader, before a fixture replaces it
 
 
@@ -34,9 +35,9 @@ def builder(monkeypatch):
     """The builder's rows and the live build's stamp, set per test."""
     state = {"totals": {}, "breaks": {}, "stamp": "build-1", "reads": 0}
 
-    def totals():
+    def totals(tickers=None):
         state["reads"] += 1
-        return state["totals"]
+        return {t: p for t, p in state["totals"].items() if tickers is None or t in tickers}
     monkeypatch.setattr(ownership, "sec13f_totals", totals)
     monkeypatch.setattr(ownership, "sec13f_filer_breaks",
                         lambda tickers, **_kw: {t: b for t, b in state["breaks"].items() if t in set(tickers)})
@@ -77,7 +78,7 @@ def test_a_new_build_is_taken_but_a_closed_quarter_keeps_its_rows(builder):
 
     assert written
     assert totals["AAA"][Q1]["shares"] == 100.0 and totals["AAA"][Q2]["shares"] == 120.0
-    assert "BBB" in totals and Q1 not in totals["BBB"]
+    assert totals["BBB"][Q1]["shares"] == 7.0              # a cell the closed quarter lacked (#2152, avo's "A")
     assert sorted((b["period"], b["shares"]) for b in breaks["AAA"]) == [(Q1, 4.0), (Q2, 6.0)]
     assert store.stored_totals() == totals
 
@@ -168,3 +169,82 @@ def test_a_write_that_would_delete_a_closed_quarter_writes_nothing(builder):
     with pytest.raises(RuntimeError, match="not kept"):
         store.write({"AAA": {Q1: _cell(999.0, closed=True)}}, {}, "build-2", keep=set())
     assert store.stored_totals()["AAA"][Q1]["shares"] == 100.0 and store.stored_stamp() == "build-1"
+
+
+def _stored_at(ticker, period):
+    return [r["stored_at"] for r in rawstore.query(
+        f"SELECT stored_at FROM {store.CELLS} WHERE ticker = ? AND period = CAST(? AS DATE)", [ticker, period],
+        db=store.DB)]
+
+
+def test_a_closed_quarter_takes_a_cell_it_lacks_once_and_then_keeps_it(builder):
+    """#2152 (avo, 13 Dec 2026, "A"): a fund the spine named after its quarter closed gets that quarter's cell and
+    breaks from the next build, once; a later build that restates it changes nothing. Before ``START_QUARTER`` (the
+    range the board shows) nothing is added (avo, 13 Dec 2026)."""
+    builder["totals"] = {"AAA": {P0: _cell(50.0, closed=True), Q1: _cell(100.0, closed=True)}}
+    builder["breaks"] = {"AAA": [_brk(Q1, 4.0)]}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"]["BBB"] = {P0: _cell(3.0, closed=True), Q1: _cell(7.0, closed=True)}
+    builder["breaks"] = {"BBB": [_brk(P0, 1.0), _brk(Q1, 2.0)]}
+    store.sync()
+    builder["stamp"] = "build-3"
+    builder["totals"]["BBB"] = {P0: _cell(3.0, closed=True), Q1: _cell(70.0, closed=True)}
+    builder["breaks"] = {"BBB": [_brk(Q1, 2.0), _brk(Q1, 9.0, cik="9")]}
+    store.sync()
+
+    stored = store.stored_totals()
+    assert stored["BBB"][Q1]["shares"] == 7.0 and P0 not in stored["BBB"]
+    assert stored["AAA"][Q1]["shares"] == 100.0
+    assert store.stored_breaks()["BBB"] == [_brk(Q1, 2.0)]
+
+
+def test_the_sync_that_adds_a_cell_leaves_the_stored_cells_alone(builder):
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    before = _stored_at("AAA", Q1)
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"AAA": {Q1: _cell(999.0, closed=True)}, "BBB": {Q1: _cell(7.0, closed=True)}}
+    store.sync()
+    assert len(before) == 1 and _stored_at("AAA", Q1) == before
+    assert len(_stored_at("BBB", Q1)) == 1
+
+
+def test_two_writes_from_the_same_old_read_keep_the_first_value(builder):
+    """Plan R1/S2: a Fetch and the background re-render can both read the file before either writes. The second
+    write must not restate the cell the first one added to the closed quarter."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    for shares in (7.0, 70.0):
+        store.write({"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(shares, closed=True)}}, {},
+                    "build-2", keep={Q1}, held={("AAA", Q1)})
+    assert store.stored_totals()["BBB"][Q1]["shares"] == 7.0
+
+
+def test_a_stale_file_shows_the_cell_a_closed_quarter_lacks(builder):
+    """The board and the chart route agree while the file is stale: both show the builder's cell for a
+    ``(ticker, period)`` the closed quarter lacks, and the file's for one it holds; neither writes."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"] = {"AAA": {Q1: _cell(999.0, closed=True)}, "BBB": {Q1: _cell(7.0, closed=True)}}
+    totals = engine.load_totals()
+    assert totals["AAA"][Q1]["shares"] == 100.0 and totals["BBB"][Q1]["shares"] == 7.0
+    assert store.read_ticker("BBB")[Q1]["shares"] == 7.0
+    assert store.stored_stamp() == "build-1"
+
+
+def test_a_stored_break_without_its_cell_is_never_restated(builder):
+    """Plan S1: a closed quarter takes a builder break only with its cell; a break the file already holds by its key
+    ``(ticker, period, kind, cik)`` (here one with no cell) keeps its stored numbers."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    rawstore.write_rows(store.BREAKS, [{"ticker": "CCC", **_brk(Q1, 5.0), "stored_at": 1.0}])
+    builder["stamp"] = "build-2"
+    builder["totals"]["CCC"] = {Q1: _cell(8.0, closed=True)}
+    builder["breaks"] = {"CCC": [_brk(Q1, 50.0), _brk(Q1, 6.0, cik="2", kind="started")]}
+    want = [_brk(Q1, 6.0, cik="2", kind="started"), _brk(Q1, 5.0)]
+    assert store.read_breaks(["CCC"])["CCC"] == want      # stale: read through, stored break first
+    store.sync()
+    assert store.stored_totals()["CCC"][Q1]["shares"] == 8.0
+    assert store.stored_breaks()["CCC"] == want
