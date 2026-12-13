@@ -247,11 +247,6 @@ def _ro40_point(quarterly: list[dict], annual: list[dict]):
     bad = _negative_fields(p)
     if bad:
         return None, None, "negative:" + "+".join(bad)
-    # C15 (avo 12 Dec 2026 "A", code review H1): a year whose stored quarters miss its annual figure was restated beside
-    # quarters as first filed, so a trailing year built from them mixes two bases; the card reads the fiscal years.
-    if any(trailing_year.year_adds_up(annual[i], quarterly, f, (p["prior_end"], p["months"], p["ytd_prior"][f]))
-           is False for f in _RO40_FIELDS):
-        return None, None, "year_inconsistent"
     if p["ttm"]["revenue"] <= 0:
         return None, None, "nonpositive_revenue"
     j = fiscal_year.prior(annual, i)
@@ -269,13 +264,19 @@ def _ro40_point(quarterly: list[dict], annual: list[dict]):
     if p2 is None:
         return None, None, "ytd_incomplete_prior2"
     y2 = p2[1]["revenue"]
-    if trailing_year.year_adds_up(annual[j], quarterly, "revenue", (p2[0], p["months"], y2)) is False:
-        return None, None, "prior_year_inconsistent"          # C15: FTV, FY2024 restated, Q1-Q2 2024 not
     if min(v1["revenue"], y2) < 0 or v1["revenue"] - y2 < 0:
         return None, None, "negative_prior:revenue"
     prev_ttm = v1["revenue"] + p["ytd_prior"]["revenue"] - y2
     if prev_ttm <= 0:
         return None, None, "nonpositive_prior_ttm"
+    # C15 (avo 12 Dec 2026 "A", code review H1), after every other reason: a year whose figure does not agree with the
+    # quarters and the year to date the trailing year reads was restated beside quarters as first filed, so the trailing
+    # year would mix two bases; the card reads the fiscal years.
+    if any(trailing_year.year_adds_up(annual[i], quarterly, f, (p["prior_end"], p["months"], p["ytd_prior"][f]))
+           is False for f in _RO40_FIELDS):
+        return None, None, "year_inconsistent"
+    if trailing_year.year_adds_up(annual[j], quarterly, "revenue", (p2[0], p["months"], y2)) is False:
+        return None, None, "prior_year_inconsistent"          # FTV: FY2024 restated, Q1-Q2 2024 not
     p = {**p, "ttm_prior_revenue": prev_ttm}
     return p, (p["ttm"]["revenue"] - prev_ttm) / prev_ttm, None
 
