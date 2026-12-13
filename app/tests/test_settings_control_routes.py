@@ -383,3 +383,54 @@ def test_a_served_table_no_column_dates_is_read_unordered_and_not_refused(client
     assert body["ok"] is True and len(body["rows"]) == 2
     assert [c["name"] for c in body["columns"]] == [c for c, _ in fundamentals_tables.SCHEMAS["peer_group"]]
     assert reads == ["fundamentals"]
+
+
+def test_the_lower_database_parts_come_from_the_flow_cache_and_not_with_the_flow(client, monkeypatch, tmp_path):
+    """#2190: the need catalog and the Board inputs are built in the flow model's pass and served by their own
+    routes; the flow route does not carry them; a part that failed is its own 503, the others still answer."""
+    from revenuechaser.module_settings import report
+    _fresh_flow_cache(monkeypatch, tmp_path)
+    extras = {"needs": {"catalog": [{"need": "prices.daily"}], "routes": []},
+              "boards": {"error": "OSError: locked"}}
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"files": []}, "board_cards": [], "extras": extras})
+    flow = client.get("/api/settings/flow").get_json()
+    assert "extras" not in flow and flow["flow"] == {"files": []}
+    needs = client.get("/api/settings/needs")
+    assert needs.status_code == 200
+    body = needs.get_json()
+    assert body["ok"] is True and body["catalog"] == [{"need": "prices.daily"}] and body["stale"] is False
+    boards = client.get("/api/settings/board-inputs")
+    assert boards.status_code == 503 and boards.get_json() == {"ok": False, "error": "OSError: locked"}
+
+
+def test_a_flow_model_saved_before_the_lower_parts_answers_503_for_them(client, monkeypatch, tmp_path):
+    """#2190: a model from before this change (no ``extras``) is a 503 for the parts until its rebuild."""
+    from revenuechaser.module_settings import report
+    _fresh_flow_cache(monkeypatch, tmp_path)
+    monkeypatch.setattr(report, "flow_model", lambda: {"flow": {"files": []}, "board_cards": []})
+    r = client.get("/api/settings/board-inputs")
+    assert r.status_code == 503 and "not built yet" in r.get_json()["error"]
+
+
+def test_the_need_catalog_part_never_reads_the_request_log(monkeypatch):
+    """#2190 (Grok): the catalog is built with an empty log reader, so ``ops.need_reads`` is not called and no
+    ``log`` key is served."""
+    from revenuechaser.module_settings import needs_tab, report
+    from revenuechaser.rcdata import ops
+
+    def refuse(*_a, **_k):
+        raise AssertionError("need_reads was called")
+
+    monkeypatch.setattr(ops, "need_reads", refuse)
+    monkeypatch.setattr(needs_tab, "_catalog_rows", lambda _summarize: ([], None))
+    part = report._needs_catalog()
+    assert "log" not in part and set(part) == {"read_at", "catalog", "counts", "readers_error", "routes"}
+
+
+def test_one_lower_part_that_fails_is_its_own_error_line(monkeypatch):
+    """#2190: a part that raises is ``{"error": ...}``; the other part and the flow build go on."""
+    from revenuechaser.module_settings import boards, report
+    monkeypatch.setattr(report, "_needs_catalog", lambda: (_ for _ in ()).throw(OSError("locked")))
+    monkeypatch.setattr(boards, "board_cards", lambda: [{"key": "w"}])
+    got = report.settings_extras()
+    assert got["needs"] == {"error": "OSError: locked"} and got["boards"] == {"boards": [{"key": "w"}]}

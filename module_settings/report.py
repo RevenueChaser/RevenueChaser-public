@@ -2771,7 +2771,8 @@ def _control_view(nd: dict | None, payload: dict) -> dict:
 
 
 def flow_model() -> dict:
-    """The Data flow's data as JSON for v2 Settings (#1318): ``{"flow", "board_cards"}``, exactly what this page draws.
+    """The Data flow's data as JSON for v2 Settings (#1318): ``{"flow", "board_cards"}``, exactly what this page draws,
+    and ``extras``, the lower Database parts built in the same pass (#2190, ``settings_extras``).
 
     Reads only: ``newdata.collect`` and the control model, without ``_collect_newdata``'s housekeeping write
     (``ops.fail_dead_requests``), because the door forwards this as a Read. A model that could not be built raises
@@ -2782,7 +2783,31 @@ def flow_model() -> dict:
     view = _control_view(newdata.collect(), {})
     if view.get("error"):
         raise RuntimeError(view["error"])
-    return {"flow": view["flow"], "board_cards": view["board_cards"]}
+    return {"flow": view["flow"], "board_cards": view["board_cards"], "extras": settings_extras()}
+
+
+def _extra(read) -> dict:
+    """One lower-Database part, or its own error line: a part that cannot be read never takes the flow down."""
+    try:
+        return read()
+    except Exception as exc:  # noqa: BLE001 - said in its own panel, never a failed flow build
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+
+
+def _needs_catalog() -> dict:
+    """The need catalog and the routes (#2190), without the request log: the log is Grafana's (rc-logs), so the
+    reader of ``need_reads`` is never called here."""
+    model = needs_tab.build(read_log=lambda _first: [])
+    return {k: model[k] for k in ("read_at", "catalog", "counts", "readers_error", "routes")}
+
+
+def settings_extras() -> dict:
+    """The v2 Database page's lower parts (#2190), built with the flow model and kept beside it in its cache:
+    the need catalog with the routes, and the Board inputs cards (``boards.board_cards()``: inputs at their
+    effective values, ``overridden`` where a saved value stands). Reads only."""
+    from revenuechaser.module_settings import boards
+
+    return {"needs": _extra(_needs_catalog), "boards": _extra(lambda: {"boards": boards.board_cards()})}
 
 
 def _collect_newdata() -> dict:

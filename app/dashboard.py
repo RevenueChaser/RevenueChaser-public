@@ -1573,15 +1573,9 @@ def _flow_rebuild() -> None:
         _FLOW_LOCK.release()
 
 
-@app.route("/api/settings/flow")
-def api_settings_flow():
-    """The Database tab's Data flow as JSON, for v2 Settings (#1318): sources, served files, boards, board files.
-
-    Read-only (``report.flow_model``): no job, no provider, no store write; the model is kept in a cache file.
-    ``built_at`` says how old the model is;
-    ``stale`` with ``error`` says the last rebuild failed and this is the model from before it. With no model yet,
-    one that cannot be built is a 503 with its reason, never an empty picture.
-    """
+def _flow_current():
+    """The cached flow model, built only by the first request this cache directory sees; behind an answer older
+    than a minute, one rebuild. ``None`` with a 503 when there is no model and none can be built."""
     if _FLOW_CACHE["model"] is None:
         with _FLOW_LOCK:
             if _FLOW_CACHE["model"] is None and not _flow_load():
@@ -1589,12 +1583,60 @@ def api_settings_flow():
                     _flow_build()
                 except Exception as exc:  # noqa: BLE001 - an unreadable ops file is said, not a traceback
                     logger.warning("settings flow could not be built: %s", exc)
-                    return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
+                    return None, (jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503)
     if time.monotonic() - _FLOW_CACHE["at"] > FLOW_CACHE_S and _FLOW_LOCK.acquire(blocking=False):
         _FLOW_CACHE["thread"] = threading.Thread(target=_flow_rebuild, name="settings-flow", daemon=True)
         _FLOW_CACHE["thread"].start()
-    return jsonify({"ok": True, **_FLOW_CACHE["model"], "built_at": _FLOW_CACHE["built_at"],
-                    "stale": _FLOW_CACHE["error"] is not None, "error": _FLOW_CACHE["error"]})
+    return _FLOW_CACHE["model"], None
+
+
+def _flow_age() -> dict:
+    return {"built_at": _FLOW_CACHE["built_at"], "stale": _FLOW_CACHE["error"] is not None,
+            "error": _FLOW_CACHE["error"]}
+
+
+@app.route("/api/settings/flow")
+def api_settings_flow():
+    """The Database tab's Data flow as JSON, for v2 Settings (#1318): sources, served files, boards, board files.
+
+    Read-only (``report.flow_model``): no job, no provider, no store write; the model is kept in a cache file.
+    ``built_at`` says how old the model is;
+    ``stale`` with ``error`` says the last rebuild failed and this is the model from before it. With no model yet,
+    one that cannot be built is a 503 with its reason, never an empty picture. The lower parts built beside it
+    (``extras``) are served by their own routes, so a Database open does not carry them twice.
+    """
+    model, refused = _flow_current()
+    if refused:
+        return refused
+    return jsonify({"ok": True, **{k: v for k, v in model.items() if k != "extras"}, **_flow_age()})
+
+
+def _flow_extra(part: str):
+    """One lower-Database part from the flow cache (#2190): its own error is a 503 with that line; a cache saved
+    before the parts existed answers 503 until its rebuild, a minute at most."""
+    model, refused = _flow_current()
+    if refused:
+        return refused
+    got = (model.get("extras") or {}).get(part)
+    if got is None:
+        return jsonify({"ok": False, "error": "not built yet: the next rebuild of the Settings model adds it"}), 503
+    if got.get("error"):
+        return jsonify({"ok": False, "error": got["error"]}), 503
+    return jsonify({"ok": True, **got, **_flow_age()})
+
+
+@app.route("/api/settings/needs")
+def api_settings_needs():
+    """The need catalog and the routes as JSON, for v2 Settings' Database (#2190). Read-only, from the flow cache;
+    the request log is not here (Grafana's Logs RC group has it)."""
+    return _flow_extra("needs")
+
+
+@app.route("/api/settings/board-inputs")
+def api_settings_board_inputs():
+    """The Board inputs cards as JSON, for v2 Settings' Database (#2190): what each board reads and its inputs at
+    their effective values. Read-only, from the flow cache; nothing here saves a value."""
+    return _flow_extra("boards")
 
 
 @app.route("/api/settings/llm-writers")
