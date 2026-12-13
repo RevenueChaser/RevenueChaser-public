@@ -182,8 +182,8 @@ def one_evren_worker(monkeypatch):
     monkeypatch.setitem(asker.POOLS, "evren", 1)
 
 
-def test_evren_gets_four_requests_at_a_time_and_deepseek_eight():
-    assert asker.POOLS == {"evren": 4, "deepseek": 8}
+def test_evren_gets_one_request_at_a_time_and_deepseek_eight():
+    assert asker.POOLS == {"evren": 1, "deepseek": 8}
 
 
 def _in_flight(http_mock, path: str) -> list[int]:
@@ -206,7 +206,7 @@ def test_the_pools_hold_their_caps_on_the_wire(http_mock):
     seen = _in_flight(http_mock, "/chat/completions")
     question(ciks=tuple(many), text=many)
     run()
-    assert len(seen) == 12 and 1 < max(seen) <= 4               # EVREN: at most four at once
+    assert len(seen) == 12 and max(seen) == 1                    # EVREN: one at a time
     seen.clear()
     question(id="test.deepseek", ciks=tuple(many), text=many, provider="deepseek")
     run()

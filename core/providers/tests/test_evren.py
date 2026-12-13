@@ -160,9 +160,9 @@ def test_the_retry_after_wait_is_bounded():
     assert evren._capacity_wait(_over_limit("x", "soon")) == evren.CAPACITY_WAIT_MIN_S
 
 
-def test_evren_takes_four_requests_at_once():
-    # 8 per account across all models (17 Nov 2026 policy); 4 leaves room for the account's other callers.
-    assert evren.MAX_WORKERS == 4
+def test_evren_takes_one_request_at_a_time():
+    # The EVREN account takes one open request per model (avo 13 Dec 2026).
+    assert evren.MAX_WORKERS == 1
 
 
 def test_a_capacity_503_that_never_clears_is_transient_after_its_own_budget():
