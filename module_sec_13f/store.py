@@ -158,7 +158,7 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
     frozen = closed_periods(stored)
 
     def takes(t: str, p: str) -> bool:
-        return p not in frozen or (p not in stored.get(t, {}) and p >= START_QUARTER)
+        return p not in frozen
 
     totals: dict[str, dict] = {}
     for t, periods in source.items():
