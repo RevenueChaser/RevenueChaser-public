@@ -170,7 +170,7 @@ def _list_only() -> list[dict]:
     if spine_reads.my_universe_tickers() is None:
         return []
     listed = {r["ticker"] for r in spine_reads.universe(ALL_TIERS)}
-    return [{"ticker": r["ticker"], "name": r.get("name") or "", "security_type": None}
+    return [{"ticker": r["ticker"], "name": r.get("name") or "", "security_type": "etp"}
             for r in spine_reads.my_universe() if r.get("ticker") and r["ticker"] not in listed
             and r.get("kind") in FUNDS]
 
