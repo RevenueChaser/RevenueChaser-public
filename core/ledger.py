@@ -246,13 +246,19 @@ def d01_last_bars(tickers, upto: date | None = None) -> dict[str, tuple[str, flo
     is answered with that session's own bar instead of a later one (#881). Without it the ticker's newest bar
     comes back, which is what the staleness readers want (``screen_common.bars_reference_session``).
 
+    A row with neither ``open`` nor ``volume`` is not a session bar (#2165): Compustat's daily file keeps a row for a
+    name after its trading ended, the previous high, low and close carried with ``prcod`` and ``cshtrd`` NULL, and
+    read as a bar it hid the halt from the scan's ``stale_bars`` drop and from the freeze. An ordinary no-trade day
+    (``open`` NULL, ``volume`` 0) is still a bar.
+
     A store without the price file or the table reads as no bars, and so does a failed read (logged): ``ohlc_gaps``
     then refuses every pick, and ``spy_anchor_problem`` refuses the board.
     """
     tickers = sorted({_norm(t) for t in tickers if _norm(t)})
     if not tickers:
         return {}
-    where, params = "ticker IN (SELECT unnest(?))", [tickers]
+    # A carried-forward row of a name that stopped trading is not a session bar (#2165).
+    where, params = "ticker IN (SELECT unnest(?)) AND NOT (open IS NULL AND volume IS NULL)", [tickers]
     if upto is not None:
         where, params = where + " AND session_date <= ?", [tickers, upto]
     try:
