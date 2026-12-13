@@ -248,3 +248,17 @@ def test_a_stored_break_without_its_cell_is_never_restated(builder):
     store.sync()
     assert store.stored_totals()["CCC"][Q1]["shares"] == 8.0
     assert store.stored_breaks()["CCC"] == want
+
+
+def test_a_closed_quarter_takes_a_builder_break_only_with_its_cell(builder):
+    """Plan S1 (Grok review of PR 2205, finding 2): a builder break enters a closed quarter only with the cell this
+    sync adds for its ``(ticker, period)``; a break whose ticker has no builder cell there stays out, on the write and
+    on the stale read alike."""
+    builder["totals"] = {"AAA": {Q1: _cell(100.0, closed=True)}}
+    store.sync()
+    builder["stamp"] = "build-2"
+    builder["totals"]["DDD"] = {Q1: _cell(8.0, closed=True)}
+    builder["breaks"] = {"DDD": [_brk(Q1, 3.0)], "EEE": [_brk(Q1, 4.0)]}      # EEE has no cell in Q1
+    assert store.read_breaks(["DDD", "EEE"]) == {"DDD": [_brk(Q1, 3.0)]}
+    store.sync()
+    assert store.stored_breaks() == {"DDD": [_brk(Q1, 3.0)]}

@@ -153,18 +153,22 @@ def closed_periods(totals: dict) -> set[str]:
 
 def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tuple[dict, dict]:
     """``(totals, breaks)``: the builder's rows, except that every period the file holds as closed keeps the file's
-    rows. There it takes a builder cell, and its breaks, only for a ``(ticker, period)`` the file holds no cell for,
-    from ``START_QUARTER`` on (#2152); a stored break wins over the builder's of the same key."""
+    rows. There it takes a builder cell only for a ``(ticker, period)`` the file holds no cell for, from
+    ``START_QUARTER`` on (#2152), and a builder break only with such a cell (plan S1: a break with no cell of its
+    own is not taken); a stored break wins over the builder's of the same key."""
     frozen = closed_periods(stored)
 
     def takes(t: str, p: str) -> bool:
         return p not in frozen or (p not in stored.get(t, {}) and p >= START_QUARTER)
 
     totals: dict[str, dict] = {}
+    added: set[tuple[str, str]] = set()                # builder cells taken into a closed quarter
     for t, periods in source.items():
         for p, cell in periods.items():
             if takes(t, p):
                 totals.setdefault(t, {})[p] = cell
+                if p in frozen:
+                    added.add((t, p))
     for t, periods in stored.items():
         for p, cell in periods.items():
             if p in frozen:
@@ -176,7 +180,8 @@ def merge(stored: dict, source: dict, stored_brk: dict, source_brk: dict) -> tup
             breaks.setdefault(t, []).extend(kept)
     for t, rows in source_brk.items():
         have = {(b["period"], b["kind"], b.get("cik")) for b in breaks.get(t, [])}
-        kept = [b for b in rows if takes(t, b["period"]) and (b["period"], b["kind"], b.get("cik")) not in have]
+        kept = [b for b in rows if (b["period"] not in frozen or (t, b["period"]) in added)
+                and (b["period"], b["kind"], b.get("cik")) not in have]
         if kept:
             breaks.setdefault(t, []).extend(kept)
     for rows in breaks.values():
@@ -210,7 +215,9 @@ def read_breaks(tickers) -> dict[str, list[dict]]:
     if is_current():
         return stored_breaks(tickers)
     stored = stored_totals()
-    return merge(stored, {}, stored_breaks(tickers), ownership.sec13f_filer_breaks(tickers))[1]
+    # The builder's cells of ``tickers`` too: a closed quarter takes a builder break only with its cell (``merge``).
+    return merge(stored, ownership.sec13f_totals(tickers), stored_breaks(tickers),
+                 ownership.sec13f_filer_breaks(tickers))[1]
 
 
 def sync() -> tuple[dict, dict, bool]:

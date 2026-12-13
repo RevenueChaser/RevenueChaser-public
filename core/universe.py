@@ -269,7 +269,8 @@ def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_on
              "industry": r.get("industry") or "",
              "ggroup": r.get("ggroup"), "gind": r.get("gind"), "gsubind": r.get("gsubind"),
              "security_type": types.get(r["ticker"])}
-            for r in rows if not (operating_only and types.get(r["ticker"]) in EXCLUDED_TYPES)]
+            for r in rows if not (operating_only and (types.get(r["ticker"]) in EXCLUDED_TYPES
+                                                      or r.get("security_type") in EXCLUDED_TYPES))]
 
 
 def universe_counts(mc_min: float = DEFAULT_MC_MIN) -> dict:
