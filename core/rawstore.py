@@ -1346,9 +1346,9 @@ MANIFEST: dict[str, dict] = {
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "news", "sources": [],
     },
-    # The sentiment of each News headline (plan v5, avo 12 Dec 2026): positive, neutral or negative and the three
-    # probabilities, from a TF-IDF classifier trained once on the NOSIBLE financial-sentiment dataset
-    # (module_news/sentiment.py); no model call. One row per headline: a new model re-scores in place
+    # The sentiment of each News headline (plan v5, avo 12 Dec 2026): positive, neutral or negative; since 13 Dec 2026
+    # labelled by the LLM job news.sentiment (module_news/sentiment_llm.py), which leaves the three probabilities
+    # empty (the TF-IDF scorer that filled them was removed). One row per headline: a new model re-scores in place
     # (``model_version``), so the headlines themselves are never rewritten. Additive, no ``_SCHEMA_VERSION`` bump.
     "news_sentiment": {
         "key": ["headline_id"],

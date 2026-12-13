@@ -324,8 +324,8 @@ jobs.register("news_x_follow", runners.run_news_x_follow, [], requires_uw=False)
 # fixed-schema fields, each carrying its source sentence. Queued hourly by RC-News-Reading-Hourly. Produces
 # nothing: it writes no page, and the reading is read back by GET /api/news/reading.
 jobs.register("news_reading", runners.run_news_reading, [], requires_uw=False)
-# News sentiment (plan v5): the TF-IDF classifier scores the headlines waiting for a score; no model call. Queued
-# hourly by RC-News-Sentiment-Hourly. Produces nothing: it writes no page.
+# News sentiment (avo 13 Dec 2026): the LLM job news.sentiment (module_news/sentiment_llm.py) labels the headlines
+# waiting for a label. Queued hourly by RC-News-Sentiment-Hourly. Produces nothing: it writes no page.
 jobs.register("news_sentiment", runners.run_news_sentiment, [], requires_uw=False)
 # Welcome (decision A): store-only; builds boards/welcome.duckdb from stored inputs, then renders.
 jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], requires_uw=False)
