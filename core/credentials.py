@@ -82,6 +82,13 @@ PROVIDERS: dict[str, Provider] = {
         signup_url="https://platform.deepseek.com/api_keys",
         required_for="Relatedness profile extraction and theme naming (optional; off-peak UTC only — see core/offpeak.py)",
     ),
+    "claude": Provider(
+        slug="claude",
+        label="Claude (account A, through the gate)",
+        env_var="LITELLM_RC_KEY",
+        signup_url="https://console.anthropic.com",
+        required_for="the News headline sentiment when Settings picks Claude (optional, paid; avo 13 Dec 2026)",
+    ),
     "alphavantage": Provider(
         slug="alphavantage",
         label="Alpha Vantage",

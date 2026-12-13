@@ -39,7 +39,7 @@ class _Resp:
 
 def test_the_default_writer_is_evren(rawstore_tmp_db):
     assert settings.writer() == ("evren", "evren-deepseek-v4.1-flash")
-    assert writers.DEFAULT == "evren" and set(writers.WRITERS) == {"evren", "deepseek"}
+    assert writers.DEFAULT == "evren" and set(writers.WRITERS) == {"evren", "deepseek", "claude"}
 
 
 # avo, 20 Nov 2026: "Fetch ve build sirasinda deepseek api kullanilan islem kalmasin hepsi evren deepseek olmali".

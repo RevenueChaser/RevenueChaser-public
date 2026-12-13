@@ -4,10 +4,10 @@ The money half of the spend record needs a figure per answer, and this module is
 Two sources, in this order, because only the first is the provider's own number:
 
 1. **A published per-token price**, when the box has been told one: ``RC_LLM_PRICES`` is a JSON object
-   ``{"<model>": [usd per million input tokens, usd per million output tokens]}``. The table in this file is
-   **empty on purpose** -- the names in :mod:`core.llm_writers` are the aliases of our own LiteLLM gate
-   (``deepseek-v4-flash``), not a provider's published model, so no published price can be attached to one here
-   without inventing it. Where avo knows the gate's mapping, the variable states it and the ledger's USD becomes
+   ``{"<model>": [usd per million input tokens, usd per million output tokens]}``. The table in this file holds
+   only gate names that are one published model (Claude Sonnet 5.5): the other names in :mod:`core.llm_writers`
+   are aliases of our own LiteLLM gate (``deepseek-v4-flash``), not a provider's published model, so no published
+   price can be attached to one here without inventing it. Where avo knows the gate's mapping, the variable states it and the ledger's USD becomes
    the provider's unit.
 2. **The measured cost of a call**, :data:`MEASURED_USD_PER_CALL`, which is what the repository already knows.
    DeepSeek Flash: the 10 Nov 2026 pilot wrote 400 names in 668 calls for about 1 USD, so 0.0018 USD a call
@@ -35,7 +35,11 @@ logger = logging.getLogger(__name__)
 PRICES_ENV = "RC_LLM_PRICES"
 
 #: Per-million-token prices known in the code. Empty: see the module docstring (the names are our gate's aliases).
-PER_MTOK: dict[str, tuple[float, float]] = {}
+PER_MTOK: dict[str, tuple[float, float]] = {
+    # The one gate name that is a published model: Claude Sonnet 5.5 (2 / 10 USD per million tokens, Anthropic's
+    # price list, Nov 2026); "-low-a" is the gate's effort and key, not another model.
+    "claude-sonnet-5-5-low-a": (2.0, 10.0),
+}
 
 #: USD a call, measured on our own prompts. Each entry names what measured it.
 MEASURED_USD_PER_CALL: dict[str, float] = {

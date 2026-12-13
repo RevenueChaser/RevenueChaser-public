@@ -37,12 +37,13 @@ LABELS = ("positive", "neutral", "negative")
 #: request at a time (HTTP 429 "en fazla 1 eşzamanlı istek", 13 Dec 2026); the 13:50 run labelled about 3 rows a
 #: minute with two workers, so 200 held the short lane for about an hour (headlines queued 13:52 behind it). With one
 #: worker the 17:50 run took 12 min 49 s for 25 rows (about 31 s a row, 0 HTTP 429), past the wait: 15 is about 8 min.
-#: shortcut: one cap for both writers; the DeepSeek API could take 200 in a minute, raise it when avo picks DeepSeek.
 MAX_ROWS = 15
+#: A paid writer answers in parallel (WORKERS below) and is not held to EVREN's one-at-a-time cap: 200 a run.
+PAID_MAX_ROWS = 200
 #: Parallel calls per writer, under the rule's ceilings (EVREN 4, the DeepSeek API 8; vault-memory/rules/llm-models.md
 #: "Concurrency"). EVREN takes 1: the account behind the gate answers one request at a time, and the second worker of
 #: the 13 Dec 13:50 run only drew HTTP 429 (6 in 14 minutes) and counted toward MAX_ERRORS.
-WORKERS = {"evren": 1, "deepseek": 8}
+WORKERS = {"evren": 1, "deepseek": 8, "claude": 8}
 #: Failed calls (timeouts, 429, 5xx) after which a run stops asking: a gate that is down fails every row alike.
 MAX_ERRORS = 5
 #: Room for the thinking tokens before the one-word answer (measured ~150 a row on the DeepSeek API).
@@ -67,6 +68,11 @@ def parse(reply: str) -> str | None:
     return word if word in LABELS else None
 
 
+def max_rows_for(provider: str) -> int:
+    """The headlines one run of ``provider`` reads: EVREN's short-lane cap, or a paid writer's."""
+    return MAX_ROWS if provider == "evren" else PAID_MAX_ROWS
+
+
 def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = None) -> dict:
     """Read the waiting headlines and store their labels.
 
@@ -75,8 +81,8 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
     nothing a timer must handle, like the hourly reading (:mod:`module_news.reading`).
     """
     at = time.time() if now is None else float(now)
-    limit = MAX_ROWS if max_rows is None else int(max_rows)
     provider, model = llm_jobs.pair(JOB)
+    limit = max_rows_for(provider) if max_rows is None else int(max_rows)
     client = llm_jobs.client(JOB)
     out = {"scored": 0, "asked": 0, "unusable": 0, "provider": provider, "model": model, "stopped": None,
            "waiting_left": False, "spent_usd": None}

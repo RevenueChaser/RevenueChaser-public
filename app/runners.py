@@ -1362,7 +1362,7 @@ def run_news_sentiment(uw=None) -> None:
     if out["stopped"]:
         note += f"; stopped: {out['stopped']}"
     if out["waiting_left"]:
-        note += f"; more wait for the next run (at most {sentiment_llm.MAX_ROWS} a run)"
+        note += f"; more wait for the next run (at most {sentiment_llm.max_rows_for(out['provider'])} a run)"
     ledger.add_note(note)
     return None
 
