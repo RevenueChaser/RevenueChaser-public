@@ -35,6 +35,27 @@ export type Row = FilterRow & { company: Company };
 
 const NO_RULES = { rule_of_40: 'unknown', quality: 'unknown', momentum: 'unknown' } as const;
 
+/** The job strips the one pinned theme run from each id (`report.board_payload`); the catalogue keys keep it. */
+export function fullThemeIds(ids: readonly string[], run: string | null): string[] {
+  if (!run) return [...ids];
+  return ids.map((id) => (id.startsWith(`${run}:`) ? id : `${run}:${id}`));
+}
+
+/** `vc-head` (#2094): v1's tiles, notes and run-dependent help sentences, and the filter meta with the themes. */
+export type VcHead = {
+  tiles: Array<{ value: string; label: string; detail: string; warn: boolean }>;
+  notes: string[];
+  help: { profile: string; fetch: string };
+  filters: FilterMeta;
+};
+
+/** The part body (`{data: ...}`, as `fund-head`), or null for anything else: the screen then draws no head. */
+export function headOf(part: unknown): VcHead | null {
+  const d = (part as { data?: Partial<VcHead> } | null)?.data;
+  if (!d || !Array.isArray(d.tiles) || !Array.isArray(d.notes) || !d.help || !d.filters) return null;
+  return d as VcHead;
+}
+
 /** One picker row per company, in the envelope's order; `index_set` read through `index_sets`. */
 export function rowsOf(data: VcData): Row[] {
   return data.companies.map((c) => ({
@@ -45,7 +66,7 @@ export function rowsOf(data: VcData): Row[] {
     gics: c.gics ?? (c.sector ? [c.sector, c.industry ?? '', ...(c.gics_codes ?? [])] : undefined),
     sector: c.sector,
     industry: c.industry,
-    theme_ids: c.theme_ids ?? [],
+    theme_ids: fullThemeIds(c.theme_ids ?? [], data.theme_run),
     earnings_date: c.earnings_date ?? null,
     rules: { ...NO_RULES },
     company: c,
