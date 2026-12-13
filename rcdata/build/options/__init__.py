@@ -32,6 +32,9 @@ Four datasets, all daily and started by hand the first time:
   greeks; Parquet ``thetadata_option_chain``, the Option watch + earnings names projected into ``option_quote`` (first in its owner
   order, Alpaca after it) once the whole evening is in.
 
+- ``thetadata/iv_history`` (``thetadata_iv_history.py``, #2019, avo 13 Dec 2026): the year of 30-day IV before the
+  evening chain's first session, from ThetaData's end-of-day history, into ``iv_daily`` (source ``thetadata``).
+
 The tables are in ``tables.py``, the reads in ``rcdata/read.py``.
 
 **The UW call arithmetic** (the plan's: list names x (chain + stats + prints) + screener pages + earnings-set names, plus

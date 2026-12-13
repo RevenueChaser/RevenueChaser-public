@@ -1,0 +1,96 @@
+"""``thetadata/iv_history`` (#2019; avo 13 Dec 2026 "Direk thetadata yi cek"). Every answer below is invented (F38)."""
+from __future__ import annotations
+
+import contextlib
+import csv
+import io
+from datetime import date
+
+import duckdb
+import httpx
+import pytest
+
+from revenuechaser.rcdata.build import base, thetadata
+from revenuechaser.rcdata.build.options import tables
+from revenuechaser.rcdata.build.options import thetadata_iv_history as ih
+from revenuechaser.rcdata.build.options import thetadata_option_chain as oc
+
+D = date(2026, 11, 2)                                   # a Monday
+EOD = ("symbol,expiration,strike,right,created,last_trade,open,high,low,close,volume,count,bid_size,bid_exchange,bid,"
+       "bid_condition,ask_size,ask_exchange,ask,ask_condition\n")
+STOCK = "created,last_trade,open,high,low,close,volume\n"
+
+
+def _eod() -> str:
+    s = D.isoformat()
+    lines = []
+    for exp, call, put in (("2026-11-27", ("2.90", "3.10"), ("2.90", "3.10")),      # 25 days
+                           ("2026-12-04", ("3.40", "3.60"), ("3.40", "3.60")),      # 32 days
+                           ("2026-11-03", ("0.90", "1.10"), ("0.90", "1.10"))):     # 1 day: left out
+        for k in ("95.000", "100.000", "105.000"):
+            for right, (b, a) in (("CALL", call), ("PUT", put)):
+                lines.append(f'"AAA","{exp}",{k},"{right}",{s}T17:15:00.000,{s}T15:59:00.000,1,1,1,1,5,1,'
+                             f"1,1,{b},0,1,1,{a},0")
+    return EOD + "\n".join(lines) + "\n"
+
+
+@pytest.fixture(autouse=True)
+def env(market_roots, tmp_path, monkeypatch):
+    ssd, _ = market_roots
+    ssd.mkdir(parents=True, exist_ok=True)
+    slots = tmp_path / "slots"
+    slots.mkdir()
+    monkeypatch.setenv(thetadata.SLOT_ENV, str(slots))
+    monkeypatch.setenv(thetadata.BASE_ENV, "http://theta.test/v3")
+    monkeypatch.setattr(ih, "FIRST", D)
+    monkeypatch.setattr(ih, "LAST", date(2026, 11, 3))
+    base.write_raw_json(oc.plan_path(date(2026, 12, 11)), {"quote_roots": ["AAA"], "roots": ["AAA"], "etfs": []})
+
+
+def _handler():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        asked.append((path.split("/v3/")[-1], request.url.params.get("symbol"), request.url.params.get("start_date")))
+        if path.endswith("option/history/eod"):
+            return httpx.Response(200, text=_eod())
+        if path.endswith("stock/history/eod"):
+            return httpx.Response(200, text=STOCK + f"{D}T17:15:00.000,x,1,1,1,100.0,9\n")
+        return httpx.Response(472, text="")
+
+    return handler, asked
+
+
+@contextlib.contextmanager
+def _ctx(handler):
+    ctx = base.RunContext(run_id="run-1", dataset=ih.NAME, sleep=lambda s: None)
+    ctx._http = httpx.Client(transport=httpx.MockTransport(handler))
+    try:
+        yield ctx
+    finally:
+        ctx.close()
+
+
+def test_a_served_root_gets_its_month_and_a_30_day_iv_row_of_source_thetadata():
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        raws = ih.DATASET.fetch(ctx, date(2026, 12, 11))
+        ih.DATASET.to_parquet_all(ctx, raws)
+    assert sorted(asked) == [("option/history/eod", "AAA", "20261102"), ("stock/history/eod", "AAA", "20261102")]
+    part = tables.partition_path(ih.SOURCE, "iv_daily", D)
+    rows = duckdb.connect().execute(f"SELECT ticker, days, source, volatility, fetched_at FROM read_parquet("
+                                    f"{base.sql_path(part)})").fetchall()
+    assert len(rows) == 1 and rows[0][:3] == ("AAA", 30, "thetadata")
+    assert 0 < rows[0][3] < 2 and rows[0][4] == 0.0, "the evening chain's rows of a day win (newest fetched_at)"
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        assert ih.DATASET.fetch(ctx, date(2026, 12, 11)) == [] and asked == [], "held and typed: nothing again"
+
+
+def test_the_day_iv_lies_between_the_two_expiries_around_30_days():
+    contracts = list(csv.DictReader(io.StringIO(_eod())))
+    v = ih.day_ivs(D, 100.0, contracts)
+    only = {e: ih.day_ivs(D, 100.0, [c for c in contracts if c["expiration"] == e]) for e in ("2026-11-27", "2026-12-04")}
+    assert min(only.values()) <= v <= max(only.values()), (v, only)
+    assert ih.day_ivs(D, 100.0, [c for c in contracts if c["expiration"] == "2026-11-03"]) is None, "1 day: left out"

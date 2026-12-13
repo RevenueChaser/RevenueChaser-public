@@ -35,6 +35,7 @@ SPX_CHAIN_SOURCE = "ibkr/spx_chain"                # the evening SPX/SPXW chain 
 THETADATA_SPX_CHAIN_SOURCE = "thetadata/spx_chain"  # the same table from ThetaData (thetadata_spx_chain.py, F36)
 THETADATA_FAR_CONTRACT_SOURCE = "thetadata/far_contracts"  # thetadata_far_contracts.py
 THETADATA_OPTION_CHAIN_SOURCE = "thetadata/option_chain"  # thetadata_option_chain.py (plan v3.2 step 2)
+THETADATA_IV_SOURCE = "thetadata/iv_history"          # thetadata_iv_history.py: the year before the chain (#2019)
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
@@ -174,7 +175,8 @@ IV_DAILY = Table(
     "iv_daily",
     [("session_date", "DATE"), ("ticker", "TEXT"), ("days", "INTEGER"), ("volatility", "DOUBLE"),
      ("implied_move_perc", "DOUBLE"), ("percentile", "DOUBLE")] + PROVENANCE,
-    ("session_date", "ticker", "source", "days"), (LIST_SOURCE, IBKR_SOURCE, UW_IV_SOURCE, THETADATA_OPTION_CHAIN_SOURCE))
+    ("session_date", "ticker", "source", "days"), (LIST_SOURCE, IBKR_SOURCE, UW_IV_SOURCE, THETADATA_OPTION_CHAIN_SOURCE,
+                                            THETADATA_IV_SOURCE))
 
 OPTION_SCREENER_DAILY = Table(
     "option_screener_daily",
