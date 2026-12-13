@@ -36,8 +36,10 @@ LABELS = ("positive", "neutral", "negative")
 #: keep up and the backlog drains by the rest; at EVREN's 4 parallel calls (1.1 s a row on 12 Dec, slower under
 #: load) a full run ends inside the timer's 10-minute wait, the DeepSeek API's in about a minute.
 MAX_ROWS = 200
-#: Parallel calls per writer: EVREN 4, the DeepSeek API 8 (vault-memory/rules/llm-models.md "Concurrency").
-WORKERS = {"evren": 4, "deepseek": 8}
+#: Parallel calls per writer, under the rule's ceilings (EVREN 4, the DeepSeek API 8; vault-memory/rules/llm-models.md
+#: "Concurrency"). EVREN takes 2: the gate holds 4 slots for every EVREN caller of the box, and the first live run
+#: with 4 (13 Dec 2026 12:46) met HTTP 429 "all max_parallel_requests slots in use" beside the other EVREN jobs.
+WORKERS = {"evren": 2, "deepseek": 8}
 #: Failed calls (timeouts, 429, 5xx) after which a run stops asking: a gate that is down fails every row alike.
 MAX_ERRORS = 5
 #: Room for the thinking tokens before the one-word answer (measured ~150 a row on the DeepSeek API).
