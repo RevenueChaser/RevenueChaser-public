@@ -429,8 +429,14 @@ def test_the_need_catalog_part_never_reads_the_request_log(monkeypatch):
 
 def test_one_lower_part_that_fails_is_its_own_error_line(monkeypatch):
     """#2190: a part that raises is ``{"error": ...}``; the other part and the flow build go on."""
+    from datetime import date
+
     from revenuechaser.module_settings import boards, report
     monkeypatch.setattr(report, "_needs_catalog", lambda: (_ for _ in ()).throw(OSError("locked")))
-    monkeypatch.setattr(boards, "board_cards", lambda: [{"key": "w"}])
+    monkeypatch.setattr(boards, "board_cards", lambda: [{"key": "w", "as_of": date(2026, 12, 13), "ops_tables": ["watchlist_stock"]}])
     got = report.settings_extras()
-    assert got["needs"] == {"error": "OSError: locked"} and got["boards"] == {"boards": [{"key": "w"}]}
+    assert got["needs"] == {"error": "OSError: locked"}
+    card = got["boards"]["boards"][0]
+    assert card["as_of"] == "2026-12-13", "a date reaches the cache file and the route as its text"
+    assert card["reads"] == [{"from": "You (Opt / Stk)", "name": "Stock watch list", "table": "watchlist_stock",
+                              "to": "ops.sqlite", "planned": False, "note": None}]

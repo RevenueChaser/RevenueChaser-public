@@ -13,6 +13,7 @@ enqueues that dataset's async job. See ``docs/data_health.md`` §2.
 from __future__ import annotations
 
 import html as _html
+import json
 import os
 from datetime import datetime
 from functools import lru_cache as _lru_cache
@@ -2801,13 +2802,51 @@ def _needs_catalog() -> dict:
     return {k: model[k] for k in ("read_at", "catalog", "counts", "readers_error", "routes")}
 
 
+def _board_reads(card: dict) -> list[dict]:
+    """A board card's "What this board reads" lines as data (#2190), in v1's order and words: the needs first,
+    then the store tables, then the ops tables (``_board_card``). ``to`` is the served or store file, ``note`` the
+    words for a line that has none."""
+    from revenuechaser.rcdata.needs import catalog as needs_catalog
+    out = []
+    declared = bool(card.get("needs_declared"))
+    for need in card.get("needs") or []:
+        spec = needs_catalog.NEEDS.get(str(need))
+        if spec is None:
+            out.append({"from": "need", "name": str(need), "table": None, "to": None, "planned": not declared,
+                        "note": "not in the need catalog"})
+            continue
+        kind = _served_file_of_table().get(spec.table)
+        out.append({"from": ", ".join(_provider_name(p) for p in (spec.providers or ())) or "Provider not recorded",
+                    "name": str(need), "table": spec.table, "to": f"{kind}.duckdb" if kind else None,
+                    "planned": not declared, "note": None if kind else "no served file named"})
+    for flow in _board_flows(card, {}):
+        if not flow.get("claimed"):
+            out.append({"from": "store table", "name": None, "table": flow["table"], "to": None, "planned": False,
+                        "note": ("claimed by more than one dataset" if flow.get("shared")
+                                 else "not claimed by any dataset")})
+            continue
+        db = flow.get("db")
+        out.append({"from": flow["provider"], "name": flow["dataset"], "table": flow["table"],
+                    "to": f"{db}.duckdb" if db else None, "planned": False,
+                    "note": None if db else "no store file named"})
+    for table in card.get("ops_tables") or []:
+        out.append({"from": "You (Opt / Stk)", "name": OPS_TABLE_LABELS.get(str(table), str(table)),
+                    "table": str(table), "to": "ops.sqlite", "planned": False, "note": None})
+    return out
+
+
+def _board_inputs() -> dict:
+    from revenuechaser.module_settings import boards
+    return {"boards": [{**card, "reads": _board_reads(card)} for card in boards.board_cards()]}
+
+
 def settings_extras() -> dict:
     """The v2 Database page's lower parts (#2190), built with the flow model and kept beside it in its cache:
     the need catalog with the routes, and the Board inputs cards (``boards.board_cards()``: inputs at their
-    effective values, ``overridden`` where a saved value stands). Reads only."""
-    from revenuechaser.module_settings import boards
-
-    return {"needs": _extra(_needs_catalog), "boards": _extra(lambda: {"boards": boards.board_cards()})}
+    effective values, ``overridden`` where a saved value stands, plus the read lines as data). Reads only. Passed
+    through JSON once (a date becomes its text), so the cache file and the route never meet a value they cannot
+    write."""
+    return json.loads(json.dumps({"needs": _extra(_needs_catalog), "boards": _extra(_board_inputs)}, default=str))
 
 
 def _collect_newdata() -> dict:
