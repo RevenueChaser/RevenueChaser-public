@@ -145,11 +145,13 @@ ROUTES: tuple[Route, ...] = (
         # job route; v2 sends ``no_fetch=1`` (model-only, no network), as v1's "Refresh Tab" does.
         "/run/module_fundamentals",
         # avo, 10 Dec 2026 23:06 ("Ben izin verdim"): v2's watch-list sheet puts a ticker on or takes it off one list,
-        # the dashboard's own tick route. Deleting a list, a section or a symbol by its remove route stays Guarded.
+        # the dashboard's own tick route.
         "/api/watchlists/{list_id}/tick/{ticker}",
         # avo, 12 Dec 2026 19:53 ("Ok devam, düzenlemeyi de ekle"): the v2 Watch lists board edits as v1's does — a new
         # list, its name and description, a symbol added, moved or given a note, a section added, renamed or
-        # reordered. Nothing here removes: a list, a section or a symbol is still removed on v1 (Guarded below).
+        # reordered. avo, 13 Dec 2026 00:24 ("V2 de herseyi yap, v1 i dondur"): v1 is frozen, so v2 also removes a
+        # symbol, a section or a list, each behind a confirm on the board; the store records every removal in
+        # `wl_change`, and still refuses to delete a list the jobs read or to empty one.
         "/api/watchlists/new",
         "/api/watchlists/{list_id}",
         "/api/watchlists/{list_id}/symbol/add",
@@ -158,6 +160,9 @@ ROUTES: tuple[Route, ...] = (
         "/api/watchlists/{list_id}/section/add",
         "/api/watchlists/{list_id}/section/rename",
         "/api/watchlists/{list_id}/sections/order",
+        "/api/watchlists/{list_id}/symbol/remove",
+        "/api/watchlists/{list_id}/section/delete",
+        "/api/watchlists/{list_id}/delete",
         # avo C-J (11 Dec 2026 13:26, "fundamentals spesific filtreleri de degistirebilmek istiyorum"): Save and
         # Defaults of the Fundamentals scan settings, effective at the next scan. Append-only in the ops store, so a
         # Save is undone by Defaults or by saving the old value; named for this one board, never `{board}`.
@@ -173,9 +178,6 @@ ROUTES: tuple[Route, ...] = (
         "/api/build/timer",
         "/run/module_value_chain",
         "/api/watchlist/{kind}/remove/{ticker}",
-        "/api/watchlists/{list_id}/delete",
-        "/api/watchlists/{list_id}/symbol/remove",
-        "/api/watchlists/{list_id}/section/delete",
     ),
 )
 

@@ -15,7 +15,7 @@ export type V1Row = Record<string, Value | boolean | undefined> & { sym: string;
 export type ListRef = { id: string; name: string; symbols: number | null; job: boolean; fed: string };
 export type Payload = {
   lists: ListRef[];
-  list: { id: string; name: string; description: string; job: string; served: number | null };
+  list: { id: string; name: string; description: string; job: string; served: number | null; fed?: string; map?: boolean };
   sections: { id: string; name: string; rows: V1Row[] }[];
   counts: { symbols: number; sections: number; unsupported: number };
   session: string | null;
@@ -37,6 +37,14 @@ export function columnsOf(v1: readonly V1Column[]): ColumnSpec[] {
     kind: KIND[kind] ?? 'text',
     ...(kind === 'sym' ? { detailKey: 'nm' } : kind === 'date' || kind === 'text' ? { detailKey: `${key}${DETAIL}` } : {}),
   }));
+}
+
+/** A map list's hand-written short name (v1's pencil line under each row), the fund's holdings label under it. */
+export const NOTE_COLUMN: ColumnSpec = { key: 'hand', label: 'Short name', kind: 'text', detailKey: 'lab' };
+
+/** The tab's columns, with the short name right after the symbol on a map list. */
+export function withNote(columns: ColumnSpec[], map: boolean): ColumnSpec[] {
+  return map && columns.length > 0 ? [columns[0], NOTE_COLUMN, ...columns.slice(1)] : columns;
 }
 
 /** A long date or text value is written `figure · detail` (contract §11, at most 15 characters a part): v1's
@@ -88,6 +96,8 @@ export function rowsOf(rows: readonly V1Row[], v1: readonly V1Column[], values: 
       if (merged[`${key}_old`] === true) partial.push(key);
     }
     cells.nm = (r.nm ?? r.why ?? null) as Value;
+    cells.hand = (r.note ?? null) as Value;
+    cells.lab = (r.lab ?? null) as Value;
     return {
       id: `${i}:${r.sym}`,
       cells,

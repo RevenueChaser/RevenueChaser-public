@@ -7,7 +7,10 @@
  * the dashboard's (`data.ts`), read through the door's proxy. The symbol tile opens the watch-list sheet, whose tick
  * is v1's own press. Edits are v1's own presses too (avo 19:53, "düzenlemeyi de ekle"): the add box with its
  * section, a new section, a section's rename, rows and sections moved by drag, a list made, renamed or described.
- * Each answer carries the list's payload again, so the board redraws from what was stored. Removing stays on v1.
+ * On a map list each row's hand-written short name is edited with its pencil, and a section header's + points the add
+ * box at that section. Since avo froze v1 (13 Dec 2026 00:24, "V2 de herseyi yap, v1 i dondur") the removals are
+ * here too: a row's ×, a section's delete and the list menu's Delete list, each behind a confirm, as on v1. Each
+ * answer carries the list's payload again, so the board redraws from what was stored.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -16,7 +19,7 @@ import { SuggestBox, type Suggestion } from '../components/suggest';
 import { V2_BOARDS, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
 import { useWatchLists, WatchSheet } from '../screener/watch';
-import { cellText, columnsOf, listFrom, PROXY, rowsOf, toneOf, type Board, type ListRef } from './data';
+import { cellText, columnsOf, listFrom, PROXY, rowsOf, toneOf, withNote, type Board, type ListRef } from './data';
 import './watchlists.css';
 
 export const BOARD = 'module_watchlists';
@@ -51,13 +54,16 @@ function post(path: string, body: unknown): Promise<Board['payload']> {
   });
 }
 
-/** v1's `prompt()`, in v2's dialog: one line of text, or nothing on Cancel. */
-type Ask = { title: string; value: string; done: (text: string) => void };
+/** v1's `prompt()` and `confirm()`, in v2's dialog: one line of text, or nothing on Cancel. `empty` lets OK send an
+ * empty line; `question` asks a yes or no instead of a line. */
+type Ask = { title: string; value: string; done: (text: string) => void; empty?: boolean; question?: string };
+/** The row's × column, at the far right as on v1 (avo, 12 Nov 2026). */
+const REMOVE: ColumnSpec = { key: 'x', label: '', kind: 'text', sortable: false };
 function AskText({ ask, onClose }: { ask: Ask; onClose: () => void }) {
   const [text, setText] = useState(ask.value);
   const ok = () => {
     onClose();
-    if (text.trim()) ask.done(text.trim());
+    if (text.trim() || ask.empty || ask.question !== undefined) ask.done(text.trim());
   };
   return (
     <Dialog
@@ -74,14 +80,18 @@ function AskText({ ask, onClose }: { ask: Ask; onClose: () => void }) {
         </>
       }
     >
-      <input
-        className="rc-input rc-wl-ask"
-        aria-label={ask.title}
-        value={text}
-        autoFocus
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && ok()}
-      />
+      {ask.question !== undefined ? (
+        <p className="rc-wl-question">{ask.question}</p>
+      ) : (
+        <input
+          className="rc-input rc-wl-ask"
+          aria-label={ask.title}
+          value={text}
+          autoFocus
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && ok()}
+        />
+      )}
     </Dialog>
   );
 }
@@ -184,7 +194,9 @@ export default function WatchlistsScreen() {
   }, [data, listId, shownTab, tabs]);
 
   const v1 = board?.columns[shownTab] ?? board?.columns.price ?? NO_COLUMNS;
-  const columns = useMemo(() => columnsOf(v1), [v1]);
+  const onMap = data?.list.map === true;
+  const removable = data !== null && data.list.job !== 'view';
+  const columns = useMemo(() => [...withNote(columnsOf(v1), onMap), ...(removable ? [REMOVE] : [])], [v1, onMap, removable]);
   const kinds = useMemo(() => new Map(v1.map(([key, , , kind]) => [key, kind])), [v1]);
   const tabState = shownTab === 'price' ? null : tabs[shownTab];
   const values = tabState?.status === 'ready' ? tabState.values : NO_VALUES;
@@ -196,6 +208,34 @@ export default function WatchlistsScreen() {
   const formatCell = (column: ColumnSpec, value: Value | object) =>
     column.key === 't' ? String(value ?? '') : cellText(kinds.get(column.key) ?? 'text', value as Value);
   const renderCell = (column: ColumnSpec, row: Row, text: string) => {
+    if (column.key === 'x') {
+      const sym = String(row.cells.t);
+      return (
+        <button
+          type="button"
+          className="rc-icon-button rc-wl-x"
+          aria-label={`Remove ${sym}`}
+          title="Take it off this list"
+          onClick={() => setAsk({ title: 'Remove symbol', value: '', question: `Take ${sym} off this list?`, done: () => press('symbol/remove', { symbol: sym }) })}
+        >
+          ×
+        </button>
+      );
+    }
+    if (column.key === 'hand') {
+      const sym = String(row.cells.t);
+      const note = row.cells.hand == null ? '' : String(row.cells.hand);
+      return (
+        <button
+          type="button"
+          className="rc-wl-note"
+          title={`Short name of ${sym}, written by hand. Click to change it.`}
+          onClick={() => setAsk({ title: `Short name of ${sym}`, value: note, empty: true, done: (text) => press('symbol/note', { symbol: sym, note: text }) })}
+        >
+          ✎ {note ? text : 'no short name'}
+        </button>
+      );
+    }
     const tone = toneOf(kinds.get(column.key) ?? '', row.cells[column.key] as Value);
     return tone === null ? undefined : <span className="rc-td-tone" data-tone={tone}>{text}</span>;
   };
@@ -268,10 +308,21 @@ export default function WatchlistsScreen() {
     press('sections/order', { order });
   }
 
-  function listMenu(what: 'rename' | 'describe' | 'new') {
+  function listMenu(what: 'rename' | 'describe' | 'new' | 'delete') {
     if (what !== 'new' && data === null) return;
     if (what === 'rename' && data !== null) setAsk({ title: 'List name', value: data.list.name, done: (name) => press('', { name }) });
-    if (what === 'describe' && data !== null) setAsk({ title: 'Description', value: data.list.description, done: (description) => press('', { description }) });
+    if (what === 'describe' && data !== null)
+      setAsk({ title: 'Description', value: data.list.description, empty: true, done: (description) => press('', { description }) });
+    if (what === 'delete' && data !== null)
+      setAsk({
+        title: 'Delete list',
+        value: '',
+        question: `Delete "${data.list.name}" and its ${data.counts.symbols} symbols?`,
+        done: () =>
+          void post(`${encodeURIComponent(listId)}/delete`, {})
+            .then(() => openList(''))
+            .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
+      });
     if (what === 'new')
       setAsk({
         title: 'New list name',
@@ -318,7 +369,7 @@ export default function WatchlistsScreen() {
       <div className="rc-wl" data-rc="watchlists">
         {loaded.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%', '30%']} rows={8} running="Loading the watch list…" />}
         {loaded.status === 'down' && (
-          <Notice tone="neg" detail="Removing a symbol, a section or a list is done on v1.">
+          <Notice tone="neg">
             {`The watch list could not be read: ${loaded.detail}`}
           </Notice>
         )}
@@ -345,7 +396,7 @@ export default function WatchlistsScreen() {
               <details className="rc-board-overflow rc-wl-more" data-rc="wl-list-menu">
                 <summary className="rc-button" aria-label="List menu">⋯</summary>
                 <ul className="rc-board-overflow-list" role="menu">
-                  {(jobList ? (['new'] as const) : (['rename', 'describe', 'new'] as const)).map((what) => (
+                  {(jobList ? (['new'] as const) : data.list.fed ? (['rename', 'describe', 'new'] as const) : (['rename', 'describe', 'new', 'delete'] as const)).map((what) => (
                     <li key={what}>
                       <button
                         type="button"
@@ -356,7 +407,7 @@ export default function WatchlistsScreen() {
                           listMenu(what);
                         }}
                       >
-                        {{ rename: 'Rename list', describe: 'Edit description', new: 'New list' }[what]}
+                        {{ rename: 'Rename list', describe: 'Edit description', new: 'New list', delete: 'Delete list' }[what]}
                       </button>
                     </li>
                   ))}
@@ -385,7 +436,7 @@ export default function WatchlistsScreen() {
               title={data.list.name}
               count={count}
               description={data.list.description || 'One of your watch lists, as the v1 board shows it.'}
-              honestScope="Edits are v1's own presses; removing a symbol, a section or a list is done on the v1 board."
+              honestScope="Every press is v1's own route; a removal asks first, and the store keeps each change in its history."
               footer={footer}
             >
               {!view && (
@@ -446,19 +497,46 @@ export default function WatchlistsScreen() {
                     jobList
                       ? undefined
                       : (group) => (
-                          <button
-                            type="button"
-                            className="rc-icon-button rc-wl-sec-edit"
-                            aria-label={`Rename ${sectionOf(group)?.name ?? ''}`}
-                            title="Rename section"
-                            onClick={() => {
-                              const sec = sectionOf(group);
-                              if (sec !== undefined)
-                                setAsk({ title: 'Section name', value: sec.name, done: (name) => press('section/rename', { section_id: sec.id, name }) });
-                            }}
-                          >
-                            ✎
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              className="rc-icon-button rc-wl-sec-edit"
+                              aria-label={`Add into ${sectionOf(group)?.name || 'Unsorted'}`}
+                              title="Add the next symbol to this section"
+                              onClick={() => setInto(group)}
+                            >
+                              +
+                            </button>
+                            <button
+                              type="button"
+                              className="rc-icon-button rc-wl-sec-edit"
+                              aria-label={`Rename ${sectionOf(group)?.name ?? ''}`}
+                              title="Rename section"
+                              onClick={() => {
+                                const sec = sectionOf(group);
+                                if (sec !== undefined)
+                                  setAsk({ title: 'Section name', value: sec.name, done: (name) => press('section/rename', { section_id: sec.id, name }) });
+                              }}
+                            >
+                              ✎
+                            </button>
+                            <button
+                              type="button"
+                              className="rc-icon-button rc-wl-sec-edit"
+                              aria-label={`Delete ${sectionOf(group)?.name ?? ''}`}
+                              title="Delete section"
+                              onClick={() =>
+                                setAsk({
+                                  title: 'Delete section',
+                                  value: '',
+                                  question: 'Delete this section? Its symbols move to the first section.',
+                                  done: () => press('section/delete', { section_id: group }),
+                                })
+                              }
+                            >
+                              ×
+                            </button>
+                          </>
                         )
                   }
                 />
