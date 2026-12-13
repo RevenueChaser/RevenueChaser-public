@@ -172,15 +172,20 @@ def record_rules(cards: list, frozen_rows: list[dict]) -> tuple[str, list[dict]]
     ``core.ledger.write_picks`` calls this as its ``extra`` and writes both in one transaction (#2129), so it reads
     nothing from the store: a card the ledger leaves out (report not ahead, a second copy of a ticker) is absent from
     ``frozen_rows`` and gets no record, and the record carries the ledger row's own ``run_id``, ``frozen_at`` and
-    ``model_version``. The first card of a ticker wins, as in the ledger.
+    ``model_version``. The first card of a ticker that ``picks`` keeps wins, as in the ledger: a copy whose report is
+    not ahead is skipped here too, so it cannot take the record of the copy the ledger froze.
     """
     frozen = {r["subject"]: r for r in frozen_rows}
     rows, seen = [], set()
     for card in cards:
         subject = str(getattr(card, "ticker", "") or "").strip().upper()
-        if subject in frozen and subject not in seen:
-            seen.add(subject)
-            rows.extend(record_rows(card, frozen[subject]))
+        if subject not in frozen or subject in seen:
+            continue
+        day = _report_date(card)
+        if day is None or day <= frozen[subject]["forecast_date"]:   # the cards ``picks`` leaves out
+            continue
+        seen.add(subject)
+        rows.extend(record_rows(card, frozen[subject]))
     return RECORD_TABLE, rows
 
 

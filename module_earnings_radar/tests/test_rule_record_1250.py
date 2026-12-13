@@ -117,6 +117,15 @@ def test_only_the_cards_the_ledger_froze_are_recorded_and_the_first_copy_wins(st
     assert rows[("AAA", "direction")]["score"] == 24.5
 
 
+def test_a_past_report_copy_first_does_not_take_the_frozen_copys_record(store):
+    """The ledger freezes the later AAA (report ahead); the record must carry that card's audit, not the first AAA's
+    whose report is already out (PR 2185 review: Grok, Fable, Muse)."""
+    cards = [_card("AAA", earnings_date=D, direction=-50.0), _card("AAA")]
+    assert freeze.freeze_cards(cards, run_id="x", now=POST_CLOSE).frozen == 1
+    rows = _record()
+    assert len(rows) == 11 and rows[("AAA", "direction")]["score"] == 24.5
+
+
 def test_the_record_cannot_be_rewritten(store):
     freeze.freeze_cards([_card("AAA")], run_id="x", now=POST_CLOSE)
     with pytest.raises(rawstore.RawStoreError, match="history table"):
