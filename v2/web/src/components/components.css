@@ -458,7 +458,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   /* The tile is drawn at 26 px but its hit area is the row's height (contract §9.1, avo's one exception): the
      density step's row less the cell's padding, so the tile never makes a row taller than its step (#2187). */
   min-width: var(--touch);
-  min-height: calc(var(--row) - 2 * var(--sp-1));
+  min-height: var(--row);
   padding: 0 var(--sp-1);
   background: none;
   border: 0;
@@ -565,8 +565,10 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   /* A cell never overlaps the next column (contract §11). */
   overflow: hidden;
 }
-/* Tight (28 px rows): the 26 px symbol tile needs the cell's vertical padding (#2187). */
+/* The symbol tile's cell gives its whole height to the hit area (§9.1); Tight (28 px rows) trims the other cells'
+   vertical padding so a two-line figure fits its step (#2187). */
 :root[data-density='tight'] .rc-td { padding-top: 1px; padding-bottom: 1px; }
+.rc-tr .rc-td:has(.rc-symbol-hit) { padding-top: 0; padding-bottom: 0; }
 .rc-td[data-align='right'] { align-items: flex-end; text-align: right; }
 .rc-td[data-align='center'] { align-items: center; text-align: center; }
 /* Stale or partial is marked where the number is, not only in a note elsewhere (contract §8). */

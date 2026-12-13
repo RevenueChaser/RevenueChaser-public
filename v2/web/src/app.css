@@ -247,7 +247,7 @@ body {
 /* The density slider in COMPACT's slot (#2187): 28 px like the presses; the step's name sits in a box as wide as
    its longest word ("Normal"), so the presses after it never move when it changes. */
 .rc-density { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--touch); }
-.rc-density input { width: 72px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.rc-density input { width: 72px; height: var(--touch); margin: 0; accent-color: var(--accent); cursor: pointer; }
 .rc-density-label { width: 6ch; color: var(--muted); font-size: var(--fs-xs); }
 /* A press that cannot work here yet keeps its place and says why (avo "tam bir universal design"). */
 .rc-toolbar .rc-button[aria-disabled='true'] { color: var(--muted); cursor: not-allowed; }
