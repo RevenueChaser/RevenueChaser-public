@@ -30,7 +30,7 @@ import type { FromWorker } from '../hub/messages';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { runRefresh } from './refresh';
-import { barFilters, defaults, gicsNodes, indexFamilies, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
+import { barFilters, defaults, filtersFrom, gicsNodes, indexFamilies, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
 import {
   LOADING_TEXT,
   NO_FILTER_MATCH_TEXT,
@@ -46,7 +46,8 @@ import {
 } from './fund';
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
-import { DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
+import { clean, DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
+import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { columnsAt, funnelAt, type FundMatrix, keepsAt, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
@@ -318,6 +319,29 @@ export default function ScreenerScreen() {
     window.history.replaceState(null, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}`);
   }
 
+  // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
+  const views = useScreenViews(
+    board,
+    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: picked }),
+    (state: ScreenState | null) => {
+      const s = state ?? {};
+      const at = tables.findIndex((panel) => panel.title === s.tab);
+      setTab(at < 0 ? 0 : at);
+      setSelected(null);
+      const sorted = s.sort as { key?: unknown; direction?: unknown } | null | undefined;
+      applySort(
+        sorted && typeof sorted.key === 'string' && (sorted.direction === 'asc' || sorted.direction === 'desc')
+          ? { key: sorted.key, direction: sorted.direction }
+          : null,
+      );
+      const next = filtersFrom(s.filters);
+      const q = typeof s.query === 'string' ? s.query : '';
+      setFilters({ ...next, q });
+      setQuery(q);
+      setThresholds(s.thresholds !== null && typeof s.thresholds === 'object' ? clean(s.thresholds) : null);
+    },
+  );
+
   // The tabs sit on the filter bar's row when the bar is drawn (avo 10 Dec 2026: compact upper panels), else alone.
   const tabs = (
     <SegmentedControl
@@ -383,16 +407,26 @@ export default function ScreenerScreen() {
         />
       }
       toolbar={
+        <>
         <ScreenToolbar
           name={view?.title ?? board}
           state={refreshing ? 'running' : loaded.status}
           count={shown.length}
           scope={view?.scope ?? ''}
-          disabled={['LAYOUTS', 'COMPACT', 'ADD', 'SAVE', 'RESET', ...(refreshing ? ['REFRESH'] : [])]}
+          off={{
+            ADD: ADD_LATER,
+            ...views.off,
+            ...(refreshing ? { REFRESH: 'A refresh is running' } : {}),
+          }}
+          layouts={views.layouts}
+          onRefused={setRefreshNote}
           onAction={(action) => {
             if (action === 'REFRESH') refresh();
+            else views.onPress(action);
           }}
         />
+        {views.dialog}
+        </>
       }
       statusBar={
         <StatusLine
@@ -426,6 +460,7 @@ export default function ScreenerScreen() {
       <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
         {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={LOADING_TEXT} />}
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
+        {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {loaded.status === 'down' && <Notice tone="neg">{didNotLoadText(loaded.detail)}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
         {view !== null && <ScanPanel head={headData} />}

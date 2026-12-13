@@ -4,9 +4,10 @@
  * The web shell is desktop-only (contract §5.1): a 64 px icon rail below 1440 px, a 240 px sidebar from 1440 px.
  * v2 web is given no phone layout — the phone is the Android app — but a page opened on one stays readable.
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { amsterdamTime } from '../format/format';
+import { DENSITIES, DENSITY_LABEL, setDensity, useDensity } from '../theme/density';
 import { Badge } from './primitives';
 import { SuggestBox, type Suggestion } from './suggest';
 import { matchTickers, useTickerNames } from './tickers';
@@ -176,8 +177,12 @@ export function DocumentTabs({ tabs, active, onSelect, onClose }: DocumentTabsPr
   );
 }
 
-/** The screen toolbar's action order is fixed, and both surfaces keep it (contract §6). */
+/** The screen toolbar's action order is fixed, and both surfaces keep it (contract §6). COMPACT's slot holds the
+ * density slider (#2187, avo "1A"); the id stays so the order is the contract's. */
 export const TOOLBAR_ACTIONS = ['LAYOUTS', 'COMPACT', 'REFRESH', 'ADD', 'SAVE', 'RESET'] as const;
+export type ToolbarAction = (typeof TOOLBAR_ACTIONS)[number];
+/** The five presses; the slider is the shell's own and never reaches a screen. */
+export type ToolbarPress = Exclude<ToolbarAction, 'COMPACT'>;
 
 export type ScreenToolbarProps = {
   /** name · state · item count · scope · then the actions, in `TOOLBAR_ACTIONS` order (contract §6). */
@@ -185,13 +190,42 @@ export type ScreenToolbarProps = {
   state: string;
   count: number;
   scope: string;
-  onAction: (action: (typeof TOOLBAR_ACTIONS)[number]) => void;
-  /** Which actions are unavailable on this board, so the row keeps its order instead of losing a button. */
-  disabled?: readonly string[];
+  onAction: (action: ToolbarPress) => void;
+  /** A press that cannot work on this screen yet, with the sentence that says why (avo 13 Dec 2026: "tam bir
+   * universal design"). It stays in its place, greyed, and its reason is its title and, when pressed, the
+   * screen's notice (`onRefused`). A button cannot be greyed without its sentence. */
+  off?: Partial<Record<ToolbarPress, string>>;
+  onRefused?: (reason: string) => void;
+  /** LAYOUTS opens this menu in place of a press, when the screen keeps saved views (#2187, `views.tsx`). */
+  layouts?: ReactNode;
 };
 
+/** `density-slider`: three steps, Wide / Normal / Tight (avo "1A", "6A"), per browser; the label box is sized for
+ * its longest word so nothing after it moves. */
+export function DensitySlider() {
+  const density = useDensity();
+  const at = DENSITIES.indexOf(density);
+  return (
+    <label className="rc-density" data-rc="density-slider">
+      <span className="rc-visually-hidden">Row density</span>
+      <input
+        type="range"
+        min={0}
+        max={DENSITIES.length - 1}
+        step={1}
+        value={at}
+        aria-valuetext={DENSITY_LABEL[density]}
+        onChange={(event) => setDensity(DENSITIES[Number(event.target.value)] ?? 'normal')}
+      />
+      <span className="rc-density-label" aria-hidden="true">
+        {DENSITY_LABEL[density]}
+      </span>
+    </label>
+  );
+}
+
 /** `screen-toolbar`. */
-export function ScreenToolbar({ name, state, count, scope, onAction, disabled = [] }: ScreenToolbarProps) {
+export function ScreenToolbar({ name, state, count, scope, onAction, off = {}, onRefused, layouts }: ScreenToolbarProps) {
   return (
     <div className="rc-toolbar" data-rc="screen-toolbar">
       <span className="rc-toolbar-name">{name}</span>
@@ -201,17 +235,23 @@ export function ScreenToolbar({ name, state, count, scope, onAction, disabled = 
       <span className="rc-toolbar-count">{count} items</span>
       <span className="rc-toolbar-scope">{scope}</span>
       <span className="rc-toolbar-spacer" />
-      {TOOLBAR_ACTIONS.map((action) => (
-        <button
-          type="button"
-          key={action}
-          className="rc-button"
-          disabled={disabled.includes(action)}
-          onClick={() => onAction(action)}
-        >
-          {action}
-        </button>
-      ))}
+      {TOOLBAR_ACTIONS.map((action) => {
+        if (action === 'COMPACT') return <DensitySlider key={action} />;
+        const reason = off[action];
+        if (action === 'LAYOUTS' && reason === undefined && layouts !== undefined) return <Fragment key={action}>{layouts}</Fragment>;
+        return (
+          <button
+            type="button"
+            key={action}
+            className="rc-button"
+            aria-disabled={reason !== undefined ? true : undefined}
+            title={reason}
+            onClick={() => (reason !== undefined ? onRefused?.(reason) : onAction(action))}
+          >
+            {action}
+          </button>
+        );
+      })}
     </div>
   );
 }

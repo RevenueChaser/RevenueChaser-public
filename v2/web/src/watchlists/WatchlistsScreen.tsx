@@ -3,7 +3,7 @@
  *
  * v1's design (`module_watchlists/board.py` `render_html`) in v2's frame and theme: the head is the list picker (avo's
  * own lists, then those the jobs read), the list's description, the prices' date and Export; under it the column
- * sets and the row density; then one table, each section under its own header row, sorted within itself. The data is
+ * sets (the row density is the toolbar's slider since #2187); then one table, each section under its own header row, sorted within itself. The data is
  * the dashboard's (`data.ts`), read through the door's proxy. The symbol tile opens the watch-list sheet, whose tick
  * is v1's own press. Edits are v1's own presses too (avo 19:53, "düzenlemeyi de ekle"): the add box with its
  * section, a new section, a section's rename, rows and sections moved by drag, a list made, renamed or described.
@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { AppBar, CommandBox, DataTable, Dialog, Notice, Panel, ScreenToolbar, SegmentedControl, Shell, SkeletonRows, StatusLine } from '../components';
 import { SuggestBox, type Suggestion } from '../components/suggest';
+import { useScreenViews, type ScreenState } from '../components/views';
 import { V2_BOARDS, openBoard, useSearch } from '../components/boards';
 import type { ColumnSpec, Row, Value } from '../board/envelope';
 import { useWatchLists, WatchSheet } from '../screener/watch';
@@ -25,7 +26,6 @@ import './watchlists.css';
 export const BOARD = 'module_watchlists';
 /** The id asked for when the address names no list: the dashboard then opens its first one. */
 const FIRST = 'first';
-const DENSITY = { Compact: 'compact', Default: 'default' } as const;
 
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready'; board: Board };
 type Values = Record<string, Record<string, unknown>>;
@@ -147,7 +147,6 @@ export default function WatchlistsScreen() {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [tab, setTab] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Record<string, TabState>>({});
-  const [density, setDensity] = useState<'compact' | 'default'>('compact');
   const [watchFor, setWatchFor] = useState<string | null>(null);
   const watch = useWatchLists();
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -160,13 +159,17 @@ export default function WatchlistsScreen() {
   // Bumped when another list opens and when a press is stored: an answer started before it is from an older board
   // (a tab's numbers, a press on the list left behind) and is dropped instead of drawn over the newer one.
   const gen = useRef(0);
+  // REFRESH (#2187) reads the list again; a view that opens another list sets its tab once that list is in.
+  const [reload, setReload] = useState(0);
+  const pendingTab = useRef<string | null>(null);
 
   useEffect(() => {
     let live = true;
     gen.current += 1;
     setLoaded({ status: 'loading' });
     setTabs({});
-    setTab(null);
+    setTab(pendingTab.current);
+    pendingTab.current = null;
     setRefusal(null);
     setInto(null);
     get(`${encodeURIComponent(asked || FIRST)}/board`)
@@ -175,7 +178,7 @@ export default function WatchlistsScreen() {
     return () => {
       live = false;
     };
-  }, [asked]);
+  }, [asked, reload]);
 
   const board = loaded.status === 'ready' ? loaded.board : null;
   const data = board?.payload ?? null;
@@ -246,6 +249,20 @@ export default function WatchlistsScreen() {
   const view = data?.list.job === 'view';
   const scope = data === null ? '' : `${count} symbols in ${data.counts.sections} sections`;
   const jobList = data !== null && data.list.job !== '';
+
+  // Saved views (#2187, avo "4B"): which list and which column set.
+  const views = useScreenViews(
+    'module_watchlists',
+    () => ({ list: listId, tab: shownTab }),
+    (state: ScreenState | null) => {
+      const next = state === null ? FIRST : typeof state.list === 'string' ? state.list : listId;
+      const want = state !== null && typeof state.tab === 'string' ? state.tab : null;
+      if (next !== listId && next !== '') {
+        pendingTab.current = want;
+        openList(next);
+      } else setTab(want);
+    },
+  );
   const sectionOf = (id: string) => data?.sections.find((sec) => sec.id === id);
   const groups = useMemo(() => (data?.sections ?? []).map((sec) => ({ key: sec.id, label: sec.name })), [data]);
   const intoId = into !== null && data?.sections.some((sec) => sec.id === into) ? into : (data?.sections[0]?.id ?? null);
@@ -348,14 +365,27 @@ export default function WatchlistsScreen() {
         />
       }
       toolbar={
-        <ScreenToolbar
-          name="Watch lists"
-          state={loaded.status}
-          count={count}
-          scope={scope}
-          disabled={['LAYOUTS', 'COMPACT', 'REFRESH', 'ADD', 'SAVE', 'RESET']}
-          onAction={() => undefined}
-        />
+        <>
+          <ScreenToolbar
+            name="Watch lists"
+            state={loaded.status}
+            count={count}
+            scope={scope}
+            off={{
+              ...(view ? { ADD: "This list is the jobs' view; add symbols on the list it shows" } : {}),
+              ...(loaded.status === 'loading' ? { REFRESH: 'The list is loading' } : {}),
+              ...views.off,
+            }}
+            layouts={views.layouts}
+            onRefused={views.setNote}
+            onAction={(action) => {
+              if (action === 'REFRESH') setReload((n) => n + 1);
+              else if (action === 'ADD') document.querySelector<HTMLInputElement>('[data-rc="wl-add"] input')?.focus();
+              else views.onPress(action);
+            }}
+          />
+          {views.dialog}
+        </>
       }
       statusBar={
         <StatusLine
@@ -422,15 +452,6 @@ export default function WatchlistsScreen() {
                 onSelect={(label) => setTab(tabLabels.find((t) => t.label === label)?.key ?? 'price')}
                 label="Column set"
               />
-              <span className="rc-wl-dens">
-                Rows
-                <SegmentedControl
-                  options={Object.keys(DENSITY)}
-                  selected={density === 'compact' ? 'Compact' : 'Default'}
-                  onSelect={(o) => setDensity(DENSITY[o as keyof typeof DENSITY])}
-                  label="Row density"
-                />
-              </span>
             </div>
             <Panel
               title={data.list.name}
@@ -475,6 +496,7 @@ export default function WatchlistsScreen() {
                 </div>
               )}
               {refusal !== null && <Notice tone="neg">{`Not saved: ${refusal}`}</Notice>}
+              {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
               {tabState?.status === 'down' && <Notice tone="neg">{`This tab's numbers could not be read: ${tabState.detail}`}</Notice>}
               {tabState?.status === 'loading' && <SkeletonRows widths={['20%', '30%', '20%']} rows={4} running="Reading the numbers for this tab…" />}
               {count === 0 ? (
@@ -486,7 +508,6 @@ export default function WatchlistsScreen() {
                   columns={columns}
                   rows={rows}
                   groups={groups}
-                  density={density}
                   formatCell={formatCell}
                   renderCell={renderCell}
                   onList={(t) => watch.held.has(t)}

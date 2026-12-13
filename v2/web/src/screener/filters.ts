@@ -77,6 +77,34 @@ export function defaults(): FilterState {
   };
 }
 
+/** A saved view's filters (#2187), field by field: a field that is missing or not the shape `defaults()` has falls
+ * back to its default, so a stale or hand-made view can never break the screen. */
+export function filtersFrom(raw: unknown): FilterState {
+  const out = defaults();
+  if (raw === null || typeof raw !== 'object') return out;
+  const r = raw as Record<string, unknown>;
+  const rules = r.rules as Record<string, unknown> | undefined;
+  if (rules !== null && typeof rules === 'object')
+    for (const key of Object.keys(out.rules) as GateKey[]) if (typeof rules[key] === 'boolean') out.rules[key] = rules[key] as boolean;
+  if (typeof r.index === 'string') out.index = r.index;
+  const mc = r.mc as Record<string, unknown> | undefined;
+  const bound = (v: unknown) => (v === null ? null : typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  if (mc !== null && typeof mc === 'object' && Array.isArray(mc.b) && bound(mc.min) !== undefined && bound(mc.max) !== undefined)
+    out.mc = { b: mc.b.filter((b): b is string => typeof b === 'string'), min: bound(mc.min) ?? null, max: bound(mc.max) ?? null };
+  const choice = (v: unknown): Choice | null => {
+    const c = v as Record<string, unknown> | null;
+    return c !== null && typeof c === 'object' && typeof c.key === 'string' && typeof c.label === 'string' && typeof c.level === 'number'
+      ? { key: c.key, label: c.label, level: c.level }
+      : null;
+  };
+  out.gics = choice(r.gics);
+  out.theme = choice(r.theme);
+  if (typeof r.earn === 'string' && (EARN_KEYS as readonly string[]).includes(r.earn)) out.earn = r.earn as EarnKey;
+  if (typeof r.earnFilter === 'boolean') out.earnFilter = r.earnFilter;
+  if (typeof r.q === 'string') out.q = r.q;
+  return out;
+}
+
 /* ── dates / earnings weeks (v1, local calendar weeks Mon–Sun) ─────────── */
 export function toDate(v: unknown): Date | null {
   if (v === null || v === undefined || v === '') return null;

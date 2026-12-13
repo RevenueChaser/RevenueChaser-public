@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 
 import { App } from './App';
+import { applyStoredDensity } from './theme/density';
 import { applyStoredTheme } from './theme/theme';
 import './theme/tokens.css';
 import './theme/fonts.css';
@@ -8,6 +9,7 @@ import './app.css';
 import './components/components.css';
 
 applyStoredTheme();
+applyStoredDensity();
 
 const host = document.getElementById('root');
 if (!host) throw new Error('#root is missing from index.html');

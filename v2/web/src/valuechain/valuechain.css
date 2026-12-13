@@ -26,7 +26,7 @@
 .rc-vc-nodeinfo, .rc-vc-note { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
 .rc-vc-evidence { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.rc-vc-edge { padding: var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--border); cursor: pointer; overflow-wrap: anywhere; }
+.rc-vc-edge { min-height: var(--row); padding: var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--border); font-size: var(--fs-row); cursor: pointer; overflow-wrap: anywhere; }
 .rc-vc-edge[data-on='true'] { background: var(--accent-soft); }
 .rc-vc-edge-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); }
 .rc-vc-rel { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }

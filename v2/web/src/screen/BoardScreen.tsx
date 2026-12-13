@@ -46,7 +46,6 @@ export type PanelFromSpecProps = {
   onSegment?: (option: string) => void;
   onOpenWatchLists?: (ticker: string) => void;
   subsetNote?: string;
-  density?: 'default' | 'compact';
 };
 
 /** The widths a skeleton uses, taken from the real columns so the shape is the table's own (contract §8). */
@@ -117,11 +116,10 @@ export function PanelFromSpec({
   onSegment,
   onOpenWatchLists,
   subsetNote,
-  density = 'default',
 }: PanelFromSpecProps) {
   const state: PanelStateName = spec.state ?? 'ready';
   const merged: FooterSpec = { ...footer, ...spec.footer };
-  const body = drawsBody(state) ? panelBody(spec, { sort, onSortChange, onOpenWatchLists, dataAsof, density }) : stateBody(state, spec, text);
+  const body = drawsBody(state) ? panelBody(spec, { sort, onSortChange, onOpenWatchLists, dataAsof }) : stateBody(state, spec, text);
 
   return (
     <Panel
@@ -157,7 +155,6 @@ function panelBody(
     onSortChange?: (sort: { key: string; direction: SortDirection }) => void;
     onOpenWatchLists?: (ticker: string) => void;
     dataAsof: string | null;
-    density: 'default' | 'compact';
   },
 ) {
   const body = spec.body;
@@ -170,7 +167,6 @@ function panelBody(
           sort={options.sort ?? body.sort ?? null}
           onSortChange={options.onSortChange}
           onOpenWatchLists={options.onOpenWatchLists}
-          density={options.density}
           caption={body.period === undefined ? spec.title : `${spec.title} — ${body.period}`}
         />
       );
