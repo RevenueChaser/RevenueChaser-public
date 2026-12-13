@@ -21,7 +21,6 @@ import { hub, useHubStats, useWidget } from '../hub/hub';
 import { ALL_WIDGETS, MACRO_WIDGETS, STRESS_WIDGET, WIDGETS, type ChartWidget, type PartWidget, type Widget } from '../hub/widgets';
 import { PanelFromSpec } from '../screen/BoardScreen';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
-import { ROW_PX, useDensity } from '../theme/density';
 import { NARROW_PX, stacked } from './layout';
 import './dashboard.css';
 
@@ -151,9 +150,10 @@ export default function DashboardScreen() {
   const [heap, setHeap] = useState<number | null>(heapMb);
   const stats = useHubStats();
   const { width, containerRef, mounted } = useContainerWidth({ debounceTimeout: 100 });
-  // The grid's units were measured with 32 px table rows; the slider's step scales them so each panel keeps its rows
-  // (#2187, plan M6). The panel heads do not scale, so the live round checks that no panel scrolls inside.
-  const rowHeight = Math.round((44 * ROW_PX[useDensity()]) / 32);
+  // The grid's units were measured with 52 px table rows (the 44 px symbol hit area plus padding, live 13 Dec 2026);
+  // the slider's rows are that or shorter, so the grid keeps its 44 px units at every step and no panel scrolls inside
+  // (#2187, plan M6; measured live per step). Wide is the one step whose rows can reach the old height.
+  const rowHeight = 44;
   const views = useScreenViews(
     'dashboard',
     () => ({ layout: layout.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })) }),
