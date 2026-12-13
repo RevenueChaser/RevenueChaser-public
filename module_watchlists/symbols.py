@@ -20,6 +20,7 @@ are funds. A reader that needs the distinction asks the spine, not the spelling.
 """
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 #: Exchange prefixes of the US listings the spine carries (``security.exchange``). OTC is included because avo's
@@ -53,6 +54,10 @@ NOT_LISTED = frozenset({"CBOE:VXN", "CBOE:SPX", "CBOE:VIX", "CBOE:VIX9D", "CBOE:
 _OPERATORS = ("/", "-")
 
 COVERAGES = ("us_equity", "market_series", "derived", "unsupported")
+
+#: One share class: one ``.`` or ``-`` and a one-letter class (``BRK.B``, ``BRK-B``, ``BF-B``). Not an expression:
+#: until Dec 2026 its ``-`` made ``NYSE:BRK-B`` "derived", so Berkshire never got a price (plan v6 step 5).
+_SHARE_CLASS = re.compile(r"[A-Z0-9]+[.-][A-Z]")
 
 
 class Symbol(NamedTuple):
@@ -91,6 +96,11 @@ def parse(symbol: str) -> Symbol:
     if series:
         return Symbol(raw, exchange, ticker, "market_series", series)
 
+    if _SHARE_CLASS.fullmatch(ticker) and raw.count(":") <= 1:
+        # A bare one stays "unsupported" like a bare NVDA: the spelling alone does not say it is listed here. A job
+        # list's reader upgrades a bare ticker, and an add on an own list resolves it through the spine first.
+        return Symbol(raw, exchange, ticker, "us_equity" if exchange in US_EXCHANGES else "unsupported")
+
     if any(op in ticker for op in _OPERATORS) or raw.count(":") > 1:
         return Symbol(raw, exchange, ticker, "derived")
 
@@ -101,6 +111,13 @@ def parse(symbol: str) -> Symbol:
         return Symbol(raw, exchange, ticker, "us_equity")
 
     return Symbol(raw, exchange, ticker, "unsupported")
+
+
+def ticker_key(ticker: str) -> str:
+    """The ticker two spellings of one share class agree on: ``BRK.B`` and ``BRK-B`` are both ``BRK-B``, the spine's
+    spelling. Any other ticker is only upper-cased."""
+    t = (ticker or "").strip().upper()
+    return t.replace(".", "-") if _SHARE_CLASS.fullmatch(t) else t
 
 
 def coverage_of(symbol: str) -> str:

@@ -22,14 +22,18 @@ at once, with the unit said once in the header instead of on every row.
 from __future__ import annotations
 
 import html
+import logging
 from datetime import date, timedelta
 
-from revenuechaser.core import fundamentals_layer
+from revenuechaser.core import calendar, fundamentals_layer
 from revenuechaser.core import rotation_reference
 from revenuechaser.core.html_safe import ESC_JS, script_json
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
 from revenuechaser.module_watchlists import financials, indicators, store, symbols
 from revenuechaser.rcdata import read
+from revenuechaser.rcdata.build.options import names as option_names
+
+logger = logging.getLogger(__name__)
 
 #: This board's ``X-RC-Panel`` value, the ``added_by`` its own writes are recorded under.
 BOARD = "watchlists"
@@ -43,13 +47,18 @@ TABS = (("price", "Price"), ("financials", "Financials"), ("performance", "Perfo
 #: Sessions of history the derived tabs need at most (the 5-year window plus the bar it is measured from).
 HISTORY_SESSIONS = max(indicators.WINDOWS.values()) + 1
 #: Calendar days that covers, at five sessions a week, with room for holidays.
-HISTORY_DAYS = HISTORY_SESSIONS * 7 // 5 + 60
+#: 250 sessions a year, not five a week: the weekday count missed the holidays and read about 1,240 sessions of the
+#: 1,261 the 5-year column needs, so it was blank for every name (plan v6 step 7).
+HISTORY_DAYS = -(-HISTORY_SESSIONS * 36525 // 25000) + 30
 #: The Financials tab's beta is the one-year one, so it reads a year of bars and not five.
 FINANCIALS_DAYS = (indicators.WINDOWS["1Y"] + 1) * 7 // 5 + 60
 #: The index the beta columns are against, as TradingView's are against the S&P 500.
 MARKET_TICKER = "SPY"
 #: The issue that is looking for a source for the symbols we cannot serve.
 NO_SOURCE_ISSUE = "#785"
+#: What an empty row says, by the reason it is empty.
+EMPTY_WHY = {"unsupported": "No source for this market", "derived": "Spread not computed",
+             "us_equity": "No bar stored", "market_series": "No value stored"}
 
 
 def _f(value) -> float | None:
@@ -130,6 +139,8 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
     if row["last"] is not None and prev not in (None, 0):
         row["chg"] = row["last"] - prev
         row["chgp"] = (row["last"] - prev) / abs(prev) * 100.0
+    # Why a row has no number, said on the row itself (plan v6 step 9): None when it has one.
+    row["why"] = (EMPTY_WHY.get(parsed.coverage) if row["last"] is None else None)
     return row
 
 
@@ -141,14 +152,19 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
 #: ``store.derive_id`` never produces, so one of avo's lists cannot take it.
 JOB_LISTS = {
     "jobs.option": {
-        "kind": "option", "name": "Option chains · fetched every day",
-        "description": ("The options build downloads the whole option chain of every name here, next to the "
-                        "index names it always takes. Add a name to get its chain from the next run."),
+        # Plan v6 step 18: no promise of a date for the older history, which is the name's own pull.
+        "kind": "option", "name": "Option watch · quotes and IV saved",
+        "description": ("The options build saves the option quotes and IV of every name here, next to SPX and the "
+                        "names reporting soon. A name added here is saved from the next stored session; its older "
+                        "history comes only once its own pull has run."),
     },
     "jobs.stock": {
-        "kind": "stock", "name": "Stock picks · prices, LEAPS, Earnings, News",
-        "description": ("The prices build keeps every name here whatever the universe rule says, LEAPS pins "
-                        "it, Earnings marks it as watched, and News asks its headlines."),
+        # Plan v6 step 12: the effects a reader of ``read.watched("stock")`` / ``read.picked()`` gives (grep, 12 Dec
+        # 2026); LEAPS reads no list (its "My lists" is an in-page filter), so it is not named.
+        "kind": "stock", "name": "Stock watch · prices, Earnings, News",
+        "description": ("Add a stock here, one by one. The prices build keeps it whatever the universe rule says "
+                        "and the daily prices fetch asks its bars; Earnings and Welcome mark it as watched; "
+                        "News asks its headlines."),
     },
 }
 
@@ -184,6 +200,17 @@ NEWS_LISTS = {
                         "every five minutes. Add a name to get its headlines from the next pass."),
         "seed": ("AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "JPM", "BRK.B", "LLY", "XOM"),
     },
+}
+
+#: The names the options datasets save quotes and IV for, shown read-only (plan v6 step 17; avo 11 Dec 2026 15:53:
+#: "Option watch +eranings eklensin"). Not a stored list: ``option_names.watch_earnings_rows`` of today, read
+#: strictly, so an unreadable option list is an error page, never an empty set. No write or export route takes the
+#: id (none of them knows it: ``job_kind`` is None and the store has no such list).
+SET_VIEW_ID = "jobs.option-earnings"
+SET_VIEW = {
+    "name": "Option watch + earnings · read only",
+    "description": ("The names the options build saves quotes and IV for: SPX always, every name on the option "
+                    "list, and every name reporting in the next 28 days. To add one, put it on the option list."),
 }
 
 
@@ -224,6 +251,11 @@ def _job_lists() -> list[dict]:
 def _whole(list_id: str) -> dict | None:
     """One list whole, whichever file holds it: avo's from ``store.read_list``, a job list as one unnamed
     section of its tickers. None for an unknown id."""
+    if list_id == SET_VIEW_ID:
+        items = [{"symbol": r["ticker"], "note": ", ".join(r["reasons"])}
+                 for r in option_names.watch_earnings_rows(calendar.today_ny())]
+        return {"list_id": SET_VIEW_ID, **SET_VIEW,
+                "sections": [{"section_id": store.DEFAULT_SECTION, "name": "", "items": items}]}
     spec = JOB_LISTS.get(list_id)
     if spec is None:
         return store.read_list(list_id)
@@ -236,8 +268,23 @@ def _parse(symbol: str, job: bool) -> symbols.Symbol:
     parser alone would call unsupported for want of an exchange prefix."""
     parsed = symbols.parse(symbol)
     if job and not parsed.exchange and parsed.coverage == "unsupported" and parsed.ticker:
-        return symbols.Symbol(parsed.raw, "", parsed.ticker, "us_equity")
+        parsed = symbols.Symbol(parsed.raw, "", parsed.ticker, "us_equity")
+    if parsed.coverage == "us_equity":
+        # Prices and names are asked for in the spine's spelling: a stored NYSE:BRK.B reads BRK-B's numbers (plan v6
+        # step 8). The stored symbol is not rewritten.
+        parsed = parsed._replace(ticker=symbols.ticker_key(parsed.ticker))
     return parsed
+
+
+def _set_view_row() -> dict:
+    """The view's row in the list picker. Its size is ``None`` (shown "—") while the option list cannot be read: the
+    other lists still open; the view itself then shows the error."""
+    try:
+        size = len(option_names.watch_earnings_names(calendar.today_ny()))
+    except Exception:  # noqa: BLE001 - a count in the picker must never take the other lists' pages down
+        logger.warning("Option watch + earnings: set size not read", exc_info=True)
+        size = None
+    return {"list_id": SET_VIEW_ID, "name": SET_VIEW["name"], "symbols": size}
 
 
 def payload(list_id: str | None = None) -> dict | None:
@@ -250,21 +297,25 @@ def payload(list_id: str | None = None) -> dict | None:
     own, maps, jobs = [r for r in stored if not fed(r)], [r for r in stored if fed(r)], _job_lists()
     if not own and not maps and not any(r["symbols"] for r in jobs):   # nothing typed anywhere yet: the empty page
         return None
-    lists = own + jobs + maps
+    lists = own + jobs + [_set_view_row()] + maps
     chosen = next((r for r in lists if r["list_id"] == list_id), lists[0])
     whole = _whole(chosen["list_id"])
     if whole is None:                                     # deleted between the two reads
         return None
-    job = job_kind(whole["list_id"])
+    view = whole["list_id"] == SET_VIEW_ID
+    job = job_kind(whole["list_id"]) or ("view" if view else None)
     feed = fed(whole)
     on_map = feed in {spec["feed"] for spec in MAP_LISTS.values()}     # the News list has no hand names or labels
-    bare = bool(job) or bool(feed)                        # both hold plain US tickers, no exchange prefix
+    bare = bool(job) or bool(feed)                        # all three hold plain US tickers, no exchange prefix
     items = [i for section in whole["sections"] for i in section["items"]]
     parsed = [_parse(i["symbol"], bare) for i in items]
     equities = _equity_numbers(sorted({p.ticker for p in parsed if p.coverage == "us_equity"}))
     series = _series_numbers(sorted({p.series_id for p in parsed if p.series_id}))
-    names = {r["ticker"]: r.get("name") for r in read.identity(sorted({p.ticker for p in parsed
-                                                                      if p.coverage == "us_equity"}))}
+    wanted = sorted({p.ticker for p in parsed if p.coverage == "us_equity"})
+    names = {r["ticker"]: r.get("name") for r in read.identity(wanted)}
+    missing = [t for t in wanted if not names.get(t)]
+    # A fund the spine keeps only in ``etf`` has no ``security`` name (plan v6 step 10).
+    names.update({r["ticker"]: r.get("name") for r in (read.etf_names(missing) if missing else [])})
     labels = class_labels(sorted({p.ticker for p in parsed if p.coverage == "us_equity"})) if on_map else {}
     sections = [{"id": s["section_id"], "name": s["name"],
                  "rows": [_row(i, equities, series, names, job=bare) for i in s["items"]]}
@@ -274,17 +325,23 @@ def payload(list_id: str | None = None) -> dict | None:
             row["lab"] = labels.get(row["t"])
     sessions = sorted({v["session"] for v in equities.values() if v.get("session")})
     return {
-        "lists": [{"id": r["list_id"], "name": r["name"], "symbols": r.get("symbols") or r.get("symbol_count") or 0,
-                   "job": bool(job_kind(r["list_id"])), "fed": fed(r)} for r in lists],
+        "lists": [{"id": r["list_id"], "name": r["name"],
+                   "symbols": (r["symbols"] if r["list_id"] == SET_VIEW_ID
+                               else r.get("symbols") or r.get("symbol_count") or 0),
+                   "job": bool(job_kind(r["list_id"])) or r["list_id"] == SET_VIEW_ID, "fed": fed(r)} for r in lists],
         "list": {"id": whole["list_id"], "name": whole["name"], "description": whole.get("description") or "",
-                 "job": job or "", "fed": feed, "map": on_map},
+                 "job": job or "", "fed": feed, "map": on_map,
+                 # The names with quotes on the newest stored session, beside the set's size (A16).
+                 "served": len(set(read.option_quote_tickers()) & {p.ticker for p in parsed}) if view else None},
         "sections": sections,
         "counts": {"symbols": len(items), "sections": len(sections),
                    "unsupported": sum(1 for p in parsed if not p.is_supported)},
         "session": sessions[-1] if sessions else None,
-        "tabs": [{"key": k, "label": label} for k, label in TABS],
-        "tab": FIRST_TAB,
+        "tabs": [{"key": k, "label": label} for k, label in (VIEW_TABS if view else TABS)],
+        "tab": "options" if view else FIRST_TAB,
         "issue": NO_SOURCE_ISSUE,
+        # A ``?list=`` that named no list: the board says so above the first one (plan v6 step 6).
+        "asked": list_id if list_id and list_id != whole["list_id"] else None,
     }
 
 
@@ -391,10 +448,12 @@ def columns(list_id: str, tab: str) -> dict | None:
     series, and a symbol with no source has nothing at all; both are left out and show "—" as on the Price tab.
     Beta is against ``MARKET_TICKER``, aligned by taking both series over the same window.
     """
+    if tab == "options":
+        return _option_state(list_id)
     whole = _whole(list_id) if tab in DERIVED_TABS else None
     if whole is None:
         return None
-    job = bool(job_kind(list_id)) or bool(fed(whole))
+    job = bool(job_kind(list_id)) or list_id == SET_VIEW_ID or bool(fed(whole))   # all hold bare US tickers
     parsed = [_parse(i["symbol"], job) for s in whole["sections"] for i in s["items"]]
     wanted = sorted({p.ticker for p in parsed if p.coverage == "us_equity"})
     if tab == "financials":
@@ -417,6 +476,29 @@ def columns(list_id: str, tab: str) -> dict | None:
     return {"tab": tab, "values": values}
 
 
+def _option_state(list_id: str) -> dict | None:
+    """The view's Options tab (plan v6 step 17, A17, A18): per name the first stored quote session ("pending" while
+    it has none), the last one, and the last IV session with its source. A last date before the last finished
+    session is marked old (``*_old``). None for any list but the view."""
+    if list_id != SET_VIEW_ID:
+        return None
+    tickers = [i["symbol"] for s in _whole(list_id)["sections"] for i in s["items"]]
+    keys = {t: symbols.ticker_key(t) for t in tickers}         # BRK.B is stored as BRK-B, as on the Price tab
+    # shortcut: ``option_quote`` serves its last 30 sessions, so "since" is the window's start once a name is older
+    # than that; read the builder's partitions when avo needs the true first day.
+    found = read.option_coverage(sorted(set(keys.values())))
+    done = calendar.latest_complete_session()
+    values = {}
+    for t in tickers:
+        c = found.get(keys[t]) or {}
+        last, iv_to = c.get("last"), c.get("iv_to")
+        values[t] = {"since": str(c["first"]) if c.get("first") else "pending",
+                     "qto": str(last) if last else None, "qto_old": bool(last) and last < done,
+                     "ivto": (f"{iv_to} · {c['iv_source']}" if c.get("iv_source") else str(iv_to)) if iv_to else None,
+                     "ivto_old": bool(iv_to) and iv_to < done}
+    return {"tab": "options", "values": values}
+
+
 #: How many suggestions the add box offers.
 SEARCH_LIMIT = 8
 #: The exchange prefixes a suggestion is written with, by the spine's own ``exchange`` value. A name whose
@@ -426,7 +508,7 @@ _EXCHANGE_SPELLING = {"NASDAQ": "NASDAQ", "NYSE": "NYSE", "NYSE MKT": "AMEX", "A
 
 
 def search(q: str, limit: int = SEARCH_LIMIT) -> list[dict]:
-    """The add box's suggestions for what avo typed: the spine's names whose ticker or name matches.
+    """The add box's suggestions for what avo typed: the spine's names and funds whose ticker or name matches.
 
     A ticker that starts with the query comes first, then one that holds it, then a name that holds it, so typing
     ``CRD`` offers ``CRDO`` before ``Cardiff``. One spine read (``identity.security``) and a filter in Python: the
@@ -436,7 +518,7 @@ def search(q: str, limit: int = SEARCH_LIMIT) -> list[dict]:
     text = (q or "").strip().upper()
     if not text:
         return []
-    starts, holds, by_name = [], [], []
+    starts, holds, by_name, listed = [], [], [], set()
     for row in read.identity():
         ticker = str(row.get("ticker") or "").upper()
         if not ticker:
@@ -454,6 +536,18 @@ def search(q: str, limit: int = SEARCH_LIMIT) -> list[dict]:
                                           str(row.get("exchange") or "").upper().strip())
         bucket.append({"ticker": ticker, "name": name, "exchange": exchange,
                        "symbol": f"{exchange}:{ticker}" if exchange else ticker})
+        listed.add(ticker)
+    # The funds the spine knows only by their ``etf`` row (plan v6 step 5b): offered by ticker and name, with no
+    # exchange, because that table has none; the add route answers such a pick with how to type it.
+    for row in read.etf_names():
+        ticker = str(row.get("ticker") or "").upper()
+        name = str(row.get("name") or "")
+        if not ticker or ticker in listed:
+            continue
+        bucket = (starts if ticker.startswith(text) else holds if text in ticker
+                  else by_name if text in name.upper() else None)
+        if bucket is not None:
+            bucket.append({"ticker": ticker, "name": name, "exchange": "", "symbol": ticker})
     for bucket in (starts, holds, by_name):
         bucket.sort(key=lambda r: r["ticker"])
     return (starts + holds + by_name)[:max(1, int(limit))]
@@ -519,6 +613,9 @@ _CSS = """
   color:var(--muted)}
 /* A list the jobs read has no sections, no order of its own and no name to change: those controls are not drawn. */
 .wl-job .wl-own{display:none !important}
+.wl-fed .wl-del{display:none !important}
+.wl-view .wl-add,.wl-view .wl-x{display:none !important}
+.wl-old{border-bottom:1px dotted var(--amber)}
 /* A map list's second line: the hand-written short name (pencil) beside the label from the fund's holdings. */
 .wl-hand td{padding:0 var(--sp-3) var(--sp-2) var(--sp-4);border-top:0;text-align:left;white-space:normal;
   font-size:var(--fs-sm);color:var(--muted)}
@@ -715,6 +812,11 @@ COLUMNS = {
                    ("ma_label", "MA rating", None, "rating"), ("os_label", "Os rating", None, "rating"),
                    ("rsi", "RSI 14", None, "num"), ("mom", "Momentum 10", None, "signed")),
 }
+COLUMNS["options"] = (("t", "Symbol", None, "sym"), ("note", "In the set because", None, "text"),
+                      ("since", "Data since", None, "date"), ("qto", "Quotes to", None, "date"),
+                      ("ivto", "IV to", None, "date"))
+#: The view's tabs: its option state first, then the usual five.
+VIEW_TABS = (("options", "Options"), *TABS)
 #: The tab the board opens on, and the one whose numbers ride the first payload.
 FIRST_TAB = "price"
 #: The tabs whose numbers are fetched when the tab is first opened: Financials from the statements, the other three
@@ -732,16 +834,21 @@ def render_html(data: dict) -> str:
     """The whole board for one list's ``payload``."""
     e = html.escape
     def option(r: dict) -> str:
+        count = "—" if r["symbols"] is None else r["symbols"]
         return (f'<button type="button" data-list="{e(r["id"])}">{e(r["name"])}'
-                f'<span class="ex">{r["symbols"]}</span></button>')
+                f'<span class="ex">{count}</span></button>')
     # avo's own lists first, then the two the jobs read under a heading of their own.
     options = "".join(option(r) for r in data["lists"] if not r.get("job") and not r.get("fed"))
     read_by_jobs = "".join(option(r) for r in data["lists"] if r.get("job") or r.get("fed"))
     if read_by_jobs:
         options += f'<span class="sep"></span><span class="wl-cap">Read by the jobs</span>{read_by_jobs}'
     job = " wl-job" if data["list"].get("job") else ""
+    job += " wl-fed" if data["list"].get("fed") else ""     # the store refuses to delete a list a job reads
+    job += " wl-view" if data["list"].get("job") == "view" else ""   # read only: no add box, no ×
+    asked = (f'<p class="wl-desc" role="status">No watch list "{e(data["asked"])}": showing the first list.</p>'
+             if data.get("asked") else "")
     tabs = "".join(f'<button class="wl-tab" type="button" role="tab" data-tab="{e(t["key"])}" '
-                   f'aria-selected="{"true" if t["key"] == "price" else "false"}">{e(t["label"])}</button>'
+                   f'aria-selected="{"true" if t["key"] == data["tab"] else "false"}">{e(t["label"])}</button>'
                    for t in data["tabs"])
     stamp = f'Prices as of {e(data["session"])}' if data["session"] else "No stored prices yet"
     return f"""<!doctype html>
@@ -761,8 +868,8 @@ def render_html(data: dict) -> str:
 <span class="wl-menu"><button type="button" class="wl-own" data-do="rename">Rename list</button>
 <button type="button" class="wl-own" data-do="describe">Edit description</button>
 <button type="button" data-do="new">New list</button>
-<span class="sep wl-own"></span><button type="button" class="danger wl-own" data-do="delete">Delete list</button></span></span>
-</div></div>
+<span class="sep wl-own wl-del"></span><button type="button" class="danger wl-own wl-del" data-do="delete">Delete list</button></span></span>
+</div></div>{asked}
 <div class="wl-bar"><div class="wl-tabs" role="tablist">{tabs}</div>
 <div class="wl-dens">Rows<span class="wl-seg" id="wl-dens">
 <button type="button" data-dens="compact" aria-pressed="true">Compact</button>
@@ -831,6 +938,9 @@ _JS = r"""
   function cell(row, col){
     var v = row[col.key];
     if(v === null || v === undefined) return DASH;
+    if(col.kind === 'text') return rcEsc(v);
+    if(col.kind === 'date') return row[col.key + '_old']
+      ? '<span class="wl-old" title="Older than the last finished session">' + rcEsc(v) + '</span>' : rcEsc(v);
     if(col.kind === 'rating'){
       var score = row[col.key.replace('_label', '')];
       var word = RATING_WORDS[v] || v;
@@ -873,6 +983,7 @@ _JS = r"""
   }
   function grip(kind, id){
     if(data.list.job) return '';   // the option and stock lists are flat sets of tickers: nothing to reorder
+    if(sort.length) return '';     // a sorted view is not avo's order, so a drop in it could not say where it goes
     return '<button class="wl-grip" type="button" draggable="true" data-drag="' + kind + '" data-id="' +
       rcEsc(id) + '" aria-label="Reorder">' + GRIP + '</button>';
   }
@@ -888,8 +999,8 @@ _JS = r"""
     return '<tr class="wl-row' + (un ? ' wl-un' : '') + '" data-sym="' + rcEsc(row.sym) + '" data-sec="' +
       rcEsc(sectionId) + '"><td><div class="wl-sym">' + grip('row', row.sym) +
       '<span class="wl-badge" title="' + rcEsc(un ? row.sym : (row.nm || row.sym)) + '">' + rcEsc(row.t) + '</span>' +
-      (un ? '<span class="wl-nm" title="' + rcEsc(row.sym) + '"><span class="wl-nosrc">No source · ' +
-            rcEsc(data.issue) + '</span></span>'
+      (row.why ? '<span class="wl-nm" title="' + rcEsc(row.nm || row.sym) + '"><span class="wl-nosrc">' +
+            rcEsc(row.why) + '</span></span>'
           : '<span class="wl-nm">' + rcEsc(row.nm || row.sym) + '</span>') + '</div></td>' + cells +
       '<td class="wl-xc"><button class="wl-x" type="button" data-remove="' + rcEsc(row.sym) +
       '" aria-label="Remove ' + rcEsc(row.t) + '">×</button></td></tr>' + handHtml(row);
@@ -903,12 +1014,12 @@ _JS = r"""
   }
   function sectionHtml(section){
     var folded = !!shut[section.id], n = section.rows.length;
-    var none = section.rows.filter(function(r){ return r.cov !== 'us_equity' && r.cov !== 'market_series'; }).length;
-    var count = none === n && n ? n + ' · no source' : String(n);
+    var none = section.rows.filter(function(r){ return !!r.why; }).length;
+    var count = none === n && n ? n + ' · no numbers' : String(n);
     return '<tr class="wl-sec' + (folded ? ' shut' : '') + '" data-sec="' + rcEsc(section.id) +
       '"><td colspan="' + (cols().length + 1) + '"><div class="in">' + grip('sec', section.id) +
       '<button class="cap" type="button" data-fold="' + rcEsc(section.id) + '" aria-expanded="' +
-      (folded ? 'false' : 'true') + '">' + CARET + rcEsc(section.name) +
+      (folded ? 'false' : 'true') + '">' + CARET + rcEsc(section.name || 'Unsorted') +
       ' <span class="n">' + rcEsc(count) + '</span></button>' +
       '<span class="secttools"><button type="button" data-sec-rename="' + rcEsc(section.id) + '">rename</button>' +
       '<span>·</span><button type="button" data-sec-delete="' + rcEsc(section.id) +
@@ -916,20 +1027,33 @@ _JS = r"""
   }
   function draw(){
     document.getElementById('wl-name').textContent = data.list.name;
-    var counts = data.counts, desc = data.list.description;
-    var sub = counts.symbols + ' symbols' + (data.list.job ? '' : ' · ' + counts.sections + ' sections');
-    if(counts.unsupported) sub += ' · ' + counts.unsupported + ' with no source yet';
+    var desc = data.list.description;
+    // The counts are of what is drawn (plan v6 step 9): a heading that is not drawn is not counted.
+    var named = data.sections.some(function(s){ return !!s.name; });
+    function headed(section){ return !!section.name || (named && section.rows.length > 0); }
+    var rows = 0, heads = 0, empty = 0;
+    data.sections.forEach(function(section){
+      rows += section.rows.length;
+      if(headed(section)) heads++;
+      empty += section.rows.filter(function(r){ return !!r.why; }).length;
+    });
+    var sub = rows + ' symbols' + (data.list.job || !heads ? '' : ' · ' + heads + ' sections');
+    if(empty) sub += ' · ' + empty + ' without numbers';
+    if(data.list.served !== null && data.list.served !== undefined)
+      sub += ' · ' + data.list.served + ' with quotes on the newest session';
     document.getElementById('wl-desc').textContent = desc ? desc + ' · ' + sub : sub;
     var current = data.sections.filter(function(s){ return s.id === into; })[0] || data.sections[0];
     into = current ? current.id : null;
-    document.getElementById('wl-into').textContent = (current && current.name) ? current.name : 'this list';
+    document.getElementById('wl-into').textContent = current && current.name ? current.name : (named ? 'Unsorted' : 'this list');
     var html = '';
     data.sections.forEach(function(section){
       // A list avo gave no headings has one section whose name is empty: its rows are drawn, its heading is not.
-      if(section.name) html += sectionHtml(section);
+      // A list avo gave headings may still hold rows in its unnamed section: they get an "Unsorted" heading, so
+      // they stop reading as part of the section drawn above them (plan v6 step 11).
+      if(headed(section)) html += sectionHtml(section);
       if(!shut[section.id]) sorted(section.rows).forEach(function(row){ html += rowHtml(row, section.id); });
     });
-    body.innerHTML = html || '<tr><td colspan="' + cols().length +
+    body.innerHTML = html || '<tr><td colspan="' + (cols().length + 1) +
       '"><div class="wl-empty">This list is empty. Type a ticker above to add one.</div></td></tr>';
     drawHead();
   }
@@ -952,7 +1076,9 @@ _JS = r"""
     if(!button) return;
     var col = button.parentNode.getAttribute('data-col');
     var found = sort.filter(function(s){ return s.col === col; })[0];
-    if(found && (ev.shiftKey || sort.length === 1)){ found.dir = found.dir === 'asc' ? 'desc' : 'asc'; }
+    // A third click on the one sorted column gives avo's own order back, and with it the drag grips.
+    if(found && !ev.shiftKey && sort.length === 1 && found.dir !== (col === 't' ? 'asc' : 'desc')){ sort = []; }
+    else if(found && (ev.shiftKey || sort.length === 1)){ found.dir = found.dir === 'asc' ? 'desc' : 'asc'; }
     else if(!ev.shiftKey){ sort = [{col: col, dir: col === 't' ? 'asc' : 'desc'}]; }
     else if(!found){ sort.push({col: col, dir: col === 't' ? 'asc' : 'desc'}); sort = sort.slice(-2); }
     draw();
@@ -1010,8 +1136,12 @@ _JS = r"""
       .then(function(r){ return r.json(); })
       .then(function(answer){
         pending = null;
+        if(!answer || !answer.ok){                 // a 503 (the option list held) says so; it is not "no numbers"
+          soon.textContent = (answer && answer.error ? answer.error + '. ' : '') +
+            'The numbers could not be read. Reload the page to try again.';
+          return;
+        }
         soon.hidden = true;
-        if(!answer || !answer.ok){ return; }
         fetched[key] = true;
         var values = answer.values || {};
         rows().forEach(function(row){
@@ -1153,12 +1283,17 @@ _JS = r"""
     ev.preventDefault();
     var over = ev.target.closest('tr');
     if(!over || over.classList.contains('dropline')) return;
+    // A map list's short-name line belongs to the row above it: the drop line never goes between the two.
+    var hand = over.classList.contains('wl-hand');
+    if(hand) over = over.previousElementSibling;
+    var tail = over.nextElementSibling && over.nextElementSibling.classList.contains('wl-hand')
+      ? over.nextElementSibling : over;
     clearLine();
     line = document.createElement('tr');
     line.className = 'dropline';
-    line.innerHTML = '<td colspan="' + COLS.length + '"></td>';
-    var below = (ev.clientY - over.getBoundingClientRect().top) > over.offsetHeight / 2;
-    over.parentNode.insertBefore(line, below ? over.nextSibling : over);
+    line.innerHTML = '<td colspan="' + (cols().length + 1) + '"></td>';
+    var below = hand || (ev.clientY - over.getBoundingClientRect().top) > over.offsetHeight / 2;
+    over.parentNode.insertBefore(line, below ? tail.nextSibling : over);
   });
   body.addEventListener('dragend', function(){
     clearLine();
@@ -1205,7 +1340,7 @@ _JS = r"""
     post(LIST + '/symbol/move', {symbol: lifted.id, section_id: section, order: order});
   });
 
-  draw();
+  if(fetched[tab]) draw(); else showTab(tab);   // the view opens on its Options tab, read after the page
 })();
 """
 _JS = (f"var COLUMNS = {script_json({tab: [{'key': k, 'label': lb, 'unit': u, 'kind': kd} for k, lb, u, kd in cols] for tab, cols in COLUMNS.items()})};\n"

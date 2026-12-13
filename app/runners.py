@@ -1081,10 +1081,11 @@ def run_value_chain(uw=None, no_fetch: bool = False) -> Path:
     payload = engine.run(no_fetch=no_fetch, run_id=None if no_fetch else _freeze_run_id())
     _write_to(VALUE_CHAIN_JSON, json.dumps(payload, ensure_ascii=False, default=str))
     # v2 (#1796, #1769): the page, the board envelope (the company list) and one part per shard of companies, each
-    # graph with its preset positions; the v1 page still embeds its own list and fetches a graph per pick.
+    # graph with its preset positions, plus ``vc-head`` (#2094: tiles, notes, help, filter meta); the v1 page still
+    # embeds its own list and fetches a graph per pick.
     from revenuechaser.module_value_chain import layout
     _write_board(VALUE_CHAIN_LATEST, report.render_value_chain_dashboard(payload), report.board_payload(payload),
-                 asof=_run_asof(payload), extras=layout.graph_parts(payload))
+                 asof=_run_asof(payload), extras={**layout.graph_parts(payload), **report.v2_head_part(payload)})
     fetch = payload.get("fetch") or {}
     if not no_fetch and fetch.get("corpus") == "layer":
         raise JobMessage(_value_chain_layer_message(payload))
@@ -1342,6 +1343,23 @@ def run_news_earnings(uw=None) -> Path:
     out = earnings.build(run_id=run_id())
     ledger.add_note(f"News earnings: {out['names']} watch-list names report in the week of {out['week_start']}")
     return report.render()
+
+
+def run_news_sentiment(uw=None) -> None:
+    """The News board's sentiment pass (plan v5, avo 12 Dec 2026): score the non-X headlines that have no score
+    (or one from another model) with the TF-IDF classifier in ``RC_SENTIMENT_MODEL`` and store them in
+    ``news_sentiment``. No model call, no provider. Queued by ``RC-News-Sentiment-Hourly`` every hour at :50.
+
+    A missing or unusable model raises (``sentiment.ModelUnusable``): a failed job, so the Jobs board shows it red
+    instead of a green run that scored nothing (Grok R2-4).
+    """
+    from revenuechaser.module_news import sentiment
+    out = sentiment.run(run_id=run_id())
+    note = f"News sentiment: {out['scored']} headlines scored by model {out['model_version']}"
+    if out["waiting_left"]:
+        note += f"; more wait for the next run (at most {sentiment.MAX_ROWS} a run)"
+    ledger.add_note(note)
+    return None
 
 
 def run_news_reading(uw=None, allow_paid: bool = False) -> None:

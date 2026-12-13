@@ -76,3 +76,29 @@ def test_the_activity_page_is_closed_and_its_address_leads_to_settings(client):
     r = client.get("/view/activity")
     assert r.status_code == 302 and r.headers["Location"].endswith("/view/module_settings")
     assert not hasattr(activity, "render_page")
+
+
+def test_the_table_rule_runs_once_for_the_same_code_and_registry(monkeypatch):
+    """12 Dec 2026 (avo, "ne kadar kazanirsak"): the regex pass over every board's code took 0.5 s a call; the same
+    code and registry answer from the first pass, and each answer's lists are its own."""
+    from revenuechaser.core import automations
+    entry = automations.AutomationEntry(name="RC-Test", label="t", args=(), time="01:00", description="",
+                                        tables_written=("bars",))
+    monkeypatch.setattr(automations, "REGISTRY", (entry,))
+
+    class Code(dict):
+        reads = 0
+
+        def items(self):
+            Code.reads += 1
+            return super().items()
+
+    code = Code({"module_b": 'read("bars")'})
+    monkeypatch.setattr(activity, "_board_code", lambda: code)
+    first = activity.job_boards()
+    first["jobs"]["RC-Test"]["boards"].append("changed")
+    second = activity.job_boards()
+    assert Code.reads == 1
+    assert second["jobs"]["RC-Test"]["boards"] == ["module_b"]
+    monkeypatch.setattr(activity, "_board_code", lambda: Code({"module_a": 'q("bars")'}))   # new code: worked anew
+    assert activity.job_boards()["jobs"]["RC-Test"]["boards"] == ["module_a"]

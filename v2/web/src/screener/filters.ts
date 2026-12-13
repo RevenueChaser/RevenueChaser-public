@@ -282,7 +282,7 @@ function barAll(F: FilterState, meta: FilterMeta, now: Date): BarFilter[] {
       value: F.index === 'all' ? 'All' : meta.index_labels?.[F.index] ?? F.index,
       on: F.index !== 'all',
       about:
-        "Index constituents, read from the index funds' daily holdings files (the identity spine). Counts are names on this board that pass your other filters, not the size of the index.",
+        "Index constituents, read from the index funds' daily holdings files (the identity spine). Where the menu shows counts, they are names on this board that pass your other filters, not the size of the index.",
     },
     {
       id: 'mc',

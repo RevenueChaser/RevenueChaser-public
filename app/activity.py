@@ -5,7 +5,8 @@
 The Activity page that used to frame them (``/view/activity``) was closed on 11 Nov 2026 (avo: "activity yi kapatmak
 istiyorum"): its Add box went to Settings' watch-list cards, and the address redirects to Settings.
 
-``job_boards`` is worked out from the code on each call, so a new board or job lands in place with no list to keep:
+``job_boards`` is worked out from the code (once a process: the code and the registry do not change under a running
+dashboard), so a new board or job lands in place with no list to keep:
 a scheduled job feeds a board when a table it writes (``AutomationEntry.tables_written``) is named in that board's
 code. Settings reads every table, so it is left out; a job that feeds no board, or writes no table, is ``System``
 unless ``BY_NAME`` places it.
@@ -50,12 +51,20 @@ def _board_code() -> dict[str, str]:
     return out
 
 
+#: The table rule's answer per job, for the code and registry it was worked out on: the regex pass over every board's
+#: code took 0.5 s a call, and homeops asks twice a Grafana Jobs draw (avo, 12 Dec 2026, "ne kadar kazanirsak").
+_FEEDS: list = [None, None, {}]
+
+
 def job_boards() -> dict:
     """``{"boards": [{"key", "label", "jobs": [registry names]}], "jobs": {name: {"unit", "label", "boards"}}}``
     in menu order, ``System`` last. A job is listed under every board it feeds."""
     from revenuechaser.app import dashboard
     from revenuechaser.core import automations
     code = _board_code()
+    if _FEEDS[0] is not code or _FEEDS[1] is not automations.REGISTRY:   # a test's own code or registry: worked anew
+        _FEEDS[:] = [code, automations.REGISTRY, {}]
+    memo = _FEEDS[2]
     labels = {t["key"]: t["label"] for t in dashboard.TABS if t.get("type") == "tab"}
     jobs, by_board = {}, {k: [] for k in code}
     by_board[SYSTEM] = []
@@ -65,8 +74,11 @@ def job_boards() -> dict:
         elif e.name in BY_NAME:
             feeds = [BY_NAME[e.name]]
         else:
-            names = [re.compile(rf"""['"\s.]{re.escape(t)}['"\s]""") for t in e.tables_written]
-            feeds = [k for k, src in code.items() if any(n.search(src) for n in names)]
+            key = (e.name, tuple(e.tables_written))
+            if key not in memo:
+                names = [re.compile(rf"""['"\s.]{re.escape(t)}['"\s]""") for t in e.tables_written]
+                memo[key] = [k for k, src in code.items() if any(n.search(src) for n in names)]
+            feeds = list(memo[key])
         for k in feeds or [SYSTEM]:
             by_board[k].append(e.name)
         jobs[e.name] = {"unit": e.unit, "label": e.label, "boards": feeds or [SYSTEM]}

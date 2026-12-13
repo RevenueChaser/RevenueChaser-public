@@ -281,3 +281,28 @@ describe('the windowed list (plan rule R4: over 200 rows only the rows on screen
     }
   });
 });
+
+describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
+  const cols: ColumnSpec[] = [
+    { key: 'sym', label: 'Symbol', kind: 'text' },
+    { key: 'chg', label: 'Chg', kind: 'number' },
+  ];
+  const rows: Row[] = [
+    { id: 'a', group: 'Core', cells: { sym: 'AAA', chg: 1 } },
+    { id: 'b', group: 'Core', cells: { sym: 'BBB', chg: 3 } },
+    { id: 'c', group: 'Later', cells: { sym: 'CCC', chg: 9 } },
+  ];
+  const order = () => screen.getAllByRole('row').map((r) => r.textContent ?? '');
+
+  it('draws each group under its header, an empty one too, sorts within a group only, and folds a group by its header', () => {
+    const groups = [
+      { key: 'Core', label: 'Core' },
+      { key: 'Later', label: 'Later' },
+      { key: 'Empty', label: 'Empty' },
+    ];
+    render(<DataTable columns={cols} rows={rows} groups={groups} caption="Watch list" sort={{ key: 'chg', direction: 'desc' }} />);
+    expect(order().slice(1)).toEqual(['▾Core2', 'BBB3', 'AAA1', '▾Later1', 'CCC9', '▾Empty0']);
+    fireEvent.click(screen.getByRole('button', { name: /Core/ }));
+    expect(order().slice(1)).toEqual(['▸Core2', '▾Later1', 'CCC9', '▾Empty0']);
+  });
+});

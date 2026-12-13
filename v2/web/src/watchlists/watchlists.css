@@ -1,0 +1,54 @@
+/* The Watch lists board (avo 12 Dec 2026): v1's head and bar (module_watchlists/board.py) in v2's tokens. */
+.rc-wl { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.rc-wl-head { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.rc-wl-pick-name {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-sm);
+  color: var(--bright);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+}
+.rc-wl-pick-name::-webkit-details-marker { display: none; }
+.rc-wl-pick-name:hover { background: var(--hover); }
+.rc-wl-pick .rc-wl-pick-list { left: 0; right: auto; min-width: 300px; max-height: 70vh; overflow-y: auto; }
+.rc-wl-pick-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.rc-wl-pick-row[aria-current='true'] { background: var(--nav-on); color: var(--bright); }
+.rc-wl-pick-count { color: var(--muted); font-size: var(--fs-xs); }
+.rc-wl-pick-cap {
+  margin-top: var(--sp-1);
+  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rc-wl-desc { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.rc-wl-stamp { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.rc-wl-export { display: inline-flex; align-items: center; text-decoration: none; font-size: var(--fs-sm); }
+.rc-wl-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.rc-wl-dens { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
+[data-rc='watchlists'] .rc-table-caption { display: none; }
+.rc-wl-add { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
+.rc-wl-add .rc-suggest { flex: 1 1 320px; min-width: 0; }
+.rc-wl-into { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
+.rc-wl-busy { color: var(--muted); font-size: var(--fs-xs); }
+.rc-wl-more > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; }
+.rc-wl-more > summary::-webkit-details-marker { display: none; }
+.rc-wl-sec-edit { min-height: 0; min-width: 0; padding: 0 var(--sp-2); color: var(--muted); }
+.rc-wl-ask { width: 100%; }
+.rc-wl-caret { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+[data-rc='watchlists'] .rc-td-tone[data-tone='pos'] { color: var(--pos); }
+/* A map list's short name, written by hand: the pencil and the name read as text, a click edits it (v1's ✎ line). */
+.rc-wl-note { all: unset; cursor: pointer; color: var(--fg); font-weight: 600; }
+.rc-wl-note:hover { color: var(--accent); }
+.rc-wl-note:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.rc-wl-question { margin: 0; color: var(--fg); }
+.rc-wl-x { min-height: 0; min-width: 0; padding: 0 var(--sp-2); color: var(--muted); }
+.rc-wl-x:hover { color: var(--neg, var(--fg)); }

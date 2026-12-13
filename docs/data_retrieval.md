@@ -325,6 +325,11 @@ and a field the model could not source is absent rather than unsourced. Read-onl
 pass that writes it is `POST /run/news_reading` (queued hourly at :20 by `RC-News-Reading-Hourly`); `paid=1` on
 that request is the only way a paid writer is ever asked, and it is avo's own word, never a default.
 
+**`POST /run/news_sentiment`** (plan v5, 12 Dec 2026) scores the stored non-X headlines that have no sentiment
+yet, or one from another model, with the TF-IDF classifier in `RC_SENTIMENT_MODEL` (`module_news/sentiment.py`),
+and writes `news_sentiment`. No model call and no provider: the classifier was trained once on the NOSIBLE
+financial-sentiment dataset. Queued hourly at :50 by `RC-News-Sentiment-Hourly`.
+
 ### The watch-list routes (PR 4)
 
 The two watch lists (D2) are lists of `boards/watchlists.duckdb` marked for the jobs (`wl_list.feeds` `option` /
@@ -377,6 +382,10 @@ writes store the bare ticker (`store.job_set`). Every write is store-only — on
 - **`POST /api/watchlists/<list_id>`** `{name?, description?}` — rename the list or re-word its description.
 - **`POST /api/watchlists/<list_id>/delete`** — the list, its sections and its symbols; the `wl_change` rows stay.
 - **`GET /api/watchlists/<list_id>/export.txt`** — the list in TradingView's one-line format, its own spelling.
+- **`GET /api/watchlists/<list_id>/board`** -> `{ok, payload, columns}`: the list's whole board as the v1 page
+  draws it, plus the column table per tab (`[key, label, unit, kind]`), for the v2 Watch lists screen through the
+  door's proxy. An unknown list opens the first (`payload.asked` names it); 404 before any list exists; 503 when
+  the option set view's list cannot be read. Read only.
 - **`GET /api/watchlists/<list_id>/columns/<tab>`** -> `{ok, tab, values}`, keyed by the symbol as avo wrote it:
   one tab's numbers (`financials`, `performance`, `risk`, `technicals`). Not in the first payload, because
   the last three read five years of bars and Financials reads the SEC statements, which a board opened on Price

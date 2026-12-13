@@ -6,7 +6,8 @@ import type { ColumnSpec, Envelope, PanelSpec } from '../board/envelope';
 import type { FromWorker } from '../hub/messages';
 import { LOADING_TEXT } from './fund';
 import sample from './fundamentals.sample.json';
-import ScreenerScreen, { boardFrom, filtersApply, sortFor } from './ScreenerScreen';
+import { boardFrom } from '../components/boards';
+import ScreenerScreen, { filtersApply, sortFor } from './ScreenerScreen';
 import { selectScreener } from './select';
 
 /** The screener screen's own rules (review of PR 2042: findings 11, 13, 16, 18, 19), over the curated sample. */

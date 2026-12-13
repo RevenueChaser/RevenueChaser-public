@@ -4,6 +4,8 @@ Every test here writes through ``module_watchlists.store`` only, because that mo
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from revenuechaser.core import rawstore
@@ -28,6 +30,14 @@ def test_the_tables_live_in_their_own_board_file_and_not_in_raw(a_list):
         rawstore.query(f"SELECT 1 FROM {store.LISTS}")
 
 
+
+
+def test_a_held_file_is_an_error_and_never_reads_as_no_lists(a_list, monkeypatch):
+    def held(*a, **k):
+        raise rawstore.StoreLockedError("watchlists.duckdb", 1, "python", "", "Could not set lock on file")
+    monkeypatch.setattr(rawstore, "query", held)
+    with pytest.raises(rawstore.StoreLockedError):
+        store.lists()
 
 
 # ── lists ────────────────────────────────────────────────────────────────────
@@ -234,6 +244,66 @@ def test_deleting_a_list_takes_its_rows_but_keeps_what_it_held_in_the_history(a_
     assert {r["symbol"] for r in store.changes(a_list)} == {"NASDAQ:NVDA"}
 
 
+def _hist(list_id):
+    """Oldest first; the note read as JSON for the actions that keep what was there before."""
+    return [(r["symbol"], r["action"], r["changed_by"],
+             r["note"] if r["action"] in ("add", "remove", "note") or not r["note"] else json.loads(r["note"]))
+            for r in reversed(store.changes(list_id))]
+
+
+def test_a_drop_is_one_write_and_one_row_that_says_where_the_symbol_was(a_list):
+    chips = store.add_section(a_list, "Chips", by="w")
+    store.add_symbol(a_list, "NASDAQ:NVDA", section_id=chips, by="w")
+    store.add_symbol(a_list, "NASDAQ:AMD", section_id=chips, by="w")
+    store.add_symbol(a_list, "NASDAQ:MSFT", by="w")
+    store.move_symbol(a_list, "NASDAQ:MSFT", section_id=chips, order=["NASDAQ:NVDA", "NASDAQ:MSFT"], by="watchlists")
+    assert [i["symbol"] for i in store.items(a_list, chips)] == ["NASDAQ:NVDA", "NASDAQ:MSFT", "NASDAQ:AMD"]
+    assert _hist(a_list)[-1] == ("NASDAQ:MSFT", "move", "watchlists", {"section": store.DEFAULT_SECTION, "at": 0})
+    before = len(store.changes(a_list))
+    store.move_symbol(a_list, "NASDAQ:MSFT", section_id=chips, order=["NASDAQ:NVDA", "NASDAQ:MSFT"], by="w")
+    assert len(store.changes(a_list)) == before            # dropped where it already was: nothing written
+
+
+def test_section_and_list_edits_leave_a_row_with_what_was_there(a_list):
+    chips = store.add_section(a_list, "Chips", by="w")
+    cloud = store.add_section(a_list, "Cloud", by="w")
+    store.add_symbol(a_list, "NASDAQ:NVDA", section_id=chips, by="w")
+    store.rename_section(a_list, chips, "Semis", by="w")
+    store.reorder_sections(a_list, [cloud, chips], by="w")
+    store.reorder_sections(a_list, [cloud, chips], by="w")   # the same order again: no row
+    store.delete_section(a_list, chips, by="w")
+    store.update_list(a_list, name="Growth", by="w")
+    rows = _hist(a_list)
+    assert [(r[0], r[1]) for r in rows] == [
+        (chips, "section_add"), (cloud, "section_add"), ("NASDAQ:NVDA", "add"), (chips, "section_rename"),
+        ("*", "section_order"), (chips, "section_delete"), ("*", "list_edit")]
+    assert rows[3][3] == {"name": "Chips"}
+    assert rows[4][3] == {"order": [store.DEFAULT_SECTION, chips, cloud]}
+    assert rows[5][3]["name"] == "Semis" and rows[5][3]["moved"] == ["NASDAQ:NVDA"]
+    assert rows[6][3] == {"name": "1- Büyüme Motoru"}
+    assert {r[2] for r in rows} == {"w"}
+
+
+def test_an_empty_list_deleted_leaves_one_star_row_and_a_full_one_only_its_symbols(a_list):
+    empty = store.create_list("Empty")
+    assert store.delete_list(empty, by="w") is True
+    assert _hist(empty) == [("*", "list_delete", "w", {"name": "Empty"})]
+    store.add_symbol(a_list, "NASDAQ:NVDA", by="w")
+    store.delete_list(a_list, by="w")
+    assert [(r[0], r[1]) for r in _hist(a_list)] == [("NASDAQ:NVDA", "add"), ("NASDAQ:NVDA", "remove")]
+
+
+def test_a_history_row_that_cannot_be_written_takes_the_change_back_with_it(a_list, monkeypatch):
+    store.add_symbol(a_list, "NASDAQ:NVDA")
+
+    def broken(*a, **k):
+        raise RuntimeError("history write failed")
+    monkeypatch.setattr(store, "_record", broken)
+    with pytest.raises(RuntimeError):
+        store.remove_symbol(a_list, "NASDAQ:NVDA")
+    assert store.symbols(a_list) == ["NASDAQ:NVDA"]
+
+
 # ── the symbol reader ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("raw, coverage", [
@@ -258,6 +328,19 @@ def test_deleting_a_list_takes_its_rows_but_keeps_what_it_held_in_the_history(a_
 ])
 def test_coverage_is_read_from_the_spelling_alone(raw, coverage):
     assert symbols.parse(raw).coverage == coverage
+
+
+def test_one_share_class_is_a_listing_and_not_an_expression():
+    """One test, not one per spelling: the five stored spellings (plan v6, Round 2 delta R1, measured 11 Dec 2026)
+    are pinned beside the ones that change, so the whole rule is red on a base that reads BRK-B as a spread."""
+    cases = {
+        "NYSE:BRK.B": "us_equity", "BRK-B": "unsupported", "BRK.B": "unsupported",   # bare: a job list's reader
+        "TVC:US10Y-TVC:US02Y": "market_series", "MEXC:SP500USDT.P": "unsupported",  # upgrades a bare ticker
+        # a single share class with a US prefix is a listing; anything wider stays an expression
+        "NYSE:BRK-B": "us_equity", "NYSE:BF-B": "us_equity",
+        "AMEX:SPY-AMEX:QQQ": "derived", "NYSE:AB-CD": "derived", "NYSE:BRK-B-C": "derived",
+    }
+    assert {raw: symbols.parse(raw).coverage for raw in cases} == cases
 
 
 def test_a_served_series_names_the_series_id_a_reader_asks_for():

@@ -2,7 +2,7 @@
 events and the bars.
 
 ``av_calendar_items`` reads the served calendar of ``fundamentals.earnings_event`` (Finnhub first, then Alpha Vantage;
-#1860), ``liquidity_rows`` the nightly Alpaca chain's sums, ``earnings_tape`` the ``/earnings/{ticker}`` tape the
+#1860), ``liquidity_rows`` the nightly chain's sums (ThetaData, before 11 Dec 2026 Alpaca), ``earnings_tape`` the ``/earnings/{ticker}`` tape the
 earnings set's evening fetch stored (#644), ``rate_events`` reads ``market.economic_event`` (R6) and ``ohlc_bars`` the
 prices store's daily bars. The board asks no provider since 9 Dec 2026 (#1860): ``option_screener_daily`` is no
 longer its calendar.
@@ -164,7 +164,7 @@ def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[st
                                          for r in group)
         for k in ("call_premium", "put_premium"):
             ans[k] = sum(_num(r.get(k)) or 0.0 for r in group)
-        ans["source"] = "alpaca"
+        ans["source"] = "thetadata" if str(group[0].get("source") or "").startswith("thetadata") else "alpaca"
         cal = (cal_meta or {}).get(ticker) or {}
         report = _as_date(cal.get("earnings_date") or cal.get("report_date"))
         if report is not None:

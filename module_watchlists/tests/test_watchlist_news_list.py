@@ -44,7 +44,7 @@ def test_the_news_list_sits_under_read_by_the_jobs_without_a_hand_written_line(n
     own = store.create_list("Growth")
     store.seed_news_lists()
     data = board.payload("jobs.news")
-    assert [r["id"] for r in data["lists"]] == [own, "jobs.option", "jobs.stock", "jobs.news"]
+    assert [r["id"] for r in data["lists"]] == [own, "jobs.option", "jobs.stock", board.SET_VIEW_ID, "jobs.news"]
     assert data["list"]["fed"] == "news" and data["list"]["map"] is False
     assert all("lab" not in row for s in data["sections"] for row in s["rows"])
     assert ">Read by the jobs</span>" in board.render_html(data)

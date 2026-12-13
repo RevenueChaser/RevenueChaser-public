@@ -106,8 +106,9 @@ def test_the_map_lists_sit_under_read_by_the_jobs_and_no_system_list_is_left(no_
     own = store.create_list("Growth")
     store.seed_map_lists()
     data = board.payload(own)
-    assert [r["id"] for r in data["lists"]] == [own, "jobs.option", "jobs.stock", "jobs.map", "jobs.industry"]
-    assert [r["fed"] for r in data["lists"]] == ["", "", "", "map", "industry"]
+    assert [r["id"] for r in data["lists"]] == [own, "jobs.option", "jobs.stock", board.SET_VIEW_ID, "jobs.map",
+                                                "jobs.industry"]
+    assert [r["fed"] for r in data["lists"]] == ["", "", "", "", "map", "industry"]
     html = board.render_html(data)
     assert ">Read by the jobs</span>" in html and ">System</span>" not in html
     assert not hasattr(board, "SYSTEM_LISTS")

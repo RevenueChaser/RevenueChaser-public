@@ -183,8 +183,8 @@ When the owner wants problems or improvements collected (standing rule, all repo
 2. **Reproduce.** Reproduce each item from the code or live data before promising a fix. Cite `file:line` or a measurement.
 3. **Review.** Fable reads the list against the code as the first part of its plan, without being asked, using the `avo-architecture-review` and `avo-design-suite` skills; it reports findings, order and risks and implements nothing. Fable writes the plan and argues it with Grok in one xReview session (at most 8 rounds, more only on avo's OK). Fable only plans (avo 10 Dec 2026): a PR is reviewed by class (docs only: none; under 200 changed lines and not critical: the working thread's own careful read; 200+ lines or critical: Gemini 4 Neon high, then Grok in one session per PR), and the working thread is its own code auditor. Source: claude-coordinator `vault-memory/rules/review.md`.
 4. **Plan.** Write a plan file in `/mnt/project-files/<app>/` with ordered steps, risks, and the decisions only the owner can make. Ask only those.
-5. **Build.** One branch, one pull request, one commit per step. Tests seen red first. A design mock first for anything new.
-6. **Phone friendly.** Every UI works on a phone and in light and dark: single column, full-width cards, 44 px touch targets, charts scale to their container, tables stack instead of scrolling sideways.
+5. **Build.** One branch, one pull request, one commit per step. Tests seen red first. No mock first: UI work is built live on a branch, measured, and shown finished (avo, 8 Dec 2026).
+6. **Screens.** Web is measured at 1187 px only (huor's screen), light and dark, plus the page open time (avo, 11 Dec 2026: "Sadece 1187 de bak"). The phone is the APK's, checked with Roborazzi screenshots: 28 px controls there and in the panel CSS its WebView shows, tables stack instead of scrolling sideways (avo, 11 Dec 2026: "Telefon icin ugrasma apk yapilacak"; 23 Nov 2026: 28 px). The old 44 px touch target is retired.
 7. **Hourly.** Scheduled jobs and monitors refresh hourly unless the owner says otherwise.
 
 ## No shortcut (avo 5 Dec 2026, all repos)

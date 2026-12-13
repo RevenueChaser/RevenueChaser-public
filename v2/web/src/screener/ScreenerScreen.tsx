@@ -44,7 +44,7 @@ import {
   poolButton,
   preV6,
 } from './fund';
-import { V2_BOARDS, openBoard } from '../components/boards';
+import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
 import { columnsAt, funnelAt, type FundMatrix, keepsAt, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
@@ -84,14 +84,6 @@ export function costItems(cost: Cost | null, requests: number, heap: number | nu
 /** `Quality-growth 555` — the tab's label carries its row count (W5). */
 export function tabLabel(title: string, rows: number): string {
   return `${title} ${rows}`;
-}
-
-/** The screener boards the web draws (Android's `SCREENERS`). `?board=` goes into the door's paths, so anything else
- * falls back to Fundamentals instead of reaching a door path unchecked. */
-export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth'];
-export function boardFrom(search: string): string {
-  const asked = new URLSearchParams(search).get('board');
-  return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';
 }
 
 /** v1 filters only its main list, the first table panel (Fundamentals' Quality-growth); another tab shows every row
@@ -345,17 +337,18 @@ export default function ScreenerScreen() {
   // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
   const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: view?.title ?? board }];
   // The threshold sliders, on the list and on the Rules tab alike: one state, so a move on either shows on both.
-  const slidersFor = (rails: Record<string, Obj>, open = false) => (
+  // On the Rules tab (`rules`) the sliders count cards, as the table under them does: no universe funnel there.
+  const slidersFor = (rails: Record<string, Obj>, rules = false) => (
     <ThresholdSliders
-      open={open}
+      open={rules}
       cards={Object.values(rails)}
       at={thresholds}
       start={start}
       onChange={setThresholds}
-      shown={shown.length}
-      onOpen={() => setWantMatrix(true)}
+      shown={filtered ? shown.length : null}
+      onOpen={rules ? undefined : () => setWantMatrix(true)}
       live={
-        matrix && scanFunnel && nowFunnel
+        !rules && matrix && scanFunnel && nowFunnel
           ? {
               scan: scanFunnel,
               now: nowFunnel,
@@ -449,7 +442,7 @@ export default function ScreenerScreen() {
               setQuery('');
               setEditing(null);
             }}
-            onOpen={(id) => (id === 'search' ? searchBox.current?.focus() : setEditing(editing === id ? null : id))}
+            onOpen={(id) => (id === 'search' ? (setEditing(null), searchBox.current?.focus()) : setEditing(editing === id ? null : id))}
             openId={editing}
             onClose={() => setEditing(null)}
             lead={labels.length > 1 ? tabs : undefined}

@@ -9,8 +9,8 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import ops, read, serving
 from revenuechaser.rcdata.build import base, finnhub, market_series as ms
-from revenuechaser.rcdata.build.sources import (bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, treasury,
-                                                 yahoo)
+from revenuechaser.rcdata.build.sources import (bls, cboe, cftc, cftc_schedule, fed, finnhub_country, fred, ssga,
+                                                 treasury, yahoo)
 
 
 def _keys(rows):
@@ -82,6 +82,30 @@ def _countries(**premium) -> list[dict]:
             for c, p in codes.items()]
 
 
+def _navhist(ticker="XLK", rows=(("27-Oct-2026", 120.5, 687000000.0), ("26-Oct-2026", 119.9, 686500000.0))) -> bytes:
+    """An SSGA NAV-history workbook in the live file's layout (two title rows, a blank, the header, newest first)."""
+    import io
+
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for r in (("Fund Name:", f"State Street {ticker} Select Sector SPDR ETF"), ("Ticker Symbol:", ticker), (None,),
+              ("Date", "NAV", "Shares Outstanding", "Total Net Assets"), *rows):
+        ws.append(list(r))
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_ssga_parses_the_daily_share_count():
+    rows = ssga.parse(_navhist(), {"symbol": "XLK"})
+    assert {(r["series_id"], r["obs_date"], r["value"]) for r in rows} == {
+        ("XLK.shares_outstanding", date(2026, 10, 27), 687000000.0),
+        ("XLK.shares_outstanding", date(2026, 10, 26), 686500000.0)}
+    with pytest.raises(base.SourceError):
+        ssga.parse(b"<html>not the file</html>", {"symbol": "XLK"})
+
+
 @pytest.fixture
 def sources(http_mock, fixture_text, monkeypatch, tmp_path):
     monkeypatch.setenv("FRED_API_KEY", "fred-test-key")
@@ -99,6 +123,7 @@ def sources(http_mock, fixture_text, monkeypatch, tmp_path):
     monkeypatch.setattr(fed, "BASE", "https://fed.test")
     monkeypatch.setattr(bls, "BASE", "https://bls.test")
     monkeypatch.setattr(cftc_schedule, "BASE", "https://cftcschedule.test")
+    monkeypatch.setattr(ssga, "BASE", "https://ssga.test/fund-data")
     history = json.loads(fixture_text("yahoo_history_MOVE.json"))["bars"]
     http_mock.yahoo = []                                    # the symbols yfinance was asked for (no HTTP seam)
     monkeypatch.setattr(yahoo, "_history", lambda symbol: http_mock.yahoo.append(symbol) or history)
@@ -112,6 +137,7 @@ def sources(http_mock, fixture_text, monkeypatch, tmp_path):
     http_mock.add("fed.test", fixture_text("fomc.htm"))
     http_mock.add("bls.test", fixture_text("bls.ics"))
     http_mock.add("cftcschedule.test", fixture_text("cftc_release_schedule.htm"))
+    http_mock.add("ssga.test", _navhist())
     return http_mock
 
 
@@ -221,8 +247,8 @@ def test_a_daily_run_builds_every_source_and_a_second_run_makes_no_call(sources)
     assert row["result"] == "changed", row
     first_calls = len(sources.requests)
     # 1 Treasury year + 8 Cboe + 13 FRED + 2 CFTC reports + 1 FOMC + 1 BLS + 1 CFTC schedule + 1 Finnhub country
-    # list over HTTP, and 2 yfinance reads
-    assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1 + 1
+    # list + 11 SSGA workbooks over HTTP, and 2 yfinance reads
+    assert first_calls == 1 + len(cboe.SYMBOLS) + len(fred.SERIES) + 2 + 1 + 1 + 1 + 1 + len(ssga.FUNDS)
     assert row["calls"] == first_calls + len(yahoo.SYMBOLS) and len(sources.yahoo) == len(yahoo.SYMBOLS)
     assert row["coverage"] == 1.0 and row["added"] == row["rows"] and row["removed"] == 0
     second = _run()

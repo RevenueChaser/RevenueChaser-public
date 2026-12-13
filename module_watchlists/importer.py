@@ -84,7 +84,7 @@ def import_file(path: Path, *, apply: bool = False, replace: bool = False, by: s
                 store.remove_symbol(report.list_id, symbol, by=by)
 
     for section in sections:
-        section_id = (store.add_section(report.list_id, section.name) if section.name
+        section_id = (store.add_section(report.list_id, section.name, by=by) if section.name
                       else store.DEFAULT_SECTION)
         for symbol in section.symbols:
             if store.add_symbol(report.list_id, symbol, section_id=section_id, by=by):

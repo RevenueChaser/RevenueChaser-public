@@ -1095,3 +1095,18 @@ def test_the_disk_picture_job_says_what_it_walked(monkeypatch, tmp_path):
     assert "2 folders walked" in str(held.value) and "11 files" in str(held.value)
     assert "1 folders ran out of time" in str(held.value), "a floor is not reported as a count"
     assert json.loads((tmp_path / "picture.json").read_text())["datasets"]["a/one"]["raw"]["files"] == 4
+
+
+def test_every_route_the_board_fetch_timers_post_is_served_by_the_dashboard():
+    """#2124: the Sunday News earnings timer posted /run/news_earnings, which no route served (404). Every
+    ``board_fetch.ROUTES`` value is a ``POST /run/<route>`` a timer sends, so each must match a rule."""
+    from werkzeug.exceptions import NotFound
+
+    from revenuechaser.scripts import board_fetch
+
+    adapter = dashboard.app.url_map.bind("127.0.0.1")
+    for board, route in board_fetch.ROUTES.items():
+        try:
+            adapter.match(f"/run/{route}", method="POST")
+        except NotFound:
+            raise AssertionError(f"timer {board} posts /run/{route}, which no route serves")

@@ -227,11 +227,14 @@ class EarningsPipeline:
     @property
     def screener_cache(self) -> dict[str, dict]:
         if self._screener_cache is None:
-            # The liquidity gate reads the nightly Alpaca chain's sums (UW is off since 7 Dec 2026): real volume,
-            # open interest, premium and expected move. A name the chain lacks has no screener row.
+            # The liquidity gate reads the nightly chain's sums (UW off since 7 Dec 2026; ThetaData's since 11 Dec,
+            # Alpaca's before): real volume, open interest, premium and expected move. A name the chain lacks has
+            # no screener row.
             self._screener_cache = stored_inputs.liquidity_rows(self.tickers, self.cal_meta) if self.tickers else {}
-            self.input_sources["screener"] = {"alpaca": len(self._screener_cache),
-                                              "none": len(set(self.tickers) - set(self._screener_cache))}
+            counts: dict[str, int] = {}
+            for row in self._screener_cache.values():
+                counts[row.get("source") or "alpaca"] = counts.get(row.get("source") or "alpaca", 0) + 1
+            self.input_sources["screener"] = {**counts, "none": len(set(self.tickers) - set(self._screener_cache))}
         return self._screener_cache
 
     def _warm_short_interest(self) -> dict[str, dict]:
@@ -1729,7 +1732,9 @@ def iv_summary(rows: list[dict]) -> dict:
 
     The source whose newest session is the latest wins (a tie goes to ``uw``, whose back-filled history is the
     longer); IV rank is UW's definition, ``100 * (today - low) / (high - low)`` over the last ``IV_RANK_SESSIONS``
-    sessions of that source, None when the range is flat."""
+    sessions of that source, None when the range is flat. One source's own series only, never mixed (avo 13 Dec
+    2026 00:33 Amsterdam: "Direk thetadata yi cek, ibkr ile karsilastirma"): ThetaData's rank comes from its own
+    history."""
     by: dict[str, list[tuple]] = {}
     for r in rows:
         v = _safe_float(r.get("volatility"))

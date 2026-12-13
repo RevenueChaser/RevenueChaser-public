@@ -35,6 +35,7 @@ SPX_CHAIN_SOURCE = "ibkr/spx_chain"                # the evening SPX/SPXW chain 
 THETADATA_SPX_CHAIN_SOURCE = "thetadata/spx_chain"  # the same table from ThetaData (thetadata_spx_chain.py, F36)
 THETADATA_FAR_CONTRACT_SOURCE = "thetadata/far_contracts"  # thetadata_far_contracts.py
 THETADATA_OPTION_CHAIN_SOURCE = "thetadata/option_chain"  # thetadata_option_chain.py (plan v3.2 step 2)
+THETADATA_IV_SOURCE = "thetadata/iv_history"          # thetadata_iv_history.py: the year before the chain (#2019)
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
@@ -174,7 +175,8 @@ IV_DAILY = Table(
     "iv_daily",
     [("session_date", "DATE"), ("ticker", "TEXT"), ("days", "INTEGER"), ("volatility", "DOUBLE"),
      ("implied_move_perc", "DOUBLE"), ("percentile", "DOUBLE")] + PROVENANCE,
-    ("session_date", "ticker", "source", "days"), (LIST_SOURCE, IBKR_SOURCE, UW_IV_SOURCE))
+    ("session_date", "ticker", "source", "days"), (LIST_SOURCE, IBKR_SOURCE, UW_IV_SOURCE, THETADATA_OPTION_CHAIN_SOURCE,
+                                            THETADATA_IV_SOURCE))
 
 OPTION_SCREENER_DAILY = Table(
     "option_screener_daily",
@@ -249,7 +251,8 @@ OPTION_EXPIRY_LIQUIDITY = Table(
      ("put_open_interest", "BIGINT"), ("call_premium", "DOUBLE"), ("put_premium", "DOUBLE"), ("spot", "DOUBLE"),
      ("atm_strike", "DOUBLE"), ("atm_call_mid", "DOUBLE"), ("atm_put_mid", "DOUBLE")]
     + PROVENANCE,
-    ("session_date", "ticker", "expiry"), (ALPACA_CHAIN_SOURCE,), window=LIQUIDITY_SESSIONS)
+    ("session_date", "ticker", "expiry"), (ALPACA_CHAIN_SOURCE, THETADATA_OPTION_CHAIN_SOURCE), window=LIQUIDITY_SESSIONS,
+    owner=("thetadata", "alpaca"))     # thetadata/option_chain's sums since 12 Dec 2026; a session it holds is its alone
 
 # The SPX Gamma board without UW (options 5): one row per session, expiry and strike of the evening SPX and SPXW chain
 # (``ibkr_spx_chain.strike_rows``), both classes summed, with the exposures in UW's two conventions. Every session.

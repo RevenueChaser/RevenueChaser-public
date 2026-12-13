@@ -33,7 +33,7 @@ import {
 import { PanelFromSpec } from './screen/BoardScreen';
 import { screenFor } from './valuechain/data';
 import DashboardScreen from './dashboard/DashboardScreen';
-import { useSearch } from './components/boards';
+import { boardFrom, useSearch } from './components/boards';
 import { SettingsScreen } from './settings/SettingsScreen';
 import {
   SAMPLE_BOARDS,
@@ -54,6 +54,8 @@ const LiveScreen = lazy(() => import('./live/LiveScreen'));
 const ScreenerScreen = lazy(() => import('./screener/ScreenerScreen'));
 // The Value Chain board draws a graph, not a table (#1796); its screen arrives only with it.
 const ValueChainScreen = lazy(() => import('./valuechain/ValueChainScreen'));
+// The Watch lists board (avo 12 Dec 2026) arrives with its view.
+const WatchlistsScreen = lazy(() => import('./watchlists/WatchlistsScreen'));
 
 const FILTERS = [
   { id: 'cap', label: 'Market cap', value: 'any', on: false },
@@ -104,6 +106,13 @@ export function App() {
     );
   }
   if (view === 'dashboard') return <DashboardScreen />;
+  if (view === 'watchlists') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the Watch lists board…</p>}>
+        <WatchlistsScreen />
+      </Suspense>
+    );
+  }
   if (view === 'board' && screenFor(search) === 'valuechain') {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Value Chain board…</p>}>
@@ -114,7 +123,7 @@ export function App() {
   if (view === null || view === 'board') {
     return (
       <Suspense fallback={null}>
-        <ScreenerScreen key={new URLSearchParams(search).get('board') ?? ''} />
+        <ScreenerScreen key={boardFrom(search)} />
       </Suspense>
     );
   }

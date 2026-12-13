@@ -26,6 +26,8 @@ describe('the Index menu', () => {
       <FilterEditor {...props} state={{ ...defaults(), index: 'dow' }} onChange={(next) => (picked = next.index)} onDone={() => (done = true)} />,
     );
     expect(texts(container, '.rc-index-item')).toEqual(['All', 'S&P', 'Dow Jones', 'Dow Jones']);
+    expect(container.querySelector('[aria-current="true"]')?.textContent).toBe('Dow Jones');
+    expect(container.querySelectorAll('.rc-index-item')[2].getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(container.querySelectorAll('.rc-index-item')[3]);
     expect([picked, done]).toEqual(['dow', true]);
   });

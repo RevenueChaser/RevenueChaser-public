@@ -232,13 +232,15 @@ one-screen intro.
 
 ## 2c. The "add to list" button (PR 4; one menu since #786 step 5)
 
-One 36 px bookmark with a 12 px icon (avo, 18 Nov 2026: "Düğmeyi 36 yap, simge 12"; his exception to the 44 px
-touch rule, for this button only; the menu rows stay 44 px; a mouse on LEAPS and 13F keeps 28 px), **left of the
+One 36 px bookmark with a 12 px icon on the web (avo, 18 Nov 2026: "Düğmeyi 36 yap, simge 12"; a mouse on LEAPS and
+13F keeps 28 px). The 44 px touch rule it was an exception to is retired: web is measured at 1187 px only, and the
+phone (28 px controls) is the APK's (avo, 11 Dec 2026; the menu's 44 px phone rows wait for the APK round), **left of the
 ticker it belongs to**, never after it (avo, 18 Nov 2026: "Bookmark simgesi solda
 olmali"; the universal rule is "Row actions before the label" in claude-coordinator `ref/design-system/DESIGN.md`).
 Where the button has a line of its own (a card, a panel title), that line starts at the left edge. Pressing it opens a menu of every watch list: avo's own named lists under
-**Your lists**, then the two the jobs read under **Read by the jobs** (*Stock picks*, which prices, LEAPS and
-Earnings take, and *Option chains*, which the options build takes). Each row is a checkbox with the list's size;
+**Your lists**, then the two the jobs read under **Read by the jobs** (*Stock watch*, which prices, Earnings,
+Welcome and News take, and *Option watch*, whose quotes and IV the options build saves; the read-only *Option watch + earnings* view of
+the whole set is in the Watch lists board's own picker only, not in this menu). Each row is a checkbox with the list's size;
 a tick puts the ticker on that list and an untick takes it off (`POST /api/watchlists/<id>/tick/<ticker>`,
 `module_watchlists/menu.py`). The button shows how many lists hold the ticker and is tinted in the sky token when
 that is one or more. One shared snippet, `core/reporting_common.py`: `watch_buttons_html(ticker)` renders the

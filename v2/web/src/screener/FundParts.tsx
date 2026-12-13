@@ -197,7 +197,8 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   cards: Obj[];
   at: Record<string, number>;
   onChange: (at: Record<string, number>) => void;
-  shown: number;
+  /** The list's rows at these thresholds; null where the list on screen is another tab's (the Rules tab over Turnaround). */
+  shown: number | null;
   /** The thresholds the last scan ran with (`fund-head.thresholds`): Default, and where "moved" is measured from. */
   start: Record<string, number>;
   /** The live funnel over every scanned name (`fund-matrix`), once loaded and checked; null keeps the card counts. */
@@ -235,11 +236,12 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   };
   return (
     // avo 11 Dec 2026: on the main page, folded, compact; each set of thresholds can be kept as a named profile.
-    <details className="rc-panel rc-thresholds" data-rc="thresholds" open={open} onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
+    <details className="rc-panel rc-thresholds" data-rc="thresholds" open={open || undefined} onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && onOpen?.()}>
       <summary className="rc-panel-head">
         <h2 className="rc-panel-title">
           Screen · {active}
-          {unsaved ? ' (changed)' : ''} · list {shown} of {cards.length}
+          {unsaved ? ' (changed)' : ''}
+          {shown === null ? '' : ` · list ${shown} of ${cards.length}`}
         </h2>
       </summary>
       <div className="rc-panel-body">
@@ -319,6 +321,14 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
 /** One of the scan's floors as a slider over fixed stops (avo 12 Dec 2026): the name and the value above, the track below. */
 function ScanSlider({ id, row, value, onChange }: { id: string; row: SettingRow; value: number; onChange: (v: number) => void }) {
   const stops = stopsFor(id, row.lo, row.hi);
+  if (stops.length < 2) {
+    return (
+      <label className="rc-check">
+        {KEY_NAMES[id]}{' '}
+        <input className="rc-input" type="number" step="any" min={row.lo ?? undefined} max={row.hi ?? undefined} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      </label>
+    );
+  }
   return (
     <label className="rc-scan-slider" data-rc="scan-slider">
       <span>{SLIDER_NAMES[id] ?? KEY_NAMES[id]}</span>

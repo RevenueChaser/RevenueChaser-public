@@ -42,7 +42,11 @@ thetadata, then alpaca):
 - ``option_quote``, the Option watch + earnings names only (``alpaca_chain.watch_earnings_served``: the option watch list and the names
   reporting within 28 days, minus SPX), ``quote_at`` the cutoff asked for (the plan's rule, #2012).
 
-Alpaca keeps fetching: it is the check and the backup, and stays the source of ``option_expiry_liquidity`` (F36).
+- ``option_expiry_liquidity``, every root's per-expiry sums (``alpaca_chain.expiry_rows``), the Earnings Radar gate and
+  expected move: owner ThetaData since avo 12 Dec 2026 22:47 Amsterdam ("evet"; Alpaca off since 10 Dec, F36 was
+  Alpaca). A root not served takes its spot from the stock's end-of-day close of D (``STOCK``).
+
+Alpaca, when on, is the check and the backup.
 Terms: individual use (F38); no ThetaData row in this public repository.
 """
 from __future__ import annotations
@@ -81,6 +85,9 @@ QUERY = {
     "oi": ("option/history/open_interest", lambda d, cut: {"date": d}),
     "greeks": ("option/history/greeks/eod", lambda d, cut: {"start_date": d, "end_date": d}),
 }
+# The spot of a root that is not served (its far_contracts eod has no underlying): the stock's end-of-day close of D,
+# one call a root (measured 12 Dec 2026: about 0.1 s; ``symbol=*`` answers 400). For option_expiry_liquidity.
+STOCK = ("stock/history/eod", lambda d, cut: {"start_date": d, "end_date": d})
 
 THETADATA_OPTION_CHAIN = tables.Table(
     TABLE_NAME,
@@ -115,6 +122,10 @@ def answer_path(session: date, stem: str, root: str) -> Path:
     return session_root(session) / stem / f"{root.replace('/', '_')}.csv.gz"
 
 
+def by_hand_path(session: date) -> Path:
+    return session_root(session) / "by_hand.json.gz"
+
+
 def done_path(session: date) -> Path:
     return session_root(session) / "done.json.gz"
 
@@ -138,6 +149,17 @@ def evening_open(session: date, now: datetime | None = None) -> bool:
 
 # ── small rules ──
 
+def evening_over(session: date, now: datetime | None = None) -> bool:
+    """Past the evening of D (New York midnight): only a by-hand Fetch asks it then."""
+    now = now or calendar.now_ny()
+    return now >= datetime.combine(session + timedelta(days=1), dtime(0), tzinfo=calendar.NY)
+
+
+def by_hand(session: date) -> bool:
+    """A past session a Fetch with a date range started: every later pass asks what it still misses."""
+    return by_hand_path(session).exists()
+
+
 def roots_of(list_rows: list[dict[str, str]]) -> list[str]:
     return sorted({r["symbol"] for r in list_rows if r.get("symbol")})
 
@@ -148,10 +170,29 @@ def cutoff_of(session: date, root: str, etfs: set[str]) -> datetime:
 
 
 def missing(session: date, plan: dict) -> list[tuple[str, str]]:
-    """``(stem, root)`` of every answer the session still lacks: the three answers of every served root (the others
-    ask nothing, see the module doc)."""
-    return [(stem, r) for stem in STEMS for r in plan.get("quote_roots") or ()
-            if not answer_path(session, stem, r).exists()]
+    """``(stem, root)`` of every answer the session still lacks: the three answers of every served root, and the
+    stock close of every other root (its spot; the others ask no option data, see the module doc)."""
+    served = plan.get("quote_roots") or ()
+    return ([(stem, r) for stem in STEMS for r in served if not answer_path(session, stem, r).exists()]
+            + [("stock", r) for r in sorted(set(plan.get("roots") or ()) - set(served))
+               if not answer_path(session, "stock", r).exists()])
+
+
+def stock_close(session: date, root: str) -> float | None:
+    """D's close of ``root`` from its stored ``stock/history/eod`` answer, None without one."""
+    path = answer_path(session, "stock", root)
+    text = base.read_raw(path).decode("utf-8") if path.exists() else ""
+    return next((c for r in csv.DictReader(io.StringIO(text)) if (c := _pos(r.get("close")))), None)
+
+
+def needs_typing(session: date) -> bool:
+    """A done session not typed yet, or typed before ``option_expiry_liquidity`` or ``iv_daily`` (12-13 Dec 2026) and
+    now holding every stock close: typed again once, so those rows are written."""
+    if not typed_path(session).exists():
+        return True
+    if {"liquidity", "iv"} <= set(base.read_raw_json(typed_path(session))):
+        return False
+    return not missing(session, base.read_raw_json(plan_path(session)))
 
 
 def _csv(path: Path) -> list[dict[str, str]]:
@@ -302,6 +343,47 @@ def quote_rows(rows: list[dict]) -> list[dict]:
             for r in rows]
 
 
+IV_DAYS = 30                      # iv_daily's tenor, as IBKR's and UW's 30-day rows
+IV_MIN_DTE = 2                    # a nearer expiry (0DTE, 1DTE) is left out of the 30-day curve
+IV_REACH = 10                     # with no expiry on each side of 30 days, the nearest within this many days stands in
+
+
+def atm_iv(group: list[dict]) -> float | None:
+    """One expiry's at-the-money IV: the mean of our call and put IV at the strike nearest the spot that has both,
+    else the one side's IV at the nearest strike that has one."""
+    spot = group[0].get("spot")
+    by: dict[float, dict[str, float]] = {}
+    for r in group:
+        if r.get("iv") and r.get("strike") is not None:
+            by.setdefault(r["strike"], {})[r["right"]] = r["iv"]
+    if not spot or not by:
+        return None
+    both = [k for k, v in by.items() if len(v) == 2]
+    k = min(both or by, key=lambda k: (abs(k - spot), k))
+    return sum(by[k].values()) / len(by[k])
+
+
+def iv30(session: date, rows: list[dict]) -> float | None:
+    """The 30-day IV of one root's contract rows: the at-the-money IV of the expiries on each side of 30 calendar
+    days, interpolated in total variance (``sigma^2 T``, linear in ``T``); with none on one side, the nearest expiry
+    within ``IV_REACH`` days of 30 stands in. None without one."""
+    by: dict[date, list[dict]] = {}
+    for r in rows:
+        if (r["expiry"] - session).days >= IV_MIN_DTE:
+            by.setdefault(r["expiry"], []).append(r)
+    pts = sorted(((e - session).days, v) for e, g in by.items() if (v := atm_iv(g)))
+    below = [p for p in pts if p[0] <= IV_DAYS]
+    above = [p for p in pts if p[0] >= IV_DAYS]
+    if below and above:
+        (d1, v1), (d2, v2) = below[-1], above[0]
+        if d1 == d2:
+            return v1
+        w = (d2 - IV_DAYS) / (d2 - d1)
+        return ((w * v1 * v1 * d1 + (1 - w) * v2 * v2 * d2) / IV_DAYS) ** 0.5
+    near = min(pts, key=lambda p: abs(p[0] - IV_DAYS), default=None)
+    return near[1] if near and abs(near[0] - IV_DAYS) <= IV_REACH else None
+
+
 # ── the dataset ──
 
 class ThetaDataOptionChain:
@@ -318,8 +400,9 @@ class ThetaDataOptionChain:
     # ── fetch ──
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0, "roots": 0})
-        if not done_path(as_of).exists():
-            if evening_open(as_of):
+        held = plan_path(as_of).exists() and not missing(as_of, base.read_raw_json(plan_path(as_of)))
+        if not (done_path(as_of).exists() and held):  # a done session may still lack its stock closes (12 Dec 2026)
+            if evening_open(as_of) or by_hand(as_of):
                 self._evening(ctx, as_of, state)
             elif plan_path(as_of).exists():
                 # Past the evening, nothing is asked; done once far_contracts of the session is (it may end later).
@@ -330,7 +413,7 @@ class ThetaDataOptionChain:
             ctx.next_check_due = as_of.isoformat()   # the next pass goes on where this one stopped
         root = base.raw_root() / "thetadata" / "option_chain"
         days = sorted(date.fromisoformat(p.parent.name) for p in root.glob("*/done.json.gz")) if root.exists() else []
-        return [done_path(d) for d in days if not typed_path(d).exists()]
+        return [done_path(d) for d in days if needs_typing(d)]
 
     def _plan(self, ctx: base.RunContext, session: date, state: dict) -> dict | None:
         if plan_path(session).exists():
@@ -374,10 +457,10 @@ class ThetaDataOptionChain:
             stem, root = job
             if ctx.clock() - start >= RUN_BUDGET_S:
                 return "budget"
-            path, params = QUERY[stem]
+            path, params = STOCK if stem == "stock" else QUERY[stem]
+            ask = {"symbol": root} if stem == "stock" else {"symbol": root, "expiration": "*"}
             try:
-                got = thetadata.get(ctx, path, {"symbol": root, "expiration": "*",
-                                                **params(d, cutoff_of(session, root, etfs))})
+                got = thetadata.get(ctx, path, {**ask, **params(d, cutoff_of(session, root, etfs))})
             except base.SourceError as e:          # ProviderStop is no SourceError: it stops the pass
                 return f"{stem} {root}: {e}"        # TooLarge included: the root stays open, counted, reported
             with lock:
@@ -435,18 +518,25 @@ class ThetaDataOptionChain:
             prov = {"source": ROW_SOURCE, "source_as_of": session, "fetched_at": time.time(),
                     "run_id": ctx.run_id, "observed": True}
             quotes: list[dict] = []
+            sums: list[dict] = []
+            ivs: list[dict] = []
             contracts = 0
             quoted = set(plan.get("quote_roots") or ())
 
             def typed(root: str, answers: dict[str, list[dict]]) -> None:
                 nonlocal contracts
-                close = closes.get(alpaca_chain.alpaca_symbol(alpaca_chain.spine_ticker(root)))
+                close = (closes.get(alpaca_chain.alpaca_symbol(alpaca_chain.spine_ticker(root)))
+                         or (None if root in quoted else stock_close(session, root)))
                 rows = root_rows(session, root, answers, cutoff_of(session, root, etfs), prov, close)
                 if not rows:
                     return
                 contracts += len(rows)
                 out.append(base.upsert_partition(rows, THETADATA_OPTION_CHAIN.schema,
                                                  list(THETADATA_OPTION_CHAIN.key), parquet_path(session, root)))
+                sums.extend(alpaca_chain.expiry_rows(rows))   # Earnings Radar's gate (avo 12 Dec 2026 22:47)
+                if (v := iv30(session, rows)) is not None:     # IV30 and IV rank (#2019; avo 13 Dec 2026 00:22)
+                    ivs.append({"session_date": session, "ticker": rows[0]["ticker"], "days": IV_DAYS,
+                                "volatility": v, "implied_move_perc": None, "percentile": None, **prov})
                 if rows[0]["ticker"] in served:
                     quotes.extend(quote_rows(rows))
 
@@ -467,7 +557,12 @@ class ThetaDataOptionChain:
                                  f"watch + earnings names ({', '.join(lacking[:10])})")
             elif quotes:
                 out += tables.upsert(SOURCE, tables.OPTION_QUOTE, quotes)
+            if sums:
+                out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
+            if ivs:
+                out += tables.upsert(SOURCE, tables.IV_DAILY, ivs)
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
+                                                      "liquidity": len(sums), "iv": len(ivs),
                                                       "quote_rows": 0 if lacking else len(quotes),
                                                       "lacking": lacking, "run_id": ctx.run_id})
         return out
@@ -476,7 +571,29 @@ class ThetaDataOptionChain:
         return self.to_parquet_all(ctx, [raw])
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        ctx.notes.append("no backfill: the evening chain starts with its first session (plan v3.2 step 2)")
+        """A Fetch with a date range asks each past session of it now, not only on its evening (avo 12 Dec 2026
+        21:17 Amsterdam, "Evet": the Friday session the evening missed). Measured 12 Dec 20:57: the Terminal still
+        answered 11 Dec's at_time/quote, greeks/eod and open_interest (200). A session marked so is resumed by the
+        later daily passes (``by_hand``) until it is done; a served root's empty answer is asked again as on its
+        evening."""
+        state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0, "roots": 0})
+        day, asked = start or end, []
+        while day <= end:
+            if calendar.is_trading_day(day) and not done_path(day).exists():
+                if not evening_over(day):
+                    ctx.notes.append(f"{day}: its evening is not over; the evening pass asks it")
+                else:
+                    if not by_hand(day):
+                        base.write_raw_json(by_hand_path(day), {"session_date": day.isoformat(),
+                                                                "at": time.time(), "run_id": ctx.run_id})
+                    state["stopped"] = None
+                    self._evening(ctx, day, state)
+                    asked.append(day)
+                    if state.get("stopped"):
+                        ctx.notes.append(f"{day}: {state['stopped']}")
+                        ctx.next_check_due = day.isoformat()
+            day += timedelta(days=1)
+        self.to_parquet_all(ctx, [done_path(d) for d in asked if done_path(d).exists()])
 
     # ── build and check ──
     def dirty(self, ctx: base.RunContext):

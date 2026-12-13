@@ -78,6 +78,11 @@ account and key:
 | [TickerInside](https://tickerinside.com/api/) | the holdings of the ETFs whose issuer publishes no keyless file; the AI infrastructure debt US funds hold (the Credit Report board) | no |
 | [DeepSeek](https://platform.deepseek.com/) | optional LLM profile extraction | yes |
 
+The News headline sentiment model (`module_news/sentiment.py`) is trained, outside this repository, on the
+[NOSIBLE Financial Sentiment Dataset](https://huggingface.co/datasets/NOSIBLE/financial-sentiment) by NOSIBLE Inc,
+released under the Open Data Commons Attribution License (ODC-By) v1.0. Neither the dataset nor the trained model
+file ships here.
+
 **TickerInside, CC BY 4.0, with two conditions.** Its current snapshots and the
 figures computed from them are published under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and keeping each

@@ -311,6 +311,8 @@
 .rc-tile-label { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.08em; text-transform: uppercase; }
 .rc-tile-value { color: var(--bright); font-size: var(--fs-xl); line-height: 1.1; }
 .rc-tile-comparison { color: var(--muted); font-size: var(--fs-xs); }
+.rc-tile[data-tone='warn'] { border-color: var(--amber); }
+.rc-tile[data-tone='warn'] .rc-tile-value { color: var(--amber); }
 
 .rc-judgement {
   display: flex;
@@ -419,8 +421,8 @@
   border: 0;
   border-radius: var(--r-sm);
   font: inherit;
-  cursor: pointer;
 }
+button.rc-tree-caret { cursor: pointer; }
 button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-index-item {
   display: flex;
@@ -442,7 +444,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-index-item > span:first-child { white-space: nowrap; }
 .rc-index-item[data-folder='true'] { font-weight: 600; }
 .rc-index-item:hover { background: var(--hover); }
-.rc-index-item[aria-selected='true'] { background: var(--accent-soft); color: var(--bright); }
+.rc-index-item[aria-current='true'] { background: var(--accent-soft); color: var(--bright); }
 .rc-index-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rc-filter-context { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 
@@ -503,6 +505,19 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-table[data-windowed='true'] .rc-tr:not(.rc-tr-head) { height: var(--touch); overflow: hidden; }
 .rc-table[data-windowed='true'][data-density='compact'] .rc-tr:not(.rc-tr-head) { height: var(--sp-6); }
 .rc-tr-spacer { grid-column: 1 / -1; }
+/* A grouped table's group header (a watch list's section): one full-width row on the card's second surface. */
+/* `contain`: a row that spans every track must not widen the tracks it spans (grid gives a spanning item's size to them). */
+.rc-tr-group { display: block; min-height: 0; background: var(--card-2); contain: inline-size; }
+.rc-tr-group:hover { background: var(--card-2); }
+.rc-group-cap { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--sp-6); padding: 0 var(--sp-2); border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-xs); font-weight: 600; text-align: left; cursor: pointer; }
+.rc-group-cap:hover { color: var(--fg); }
+.rc-group-count { margin-left: var(--sp-1); font-weight: 400; }
+.rc-td-group { display: flex; align-items: center; gap: var(--sp-1); padding-left: var(--sp-1); }
+.rc-td-group .rc-group-cap { width: auto; flex: 1 1 auto; }
+/* A hand-ordered row or header: where a dragged one would land is a line along its top. */
+.rc-tr[draggable='true'], .rc-grip { cursor: grab; }
+.rc-grip { color: var(--muted); font-size: var(--fs-xs); letter-spacing: -2px; user-select: none; }
+.rc-tr[data-drop='true'] { box-shadow: inset 0 2px 0 var(--accent); }
 /* The windowed grid's hidden row of the widest cells (table.tsx): it sizes the tracks, so they hold while scrolling. */
 .rc-tr-sizer { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; height: 0; overflow: hidden; visibility: hidden; }
 /* A chip in a cell is read, not pressed (the row is the control), so it drops the 44 px touch floor and fits a
@@ -772,13 +787,14 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* `network-graph`: v1's Sankey look (#1796): blue supplier and green customer ribbons at half strength, thin
    company bars, the focal company a solid bar. Tokens only, so the theme switch needs no redraw. */
 .rc-vc-graph { display: block; background: var(--card); font-family: var(--font-sans); }
-.rc-vc-graph path { fill: none; stroke-opacity: .5; cursor: pointer; }
+.rc-vc-graph path { fill: none; stroke-opacity: .55; cursor: pointer; }
 .rc-vc-graph path[data-rel='supplier'] { stroke: var(--data-1); }
 .rc-vc-graph path[data-rel='customer'] { stroke: var(--pos); }
-.rc-vc-graph path[data-on='true'] { stroke-opacity: .95; }
+/* Hover lights a ribbon and shows it can be picked; the picked one stays lit (avo 12 Dec 2026). */
+.rc-vc-graph path:hover, .rc-vc-graph path[data-on='true'] { stroke-opacity: 1; filter: brightness(1.35); }
 .rc-vc-graph g[data-node] { cursor: pointer; }
-.rc-vc-graph rect { fill: var(--card-2); stroke: var(--muted); stroke-width: 1; }
-.rc-vc-graph g[data-kind='focal'] rect { fill: var(--pos); stroke: none; }
+.rc-vc-graph rect { fill: var(--muted); fill-opacity: .35; stroke: none; }
+.rc-vc-graph g[data-kind='focal'] rect { fill: var(--pos); fill-opacity: 1; }
 .rc-vc-graph g[data-dual='true'] rect { stroke: var(--fg); stroke-dasharray: 3 2; }
 .rc-vc-graph g[data-on='true'] rect { stroke: var(--fg); stroke-width: 2; }
 /* A halo in the panel's colour keeps a label readable where a ribbon to the next column runs under it, as in v1. */

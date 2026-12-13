@@ -64,3 +64,24 @@ def test_sparse_fund_shows_no_number(monkeypatch):
 
 def test_read_skips_non_equity_groups_without_reading():
     assert etf_flow.read_fund_flows(["TLT", "EEM"], {"TLT": "bond", "EEM": "region"}) == {}
+
+
+def test_issuer_count_dates_the_flow_on_the_day_the_issuer_booked_it():
+    # #1908: SSGA's count dated D is the count after D's close; the flow of D is (ssga[D] - ssga[D-1]) x close[D]
+    stored = _rows([999, 999, 999, 999])                  # a stale stored count: no flow without the issuer's
+    ssga = {DAYS[0]: 100, DAYS[1]: 110, DAYS[2]: 105, DAYS[3]: 105}
+    rows = etf_flow.with_issuer_counts(stored, ssga, DAYS[:4])
+    assert [r["shares_outstanding"] for r in rows] == [None, 100, 110, 105]
+    flows = {d: f for d, f, _ in etf_flow.daily_flows(rows, DAYS[:4])}
+    assert flows[DAYS[1]] == 100.0 and flows[DAYS[2]] == -50.0 and flows[DAYS[0]] is None
+
+
+def test_issuer_counts_replace_only_their_funds_and_name_the_source(monkeypatch):
+    monkeypatch.setattr(etf_flow, "SPARSE_CHANGES", 3)
+    moves = _rows([100 + i for i in range(10)])
+    ssga = {d: 1000 + 2 * i for i, d in enumerate(DAYS[:10])}
+    out = etf_flow.fund_flows({"XLK": moves, "SMH": moves}, {"XLK": ssga})
+    assert out["XLK"]["source"] == "ssga" and "source" not in out["SMH"]
+    assert out["XLK"]["1w"]["usd"] == 5 * 2 * 10.0       # 2 shares a day at 10, five days
+    assert out["SMH"]["1w"]["usd"] == 5 * 1 * 10.0       # the stored count, as before
+    assert "SSGA" in _flow_cells(out["XLK"]) and "SSGA" not in _flow_cells(out["SMH"])

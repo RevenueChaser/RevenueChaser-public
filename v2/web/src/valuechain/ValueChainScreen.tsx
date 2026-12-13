@@ -4,8 +4,9 @@
  * v1 (`module_value_chain/report.py`) is the input: a picker over the companies with the shared filters, the
  * focal company's graph and its evidence. The envelope gives the companies; each graph is the stored part
  * `graph-<xx>` (FNV-1a shard), so nothing is computed per request. The chart draws v1's capped, ranked subset at
- * fixed positions (`pack.ts`); the evidence list holds every link. Not drawn here, named in the plan's section 2:
- * v1's five tiles, its status notes, the theme filter and the corpus line of the help (no data in the envelope).
+ * fixed positions (`pack.ts`); the evidence list holds every link. v1's five tiles, its status notes, the theme filter
+ * and the run's help sentences come from the part `vc-head` (#2094, plan `2026-12-13_0950_claude-b_vc-head-part-plan.md`
+ * v2); without it (not built yet, or any failure) the screen draws none of them and keeps its fixed help.
  */
 import { V2_BOARDS, openBoard } from '../components/boards';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,12 +22,13 @@ import {
   SkeletonRows,
   StatusLine,
   SymbolTile,
+  Tile,
 } from '../components';
 import { SuggestBox } from '../components/suggest';
 import { FilterEditor } from '../screener/editors';
-import { barFilters, defaults, gicsNodes, passAll, type FilterState } from '../screener/filters';
+import { barFilters, defaults, gicsNodes, passAll, themeNodes, type FilterState } from '../screener/filters';
 import { useWatchLists, WatchSheet } from '../screener/watch';
-import { filingLine, firstFocal, graphIn, metaOf, partKey, rowsOf, unnamedNote, type Graph, type VcData } from './data';
+import { filingLine, firstFocal, graphIn, headOf, metaOf, partKey, rowsOf, unnamedNote, type Graph, type VcData, type VcHead } from './data';
 import {
   EVIDENCE_PAGE,
   chartOf,
@@ -60,6 +62,15 @@ const HELP =
   'resolves to a listed company; an unnamed one ("Customer A") gives no link, and the company\'s row says how many ' +
   'it has. A link is what the filing states, not a confirmed relationship.';
 
+/** v1's help with the run's two sentences (`vc-head.help`): how profile links are served and what Fetch does. */
+function helpText(head: VcHead | null): string {
+  if (head === null) return HELP;
+  return HELP.replace('are marked as such.', head.help.profile).replace(
+    'A link is what the filing states, not a confirmed relationship.',
+    `${head.help.fetch}; Refresh redraws the board from the stored links with no network call.`,
+  );
+}
+
 type Envelope = { run_id: string; data_asof: string | null; data: VcData };
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
 type GraphState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; graph: Graph };
@@ -86,9 +97,11 @@ export default function ValueChainScreen() {
   const nowMs = useMemo(() => Date.now(), []);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
+  const [head, setHead] = useState<VcHead | null>(null);
   const [filters, setFilters] = useState<FilterState>(defaults);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
   const [focal, setFocal] = useState<string | null>(null);
   const [pickText, setPickText] = useState('');
   const [graphs, setGraphs] = useState<Record<string, GraphState>>({});
@@ -119,6 +132,11 @@ export default function ValueChainScreen() {
         if (live) setLoaded({ status: 'ready', env });
       })
       .catch((e: unknown) => live && setLoaded({ status: 'down', detail: String(e) }));
+    // Beside the envelope, not after it: the head has its own part (#2094). Any failure means no head.
+    fetch(new URL(`/api/v1/boards/${BOARD}/part/vc-head`, window.location.href).href)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((part: unknown) => live && setHead(headOf(part)))
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -140,7 +158,9 @@ export default function ValueChainScreen() {
 
   const data = loaded.status === 'ready' ? loaded.env.data : null;
   const rows = useMemo(() => (data ? rowsOf(data) : []), [data]);
-  const meta = useMemo(() => (data ? metaOf(data) : {}), [data]);
+  // Indexes from the rows (as before); only the theme catalogue comes from the head.
+  const meta = useMemo(() => ({ ...(data ? metaOf(data) : {}), ...(head ? { themes: head.filters.themes } : {}) }), [data, head]);
+  const themes = useMemo(() => themeNodes(head?.filters.themes), [head]);
   const sectors = useMemo(() => gicsNodes(rows), [rows]);
   const visible = useMemo(() => rows.filter((r) => passAll(r, filters, now)), [rows, filters, now]);
   const byTicker = useMemo(() => new Map(rows.map((r) => [r.ticker, r.company])), [rows]);
@@ -222,11 +242,16 @@ export default function ValueChainScreen() {
       const link = chart.links[Number(id.slice(1))];
       const i = ranked.indexOf(link);
       if (i < 0) return;
+      // A second click on the picked ribbon clears it (avo 12 Dec 2026, "Tekrar tıklayınca secim gider").
+      if (link === selectedLink) {
+        setSelectedLink(null);
+        return;
+      }
       if (i >= EVIDENCE_PAGE) setAllEvidence(true);
       setSelectedLink(link);
       requestAnimationFrame(() => evidenceRefs.current.get(i)?.scrollIntoView({ block: 'nearest' }));
     },
-    [chart, ranked],
+    [chart, ranked, selectedLink],
   );
   const onNode = useCallback(
     (id: string) => {
@@ -314,6 +339,19 @@ export default function ValueChainScreen() {
       }
     >
       <div className="rc-vc" data-rc="valuechain" ref={area}>
+        {head !== null && (
+          <>
+            <div className="rc-tile-strip" data-rc="vc-tiles">
+              {/* v1's words win over `Tile.comparison`'s "data, never a description" here: parity with v1 (#2094). */}
+              {head.tiles.map((t) => (
+                <Tile key={t.label} label={t.label} value={t.value} comparison={t.detail} tone={t.warn ? 'warn' : undefined} />
+              ))}
+            </div>
+            {head.notes.map((n) => (
+              <Notice key={n} tone="amber">{`⚠ ${n}`}</Notice>
+            ))}
+          </>
+        )}
         <div className="rc-vc-legend" data-rc="vc-legend">
           <span><span className="rc-vc-mark" data-kind="supplier">{MARK.supplier}</span> <b>Supplier</b> — sells to the focal company</span>
           <span><span className="rc-vc-mark" data-kind="focal">{MARK.focal}</span> <b>Focal</b> — the company you picked</span>
@@ -321,19 +359,20 @@ export default function ValueChainScreen() {
           <span><span className="rc-vc-dual" aria-hidden="true" /> <b>Both</b> — named as supplier and customer</span>
         </div>
         <FilterBar
-          filters={barFilters(filters, meta, now, false).filter((f) => f.id !== 'theme' && (f.id !== 'search' || f.on))}
+          filters={barFilters(filters, meta, now, false).filter((f) => (f.id !== 'theme' || head !== null) && (f.id !== 'search' || f.on))}
           scope={`${visible.length.toLocaleString('en-US')} names`}
           onClear={() => {
             setFilters(defaults());
             setQuery('');
             setEditing(null);
           }}
-          onOpen={(id) => setEditing(editing === id ? null : id)}
+          onOpen={(id) => (id === 'search' ? (setEditing(null), searchBox.current?.focus()) : setEditing(editing === id ? null : id))}
           openId={editing}
           onClose={() => setEditing(null)}
           trail={
             <span className="rc-filter-search">
               <input
+                ref={searchBox}
                 className="rc-input"
                 type="search"
                 placeholder="Search ticker or name…"
@@ -345,7 +384,7 @@ export default function ValueChainScreen() {
           }
         >
           {editing !== null && (
-            <FilterEditor id={editing} state={filters} onChange={setFilters} meta={meta} now={now} sectors={sectors} themes={{}} onDone={() => setEditing(null)} />
+            <FilterEditor id={editing} state={filters} onChange={setFilters} meta={meta} now={now} sectors={sectors} themes={themes} onDone={() => setEditing(null)} />
           )}
         </FilterBar>
         <div className="rc-vc-pick" data-rc="vc-pick">
@@ -450,7 +489,7 @@ export default function ValueChainScreen() {
         </div>
         <details className="rc-vc-help" data-rc="vc-help">
           <summary>What am I looking at?</summary>
-          <p>{HELP}</p>
+          <p>{helpText(head)}</p>
         </details>
       </div>
     </Shell>

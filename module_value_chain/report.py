@@ -91,9 +91,9 @@ def _friendly(as_of: str) -> str:
         return str(as_of or "")
 
 
-def _precision_tile(rep: dict | None) -> str:
+def _precision_value(rep: dict | None) -> dict:
     """Measured precision of supplier/customer links on the census labels (plan v31 section 6): the share labelled
-    right, and the Wilson 95% lower bound the gate reads."""
+    right, and the Wilson 95% lower bound the gate reads. One tile as ``{value, label, detail, warn}``."""
     rep = rep or {}
     p = rep.get("precision")
     cover = ""
@@ -103,34 +103,17 @@ def _precision_tile(rep: dict | None) -> str:
         # one number (#1159).
         cover = f' · labels cover {rep.get("covered") or 0} of {rep["links"]:,} distinct pairs'
     if p is None:
-        return ('<div class="stat"><div class="v">—</div><div class="l">Precision</div>'
-                f'<div class="d">not measured{cover}</div></div>')
+        return {"value": "—", "label": "Precision", "detail": f"not measured{cover}", "warn": False}
     n = rep.get("n") or 0
-    cls = "stat" if rep.get("passes") else "stat warn"
     lower = rep.get("lower_bound")
     bound = f"lower bound {round(lower * 100)}%" if lower is not None else "no lower bound"
-    detail = esc(f"hand-checked n={n} · {bound} · gate 70%{cover}")
-    return (f'<div class="{cls}"><div class="v">{round(p * 100)}%</div>'
-            f'<div class="l">Precision</div>'
-            f'<div class="d">{detail}</div></div>')
+    return {"value": f"{round(p * 100)}%", "label": "Precision", "detail": f"hand-checked n={n} · {bound} · gate 70%{cover}",
+            "warn": not rep.get("passes")}
 
 
-def _status_notes(payload: dict) -> str:
-    """What the board holds back or carries over (plan v31 G-F and step 1(f)), one note each."""
-    notes = []
-    if payload.get("kept"):
-        notes.append("Edges from an earlier run: the last sync found none, so the board shows the stored ones.")
-    hidden = int(payload.get("profile_hidden") or 0)
-    if hidden:
-        notes.append(f"Profile relationships not yet verified: {hidden} links read from company profiles are "
-                     "hidden until a hand-checked sample clears them. The board shows the customers each filing "
-                     "tags in its XBRL.")
-    notes.append("A link is what the filing states, not a confirmed relationship: read its source line before "
-                 "relying on one.")
-    return "".join(f'<div class="note">⚠ {esc(n)}</div>' for n in notes)
-
-
-def _summary_html(payload: dict, n_filings: int, n_drawn: int) -> str:
+def head_tiles(payload: dict) -> list[dict]:
+    """The five head tiles, each ``{value, label, detail, warn}``: the one source of v1's tile HTML and of v2's
+    ``vc-head`` part (#2094), so the two cannot drift."""
     fetch = payload.get("fetch") or {}
     pending = payload.get("pending")
     if pending is None:
@@ -146,18 +129,78 @@ def _summary_html(payload: dict, n_filings: int, n_drawn: int) -> str:
         pending_d += f" · {misses} with no 10-K / 20-F"
     if no_cik:
         pending_d += f" · {no_cik} with no CIK"
-    return "".join([
-        f'<div class="stat"><div class="v">{n_filings}</div>'
-        f'<div class="l">Filings</div><div class="d">latest annual report</div></div>',
-        f'<div class="stat"><div class="v">{n_drawn:,}</div>'
-        f'<div class="l">Links drawn</div><div class="d">supplier / customer links served'
-        f'{pairs_d}</div></div>',
-        f'<div class="stat"><div class="v">{payload.get("universe_total") or 0}</div>'
-        f'<div class="l">Universe</div><div class="d">operating companies, no market-cap floor</div></div>',
-        f'<div class="stat"><div class="v">{pending}</div>'
-        f'<div class="l">Pending</div><div class="d">{esc(pending_d)}</div></div>',
-        _precision_tile(payload.get("precision")),
-    ])
+    filings = payload.get("filings") or []
+    n_drawn = sum(1 for e in payload.get("edges") or [] if e.get("relation") in ("supplier", "customer"))
+    tile = lambda value, label, detail: {"value": str(value), "label": label, "detail": detail, "warn": False}  # noqa: E731
+    return [
+        tile(len(filings), "Filings", "latest annual report"),
+        tile(f"{n_drawn:,}", "Links drawn", f"supplier / customer links served{pairs_d}"),
+        tile(payload.get("universe_total") or 0, "Universe", "operating companies, no market-cap floor"),
+        tile(pending, "Pending", pending_d),
+        _precision_value(payload.get("precision")),
+    ]
+
+
+def _tile_html(t: dict) -> str:
+    cls = "stat warn" if t["warn"] else "stat"
+    return (f'<div class="{cls}"><div class="v">{esc(t["value"])}</div>'
+            f'<div class="l">{esc(t["label"])}</div><div class="d">{esc(t["detail"])}</div></div>')
+
+
+def _precision_tile(rep: dict | None) -> str:
+    return _tile_html(_precision_value(rep))
+
+
+def status_notes(payload: dict) -> list[str]:
+    """What the board holds back or carries over (plan v31 G-F and step 1(f)), one note each (v1 HTML and v2's
+    ``vc-head``)."""
+    notes = []
+    if payload.get("kept"):
+        notes.append("Edges from an earlier run: the last sync found none, so the board shows the stored ones.")
+    hidden = int(payload.get("profile_hidden") or 0)
+    if hidden:
+        notes.append(f"Profile relationships not yet verified: {hidden} links read from company profiles are "
+                     "hidden until a hand-checked sample clears them. The board shows the customers each filing "
+                     "tags in its XBRL.")
+    notes.append("A link is what the filing states, not a confirmed relationship: read its source line before "
+                 "relying on one.")
+    return notes
+
+
+def _status_notes(payload: dict) -> str:
+    return "".join(f'<div class="note">⚠ {esc(n)}</div>' for n in status_notes(payload))
+
+
+def _summary_html(payload: dict) -> str:
+    return "".join(_tile_html(t) for t in head_tiles(payload))
+
+
+def help_sentences(payload: dict) -> dict:
+    """The help's two sentences that depend on the run (plain text; v1 bolds the Fetch word): how profile links are
+    served, and what Fetch does on this corpus. One source for v1 and v2's ``vc-head`` (#2094)."""
+    profile = "are shown too." if config.SERVE_PROFILE_EDGES else "are hidden until a hand-checked sample clears them."
+    fetch = ("Fetch reads the filings the SEC service has stored (it downloads nothing itself) and rebuilds the links"
+             if (payload or {}).get("corpus") == "layer" else
+             "Fetch (EDGAR) downloads a filing from SEC only for a name with none stored and rebuilds the links")
+    return {"profile": profile, "fetch": fetch}
+
+
+V2_HEAD_PART = "vc-head"
+
+
+def v2_head_part(payload: dict) -> dict:
+    """``{"vc-head": ...}`` (#2094): the tiles, notes, help sentences and filter meta of v2's Value Chain screen.
+
+    An allowlist, never "the payload minus its lists": the payload holds ``private_review`` (names waiting for avo's
+    mark), which must never reach a page.
+    """
+    payload = payload or {}
+    return {V2_HEAD_PART: {
+        "tiles": head_tiles(payload),
+        "notes": status_notes(payload),
+        "help": help_sentences(payload),
+        "filters": filters_meta("value_chain", earnings_mode="filter", themes=payload.get("theme_catalog") or {}),
+    }}
 
 
 def _picker_rows(filings: list[dict], extra: set[str]) -> list[dict]:
@@ -253,8 +296,7 @@ def render_value_chain_dashboard(payload: dict) -> str:
     # The focal company's graph is fetched when it is picked (GRAPH_URL), not embedded for every ticker: the page
     # carried every ticker's two-hop graph and measured 14.6 MB on homesrv (claude-coordinator PR #919, section 8).
     default_focal = _default_focal(tickers, edges)
-    n_drawn = sum(1 for e in edges if e.get("relation") in ("supplier", "customer"))
-    summary = _summary_html(payload, len(filings), n_drawn)
+    summary = _summary_html(payload)
 
     body = f"""
   <div class="banner">{summary}</div>
@@ -557,15 +599,16 @@ function init(){
                        "value_chain", earnings_mode="filter",
                        themes=payload.get("theme_catalog") or {}))})
 
-    fetch_help = ("<b>Fetch</b> reads the filings the SEC service has stored (it downloads nothing itself) and "
-                  "rebuilds the links" if payload.get("corpus") == "layer" else
-                  "<b>Fetch (EDGAR)</b> downloads a filing from SEC only for a name with none stored and rebuilds "
-                  "the links")
+    hs = help_sentences(payload)
+    head, _, rest = hs["fetch"].partition(" ")
+    if rest.startswith("(EDGAR) "):
+        head, rest = head + " (EDGAR)", rest[len("(EDGAR) "):]
+    fetch_help = f"<b>{head}</b> {rest}"
     help_block = help_html(
         "A link is a customer or supplier that a company's latest annual report (10-K, 20-F or 40-F) names. "
         "Customers come from the filing's XBRL tags; links read from the company profile (an LLM reading of the "
         "same report) "
-        + ("are shown too. " if config.SERVE_PROFILE_EDGES else "are hidden until a hand-checked sample clears them. ")
+        + hs["profile"] + " "
         + "The arrow shows the direction: "
         "a <b>supplier</b> sells to the focal company, a <b>customer</b> buys from it. "
         "A <b>2-hop</b> edge is one step further out: a supplier or a customer of a first-hop company. "

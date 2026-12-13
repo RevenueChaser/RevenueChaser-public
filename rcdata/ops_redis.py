@@ -416,14 +416,17 @@ def record_check(dataset: str, result: str, *, source_as_of: str | None = None, 
 
 
 def _checks_newest_first(dataset: str) -> Iterable[dict]:
-    """``dataset``'s check rows, newest first, read a page at a time."""
-    start = 0
+    """``dataset``'s check rows, newest first, read a page at a time: the first page small, since a caller mostly wants
+    the newest row (the Grafana dataset list read 50 rows a call for it, 12 Dec 2026), then four times larger up to
+    ``_PAGE``."""
+    start, size = 0, 4
     while True:
-        page = _client().zrevrange(_key("dataset_check", "ds", dataset), start, start + _PAGE - 1)
+        page = _client().zrevrange(_key("dataset_check", "ds", dataset), start, start + size - 1)
         if not page:
             return
         yield from _fetch("dataset_check", page)
-        start += _PAGE
+        start += size
+        size = min(size * 4, _PAGE)
 
 
 def latest_check(dataset: str) -> dict | None:
@@ -856,14 +859,15 @@ def setting_change(board: str, changes: dict, *, by: str) -> int:
     keys = sorted(changes)
     ids = _new_ids("board_setting_change", len(keys))
     cid = ids[0]                                         # a change set is named by its first row's id
+    cells = {k: ops._setting_cells(changes[k]) for k in keys}   # a string to value_text, a number to value
     _write("board_setting_change", *({"id": i, "change_id": cid, "board": board, "key": k, "at": now, "by": by,
-                                      "value": None if changes[k] is None else float(changes[k])}
+                                      "value": cells[k][0], "value_text": cells[k][1]}
                                      for i, k in zip(ids, keys)))
     return cid
 
 
 def setting_changes(board: str) -> list[dict]:
-    return [{k: r[k] for k in ("id", "change_id", "key", "value", "at", "by")}
+    return [{k: r.get(k) for k in ("id", "change_id", "key", "value", "at", "by", "value_text")}
             for r in _all("board_setting_change") if r["board"] == board]
 
 

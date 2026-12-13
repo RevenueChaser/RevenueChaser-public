@@ -15,8 +15,9 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-#: The boards whose settings can be saved (avo, 11 Dec 2026: Fundamentals' thresholds and its own filters).
-SAVEABLE = frozenset({"module_fundamentals"})
+#: The boards whose settings can be saved (avo, 11 Dec 2026: Fundamentals' thresholds and its own filters; 12 Dec
+#: 2026: the LLM writers, a provider and a model per job, #1318).
+SAVEABLE = frozenset({"module_fundamentals", "llm_writers"})
 
 
 def changes(board: str) -> list[dict]:
@@ -27,18 +28,26 @@ def changes(board: str) -> list[dict]:
     return ops.setting_changes(board)
 
 
-def fold(rows: list[dict]) -> dict[str, float]:
+def stored(row: dict) -> float | str | None:
+    """One saved row's value: its text (a provider or a model name) when it has one, else its number; ``None`` is
+    "back to the default". A row read from a file without ``value_text`` has no such key."""
+    text = row.get("value_text")
+    return text if text is not None else row["value"]
+
+
+def fold(rows: list[dict]) -> dict[str, float | str]:
     """The overrides ``rows`` (oldest first) leave: each key's newest value, a NULL dropping the key."""
-    out: dict[str, float] = {}
+    out: dict[str, float | str] = {}
     for r in rows:
-        if r["value"] is None:
+        value = stored(r)
+        if value is None:
             out.pop(r["key"], None)
         else:
-            out[r["key"]] = r["value"]
+            out[r["key"]] = value
     return out
 
 
-def overrides(board: str) -> dict[str, float]:
+def overrides(board: str) -> dict[str, float | str]:
     """The values saved for ``board``, by setting key. An unreadable store is no overrides: the board runs on its
     defaults rather than failing (``module_fundamentals/settings.py``)."""
     try:

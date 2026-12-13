@@ -761,6 +761,19 @@ def identity(tickers: Iterable[str] | None = None) -> list[dict]:
                              "ORDER BY ticker", wanted)
 
 
+def etf_names(tickers: Iterable[str] | None = None) -> list[dict]:
+    """The spine's funds (``etf``) of ``tickers`` (upper-cased), or every fund when None, by ticker. The table has
+    no exchange column, so a reader that needs ``EXCHANGE:TICKER`` cannot build it from here. A spine file built
+    before the table existed reads as no rows."""
+    if tickers is None:
+        return _rows("etf", "SELECT * FROM etf ORDER BY ticker", [], missing_table_ok=True)
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not wanted:
+        return []
+    return _rows("etf", f"SELECT * FROM etf WHERE ticker IN ({', '.join('?' * len(wanted))}) ORDER BY ticker",
+                 wanted, missing_table_ok=True)
+
+
 def membership(index: str | None = None, on=None, source: str = "funds/index_holdings") -> list[dict]:
     """``index_membership`` rows of ``index`` (every index when None) from ``source`` that hold on day ``on``
     (``valid_from <= on < valid_to``), or the current ones (``valid_to`` NULL) when ``on`` is None.
@@ -2154,6 +2167,27 @@ def option_quote_tickers(min_usable: int = 0, min_dte: int = 1, max_dte: int = 3
         params = [int(min_dte), int(max_dte), float(max_rel_spread), int(min_usable)]
     rows = _rows("option_quote", sql, params, missing_table_ok=True)
     return [r["ticker"] for r in rows if r.get("ticker")]
+
+
+def option_coverage(tickers: Iterable[str] | str) -> dict[str, dict]:
+    """How far back and how far forward the stored option data of each name reaches, in one read for the whole set
+    (plan v6 step 16): ``{ticker: {first, last, iv_to, iv_source}}``, ``first`` / ``last`` being that ticker's own
+    first and last ``option_quote`` session and ``iv_to`` its last ``iv_daily`` session with that row's ``source``.
+    A ticker with nothing stored has no entry; a file built before ``option_quote`` existed reads as no rows."""
+    names = _ticker_list(tickers)
+    if not names:
+        return {}
+    marks = ", ".join("?" * len(names))
+    out: dict[str, dict] = {}
+    for r in _rows("option_quote", "SELECT ticker, min(session_date) AS first, max(session_date) AS last "
+                                   f"FROM option_quote WHERE ticker IN ({marks}) GROUP BY ticker",
+                   names, missing_table_ok=True):
+        out[r["ticker"]] = {"first": r["first"], "last": r["last"]}
+    for r in _rows("iv_daily", "SELECT ticker, max(session_date) AS iv_to, arg_max(source, session_date::VARCHAR || source) AS iv_source "
+                               f"FROM iv_daily WHERE ticker IN ({marks}) GROUP BY ticker",
+                   names, missing_table_ok=True):
+        out.setdefault(r["ticker"], {}).update(iv_to=r["iv_to"], iv_source=r["iv_source"])
+    return out
 
 
 def option_strikes(ticker: str, session_date, set_name: str = "list") -> list[dict]:

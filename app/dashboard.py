@@ -156,6 +156,21 @@ def _local_only():
     return None
 
 
+@app.before_request
+def _wl_view_read_only():
+    """The Watch lists board's Option watch + earnings view is no stored list (plan v6 step 17): every write and the
+    export of its id are refused here, in one place, before a route could answer with the view's payload."""
+    path = request.path
+    if not path.startswith("/api/watchlists/"):
+        return None
+    from revenuechaser.module_watchlists import board as wl_board
+    view = f"/api/watchlists/{wl_board.SET_VIEW_ID}"
+    if (path == view or path.startswith(view + "/")) and (
+            request.method not in _SAFE_METHODS or path.endswith("/export.txt")):
+        return jsonify({"ok": False, "error": "the Option watch + earnings view is read only"}), 400
+    return None
+
+
 #: Routes that never read the serving store: static files, and the Prometheus scrape (#527 plan B1), which reads only
 #: the ops store and small files and must not take raw.duckdb's lock every minute.
 _NO_STORE_SESSION = frozenset({"static", "metrics"})
@@ -309,6 +324,9 @@ jobs.register("news_x_follow", runners.run_news_x_follow, [], requires_uw=False)
 # fixed-schema fields, each carrying its source sentence. Queued hourly by RC-News-Reading-Hourly. Produces
 # nothing: it writes no page, and the reading is read back by GET /api/news/reading.
 jobs.register("news_reading", runners.run_news_reading, [], requires_uw=False)
+# News sentiment (plan v5): the TF-IDF classifier scores the headlines waiting for a score; no model call. Queued
+# hourly by RC-News-Sentiment-Hourly. Produces nothing: it writes no page.
+jobs.register("news_sentiment", runners.run_news_sentiment, [], requires_uw=False)
 # Welcome (decision A): store-only; builds boards/welcome.duckdb from stored inputs, then renders.
 jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], requires_uw=False)
 # Credit report (#63): store-only; checks the inbox's weekly PDFs and their readings into boards/credit_report.duckdb.
@@ -753,7 +771,14 @@ def _view_watchlists() -> str:
         data = wl_board.payload(list_id)
         return None if data is None else wl_board.render_html(data)
 
-    page = _memo_render("module_watchlists", list_id, render)
+    from revenuechaser.rcdata import read
+    try:
+        page = _memo_render("module_watchlists", list_id, render)
+    except read.JobListUnreadable as exc:     # the read-only option set view (plan v6 step 17): never an empty set
+        return templating.render(
+            "empty_board.html.j2", title="Watch lists", message="The option list could not be read right now.",
+            hint=f"{exc}. Reload the page to try again; the other lists open as usual.",
+            stamp=datetime.now(timezone.utc).isoformat(timespec="seconds")), 503
     if page is not None:
         return page
     return templating.render(
@@ -952,6 +977,24 @@ def run_news_reading():
     said = request.get_json(silent=True) or request.form
     paid = str(said.get("paid") or "").strip().lower() in ("1", "true", "yes")
     return _submit("news_reading", {"allow_paid": paid})
+
+
+@app.route("/run/news_sentiment", methods=["POST"])
+def run_news_sentiment():
+    """Queue the sentiment pass (plan v5): the stored headlines without a score get one. One at a time."""
+    refused = _busy(("news_sentiment",), "A News sentiment pass is already queued or running.")
+    if refused:
+        return refused
+    return _submit("news_sentiment", {})
+
+
+@app.route("/run/news_earnings", methods=["POST"])
+def run_news_earnings():
+    """Queue the weekly News earnings pass (#886, #2124): the Sunday 09:00 timer posts here. One at a time."""
+    refused = _busy(("news_earnings",), "A News earnings pass is already queued or running.")
+    if refused:
+        return refused
+    return _submit("news_earnings", {})
 
 
 @app.route("/api/news/reading")
@@ -1515,6 +1558,44 @@ def api_settings_llm_writers():
     except Exception as exc:  # noqa: BLE001 - said, not a traceback
         logger.warning("settings llm writers could not be read: %s", exc)
         return jsonify({"ok": False, "error": f"{type(exc).__name__}: {exc}"[:300]}), 503
+
+
+@app.route("/api/settings/llm-writers/save", methods=["POST"])
+def api_settings_llm_writers_save():
+    """Save ``{"changes": {<JOB>_WRITER: slug, <JOB>_MODEL: model}, "confirm_paid": bool}`` as one change set; the
+    job uses it the next time it starts (#1318, avo 12 Dec 2026). A move to a paid writer needs avo's Tailscale login
+    and ``confirm_paid``; a 400 names every refusal and writes nothing."""
+    from revenuechaser.core import board_settings, llm_jobs
+    from revenuechaser.module_settings import boards
+    body = request.get_json(silent=True) or {}
+    changes = body.get("changes") if isinstance(body, dict) else None
+    if not isinstance(changes, dict) or not changes:
+        return jsonify({"ok": False, "errors": ["body must be {\"changes\": {KEY: text}}"]}), 400
+    # the gate sees what is stored: save strips a text, so " deepseek" must not pass as no paid move (Grok, PR 2113)
+    changes = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items()}
+    errors = board_settings.validate("llm_writers", changes)
+    moves = [] if errors else llm_jobs.paid_moves(changes)
+    if moves and not (request.headers.get("Tailscale-User-Login") or "").strip():
+        errors.append("a move to a paid writer is avo's own: it needs the Tailscale login of the person saving")
+    if moves and body.get("confirm_paid") is not True:
+        errors.append(f"confirm the paid writer first: {llm_jobs.paid_text(moves)}")
+    if errors:
+        return jsonify({"ok": False, "errors": errors,
+                        "paid": llm_jobs.paid_text(moves) if moves else None}), 400
+    try:
+        cid = board_settings.save("llm_writers", changes, by=_setting_by())
+    except board_settings.SettingsError as exc:
+        return jsonify({"ok": False, "errors": exc.messages}), 400
+    return jsonify({"ok": True, "change_id": cid, **boards.llm_writers_card()})
+
+
+@app.route("/api/settings/llm-writers/reset", methods=["POST"])
+def api_settings_llm_writers_reset():
+    """Every LLM job back to its default writer (EVREN), as one change set; nothing is deleted."""
+    from revenuechaser.core import board_settings
+    from revenuechaser.module_settings import boards
+    cid = board_settings.reset("llm_writers", by=_setting_by())
+    return jsonify({"ok": True, "change_id": cid, **boards.llm_writers_card()})
 
 
 @app.route("/api/settings/sample/<table>")
@@ -2812,7 +2893,7 @@ def api_watchlists_update(list_id: str):
     if _wl_job_kind(list_id):
         return jsonify({"ok": False, "error": "a job list keeps its name"}), 400
     try:
-        store.update_list(list_id, name=name, description=description)
+        store.update_list(list_id, name=name, description=description, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -2866,10 +2947,34 @@ def api_watchlists_columns(list_id: str, tab: str):
     unknown list or a tab that is not derived from the bars.
     """
     from revenuechaser.module_watchlists import board as wl_board
-    found = wl_board.columns(list_id, tab)
+    from revenuechaser.rcdata import read
+    try:
+        found = wl_board.columns(list_id, tab)
+    except read.JobListUnreadable as exc:     # the option set view's list: an error, never an empty set
+        return jsonify({"ok": False, "error": str(exc)[:300]}), 503
     if found is None:
         return jsonify({"ok": False, "error": "unknown watch list or tab"}), 404
     return jsonify({"ok": True, **found})
+
+
+@app.route("/api/watchlists/<list_id>/board")
+def api_watchlists_board(list_id: str):
+    """One list's whole board as JSON, for the v2 Watch lists screen: ``{ok, payload, columns}``.
+
+    ``payload`` is the one the v1 page draws (``module_watchlists.board.payload``): an unknown ``list_id`` opens
+    the first list and says so in ``payload.asked``, as ``?list=`` does on v1. ``columns`` is the board's own
+    column table per tab, ``[key, label, unit, kind]``, so v2 never keeps a second copy of it. Read only.
+    """
+    from revenuechaser.module_watchlists import board as wl_board
+    from revenuechaser.rcdata import read
+    try:     # re-used while no data file changed, as the v1 page is (a cold payload is ~2 s on homesrv)
+        data = _memo_render("module_watchlists_v2", list_id, lambda: wl_board.payload(list_id))
+    except read.JobListUnreadable as exc:     # the option set view's list: an error, never an empty set
+        return jsonify({"ok": False, "error": str(exc)[:300]}), 503
+    if data is None:
+        return jsonify({"ok": False, "error": "no watch list yet"}), 404
+    return jsonify({"ok": True, "payload": data,
+                    "columns": {tab: [list(c) for c in cols] for tab, cols in wl_board.COLUMNS.items()}})
 
 
 @app.route("/api/watchlists/<list_id>/symbol/add", methods=["POST"])
@@ -2893,9 +2998,12 @@ def api_watchlists_symbol_add(list_id: str):
         except store.WatchlistError as exc:
             return jsonify({"ok": False, "error": str(exc)}), 400
         return _wl_payload(list_id)
+    from revenuechaser.module_watchlists import menu
     try:
+        # A ticker typed or picked without its exchange is stored in the spine's spelling, or refused (plan v6 5b).
+        symbol = menu.resolve(symbol)
         store.add_symbol(list_id, symbol, section_id=section_id or store.DEFAULT_SECTION, by=_requested_by())
-    except store.WatchlistError as exc:
+    except (menu.MenuError, store.WatchlistError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
 
@@ -2956,9 +3064,7 @@ def api_watchlists_symbol_move(list_id: str):
     if not isinstance(order, list) or any(not isinstance(s, str) for s in order):
         return jsonify({"ok": False, "error": "order must be a list of symbols"}), 400
     try:
-        store.move_symbol(list_id, symbol, section_id=section_id)
-        if order:
-            store.reorder(list_id, section_id, order)
+        store.move_symbol(list_id, symbol, section_id=section_id, order=order, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -2972,7 +3078,7 @@ def api_watchlists_section_add(list_id: str):
     if error:
         return jsonify({"ok": False, "error": error}), 400
     try:
-        store.add_section(list_id, name)
+        store.add_section(list_id, name, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -2990,7 +3096,7 @@ def api_watchlists_section_rename(list_id: str):
     if name_error:
         return jsonify({"ok": False, "error": name_error}), 400
     try:
-        store.rename_section(list_id, section_id, name)
+        store.rename_section(list_id, section_id, name, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -3004,7 +3110,7 @@ def api_watchlists_section_delete(list_id: str):
     if error:
         return jsonify({"ok": False, "error": error}), 400
     try:
-        store.delete_section(list_id, section_id)
+        store.delete_section(list_id, section_id, by=_requested_by())
     except store.WatchlistError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
     return _wl_payload(list_id)
@@ -3019,7 +3125,7 @@ def api_watchlists_sections_order(list_id: str):
         return jsonify({"ok": False, "error": "order must be a list of section ids"}), 400
     if store.get_list(list_id) is None:
         return jsonify({"ok": False, "error": "no such watch list"}), 404
-    store.reorder_sections(list_id, order)
+    store.reorder_sections(list_id, order, by=_requested_by())
     return _wl_payload(list_id)
 
 

@@ -99,12 +99,14 @@ export type TileProps = {
   /** The comparison line: a line under a figure is data, never a description (contract §5.2). */
   comparison?: string;
   sparkline?: readonly number[];
+  /** A figure below its gate, as v1's "stat warn" (Value Chain precision, #2094). */
+  tone?: 'warn';
 };
 
 /** `tile`: caps label · big value · delta chip · comparison line · optional sparkline (contract §9). */
-export function Tile({ label, value, delta, comparison, sparkline }: TileProps) {
+export function Tile({ label, value, delta, comparison, sparkline, tone }: TileProps) {
   return (
-    <div className="rc-tile" data-rc="tile">
+    <div className="rc-tile" data-rc="tile" data-tone={tone}>
       <span className="rc-tile-label">{label}</span>
       <span className="rc-tile-value">{value}</span>
       {delta !== undefined && <DeltaChip value={delta.value} label={delta.label} />}
@@ -191,11 +193,27 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
   const shownAbout = filters.find((filter) => filter.id === about)?.about;
   const menu = useRef<HTMLDivElement | null>(null);
   const dropped = openId !== undefined;
+  // Keyboard focus follows the menu: into it when it opens, back to its box when it closes and took the focus with it.
+  // A click outside closes the menu without pulling the focus (or the page) back to the box.
+  const boxes = useRef<Record<string, HTMLButtonElement | null>>({});
+  const wasOpen = useRef<string | null>(null);
+  const clickedOut = useRef(false);
+  useEffect(() => {
+    const before = wasOpen.current;
+    wasOpen.current = openId ?? null;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (openId) menu.current?.querySelector<HTMLElement>('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled):not([type="hidden"]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])')?.focus();
+    else if (before && lost && !clickedOut.current) boxes.current[before]?.focus({ preventScroll: true });
+    clickedOut.current = false;
+  }, [openId]);
   useEffect(() => {
     if (!openId || onClose === undefined) return;
     const outside = (e: MouseEvent) => {
       const ctrl = menu.current?.parentElement;
-      if (ctrl && !ctrl.contains(e.target as Node)) onClose();
+      if (ctrl && !ctrl.contains(e.target as Node)) {
+        clickedOut.current = true;
+        onClose();
+      }
     };
     const escape = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('mousedown', outside);
@@ -229,6 +247,9 @@ export function FilterBar({ filters, onClear, onOpen, scope, children, lead, tra
             </div>
             <button
               type="button"
+              ref={(el) => {
+                boxes.current[filter.id] = el;
+              }}
               className="rc-filter"
               data-on={filter.on}
               aria-label={`${filter.label}: ${filter.value}`}

@@ -22,6 +22,7 @@ const WELCOME = 'M3 11l9-8 9 8M5 10v10h14V10';
 const FUNDAMENTALS = 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3';
 const SETTINGS =
   'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2';
+const WATCHLISTS = 'M6 4h12v16l-6-4-6 4zM9 9h6';
 const VALUE_CHAIN = 'M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0';
 
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
@@ -38,16 +39,39 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
     href: '?view=board&board=module_value_chain',
     icon: <V1Icon d={VALUE_CHAIN} />,
   },
+  { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <V1Icon d={WATCHLISTS} /> },
   { key: 'module_settings', name: 'Settings', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
+/** The screener boards the web draws (Android's `SCREENERS`). `?board=` goes into the door's paths, so anything else
+ * falls back to Fundamentals instead of reaching a door path unchecked. */
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth'];
+export function boardFrom(search: string): string {
+  const asked = new URLSearchParams(search).get('board');
+  return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';
+}
+
+/** The board an address shows, by `App`'s own routing: Welcome for `view=dashboard`; Watch lists for
+ * `view=watchlists`; Value Chain for `view=board`
+ * naming it; with no view, or `view=board`, the screener `boardFrom` picks (Fundamentals for the root or a name it
+ * does not draw); '' for any other view. */
+export function shownBoard(search: string): string {
+  const q = new URLSearchParams(search);
+  const view = q.get('view');
+  if (view === 'dashboard') return 'dashboard';
+  if (view === 'watchlists') return 'module_watchlists';
+  if (view === 'board' && q.get('board') === 'module_value_chain') return 'module_value_chain';
+  return view === null || view === 'board' ? boardFrom(search) : '';
+}
+
 /**
  * Opens a board from the rail or the command box without reloading the page (avo 12 Dec 2026: a reload flashed the
- * screen): the address changes and `App` draws the board's screen again. A key not in the list does nothing.
+ * screen): the address changes and `App` draws the board's screen again. A key not in the list, or the board already
+ * shown (the root is Fundamentals; a sort in the address stays), does nothing.
  */
 export function openBoard(key: string): void {
   const board = V2_BOARDS.find((item) => item.key === key);
-  if (board === undefined || `?${new URLSearchParams(window.location.search)}` === board.href) return;
+  if (board === undefined || shownBoard(window.location.search) === key) return;
   window.history.pushState(null, '', `${window.location.pathname}${board.href}`);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }

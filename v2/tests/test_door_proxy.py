@@ -50,7 +50,7 @@ def test_every_pattern_is_an_absolute_path_with_no_wildcard_segment():
 
 def test_the_three_presses_avo_reserved_for_himself_are_guarded():
     """The builder timer, the Value Chain sync and a watch-list delete are never pressed through the door."""
-    for path in ("/api/build/timer", "/run/module_value_chain", "/api/watchlists/list-7/delete"):
+    for path in ("/api/build/timer", "/run/module_value_chain", "/api/watchlist/stock/remove/NVDA"):
         route = proxy.classify(path)
         assert route is not None, f"{path} is not in the table at all, so a later edit could open it"
         assert route.klass is proxy.RouteClass.GUARDED, path
@@ -75,6 +75,20 @@ def test_the_fundamentals_settings_are_read_freely_and_saved_only_as_a_write():
         assert proxy.decide("POST", base + press, {"x-rc-panel": "v2"}).status == 403
         assert proxy.decide("GET", base + press, LOGIN).status == 405
     assert proxy.decide("POST", "/api/settings/board/module_swing_potential/save", LOGIN).status == 404
+
+
+def test_the_llm_writers_are_read_freely_and_saved_only_as_a_write_with_the_login_forwarded():
+    """#1318 (avo 12 Dec 2026): Save and Reset of the LLM writers are writes; the login goes on to the dashboard,
+    which refuses a paid writer without it. No generic ``/api/settings/board/llm_writers`` route is opened."""
+    base = "/api/settings/llm-writers"
+    assert proxy.decide("GET", base, {}).allowed
+    for press in ("/save", "/reset"):
+        d = proxy.decide("POST", base + press, LOGIN)
+        assert d.allowed and d.klass is proxy.RouteClass.WRITE and d.upstream_path == base + press
+        assert proxy.decide("POST", base + press, {"x-rc-panel": "v2"}).status == 403
+        assert proxy.decide("GET", base + press, LOGIN).status == 405
+    assert proxy.LOGIN_HEADER in proxy.FORWARD_REQUEST_HEADERS
+    assert proxy.decide("POST", "/api/settings/board/llm_writers/save", LOGIN).status == 404
 
 
 # ── the decision ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -358,7 +372,9 @@ def test_a_write_without_a_login_is_403_and_is_never_forwarded(client):
     assert client.sent == [], "a refused write reached the dashboard"
 
 
-@pytest.mark.parametrize("path", ["/api/build/timer", "/run/module_value_chain", "/api/watchlists/list-7/delete"])
+# The watch-list delete left this list on 13 Dec 2026 (now a Write); the old job-list remove route that stays Guarded
+# is checked by class in test_the_three_presses_avo_reserved_for_himself_are_guarded.
+@pytest.mark.parametrize("path", ["/api/build/timer", "/run/module_value_chain"])
 def test_every_guarded_route_is_403_over_http_and_never_forwarded(client, path):
     for call in (client.post, client.get):
         r = call(_url(path), headers={"Tailscale-User-Login": "tester@tailnet.invalid", "X-RC-Panel": "v2"})
@@ -476,5 +492,29 @@ def test_the_watch_list_tick_is_a_write_that_needs_a_login():
     assert not proxy.decide("POST", path, {}).allowed, "no login, no press"
     d = proxy.decide("POST", path, LOGIN)
     assert d.allowed and d.upstream_path == path
-    # Deleting stays avo's own press.
-    assert proxy.classify("/api/watchlists/core/symbol/remove").klass is proxy.RouteClass.GUARDED
+    # The old job-list remove route stays avo's own press.
+    assert proxy.classify("/api/watchlist/stock/remove/NVDA").klass is proxy.RouteClass.GUARDED
+
+
+def test_the_watch_list_board_and_its_tabs_are_reads():
+    """avo (12 Dec 2026): the v2 Watch lists screen reads a list's board, a tab's numbers and its export, nothing else."""
+    for path in ("/api/watchlists/jobs.option-earnings/board", "/api/watchlists/core/columns/performance",
+                 "/api/watchlists/core/export.txt", "/api/watchlists/search"):
+        route = proxy.classify(path)
+        assert route is not None and route.klass is proxy.RouteClass.READ, path
+        d = proxy.decide("GET", path, {})
+        assert d.allowed and d.upstream_path == path
+        assert not proxy.decide("POST", path, LOGIN).allowed, "a read is never pressed"
+
+
+def test_the_watch_list_edits_and_removals_are_writes_that_need_a_login():
+    """avo (12 Dec 2026 19:53; 13 Dec 00:24 "V2 de herseyi yap, v1 i dondur"): v2 edits and removes as v1 did."""
+    for path in ("/api/watchlists/new", "/api/watchlists/core", "/api/watchlists/core/symbol/add",
+                 "/api/watchlists/core/symbol/note", "/api/watchlists/core/symbol/move",
+                 "/api/watchlists/core/section/add", "/api/watchlists/core/section/rename",
+                 "/api/watchlists/core/sections/order", "/api/watchlists/core/delete",
+                 "/api/watchlists/core/symbol/remove", "/api/watchlists/core/section/delete"):
+        assert proxy.classify(path).klass is proxy.RouteClass.WRITE, path
+        assert not proxy.decide("POST", path, {}).allowed, "no login, no press"
+        assert proxy.decide("POST", path, LOGIN).allowed, path
+    assert proxy.classify("/api/watchlists/jobs/seed") is None, "seeding the job lists is not v2's"

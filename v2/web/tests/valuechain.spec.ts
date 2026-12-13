@@ -78,7 +78,21 @@ function envelope(focal: string) {
   };
 }
 
-async function open(page: Page, focal: string, theme: 'light' | 'dark') {
+/** `vc-head` (#2094): v1's tiles, notes, help sentences and the filter meta with one theme. */
+const HEAD = {
+  tiles: [
+    { value: '5117', label: 'Filings', detail: 'latest annual report', warn: false },
+    { value: '18,688', label: 'Links drawn', detail: 'supplier / customer links served · 8,304 distinct pairs', warn: false },
+    { value: '5326', label: 'Universe', detail: 'operating companies, no market-cap floor', warn: false },
+    { value: '209', label: 'Pending', detail: 'not in the SEC layer yet', warn: false },
+    { value: '62%', label: 'Precision', detail: 'hand-checked n=194 · lower bound 56% · gate 70%', warn: true },
+  ],
+  notes: ['A link is what the filing states, not a confirmed relationship: read its source line before relying on one.'],
+  help: { profile: 'are shown too.', fetch: 'Fetch reads the filings the SEC service has stored (it downloads nothing itself) and rebuilds the links' },
+  filters: { board: 'value_chain', earnings_mode: 'filter', themes: { t1: { label: 'Chips', level: 'coarse', parent: null } }, indexes: [], index_labels: {} },
+};
+
+async function open(page: Page, focal: string, theme: 'light' | 'dark', headStatus: 200 | 404 | 500 = 200) {
   const g = graphs();
   const parts = new Map<string, Record<string, unknown>>();
   for (const [t, graph] of Object.entries(g)) {
@@ -95,6 +109,11 @@ async function open(page: Page, focal: string, theme: 'light' | 'dark') {
     const part = parts.get(key);
     return part ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: part }) }) : r.fulfill({ status: 404, body: '' });
   });
+  await page.context().route(/\/api\/v1\/boards\/module_value_chain\/part\/vc-head$/, (r) =>
+    headStatus === 200
+      ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: HEAD }) })
+      : r.fulfill({ status: headStatus, body: '' }),
+  );
   await page.context().route(/\/api\/v1\/proxy\/api\/watchlists$/, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, lists: [] }) }),
   );
@@ -201,3 +220,37 @@ test('a click on an evidence row marks it', async ({ page }) => {
   await page.locator('[data-rc="vc-evidence"] > li').nth(1).click();
   await expect(page.locator('[data-rc="vc-evidence"] > li').nth(1)).toHaveAttribute('data-on', 'true');
 });
+
+test('a click on a ribbon picks its evidence row; a second click clears it', async ({ page }) => {
+  await open(page, 'SMALLX', 'light');
+  // A curved SVG stroke has no hit point at its box centre: the click is dispatched on the path itself.
+  const ribbon = page.locator('[data-rc="vc-graph"] path').first();
+  await ribbon.dispatchEvent('click');
+  await expect(ribbon).toHaveAttribute('data-on', 'true');
+  await expect(page.locator('[data-rc="vc-evidence"] > li[data-on="true"]')).toHaveCount(1);
+  await ribbon.dispatchEvent('click');
+  await expect(ribbon).toHaveAttribute('data-on', 'false');
+  await expect(page.locator('[data-rc="vc-evidence"] > li[data-on="true"]')).toHaveCount(0);
+});
+
+test("the head draws v1's five tiles, its note, the theme filter and the run's help sentences (#2094)", async ({ page }) => {
+  await open(page, 'SMALLX', 'dark');
+  await expect(page.locator('[data-rc="vc-tiles"] [data-rc="tile"]')).toHaveCount(5);
+  await expect(page.locator('[data-rc="vc-tiles"] [data-rc="tile"]').nth(4)).toHaveAttribute('data-tone', 'warn');
+  await expect(page.locator('[data-rc="notice"]').filter({ hasText: 'A link is what the filing states' })).toHaveCount(1);
+  await expect(page.locator('[data-rc="filter-bar"]')).toContainText('All themes');
+  await expect(page.locator('[data-rc="vc-help"]')).toContainText('Fetch reads the filings the SEC service has stored');
+  await expect(page.locator('[data-rc="vc-help"]')).toContainText('are shown too.');
+  expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
+});
+
+for (const status of [404, 500] as const) {
+  test(`with no head (${status}) the screen is as before: no tiles, no theme filter, the fixed help`, async ({ page }) => {
+    await open(page, 'SMALLX', 'light', status);
+    await expect(page.locator('[data-rc="vc-tiles"]')).toHaveCount(0);
+    await expect(page.locator('[data-rc="filter-bar"]')).not.toContainText('All themes');
+    await expect(page.locator('[data-rc="vc-help"]')).toContainText('are marked as such.');
+    await expect(page.locator('[data-rc="vc-evidence"] > li')).toHaveCount(2);
+  });
+}
+

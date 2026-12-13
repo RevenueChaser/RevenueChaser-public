@@ -428,8 +428,9 @@ def render_oipd_dashboard(payload: dict) -> str:
         "is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its "
         "fitted smile, and tail probabilities. All figures are <b>risk-neutral</b> — a pricing "
         f"convention, not a real-world forecast. The chains come from the nightly options build ({source_help}): "
-        "the option watch list and names reporting within 28 days (SPY for the S&P 500). Add a name on the "
-        "Watchlists board; its chain arrives with the next session. <b>Fetch</b> and <b>Refresh</b> do the same here: "
+        "the option watch list and names reporting within 28 days (SPY for the S&P 500). Add a name to the option "
+        "list on the Watch lists board: its quotes are saved from the next stored session, and its older history "
+        "only once its own pull has run. <b>Fetch</b> and <b>Refresh</b> do the same here: "
         "both re-fit the stored chain, and the board itself calls no provider.")
     html = f"""<!DOCTYPE html>
 <html lang="en">

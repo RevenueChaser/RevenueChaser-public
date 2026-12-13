@@ -1346,6 +1346,18 @@ MANIFEST: dict[str, dict] = {
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "news", "sources": [],
     },
+    # The sentiment of each News headline (plan v5, avo 12 Dec 2026): positive, neutral or negative and the three
+    # probabilities, from a TF-IDF classifier trained once on the NOSIBLE financial-sentiment dataset
+    # (module_news/sentiment.py); no model call. One row per headline: a new model re-scores in place
+    # (``model_version``), so the headlines themselves are never rewritten. Additive, no ``_SCHEMA_VERSION`` bump.
+    "news_sentiment": {
+        "key": ["headline_id"],
+        "columns": [
+            "headline_id TEXT PRIMARY KEY", "label TEXT", "p_pos DOUBLE", "p_neu DOUBLE", "p_neg DOUBLE",
+            "model_version TEXT", "scored_at DOUBLE", "run_id TEXT",
+        ],
+        "kind": "tabular", "write": "upsert", "history_mode": "latest_cache", "db": "news", "sources": [],
+    },
     # Welcome board (S9, S16): its own file boards/welcome.duckdb, written only by module_welcome/build.py.
     "welcome_snapshot": {
         "key": ["series", "session_date"],

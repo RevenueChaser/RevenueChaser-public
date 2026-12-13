@@ -261,6 +261,22 @@ describe('the Rules section counts (avo 10 Dec 2026)', () => {
     expect(at(60).passed[0]).toEqual({ gate: 'Rule of 40', count: 0 });
   });
 
+  it("keeps an untouched gate's own verdict when another gate's slider moves, and drops a moved rule's scan text", () => {
+    // Quality passed by the scan with a rule it did not judge (a waiver): moving Rule of 40 must not drop it.
+    const card = {
+      gates: {
+        rule_of_40: { name: 'Rule of 40', passed: true, rules: [{ id: 'ro40', actual: 55, passed: true, threshold: '≥ 40%' }] },
+        quality: { name: 'Quality', passed: true, rules: [{ id: 'q1', passed: null, threshold: '≥ 1' }] },
+      },
+    };
+    const { rows, passed } = rulesCoverage({ A: card }, { ...SLIDER_START, ro40: 50 });
+    expect(passed.map((p) => p.count)).toEqual([1, 1, 0]);
+    expect(rows.map((r) => [r.id, r.threshold])).toEqual([
+      ['ro40', ''],
+      ['q1', '≥ 1'],
+    ]);
+  });
+
   it("keys a sub-rule by its id, so a card's own FY or TTM label does not split it (Fable H1)", () => {
     const card = (label: string, passed: boolean) => ({ gates: { rule_of_40: { name: 'Rule of 40', passed, rules: [{ id: 'ro40', label, passed }] } } });
     const { rows } = rulesCoverage({ A: card('Revenue growth + FCF margin (FY)', true), B: card('Revenue growth + FCF margin (TTM)', false) });
