@@ -21,7 +21,7 @@ function store(): Storage | null {
 
 /** A stored set is kept only for the sliders that exist today and only as numbers in their range; the rest start at
  * the scan's value, so an old or hand-edited entry cannot put a slider out of range. */
-function clean(raw: unknown): Thresholds {
+export function clean(raw: unknown): Thresholds {
   const out: Thresholds = { ...SLIDER_START };
   if (raw === null || typeof raw !== 'object') return out;
   for (const s of SLIDERS) {

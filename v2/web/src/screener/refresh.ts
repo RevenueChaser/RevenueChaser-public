@@ -25,10 +25,12 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 export async function runRefresh(
   fetchFn: typeof fetch = fetch,
   pause: (ms: number) => Promise<void> = wait,
-  module = 'module_fundamentals',
+  /** The dashboard's run route after `/run/`: Fundamentals' own, or Value Chain's model-only `module_value_chain/refresh`
+   * (avo "5A": the door forwards only that one; `/run/module_value_chain` Fetches and stays Guarded). */
+  route = 'module_fundamentals',
 ): Promise<string | null> {
   try {
-    const response = await fetchFn(RUN_URL.replace('module_fundamentals', module), {
+    const response = await fetchFn(RUN_URL.replace('module_fundamentals', route), {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-RC-Panel': 'v2' },
       body: 'no_fetch=1',

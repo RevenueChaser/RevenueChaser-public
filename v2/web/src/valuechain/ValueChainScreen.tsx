@@ -26,7 +26,8 @@ import {
 } from '../components';
 import { SuggestBox } from '../components/suggest';
 import { FilterEditor } from '../screener/editors';
-import { barFilters, defaults, gicsNodes, passAll, themeNodes, type FilterState } from '../screener/filters';
+import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { barFilters, defaults, filtersFrom, gicsNodes, passAll, themeNodes, type FilterState } from '../screener/filters';
 import { runRefresh } from '../screener/refresh';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { filingLine, firstFocal, graphIn, headOf, metaOf, partKey, rowsOf, unnamedNote, type Graph, type VcData, type VcHead } from './data';
@@ -124,7 +125,7 @@ export default function ValueChainScreen() {
   function refresh() {
     setRefreshing(true);
     setRefreshNote(null);
-    void runRefresh(fetch, undefined, 'module_value_chain').then((note) => {
+    void runRefresh(fetch, undefined, 'module_value_chain/refresh').then((note) => {
       setRefreshing(false);
       setRefreshNote(note);
       if (note === null) {
@@ -134,6 +135,23 @@ export default function ValueChainScreen() {
       }
     });
   }
+
+  // Saved views (#2187, avo "4B"): filters, search, the focal company and the evidence list's length.
+  const views = useScreenViews(
+    BOARD,
+    () => ({ filters, query, focal, allEvidence }),
+    (state: ScreenState | null) => {
+      const s = state ?? {};
+      const q = typeof s.query === 'string' ? s.query : '';
+      setFilters({ ...filtersFrom(s.filters), q });
+      setQuery(q);
+      if (typeof s.focal === 'string') setFocal(s.focal.toUpperCase());
+      else if (state === null) setFocal(null);
+      // shortcut: a view that also moves the focal company opens its evidence list short, because the focal change
+      // resets "show all" after this; carry it through that effect if avo wants the long list kept.
+      setAllEvidence(s.allEvidence === true);
+    },
+  );
 
   useEffect(() => {
     let live = true;
@@ -159,7 +177,7 @@ export default function ValueChainScreen() {
     return () => {
       live = false;
     };
-  }}, [reload]);
+  }, [reload]);
 
   useEffect(() => {
     const el = area.current;
@@ -339,16 +357,22 @@ export default function ValueChainScreen() {
         />
       }
       toolbar={
-        <ScreenToolbar
-          name="Value Chain"
-          state={refreshing ? 'running' : loaded.status}
-          count={visible.length}
-          scope={`${visible.length.toLocaleString('en-US')} names`}
-          disabled={['LAYOUTS', 'COMPACT', 'ADD', 'SAVE', 'RESET', ...(refreshing ? ['REFRESH'] : [])]}
-          onAction={(action) => {
-            if (action === 'REFRESH') refresh();
-          }}
-        />
+        <>
+          <ScreenToolbar
+            name="Value Chain"
+            state={refreshing ? 'running' : loaded.status}
+            count={visible.length}
+            scope={`${visible.length.toLocaleString('en-US')} names`}
+            off={{ ADD: ADD_LATER, ...views.off, ...(refreshing ? { REFRESH: 'A refresh is running' } : {}) }}
+            layouts={views.layouts}
+            onRefused={setRefreshNote}
+            onAction={(action) => {
+              if (action === 'REFRESH') refresh();
+              else views.onPress(action);
+            }}
+          />
+          {views.dialog}
+        </>
       }
       statusBar={
         <StatusLine
@@ -361,6 +385,7 @@ export default function ValueChainScreen() {
     >
       <div className="rc-vc" data-rc="valuechain" ref={area}>
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
+        {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
         {head !== null && (
           <>
             <div className="rc-tile-strip" data-rc="vc-tiles">

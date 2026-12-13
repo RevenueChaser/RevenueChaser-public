@@ -33,7 +33,6 @@
 .rc-wl-stamp { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 .rc-wl-export { display: inline-flex; align-items: center; text-decoration: none; font-size: var(--fs-sm); }
 .rc-wl-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
-.rc-wl-dens { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
 [data-rc='watchlists'] .rc-table-caption { display: none; }
 .rc-wl-add { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); flex-wrap: wrap; }
 .rc-wl-add .rc-suggest { flex: 1 1 320px; min-width: 0; }

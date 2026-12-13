@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 6
+    contract_version: 7
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -48,6 +48,12 @@ age in days for a board whose data is daily (`as of 9 Dec · 1 day ago`), becaus
 `contract_version 6` (10 Dec 2026, Fundamentals v2, avo's card D8 = A, "more compact, like Fincept"): §5.1 gained a
 third named exception: a screen's toolbar strip and filter strip draw their controls at 28 px (ui-design.md "Phone
 controls are 28 px high, everywhere"), at least 6 px apart. Rows and column headers keep 44 px.
+`contract_version 7` (13 Dec 2026, the shared toolbar / #2187, avo "1A", "4B", "6A", "tam bir universal design"):
+§7's density switch became a three-step slider in COMPACT's toolbar slot, Wide / Normal / Tight = body rows 44 / 36 /
+28 px and row type 14 / 12.5 / 11 px (tokens `--row`, `--fs-row`, `data-density` on `<html>`, per browser), Normal
+the default on every screen; column headers keep 44 px (§5.1 row (3)). §6's toolbar presses keep one meaning on every
+screen, and one that cannot work yet stays in its place, greyed, with its reason as its title. LAYOUTS / SAVE / RESET
+are the screen's saved views, kept on the server. No colour, state or component row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -222,7 +228,7 @@ The surfaces are **not** two renderings of one layout. Each has its own shape, s
 | Target widths | **1187 px** (laptop; 64 px icon rail, board gets ~1123 px) and **1884 px** (extra screen; 240 px sidebar, board gets ~1644 px). avo's real `window.innerWidth`, measured 12 Nov 2026. |
 | Shell | below 1440 px a 64 px icon rail, each item a 44 px icon with its name as a tooltip; from 1440 px a 240 px sidebar. |
 | Screenshots | 1187 and 1884 from CI's `screenshots-v2-web` artifact; what avo is shown is **light only** (avo, 23 Nov 2026 13:48 and 7 Dec 2026 09:27: "Tek tema yeterli"; claude-coordinator `rules/ui-design.md`). CI may still shoot both themes. |
-| Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. (3) **avo's compact strips** (card D8 = A, 10 Dec 2026): the controls of a screen's toolbar (`.rc-toolbar`) and of its filter strip (`.rc-filter-bar`, with the tabs drawn on it) are 28 px, at least 6 px apart; rows and column headers keep 44 px (contract_version 6). |
+| Touch target | 44 px (`--touch`) for every control. **Two exceptions, both named:** (1) avo's — the symbol tile is drawn small (§9.1), and its hit area, not its drawing, carries the target, at least the row's height; the separate 36 px bookmark button of the old dashboard does not exist in v2 (§9.1). (2) **the secondary sort targets inside one header cell** — where a cell stacks two figures under a value, §11 makes each figure its own sort target, so one column's header holds three. Three stacked 44 px targets would be a 132 px header row above 44 px data rows, so the header cell carries 44 px for the column's own target and the two secondary targets are `--sp-4` tall inside it (web `.rc-th-sub`). Added by step 8 (#1316), which is where the two rules first met. (3) **avo's compact strips** (card D8 = A, 10 Dec 2026): the controls of a screen's toolbar (`.rc-toolbar`) and of its filter strip (`.rc-filter-bar`, with the tabs drawn on it) are 28 px, at least 6 px apart; rows and column headers keep 44 px (contract_version 6). Body rows follow the density slider (§7, contract_version 7). |
 | No sideways scroll | a board fits its pane at 1187 px: fewer columns, value and change stacked, detail behind a row click. |
 
 **v2 web is not given a phone layout.** avo decided on 21 Nov 2026 00:41 that the phone view **is** the native
@@ -282,8 +288,9 @@ Every panel also carries **a one-sentence description and an honest scope** (spe
 catalogue and in the panel menu. A board showing a subset says so in a sentence above the table: *"From the 120
 symbols in your panels — not the whole market."*
 
-**Density:** one `Default / Compact` switch per board, in the screen toolbar; 11–13 rows visible in a panel at
-Default. On Android there is no density switch — the phone is Compact.
+**Density:** one three-step slider, Wide / Normal / Tight, in the screen toolbar's COMPACT slot, the same on every
+board and kept per browser (contract_version 7, #2187); body rows 44 / 36 / 28 px, Normal by default. On Android
+there is no density switch — the phone is Compact.
 
 ## 8. States — they are the design, not an afterthought
 

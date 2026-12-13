@@ -244,6 +244,60 @@ body {
 .rc-toolbar-name { color: var(--bright); font-size: var(--fs-sm); }
 .rc-toolbar-count, .rc-toolbar-scope { color: var(--muted); font-size: var(--fs-xs); }
 .rc-toolbar-spacer { flex: 1; }
+/* The density slider in COMPACT's slot (#2187): 28 px like the presses; the step's name sits in a box as wide as
+   its longest word ("Normal"), so the presses after it never move when it changes. */
+.rc-density { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--touch); }
+.rc-density input { width: 72px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.rc-density-label { width: 6ch; color: var(--muted); font-size: var(--fs-xs); }
+/* A press that cannot work here yet keeps its place and says why (avo "tam bir universal design"). */
+.rc-toolbar .rc-button[aria-disabled='true'] { color: var(--muted); cursor: not-allowed; }
+.rc-toolbar .rc-button[aria-disabled='true']:hover { background: none; }
+/* LAYOUTS: the screen's saved views (#2187), the board overflow menu's shape; Default first, then A-Z. */
+.rc-views { position: relative; }
+.rc-views > summary { list-style: none; }
+.rc-views > summary::-webkit-details-marker { display: none; }
+.rc-views-list {
+  position: absolute;
+  right: 0;
+  z-index: 30;
+  min-width: 240px;
+  margin: var(--sp-1) 0 0;
+  padding: var(--sp-1);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--elev-2);
+  list-style: none;
+}
+.rc-views-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.rc-views-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--touch);
+  padding: 0 var(--sp-2);
+  background: none;
+  color: var(--fg);
+  border: 0;
+  border-radius: var(--r-sm);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rc-views-pick:hover { background: var(--hover); }
+.rc-views-tick { width: 1ch; color: var(--accent); }
+.rc-views-empty { padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
+.rc-views-name { display: flex; align-items: center; gap: var(--sp-2); }
+.rc-views-name-label { color: var(--muted); font-size: var(--fs-sm); }
+.rc-views-name .rc-input { flex: 1; }
+.rc-views-hint { color: var(--muted); }
+.rc-views-error { color: var(--neg); }
+.rc-toolbar-note { margin: 0; padding: var(--sp-1) var(--sp-3); color: var(--neg); font-size: var(--fs-xs); }
+.rc-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---- work area --------------------------------------------------------------------------------------- */
 

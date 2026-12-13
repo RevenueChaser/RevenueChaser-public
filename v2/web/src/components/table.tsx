@@ -8,12 +8,11 @@ import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type Re
 
 import type { ColumnSpec, PriceCell, Row, SortDirection, Value } from '../board/envelope';
 import { clampPart, compact, compareValues, isMissing, MISSING, nextSort, num, pct, price } from '../format/format';
+import { ROW_PX, useDensity } from '../theme/density';
 import { PriceStack, SortableHeader, SymbolTile } from './cells';
 
 /** Above this many rows only the rows on screen are drawn (plan rule R4, PP `:119-121`). */
 export const WINDOW_ABOVE = 200;
-/** The fixed row heights a windowed table draws: `--touch` and `--sp-6` (components.css, `.rc-tr`). */
-const ROW_PX = { default: 44, compact: 32 } as const;
 const OVERSCAN = 8;
 /** The phone floor of app.css: a table becomes stacked row cards instead of clipping (contract §5.2, §9). */
 const PHONE = '(max-width: 640px)';
@@ -132,8 +131,6 @@ export type DataTableProps = {
   /** True when the ticker is on any watch list: its tile wears the on-a-list mark (contract §9.1). */
   onList?: (ticker: string) => boolean;
   onRowClick?: (rowId: string) => void;
-  /** Contract §7: Default shows 11–13 rows; Compact is the phone and the board's own switch. */
-  density?: 'default' | 'compact';
   caption: string;
   /** A board's own number forms (the screener prints v1's); `cellText` otherwise. */
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
@@ -165,7 +162,6 @@ export function DataTable({
   onOpenWatchLists,
   onList,
   onRowClick,
-  density = 'default',
   caption,
   formatCell = cellText,
   renderCell,
@@ -207,7 +203,8 @@ export function DataTable({
   const narrow = useNarrow();
   const windowed = !narrow && !grouped && sorted.length > WINDOW_ABOVE;
   const canDrag = grouped && !active && (onMove !== undefined || onMoveGroup !== undefined);
-  const rowPx = ROW_PX[density];
+  // Contract §7 as amended by #2187: one density for every table, the toolbar's slider (`theme/density.ts`).
+  const rowPx = ROW_PX[useDensity()];
   const { spacer, range } = useWindow(sorted.length, rowPx, windowed);
   const cards = useGrow(sorted.length, narrow && sorted.length > WINDOW_ABOVE);
   // A windowed grid sizes its tracks from the rows it draws, so a wide value out of the slice would move every
@@ -226,7 +223,7 @@ export function DataTable({
 
   if (narrow) {
     return (
-      <div className="rc-table" data-rc="table" data-density={density} data-cards="true">
+      <div className="rc-table" data-rc="table" data-cards="true">
         <div className="rc-table-caption">{caption}</div>
         <div className="rc-row-cards" role="list" aria-label={caption}>
           {sorted.slice(0, cards.shown).map((row) => (
@@ -259,7 +256,7 @@ export function DataTable({
   const tracks = `${withSymbol ? 'max-content ' : ''}${columns.map(() => 'minmax(0,max-content)').join(' ')}`;
 
   return (
-    <div className="rc-table" data-rc="table" data-density={density} data-windowed={windowed}>
+    <div className="rc-table" data-rc="table" data-windowed={windowed}>
       <div className="rc-table-caption">{caption}</div>
       <div className="rc-table-grid" role="table" aria-label={caption} style={{ gridTemplateColumns: tracks }}>
         <div className="rc-tr rc-tr-head" role="row">

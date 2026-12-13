@@ -9,13 +9,13 @@ function reply(status: number, body: unknown) {
 const noPause = () => Promise.resolve();
 
 describe('runRefresh', () => {
-  it('posts to the named module (Value Chain, #2187)', async () => {
+  it('posts to the named route (the model-only Value Chain refresh, #2187)', async () => {
     const fetchFn = vi
       .fn()
       .mockReturnValueOnce(reply(202, { ok: true, job_id: 'j2' }))
       .mockReturnValueOnce(reply(200, { ok: true, job: { status: 'done' } }));
-    expect(await runRefresh(fetchFn as unknown as typeof fetch, noPause, 'module_value_chain')).toBeNull();
-    expect(fetchFn.mock.calls[0][0]).toBe('/api/v1/proxy/run/module_value_chain');
+    expect(await runRefresh(fetchFn as unknown as typeof fetch, noPause, 'module_value_chain/refresh')).toBeNull();
+    expect(fetchFn.mock.calls[0][0]).toBe('/api/v1/proxy/run/module_value_chain/refresh');
   });
 
   it('posts no_fetch=1 with the panel header, polls the job and ends at done', async () => {
