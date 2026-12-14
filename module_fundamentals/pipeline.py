@@ -738,6 +738,8 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     # #386 F1: the anchor year's period end, the date the Quality/Quality-growth figures are read from.
     ai = fiscal_year.anchor(annual)
     anchor_end = fiscal_year.period_end(annual[ai]) if ai is not None else None
+    latest_q = _latest_quarter_end(quarterly)
+    newer_quarter = bool(latest_q and anchor_end and latest_q > anchor_end.isoformat())
 
     return {
         "ticker": ticker, "name": name, "price": price, "market_cap": market_cap, "adr": adr,
@@ -750,10 +752,10 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         "period": _period_label([] if str(ttm["ro40_basis"] or "").startswith("FY") else quarterly, annual),
         "anchor_period_end": anchor_end.isoformat() if anchor_end else None,
         # avo 11 Dec 2026: the newest quarter filed, so a card left on an older period says so (display only).
-        "latest_quarter_end": _latest_quarter_end(quarterly),
-        # #2171 (C16 review M4): why a card reads the fiscal year: the Rule of 40 point's reason, else Quality's
-        # (avo D1 sends both to the year). Display only; the page shows it when a newer 10-Q is filed.
-        "fy_reason": _fy_reason(ttm, qual),
+        "latest_quarter_end": latest_q,
+        # #2171 (C16 review M4): why a card reads the fiscal year while a newer quarter is filed: the Rule of 40 point's
+        # reason, else Quality's (avo D1 sends both to the year). Only then; display only.
+        "fy_reason": _fy_reason(ttm, qual) if newer_quarter else None,
         # G6 (build plan PR 13): Quality's basis and the day it reads to (TTM on the quarters, else the anchor year).
         "quality_basis": qual.get("quality_basis"), "quality_period_end": qual.get("quality_period_end"),
         "metrics": metrics,
@@ -1042,7 +1044,7 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
 
     def prefilter_and_chunk(rows: list[dict]) -> screen_common.Prefiltered:
         from revenuechaser.core import fundamentals_layer
-        pf = prefilter(rows, eff)        # #2176 L1: the run's settings, read once, not again
+        pf = prefilter(rows)
         # Batched only when the file is there: without it every name reads as unavailable anyway.
         if not no_fetch and fundamentals_layer.reads_layer():
             chunks.append(_LayerChunks([str(r.get("ticker") or "").strip().upper() for r in pf.kept]))
