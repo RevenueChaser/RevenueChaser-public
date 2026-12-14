@@ -106,6 +106,8 @@ def persist(results: list[dict], sink: dict | None = None, t: dict | None = None
     behind them under ``edgar_versions``, so the result history (``history.record``) records exactly what the latest
     tables got (#278). ``t``: the thresholds the run scored with (None = config's)."""
     srows, grows = score_rows(results, t), gate_rows(results, t)
+    # Two transactions on purpose (#2184, closed won't-fix 13 Dec 2026): nothing reads the gates beside the scores, and
+    # the next scan rewrites both, so a failure between the two heals at the next Fetch.
     rawstore.sync_rows("fundamentals_scores", srows)
     rawstore.sync_rows("fundamentals_gates", grows)
     if sink is not None:

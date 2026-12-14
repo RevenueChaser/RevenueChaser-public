@@ -51,7 +51,8 @@ def picks(candidates: list[dict]) -> list[dict]:
     return [{
         "subject": c["ticker"],
         "rank": position,
-        "score": c.get("ro40"),
+        # #2175 M6: an "FY EBITDA" Rule of 40 is the one the rule calls unknown, so the ledger scores it as unknown too
+        "score": None if "EBITDA" in str(c.get("ro40_basis") or "") else c.get("ro40"),
         "bucket": c.get("bucket"),     # #386 F2: the rules passed ("rule_of_40+quality+momentum"), not a 1-3 count
         "market_cap": c.get("market_cap"),
         "sector": c.get("sector"),

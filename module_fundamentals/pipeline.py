@@ -295,7 +295,8 @@ def _ttm_metrics(quarterly: list[dict], annual: list[dict]) -> dict:
 
     i = fiscal_year.anchor(annual)
     a = annual[i] if i is not None else {}
-    point, growth, _why = _ro40_point(quarterly, annual)
+    point, growth, why = _ro40_point(quarterly, annual)
+    out["ro40_ttm_why"] = why             # why the Rule of 40 reads the fiscal year (#2171's card line), or None
     if point:
         out["ro40_basis"] = "TTM"
         out["rev_growth_ttm"] = growth
@@ -341,7 +342,10 @@ def _ttm_metrics(quarterly: list[dict], annual: list[dict]) -> dict:
 # the newest quarter. ``cost_of_revenue`` only stands in for a gross profit the filer did not tag (the extraction's
 # ``gross_profit_derived``: revenue minus cost of revenue).
 _QUALITY_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "ebit", "depreciation", "cost_of_revenue_ex_da")
-_QUALITY_BALANCE = ("total_debt", "cash", "short_term_investments", "total_equity")
+# C16 (avo 12 Dec 2026 22:45 "A", #2171): short-term investments are not required on the quarter. A filer that leaves
+# the line out at the quarter keeps its trailing year; the quarter's own figure is taken when it filed one, and a
+# missing or UW preliminary one counts as 0 beside the cash (``core.liquidity``), as for any record.
+_QUALITY_BALANCE = ("total_debt", "cash", "total_equity")
 # C15: the flows whose quarters must add up to the anchor year for a trailing Quality year. Depreciation is left out:
 # its annual concept is narrower than the quarterly one for some filers (code review H2, RC-public #2172), so a
 # check on it would refuse 53 trailing years and still leave the narrow annual figure on the card.
@@ -405,12 +409,16 @@ def _quality_of(a: dict, debt_free: bool = False, note: float | None = None) -> 
     return out
 
 
-def _quality_ttm(annual: list[dict], quarterly: list[dict], i: int) -> dict | None:
+def _quality_ttm(annual: list[dict], quarterly: list[dict], i: int, why: list | None = None) -> dict | None:
     """A trailing-year record for Quality on the anchor year ``annual[i]`` (``core.trailing_year``: the Rule of 40's
-    TTM rule per flow, the balance sheet of the quarter it ends on), or None."""
+    TTM rule per flow, the balance sheet of the quarter it ends on), or None; ``why`` gets the reason for a None."""
     rec = trailing_year.trailing_year(annual, quarterly, i, _QUALITY_FLOWS, _QUALITY_BALANCE,
-                                      whole_years=_QUALITY_WHOLE_YEARS)
+                                      whole_years=_QUALITY_WHOLE_YEARS, why=why)
     if rec is not None:
+        cur = _quarter_at(quarterly or [], rec["period"]) or {}
+        # C16: the quarter's own short-term investments, never a UW preliminary one; None counts as 0 beside cash.
+        rec["short_term_investments"] = (None if "short_term_investments" in (cur.get("preliminary") or [])
+                                         else _to_float(cur.get("short_term_investments")))
         rec["net_income"] = _to_float(annual[i].get("net_income"))
         # #831: total assets of the quarter the record ends on, for the ROIC floor; not required, so no TTM is lost.
         q = next((q for q in quarterly or [] if str(q.get("period"))[:10] == rec["period"]), None)
@@ -469,7 +477,9 @@ def _quality_metrics(annual: list[dict], quarterly: list[dict] | None = None, *,
     out = {**fy, "quality_basis": "FY", "quality_period_end": end.isoformat() if end else None}
     # avo D1 (17 Nov 2026): one period per card. ``trailing`` False when the Rule of 40 reads the fiscal year, so
     # Quality reads it too (``_compute_row``).
-    ttm_rec = _quality_ttm(annual, quarterly or [], i) if trailing else None
+    ttm_why: list = []
+    ttm_rec = _quality_ttm(annual, quarterly or [], i, why=ttm_why) if trailing else None
+    out["quality_ttm_why"] = ttm_why[0] if ttm_why else None
     if ttm_rec is not None:
         # The same rule on the trailing year, read on the quarter its balance sheet comes from: the debt tags are a
         # balance sheet's, so they are that quarter's and never the year's. The anchor year has to clear the rule
@@ -489,7 +499,9 @@ def _quality_metrics(annual: list[dict], quarterly: list[dict] | None = None, *,
         # only the 10-K's note gives (#737): the trailing balance sheet cannot carry it, so the card reads the year.
         if not (ttm["debt_basis"] is None and fy["debt_basis"] == _debt.NOTE):
             out = {**ttm, "net_income": fy["net_income"], "quality_basis": "TTM",
-                   "quality_period_end": ttm_rec["period"]}
+                   "quality_period_end": ttm_rec["period"], "quality_ttm_why": None}
+        else:
+            out["quality_ttm_why"] = "debt_from_10k_note"
     return out
 
 
@@ -738,7 +750,10 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         "period": _period_label([] if str(ttm["ro40_basis"] or "").startswith("FY") else quarterly, annual),
         "anchor_period_end": anchor_end.isoformat() if anchor_end else None,
         # avo 11 Dec 2026: the newest quarter filed, so a card left on an older period says so (display only).
-        "latest_quarter_end": max((str(q.get("period"))[:10] for q in quarterly or [] if q.get("period")), default=None),
+        "latest_quarter_end": _latest_quarter_end(quarterly),
+        # #2171 (C16 review M4): why a card reads the fiscal year: the Rule of 40 point's reason, else Quality's
+        # (avo D1 sends both to the year). Display only; the page shows it when a newer 10-Q is filed.
+        "fy_reason": _fy_reason(ttm, qual),
         # G6 (build plan PR 13): Quality's basis and the day it reads to (TTM on the quarters, else the anchor year).
         "quality_basis": qual.get("quality_basis"), "quality_period_end": qual.get("quality_period_end"),
         "metrics": metrics,
@@ -753,6 +768,39 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         # #67: the turnaround mode's FY0-vs-FY-1 signals (None outside the mode); ``build_payload`` lists them.
         "turnaround": turnaround.signals(annual, market_cap),
     }
+
+
+def _latest_quarter_end(quarterly) -> str | None:
+    """The newest quarter a filer reported (avo 11 Dec 2026, display only). A record UW filled ahead of the 10-Q,
+    every figure of it preliminary, is no SEC quarter (#2176 L11): a real 10-Q with one UW-filled field still counts."""
+    ends = []
+    for q in quarterly or []:
+        figures = {k for k, v in q.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        if q.get("period") and not (figures and figures <= set(q.get("preliminary") or [])):
+            ends.append(str(q.get("period"))[:10])
+    return max(ends, default=None)
+
+
+# A fiscal-year card with no trailing year to refuse: nothing to explain.
+_NO_REASON = frozenset({"latest_is_fy", "no_annual", "no_year", "no_revenue"})
+
+
+def _fy_reason(ttm: dict, qual: dict) -> str | None:
+    """Why a card reads the fiscal year (#2171): the Rule of 40 point's reason, else Quality's (avo D1 sends both to
+    the year); None on a trailing-year card and where there was no trailing year to refuse."""
+    if not str(ttm.get("ro40_basis") or "").startswith("FY"):
+        return None
+    reason = next((w for w in (ttm.get("ro40_ttm_why"), qual.get("quality_ttm_why")) if w and w not in _NO_REASON),
+                  None)
+    return reason
+
+
+def card_order(c: dict) -> tuple:
+    """The board's order: rules passed desc, DISTORTED last at an equal count, then Rule of 40 desc, then ticker. An
+    "FY EBITDA" Rule of 40 is the one the rule calls unknown (``screeners.evaluate_rule_of_40``), so it sorts as None
+    does, last (#2175 M6); the card still shows the number."""
+    ro40 = None if "EBITDA" in str(c.get("ro40_basis") or "") else c.get("ro40")
+    return -c["passed_count"], c["distorted"], -ro40 if ro40 is not None else float("inf"), c["ticker"]
 
 
 # The F1 data-health drops (#386): ``run_screen`` counts every unscored name as ``data_short`` ("data<252d"), so the
@@ -849,12 +897,13 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             # carries the basis of that zero beside it.
             "debt_basis": m.get("debt_basis"),
             "distorted": distorted,
+            # #2171: present only when the card reads the fiscal year for a reason (the payload keeps its shape)
+            **({"fy_reason": r["fy_reason"]} if r.get("fy_reason") else {}),
             "gates": gates,
         })
 
     # #386 F2: rules passed desc, then DISTORTED last at an equal count, then Rule of 40 desc (None last), then ticker.
-    candidates.sort(key=lambda c: (-c["passed_count"], c["distorted"],
-                                   -c["ro40"] if c["ro40"] is not None else float("inf"), c["ticker"]))
+    candidates.sort(key=card_order)
     run_stats["passed_screens"] = len(candidates)       # before any top_n cut (the C16 funnel)
     # Live-funnel plan PR 1: every scanned name's rule inputs and the scan's own verdict, before any top_n cut.
     exits = {**{t: "j" for t in unjudged}, **{t: "m" for t in momentum_only}, **{c["ticker"]: "k" for c in candidates}}
@@ -993,7 +1042,7 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
 
     def prefilter_and_chunk(rows: list[dict]) -> screen_common.Prefiltered:
         from revenuechaser.core import fundamentals_layer
-        pf = prefilter(rows)
+        pf = prefilter(rows, eff)        # #2176 L1: the run's settings, read once, not again
         # Batched only when the file is there: without it every name reads as unavailable anyway.
         if not no_fetch and fundamentals_layer.reads_layer():
             chunks.append(_LayerChunks([str(r.get("ticker") or "").strip().upper() for r in pf.kept]))

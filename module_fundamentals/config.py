@@ -129,5 +129,8 @@ TAX_RATE = 0.21
 #     note (C1); moves cards only after the re-extract build.
 # 18: a fiscal year whose stored quarters miss its annual figure by more than 2 % gives no trailing year, for the
 #     Rule of 40 (the anchor year and the year before) and for Quality's flows (C15, code review H1, RC-public #2170).
-SELECTION_VERSION = "18"
+# 19: C16, a short-term-investments line missing at the quarter counts as 0 and no longer refuses the trailing year;
+#     an "FY EBITDA" Rule of 40 sorts and freezes as unknown; a UW-only quarter is no newer 10-Q (RC-public #2171,
+#     #2175 M6, #2176 L11).
+SELECTION_VERSION = "19"
 
