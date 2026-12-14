@@ -531,10 +531,13 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
             continue
         held = {q["period_end"]: q["value"] for q in quarters if start < q["period_end"] <= end}
         total = sum(held.values())
-        if len(held) != 4 or total <= year["value"] * (1 + DA_TOLERANCE):
+        if len(held) != 4 or total <= 0 or total <= year["value"] * (1 + DA_TOLERANCE):
             continue
+        # Only a line filed with the served year or later: a restated year is never lifted back to an older 10-K's
+        # line (Fable review of PR 2232, F4).
         wider = [(c, *hit) for c in DA_LINES if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))
-                 and hit[0] > year["value"] and abs(hit[0] / total - 1) <= DA_TOLERANCE]
+                 and hit[0] > year["value"] and abs(hit[0] / total - 1) <= DA_TOLERANCE
+                 and (year.get("filed") is None or _day(hit[1][0]) >= year["filed"])]
         if not wider:
             continue
         concepts, value, p = min(wider, key=lambda w: abs(w[1] / total - 1))
