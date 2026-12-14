@@ -11,7 +11,7 @@ confused:
 | Button | `Fetch` (or a board-specific one) | `Refresh Tab` |
 | Route | `POST /run/<module>` (with `X-RC-Panel`, see below) | `GET /view/<module>?refresh=1` |
 | Network | **Yes** — hits providers | **No — zero calls, always** |
-| Writes | `.store/` (raw + edgar DuckDB, `edgar_docs/`), then `.cache/` | `.cache/` only |
+| Writes | the board's own file under `.store/boards/`, then `.cache/` | `.cache/` only |
 | Cost | seconds to minutes, rate-limited | fast, offline |
 | Needs credentials | usually | never |
 
@@ -19,8 +19,8 @@ confused:
 
 > Fetch updates the raw data in the store over the network, then recomputes and
 > re-caches the board. Refresh drops the board's `.cache/` artifact and
-> re-derives it from the store (`raw.duckdb`, plus `edgar.duckdb` for the
-> EDGAR-backed boards) with **zero network calls**.
+> re-derives it from the store (the board files under `.store/boards/` and
+> rcdata's serving files under `RC_MARKET_DIR`) with **zero network calls**.
 
 This is not a guideline. It is asserted for every store-backed board by
 [`e2e_testing.md`](e2e_testing.md), which counts requests to a mock provider

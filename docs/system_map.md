@@ -192,7 +192,7 @@ no `plans/` tree and no `.hermes/` here (work orders live in the private reposit
 | [`testing_framework.md`](testing_framework.md) | `quality` | Reading guide to the unit tier: what each module's tests guarantee |
 | [`e2e_testing.md`](e2e_testing.md) | `quality` | The end-to-end tier and its harness |
 | [`classification_design.md`](classification_design.md) | `classification` | The classification data-model work order (see the note below) |
-| [`glossary.md`](glossary.md) | `platform-store`, `classification` | Old → new dataset and field names, kept in step with `rawstore._RENAMES` |
+| [`glossary.md`](glossary.md) | `platform-store`, `classification` | Old → new dataset and field names, kept in step with `rawstore.MANIFEST` |
 | [`llm_offpeak.md`](llm_offpeak.md) | `providers`, `classification` | The DeepSeek off-peak gate and its USD cap; Relatedness is its only caller |
 | [`module_earnings_radar/00_overview.md`](module_earnings_radar/00_overview.md), [`module_earnings_radar/r2`–`r8`](module_earnings_radar/r2_guidance.md), [`module_earnings_radar/redesign.md`](module_earnings_radar/redesign.md) | `earnings` | The intended rule design (explicitly not a description of what runs) and the rule change log |
 | [`openapi.yaml`](openapi.yaml) (not Markdown) | `providers` | The Unusual Whales endpoint contract |

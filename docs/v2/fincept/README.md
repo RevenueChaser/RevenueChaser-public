@@ -29,3 +29,5 @@ code, its Python scripts and its screen files are not copied into this repositor
 | [`comparison.md`](comparison.md) | Feature by feature: do we have it, which is better and why, is it worth having |
 | [`providers-code-usage.md`](providers-code-usage.md) | Where the Fincept material sits on homesrv, how its provider layer works from the code, who can give ETF holdings, and what v2's provider layer should take |
 | [`ui-structure.md`](ui-structure.md) | The visual structure the owner wants taken one to one (colours excepted) |
+| [`live-walk-2026-11-21.md`](live-walk-2026-11-21.md) | The live read-only walk of Fincept on 21 Nov 2026: widget names, pixel sizes and verbatim wording |
+| [`v2-visual-spec.md`](v2-visual-spec.md) | v2's screen-by-screen visual spec, written from that walk (`v2/design/CONTRACT.md` wins over it) |

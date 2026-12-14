@@ -1,7 +1,7 @@
 # R7 — Accounting Quality
 
 **Weight:** 15% of composite direction score
-**Source:** Unusual Whales `/api/stock/{ticker}/financials` (same `fin_records` as R3)
+**Source:** provider financials (the same `fin_records` as R3); no store serves them to this board yet (#1860), so R7 is unavailable in a live run
 **File:** `module_earnings_radar/rules/rule7_accounting.py`
 
 ## What It Measures
@@ -17,7 +17,9 @@ them here double-counted SaaS and false-fired names whose “DR” is
 accruals = (net_income − cash_from_operations) / total_assets
 ```
 
-Need all three fields and `TA ≠ 0`. Else `unavailable` (`score=None`, never 0).
+Need all three fields and `TA ≠ 0`. Else `unavailable` (`score=None`, never 0). A net-income mismatch between
+the income statement and the cash-flow statement is `unavailable` too, before Sloan is computed
+("Sloan period mismatch").
 
 | Accruals | Score | Signal |
 |:--------:|:-----:|--------|

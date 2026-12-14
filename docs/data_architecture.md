@@ -2003,7 +2003,7 @@ alone: `delisted_security_symbol` carries each ticker with the session range it 
 `delisted_security` carries the Compustat `gvkey`/`iid` (its newest header CUSIP against a `comp.secd` CUSIP) and
 the CIK where the live spine holds that `gvkey:iid`. Identity stays out of `my_universe`.
 
-**Served tables** (`delisted` serving schema version `1`). The history starts at `HISTORY_FROM`, the fetch's own
+**Served tables** (`delisted` serving schema version `2`). The history starts at `HISTORY_FROM`, the fetch's own
 start (1983-12-30), which is avo's default to change.
 
 | Table | Rows |
@@ -2282,7 +2282,7 @@ the period.
 **Starts by hand.** Every fundamentals dataset is not due until it has built once, as the spine's are, so the first
 hourly pass after a deploy calls no source before the by-hand backfill.
 
-**Served tables** (`fundamentals` serving schema version `8`):
+**Served tables** (`fundamentals` serving schema version `9`):
 
 | Table | Rows |
 |---|---|

@@ -43,6 +43,10 @@ avg_bias  = mean(winsorized surprise)          # capped at ±50% per event
 beat_rate = fraction of prints where actual > estimate
 ```
 
+**Sign gate** (`rule2_guidance.py`): a sign needs the recency-weighted mean, the median surprise and the beat
+rate to agree (bull: mean > 0, median > 0, beat rate ≥ `R2_BEAT_RATE_MIN` 5/8; bear: the mirror). When they do
+not, R2 scores 0 ("mixed guidance quality") and the components below are not added.
+
 ### Score Components
 
 | Condition | Score | Reason |

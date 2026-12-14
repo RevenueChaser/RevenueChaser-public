@@ -1,8 +1,8 @@
 # R3 — Financial Quality (Sector-Adaptive)
 
 **Weight:** 20% of composite direction score  
-**Source:** Unusual Whales `/api/stock/{ticker}/financials` — income statements, balance sheets, cash flows  
-**File:** `engines/rule3_financial.py`
+**Source:** provider financials (income statements, balance sheets, cash flows); no store serves them to this board yet (#1860), so R3 is unavailable in a live run  
+**File:** `module_earnings_radar/rules/rule3_financial.py`
 
 ## What It Measures
 

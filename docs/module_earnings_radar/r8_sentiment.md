@@ -1,7 +1,7 @@
 # R8 — Sentiment
 
 **Weight:** 10% of composite direction score
-**Source:** UW `/stock/{ticker}/flow-recent` via `aggregate_flow` (size &lt; 10 = retail)
+**Source:** the retail call share from the option tape (size &lt; 10 = retail), which has no store since UW ended (6 Dec 2026, #1860), so R8 is mostly unavailable live and leaves the direction mean. The transcript tone is shadow only.
 **File:** `module_earnings_radar/rules/rule8_sentiment.py`
 
 ## What It Measures (live)

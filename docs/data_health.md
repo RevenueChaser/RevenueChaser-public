@@ -519,21 +519,11 @@ login is what asks for credentials.
   `.store/raw.duckdb`).
 ### 2.9 Which prices file the board reads
 
-The daily bars live in two files. Since build plan PR 7 the builder writes them to the **market store's**
-`prices.duckdb` (`RC_MARKET_DIR`): `price_bar_daily`, keyed on the security id, with the old `price_bars_daily`
-shape served beside it as a view. The **store's own** `prices.duckdb` (`RC_STORE_DIR`) is written only by the old
-nightly, RC-Daily-Bars; where that does not run it is a schema stub. The live check of 1 Nov 2026 found exactly that:
-a 798 KB stub in the store beside 5.65M bars through 2026-10-30 in the market file, and the board showed no bars.
-
-So the "Daily price bars" row, the drill's bar count and the identity input "Daily price bars, latest completed
-session" read the **market file whenever it is built**, and the store's file only when it is not
-(`module_settings/inventory.py`, `_market_prices`). On the market file the row says so in its note (newest session
-against the latest complete one, the bars per source on the newest session, the build time), counts index levels
-out of the bars, names its store `market`, its source Alpaca and its writer `prices/serving`, and its "behind" column
-counts complete sessions the file misses. A market file that is there but cannot be read is said ("could not be read",
-Freshness "query failed"), never shown as an empty one; with neither file holding a bar the row says that the market
-file is not built and the store file holds none. Whether RC-Daily-Bars and the store's file are retired is a decision
-of its own, not made here.
+The daily bars live in one file, the market store's `prices.duckdb` (`RC_MARKET_DIR`): `price_bar_daily`, keyed on
+the security id, with the old `price_bars_daily` shape served beside it as a view. The store's own `prices.duckdb`
+and RC-Daily-Bars went with #860, and so did the dataset inventory that read both files (`module_settings/inventory.py`,
+`_market_prices`). The reads (`core/prices.py`) have no fallback: no served file reads as no rows, and
+`source_state()["reason"]` says why.
 
 ---
 
@@ -667,6 +657,9 @@ it, so without that line its old archives would never be listed. The newest copy
 **never** offered as expired, whatever a keep count computes, because a restore reads the newest snapshot.
 
 ### 3.4 Automations panel
+
+**Stale below (code-notes review, 14 Dec 2026):** `RC-Daily-Bars` and `scripts.daily_bars` went with #860;
+`core/automations.py` has no such entry. Where the rows and checks below name it, read them as history.
 
 `core/automations.py` is the one registry of the scheduled tasks RevenueChaser owns, and the one
 installer. Rows: `RC-Relatedness-OffPeak` (weekly Sunday 22:15, `scripts.board_fetch relatedness`: the board's whole-board Fetch queued on the dashboard with the 10 USD cap, #360, #1255), `RC-Relatedness-Score` (weekly Saturday 07:30, after `RC-SEC-Read`, `module_relatedness --score`: the service's new profile answers mirrored and every pair rescored, skipped when nothing is newer — both weekly on avo's word of 20 Nov 2026), `RC-ValueChain-Sync` (daily 04:20, after `RC-SEC-Read`, `module_value_chain --nightly`: the links rebuilt from the SEC layer through the dashboard),

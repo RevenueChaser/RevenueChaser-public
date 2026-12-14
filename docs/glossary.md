@@ -2,7 +2,7 @@
 
 Single old→new map for the Classification data-model refactor
 (`docs/classification_design.md`, data model). Keep this file in sync with
-`core/rawstore.py` `_RENAMES` and `MANIFEST`.
+`core/rawstore.py` `MANIFEST`.
 
 ## Tables
 

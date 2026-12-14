@@ -6,9 +6,9 @@ single work order.
 
 ## Reviewer's guide (read first)
 
-- Python app, no npm. `.store/` is DURABLE and holds exactly two files:
-  `raw.duckdb` (all structured raw + derived) and `edgar.duckdb` (EDGAR content:
-  `edgar_documents` metadata, `edgar_facts`, `edgar_financials`, `chain_*`). Raw
+- Python app, no npm. `.store/` is DURABLE and holds only the board files,
+  `.store/boards/<board>.duckdb`; market data is rcdata's serving files under
+  `RC_MARKET_DIR` (`raw.duckdb` and `edgar.duckdb` went with #860). Raw
   10-K/20-F HTML is **files** under `edgar_docs/{cik}/{accession}.html.gz`, not a
   BLOB. `.cache/` is regenerable; `edgar_bulk/*.zip` are downloaded, ingested,
   then deleted.

@@ -19,7 +19,7 @@ so β ≈ equity duration (−10 ≈ 10% price drop per 1pp yield rise).
 
 | |β| | Effect |
 |:---:|--------|
-| > 26 | **veto** `extreme rate sensitivity` (`R6_RATE_VETO`) |
+| > 26 | badge (reason) `extreme rate sensitivity`; **veto** only when a rate event (FOMC/CPI) overlaps the print ±1 trading day and the beta is not noisy (`\|t\| ≥ 2`) (`R6_RATE_VETO`) |
 | > 22 | reason only — does not block (`R6_RATE_HIGH`) |
 | else | measured, no penalty |
 
