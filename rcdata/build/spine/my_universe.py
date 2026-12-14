@@ -296,7 +296,7 @@ def _flag(kept: dict[str, dict], live: list[dict] | None, flt: StockFilter,
             continue
         cap, adv = numbers[0].get(t, (None, None))
         c, a = cap or 0.0, adv or 0.0
-        passes = c > flt.cap_floor or a >= flt.adv_floor or (
+        passes = c >= flt.cap_floor or a >= flt.adv_floor or (
             was.get("stock_filter_pass") is True and (c >= flt.cap_exit_floor or a >= flt.adv_exit_floor))
         r.update(stock_filter_pass=passes, stock_cap=cap, stock_adv_usd_20d=adv, stock_filter_as_of=numbers[1])
 
