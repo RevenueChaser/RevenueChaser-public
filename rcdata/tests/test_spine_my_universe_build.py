@@ -72,7 +72,8 @@ def test_the_build_serves_both_tables_with_the_plans_columns(built):
         mine = [d[0] for d in con.execute(f"SELECT * FROM {my_universe.TABLE} LIMIT 0").description]
         changes = [d[0] for d in con.execute(f"SELECT * FROM {my_universe.CHANGES} LIMIT 0").description]
     assert mine == ["ticker", "kind", "security_type", "name", "exchange", "tier", "rule", "reason", "aum",
-                    "aum_as_of", "adv_usd_20d", "entered_on", "source", "source_as_of", "fetched_at", "run_id"]
+                    "aum_as_of", "adv_usd_20d", "entered_on", "source", "source_as_of", "fetched_at", "run_id",
+                    "stock_filter_pass", "stock_cap", "stock_adv_usd_20d", "stock_filter_as_of"]
     assert changes == ["ticker", "kind", "change", "reason", "as_of", "run_id"]
 
 
