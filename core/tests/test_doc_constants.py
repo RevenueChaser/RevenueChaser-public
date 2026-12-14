@@ -21,7 +21,7 @@ def test_earnings_radar_overview_weights_are_the_code_weights():
     """
     text = (_REPO / "docs" / "module_earnings_radar" / "00_overview.md").read_text(encoding="utf-8")
     rows = {int(n): int(w) for n, w in re.findall(r"^\| R(\d) [^|]+\| (\d+)% \|", text, re.M)}
-    assert rows, "00_overview.md no longer has the weight table"
+    assert set(rows) == {int(k[4]) for k in config.RULE_WEIGHTS if k != "rule1_drivers"}, f"weight rows: {sorted(rows)}"
     for n, weight in rows.items():
         key = next(k for k in config.RULE_WEIGHTS if k.startswith(f"rule{n}_"))
         assert round(config.RULE_WEIGHTS[key] * 100) == weight, f"R{n}: doc {weight}%, code {config.RULE_WEIGHTS[key]}"
