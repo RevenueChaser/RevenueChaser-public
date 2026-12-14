@@ -501,7 +501,8 @@ def test_r6_doc_states_the_calibrated_rate_thresholds_and_the_measurement():
     re-taken (#1250).
     """
     text = (_REPO / "docs" / "module_earnings_radar" / "r6_macro.md").read_text(encoding="utf-8")
-    veto = re.search(r"\| > ([\d.]+) \| \*\*veto\*\*", text)
+    # Above the veto cut the code sets a badge; the veto needs a rate-event overlap and a non-noisy beta (rule6_macro.py).
+    veto = re.search(r"\| > ([\d.]+) \| badge \(reason\) `extreme rate sensitivity`; \*\*veto\*\* only when a rate event", text)
     high = re.search(r"\| > ([\d.]+) \| reason only", text)
     assert veto and high, "r6_macro.md no longer states the |beta| thresholds in its table"
     assert float(veto.group(1)) == config.R6_RATE_VETO
