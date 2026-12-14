@@ -218,6 +218,15 @@ describe('the detail rail of a Turnaround pool row (W16)', () => {
     expect(view.rails[turn.id].GOLF).toEqual({ ticker: 'GOLF', sector: 'Basic Materials' });
     expect(view.rails[turn.id].INTC).toEqual({ ticker: 'INTC', sector: 'Technology' });
   });
+
+  it('carries the newest quarter and the fiscal-year reason, so the period lines can say them (#2171)', () => {
+    const data = { rows: [], turnaround: [{ ticker: 'ULTA', latest_quarter_end: '2026-11-01', fy_reason: 'balance_missing:total_debt' }] };
+    const view = selectScreener({ layout: ENVELOPE.layout, data }, NOW)!;
+    const turn = view.panels.find((p) => p.body.kind === 'table' && p.body.rowsFrom === 'turnaround')!;
+    const rail = view.rails[turn.id].ULTA;
+    expect(latestQuarterLine(rail)).toBe('Newest 10-Q: Q4/2026, ended 2026-11-01');
+    expect(fyReasonLine(rail)).toBe('Reads the fiscal year: the newest 10-Q has no total debt');
+  });
 });
 
 describe('W8: the Sector column at 1884 px', () => {

@@ -310,7 +310,7 @@ export type ScreenerView = {
 
 // The payload keys the detail rail reads; the rest of a row stays in the worker (R6).
 const RAIL_KEYS = ['ticker', 'period', 'quality_basis', 'quality_period_end', 'anchor_period_end', 'gates', 'statements',
-  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period', 'rev_growth_ttm', 'roic'];
+  'corporate_event', 'audit', 'sector', 'index', 'distorted', 'old_period', 'rev_growth_ttm', 'roic', 'latest_quarter_end', 'fy_reason'];
 
 /** A column whose cells carry a W17 mark gets a `*` in its header. */
 function starred(columns: ColumnSpec[], rows: Row[]): ColumnSpec[] {
