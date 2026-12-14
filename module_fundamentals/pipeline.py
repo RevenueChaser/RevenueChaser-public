@@ -17,7 +17,7 @@ import json
 import logging
 import threading
 from datetime import date as _date
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from revenuechaser.core.index_registry import annotate_cards
@@ -672,7 +672,8 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     # NEWEST record, never the revenue anchor (an anchor can be old only because a newer year has no revenue figure;
     # core/fiscal_year.py:15-17, the #380 measurement: 341 of 384 anchor-"stale" names were fresh filers, #386 F1).
     if fiscal_year.latest_is_stale(annual, _today()):
-        return _drop("stale_annual")
+        filed = _annual_filed_since((emeta or {}).get("cik"), (emeta or {}).get("newest_filed"))
+        return _drop(FILED_NOT_IN_DATA_DROP if filed else "stale_annual")
 
     ind = compute_indicators(df, spy_df, returns_df=adjusted)
     price = ind.get("price")
@@ -805,9 +806,30 @@ def card_order(c: dict) -> tuple:
     return -c["passed_count"], c["distorted"], -ro40 if ro40 is not None else float("inf"), c["ticker"]
 
 
+# #2174 (K2, avo 14 Dec 2026): a stale name whose filing list holds a newer annual report than its newest stored fact
+# is not a filer that stopped: the report is filed and its figures are not in the SEC data (no `ifrs-full` fact of
+# any 20-F after 3 Apr 2026). Its own drop, a data gap, not the by-design stale rule.
+FILED_NOT_IN_DATA_DROP = "annual_not_in_sec_data"
+ANNUAL_FORMS = ("10-K", "20-F", "40-F")
+
+
+def _annual_filed_since(cik, newest_filed) -> bool:
+    """Whether ``cik``'s filing list holds an original annual report filed after ``newest_filed`` (the newest stored
+    fact's filing day). False when it cannot tell: no CIK, no day, or no filing list in the store."""
+    if not cik or not newest_filed:
+        return False
+    from revenuechaser.rcdata import read as rc_read
+    since = _date.fromisoformat(str(newest_filed)[:10]) + timedelta(days=1)
+    try:
+        return any(rc_read.filing_items([cik], form, since) for form in ANNUAL_FORMS)
+    except Exception as exc:  # noqa: BLE001 - a store without the filing list keeps the plain stale label
+        logger.debug("fundamental filing list %s: %s", cik, exc)
+        return False
+
+
 # The F1 data-health drops (#386): ``run_screen`` counts every unscored name as ``data_short`` ("data<252d"), so the
 # summary takes these out and names them (#386 review).
-HEALTH_DROPS = ("sector_excluded", "edgar_fetch_failed", "stale_annual", "ro40_barrier")
+HEALTH_DROPS = ("sector_excluded", "edgar_fetch_failed", "stale_annual", FILED_NOT_IN_DATA_DROP, "ro40_barrier")
 
 
 def _health_drops(run_stats: dict) -> dict:

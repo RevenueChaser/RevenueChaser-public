@@ -73,6 +73,7 @@ const HEALTH_DROPS: Array<[string, string]> = [
   ['sector_excluded', 'Financial Services / Real Estate'],
   ['edgar_fetch_failed', 'EDGAR read failed'],
   ['stale_annual', 'stale annual report'],
+  ['annual_not_in_sec_data', 'annual report filed, figures not in SEC data'],
   ['ro40_barrier', 'Rule of 40 above 150'],
 ];
 const PROVIDER_NAMES: Record<string, string> = { unusual_whales: 'Unusual Whales', yfinance: 'Yahoo Finance', ibkr: 'Interactive Brokers' };

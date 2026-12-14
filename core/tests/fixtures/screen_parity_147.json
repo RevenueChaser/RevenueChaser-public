@@ -985,6 +985,7 @@
     "excluded_types": 1,
     "filtered_universe": 9,
     "health_drops": {
+     "annual_not_in_sec_data": 0,
      "edgar_fetch_failed": 0,
      "ro40_barrier": 0,
      "sector_excluded": 0,
