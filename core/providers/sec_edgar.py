@@ -525,7 +525,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # a change here alters what a re-extraction would store.
 # 3: the unknown-rules extraction (#2064, #2070, #2079), landed with the re-extraction build of 11 Dec 2026.
 # 4: the filer's own year-to-date rows (``facts.YTD``) where a quarter of the year is missing (avo 11 Dec 2026, CRMD).
-EXTRACT_VERSION = 4
+# 5: a year's D&A narrower than its four quarters takes the wider line its annual report tags (``facts._widen_year_da``,
+#    #2172 K1, avo 14 Dec 2026), so Net Debt / EBITDA before and after the build rest on two bases.
+EXTRACT_VERSION = 5
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
