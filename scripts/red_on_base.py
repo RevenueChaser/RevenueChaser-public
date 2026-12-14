@@ -18,7 +18,8 @@ The worktree sits in a folder named after the repository's top folder, because t
 `revenuechaser.*`. It is removed afterwards; the repository's own checkout is never touched.
 
 Exit: 0 every new test is red on the base (or there are none), 1 some pass there, 2 usage, git failure, an
-existing scratch path, or a pytest run on the base that gave no usable report.
+existing scratch path, a pytest run on the base that gave no usable report, or the PR's test files failing to
+collect on the head.
 """
 from __future__ import annotations
 
@@ -94,7 +95,8 @@ def _collect(py: str, cwd: Path, files: list[str], head: bool = False) -> list[s
     r = subprocess.run([py, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *files],
                        cwd=cwd, capture_output=True, text=True, env=_ENV)
     if head and r.returncode not in (0, 5):  # 5: nothing collected, a real answer
-        raise _HeadNotCollected("\n".join((r.stdout + r.stderr).strip().splitlines()[-15:]))
+        tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-15:])
+        raise _HeadNotCollected(f"pytest --collect-only exited {r.returncode}:\n{tail}")
     return parse_collected(r.stdout)
 
 
