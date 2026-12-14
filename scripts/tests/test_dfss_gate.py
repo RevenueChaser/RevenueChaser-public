@@ -181,7 +181,9 @@ def test_job_plan_runs_the_gate_on_a_pull_request_without_failing_the_job():
     assert "        continue-on-error: true\n" in step
     # The body reaches the script through the environment, never pasted into the shell line.
     assert "          PR_BODY: ${{ github.event.pull_request.body }}\n" in step
-    assert '        run: python scripts/dfss_gate.py "$BASE"\n' in step
+    # A gate that dies before its verdict is a fail with a note, never "not judged" (Muse 04.1-F5, xs3-09-I4).
+    assert ('        run: python scripts/dfss_gate.py "$BASE" || { echo "dfss=fail"; '
+            'echo "dfss_note=dfss_gate.py crashed before its verdict"; } >> "$GITHUB_OUTPUT"\n') in step
     assert "      dfss: ${{ steps.dfss.outputs.dfss }}\n" in plan
     assert "      dfss_note: ${{ steps.dfss.outputs.dfss_note }}\n" in plan
 
