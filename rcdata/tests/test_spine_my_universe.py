@@ -821,12 +821,25 @@ def test_a_missing_number_counts_as_zero_and_is_stored_as_none():
 
 def test_a_stock_that_passed_stays_until_both_numbers_are_under_the_exit_floors(live_my_universe):
     live_my_universe([_was_stock("HELD", True), _was_stock("CAPX", True), _was_stock("NEW", False),
-                      _was_stock("OUT", True)])
-    con = _con([_sec("HELD"), _sec("CAPX"), _sec("NEW"), _sec("OUT")])
+                      _was_stock("OUT", True), _was_stock("EDGE", True)])
+    con = _con([_sec("HELD"), _sec("CAPX"), _sec("NEW"), _sec("OUT"), _sec("EDGE")])
     rows = _flagged(con, ({"HELD": (45e6, 0.0), "CAPX": (0.0, 0.8e6), "NEW": (45e6, 0.9e6),
-                           "OUT": (39.9e6, 0.79e6)}, _DAY))
+                           "OUT": (39.9e6, 0.79e6), "EDGE": (40e6, None)}, _DAY))
     assert {t: r["stock_filter_pass"] for t, r in rows.items()} == {
-        "HELD": True, "CAPX": True, "NEW": False, "OUT": False}
+        "HELD": True, "CAPX": True, "NEW": False, "OUT": False, "EDGE": True}
+
+
+def test_a_live_list_built_before_the_flag_holds_nobody(live_my_universe):
+    from revenuechaser.rcdata import serving
+    live_my_universe([_was_stock("OLD", None)])
+    con = duckdb.connect(str(serving.live_path("spine")))
+    try:                                         # the spine 12 table: no filter columns at all
+        for c in my_universe.FILTER_COLUMNS:
+            con.execute(f"ALTER TABLE {my_universe.TABLE} DROP COLUMN {c}")
+    finally:
+        con.close()
+    rows = _flagged(_con([_sec("OLD")]), ({"OLD": (45e6, 0.9e6)}, _DAY))
+    assert rows["OLD"]["stock_filter_pass"] is False           # the entry rule alone
 
 
 def test_funds_carry_no_flag():
@@ -840,8 +853,9 @@ def test_funds_carry_no_flag():
 def test_with_no_prices_numbers_every_stock_keeps_its_live_flag_and_a_new_one_has_none(live_my_universe):
     was = _was_stock("KEEP", False)
     was.update(stock_cap=10e6, stock_adv_usd_20d=0.1e6, stock_filter_as_of=date(2026, 12, 10))
-    live_my_universe([was])
-    rows = _flagged(_con([_sec("KEEP"), _sec("FRESH")]), None)
+    live_my_universe([was, _was_stock("HOLD", True)])
+    rows = _flagged(_con([_sec("KEEP"), _sec("FRESH"), _sec("HOLD")]), None)
+    assert rows["HOLD"]["stock_filter_pass"] is True
     assert (rows["KEEP"]["stock_filter_pass"], rows["KEEP"]["stock_cap"], rows["KEEP"]["stock_filter_as_of"]) == (
         False, 10e6, date(2026, 12, 10))
     assert all(rows["FRESH"][c] is None for c in my_universe.FILTER_COLUMNS)
@@ -879,13 +893,14 @@ def test_stock_numbers_read_the_boards_numbers_from_the_live_prices_file(live_pr
     from datetime import timedelta
     live_prices(symbols=[("s:AAA", "AAA", None), ("s:OLD", "AAA", None), ("s:BBB", "BBB", None),
                          ("s:CCC", "CCC", None), ("s:GONE", "DDD", date(2026, 1, 1))],
-                bars=_sessions("s:AAA", 20) + _sessions("s:OLD", 25, last=_DAY - timedelta(days=30), volume=1e9)
+                bars=_sessions("s:AAA", 20) + _sessions("s:AAA", 5, last=_DAY - timedelta(days=20), volume=9e9)
+                     + [("index:SPX", _DAY + timedelta(days=3), 6000.0, None)] + _sessions("s:OLD", 25, last=_DAY - timedelta(days=30), volume=1e9)
                      + _sessions("s:BBB", 19) + _sessions("s:CCC", 20, last=_DAY - timedelta(days=15)),
                 caps=[("s:AAA", _DAY, 60e6), ("s:AAA", _DAY - timedelta(days=1), 1.0),
                       ("s:BBB", _DAY - timedelta(days=15), 70e6), ("s:CCC", _DAY - timedelta(days=15), 80e6)])
     got, newest = my_universe.stock_numbers(["AAA", "BBB", "CCC", "DDD"])
     assert newest == _DAY
-    assert got["AAA"] == (60e6, 2e6)            # the current symbol with the newer bar; its newest cap; 20 sessions
+    assert got["AAA"] == (60e6, 2e6)            # the current symbol with the newer bar; its newest cap; newest 20
     assert got["BBB"] == (None, None)            # a cap older than 14 days and only 19 sessions: no numbers
     assert got["CCC"] == (None, None)            # newest bar 15 days before the file's newest session
     assert "DDD" not in got                      # a closed symbol is not the ticker's security
@@ -895,6 +910,21 @@ def test_stock_numbers_is_none_without_a_prices_file_or_a_table(live_prices):
     assert my_universe.stock_numbers(["AAA"]) is None
     live_prices(skip=("market_cap_daily",))
     assert my_universe.stock_numbers(["AAA"]) is None
+
+
+def test_a_prices_file_that_cannot_be_read_is_an_outage_not_a_failed_build(live_prices):
+    from revenuechaser.rcdata import serving
+    live_prices(skip=("market_cap_daily",))
+    con = duckdb.connect(str(serving.live_path("prices")))
+    try:                                         # a table under the right name with the wrong columns
+        con.execute("CREATE TABLE market_cap_daily (security_id TEXT, session_date DATE)")
+        con.execute("INSERT INTO price_bar_daily VALUES ('s:A', DATE '2026-12-11', 1.0, 1.0)")
+    finally:
+        con.close()
+    assert my_universe.stock_numbers(["AAA"]) is None
+    ctx = _ctx()
+    rows, _, _ = my_universe.rows(ctx, _con([_sec("AAA")]), listed={}, stock_filter=_FLT)
+    assert rows[0]["stock_filter_pass"] is None and any("stock filter" in n for n in ctx.notes)
 
 
 def test_the_build_reads_the_live_prices_file_by_default(live_prices):

@@ -225,8 +225,11 @@ def stock_numbers(tickers: list[str]) -> tuple[dict[str, tuple[float | None, flo
     The numbers are the ones boards show: the security of the ticker's current symbol (``valid_to`` NULL; the one
     with the newer bar on a tie), its newest ``issuer_market_cap``, and the mean of nominal ``close * volume`` over
     its newest :data:`FILTER_SESSIONS` bars (Compustat else Yahoo, as served). A cap or a newest bar more than
-    :data:`FILTER_WITHIN_DAYS` before the file's newest session, or fewer bars, is no number (None). Attached
-    read-only and detached again, as ownership reads it (``build/ownership/serve._splits``).
+    :data:`FILTER_WITHIN_DAYS` before the file's newest stock session (the index rows left out, as boards do), or
+    fewer bars with a close and a volume, is no number (None). A cap row counts when its ``issuer_market_cap`` is
+    there, so a class whose own cap is NULL still takes its issuer's (a little wider than ``read.latest_market``).
+    Attached read-only, as ownership reads it (``build/ownership/serve._splits``); a file DuckDB cannot read or bind
+    is an outage too (None), never a failed spine build.
     """
     from ... import serving
     path = serving.live_path("prices")
@@ -235,38 +238,46 @@ def stock_numbers(tickers: list[str]) -> tuple[dict[str, tuple[float | None, flo
         return None
     con = base.scratch_con()
     try:
-        con.execute(f"ATTACH {base.sql_path(path)} AS prices_src (READ_ONLY)")
-        have = {r[0] for r in con.execute(
-            "SELECT table_name FROM duckdb_tables() WHERE database_name = 'prices_src'").fetchall()}
-        if not {"security_symbol", "price_bar_daily", "market_cap_daily"} <= have:
-            return None
-        newest = con.execute("SELECT max(session_date) FROM prices_src.price_bar_daily").fetchone()[0]
-        if newest is None or not wanted:
-            return None if newest is None else ({}, newest)
-        got = con.execute(f"""
-            WITH since AS (SELECT DATE '{newest.isoformat()}' - INTERVAL {FILTER_WITHIN_DAYS} DAY AS d),
-            sym AS (SELECT s.symbol AS ticker, s.security_id FROM prices_src.security_symbol s
-                    WHERE s.valid_to IS NULL AND s.symbol IN (SELECT unnest(?))),
-            pick AS (SELECT sym.ticker, sym.security_id, max(b.session_date) AS last_bar
-                     FROM sym JOIN prices_src.price_bar_daily b USING (security_id) GROUP BY 1, 2
-                     QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY last_bar DESC, security_id) = 1),
-            bars AS (SELECT pick.ticker, b.session_date, b.close * b.volume AS dollars
-                     FROM pick JOIN prices_src.price_bar_daily b USING (security_id)
-                     QUALIFY row_number() OVER (PARTITION BY pick.ticker ORDER BY b.session_date DESC)
-                             <= {FILTER_SESSIONS}),
-            adv AS (SELECT ticker, avg(dollars) AS adv, count(dollars) AS n, max(session_date) AS last_bar
-                    FROM bars GROUP BY 1),
-            cap AS (SELECT pick.ticker, m.issuer_market_cap AS cap, m.session_date
-                    FROM pick JOIN prices_src.market_cap_daily m USING (security_id)
-                    WHERE m.issuer_market_cap IS NOT NULL
-                    QUALIFY row_number() OVER (PARTITION BY pick.ticker ORDER BY m.session_date DESC) = 1)
-            SELECT pick.ticker,
-                   CASE WHEN cap.session_date >= (SELECT d FROM since) THEN cap.cap END,
-                   CASE WHEN adv.n = {FILTER_SESSIONS} AND adv.last_bar >= (SELECT d FROM since) THEN adv.adv END
-            FROM pick LEFT JOIN cap USING (ticker) LEFT JOIN adv USING (ticker)""", [wanted]).fetchall()
-        return {str(t): (c, a) for t, c, a in got}, newest
+        return _stock_numbers(con, path, wanted)
+    except duckdb.Error:
+        return None
     finally:
         con.close()
+
+
+def _stock_numbers(con: duckdb.DuckDBPyConnection, path: Path, wanted: list[str]):
+    """:func:`stock_numbers` on an open scratch connection."""
+    con.execute(f"ATTACH {base.sql_path(path)} AS prices_src (READ_ONLY)")
+    have = {r[0] for r in con.execute(
+        "SELECT table_name FROM duckdb_tables() WHERE database_name = 'prices_src'").fetchall()}
+    if not {"security_symbol", "price_bar_daily", "market_cap_daily"} <= have:
+        return None
+    newest = con.execute("SELECT max(session_date) FROM prices_src.price_bar_daily "
+                         "WHERE security_id NOT LIKE 'index:%'").fetchone()[0]
+    if newest is None or not wanted:
+        return None if newest is None else ({}, newest)
+    got = con.execute(f"""
+        WITH since AS (SELECT DATE '{newest.isoformat()}' - INTERVAL {FILTER_WITHIN_DAYS} DAY AS d),
+        sym AS (SELECT s.symbol AS ticker, s.security_id FROM prices_src.security_symbol s
+                WHERE s.valid_to IS NULL AND s.symbol IN (SELECT unnest(?))),
+        pick AS (SELECT sym.ticker, sym.security_id, max(b.session_date) AS last_bar
+                 FROM sym JOIN prices_src.price_bar_daily b USING (security_id) GROUP BY 1, 2
+                 QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY last_bar DESC, security_id) = 1),
+        bars AS (SELECT pick.ticker, b.session_date, b.close * b.volume AS dollars
+                 FROM pick JOIN prices_src.price_bar_daily b USING (security_id)
+                 QUALIFY row_number() OVER (PARTITION BY pick.ticker ORDER BY b.session_date DESC)
+                         <= {FILTER_SESSIONS}),
+        adv AS (SELECT ticker, avg(dollars) AS adv, count(dollars) AS n, max(session_date) AS last_bar
+                FROM bars GROUP BY 1),
+        cap AS (SELECT pick.ticker, m.issuer_market_cap AS cap, m.session_date
+                FROM pick JOIN prices_src.market_cap_daily m USING (security_id)
+                WHERE m.issuer_market_cap IS NOT NULL AND m.session_date >= (SELECT d FROM since)
+                QUALIFY row_number() OVER (PARTITION BY pick.ticker ORDER BY m.session_date DESC) = 1)
+        SELECT pick.ticker,
+               cap.cap,
+               CASE WHEN adv.n = {FILTER_SESSIONS} AND adv.last_bar >= (SELECT d FROM since) THEN adv.adv END
+        FROM pick LEFT JOIN cap USING (ticker) LEFT JOIN adv USING (ticker)""", [wanted]).fetchall()
+    return {str(t): (c, a) for t, c, a in got}, newest
 
 
 def _flag(kept: dict[str, dict], live: list[dict] | None, flt: StockFilter,
@@ -500,6 +511,8 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
     stock_filter = stock_filter if stock_filter is not None else load_stock_filter()
     if numbers == "live":
         numbers = stock_numbers([t for t, r in kept.items() if r["kind"] == STOCK])
+        if numbers is None:
+            ctx.notes.append("stock filter: no readable prices file or table, every stock keeps its live flag")
     _flag(kept, live, stock_filter, numbers)
     by_hand = {r["ticker"]: r["reason"] for r in removes if r["ticker"] in removed}
     issues.extend(_undecided_issue(con, undecided, kept, removed))
