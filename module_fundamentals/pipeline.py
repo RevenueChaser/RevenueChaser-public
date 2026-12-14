@@ -815,11 +815,14 @@ ANNUAL_FORMS = ("10-K", "20-F", "40-F")
 
 def _annual_filed_since(cik, newest_filed) -> bool:
     """Whether ``cik``'s filing list holds an original annual report filed after ``newest_filed`` (the newest stored
-    fact's filing day). False when it cannot tell: no CIK, no day, or no filing list in the store."""
+    fact's filing day) and inside the stale window: one filed longer ago could not lift the stale rule even with its
+    figures, so that name stays stale (Fable review of PR 2231). False when it cannot tell: no CIK, no day, or no
+    filing list in the store."""
     if not cik or not newest_filed:
         return False
     from revenuechaser.rcdata import read as rc_read
-    since = _date.fromisoformat(str(newest_filed)[:10]) + timedelta(days=1)
+    since = max(_date.fromisoformat(str(newest_filed)[:10]) + timedelta(days=1),
+                _today() - timedelta(days=fiscal_year.STALE_DAYS))
     try:
         return any(rc_read.filing_items([cik], form, since) for form in ANNUAL_FORMS)
     except Exception as exc:  # noqa: BLE001 - a store without the filing list keeps the plain stale label

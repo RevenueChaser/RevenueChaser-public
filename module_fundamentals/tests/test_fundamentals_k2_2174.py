@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from revenuechaser.core import fiscal_year
 from revenuechaser.core import screen_common as sc
 from revenuechaser.module_fundamentals import config as fconfig
 from revenuechaser.module_fundamentals import pipeline
@@ -43,7 +44,17 @@ def test_a_stale_name_with_a_newer_annual_report_on_its_filing_list_is_filed_not
     seen = _filing_list(monkeypatch, [TSM_20F])
     row, drops = _stale_tsm(monkeypatch)
     assert row is None and drops == ["annual_not_in_sec_data"]
-    assert ("1046179",) == seen[0][0] and seen[0][2] == date(2025, 4, 18)      # filed after the newest stored fact
+    # filed after the newest stored fact (2025-04-17) and inside the stale window (AS_OF - 470 days = 2025-07-03)
+    assert ("1046179",) == seen[0][0] and seen[0][2] == date(2025, 7, 3)
+
+
+def test_an_annual_report_filed_before_the_stale_window_keeps_the_stale_label(monkeypatch):
+    # A report whose year could not lift the stale rule even with its figures: the name stopped, it is no data gap.
+    old = AS_OF - timedelta(days=fiscal_year.STALE_DAYS + 10)
+    seen = _filing_list(monkeypatch, [{**TSM_20F, "filing_date": old}])
+    row, drops = _stale_tsm(monkeypatch)
+    assert row is None and drops == ["stale_annual"]
+    assert seen[0][2] == AS_OF - timedelta(days=fiscal_year.STALE_DAYS)
 
 
 def test_a_stale_name_whose_filing_list_has_no_newer_annual_report_stays_stale(monkeypatch):
