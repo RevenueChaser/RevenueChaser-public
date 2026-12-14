@@ -43,7 +43,7 @@ def test_a_password_with_an_at_sign_and_a_returned_detail_are_masked_too():
 
     result = health.run({"artifacts": lambda: (True, "fine"), "redis": at_sign,
                          "said": lambda: (False, "redis://user:secret@host down"),
-                         "param": lambda: (False, "redis://host:6379?password=secret down")})
+                         "param": lambda: (False, "redis://host:6379?password=secret&redis_password=secret down")})
     by = {c["check"]: c["detail"] for c in result["checks"]}
     assert "ss@host" not in by["redis"] and "redis://***@host" in by["redis"]
     assert "secret" not in by["said"] and "redis://***@host down" in by["said"]

@@ -23,7 +23,7 @@ from revenuechaser.v2.door import boards, config, proxy
 REQUIRED = ("artifacts",)
 
 _USERINFO = re.compile(r"//[^/\s]+@")  # greedy to the last @ of the authority: a password may hold an @
-_PASSWORD_PARAM = re.compile(r"(?i)\b(password|passwd|pwd)=[^&\s]+")
+_PASSWORD_PARAM = re.compile(r"(?i)\b(\w*(?:password|passwd|pwd))=[^&\s]+")  # redis_password= too
 
 
 def _masked(text: str) -> str:
