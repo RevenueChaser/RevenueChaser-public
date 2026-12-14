@@ -1072,7 +1072,6 @@
  "scripts/tests/test_board_fetch_news_1836.py": 0.6,
  "scripts/tests/test_board_fetch_news_waits_1888.py": 0.0,
  "scripts/tests/test_clean_test_scratch.py": 0.0,
- "scripts/tests/test_cloud_llm_call.py": 0.1,
  "scripts/tests/test_dfss_gate.py": 0.2,
  "scripts/tests/test_drop_board_artifacts.py": 0.1,
  "scripts/tests/test_durations_table.py": 0.1,
