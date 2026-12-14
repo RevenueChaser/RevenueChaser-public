@@ -1,7 +1,7 @@
 # R4 — Options Volatility Edge (Direction-Free)
 
 **Weight:** 0% of composite direction score (edge/gate only)
-**Source:** the stored evening option set (expected move, term structure, GEX), the stored IV, and Yang-Zhang RV30 from the stored OHLC; no Unusual Whales call in a run (#1860)
+**Source:** the stored evening option set (term structure, GEX), the stored IV, Yang-Zhang RV30 from the stored OHLC, and the expected move from the earnings calendar and screener row (`pipeline.py` `_expected_move_pct`); no Unusual Whales call in a run (#1860). The UW endpoints in the table below are where the stored copies once came from.
 **File:** `module_earnings_radar/rules/rule4_volatility.py` (+ `core/vol_metrics.py`)
 
 ## What It Measures
