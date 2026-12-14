@@ -602,6 +602,23 @@ def test_an_accession_not_in_the_xbrl_api_yet_is_asked_again_the_next_day(sec):
                 "AND field = 'revenue'") == [(fx.Q27,)]
 
 
+def test_a_filing_the_answer_holds_only_by_its_cover_facts_is_not_held_and_is_asked_again(sec):
+    # #2174 (K2), on the Toyota fixture: TSM's 20-F of 16 Apr 2026 came back with one `dei` fact of it and no
+    # `ifrs-full` figure. A cover fact alone must not mark the filing held, or a later SEC load is never read.
+    acc = "0001193125-26-264811"
+    tm = fx.tm_facts()
+    tm["facts"]["dei"] = {"EntityCommonStockSharesOutstanding": {"units": {"shares": [
+        fx._fact(13e9, "2026-09-30", acc, "2026-10-27", "20-F", "FY", 2026)]}}}
+    fx.sec_routes(sec, {"789019": fx.msft_facts(), "46619": fx.hei_facts(), "1094517": tm},
+                  {"20261027": fx.daily_index([("1094517", "TOYOTA MOTOR CORP", "20-F", "20261027", acc)])})
+    fx.run(companyfacts.NAME, mode="backfill", to="2026-10-26")
+    check = fx.run(companyfacts.NAME, "2026-10-28")
+    assert "not in the XBRL API yet" in check["note"] and f"1094517:{acc}" in check["note"], check["note"]
+    before = len(sec.calls("CIK0001094517"))
+    fx.run(companyfacts.NAME, "2026-10-29")
+    assert len(sec.calls("CIK0001094517")) == before + 1               # still not held: asked again
+
+
 def test_a_re_read_a_raw_only_run_left_untyped_is_typed_by_the_next_run_with_no_request(sec):
     # #659: the raw file is the resume marker, so the next run finds the company neither due (its accession is held)
     # nor new (it has a raw); it must still type the raw the earlier run left without Parquet.

@@ -280,7 +280,9 @@ def _summary_html(s: dict, data_quality: dict | None = None) -> str:
     health = s.get("health_drops") or {}
     sectors = " / ".join(s.get("excluded_sectors", ("Financial Services", "Real Estate")))
     for key, text in (("sector_excluded", sectors), ("edgar_fetch_failed", "EDGAR read failed"),
-                      ("stale_annual", "stale annual report"), ("ro40_barrier", "Rule of 40 above 150")):
+                      ("stale_annual", "stale annual report"),
+                      ("annual_not_in_sec_data", "annual report filed, figures not in SEC data"),
+                      ("ro40_barrier", "Rule of 40 above 150")):
         if health.get(key):
             elim.append(f"{text} {_fmt_int(health.get(key))}")
     if s.get("momentum_only"):

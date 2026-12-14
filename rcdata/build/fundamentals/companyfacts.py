@@ -85,9 +85,16 @@ def _held(cik: str) -> set[str]:
     return set(base.read_raw_json(common.meta_path(raws[-1])).get("accessions") or [])
 
 
+# The taxonomies a statement's figures are tagged in. A filing counts as held only when one of them carries it: the
+# SEC answer can hold a 20-F's `dei` cover facts and none of its `ifrs-full` figures (#2174: every IFRS filing after
+# 3 Apr 2026), and a cover fact alone must not stop the re-read that would pick up a later load.
+STATEMENT_TAXONOMIES = ("us-gaap", "ifrs-full")
+
+
 def _accessions(body: dict) -> set[str]:
     out = set()
-    for taxonomy in (body.get("facts") or {}).values():
+    facts_by_taxonomy = body.get("facts") or {}
+    for taxonomy in (facts_by_taxonomy.get(t) for t in STATEMENT_TAXONOMIES):
         for concept in (taxonomy or {}).values():
             for units in ((concept or {}).get("units") or {}).values():
                 out.update(f["accn"] for f in units or [] if f.get("accn"))
