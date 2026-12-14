@@ -1,6 +1,6 @@
 """#2187 (avo 13 Dec 2026, "4B", "8A", "5A"): saved views of the v2 screens, and Value Chain's model-only REFRESH.
 
-Plan: claude-coordinator ``repos/revenuechaser/_V2plan/plans/2026-12-13_1205_claude-b_v2-toolbar-plan.md`` (Fable,
+Plan: claude-coordinator ``repos/revenuechaser/_V2plan/plans/archived/2026-12-13_1205_claude-b_v2-toolbar-plan.md`` (Fable,
 Grok AGREED). A view is one append-only row of ``board_setting_change`` under ``v2_views:<screen>``; a delete is a
 NULL row; nothing a scan or a job reads changes.
 """
