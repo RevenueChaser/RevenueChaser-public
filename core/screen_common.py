@@ -206,6 +206,13 @@ _PRELOADED = threading.local()   # the scan's preloaded bars of the name a pool 
 def _split_bars(frame: pd.DataFrame, ticker: str, session: date) -> pd.DataFrame:
     """One ticker's rows of a ``daily_bars`` frame in the ``load_ohlc`` shape, ``attrs["stale"]`` set."""
     one = _ohlcv(frame[frame["ticker"] == ticker]) if not frame.empty else pd.DataFrame()
+    if one.index.has_duplicates:
+        # One bar a session: the price checks and the indicators index by day. The store held two rows a day of
+        # WQEY for 44 sessions (wrds/compustat and yfinance/bars, 14 Dec 2026), and the Fundamentals Fetch failed on
+        # them; the first row in read order stands, and the store's own fix is its issue.
+        logger.warning("%s: %d duplicate session(s) in the D01 bars; one row a day kept", ticker,
+                       int(one.index.duplicated().sum()))
+        one = one[~one.index.duplicated(keep="first")]
     if not one.empty:
         # Never a bar after the session (Swing review F17); trimmed here, not with ``end=``, which costs a third read
         # per chunk. SPY needs none: ``d01_has_session`` refuses a later bar.
