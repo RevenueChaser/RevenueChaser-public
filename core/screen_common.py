@@ -205,14 +205,18 @@ _PRELOADED = threading.local()   # the scan's preloaded bars of the name a pool 
 
 def _split_bars(frame: pd.DataFrame, ticker: str, session: date) -> pd.DataFrame:
     """One ticker's rows of a ``daily_bars`` frame in the ``load_ohlc`` shape, ``attrs["stale"]`` set."""
-    one = _ohlcv(frame[frame["ticker"] == ticker]) if not frame.empty else pd.DataFrame()
-    if one.index.has_duplicates:
+    rows = frame[frame["ticker"] == ticker] if not frame.empty else frame
+    if not rows.empty and rows["session_date"].duplicated().any():
         # One bar a session: the price checks and the indicators index by day. The store held two rows a day of
-        # WQEY for 44 sessions (wrds/compustat and yfinance/bars, 14 Dec 2026), and the Fundamentals Fetch failed on
-        # them; the first row in read order stands, and the store's own fix is its issue.
-        logger.warning("%s: %d duplicate session(s) in the D01 bars; one row a day kept", ticker,
-                       int(one.index.duplicated().sum()))
-        one = one[~one.index.duplicated(keep="first")]
+        # WQEY for 44 sessions (wrds/compustat and yfinance/bars, 14 Dec 2026, #2213), and the Fundamentals Fetch
+        # failed on them. The WRDS row stands (the store's truth for prices), else the first in read order; the
+        # choice reads the row's source, so the nominal and the adjusted frame keep the same vendor's bar.
+        logger.warning("%s: %d duplicate session(s) in the D01 bars; one row a day kept, WRDS first", ticker,
+                       int(rows["session_date"].duplicated().sum()))
+        rank = (~rows["source"].astype(str).str.startswith("wrds/")).astype(int) if "source" in rows else 0
+        rows = (rows.assign(_rank=rank).sort_values(["session_date", "_rank"], kind="stable")
+                .drop_duplicates("session_date", keep="first").drop(columns="_rank"))
+    one = _ohlcv(rows) if not rows.empty else pd.DataFrame()
     if not one.empty:
         # Never a bar after the session (Swing review F17); trimmed here, not with ``end=``, which costs a third read
         # per chunk. SPY needs none: ``d01_has_session`` refuses a later bar.
