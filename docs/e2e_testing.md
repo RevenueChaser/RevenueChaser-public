@@ -249,10 +249,9 @@ default run or burn rate limit by accident.
 
 Be honest about what this tier does not reach.
 
-- **Browser JavaScript is out of scope.** The week-picker timezone bug lived in
-  `isoWeekInfo`'s use of `toISOString()`; a server-side harness can only assert
-  on the served source (`app/tests/test_earnings_calendar_ui.py` does). Catching
-  the rendered behaviour needs a DOM test.
+- **Browser JavaScript is in scope through the headless-Chrome tests** (`harness/cdp_browser.py`: phone shell,
+  board HTML, watch-list drag). A script path no such test drives, like the week picker's `isoWeekInfo`, is still
+  checked only on the served source (`app/tests/test_earnings_calendar_ui.py`).
 - **Layout is checked for the shell only.** `test_phone_shell.py` measures the shell around the boards;
   each board's own layout inside its frame is not checked until its own phone PR adds a check.
 - **Editor and machine config is out of reach.** A DuckDB lock held by another

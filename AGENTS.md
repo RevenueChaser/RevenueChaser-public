@@ -260,7 +260,7 @@ SSoT pointers (do not invent a second source):
 - Filters: `revenuechaser/core/reporting_common.py`
 - Sector (UW's Morningstar names) and the two-level path: `revenuechaser/core/gics_map.py`
 - Themes: `revenuechaser/core/taxonomy.py`
-- Universe spine: `fetch_universe_stats()` → `equity_universe`; no market-cap cut (Tiers A and B are the whole limit, avo 29 Oct 2026) and the security-type filter (funds / ETFs, SPACs, preferred / warrants / units leave the universe; Identity R4) in `core/universe.py`
+- Universe spine: the live spine's `my_universe` (Tiers A and B where it holds no list) through `core/universe.py` `universe_with_stats()` (a board's `fetch_universe_stats()` only wraps it; the old `equity_universe` path is gone, #642); no market-cap cut (avo 29 Oct 2026); the security-type filter (funds / ETFs, SPACs, preferred / warrants / units; Identity R4) is a per-board `operating_only=True` choice, not a universe cut
 - Index: `revenuechaser/core/index_registry.py` (the boards' reads: the spine)
 - Shared data: `revenuechaser/.store/boards/` (one file per board) and rcdata's serving layer; module caches in `module_<x>/data/`; dashboards in `.cache/`
 - HTML escaping and the board guard: `revenuechaser/core/html_safe.py`, `core/tests/board_fixtures.py` (ADR-X1, §6)

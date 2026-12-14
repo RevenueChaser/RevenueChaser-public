@@ -30,9 +30,9 @@ whatever the price is, so a day can be re-costed from its own rows once a price 
 `core/llm_prices.py` is the only place that says, and it has two sources, in this order:
 
 1. **A published per-token price**, when the box is told one: `RC_LLM_PRICES` as JSON,
-   `{"<model>": [usd per million input tokens, usd per million output tokens]}`. The table in the file is empty
-   on purpose — the model names are our own LiteLLM gate's aliases (`deepseek-v4-flash`), not a provider's
-   published model, so a price here would be invented.
+   `{"<model>": [usd per million input tokens, usd per million output tokens]}`. `PER_MTOK` holds one published
+   price, Claude Sonnet 5.5 (`claude-sonnet-5-5-high-a`, 2 / 10 USD per million tokens). The other names are our
+   LiteLLM gate's aliases (`deepseek-v4-flash`), so they have no per-token price there and use the measured figure.
 2. **The measured cost of a call**: `MEASURED_USD_PER_CALL`, `0.0018` USD for `deepseek-v4-flash`, from the
    10 Nov 2026 pilot (400 names, 668 calls, about 1 USD). `module_relatedness/config.EST_USD_PER_CALL` reads this
    same number, so the board's per-run ceiling and the day's ledger cannot drift apart.
