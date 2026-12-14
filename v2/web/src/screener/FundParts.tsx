@@ -33,7 +33,7 @@ import {
   statementsLine,
   summaryProse,
 } from './fund';
-import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, latestQuarterLine, MATRIX_RULES, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
+import { cellTone, COMMODITY, COMMODITY_TITLE, covers, EXITS, type Funnel, gateChip, GATES, gateVerdict, fyReasonLine, latestQuarterLine, MATRIX_RULES, move, periodAge, rulesCoverage, SLIDERS, type Slider } from './select';
 import { DEFAULT_PROFILE, loadActive, loadProfiles, matching, saveActive, saveProfiles, thresholdsOf } from './profiles';
 import {
   changesFor,
@@ -371,7 +371,7 @@ function ScanSettings({ at, scan }: { at: Record<string, number>; scan: Record<s
     };
   }, [reload]);
   if (saved === null) return note === null ? null : <p className="rc-scan-settings-note" data-rc="save-note">{note}</p>;
-  const changes = changesFor(at, filters, saved);
+  const changes = changesFor(at, filters, saved, scan);
   const pending = Object.keys(changes).length;
   const state = saveState(pending, saved, scan);
   const overridden = saved.settings.some((r) => r.overridden);
@@ -581,7 +581,7 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
   const period = qualityAsOf(c) || String(c.period ?? '');
   const gateList = GATES.map((k) => gates[k]).filter((g): g is Gate => g !== undefined);
   const age = periodAge(c, nowMs);
-  const periodLines = [c.period ? `${String(c.period)}${age ? ` · ${age}` : ''}` : null, latestQuarterLine(c), statementsLine(c)].filter(Boolean);
+  const periodLines = [c.period ? `${String(c.period)}${age ? ` · ${age}` : ''}` : null, latestQuarterLine(c), fyReasonLine(c), statementsLine(c)].filter(Boolean);
   const audit = auditLines(c);
   const event = eventLine(c);
   const badges = [

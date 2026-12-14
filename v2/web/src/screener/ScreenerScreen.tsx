@@ -48,7 +48,7 @@ import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
 import { clean, DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
-import { columnsAt, funnelAt, type FundMatrix, keepsAt, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
+import { columnsAt, funnelAt, type FundMatrix, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
@@ -256,15 +256,13 @@ export default function ScreenerScreen() {
       if (!filtered) return true;
       const fact = facts[item.id];
       // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
-      // With the matrix, the list is what the scan would keep at these thresholds (decision F1); without it, the
-      // cards that clear every moved slider.
+      // With the matrix, the list is what the scan would keep at these thresholds (decision F1). Without it the list
+      // stays as scanned (#2176 L6: any other rule would not be the scan's) and the funnel says it did not load.
       const card = cardRails?.[item.id];
-      if (nowFunnel !== null && moved) {
-        if (card !== undefined && !nowFunnel.cards.has(item.id)) return false;
-      } else if (card !== undefined && !keepsAt(card, thresholds, start)) return false;
+      if (nowFunnel !== null && moved && card !== undefined && !nowFunnel.cards.has(item.id)) return false;
       return fact === undefined || passAll(fact, F, now, mode);
     },
-    [filtered, facts, now, mode, cardRails, thresholds, start, nowFunnel, moved],
+    [filtered, facts, now, mode, cardRails, nowFunnel, moved],
   );
   const shown = useMemo(() => rows.filter((item) => keeps(item, filters)), [rows, keeps, filters]);
   // avo 12 Dec 2026 ("ekle"): each index in the menu with its count, as v1 shows it.
