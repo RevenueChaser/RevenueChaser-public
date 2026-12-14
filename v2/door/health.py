@@ -11,6 +11,7 @@ would make a correct deployment look broken.
 """
 from __future__ import annotations
 
+import re
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -20,6 +21,8 @@ from revenuechaser.v2.door import boards, config, proxy
 # A probe whose ``ok`` is ``False`` makes the route answer 503. ``redis`` is not among them: the read side reads
 # files, and step 7's write side is what will need the queue (its own PR adds the requirement here).
 REQUIRED = ("artifacts",)
+
+_USERINFO = re.compile(r"//[^/@\s]+@")
 
 
 def probe_artifacts() -> tuple[bool | None, str]:
@@ -98,5 +101,6 @@ def _result(future, budget: float) -> dict:
         future.cancel()
         return {"ok": False, "detail": f"no answer in {budget:g}s"}
     except Exception as exc:                        # noqa: BLE001 - a probe's fault is a result, not a 500
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
+        # a URL's user:password never reaches /health (25-P2)
+        return {"ok": False, "detail": _USERINFO.sub("//***@", f"{type(exc).__name__}: {exc}")}
     return {"ok": ok, "detail": detail}

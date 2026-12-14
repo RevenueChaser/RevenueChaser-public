@@ -34,6 +34,7 @@ def test_a_probe_that_raises_is_red_with_its_message_and_never_a_traceback():
     detail = {c["check"]: c for c in result["checks"]}["redis"]["detail"]
     assert detail.startswith("ConnectionError: ")
     assert "Traceback" not in detail
+    assert "secret" not in detail and "redis://***@host" in detail  # 25-P2: no password on /health
 
 
 def test_only_a_required_probe_turns_the_status_degraded():
