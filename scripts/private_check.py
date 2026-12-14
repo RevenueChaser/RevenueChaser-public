@@ -35,9 +35,10 @@ _SECRETS: dict[str, re.Pattern[str]] = {
 # A key or token variable given a literal value on one line (``NAME=value``, ``NAME = "value"``, ``$env:NAME = ...``).
 _KEY_ASSIGNMENT = re.compile(
     r"\b[A-Z][A-Z0-9_]*(?:API_KEY|_TOKEN|_SECRET|PASSWORD)\b[ \t]*[:=][ \t]*['\"]?([A-Za-z0-9_\-.]{16,})")
-# A placeholder word at the start or after a non-letter: "contest123..." is a value, "my-test-key" is not (14-F5).
+# A placeholder word on its own (not inside a word): "contest123..." and "aa_testbbbb..." are values, "my-test-key" is not
+# (14-F5).
 _NOT_A_VALUE = re.compile(r"(?i)(?:^|[^a-z])(?:sentinel|example|dummy|fake|placeholder|your|changeme|redacted|xxxx|test)"
-                          r"|^os\.")
+                          r"(?:$|[^a-z])|^os\.")
 
 # A home folder with a real user name in it. Placeholders (``<user>``, ``%USERNAME%``) and generic names pass.
 _HOME_PATHS = (

@@ -62,6 +62,7 @@ def test_empty_placeholder_and_code_values_pass(line):
 def test_a_placeholder_word_inside_a_value_does_not_hide_it():
     # Muse re-read 14-F5: the unanchored "test" suppressed a value such as contest123...
     assert "key_assignment" in _kinds("mod/x.py", "DEEPSEEK_" + "API_KEY=con" + "test" + "9a8b" * 4 + "\n")
+    assert "key_assignment" in _kinds("mod/x.py", "DEEPSEEK_" + "API_KEY=aa_" + "test" + "bbbb" * 4 + "\n")
 
 
 def test_a_file_too_large_to_scan_is_a_finding_not_a_silent_pass():
