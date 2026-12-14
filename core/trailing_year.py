@@ -121,7 +121,8 @@ _COST_STAND_INS = ("cost_of_revenue", "cost_of_revenue_ex_da")
 
 
 def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, balance=(), *,
-                  months: int | None = None, near: str | None = None, whole_years=()) -> dict | None:
+                  months: int | None = None, near: str | None = None, whole_years=(),
+                  why: list | None = None) -> dict | None:
     """The trailing-year record on fiscal year ``annual[i]``, or None.
 
     ``flows`` are summed over the trailing year (each one the year carries must come through; ``cost_of_revenue``
@@ -131,14 +132,20 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
     before another one. A flow named in ``whole_years`` whose quarters do not add up to the year (``year_adds_up``
     False) leaves no trailing year (C15; Fundamentals only, the other boards pass none). The record carries
     ``period`` (its end), ``months``, ``period_ends`` (every field: that
-    end) and ``fiscal_year`` (the year it starts from)."""
-    if i is None or not 0 <= i < len(annual):
+    end) and ``fiscal_year`` (the year it starts from). ``why``, a list, gets the reason when there is no record
+    (Fundamentals' card says why it reads the fiscal year while a newer 10-Q is filed, #2171); nothing else reads it."""
+    def no(reason: str):
+        if why is not None:
+            why.append(reason)
         return None
+
+    if i is None or not 0 <= i < len(annual):
+        return no("no_year")
     a = annual[i]
     starts, ends = a.get("period_starts") or {}, a.get("period_ends") or {}
     present = [f for f in flows if _float(a.get(f)) is not None and starts.get(f) and ends.get(f)]
     if "revenue" not in present:
-        return None
+        return no("no_revenue")
     e0, s0 = str(ends["revenue"])[:10], starts["revenue"]
     ordered = sorted(quarterly or [], key=lambda r: str(r.get("period")))
     cur = None
@@ -157,7 +164,7 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
             cur = q
             break
     if cur is None:
-        return None
+        return no("ytd_incomplete_current" if any(str(q.get("period"))[:10] > e0 for q in ordered) else "latest_is_fy")
     cur_start, m = ytd(cur, "revenue")[:2]
     cur_end = str(cur.get("period"))[:10]
     # Delta review D1: a figure UW filled ahead of the 10-Q (``preliminary``) is no SEC figure: the year stands.
@@ -168,20 +175,21 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
         prior = (ytd_point(ordered, (f,), s0, m, cur_end)
                  if y and y[0] == cur_start and y[1] == m and starts[f] == s0 else None)
         if prior is not None and f in whole_years and year_adds_up(a, ordered, f, (prior[0], m, prior[1][f])) is False:
-            return None                     # C15: the year and the year to date it is cut by are two bases
+            return no(f"year_inconsistent:{f}")   # C15: the year and the year to date it is cut by are two bases
         if prior is not None:
             rec[f] = _float(a[f]) + y[2] - prior[1][f]
     if "gross_profit" not in rec and "cost_of_revenue" in rec and "revenue" in rec:
         rec["gross_profit"] = rec["revenue"] - rec["cost_of_revenue"]
     stand_ins = _COST_STAND_INS if (_float(a.get("gross_profit")) is not None
                                     or _float(a.get("cost_of_revenue")) is not None) else ("cost_of_revenue",)
-    if any(f not in rec for f in present if f not in stand_ins):
-        return None
+    missing = [f for f in present if f not in stand_ins and f not in rec]
+    if missing:
+        return no(f"flow_missing:{missing[0]}")
     for f in balance:
         if _float(a.get(f)) is not None:
             v = _float(cur.get(f)) if f not in prelim else None
             if v is None:
-                return None
+                return no(f"balance_missing:{f}")
             rec[f] = v
     return {**rec, "period": cur_end, "months": m, "fiscal_year": a.get("fiscal_year"),
             "period_ends": {f: cur_end for f in rec}}
