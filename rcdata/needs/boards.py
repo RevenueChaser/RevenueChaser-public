@@ -38,7 +38,8 @@ UNDECLARED = frozenset({
 })
 
 #: What each board not migrated yet will read: first from the catalog's need list of 29 Oct 2026
-#: (``DataPlan/2026-10-29_katalog-need-listesi.md``, its "which board reads it" column), since corrected from the
+#: (claude-coordinator ``repos/revenuechaser/_V2plan/plans/archived/2026-10-29_2048_katalog-need-listesi.md``,
+#: its "which board reads it" column), since corrected from the
 #: boards' code (#489, #490, #491). The control board draws
 #: these as dashed lines, so a reader can tell a board's own declaration from the plan. An entry goes away in the
 #: PR that migrates the board, the one that adds its ``READS``. A board whose data has no need in the catalog yet

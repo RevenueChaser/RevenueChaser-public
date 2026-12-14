@@ -1,6 +1,6 @@
 """#1318 (avo 12 Dec 2026, "provider secilebilir halini"): the LLM writers are chosen and saved on v2 Settings.
 
-Plan: claude-coordinator ``repos/revenuechaser/board_settings/plans/2026-12-12_0420_claude-b_llm-writers-picker-plan-v2.md``
+Plan: claude-coordinator ``repos/revenuechaser/board_settings/plans/archived/2026-12-12_0420_claude-b_llm-writers-picker-plan-v2.md``
 (Fable, then Grok AGREED). A text setting is kept in ``board_setting_change.value_text`` on both backends; a move to a
 paid writer needs the Tailscale login and ``confirm_paid``; ``news.reading`` never takes a paid writer; an older file
 gains the column without a schema bump, and the reader of before this change reads a text row as the default.

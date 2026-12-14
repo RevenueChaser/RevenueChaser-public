@@ -1,6 +1,6 @@
 """Turnaround mode of the Fundamentals board (#67): names whose newest fiscal year turned against the one before.
 
-Design: claude-coordinator ``repos/revenuechaser/board_fundamentals/plans/2026-12-06_2327_67-turnaround-mode-design.md``;
+Design: claude-coordinator ``repos/revenuechaser/board_fundamentals/plans/archived/2026-12-06_2327_67-turnaround-mode-design.md``;
 the rules are the measurement's (``store_fundamentals/logs/2026-12-06_2226_issue67-turnaround/m67.py``), unchanged.
 
 ``signals(annual, market_cap)`` is pure and runs on every scored row (``pipeline._compute_row``). ``build(results)``
