@@ -37,6 +37,17 @@ def test_a_probe_that_raises_is_red_with_its_message_and_never_a_traceback():
     assert "secret" not in detail and "redis://***@host" in detail  # 25-P2: no password on /health
 
 
+def test_a_password_with_an_at_sign_and_a_returned_detail_are_masked_too():
+    def at_sign():
+        raise ConnectionError("redis://user:p@ss@host refused")
+
+    result = health.run({"artifacts": lambda: (True, "fine"), "redis": at_sign,
+                         "said": lambda: (False, "redis://user:secret@host down")})
+    by = {c["check"]: c["detail"] for c in result["checks"]}
+    assert "ss@host" not in by["redis"] and "redis://***@host" in by["redis"]
+    assert "secret" not in by["said"] and "redis://***@host down" in by["said"]
+
+
 def test_only_a_required_probe_turns_the_status_degraded():
     assert health.REQUIRED == ("artifacts",)
     ok = health.run({"artifacts": lambda: (True, "fine"), "redis": lambda: (False, "down")})

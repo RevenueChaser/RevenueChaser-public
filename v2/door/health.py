@@ -22,7 +22,7 @@ from revenuechaser.v2.door import boards, config, proxy
 # files, and step 7's write side is what will need the queue (its own PR adds the requirement here).
 REQUIRED = ("artifacts",)
 
-_USERINFO = re.compile(r"//[^/@\s]+@")
+_USERINFO = re.compile(r"//[^/\s]+@")  # greedy to the last @ of the authority: a password may hold an @
 
 
 def probe_artifacts() -> tuple[bool | None, str]:
@@ -103,4 +103,4 @@ def _result(future, budget: float) -> dict:
     except Exception as exc:                        # noqa: BLE001 - a probe's fault is a result, not a 500
         # a URL's user:password never reaches /health (25-P2)
         return {"ok": False, "detail": _USERINFO.sub("//***@", f"{type(exc).__name__}: {exc}")}
-    return {"ok": ok, "detail": detail}
+    return {"ok": ok, "detail": _USERINFO.sub("//***@", detail) if isinstance(detail, str) else detail}
