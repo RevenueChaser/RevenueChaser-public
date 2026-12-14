@@ -205,7 +205,8 @@ jobs:
         run: |
           # --durations and the junit file: the measured per-test times that shard balancing and the next e2e cuts need.
           OUT="--durations=25 --junitxml=$RUNNER_TEMP/junit/unit-${{ matrix.shard }}.xml"
-          if [ "$MODE" = FULL ]; then python -m pytest -q -n auto --dist loadfile -p no:cacheprovider -rfE $OUT || [ $? -eq 5 ]; exit; fi
+          # FULL: exit 5 (no test collected) is red, never a pass: an empty shard ran nothing (avo 14 Dec 2026, xs3-42-I3).
+          if [ "$MODE" = FULL ]; then python -m pytest -q -n auto --dist loadfile -p no:cacheprovider -rfE $OUT; exit; fi
           if [ -z "$FILES" ]; then echo "SELECTIVE: no unit test file reaches this change"; exit 0; fi
           set -f  # $FILES is split on spaces on purpose; no glob expansion
           python -m pytest -q -n auto --dist loadfile -p no:cacheprovider -rfE $OUT $FILES || [ $? -eq 5 ]
