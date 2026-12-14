@@ -1,5 +1,5 @@
 /** The Value Chain board in v2 (RC-public #1796 step 3, #1769 steps 2-3; plan claude-coordinator
- * `repos/revenuechaser/board_value_chain/plans/2026-12-11_1816_claude-b_v2-value-chain-screen-plan.md`, v7).
+ * `repos/revenuechaser/board_value_chain/plans/archived/2026-12-11_1816_claude-b_v2-value-chain-screen-plan.md`, v7).
  *
  * v1 (`module_value_chain/report.py`) is the input: a picker over the companies with the shared filters, the
  * focal company's graph and its evidence. The envelope gives the companies; each graph is the stored part

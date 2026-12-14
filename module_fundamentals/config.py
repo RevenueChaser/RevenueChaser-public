@@ -71,7 +71,7 @@ AUDIT_LATE_FORMS = ("NT 10-K", "NT 10-Q", "NT 20-F", "NT 10-K/A", "NT 10-Q/A")
 # An officer change counts only for the two who sign the statements.
 AUDIT_OFFICERS = ("ceo", "cfo")
 
-# ── Turnaround mode (#67, design coord plans/2026-12-06_2327_67-turnaround-mode-design.md) ──
+# ── Turnaround mode (#67, design coord board_fundamentals/plans/archived/2026-12-06_2327_67-turnaround-mode-design.md) ──
 # A second list on the board: names whose fiscal year FY0 turned against FY-1. Read on the same scored rows (same
 # prefilter, sector exclusions and stale cut); Momentum is not read. Hashed apart from the board (``freeze``'s
 # ``_TURN_HASHED``), frozen as its own ledger source, so a change here never moves the board's model version.

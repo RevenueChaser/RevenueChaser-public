@@ -5,7 +5,7 @@ job alone, and the choice lives on Settings ("sadece bu is icin, o da settings d
 of plan v5 as the hourly job (that scorer was removed, Muse review, avo 13 Dec 2026).
 
 Why an LLM: the step-0 measurement on 300 hand-labelled headlines (claude-coordinator
-``repos/revenuechaser/board_news/logs/2026-12-12_0504_claude-a_news-sentiment-step0.md`` and its follow-ups): macro-F1
+``repos/revenuechaser/board_news/backtesting/2026-12-12_0504_NS00_news-sentiment-step0.md`` and its follow-ups): macro-F1
 0.60 for the TF-IDF model, 0.85-0.88 for EVREN and the DeepSeek API with this prompt; the price check over 7,670
 headlines put the LLM labels in line with the same day's move.
 
