@@ -5,7 +5,14 @@
   "stocks": {
     "_": "A security row of these tiers whose type is one of these. Tier A is listed on Nasdaq, NYSE or Cboe; Tier D has no exchange in the SEC file. royalty_trust, bdc and bank_nonsec are operating types the identity master knows and avo left out; an untyped name stays out until it is typed.",
     "tiers": ["A", "D"],
-    "types": ["adr", "common", "mlp", "reit"]
+    "types": ["adr", "common", "mlp", "reit"],
+    "filter": {
+      "_": "The stock filter flag (UV02, RC-public #2191; avo 13 Dec 2026: rule 'A' 12:05, exit buffer 'Ok' 13:06). NOT a membership rule: every stock stays in my_universe; my_universe.py writes stock_filter_pass and a board hides a failing stock only while its own Settings switch is on. A stock passes when its market cap is at or over cap_floor_usd OR its 20-session average dollar volume is at or over adv_usd_20d_floor (a missing number counts as 0); one that already passes stays until both numbers are under the exit floors, 20 % under.",
+      "cap_floor_usd": 50000000,
+      "adv_usd_20d_floor": 1000000,
+      "cap_exit_floor_usd": 40000000,
+      "adv_usd_20d_exit_floor": 800000
+    }
   },
   "etfs": {
     "_": "An etf row that is no ETN and no CEF, with an AUM (etf.aum: shares times close, else N-CEN) at or over aum_floor_usd, or a 20-session average daily dollar volume at or over adv_usd_20d_floor. Either one is enough (avo, 18 Nov 2026).",

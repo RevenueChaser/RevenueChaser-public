@@ -79,6 +79,16 @@ fund the manual file never named on no number at all is what a ``left`` row is f
 **The changes table** is append-only across builds: the live file's rows are carried forward and today's diff
 against the live ``my_universe`` is appended, so the Data settings board can show what entered and left without
 keeping its own history. ``entered_on`` of a name the live list already held is the live row's, not today.
+
+**The stock filter flag** (UV02, RC-public #2191; avo 13 Dec 2026 12:04-14:26 Amsterdam, rule "A", buffer "Ok",
+home "B"): every ``stock`` row carries ``stock_filter_pass``, whether it clears the floor in :data:`RULES_FILE`
+``stocks.filter`` (market cap at or over 50M USD **or** 20-session average dollar volume at or over 1M USD), with the
+two numbers it was judged on. It is a **flag, not a membership rule**: the row stays in the list either way, and only
+a board whose own Settings switch is on hides a stock that fails (``core/universe``). The numbers are the boards' own,
+read from the live prices file at build start (:func:`stock_numbers`); a missing number counts as 0. A stock that
+passed in the live list keeps passing until both numbers are under the exit floors (40M and 0.8M, 20 % under). With
+no readable prices file every stock keeps its live flag (none on a first build): an input outage is not a filter
+answer, and a NULL flag means "not measured", which no board hides.
 """
 from __future__ import annotations
 
@@ -107,7 +117,11 @@ MANUAL_FILE = Path(__file__).with_name("my_universe_manual.json")
 SCHEMA = [("ticker", "TEXT PRIMARY KEY"), ("kind", "TEXT"), ("security_type", "TEXT"), ("name", "TEXT"),
           ("exchange", "TEXT"), ("tier", "TEXT"), ("rule", "TEXT"), ("reason", "TEXT"),
           ("aum", "DOUBLE"), ("aum_as_of", "DATE"), ("adv_usd_20d", "DOUBLE"), ("entered_on", "DATE"),
-          ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
+          ("source", "TEXT"), ("source_as_of", "DATE"), ("fetched_at", "DOUBLE"), ("run_id", "TEXT"),
+          ("stock_filter_pass", "BOOLEAN"), ("stock_cap", "DOUBLE"), ("stock_adv_usd_20d", "DOUBLE"),
+          ("stock_filter_as_of", "DATE")]
+#: The stock filter's columns: NULL on every fund row, and on a stock nobody has measured yet.
+FILTER_COLUMNS = ("stock_filter_pass", "stock_cap", "stock_adv_usd_20d", "stock_filter_as_of")
 CHANGES_SCHEMA = [("ticker", "TEXT"), ("kind", "TEXT"), ("change", "TEXT"), ("reason", "TEXT"), ("as_of", "DATE"),
                   ("run_id", "TEXT")]
 
@@ -152,6 +166,16 @@ class Rules:
     exclude_cef: bool
 
 
+@dataclass(frozen=True)
+class StockFilter:
+    """:data:`RULES_FILE` ``stocks.filter``: the floors of the stock filter flag (UV02) and their exit floors. Read
+    apart from :class:`Rules`, because none of them decides who is in the list."""
+    cap_floor: float
+    adv_floor: float
+    cap_exit_floor: float
+    adv_exit_floor: float
+
+
 def _need(mapping: dict, key: str, where: str):
     if key not in mapping:
         raise ValueError(f"{where}: {key} is missing; the universe rule is never defaulted here")
@@ -174,6 +198,96 @@ def load_rules(path: Path | None = None) -> Rules:
                  etf_adv_exit_floor=float(_need(etfs, "adv_usd_20d_exit_floor", "etfs")),
                  exclude_etn=bool(_need(etfs, "exclude_etn", "etfs")),
                  exclude_cef=bool(_need(etfs, "exclude_cef", "etfs")))
+
+
+def load_stock_filter(path: Path | None = None) -> StockFilter:
+    """:data:`RULES_FILE` (or ``path``) ``stocks.filter`` as :class:`StockFilter`; a missing floor raises, as in
+    :func:`load_rules`."""
+    path = Path(path) if path is not None else RULES_FILE
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    f = _need(_need(doc, "stocks", str(path)), "filter", "stocks")
+    return StockFilter(cap_floor=float(_need(f, "cap_floor_usd", "stocks.filter")),
+                       adv_floor=float(_need(f, "adv_usd_20d_floor", "stocks.filter")),
+                       cap_exit_floor=float(_need(f, "cap_exit_floor_usd", "stocks.filter")),
+                       adv_exit_floor=float(_need(f, "adv_usd_20d_exit_floor", "stocks.filter")))
+
+
+#: The sessions of the filter's average dollar volume, and how old the newest bar or cap may be against the prices
+#: file's newest session (the boards' own ``read.LATEST_WITHIN_DAYS``).
+FILTER_SESSIONS = 20
+FILTER_WITHIN_DAYS = 14
+
+
+def stock_numbers(tickers: list[str]) -> tuple[dict[str, tuple[float | None, float | None]], date] | None:
+    """``({ticker: (market cap, 20-session dollar volume)}, newest session)`` from the **live** prices file, or None
+    when there is no such file or it lacks a table this reads (an outage: :func:`rows` then keeps the live flags).
+
+    The numbers are the ones boards show: the security of the ticker's current symbol (``valid_to`` NULL; the one
+    with the newer bar on a tie), its newest ``issuer_market_cap``, and the mean of nominal ``close * volume`` over
+    its newest :data:`FILTER_SESSIONS` bars (Compustat else Yahoo, as served). A cap or a newest bar more than
+    :data:`FILTER_WITHIN_DAYS` before the file's newest session, or fewer bars, is no number (None). Attached
+    read-only and detached again, as ownership reads it (``build/ownership/serve._splits``).
+    """
+    from ... import serving
+    path = serving.live_path("prices")
+    wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
+    if not path.exists():
+        return None
+    con = base.scratch_con()
+    try:
+        con.execute(f"ATTACH {base.sql_path(path)} AS prices_src (READ_ONLY)")
+        have = {r[0] for r in con.execute(
+            "SELECT table_name FROM duckdb_tables() WHERE database_name = 'prices_src'").fetchall()}
+        if not {"security_symbol", "price_bar_daily", "market_cap_daily"} <= have:
+            return None
+        newest = con.execute("SELECT max(session_date) FROM prices_src.price_bar_daily").fetchone()[0]
+        if newest is None or not wanted:
+            return None if newest is None else ({}, newest)
+        got = con.execute(f"""
+            WITH since AS (SELECT DATE '{newest.isoformat()}' - INTERVAL {FILTER_WITHIN_DAYS} DAY AS d),
+            sym AS (SELECT s.symbol AS ticker, s.security_id FROM prices_src.security_symbol s
+                    WHERE s.valid_to IS NULL AND s.symbol IN (SELECT unnest(?))),
+            pick AS (SELECT sym.ticker, sym.security_id, max(b.session_date) AS last_bar
+                     FROM sym JOIN prices_src.price_bar_daily b USING (security_id) GROUP BY 1, 2
+                     QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY last_bar DESC, security_id) = 1),
+            bars AS (SELECT pick.ticker, b.session_date, b.close * b.volume AS dollars
+                     FROM pick JOIN prices_src.price_bar_daily b USING (security_id)
+                     QUALIFY row_number() OVER (PARTITION BY pick.ticker ORDER BY b.session_date DESC)
+                             <= {FILTER_SESSIONS}),
+            adv AS (SELECT ticker, avg(dollars) AS adv, count(dollars) AS n, max(session_date) AS last_bar
+                    FROM bars GROUP BY 1),
+            cap AS (SELECT pick.ticker, m.issuer_market_cap AS cap, m.session_date
+                    FROM pick JOIN prices_src.market_cap_daily m USING (security_id)
+                    WHERE m.issuer_market_cap IS NOT NULL
+                    QUALIFY row_number() OVER (PARTITION BY pick.ticker ORDER BY m.session_date DESC) = 1)
+            SELECT pick.ticker,
+                   CASE WHEN cap.session_date >= (SELECT d FROM since) THEN cap.cap END,
+                   CASE WHEN adv.n = {FILTER_SESSIONS} AND adv.last_bar >= (SELECT d FROM since) THEN adv.adv END
+            FROM pick LEFT JOIN cap USING (ticker) LEFT JOIN adv USING (ticker)""", [wanted]).fetchall()
+        return {str(t): (c, a) for t, c, a in got}, newest
+    finally:
+        con.close()
+
+
+def _flag(kept: dict[str, dict], live: list[dict] | None, flt: StockFilter,
+          numbers: tuple[dict[str, tuple[float | None, float | None]], date] | None) -> None:
+    """Set :data:`FILTER_COLUMNS` on every ``stock`` row of ``kept`` (UV02). ``numbers`` None (no readable prices
+    file): each stock keeps its live row's flag and numbers, NULL where the live list had none. Otherwise a missing
+    number counts as 0; a stock passes on either floor, and one that passed in the live list stays while either
+    number is at or over its exit floor."""
+    before = {r["ticker"]: r for r in live or []}
+    for t, r in kept.items():
+        if r["kind"] != STOCK:
+            continue
+        was = before.get(t) or {}
+        if numbers is None:
+            r.update({c: was.get(c) for c in FILTER_COLUMNS})
+            continue
+        cap, adv = numbers[0].get(t, (None, None))
+        c, a = cap or 0.0, adv or 0.0
+        passes = c >= flt.cap_floor or a >= flt.adv_floor or (
+            was.get("stock_filter_pass") is True and (c >= flt.cap_exit_floor or a >= flt.adv_exit_floor))
+        r.update(stock_filter_pass=passes, stock_cap=cap, stock_adv_usd_20d=adv, stock_filter_as_of=numbers[1])
 
 
 def load_manual(path: Path | None = None) -> tuple[list[dict], list[dict]]:
@@ -262,11 +376,14 @@ def _money(value: float) -> str:
 
 def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | None = None,
          manual: tuple[list[dict], list[dict]] | None = None, listed: dict[str, str] | None = None,
+         stock_filter: StockFilter | None = None,
+         numbers: tuple[dict[str, tuple[float | None, float | None]], date] | None | str = "live",
          ) -> tuple[list[dict], list[dict], list[tuple[str, str, str]]]:
     """``(my_universe rows, my_universe_changes rows, issues)`` from the ``security`` and ``etf`` tables of ``con``.
 
     ``rules`` and ``manual`` default to the two files and ``listed`` to :func:`listed_etfs`; a test passes its
-    own. The changes are the live file's rows
+    own; ``stock_filter`` defaults to :func:`load_stock_filter` and ``numbers`` (``"live"``) to
+    :func:`stock_numbers` of the kept stocks. The changes are the live file's rows
     carried forward plus today's diff against the live ``my_universe`` (every name entered when there is none).
     """
     rules = rules if rules is not None else load_rules()
@@ -283,7 +400,7 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
                 "rule": rule, "reason": reason, "aum": src.get("aum"), "aum_as_of": src.get("aum_as_of"),
                 "adv_usd_20d": src.get("adv_usd_20d"), "entered_on": as_of, "source": src.get("source"),
                 "source_as_of": src.get("source_as_of"), "fetched_at": src.get("fetched_at"),
-                "run_id": ctx.run_id}
+                "run_id": ctx.run_id, **dict.fromkeys(FILTER_COLUMNS)}
 
     for s in _stocks(con, rules):
         kept[s["ticker"]] = row(s, STOCK, "stock", f"tier {s['tier']}, {s['security_type']}")
@@ -380,6 +497,10 @@ def rows(ctx: base.RunContext, con: duckdb.DuckDBPyConnection, rules: Rules | No
     for r in kept.values():
         if r["kind"] == ETF and r["ticker"] in trusts:
             r["kind"] = TRUST
+    stock_filter = stock_filter if stock_filter is not None else load_stock_filter()
+    if numbers == "live":
+        numbers = stock_numbers([t for t, r in kept.items() if r["kind"] == STOCK])
+    _flag(kept, live, stock_filter, numbers)
     by_hand = {r["ticker"]: r["reason"] for r in removes if r["ticker"] in removed}
     issues.extend(_undecided_issue(con, undecided, kept, removed))
     issues.extend(_held_issue(held, kept))

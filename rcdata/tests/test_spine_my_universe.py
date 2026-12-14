@@ -766,3 +766,141 @@ def test_a_fund_with_a_compustat_volume_or_its_own_shares_aum_is_never_asked(mon
     rows, _, _ = _rows(_con([], [_etf("SPY", aum=6e11, aum_source="shares_x_close"),
                                  _etf("XLK", aum=6e10, adv=5e8, aum_source="ncen_series")]))
     assert {"SPY", "XLK"} <= set(rows) and asked == []
+
+
+# ── The stock filter flag (UV02, RC-public #2191) ───────────────────────────────────────────────────────────────
+
+_FLT = my_universe.StockFilter(cap_floor=50e6, adv_floor=1e6, cap_exit_floor=40e6, adv_exit_floor=0.8e6)
+_DAY = date(2026, 12, 11)
+
+
+def _flagged(con, numbers, **kw):
+    kw.setdefault("stock_filter", _FLT)
+    return _rows(con, numbers=numbers, **kw)[0]
+
+
+def _was_stock(ticker, passes):
+    was = {c: None for c, _ in my_universe.SCHEMA}
+    was.update(ticker=ticker, kind="stock", rule="stock", reason="tier A, common", entered_on=date(2026, 11, 1),
+               stock_filter_pass=passes)
+    return was
+
+
+def test_the_rules_file_holds_avos_floors_and_they_are_no_membership_input():
+    f = my_universe.load_stock_filter()
+    assert (f.cap_floor, f.adv_floor, f.cap_exit_floor, f.adv_exit_floor) == (50e6, 1e6, 40e6, 0.8e6)
+    assert "filter" not in my_universe.Rules.__dataclass_fields__
+
+
+@pytest.mark.parametrize("key", ["cap_floor_usd", "adv_usd_20d_floor", "cap_exit_floor_usd", "adv_usd_20d_exit_floor"])
+def test_a_filter_floor_missing_is_refused_rather_than_defaulted(tmp_path, key):
+    doc = json.loads(my_universe.RULES_FILE.read_text(encoding="utf-8"))
+    del doc["stocks"]["filter"][key]
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    with pytest.raises(ValueError, match=key):
+        my_universe.load_stock_filter(path)
+
+
+def test_a_stock_passes_on_either_floor_and_one_under_both_fails_but_stays_in_the_list():
+    con = _con([_sec("CAP"), _sec("VOL"), _sec("LOW"), _sec("EDGE")])
+    rows = _flagged(con, ({"CAP": (50e6, 0.0), "VOL": (1e6, 1e6), "LOW": (49.9e6, 0.99e6),
+                           "EDGE": (None, 1e6)}, _DAY))
+    assert sorted(rows) == ["CAP", "EDGE", "LOW", "VOL"]                       # a flag, never a membership rule
+    assert {t: r["stock_filter_pass"] for t, r in rows.items()} == {
+        "CAP": True, "VOL": True, "LOW": False, "EDGE": True}
+    assert (rows["LOW"]["stock_cap"], rows["LOW"]["stock_adv_usd_20d"], rows["LOW"]["stock_filter_as_of"]) == (
+        49.9e6, 0.99e6, _DAY)
+
+
+def test_a_missing_number_counts_as_zero_and_is_stored_as_none():
+    rows = _flagged(_con([_sec("GONE"), _sec("HALF")]), ({"HALF": (None, 0.5e6)}, _DAY))
+    assert rows["GONE"]["stock_filter_pass"] is False and rows["GONE"]["stock_cap"] is None
+    assert rows["HALF"]["stock_filter_pass"] is False and rows["HALF"]["stock_adv_usd_20d"] == 0.5e6
+
+
+def test_a_stock_that_passed_stays_until_both_numbers_are_under_the_exit_floors(live_my_universe):
+    live_my_universe([_was_stock("HELD", True), _was_stock("CAPX", True), _was_stock("NEW", False),
+                      _was_stock("OUT", True)])
+    con = _con([_sec("HELD"), _sec("CAPX"), _sec("NEW"), _sec("OUT")])
+    rows = _flagged(con, ({"HELD": (45e6, 0.0), "CAPX": (0.0, 0.8e6), "NEW": (45e6, 0.9e6),
+                           "OUT": (39.9e6, 0.79e6)}, _DAY))
+    assert {t: r["stock_filter_pass"] for t, r in rows.items()} == {
+        "HELD": True, "CAPX": True, "NEW": False, "OUT": False}
+
+
+def test_funds_carry_no_flag():
+    con = _con([_sec("MSFT")], [_etf("SPY", aum=500e9), _etf("TINY", adv=20e6)])
+    rows = _flagged(con, ({"MSFT": (3e12, 1e10)}, _DAY))
+    for t in ("SPY", "TINY"):
+        assert rows[t]["kind"] == "etf"
+        assert all(rows[t][c] is None for c in my_universe.FILTER_COLUMNS)
+
+
+def test_with_no_prices_numbers_every_stock_keeps_its_live_flag_and_a_new_one_has_none(live_my_universe):
+    was = _was_stock("KEEP", False)
+    was.update(stock_cap=10e6, stock_adv_usd_20d=0.1e6, stock_filter_as_of=date(2026, 12, 10))
+    live_my_universe([was])
+    rows = _flagged(_con([_sec("KEEP"), _sec("FRESH")]), None)
+    assert (rows["KEEP"]["stock_filter_pass"], rows["KEEP"]["stock_cap"], rows["KEEP"]["stock_filter_as_of"]) == (
+        False, 10e6, date(2026, 12, 10))
+    assert all(rows["FRESH"][c] is None for c in my_universe.FILTER_COLUMNS)
+
+
+@pytest.fixture
+def live_prices():
+    """Write a live ``prices.duckdb`` with the three tables :func:`my_universe.stock_numbers` reads."""
+    def write(symbols=(), bars=(), caps=(), skip=()):
+        from revenuechaser.rcdata import serving
+        path = serving.live_path("prices")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        con = duckdb.connect(str(path))
+        try:
+            tables = {"security_symbol": ("security_id TEXT, symbol TEXT, valid_to DATE", symbols),
+                      "price_bar_daily": ("security_id TEXT, session_date DATE, close DOUBLE, volume DOUBLE", bars),
+                      "market_cap_daily": ("security_id TEXT, session_date DATE, issuer_market_cap DOUBLE", caps)}
+            for name, (cols, rows) in tables.items():
+                if name in skip:
+                    continue
+                con.execute(f"CREATE TABLE {name} ({cols})")
+                if rows:
+                    con.executemany(f"INSERT INTO {name} VALUES ({', '.join('?' * len(rows[0]))})", list(rows))
+        finally:
+            con.close()
+    return write
+
+
+def _sessions(sid, n, last=_DAY, close=10.0, volume=200_000.0):
+    from datetime import timedelta
+    return [(sid, last - timedelta(days=i), close, volume) for i in range(n)]
+
+
+def test_stock_numbers_read_the_boards_numbers_from_the_live_prices_file(live_prices):
+    from datetime import timedelta
+    live_prices(symbols=[("s:AAA", "AAA", None), ("s:OLD", "AAA", None), ("s:BBB", "BBB", None),
+                         ("s:CCC", "CCC", None), ("s:GONE", "DDD", date(2026, 1, 1))],
+                bars=_sessions("s:AAA", 20) + _sessions("s:OLD", 25, last=_DAY - timedelta(days=30), volume=1e9)
+                     + _sessions("s:BBB", 19) + _sessions("s:CCC", 20, last=_DAY - timedelta(days=15)),
+                caps=[("s:AAA", _DAY, 60e6), ("s:AAA", _DAY - timedelta(days=1), 1.0),
+                      ("s:BBB", _DAY - timedelta(days=15), 70e6), ("s:CCC", _DAY - timedelta(days=15), 80e6)])
+    got, newest = my_universe.stock_numbers(["AAA", "BBB", "CCC", "DDD"])
+    assert newest == _DAY
+    assert got["AAA"] == (60e6, 2e6)            # the current symbol with the newer bar; its newest cap; 20 sessions
+    assert got["BBB"] == (None, None)            # a cap older than 14 days and only 19 sessions: no numbers
+    assert got["CCC"] == (None, None)            # newest bar 15 days before the file's newest session
+    assert "DDD" not in got                      # a closed symbol is not the ticker's security
+
+
+def test_stock_numbers_is_none_without_a_prices_file_or_a_table(live_prices):
+    assert my_universe.stock_numbers(["AAA"]) is None
+    live_prices(skip=("market_cap_daily",))
+    assert my_universe.stock_numbers(["AAA"]) is None
+
+
+def test_the_build_reads_the_live_prices_file_by_default(live_prices):
+    live_prices(symbols=[("s:BIG", "BIG", None), ("s:SML", "SML", None)],
+                bars=_sessions("s:BIG", 20) + _sessions("s:SML", 20, volume=1_000.0),
+                caps=[("s:BIG", _DAY, 2e9), ("s:SML", _DAY, 5e6)])
+    rows = _rows(_con([_sec("BIG"), _sec("SML")]))[0]
+    assert (rows["BIG"]["stock_filter_pass"], rows["SML"]["stock_filter_pass"]) == (True, False)
+    assert rows["SML"]["stock_filter_as_of"] == _DAY
