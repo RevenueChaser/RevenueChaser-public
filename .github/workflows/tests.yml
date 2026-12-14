@@ -153,7 +153,8 @@ jobs:
         env:
           BASE: origin/${{ github.base_ref }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: python scripts/dfss_gate.py "$BASE"
+        # A gate that dies before it writes its verdict is a fail, never "not judged" (Muse 04.1-F5, xs3-09-I4).
+        run: python scripts/dfss_gate.py "$BASE" || echo "dfss=fail" >> "$GITHUB_OUTPUT"
 
   unit:
     needs: plan
