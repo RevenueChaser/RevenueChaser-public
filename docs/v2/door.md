@@ -20,7 +20,7 @@ by the app itself, in front of every route it has: step 7 opened one prefix for 
 | `GET /api/v1/version` | `door_version`, the `build_sha` the image was built from, `envelope_schema_version`, the board keys |
 | `GET /api/v1/boards` | one row per board: `present`, `run_id`, `data_asof`, `built_at`, `renderer`, `private`, sizes — never a board's rows |
 | `GET /api/v1/boards/{board}` | that board's envelope, gzip as stored; `404` for an unknown board and `404` for a known board whose job has not run |
-| `GET /api/v1/metrics` | the Prometheus scrape page (#1592), text format 0.0.4, no client library: `rc_door_build_info`, `rc_door_health_ok` and `rc_door_probe_ok{check}` (the probes below, run on each scrape; one not configured is absent, not 0), `rc_door_envelope_present{board}`, and `rc_door_requests_total{route,method,status}` with the `rc_door_request_duration_seconds` histogram by route (p50/p95 via `histogram_quantile`). A label carries the route's template, never the path asked for, so made-up paths add no series. Scraped by home-server's Prometheus job `rc-door` |
+| `GET /api/v1/metrics` | the Prometheus scrape page (#1592), text format 0.0.4, no client library: `rc_door_build_info`, `rc_door_health_ok` and `rc_door_probe_ok{check,required}` (the probes below, run on each scrape; one not configured is absent, not 0), `rc_door_envelope_present{board}`, `rc_door_envelope_bytes{board,form}` (form `gzip` or `text`, present envelopes only), `rc_door_envelope_budget{board}` (0 ok, 1 warn, 2 fail; #1758), and `rc_door_requests_total{route,method,status}` with the `rc_door_request_duration_seconds` histogram by route (p50/p95 via `histogram_quantile`). A label carries the route's template, never the path asked for, so made-up paths add no series. Scraped by home-server's Prometheus job `rc-door` |
 
 A board is named by the key `app/dashboard.TABS` and `core/v2_envelope.BOARDS` already use (`module_relatedness`),
 so the door, the schemas and the Android app share one name for each board.
@@ -141,13 +141,15 @@ default, and what the container runs — nothing is written to disk. That is the
 ### The hash pair
 
 `data` inside the envelope is the payload file, byte for byte: `write_board` serialises both with the same options
-(`core/v2_envelope.JSON_ARGS`). So for every board
+(`core/v2_envelope.JSON_ARGS`). So for every board except those in `core/v2_envelope.DEFAULT_VIEW_BOARDS` (SEC 13F
+and Fundamentals, whose envelope carries a default view)
 
 ```
 sha256(core.v2_envelope.data_bytes(envelope)) == sha256(gunzip(<stem>.payload.json.gz))
 ```
 
-and that equality is the deploy's proof of done — six equal pairs, one per board that writes a payload. It is
+and that equality is the deploy's proof of done: eight boards write a payload, so six equal pairs, one per board
+outside that set. It is
 checked in CI too, over a real socket, by `module_testing/e2e/test_v2_door.py`.
 
 ## The probes, and why they are timed
