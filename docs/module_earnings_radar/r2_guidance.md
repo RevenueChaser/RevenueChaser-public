@@ -1,7 +1,7 @@
 # R2 — EPS Beat Track Record vs the Street
 
 **Weight:** 0% of the composite direction score (`core/config.py` `RULE_WEIGHTS`): scored and recorded, no vote until the forward record (#1964) shows an edge (#1980)
-**Source:** Unusual Whales `/api/earnings/{ticker}` — historical EPS data
+**Source:** the served `earnings_reported`, else the stored earnings tape's history (no provider call in a run; Muse code-notes 40-V2)
 **File:** `module_earnings_radar/rules/rule2_guidance.py`
 
 ## What It Measures
