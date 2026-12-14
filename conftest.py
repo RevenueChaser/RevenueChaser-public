@@ -169,6 +169,10 @@ def pytest_collection_modifyitems(config, items):
     from revenuechaser.scripts.select_tests import in_shard
 
     keep = [it for it in items if in_shard(it.nodeid, shard)]
+    # A FULL shard that keeps nothing would exit 5, which tests.yml counts as a pass: a broken shard filter would run
+    # 0 tests and merge-gate go green (Muse extra scan 3, xs3-42-I3). SELECTIVE may leave a shard empty on purpose.
+    if os.environ.get("MODE") == "FULL" and items and not keep:
+        raise pytest.UsageError(f"RC_SHARD={shard} keeps none of the {len(items)} collected tests in a FULL run")
     if len(keep) < len(items):
         config.hook.pytest_deselected(items=[it for it in items if not in_shard(it.nodeid, shard)])
         items[:] = keep
