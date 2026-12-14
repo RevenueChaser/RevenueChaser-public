@@ -5,7 +5,7 @@ import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
 import real from '../../tests/fixtures/fundamentals-real.json';
-import { cellTone, columnsAt, COMMODITY, fmtPct, gateChip, gateVerdict, latestQuarterLine, newerQuarter, periodAge, periodShort, covers, keepsAt, rowsFor, SLIDER_START, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
+import { cellTone, columnsAt, COMMODITY, fmtPct, fyReasonLine, gateChip, gateVerdict, latestQuarterLine, newerQuarter, periodAge, periodShort, covers, keepsAt, rowsFor, SLIDER_START, ruleState, rulesCoverage, SLIDERS, screenerText, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
  * (`module_fundamentals/report.py`), over a curated sample of ten large US-listed SEC filers (no ETFs). */
@@ -45,6 +45,14 @@ describe('v1 formatters', () => {
     expect(newerQuarter({ anchor_period_end: '2025-12-31' })).toBeNull();
     expect(latestQuarterLine({ latest_quarter_end: '2026-09-30' })).toBe('Newest 10-Q: Q3/2026, ended 2026-09-30');
     expect(latestQuarterLine({})).toBeNull();
+  });
+
+  it('fyReasonLine: why a card reads the fiscal year while a newer quarter is filed (#2171)', () => {
+    expect(fyReasonLine({ fy_reason: 'balance_missing:total_debt' })).toBe('Reads the fiscal year: the newest 10-Q has no total debt');
+    expect(fyReasonLine({ fy_reason: 'flow_missing:gross_profit' })).toBe('Reads the fiscal year: the newest 10-Q has no year to date of gross profit');
+    expect(fyReasonLine({ fy_reason: 'debt_from_10k_note' })).toBe("Reads the fiscal year: its debt comes from the 10-K's note, which no quarter repeats");
+    expect(fyReasonLine({ fy_reason: 'something_new' })).toBe('Reads the fiscal year: something_new');
+    expect(fyReasonLine({})).toBeNull();
   });
 
   it('periodShort: the Rule of 40 window, TTM or FY, without the comparison', () => {
@@ -180,6 +188,12 @@ describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () =
     const [r] = rowsFor(MAIN, { rows: [{ ticker: 'X', ro40: 39.96, gates }] }, NOW);
     expect(gateChip(col(MAIN, 'ro40'), r)).toEqual({ label: 'Ro40 39.9', tone: 'neg' });
     expect(r.cells.ro40).toBe(39.96); // the sort keeps the number
+  });
+
+  it('an FY EBITDA card shows no FCF margin: its figure is the EBITDA margin that stood in (#2175 M5)', () => {
+    const rows = rowsFor(MAIN, { rows: [{ ticker: 'APP', ro40_basis: 'FY EBITDA', fcf_margin: 0.6 }, { ticker: 'X', ro40_basis: 'TTM', fcf_margin: 0.2 }] }, NOW);
+    expect('fcf_margin' in rows[0].cells && rows[0].cells.fcf_margin).toBeNull();
+    expect(rows[1].cells.fcf_margin).toBe(0.2);
   });
 
   it('the commodity key is on a row only when the payload says commodity', () => {

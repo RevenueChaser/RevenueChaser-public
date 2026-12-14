@@ -346,8 +346,9 @@ function barAll(F: FilterState, meta: FilterMeta, now: Date): BarFilter[] {
   ];
 }
 
-/** W6's opening words: `C candidates of the U-name scanned universe`; without U (no head part), `C candidates`. */
+/** W6's opening words: `C candidates of the U-name universe`; without U (no head part), `C candidates`. U is the stored
+ * universe, not the scanned names (#2176 L3: the live funnel line says how many were scanned). */
 export function scopeSentence(c: number, universe: number | null | undefined): string {
   const head = `${c.toLocaleString('en-US')} candidates`;
-  return typeof universe === 'number' ? `${head} of the ${universe.toLocaleString('en-US')}-name scanned universe` : head;
+  return typeof universe === 'number' ? `${head} of the ${universe.toLocaleString('en-US')}-name universe` : head;
 }

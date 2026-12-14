@@ -27,6 +27,14 @@ describe('saved scan settings', () => {
     expect(changesFor(at, { MIN_PRICE: 10, CUT_FINANCIALS: 0 }, saved())).toEqual({ GM_MIN: 0.45, DIST_52W_MAX: 0.15, MIN_PRICE: 10, CUT_FINANCIALS: 0 });
   });
 
+  it('a slider left at the scan is no change, so a pending Save stays saved after a reload (#2175 M3)', () => {
+    const scan = SLIDER_START;
+    const pending = saved({ RO40_MIN: 35 });
+    expect(changesFor(scan, { MIN_PRICE: 5, CUT_FINANCIALS: 1 }, pending, scan)).toEqual({});
+    expect(changesFor({ ...scan, ro40: 45 }, { MIN_PRICE: 5, CUT_FINANCIALS: 1 }, pending, scan)).toEqual({ RO40_MIN: 45 });
+    expect(changesFor(scan, { MIN_PRICE: 5, CUT_FINANCIALS: 1 }, pending)).toEqual({ RO40_MIN: 40 });
+  });
+
   it('names the three states: not saved, saved for the next scan, what the scan used', () => {
     expect(saveState(2, saved(), SLIDER_START)).toBe('moved');
     expect(saveState(0, saved({ RO40_MIN: 50 }), SLIDER_START)).toBe('next');

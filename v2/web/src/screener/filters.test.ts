@@ -213,7 +213,7 @@ describe('every filter at once is their AND', () => {
 
 describe('the words on the bar', () => {
   it('opens with the scope, and leaves the universe out without the head part', () => {
-    expect(scopeSentence(555, 6123)).toBe('555 candidates of the 6,123-name scanned universe');
+    expect(scopeSentence(555, 6123)).toBe('555 candidates of the 6,123-name universe');
     expect(scopeSentence(555, null)).toBe('555 candidates');
   });
 

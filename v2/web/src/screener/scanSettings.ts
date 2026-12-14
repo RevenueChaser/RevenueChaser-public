@@ -65,10 +65,15 @@ export function savedValues(saved: Saved | null): Record<string, number> {
 }
 
 /** What a Save would send: each key whose wanted value (the sliders, then the filters being edited) differs from the
- * saved one. An empty object means there is nothing to save. */
-export function changesFor(at: Record<string, number>, filters: Record<string, number>, saved: Saved | null): Record<string, number> {
+ * saved one. An empty object means there is nothing to save. With `scan` (the thresholds the last scan ran with), a
+ * slider still at the scan's value is not a change (#2175 M3): after a Save and a reload the sliders start at the scan,
+ * and the line must stay "saved", not offer to write the old values back. */
+export function changesFor(at: Record<string, number>, filters: Record<string, number>, saved: Saved | null,
+                           scan?: Record<string, number>): Record<string, number> {
   const now = savedValues(saved);
-  const want = { ...keysFrom(at), ...filters };
+  const base = scan === undefined ? null : keysFrom(scan);
+  const sliders = Object.entries(keysFrom(at)).filter(([k, v]) => base === null || base[k] !== v);
+  const want = { ...Object.fromEntries(sliders), ...filters };
   return Object.fromEntries(Object.entries(want).filter(([k, v]) => k in now && now[k] !== v));
 }
 

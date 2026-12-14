@@ -155,7 +155,7 @@ export function summaryProse(head: Obj | null): string {
   const m3 = typeof s.spy_3m_return === 'number' ? ` SPY 3mo ${s.spy_3m_return >= 0 ? '+' : ''}${(s.spy_3m_return * 100).toFixed(1)}%.` : '';
   const elim: string[] = [];
   if (s.out_of_universe !== null && s.out_of_universe !== undefined) elim.push(`out-of-universe ${fmtInt(s.out_of_universe)}`);
-  if (s.data_short !== null && s.data_short !== undefined) elim.push(`data<252d ${fmtInt(s.data_short)}`);
+  if (s.data_short !== null && s.data_short !== undefined) elim.push(`no or stale bars ${fmtInt(s.data_short)}`); // #2176 L4
   if (s.no_edgar) elim.push(`no EDGAR ${fmtInt(s.no_edgar)}`);
   const drops = obj(s.health_drops);
   // The sector line names the run's own cut (live-funnel PR 5); an older payload has none and keeps both names.

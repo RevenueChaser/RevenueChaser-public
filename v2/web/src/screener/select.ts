@@ -170,6 +170,37 @@ function quarterOf(iso: string): string {
   return `Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}/${iso.slice(0, 4)}`;
 }
 
+/** Why a card reads the fiscal year while a newer quarter is filed (#2171, C16; the scan's `fy_reason`, present only
+ * then): the reason in words, the code's field name kept. An unknown code shows as it is. */
+const FY_WHY: Record<string, string> = {
+  ytd_incomplete_current: 'the newest 10-Q lacks a year-to-date figure the year has',
+  ytd_incomplete_prior: 'last year\'s 10-Q lacks the same year-to-date figure',
+  ytd_incomplete_prior2: 'the 10-Q two years back lacks the same year-to-date figure',
+  fy_incomplete: 'the year lacks revenue, operating cash flow or capex',
+  prior_year_inconsistent: 'last year was restated and its quarters no longer add up to it',
+  year_inconsistent: 'the year was restated and its quarters no longer add up to it',
+  prior_fy_missing: 'the year before has no report',
+  prior_fy_incomplete: 'the year before lacks revenue',
+  prior_fy_not_adjacent: 'the year before is not the adjacent year',
+  debt_from_10k_note: 'its debt comes from the 10-K\'s note, which no quarter repeats',
+  nonpositive_revenue: 'its trailing revenue is not positive',
+  nonpositive_prior_ttm: 'last year\'s trailing revenue is not positive',
+};
+const FY_PART: Record<string, string> = {
+  flow_missing: 'the newest 10-Q has no year to date of',
+  balance_missing: 'the newest 10-Q has no',
+  year_inconsistent: 'the year was restated and its quarters no longer add up to it:',
+  negative: 'a negative piece in the trailing year:',
+  negative_prior: 'a negative piece last year:',
+};
+export function fyReasonLine(c: Payload): string | null {
+  const why = c.fy_reason;
+  if (typeof why !== 'string' || why === '') return null;
+  const [code, field] = why.split(':', 2);
+  const text = field !== undefined && FY_PART[code] !== undefined ? `${FY_PART[code]} ${field.replace(/_/g, ' ')}` : FY_WHY[why] ?? why;
+  return `Reads the fiscal year: ${text}`;
+}
+
 /** The profile's line for the newest quarter filed (avo, 11 Dec 2026): `Newest 10-Q: Q3/2026, ended 2026-09-30`. */
 export function latestQuarterLine(c: Payload): string | null {
   const q = c.latest_quarter_end;
@@ -209,6 +240,8 @@ export function rowsFor(body: TableBody, data: unknown, nowMs: number, from = bo
     const age = periodAge(c, nowMs);
     cells._age = newerQuarter(c) ?? (age === '' ? null : age);
     cells._adr = c.adr ? '⚠ ADR' : null;
+    // #2175 M5: on an "FY EBITDA" card the scan's `fcf_margin` is the EBITDA margin that stood in: not an FCF margin.
+    if ('fcf_margin' in cells && String(c.ro40_basis ?? '').includes('EBITDA')) cells.fcf_margin = null;
     if (c.commodity) cells.commodity = COMMODITY;
     const gates = c.gates as Record<string, Gate> | undefined;
     for (const k of GATES) {
