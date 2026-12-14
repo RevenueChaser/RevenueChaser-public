@@ -11,6 +11,7 @@ would make a correct deployment look broken.
 """
 from __future__ import annotations
 
+import re
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -20,6 +21,14 @@ from revenuechaser.v2.door import boards, config, proxy
 # A probe whose ``ok`` is ``False`` makes the route answer 503. ``redis`` is not among them: the read side reads
 # files, and step 7's write side is what will need the queue (its own PR adds the requirement here).
 REQUIRED = ("artifacts",)
+
+_USERINFO = re.compile(r"//[^/\s]+@")  # greedy to the last @ of the authority: a password may hold an @
+_PASSWORD_PARAM = re.compile(r"(?i)\b(\w*(?:password|passwd|pwd))=[^&\s]+")  # redis_password= too
+
+
+def _masked(text: str) -> str:
+    """A URL's user:password and a password= parameter never reach /health (25-P2)."""
+    return _PASSWORD_PARAM.sub(r"\1=***", _USERINFO.sub("//***@", text))
 
 
 def probe_artifacts() -> tuple[bool | None, str]:
@@ -98,5 +107,6 @@ def _result(future, budget: float) -> dict:
         future.cancel()
         return {"ok": False, "detail": f"no answer in {budget:g}s"}
     except Exception as exc:                        # noqa: BLE001 - a probe's fault is a result, not a 500
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
-    return {"ok": ok, "detail": detail}
+        # a URL's user:password never reaches /health (25-P2)
+        return {"ok": False, "detail": _masked(f"{type(exc).__name__}: {exc}")}
+    return {"ok": ok, "detail": _masked(detail) if isinstance(detail, str) else detail}
