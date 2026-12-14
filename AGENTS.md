@@ -192,14 +192,15 @@ These rules apply to every agent:
 - **No commits, no pushes, no live `.store/` writes**, no `_SCHEMA_VERSION` /
   manifest edits unless the plan names them. Those belong to the reviewer.
 - **TDD per §3.** Tests next to the code, no network, full suite green.
-- Your "tests passed" is a claim, not proof: the reviewer re-runs the named
-  tests and the full suite and checks the diff against the scope.
+- Your "tests passed" is a claim, not proof: the reviewer reads `red-on-base`,
+  the mutation commits and `merge-gate` on the head SHA in CI, and checks the diff against the scope.
 
 ### Rules for the reviewer
 
 - Snapshot `git status --short` before launch; diff it after — only planned
   files may change.
-- Re-run tests yourself; mutation-check tests you did not watch being written.
+- Read the tests' CI results on the head SHA, never run them in the session (line 129);
+  mutation-check tests you did not watch being written by pushing the mutation and reading the red run.
 - Apply live-store mutations and commits yourself, and only when asked. Warn
   the user on every schema-version bump (§ Working style).
 

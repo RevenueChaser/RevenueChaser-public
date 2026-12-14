@@ -270,8 +270,8 @@ including keyword priority order and the sectors that deliberately fall through 
 | R2 guidance | Beat/miss track record | Bias buckets (+30 >5%, +15 >2%, −30 <−5%); beat-rate (+15 ≥75%, −15 <40%); <3 quarters → unavailable |
 | R3 financial | Sector-adaptive quality | Coverage gate (<2 signals → unavailable); −10 per cluster red flag; per-cluster metrics for SaaS / hardware / crypto / marketplace / energy; z-divergence is antisymmetric and `None` below min length |
 | R4 volatility | Options edge | Short gamma boosts, long gamma dampens |
-| R5 positioning | Institutional flow, in-sector squeeze | Unavailable is None with no flow AND no short data; imbalance-scaled flow (±20×); renormalized peer Z buckets; <2 peers falls back to absolute SI and never marks available; retail euphoria removed (R8 owns it) |
-| R6 macro | Veto only | Unavailable is None with no beta; `|β|>4` vetoes, `>2` is a reason only; `regulatory_risk='low'` is not a signal; yield_beta needs ≥20 paired returns |
+| R5 positioning | Institutional flow, in-sector squeeze | Unavailable is None with no flow AND no short data; imbalance-scaled flow (±20×); squeeze tag `none`/`fuel` from short interest or borrow fee (no peer Z ladder, #256); <2 peers falls back to absolute SI and never marks available; retail euphoria removed (R8 owns it) |
+| R6 macro | Veto only | Unavailable is None with no beta; `|β| > R6_RATE_VETO` (26) vetoes, `> R6_RATE_HIGH` (22) is a reason only (`core/config.py`); `regulatory_risk='low'` is not a signal; yield_beta needs ≥20 paired returns |
 | R7 accounting | Signed Sloan | `> +10% → −30`, `> +5% → −10`, else +20; cash-rich (negative) is not penalized; no DR term; unavailable is None |
 | R8 sentiment | Retail call share | `>65% → +20` unscaled (momentum; `R8_SIGN` default `+1`); no data → None; coverage 1.0 or 0; LM/small-lot kwargs optional, not passed by pipeline |
 

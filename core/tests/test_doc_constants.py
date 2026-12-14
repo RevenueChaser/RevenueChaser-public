@@ -14,6 +14,19 @@ from revenuechaser.scripts.select_tests import docs_only as _docs_only
 _REPO = Path(__file__).resolve().parents[2]
 
 
+def test_earnings_radar_overview_weights_are_the_code_weights():
+    """The overview's weight column is a value the code owns: ``config.RULE_WEIGHTS`` (Muse re-read 06.1-F1).
+
+    It said R5 20 % after R5 became a 0-weight tag, while the code's positive weights sum to 0.45.
+    """
+    text = (_REPO / "docs" / "module_earnings_radar" / "00_overview.md").read_text(encoding="utf-8")
+    rows = {int(n): int(w) for n, w in re.findall(r"^\| R(\d) [^|]+\| (\d+)% \|", text, re.M)}
+    assert rows, "00_overview.md no longer has the weight table"
+    for n, weight in rows.items():
+        key = next(k for k in config.RULE_WEIGHTS if k.startswith(f"rule{n}_"))
+        assert round(config.RULE_WEIGHTS[key] * 100) == weight, f"R{n}: doc {weight}%, code {config.RULE_WEIGHTS[key]}"
+
+
 def test_data_architecture_names_the_current_schema_version():
     text = (_REPO / "docs" / "data_architecture.md").read_text(encoding="utf-8")
     m = re.search(r"Schema version `(\d+)`", text)
