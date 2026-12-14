@@ -7,7 +7,7 @@ compare in ``dirty.full_rebuild_reason`` and ``serving._copy_live``. ``serving.S
 from __future__ import annotations
 
 # The serving schema of each kind. A change to a kind's tables bumps its number in its own PR (box rule).
-SERVING_SCHEMA_VERSION = {"market": 9, "spine": 12, "ownership": 12}
+SERVING_SCHEMA_VERSION = {"market": 9, "spine": 13, "ownership": 12}
 # market 3: ``economic_event``, UW's economic calendar by snapshot day (``build/uw_economic_calendar.py``), and
 #           ``news_headline``, IBKR's Dow Jones headlines (``build/ibkr_news.py``); #643, avo's D4 of 10 Nov 2026.
 # market 4: ``news_headline`` leaves; headlines live only in the News board's ``boards/news.duckdb`` (avo's option A,
@@ -94,6 +94,9 @@ SERVING_SCHEMA_VERSION = {"market": 9, "spine": 12, "ownership": 12}
 # spine 12: ``etf.asset_class_source``, which of the four writers set ``asset_class`` (the trust rule by TickerInside's
 #           category or by name, the carbon name rule, TickerInside's category, N-PORT's mix or contracts), so a
 #           TickerInside re-categorisation is seen (review M3 of 24 Nov 2026, avo's 5A). Its own PR (box rule).
+# spine 13: ``my_universe.stock_filter_pass``, ``stock_cap``, ``stock_adv_usd_20d`` and ``stock_filter_as_of``, the UV02
+#           stock filter flag read from the live prices file (``build/spine/my_universe.py``, RC-public #2191, avo's
+#           "B" of 13 Dec 2026). A flag, not a membership rule: the list keeps every name. Its own PR (box rule).
 
 # PR 7 (G2): ``prices.duckdb``, the daily bars, corporate actions, shares and market cap (``build/prices/``).
 SERVING_SCHEMA_VERSION["prices"] = 1

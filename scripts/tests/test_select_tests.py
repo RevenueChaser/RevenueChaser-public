@@ -295,6 +295,23 @@ def test_a_full_unit_shard_never_passes_on_exit_5():
     assert full and all("-eq 5" not in ln for ln in full)
 
 
+def test_a_full_shard_that_keeps_no_test_is_an_error_not_exit_5(monkeypatch):
+    """Muse extra scan 3, xs3-42-I3: FULL shards pass on exit 5, so an empty shard must fail at collection."""
+    from revenuechaser import conftest as root
+    from revenuechaser.scripts import select_tests
+    monkeypatch.setenv("RC_SHARD", "0/6")
+    monkeypatch.setenv("MODE", "FULL")
+    monkeypatch.setattr(select_tests, "in_shard", lambda nodeid, shard: False)
+    item = type("Item", (), {"nodeid": "a/test_x.py::test_y"})()
+    with pytest.raises(pytest.UsageError):
+        root.pytest_collection_modifyitems(config=None, items=[item])
+    monkeypatch.setenv("MODE", "SELECTIVE")   # a SELECTIVE shard may be empty
+    hook = type("Hook", (), {"pytest_deselected": staticmethod(lambda items: None)})()
+    items = [item]
+    root.pytest_collection_modifyitems(config=type("C", (), {"hook": hook})(), items=items)
+    assert items == []
+
+
 def test_the_measured_files_split_the_unit_time_evenly():
     """#896: by hash the six shards held 437 to 827 s of tests; the measured files are placed by time instead."""
     import json

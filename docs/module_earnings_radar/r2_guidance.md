@@ -1,7 +1,7 @@
 # R2 — EPS Beat Track Record vs the Street
 
-**Weight:** 20% of composite direction score
-**Source:** Unusual Whales `/api/earnings/{ticker}` — historical EPS data
+**Weight:** 0% of the composite direction score (`core/config.py` `RULE_WEIGHTS`): scored and recorded, no vote until the forward record (#1964) shows an edge (#1980)
+**Source:** the served `earnings_reported`, else the stored earnings tape's history (no provider call in a run; Muse code-notes 40-V2)
 **File:** `module_earnings_radar/rules/rule2_guidance.py`
 
 ## What It Measures
@@ -15,7 +15,7 @@ reaction (`post_earnings_move_*`), which belongs to volatility/edge scoring.
 
 ## Data Input
 
-UW's earnings history endpoint (`/api/earnings/{ticker}`) returns per-event:
+Each earnings row (the served `earnings_reported`, once from UW's `/api/earnings/{ticker}`) carries per event:
 - `actual_eps` — reported EPS
 - `street_mean_est` — consensus estimate before the report
 - `report_date` — when earnings were released (used to order the history)
@@ -28,8 +28,8 @@ No revenue estimates exist on this endpoint.
 ### Preparation (robust + recency-aware)
 
 1. **Usable rows** = events with a valid `actual_eps` and non-zero estimate.
-2. Rows are sorted by `report_date` when every row has one; a partially-dated
-   series keeps the provider's order (never re-sorted into a lie).
+2. When any row has a date, the undated rows are dropped and the rest sorted by date; a
+   series with no dates keeps its given oldest-first order (`rule2_guidance.py`).
 3. Only the **last 8 completed prints** (`MAX_WINDOW`) steer the score, so a
    great 2019 no longer carries a 2026 setup.
 4. Each surprise `(actual − estimate) / |estimate|` is **winsorized to ±50%**

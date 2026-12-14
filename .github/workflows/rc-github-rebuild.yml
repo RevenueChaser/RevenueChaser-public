@@ -23,7 +23,7 @@ on:
         required: true
       python:
         description: Python version of homesrv's RevenueChaser venv
-        default: "3.13"
+        default: "3.14"
       allow_shrink:
         # A kind whose own correction drops rows on purpose needs this, or the build runs for hours and then fails at
         # its swap (#1125: the ownership rebuild of #935 drops the partial first 13F quarter). It relaxes only this

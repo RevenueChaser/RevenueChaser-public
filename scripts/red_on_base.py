@@ -18,7 +18,8 @@ The worktree sits in a folder named after the repository's top folder, because t
 `revenuechaser.*`. It is removed afterwards; the repository's own checkout is never touched.
 
 Exit: 0 every new test is red on the base (or there are none), 1 some pass there, 2 usage, git failure, an
-existing scratch path, or a pytest run on the base that gave no usable report.
+existing scratch path, a pytest run on the base that gave no usable report, or the PR's test files failing to
+collect on the head.
 """
 from __future__ import annotations
 
@@ -82,12 +83,20 @@ def _git(repo: Path, *args: str) -> str:
 _ENV = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
 
 
-def _collect(py: str, cwd: Path, files: list[str]) -> list[str]:
-    """Node ids pytest collects from these files in cwd; a file that cannot be collected gives none."""
+class _HeadNotCollected(Exception):
+    """The PR's own test files do not collect: nothing can be judged, which is not "no new tests"."""
+
+
+def _collect(py: str, cwd: Path, files: list[str], head: bool = False) -> list[str]:
+    """Node ids pytest collects from these files in cwd; on the base a file that cannot be collected gives none, on
+    the head (head=True) it raises _HeadNotCollected."""
     if not files:
         return []
     r = subprocess.run([py, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", *files],
                        cwd=cwd, capture_output=True, text=True, env=_ENV)
+    if head and r.returncode not in (0, 5):  # 5: nothing collected, a real answer
+        tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-15:])
+        raise _HeadNotCollected(f"pytest --collect-only exited {r.returncode}:\n{tail}")
     return parse_collected(r.stdout)
 
 
@@ -145,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
             old = renamed_from.get(p, p)
             if (base_tree / old).exists():
                 base_ids += [p + i[len(old):] for i in _collect(a.python, base_tree, [old])]
-        head_ids = _collect(a.python, repo, tests)
+        head_ids = _collect(a.python, repo, tests, head=True)
         fresh = new_ids(head_ids, base_ids)
         if not fresh:
             print("red-on-base: no new tests (the changed test modules add no test id)")
@@ -171,6 +180,9 @@ def main(argv: list[str] | None = None) -> int:
         passed = passed_in_junit(junit.read_text(encoding="utf-8"))
     except _NothingToRun:
         passed = set()
+    except _HeadNotCollected as exc:
+        print(f"red-on-base: the PR's test files do not collect on the head:\n{exc}", file=sys.stderr)
+        return 2
     except subprocess.CalledProcessError as exc:
         print(f"red-on-base: git failed: {(exc.stderr or '').strip()}", file=sys.stderr)
         return 2

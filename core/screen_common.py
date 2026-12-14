@@ -354,6 +354,7 @@ def _drop_steps(cfg: Any, floors: Any = None) -> tuple[tuple[str, str, bool], ..
         ("edgar_fetch_failed", "EDGAR request failed", False),
         ("no_edgar_annual", "No EDGAR annual data", False),
         ("stale_annual", f"Latest annual report ended more than {fiscal_year.STALE_DAYS} days ago", True),
+        ("annual_not_in_sec_data", "A newer annual report is filed, its figures are not in the SEC data", False),
         ("ro40_barrier", (f"Rule of 40 above {barrier:g}: an implausible figure, check the filing" if barrier
                           else "Implausible Rule of 40: check the filing"), False),
         ("compute_error", "Scoring errors (see the log)", False),

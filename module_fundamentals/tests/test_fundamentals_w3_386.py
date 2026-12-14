@@ -347,7 +347,8 @@ def test_the_summary_names_the_health_drops_and_keeps_them_out_of_data_short():
     p = build_payload([_row("T3", _m(**_T3))], top_n=10, run_stats=stats)
     s = p["summary"]
     assert s["data_short"] == 1
-    assert s["health_drops"] == {"sector_excluded": 2, "edgar_fetch_failed": 1, "stale_annual": 1, "ro40_barrier": 1}
+    assert s["health_drops"] == {"sector_excluded": 2, "edgar_fetch_failed": 1, "stale_annual": 1,
+                                 "annual_not_in_sec_data": 0, "ro40_barrier": 1}
     html = render_fundamental_dashboard(p)
     assert "data&lt;252d 1" in html
     for text in ("Financial Services / Real Estate 2", "EDGAR read failed 1", "stale annual report 1",

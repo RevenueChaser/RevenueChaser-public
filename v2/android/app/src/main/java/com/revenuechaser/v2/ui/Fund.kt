@@ -151,6 +151,7 @@ private val HEALTH_DROPS = listOf(
     "sector_excluded" to "Financial Services / Real Estate",
     "edgar_fetch_failed" to "EDGAR read failed",
     "stale_annual" to "stale annual report",
+    "annual_not_in_sec_data" to "annual report filed, figures not in SEC data",
     "ro40_barrier" to "Rule of 40 above 150",
 )
 
