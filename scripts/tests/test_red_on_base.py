@@ -110,6 +110,13 @@ def test_a_new_test_file_that_cannot_import_on_the_base_is_red_first(repo, tmp_p
     assert _run(repo, tmp_path) == 0
 
 
+def test_a_test_file_that_does_not_collect_on_the_head_is_an_error_not_no_new_tests(repo, tmp_path, capsys):
+    # Muse re-read 14-F1: a failed head collection left no ids, and the script said "no new tests" and exited 0
+    _commit(repo, {"test_broken.py": "def test_x(:\n    assert True\n"})
+    assert _run(repo, tmp_path) == 2
+    assert "do not collect on the head" in capsys.readouterr().err
+
+
 def test_no_new_tests_passes_and_says_so(repo, tmp_path, capsys):
     _commit(repo, {"calc.py": "def add(a, b):\n    return b + a\n\ndef sub(a, b):\n    return a + b\n"})
     assert _run(repo, tmp_path) == 0
