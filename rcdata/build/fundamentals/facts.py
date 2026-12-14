@@ -498,6 +498,52 @@ def _depreciation(out: dict[str, dict], index: _Index) -> dict | None:
             "derived": dep["derived"] or amort["derived"], "first_value": None, "first_accn": None, "first_filed": None}
 
 
+# #2172 (K1, avo 14 Dec 2026 "K1 A"): a year's D&A narrower than its four quarters, where the annual report itself
+# tags a wider line on the year. JAZZ FY2025: `DepreciationDepletionAndAmortization` 41.6 m, the tangible part, tagged
+# on the 10-K only, against four quarters of `Depreciation` + `AmortizationOfIntangibleAssets` (696.3 m), a sum the
+# 10-K tags on the year too (41.636 + 654.661 m). Research R3 on the newest year of 3,455 companies: 51 of the 170 years
+# off by more than 2 % land inside it, none is lowered. The lines, in the extraction's rung order (``_depreciation``).
+DA_LINES = (("DepreciationDepletionAndAmortization",), ("DepreciationAmortizationAndAccretionNet",),
+            ("DepreciationAndAmortization",), ("Depreciation", "AmortizationOfIntangibleAssets"))
+DA_TOLERANCE = 0.02
+
+
+def _da_on_span(index: _Index, concepts: tuple[str, ...], start: str, end: str) -> tuple[float, tuple[str, str]] | None:
+    """A D&A line an annual report tags on ``start``-``end``: ``(value, newest (filed, accn))``, a two-tag line only
+    when both are tagged on that span and neither is negative (never a sum the filer did not tag); None otherwise."""
+    parts = [(index.usd_at_span.get((c, start, end)), index.at_span.get((c, start, end))) for c in concepts]
+    if any(v is None or p is None or v < 0 or index.form.get(p[1]) not in _ANNUAL_FORMS for v, p in parts):
+        return None
+    return sum(v for v, _ in parts), max(p for _, p in parts)
+
+
+def _widen_year_da(rows: list[dict], index: _Index) -> None:
+    """The one-way rule of #2172, on ``rows`` in place: a year's ``depreciation`` whose four quarters add up to more
+    than ``DA_TOLERANCE`` above it takes the wider line its annual report tags on the year's own span, when that line
+    is within ``DA_TOLERANCE`` of the four quarters. Never lower (the line must be larger), never without four
+    quarters, never a line the quarters do not add up to (LFUS: wide quarters, no such line on the 10-K, untouched).
+    shortcut: "the quarters use that line" is read as "the four quarters add up to it", not by each quarter's tag;
+    one year in the research differs (XAIR, lifted 3.1 -> 3.25 m against quarters of 3.2 m)."""
+    quarters = [r for r in rows if r["field"] == "depreciation" and r["period_type"] == QUARTERLY]
+    for year in (r for r in rows if r["field"] == "depreciation" and r["period_type"] == ANNUAL):
+        start, end = year.get("period_start"), year.get("period_end")
+        if start is None or end is None:
+            continue
+        held = {q["period_end"]: q["value"] for q in quarters if start < q["period_end"] <= end}
+        total = sum(held.values())
+        if len(held) != 4 or total <= year["value"] * (1 + DA_TOLERANCE):
+            continue
+        wider = [(c, *hit) for c in DA_LINES if (hit := _da_on_span(index, c, start.isoformat(), end.isoformat()))
+                 and hit[0] > year["value"] and abs(hit[0] / total - 1) <= DA_TOLERANCE]
+        if not wider:
+            continue
+        concepts, value, p = min(wider, key=lambda w: abs(w[1] / total - 1))
+        first = {"first_value": None, "first_accn": None, "first_filed": None}
+        if len(concepts) == 1:
+            first.update(_first(index, concepts, "USD", start.isoformat(), end.isoformat(), p))
+        year.update(value=value, accn=p[1], filed=_day(p[0]), form=index.form.get(p[1]), derived=False, **first)
+
+
 def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None) -> list[dict]:
     """The rows total debt sums (module docstring): each debt line of the balance sheet once, or none when no
     long-term line is tagged (a current line alone is not the whole, so the total stays unknown).
@@ -665,6 +711,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
         rows += _rows_of(facts, rec, ANNUAL, index, counts)
     for rec in quarterly:
         rows += _rows_of(facts, rec, QUARTERLY, index, counts)
+    _widen_year_da(rows, index)
     rows += _ytd_rows(quarterly, index, counts)
     rows += _eps_rows(facts, index)
     for r in rows:
