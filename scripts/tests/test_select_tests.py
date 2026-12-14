@@ -288,6 +288,13 @@ def test_every_test_file_lands_in_exactly_one_unit_shard():
     assert all(sum(h == [i] for h in homes.values()) > len(files) / (2 * n) for i in range(n)), "a shard far too small"
 
 
+def test_a_full_unit_shard_never_passes_on_exit_5():
+    """Muse extra scan 3, xs3-42-I3 (avo 14 Dec 2026): a FULL shard that collected nothing must be red."""
+    wf = (_REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    full = [ln for ln in wf.splitlines() if 'if [ "$MODE" = FULL ]; then python -m pytest' in ln]
+    assert full and all("-eq 5" not in ln for ln in full)
+
+
 def test_a_full_shard_that_keeps_no_test_is_an_error_not_exit_5(monkeypatch):
     """Muse extra scan 3, xs3-42-I3: FULL shards pass on exit 5, so an empty shard must fail at collection."""
     from revenuechaser import conftest as root
