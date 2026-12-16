@@ -100,6 +100,7 @@ def test_nothing_asked_before_the_1715_report(monkeypatch):
     handler, asked = _handler(D)
     with _ctx(handler) as ctx:
         fc.DATASET.fetch(ctx, D)
+        assert ctx.next_check_due == D.isoformat(), "a pass before the evening must not close the day"
     assert asked == [] and not fc.done_path(D).exists()
 
 

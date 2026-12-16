@@ -409,6 +409,8 @@ class ThetaDataOptionChain:
                 self._close(ctx, as_of, base.read_raw_json(plan_path(as_of)), state)
             else:
                 state["stopped"] = f"before {READ_FROM:%H:%M} New York on {as_of}: nothing asked"
+                if not evening_over(as_of):           # still due tonight: the evening opens at READ_FROM
+                    ctx.next_check_due = as_of.isoformat()
         if not done_path(as_of).exists() and (evening_open(as_of) or plan_path(as_of).exists()):
             ctx.next_check_due = as_of.isoformat()   # the next pass goes on where this one stopped
         root = base.raw_root() / "thetadata" / "option_chain"
