@@ -27,7 +27,7 @@ GEX = "spx_gex_daily"
 META = "spx_meta"
 
 GEX_FIELDS = ("is_friday_close", "spot", "net_dex", "net_gex_oi", "net_vanna", "live_charm", "vanna_at_spot",
-              "charm_live_sum", "matrix_gex", "source_chip", "regime", "vix")
+              "charm_live_sum", "matrix_gex", "source_chip", "regime", "vix", "source")
 BRIER_FIELDS = ("scenario_probs", "outcome", "brier", "rule", "target", "bands", "resolved_on", "resolved_close")
 
 

@@ -168,3 +168,45 @@ def test_the_brier_scorecard_restarts_on_the_chain(monkeypatch):
     assert rule != REPORT_AS_OF and rule.startswith(REPORT_AS_OF)
     old = {"date": "2026-12-01", "brier": 0.5, "rule": REPORT_AS_OF}
     assert brier.scored_under_current_rule([old]) == []
+
+
+# ── M3 5-A (12.2-F2): every Vanna/Charm reader uses the day's mode; a chain day carries OI fields only ──────────
+def _chain_snapshot():
+    raw = chain_day.raw(SESSION, ROWS)
+    raw["_meta"] = {"effective_date": SESSION.isoformat(), "origin": chain_day.ORIGIN,
+                    "api_snapshot_time": chain_day.snapshot_time(SESSION)}
+    return normalize_snapshot(raw, SESSION.isoformat())
+
+
+def test_vanna_card_reads_oi_rows():
+    from revenuechaser.module_spx_gamma.summary import build_summary
+    snap = _chain_snapshot()
+    assert snap["vanna_at_spot"] is not None, "the OI vanna at spot, not None from the missing volume fields"
+    vanna = {c["title"]: c for c in build_summary(snap)}["Vanna"]
+    assert vanna["signal"]["label"] in ("Short", "Long")
+    total = dict((r[0], r[1]) for r in vanna["rows"])["Δ from +1pt IV"]
+    assert total not in ("$0", "+$0"), "the total reads the OI fields"
+
+
+def test_snapshot_net_vanna_is_the_oi_sum_on_a_chain_day():
+    snap = _chain_snapshot()
+    expected = sum((r.get("call_vanna_oi") or 0) + (r.get("put_vanna_oi") or 0) for r in snap["spot_exposures"])
+    assert expected != 0
+    assert snap["net_vanna"] == pytest.approx(expected), "not the 0.0 the volume fields sum to"
+
+
+def test_relations_read_oi_vanna_and_charm_on_a_chain_day():
+    from revenuechaser.module_spx_gamma import relations
+    snap = _chain_snapshot()
+    cards = {c["greek"]: c for c in relations.greek_relations(snap)}
+    net_v = sum((r.get("call_vanna_oi") or 0) + (r.get("put_vanna_oi") or 0) for r in snap["spot_exposures"])
+    want = "Short vanna" if net_v < 0 else "Long vanna"
+    assert cards["Vanna"]["headline"].startswith(want)
+    assert cards["Charm"]["headline"] != "Charm — unknown", "the OI charm, not the missing volume leg"
+
+
+def test_charm_card_on_a_chain_day_reads_positioning_only_and_casts_no_vote():
+    from revenuechaser.module_spx_gamma.summary import build_summary
+    charm = {c["title"]: c for c in build_summary(_chain_snapshot())}["Charm"]
+    assert charm["signal"]["label"] == "Positioning only" and charm["lean"] is None
+    assert dict((r[0], r[1]) for r in charm["rows"])["Positioning"] != "N/A"

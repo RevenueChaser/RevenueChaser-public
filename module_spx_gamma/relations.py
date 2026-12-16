@@ -57,13 +57,18 @@ def greek_relations(snapshot: dict) -> list[dict]:
     flip_pct = ((flip - spot) / spot * 100) if (flip is not None and spot) else None
 
     spot_expo = snapshot.get("spot_exposures", [])
-    net_v = sum((net_vanna(r, MODE_DIRECTIONALIZED_VOLUME) or 0.0) for r in spot_expo) if spot_expo else None
+    # The day's mode: a chain day has OI fields only, so volume would read 0.0 "Long vanna" (M3 5-A).
+    v_mode = snapshot.get("vanna_mode") or MODE_DIRECTIONALIZED_VOLUME
+    c_mode = snapshot.get("charm_mode") or MODE_DIRECTIONALIZED_VOLUME
+    net_v = sum((net_vanna(r, v_mode) or 0.0) for r in spot_expo) if spot_expo else None
     # The same sum as the Charm card's Live charm: rows without a charm value are no data, not a zero (review N1).
-    charm_vals = [v for v in (net_charm(r, MODE_DIRECTIONALIZED_VOLUME) for r in spot_expo) if v is not None]
+    charm_vals = [v for v in (net_charm(r, c_mode) for r in spot_expo) if v is not None]
     net_c = sum(charm_vals) if charm_vals else None
 
     strike_rows = snapshot.get("strike_exposures", [])
-    net_delta = sum((r.get("net_delta") or 0.0) for r in strike_rows) if strike_rows else None
+    # Rows without a delta are no data, not a zero, as the Charm sum (M3 5-B, 12.2-F7).
+    delta_vals = [r["net_delta"] for r in strike_rows if r.get("net_delta") is not None]
+    net_delta = sum(delta_vals) if delta_vals else None
 
     envelope = snapshot.get("gex_envelope")
 
@@ -169,6 +174,10 @@ def greek_relations(snapshot: dict) -> list[dict]:
     if net_delta is None:
         dex_head = "Net Delta — unknown"
         dex_en = "No net delta data available."
+    elif net_delta == 0:
+        # Neutral, as the Delta summary card (summary.py delta_card) (M3 5-B, 12.2-F7).
+        dex_head = "Net delta neutral"
+        dex_en = f"Net dealer delta is {_fmt_usd(net_delta)} — no structural lean."
     else:
         dex_head = "Net delta " + ("bullish lean" if net_delta > 0 else "bearish lean")
         dex_en = f"Net dealer delta is {_fmt_usd(net_delta)} — a {'bullish' if net_delta > 0 else 'bearish'} structural lean."
@@ -259,9 +268,17 @@ def causal_chain(snapshot: dict) -> list[dict]:
         },
     ]
 
-    if short_vanna:
+    # The gamma half of the wording follows the regime state; short vanna alone does not make gamma positive
+    # (M3 5-B, 12.2-F5).
+    state = (snapshot.get("regime_detail") or {}).get("state")
+    if short_vanna and state == "long":
         steps[2]["english"] = ("Dealer buys stock to restore flat delta — the cushion side. "
                                "Positive gamma reinforces this: both books damp the fall.")
         steps[3]["english"] = ("Downside cushioned: an IV spike finds a buyer on the other side "
                                "(short vanna) and a dampening dealer book (positive gamma).")
+    elif short_vanna and state == "short":
+        steps[2]["english"] = ("Dealer buys stock to restore flat delta — the cushion side. "
+                               "Negative gamma works against it: that book sells into weakness.")
+        steps[3]["english"] = ("Cushion against fuel: the IV spike's buying (short vanna) meets an amplifying "
+                               "dealer book (negative gamma), so the move can still run.")
     return steps

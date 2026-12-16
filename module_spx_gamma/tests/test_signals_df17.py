@@ -146,3 +146,13 @@ def test_footer_names_the_vanna_side_the_card_shows(tmp_path):
     assert label in ("Long", "Short")
     ctx = render.build_context(s, data_root=tmp_path)
     assert f"{label} vanna:" in ctx["footer"]
+
+
+def test_a_zero_gex_delta_is_printed_not_a_dash(tmp_path):
+    """M3 5-B (12.2-F9): a 0.0 delta is a measurement; truthiness turned it into a dash."""
+    from revenuechaser.module_spx_gamma import store
+    s = normalize_snapshot(make_raw(), DAY)
+    s["_root"] = tmp_path
+    store.put_gex(PREV, {"is_friday_close": False, "net_gex_oi": s["net_gamma_total"], "source": "uw"})
+    ctx = render.build_context(s, data_root=tmp_path)
+    assert ctx["header_strip"]["net_gex_delta_1d"] != "—"

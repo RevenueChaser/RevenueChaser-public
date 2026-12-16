@@ -40,7 +40,10 @@ def _queue_fetch(asof: str) -> dict:
         r = httpx.post(f"{DASHBOARD}/run/spxgamma", data={"date": asof}, headers=_HEADERS, timeout=60)
     except httpx.HTTPError as exc:
         return {"status": "dashboard_down", "error": str(exc)}
-    body = r.json()
+    try:
+        body = r.json()
+    except ValueError as exc:   # a non-JSON answer (an HTML error page) is an outcome, not a crash (M3 5-C, 12.1-F2)
+        return {"status": "refused", "http": r.status_code, "error": f"not JSON: {exc}"}
     if r.status_code != 202:
         return {"status": "refused", "http": r.status_code, "error": body.get("error")}
     job_id = body["job_id"]
@@ -48,7 +51,7 @@ def _queue_fetch(asof: str) -> dict:
     while True:
         try:
             job = httpx.get(f"{DASHBOARD}/api/job/{job_id}", timeout=30).json().get("job") or {}
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, ValueError) as exc:
             return {"status": "dashboard_down", "job_id": job_id, "error": str(exc)}
         if job.get("status") in ("done", "error", "cancelled"):
             break

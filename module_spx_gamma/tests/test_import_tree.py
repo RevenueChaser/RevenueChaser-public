@@ -88,3 +88,22 @@ def test_a_hash_that_does_not_match_the_manifest_is_reported(tmp_path):
 
 def test_no_tree_is_reported(tmp_path):
     assert it.import_tree(tmp_path / "none")["status"] == "no_tree"
+
+
+def test_a_day_whose_file_does_not_match_its_manifest_is_not_stored(tmp_path, monkeypatch):
+    """M3 5-C (12.1-F4): a mismatch used to be reported and still written."""
+    monkeypatch.setattr(it, "rebuild_cache", lambda: [])
+    src = tmp_path / "tree"
+    _tree(src)
+    (src / "raw" / "2026-08-13" / "gex_levels.json").write_text("{}", encoding="utf-8")
+    out = it.import_tree(src, apply=True)
+    assert out["spx_raw_days"]["written"] == 0 and store.stored_days() == []
+
+
+def test_the_days_a_rebuild_could_not_build_are_named(tmp_path, monkeypatch):
+    """M3 5-C (12.1-F8): failures were only logged."""
+    monkeypatch.setattr(it, "rebuild_cache", lambda: [])
+    src = tmp_path / "tree"
+    _tree(src)
+    out = it.import_tree(src, apply=True)
+    assert out["cache_failed"] == ["2026-08-13"]

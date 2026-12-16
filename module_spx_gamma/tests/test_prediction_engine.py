@@ -341,3 +341,15 @@ def test_prediction_cache_written_without_api_duplication(tmp_path, monkeypatch,
     assert regenerated["bias"] == pred["bias"]
     assert regenerated["active_pin"] == pred["active_pin"]
     assert api_calls["count"] == 0
+
+
+def test_a_row_without_oi_gamma_is_no_downside_wall():
+    """M3 5-C (12.1-F5): min() over a None gamma used to raise TypeError."""
+    snap = make_snapshot()
+    spot = snap["current_level"]
+    snap["spot_exposures"] = list(snap["spot_exposures"]) + [
+        {"strike": spot - 20.0, "call_gamma_oi": None, "put_gamma_oi": None},
+        {"strike": spot - 30.0, "call_gamma_oi": -5e9, "put_gamma_oi": -1e9},
+    ]
+    out = pe.scenario_extraction(snap)
+    assert out["downside_trigger"] != spot - 20.0

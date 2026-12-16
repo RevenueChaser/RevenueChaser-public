@@ -9,6 +9,7 @@ from .charm_pin import (
     MODE_DIRECTIONALIZED_VOLUME,
     MODE_OPEN_INTEREST,
     _expired_by,
+    net_vanna,
     normalize_spot_exposure_rows,
     report_charm_pin,
     qualify_charm,
@@ -713,11 +714,12 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
         "cftc": cftc,
         "candles": candles,
         "net_dex": _sum_or_none(r.get("net_delta") for r in strike_rows),
-        "net_vanna": (sum(((r.get("call_vanna_vol") or 0) + (r.get("put_vanna_vol") or 0))
-                          for r in spot_exposure_rows) if spot_exposure_rows else None),
+        # The day's mode (``cv_mode``): a chain day has OI fields only, so volume would sum to 0.0 (M3 5-A).
+        "net_vanna": (sum((net_vanna(r, cv_mode) or 0) for r in spot_exposure_rows)
+                      if spot_exposure_rows else None),
         "live_charm": (charm_qualification or {}).get("signed_net_charm"),
         # The numbers the Vanna and Charm cards show, so their 1D/1W deltas measure them (DF19).
-        "vanna_at_spot": vanna_at_spot(spot_exposure_rows, spot),
+        "vanna_at_spot": vanna_at_spot(spot_exposure_rows, spot, cv_mode),
         "charm_live_sum": charm_live_sum(spot_exposure_rows),
         "strike_expiry_rows": strike_expiry_rows,
         "prediction": prediction,

@@ -95,10 +95,12 @@ def change_conditions(snapshot: dict, history: dict | None = None, asof=None) ->
 
     net_dex = _finite(snapshot.get("net_dex"))
     if net_dex is not None and net_dex != 0:
-        moved = abs(net_dex) * DEX_DROP_SHARE
+        # The lean weakens toward zero: a positive DEX falls, a negative one rises (M3 5-B, 12.2-F8).
+        moved = -net_dex * DEX_DROP_SHARE
         floor = net_dex * (1 - DEX_DROP_SHARE)
-        out.append({"trigger": (f"Net DEX falls through its {DEX_DROP_SHARE:.0%} threshold "
-                                f"(a {_fmt_usd(-moved)} move, to below {_fmt_usd(floor)})"),
+        way, side = ("falls", "below") if net_dex > 0 else ("rises", "above")
+        out.append({"trigger": (f"Net DEX {way} through its {DEX_DROP_SHARE:.0%} threshold "
+                                f"(a {_fmt_usd(moved)} move, to {side} {_fmt_usd(floor)})"),
                     "then": "the dealer lean behind the current frame weakens meaningfully"})
 
     report_pin = snapshot.get("charm_pin_report") or {}       # F2: the report's front-expiry pin and its charm

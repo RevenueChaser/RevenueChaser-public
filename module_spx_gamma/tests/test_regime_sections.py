@@ -122,3 +122,10 @@ def test_ivts_without_both_closes_is_none():
     assert ivts({"^VIX": 19.42}) is None
     assert ivts({"^VIX3M": 20.78}) is None
     assert ivts({"^VIX": 19.42, "^VIX3M": 0}) is None, "no division by a zero close"
+
+
+def test_a_negative_net_dex_weakens_by_rising_toward_zero():
+    """M3 5-B (12.2-F8): -$400M weakens by rising to above -$300M, not "falls ... to below -$300M"."""
+    rows = regime.change_conditions(_snapshot(net_dex=-400e6))
+    trig = next(r["trigger"] for r in rows if "Net DEX" in r["trigger"])
+    assert "rises through" in trig and "+$100.00M move" in trig and "to above -$300.00M" in trig

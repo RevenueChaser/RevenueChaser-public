@@ -189,7 +189,9 @@ def build_iron_butterfly(snapshot: dict) -> dict | None:
         return None
 
     strikes = {r["strike"] for r in chain if r.get("strike") is not None}
-    center = pin if pin in strikes else min(strikes, key=lambda s: abs(s - spot))
+    # The pin is often not a chain strike (equilibrium fallback, spot rounded to 5): centre on the strike nearest the
+    # pin, not spot (M3 5-C, 12.1-F3).
+    center = pin if pin in strikes else min(strikes, key=lambda s: abs(s - pin))
     w = wing_width(em.get("points"))
     if w is None:
         w = IB_CANDIDATE_WINGS[1] if IB_CANDIDATE_WINGS else 50.0

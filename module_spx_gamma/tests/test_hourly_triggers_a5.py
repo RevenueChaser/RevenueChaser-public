@@ -158,3 +158,10 @@ def test_a_13_00_bar_fetched_before_the_next_bar_is_not_a_close():
     assert "2026-11-03T18:00:00Z" not in times
     times = [r["time"] for r in hourly_closes({"data": so_far}, "2026-11-03", candles)["rows"]]
     assert "2026-11-03T18:00:00Z" not in times                       # same day, no fetch time: not known yet
+
+
+def test_hourly_close_times_are_written_in_utc():
+    """M3 5-C (12.1-F7): an end time with an offset was printed with a "Z" but not converted."""
+    bars = [{"end_time": "2026-11-02T16:30:00+01:00", "close": "760.5", "market_time": "r"}]
+    out = hourly_closes({"data": bars}, "2026-11-04", [{"date": "2026-11-02", "close": 7605.0}])
+    assert [r["time"] for r in out["rows"]] == ["2026-11-02T15:30:00Z"]

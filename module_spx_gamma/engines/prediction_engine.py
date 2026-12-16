@@ -280,7 +280,9 @@ def scenario_extraction(snapshot: dict) -> dict:
     downside_trigger_net_gex = None
     below_walls = [r for r in spot_rows
                    if r.get("strike") is not None
-                   and spot - TRIGGER_ATM_WINDOW_PTS <= r["strike"] < spot - CONSOLIDATION_BAND_PTS]
+                   and spot - TRIGGER_ATM_WINDOW_PTS <= r["strike"] < spot - CONSOLIDATION_BAND_PTS
+                   # a row without OI gamma has no wall to compare (M3 5-C, 12.1-F5)
+                   and net_sum(r.get("call_gamma_oi"), r.get("put_gamma_oi")) is not None]
     if below_walls:
         best = min(below_walls, key=lambda r: net_sum(r.get("call_gamma_oi"), r.get("put_gamma_oi")))
         downside_trigger = best["strike"]

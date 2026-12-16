@@ -75,3 +75,9 @@ def test_a_fetch_manifest_spot_stores_its_value():
     store.put_raw_day("2026-11-06", {"spot": {"source": "rcdata", "value": 6749.0}}, {"a.json": b"{}"})
     assert store._query("SELECT spot FROM spx_raw_days")[0]["spot"] == 6749.0
     assert store.raw_manifest("2026-11-06")["spot"] == {"source": "rcdata", "value": 6749.0}
+
+
+def test_gex_round_trip_keeps_source():
+    """M3 5-A (12.2-F1): the 1D/1W deltas compare one source only, so the stored record keeps it."""
+    store.put_gex("2026-12-10", {"spot": 6800.0, "source": "chain"})
+    assert store.gex_days()["2026-12-10"]["source"] == "chain"

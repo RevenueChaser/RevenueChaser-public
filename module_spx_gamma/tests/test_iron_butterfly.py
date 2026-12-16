@@ -176,3 +176,15 @@ def test_html_omits_section_when_degraded():
     snap["iron_butterfly"] = None
     html = render.render_html(snap)
     assert "Iron Butterfly" not in html
+
+
+def test_a_pin_off_the_chain_centres_on_the_strike_nearest_the_pin():
+    """M3 5-C (12.1-F3): the centre used to be the strike nearest spot."""
+    chain = _chain_dict([(7750.0, 6.0), (7800.0, 20.0), (7850.0, 5.0)])
+    p = ib.build_iron_butterfly({
+        "current_level": 7760.0,
+        "expected_move": {"points": 36.87, "iv_used": 0.076},
+        "prediction": {"active_pin": 7845.0},
+        "option_chain": normalize_option_chain(chain),
+    })
+    assert p["center_strike"] == 7850.0

@@ -54,11 +54,13 @@ def _raw_days(src: Path, apply: bool, out: dict) -> None:
         t["days_read"] += 1
         files = {p.name: p.read_bytes() for p in sorted(d.glob("*.json")) if p.name != "manifest.json"}
         listed = manifest.get("sha256") or {}
-        for name, body in files.items():
-            if name in listed and listed[name] != hashlib.sha256(body).hexdigest():
-                t["sha_mismatch"].append(f"{d.name}/{name}")
+        bad = [f"{d.name}/{name}" for name, body in files.items()
+               if name in listed and listed[name] != hashlib.sha256(body).hexdigest()]
+        t["sha_mismatch"].extend(bad)
         t["files"] += len(files)
         t["bytes"] += sum(len(b) for b in files.values())
+        if bad:     # a file that does not match its manifest is never stored (M3 5-C, 12.1-F4)
+            continue
         if store.has_day(d.name):
             t["already"] += 1
             continue
@@ -145,6 +147,8 @@ def import_tree(src: Path, apply: bool = False, legacy: Path | None = None,
     out["legacy_only"] = _legacy_only(src, Path(legacy) if legacy else None)
     if apply:
         out["cache_rebuilt"] = rebuild_cache()
+        # The days whose rebuild failed are named, not only logged (M3 5-C, 12.1-F8).
+        out["cache_failed"] = [d for d in store.stored_days() if d not in out["cache_rebuilt"]]
     return out
 
 
