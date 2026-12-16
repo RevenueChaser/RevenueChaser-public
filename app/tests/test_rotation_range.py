@@ -145,3 +145,15 @@ class TestAnEmptyWindowKeepsTheBoard:
             runners.run_rotation_latest(None, start="2026-01-01", end="2026-01-31")
         assert exported == []
         assert board.read_text(encoding="utf-8") == "last render"
+
+
+def test_an_open_end_is_new_yorks_date(monkeypatch, rawstore_tmp_db):
+    """04.1-F4: a range with no end runs to New York's date (the clock seam), not the box's."""
+    from datetime import datetime, timezone
+
+    from revenuechaser.core import calendar
+    captured = {}
+    TestRunRotationLatestUsesTheRange()._patch(monkeypatch, captured)
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 9, 1, 3, 0, tzinfo=timezone.utc))   # 31 Aug in NY
+    runners.run_rotation_latest(None, start="2026-08-01")
+    assert captured["loaded"] == (date(2026, 8, 1), date(2026, 8, 31))

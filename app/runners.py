@@ -12,7 +12,7 @@ from pathlib import Path
 from revenuechaser.core.providers.unusual_whales import UWClient
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline
-from revenuechaser.core import job_lock, ledger, v2_widget_parts
+from revenuechaser.core import calendar, job_lock, ledger, v2_widget_parts
 from .jobs import GAPS, JobMessage, run_id
 
 logger = logging.getLogger(__name__)
@@ -371,7 +371,7 @@ def run_rotation_latest(uw: UWClient, benchmark: str = "SPY", start: str = None,
     if start or end:
         # Range fetch: reconstruct snapshots for every week in [start, end].
         from datetime import date as _date
-        e = _date.fromisoformat(end) if end else _date.today()
+        e = _date.fromisoformat(end) if end else calendar.today_ny()   # New York's date, not the box's (04.1-F4)
         if start:
             s = _date.fromisoformat(start)
             if e < s:  # picker sent the ends the other way round

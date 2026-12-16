@@ -134,7 +134,7 @@ OLD_EMPTY_DAYS = 365
 def empty_lately(ticker: str, quarter: str) -> bool:
     """Whether this (ticker, quarter) answered with no turns in the last ``EMPTY_DAYS`` days, or in the last
     ``OLD_EMPTY_DAYS`` for a quarter labelled two or more years before this year."""
-    days = OLD_EMPTY_DAYS if quarter[:4].isdigit() and int(quarter[:4]) <= date.today().year - 2 else EMPTY_DAYS
+    days = OLD_EMPTY_DAYS if quarter[:4].isdigit() and int(quarter[:4]) <= calendar.today_ny().year - 2 else EMPTY_DAYS
     try:
         return time.time() - empty_path(ticker, quarter).stat().st_mtime < days * 86400
     except OSError:

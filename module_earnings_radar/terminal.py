@@ -1,4 +1,4 @@
-from datetime import date
+from revenuechaser.core import calendar
 from revenuechaser.module_earnings_radar.models import TradeCard
 
 
@@ -41,7 +41,7 @@ def render_dashboard(trade_cards: list[TradeCard], watchlist: set = None, title:
         clusters[c.cluster] = clusters.get(c.cluster, 0) + 1
         b = _bias_label(c.direction_score)
         biases[b] = biases.get(b, 0) + 1
-    print(f"  {len(trade_cards)} events | {date.today().isoformat()} | ", end="")
+    print(f"  {len(trade_cards)} events | {calendar.today_ny().isoformat()} | ", end="")
     print("  ".join(f"{k}: {v}" for k, v in sorted(biases.items())))
     print(f"  Clusters: " + "  ".join(f"{k}: {v}" for k, v in sorted(clusters.items())))
     print()

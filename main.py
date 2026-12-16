@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from collections import defaultdict
 from pathlib import Path
 
-from revenuechaser.core import rawstore
+from revenuechaser.core import calendar, rawstore
 from revenuechaser.module_earnings_radar.pipeline import EarningsPipeline, nrc_from_card
 from revenuechaser.module_earnings_radar.terminal import render_dashboard
 from revenuechaser.module_earnings_radar.report import export_html, open_in_browser
@@ -15,7 +15,7 @@ logger = logging.getLogger("revenuechaser")
 
 
 def build_weeks(n: int = 12) -> list[tuple[date, date, int]]:
-    today = date.today()
+    today = calendar.today_ny()   # New York's date, not the box's (05.1-F9)
     monday = today - timedelta(days=today.weekday())
     return [(monday + timedelta(weeks=i), monday + timedelta(weeks=i, days=6),
              (monday + timedelta(weeks=i)).isocalendar()[1]) for i in range(n)]
