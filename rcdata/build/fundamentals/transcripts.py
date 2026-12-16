@@ -259,8 +259,8 @@ PANEL_SKIP = frozenset({"AAOI", "ABNB", "ADBE", "AVAV", "AVGO", "C", "HEI", "ORC
 
 
 def watch_tickers() -> set[str]:
-    """avo's watch lists (his own lists, the stock and the option job lists); empty when none can be read, and then
-    the run asks the whole universe as before."""
+    """avo's watch lists (his own lists, the stock and the option job lists), asked before the rest of the universe;
+    empty when none can be read, and then the run asks every company's newest call as before, with no panel."""
     from ... import read
     out: set[str] = set()
     for get in (read.picked, lambda: read.watched("option")):
@@ -296,9 +296,10 @@ class EarningsTranscripts:
     def default_as_of(self) -> date:
         return calendar.today_ny()
 
-    def _due(self, ctx: base.RunContext, as_of: date) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-        """``([(ticker, label)] missing, [(cik, ticker)] whose EARNINGS answer is asked first)``, soonest report
-        first."""
+    def _due(self, ctx: base.RunContext, as_of: date) -> tuple[list[tuple[str, str]], list[tuple[str, str]],
+                                                                list[tuple[str, str]], list[tuple[str, str]]]:
+        """``(due, ask, rest_due, rest_ask)``: ``[(ticker, label)]`` missing and ``[(cik, ticker)]`` whose EARNINGS
+        answer is asked first, soonest report first; the watch lists' pair, then the rest of the universe's."""
         from ... import read                  # the live serving copy, as ``common.universe`` reads it
         from . import av_earnings
         rows = read.earnings_report_history(start=as_of - timedelta(days=HISTORY_DAYS), end=as_of)
@@ -322,13 +323,13 @@ class EarningsTranscripts:
             ctx.pending["_transcript_panel"] = sorted(panel, key=lambda p: (p[1], p[0]), reverse=True)
         # avo, 16 Dec 2026 23:33 Amsterdam, "AV tum myuniverse i ceksin": after the watch lists, every other company
         # of the universe too -- its newest call, then every quarter since ``PANEL_FROM``, newest quarter first.
-        rest = {c: kept for c, ts in everyone.items() if (kept := [t for t in ts if norm_ticker(t) not in watch])}
-        rest_pairs, rest_ask = wanted(rows, rest, av_earnings.fiscal_of) if watch else ([], [])
-        taken = (set(pairs) | set(rest_pairs) | set(ctx.pending.get("_transcript_previous") or ())
-                 | set(ctx.pending.get("_transcript_panel") or ()))
-        rest_panel = sorted({(t, q) for t, _ in (rest_pairs if watch else pairs)
-                             for q in av_earnings.labels_between(t, PANEL_FROM, as_of)
-                             if norm_ticker(t) not in PANEL_SKIP and (t, q) not in taken and not held(t, q)},
+        # By CIK, so a company with one share class on a list is not bought again under another. With no readable
+        # watch list ``by_cik`` is already everyone: nothing is left over and the run asks as before.
+        rest = {c: ts for c, ts in everyone.items() if c not in by_cik} if watch else {}
+        rest_pairs, rest_ask = wanted(rows, rest, av_earnings.fiscal_of)
+        rest_taken = set(rest_pairs)
+        rest_panel = sorted({(t, q) for t, _ in rest_pairs for q in av_earnings.labels_between(t, PANEL_FROM, as_of)
+                             if norm_ticker(t) not in PANEL_SKIP and (t, q) not in rest_taken and not held(t, q)},
                             key=lambda p: (p[1], p[0]), reverse=True)
         if not pairs and not ask and not rest_pairs and not rest_ask:
             ctx.notes.append("no reported quarter yet (no fundamentals file, or no report dates)")
@@ -344,21 +345,21 @@ class EarningsTranscripts:
             rest_panel = [(t, q) for t, q in rest_panel if t in asked]
             if not pairs and not ask and not rest_pairs and not rest_ask:
                 ctx.notes.append(f"no reported quarter for {ctx.scope.text()}")
-        cik_of = {norm_ticker(ts[0]): cik for cik, ts in everyone.items() if ts}
+        # ``wanted`` names each company by its first kept ticker; the same ticker maps back to the CIK.
+        cik_of = {norm_ticker(ts[0]): cik for part in (by_cik, rest) for cik, ts in part.items() if ts}
         events = read.earnings_events(start=as_of, end=as_of + timedelta(days=CALENDAR_DAYS))
         ctx.pending["_transcript_events"] = events
         newest = by_next_report([(t, q) for t, q in pairs if not held(t, q)], events)
         previous = by_next_report(ctx.pending.get("_transcript_previous") or [], events)
         rest_newest = by_next_report([(t, q) for t, q in rest_pairs if not held(t, q)], events)
-        labels = by_next_report([(t, "") for t in ask if t in cik_of], events) + by_next_report(
-            [(t, "") for t in rest_ask if t in cik_of], events)
-        return (newest + (ctx.pending.get("_transcript_panel") or []) + previous + rest_newest + rest_panel,
-                [(cik_of[t], t) for t, _ in labels])
+        labels = by_next_report([(t, "") for t in ask if t in cik_of], events)
+        rest_labels = by_next_report([(t, "") for t in rest_ask if t in cik_of], events)
+        return (newest + (ctx.pending.get("_transcript_panel") or []) + previous, [(cik_of[t], t) for t, _ in labels],
+                rest_newest + rest_panel, [(cik_of[t], t) for t, _ in rest_labels])
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        from . import av_earnings
-        due, ask = self._due(ctx, as_of)
-        if not due and not ask:
+        due, ask, rest_due, rest_ask = self._due(ctx, as_of)
+        if not due and not ask and not rest_due and not rest_ask:
             return []
         if not credentials.key_for(KEY):
             ctx.issue("missing_key", KEY, credentials.missing_message(KEY))
@@ -370,48 +371,64 @@ class EarningsTranscripts:
         keys = [k for k in pool if k.proxy] or pool
         turn = [0]
         out: list[Path] = []
+        missing = 0
         try:
-            # 1. Alpha Vantage's own label first: an EARNINGS answer for each company that has none newer than its
-            #    last report. Its quarters go to ``alphavantage/earnings`` as that dataset's own run would write them.
-            answers, asked = [], 0
-            ask = [(cik, t) for cik, t in ask if not label_asked(t, as_of)]
-            for cik, ticker in ask:
-                done, raw = self._with_key(ctx, keys, turn,
-                                           lambda k: av_earnings.DATASET.ask(ctx, cik, ticker, k, as_of))
-                if not done:
-                    ctx.notes.append(f"day cap reached: {len(ask) - asked} EARNINGS answer(s) and "
-                                     f"{len(due)} transcript(s) left for the next run")
+            # The watch lists' labels and calls first, whole; the rest of the universe gets what the day cap leaves.
+            for part, (p_due, p_ask) in (("watch lists", (due, ask)), ("rest of the universe", (rest_due, rest_ask))):
+                left, capped = self._part(ctx, keys, turn, out, p_due, p_ask, as_of, part)
+                missing += left
+                if capped:
                     break
-                asked += 1
-                mark = label_asked_path(ticker, as_of)
-                mark.parent.mkdir(parents=True, exist_ok=True)
-                mark.touch()
-                if raw is not None:
-                    answers.append(raw)
-            if answers:
-                av_earnings.DATASET.to_parquet_all(ctx, answers)
-                fresh = [(t, (av_earnings.fiscal_of(t) or {}).get("latest_label")) for _, t in ask[:asked]]
-                due = by_next_report(due + [(t, q) for t, q in fresh if q and not held(t, q)],
-                                     ctx.pending.get("_transcript_events") or [])
-            ctx.notes.append(f"{len(answers)} EARNINGS answer(s) of {len(ask)} asked for the label")
-            # 2. The calls themselves, under Alpha Vantage's label.
-            due = [p for p in due if not empty_lately(*p)]
-            n = 0
-            for ticker, quarter in (due if keys else []):
-                done, raw = self._with_key(ctx, keys, turn, lambda k: self._read_one(ctx, ticker, quarter, k, as_of))
-                if not done:
-                    # Every key's budget is spent. What is left is the next day's work and not a failure, so the
-                    # run ends cleanly and says how much is left.
-                    ctx.notes.append(f"day cap reached: {len(due) - n} transcript(s) left for the next run")
-                    break
-                n += 1
-                if raw is not None:
-                    out.append(raw)
         finally:
             av_keys.close(ctx)
         retried_issues.resolve(ctx, NAME, RETRIED_KINDS)
-        ctx.notes.append(f"{len(out)} new transcript(s) of {len(due)} missing")
+        ctx.notes.append(f"{len(out)} new transcript(s) of {missing} missing")
         return out
+
+    def _part(self, ctx: base.RunContext, keys: list, turn: list, out: list[Path], due: list[tuple[str, str]],
+              ask: list[tuple[str, str]], as_of: date, part: str) -> tuple[int, bool]:
+        """Asks ``ask``'s EARNINGS labels, then ``due``'s calls, into ``out``. ``(transcripts missing, day cap hit)``."""
+        from . import av_earnings
+        # 1. Alpha Vantage's own label first: an EARNINGS answer for each company that has none newer than its
+        #    last report. Its quarters go to ``alphavantage/earnings`` as that dataset's own run would write them.
+        answers, asked = [], 0
+        ask = [(cik, t) for cik, t in ask if not label_asked(t, as_of)]
+        for cik, ticker in ask:
+            done, raw = self._with_key(ctx, keys, turn,
+                                       lambda k: av_earnings.DATASET.ask(ctx, cik, ticker, k, as_of))
+            if not done:
+                ctx.notes.append(f"day cap reached ({part}): {len(ask) - asked} EARNINGS answer(s) and "
+                                 f"{len(due)} transcript(s) left for the next run")
+                if answers:
+                    av_earnings.DATASET.to_parquet_all(ctx, answers)
+                return len(due), True
+            asked += 1
+            mark = label_asked_path(ticker, as_of)
+            mark.parent.mkdir(parents=True, exist_ok=True)
+            mark.touch()
+            if raw is not None:
+                answers.append(raw)
+        if answers:
+            av_earnings.DATASET.to_parquet_all(ctx, answers)
+            fresh = [(t, (av_earnings.fiscal_of(t) or {}).get("latest_label")) for _, t in ask[:asked]]
+            # A newly labelled newest call goes before the panel; the order of what was already due is kept.
+            due = by_next_report([(t, q) for t, q in fresh if q and not held(t, q)],
+                                 ctx.pending.get("_transcript_events") or []) + due
+        ctx.notes.append(f"{len(answers)} EARNINGS answer(s) of {len(ask)} asked for the label ({part})")
+        # 2. The calls themselves, under Alpha Vantage's label.
+        due = [p for p in due if not empty_lately(*p)]
+        n = 0
+        for ticker, quarter in (due if keys else []):
+            done, raw = self._with_key(ctx, keys, turn, lambda k: self._read_one(ctx, ticker, quarter, k, as_of))
+            if not done:
+                # Every key's budget is spent. What is left is the next day's work and not a failure, so the
+                # run ends cleanly and says how much is left.
+                ctx.notes.append(f"day cap reached ({part}): {len(due) - n} transcript(s) left for the next run")
+                return len(due), True
+            n += 1
+            if raw is not None:
+                out.append(raw)
+        return len(due), not keys
 
     def _with_key(self, ctx: base.RunContext, keys: list, turn: list, call) -> tuple[bool, Path | None]:
         """``(True, call's result)`` with the next key that has budget and a live proxy; ``(False, None)`` when every

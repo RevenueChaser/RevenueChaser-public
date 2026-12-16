@@ -415,6 +415,60 @@ def test_the_watch_lists_are_asked_first_then_the_rest_of_the_universe(av, monke
     assert av.requests == []                                                  # every company holds its calls
 
 
+def _asked(av) -> list[tuple[str, str, str]]:
+    return [(r.url.params.get("function"), r.url.params.get("symbol"), r.url.params.get("quarter"))
+            for r in av.requests]
+
+
+def test_the_rest_of_the_universe_gets_only_what_the_day_cap_leaves_after_the_watch_lists(av, monkeypatch):
+    """PR 2353 review: the rest's EARNINGS labels must not spend the day before the watch lists' calls."""
+    from revenuechaser.rcdata import caps
+    fiscal = {"MSFT": {**FISCAL["MSFT"], "previous_label": "2024Q4"}}       # HEI has no answer: its label is due
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: fiscal.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
+    monkeypatch.setitem(caps.DAY_CAPS, "alphavantage", 2)
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    F = transcripts.FUNCTION
+    assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "MSFT", "2024Q4")], _asked(av)
+
+
+def test_the_rest_s_newest_calls_then_its_panel_come_after_the_watch_lists_whole(av, monkeypatch):
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
+    monkeypatch.setattr(transcripts, "PILOT_CALLS", 0)
+    monkeypatch.setattr(transcripts, "PANEL_SKIP", frozenset())
+    monkeypatch.setattr(av_earnings, "labels_between", lambda t, start, end: ["2024Q2"])
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    F = transcripts.FUNCTION
+    assert _asked(av) == [(F, "MSFT", "2025Q1"), (F, "MSFT", "2024Q2"),
+                          (F, "HEI", "2024Q4"), (F, "HEI", "2024Q2")], _asked(av)
+
+
+def test_a_company_on_a_list_under_one_share_class_is_not_asked_again_under_another(av, monkeypatch):
+    """PR 2353 review: the rest is split by CIK, and a listed second ticker keeps its CIK for the label."""
+    from revenuechaser.rcdata.build.fundamentals import common
+    monkeypatch.setattr(common, "tickers_by_cik", lambda rows: {"789019": ["MSFT", "MSFTX"], "46619": ["HEI"]})
+    fiscal = {"HEI": FISCAL["HEI"]}                                          # MSFTX's label is asked first
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: fiscal.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFTX"})
+    av.add("function=EARNINGS&", EARNINGS)
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert [(f, t) for f, t, _ in _asked(av)] == [("EARNINGS", "MSFTX"), (transcripts.FUNCTION, "HEI")], _asked(av)
+
+
+def test_with_no_readable_watch_list_every_company_s_newest_call_is_asked_and_no_panel(av, monkeypatch):
+    monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: FISCAL.get(t))
+    monkeypatch.setattr(transcripts, "watch_tickers", lambda: set())
+    monkeypatch.setattr(transcripts, "PANEL_SKIP", frozenset())
+    monkeypatch.setattr(av_earnings, "labels_between", lambda t, start, end: ["2024Q2"])
+    av.add("av.test/query", MEASURED)
+    fx.run(transcripts.NAME, "2026-10-28")
+    assert {(t, q) for _, t, q in _asked(av)} == {("MSFT", "2025Q1"), ("HEI", "2024Q4")}, _asked(av)
+
+
 def test_the_labels_of_the_quarters_reported_in_a_window_are_read_off_the_stored_answer():
     """R8 test plan v2 (avo, 8 Dec 2026): the watch-list calls of a fixed window of report dates."""
     import json
