@@ -43,7 +43,9 @@ def test_a_refused_fetch_renders_nothing(rawstore_tmp_db, monkeypatch):
 
 
 def test_a_finished_13f_run_releases_the_lock(rawstore_tmp_db):
-    runners.build_sec13f()                            # an empty store: the empty board, no note
+    # An empty store: the empty board, and the job keeps the reason (04.1-F2; it was swallowed before).
+    with pytest.raises(jobs.JobMessage, match="No 13F totals stored yet"):
+        runners.build_sec13f()
     assert "sec_13f" not in dict(job_lock.holders()), "the lock outlived the run"
 
 

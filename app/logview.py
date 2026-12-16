@@ -75,14 +75,19 @@ def read_tail(path, lines: int, nbytes: int | None = None) -> list[str]:
         with open(path, "rb") as fh:
             fh.seek(0, os.SEEK_END)
             start = max(0, fh.tell() - nbytes)
-            fh.seek(start)
+            # One byte more, before ``start``: when it is a newline the window begins on a whole line (05.2-F5).
+            fh.seek(max(0, start - 1))
             data = fh.read()
     except OSError:
         return []
+    cut = False
+    if start > 0:
+        cut = data[:1] != b"\n"
+        data = data[1:]
     if start == 0 and data.startswith(codecs.BOM_UTF8):
         data = data[len(codecs.BOM_UTF8):]  # a log file can start with a UTF-8 BOM, whatever wrote it
     out = _ANSI.sub("", data.decode("utf-8", errors="replace")).splitlines()
-    if start > 0 and out:
+    if cut and out:
         out = out[1:]  # the first line was cut by the seek
     return out[-lines:] if lines > 0 else []
 

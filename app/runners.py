@@ -393,6 +393,17 @@ def run_rotation_latest(uw: UWClient, benchmark: str = "SPY", start: str = None,
         # then keep each ticker's newest row in it: one map row per ETF, and the header shows the
         # newest date (DF66). The trail page shows the weeks.
         snapshots = _latest_per_ticker(_load_rotation_snapshots(s, e))
+        if not snapshots:
+            # Nothing stored in the window: as for an empty live pull (ROT-5), a board that exists keeps its last
+            # render instead of an empty map, and the job says why (05.2-F2).
+            if ROTATION_LATEST.exists():
+                what = "the board was not rewritten (it keeps its last render)"
+            else:
+                export_rotation_dashboard([], filename=str(ROTATION_LATEST.relative_to(OUTPUT_DIR)), uw=uw,
+                                          benchmark=benchmark, provider_health=_uw_health(uw))
+                what = "the board shows its empty state"
+            raise JobMessage(" ".join(notes + [
+                f"No rotation snapshot is stored from {s.isoformat()} to {e.isoformat()}; {what}."]))
     else:
         backfill_note = ""
         # M-ROT-2: D01 weekly closes (no UW candle), dated by the session they end on (#283).
@@ -701,8 +712,10 @@ def _render_13f(health: dict | None, note: str | None, capture: dict | None = No
     """Render the board with the best-effort UW banner (``health``) and ``note``."""
     try:
         return run_sec_13f_latest(None, notice=note, provider_health=health, capture=capture)
-    except JobMessage:
-        return SEC_13F_LATEST  # no totals at all: the empty board was written
+    except JobMessage as exc:
+        # No totals at all: the empty board was written, and the job keeps the reason (AGENTS.md "A run that finds
+        # nothing must say so"; 04.1-F2). The coverage note, when there is one, follows it.
+        raise JobMessage(" ".join(filter(None, [exc.message, note])), counts=exc.counts) from None
 
 
 def spxgamma_latest() -> dict | None:

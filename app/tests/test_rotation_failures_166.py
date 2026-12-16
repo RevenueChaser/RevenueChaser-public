@@ -36,7 +36,13 @@ class _UW:
 class TestRangeBackfillMessage:
     def _patch(self, monkeypatch, result):
         monkeypatch.setattr(rotation_store, "backfill_weekly", lambda uw, s, e: result)
-        monkeypatch.setattr(runners, "_load_rotation_snapshots", lambda start=None, end=None: [])
+        # One stored snapshot in the window: an empty window has its own path since 05.2-F2 (test_rotation_range).
+        from types import SimpleNamespace
+        monkeypatch.setattr(runners, "_load_rotation_snapshots",
+                            lambda start=None, end=None: [SimpleNamespace(ticker="XLK", as_of_date=END)])
+        import revenuechaser.module_sector_rotation.engine as eng
+        monkeypatch.setattr(eng, "fetch_all_holdings", lambda uw, snaps: {})
+        monkeypatch.setattr(eng, "sector_etf_trees", lambda: {})
         import revenuechaser.module_sector_rotation.report as rep
         monkeypatch.setattr(rep, "export_rotation_dashboard", lambda *a, **kw: runners.ROTATION_LATEST)
 

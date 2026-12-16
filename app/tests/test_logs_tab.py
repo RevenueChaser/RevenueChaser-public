@@ -174,6 +174,14 @@ def test_only_the_end_of_a_large_file_is_read(client, log_dir, monkeypatch):
     assert all(not ln.startswith("x") for ln in lines), "a cut first line must be dropped"
 
 
+def test_a_window_that_starts_on_a_whole_line_keeps_that_line(tmp_path):
+    """05.2-F5: the first line is dropped only when the seek cut it, not when the window begins on a line start."""
+    path = tmp_path / "x.log"
+    path.write_bytes(b"first\nsecond\nthird\n")
+    assert logview.read_tail(path, 100, nbytes=len(b"second\nthird\n")) == ["second", "third"]
+    assert logview.read_tail(path, 100, nbytes=len(b"econd\nthird\n")) == ["third"]
+
+
 def test_utf8_bom_and_bad_bytes_are_harmless(client, log_dir):
     # A log file can still start with a UTF-8 BOM, whatever wrote it.
     (log_dir / "dashboard.log").write_bytes("\ufeffstart\n".encode() + b"bad \xff byte\n")
