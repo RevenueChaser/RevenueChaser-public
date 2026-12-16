@@ -46,7 +46,8 @@ AFTER = (1, 5)                              # the closes after the report that a
 NO_TIME, NO_DATE, ERROR = "no_report_time", "no_report_date", "error"
 # The card's report-time words (``pipeline``'s AM/PM label reads these sets).
 BEFORE_OPEN = ("premarket", "pre-market", "BMO", "before")
-AFTER_CLOSE = ("afterhours", "after-hours", "AMC", "after", "postmarket", "pm")
+# ``post-market`` is what the Finnhub and Nasdaq calendar builders store for an after-close report.
+AFTER_CLOSE = ("afterhours", "after-hours", "AMC", "after", "postmarket", "post-market", "pm")
 # Every move column, NULL until measured, so each row has the same shape whatever its status.
 _EMPTY = {"anchor_session": None, "anchor_close": None, "resolved_on": None,
           **{f"{k}_{n}": None for n in AFTER for k in ("session", "close", "move")}}
