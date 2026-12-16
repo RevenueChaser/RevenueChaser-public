@@ -19,7 +19,9 @@ accessions the facts hold, the ones the run wanted and the ones still missing); 
 (the raw file is the resume marker). A 404 (no XBRL facts at the SEC) writes ``<as-of>.absent.json`` instead, and
 the company is not asked again for ``ABSENT_DAYS`` unless it files a statement. Parquet:
 ``parquet/sec/companyfacts/cik=<cik>/part-0.parquet`` (the fact rows of the newest re-read, replaced whole: the
-facts answer holds the whole history) and ``.../company.parquet`` (name, filer kind, the newest read).
+facts answer holds the whole history) and ``.../company.parquet`` (name, filer kind, the newest read), with
+``.../extract_version`` holding the ``sec_edgar.EXTRACT_VERSION`` they were typed under: a bump now retypes every
+company from its held raw at the next fetch, with no SEC request.
 
 Staging: ``stg_sec_facts``, ``stg_sec_company``.
 """
@@ -32,6 +34,7 @@ from pathlib import Path
 import duckdb
 
 from ....core import calendar
+from ....core.providers import sec_edgar
 from .. import base
 from .. import dirty as dirty_set
 from . import KIND, common, facts, fx_rates, sec_index
@@ -62,13 +65,21 @@ def _newest_read(cik: str) -> date | None:
 
 
 def _untyped(cik: str) -> Path | None:
-    """The newest raw of ``cik`` when its Parquet was not typed from it: missing, or written before the raw."""
+    """The newest raw of ``cik`` when its Parquet was not typed from it: missing, written before the raw, or typed
+    under a missing, unreadable or older ``extract_version`` sidecar."""
     raws = _raws(cik)
     if not raws:
         return None
-    part = common.parquet_dir(NAME) / f"cik={cik}" / "company.parquet"
+    folder = common.parquet_dir(NAME) / f"cik={cik}"
+    part = folder / "company.parquet"
     # shortcut: mtime order, not the as-of in company.parquet; a restore that bumps mtimes only retypes (no request).
-    return raws[-1] if not part.exists() or part.stat().st_mtime < raws[-1].stat().st_mtime else None
+    if not part.exists() or part.stat().st_mtime < raws[-1].stat().st_mtime:
+        return raws[-1]
+    try:
+        version = int((folder / "extract_version").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return raws[-1]
+    return raws[-1] if version < sec_edgar.EXTRACT_VERSION else None
 
 
 def _absent_since(cik: str) -> date | None:
@@ -255,6 +266,8 @@ class CompanyFacts:
             written.append(base.write_parquet(con, "SELECT * FROM company", folder / "company.parquet"))
         finally:
             con.close()
+        if not base.raw_only():
+            (folder / "extract_version").write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
         out.extend(written)
         return counts.get("no_provenance", 0)
 
