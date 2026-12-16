@@ -228,70 +228,7 @@ and the doc, would make them one source of truth. Low value against items 1–8.
 
 ### 11. Delisted names: decided — a separate `delisted` layer
 
-**avo, 20 Nov 2026: "Delistedler icin ayri katman."** A separate layer it is. What follows is the design sketch
-only; no code was written and nothing was built.
-
-`[OKUNDU]` The store's bias is already written down and already called reversible:
-`data_architecture.md` → "**Survivorship bias: the store is biased on purpose, and it is reversible (#441)**".
-It says the three things this design rests on:
-
-- the served universe is today's universe (avo, 4 Nov 2026), and avo accepted the bias on 5 Nov 2026;
-- it is "harmful and silent for anything measuring the past" — a backtest, AG-score validation, a forecast-ledger
-  hit rate — because the companies that died are missing and every such number comes out better than reality;
-- **the delisted history is already on disk.** The universe filter is applied only in the serving build
-  (`_universe`, `rcdata/build/prices/serving.py`), while the WRDS fetch has no universe filter at all:
-  `crsp.dsf_v2` by date range, `comp.secd` by exchange over any dated `comp.sec_idhist` EXCHG period, and CRSP's
-  delisting table `crsp_a_stock.stkdelists` whole — the last of which "is still fetched and nothing in the serving
-  build reads it". All of it sits under `parquet/wrds/prices/<table>/`.
-
-So this layer costs **no new provider call and no new WRDS login**: it is a second reader of Parquet we already
-hold.
-
-`[ÇIKARIM]` **Shape.** Its own serving kind, `delisted.duckdb`, not new columns on `prices`:
-
-| Table | Key | Holds |
-|---|---|---|
-| `delisted_security` | the security (permno, with gvkey and CIK where the link exists) | its tickers with the date range each was in use, first and last priced session, delisting date, CRSP's delisting code and its delisting return |
-| `delisted_price_bar_daily` | (security, session date) | the same columns as `price_bar_daily`, so a reader can union the two deliberately |
-| `delisted_corporate_action` | (security, ex-date, kind) | the splits and distributions needed to make its returns right |
-
-`[ÇIKARIM]` **The rules it keeps.**
-
-- **Nothing is merged into `price_bar_daily`.** The doc's own line stands: "Never widen the served universe for a
-  one-off measurement ... a widened store would change what every board reads." A board that wants dead names
-  unions the two tables itself and says so.
-- **Its own kind means its own everything:** serving schema version, shrink scope, backup step and `prev` file, so
-  a bad `delisted` build cannot touch live prices. It is append-only history, so any shrink refuses the swap — it
-  is never in `SHRINKS_BY_CHOICE`.
-- **Identity stays out of `my_universe`**, which is avo's own list of live names. Delisted securities get their own
-  table keyed on permno, because the trap here is **ticker reuse**: a ticker that a dead company had and a live one
-  now has is two securities, which is why every ticker carries a date range and no reader joins on ticker alone.
-- **Cadence:** one attended backfill from the Parquet already on disk, then monthly with the other WRDS datasets.
-  No daily run, no scope widening of the daily fetches.
-- **Served through the needs layer** like everything else (`fill="never"`), under names of its own
-  (`market.delisted_price_bar`, `market.delisted_security`), so a board that reads it is visible in the registry
-  and on the Settings board rather than reading a file by hand.
-
-`[ÇIKARIM]` **Who reads it.** No live board, by default and on purpose: Welcome, Rotation, Relatedness and the
-screeners answer questions about today's names. The readers are the measuring ones — the forecast ledger's hit
-rate, AG-score validation, and any later backtest — plus a survivorship note on a historical statistic
-("computed over today's universe; N delisted names existed in the window"). Together with item 1
-(`known_as_of=D`) it gives the two properties a backtest needs: no survivorship bias and no restatement leak.
-
-`[ÇIKARIM]` **Defaults taken, so nothing waits on an answer** (each is avo's to change): from 1983-12-30,
-Compustat's earliest priced day, which is already the fetch's own start; **stocks first, funds later**, because a
-dead ETF asks the same questions with none of the delisting-return machinery; **prices, actions and delisting
-returns first, fundamentals for dead names later**, since `sec/companyfacts` is keyed on the live Tier A CIK list
-and widening it is its own lane.
-
-`[ÇIKARIM]` **Risks.** The CRSP licence: the data stays on the server, is never committed (this repository is code
-only) and no number from it is published — unchanged from how `prices` already treats it. Disk: `crsp.dsf_v2`'s
-whole history for every share type is the unmeasured number here, so step one of the lane is measuring the Parquet
-already on disk, read-only, before any build. And the unlink risk: a permno with no gvkey or CIK link cannot be
-joined to our fundamentals at all, which is a reason the bars come first and the facts later.
-
-**Effort** M–L, one lane of its own. **Risk** low for every live board, since no served table of another kind is
-touched.
+**avo, 20 Nov 2026: "Delistedler icin ayri katman."** Built: see "The delisted serving layer" in [data_architecture.md](data_architecture.md) (#1219, #1293) and decision S19. The design sketch that stood here is in git history.
 
 ### 12. Vector index for Relatedness: do not take it yet
 

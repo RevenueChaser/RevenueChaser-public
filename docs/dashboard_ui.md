@@ -547,16 +547,3 @@ cluster  ● Coarse  ● Medium  ● Fine               at (n, benchmark)
 | 10d | 0.75 | 0.44 | 0.31 | 0.72 | 0.39 |
 
 HPE stays with DELL at every n, including after removing SPY. IBM’s 1d 0.18 is mostly market (residual 0.10).
-
----
-
-## 9. Implementation order (planned — not started)
-
-1. **Delete Earnings Radar v2 and ER v2 Calibration.** Remove both tabs, jobs, `/view` and `/run` routes, `module_earnings_radar_v2/` (package, tests, calibration logs, data), e2e `test_board_earnings_radar_v2.py`, provenance, runners, cache paths, `.gitignore` entry, and docs (README, `docs/rule_calibration.md` if it only covers v2, data architecture/retrieval rows). Leave **Earnings Radar** (v1) untouched.
-2. Relabel / rebalance coarse NMF themes so the Theme dropdown is usable (current pin has one ~2579-name coarse).
-3. Shared `reporting_common` combobox + filter chrome.
-4. **Co-movement redesign:** Fetch SPY/DIA/QQQ; Remove market + Horizon 1/3/5/10d; cluster residuals; sort by tightness; new card UX (§8b).
-5. Value Chain: filters → Theme → ticker combobox.
-6. Relatedness: same chrome; one “Most related to” panel; peer row = cosine + **1/3/5/10 move + beyond SPY** (cluster chips hidden until #894).
-7. Implied Probability: same chrome; retire `#oipd-ticker`.
-8. Sector Rotation: Theme pick maps to existing ETFs; RRG behaviour unchanged.
