@@ -59,11 +59,8 @@ def test_short_vanna_under_negative_gamma_is_not_called_positive_gamma():
     text = " ".join(s["english"] for s in steps)
     assert "Positive gamma reinforces" not in text and "positive gamma)" not in text
     assert "negative gamma" in text.lower()
-
-
-def test_short_vanna_under_positive_gamma_keeps_the_cushion_text():
-    steps = relations.causal_chain({"spot_exposures": _short_vanna_rows(), "regime_detail": {"state": "long"}})
-    assert "Positive gamma reinforces" in steps[2]["english"]
+    long_steps = relations.causal_chain({"spot_exposures": _short_vanna_rows(), "regime_detail": {"state": "long"}})
+    assert "Positive gamma reinforces" in long_steps[2]["english"], "positive gamma keeps the cushion text"
 
 
 def _delta_card(rows):
