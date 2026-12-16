@@ -398,20 +398,21 @@ def test_a_key_whose_day_is_over_is_dropped_and_the_next_key_asks_the_same_quart
     assert transcripts.held("HEI", "2024Q4") and transcripts.held("MSFT", "2025Q1")
 
 
-def test_only_the_watch_lists_are_asked_newest_first_then_the_call_before_until_500(av, monkeypatch):
-    """avo, 7 Dec 2026 11:23-11:27 Amsterdam: his watch lists only, 500 calls for the first test."""
+def test_the_watch_lists_are_asked_first_then_the_rest_of_the_universe(av, monkeypatch):
+    """avo, 7 Dec 2026 11:23-11:27 Amsterdam: his watch lists first, 500 calls for the first test; avo, 16 Dec 2026
+    23:33 Amsterdam, "AV tum myuniverse i ceksin": every other company of the universe after them."""
     fiscal = {"MSFT": {**FISCAL["MSFT"], "previous_label": "2024Q4"}, "HEI": FISCAL["HEI"]}
     monkeypatch.setattr(av_earnings, "fiscal_of", lambda t: fiscal.get(t))
     monkeypatch.setattr(transcripts, "watch_tickers", lambda: {"MSFT"})
     av.add("av.test/query", MEASURED)
     fx.run(transcripts.NAME, "2026-10-28")
     asked = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests]
-    assert asked == [("MSFT", "2025Q1"), ("MSFT", "2024Q4")], asked          # HEI is not on a list
+    assert asked == [("MSFT", "2025Q1"), ("MSFT", "2024Q4"), ("HEI", "2024Q4")], asked   # HEI after the lists
     av.requests.clear()
     monkeypatch.setattr(transcripts, "PILOT_CALLS", 1)
     fiscal["MSFT"] = {**fiscal["MSFT"], "previous_label": "2024Q3"}
     fx.run(transcripts.NAME, "2026-10-29")
-    assert av.requests == []                                                  # the lists already hold their calls
+    assert av.requests == []                                                  # every company holds its calls
 
 
 def test_the_labels_of_the_quarters_reported_in_a_window_are_read_off_the_stored_answer():
@@ -435,11 +436,13 @@ def test_the_watch_list_calls_of_the_panel_window_are_asked_after_the_newest_and
                         lambda t, start, end: ["2025Q1", "2024Q3", "2024Q2"] if t == "MSFT" else [])
     av.add("av.test/query", MEASURED)
     fx.run(transcripts.NAME, "2026-10-28")
-    asked = [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests]
+    calls = lambda: [(r.url.params.get("symbol"), r.url.params.get("quarter")) for r in av.requests
+                     if r.url.params.get("function") == transcripts.FUNCTION]   # HEI's EARNINGS label is asked too
+    asked = calls()
     assert asked == [("MSFT", "2025Q1"), ("MSFT", "2024Q3"), ("MSFT", "2024Q2")], asked   # 2025Q1 once, as newest
     av.requests.clear()
     fx.run(transcripts.NAME, "2026-10-29")
-    assert av.requests == []                                                  # a held quarter is never asked again
+    assert calls() == []                                                      # a held quarter is never asked again
 
 
 

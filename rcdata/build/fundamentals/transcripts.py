@@ -302,7 +302,8 @@ class EarningsTranscripts:
         from ... import read                  # the live serving copy, as ``common.universe`` reads it
         from . import av_earnings
         rows = read.earnings_report_history(start=as_of - timedelta(days=HISTORY_DAYS), end=as_of)
-        by_cik = common.tickers_by_cik(common.universe())
+        everyone = common.tickers_by_cik(common.universe())
+        by_cik = everyone
         watch = watch_tickers()
         if watch:
             by_cik = {c: kept for c, ts in by_cik.items() if (kept := [t for t in ts if norm_ticker(t) in watch])}
@@ -319,7 +320,17 @@ class EarningsTranscripts:
                      if norm_ticker(t) not in PANEL_SKIP and (t, q) not in taken and not held(t, q)}
             # Newest quarter first, so a run the day cap cuts short still holds whole recent quarters.
             ctx.pending["_transcript_panel"] = sorted(panel, key=lambda p: (p[1], p[0]), reverse=True)
-        if not pairs and not ask:
+        # avo, 16 Dec 2026 23:33 Amsterdam, "AV tum myuniverse i ceksin": after the watch lists, every other company
+        # of the universe too -- its newest call, then every quarter since ``PANEL_FROM``, newest quarter first.
+        rest = {c: kept for c, ts in everyone.items() if (kept := [t for t in ts if norm_ticker(t) not in watch])}
+        rest_pairs, rest_ask = wanted(rows, rest, av_earnings.fiscal_of) if watch else ([], [])
+        taken = (set(pairs) | set(rest_pairs) | set(ctx.pending.get("_transcript_previous") or ())
+                 | set(ctx.pending.get("_transcript_panel") or ()))
+        rest_panel = sorted({(t, q) for t, _ in (rest_pairs if watch else pairs)
+                             for q in av_earnings.labels_between(t, PANEL_FROM, as_of)
+                             if norm_ticker(t) not in PANEL_SKIP and (t, q) not in taken and not held(t, q)},
+                            key=lambda p: (p[1], p[0]), reverse=True)
+        if not pairs and not ask and not rest_pairs and not rest_ask:
             ctx.notes.append("no reported quarter yet (no fundamentals file, or no report dates)")
         if ctx.scope and ctx.scope.names:
             # A request that names tickers means those tickers (#265), which is what makes a one-name fill
@@ -328,15 +339,21 @@ class EarningsTranscripts:
             asked = set(ctx.scope.names)
             pairs = [(t, q) for t, q in pairs if t in asked]
             ask = [t for t in ask if t in asked]
-            if not pairs and not ask:
+            rest_pairs = [(t, q) for t, q in rest_pairs if t in asked]
+            rest_ask = [t for t in rest_ask if t in asked]
+            rest_panel = [(t, q) for t, q in rest_panel if t in asked]
+            if not pairs and not ask and not rest_pairs and not rest_ask:
                 ctx.notes.append(f"no reported quarter for {ctx.scope.text()}")
-        cik_of = {norm_ticker(ts[0]): cik for cik, ts in by_cik.items() if ts}
+        cik_of = {norm_ticker(ts[0]): cik for cik, ts in everyone.items() if ts}
         events = read.earnings_events(start=as_of, end=as_of + timedelta(days=CALENDAR_DAYS))
         ctx.pending["_transcript_events"] = events
         newest = by_next_report([(t, q) for t, q in pairs if not held(t, q)], events)
         previous = by_next_report(ctx.pending.get("_transcript_previous") or [], events)
-        return (newest + (ctx.pending.get("_transcript_panel") or []) + previous,
-                [(cik_of[t], t) for t, _ in by_next_report([(t, "") for t in ask if t in cik_of], events)])
+        rest_newest = by_next_report([(t, q) for t, q in rest_pairs if not held(t, q)], events)
+        labels = by_next_report([(t, "") for t in ask if t in cik_of], events) + by_next_report(
+            [(t, "") for t in rest_ask if t in cik_of], events)
+        return (newest + (ctx.pending.get("_transcript_panel") or []) + previous + rest_newest + rest_panel,
+                [(cik_of[t], t) for t, _ in labels])
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         from . import av_earnings
