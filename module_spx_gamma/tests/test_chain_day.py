@@ -210,3 +210,4 @@ def test_charm_card_on_a_chain_day_reads_positioning_only_and_casts_no_vote():
     charm = {c["title"]: c for c in build_summary(_chain_snapshot())}["Charm"]
     assert charm["signal"]["label"] == "Positioning only" and charm["lean"] is None
     assert dict((r[0], r[1]) for r in charm["rows"])["Positioning"] != "N/A"
+    assert "imbalance" not in dict((r[0], r[2]) for r in charm["rows"])["Positioning"], "no live leg to compare"

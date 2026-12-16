@@ -61,7 +61,8 @@ def greek_relations(snapshot: dict) -> list[dict]:
     v_mode = snapshot.get("vanna_mode") or MODE_DIRECTIONALIZED_VOLUME
     c_mode = snapshot.get("charm_mode") or MODE_DIRECTIONALIZED_VOLUME
     net_v = sum((net_vanna(r, v_mode) or 0.0) for r in spot_expo) if spot_expo else None
-    # The same sum as the Charm card's Live charm: rows without a charm value are no data, not a zero (review N1).
+    # Rows without a charm value are no data, not a zero (review N1). On a UW day this is the Charm card's Live
+    # charm; on a chain day it is the OI sum (the card's Positioning), the card's Live leg being absent.
     charm_vals = [v for v in (net_charm(r, c_mode) for r in spot_expo) if v is not None]
     net_c = sum(charm_vals) if charm_vals else None
 

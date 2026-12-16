@@ -187,7 +187,9 @@ def charm_card(spot_exposure_rows, charm_qualification, spot, report_pin=None):
     # A zero sum is flat on both rows; it used to read Buy on one and Sell on the other (review N1).
     live_dir = charm_direction(live) or ""
     pos_dir = charm_direction(positioning) or ""
-    imbalance = abs(pos_v) / (abs(live_v) + abs(pos_v)) * 100 if (abs(live_v) + abs(pos_v)) else None
+    # No live leg (a chain day): there is nothing to set the positioning share against (M3 5-A).
+    imbalance = (abs(pos_v) / (abs(live_v) + abs(pos_v)) * 100
+                 if live is not None and (abs(live_v) + abs(pos_v)) else None)
     cq = charm_qualification or {}
     c_strike = cq.get("strike")
     dist = ((c_strike - spot) / spot * 100) if (c_strike is not None and spot) else None
