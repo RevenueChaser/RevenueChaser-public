@@ -667,13 +667,10 @@ def test_a_partition_without_its_extract_version_sidecar_is_untyped(cf_paths):
     assert not sidecar.exists() and companyfacts._untyped("789019") == raw
 
 
-def test_a_partition_typed_under_an_older_extract_version_is_untyped(cf_paths):
+def test_a_partition_typed_under_an_older_extract_version_is_untyped_and_the_current_one_is_not(cf_paths):
     raw, sidecar = _newer_parquet(str(sec_edgar.EXTRACT_VERSION - 1))
     assert sidecar.exists() and companyfacts._untyped("789019") == raw
-
-
-def test_a_partition_with_the_current_extract_version_and_a_newer_parquet_is_typed(cf_paths):
-    _newer_parquet(str(sec_edgar.EXTRACT_VERSION))
+    sidecar.write_text(str(sec_edgar.EXTRACT_VERSION), encoding="utf-8")
     assert companyfacts._untyped("789019") is None
 
 
