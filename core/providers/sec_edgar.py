@@ -520,9 +520,11 @@ _OMIT_WHEN_ABSENT = _BANK_TOP_LINE_FIELDS | _LAYER_ONLY_FIELDS
 # C1, Gemini review 1), and it ends with the revenue it is read beside, so it never moves a record's end.
 _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 
-# Version of the extraction rules, stored in ``meta`` of every row this module writes. A row without
-# it was extracted before #158 (no YTD-derived quarters, no per-field filed/accn). Bump it whenever
-# a change here alters what a re-extraction would store.
+# Version of the extraction rules, stored in ``meta`` of every row this module writes and in
+# ``parquet/sec/companyfacts/cik=<cik>/extract_version``. A bump now retypes every company from its
+# held raw at the next fetch, with no SEC request. A row without it was extracted before #158 (no
+# YTD-derived quarters, no per-field filed/accn). Bump it whenever a change here alters what a
+# re-extraction would store.
 # 3: the unknown-rules extraction (#2064, #2070, #2079), landed with the re-extraction build of 11 Dec 2026.
 # 4: the filer's own year-to-date rows (``facts.YTD``) where a quarter of the year is missing (avo 11 Dec 2026, CRMD).
 # 5: a year's D&A narrower than its four quarters takes the wider line its annual report tags (``facts._widen_year_da``,

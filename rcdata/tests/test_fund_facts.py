@@ -2,6 +2,7 @@
 period type, total debt from the filer's debt lines, the re-read on the filing day (#43 C14), and the 120-day check."""
 from __future__ import annotations
 
+import os
 from datetime import date
 from types import SimpleNamespace
 
@@ -635,6 +636,57 @@ def test_a_re_read_a_raw_only_run_left_untyped_is_typed_by_the_next_run_with_no_
     assert len(sec.calls("companyfacts")) == before                    # typed from raw, not asked again
     assert fx.q("SELECT accn FROM fundamental_fact WHERE cik = '789019' AND period_end = DATE '2026-09-30' "
                 "AND field = 'revenue' AND period_type = 'quarterly'") == [(fx.Q27,)]
+
+
+@pytest.fixture
+def cf_paths(tmp_path, monkeypatch):
+    raw, parquet = tmp_path / "raw", tmp_path / "parquet"
+    monkeypatch.setattr(companyfacts.common, "raw_dir", lambda _: raw)
+    monkeypatch.setattr(companyfacts.common, "parquet_dir", lambda _: parquet)
+    return raw, parquet
+
+
+def _newer_parquet(version: str | None = None):
+    """One company's raw with a newer ``company.parquet`` and an optional ``extract_version`` sidecar."""
+    raw = companyfacts.cik_dir("789019") / "2026-10-28.json.gz"
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    raw.write_bytes(b"raw")
+    folder = companyfacts.common.parquet_dir(companyfacts.NAME) / "cik=789019"
+    folder.mkdir(parents=True, exist_ok=True)
+    part = folder / "company.parquet"
+    part.write_bytes(b"parquet")
+    if version is not None:
+        (folder / "extract_version").write_text(version, encoding="utf-8")
+    os.utime(raw, (1000, 1000))
+    os.utime(part, (2000, 2000))
+    return raw, folder / "extract_version"
+
+
+def test_a_partition_without_its_extract_version_sidecar_is_untyped(cf_paths):
+    raw, sidecar = _newer_parquet()
+    assert not sidecar.exists() and companyfacts._untyped("789019") == raw
+
+
+def test_a_partition_typed_under_an_older_extract_version_is_untyped(cf_paths):
+    raw, sidecar = _newer_parquet(str(sec_edgar.EXTRACT_VERSION - 1))
+    assert sidecar.exists() and companyfacts._untyped("789019") == raw
+
+
+def test_a_partition_with_the_current_extract_version_and_a_newer_parquet_is_typed(cf_paths):
+    _newer_parquet(str(sec_edgar.EXTRACT_VERSION))
+    assert companyfacts._untyped("789019") is None
+
+
+def test_type_company_writes_the_extract_version_sidecar(cf_paths):
+    raw = companyfacts.cik_dir("789019") / "2026-10-28.json.gz"
+    base.write_raw_json(companyfacts.common.meta_path(raw), {
+        "cik": "789019", "as_of": "2026-10-28", "fetched_at": 1.0, "run_id": "r", "accessions": []})
+    base.write_raw_json(raw, fx.msft_facts())
+    written: list = []
+    companyfacts.CompanyFacts._type_company("789019", raw, written)
+    sidecar = companyfacts.common.parquet_dir(companyfacts.NAME) / "cik=789019" / "extract_version"
+    assert sidecar.read_text(encoding="utf-8") == str(sec_edgar.EXTRACT_VERSION)
+    assert [p.name for p in written] == ["part-0.parquet", "company.parquet"]
 
 
 def test_a_raw_the_typing_cannot_read_is_an_issue_and_the_other_companies_are_still_typed(sec):
