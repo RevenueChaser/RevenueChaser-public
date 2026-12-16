@@ -195,6 +195,7 @@ class ThetaDataSPXChain:
             return [done_path(as_of)]
         if not evening_open(as_of):
             state["stopped"] = f"before {READ_FROM:%H:%M} New York on {as_of}: nothing asked"
+            ctx.next_check_due = as_of.isoformat()   # still due tonight: the evening opens at READ_FROM
             return []
         session_root(as_of).mkdir(parents=True, exist_ok=True)
         open_ = []

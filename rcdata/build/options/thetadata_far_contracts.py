@@ -151,6 +151,8 @@ class ThetaDataFarContracts:
                 self._evening(ctx, as_of, state)
             else:
                 state["stopped"] = f"before {READ_FROM:%H:%M} New York on {as_of}: nothing asked"
+                if not evening_over(as_of):           # still due tonight: the evening opens at READ_FROM
+                    ctx.next_check_due = as_of.isoformat()
         return self._raws(state)
 
     def _evening(self, ctx: base.RunContext, session: date, state: dict) -> None:

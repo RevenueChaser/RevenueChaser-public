@@ -230,6 +230,7 @@ def test_nothing_asked_before_the_1720_evening(monkeypatch):
     handler, asked = _handler()
     with _ctx(handler) as ctx:
         oc.DATASET.fetch(ctx, D)
+        assert ctx.next_check_due == D.isoformat(), "a pass before the evening must not close the day"
     assert asked == [] and not oc.done_path(D).exists()
 
 
