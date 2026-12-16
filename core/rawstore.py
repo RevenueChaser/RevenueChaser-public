@@ -1457,6 +1457,9 @@ MANIFEST: dict[str, dict] = {
             "net_gex_oi DOUBLE", "net_vanna DOUBLE", "live_charm DOUBLE", "vanna_at_spot DOUBLE",
             "charm_live_sum DOUBLE", "matrix_gex DOUBLE", "source_chip TEXT", "regime TEXT", "vix DOUBLE",
             "updated_at DOUBLE",
+            # Which fetch built the day, "chain" or "uw" (M3 5-A): the 1D/1W deltas compare one source only. An
+            # additive column, so no `_SCHEMA_VERSION` bump (`_reconcile_table` adds it). NULL on older days.
+            "source TEXT",
         ],
         "kind": "tabular", "write": "upsert", "history_mode": "session_snapshot", "db": "spx_gamma", "sources": [],
     },

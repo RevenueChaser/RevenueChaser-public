@@ -313,3 +313,17 @@ def test_report_shows_reference_and_skill_score(monkeypatch):
     md = render.render_markdown(make_snapshot())
     assert "0.6667" in html and "Skill score:</span> +0.25" in html
     assert "Equal-weight ref: 0.6667" in md and "Skill score: +0.25" in md
+
+
+def test_the_cli_fetch_reports_a_non_json_answer_instead_of_crashing(monkeypatch):
+    """M3 5-C (12.1-F2): an HTML error page from the dashboard raised out of ``r.json()``."""
+    from revenuechaser.module_spx_gamma import __main__ as cli
+
+    class _Html:
+        status_code = 502
+
+        def json(self):
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+    monkeypatch.setattr(cli.httpx, "post", lambda *a, **k: _Html())
+    out = cli._queue_fetch("2026-12-10")
+    assert out["status"] == "refused" and out["http"] == 502

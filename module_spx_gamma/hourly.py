@@ -22,7 +22,7 @@ the Friday-close exception beyond "the week starts Monday" are not modelled.
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 NY = ZoneInfo("America/New_York")
@@ -132,7 +132,8 @@ def hourly_closes(payload, asof: str, candles, now: datetime | None = None) -> d
             continue
         if now is not None and when > now:
             continue
-        rows.append({"time": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        # "Z" means UTC, so the time is put in UTC first (M3 5-C, 12.1-F7).
+        rows.append({"time": when.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                      "amsterdam": when.astimezone(AMS).strftime("%a %H:%M"),
                      "close": close * ratio, "proxy": close})
     return {"rows": rows, "ratio": round(ratio, 6), "week_start": monday.isoformat(), "source": PROXY_TICKER}

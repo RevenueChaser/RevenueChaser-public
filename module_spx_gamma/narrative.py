@@ -19,11 +19,8 @@ def build_walkthrough(snapshot: dict) -> list[str]:
     paras = []
 
     # Spot
-    paras.append(
-        f"Spot trades at {spot:,.0f}. Around and just below spot, net delta concentration is "
-        f"relatively thin, so price can churn through this tight zone without major "
-        f"dealer-hedge interference."
-    )
+    # Only what the data says: the "thin concentration near spot" claim was never measured (M3 5-B, 12.2-F6).
+    paras.append(f"Spot trades at {spot:,.0f}.")
 
     # Delta call wall (heaviest net delta above spot), sign-aware
     if call_wall:

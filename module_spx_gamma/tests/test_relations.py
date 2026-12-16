@@ -46,3 +46,33 @@ def test_vomma_is_static_second_order():
     vomma = relations.greek_relations(snap)[-1]
     assert vomma["greek"] == "Vomma"
     assert "2nd order" in vomma["headline"].lower()
+
+
+# ── M3 5-B ──────────────────────────────────────────────────────────────────
+def _short_vanna_rows():
+    return [{"strike": 7800.0, "call_vanna_vol": -5e7, "put_vanna_vol": 0.0}]
+
+
+def test_short_vanna_under_negative_gamma_is_not_called_positive_gamma():
+    """12.2-F5: short vanna alone used to print the positive-gamma cushion text on a negative-gamma day."""
+    steps = relations.causal_chain({"spot_exposures": _short_vanna_rows(), "regime_detail": {"state": "short"}})
+    text = " ".join(s["english"] for s in steps)
+    assert "Positive gamma reinforces" not in text and "positive gamma)" not in text
+    assert "negative gamma" in text.lower()
+    long_steps = relations.causal_chain({"spot_exposures": _short_vanna_rows(), "regime_detail": {"state": "long"}})
+    assert "Positive gamma reinforces" in long_steps[2]["english"], "positive gamma keeps the cushion text"
+
+
+def _delta_card(rows):
+    return {c["greek"]: c for c in relations.greek_relations({"strike_exposures": rows})}["Delta"]
+
+
+def test_zero_net_delta_is_neutral_not_bearish():
+    """12.2-F7."""
+    card = _delta_card([{"strike": 7800.0, "net_delta": 5.0}, {"strike": 7810.0, "net_delta": -5.0}])
+    assert card["headline"] == "Net delta neutral"
+
+
+def test_rows_without_delta_are_unknown_not_neutral():
+    """12.2-F7: all-missing rows used to sum to 0.0."""
+    assert _delta_card([{"strike": 7800.0, "net_delta": None}])["headline"] == "Net Delta — unknown"

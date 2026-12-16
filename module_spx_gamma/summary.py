@@ -119,32 +119,34 @@ def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_
     return {"title": "Gamma", "tag": "MAGNET", "signal": signal, "narrative": narrative, "rows": rows}
 
 
-def vanna_at_spot(spot_exposure_rows, spot):
-    """The Vanna card's Net Vanna: directionalized-volume vanna at the strike nearest spot, or None."""
+def vanna_at_spot(spot_exposure_rows, spot, mode=MODE_DIRECTIONALIZED_VOLUME):
+    """The Vanna card's Net Vanna in the day's mode (volume, or OI on a chain day) at the strike nearest spot, or
+    None."""
     valid = [r for r in spot_exposure_rows or []
-             if r.get("strike") is not None and net_vanna(r, MODE_DIRECTIONALIZED_VOLUME) is not None]
+             if r.get("strike") is not None and net_vanna(r, mode) is not None]
     if not valid or spot is None:
         return None
     r = min(valid, key=lambda x: abs(x["strike"] - spot))
-    return net_vanna(r, MODE_DIRECTIONALIZED_VOLUME)
+    return net_vanna(r, mode)
 
 
 def charm_live_sum(spot_exposure_rows):
-    """The Charm card's Live charm: directionalized-volume charm summed over the rows, or None."""
+    """The Charm card's Live charm: directionalized-volume charm summed over the rows, or None. It stays volume
+    only: on a chain day (OI only) it is None, so the card never compares the OI leg with itself (M3 5-A)."""
     vals = [net_charm(r, MODE_DIRECTIONALIZED_VOLUME) for r in spot_exposure_rows or []]
     vals = [v for v in vals if v is not None]
     return sum(vals) if vals else None
 
 
-def vanna_card(spot_exposure_rows, vanna_peaks, spot):
-    net_v = vanna_at_spot(spot_exposure_rows, spot)
+def vanna_card(spot_exposure_rows, vanna_peaks, spot, mode=MODE_DIRECTIONALIZED_VOLUME):
+    net_v = vanna_at_spot(spot_exposure_rows, spot, mode)
     if net_v is None:
         # No rows (or no spot): the card has nothing to say and no vote (DF17).
         return {"title": "Vanna", "tag": "VOLATILITY", "signal": _sig("No data", "amber"),
                 "narrative": "No vanna data for this day.", "lean": None,
                 "rows": [("Net Vanna", "N/A", ""), ("Top vol-sensitive strike", "N/A", ""),
                          ("Δ from +1pt IV", "N/A", "")]}
-    total_v = sum((net_vanna(r, MODE_DIRECTIONALIZED_VOLUME) or 0) for r in spot_exposure_rows)
+    total_v = sum((net_vanna(r, mode) or 0) for r in spot_exposure_rows)
     short = net_v < 0
     vp = vanna_peaks or {}
     call_peak = vp.get("call_peak") or {}
@@ -185,7 +187,9 @@ def charm_card(spot_exposure_rows, charm_qualification, spot, report_pin=None):
     # A zero sum is flat on both rows; it used to read Buy on one and Sell on the other (review N1).
     live_dir = charm_direction(live) or ""
     pos_dir = charm_direction(positioning) or ""
-    imbalance = abs(pos_v) / (abs(live_v) + abs(pos_v)) * 100 if (abs(live_v) + abs(pos_v)) else None
+    # No live leg (a chain day): there is nothing to set the positioning share against (M3 5-A).
+    imbalance = (abs(pos_v) / (abs(live_v) + abs(pos_v)) * 100
+                 if live is not None and (abs(live_v) + abs(pos_v)) else None)
     cq = charm_qualification or {}
     c_strike = cq.get("strike")
     dist = ((c_strike - spot) / spot * 100) if (c_strike is not None and spot) else None
@@ -204,7 +208,11 @@ def charm_card(spot_exposure_rows, charm_qualification, spot, report_pin=None):
     # The card votes in the cross-signal matrix only when live flow and positioning agree: sell
     # pressure leans bearish, buy pressure bullish. Mixed signals carry no lean (G14).
     lean = None
-    if agree:
+    if live is None:
+        # A chain day has no volume leg (M3 5-A): one reading, nothing to agree with, no vote.
+        signal = _sig("Positioning only", "amber")
+        narrative = f"Positioning only — {pos_dir.lower() or 'no direction'}; no live flow to confirm it."
+    elif agree:
         signal = _sig("Agree", "green")
         narrative = "Charm signals agree — " + ("sell-side" if live_v < 0 else "buy-side") + " lean."
         lean = "bearish" if live_v < 0 else "bullish"
@@ -222,10 +230,12 @@ def build_summary(snapshot) -> list[dict]:
     strike_rows_prev = snapshot.get("strike_exposures_prev", [])
     expiry_rows = snapshot.get("expiry_distribution", [])
     levels = snapshot.get("levels", {})
+    # The day's mode (normalize ``cv_mode``): a chain day has OI fields only (M3 5-A).
+    v_mode = snapshot.get("vanna_mode") or MODE_DIRECTIONALIZED_VOLUME
     return [
         delta_card(strike_rows, spot),
         gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, snapshot.get("regime_detail")),
-        vanna_card(snapshot.get("spot_exposures", []), snapshot.get("vanna_peaks"), spot),
+        vanna_card(snapshot.get("spot_exposures", []), snapshot.get("vanna_peaks"), spot, v_mode),
         charm_card(snapshot.get("spot_exposures", []), snapshot.get("charm_qualification"), spot,
                    snapshot.get("charm_pin_report")),
     ]

@@ -532,8 +532,9 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "gamma_flip_vol": lv("gamma_flip_vol"),
         # Row 2 — GEX (with 1D/1W deltas)
         "net_gex": fmt_signed_compact(snapshot.get("net_gamma_total")),
-        "net_gex_delta_1d": fmt_signed_compact(_g_d["delta_1d"]) if _g_d["delta_1d"] else "—",
-        "net_gex_delta_1w": fmt_signed_compact(_g_d["delta_1w"]) if _g_d["delta_1w"] else "—",
+        # A 0.0 delta is a measurement, not a missing one (M3 5-B, 12.2-F9).
+        "net_gex_delta_1d": fmt_signed_compact(_g_d["delta_1d"]) if _g_d["delta_1d"] is not None else "—",
+        "net_gex_delta_1w": fmt_signed_compact(_g_d["delta_1w"]) if _g_d["delta_1w"] is not None else "—",
         "net_dex": fmt_signed_compact(snapshot.get("net_dex")),
         "net_vanna": fmt_signed_compact(snapshot.get("net_vanna")),
         "live_charm": f"{snapshot.get('live_charm')/1e9:.2f}B" if snapshot.get("live_charm") is not None else "—",
