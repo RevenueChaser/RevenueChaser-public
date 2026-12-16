@@ -296,6 +296,26 @@ class TestWorkerLane:
             time.sleep(0.01)
         assert seen == ["a", "b"]
 
+    def test_a_job_left_running_by_such_an_error_ends_in_error(self, monkeypatch):
+        """A raise that escapes ``execute`` after "running" must not hold the module until a restart."""
+        import queue
+        _reset()
+        monkeypatch.setattr(jobs, "_ensure_worker", lambda: None)
+        monkeypatch.setattr(jobs, "_ensure_long_worker", lambda: None)
+        jobs.register("t_stuck", lambda uw, **p: None, [], requires_uw=False)
+        jid = jobs.submit("t_stuck")
+
+        def execute(job_id):
+            jobs._set(job_id, status="running")
+            raise RuntimeError("after running")
+
+        monkeypatch.setattr(jobs, "execute", execute)
+        q = queue.Queue()
+        threading.Thread(target=jobs._worker_loop, args=(q,), daemon=True).start()
+        q.put(jid)
+        j = _wait_until(jid, ("error",))
+        assert j["status"] == "error"
+
     def test_a_cancel_just_before_running_is_kept_and_the_runner_never_runs(self, monkeypatch):
         """05.2-F3: a cancel that lands after ``execute`` read "queued" but before "running" wins."""
         from revenuechaser.core import job_control

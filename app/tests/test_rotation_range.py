@@ -146,6 +146,16 @@ class TestAnEmptyWindowKeepsTheBoard:
         assert exported == []
         assert board.read_text(encoding="utf-8") == "last render"
 
+    def test_a_first_run_writes_the_empty_state_and_says_so(self, monkeypatch, tmp_path, rawstore_tmp_db):
+        from revenuechaser.app.jobs import JobMessage
+        board = tmp_path / "missing" / "sector_rotation_latest.html"
+        monkeypatch.setattr(runners, "ROTATION_LATEST", board)
+        monkeypatch.setattr(runners, "OUTPUT_DIR", tmp_path)
+        _, exported = self._patch(monkeypatch, tmp_path, exists=False)
+        with pytest.raises(JobMessage, match="the board shows its empty state"):
+            runners.run_rotation_latest(None, start="2026-01-01", end="2026-01-31")
+        assert exported == [[]]
+
 
 def test_an_open_end_is_new_yorks_date(monkeypatch, rawstore_tmp_db):
     """04.1-F4: a range with no end runs to New York's date (the clock seam), not the box's."""

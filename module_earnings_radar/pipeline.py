@@ -517,7 +517,8 @@ class EarningsPipeline:
         self.input_sources["options"] = {"stored": len(self._options_stored), "missing": len(self._options_missing)}
         self.input_sources["earnings_tape"] = {"stored": len(self._tape_stored), "missing": len(self._tape_missing)}
         # A name whose scoring raised is counted, not only logged, so the run's history says how many fell out (08.1-F4).
-        self.input_sources["scoring"] = {"scored": len(scoring), "failed": len(failed), "failed_tickers": sorted(failed)}
+        self.input_sources["scoring"] = {"attempted": len(scoring), "failed": len(failed),
+                                         "failed_tickers": sorted(failed)[:50]}
         cards.sort(key=lambda c: (-(c.confidence_score + c.pre_score), -c.expected_move_pct))
         return cards
 

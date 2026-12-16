@@ -137,7 +137,7 @@ class TestBoundedScoringPool:
         """08.1-F4: a name whose scoring raised is counted in ``input_sources``, not only logged."""
         ts = _tickers(22)
         p, probe, cards = _run(ts, {t: _strong() for t in ts}, _Probe(boom={"T03", "T07"}))
-        assert p.input_sources["scoring"] == {"scored": 22, "failed": 2, "failed_tickers": ["T03", "T07"]}
+        assert p.input_sources["scoring"] == {"attempted": 22, "failed": 2, "failed_tickers": ["T03", "T07"]}
 
     def test_the_transcripts_are_read_once_before_the_workers_start(self, monkeypatch):
         """08.1-F3: ``run`` warms R8's transcripts itself, so the scoring workers never each read the store."""
