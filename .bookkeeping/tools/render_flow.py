@@ -1,7 +1,7 @@
 """Render the data-flow record from flow_data.py.
 
 Usage, from the repo root:
-    python .bookkeeping/tools/render_flow.py              # writes .bookkeeping/data_flow.md and data_flow.svg
+    python .bookkeeping/tools/render_flow.py              # writes .bookkeeping/archived/data_flow.md and data_flow.svg
     python .bookkeeping/tools/render_flow.py --html PATH  # also writes the browsable page (published as an Artifact)
 """
 import argparse
@@ -322,11 +322,11 @@ def main():
     ap.add_argument("--html", help="also write the browsable page to this path")
     args = ap.parse_args()
     root = HERE.parent
-    (root / "data_flow.md").write_text(build_md(), encoding="utf-8")
-    (root / "data_flow.svg").write_text(svg(standalone=True), encoding="utf-8")
+    (root / "archived" / "data_flow.md").write_text(build_md(), encoding="utf-8")
+    (root / "archived" / "data_flow.svg").write_text(svg(standalone=True), encoding="utf-8")
     if args.html:
         Path(args.html).write_text(build_html(), encoding="utf-8")
-    print("wrote", root / "data_flow.md", root / "data_flow.svg", args.html or "")
+    print("wrote", root / "archived" / "data_flow.md", root / "archived" / "data_flow.svg", args.html or "")
 
 
 if __name__ == "__main__":

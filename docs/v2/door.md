@@ -115,8 +115,7 @@ thread never makes them on its own. They are **in** the table rather than left o
 is merely absent is a `404` today and one table edit away from being open, while a route classified Guarded has to
 be reclassified by hand.
 
-The table covers step 9's board, Settings, and nothing beyond it. Step 10's board presses and the pilots'
-watch-list edits are added by the PRs that need them, each classified here first.
+A route a later PR needs is classified in this table first, by that PR.
 
 ## The write log
 

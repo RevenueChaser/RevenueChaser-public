@@ -25,45 +25,6 @@ on homesrv first (`duckdb.connect(path, read_only=True)` with `RC_STORE_AUTO_ENS
 | `alpaca/bars` coverage (the 99 % Tier A acceptance) | over 7,670 names | over the at-risk names the tester picked | the run note `Alpaca tester: N of M names at risk (...)` |
 | Alpaca's own corporate actions | resolved for every name with an Alpaca bar | resolved only for the tester's names, where they still win a Compustat action of the same kind and day, and a split of the same kind within `SPLIT_SAME_DAYS` days (#268) (on purpose: Alpaca's reach 90 days ahead of Compustat's refresh); Compustat's cover the rest | — |
 
-## Server steps, in order
-
-0. **#416, #417 and #421 first, and one spine build on that code** (review M4 of #382). The serving build stores
-   `my_universe` when the live spine holds it, and today's rule otherwise, so the list has to exist before this PR's
-   first build. `my_universe`'s volume rule for a fund N-CEN gives no AUM (GLD, SLV, IBIT and the other commodity
-   and crypto trusts) reads Compustat's raw `comp.secd` Parquet since #421 (`spine/etf.adv_usd_20d`), not the live
-   `prices.duckdb`, so a fund outside the universe can still be measured once this PR's store is live. Check before
-   going on: the live spine holds `my_universe`, how many of its rows entered on `etf_adv`, and the funds the
-   `my_universe_etf_undecided` issue names.
-1. **A rollback copy of the live `prices.duckdb`, outside `market/`, with its sha256** (review M5). The swap keeps
-   the file it replaces only as `prices.prev.duckdb`, which the next swap replaces, and `wrds/prices` now runs daily
-   (decision 1), so the file from before is gone within a day. A copy left in `market/` under another
-   `prices.*.duckdb` name is deleted by `serving.sweep_builds` at the next builder start. The target is
-   `$RAW_STORE_BACKUP_DIR/deploy-<date>-pr382/prices.duckdb`: the folder `rcdata backup` writes to, but **not** its
-   `market/` or `market-heavy/` subfolder (#422: the nightly run writes the small files to `market/`, the weekly one
-   `prices` and `ownership` to `market-heavy/`), where only the newest five copies per kind are kept in each folder
-   (`backup.KEEP`) and a later run would rotate this one out. Before copying, `df` the target and the store: the target needs the live file's size
-   free (2,895,130,624 bytes on 5 Nov 2026) with room to spare, and it must be another disk than the store's. No
-   space or the same disk: stop, the deploy does not run without its rollback (review D3 of #420). Compare the copy's
-   sha256 with the live file's, and write the path, both hashes and the size in the deploy log.
-   **The builder stays stopped** (`life-rc-builder`, the hourly RC-Build timer, disabled today) from this step until
-   step 5 is decided, and through a rollback: a builder start runs `sweep_builds`, and any build swaps over the file
-   being judged. It is enabled again only after step 5 (review D2 of #420).
-   **Rollback**, in order: idle `/api/jobs` and the builder stopped; check out the pre-382 `main`; copy the file back
-   to `market/prices.duckdb` after its sha256 matches the log; restart the dashboard; then run one `prices/serving`
-   build on that code. The file alone is not the whole state: this PR's build synced the `prices/serving` issues
-   (`ops.sqlite`, Redis) after its swap, and the old build syncs them back.
-2. `python -m revenuechaser.rcdata.build backfill wrds/prices --dry-run` and read the plan.
-3. The by-hand backfill (`wrds` has no day cap since #380, so one session).
-4. One `prices/serving` build, after a store checkpoint. Every Alpaca row leaves `price_bar_daily` while the
-   1983-1992 years and the Arca listings join it; if the net is a shrink past `serving.MAX_SHRINK`, the swap refuses
-   it and the request needs `allow_shrink` once. The `crsp_unadjusted` table leaves the file by name
-   (`serving.RETIRED_TABLES`, review M2); any other live table missing from the build still refuses the swap.
-5. Read the numbers above against the copy from step 1, then decide the switch stays. Before it stays: every
-   `split_only_crsp` issue whose detail says the served close *jumps* is checked (the note counts them; review M6),
-   and the `universe_etf_no_bar` and `universe_etf_ticker_shared` funds are read (review M3 of #382, D1 of #420).
-   The note `dividend_not_applied: N named, M more ...` gives the dividends that went ex before their security's first
-   served bar (counted, not named); the N named ones are read (review D6 of #420).
-
 ## Decisions only avo can make
 
 avo, 3 Nov 2026 ~11:20 Amsterdam: "1 evet, 2 evet, 3-Alpaca test eşikleri: bunu acikla nerede kullaniyoruz? 4 CRSP

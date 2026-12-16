@@ -1,4 +1,4 @@
-"""Data behind .bookkeeping/data_flow.md and data_flow.svg (the data-flow record).
+"""Data behind .bookkeeping/archived/data_flow.md and data_flow.svg (the data-flow record).
 
 Edit this file when a store table, writer, source, key, write rule or retention changes, then run
 ``python .bookkeeping/tools/render_flow.py`` from the repo root and commit the regenerated files.
