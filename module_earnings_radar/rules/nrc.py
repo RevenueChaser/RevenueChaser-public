@@ -1,5 +1,6 @@
 """Rule 0 — NRC. Categorizes all tickers into sectioned HTML. Never eliminates."""
 from revenuechaser.core.reporting_common import write_artifact
+import html
 import json
 from pathlib import Path
 from datetime import datetime
@@ -65,9 +66,10 @@ def render_nrc_section(nrc_results: dict[str, dict], cards: list) -> str:
         body += '<table><thead><tr><th></th><th>Ticker</th><th>NRC</th><th>Grow</th><th>Qual</th><th>Beat</th><th>Sector</th><th>Dir</th><th>EM%</th><th>Driver</th></tr></thead><tbody>'
         for t, info, card in items:
             star = "⭐" if info.get("watchlist") else ""
-            sect = (info.get("sector") or (card.cluster if card else ""))[:20]
+            # Escaped: the ticker, sector and thesis are provider text, written into HTML (08.1-F6).
+            sect = html.escape((info.get("sector") or (card.cluster if card else ""))[:20])
             em = f"{card.expected_move_pct:.1f}%" if card and card.expected_move_pct > 0 else "—"
-            driver = ((card.key_thesis if card else "") or "")[:45] if card else "—"
+            driver = html.escape(((card.key_thesis if card else "") or "")[:45]) if card else "—"
             dc = "bull" if (card and card.direction_score > 0) else ("bear" if (card and card.direction_score < 0) else "neut")
             dv = f"{card.direction_score:+5.0f}" if card else "—"
             q = info.get("quality")
@@ -76,7 +78,7 @@ def render_nrc_section(nrc_results: dict[str, dict], cards: list) -> str:
             g_s = f"{g:.0f}%" if g is not None else "—"
             b = info.get("beat")
             b_s = f"{b:.0f}%" if b is not None else "—"
-            body += f'<tr><td class="star">{star}</td><td class="ticker">{t}</td><td><span class="badge {cls.replace("st-","bd-")}">{info["nrc"]:.0f}</span></td><td>{g_s}</td><td>{q_s}</td><td>{b_s}</td><td class="cluster">{sect}</td><td class="{dc}">{dv}</td><td class="em">{em}</td><td style="color:#8b949e;font-size:12px">{driver}</td></tr>'
+            body += f'<tr><td class="star">{star}</td><td class="ticker">{html.escape(str(t))}</td><td><span class="badge {cls.replace("st-","bd-")}">{info["nrc"]:.0f}</span></td><td>{g_s}</td><td>{q_s}</td><td>{b_s}</td><td class="cluster">{sect}</td><td class="{dc}">{dv}</td><td class="em">{em}</td><td style="color:#8b949e;font-size:12px">{driver}</td></tr>'
         body += "</tbody></table></div>"
 
     return (

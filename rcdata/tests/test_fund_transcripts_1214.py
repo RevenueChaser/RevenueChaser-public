@@ -564,3 +564,26 @@ def test_an_old_quarter_with_no_call_is_not_asked_again_for_a_year(av):
     year = time.time() - (transcripts.OLD_EMPTY_DAYS + 1) * 86400
     os.utime(mark, (year, year))
     assert not transcripts.empty_lately("MSFT", old_q)                        # a year on: asked again
+
+
+def test_the_old_quarter_year_is_new_yorks_not_the_boxs(av, monkeypatch):
+    """20-F8: at 22:00 on 31 Dec in New York the box is already in the next year; the quarter's age is New York's."""
+    import os
+    import time
+    from datetime import datetime, timezone
+
+    from revenuechaser.core import calendar
+
+    class _BoxDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 1, 1)
+
+    monkeypatch.setattr(transcripts, "date", _BoxDate)
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2027, 1, 1, 3, 0, tzinfo=timezone.utc))
+    mark = transcripts.empty_path("MSFT", "2025Q1")       # 2026 - 2 = 2024 in New York: not an old quarter yet
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.touch()
+    month = time.time() - 30 * 86400
+    os.utime(mark, (month, month))
+    assert not transcripts.empty_lately("MSFT", "2025Q1")  # a month on: asked again after EMPTY_DAYS, not a year

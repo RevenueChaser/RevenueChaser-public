@@ -448,9 +448,16 @@ def execute(job_id: str) -> None:
     if token.deadline_s is not None:
         deadline_at = datetime.fromtimestamp(_epoch(started_at) + token.deadline_s, timezone.utc)
         deadline_at = deadline_at.isoformat(timespec="seconds")
+    running = {"status": "running", "started_at": started_at, "deadline_at": deadline_at}
     with _LOCK:
+        # The status is checked again here, in the same lock that sets "running": a cancel that came after the
+        # check above marked the job cancelled, and "running" must not overwrite that (05.2-F3).
+        current = _JOBS.get(job_id)
+        if current is None or current["status"] != "queued":
+            return
         _TOKENS[job_id] = token   # before "running": a cancel that sees "running" must find the token
-    _set(job_id, status="running", started_at=started_at, deadline_at=deadline_at)
+        current.update(running)
+    _run_log(job_id, running, None)
     ledger.take_notes()           # a note a previous job left on this worker thread must not leak in
     _CURRENT.job_id = job_id
     uw = None
@@ -511,7 +518,10 @@ def execute(job_id: str) -> None:
                 _JOBS[job_id]["phase"] = token.phase   # the phase it reached stays in the job JSON
         _CURRENT.job_id = None
         if uw is not None:
-            getattr(uw, "close", lambda: None)()
+            try:
+                getattr(uw, "close", lambda: None)()
+            except Exception:  # noqa: BLE001 — the job's outcome is already recorded
+                logger.warning("job %s: closing the UW client failed", job_id, exc_info=True)
 
 
 def _worker_loop(q: "queue.Queue | None" = None) -> None:
@@ -520,6 +530,18 @@ def _worker_loop(q: "queue.Queue | None" = None) -> None:
         job_id = q.get()
         try:
             execute(job_id)
+        except Exception:  # noqa: BLE001 — one job's error must not end the lane (05.2-F4)
+            # The worker is started once and never restarted (``_ensure_worker``): a raise here used to end the thread,
+            # and every later job in this lane stayed queued until a restart.
+            logger.exception("job %s: the worker caught an error outside the job's own handling", job_id)
+            # A job left "running" here would hold its module (``active_id``) until a restart: it ends "error".
+            with _LOCK:
+                _TOKENS.pop(job_id, None)
+                job = _JOBS.get(job_id)
+                ended = job is None or job["status"] in _TERMINAL
+            if not ended:
+                _set(job_id, status="error", error="the job runner failed outside the job; see the server log",
+                     finished_at=_utc_now())
         finally:
             q.task_done()
 

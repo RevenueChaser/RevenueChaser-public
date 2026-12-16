@@ -482,10 +482,14 @@ class EarningsPipeline:
         self._warm_earnings_tape(scoring)
         self._warm_estimates()
         self._warm_er_options(scoring)
+        # R8's transcripts too, before the workers start: warmed lazily, each worker read the store again (08.1-F3).
+        self._warm_transcripts()
         if getattr(self, "_spine_gics", None) is None:
             self._spine_gics = _spine.spine_gics()   # once, before the workers start
         if self.etf_quadrant_map and getattr(self, "_rotation_weights", None) is None:
             self._rotation_weights = ticker_weights()   # once too: every map fund's holdings (7e)
+
+        failed: list[str] = []
 
         def score_one(ticker):
             try:
@@ -497,6 +501,7 @@ class EarningsPipeline:
                 return card
             except Exception as e:
                 logger.error(f"Score failed {ticker}: {e}")
+                failed.append(ticker)   # list.append is atomic: safe from the scoring workers
                 return None
 
         workers = max(1, min(SCORE_WORKERS, len(scoring)))
@@ -511,6 +516,9 @@ class EarningsPipeline:
         self.input_sources["ohlc"] = {"stored": len(self._ohlc_stored), "missing": len(self._ohlc_missing)}
         self.input_sources["options"] = {"stored": len(self._options_stored), "missing": len(self._options_missing)}
         self.input_sources["earnings_tape"] = {"stored": len(self._tape_stored), "missing": len(self._tape_missing)}
+        # A name whose scoring raised is counted, not only logged, so the run's history says how many fell out (08.1-F4).
+        self.input_sources["scoring"] = {"attempted": len(scoring), "failed": len(failed),
+                                         "failed_tickers": sorted(failed)[:50]}
         cards.sort(key=lambda c: (-(c.confidence_score + c.pre_score), -c.expected_move_pct))
         return cards
 

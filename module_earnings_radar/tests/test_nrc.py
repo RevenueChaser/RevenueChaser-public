@@ -100,3 +100,14 @@ def test_agh_context_from_ticker_store(rawstore_tmp_db):
     empty = _agh_context("ZZZ")
     assert empty["agh_points"] is None
     assert empty["agh_accel"] is None
+
+
+def test_nrc_table_escapes_provider_text():
+    """08.1-F6: the ticker, sector and thesis are provider text; the NRC table escapes them."""
+    from revenuechaser.module_earnings_radar.rules.nrc import render_nrc_section
+
+    card = TradeCard(ticker="<b>X", key_thesis="beat & <raise>")
+    out = render_nrc_section({"<b>X": {"tier": "Ignore", "nrc": 10.0, "sector": "<i>Tech"}}, [card])
+    assert "<b>X" not in out and "&lt;b&gt;X" in out
+    assert "<i>Tech" not in out and "&lt;i&gt;Tech" in out
+    assert "&lt;raise&gt;" in out and "beat &amp; " in out

@@ -460,7 +460,7 @@ def columns(list_id: str, tab: str) -> dict | None:
         return {"tab": tab, "values": _financials(parsed, wanted)}
     history = _history(sorted(set(wanted) | {MARKET_TICKER}))
     market = history.get(MARKET_TICKER) or {}
-    this_year = date.today().year
+    this_year = calendar.today_ny().year   # the sessions are New York dates (13.2-F5)
     values: dict[str, dict] = {}
     for symbol in parsed:
         found = history.get(symbol.ticker) if symbol.coverage == "us_equity" else None

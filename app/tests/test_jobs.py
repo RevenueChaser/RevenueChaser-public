@@ -271,3 +271,67 @@ class TestForecastFreezeNotes:
         job = jobs.get(jid)
         assert job["status"] == "error" and job["error"] == "kaput"
         assert job["message"] is None
+
+
+class TestWorkerLane:
+    """Theme 5 slice 5-G: one bad job neither ends the lane nor runs after its cancel."""
+
+    def test_the_worker_survives_an_error_outside_a_job(self, monkeypatch):
+        """05.2-F4: a raise that escapes ``execute`` is logged and the lane takes the next job."""
+        import queue
+        seen = []
+
+        def execute(job_id):
+            seen.append(job_id)
+            if job_id == "a":
+                raise RuntimeError("raised outside the job's own handling")
+
+        monkeypatch.setattr(jobs, "execute", execute)
+        q = queue.Queue()
+        threading.Thread(target=jobs._worker_loop, args=(q,), daemon=True).start()
+        q.put("a")
+        q.put("b")
+        end = time.time() + 5
+        while "b" not in seen and time.time() < end:
+            time.sleep(0.01)
+        assert seen == ["a", "b"]
+
+    def test_a_job_left_running_by_such_an_error_ends_in_error(self, monkeypatch):
+        """A raise that escapes ``execute`` after "running" must not hold the module until a restart."""
+        import queue
+        _reset()
+        monkeypatch.setattr(jobs, "_ensure_worker", lambda: None)
+        monkeypatch.setattr(jobs, "_ensure_long_worker", lambda: None)
+        jobs.register("t_stuck", lambda uw, **p: None, [], requires_uw=False)
+        jid = jobs.submit("t_stuck")
+
+        def execute(job_id):
+            jobs._set(job_id, status="running")
+            raise RuntimeError("after running")
+
+        monkeypatch.setattr(jobs, "execute", execute)
+        q = queue.Queue()
+        threading.Thread(target=jobs._worker_loop, args=(q,), daemon=True).start()
+        q.put(jid)
+        j = _wait_until(jid, ("error",))
+        assert j["status"] == "error"
+
+    def test_a_cancel_just_before_running_is_kept_and_the_runner_never_runs(self, monkeypatch):
+        """05.2-F3: a cancel that lands after ``execute`` read "queued" but before "running" wins."""
+        from revenuechaser.core import job_control
+        _reset()
+        monkeypatch.setattr(jobs, "_ensure_worker", lambda: None)
+        monkeypatch.setattr(jobs, "_ensure_long_worker", lambda: None)
+        ran = []
+        jobs.register("t_race", lambda uw, **p: ran.append(1), [], requires_uw=False)
+        jid = jobs.submit("t_race")
+        real_token = job_control.StopToken
+
+        def token_after_a_cancel(*a, **k):
+            assert jobs.cancel(jid) is True     # the cancel is accepted while the job still reads "queued"
+            return real_token(*a, **k)
+
+        monkeypatch.setattr(jobs.job_control, "StopToken", token_after_a_cancel)
+        jobs.execute(jid)
+        assert ran == []
+        assert jobs.get(jid)["status"] == "cancelled"

@@ -310,3 +310,27 @@ def test_the_history_read_covers_the_five_year_window_with_holidays():
     # 250 sessions a year is the low end of a US year; the window must hold all 1,261 sessions the 5Y column needs.
     assert board.HISTORY_SESSIONS == 1261
     assert board.HISTORY_DAYS >= board.HISTORY_SESSIONS * 365.25 / 250
+
+
+def test_ytd_counts_the_new_york_year_when_the_box_is_already_in_the_next(monkeypatch, no_data, a_long_list):
+    """13.2-F5: the sessions are New York dates, so the year is New York's (v2 reads this producer through the door).
+
+    At 22:00 on 31 Dec in New York the box is already on 1 Jan: with the box's year no session counted and YTD was "—".
+    """
+    from datetime import datetime, timezone
+
+    from revenuechaser.core import calendar
+
+    class _BoxDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2027, 1, 1)
+
+    monkeypatch.setattr(board, "date", _BoxDate)
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2027, 1, 1, 3, 0, tzinfo=timezone.utc))
+    closes = [100.0 + i for i in range(400)]
+    start = date(2026, 12, 31) - timedelta(days=len(closes) - 1)          # 365 sessions in 2026, 35 in 2025
+    monkeypatch.setattr(board.read, "ticker_bars",
+                        lambda *a, **k: _frame_with_ranges(_series("NVDA", closes, start)))
+    row = board.columns(a_long_list, "performance")["values"]["NASDAQ:NVDA"]
+    assert row["pYTD"] == pytest.approx((closes[-1] - closes[-366]) / closes[-366] * 100)

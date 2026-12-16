@@ -177,6 +177,7 @@ def test_only_earnings_radar_cards_are_measured(rawstore_tmp_db, no_screener):
 
 @pytest.mark.parametrize("word, before", [("premarket", True), ("BMO", True), ("pre-market", True),
                                           ("postmarket", False), ("AMC", False), ("afterhours", False),
+                                          ("post-market", False),
                                           ("unknown", None), ("", None), (None, None)])
 def test_report_time_words(word, before):
     assert report_move.is_before_open(word) is before
