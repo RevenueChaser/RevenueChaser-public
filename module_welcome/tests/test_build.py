@@ -337,3 +337,44 @@ def test_a_stale_screener_hands_the_card_to_the_served_calendar(monkeypatch):
     assert (rows["AAA"]["earnings_date"], rows["AAA"]["report_session"]) == (TUE, "premarket"), "Finnhub's day wins"
     assert (rows["BBB"]["earnings_date"], rows["BBB"]["report_session"]) == (WED, "afterhours")
     assert rows["AAA"]["source_session"] == date(2026, 11, 9) and rows["AAA"]["expected_move_perc"] is None
+
+
+def test_a_name_back_after_a_session_without_a_bar_is_counted_against_its_previous_bar():
+    """#2142: the previous bar is the name's own, not the union calendar's previous session."""
+    import pandas as pd
+    d1, d2, d3 = pd.bdate_range("2026-11-04", periods=3)
+    frame = pd.DataFrame([("AAA", d1, 10.0), ("AAA", d3, 11.0), ("BBB", d1, 5.0), ("BBB", d2, 5.0), ("BBB", d3, 4.0)],
+                         columns=["ticker", "session_date", "close"])
+    gap, last = wb.breadth_counts(frame, 2)[-2:]
+    assert (gap["names"], gap["advancers"], gap["decliners"]) == (1, 0, 0)
+    assert (last["names"], last["advancers"], last["decliners"]) == (2, 1, 1)
+
+
+def test_an_expected_move_outside_zero_to_one_is_stored_as_no_move():
+    """#2157: the screener holds fractions above 1 (PARA 107.03); the card stores no move rather than ±10703 %."""
+    _screener([_screener_row("AAA", TUE, expected_move_perc=107.03, implied_move_perc=0.04),
+               _screener_row("BBB", TUE)])
+    wb.build(now=NOW)
+    rows = _earnings()
+    assert rows["AAA"]["expected_move_perc"] is None and rows["BBB"]["expected_move_perc"] == 0.05
+
+
+def test_a_stale_screener_with_no_fresh_calendar_writes_and_retires_nothing(monkeypatch):
+    """#2394 (#2262 F1/F2): stale screener rows never stand in for the calendar; the card keeps what it has."""
+    monkeypatch.setattr(wb, "_screener", lambda day: ([_screener_row("AAA", TUE)], SCREENER_SESSION, True))
+    wb.build(now=NOW)
+    stale = date(2026, 11, 2)
+    monkeypatch.setattr(wb, "_screener", lambda day: ([_screener_row("OLD", TUE, session_date=stale)], stale, False))
+    monkeypatch.setattr(wb, "_calendar", lambda day, days: ([], None))
+    assert wb.build(now=NOW + 60)["earnings"] == 0
+    rows = _earnings()
+    assert set(rows) == {"AAA"} and rows["AAA"]["retired_at"] is None
+
+
+def test_a_weekly_series_still_gets_a_full_line():
+    """#2393 (#2262 F3): 20 weekly observations need more than the 60 days that held 20 daily sessions."""
+    weeks = [date(2026, 11, 4) - timedelta(weeks=i) for i in range(24, -1, -1)]
+    _series("WALCL", weeks, [7000.0 + i for i in range(len(weeks))])
+    wb.build(now=NOW)
+    walcl = _snap()["WALCL"]
+    assert walcl["session_date"] == weeks[-1] and len(json.loads(walcl["spark"])) == wb.SPARK_DAYS

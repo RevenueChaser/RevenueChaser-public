@@ -64,6 +64,14 @@ def test_a_leg_short_of_the_window_or_missing_is_degraded():
     assert gone["regime"] == stress.DEGRADED and gone["legs"][1]["as_of"] is None
 
 
+def test_a_leg_with_one_side_of_every_contract_is_degraded_not_an_error():
+    """#2262 F4: no net week at all is a leg with no date, not an IndexError."""
+    one_sided = [r for r in _rows() if ":disagg:" not in r["series_id"] or "_long" in r["series_id"].split(":")[3]]
+    part = stress.stress_part(one_sided, PUBLISHED)
+    assert part["regime"] == stress.DEGRADED and part["composite"] is None
+    assert part["legs"][1]["as_of"] is None and part["legs"][0]["as_of"] == "2026-08-11"
+
+
 def test_no_stored_row_is_no_part():
     assert stress.stress_part([], PUBLISHED) is None
 

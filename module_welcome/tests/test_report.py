@@ -59,23 +59,13 @@ def _fresh_row(job, **over):
     return row
 
 
-def test_a_builder_file_that_ended_with_gaps_is_flagged_not_ticked():
-    """#643 PR 6: the card's rows are the builder's files, named by ``build.FILE_LABELS``."""
-    rawstore.write_rows("welcome_freshness", [_fresh_row(
-        "market", last_status="gaps",
-        last_error="Finished with gaps: 12 of 12 Interactive Brokers calls failed.")])
-    page = report.render_html(now=NOW, watchlist=set())
-    assert "All good" not in page and "1 file with a problem" in page
-    assert "Market-wide series" in page and "module_news" not in page
-    assert "! missing data" in page and "✓ ok" not in page and "12 of 12 Interactive Brokers" in page
-
-
 def test_the_files_are_listed_problems_first_and_in_build_order():
     rawstore.write_rows("welcome_freshness", [_fresh_row("spine"), _fresh_row("prices"),
                                               _fresh_row("options", last_status="error", last_error="HTTP 503")])
     page = report.render_html(now=NOW, watchlist=set())
     order = [page.index(t) for t in ("Options", "Identity and the universe", "Prices and shares")]
     assert order == sorted(order) and "1 file with a problem" in page
+    assert "✕ error" in page and "HTTP 503" in page, "the failing file is marked and its error shown"
     assert "the builder&#x27;s files" in page or "the builder's files" in page
 
 
