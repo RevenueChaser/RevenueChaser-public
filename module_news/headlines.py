@@ -104,7 +104,8 @@ REPEAT_S = 12 * 3600
 def _held(rows: list[dict]) -> dict[str, dict]:
     """The stored rows under the ids of ``rows``. A row met ``REPEAT_S`` or more after its stored twin is moved to
     the id ``<id>:<UTC day>``, so a recurring title shows again on its new day while the stored row, and any reading
-    citing it, keeps its own time (#2154)."""
+    citing it, keeps its own time (#2154). A batch holds one row a story (``_tape_rows`` keeps the first sighting),
+    so two appearances inside one batch stay one row: shortcut, split in-batch if catch-up loads span days."""
     stored = store_reads.stored_heads(r["headline_id"] for r in rows)
     moved = []
     for r in rows:
@@ -112,17 +113,19 @@ def _held(rows: list[dict]) -> dict[str, dict]:
         if held and held.get("published_at") is not None and (
                 float(r["published_at"]) - float(held["published_at"]) >= REPEAT_S):
             day = datetime.fromtimestamp(float(r["published_at"]), timezone.utc)
-            prev = f'{r["headline_id"]}:{day - timedelta(days=1):%Y%m%d}'
-            r["headline_id"] = f'{r["headline_id"]}:{day:%Y%m%d}'
-            moved.append((r, prev))
+            near = [f'{r["headline_id"]}:{day + timedelta(days=k):%Y%m%d}' for k in (0, -1, 1)]
+            r["headline_id"] = near[0]
+            moved.append((r, near[1:]))
     if moved:
-        got = store_reads.stored_heads([r["headline_id"] for r, _ in moved] + [p for _, p in moved])
-        for r, prev in moved:
-            twin = got.get(prev)
-            # A re-send just after 00:00 UTC stays with the appearance stored just before it.
-            if twin and twin.get("published_at") is not None and (
-                    float(r["published_at"]) - float(twin["published_at"]) < REPEAT_S):
-                r["headline_id"] = prev
+        got = store_reads.stored_heads([i for r, near in moved for i in [r["headline_id"], *near]])
+        for r, near in moved:
+            # A sighting across 00:00 UTC from a stored appearance, in either order, is that appearance sent again.
+            for i in near:
+                twin = got.get(i)
+                if twin and twin.get("published_at") is not None and (
+                        abs(float(r["published_at"]) - float(twin["published_at"])) < REPEAT_S):
+                    r["headline_id"] = i
+                    break
         stored.update(got)
     return stored
 

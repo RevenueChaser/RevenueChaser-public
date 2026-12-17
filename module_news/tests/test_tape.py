@@ -369,3 +369,8 @@ def test_a_recurring_title_sent_again_across_midnight_utc_stays_one_row():
     rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late + 300)))
     got = {r["headline_id"] for r in rawstore.query("SELECT headline_id FROM news_headlines", db="news")}
     assert got == {base, base + ":20261110"}
+    # The other order: the 00:03 sighting stored first, the 23:58 one arriving later, joins it too.
+    rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late + 86400 + 300)))
+    rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late + 86400)))
+    got = {r["headline_id"] for r in rawstore.query("SELECT headline_id FROM news_headlines", db="news")}
+    assert got == {base, base + ":20261110", base + ":20261112"}     # the next day's appearance is its own row
