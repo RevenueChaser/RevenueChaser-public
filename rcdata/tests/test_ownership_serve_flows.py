@@ -391,32 +391,59 @@ def test_a_listed_bank_is_no_public_company_even_through_a_line_with_no_sector(m
         ("4000002", "public_companies", "derived/13f")]
 
 
-def test_a_renamed_tickers_split_factor_is_that_of_the_security_it_named_then(tmp_path, monkeypatch):
-    """#2273 item 18 (MR01 K2-F1): AMZE was 040428:01's symbol until 2 Jan 2025 (AMZED since). The split factor was
-    looked up through current symbols only, so AMZE's quarters got factor 1 and a 1-for-8 reverse split read as a sale
-    (AMZE sell 427,870 on the 13 Dec copy)."""
+def _split(tmp_path, monkeypatch, symbols: str, factors: str, pos: str) -> list:
+    """``_split`` from a hand-made live prices file holding ``symbols`` and ``factors`` (SQL VALUES rows), for the
+    ``_pos`` rows ``pos``."""
     path = tmp_path / "prices.duckdb"
     with duckdb.connect(str(path)) as p:
         p.execute("CREATE TABLE security_symbol (security_id TEXT, symbol TEXT, cik TEXT, valid_from DATE, "
                   "valid_to DATE, source TEXT)")
-        p.execute("INSERT INTO security_symbol VALUES ('040428:01', 'AMZE', NULL, '2021-12-14', '2025-01-02', 'x'), "
-                  "('040428:01', 'AMZED', NULL, '2025-01-02', NULL, 'x')")
+        p.execute(f"INSERT INTO security_symbol VALUES {symbols}")
         p.execute("CREATE TABLE adj_factor (security_id TEXT, valid_from DATE, valid_to DATE, split_factor DOUBLE, "
                   "tr_factor DOUBLE, events INTEGER)")
-        p.execute("INSERT INTO adj_factor VALUES ('040428:01', NULL, '2024-11-15', 8.0, 8.0, 1), "
-                  "('040428:01', '2024-11-15', NULL, 1.0, 1.0, 0)")
+        p.execute(f"INSERT INTO adj_factor VALUES {factors}")
         p.execute("CREATE TABLE price_bar_daily (security_id TEXT, session_date DATE)")
-        p.execute("INSERT INTO price_bar_daily VALUES ('040428:01', '2026-12-01')")
+        p.execute("INSERT INTO price_bar_daily SELECT DISTINCT security_id, DATE '2026-12-01' FROM security_symbol")
     monkeypatch.setattr(serving, "live_path", lambda kind: path)
     con = duckdb.connect()
     try:
-        con.execute("CREATE TEMP TABLE _pos AS SELECT * FROM (VALUES ('AMZE', DATE '2024-09-30'), "
-                    "('AMZE', DATE '2024-12-31')) t(ticker, period)")
+        con.execute(f"CREATE TEMP TABLE _pos AS SELECT * FROM (VALUES {pos}) t(ticker, period)")
         serve._splits(con)
-        assert con.execute("SELECT period, factor FROM _split ORDER BY period").fetchall() == [
-            (date(2024, 9, 30), 8.0), (date(2024, 12, 31), 1.0)]
+        return con.execute("SELECT period, factor FROM _split ORDER BY period").fetchall()
     finally:
         con.close()
+
+
+def test_a_renamed_tickers_split_factor_is_that_of_the_security_it_named_then(tmp_path, monkeypatch):
+    """#2273 item 18 (MR01 K2-F1): AMZE was 040428:01's symbol until 2 Jan 2025 (AMZED since). The split factor was
+    looked up through current symbols only, so AMZE's quarters got factor 1 and a 1-for-8 reverse split read as a sale
+    (AMZE sell 427,870 on the 13 Dec copy)."""
+    assert _split(tmp_path, monkeypatch,
+                  "('040428:01', 'AMZE', NULL, '2021-12-14', '2025-01-02', 'x'), "
+                  "('040428:01', 'AMZED', NULL, '2025-01-02', NULL, 'x')",
+                  "('040428:01', NULL, '2024-11-15', 8.0, 8.0, 1), ('040428:01', '2024-11-15', NULL, 1.0, 1.0, 0)",
+                  "('AMZE', DATE '2024-09-30'), ('AMZE', DATE '2024-12-31')") == [
+        (date(2024, 9, 30), 8.0), (date(2024, 12, 31), 1.0)]
+
+
+def test_a_reused_symbols_split_factor_is_that_of_todays_security(tmp_path, monkeypatch):
+    """Fable review r1 F6: a 13F ticker is today's name, so the current row (step 0) beats an older security that
+    held the symbol at the quarter end (step 1); swapping the two steps gives 2.0 here."""
+    assert _split(tmp_path, monkeypatch,
+                  "('000001:01', 'GOLD', NULL, '2000-01-01', '2025-01-01', 'x'), "
+                  "('000002:01', 'GOLD', NULL, '2025-01-01', NULL, 'x')",
+                  "('000001:01', NULL, NULL, 2.0, 2.0, 1), ('000002:01', NULL, NULL, 1.0, 1.0, 0)",
+                  "('GOLD', DATE '2024-09-30')") == [(date(2024, 9, 30), 1.0)]
+
+
+def test_a_symbol_that_ended_between_two_quarter_ends_keeps_its_one_securitys_factor(tmp_path, monkeypatch):
+    """Fable review r1 F6: OLDZ ended on 15 Nov 2024 and named one security only; its 31 Dec holdings were filed under
+    it still, so step 2 gives that security's factor, not 1."""
+    assert _split(tmp_path, monkeypatch,
+                  "('000003:01', 'OLDZ', NULL, '2020-01-01', '2024-11-15', 'x'), "
+                  "('000003:01', 'NEWZ', NULL, '2024-11-15', NULL, 'x')",
+                  "('000003:01', NULL, '2025-06-01', 3.0, 3.0, 1), ('000003:01', '2025-06-01', NULL, 1.0, 1.0, 0)",
+                  "('OLDZ', DATE '2024-12-31')") == [(date(2024, 12, 31), 3.0)]
 
 
 def _tags_world(was_biotech: list[str]) -> duckdb.DuckDBPyConnection:

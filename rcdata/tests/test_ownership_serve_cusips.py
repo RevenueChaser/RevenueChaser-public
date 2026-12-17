@@ -14,7 +14,7 @@ import pytest
 
 from revenuechaser.rcdata import serving
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.ownership import common, sec, sec13f, sec13f_list
+from revenuechaser.rcdata.build.ownership import common, sec, sec13f, sec13f_list, serve
 from revenuechaser.rcdata.build.spine import wrds
 
 from . import ownership_fixture as ox
@@ -281,15 +281,13 @@ def test_a_ticker_in_both_spine_tables_names_a_cusip_once(store):
     assert not _served("SELECT cusip, period FROM sec13f_cusip_map GROUP BY ALL HAVING count(*) > 1")
 
 
-def test_a_cusip_no_spine_row_holds_is_named_by_its_delisted_owners_dated_symbol(store):
-    """#2273 item 11 (MR01 P5-F4): WBD's CUSIP 934423104 is held by no spine row today and Compustat gives it to one
-    security only, delisted, whose own ``tic`` then was WBD; the dated symbol was tried only where a spine row held the
-    CUSIP and was refused, so every period stayed unnamed. Here NOBODY's CUSIP is 888001/01's, symbol VAYL."""
+def _owned_by_vayl(cusip: str) -> None:
+    """Compustat gives ``cusip`` to 888001/01 from 2020, whose dated symbol is VAYL; no spine row is 888001."""
     folder = wrds.parquet_dir(wrds.SEC_IDHIST.name) / "delta=9999-12-31"
     folder.mkdir(parents=True)
     con = duckdb.connect()
     try:
-        con.execute(f"COPY (SELECT '888001' AS gvkey, '01' AS iid, 'CUSIP' AS item, '{NOBODY}' AS itemvalue, "
+        con.execute(f"COPY (SELECT '888001' AS gvkey, '01' AS iid, 'CUSIP' AS item, '{cusip}' AS itemvalue, "
                     f"DATE '2020-01-01' AS efffrom, CAST(NULL AS DATE) AS effthru) "
                     f"TO {base.sql_path(folder / 'sec_idhist.parquet')} (FORMAT parquet)")
     finally:
@@ -298,9 +296,37 @@ def test_a_cusip_no_spine_row_holds_is_named_by_its_delisted_owners_dated_symbol
         con.execute("INSERT INTO security_history (ticker, cik, gvkey, iid, field, value, valid_from, valid_to, "
                     "source) VALUES (NULL, NULL, '888001', '01', 'tic', 'VAYL', DATE '2020-01-01', NULL, "
                     "'wrds/sec_idhist')")
+
+
+def test_a_cusip_no_spine_row_holds_is_named_by_its_delisted_owners_dated_symbol(store):
+    """#2273 item 11 (MR01 P5-F4): WBD's CUSIP 934423104 is held by no spine row today and Compustat gives it to one
+    security only, delisted, whose own ``tic`` then was WBD; the dated symbol was tried only where a spine row held the
+    CUSIP and was refused, so every period stayed unnamed. Here NOBODY's CUSIP is 888001/01's, symbol VAYL."""
+    _owned_by_vayl(NOBODY)
     _serve()
     assert _served("SELECT ticker, map_source, candidate_ticker FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [
         ("VAYL", "compustat/owner_dated", None)]
+
+
+def test_openfigis_present_name_goes_before_an_unheld_cusips_dated_symbol(store):
+    """Fable review r1 F1: with no spine row holding the CUSIP, the dated symbol came before OpenFIGI's name, so a
+    renamed unlinked line (an ETF, a preferred) moved its older quarters to the old symbol and cut its series."""
+    _owned_by_vayl(WFC_PC)
+    _serve()
+    assert _served("SELECT ticker, map_source, candidate_ticker FROM sec13f_cusip_map WHERE cusip = ? AND period = ?",
+                   WFC_PC, Q3) == [("WFC-PC", "openfigi/map", None)]
+
+
+def test_a_second_map_row_for_a_cusip_fails_the_build():
+    """Fable review r1 F4: the guard after the map; no world reaches it once the fan-out is gone."""
+    con = duckdb.connect()
+    try:
+        con.execute("CREATE TABLE sec13f_cusip_map AS SELECT * FROM (VALUES ('X', DATE '2026-09-30'), "
+                    "('X', DATE '2026-09-30'), ('Y', DATE '2026-09-30')) t(cusip, period)")
+        with pytest.raises(base.SourceError, match="holds 1 "):
+            serve._one_per_key(con)
+    finally:
+        con.close()
 
 
 def test_an_etf_twin_of_a_ticker_does_not_lift_the_reused_ticker_refusal(store):

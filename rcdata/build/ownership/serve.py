@@ -583,6 +583,14 @@ def _successions(con: duckdb.DuckDBPyConnection) -> None:
         WHERE NOT EXISTS (SELECT 1 FROM k WHERE k.bare = u.pre AND k.period = u.period)""")
 
 
+def _one_per_key(con: duckdb.DuckDBPyConnection) -> None:
+    """#2273 item 1: a second map row for a CUSIP doubles every holding of it in every table after the map."""
+    dup = con.execute("SELECT count(*), min(cusip), min(period) FROM (SELECT cusip, period FROM sec13f_cusip_map "
+                      "GROUP BY ALL HAVING count(*) > 1)").fetchone()
+    if dup[0]:
+        raise base.SourceError(f"sec13f_cusip_map holds {dup[0]} (cusip, period) twice, e.g. {dup[1]} {dup[2]}")
+
+
 def _by_period(con: duckdb.DuckDBPyConnection, periods: list, table: str, select: str,
                schema: list[tuple[str, str]] | None = None) -> None:
     """``table`` filled by ``select`` (its one ``?`` the period) one quarter at a time, as a TEMP table of ``schema``
@@ -1201,19 +1209,24 @@ class OwnershipServe:
                    s.gvkey IS NOT NULL AND EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip)
                    AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND o.gvkey = s.gvkey
                                    AND o.iid IS NOT DISTINCT FROM s.iid) AS refused
-            FROM (SELECT cusip, min(ticker) AS ticker FROM _figi GROUP BY cusip HAVING count(DISTINCT ticker) = 1) f
+            FROM (SELECT cusip, min(ticker) AS ticker FROM _figi WHERE ticker IN (SELECT ticker FROM _sp_security)
+                  GROUP BY cusip HAVING count(DISTINCT ticker) = 1) f
             JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
         common.create_table(con, "sec13f_cusip_map", MAP)
         _by_period(con, periods, "sec13f_cusip_map", f"""
             SELECT c.cusip, c.period,
-                   coalesce(a.ticker, CASE WHEN NOT b.refused THEN b.ticker END, o.ticker, d.ticker,
-                            CASE WHEN b.ticker IS NULL AND NOT f.refused THEN f.ticker END) AS ticker,
+                   -- #2273 item 11: with no spine row, OpenFIGI's present-day name goes before the dated symbol
+                   coalesce(a.ticker, CASE WHEN NOT b.refused THEN b.ticker END, o.ticker,
+                            CASE WHEN b.refused THEN d.ticker END,
+                            CASE WHEN b.ticker IS NULL AND NOT f.refused THEN f.ticker END,
+                            CASE WHEN b.ticker IS NULL THEN d.ticker END) AS ticker,
                    CASE WHEN a.ticker IS NOT NULL THEN '{HIST}' WHEN NOT b.refused THEN '{CURRENT}'
-                        WHEN o.ticker IS NOT NULL THEN '{OWNER}' WHEN d.ticker IS NOT NULL THEN '{DATED}'
+                        WHEN o.ticker IS NOT NULL THEN '{OWNER}' WHEN b.refused AND d.ticker IS NOT NULL THEN '{DATED}'
                         WHEN b.refused THEN '{REFUSED}' WHEN NOT f.refused THEN '{FIGI}'
-                        WHEN f.refused THEN '{REFUSED}' END AS map_source,
+                        WHEN d.ticker IS NOT NULL THEN '{DATED}' WHEN f.refused THEN '{REFUSED}' END AS map_source,
                    CASE WHEN a.ticker IS NULL AND o.ticker IS NULL AND d.ticker IS NULL AND b.refused THEN b.ticker
-                        WHEN a.ticker IS NULL AND o.ticker IS NULL AND b.ticker IS NULL AND f.refused THEN f.ticker
+                        WHEN a.ticker IS NULL AND o.ticker IS NULL AND d.ticker IS NULL AND b.ticker IS NULL
+                             AND f.refused THEN f.ticker
                         END AS candidate_ticker,
                    c.issuer_name, c.value, c.holders
             FROM _cp c
@@ -1223,11 +1236,7 @@ class OwnershipServe:
             LEFT JOIN _m_dated d ON d.cusip = c.cusip AND d.period = c.period
             LEFT JOIN _m_figi f ON f.cusip = c.cusip
             WHERE c.period = ? ORDER BY c.cusip""")
-        dup = con.execute("SELECT count(*), min(cusip), min(period) FROM (SELECT cusip, period FROM sec13f_cusip_map "
-                          "GROUP BY ALL HAVING count(*) > 1)").fetchone()
-        if dup[0]:
-            # #2273 item 1: a second map row for a CUSIP doubles every holding of it in every table after this one
-            raise ValueError(f"sec13f_cusip_map holds {dup[0]} (cusip, period) twice, e.g. {dup[1]} {dup[2]}")
+        _one_per_key(con)
         return common.count(con, "sec13f_cusip_map")
 
     @staticmethod
