@@ -1,6 +1,6 @@
 # Same versions as the LifeCycle app (the template, v2/README.md "What this step does not decide").
 [versions]
-agp = "8.13.2"
+agp = "9.5.3"
 kotlin = "2.3.20"
 composeBom = "2025.11.00"
 activityCompose = "1.11.0"
