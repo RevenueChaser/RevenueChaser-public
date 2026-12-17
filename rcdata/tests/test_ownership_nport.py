@@ -13,7 +13,7 @@ import pytest
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.build import base, dirty
-from revenuechaser.rcdata.build.ownership import common, nport, sec
+from revenuechaser.rcdata.build.ownership import common, gleif, nport, sec
 from revenuechaser.rcdata.build.spine import ncen
 
 from . import ownership_fixture as ox
@@ -475,11 +475,149 @@ def test_fund_held_debt_is_served_per_company_and_quarter(sets, monkeypatch):
     monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT", "21873S108": "CRWV"})
     con = duckdb.connect()
     counts = nport.DATASET.build(base.RunContext(run_id="d1", dataset=nport.NAME), con)
-    assert con.execute(f"SELECT quarter, ticker, funds, value_usd, straight_usd, convertible_usd, period_from, "
-                       f"period_to, lines, issuer_names FROM {nport.DEBT} ORDER BY ticker").fetchall() == [
-        ("2026q3", "CRWV", 2, 190.0, 140.0, 50.0, date(2026, 6, 30), date(2026, 7, 31), 3, "CoreWeave Inc"),
-        ("2026q3", "MSFT", 1, 70.0, 70.0, 0.0, date(2026, 7, 31), date(2026, 7, 31), 1, "Microsoft Funding LLC")]
+    assert con.execute(f"SELECT quarter, ticker, funds, value_usd, via_parent_usd, straight_usd, convertible_usd, "
+                       f"period_from, period_to, lines, issuer_names FROM {nport.DEBT} ORDER BY ticker").fetchall() == [
+        ("2026q3", "CRWV", 2, 190.0, 0.0, 140.0, 50.0, date(2026, 6, 30), date(2026, 7, 31), 3,
+         "CoreWeave Inc"),
+        ("2026q3", "MSFT", 1, 70.0, 0.0, 70.0, 0.0, date(2026, 7, 31), date(2026, 7, 31), 1,
+         "Microsoft Funding LLC")]
     assert counts[nport.DEBT] == 2 and nport.DEBT in nport.DATASET.tables
+
+
+# ── #1925: debt named through the issuer's GLEIF parent ────────────────────────────────────────────────────────
+
+AAPL_LEI = "HWUPKR0MPOU8FGXBT394"
+PARENT_ACC = "0000001-26-000001"
+
+
+def _ph(hid, name, cusip, value, lei="N/A"):
+    return (PARENT_ACC, hid, name, lei, name, cusip, "1", "PA", "USD", value, "0.1", "Long", "DBT", "CORP", "US")
+
+
+def _write_parent_parquet(rows, day="2026-12-03") -> None:
+    """``gleif/lei``'s newest ``parent.parquet`` (#1925), in the schema its Relationship Record typing writes."""
+    folder = gleif.parquet_dir() / f"date={day}"
+    folder.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect()
+    con.execute("CREATE TABLE p (child_lei TEXT, parent_lei TEXT, relationship_type TEXT, "
+                "relationship_status TEXT, registration_status TEXT, start_date DATE)")
+    if rows:
+        con.executemany("INSERT INTO p VALUES (?, ?, ?, ?, ?, ?)", rows)
+    con.execute(f"COPY p TO '{folder / 'parent.parquet'}' (FORMAT parquet)")
+    con.close()
+
+
+def _parent_debt(sets, monkeypatch, holds, debt_ids, parents, run_id):
+    """One fund's one report (31 Jul 2026) with ``holds`` and ``debt_ids``; three MSFT and three AAPL long-equity
+    lines give ``_np_lei`` the two LEIs, and ``parents`` is gleif's newest ``parent.parquet``."""
+    seed = [(PARENT_ACC, f"M{i}", "Microsoft Corp", MSFT_LEI, "Microsoft Corp", "594918104", "1", "NS", "USD",
+             "10", "0.1", "Long", "EC", "CORP", "US") for i in range(3)]
+    seed += [(PARENT_ACC, f"A{i}", "Apple Inc", AAPL_LEI, "Apple Inc", "037833100", "1", "NS", "USD",
+              "10", "0.1", "Long", "EC", "CORP", "US") for i in range(3)]
+    rows = {
+        "SUBMISSION": [(PARENT_ACC, "28-AUG-2026", "NPORT-P", "31-DEC-2026", "31-JUL-2026")],
+        "REGISTRANT": [(PARENT_ACC, "36405", "FUND ONE")],
+        "FUND_REPORTED_INFO": [(PARENT_ACC, "Income One", "S000000001", "100", "100")],
+        "FUND_REPORTED_HOLDING": [*holds, *seed],
+        "IDENTIFIERS": [],
+        "DEBT_SECURITY": [(hid, "01-JUN-2030", "Fixed", "9.25", "N", "", "") for hid in debt_ids],
+    }
+    sets.routes.insert(0, (FOLDER + NEW, _zip(DEBT_TABLES, rows), 200, {}))
+    _run()
+    _write_parent_parquet(parents)
+    monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
+    monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT", "037833100": "AAPL"})
+    con = duckdb.connect()
+    nport.DATASET.build(base.RunContext(run_id=run_id, dataset=nport.NAME), con)
+    return con
+
+
+def test_an_active_ultimate_parent_names_a_debt_holding_and_counts_it_via_parent(sets, monkeypatch):
+    """#1925: a financing subsidiary's note (its own CUSIP-6 and LEI, neither a spine ticker) is named through its
+    GLEIF ultimate parent's LEI, and its value is ``via_parent_usd``. Red on base: no parent map was read, so the
+    subsidiary named no company and the build had no ``via_parent_usd`` column."""
+    child = "C0000000000000000001"
+    con = _parent_debt(
+        sets, monkeypatch, [_ph("1", "Subsidiary Note", "11111A101", "100", child)], ["1"],
+        [(child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))], "pa1")
+    assert con.execute(f"SELECT ticker, funds, value_usd, via_parent_usd, lines, issuer_names "
+                       f"FROM {nport.DEBT}").fetchall() == [("MSFT", 1, 100.0, 100.0, 1, "Subsidiary Note")]
+
+
+def test_the_ultimate_parent_beats_the_direct_parent(sets, monkeypatch):
+    """#1925: a child with both an ultimate parent (MSFT) and a direct parent (AAPL) takes the ultimate parent.
+    Red on base: no parent map was read, so the holding was absent and ``via_parent_usd`` did not exist."""
+    child = "C0000000000000000002"
+    con = _parent_debt(
+        sets, monkeypatch, [_ph("1", "Holding Note", "22222A101", "200", child)], ["1"],
+        [(child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1)),
+         (child, AAPL_LEI, "IS_DIRECTLY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))], "pa2")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 200.0, 200.0)]
+
+
+def test_a_direct_parent_names_a_holding_with_no_ultimate_parent(sets, monkeypatch):
+    """#1925: the direct parent names a holding when no ultimate parent is recorded. Red on base: no parent map was
+    read, so the holding was absent and ``via_parent_usd`` did not exist."""
+    child = "C0000000000000000007"
+    con = _parent_debt(
+        sets, monkeypatch, [_ph("1", "Direct Note", "77777A101", "700", child)], ["1"],
+        [(child, AAPL_LEI, "IS_DIRECTLY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))], "pa7")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd FROM {nport.DEBT}").fetchall() == [
+        ("AAPL", 700.0, 700.0)]
+
+
+def test_two_ultimate_parents_name_none(sets, monkeypatch):
+    """#1925: an active control names MSFT; a child whose two ACTIVE ultimate parents are MSFT and AAPL names neither
+    and its $300 stays out. Red on base: even the active control was unnamed."""
+    control, child = "C0000000000000000003", "C0000000000000000004"
+    con = _parent_debt(
+        sets, monkeypatch,
+        [_ph("1", "Control Note", "33333A101", "100", control),
+         _ph("2", "Two Parents Note", "33333A102", "300", child)], ["1", "2"],
+        [(control, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1)),
+         (child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1)),
+         (child, AAPL_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))], "pa3")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 100.0, 100.0, "Control Note")]
+
+
+def test_an_issuers_own_lei_ticker_keeps_the_holding_and_is_not_via_parent(sets, monkeypatch):
+    """#1925: a holding whose own LEI is MSFT's (on a non-Microsoft CUSIP) stays MSFT even though MSFT's parent LEI
+    is AAPL, and its $400 is not counted in ``via_parent_usd``. Red on base: ``via_parent_usd`` did not exist."""
+    con = _parent_debt(
+        sets, monkeypatch, [_ph("1", "Own Lei Note", "44444A101", "400", MSFT_LEI)], ["1"],
+        [(MSFT_LEI, AAPL_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))], "pa4")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 400.0, 0.0)]
+
+
+def test_an_inactive_parent_relationship_names_none(sets, monkeypatch):
+    """#1925: an active control names MSFT; a child's INACTIVE ultimate parent relationship names nothing and its
+    $500 stays out. Red on base: the active control was unnamed."""
+    control, child = "C0000000000000000005", "C0000000000000000006"
+    con = _parent_debt(
+        sets, monkeypatch,
+        [_ph("1", "Control Note", "55555A101", "100", control),
+         _ph("2", "Inactive Note", "55555A102", "500", child)], ["1", "2"],
+        [(control, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1)),
+         (child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "INACTIVE", "ISSUED", date(2000, 1, 1))], "pa5")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 100.0, 100.0, "Control Note")]
+
+
+def test_a_parent_relationship_starting_after_the_report_names_none(sets, monkeypatch):
+    """#1925: an active control started in 2000 names MSFT; a child's ultimate relationship starting 1 Aug 2026 does
+    not name the 31 Jul report and its $600 stays out. Red on base: the active control was unnamed."""
+    control, child = "C0000000000000000008", "C0000000000000000009"
+    con = _parent_debt(
+        sets, monkeypatch,
+        [_ph("1", "Control Note", "66666A101", "100", control),
+         _ph("2", "Future Note", "66666A102", "600", child)], ["1", "2"],
+        [(control, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1)),
+         (child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2026, 8, 1))], "pa6")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 100.0, 100.0, "Control Note")]
 
 
 # ── #1679: the mutual funds' side of a stock (avo, 6 Dec 2026 "1678 ve 1679 başlasın") ───────────────────────────

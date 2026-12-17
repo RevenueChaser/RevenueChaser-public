@@ -159,8 +159,8 @@ MF_SERVED = [("quarter", "TEXT"), ("series_id", "TEXT"), ("series_name", "TEXT")
 # #1925 (avo, 11 Dec 2026, option A): the debt registered funds hold, per listed company and quarter.
 DEBT = "fund_debt_holding"
 DEBT_SERVED = [("quarter", "TEXT"), ("ticker", "TEXT"), ("funds", "INTEGER"), ("value_usd", "DOUBLE"),
-               ("straight_usd", "DOUBLE"), ("convertible_usd", "DOUBLE"), ("period_from", "DATE"),
-               ("period_to", "DATE"), ("lines", "INTEGER"), ("issuer_names", "TEXT")]
+               ("via_parent_usd", "DOUBLE"), ("straight_usd", "DOUBLE"), ("convertible_usd", "DOUBLE"),
+               ("period_from", "DATE"), ("period_to", "DATE"), ("lines", "INTEGER"), ("issuer_names", "TEXT")]
 #: The N-PORT member with a debt security's terms (C.9), typed into ``debt.parquet``; a set without it types empty.
 DEBT_MEMBER = "DEBT_SECURITY"
 DEBT_COLUMNS = ("HOLDING_ID", "MATURITY_DATE", "COUPON_TYPE", "ANNUALIZED_RATE", "IS_DEFAULT",
@@ -732,6 +732,35 @@ def _lei_tickers(con: duckdb.DuckDBPyConnection, holdings: Path) -> None:
         SELECT lei, min(ticker) AS ticker FROM spine_lei GROUP BY 1 HAVING count(DISTINCT ticker) = 1""")
 
 
+def _parent_leis(con: duckdb.DuckDBPyConnection) -> None:
+    """Temp table ``_np_parent (lei, parent_lei, kind, start_date)`` (#1925) from the newest
+    ``gleif/lei`` ``parent.parquet``: each child LEI's one ACTIVE ultimate (``IS_ULTIMATELY_CONSOLIDATED_BY``,
+    ``kind = 'ultimate'``) or direct (``IS_DIRECTLY_CONSOLIDATED_BY``, ``kind = 'direct'``) parent, with the first
+    relationship period's start date; a child two parents of one kind claim has no row, and no
+    ``parent.parquet`` makes an empty table. shortcut: the newest Relationship Record snapshot only (today's
+    ACTIVE statuses); an inactive relationship names no quarter."""
+    g = partitions(gleif.parquet_dir(), "date", "parent.parquet")[-1:]
+    if not g:
+        con.execute("CREATE OR REPLACE TEMP TABLE _np_parent (lei TEXT, parent_lei TEXT, kind TEXT, "
+                    "start_date DATE)")
+        return
+    con.execute(f"""
+        CREATE OR REPLACE TEMP TABLE _np_parent AS
+        WITH r AS (
+            SELECT upper(trim(child_lei)) AS lei, upper(trim(parent_lei)) AS parent_lei,
+                   CASE upper(trim(relationship_type))
+                       WHEN 'IS_ULTIMATELY_CONSOLIDATED_BY' THEN 'ultimate'
+                       WHEN 'IS_DIRECTLY_CONSOLIDATED_BY' THEN 'direct' END AS kind,
+                   start_date
+            FROM read_parquet({base.sql_path(g[0][1])})
+            WHERE upper(trim(relationship_status)) = 'ACTIVE'
+              AND upper(trim(relationship_type)) IN ('IS_ULTIMATELY_CONSOLIDATED_BY',
+                                                     'IS_DIRECTLY_CONSOLIDATED_BY'))
+        SELECT lei, min(parent_lei) AS parent_lei, kind, min(start_date) AS start_date
+        FROM r WHERE kind IS NOT NULL
+        GROUP BY lei, kind HAVING count(DISTINCT parent_lei) = 1""")
+
+
 def _debt_sql(quarter: str, holdings: Path) -> str:
     """One row per holding with a ``DEBT_SECURITY`` row (#1925): its maturity, coupon type, rate, default mark and
     whether it converts (mandatory or contingent), keyed by accession and holding id like ``swaps.parquet``."""
@@ -1142,11 +1171,12 @@ class Nport:
         mf, mf_tickers = self._mutual_funds(con, newest)
         ctx.notes.append(f"{MF}: {mf} holdings of mutual funds in {mf_tickers} tickers, quarter {newest.name[8:]}")
         _lei_tickers(con, newest / "holdings.parquet")
+        _parent_leis(con)
         debt = self._debt_holding(con, [f for f in held if (f / "debt.parquet").exists()])
         ctx.notes.append(f"{DEBT}: {debt} company-quarters of debt registered funds hold")
         con.execute("DROP TABLE _np_etf; DROP TABLE _np_etf_hist; DROP TABLE _np_cusip; DROP TABLE _np_cusip_at; "
-                    "DROP TABLE _np_isin; DROP TABLE _np_isin_at; DROP TABLE _np_lei; DROP TABLE _np_mixed; "
-                    "DROP TABLE _np_share; DROP TABLE _np_rest")
+                    "DROP TABLE _np_isin; DROP TABLE _np_isin_at; DROP TABLE _np_lei; DROP TABLE _np_parent; "
+                    "DROP TABLE _np_mixed; DROP TABLE _np_share; DROP TABLE _np_rest")
         quarters, mapped = con.execute(f"SELECT count(DISTINCT quarter), count(ticker) FROM {HISTORY}").fetchone()
         ctx.notes.append(f"{HISTORY}: {hist} holdings over {quarters} quarters ({hist - mapped} without a spine ticker)")
         counts = {TABLE: n, HISTORY: hist, SWAPS: swaps, PRIVATE: private, MF: mf,
@@ -1205,13 +1235,18 @@ class Nport:
         fund's newest report of the quarter (:data:`FUND_KEY`: its series, else its registrant), if it ends less than
         :data:`DEBT_WINDOW_MONTHS` before the quarter's newest report, and its long holdings with a debt row and a
         value other than 0, summed per listed company. The company is the spine ticker of the holding's CUSIP-6
-        (``_np_cusip``; one issuer number, so a share class is one company), else of its LEI (``_np_lei``).
-        ``funds`` counts fund keys; ``convertible_usd`` is what converts, mandatory or contingent.
+        (``_np_cusip``; one issuer number, so a share class is one company), else of its LEI (``_np_lei``), else the
+        spine ticker of its issuer's GLEIF parent (``_np_parent`` #1925: the one ACTIVE ultimate parent that started
+        on or before the report date, else the direct parent). ``via_parent_usd`` is the value of the lines named
+        through a parent, 0 for the rest; ``funds`` counts fund keys; ``convertible_usd`` is what converts, mandatory
+        or contingent; ``issuer_names`` keeps the funds' own filing names.
 
         This rule reproduces TickerInside's 2026q3 figures for Beignet Investor and CoreWeave from the same set
         (claude-coordinator ``store_ownership/notes/2026-12-11_1636_1925-nport-debt-vs-tickerinside.md``).
-        shortcut: today's CUSIP-6 and LEI maps name every quarter; a subsidiary with its own CUSIP-6 and LEI (a
-        financing vehicle) names no company until a parent map exists."""
+        shortcut: today's CUSIP-6 and LEI maps name every quarter, and the newest GLEIF Relationship Record's ACTIVE
+        rows stand in for dated relationships (a child with two parents of one kind names none, and a relationship
+        later marked INACTIVE stops naming older reports); the parent's LEI must be one ``_np_lei`` gives a ticker.
+        Upgrade to dated periods if an inactive parent is seen to be needed by older quarters."""
         common.create_table(con, DEBT, DEBT_SERVED)
         con.execute("CREATE OR REPLACE TEMP TABLE _np_c6 AS SELECT left(cusip, 6) AS c6, min(ticker) AS ticker "
                     "FROM _np_cusip GROUP BY 1")
@@ -1228,14 +1263,26 @@ class Nport:
                      fw AS (SELECT * FROM f WHERE report_date > (SELECT max(report_date) FROM f)
                                                                 - INTERVAL {DEBT_WINDOW_MONTHS} MONTH),
                      x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
-                                  coalesce(c.ticker, l.ticker) AS ticker
+                                  coalesce(c.ticker, l.ticker, lu.ticker, ld.ticker) AS ticker,
+                                  CASE WHEN c.ticker IS NULL AND l.ticker IS NULL
+                                        AND coalesce(lu.ticker, ld.ticker) IS NOT NULL
+                                       THEN h.currency_value ELSE 0 END AS via_parent
                            FROM fw JOIN read_parquet({holds}) h ON h.accession = fw.accession
                            JOIN read_parquet({debt}) d ON d.accession = h.accession AND d.holding_id = h.holding_id
                            LEFT JOIN _np_c6 c ON c.c6 = left(h.cusip, 6)
                            LEFT JOIN _np_lei l ON c.ticker IS NULL AND l.lei = h.issuer_lei
+                           LEFT JOIN _np_parent pu ON c.ticker IS NULL AND l.ticker IS NULL
+                                                AND pu.lei = h.issuer_lei AND pu.kind = 'ultimate'
+                                                AND (pu.start_date IS NULL OR pu.start_date <= fw.report_date)
+                           LEFT JOIN _np_lei lu ON lu.lei = pu.parent_lei
+                           LEFT JOIN _np_parent pd ON c.ticker IS NULL AND l.ticker IS NULL
+                                                AND pd.lei = h.issuer_lei AND pd.kind = 'direct'
+                                                AND (pd.start_date IS NULL OR pd.start_date <= fw.report_date)
+                           LEFT JOIN _np_lei ld ON ld.lei = pd.parent_lei
                            WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0)
                 SELECT '{q.name[8:]}' AS quarter, ticker, CAST(count(DISTINCT fund_key) AS INTEGER) AS funds,
-                       sum(v) AS value_usd, coalesce(sum(v) FILTER (WHERE NOT convertible), 0) AS straight_usd,
+                       sum(v) AS value_usd, coalesce(sum(via_parent), 0) AS via_parent_usd,
+                       coalesce(sum(v) FILTER (WHERE NOT convertible), 0) AS straight_usd,
                        coalesce(sum(v) FILTER (WHERE convertible), 0) AS convertible_usd,
                        min(report_date) AS period_from, max(report_date) AS period_to,
                        CAST(count(*) AS INTEGER) AS lines,
@@ -1402,7 +1449,9 @@ class Nport:
                  base.compare_with_live(con, KIND, SWAPS, ["accession", "holding_id", "ticker", "notional_usd"]),
                  base.compare_with_live(con, KIND, PRIVATE, ["company_key", "funds", "value_usd"]),
                  base.compare_with_live(con, KIND, MF, ["series_id", "accession", "ticker", "shares"]),
-                 base.compare_with_live(con, KIND, MF_TICKER, ["ticker", "kind", "funds", "shares"])]
+                 base.compare_with_live(con, KIND, MF_TICKER, ["ticker", "kind", "funds", "shares"]),
+                 base.compare_with_live(con, KIND, DEBT, ["quarter", "ticker", "funds", "value_usd",
+                                                          "via_parent_usd"])]
         added, removed = sum(d[0] for d in diffs), sum(d[1] for d in diffs)
         return {"dataset": NAME, "result": "changed" if added or removed else "unchanged",
                 "source_as_of": (ctx.as_of or self.default_as_of()).isoformat(),

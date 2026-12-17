@@ -1,19 +1,26 @@
 """``gleif/lei``: the legal entity behind an ISIN, from GLEIF's free, keyless and CC0 files (#1596; avo 4 Dec 2026,
 "K1 A").
 
-Two files, both bulk, no per-row API call:
+Three files, all bulk, no per-row API call:
 
 - the **ISIN-LEI map** (``GET MAPPING_URL`` answers JSON naming the newest ``isin-lei-<stamp>.zip``; about 33 MB,
   9.5M rows ``LEI,ISIN``), published daily;
 - the **Level 1 golden copy** (``GET GOLDEN_URL`` names the newest ``...-lei2-golden-copy.csv.zip``; about 513 MB,
-  3.5M LEIs, 5 GB unpacked), published three times a day.
+  3.5M LEIs, 5 GB unpacked), published three times a day;
+- the **Relationship Record golden copy** (the same ``GOLDEN_URL`` answer names the newest
+  ``...-rr-golden-copy.csv.zip``: each child LEI's parent LEI, relationship type and status, and first period's
+  start date), published alongside Level 1.
 
-A weekly run asks both and downloads a file it does not hold yet, streamed to raw (``raw/gleif/lei/<file name>``)
+A weekly run asks all and downloads a file it does not hold yet, streamed to raw (``raw/gleif/lei/<file name>``)
 through ``.tmp`` and a rename. The Parquet keeps the ISIN map whole and, of Level 1, only the LEIs the map names
 (every one of them has a Level 1 record, measured 4 Dec 2026), read from the zip as a stream so the 5 GB CSV is
-never unpacked: ``parquet/gleif/lei/date=<golden copy day>/part-0.parquet``, one row per ISIN.
+never unpacked: ``parquet/gleif/lei/date=<golden copy day>/part-0.parquet``, one row per ISIN. The same partition
+holds ``parent.parquet`` (#1925): every row of the Relationship Record kept as ``child_lei``, ``parent_lei``,
+``relationship_type``, ``relationship_status``, ``registration_status`` and the first relationship period's
+``start_date``, so a debt holding of a financing subsidiary can be named through its listed parent.
 
-Served: ``gleif_isin_lei`` in ``ownership.duckdb``, the newest partition only (a snapshot, not a history).
+Served: ``gleif_isin_lei`` in ``ownership.duckdb``, the newest partition only (a snapshot, not a history). The
+``parent.parquet`` side file is read by ``sec/nport``'s debt table (``Nport._debt_holding``).
 
 **What it is for, and what it is not** (Spine's measure of 4 Dec 2026, #1596). The LEI is a grouping key: one
 issuer across the filers' spellings. GLEIF names **today's** entity of an ISIN, so for a CUSIP that changed hands
@@ -56,6 +63,8 @@ SCHEMA = [("isin", "TEXT"), ("lei", "TEXT"), ("legal_name", "TEXT"), ("entity_st
           ("registration_status", "TEXT"), ("country", "TEXT"), ("category", "TEXT"), ("date", "DATE"),
           ("fetched_at", "DOUBLE"), ("run_id", "TEXT")]
 SERVED = SCHEMA + [("source", "TEXT")]
+# The Relationship Record's periods (#1925): ``start_date`` is the first RELATIONSHIP_PERIOD's start among them.
+RR_PERIODS = 5
 
 
 def raw_dir() -> Path:
@@ -81,6 +90,33 @@ def golden_url(answer: dict) -> tuple[str, str, str]:
     lei2 = answer["data"]["lei2"]
     url = lei2["full_file"]["csv"]["url"]
     return url.rsplit("/", 1)[1], url, str(lei2["publish_date"])[:10]
+
+
+def rr_url(answer: dict) -> tuple[str, str]:
+    """``(file name, url)`` of the newest Relationship Record CSV in the golden-copy API's answer (#1925)."""
+    rr = answer["data"]["rr"]
+    url = rr["full_file"]["csv"]["url"]
+    return url.rsplit("/", 1)[1], url
+
+
+def _rr_select(csv_path: Path) -> str:
+    """The SELECT typing the unpacked Relationship Record CSV into ``parent.parquet``'s rows (#1925): every row, the
+    LEIs and statuses upper-cased, ``start_date`` the first RELATIONSHIP_PERIOD's start date of the periods the
+    header has (GLEIF stamps like ``2012-11-29T00:00:00.000Z``), else NULL."""
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        head = set(next(csv.reader(f), []))
+    starts = [f"WHEN \"Relationship.Period.{n}.periodType\" = 'RELATIONSHIP_PERIOD' "
+              f"THEN try_cast(left(\"Relationship.Period.{n}.startDate\", 10) AS DATE)"
+              for n in range(1, RR_PERIODS + 1)
+              if {f"Relationship.Period.{n}.periodType", f"Relationship.Period.{n}.startDate"} <= head]
+    start = f"CASE {' '.join(starts)} END" if starts else "NULL::DATE"
+    return f"""SELECT upper(trim("Relationship.StartNode.NodeID")) AS child_lei,
+                      upper(trim("Relationship.EndNode.NodeID")) AS parent_lei,
+                      upper(trim("Relationship.RelationshipType")) AS relationship_type,
+                      upper(trim("Relationship.RelationshipStatus")) AS relationship_status,
+                      upper(trim("Registration.RegistrationStatus")) AS registration_status,
+                      {start} AS start_date
+               FROM read_csv({base.sql_path(csv_path)}, header = true, all_varchar = true)"""
 
 
 def read_level1(path: Path, wanted: set[str]) -> dict[str, dict]:
@@ -146,13 +182,16 @@ class GleifLei:
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         isin_name, i_url = isin_url(base.http_get(ctx, PROVIDER, MAPPING_URL).json())
-        gold_name, g_url, day = golden_url(base.http_get(ctx, PROVIDER, GOLDEN_URL).json())
-        got = [p for p in (self._download(ctx, isin_name, i_url), self._download(ctx, gold_name, g_url)) if p]
+        answer = base.http_get(ctx, PROVIDER, GOLDEN_URL).json()
+        gold_name, g_url, day = golden_url(answer)
+        rr_name, rr_u = rr_url(answer)
+        got = [p for p in (self._download(ctx, isin_name, i_url), self._download(ctx, gold_name, g_url),
+                           self._download(ctx, rr_name, rr_u)) if p]
         if not got:
-            ctx.notes.append(f"gleif: {isin_name} and {gold_name} are held already")
+            ctx.notes.append(f"gleif: {isin_name}, {gold_name} and {rr_name} are held already")
             return []
         pair = raw_dir() / f"{day}.pair.json"
-        base.write_raw_json(pair, {"isin": isin_name, "golden": gold_name, "day": day})
+        base.write_raw_json(pair, {"isin": isin_name, "golden": gold_name, "rr": rr_name, "day": day})
         return [pair]
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
@@ -190,6 +229,16 @@ class GleifLei:
                            r.date, r.fetched_at, r.run_id
                     FROM _isin i LEFT JOIN _l1 l USING (lei) CROSS JOIN _run r ORDER BY i.isin""",
                     parquet_dir() / f"date={day}" / "part-0.parquet"))
+                # #1925: the issuer's parent LEI; an old pair without an attached RR file writes none
+                if p.get("rr"):
+                    # unpacked beside the raw file and read by DuckDB, as the ISIN CSV is
+                    with tempfile.TemporaryDirectory(dir=raw_dir()) as tmp, zipfile.ZipFile(raw_dir() / p["rr"]) as z:
+                        rr_csv = Path(z.extract(z.namelist()[0], tmp))
+                        out.append(base.write_parquet(con, _rr_select(rr_csv),
+                                                      parquet_dir() / f"date={day}" / "parent.parquet"))
+                    if out[-1].exists():                              # not in a raw-only run
+                        n_rr = con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(out[-1])})").fetchone()[0]
+                        ctx.notes.append(f"gleif {day}: {n_rr:,} relationship records")
             finally:
                 con.close()
         return out
