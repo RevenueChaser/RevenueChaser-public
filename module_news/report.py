@@ -103,12 +103,15 @@ def _load(now: float) -> tuple[list[dict], list[dict], dict | None, list[dict], 
     start = datetime(days[0].year, days[0].month, days[0].day, tzinfo=AMS)
     end = start + timedelta(days=WEEK_DAYS)
     today = local_day(now)
-    events = store_reads.live_events_in_window(start.timestamp(), end.timestamp())
     # The FDA catalysts UW gives no day for (a quarter, a half year, "late"): they belong to no day of the strip,
-    # so they stand in their own group under the FDA tab and are read outside the week's window (#808).
+    # so they stand in their own group under the FDA tab and are read outside the week's window (#808). One whose
+    # window starts this week (1 Jan, 1 Apr, ...) is left out of the strip and the day lists too (BC-NEWS-F1).
+    events = [e for e in store_reads.live_events_in_window(start.timestamp(), end.timestamp()) if dated(e)]
+    # Every live undated row is read and the expired windows dropped before the cap, so they cannot crowd out the
+    # open ones (BC-NEWS-F4).
     undated = [e for e in store_reads.live_fda_outside_a_day(
-        DAY_PRECISION, (start - timedelta(days=UNDATED_LOOKBACK_DAYS)).timestamp(), UNDATED_LIMIT)
-        if window_open(e, today)]
+        DAY_PRECISION, (start - timedelta(days=UNDATED_LOOKBACK_DAYS)).timestamp())
+        if window_open(e, today)][:UNDATED_LIMIT]
     hl = store_reads.highlight(today.isoformat())
     heads = store_reads.headlines_by_lane(now - HEADLINE_HOURS * 3600, HEADLINE_LIMIT)
     # The page's "updated" time is its newest write: the calendar's, or the 5-minute headline pass's.

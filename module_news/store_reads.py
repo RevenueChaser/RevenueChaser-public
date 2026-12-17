@@ -61,9 +61,13 @@ SENTIMENT = "news_sentiment"
 FDA_TYPE = "fda"
 
 #: The lanes of the News page, in its order. ``market`` is the broad tape (no ticker), ``stocks`` a headline carrying
-#: one, ``x`` a post from RC's own X reader. The SQL that cuts them is ``_LANE_CASE``; the Python
+#: one, ``x`` a post from RC's own X reader. The SQL that cuts them is ``_x_clause`` and ``NO_TICKERS``; the Python
 #: that cuts one row is ``report.lane``. Both read ``x_lane.X_PROVIDERS``, so they cannot disagree.
 LANES = ("market", "stocks", "x")
+#: "This row carries no ticker", the SQL twin of ``report._tickers`` being empty: null, text that is no JSON array, or
+#: an array of length 0, whatever its spelling (``'[]'``, ``'[ ]'``; BC-NEWS-M3-w).
+NO_TICKERS = ("coalesce(CASE WHEN json_valid(tickers) AND json_type(tickers) = 'ARRAY' "
+              "THEN json_array_length(tickers) END, 0) = 0")
 
 
 def _x_providers() -> tuple[str, ...]:
@@ -142,9 +146,9 @@ def live_events_in_window(start: float, end: float) -> list[dict]:
                   f"ORDER BY event_ts, event", [start, end])
 
 
-def live_fda_outside_a_day(precision: str, since: float, limit: int) -> list[dict]:
+def live_fda_outside_a_day(precision: str, since: float, limit: int | None = None) -> list[dict]:
     """The live FDA rows whose ``target_precision`` is not ``precision`` — a quarter, a half year, "late" — from
-    ``since`` on, in time order, at most ``limit``.
+    ``since`` on, in time order, at most ``limit`` (every one when None).
 
     They belong to no day of the week strip, so the page stands them in their own group under the FDA tab and
     reads them outside the week's window (#808). A row with no precision at all counts as dated, which is why the
@@ -152,7 +156,7 @@ def live_fda_outside_a_day(precision: str, since: float, limit: int) -> list[dic
     """
     return _query(f"SELECT * FROM {EVENTS} WHERE type = ? AND retired_at IS NULL "
                   f"AND coalesce(target_precision, ?) <> ? AND event_ts >= ? "
-                  f"ORDER BY event_ts, event LIMIT {int(limit)}",
+                  f"ORDER BY event_ts, event{'' if limit is None else f' LIMIT {int(limit)}'}",
                   [FDA_TYPE, str(precision), str(precision), float(since)])
 
 
@@ -211,8 +215,11 @@ def newest_event_run_at() -> float | None:
 
 # ── news_highlight ────────────────────────────────────────────────────────────────────────────────────────────────
 def highlight(session_date: str) -> dict | None:
-    """The stored highlight of one Amsterdam day (``YYYY-MM-DD``), or None when that day has none."""
-    rows = _query(f"SELECT * FROM {HIGHLIGHT} WHERE session_date = ?", [str(session_date)])
+    """The stored highlight of one Amsterdam day (``YYYY-MM-DD``), or None when that day has none, or when its event
+    has since been retired (BC-NEWS-F2: a day whose every live event a later fetch retired keeps its old row)."""
+    rows = _query(f"SELECT h.* FROM {HIGHLIGHT} h WHERE h.session_date = ? AND EXISTS (SELECT 1 FROM {EVENTS} e "
+                  f"WHERE e.event_ts = h.event_ts AND e.event = h.event AND e.type = h.type AND e.retired_at IS NULL)",
+                  [str(session_date)])
     return rows[0] if rows else None
 
 
@@ -234,18 +241,20 @@ def stored_headline_ids(ids) -> set[str]:
     return {str(r["headline_id"]) for r in rows}
 
 
-def stored_tickers(ids) -> dict[str, str]:
-    """``{headline_id: tickers}`` (the JSON text as stored) for the ids of ``ids`` already held.
+def stored_heads(ids) -> dict[str, dict]:
+    """``{headline_id: {tickers, published_at, source, url}}`` for the ids of ``ids`` already held (``tickers`` the
+    JSON text as stored).
 
-    The per-name fetch merges a story's names rather than replacing them: the same story met under a second ticker
-    must gain that ticker, not lose the first.
+    A story met again is merged with what is stored rather than replacing it: the same story under a second ticker
+    must gain that ticker, not lose the first, and it keeps its first time, source and link, so a reading that cites
+    it never points past its own hour (#2154).
     """
     names = [str(i) for i in ids]
     if not names:
         return {}
-    rows = _query(f"SELECT headline_id, tickers FROM {HEADLINES} "
+    rows = _query(f"SELECT headline_id, tickers, published_at, source, url FROM {HEADLINES} "
                   f"WHERE headline_id IN ({', '.join('?' for _ in names)})", names)
-    return {str(r["headline_id"]): r["tickers"] for r in rows}
+    return {str(r["headline_id"]): r for r in rows}
 
 
 def headlines_by_lane(since: float, limit: int) -> list[dict]:
@@ -256,8 +265,8 @@ def headlines_by_lane(since: float, limit: int) -> list[dict]:
     """
     providers = _x_providers()
     x = _x_clause(providers)
-    lanes = (f"NOT {x} AND coalesce(tickers, '[]') = '[]'",
-             f"NOT {x} AND coalesce(tickers, '[]') <> '[]'",
+    lanes = (f"NOT {x} AND {NO_TICKERS}",
+             f"NOT {x} AND NOT {NO_TICKERS}",
              f"{x} AND coalesce(kind, '') <> 'other'")
     out: list[dict] = []
     for cond in lanes:
@@ -364,7 +373,7 @@ def x_headlines_since(since: float) -> list[dict]:
     """Every X-lane row published at or after ``since`` except one filed as ``other``, newest first: the set
     the option check walks to find the rows still waiting for an answer."""
     providers = _x_providers()
-    return _query(f"SELECT * FROM {HEADLINES} WHERE {_x_clause(providers)} AND kind <> 'other' "
+    return _query(f"SELECT * FROM {HEADLINES} WHERE {_x_clause(providers)} AND coalesce(kind, '') <> 'other' "
                   f"AND published_at >= ? ORDER BY published_at DESC", [*providers, float(since)])
 
 
@@ -377,7 +386,7 @@ def lane_freshness() -> dict[str, float | None]:
     """
     providers = _x_providers()
     rows = _query(f"SELECT CASE WHEN {_x_clause(providers)} THEN 'x' "
-                  f"WHEN coalesce(tickers, '[]') = '[]' THEN 'market' ELSE 'stocks' END AS lane, "
+                  f"WHEN {NO_TICKERS} THEN 'market' ELSE 'stocks' END AS lane, "
                   f"max(fetched_at) AS newest FROM {HEADLINES} GROUP BY 1", [*providers])
     got = {str(r["lane"]): r["newest"] for r in rows}
     return {name: (float(got[name]) if got.get(name) is not None else None) for name in LANES}
@@ -388,6 +397,6 @@ __all__ = ["DB", "EVENTS", "EARNINGS", "HIGHLIGHT", "HEADLINES", "META", "READIN
            "events_between", "live_economic_between", "live_fda_between", "live_economic_from",
            "live_events_in_window", "live_fda_outside_a_day", "live_events_of_types",
            "newest_event_fetch_at", "newest_event_run_at", "earnings_week", "highlight",
-           "stored_headline_ids", "stored_tickers", "headlines_by_lane", "headlines_newest", "headlines_since",
+           "stored_headline_ids", "stored_heads", "headlines_by_lane", "headlines_newest", "headlines_since",
            "headlines_for_ticker", "headlines_in_window", "x_headlines_since", "lane_freshness",
            "readings_since", "reading_window", "newest_reading_window", "headlines_to_score", "sentiment_of"]

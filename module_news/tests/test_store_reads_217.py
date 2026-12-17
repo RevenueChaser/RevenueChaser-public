@@ -225,6 +225,9 @@ def test_the_earnings_tab_reads_one_week_and_in_the_pages_order(rawstore_tmp_db)
 # ── news_highlight ────────────────────────────────────────────────────────────────────────────────────────────────
 def test_the_highlight_of_a_day_is_one_row_or_none(rawstore_tmp_db):
     assert sr.highlight("2026-11-20") is None
+    rawstore.write_rows(sr.EVENTS, [{"event_ts": NOW, "event": "CPI", "type": "report", "importance": 3,
+                                     "forecast": None, "prev": None, "reported_period": None, "first_seen": NOW,
+                                     "last_seen": NOW, "retired_at": None, "run_id": "t", "run_at": NOW}])
     rawstore.write_rows(sr.HIGHLIGHT, [{"session_date": "2026-11-20", "event_ts": NOW, "event": "CPI",
                                         "type": "report", "importance": 3, "forecast": None, "prev": None,
                                         "text": "t", "text_source": "template", "run_id": "t", "run_at": NOW}])
@@ -246,13 +249,15 @@ def test_an_empty_ask_asks_the_store_nothing(rawstore_tmp_db, monkeypatch):
         raise AssertionError("an empty ask must not reach the store")
     monkeypatch.setattr(rawstore, "query", boom)
     assert sr.stored_headline_ids([]) == set()
-    assert sr.stored_tickers([]) == {}
+    assert sr.stored_heads([]) == {}
 
 
 def test_the_stored_ids_and_tickers_answer_only_for_what_is_held(rawstore_tmp_db):
     rawstore.write_rows(sr.HEADLINES, [_head("ibkr:1", tickers=["AAPL"]), _head("ibkr:2")])
     assert sr.stored_headline_ids(["ibkr:1", "ibkr:9"]) == {"ibkr:1"}
-    assert sr.stored_tickers(["ibkr:1", "ibkr:9"]) == {"ibkr:1": '["AAPL"]'}
+    got = sr.stored_heads(["ibkr:1", "ibkr:9"])
+    assert list(got) == ["ibkr:1"] and got["ibkr:1"]["tickers"] == '["AAPL"]'
+    assert set(got["ibkr:1"]) == {"headline_id", "tickers", "published_at", "source", "url"}
     # A generator is as good as a list: the callers pass one.
     assert sr.stored_headline_ids(h for h in ("ibkr:2",)) == {"ibkr:2"}
 

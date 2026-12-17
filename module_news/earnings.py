@@ -13,6 +13,7 @@ the page: without it a stale tab cannot be told from a quiet week.
 """
 from __future__ import annotations
 
+import logging
 import time
 from datetime import date, datetime, timedelta
 
@@ -48,11 +49,20 @@ def is_this_week(now: float | None = None) -> bool:
     return local_day(time.time() if now is None else now).weekday() < TRADING_DAYS
 
 
-def _names() -> set[str]:
+def _names() -> set[str] | None:
     """The watch-list names, the same lists the per-ticker headlines read. A list that cannot be read is logged
-    and left out (``read.picked``), so one bad list never empties the tab."""
+    and left out, so one bad list never empties the tab; None when **no** list could be read, so the pass keeps
+    the stored week instead of replacing it with nothing (BC-NEWS-F3)."""
     from revenuechaser.module_news import headlines
-    return read.picked(headlines.LISTS)
+    out: set[str] = set()
+    failed = 0
+    for feeds in headlines.LISTS:
+        try:
+            out.update(read.job_list(feeds))
+        except read.JobListUnreadable as e:
+            failed += 1
+            logging.getLogger(__name__).warning("watch lists %r not read: %s", feeds or "own", e)
+    return None if headlines.LISTS and failed == len(headlines.LISTS) else out
 
 
 def _better(new: dict, old: dict) -> bool:
@@ -62,15 +72,16 @@ def _better(new: dict, old: dict) -> bool:
         bool(old.get("confirmed")), str(old.get("source_as_of") or ""), str(new.get("report_date") or ""))
 
 
-def rows(now: float | None = None) -> list[dict]:
-    """The watch-list names reporting next week, one row a name, by day then name. Reads the market store only."""
+def rows(now: float | None = None) -> list[dict] | None:
+    """The watch-list names reporting in the tab's week, one row a name, by day then name. Reads the market store
+    only. None when the names or their companies could not be read: not an empty week (BC-NEWS-F3)."""
     monday, friday = week(now)
     names = _names()
     if not names:
-        return []
+        return [] if names is not None else None
     company = {c["cik"]: c for c in read.fundamental_companies(names) if c.get("cik")}
     if not company:
-        return []
+        return None                                 # names held, no company read: the store, not the week, is empty
     best: dict[str, dict] = {}
     for e in read.earnings_events(start=monday, end=friday):
         c = company.get(e.get("cik"))
@@ -90,6 +101,8 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
     run_id = run_id or f"news-earnings-{int(now)}"
     monday, _friday = week(now)
     found = rows(now)
+    if found is None:                               # unreadable lists or store: keep the stored week and its mark
+        return {"week_start": monday.isoformat(), "names": 0, "kept": True}
     # The board file is made on its first write, so a DELETE on a store nobody has written to yet would
     # fail on a table that is not there. Ensure it, then empty it: one week at a time, never a second
     # week's leftovers.

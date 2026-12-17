@@ -57,6 +57,11 @@ def test_a_timeline_entry_becomes_a_post_and_the_rest_is_dropped():
     assert x_reader.tweet(_raw("abc", "no id")) is None and x_reader.tweet(_raw(ID, "  ")) is None
 
 
+def test_a_post_text_carries_characters_not_html_entities():
+    """BC-NEWS-F6: X sends ``&amp;`` and ``&gt;``; the stored post shows ``&`` and ``>``."""
+    assert x_reader.tweet(_raw(ID, "AT&amp;T &gt; plan"))["text"] == "AT&T > plan"
+
+
 def test_a_post_is_a_row_of_the_x_lane():
     r = x_reader.row({"id": str(ID), "account": "kiantrades", "text": "$SPY 759C 11/20exp $1.8M premium $SPY $QQQ"},
                      AT + 60, "r1")

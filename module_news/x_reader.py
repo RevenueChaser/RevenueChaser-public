@@ -22,6 +22,7 @@ never written again, so the UW check of a post an earlier pass already stored su
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import os
 import random
@@ -88,7 +89,7 @@ def tweet(raw) -> dict | None:
     user = ((t.get("core") or {}).get("user_results") or {}).get("result") or {}
     account = (user.get("core") or {}).get("screen_name") or (user.get("legacy") or {}).get("screen_name") or ""
     note = (((t.get("note_tweet") or {}).get("note_tweet_results") or {}).get("result") or {}).get("text")
-    text = " ".join(str(note or legacy.get("full_text") or "").split())
+    text = " ".join(html.unescape(str(note or legacy.get("full_text") or "")).split())   # X sends &amp; (BC-NEWS-F6)
     return {"id": tid, "account": account, "text": text} if text else None
 
 
