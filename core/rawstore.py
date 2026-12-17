@@ -2749,13 +2749,15 @@ def query(sql: str, params: list | None = None, read_only: bool = True,
     """Run a read query; returns rows as dicts. Safe for raw SQL from callers.
 
     A missing file or table reads as no rows, unless ``strict``: then it raises, for a guard that must not read
-    "absent" as "empty" (#2433)."""
+    "absent" as "empty" (#2433). A strict read also skips the schema auto-ensure, which would create the missing
+    table empty just before the read."""
     _refuse_wrong_file(sql, db)
     if read_only and not _db_path(db).exists():
         if strict:
             raise RawStoreError(f"store file {_db_path(db)} does not exist")
         return []
-    _auto_ensure(write=not read_only)
+    if not strict:
+        _auto_ensure(write=not read_only)
     if not read_only:
         _guard_schema_write(db)
     try:

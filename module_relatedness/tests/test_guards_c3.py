@@ -8,7 +8,7 @@ import pytest
 
 from revenuechaser.core import rawstore, universe
 from revenuechaser.module_relatedness import __main__ as cli
-from revenuechaser.module_relatedness import engine, store_reads as sr, themes
+from revenuechaser.module_relatedness import engine, report, store_reads as sr, themes
 from revenuechaser.module_relatedness.tests import service_fixture as svc
 
 
@@ -28,6 +28,15 @@ def test_2433_a_missing_store_file_is_an_error_for_the_guards_and_none_for_a_fil
     with pytest.raises(rawstore.RawStoreError):
         themes.current_run_id()
     assert universe.current_theme_run() is None
+
+
+def test_2433_a_store_file_without_theme_runs_is_an_error_not_an_empty_table(isolate_rawstore):
+    import duckdb
+    path = rawstore._db_path(sr.DB)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    duckdb.connect(str(path)).close()
+    with pytest.raises(duckdb.CatalogException):
+        sr.pinned_run_id()
 
 
 # ── #2417 ────────────────────────────────────────────────────────────────────
@@ -100,3 +109,17 @@ def test_d6_a_name_without_a_company_record_is_counted_apart_not_pending(monkeyp
     monkeypatch.setattr(read, "fundamental_companies", lambda tickers: [])
     rows = engine.service_rows(["ZZZ"])
     assert [(r["ticker"], r["status"]) for r in rows] == [("ZZZ", "no_cik")]
+
+
+def test_d6_the_payload_counts_it_apart_and_the_board_says_so(rawstore_tmp_db, monkeypatch, tmp_path):
+    from .test_relatedness import _seed_filings, _seed_universe
+    tickers = ["NVDA", "AMD", "TSM"]
+    _seed_universe(tickers)
+    _seed_filings(tickers)
+    monkeypatch.setattr(engine.config, "RELATEDNESS_JSON", tmp_path / "r.json")
+    svc.seed(monkeypatch, [svc.row(t, {"products": ["gpu"]}, cik=f"cik-{t}") for t in tickers]
+             + [svc.row("ZZZ", status="no_cik")])
+    monkeypatch.setattr(engine.vc_engine, "fetch_corpus", lambda *a, **k: {"no_fetch": True})
+    payload = engine.run(no_fetch=True, tickers=tickers + ["ZZZ"])
+    assert (payload["n"], payload["no_cik"], payload["pending"]) == (3, 1, 0)
+    assert "1 without a company record" in report.render_relatedness_dashboard(payload)

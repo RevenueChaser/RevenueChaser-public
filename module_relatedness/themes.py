@@ -104,18 +104,24 @@ def _universe_caps() -> dict:
         return {}
 
 
+MIN_CAPPED_SHARE = 0.5   # below it the caps count as unreadable for a rank backfill (#2367)
+
+
 def member_rank_rows(run_id: str) -> list[dict]:
     """A run's member rows with ``rank`` filled (#2367), or ``[]`` when none is NULL or the caps cannot be read.
 
     A run written before the column carries NULL for every member, so its naming examples fall back to the ticker
-    order (#2337: all 5,110 of the live run). Every member is re-ranked, the same rule as :func:`build_shadow`;
-    with no caps nothing is written, so an alphabetical order is never stored as if it were the cap order.
+    order (#2337: all 5,110 of the live run). Every member is re-ranked, the same rule as :func:`build_shadow`.
+    The universe returns a row with ``market_cap`` None when market data is missing, so "readable" means at least
+    :data:`MIN_CAPPED_SHARE` of the members carry a cap; below that nothing is written, so an alphabetical order is
+    never stored as if it were the cap order (a stored rank is never filled again).
     """
     members = run_rows(sr.THEME_MEMBERS, run_id)
     if not any(m.get("rank") is None for m in members):
         return []
-    caps = _universe_caps()
-    if not caps:
+    caps = {t: c for t, c in _universe_caps().items() if c is not None}
+    if sum(1 for m in members if m["ticker"] in caps) < MIN_CAPPED_SHARE * len(members):
+        logger.warning("theme run %s: too few members with a market cap; ranks left NULL", run_id)
         return []
     ranks = member_ranks([m["ticker"] for m in members], caps)
     return [{"ticker": m["ticker"], "theme_id": m["theme_id"], "weight": m.get("weight"), "rank": ranks[m["ticker"]]}

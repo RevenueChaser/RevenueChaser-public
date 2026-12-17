@@ -35,10 +35,8 @@ and the peers go to ``relatedness_scores``. A week whose profiles are all older 
 and says so; ``--force`` scores anyway. It holds the board's job lock, so beside a Fetch it writes nothing and
 exits 3.
 
-The run is off-peak gated (``core.offpeak``): at peak it stops cleanly and reports
-the next off-peak time; completed profiles are durable and resume next run. Theme
-naming (``--name-themes``) stops the same way, keeping the names already written;
-its off-peak gate is its writer's, so EVREN's naming run is not gated at all. ``--cutover`` is store-only (no LLM) and takes a shadow
+Theme naming (``--name-themes``) is gated by its writer's off-peak window and stops cleanly at peak, keeping the
+names already written; EVREN's naming run is not gated at all. ``--cutover`` is store-only (no LLM) and takes a shadow
 run id: the current (live) run is refused, so build a new one with
 ``--rebuild-themes``. ``--rebuild-themes`` refuses the current run id too.
 
@@ -46,7 +44,7 @@ run id: the current (live) run is refused, so build a new one with
 universe ``--rebuild-themes`` fits. Without either, ``--run`` profiles the whole classification universe and the fit
 covers it, as before. They go with ``--run`` and ``--rebuild-themes`` only; ``--status``, ``--name-themes`` and
 ``--cutover`` refuse them. WARNING: ``--run`` with a selection is a full Fetch of exactly those names. It downloads
-their missing filings from SEC, calls the board's writer for every name without a current profile, and replaces the board:
+their missing filings from SEC, reads the SEC reading service's profiles, and replaces the board:
 all peer scores, ``relatedness_latest.json`` and a result-history run then cover only the selection until the next
 default run. Run it only with the user's typed words, never under the standing permission.
 ``--rebuild-themes --build-only`` writes the shadow run and stops: no cutover, no naming; name
@@ -60,7 +58,8 @@ realised ``k_fine`` and ``k_medium``. A sweep is therefore three ``--rebuild-the
 runs, which make no provider call and no cutover.
 
 ``--provider``, ``--limit`` and ``--cap`` are still accepted with ``--run`` (the dashboard and RC-Relatedness-OffPeak
-pass them) but reach no model: the board's writer went with #1520 (#2257 F7). The writer's key is the SEC reading
+pass them) but reach no model: the board's writer went with #1520 (#2257 F7). ``--provider`` still picks the ``--run``
+path, and on the DeepSeek path ``--limit N`` keeps only the first N names, so the payload then covers only them. The writer's key is the SEC reading
 service's concern, so ``--run`` no longer stops on a missing one (#2257 F6). ``--provider`` does not go with theme
 naming, which runs on its own Settings pair (#2257 F4).
 
@@ -161,7 +160,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Relatedness board: profiles are the SEC reading service's answers, so "
                                             "this board calls no model; only theme naming does (its Settings pair)")
     p.add_argument("--run", action="store_true", help="run the profile job")
-    p.add_argument("--limit", type=int, default=None, help="accepted with --run; no effect, the board calls no model")
+    p.add_argument("--limit", type=int, default=None,
+                   help="with --run: no model is called; on the DeepSeek path it keeps only the first N names "
+                        "(a partial payload)")
     p.add_argument("--cap", type=float, default=None, help="accepted with --run; no effect, the board calls no model")
     p.add_argument("--score", action="store_true",
                    help="rescore every pair from the stored profiles and persist the scores, the vectors and the "
@@ -195,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--build-only", action="store_true",
                    help="with --rebuild-themes: write the shadow run only (no cutover, no naming)")
     pick = p.add_mutually_exclusive_group()
-    warn = (" With --run: a full Fetch of exactly these names (SEC filings, DeepSeek profiles) that replaces "
+    warn = (" With --run: a full Fetch of exactly these names (SEC filings, the reading service's profiles) that replaces "
             "every peer score and relatedness_latest.json until the next default run.")
     pick.add_argument("--floor", type=_floor, default=None, metavar="M",
                       help="operating names with a market cap >= M USD millions (default: no floor, every member)."
@@ -210,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--nmf-max-iter", type=_max_iter, default=None, metavar="N",
                    help=f"with --rebuild-themes: the NMF iterations (default {DEFAULT_FIT.max_iter})")
     p.add_argument("--provider", choices=tuple(writers.WRITERS), default=None,
-                   help="accepted with --run; no effect, the board calls no model (#1520). Theme naming runs on "
+                   help="the --run path (see --limit); no model is called either way (#1520). Theme naming runs on "
                         "its own Settings pair (job relatedness.naming) and refuses --provider")
     args = p.parse_args(argv)
     explicit = args.provider
@@ -272,7 +273,11 @@ def main(argv: list[str] | None = None) -> int:
                 args.compare_themes, args.provider)):
             p.error("--backfill-member-ranks runs on its own (with --run-id at most)")
         from . import store_reads as sr, themes
-        run_id = args.run_id or themes.current_run_id()
+        try:
+            run_id = args.run_id or themes.current_run_id()
+        except Exception as exc:  # noqa: BLE001 - the strict read of the pinned run (#2433)
+            print(json.dumps({"error": f"cannot read the current theme run: {exc}"}, ensure_ascii=False))
+            return 1
         if not run_id:
             print(json.dumps({"error": "no run_id / no current theme run"}, ensure_ascii=False))
             return 1
@@ -353,7 +358,14 @@ def main(argv: list[str] | None = None) -> int:
                               "with --rebuild-themes (or pass another --run-id)."},
                              ensure_ascii=False))
             return 1
-        unthemed, themed = themes.unthemed_count(run_id)
+        try:
+            unthemed, themed = themes.unthemed_count(run_id)
+        except Exception as exc:  # noqa: BLE001 - a check that cannot read the profiles must not let the switch by
+            print(json.dumps({"error": f"cannot count the unthemed companies: {exc}"}, ensure_ascii=False))
+            return 1
+        if not themed:
+            print(json.dumps({"error": f"theme run {run_id!r} has no members; cutover refused"}, ensure_ascii=False))
+            return 1
         share = unthemed / max(1, themed + unthemed)
         if share > MAX_UNTHEMED:
             # The rebuild path's check, now on --cutover too (#2257 F1, #2264 BD-P8-F2).

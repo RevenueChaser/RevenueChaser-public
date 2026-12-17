@@ -81,8 +81,8 @@ def test_2257_f8_a_filtered_top_peer_leaves_room_for_the_next(monkeypatch):
     assert [p["peer"] for p in peers["AAA"]] == ["CCC"]
 
 
-def test_2257_f9_status_prints_the_saved_payload(rawstore_tmp_db, capsys):
-    config.RELATEDNESS_JSON.parent.mkdir(parents=True, exist_ok=True)
+def test_2257_f9_status_prints_the_saved_payload(rawstore_tmp_db, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(config, "RELATEDNESS_JSON", tmp_path / "relatedness_latest.json")
     config.RELATEDNESS_JSON.write_text(json.dumps({"as_of": "2026-12-18T00:00:00+00:00", "n": 7, "pending": 1,
                                                    "similarity": "embedding", "companies": []}), encoding="utf-8")
     assert cli.main(["--status"]) == 0

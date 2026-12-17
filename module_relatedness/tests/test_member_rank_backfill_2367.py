@@ -10,11 +10,11 @@ from revenuechaser.module_relatedness import store_reads as sr, themes
 CAPS = {"NVDA": 4000.0, "AAPL": 3500.0, "ADBE": 200.0}
 
 
-def _unranked_run(run_id="r1", is_current=1):
+def _unranked_run(run_id="r1", is_current=1, tickers=("ADBE", "AAPL", "NVDA")):
     rawstore.write_rows(sr.THEME_RUNS, [{"id": run_id, "created_at": "2026-12-01", "k_fine": 1, "k_medium": 1,
                                          "k_coarse": 1, "jaccard": 1.0, "is_current": is_current}])
-    rawstore.write_rows(sr.THEME_MEMBERS, [{"ticker": t, "theme_id": f"{run_id}:f0", "weight": 1.0}
-                                           for t in ("ADBE", "AAPL", "NVDA")])
+    rawstore.write_rows(sr.THEME_MEMBERS, [{"ticker": t, "theme_id": f"{run_id}:f{i % 3}", "weight": 0.5 + i}
+                                           for i, t in enumerate(tickers)])
 
 
 def _order(run_id="r1"):
@@ -53,3 +53,24 @@ def test_2337_the_cli_exits_1_when_the_caps_cannot_be_read(rawstore_tmp_db, monk
     monkeypatch.setattr(themes, "_universe_caps", lambda: {})
     assert cli.main(["--backfill-member-ranks"]) == 1
     assert json.loads(capsys.readouterr().out)["unranked_after"] == 3
+
+
+def test_2367_caps_that_are_all_none_count_as_unreadable(rawstore_tmp_db, monkeypatch, capsys):
+    # the universe answers a row per name with market_cap None when market data is missing
+    _unranked_run()
+    monkeypatch.setattr(themes, "_universe_caps", lambda: {t: None for t in CAPS})
+    assert cli.main(["--backfill-member-ranks"]) == 1
+    assert json.loads(capsys.readouterr().out)["ranked"] == 0
+    assert all(r["rank"] is None for r in sr.run_rows(sr.THEME_MEMBERS, "r1"))
+
+
+def test_2367_a_bulk_backfill_keeps_every_member_its_theme_and_weight(rawstore_tmp_db, monkeypatch):
+    # 100 rows take rawstore's bulk write (delete + insert), the path the 5,110 live rows take
+    tickers = [f"T{i:03d}" for i in range(100)]
+    _unranked_run(tickers=tickers)
+    before = {(r["ticker"], r["theme_id"]): r["weight"] for r in sr.run_rows(sr.THEME_MEMBERS, "r1")}
+    monkeypatch.setattr(themes, "_universe_caps", lambda: {t: float(i) for i, t in enumerate(tickers)})
+    assert themes.backfill_member_ranks("r1") == 100
+    after = sr.run_rows(sr.THEME_MEMBERS, "r1")
+    assert {(r["ticker"], r["theme_id"]): r["weight"] for r in after} == before
+    assert [r["ticker"] for r in sorted(after, key=lambda r: r["rank"])] == tickers[::-1]

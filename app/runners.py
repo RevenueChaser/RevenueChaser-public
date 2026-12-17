@@ -1149,16 +1149,13 @@ def _write_relatedness_peers(peers: dict) -> None:
 
 
 def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = None) -> Path:
-    """Run the Relatedness board (LLM business-profile similarity).
+    """Run the Relatedness board (business-profile similarity).
 
-    Fetch builds profiles for the pilot universe with the board's writer (Settings, #360: EVREN by default, DeepSeek
-    off-peak gated); the ``no_fetch`` (model-only) path re-renders from that writer's stored profiles with zero
-    network.
+    The board calls no model since #1520 (#2257 F7): a Fetch reads the SEC reading service's profiles for the pilot
+    universe and scores them; the ``no_fetch`` path re-renders from the same answers with zero network.
 
-    ``usd_cap`` is the run's spend ceiling in USD and counts only when that writer is DeepSeek; ``None`` leaves the
-    module's own default (``module_relatedness.config.USD_CAP``). The weekly task passes it, because its cap is
-    avo's 10 USD (2 Nov 2026) and not that default: since #1255 the task runs here rather than in a second writer
-    process of its own.
+    ``usd_cap`` is still passed through (the weekly task sends avo's 10 USD of 2 Nov 2026) but reaches no model.
+    The stop-reason branch below stays for a payload saved before #2369; a new run sets no ``stopped_reason``.
     """
     from revenuechaser.module_relatedness import engine, report
     from revenuechaser.module_relatedness import settings as rel_settings
