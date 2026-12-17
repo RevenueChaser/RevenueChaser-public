@@ -128,6 +128,29 @@ def parse(raw) -> dict | None:
     return out
 
 
+#: What may stand just before a "<number> to <number>" that is a move, not a range: "by $7 million to $17.7
+#: million", "from $105 million to", or a past change verb, "increased $20 million to $125 million". Only ever before a second amount in dollars.
+_MOVE_BY = re.compile(r"\b(?:by|from)\s*\$?\s*$", re.IGNORECASE)
+_MOVE_VERB = re.compile(r"\b(?:increased|decreased|rose|fell|grew|declined|dropped|climbed|jumped|improved|"
+                        r"slipped|gained|lost)\s*\$?\s*$", re.IGNORECASE)
+
+
+def _a_range(quote: str) -> bool:
+    """Whether ``quote`` gives a range (``call_read``'s pattern), leaving out the result-and-its-change shapes the
+    pattern also hits (#2266 LA3-F2, LA4-M1, LA3-D10: HOFT dropped 11 and kept 1): a percent move to a money level
+    ("fell 3% to $1.2 billion"), a "by" or "from" amount, and a change verb before two amounts."""
+    for m in cr._RANGE.finditer(quote):
+        hit, before = m.group(0), quote[:m.start()]
+        if not hit[:1].isdigit():
+            return True                                 # "plus or minus", "±", "mid- to high-": a range
+        if not hit.rstrip("0123456789").endswith("$"):
+            return True                                 # "5 to 7%", "by 5 to 7%": a range, whatever stands before
+        if "%" in hit or "percent" in hit.lower() or _MOVE_BY.search(before) or _MOVE_VERB.search(before):
+            continue                                    # a move to a dollar level
+        return True
+    return False
+
+
 def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
     s = src.get(item["source"])
     if s is None:
@@ -138,10 +161,8 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "quote not in its source"
     if not cr.numbers_written([item.get("value"), item.get("value_high")], item["quote"]):
         return "a number is not in the quote"
-    # shortcut: call_read's range pattern also hits "fell 3% to $1.2 billion", so such an item is dropped too;
-    # narrow the pattern if the audit shows many lost this way.
     if item.get("value") is not None and item.get("value_high") in (None, item.get("value")) \
-            and cr._RANGE.search(item["quote"]):
+            and _a_range(item["quote"]):
         return "range kept as one point"
     if item["kind"] == "miss" and not cr._COMPARED.search(item["quote"]):
         return "miss with no comparison in the quote"
