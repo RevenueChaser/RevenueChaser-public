@@ -31,6 +31,28 @@ def list_names() -> list[str]:
     return [*ALWAYS, *sorted(read.watched("option") - set(ALWAYS))]
 
 
+def coming_reports(session: date) -> dict[str, tuple[date, str | None]]:
+    """``{ticker: (report_date, report_time)}`` of the names reporting on one of the next ``REPORT_DAYS`` sessions.
+
+    Every ``read.earnings_events`` row whose report date is among those sessions (confirmed or not) counts; a name
+    reporting more than once in the window keeps its earliest report date and that row's report time. Tickers are
+    upper-cased.
+    """
+    from ... import read
+    days, d = set(), session
+    for _ in range(REPORT_DAYS):
+        days.add(d := calendar.next_trading_day(d))
+    out: dict[str, tuple[date, str | None]] = {}
+    for r in read.earnings_events(start=min(days), end=max(days)):
+        ticker = str(r.get("ticker") or "").strip().upper()
+        day = r.get("report_date")
+        if not ticker or day not in days:
+            continue
+        if ticker not in out or day < out[ticker][0]:
+            out[ticker] = (day, r.get("report_time"))
+    return out
+
+
 def watch_earnings_names(today: date) -> list[str]:
     """The list set, then the names with a coming report from ``today`` to ``today + IV_REPORT_WINDOW``, each once."""
     return [r["ticker"] for r in watch_earnings_rows(today)]

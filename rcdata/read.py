@@ -2095,8 +2095,10 @@ KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "opt
                                              "option_far_print", "earnings_tape", "option_far_contract",
                                              "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
-# year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's. Their ``status`` is that dataset's newest check.
-_SHARED_STATUS = (("set_name", "earnings", "uw/option_screener"), ("source", "ibkr", "ibkr/iv_history"))
+# year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's, a row the ThetaData chain derived (``source`` thetadata,
+# #2017/#2019) is thetadata/option_chain's. Their ``status`` is that dataset's newest check; the last match wins.
+_SHARED_STATUS = (("set_name", "earnings", "uw/option_screener"), ("source", "ibkr", "ibkr/iv_history"),
+                  ("source", "thetadata", "thetadata/option_chain"))
 
 
 def _ticker_list(tickers: Iterable[str] | str) -> list[str]:

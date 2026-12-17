@@ -13,7 +13,7 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.build import base, thetadata
-from revenuechaser.rcdata.build.options import alpaca_chain, tables
+from revenuechaser.rcdata.build.options import alpaca_chain, names, tables
 from revenuechaser.rcdata.build.options import thetadata_far_contracts as far
 from revenuechaser.rcdata.build.options import thetadata_option_chain as oc
 
@@ -77,6 +77,8 @@ def env(market_roots, tmp_path, monkeypatch):
     monkeypatch.setattr(read, "my_universe", lambda *a, **k: [{"ticker": "AAA", "kind": "stock"},
                                                               {"ticker": "EEE", "kind": "etf"}])
     monkeypatch.setattr(alpaca_chain, "watch_earnings_served", lambda session: {"AAA", "EEE"})
+    monkeypatch.setattr(names, "list_names", lambda: ["SPX", "AAA", "EEE"])
+    monkeypatch.setattr(names, "coming_reports", lambda session: {})
     monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 9, 18, 0, tzinfo=calendar.NY))
     _far()
 
@@ -411,3 +413,87 @@ def test_the_typed_session_writes_iv_daily_rows_of_source_thetadata():
                                     "ORDER BY ticker").fetchall()
     assert rows and {r[1] for r in rows} == {30} and {r[2] for r in rows} == {"thetadata"}
     assert all(r[3] > 0 for r in rows) and base.read_raw_json(oc.typed_path(D))["iv"] == len(rows)
+
+
+def _table_rows(table: str, session: date = D) -> list[dict]:
+    part = tables.partition_path(oc.SOURCE, table, session)
+    if not part.exists():
+        return []
+    cur = duckdb.connect().execute(f"SELECT * FROM read_parquet({base.sql_path(part)})")
+    cols = [c[0] for c in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def test_the_typed_session_writes_the_derived_frozen_tables_and_records_the_count(monkeypatch):
+    monkeypatch.setattr(names, "coming_reports", lambda session: {"EEE": (date(2026, 12, 11), "post-market")})
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+
+    strike = _table_rows("option_strike")
+    assert {(r["ticker"], r["set_name"]) for r in strike} == {
+        ("AAA", "list"), ("EEE", "list"), ("EEE", "earnings")}
+    assert {r["source"] for r in strike} == {"thetadata"}
+    assert {r["run_id"] for r in strike} == {"run-1"} and {r["observed"] for r in strike} == {True}
+    assert all(r["call_gamma_oi"] > 0 and r["put_gamma_oi"] < 0 for r in strike)
+    assert {(r["ticker"], r["set_name"]) for r in _table_rows("option_expiry")} == {
+        ("AAA", "list"), ("EEE", "list"), ("EEE", "earnings")}
+    assert {r["ticker"] for r in _table_rows("option_daily")} == {"AAA", "EEE"}
+    assert len(_table_rows("option_eod")) == 4
+    (er,) = _table_rows("er_options")
+    assert (er["ticker"], er["report_date"], er["report_session"]) == ("EEE", date(2026, 12, 11), "post-market")
+    assert er["prints"] is None and er["source"] == "thetadata"
+    typed = base.read_raw_json(oc.typed_path(D))
+    assert typed["derived"] == 3 + 3 + 2 + 4 + 1 == 13
+
+
+def test_a_session_typed_before_the_derived_rows_backfills_only_the_derived_tables(monkeypatch):
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    typed = base.read_raw_json(oc.typed_path(D))
+    quote_bytes = tables.partition_path(oc.SOURCE, "option_quote", D).read_bytes()
+    for name in ("option_strike", "option_expiry", "option_daily", "option_eod", "er_options"):
+        p = tables.partition_path(oc.SOURCE, name, D)
+        if p.exists():
+            p.unlink()
+    liquidity = tables.partition_path(oc.SOURCE, "option_expiry_liquidity", D)
+    iv = tables.partition_path(oc.SOURCE, "iv_daily", D)
+    liquidity.unlink()
+    iv.unlink()
+    typed.pop("derived")
+    base.write_raw_json(oc.typed_path(D), typed)
+    assert oc.needs_typing(D), "a session holding liquidity and iv but no derived rows is typed again"
+
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        paths = oc.DATASET.to_parquet_all(ctx, [oc.done_path(D)])
+    assert asked == [] and paths, "no network answer is asked or re-typed"
+    assert not liquidity.exists() and not iv.exists(), "liquidity and iv rows are not retyped"
+    assert tables.partition_path(oc.SOURCE, "option_quote", D).read_bytes() == quote_bytes
+    assert not oc.needs_typing(D)
+    rewritten = base.read_raw_json(oc.typed_path(D))
+    assert all(rewritten[k] == v for k, v in typed.items()), "the old typed file keeps its content"
+    assert rewritten["derived"] == 2 + 2 + 2 + 4 == 10
+    assert {r["ticker"] for r in _table_rows("option_daily")} == {"AAA", "EEE"}
+    assert not tables.partition_path(oc.SOURCE, "er_options", D).exists()
+
+
+def test_a_derive_only_backfill_without_an_option_quote_partition_uses_the_served_names(monkeypatch):
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    tables.partition_path(oc.SOURCE, "option_quote", D).unlink()
+    for name in ("option_strike", "option_expiry", "option_daily", "option_eod", "er_options"):
+        p = tables.partition_path(oc.SOURCE, name, D)
+        if p.exists():
+            p.unlink()
+    typed = base.read_raw_json(oc.typed_path(D))
+    typed.pop("derived")
+    base.write_raw_json(oc.typed_path(D), typed)
+    assert oc.needs_typing(D)
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, [oc.done_path(D)])
+    assert asked == [] and {r["ticker"] for r in _table_rows("option_daily")} == {"AAA", "EEE"}
+    assert base.read_raw_json(oc.typed_path(D))["derived"] == 10

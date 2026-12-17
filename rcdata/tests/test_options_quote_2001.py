@@ -236,10 +236,11 @@ def test_option_eod_rows_and_sources_unchanged_and_board_falls_back_per_session(
     ac.DATASET.to_parquet_all(ctx, [])
     _build_options()
 
-    # UW tables, rows, sources and owners stay untouched.
-    assert tables.OPTION_EOD.sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE)
-    assert tables.OPTION_EOD.owner is None
-    assert tables.OPTION_DAILY.sources == (tables.LIST_SOURCE,)
+    # UW rows stay untouched; the ThetaData chain (#2017) adds its own source next to them, never alpaca.
+    assert tables.OPTION_EOD.sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE,
+                                         tables.THETADATA_OPTION_CHAIN_SOURCE)
+    assert tables.OPTION_EOD.owner == ("thetadata", "uw")
+    assert tables.OPTION_DAILY.sources == (tables.LIST_SOURCE, tables.THETADATA_OPTION_CHAIN_SOURCE)
     assert read.DATASET_OF_TABLE["option_eod"] == "uw/option_list"
     assert read.DATASET_OF_TABLE["option_daily"] == "uw/option_list"
     assert len(read.option_chain("AAPL", UW_SESSION)) == 42

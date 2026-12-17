@@ -36,6 +36,8 @@ THETADATA_SPX_CHAIN_SOURCE = "thetadata/spx_chain"  # the same table from ThetaD
 THETADATA_FAR_CONTRACT_SOURCE = "thetadata/far_contracts"  # thetadata_far_contracts.py
 THETADATA_OPTION_CHAIN_SOURCE = "thetadata/option_chain"  # thetadata_option_chain.py (plan v3.2 step 2)
 THETADATA_IV_SOURCE = "thetadata/iv_history"          # thetadata_iv_history.py: the year before the chain (#2019)
+# #2017/#2019: the frozen UW tables also take the typed ThetaData chain's derived rows (chain_derived.py), owner
+# ThetaData where it has a session, before UW's history.
 SET_LIST, SET_EARNINGS = "list", "earnings"
 # option_eod serves this many sessions (the plan's "last 30 sessions"); its Parquet keeps them all.
 EOD_SESSIONS = 30
@@ -135,13 +137,15 @@ OPTION_EOD = Table(
     + _doubles(CONTRACT_DOUBLES) + _counts(CONTRACT_COUNTS)
     + [("oi_change", "BIGINT"), ("charm", "DOUBLE"), ("vanna", "DOUBLE"), ("greeks_iv", "DOUBLE"),
        ("last_tape_time", "TEXT")] + PROVENANCE,
-    ("session_date", "option_symbol"), (LIST_SOURCE, SCREENER_SOURCE), window=EOD_SESSIONS)
+    ("session_date", "option_symbol"), (LIST_SOURCE, SCREENER_SOURCE, THETADATA_OPTION_CHAIN_SOURCE), window=EOD_SESSIONS,
+    owner=("thetadata", "uw"))
 
 OPTION_STRIKE = Table(
     "option_strike",
     [("session_date", "DATE"), ("ticker", "TEXT"), ("set_name", "TEXT"), ("strike", "DOUBLE"), ("price", "DOUBLE")]
     + _doubles(SPOT_FIELDS) + _doubles(EXPOSURE_FIELDS) + [("snapshot_time", "TEXT")] + PROVENANCE,
-    ("session_date", "ticker", "set_name", "strike"), (LIST_SOURCE, SCREENER_SOURCE))
+    ("session_date", "ticker", "set_name", "strike"), (LIST_SOURCE, SCREENER_SOURCE, THETADATA_OPTION_CHAIN_SOURCE),
+    owner=("thetadata", "uw"))
 
 OPTION_EXPIRY = Table(
     "option_expiry",
@@ -149,14 +153,15 @@ OPTION_EXPIRY = Table(
      ("days_to_expiry", "INTEGER"), ("chains", "BIGINT"), ("open_interest", "BIGINT"), ("volume", "BIGINT")]
     + _doubles(EXPOSURE_FIELDS) + _doubles(FLOW_EXPIRY_DOUBLES) + _counts(FLOW_EXPIRY_COUNTS)
     + _doubles(TERM_FIELDS) + PROVENANCE,
-    ("session_date", "ticker", "set_name", "expiry"), (LIST_SOURCE, SCREENER_SOURCE))
+    ("session_date", "ticker", "set_name", "expiry"), (LIST_SOURCE, SCREENER_SOURCE, THETADATA_OPTION_CHAIN_SOURCE),
+    owner=("thetadata", "uw"))
 
 OPTION_DAILY = Table(
     "option_daily",
     [("session_date", "DATE"), ("ticker", "TEXT"), ("expiries", "INTEGER"), ("contracts", "INTEGER")]
     + _doubles(GEX_LEVEL_FIELDS) + _doubles(VOLUME_DOUBLES) + _counts(VOLUME_COUNTS)
     + [("iv_rank_1y", "DOUBLE"), ("iv_rank_volatility", "DOUBLE"), ("close", "DOUBLE")] + PROVENANCE,
-    ("session_date", "ticker"), (LIST_SOURCE,))
+    ("session_date", "ticker"), (LIST_SOURCE, THETADATA_OPTION_CHAIN_SOURCE), owner=("thetadata", "uw"))
 
 OPTION_PRINT = Table(
     "option_print",
@@ -195,7 +200,7 @@ ER_OPTIONS = Table(
      ("option_volume", "BIGINT"), ("total_open_interest", "BIGINT"), ("dollar_option_volume", "DOUBLE"),
      ("strikes", "INTEGER"), ("expiries", "INTEGER"), ("prints", "INTEGER")]
     + _doubles(GEX_LEVEL_FIELDS) + _doubles(VOLUME_DOUBLES) + _counts(VOLUME_COUNTS) + PROVENANCE,
-    ("session_date", "ticker"), (SCREENER_SOURCE,))
+    ("session_date", "ticker"), (SCREENER_SOURCE, THETADATA_OPTION_CHAIN_SOURCE), owner=("thetadata", "uw"))
 
 # /option-trades with min_dte and min_premium: the market's far-dated prints, every underlying, keyed by UW's print
 # id (G3 G5). The newest ones only: the feed is newest-first and a session's three pages hit the 3 x 500 ceiling, so

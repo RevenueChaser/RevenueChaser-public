@@ -325,6 +325,9 @@ def short_interest(tickers, today: date | None = None) -> tuple[dict[str, dict],
 
 OPTIONS_SOURCE = "rcdata:er_options"
 OPTIONS_DATASET = "uw/option_screener"
+#: The dataset whose status a name's stored evening carries, by the row's ``source`` (#2019: ThetaData's chain since
+#: 17 Dec 2026; UW's screener rows end 2026-12-04).
+OPTIONS_DATASET_OF_SOURCE = {"thetadata": "thetadata/option_chain", "uw": OPTIONS_DATASET}
 OPTIONS_NEED = "earnings.options"
 GEX_LEVEL_FIELDS = ("call_wall", "gamma_flip", "gamma_magnet", "put_wall")
 
@@ -354,7 +357,7 @@ def earnings_options(tickers, latest: date | None = None) -> tuple[dict[str, dic
             lag = None if s is None else _sessions_after(s, day)
             if lag is not None and lag <= lag_max and (t not in newest or s > newest[t]["session_date"]):
                 newest[t] = {"session_date": s, "report_date": _day(r.get("report_date")),
-                             "gex_levels": {f: r.get(f) for f in GEX_LEVEL_FIELDS}}
+                             "gex_levels": {f: r.get(f) for f in GEX_LEVEL_FIELDS}, "source": r.get("source")}
         for t, row in newest.items():          # sequential on purpose: one read-only handle at a time
             row["strikes"] = read.option_strikes(t, row["session_date"], set_name="earnings")
             row["term"] = [{"date": row["session_date"].isoformat(), "expiry": str(e["expiry"]),
@@ -367,7 +370,9 @@ def earnings_options(tickers, latest: date | None = None) -> tuple[dict[str, dic
                             source=OPTIONS_SOURCE, status=status)
     if not newest:
         return {}, _missing("the earnings option set", day, source=OPTIONS_SOURCE, status=status)
-    as_of = max(r["session_date"] for r in newest.values()).isoformat()
+    newest_row = max(newest.values(), key=lambda r: r["session_date"])
+    as_of = newest_row["session_date"].isoformat()
+    status = _status(OPTIONS_DATASET_OF_SOURCE.get(newest_row.get("source"), OPTIONS_DATASET))
     return newest, {"stored": True, "label": f"{len(newest)} of {len(names)} names have the evening's option set",
                     "source": OPTIONS_SOURCE, "source_as_of": as_of, "status": status}
 

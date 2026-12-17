@@ -334,14 +334,16 @@ _NEEDS = (
     Need("ownership.beneficial", "beneficial_ownership", "beneficial_ownership", "filed", "ticker", 5,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
     # ── Options ─────────────────────────────────────────────────────────────────────────────────────────────────
+    # chain, strikes, expiries, daily and earnings.options: the ThetaData chain since #2017/#2019; UW's rows end
+    # 2026-12-04 and stay as history.
     Need("options.chain", "option_chain", "option_eod", "session_date", "ticker", 1,
-         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("uw",)),
+         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "uw")),
     Need("options.strikes", "option_strikes", "option_strike", "session_date", "ticker", 1,
-         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("uw",)),
+         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "uw")),
     Need("options.expiries", "option_expiries", "option_expiry", "session_date", "ticker", 1,
-         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("uw",)),
+         ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "uw")),
     Need("options.daily", "option_daily", "option_daily", "session_date", "ticker", 1,
-         ask_param="tickers", normalize=TICKER, providers=("uw",)),
+         ask_param="tickers", normalize=TICKER, providers=("thetadata", "uw")),
     Need("options.prints", "option_prints", "option_print", "session_date", "ticker", 1,
          ask_param="ticker", ask_list=False, normalize=TICKER, providers=("uw",)),
     Need("options.iv", "iv_history", "iv_daily", "session_date", "ticker", 1,
@@ -355,15 +357,16 @@ _NEEDS = (
     # since plan v3.2 step 1 (F36), IBKR's rows kept for the sessions it wrote.
     Need("options.spx_chain", "spx_chain_expiry_strike", "spx_chain_expiry_strike", "session_date", "expiry", 1,
          providers=("thetadata", "ibkr")),
-    # The Earnings Radar liquidity gate and expected move without UW (options 4): the nightly Alpaca chain's sums.
+    # The Earnings Radar liquidity gate and expected move without UW (options 4): the ThetaData chain's sums since 12 Dec
+    # 2026 (owner thetadata), the nightly Alpaca chain's before.
     Need("options.liquidity", "expiry_liquidity", "option_expiry_liquidity", "session_date", "ticker", 1,
-         ask_param="tickers", normalize=TICKER, providers=("alpaca",)),
+         ask_param="tickers", normalize=TICKER, providers=("thetadata", "alpaca")),
     # The Implied Probability board without UW (options 6, #2001): the Option watch + earnings names' chain, from ThetaData since
     # plan v3.2 step 2 (#2015), Alpaca's for the sessions ThetaData has none of.
     Need("options.quotes", "option_quotes", "option_quote", "session_date", "ticker", 1,
          ask_param="ticker", ask_list=False, normalize=TICKER, providers=("thetadata", "alpaca")),
     Need("earnings.options", "earnings_options", "er_options", "session_date", "ticker", 1,
-         ask_param="tickers", normalize=TICKER, providers=("uw",)),
+         ask_param="tickers", normalize=TICKER, providers=("thetadata", "uw")),
     # #644: the ``/earnings/{ticker}`` tape the earnings set's evening fetch stores — the print history and the
     # upcoming event the Earnings Radar board scored from a live request per name until now. Its day column is
     # ``session_date``, the evening it was fetched, and the lag is one session like the rest of the set: a name is
