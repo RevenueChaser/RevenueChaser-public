@@ -1253,6 +1253,9 @@ class Nport:
         rows stand in for dated relationships (a child with two parents of one kind names none, and a relationship
         later marked INACTIVE stops naming older reports); the parent's LEI must be one ``_np_lei`` gives a ticker.
         Upgrade to dated periods if an inactive parent is seen to be needed by older quarters."""
+        # the parent's ticker when the relationship had started by the report: ultimate, else direct (#1925)
+        pt = ("coalesce(CASE WHEN pu.start_date <= fw.report_date THEN lu.ticker END, "
+              "CASE WHEN pd.start_date <= fw.report_date THEN ld.ticker END)")
         common.create_table(con, DEBT, DEBT_SERVED)
         con.execute("CREATE OR REPLACE TEMP TABLE _np_c6 AS SELECT left(cusip, 6) AS c6, min(ticker) AS ticker "
                     "FROM _np_cusip GROUP BY 1")
@@ -1269,21 +1272,19 @@ class Nport:
                      fw AS (SELECT * FROM f WHERE report_date > (SELECT max(report_date) FROM f)
                                                                 - INTERVAL {DEBT_WINDOW_MONTHS} MONTH),
                      x AS (SELECT fw.fund_key, fw.report_date, h.issuer_name, h.currency_value AS v, d.convertible,
-                                  coalesce(c.ticker, l.ticker, lu.ticker, ld.ticker) AS ticker,
-                                  CASE WHEN c.ticker IS NULL AND l.ticker IS NULL
-                                        AND coalesce(lu.ticker, ld.ticker) IS NOT NULL
+                                  coalesce(c.ticker, l.ticker, {pt}) AS ticker,
+                                  CASE WHEN c.ticker IS NULL AND l.ticker IS NULL AND {pt} IS NOT NULL
                                        THEN h.currency_value ELSE 0 END AS via_parent
                            FROM fw JOIN read_parquet({holds}) h ON h.accession = fw.accession
                            JOIN read_parquet({debt}) d ON d.accession = h.accession AND d.holding_id = h.holding_id
+                           -- equality-only joins: a condition on another table's column in a LEFT JOIN's ON makes
+                           -- DuckDB loop over every pair (the 17 Dec deploy build stalled on 2020q1); the order of
+                           -- the names is the coalesce's
                            LEFT JOIN _np_c6 c ON c.c6 = left(h.cusip, 6)
-                           LEFT JOIN _np_lei l ON c.ticker IS NULL AND l.lei = h.issuer_lei
-                           LEFT JOIN _np_parent pu ON c.ticker IS NULL AND l.ticker IS NULL
-                                                AND pu.lei = upper(h.issuer_lei) AND pu.kind = 'ultimate'
-                                                AND pu.start_date <= fw.report_date
+                           LEFT JOIN _np_lei l ON l.lei = h.issuer_lei
+                           LEFT JOIN _np_parent pu ON pu.lei = upper(h.issuer_lei) AND pu.kind = 'ultimate'
                            LEFT JOIN _np_lei lu ON lu.lei = pu.parent_lei
-                           LEFT JOIN _np_parent pd ON c.ticker IS NULL AND l.ticker IS NULL
-                                                AND pd.lei = upper(h.issuer_lei) AND pd.kind = 'direct'
-                                                AND pd.start_date <= fw.report_date
+                           LEFT JOIN _np_parent pd ON pd.lei = upper(h.issuer_lei) AND pd.kind = 'direct'
                            LEFT JOIN _np_lei ld ON ld.lei = pd.parent_lei
                            WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0)
                 SELECT '{q.name[8:]}' AS quarter, ticker, CAST(count(DISTINCT fund_key) AS INTEGER) AS funds,
