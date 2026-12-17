@@ -13,7 +13,9 @@ from revenuechaser.rcdata import call_read as cr
 TURNS = [
     {"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO",
      "content": "Segment revenue was $40 million, up 8% year-over-year. Backlog rose to $9 million. "
-                "Cloud revenue of $12 million came in ahead of our plan. Units grew 5% compared to last year."},
+                "Cloud revenue of $12 million came in ahead of our plan. Units grew 5% compared to last year and we "
+                "expect that to continue. EPS of $1.10 was above the Street estimate of $1.02. Sales to Target grew "
+                "to $40 million."},
 ]
 
 
