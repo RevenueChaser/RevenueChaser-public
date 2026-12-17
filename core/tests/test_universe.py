@@ -527,8 +527,8 @@ def test_stock_filter_drops_a_caught_stock_for_its_board_only(rawstore_tmp_db):
     assert set(universe.classification_universe()) == all_tickers, "board=None is the wide universe"
     assert [r["ticker"] for r in universe.classification_universe_rows(board="fundamentals")] == [
         "FUND", "NULLFLAG", "KEPT"]
-    assert [r["ticker"] for r in universe.load_cached_universe(board="fundamentals")] == [
-        "FUND", "NULLFLAG", "KEPT"]
+    assert {r["ticker"] for r in universe.load_cached_universe(board="fundamentals")} == {
+        "FUND", "NULLFLAG", "KEPT"}, "load_cached_universe keeps the universe's own order, not cap order"
 
 
 def test_stock_filter_caught_is_empty_without_my_universe(rawstore_tmp_db):

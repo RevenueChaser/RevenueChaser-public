@@ -984,7 +984,8 @@ def test_relatedness_cluster_levels_reads_the_comovement_default_run(monkeypatch
     assert "horizon = ?" in sql and "benchmark = ?" in sql
     # #95: a precomputed window must not displace the default-window run
     assert "window_days = ?" in sql
-    assert params == [comov_config.DEFAULT_HORIZON, comov_config.DEFAULT_BENCHMARK, 189]
+    assert "COALESCE(view, 'stock') = ?" in sql, "#2163: Relatedness reads the stock view's run"
+    assert params == [comov_config.DEFAULT_HORIZON, comov_config.DEFAULT_BENCHMARK, "stock", 189]
 
 
 def test_report_empty_state():

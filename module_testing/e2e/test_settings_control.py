@@ -114,8 +114,10 @@ def test_the_page_offers_no_one_off_fetch_and_no_switch(dashboard, browser, mark
     _tab(browser, "health")
     left = browser.eval("Array.prototype.map.call(document.querySelectorAll('#panel-health button[data-job]'),"
                         " function(b){ return b.getAttribute('data-job'); })")
-    assert set(left) <= {"fetch", "picture", "fill", "copy"} and "fetch" in left, left
-    assert browser.eval("document.querySelectorAll('#panel-health .swt[data-name], #panel-health #sec-queue').length") == 0
+    # #2191 PR 2: the Universe section's stock filter switches hide names on a board; they fetch and queue nothing
+    assert set(left) <= {"fetch", "picture", "fill", "copy", "stockfilter"} and "fetch" in left, left
+    assert browser.eval("document.querySelectorAll('#panel-health .swt[data-name]:not([data-job=\"stockfilter\"]),"
+                        " #panel-health #sec-queue').length") == 0
     assert _requests(market) == [], "opening the tab queues nothing"
     assert len(provider_routes.requests()) == before
 
