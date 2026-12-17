@@ -99,17 +99,32 @@ class _FakeDate(date):
 
 
 class TestEarlyTurn:
-    def test_early_turn_two_consecutive(self, rawstore_tmp_db, monkeypatch):
+    """#2403: the chip reads the two completed weeks before the session's own, as the score does."""
+
+    def test_early_turn_two_prior_weeks(self, rawstore_tmp_db):
         from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
-        import revenuechaser.module_sector_rotation.report as rd
-        monkeypatch.setattr(rd, "OUTPUT_DIR", rawstore_tmp_db)
-        monkeypatch.setattr(rd, "OUTPUT_DIR", rawstore_tmp_db)
-        for d in ["2026-08-12", "2026-08-13"]:
+        for d in ["2026-08-05", "2026-08-12"]:                     # weeks ending 08-02 and 08-09
             _seed_snapshot(d, [_row(d, ticker="ITA", rz=-0.5, mz=0.4)])
         snaps = _rows_to_snapshots([_row("2026-08-14", ticker="ITA", rz=-0.3, mz=0.5)])
         assert _early_turn_tickers(date(2026, 8, 14), snaps) == {"ITA"}
 
-    def test_early_turn_requires_two_prior(self, rawstore_tmp_db, monkeypatch):
+    def test_two_sessions_of_one_week_are_not_two_priors(self, rawstore_tmp_db):
+        from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
+        for d in ["2026-08-12", "2026-08-13"]:                     # one completed week (ending 08-09)
+            _seed_snapshot(d, [_row(d, ticker="ITA", rz=-0.5, mz=0.4)])
+        snaps = _rows_to_snapshots([_row("2026-08-14", ticker="ITA", rz=-0.3, mz=0.5)])
+        assert _early_turn_tickers(date(2026, 8, 14), snaps) == set()
+
+    def test_the_chip_follows_prior_weeks_not_daily_snapshots(self, rawstore_tmp_db):
+        # the XLK case of #2403: the stored sessions just before carry the current week's point; the two weeks
+        # before it had momentum below 100, so no chip
+        from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
+        for d, mz in [("2026-07-29", -0.4), ("2026-08-05", -0.2), ("2026-08-11", 0.4), ("2026-08-12", 0.4)]:
+            _seed_snapshot(d, [_row(d, ticker="ITA", rz=-0.5, mz=mz)])
+        snaps = _rows_to_snapshots([_row("2026-08-13", ticker="ITA", rz=-0.3, mz=0.5)])
+        assert _early_turn_tickers(date(2026, 8, 13), snaps) == set()
+
+    def test_early_turn_requires_two_prior(self, rawstore_tmp_db):
         from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
         _seed_snapshot("2026-08-13", [_row("2026-08-13", ticker="ITA", rz=-0.5, mz=0.4)])
         snaps = _rows_to_snapshots([_row("2026-08-14", ticker="ITA", rz=-0.3, mz=0.5)])

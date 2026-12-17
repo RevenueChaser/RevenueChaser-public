@@ -470,43 +470,32 @@ def _transition(prev_q: str, curr_q: str) -> bool:
     return bool(prev_q) and bool(curr_q) and prev_q != curr_q
 
 
-def _previous_momentum(as_of: date, n: int = 2) -> list[dict[str, tuple]]:
-    """Prior N snapshots' (rs_ratio_z, rs_momentum_z) per ticker, oldest->newest.
-
-    Used for the early-turn rule: momentum_z > 0 on 2 consecutive snapshots
-    while ratio_z < 0 (bottom-fishing signature).
-    """
-    from .store import load_snapshot, list_snapshot_dates
-    dates = list_snapshot_dates()
-    if not dates:
-        return []
-    prior = [d for d in dates if d < as_of.isoformat()][-n:]
-    out = []
-    for d in prior:
-        snap = load_snapshot(date.fromisoformat(d))
-        if not snap:
-            continue
-        row = {}
-        for e in snap.get("etfs", []):
-            row[e["ticker"]] = (e.get("rs_ratio_z"), e.get("rs_momentum_z"))
-        out.append(row)
-    return out
-
-
 def _early_turn_tickers(as_of: date, snapshots: list[ETFRotationSnapshot]) -> set:
-    """Tickers the early-turn rule flags: momentum above 100 on the two prior stored snapshots and now, while the
-    ratio is still below 100.
+    """Tickers the early-turn rule flags: momentum above 100 on each of the two completed weeks before the session's
+    own completed week and now, while the ratio is still below 100.
 
-    The rule itself is ``early_turn.is_early_turn`` — the one copy, which the score (#597) reads too, so the ``⚡``
-    chip and the Brier line can never be two different rules.
+    The priors are weeks, as the score reads them (``early_turn.weekly_points``, the last stored session of each
+    completed week), not the prior stored snapshots: two sessions of one week carry the same point (#2403, #2258 F1).
+    A prior week with no stored session gives no chip. The rule itself is ``early_turn.is_early_turn``, the one copy
+    the score (#597) reads too.
     """
-    from .early_turn import PRIOR_WEEKS, is_early_turn
-    priors = _previous_momentum(as_of, n=PRIOR_WEEKS)
-    if len(priors) < PRIOR_WEEKS:
+    from datetime import timedelta
+    from .early_turn import PRIOR_WEEKS, completed_week, is_early_turn, weekly_points
+    from .store import load_range
+    own = date.fromisoformat(completed_week(as_of))
+    wanted = [(own - timedelta(weeks=k)).isoformat() for k in range(PRIOR_WEEKS, 0, -1)]   # oldest first
+    try:
+        weeks, points = weekly_points(load_range(own - timedelta(weeks=PRIOR_WEEKS + 1), as_of))
+    except Exception:                                   # noqa: BLE001 - no board file yet: no chip
         return set()
-    return {s.ticker for s in snapshots
-            if is_early_turn(s.rs_ratio_z, s.rs_momentum_z,
-                             [p.get(s.ticker, (None, None))[1] for p in priors])}
+    if any(w not in weeks for w in wanted):
+        return set()
+    idx = [weeks.index(w) for w in wanted]
+
+    def priors(ticker):
+        series = points.get(ticker) or []
+        return [None if series[i] is None else series[i][1] - 100 for i in idx] if series else []
+    return {s.ticker for s in snapshots if is_early_turn(s.rs_ratio_z, s.rs_momentum_z, priors(s.ticker))}
 
 
 # Weeks the Early Turn card scores itself on (#597). Read from the PRICES store, not from the stored snapshots:
@@ -1245,7 +1234,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <svg class="rrg" id="rrg" viewBox="0 0 600 600" role="img" aria-label="Relative rotation graph: each ETF against its own history vs {benchmark}"></svg>
 <div class="note">Each dot is the last completed week; the line is its path over the weeks before (faint = older). Right of 100 = stronger than {benchmark} against its own 14-week trend, above 100 = that strength is rising. ETFs usually turn clockwise. Tap a dot or a row to follow one path.</div>
 <div class="note"><b style="color:#c9d1d9">How it is computed:</b> total-return weekly closes vs {benchmark}, completed weeks only. RS-Ratio = 100 + how far the ETF/{benchmark} line sits above its own 14-week average, in units of its last year's spread; RS-Momentum = 100 + the 4-week change of RS-Ratio, in the same units. Each ETF is measured against its own history, so adding or removing an ETF never moves another's dot.<br>
-<b>RS 1W / 1M / 3M</b> = the ETF's return over 1 / 4 / 12 weeks minus {benchmark}'s (percentage points). <span style="color:#8B5CF6">⚡ Early turn</span> = momentum above 100 on the two prior stored snapshots while ratio is below 100; the card says how often that was followed by Leading over the last two years of weeks, against how often any ETF left of 100 got there.<br>
+<b>RS 1W / 1M / 3M</b> = the ETF's return over 1 / 4 / 12 weeks minus {benchmark}'s (percentage points). <span style="color:#8B5CF6">⚡ Early turn</span> = momentum above 100 on the two completed weeks before and now while ratio is below 100; the card says how often that was followed by Leading over the last two years of weeks, against how often any ETF left of 100 got there.<br>
 <b>Quadrant</b> = the 100/100 cross with a hysteresis band: a dot keeps its quadrant until it crosses 100 by more than the band, so one sitting on an axis does not flip every week. A dashed ring marks a dot whose position is already in another quadrant than the one the band holds it in.</div>
 </div>
 
