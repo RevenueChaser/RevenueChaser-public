@@ -14,9 +14,10 @@ is kept as the filer wrote it, options and principal amounts included; which row
 filing is active for a period (the amendment walk) are decided where the totals are built, not here.
 
 **Value.** Filings made before 2023-01-03 report ``value`` in thousands of dollars, later ones in dollars (the SEC's
-rule change of that day); ``value_usd`` is the value in dollars (``value_scale`` 1,000 or 1). A filer that still
-reports thousands after the change is not detected here but where the totals are built (``ownership/serve``,
-alsanvolkan/RevenueChaser#208).
+rule change of that day); ``value_usd`` is the value times the filing day's ``value_scale`` (1,000 or 1). A filer that
+still reports thousands after the change is not detected here but where the totals are built (``ownership/serve``,
+alsanvolkan/RevenueChaser#208), so ``value_usd`` is dollars only after ``sec13f_filer_period.value_factor``
+(not 1 for 7,231 filer-quarters from 2023q1 on, live file of 16 Dec 2026; #2250 SC024-P5-K3).
 
 Keys: a filing by ``accession``; its rows by ``(cik, period)`` (the report period, quarter end) and ``filed`` (the
 filed date), so a quarter's holdings and its amendments stay apart. Parquet: ``parquet/sec/13f/filings/day=<index
