@@ -56,3 +56,40 @@ def test_a_stated_answer_with_nothing_owed_is_none_stated():
 
 def test_the_question_runs_the_check():
     assert debt_note.DEBT_NOTE.check is note.check
+
+
+# ── the review's cases (Fable 5.2 high, 17 Dec 2026: B1, B2, S2, S3) ──────────────────────────────────────────────
+
+def test_a_total_summed_from_the_lines_the_quote_writes_is_kept():
+    msg = note.build_user("ACME", "10-K", [block(text="(in millions)\nTerm loan due 2028 500\nRevolver 120\n"
+                                                      "Senior notes 300")])
+    got = note.check(note.parse(reply(total_debt=920, long_term=None, current=None,
+                                      quote="Term loan due 2028 500 Revolver 120 Senior notes 300")), msg)
+    assert got["total_usd"] == 920 * 1e6 and "unsupported" not in got
+
+
+def test_a_stated_reply_without_a_total_is_unusable_not_none_stated():
+    assert note.parse(reply(total_debt=None, long_term=None, current=None)) is None
+    assert note.parse(reply(total_debt=None, long_term=None, current=None, finance_leases=300)) is None
+
+
+def test_a_scale_only_in_the_header_is_not_a_scale_the_note_states():
+    msg = note.build_user("Thousand Oaks Corp", "10-K", [block(text="Total debt 5,442")])
+    got = note.check(note.parse(reply(scale=1_000, quote="Total debt 5,442")), msg)
+    assert got["unsupported"] == "the scale is not stated in the note"
+
+
+def test_the_ifrs_thousands_marks_state_a_scale():
+    for mark in ("US$'000", "(000's omitted)"):
+        msg = note.build_user("ACME", "10-K", [block(text=f"{mark}\nTotal debt 5,442")])
+        got = note.check(note.parse(reply(scale=1_000, quote="Total debt 5,442")), msg)
+        assert "unsupported" not in got, mark
+
+
+def test_a_respaced_quote_and_a_52_week_year_end_are_kept():
+    got = _checked(balance_date="2025-12-28")
+    assert "unsupported" not in got
+    msg = note.build_user("ACME", "10-K", [block(text="(in millions)\nTotal debt $5,379.3")])
+    got = note.check(note.parse(reply(total_debt=5379.3, long_term=None, current=None,
+                                      quote="Total debt $ 5,379.3")), msg)
+    assert "unsupported" not in got
