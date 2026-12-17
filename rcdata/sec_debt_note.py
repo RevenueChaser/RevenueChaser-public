@@ -3,7 +3,8 @@
 This is the pure half: which note blocks are read, the prompt, the message and the parse. The SEC reading service
 asks it (``rcdata/build/sec_reads/debt_note.py``) and the Fundamentals board reads the answer
 (``module_fundamentals/debt.py`` ``note_debt``). Like ``sec_notes`` and ``sec_locator`` it imports nothing but the
-standard library, so a board that reads :data:`PROMPT_VERSION` does not pay for the builder.
+standard library and ``call_read``'s pure check helpers, so a board that reads :data:`PROMPT_VERSION` does not pay for
+the builder.
 
 **Why.** A filer that tags no debt total in its facts but tags a current line only, or pays interest, has debt the
 facts cannot sum, so its leverage and ROIC stay unknown. Its debt note states the total. Design: the Fable review of
@@ -21,6 +22,9 @@ import json
 import math
 import re
 from datetime import date
+from itertools import combinations
+
+from .call_read import numbers_in, numbers_written, quoted
 
 #: ``debt.note-2`` (avo, 24 Nov 2026 23:49, card D5 "A"): ``-1``'s answers agreed with Compustat ``dltt + dlc`` within
 #: 2 % for 13 of 54 companies (review plan step 4, homesrv 25 Nov 2026). Two faults: the scale (IPGP's "$21,723" of a
@@ -183,6 +187,9 @@ def parse(raw) -> dict | None:
     money = {k: _num(data.get(k)) for k in ("total_debt", "long_term", "current", "finance_leases")}
     if any(v is False for v in money.values()):
         return None
+    if status == "stated" and money["total_debt"] == 0 and not money["long_term"] and not money["current"] \
+            and not money["finance_leases"]:
+        status = "none_stated"      # a stated total of 0 is the note saying nothing is outstanding (LA2-F4)
     if status != "stated":
         return {"status": status, "total_usd": None}
     scale, day = data.get("scale"), str(data.get("balance_date") or "")
@@ -207,3 +214,83 @@ def parse(raw) -> dict | None:
             "basis": "principal" if data.get("basis") == "principal" else "carrying",
             "quote": str(data.get("quote") or "")[:300],
             "total_usd": borrowings * scale if currency == "USD" and borrowings > 0 else None}
+
+
+#: The words a note states its scale with, per scale (the system prompt's examples, and "$'000", "000's omitted",
+#: "$MM").
+_SCALE_WORDS = {1_000: re.compile(r"thousand|\(\s*0{3}'?s?\s*\)|(?:\$|USD|£|€)\s*'?0{3}'?s?\b|in 0{3}'?s?\b|"
+                                  r"0{3}'?s?\s+omitted",
+                                  re.IGNORECASE),
+                1_000_000: re.compile(r"million|\bmn\b|\$\s*m{1,2}\b", re.IGNORECASE),
+                1_000_000_000: re.compile(r"billion|\bbn\b", re.IGNORECASE)}
+_SPACES = re.compile(r"\s+")
+#: An amount written in a sentence ("up to $2.0 million"): it names no table scale, so it is left out before the
+#: scale words are looked for.
+_PROSE_AMOUNT = re.compile(r"\d[\d.,]*\s*(?:thousand|million|billion|mn|bn)\b", re.IGNORECASE)
+_HEADER_DATE = re.compile(r"^Balance sheet date: (\d{4}-\d{2}-\d{2})$", re.MULTILINE)
+#: A 52/53-week year ends on a weekday, while its note labels the column with the month end.
+_DATE_SLACK_DAYS = 7
+#: Only the first this many numbers of a quote are searched for a sum (2**12 subsets at most).
+_MAX_PARTS = 12
+#: A sum of written parts may differ from the total by rounding only. A prior-year column mixed into the sum can
+#: still pass; the debt.note reread's dry run counts it.
+_SUM_SLACK = 0.001
+#: A rate ("5.25% notes") is never a part.
+_RATE = re.compile(r"\d[\d.,]*\s*%")
+_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+
+
+def _summed(total: float, quote: str) -> bool:
+    """Whether ``total`` is, within :data:`_SUM_SLACK`, the sum of two or more numbers the quote writes (years left
+    out): the prompt asks for the sum of every borrowing, and a note without a total line is the common case."""
+    nums = [n for n in numbers_in(_RATE.sub(" ", _YEAR.sub(" ", quote))) if n > 0][:_MAX_PARTS]
+    for size in range(2, len(nums) + 1):
+        if any(abs(sum(c) - total) <= _SUM_SLACK * total for c in combinations(nums, size)):
+            return True
+    return False
+
+
+def _same_day(a: str, b) -> bool:
+    try:
+        return abs((date.fromisoformat(a) - date.fromisoformat(str(b))).days) <= _DATE_SLACK_DAYS
+    except ValueError:
+        return False
+
+
+def why_unsupported(answer: dict, message: str) -> str:
+    """Why a ``stated`` answer is not supported by the message it answered, or "" when it is (#2356, LA2-F1)."""
+    quote = str(answer.get("quote") or "")
+    # Spacing aside: a model writes "$ 5,379.3" for the table's "$5,379.3".
+    if not quote or not quoted(_SPACES.sub("", quote), _SPACES.sub("", message)):
+        return "quote not in the note"
+    parts = [answer.get("long_term"), answer.get("current")]
+    total = answer.get("total_debt")
+    if not numbers_written([total], quote) and not (None not in parts and numbers_written(parts, quote)) \
+            and not _summed(total, quote):
+        return "the total is not in the quote"
+    scale = answer.get("scale") or 1
+    body = message.split("\n\n", 1)[-1]           # the note, not the header ("Company: Thousand Oaks ...")
+    words = _PROSE_AMOUNT.sub(" ", body)
+    stated = {s for s, pattern in _SCALE_WORDS.items() if pattern.search(words)}
+    # A note that names no scale says nothing either way (its caption may sit outside the block, #2357); a note
+    # that names others but not the answer's contradicts it, an unscaled answer included (IPGP).
+    if stated and scale not in stated:
+        return "the scale is not the note's"
+    header = _HEADER_DATE.search(message)
+    if header and not _same_day(header.group(1), answer.get("balance_date")):
+        return "another column than the balance sheet date"
+    return ""
+
+
+def check(answer: dict | None, message: str) -> dict | None:
+    """``answer`` (:func:`parse`'s) checked against the message it answered (#2356, LA2-F1, LA2-F2, LA2-M1-r).
+
+    A ``stated`` answer the note does not support keeps its fields and its reason (``unsupported``) but loses its
+    ``total_usd``, the one value a board reads (``module_fundamentals.debt.note_debt``), so it never becomes a debt
+    figure: the quote must be in the note, the total (or both parts) written in the quote, a scale the note does not
+    contradict, and the date the header's balance sheet date. Never repaired.
+    """
+    if answer is None or answer.get("status") != "stated":
+        return answer
+    why = why_unsupported(answer, message)
+    return {**answer, "total_usd": None, "unsupported": why} if why else answer

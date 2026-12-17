@@ -69,6 +69,19 @@ SYSTEM = (
 
 #: A reaffirmed or unchanged outlook (the -2 audit's HEI "not a cut" items).
 _REAFFIRM = re.compile(r"\b(?:reaffirm\w*|reiterat\w*|unchanged|maintain\w*)\b", re.IGNORECASE)
+#: A reported result that went down (#2359): with a comparison and no future marker it is a miss, never a risk.
+_DECLINE = re.compile(r"\b(?:declin\w*|decreas\w*|down|fell|fall\w*|lower|drop\w*|shrank|contract(?:ed|ing|ion)|"
+                      r"reduc\w*|weak\w*)\b", re.IGNORECASE)
+#: What makes a decline a risk ahead rather than a result: a word about the future.
+_FUTURE = re.compile(r"(?:\b(?:expect\w*|will|would|should|likely|going to|anticipat\w*|could|may|might|outlook|"
+                     r"guid\w*|forecast\w*|next|coming|ahead|remain\w*|continu\w*|going forward)|['\u2019]ll)\b", re.IGNORECASE)
+#: The comparisons that make a decline a reported result: a prior period, not "versus the dollar" (review 17 Dec).
+_PERIOD_COMPARED = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|sequential|quarter[- ]over[- ]quarter|"
+                              r"prior[- ](?:year|quarter|period)|last (?:year|quarter)|same (?:quarter|period)|"
+                              r"a (?:year|quarter) ago|(?:compared|versus|vs\.?)\s+(?:(?:to|with)\s+)?(?:the\s+)?"
+                              r"(?:(?:fiscal\s+)?(?:19|20)\d{2}|prior|last|year[- ]ago|same)", re.IGNORECASE)
+#: Words that make two amounts a span even behind "from" or a change verb ("anywhere from $50 to $70 million").
+_SPAN = re.compile(r"\b(?:anywhere|somewhere|between|range[sd]?|ranging)\b", re.IGNORECASE)
 #: Period and year labels a point may name without its quote writing them ("Q3", "FY2026", "2026").
 _PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
@@ -110,13 +123,48 @@ def parse(raw) -> dict | None:
     if not isinstance(data, dict) or not isinstance(data.get("against", []), list) or "against" not in data:
         return None
     out: dict = {"prompt_version": PROMPT_VERSION, "against": [], "dropped": []}
-    for i, item in enumerate(data["against"][:MAX_ITEMS]):
+    for i, item in enumerate(data["against"]):
+        if i >= MAX_ITEMS:      # cut, but named, so a stored answer shows what the cap left out (#2360)
+            out["dropped"].append({"field": "against", "index": i, "why": "over MAX_ITEMS"})
+            continue
         shaped, why = _shape(item)
         if shaped is None:
             out["dropped"].append({"field": "against", "index": i, "why": why})
         else:
             out["against"].append(shaped)
     return out
+
+
+#: What may stand just before a "<number> to <number>" that is a move, not a range: "by $7 million to $17.7
+#: million", "from $105 million to", or a past change verb, "increased $20 million to $125 million". Only ever
+#: before a second amount in dollars, joined by "to", in a quote that names nothing ahead.
+_TO = re.compile(r"\bto\s*\$?\d$", re.IGNORECASE)
+_MOVE_BY = re.compile(r"\b(?:by|from)\s*\$?\s*$", re.IGNORECASE)
+_MOVE_VERB = re.compile(r"\b(?:increased|decreased|rose|fell|grew|declined|dropped|climbed|jumped|improved|"
+                        r"slipped|gained|lost)\s*\$?\s*$", re.IGNORECASE)
+
+
+def _a_range(quote: str) -> bool:
+    """Whether ``quote`` gives a range (``call_read``'s pattern), leaving out the result-and-its-change shapes the
+    pattern also hits (#2266 LA3-F2, LA4-M1, LA3-D10: HOFT dropped 11 and kept 1): a percent move to a money level
+    ("fell 3% to $1.2 billion"), a "by" or "from" amount, and a change verb before two amounts. Hits may overlap:
+    "from $9 billion to $7 billion to $8 billion" holds the range "$7 billion to $8"."""
+    ahead, at = _FUTURE.search(quote), 0
+    while m := cr._RANGE.search(quote, at):
+        at = m.start() + 1
+        hit, before = m.group(0), quote[:m.start()]
+        if before and (before[-1].isdigit() or before[-1] in ".,"):
+            continue                                    # a hit inside a number the scan already judged
+        if not hit[:1].isdigit():
+            return True                                 # "plus or minus", "±", "mid- to high-": a range
+        if not hit.rstrip("0123456789").endswith("$"):
+            return True                                 # "5 to 7%", "by 5 to 7%": a range, whatever stands before
+        if ahead or not _TO.search(hit) or _SPAN.search(before[-40:]):
+            return True                                 # "expect ... by $50 million to $70 million", "$20-$25"
+        if "%" in hit or "percent" in hit.lower() or _MOVE_BY.search(before) or _MOVE_VERB.search(before):
+            continue                                    # a move to a dollar level
+        return True
+    return False
 
 
 def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
@@ -129,15 +177,18 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "quote not in its source"
     if not cr.numbers_written([item.get("value"), item.get("value_high")], item["quote"]):
         return "a number is not in the quote"
-    # shortcut: call_read's range pattern also hits "fell 3% to $1.2 billion", so such an item is dropped too;
-    # narrow the pattern if the audit shows many lost this way.
     if item.get("value") is not None and item.get("value_high") in (None, item.get("value")) \
-            and cr._RANGE.search(item["quote"]):
+            and _a_range(item["quote"]):
         return "range kept as one point"
     if item["kind"] == "miss" and not cr._COMPARED.search(item["quote"]):
         return "miss with no comparison in the quote"
     if (s[0] == "analyst") != (item["kind"] == "pushback"):
         return "an analyst's turn is a pushback" if s[0] == "analyst" else "a pushback is an analyst's turn"
+    quote = item["quote"]
+    # Both comparisons: the miss rule reads ``cr._COMPARED``, so a decline it would refuse as a miss stays a risk.
+    if item["kind"] in ("risk", "other") and _DECLINE.search(quote) and _PERIOD_COMPARED.search(quote) \
+            and cr._COMPARED.search(quote) and not _FUTURE.search(quote):
+        return "a compared decline is a miss"       # the prompt's rule, now checked (#2359, LA3-F1)
     if item["kind"] == "guide_cut" and _REAFFIRM.search(item["quote"]):
         return "a reaffirmed outlook is not a cut"
     if not cr.numbers_written(cr.numbers_in(_PERIOD.sub(" ", item.get("point") or "")), item["quote"]):
@@ -152,6 +203,7 @@ def check(answer: dict | None, message: str) -> dict | None:
         return None
     src = cr.sources(message)
     dropped = list(answer.get("dropped") or [])
+    capped = sum(1 for d in dropped if d.get("why") == "over MAX_ITEMS")
     kept = []
     for i, item in enumerate(answer.get("against") or []):
         why = _why_not(item, src)
@@ -160,4 +212,6 @@ def check(answer: dict | None, message: str) -> dict | None:
         else:
             kept.append({**item, "from": "release" if item["source"].startswith("R") else "call"})
     return {**answer, "against": kept, "dropped": dropped,
-            "checked": {"kept": len(kept), "dropped": len(dropped), "release": any(k.startswith("R") for k in src)}}
+            # ``dropped`` is what the text did not support (the card says so); the cap's cut is ``capped`` (#2360)
+            "checked": {"kept": len(kept), "dropped": len(dropped) - capped, "capped": capped,
+                        "release": any(k.startswith("R") for k in src)}}

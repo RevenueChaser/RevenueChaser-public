@@ -195,13 +195,18 @@ def _num(value) -> float | None:
         return None
 
 
-def wanted(rows: list[dict], tickers: dict[str, list[str]], fiscal_of) -> tuple[list[tuple[str, str]], list[str]]:
+def wanted(rows: list[dict], tickers: dict[str, list[str]], fiscal_of,
+           as_of: date | None = None) -> tuple[list[tuple[str, str]], list[str]]:
     """``([(ticker, label)], [ticker that needs an EARNINGS answer first])`` for the companies that reported.
 
     ``rows`` are ``earnings_report_history`` rows (keyed by CIK, which is why ``tickers`` -- the universe's
     ``{cik: [ticker]}`` -- is passed in): they say only that a company reported and when. The label is Alpha
     Vantage's, from ``fiscal_of(ticker)`` (``av_earnings.fiscal_of``). A company with no answer, or whose answer
     predates its newest report, goes to the second list: its ``EARNINGS`` is asked first, never a label guessed.
+
+    A company that reports on ``as_of`` (or a later day the rows name) is in neither list: its call is asked from the
+    report day + 1 on (#1871 step 1), because Alpha Vantage has not published a call of the same day (7 Dec 2026:
+    30 of a run's 75 answers had no turns).
     """
     last: dict[str, date] = {}
     for r in rows:
@@ -214,6 +219,8 @@ def wanted(rows: list[dict], tickers: dict[str, list[str]], fiscal_of) -> tuple[
     pairs, ask = [], []
     for ticker, day in sorted(last.items()):
         f = fiscal_of(ticker)
+        if as_of is not None and max(day, (f or {}).get("latest_report_date") or date.min) >= as_of:
+            continue                    # Alpha Vantage's own report day counts too
         if f is None or not f.get("latest_label") or (f.get("latest_report_date") or date.min) < day:
             ask.append(ticker)
         else:
@@ -308,7 +315,7 @@ class EarningsTranscripts:
         watch = watch_tickers()
         if watch:
             by_cik = {c: kept for c, ts in by_cik.items() if (kept := [t for t in ts if norm_ticker(t) in watch])}
-        pairs, ask = wanted(rows, by_cik, av_earnings.fiscal_of)
+        pairs, ask = wanted(rows, by_cik, av_earnings.fiscal_of, as_of)
         if watch:
             # The call before the newest, for the first test's pairs, until the lists hold ``PILOT_CALLS`` calls.
             room = PILOT_CALLS - held_calls({t for ts in by_cik.values() for t in ts})
@@ -326,7 +333,7 @@ class EarningsTranscripts:
         # By CIK, so a company with one share class on a list is not bought again under another. With no readable
         # watch list ``by_cik`` is already everyone: nothing is left over and the run asks as before.
         rest = {c: ts for c, ts in everyone.items() if c not in by_cik} if watch else {}
-        rest_pairs, rest_ask = wanted(rows, rest, av_earnings.fiscal_of)
+        rest_pairs, rest_ask = wanted(rows, rest, av_earnings.fiscal_of, as_of)
         rest_taken = set(rest_pairs)
         rest_panel = sorted({(t, q) for t, _ in rest_pairs for q in av_earnings.labels_between(t, PANEL_FROM, as_of)
                              if norm_ticker(t) not in PANEL_SKIP and (t, q) not in rest_taken and not held(t, q)},
@@ -410,7 +417,8 @@ class EarningsTranscripts:
                 answers.append(raw)
         if answers:
             av_earnings.DATASET.to_parquet_all(ctx, answers)
-            fresh = [(t, (av_earnings.fiscal_of(t) or {}).get("latest_label")) for _, t in ask[:asked]]
+            fresh = [(t, f.get("latest_label")) for _, t in ask[:asked]
+                     if ((f := av_earnings.fiscal_of(t) or {}).get("latest_report_date") or date.min) < as_of]
             # A newly labelled newest call goes before the panel; the order of what was already due is kept.
             due = by_next_report([(t, q) for t, q in fresh if q and not held(t, q)],
                                  ctx.pending.get("_transcript_events") or []) + due

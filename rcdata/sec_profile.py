@@ -243,6 +243,26 @@ def _named(values) -> list[str]:
     return out[:MAX_LIST]
 
 
+def check(prof: dict | None, message: str) -> dict | None:
+    """``prof`` (:func:`parse`'s) with every customer or supplier quote that is not in ``message`` emptied (#2354,
+    #2266 LA1-F2): the name, type and share stay, ``quotes_dropped`` counts what was emptied. The message holds the
+    context lines too, so a quote taken from them is kept; a quote cut at :data:`MAX_QUOTE` is its own prefix."""
+    if prof is None:
+        return None
+    from .call_read import quoted
+    out, dropped = dict(prof), 0
+    for key in ("customers", "suppliers"):
+        rows = []
+        for p in prof.get(key) or []:
+            if p.get("quote") and not quoted(p["quote"], message):
+                p, dropped = {**p, "quote": ""}, dropped + 1
+            rows.append(p)
+        out[key] = rows
+    if dropped:
+        out["quotes_dropped"] = dropped
+    return out
+
+
 def usable(prof: dict | None) -> bool:
     """True when the profile says something: a shell's (stage only) counts, an all-empty one does not."""
     return bool(prof) and any(prof.get(k) for k in empty())
@@ -453,4 +473,7 @@ def merge_chunks(chunks: list[tuple[dict | None, int]]) -> tuple[dict | None, di
             count[k] = count.get(k, 0) + 1
             first.setdefault(k, len(first))
     out["keywords"] = sorted(count, key=lambda k: (-count[k], first[k]))[:MAX_KEYWORDS]
+    dropped = sum(int(p.get("quotes_dropped") or 0) for _i, p, _n in profs)
+    if dropped:
+        out["quotes_dropped"] = dropped         # what :func:`check` emptied, over every chunk (#2354)
     return out, labels

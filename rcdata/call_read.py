@@ -136,11 +136,17 @@ _SPACE = re.compile(r"\s+")
 #: the quote, not the point.
 _RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u2013|and|or)\s*\$?\d"
                     r"|\$\d[\d.,]*\s*,\s*\$\d|plus or minus|\u00b1|\b(?:low|mid|high)-(?:\s*to\s*(?:low|mid|high)-)?\s*\d", re.IGNORECASE)
-#: What a KPI direction is compared with. Without one in the quote, a page hides the direction (``compared``).
+#: What a KPI direction is compared with. Without one in the quote, a page hides the direction (``compared``); a
+#: beat or miss against an expectation (``_EXPECTED``) is compared too.
 _COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs\.?|compared|prior[- ]year|last year|"
                        r"from \$?\d|\bplan\b|guid|expectation|outlook|consensus|a year ago|quarter ago", re.IGNORECASE)
+#: The KPI directions that say "against what was expected" rather than "against a prior period".
+_AGAINST_EXPECTED = ("beat", "miss", "above_plan", "below_plan")
+#: What a beat or a miss is measured against: an expectation, a plan, a guide or a consensus.
+_EXPECTED = re.compile(r"\bplan\b|guid|expectations?\b|expected|consensus|estimates?\b|(?-i:\btargets?\b)|forecast|outlook|"
+                       r"\bstreet\b", re.IGNORECASE)
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
-                       "−": "-", " ": " "})
+                       "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})
 
 
 def system_prompt() -> str:
@@ -506,7 +512,14 @@ def check(answer: dict | None, message: str) -> dict | None:
             one = it.get(lo) is not None and it.get(hi) in (None, it.get(lo)) and not it.get("spread")
             it["range_in_quote"] = one and bool(_RANGE.search(it.get("quote") or ""))
     for it in out["segment_kpis"]:
-        it["compared"] = bool(_COMPARED.search(it.get("quote") or ""))
+        quote = it.get("quote") or ""
+        it["compared"] = bool(_COMPARED.search(quote))
+        # The direction is derived, not taken on trust (#2361, LA4-F1): a beat or miss needs an expectation or a
+        # plan in the quote, not only last year; any other direction needs a comparison, or it is a stated level.
+        expected = it.get("direction") in _AGAINST_EXPECTED
+        it["compared"] = it["compared"] or (expected and bool(_EXPECTED.search(quote)))   # an estimate is one
+        if not (_EXPECTED.search(quote) if expected else it["compared"]):
+            it["direction"] = "stated"
     officers = [text for sid, (kind, text) in sorted(src.items()) if kind == "filing"]
     out["management_change"] = [{**m, "item_502": officers} for m in out["management_change"]]
     d = dict(answer.get("guide_direction") or {})
@@ -520,6 +533,8 @@ def check(answer: dict | None, message: str) -> dict | None:
     out["guide_direction"] = d
     out["dropped"] = dropped
     out["checked"] = {"call_only_guide": sum(1 for g in out["guide"] if g.get("in_release") is False),
-                      "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None)),
+                      # a kept call format counts like a dropped one does (#2146), so the two counts add up
+                      "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
+                      + bool(fmt.get("prepared_separately") or fmt.get("moderated")),
                       "dropped": len(dropped), "release": any(k.startswith("R") for k in src)}
     return out
