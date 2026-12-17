@@ -61,3 +61,19 @@ def test_the_newest_report_is_the_latest_date_not_the_last_file_name(rawstore_tm
 def test_a_late_report_says_so(rawstore_tmp_db):
     _store_one([_cell("301")])
     assert "a weekly report is overdue" in board.render_html(board.payload(), today=date(2026, 1, 20))
+
+
+def test_two_files_of_one_report_date_show_the_one_stored_last(rawstore_tmp_db):
+    # #2254 BC-CRED-F7: a tie on the report date was broken by the file name, so an older reading could win
+    folder = ingest.inbox()
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, printed in (("Z.pdf", "301"), ("A.pdf", "288")):
+        (folder / name).write_bytes(f"%PDF-1.4 invented {name}".encode())
+        sha = ingest._sha256(folder / name)
+        (folder / f"{sha}.extract.json").write_text(json.dumps(
+            {"schema": 1, "report": {"run": name[0], "report_date": "2026-01-03", "layout": "numbered",
+                                     "date_page": 1, "date_printed": "3 Ocak 2026"}, "cells": [_cell(printed)]}),
+            encoding="utf-8")
+        ingest.ingest(read_pages=lambda _pdf: [PAGES["2026-01-03"][0], "Yüksek getirili risk primi 301 bp 288 bp\n"])
+    data = board.payload()
+    assert data["latest"]["file_name"] == "A.pdf"

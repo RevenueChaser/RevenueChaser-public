@@ -181,3 +181,13 @@ def test_pdftotext_pages_drop_the_trailing_form_feed(monkeypatch, tmp_path):
 
     monkeypatch.setattr(ingest.subprocess, "run", lambda *a, **k: Done())
     assert ingest.page_texts(tmp_path / "x.pdf") == ["page one", "page two"]
+
+
+def test_a_reading_with_no_cells_is_unreadable_not_read(rawstore_tmp_db):
+    # #2254 BC-CRED-F6: an empty reading was stored "issues", read, and hid the last report that had cells
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _read(folder, sha, [])
+    assert ingest.ingest(read_pages=_pages)["unreadable"] == 1
+    got = _reports()[sha]
+    assert got["status"] == ingest.UNREADABLE and "no cells" in got["reason"]

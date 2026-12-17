@@ -25,7 +25,8 @@ def payload() -> dict:
     """The newest read report (by report date) and every report's status line, from the board file."""
     reports = rawstore.query(
         f"SELECT sha256, file_name, run, report_date, status, cells, rejected, reason FROM {ingest.REPORTS} "
-        "ORDER BY report_date DESC NULLS LAST, file_name DESC", db=ingest.DB)
+        # two files of one report date: the one stored last is the newer reading (#2254 F7)
+        "ORDER BY report_date DESC NULLS LAST, run_at DESC NULLS LAST, file_name DESC", db=ingest.DB)
     read = [r for r in reports if r["status"] in (ingest.OK, ingest.ISSUES)]
     cells = []
     if read:

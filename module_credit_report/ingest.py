@@ -91,9 +91,11 @@ def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
         try:
             pages = read_pages(pdf)
             meta, rows = extract.check(json.loads(reading.read_text(encoding="utf-8")), pages)
+            if not rows:   # an empty reading is no reading: never "read" over the last report with cells (#2254 F6)
+                raise ValueError("the reading has no cells")
             report.update(meta, pages=len(pages), cells=len(rows),
                           rejected=sum(r["status"] != extract.OK for r in rows))
-            report["status"] = OK if rows and not report["rejected"] else ISSUES
+            report["status"] = ISSUES if report["rejected"] else OK
         except extract.OtherLayout as exc:
             report.update(status=OTHER_LAYOUT, reason=str(exc)[:500])
         except (ValueError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as exc:

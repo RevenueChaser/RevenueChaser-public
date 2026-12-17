@@ -14,6 +14,7 @@ NULL on 99.5 % of debt rows (issue 1753, 6 Dec 2026), so they cannot say "straig
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, timedelta
 
 from revenuechaser.core.html_safe import esc
@@ -40,8 +41,11 @@ def sets_of(rows: list[dict]) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for r in rows:
         s = out.setdefault(r["dataset"], {"dataset": r["dataset"], "borrower_kinds": [], "borrowers": []})
+        # a set is read whole when any of its rows is a snapshot row, not only its total row (#2254 BC-CRED-M2)
+        if r.get("source") is not None and s.get("source") != "snapshot":
+            s["source"] = r["source"]
         if r["row_kind"] == "total":
-            s.update(value_usd=r["value_usd"], funds=r["funds"], source=r["source"],
+            s.update(value_usd=r["value_usd"], funds=r["funds"],
                      periods_ended=[p for p in (r["periods_ended"] or "").split(",") if p])
         elif r["row_kind"] == "kind":
             s["borrower_kinds"].append({"borrower_kind_key": r["kind_key"], "borrowers": r["borrowers"],
@@ -98,10 +102,10 @@ def payload(today: date | None = None) -> dict | None:
 
 def shift(dataset: str, quarters: int) -> str | None:
     """The data set ``quarters`` before ``dataset`` (``2026q3`` -> ``2025q3`` for 4); None for another label."""
-    try:
-        year, q = int(dataset[:4]), int(dataset[5:])
-    except (ValueError, TypeError):
+    m = re.fullmatch(r"(\d{4})q([1-4])", dataset) if isinstance(dataset, str) else None
+    if m is None:            # "2026q5" or "2026-q3" is not a label: never arithmetic on it (#2254 F2)
         return None
+    year, q = int(m[1]), int(m[2])
     n = year * 4 + q - 1 - quarters
     return f"{n // 4}q{n % 4 + 1}"
 
@@ -111,7 +115,8 @@ def money(v: float | None) -> str:
         return "—"
     if abs(v) < 0.5e6:
         return "<$1M"                    # never "$0M" for a holding that is there
-    return f"${v / 1e9:.2f}B" if abs(v) >= 1e9 else f"${v / 1e6:.0f}M"
+    # the branch is read on the rounded millions: 999.6M is "$1.00B", never "$1000M" (#2254 F1)
+    return f"${v / 1e9:.2f}B" if abs(round(v / 1e6)) >= 1000 else f"${v / 1e6:.0f}M"
 
 
 def change(cur: float | None, before: float | None) -> tuple[str, str]:
@@ -124,7 +129,10 @@ def change(cur: float | None, before: float | None) -> tuple[str, str]:
 
 def _tiles(p: dict) -> str:
     snap = p["snapshot"]
-    total, conv = snap["value_usd"], sum(b["value_usd"] * (b.get("convertible_share") or 0) for b in snap["borrowers"])
+    total = snap["value_usd"]
+    # a borrower with no convertible share is left out of the convertible total and its base, never counted as 0 (F8)
+    known = [b for b in snap["borrowers"] if b.get("convertible_share") is not None]
+    conv, base = sum(b["value_usd"] * b["convertible_share"] for b in known), sum(b["value_usd"] for b in known)
     q = change(total, p["prev_total"])[0] if p["prev_total"] else "—"
     y = change(total, p["year_total"])[0] if p["year_total"] else "—"
     sp = []
@@ -135,7 +143,7 @@ def _tiles(p: dict) -> str:
     hy_note = f'{hy["date"]} · 1y {hy["low"]:.2f}–{hy["high"]:.2f}%' if hy else "not in the market store"
     tiles = [("Held by US funds", money(total), f"{q} q/q · {y} y/y"),
              ("Funds · borrowers", f'{snap.get("funds") or 0:,} · {len(snap["borrowers"])}', f'data set {snap["dataset"]}'),
-             ("Convertible", money(conv), f"{conv / total * 100:.1f}% of held" if total else "—"),
+             ("Convertible", money(conv), f"{conv / base * 100:.1f}% of held" if base else "—"),
              ("HY OAS · IG OAS", " · ".join(sp), hy_note)]
     return '<div class="ad-tiles">' + "".join(
         f'<div class="ad-tile"><div class="k">{esc(a)}</div><div class="ad-v">{esc(b)}</div><div class="k">{esc(c)}</div></div>'
@@ -175,7 +183,7 @@ def _kinds(snap: dict) -> str:
     for key, (name, _c) in KINDS.items():
         k = by.get(key) or {}
         rate = f'{k["typical_rate"]:.1f}%' if k.get("typical_rate") is not None else "—"
-        conv = f'{(k.get("convertible_share") or 0) * 100:.0f}%' if k else "—"
+        conv = f'{k["convertible_share"] * 100:.0f}%' if k.get("convertible_share") is not None else "—"
         cells.append(f'<div class="ad-kind"><div class="k">{esc(name)} · {esc(k.get("borrowers", "—"))}</div>'
                      f'<div class="ad-v2">{esc(money(k.get("value_usd")))}</div>'
                      f'<div class="k">conv {conv} · rate {rate}</div></div>')
@@ -185,8 +193,8 @@ def _kinds(snap: dict) -> str:
 def _table(p: dict) -> str:
     rows = []
     for b in sorted(p["snapshot"]["borrowers"], key=lambda b: -b["value_usd"]):
-        v = b["value_usd"]
-        conv = v * (b.get("convertible_share") or 0)
+        v, share = b["value_usd"], b.get("convertible_share")
+        conv = None if share is None else v * share   # no share: the split is unknown, "—" on both sides (F8)
         delta, cls = change(v, p["prev"].get(b["slug"])) if p["prev"] is not None else ("—", "k")
         full = str(b.get("borrower") or b["slug"])
         name, _, rest = full.partition(" (")
@@ -196,8 +204,8 @@ def _table(p: dict) -> str:
             f'<tr><td class="l" data-h="Borrower"><b>{esc(name)}</b><div class="k">{esc(rest.rstrip(")")) or "&nbsp;"}</div></td>'
             f'<td data-h="Kind">{esc(kind)}</td>'
             f'<td data-h="Held · q/q"><span>{esc(money(v))}<span class="{cls} ad-d">{esc(delta)}</span></span></td>'
-            f'<td data-h="Straight">{esc(money(v - conv)) if v - conv >= 0.5e6 else "—"}</td>'
-            f'<td data-h="Convertible">{esc(money(conv)) if conv >= 0.5e6 else "—"}</td>'
+            f'<td data-h="Straight">{esc(money(v - conv)) if conv is not None and v - conv >= 0.5e6 else "—"}</td>'
+            f'<td data-h="Convertible">{esc(money(conv)) if conv is not None and conv >= 0.5e6 else "—"}</td>'
             f'<td data-h="Funds">{esc(b["funds"] if b.get("funds") is not None else "—")}</td>'
             f'<td class="r" data-h="Typical rate">{esc(rate)}</td></tr>')
     return ('<table class="ad-t"><thead><tr><th class="l">Borrower</th><th>Kind</th><th>Held · q/q</th>'
