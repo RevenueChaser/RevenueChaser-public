@@ -1115,3 +1115,47 @@ def test_the_wide_ifrs_purchase_line_fills_capex_only_when_the_mapped_line_is_ab
     assert _by_key(facts.fact_rows(both, "2")[0])[("capex", "annual", y)]["value"] == 40   # the mapped line wins
     # the add-only lines never flip a mover's taxonomy
     assert facts.reads_ifrs(_gaap_filer_with("CashFlowsFromUsedInOperatingActivitiesContinuingOperations")) is False
+
+
+# #2210 (avo, 17 Dec 2026): IFRS banks' top line = net interest income + net fee income in the two existing bank
+# fields, never revenue; only when both parts are tagged, so a miner's interest on cash is not a bank.
+def _ifrs_bank_shape(**flows) -> dict:
+    accn, filed, end = "0000000002-26-000002", "2026-03-01", "2025-12-31"
+
+    def flow(val):
+        return {"units": {"USD": [fx._fact(val, end, accn, filed, "20-F", "FY", 2025, "2025-01-01")]}}
+
+    ifrs = {tag: flow(val) for tag, val in flows.items()}
+    ifrs["ProfitLoss"] = flow(1_000)
+    ifrs["Assets"] = {"units": {"USD": [fx._fact(100_000, end, accn, filed, "20-F", "FY", 2025)]}}
+    return {"cik": 2, "entityName": "IFRS Bank", "facts": {"ifrs-full": ifrs}}
+
+
+def test_an_ifrs_bank_top_line_is_net_interest_plus_net_fee_never_revenue_2210():
+    filer = _ifrs_bank_shape(InterestRevenueExpense=34_794, FeeAndCommissionIncomeExpense=13_343,
+                             RevenueFromInterest=97_872)
+    rows, company, _ = facts.fact_rows(filer, "2")
+    by, y = _by_key(rows), date(2025, 12, 31)
+    assert by[("revenue_net_of_interest_expense", "annual", y)]["value"] == 48_137
+    assert by[("interest_and_dividend_income", "annual", y)]["value"] == 97_872
+    assert not [r for r in rows if r["field"] == "revenue"]
+    assert company["us_gaap"] is False
+
+
+def test_a_miner_tagging_only_interest_revenue_expense_gets_no_bank_top_line_2210():
+    filer = _ifrs_bank_shape(Revenue=100, InterestRevenueExpense=5)
+    rows = facts.fact_rows(filer, "2")[0]
+    by, y = _by_key(rows), date(2025, 12, 31)
+    assert ("revenue_net_of_interest_expense", "annual", y) not in by
+    assert ("interest_and_dividend_income", "annual", y) not in by
+    assert by[("revenue", "annual", y)]["value"] == 100
+
+
+def test_ifrs_lease_liabilities_is_collected_as_finance_lease_total_only_2210():
+    with_lease = _ifrs_with(NoncurrentPortionOfNoncurrentBorrowings=900, LeaseLiabilities=3_320)
+    without = _ifrs_with(NoncurrentPortionOfNoncurrentBorrowings=900)
+    rows = facts.fact_rows(with_lease, "2")[0]
+    y = date(2025, 12, 31)
+    assert _by_key(rows)[("finance_lease_total", "annual", y)]["value"] == 3_320
+    debt = [r for r in rows if r["field"] == "total_debt"]
+    assert debt and debt == [r for r in facts.fact_rows(without, "2")[0] if r["field"] == "total_debt"]

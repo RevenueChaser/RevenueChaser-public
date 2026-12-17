@@ -141,6 +141,9 @@ IFRS_ADD_ONLY = {
         "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets",
     "CashFlowsFromUsedInOperatingActivitiesContinuingOperations": "CashFlowsFromUsedInOperatingActivitiesContinuingOperations",
 }
+# #2210: IFRS 16 has one lease liability; served as ``finance_lease_total``, collected only (in no debt ladder).
+# Kept out of ``IFRS_AS_GAAP`` so ``reads_ifrs`` does not count it and no filer's taxonomy flips.
+IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability"}
 
 
 # A rate counts for a day when one is held at most this many days before it (weekends, holidays, a late fetch).
@@ -200,6 +203,41 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
     return {**body, "units": out} if changed else body
 
 
+def _bank_top_line(ifrs: dict, fx: dict) -> dict:
+    """The IFRS bank top line bodies for ``as_gaap`` (#2210, avo 17 Dec 2026): a bank's top line is net interest
+    income plus net fee income, served in the two existing bank fields, never in ``revenue``. Applies ONLY when the
+    filer tags both ``InterestRevenueExpense`` and ``FeeAndCommissionIncomeExpense`` (miners and biotechs tag
+    ``InterestRevenueExpense`` or ``RevenueFromInterest`` for interest on cash and must not get a bank top line).
+
+    ``RevenuesNetOfInterestExpense`` is a sum of two parts the filer tags on one span and filing, never a part added
+    to a total: items of the two converted ``USD`` bodies paired on ``(start, end, accn)``, each a copy of the
+    net-interest item with the two values summed (no ``frame``) and none when either side is missing. Never
+    ``RevenueFromInterest`` or gross fee income. ``InterestAndDividendIncomeOperating`` is the converted gross
+    interest income ``RevenueFromInterest`` when tagged, only for such a bank. ``revenue`` and no ``IFRS_AS_GAAP``
+    target is touched."""
+    if "InterestRevenueExpense" not in ifrs or "FeeAndCommissionIncomeExpense" not in ifrs:
+        return {}
+    net = _in_usd(ifrs["InterestRevenueExpense"], fx)
+    fee = _in_usd(ifrs["FeeAndCommissionIncomeExpense"], fx)
+    fees = {(f.get("start"), f.get("end"), f.get("accn")): f
+            for f in (fee.get("units") or {}).get("USD") or []}
+    items = []
+    for f in (net.get("units") or {}).get("USD") or []:
+        other = fees.get((f.get("start"), f.get("end"), f.get("accn")))
+        if (other is None or not isinstance(f.get("val"), (int, float))
+                or not isinstance(other.get("val"), (int, float))):
+            continue
+        item = {**f, "val": f["val"] + other["val"]}
+        item.pop("frame", None)
+        items.append(item)
+    out = {}
+    if items:
+        out["RevenuesNetOfInterestExpense"] = {**net, "units": {"USD": items}}
+    if "RevenueFromInterest" in ifrs:
+        out["InterestAndDividendIncomeOperating"] = _in_usd(ifrs["RevenueFromInterest"], fx)
+    return out
+
+
 _ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A", "40-F", "40-F/A"})
 
 
@@ -241,8 +279,9 @@ def as_gaap(facts: dict, fx: dict | None = None) -> dict:
     ifrs = branches.get("ifrs-full") or {}
     if not reads_ifrs(facts):
         return facts
-    mapped = {**IFRS_AS_GAAP, **IFRS_ADD_ONLY}
+    mapped = {**IFRS_AS_GAAP, **IFRS_ADD_ONLY, **IFRS_COLLECT}
     gaap = {mapped[c]: _in_usd(body, fx or {}) for c, body in ifrs.items() if c in mapped}
+    gaap.update(_bank_top_line(ifrs, fx or {}))
     return {**facts, "facts": {"us-gaap": gaap}}
 
 
