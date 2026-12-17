@@ -36,7 +36,7 @@ def test_fetch_health_keeps_the_universe_once_and_only_the_presses_grafana_does_
     board's. Under the frame stay the universe's Fetch, the Recount and one group a served file."""
     html = _page()
     fh = _between(html, 'id="panel-health"', 'id="panel-logs"')
-    assert sorted(set(re.findall(r'data-job="([^"]+)"', fh))) == ["fetch", "picture"]
+    assert sorted(set(re.findall(r'data-job="([^"]+)"', fh))) == ["fetch", "picture", "stockfilter"]
     assert html.count('id="universe"') == 1 and 'id="universe"' in fh
     assert 'id="sec-providers"' not in fh and 'id="needs"' not in fh
     groups = re.findall(r'<details class="sec fgrp" data-file="([a-z_]+\.duckdb)"', fh)

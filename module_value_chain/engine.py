@@ -72,7 +72,8 @@ def _reads_layer() -> bool:
 def _default_tickers() -> list[str]:
     if config.USE_SHARED_UNIVERSE:
         from revenuechaser.core.universe import BOARD_OPERATING_ONLY, classification_universe
-        return classification_universe(operating_only=BOARD_OPERATING_ONLY["module_value_chain"])
+        return classification_universe(operating_only=BOARD_OPERATING_ONLY["module_value_chain"],
+                                       board="value_chain")
     return list(config.SEED)
 
 
@@ -691,7 +692,8 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
         else:
             served.append(e)
     edges, private_review = private_marks(served)
-    universe = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_value_chain"])
+    universe = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_value_chain"],
+                                       board="value_chain")
     universe_total = len(universe)
     # Universe tickers with no filing row that are known not to be fetchable:
     # a recorded miss, or no CIK in the stored map (reads only).

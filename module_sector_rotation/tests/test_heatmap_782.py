@@ -45,7 +45,7 @@ def test_the_payload_is_the_sp500_and_avos_lists_stocks_only(monkeypatch):
     from revenuechaser.module_watchlists import store
     from revenuechaser.rcdata import read
     newest = date(2026, 11, 16)
-    monkeypatch.setattr(universe, "load_cached_universe", lambda: [
+    monkeypatch.setattr(universe, "load_cached_universe", lambda board=None: [
         {"ticker": "AAPL", "name": "Apple", "sector": "Technology", "industry": "Consumer Electronics",
          "market_cap": 3.8e12, "security_type": "common"},
         {"ticker": "XOM", "name": "Exxon", "sector": "Energy", "industry": "Oil & Gas", "market_cap": 4.8e11,
@@ -81,9 +81,9 @@ def test_the_payload_is_the_sp500_and_avos_lists_stocks_only(monkeypatch):
 
 def test_no_universe_or_a_failed_read_draws_no_panel(monkeypatch):
     from revenuechaser.core import universe
-    monkeypatch.setattr(universe, "load_cached_universe", lambda: [])
+    monkeypatch.setattr(universe, "load_cached_universe", lambda board=None: [])
     assert heatmap.payload() is None
-    monkeypatch.setattr(universe, "load_cached_universe", lambda: 1 / 0)
+    monkeypatch.setattr(universe, "load_cached_universe", lambda board=None: 1 / 0)
     assert heatmap.payload() is None
     assert heatmap.panel_html(None) == ""
 

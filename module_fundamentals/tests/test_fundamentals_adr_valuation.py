@@ -32,7 +32,7 @@ def test_a_common_stock_keeps_its_pb(monkeypatch):
 
 
 def test_the_universe_rows_carry_the_security_type(monkeypatch):
-    monkeypatch.setattr(universe, "_spine_universe", lambda: [{"ticker": "BP", "security_type": "adr"}])
+    monkeypatch.setattr(universe, "_spine_universe", lambda board=None: [{"ticker": "BP", "security_type": "adr"}])
     assert universe.load_cached_universe()[0]["security_type"] == "adr"
 
 

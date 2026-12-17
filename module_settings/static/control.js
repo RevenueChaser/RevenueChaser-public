@@ -1195,6 +1195,8 @@
     if (tm) { if (!tm.disabled) timerPress(tm); return; }
     var sw = e.target.closest('.ctl [data-job="switch"]');
     if (sw) { if (!sw.disabled) switchPress(sw); return; }
+    var sf = e.target.closest('.ctl [data-job="stockfilter"]');  /* #2191: a board's stock filter, same route */
+    if (sf) { if (!sf.disabled) switchPress(sf); return; }
     var au = e.target.closest('.ctl [data-job="automation"]');
     if (au) { if (!au.disabled) automation(au); return; }
     var t = e.target.closest('.ctl .sbtog');

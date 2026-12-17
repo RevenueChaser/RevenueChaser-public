@@ -214,7 +214,8 @@ def picker_payload(ticker: str) -> dict:
     """
     from revenuechaser.core import universe as _spine
 
-    names = _spine.classification_universe(operating_only=_spine.BOARD_OPERATING_ONLY["module_financials"])
+    names = _spine.classification_universe(operating_only=_spine.BOARD_OPERATING_ONLY["module_financials"],
+                                           board="financials")
     fields = _spine.filter_fields(names) if names else {}
     rows = [fields[t] for t in names if t in fields]
     ticker = (ticker or "").strip().upper()

@@ -87,7 +87,8 @@ def _selection(args) -> list[str] | None:
     if args.floor is not None:
         from revenuechaser.core.universe import BOARD_OPERATING_ONLY, classification_universe
         return classification_universe(args.floor * 1_000_000,
-                                       operating_only=BOARD_OPERATING_ONLY["module_value_chain"])
+                                       operating_only=BOARD_OPERATING_ONLY["module_value_chain"],
+                                       board="value_chain")
     return None
 
 

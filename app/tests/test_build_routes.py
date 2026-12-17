@@ -376,6 +376,22 @@ def test_switch_turns_fetch_or_backup_off_and_on_and_refuses_anything_else(clien
     assert client.post("/api/build/switch/backup", json={}, headers=h).status_code == 400, "on must be a boolean"
 
 
+def test_stock_filter_switches_route_accepts_the_ten_boards_and_refuses_any_other(client):
+    """#2191 PR 2: the per-board stock filter switches post through the same route; a board not on the list is 400."""
+    h = {"X-RC-Panel": "settings"}
+    assert len(ops.STOCK_FILTER_SWITCHES) == 10
+    for board in ops.STOCK_FILTER_BOARDS:
+        name = f"stock-filter-{board}"
+        on = client.post(f"/api/build/switch/{name}", json={"on": True}, headers=h)
+        assert on.status_code == 200 and on.get_json()["switch"]["off_at"] is None
+        assert ops.stock_filter_on(board) is True
+        off = client.post(f"/api/build/switch/{name}", json={"on": False}, headers=h)
+        assert off.status_code == 200 and off.get_json()["switch"]["off_at"] is not None
+        assert ops.stock_filter_on(board) is False
+    r = client.post("/api/build/switch/stock-filter-oipd", json={"on": True}, headers=h)
+    assert r.status_code == 400 and "unknown switch" in r.get_json()["error"]
+
+
 def test_a_sources_automation_is_set_or_dropped_and_refuses_an_unknown_dataset_or_mode(client):
     """#527: a source's own automation; ``file`` goes back to the file's."""
     h = {"X-RC-Panel": "settings"}

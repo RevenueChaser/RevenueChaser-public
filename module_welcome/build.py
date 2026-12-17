@@ -363,7 +363,7 @@ def _breadth(now: float, run_id: str) -> int:
 
         from revenuechaser.core import universe as universe_mod
         from revenuechaser.rcdata import read
-        tickers = sorted(universe_mod.classification_universe(operating_only=True))
+        tickers = sorted(universe_mod.classification_universe(operating_only=True, board="welcome"))
         start = ny_day(now) - timedelta(days=BREADTH_LOOKBACK_DAYS)
         frames = [read.ticker_bars(tickers[i:i + BREADTH_CHUNK], start=start, basis="split")
                   for i in range(0, len(tickers), BREADTH_CHUNK)]

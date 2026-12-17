@@ -62,6 +62,9 @@ BETA_SHARE = 0.40
 # exchange membership (decision Q5), so the two never share a bare name.
 BENCHMARK_LABELS = {"off": "Off", "spy": "S&P 500", "dia": "Dow", "qqq": "Nasdaq-100"}
 BENCHMARK_ETFS = {"off": "", "spy": "SPY", "dia": "DIA", "qqq": "QQQ"}
+# Co-movement's three views (config.VIEWS): the toggle's labels and the header step's wording.
+VIEW_LABELS = {"stock": "Stocks", "all": "Stocks + ETFs", "etf": "ETFs"}
+_VIEW_STEPS = {"stock": "stocks", "all": "stocks + ETFs", "etf": "ETFs"}
 # #393: what stood in for a benchmark ETF the store lacks (``engine``: ``benchmark_status`` = ``fallback:<name>``).
 _FALLBACK_WHAT = {"SPX": "the S&amp;P 500 index level", "QQQ": "the Nasdaq-100 ETF"}
 
@@ -242,6 +245,13 @@ def _resolve(payload: dict) -> tuple[int, str]:
     if benchmark not in config.BENCHMARKS:
         benchmark = config.DEFAULT_BENCHMARK
     return horizon, benchmark
+
+
+def _view(payload: dict) -> str:
+    """The payload's view, inside ``config.VIEWS``; a legacy payload without one reads as the default."""
+    raw = payload.get("view") or (payload.get("funnel") or {}).get("view")
+    view = str(raw or "").strip().lower()
+    return view if view in config.VIEWS else config.DEFAULT_VIEW
 
 
 def _radios(label_id: str, name: str, options: list[tuple[str, str, str]],
@@ -467,17 +477,14 @@ def _about(payload: dict, horizon: int, benchmark: str, applied: bool,
         f["classification_total"] = payload["universe_total"]
     src = payload.get("source") or {}
     scanned, op_n = f.get("scanned_total"), f.get("classification_total")
-    # PR 2: a run records its type filter. With it on, the step is the operating-company slice; with it off (the
-    # default) every A+B type is kept, so the step says so. A run persisted before PR 2 has no flag: its
-    # ``classification_total`` was the operating-company count.
-    op_label = "operating companies"
-    if f.get("operating_only") is True:
-        op_n = f.get("operating_total", op_n)
-    elif f.get("operating_only") is False:
-        op_label = "every security type"
+    # Co-movement's three views: the step names the security set the run clustered and counts it inside the view.
+    # The funnel's ``classification_total`` is the whole floor slice; ``out_of_view`` is the by-design drop.
+    op_label = _VIEW_STEPS[_view(payload)]
+    if op_n is not None and f.get("out_of_view") is not None:
+        op_n = int(op_n) - int(f["out_of_view"])
     # A payload from before the security-type filter has no ``floor_total``: its
-    # "≥ floor" step is then ``classification_total`` and there is no
-    # "operating companies" step.
+    # "≥ floor" step is then ``classification_total`` and there is no separate
+    # view step.
     floor_n = f.get("floor_total")
     if floor_n is None:
         floor_n, op_n = op_n, None
@@ -493,7 +500,7 @@ def _about(payload: dict, horizon: int, benchmark: str, applied: bool,
     elif floor_n is not None and op_n is None:
         # No floor and no separate operating step (an old payload): the number is the operating count, so say
         # that rather than drop it. With both steps present the floor step would only repeat "Scanned".
-        steps.append(f'<span class="step">operating companies <b class="num">{_n(floor_n)}</b></span>')
+        steps.append(f'<span class="step">{op_label} <b class="num">{_n(floor_n)}</b></span>')
     if op_n is not None:
         steps.append(f'<span class="step">{op_label} <b class="num">{_n(op_n)}</b></span>')
     steps.append(f'<span class="step">clustered <b class="num">{_n(clustered)}</b></span>')
@@ -566,6 +573,7 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     cut_words = [_CUT_WORDS[i] if i < len(_CUT_WORDS) else f"Level {i + 1}"
                  for i in range(len(cuts))]
     horizon, benchmark = _resolve(payload)
+    view = _view(payload)
     eff = _eff(payload)
     applied = bool(payload.get("benchmark_applied")) and benchmark != "off"
     members = _member_rows(payload, applied)
@@ -653,6 +661,15 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
         '<section class="rcf-boardrow" aria-labelledby="board-title">'
         '<h2 class="rcf-title" id="board-title">Co-movement settings <span class="rcf-rule"></span></h2>'
         '<div class="rcf-ctrls">'
+        + control_html(
+            "view", "Universe",
+            _radios("rcb-l-view", "view",
+                    [(k, VIEW_LABELS[k], "") for k in config.VIEWS], view),
+            "Universe",
+            "Which security types are clustered: <b>Stocks</b> = operating companies only, "
+            "<b>Stocks + ETFs</b> = both, <b>ETFs</b> = funds and trusts only. Each view is its own "
+            "stored run; switching recomputes the board from stored prices (no download).",
+            f"Now: <b>{VIEW_LABELS[view]}</b>.")
         + control_html(
             "market", "Remove market",
             _radios("rcb-l-market", "market",
@@ -757,6 +774,7 @@ var CUT_WORDS = __CUT_WORDS__;
 var BETA_SHARE = __BETA__;
 var HORIZON = __HORIZON__;
 var WINDOW = __WINDOW__;
+var VIEW = __VIEW__;
 var LOCKED = __LOCKED__;
 var MARKET = __MARKET__;
 var APPLIED = __APPLIED__;
@@ -795,10 +813,11 @@ function rcOpenTab(tab, anchor){
 }
 function openAbout(){ var d = document.getElementById("about"); d.open = true; var el = document.getElementById("about-funnel"); if(el && el.scrollIntoView) el.scrollIntoView({block:"nearest", behavior:"smooth"}); }
 function boardQuery(over){
-  // One builder for every reload: a change to one control carries the other two.
-  var q = {window: WINDOW, horizon: HORIZON, benchmark: MARKET};
+  // One builder for every reload: a change to one control carries the others.
+  var q = {window: WINDOW, horizon: HORIZON, benchmark: MARKET, view: VIEW};
   for(var k in over) q[k] = over[k];
-  return "?refresh=1&window=" + q.window + "&horizon=" + q.horizon + "&benchmark=" + q.benchmark;
+  return "?refresh=1&window=" + q.window + "&horizon=" + q.horizon + "&benchmark=" + q.benchmark +
+    "&view=" + q.view;
 }
 function setMarket(id){
   if(id === MARKET) return;
@@ -817,6 +836,12 @@ function setWindow(n){
   document.body.classList.add("loading");
   announce("Recomputing clusters over " + n + " sessions…");
   location.search = boardQuery({window: Number(n)});
+}
+function setView(id){
+  if(id === VIEW) return;
+  document.body.classList.add("loading");
+  announce("Switching universe to " + id + "…");
+  location.search = boardQuery({view: id});
 }
 function setCut(k){ BOARD.cut = String(k); saveBoard(); render(); }
 function buildCutSeg(){
@@ -1026,7 +1051,8 @@ function init(){
   RCF = RCFilters.mount({root: "#rc-filters", rows: DATA, meta: META, onChange: function(){ render(); }});
   RCInfo.wire();
   var mk = document.querySelector('[data-group="market"]'), hz = document.querySelector('[data-group="horizon"]'), cs = document.getElementById("cut-seg");
-  var wn = document.querySelector('[data-group="window"]');
+  var wn = document.querySelector('[data-group="window"]'), vw = document.querySelector('[data-group="view"]');
+  if(vw) RCRadios.wire(vw, setView);
   if(mk) RCRadios.wire(mk, setMarket);
   if(hz) RCRadios.wire(hz, function(v){ setHorizon(Number(v)); });
   if(wn) RCRadios.wire(wn, function(v){ setWindow(Number(v)); });
@@ -1104,6 +1130,7 @@ function rcBoot(){
                    "__BETA__": str(BETA_SHARE),
                    "__HORIZON__": str(horizon),
                    "__WINDOW__": str(eff["window"]),
+                   "__VIEW__": script_json(view),
                    "__LOCKED__": "true" if eff["locked"] else "false",
                    "__MARKET__": script_json(benchmark),
                    "__APPLIED__": "true" if applied else "false",

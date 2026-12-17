@@ -383,9 +383,16 @@ def test_engine_run_persists_and_clusters(rawstore_tmp_db):
     assert rawstore.count("comov_nodes") == 2
     assert rawstore.count("comov_members") == 6
 
+    assert payload["view"] == config.DEFAULT_VIEW
     loaded = engine.load_payload()
     assert loaded["as_of"] == payload["as_of"]
+    assert loaded["view"] == config.DEFAULT_VIEW
     assert len(loaded["clusters"]["2"]) == 2
+
+
+def test_empty_payloads_carry_the_requested_view(rawstore_tmp_db):
+    assert engine.load_payload()["view"] == config.DEFAULT_VIEW
+    assert engine.load_payload(view="etf")["view"] == "etf"
 
 
 def test_engine_residual_separates_shared_market_groups(rawstore_tmp_db):
@@ -433,6 +440,20 @@ def test_config_hash_changes_with_horizon_and_benchmark():
     base = engine.config_hash(252, "average", (2, 3), horizon=5, benchmark="spy")
     assert base != engine.config_hash(252, "average", (2, 3), horizon=1, benchmark="spy")
     assert base != engine.config_hash(252, "average", (2, 3), horizon=5, benchmark="off")
+
+
+def test_config_hash_changes_with_the_view_and_defaults_to_stock():
+    hashes = {view: engine.config_hash(252, "average", (2, 3), view=view)
+              for view in config.VIEWS}
+    assert len(set(hashes.values())) == len(config.VIEWS)
+    assert engine.config_hash(252, "average", (2, 3)) == hashes["stock"]
+
+
+def test_config_hash_changes_with_the_stock_filter_switch():
+    """#2191 PR 2: a filtered run must not serve an unfiltered run's stored null or lagged test."""
+    off = engine.config_hash(252, "average", (2, 3))
+    assert engine.config_hash(252, "average", (2, 3), stock_filter=False) == off
+    assert engine.config_hash(252, "average", (2, 3), stock_filter=True) != off
 
 
 def test_engine_run_persists_horizon_and_benchmark(rawstore_tmp_db):
@@ -963,7 +984,8 @@ def test_relatedness_cluster_levels_reads_the_comovement_default_run(monkeypatch
     assert "horizon = ?" in sql and "benchmark = ?" in sql
     # #95: a precomputed window must not displace the default-window run
     assert "window_days = ?" in sql
-    assert params == [comov_config.DEFAULT_HORIZON, comov_config.DEFAULT_BENCHMARK, 189]
+    assert "COALESCE(view, 'stock') = ?" in sql, "#2163: Relatedness reads the stock view's run"
+    assert params == [comov_config.DEFAULT_HORIZON, comov_config.DEFAULT_BENCHMARK, "stock", 189]
 
 
 def test_report_empty_state():
@@ -1869,6 +1891,37 @@ def test_window_marker_follows_the_payload_not_the_default():
         assert re.search(rf'data-v="{w}" aria-checked="true"[^>]*>{re.escape(label)}', html)
 
 
+def test_view_control_lists_the_three_views_and_marks_the_payload_view():
+    html = _render()
+    group = re.search(r'<div class="rcf-seg" role="radiogroup"[^>]*data-group="view">'
+                      r'(.*?)</div>', html, re.S)
+    assert group, "no Universe view radiogroup"
+    labels = re.findall(r'data-v="(\w+)"[^>]*>([^<]+)', group.group(1))
+    assert labels == [("stock", "Stocks"), ("all", "Stocks + ETFs"), ("etf", "ETFs")]
+    assert re.search(r'data-v="stock" aria-checked="true"', group.group(1))
+    assert group.group(1).count('aria-checked="true"') == 1
+    assert 'var VIEW = "stock";' in html
+
+
+def test_view_marker_follows_the_payload_not_the_default():
+    for view in config.VIEWS:
+        html = _render(view=view)
+        group = re.search(r'<div class="rcf-seg" role="radiogroup"[^>]*data-group="view">'
+                          r'(.*?)</div>', html, re.S).group(1)
+        assert re.search(rf'data-v="{view}" aria-checked="true"', group)
+        assert group.count('aria-checked="true"') == 1
+        assert f'var VIEW = "{view}";' in html
+
+
+def test_an_unknown_view_renders_as_stock_and_never_reaches_the_page():
+    html = _render(view="<img src=x onerror=alert(1)>")
+    assert "<img" not in html and "alert(1)" not in html
+    group = re.search(r'<div class="rcf-seg" role="radiogroup"[^>]*data-group="view">'
+                      r'(.*?)</div>', html, re.S).group(1)
+    assert re.search(r'data-v="stock" aria-checked="true"', group)
+    assert 'var VIEW = "stock";' in html
+
+
 def test_a_short_window_locks_the_horizon_and_says_why():
     html = _render(window=42)
     hz = re.search(r'data-group="horizon">(.*?)</div>', html, re.S).group(1)
@@ -1976,25 +2029,36 @@ def _run_board_snippet(html, tmp_path, driver):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
-def test_horizon_market_and_window_changes_carry_the_other_two(tmp_path):
+def test_horizon_market_window_and_view_changes_carry_the_others(tmp_path):
     html = _render(window=126)
     got = _run_board_snippet(html, tmp_path, r"""
 var out = {};
 setHorizon(10); out.horizon = location.search;
 setMarket("qqq"); out.market = location.search;
 setWindow(378);  out.window = location.search;
+setView("etf");  out.view = location.search;
 console.log(JSON.stringify(out));
 """)
-    assert got["horizon"] == "?refresh=1&window=126&horizon=10&benchmark=spy", (
+    assert got["horizon"] == "?refresh=1&window=126&horizon=10&benchmark=spy&view=stock", (
         f"a Horizon change must keep the window: {got['horizon']}")
-    assert got["market"] == "?refresh=1&window=126&horizon=5&benchmark=qqq", got["market"]
-    assert got["window"] == "?refresh=1&window=378&horizon=5&benchmark=spy", got["window"]
+    assert got["market"] == "?refresh=1&window=126&horizon=5&benchmark=qqq&view=stock", got["market"]
+    assert got["window"] == "?refresh=1&window=378&horizon=5&benchmark=spy&view=stock", got["window"]
+    assert got["view"] == "?refresh=1&window=126&horizon=5&benchmark=spy&view=etf", got["view"]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
 def test_clicking_the_current_window_does_not_reload(tmp_path):
     got = _run_board_snippet(_render(window=126), tmp_path, r"""
 setWindow(126);
+console.log(JSON.stringify({search: location.search}));
+""")
+    assert got["search"] == ""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
+def test_clicking_the_current_view_does_not_reload(tmp_path):
+    got = _run_board_snippet(_render(), tmp_path, r"""
+setView("stock");
 console.log(JSON.stringify({search: location.search}));
 """)
     assert got["search"] == ""
@@ -2071,6 +2135,44 @@ def test_a_funnel_persisted_before_the_type_filter_has_no_type_rows_and_no_note(
 def test_the_required_step_keys_do_not_include_the_new_type_keys():
     assert engine._STEP_KEYS == ("scanned_total", "below_floor", "no_market_cap",
                                  "no_prices", "short_history", "flat", "clustered")
+
+
+@pytest.mark.parametrize("view", config.VIEWS)
+def test_the_funnel_adds_up_in_every_view(rawstore_tmp_db, view):
+    from revenuechaser.core import funnel as funnel_mod
+
+    ret = _two_group_returns()
+    stocks = list(ret.columns)
+    rng = np.random.default_rng(5)
+    base = rng.normal(0, 0.01, len(ret))
+    funds = {"F1": "etf", "F2": "etf", "F3": "trust"}
+    for t in funds:
+        ret[t] = base + rng.normal(0, 0.0005, len(ret))
+    universe_store.replace([
+        {"ticker": t, "market_cap": 1.0e10, "sector": "Technology", "price": 10.0,
+         "name": t, "industry": "Semiconductors", "quote": {"symbol": t},
+         **({"security_type": "etp"} if t in funds else {})}
+        for t in [*stocks, *funds]])
+    universe_store.my_list([
+        {"ticker": t, "kind": "stock", "security_type": "common", "name": t}
+        for t in stocks] + [
+        {"ticker": t, "kind": funds[t], "security_type": "etf", "name": t}
+        for t in funds])
+    _seed_ohlc(ret)
+    p = engine.run(no_fetch=True, cuts=(2,), view=view)
+    assert funnel_mod.validate(p["funnel_steps"]) == []
+    assert p["view"] == view
+    assert p["funnel"]["view"] == view
+    by = {s["key"]: s for s in p["funnel_steps"]}
+    keys = [s["key"] for s in p["funnel_steps"]]
+    assert keys[:4] == ["scanned", "below_floor", "no_market_cap", "out_of_view"]
+    # the type notes count the whole universe, so only Hepsi shows them
+    assert ("funds_etfs" in keys) is (view == "all")
+    assert by["out_of_view"]["count"] == p["funnel"]["out_of_view"]
+    assert by["out_of_view"]["kind"] == "drop" and by["out_of_view"]["by_design"] is True
+    drops = sum(s["count"] for s in p["funnel_steps"] if s["kind"] == "drop")
+    assert p["funnel"]["scanned_total"] - drops == p["funnel"]["clustered"]
+    assert p["funnel"]["out_of_view"] == {"stock": 3, "all": 0, "etf": 6}[view]
 
 
 
@@ -2198,13 +2300,14 @@ def _universe_line(html):
     return re.search(r'<div class="universe" aria-label="Universe">.*?</div>', html, re.S).group(0)
 
 
-def test_the_header_line_adds_the_operating_companies_step():
+def test_the_header_line_adds_the_view_step():
     line = _universe_line(_render(funnel={
-        "scanned_total": 100, "floor_total": 80, "classification_total": 70,
-        "funds_etfs": 8, "spacs": 1, "other_securities": 1, "clustered": 65}))
+        "scanned_total": 100, "floor_total": 80, "classification_total": 80,
+        "out_of_view": 10, "funds_etfs": 8, "spacs": 1, "other_securities": 1,
+        "clustered": 65}))
     # No market-cap floor (avo, 29 Oct 2026), so there is no "≥ $xM" step: it would only repeat "Scanned".
     parts = ['Scanned universe <b class="num">100</b> · all market caps',
-             'operating companies <b class="num">70</b>',
+             'stocks <b class="num">70</b>',
              'clustered <b class="num">65</b>']
     at = [line.index(p) for p in parts]
     assert at == sorted(at), line
@@ -2217,9 +2320,18 @@ def test_an_old_payload_keeps_todays_header_line():
     line = _universe_line(html)
     # The old payload's 80 is its classification total; with no floor the step says what the number is
     # instead of naming a floor that is not there, and the count is not dropped.
-    assert 'operating companies <b class="num">80</b>' in line
+    assert 'stocks <b class="num">80</b>' in line
     assert "≥ $" not in line
     assert 'clustered <b class="num">75</b>' in line
+
+
+@pytest.mark.parametrize("view,label,count", [
+    ("stock", "stocks", 70), ("all", "stocks + ETFs", 80), ("etf", "ETFs", 20)])
+def test_the_universe_step_label_follows_the_view(view, label, count):
+    line = _universe_line(_render(view=view, funnel={
+        "view": view, "scanned_total": 100, "floor_total": 80,
+        "classification_total": 80, "out_of_view": 80 - count, "clustered": 15}))
+    assert f'{label} <b class="num">{count}</b>' in line
 
 
 # --- #117 (C15): the multi-day move is the last h-session return, not a mean of overlaps ---

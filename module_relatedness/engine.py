@@ -61,7 +61,8 @@ def select_pilot(limit: int | None = None) -> list[str]:
     """
     from revenuechaser.core.universe import BOARD_OPERATING_ONLY, classification_universe
     # The board's type filter (PR 2): profiles need a 10-K, so operating companies only by default.
-    tickers = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_relatedness"])
+    tickers = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_relatedness"],
+                                      board="relatedness")
     return tickers[:limit] if limit else tickers
 
 
@@ -223,7 +224,7 @@ def _cluster_levels() -> dict[str, dict]:
 
     as_of = comov_reads.default_run_as_of(
         comov_config.DEFAULT_HORIZON, comov_config.DEFAULT_BENCHMARK,
-        comov_settings.effective().default_window)
+        comov_settings.effective().default_window, view="stock")
     if not as_of:
         return {}
     try:
@@ -545,7 +546,8 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
         # and AAPL among them). Value Chain gets no edge from them; the prompt fix waits for #894.
         "no_parties": sorted(t for t in profiles
                              if not any((pjs.get(t) or {}).get(k) for k in aliases.PROFILE_PARTIES)),
-        "universe_total": len(classification_universe(operating_only=BOARD_OPERATING_ONLY["module_relatedness"])),
+        "universe_total": len(classification_universe(operating_only=BOARD_OPERATING_ONLY["module_relatedness"],
+                                                      board="relatedness")),
         "theme_catalog": theme_catalog(),
         # The score grid the next incremental Refresh ranks against (#1132); an incremental run carries the grid of
         # the full run that built it.

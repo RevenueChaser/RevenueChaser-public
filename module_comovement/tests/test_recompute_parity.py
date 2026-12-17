@@ -85,6 +85,13 @@ runs only when a run persists, and the persisted case is at 1 day, so no number 
 #642 moved the unknown-type note's link: the Settings page's ``identity`` card went with the universe table, so the
 note points at the identity funnel that is still drawn there (``nd-identity``). Exactly the four
 ``funnel_steps[6]/link/anchor`` strings move, one per case; edited by hand.
+
+The three Co-movement views (stock / all / etf, avo 13 Dec 2026) regenerated it once more, edited by hand: each of
+the four ``config_hash`` values gains the ``|view=stock`` suffix, ``funnel`` gains ``view`` and ``out_of_view`` (0,
+the fixture is stocks only), and ``funnel_steps`` gains the by-design "Outside this view" drop after
+``no_market_cap`` (count 0), and the three "Kept, of which" type notes leave the stock view (their counts are the
+whole universe's; only Hepsi shows them). The view toggle (step 3) adds the top-level ``view`` key (``"stock"``) to
+every payload, edited by hand. No other key moved.
 """
 from __future__ import annotations
 

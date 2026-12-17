@@ -133,8 +133,9 @@ class TestFetch:
     def test_fetch_persists_a_run(self, fetched):
         dashboard, result = fetched.dashboard, fetched.result
         assert result.ok, f"comovement fetch failed: {result}\n{dashboard.logs()}"
-        # the Fetch's own run (1y, reused by the precompute) + the 6m precompute (#95)
-        assert dashboard.table_count("comov_runs") == 2
+        # the Fetch's own stock 1y run (reused by the precompute), + stock 6m, all stock 6m and all 1y from the
+        # precompute (#95); the etf view has no funds in this seed and persists nothing
+        assert dashboard.table_count("comov_runs") == 4
         assert dashboard.table_count("comov_members") > 0
 
 

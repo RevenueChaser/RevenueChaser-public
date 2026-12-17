@@ -129,3 +129,28 @@ def test_a_held_dataset_is_not_queued_by_the_hourly_pass(fetcher, monkeypatch):
     ops.switch_set("file-market", True, by="avo")
     [(_, why, rid, _)] = due.enqueue_due({fetcher.name: fetcher})
     assert rid is not None, why
+
+
+# ── per-board stock filter switches (#2191 PR 2) ─────────────────────────────
+def test_the_stock_filter_switches_are_ten_names_apart_from_the_board_and_file_switches():
+    assert len(ops.STOCK_FILTER_BOARDS) == 10
+    assert ops.STOCK_FILTER_SWITCHES == tuple(f"stock-filter-{b}" for b in ops.STOCK_FILTER_BOARDS)
+    assert not (set(ops.STOCK_FILTER_SWITCHES) & (set(ops.SWITCHES) | set(ops.FILE_SWITCHES)))
+    for name in ops.STOCK_FILTER_SWITCHES:
+        ops.switch_set(name, True, by="avo")
+        assert ops.switch_get(name)["off_at"] is None
+        ops.switch_set(name, False, by="avo")
+        assert ops.switch_get(name)["off_at"] is not None
+
+
+def test_a_stock_filter_switch_is_off_until_set_and_reads_off_at_null_as_on():
+    """The stock filter is the reverse of every other switch: a missing row is OFF."""
+    assert ops.stock_filter_on("fundamentals") is False
+    ops.switch_set("stock-filter-fundamentals", True, by="avo")
+    assert ops.stock_filter_on("fundamentals") is True
+    assert ops.stock_filter_on("module_fundamentals") is True, "a module_ prefix is accepted"
+    assert ops.stock_filter_on("swing_potential") is False, "each board has its own switch"
+    ops.switch_set("stock-filter-fundamentals", False, by="avo")
+    assert ops.stock_filter_on("fundamentals") is False
+    assert ops.stock_filter_on("not_a_board") is False
+    assert ops.stock_filter_on("") is False

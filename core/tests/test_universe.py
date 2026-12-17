@@ -418,3 +418,170 @@ def test_load_cached_universe_is_empty_without_rows(rawstore_tmp_db):
 
 
 
+
+
+def test_a_listed_fund_with_no_security_row_is_in_the_universe_as_a_fund(rawstore_tmp_db):
+    """#2163: avo's list takes ETFs from the spine's ``etf`` table, which holds funds ``security`` does not (VOO). The
+    universe is the list whole, so VOO is in it, typed ``etp``: the boards that keep funds (Co-movement) get it, and an
+    operating-only board still leaves it out. An emptied list still keeps no name."""
+    universe_store.replace([
+        {"ticker": "AAA", "name": "A Co", "market_cap": 2e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "SPY", "name": "SPDR S&P 500", "market_cap": 5e11, "price": 600.0, "security_type": "etp",
+         "tier": "B"}])
+    universe_store.my_list([
+        {"ticker": "AAA", "kind": "stock", "name": "A Co"},
+        {"ticker": "SPY", "kind": "etf", "security_type": "etf", "name": "SPDR S&P 500"},
+        {"ticker": "VOO", "kind": "etf", "security_type": "etf", "name": "Vanguard S&P 500 ETF",
+         "market_cap": 1e12, "price": 550.0}])
+
+    assert set(universe.classification_universe()) == {"AAA", "SPY", "VOO"}
+    assert universe.classification_universe(operating_only=True) == ["AAA"]
+    assert [r["ticker"] for r in universe.classification_universe_rows(operating_only=True)] == ["AAA"]
+    assert "VOO" in universe.excluded_tickers()
+    counts = universe.universe_counts()
+    assert (counts["scanned_total"], counts["funds_etfs"], counts["operating_total"]) == (3, 2, 1)
+    voo = universe.filter_fields(["VOO"])["VOO"]
+    assert voo["name"] == "Vanguard S&P 500 ETF" and voo["market_cap"] == 1e12
+    rows = {r["ticker"]: r for r in universe.load_cached_universe()}
+    assert rows["VOO"]["security_type"] == "etp" and rows["VOO"]["market_cap"] == 1e12
+
+    universe_store.my_list([])                            # an emptied list keeps no name; no list is another answer
+    assert universe.classification_universe() == []
+
+
+def test_a_listed_fund_whose_security_row_has_no_type_is_typed_by_the_list(rawstore_tmp_db):
+    """Fable review of PR 2205, finding 5: a list fund with a ``security`` row outside the universe's tiers and a NULL
+    type is still a fund: the list's ``etp`` wins over the NULL, so an operating-only board leaves it out."""
+    universe_store.replace([
+        {"ticker": "AAA", "name": "A Co", "market_cap": 2e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "VOO", "name": "Vanguard S&P 500 ETF", "tier": "E", "security_type": None}])
+    universe_store.my_list([
+        {"ticker": "AAA", "kind": "stock", "name": "A Co"},
+        {"ticker": "VOO", "kind": "etf", "name": "Vanguard S&P 500 ETF", "market_cap": 1e12, "price": 550.0}])
+    assert "VOO" in universe.excluded_tickers()
+    counts = universe.universe_counts()
+    assert (counts["funds_etfs"], counts["operating_total"]) == (1, 1)
+
+
+def test_kinds_keep_only_the_view_s_names(rawstore_tmp_db):
+    """The Co-movement views read the universe by the spine's ``kind``: stocks only, funds only (ETF + trust), or all."""
+    universe_store.replace([
+        {"ticker": "AAA", "name": "A Co", "market_cap": 2e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "SPY", "name": "SPDR S&P 500", "market_cap": 5e11, "price": 600.0, "security_type": "etp"},
+        {"ticker": "GLD", "name": "SPDR Gold Trust", "market_cap": 1e11, "price": 200.0, "security_type": "etp"},
+        {"ticker": "VOO", "name": "Vanguard S&P 500 ETF", "market_cap": 1e12, "price": 550.0, "security_type": None}])
+    universe_store.my_list([
+        {"ticker": "AAA", "kind": "stock", "security_type": "common", "name": "A Co"},
+        {"ticker": "SPY", "kind": "etf", "security_type": "etf", "name": "SPDR S&P 500"},
+        {"ticker": "GLD", "kind": "trust", "security_type": "etp", "name": "SPDR Gold Trust"},
+        {"ticker": "VOO", "kind": "etf", "security_type": "etf", "name": "Vanguard S&P 500 ETF"}])
+    assert universe.classification_universe(kinds=("stock",)) == ["AAA"]
+    assert set(universe.classification_universe(kinds=("etf", "trust"))) == {"SPY", "GLD", "VOO"}
+    assert set(universe.classification_universe()) == {"AAA", "SPY", "GLD", "VOO"}
+    assert [r["ticker"] for r in universe.classification_universe_rows(kinds=("stock",))] == ["AAA"]
+    assert {r["ticker"] for r in universe.classification_universe_rows(kinds=("etf", "trust"))} == {
+        "SPY", "GLD", "VOO"}
+    assert len(universe.classification_universe_rows()) == 4
+
+
+def test_without_a_list_a_fund_is_the_kind_of_its_security_type(rawstore_tmp_db):
+    universe_store.replace([
+        {"ticker": "AAA", "name": "A Co", "market_cap": 2e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "SPY", "name": "SPDR S&P 500", "market_cap": 5e11, "price": 600.0, "security_type": "etp"}])
+    assert universe.classification_universe(kinds=("stock",)) == ["AAA"]
+    assert universe.classification_universe(kinds=("etf", "trust")) == ["SPY"]
+
+
+# ── per-board stock filter switches (#2191 PR 2) ─────────────────────────────
+def _seed_stock_filter_universe():
+    universe_store.replace([
+        {"ticker": "CAUGHT", "name": "Caught Co", "market_cap": 2.0e9, "price": 10.0,
+         "security_type": "common"},
+        {"ticker": "KEPT", "name": "Kept Inc", "market_cap": 0.5e9, "price": 10.0,
+         "security_type": "common"},
+        {"ticker": "NULLFLAG", "name": "Null Flag", "market_cap": 2.0e9, "price": 10.0,
+         "security_type": "common"},
+        {"ticker": "FUND", "name": "Fund ETF", "market_cap": 5.0e11, "price": 100.0,
+         "security_type": "etp"},
+    ])
+    universe_store.my_list([
+        {"ticker": "CAUGHT", "kind": "stock", "name": "Caught Co", "stock_filter_pass": False},
+        {"ticker": "KEPT", "kind": "stock", "name": "Kept Inc", "stock_filter_pass": True},
+        {"ticker": "NULLFLAG", "kind": "stock", "name": "Null Flag", "stock_filter_pass": None},
+        {"ticker": "FUND", "kind": "etf", "name": "Fund ETF", "stock_filter_pass": False},
+    ])
+
+
+def test_stock_filter_drops_a_caught_stock_for_its_board_only(rawstore_tmp_db):
+    """A stock whose list row says ``stock_filter_pass`` is False leaves that board's universe when its switch is on;
+    a fund (even with the flag False), a NULL-flag stock, and every board whose switch is off stay whole."""
+    from revenuechaser.rcdata import ops
+    _seed_stock_filter_universe()
+    all_tickers = {"CAUGHT", "KEPT", "NULLFLAG", "FUND"}
+    assert universe.stock_filter_caught() == {"CAUGHT"}
+    assert set(universe.classification_universe(board="fundamentals")) == all_tickers
+    ops.switch_set("stock-filter-fundamentals", True, by="avo")
+    assert universe.classification_universe(board="fundamentals") == ["FUND", "NULLFLAG", "KEPT"]
+    assert universe.classification_universe(board="module_fundamentals") == ["FUND", "NULLFLAG", "KEPT"]
+    assert set(universe.classification_universe(board="swing_potential")) == all_tickers, "another board's switch is off"
+    assert set(universe.classification_universe()) == all_tickers, "board=None is the wide universe"
+    assert [r["ticker"] for r in universe.classification_universe_rows(board="fundamentals")] == [
+        "FUND", "NULLFLAG", "KEPT"]
+    assert {r["ticker"] for r in universe.load_cached_universe(board="fundamentals")} == {
+        "FUND", "NULLFLAG", "KEPT"}, "load_cached_universe keeps the universe's own order, not cap order"
+
+
+def test_stock_filter_caught_is_empty_without_my_universe(rawstore_tmp_db):
+    _seed_universe([{"ticker": "AAA", "market_cap": 2e9}])
+    assert universe.stock_filter_caught() == set()
+
+
+def test_two_boards_in_one_render_do_not_share_the_filtered_universe(rawstore_tmp_db):
+    from revenuechaser.rcdata import ops
+    _seed_stock_filter_universe()
+    ops.switch_set("stock-filter-fundamentals", True, by="avo")
+    ops.switch_set("stock-filter-swing_potential", False, by="avo")
+    assert "CAUGHT" not in universe.classification_universe(board="fundamentals")
+    assert "CAUGHT" in universe.classification_universe(board="swing_potential")
+    assert "CAUGHT" not in [r["ticker"] for r in universe.load_cached_universe(board="fundamentals")]
+    assert "CAUGHT" in [r["ticker"] for r in universe.load_cached_universe(board="swing_potential")]
+
+
+def test_universe_counts_keeps_the_funnel_identity_with_the_stock_filter_on(rawstore_tmp_db):
+    from revenuechaser.rcdata import ops
+    _seed_stock_filter_universe()
+    off = universe.universe_counts(board="fundamentals")
+    assert "stock_filter_caught" not in off
+    assert off["classification_total"] == len(universe.classification_universe(board="fundamentals"))
+    ops.switch_set("stock-filter-fundamentals", True, by="avo")
+    for mc_min in (0, 1e9):
+        c = universe.universe_counts(mc_min=mc_min, board="fundamentals")
+        assert c["classification_total"] == len(universe.classification_universe(mc_min, board="fundamentals"))
+        assert c["operating_total"] == len(universe.classification_universe(
+            mc_min, operating_only=True, board="fundamentals"))
+        assert c["scanned_total"] == c["below_floor"] + c["no_market_cap"] + c["floor_total"]
+        assert c["stock_filter_caught"] == 1
+    wide = universe.universe_counts()
+    assert "stock_filter_caught" not in wide and wide["classification_total"] == 4
+
+
+def test_universe_with_stats_applies_the_board_stock_filter(rawstore_tmp_db):
+    from revenuechaser.rcdata import ops
+    _seed_stock_filter_universe()
+    rows, stats = universe.universe_with_stats(board="fundamentals")
+    assert set(r["ticker"] for r in rows) == {"CAUGHT", "KEPT", "NULLFLAG", "FUND"}
+    assert stats["raw_total"] == 4
+    ops.switch_set("stock-filter-fundamentals", True, by="avo")
+    rows, stats = universe.universe_with_stats(board="fundamentals")
+    assert set(r["ticker"] for r in rows) == {"KEPT", "NULLFLAG", "FUND"}
+    assert stats["raw_total"] == 3
+    rows, _ = universe.universe_with_stats()
+    assert "CAUGHT" in {r["ticker"] for r in rows}
+
+
+def test_filter_fields_still_returns_a_caught_name_with_the_switch_on(rawstore_tmp_db):
+    from revenuechaser.rcdata import ops
+    _seed_stock_filter_universe()
+    ops.switch_set("stock-filter-fundamentals", True, by="avo")
+    row = universe.filter_fields(["CAUGHT"])["CAUGHT"]
+    assert row["name"] == "Caught Co" and row["market_cap"] == 2.0e9

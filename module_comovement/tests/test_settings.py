@@ -131,6 +131,7 @@ def _hash(**over) -> str:
     ("benchmark", "qqq"), ("min_obs", 100), ("oos_holdout", 84), ("winsor_k", 6.0),
     ("min_periods", 40), ("bench_stale_sessions", 3), ("floor", 500_000_000.0),
     ("operating_only", True),                                     # PR 2 review M1
+    ("view", "etf"), ("view", "all"),
 ])
 def test_config_hash_covers_every_input(rawstore_tmp_db, name, value):
     assert _hash(**{name: value}) != _hash()
@@ -349,7 +350,10 @@ def test_default_settings_reproduce_the_pre_change_payload(rawstore_tmp_db):
                        "unknown_type", "floor",
                        # PR 2 (the universe is A+B whole): the operating-only slice and the run's type filter flag.
                        # Nothing is typed here, so both equal what the golden already holds.
-                       "operating_total", "operating_only"}
+                       "operating_total", "operating_only",
+                       # Co-movement views: the run's view and the names outside it. The fixture is stocks only,
+                       # so every name is in the stock view and nothing moves.
+                       "view", "out_of_view"}
     for k, v in got.items():
         v["funnel"] = {a: b for a, b in v["funnel"].items() if a not in new_funnel_keys}
     # ``floor`` is in the golden with the old value, so it comes off both sides, not just the new one.
