@@ -117,6 +117,26 @@ def test_a_market_series_shows_its_level_and_change_and_a_yield_says_percent(mon
     assert row["vol"] is None and row["cap"] is None       # a series has neither
 
 
+def test_a_spread_says_percent_and_the_reverse_repo_says_billions(monkeypatch, no_data):
+    list_id = store.create_list("Macro")
+    for symbol in ("FRED:BAMLH0A0HYM2", "FRED:RRPONTSYD", "TVC:US10Y", "TVC:VIX"):
+        store.add_symbol(list_id, symbol)
+    monkeypatch.setattr(board.read, "market_series", lambda *a, **k: [
+        {"series_id": sid, "obs_date": date.today() - timedelta(days=1), "value": 3.76}
+        for sid in ("BAMLH0A0HYM2", "RRPONTSYD", "DGS10", "VIX")])
+    units = {r["sym"]: r["unit"] for r in board.payload(list_id)["sections"][0]["rows"]}
+    assert units == {"FRED:BAMLH0A0HYM2": "%", "FRED:RRPONTSYD": "B", "TVC:US10Y": "%", "TVC:VIX": None}
+
+
+def test_the_cap_is_the_companys_over_its_classes_and_the_classs_own_only_without_it(monkeypatch, no_data):
+    monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {
+        "BRK-B": {"price": 480.0, "market_cap": 791_114_871_300.0, "issuer_market_cap": 1_196_598_711_300.0},
+        "NVDA": {"price": 110.0, "market_cap": 4.19e12, "issuer_market_cap": None}})
+    got = board._equity_numbers(["BRK-B", "NVDA"])
+    assert got["BRK-B"]["cap"] == 1_196_598_711_300.0      # #2407: TradingView's company cap, not the B class's
+    assert got["NVDA"]["cap"] == 4.19e12
+
+
 def test_the_payload_walks_sections_in_avos_order_not_the_symbols_flat(no_data):
     list_id = store.create_list("Growth")
     chips = store.add_section(list_id, "Chips")

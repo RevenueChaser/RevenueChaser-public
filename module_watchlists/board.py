@@ -8,9 +8,12 @@ What a row's numbers are, by the symbol's ``coverage`` (``module_watchlists/symb
 
 - ``us_equity`` — the prices store's split-basis bars (``prices.bars``): last close, the change against the close
   before it, that session's volume and the average over the last ``VOLUME_SESSIONS`` bars with a volume. The market
-  cap is the newest one of the class (``prices.latest``). The company name is the spine's (``identity.security``).
+  cap is the company's, the sum over its listed classes, as TradingView shows it (``prices.latest``
+  ``issuer_market_cap``; the class's own where that is missing, #2407). The company name is the spine's
+  (``identity.security``).
 - ``market_series`` — the series' own newest two observations (``market.series``): a level and its change, with no
-  volume and no cap. A yield carries ``%`` as its unit, so the column header's "$" does not read over it.
+  volume and no cap. A yield or a spread carries ``%`` as its unit and the reverse repo its scale ``B``
+  (``SERIES_UNITS``), so the column header's "$" does not read over it.
 - ``derived`` and ``unsupported`` — no number at all. The row stays, because the list is avo's and must come back
   out of an export whole; it says "No data source yet" and names issue #785.
 
@@ -59,6 +62,9 @@ NO_SOURCE_ISSUE = "#785"
 #: What an empty row says, by the reason it is empty.
 EMPTY_WHY = {"unsupported": "No source for this market", "derived": "Spread not computed",
              "us_equity": "No bar stored", "market_series": "No value stored"}
+#: A market series' own unit on its row (#2344, #2263 F5): percent for yields and spreads, billions of dollars for the
+#: reverse repo (FRED publishes RRPONTSYD in billions). Constants only: the page writes the unit unescaped.
+SERIES_UNITS = {"T10Y2Y": "%", "BAMLH0A0HYM2": "%", "RRPONTSYD": "B"}
 
 
 def _f(value) -> float | None:
@@ -103,7 +109,8 @@ def _equity_numbers(tickers: list[str]) -> dict[str, dict]:
             }
     for ticker, row in read.latest_market(tickers).items():
         out.setdefault(ticker, {}).setdefault("last", _f(row.get("price")))
-        out[ticker]["cap"] = _f(row.get("market_cap"))
+        cap = _f(row.get("issuer_market_cap"))       # the company's cap; one class of a dual-class name is not it
+        out[ticker]["cap"] = cap if cap is not None else _f(row.get("market_cap"))
     return out
 
 
@@ -140,7 +147,8 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
     elif parsed.coverage == "market_series":
         found = series.get(parsed.series_id or "") or {}
         row["last"], prev = found.get("last"), found.get("prev")
-        row["unit"] = "%" if str(parsed.series_id or "").startswith(("DGS", "T10Y")) else None
+        sid = str(parsed.series_id or "")
+        row["unit"] = SERIES_UNITS.get(sid) or ("%" if sid.startswith(("DGS", "T10Y")) else None)
     else:
         prev = None
     if row["last"] is not None and prev not in (None, 0):
