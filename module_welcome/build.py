@@ -302,7 +302,9 @@ def _freshness(now: float, run_id: str) -> int:
     ``ok`` and ``skipped`` are a file that built (a skip is "nothing was due"); anything else is an error, with the
     run's own message. A file with no finished run inside the window gets no row, and the card says so in its own
     words rather than claiming a state nothing recorded.
-    The stored vocabulary is exactly ``ok`` and ``error`` (builder ``failed`` and ``killed`` are ``error``).
+
+    The stored vocabulary is exactly ``ok`` and ``error`` (builder ``failed`` and ``killed`` are ``error``); the card
+    reads no other word.
     """
     try:
         runs = ops.builder_runs_since(now - FRESHNESS_LOOKBACK_DAYS * 86400)

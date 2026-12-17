@@ -65,6 +65,7 @@ def test_the_files_are_listed_problems_first_and_in_build_order():
     page = report.render_html(now=NOW, watchlist=set())
     order = [page.index(t) for t in ("Options", "Identity and the universe", "Prices and shares")]
     assert order == sorted(order) and "1 file with a problem" in page
+    assert "✕ error" in page and "HTTP 503" in page, "the failing file is marked and its error shown"
     assert "the builder&#x27;s files" in page or "the builder's files" in page
 
 
