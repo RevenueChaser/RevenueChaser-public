@@ -279,3 +279,25 @@ def test_a_ticker_in_both_spine_tables_names_a_cusip_once(store):
     assert _served("SELECT ticker, map_source, value FROM sec13f_cusip_map WHERE cusip = ? AND period = ?",
                    WFC_PC, Q3) == [("WFC-PC", "openfigi/map", 250.0)]
     assert not _served("SELECT cusip, period FROM sec13f_cusip_map GROUP BY ALL HAVING count(*) > 1")
+
+
+def test_a_cusip_no_spine_row_holds_is_named_by_its_delisted_owners_dated_symbol(store):
+    """#2273 item 11 (MR01 P5-F4): WBD's CUSIP 934423104 is held by no spine row today and Compustat gives it to one
+    security only, delisted, whose own ``tic`` then was WBD; the dated symbol was tried only where a spine row held the
+    CUSIP and was refused, so every period stayed unnamed. Here NOBODY's CUSIP is 888001/01's, symbol VAYL."""
+    folder = wrds.parquet_dir(wrds.SEC_IDHIST.name) / "delta=9999-12-31"
+    folder.mkdir(parents=True)
+    con = duckdb.connect()
+    try:
+        con.execute(f"COPY (SELECT '888001' AS gvkey, '01' AS iid, 'CUSIP' AS item, '{NOBODY}' AS itemvalue, "
+                    f"DATE '2020-01-01' AS efffrom, CAST(NULL AS DATE) AS effthru) "
+                    f"TO {base.sql_path(folder / 'sec_idhist.parquet')} (FORMAT parquet)")
+    finally:
+        con.close()
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute("INSERT INTO security_history (ticker, cik, gvkey, iid, field, value, valid_from, valid_to, "
+                    "source) VALUES (NULL, NULL, '888001', '01', 'tic', 'VAYL', DATE '2020-01-01', NULL, "
+                    "'wrds/sec_idhist')")
+    _serve()
+    assert _served("SELECT ticker, map_source, candidate_ticker FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [
+        ("VAYL", "compustat/owner_dated", None)]

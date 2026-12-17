@@ -1165,12 +1165,14 @@ class OwnershipServe:
         # #1562: where (2) is refused, the period's one owner (the same ``_owners`` set as ``_m_owner``) and its one
         # dated symbol then, kept only when it can name no other security: no spine or ETF ticker today, no other
         # gvkey's symbol in the period, and no other security under it in the same period. Ticker is the sum key.
+        # #2273 item 11: also where no spine row holds the CUSIP today at all, a delisted security's own CUSIP (WBD,
+        # 934423104: unnamed 2023q1-2026q2, about $51-53bn and 1,330 holders a quarter on the live file of 16 Dec 2026).
         _by_period(con, periods, "_m_dated", """SELECT cusip, period, tic FROM (
             WITH w AS (SELECT c.cusip, c.period, min(o.gvkey) AS gvkey, min(o.iid) AS iid FROM _cp c
-                       JOIN _m_cur b ON b.cusip = c.cusip AND b.period = c.period AND b.refused
+                       LEFT JOIN _m_cur b ON b.cusip = c.cusip AND b.period = c.period
                        JOIN _owners o ON o.cusip = c.cusip AND (o.efffrom IS NULL OR o.efffrom <= c.period)
                                      AND (o.effthru IS NULL OR c.period <= o.effthru)
-                       WHERE c.period = ? GROUP BY ALL
+                       WHERE c.period = ? AND coalesce(b.refused, true) GROUP BY ALL
                        HAVING count(DISTINCT o.gvkey || '/' || coalesce(o.iid, '')) = 1),
                  d AS (SELECT w.cusip, w.period, w.gvkey, w.iid, min(t.tic) AS tic FROM w
                        JOIN _sp_tic t ON t.gvkey = w.gvkey AND t.iid IS NOT DISTINCT FROM w.iid
