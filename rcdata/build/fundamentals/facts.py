@@ -281,8 +281,11 @@ def as_gaap(facts: dict, fx: dict | None = None) -> dict:
         return facts
     mapped = {**IFRS_AS_GAAP, **IFRS_ADD_ONLY, **IFRS_COLLECT}
     gaap = {mapped[c]: _in_usd(body, fx or {}) for c, body in ifrs.items() if c in mapped}
-    gaap.update(_bank_top_line(ifrs, fx or {}))
-    return {**facts, "facts": {"us-gaap": gaap}}
+    top = _bank_top_line(ifrs, fx or {})
+    gaap.update(top)
+    # the summed top line is no reported fact: ``fact_rows`` marks it derived, with no first-reported columns
+    return {**facts, "facts": {"us-gaap": gaap}, **({"bank_top_line_summed": True}
+                                                    if "RevenuesNetOfInterestExpense" in top else {})}
 
 
 def _money_unit(unit: str) -> str:
@@ -791,6 +794,10 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     rows += _eps_rows(facts, index)
     for r in rows:
         r["cik"] = cik
+        if facts.get("bank_top_line_summed") and r["field"] == "revenue_net_of_interest_expense":
+            r["derived"] = True                         # #2210: net interest + net fee, a sum no filing reported
+            for k in ("first_value", "first_accn", "first_filed"):
+                r.pop(k, None)
     company = {"cik": cik, "entity_name": facts.get("entityName"), "is_us": is_us,
                "non_usd_units": ",".join(sorted(non_usd)) or None, "us_gaap": us_gaap}
     return rows, company, counts

@@ -58,3 +58,13 @@ def test_core_prices_daily_bars_has_no_row_on_the_carried_date():
     _seed()
     frame = prices.daily_bars(["AAA"])
     assert [d.date() for d in frame["session_date"]] == [DAYS[0], DAYS[1], DAYS[2], DAYS[4]]
+    # a window read equals the full read sliced: its previous close, past-end key and C_prev skip the carried row
+    prices_store.put_action("AAA", DAYS[4], "dividend", 0.5)
+    full = prices.daily_bars(["AAA"], basis="adjusted")
+
+    def rows(f):
+        return [(d.date(), round(c, 9)) for d, c in zip(f["session_date"], f["close"])]
+
+    for start, end in ((DAYS[4], None), (None, DAYS[2]), (DAYS[3], DAYS[4])):
+        want = [r for r in rows(full) if (start is None or r[0] >= start) and (end is None or r[0] <= end)]
+        assert rows(prices.daily_bars(["AAA"], basis="adjusted", start=start, end=end)) == want, (start, end)

@@ -1136,7 +1136,8 @@ def test_an_ifrs_bank_top_line_is_net_interest_plus_net_fee_never_revenue_2210()
                              RevenueFromInterest=97_872)
     rows, company, _ = facts.fact_rows(filer, "2")
     by, y = _by_key(rows), date(2025, 12, 31)
-    assert by[("revenue_net_of_interest_expense", "annual", y)]["value"] == 48_137
+    top = by[("revenue_net_of_interest_expense", "annual", y)]
+    assert top["value"] == 48_137 and top["derived"] is True and top.get("first_value") is None
     assert by[("interest_and_dividend_income", "annual", y)]["value"] == 97_872
     assert not [r for r in rows if r["field"] == "revenue"]
     assert company["us_gaap"] is False
