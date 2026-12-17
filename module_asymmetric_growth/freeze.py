@@ -31,7 +31,7 @@ def model_version() -> str:
 
 
 def bucket(card: dict) -> str:
-    """The ledger bucket: tier and points bucket, e.g. ``tier:3|pts_9`` or ``tier:none|pts_lt5`` (#380 S2)."""
+    """The ledger bucket: tier and points bucket, e.g. ``tier:3|pts_8_7`` or ``tier:none|pts_lt5`` (#380 S2)."""
     tier = card.get("tier")
     return f"tier:{tier if tier in (2, 3) else 'none'}|{engine._points_bucket(card['total_points'])}"
 

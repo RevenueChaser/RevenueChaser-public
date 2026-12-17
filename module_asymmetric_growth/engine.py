@@ -8,7 +8,7 @@ EDGAR figures only (no Yahoo, #645). Momentum: the prices store's daily bars.
   2. Survival          — FCF > 0, net debt/assets <= 10%, runway >= 2 yıl
   3. Momentum/Volume   — 52w zirveye <= 10%, 10g hacim >= 1.4x 3ay, fiyat > 50g MA
 
-Toplam puan = geçen alt kriter sayısı (0-9). Kovalar: 9 · 8-7 · 6-5 · <5.
+Toplam puan = geçen alt kriter sayısı (0-8 with the default rules, #2252 F5). Kovalar: 8-7 · 6-5 · <5.
 Tier (#380 S2): a signal is strong with at least 2 of its 3 sub-criteria passed; 3 strong = Balanced (3),
 2 strong = Strong (2), otherwise no tier. Server-side, from the default thresholds.
 
@@ -78,6 +78,13 @@ SIGNAL_NAMES = {
 
 def _pct_div(num, den):
     if num is None or den is None or den == 0:
+        return None
+    return num / den
+
+
+def _pos_div(num, den):
+    # #2252 F7: a ratio over zero or negative revenue is unknown, never a sign flip.
+    if num is None or den is None or den <= 0:
         return None
     return num / den
 
@@ -345,7 +352,7 @@ def score_ticker(ticker: str, financials: dict, technical: dict, meta: dict | No
         elif liquid is not None and fcf < 0:
             runway = liquid / abs(fcf)
 
-    rd_intensity = _pct_div(to_float(cur.get("rd_expense")), to_float(cur.get("revenue")))
+    rd_intensity = _pos_div(to_float(cur.get("rd_expense")), to_float(cur.get("revenue")))   # #2252 F7
 
     dilution_yoy, share_flags = _share_change(cur, series[sp] if sp is not None else None)
     flags = [*anchor_flags, *flags, *margin_flags, *share_flags,
@@ -354,7 +361,7 @@ def score_ticker(ticker: str, financials: dict, technical: dict, meta: dict | No
     market_cap = financials.get("market_cap") or meta.get("market_cap")
     price = technical.get("price") or financials.get("current_price") or meta.get("price")
     revenue = to_float(cur.get("revenue"))
-    ps_ratio = _pct_div(market_cap, revenue)
+    ps_ratio = _pos_div(market_cap, revenue)   # #2252 F7
 
     # R5 (#88), #266: the sector and industry are the spine's (UW's two levels); the vendor sector and industry in
     # ``financials`` / ``meta`` never fill the card's own fields.
@@ -863,8 +870,7 @@ def _institutional(ticker: str, totals: dict, shares_outstanding: float | None =
 
 
 def _points_bucket(p: int) -> str:
-    if p >= 9:
-        return "pts_9"
+    # #2252 F5: the default rules reach at most 8 points; 9 is no longer a band.
     if p >= 7:
         return "pts_8_7"
     if p >= 5:
@@ -899,9 +905,9 @@ def scored_before(cards: list[dict]) -> bool:
 
 def _ownership_counts(cards: list[dict]) -> dict:
     """``{"sec13f", "quarter"}`` (#481): how many scored names show a 13F institutional share, and the newest quarter
-    behind them. A card read back from ``ticker_scores`` carries no provenance (the table has no such column), so a
-    summary counted from cards alone answers ``None``/``None`` — unknown, never 0, the rule ``low_liquidity``
-    follows."""
+    behind them. ``stored_result`` restores the provenance from ``period_ends["inst_13f_source"]`` (#2252 M3); a
+    card without it (a row stored before the key) carries no provenance, so a summary counted from cards alone
+    answers ``None``/``None`` — unknown, never 0, the rule ``low_liquidity`` follows."""
     if not any("ownership" in c for c in cards):
         return {"sec13f": None, "quarter": None}
     marks = [c["ownership"] for c in cards if c.get("ownership")]
@@ -930,8 +936,7 @@ def _summary(cards: list[dict], excluded_types: int | None, score_errors: dict[s
         "scanned": len(cards),
         "excluded_types": excluded_types,
         "no_spine_gics": sum(1 for c in cards if c["sector"] == "Unclassified"),
-        "pts_9": sum(1 for c in cards if (c["total_points"] or 0) >= 9),
-        "pts_8_7": sum(1 for c in cards if 7 <= (c["total_points"] or 0) <= 8),
+        "pts_8_7": sum(1 for c in cards if (c["total_points"] or 0) >= 7),   # #2252 F5
         "pts_6_5": sum(1 for c in cards if 5 <= (c["total_points"] or 0) <= 6),
         "pts_lt5": sum(1 for c in cards if (c["total_points"] or 0) < 5),
         "tier_3": sum(1 for c in cards if c.get("tier") == 3),
@@ -958,9 +963,17 @@ HEADER_KEYS = ("asof", "data_as_of", "universe_total", "universe_generated_at", 
 
 
 def cards_key(cards: list[dict]) -> str:
-    """A key of the set of tickers a card list holds: a Fetch's header belongs to the stored rows it wrote."""
+    """A key of the stored rows a card list holds: a Fetch's header belongs to the stored rows it wrote, their
+    points, model and price session (#2252 F8)."""
     import hashlib
-    return hashlib.sha256(",".join(sorted(str(c.get("ticker")) for c in cards)).encode()).hexdigest()[:16]
+    rows = []
+    for c in cards:
+        pts = c.get("total_points")
+        points = "" if pts is None else str(int(round(float(pts))))
+        model = c.get("model_version") or ""
+        price_bar = (c.get("period_ends") or {}).get("price_bar") or ""
+        rows.append(f"{str(c.get('ticker'))}|{points}|{model}|{price_bar}")
+    return hashlib.sha256("\n".join(sorted(rows)).encode()).hexdigest()[:16]
 
 
 def fetch_header(result: dict) -> dict:
@@ -994,9 +1007,13 @@ def stored_result(header: dict | None = None) -> dict:
         return result
     for c in cards:
         # The two card fields the table keeps under another name (#587 live check, 17 Nov 2026): a Refresh's JSON
-        # carries them as a Fetch's does. ``ownership`` (the 13F provenance) has no column and stays None.
+        # carries them as a Fetch's does. The 13F provenance rides in ``period_ends["inst_13f_source"]``
+        # (#2252 M3); rows stored before it carry no key and keep answering unknown.
         c.setdefault("fiscal_year", c.get("anchor_fy"))
         c.setdefault("basis", (c.get("period_ends") or {}).get("basis"))
+        pe = c.get("period_ends") or {}
+        if "inst_13f_source" in pe:
+            c["ownership"] = pe["inst_13f_source"]
     _sort_cards(cards)
     annotate_cards(cards)
     if header and header.get("cards_key") == cards_key(cards):
@@ -1102,6 +1119,8 @@ def run_asymmetric_growth_hunter(uw=None, max_workers: int = 10,
         # The 13F quarters the card read are period ends it read: they ride in ``period_ends`` (a JSON column of
         # ``ticker_scores``), so a Refresh shows them too (AG review SF-3).
         c.setdefault("period_ends", {})["inst_13f"] = [inst.pop("inst_quarter"), inst.pop("inst_prev_quarter")]
+        # #2252 M3: the provenance rides in period_ends too (None when no share), so a Refresh restores it.
+        c["period_ends"]["inst_13f_source"] = inst["ownership"]
         c.update(inst)
         c["model_version"] = version
 

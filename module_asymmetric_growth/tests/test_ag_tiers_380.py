@@ -92,7 +92,7 @@ def test_the_summary_counts_the_tiers():
 
 def test_the_freeze_bucket_carries_tier_and_points():
     rows = freeze.picks([_c("A", 3, 9), _c("B", 2, 7), _c("C", None, 4)])
-    assert [r["bucket"] for r in rows] == ["tier:3|pts_9", "tier:2|pts_8_7", "tier:none|pts_lt5"]
+    assert [r["bucket"] for r in rows] == ["tier:3|pts_8_7", "tier:2|pts_8_7", "tier:none|pts_lt5"]
     assert [r["rank"] for r in rows] == [1, 2, 3]                         # every card stays a pick
 
 

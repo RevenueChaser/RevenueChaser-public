@@ -292,7 +292,8 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
         "Each card is a US-listed company scored on three signals: <b>accelerated growth</b> "
         "(revenue growth of 20%+ that is speeding up, gross margin 40%+), <b>survival</b> (positive free "
         "cash flow, low net debt, two years of runway) and <b>momentum</b> (near the 52-week high, rising "
-        "volume, above the 50-day average). Up to 9 points; the tiles above count the cards per band. "
+        "volume, above the 50-day average). Up to 8 points with the default rules (positive free cash flow "
+        "already scores survival, so runway is not counted); the tiles above count the cards per band. "
         "A signal is <b>strong</b> with 2 of its 3 checks passed: three strong signals make the <b>Balanced</b> "
         "tier, two the <b>Strong</b> tier, and the board opens on those two (ALL shows every card). The tier "
         "uses the default thresholds; the sliders move points only. "
@@ -436,7 +437,6 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
     {universe_tile}
     <div class="stat"><div class="v" id="b-tier3">{summary.get("tier_3", 0)}</div><div class="l">Balanced</div><div class="d">3 strong signals</div></div>
     <div class="stat"><div class="v" id="b-tier2">{summary.get("tier_2", 0)}</div><div class="l">Strong</div><div class="d">2 strong signals</div></div>
-    <div class="stat"><div class="v" id="b-9">{summary.get("pts_9", 0)}</div><div class="l">9 pts</div><div class="d">perfect score</div></div>
     <div class="stat"><div class="v" id="b-87">{summary.get("pts_8_7", 0)}</div><div class="l">8-7 pts</div><div class="d">7-8 points</div></div>
     <div class="stat"><div class="v" id="b-65">{summary.get("pts_6_5", 0)}</div><div class="l">6-5 pts</div><div class="d">5-6 points</div></div>
     <div class="stat"><div class="v" id="b-lt5">{summary.get("pts_lt5", 0)}</div><div class="l">&lt;5 pts</div><div class="d">0-4 points</div></div>
@@ -548,7 +548,6 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
       <span class="flbl">Points</span>
       <div class="tabs">
         <div class="tab on" data-pt="all" onclick="setPt('all')">ALL</div>
-        <div class="tab" data-pt="9" onclick="setPt('9')">9</div>
         <div class="tab" data-pt="8-7" onclick="setPt('8-7')">8-7</div>
         <div class="tab" data-pt="6-5" onclick="setPt('6-5')">6-5</div>
         <div class="tab" data-pt="<5" onclick="setPt('<5')">&lt;5</div>
@@ -639,7 +638,6 @@ function fmtDate(sec) {{
 }}
 
 function pointBucket(p) {{
-  if (p >= 9) return "9";
   if (p >= 7) return "8-7";
   if (p >= 5) return "6-5";
   return "<5";
@@ -781,7 +779,7 @@ function cardHtml(c) {{
       + 'margin and free cash flow: no tier">Not comparable</span>';
   }}
   return '<div class="card">'
-    + '<div class="head"><span class="mult">'+rcEsc(c.total_points)+'/9</span>' + tierBadge
+    + '<div class="head"><span class="mult">'+rcEsc(c.total_points)+'/'+rcEsc(c.signals.reduce(function(n,s){{ return n + (s.total||0); }}, 0))+'</span>' + tierBadge
     + (c.sector?'<span class="badge b-sector">'+rcEsc(c.sector)+'</span>':"")
     + indexBadges + '</div>'
     + '<div class="tick"><b>'+rcEsc(c.ticker)+'</b><span class="sep"> • </span>'+rcEsc(c.name)
@@ -905,8 +903,7 @@ function render() {{
   }});
   document.getElementById("b-tier3").textContent = DATA.filter(function(c){{ return c.tier===3; }}).length;
   document.getElementById("b-tier2").textContent = DATA.filter(function(c){{ return c.tier===2; }}).length;
-  document.getElementById("b-9").textContent = scored.filter(function(c){{ return c.total_points>=9; }}).length;
-  document.getElementById("b-87").textContent = scored.filter(function(c){{ return c.total_points>=7 && c.total_points<=8; }}).length;
+  document.getElementById("b-87").textContent = scored.filter(function(c){{ return c.total_points>=7; }}).length;
   document.getElementById("b-65").textContent = scored.filter(function(c){{ return c.total_points>=5 && c.total_points<=6; }}).length;
   document.getElementById("b-lt5").textContent = scored.filter(function(c){{ return c.total_points<5; }}).length;
   document.getElementById("b-disruptive").textContent = scored.filter(function(c){{ return c.themes && c.themes.length; }}).length;

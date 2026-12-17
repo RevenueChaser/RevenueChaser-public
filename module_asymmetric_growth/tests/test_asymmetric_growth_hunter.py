@@ -87,7 +87,7 @@ def test_institutional():
 
 
 def test_points_bucket():
-    assert agh._points_bucket(9) == "pts_9"
+    assert agh._points_bucket(9) == "pts_8_7"
     assert agh._points_bucket(8) == "pts_8_7"
     assert agh._points_bucket(7) == "pts_8_7"
     assert agh._points_bucket(6) == "pts_6_5"
