@@ -301,3 +301,15 @@ def test_a_cusip_no_spine_row_holds_is_named_by_its_delisted_owners_dated_symbol
     _serve()
     assert _served("SELECT ticker, map_source, candidate_ticker FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [
         ("VAYL", "compustat/owner_dated", None)]
+
+
+def test_an_etf_twin_of_a_ticker_does_not_lift_the_reused_ticker_refusal(store):
+    """#2273 item 1, Fable plan claim 3: an ETF row has no Compustat link, so its own ``refused`` is always false;
+    joined beside the stock row it named OpenFIGI's refused CUSIP after all. The stock row now wins the ticker."""
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute("CREATE TABLE IF NOT EXISTS etf (ticker TEXT)")
+        con.execute("ALTER TABLE etf ADD COLUMN IF NOT EXISTS cusip TEXT")
+        con.execute("INSERT INTO etf (ticker, cusip) VALUES ('VYLR', '92900X999')")
+    assert _serve()["result"] != "failed"
+    assert _served("SELECT ticker, map_source, candidate_ticker FROM sec13f_cusip_map WHERE cusip = ?",
+                   OLD_VYLR) == [(None, "refused", "VYLR")]
