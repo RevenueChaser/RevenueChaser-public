@@ -686,10 +686,11 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
 def _splits(con: duckdb.DuckDBPyConnection) -> None:
     """``_split(ticker, period, factor)`` (TEMP): per ticker and quarter of ``_pos``, the live prices store's
     ``split_factor`` at the quarter end (shares of that day ÷ factor = today's basis), attached read-only and detached
-    again. The ticker's security is the one whose symbol it was at the quarter end (``security_symbol``'s
-    ``valid_from``/``valid_to``), else the one ``rcdata.read.security_ids`` gives (its current symbol), the newer bar
-    on a tie; a renamed ticker's old symbol has no current row and kept factor 1, a phantom flow (#2273 item 18:
-    AMZE). The factor is the one ``rcdata.read.bars`` joins (``adj_factor``, ASOF on ``valid_to``). Empty without a
+    again. The ticker's security is the one ``rcdata.read.security_ids`` gives (its current symbol, the newer bar on
+    a tie; a 13F ticker is today's name, so a reused symbol stays today's company), else the one the symbol named at
+    the quarter end (``security_symbol``'s ``valid_from``/``valid_to``), else the one security the symbol ever named:
+    a renamed ticker's old symbol has no current row and kept factor 1, a phantom flow (#2273 item 18: AMZE). The
+    board reads current symbols only (``read.security_ids``), so it shows no flow for such a symbol. The factor is the one ``rcdata.read.bars`` joins (``adj_factor``, ASOF on ``valid_to``). Empty without a
     live prices file: every flow then stays as filed."""
     _empty(con, "_split", [("ticker", "TEXT"), ("period", "DATE"), ("factor", "DOUBLE")])
     path = serving.live_path(PRICES)
@@ -707,15 +708,16 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
                        WHERE symbol IN (SELECT ticker FROM k)),
                  b AS (SELECT security_id, max(session_date) AS last FROM prices_src.price_bar_daily
                        WHERE security_id IN (SELECT security_id FROM c) GROUP BY ALL),
-                 q AS (SELECT k.ticker, k.period, c.security_id FROM k JOIN c ON c.symbol = k.ticker
-                       LEFT JOIN b USING (security_id)
-                       WHERE c.valid_to IS NULL OR ((c.valid_from IS NULL OR c.valid_from <= k.period)
-                                                    AND k.period < c.valid_to)
-                       QUALIFY row_number() OVER (
-                           PARTITION BY k.ticker, k.period
-                           ORDER BY (c.valid_from IS NULL OR c.valid_from <= k.period)
-                                    AND (c.valid_to IS NULL OR k.period < c.valid_to) DESC,
-                                    b.last DESC NULLS LAST, c.security_id) = 1)
+                 one AS (SELECT symbol FROM c GROUP BY 1 HAVING count(DISTINCT security_id) = 1),
+                 r AS (SELECT k.ticker, k.period, c.security_id,
+                              CASE WHEN c.valid_to IS NULL THEN 0
+                                   WHEN (c.valid_from IS NULL OR c.valid_from <= k.period) AND k.period < c.valid_to
+                                   THEN 1 WHEN c.symbol IN (SELECT symbol FROM one) THEN 2 END AS step
+                       FROM k JOIN c ON c.symbol = k.ticker),
+                 q AS (SELECT r.ticker, r.period, r.security_id FROM r LEFT JOIN b USING (security_id)
+                       WHERE r.step IS NOT NULL
+                       QUALIFY row_number() OVER (PARTITION BY r.ticker, r.period
+                                                  ORDER BY r.step, b.last DESC NULLS LAST, r.security_id) = 1)
             SELECT q.ticker, q.period, coalesce(a.split_factor, 1) FROM q
             ASOF LEFT JOIN prices_src.adj_factor a ON a.security_id = q.security_id AND q.period < a.valid_to""")
     finally:
@@ -1199,7 +1201,8 @@ class OwnershipServe:
                    s.gvkey IS NOT NULL AND EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip)
                    AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND o.gvkey = s.gvkey
                                    AND o.iid IS NOT DISTINCT FROM s.iid) AS refused
-            FROM _figi f JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
+            FROM (SELECT cusip, min(ticker) AS ticker FROM _figi GROUP BY cusip HAVING count(DISTINCT ticker) = 1) f
+            JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
         common.create_table(con, "sec13f_cusip_map", MAP)
         _by_period(con, periods, "sec13f_cusip_map", f"""
             SELECT c.cusip, c.period,
