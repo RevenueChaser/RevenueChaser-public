@@ -79,6 +79,9 @@ READ_FROM = dtime(17, 20)       # New York on D: after the 17:15 end-of-day repo
 WORKERS = thetadata.SLOTS
 RUN_BUDGET_S = 45 * 60          # a pass stops asking here; the next pass goes on where it stopped (as the Alpaca chain)
 STEMS = ("quote", "oi", "greeks")
+#: At most this many served roots' greeks/eod are kept as no data after the evening (16 Dec 2026: one, BFLR); more
+#: reads as a missing end-of-day report, and the session stays open for a look (PR 2413 review).
+GREEKS_NO_DATA_MAX = 10
 QUERY = {
     "quote": ("option/at_time/quote", lambda d, cut: {"start_date": d, "end_date": d,
                                                       "time_of_day": f"{cut:%H:%M:%S}.000"}),
@@ -508,6 +511,10 @@ class ThetaDataOptionChain:
             # missing beside a held quote and oi is kept as no data (an empty file).
             gone = [r for stem, r in left if stem == "greeks" and greeks_472_path(session, r).exists()
                     and answer_path(session, "quote", r).exists() and answer_path(session, "oi", r).exists()]
+            if len(gone) > GREEKS_NO_DATA_MAX:
+                ctx.notes.append(f"{NAME} {session}: greeks/eod answered 472 for {len(gone)} roots, over "
+                                 f"{GREEKS_NO_DATA_MAX}: the session stays open")
+                gone = []
             for r in gone:
                 base.write_raw(answer_path(session, "greeks", r), b"")
             if gone:
