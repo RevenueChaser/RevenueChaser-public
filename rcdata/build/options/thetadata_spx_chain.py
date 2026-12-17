@@ -68,6 +68,10 @@ ENDPOINTS = (
                                              "end_date": "{d}"}),
 )
 SPOT = ("index/history/eod", {"symbol": "SPX", "start_date": "{d}", "end_date": "{d}"})
+#: The history (``backfill``): ThetaData's option EOD reaches back to 2016 (measured 17 Dec 2026: 2016-01-04 answers
+#: 200). A past session has no 16:15 quote to ask, so its greeks are ThetaData's (``greek_source`` 'thetadata').
+HISTORY_FROM = date(2016, 1, 1)
+HISTORY_STEMS = ("oi", "eod", "greeks")
 
 THETADATA_SPX_CHAIN = tables.Table(
     CHAIN_TABLE,
@@ -244,7 +248,54 @@ class ThetaDataSPXChain:
         return self.to_parquet_all(ctx, [raw])
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        ctx.notes.append("no backfill yet: history of this chain is a research pull (plan v3.2 step 1 DFSS)")
+        """The chain's history from ``HISTORY_FROM`` (avo 17 Dec 2026, "A": SPX and SPXW history into SPX Gamma). Each
+        past session with no done marker before the newest one (that is the evening's) gets its missing ``oi``,
+        ``eod`` and ``greeks`` answers, no quote; a 472 there is kept as no data, because a past day does not change.
+        The spot is our store's SPX close of the session, else ThetaData's ``underlying_price``. Each session is typed
+        as soon as it is marked done, so a stopped run keeps what it typed and the next one resumes."""
+        state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0})
+        first, last = max(start or HISTORY_FROM, HISTORY_FROM), min(end, self.default_as_of() - timedelta(days=1))
+        closes = spx_closes(first)
+        day, typed = first, 0
+        while day <= last:
+            if calendar.is_trading_day(day) and not done_path(day).exists():
+                if self._history(ctx, day, closes.get(day.isoformat()), state):
+                    self.to_parquet_all(ctx, [done_path(day)])
+                    typed += 1
+            day += timedelta(days=1)
+        ctx.notes.append(f"history {first}..{last}: {typed} session(s) typed, {state['calls']} call(s)")
+
+    def _history(self, ctx: base.RunContext, day: date, close: float | None, state: dict) -> bool:
+        no_data = []
+        for cls in CLASSES:
+            for stem, path, params in ENDPOINTS:
+                if stem not in HISTORY_STEMS or answer_path(day, cls, stem).exists():
+                    continue
+                r = thetadata.get(ctx, path, _params(params, cls, day))
+                state["calls"] += 1
+                if r.status_code == thetadata.NO_DATA or not thetadata.rows(r):
+                    no_data.append(f"{cls}_{stem}")
+                    continue
+                base.write_raw(answer_path(day, cls, stem), r.content)
+                state["written"] = True
+        if not any(answer_path(day, cls, "eod").exists() for cls in CLASSES):
+            ctx.notes.append(f"{day}: no eod for either class; left open")
+            return False
+        if not spot_path(day).exists():
+            under = sorted(x for cls in CLASSES for r in _csv(answer_path(day, cls, "greeks"))
+                           if (x := _pos(r.get("underlying_price"))))
+            if close:
+                spot, src = close, "store index:SPX"
+            elif under:
+                spot, src = under[len(under) // 2], "thetadata underlying_price"
+            else:
+                ctx.notes.append(f"{day}: no SPX close stored and no underlying_price; left open")
+                return False
+            base.write_raw(spot_path(day), f"close,from\n{spot},{src}\n".encode())
+        base.write_raw_json(done_path(day), {"session_date": day.isoformat(), "done_at": time.time(),
+                                             "run_id": ctx.run_id, "history": True, "quote": False,
+                                             "no_data": no_data})
+        return True
 
     # ── build and check ──
     def dirty(self, ctx: base.RunContext):
@@ -269,6 +320,12 @@ class ThetaDataSPXChain:
                 "source_as_of": as_of.isoformat(), "rows": None, "added": state.get("calls", 0), "removed": 0,
                 "coverage": 1.0 if done else None,
                 "next_check_due": base.next_due(as_of) if done else as_of.isoformat(), "note": "; ".join(note)}
+
+
+def spx_closes(start: date) -> dict[str, float]:
+    """``{YYYY-MM-DD: close}`` of the stored Cboe SPX level from ``start`` on, the spot of a past session."""
+    from ... import read
+    return {r["session_date"]: x for r in read.index_bars("SPX", start=start) if (x := _pos(r["close"]))}
 
 
 def evening_report(session: date) -> str:

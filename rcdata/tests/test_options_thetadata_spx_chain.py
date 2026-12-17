@@ -139,3 +139,54 @@ def test_a_done_session_types_rows_with_oi_date_and_our_greeks():
 def test_the_table_is_owned_by_thetadata():
     t = tables.SPX_CHAIN_EXPIRY_STRIKE
     assert t.owner == "thetadata" and sc.SOURCE in t.sources and "ibkr/spx_chain" in t.sources
+
+
+PAST = date(2026, 12, 8)        # a session before the newest complete one (9 Dec at EVENING): history
+
+
+def _seed(session: date, stems=("oi", "eod", "greeks")):
+    keys = {"oi": "open_interest", "eod": "history/eod", "greeks": "greeks/eod"}
+    for cls in sc.CLASSES:
+        for stem in stems:
+            base.write_raw(sc.answer_path(session, cls, stem), _contracts(cls)[keys[stem]].encode())
+
+
+def test_history_types_a_seeded_past_session_with_the_stores_spot_and_asks_nothing(monkeypatch):
+    _seed(PAST)
+    monkeypatch.setattr(sc, "spx_closes", lambda start: {PAST.isoformat(): 1001.0})
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        sc.DATASET.backfill(ctx, PAST, D)
+    assert asked == [], "every answer was held; a past session has no quote to ask"
+    done = base.read_raw_json(sc.done_path(PAST))
+    assert done["history"] and done["quote"] is False and done["no_data"] == []
+    assert not sc.done_path(D).exists(), "the newest session is the evening's, not history's"
+    assert sc._csv(sc.spot_path(PAST))[0]["close"] == "1001.0"
+    import duckdb
+    part = tables.partition_path(sc.SOURCE, sc.STRIKE_TABLE, PAST)
+    got = duckdb.sql(f"SELECT call_gex, put_gex FROM read_parquet('{part}') WHERE expiry = DATE '{NEXT}'").fetchall()
+    assert got and got[0][0] > 0 > got[0][1], "ThetaData's greeks stand in for the missing 16:15 mid"
+
+
+def test_history_asks_a_missing_answer_keeps_a_472_as_no_data_and_falls_back_to_the_underlying(monkeypatch):
+    _seed(PAST, stems=("oi", "eod", "greeks"))
+    for cls in sc.CLASSES:
+        sc.answer_path(PAST, cls, "oi").unlink()
+    monkeypatch.setattr(sc, "spx_closes", lambda start: {})
+    handler, asked = _handler(missing="SPXW")
+    with _ctx(handler) as ctx:
+        sc.DATASET.backfill(ctx, PAST, PAST)
+    assert sorted(sym for path, sym in asked) == ["SPX", "SPXW"] and all("open_interest" in p for p, _ in asked)
+    assert base.read_raw_json(sc.done_path(PAST))["no_data"] == ["SPXW_oi"]
+    assert sc._csv(sc.spot_path(PAST))[0]["from"] == "thetadata underlying_price"
+
+
+def test_history_without_any_spot_leaves_the_session_open(monkeypatch):
+    _seed(PAST, stems=("oi", "eod"))
+    monkeypatch.setattr(sc, "spx_closes", lambda start: {})
+    handler, _ = _handler(missing="SPX")
+    handler2, _ = _handler(missing="SPXW")
+    with _ctx(lambda r: handler(r) if r.url.params.get("symbol") == "SPX" else handler2(r)) as ctx:
+        sc.DATASET.backfill(ctx, PAST, PAST)
+        assert "left open" in "; ".join(ctx.notes)
+    assert not sc.done_path(PAST).exists()
