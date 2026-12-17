@@ -169,12 +169,12 @@ def test_thetadata_session_is_named_thetadata_not_alpaca():
     assert len(uw_chain.filter_session_quotes(mapped, _ASOF)) == len(mapped)
     src = engine._source_meta(mapped)
     assert src["chain_source"] == "thetadata"
-    assert "ThetaData quotes at the 16:00 cutoff; spot is the 16:00 close" in src["source"]
+    assert "ThetaData quotes at the close cutoff; spot is the 16:00 close" in src["source"]
     assert "Alpaca" not in src["source"]
     html = report.render_oipd_dashboard({
         "ticker": "AAPL", "asof": _ASOF, "spot": _SPOT, "n_contracts": len(mapped),
         "horizon_days": 365, "risk_free": _R, "error": None, "warnings": [], "expiries": [], **src,
     })
-    assert "ThetaData quotes at the 16:00 cutoff" in html
+    assert "ThetaData quotes at the close cutoff" in html
     assert "Alpaca" not in html and "Unusual Whales" not in html
     assert "16:00 close" in html

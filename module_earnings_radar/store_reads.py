@@ -345,7 +345,7 @@ def earnings_options(tickers, latest: date | None = None) -> tuple[dict[str, dic
     """
     from revenuechaser.rcdata import needs
     names = sorted({str(t).strip().upper() for t in (tickers or []) if str(t or "").strip()})
-    status = _status(OPTIONS_DATASET)
+    status = _status(OPTIONS_DATASET_OF_SOURCE["thetadata"])     # the live provider, for the not-stored notes
     if not names:
         return {}, _missing("the earnings option set", None, "no ticker asked", source=OPTIONS_SOURCE, status=status)
     try:

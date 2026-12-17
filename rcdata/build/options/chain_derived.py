@@ -110,7 +110,8 @@ def expiry_rows(rows: list[dict], set_name: str) -> list[dict]:
         mids: dict[float, dict[str, float]] = {}
         for row in group:
             side = _side(row)
-            if side is not None and row.get("mid") is not None and row.get("strike") is not None:
+            if (side is not None and row.get("mid") is not None and row.get("strike") is not None
+                    and not row.get("quote_stale")):     # a stale quote is not the session's price
                 mids.setdefault(row["strike"], {})[side] = row["mid"]
         both = [k for k, v in mids.items() if "call" in v and "put" in v]
         implied_move = implied_move_perc = None
@@ -185,8 +186,8 @@ def eod_rows(rows: list[dict]) -> list[dict]:
             "strike": row.get("strike"),
             "option_type": _side(row),
             "days_to_expiry": (expiry - session).days if expiry is not None and session is not None else None,
-            "nbbo_bid": row.get("bid"),
-            "nbbo_ask": row.get("ask"),
+            "nbbo_bid": None if row.get("quote_stale") else row.get("bid"),
+            "nbbo_ask": None if row.get("quote_stale") else row.get("ask"),
             "last_price": row.get("day_close"),
             "high_price": row.get("day_high"),
             "low_price": row.get("day_low"),

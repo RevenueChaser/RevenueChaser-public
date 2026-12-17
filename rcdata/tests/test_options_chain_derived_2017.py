@@ -321,3 +321,18 @@ def test_derive_session_writes_no_earnings_partition_without_a_report_ticker():
     assert {p.parent.parent.name for p in paths} == {
         "option_strike", "option_expiry", "option_daily", "option_eod"}
     assert not tables.partition_path(oc.SOURCE, "er_options", session).exists()
+
+
+def test_a_stale_quote_is_not_the_sessions_price():
+    spot = 100.0
+    rows = [
+        _contract("C", 100, spot=spot, mid=2.0, bid=1.9, ask=2.1, quote_stale=True),
+        _contract("P", 100, spot=spot, mid=1.0, bid=0.9, ask=1.1, quote_stale=True),
+        _contract("C", 105, spot=spot, mid=0.6, bid=0.5, ask=0.7, quote_stale=False),
+        _contract("P", 105, spot=spot, mid=5.4, bid=5.3, ask=5.5, quote_stale=False),
+    ]
+    (exp,) = cd.expiry_rows(rows, tables.SET_LIST)
+    assert exp["implied_move"] == pytest.approx(6.0)       # the 105 pair; the stale 100 pair is skipped
+    eod = {r["option_symbol"]: r for r in cd.eod_rows(rows)}
+    assert [(r["nbbo_bid"], r["nbbo_ask"]) for r in eod.values() if r["strike"] == 100] == [(None, None)] * 2
+    assert {(r["nbbo_bid"], r["nbbo_ask"]) for r in eod.values() if r["strike"] == 105} == {(0.5, 0.7), (5.3, 5.5)}

@@ -295,7 +295,7 @@ def stored_chain(ticker: str, session: str | None = None) -> tuple[str | None, l
 #: ``option_quote`` sources and their banner text (#2012). The ThetaData spot is the stored 16:00 close (measured
 #: 17 Dec 2026: 177 of 177 names of the 15 Dec session equal ``price_bars_daily.close``).
 QUOTE_TEXT = {"alpaca": "Alpaca indicative quotes; spot is the 16:00 close",
-              "thetadata": "ThetaData quotes at the 16:00 cutoff; spot is the 16:00 close"}
+              "thetadata": "ThetaData quotes at the close cutoff; spot is the 16:00 close"}
 QUOTE_SOURCES = tuple(QUOTE_TEXT)
 
 
