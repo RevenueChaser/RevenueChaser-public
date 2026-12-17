@@ -15,6 +15,10 @@ updates:
     groups:
       pip-minor-patch:
         update-types: ["minor", "patch"]
+    ignore:   # pinned on purpose; cutter.py checks edgartools against the server venv
+      - dependency-name: "edgartools"
+      - dependency-name: "twifork"
+      - dependency-name: "redis"
   - package-ecosystem: "npm"
     directories:
       - "/v2/web"
