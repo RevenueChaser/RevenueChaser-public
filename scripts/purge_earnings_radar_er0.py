@@ -65,6 +65,18 @@ def refusal(counts: dict[str, int], *, force: bool = False) -> str | None:
     return "refusing: the before counts do not match the backup's; " + "; ".join(bad) + " (use --force to override)"
 
 
+def check_after(before: dict[str, int], after: dict[str, int]) -> str | None:
+    """Why the counts inside the transaction are wrong, or None: every Radar count is 0, the ledger and outcome totals
+    fell by exactly their Radar rows, and the baselines did not move."""
+    want = {key: 0 for key in EXPECTED_BEFORE}
+    for total, radar in (("forecast_ledger", "forecast_ledger.earnings_radar"),
+                         ("forecast_outcomes", "forecast_outcomes.earnings_radar")):
+        want[total] = before[total] - before[radar]
+    want["forecast_baselines"] = before["forecast_baselines"]
+    bad = [f"{key}: {after.get(key)} after, expected {n}" for key, n in want.items() if after.get(key) != n]
+    return "rolled back: " + "; ".join(bad) if bad else None
+
+
 def _counts(conn) -> dict[str, int]:
     return {key: int(conn.execute(sql).fetchone()[0]) for key, sql in COUNT_SQL.items()}
 
@@ -93,11 +105,14 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 for sql in DELETES:
                     conn.execute(sql)
+                after = _counts(conn)
+                bad = check_after(before, after)
+                if bad:            # the delete reached rows it should not have: undo all of it (Fable review)
+                    raise RuntimeError(bad)
                 conn.execute("COMMIT")
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
-            after = _counts(conn)
             print(json.dumps({"after": after}, indent=2, sort_keys=True))
     return 0
 
