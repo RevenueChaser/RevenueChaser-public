@@ -33,7 +33,7 @@ def test_fundamentals_rendered_from_a_failed_edgar_run_shows_the_banner(rawstore
     monkeypatch.setattr(pipeline, "fetch_universe_stats",
                         lambda **_k: ([{"ticker": "AAA", "market_cap": 1e9}], {}))
     monkeypatch.setattr(pipeline, "prefilter",
-                        lambda rows: screen_common.Prefiltered(list(rows), {}, None, 0, []))
+                        lambda rows, eff=None: screen_common.Prefiltered(list(rows), {}, None, 0, []))
     monkeypatch.setattr(screen_common, "load_bars", lambda _t: (frame, frame))
     monkeypatch.setattr(pipeline, "ohlc_drop_reason", lambda _df: None)
     monkeypatch.setattr(pipeline._universe, "excluded_tickers", lambda: set())
