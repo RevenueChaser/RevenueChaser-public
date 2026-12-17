@@ -1537,7 +1537,7 @@ def stock_filter_on(board: str) -> bool:
         row = read_switches().get(f"stock-filter-{name}")
     except Exception:  # noqa: BLE001 - a switch store that cannot answer reads as off, never fails a render
         return False
-    return row is None or row.get("off_at") is None
+    return row is not None and row.get("off_at") is None
 
 
 @_routed

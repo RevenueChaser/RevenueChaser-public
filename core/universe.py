@@ -198,7 +198,7 @@ def stock_filter_caught() -> set[str]:
     if spine_reads.my_universe_tickers() is None:
         return set()
     return {r["ticker"] for r in spine_reads.my_universe()
-            if r.get("ticker") and r.get("stock_filter_pass") is False}
+            if r.get("ticker") and r.get("kind") == "stock" and r.get("stock_filter_pass") is False}
 
 
 def _spine_universe(board: str | None = None) -> list[dict]:
@@ -233,7 +233,7 @@ def _spine_universe(board: str | None = None) -> list[dict]:
         kind = listed_kinds.get(r["ticker"]) if listed_kinds is not None else None
         if kind is None:
             kind = "etf" if r.get("security_type") in EXCLUDED_TYPES else "stock"
-        if r["ticker"] in caught:
+        if kind == "stock" and r["ticker"] in caught:
             continue
         out.append({"ticker": r["ticker"], "market_cap": cap, "price": n.get("price"), "quote": None,
                     "name": r.get("name") or "", "sector": r.get("sector") or "",

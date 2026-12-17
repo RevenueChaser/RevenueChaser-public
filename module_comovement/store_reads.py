@@ -153,8 +153,9 @@ def default_run_as_of(horizon: int, benchmark: str, default_window: int,
     view = DEFAULT_VIEW if view is None else str(view)
     rows = _query(
         f"SELECT as_of FROM {RUNS} WHERE horizon = ? AND benchmark = ? "
+        f"AND COALESCE(view, 'stock') = ? "
         f"ORDER BY prices_through DESC NULLS LAST, (window_days = ?) DESC, as_of DESC LIMIT 1",
-        [int(horizon), str(benchmark), int(default_window)])
+        [int(horizon), str(benchmark), view, int(default_window)])
     return rows[0]["as_of"] if rows else None
 
 
