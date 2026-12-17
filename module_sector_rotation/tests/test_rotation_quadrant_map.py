@@ -84,6 +84,21 @@ class TestComputesAndPersistsWhenMissing:
         assert _StubEngine.calls == 1  # persisted on run 1, reused on run 2
 
 
+class TestPastDayNotStored:
+    def test_a_past_day_gets_no_map_from_the_newer_session(self, rawstore_tmp_db, monkeypatch):
+        # #2258 F6: the engine computes the latest session only; it must not answer for an older, unstored day
+        class _StubEngine:
+            def __init__(self, uw, benchmark="SPY"):
+                pass
+
+            def process_all(self):
+                return [_snap("XLK", "LEADING")]                # dated 2026-09-10, the newest session
+
+        monkeypatch.setattr(rotation_engine, "RotationEngine", _StubEngine)
+        assert rotation_engine.rotation_quadrant_map(uw=object(), as_of=date(2026, 9, 3)) == {}
+        assert rotation_store.load_snapshot(date(2026, 9, 3)) is None
+
+
 class TestReadOnly:
     def test_compute_false_never_runs_engine_or_writes(self, rawstore_tmp_db, monkeypatch):
         asof = date(2026, 9, 10)

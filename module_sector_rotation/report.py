@@ -830,11 +830,13 @@ def _rank_card(title: str, items: list[ETFRotationSnapshot], n: int = 4) -> str:
 def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
     """The data the chart draws (A1): per map ETF its point of every completed week in the last ``TRAIL_WEEKS``, from
     the stored snapshots (one per week: the last stored session of each completed week) and ``snapshots`` as the
-    newest. A point is ``[ratio, momentum, week-ending day]`` around 100 (``100 + z``: a row stored before A1 carries a
-    pooled z there, so a trail through an old week stays on the same axes until the backfill rewrites it).
-    ``weeks_in_quadrant`` counts the newest points in the same quadrant."""
+    newest. A point is ``[ratio, momentum, week-ending Sunday]`` around 100 (``100 + z``; a session stored before A1
+    is recomputed by the backfill, #2153). A week is keyed by the Sunday that ends it (``early_turn.completed_week``),
+    so a Friday and the Monday after it are one point (#2258 F2). ``weeks_in_quadrant`` counts the newest weeks whose
+    stored quadrant equals the table's (#2258 F3): the stored quadrant was walked from the whole price history, a
+    walk over the trail's few weeks starts with no previous quadrant and can disagree."""
     from datetime import timedelta
-    from .engine import quadrant_path, week_cut
+    from .early_turn import completed_week
     from .store import load_range
     try:
         stored = load_range(as_of - timedelta(weeks=TRAIL_WEEKS + 2), as_of)
@@ -842,10 +844,10 @@ def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
         stored = {}
     by_week: dict[str, dict] = {}
     for day in sorted(stored):
-        wk = week_cut(date.fromisoformat(day)).isoformat()
-        by_week[wk] = {r["ticker"]: r for r in stored[day]}
-    now_wk = week_cut(as_of).isoformat()
-    by_week[now_wk] = {s.ticker: {"rs_ratio_z": s.rs_ratio_z, "rs_momentum_z": s.rs_momentum_z} for s in snapshots}
+        by_week[completed_week(date.fromisoformat(day))] = {r["ticker"]: r for r in stored[day]}
+    now_wk = completed_week(as_of)
+    by_week[now_wk] = {s.ticker: {"rs_ratio_z": s.rs_ratio_z, "rs_momentum_z": s.rs_momentum_z,
+                                  "quadrant": s.rrg_quadrant} for s in snapshots}
     weeks = sorted(by_week)[-TRAIL_WEEKS:]
     etfs = []
     for s in snapshots:
@@ -856,11 +858,9 @@ def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
             r = by_week[wk].get(s.ticker) or {}
             rz, mz = r.get("rs_ratio_z"), r.get("rs_momentum_z")
             pts.append(None if rz is None or mz is None else [round(100 + rz, 3), round(100 + mz, 3), wk])
-        # the hysteresis band (#597), walked oldest to newest, so the trail's count agrees with the table's quadrant
-        quads = [q or None for q in quadrant_path([None if p is None else (p[0], p[1]) for p in pts])]
         held = 0
-        for q in reversed(quads):
-            if q != quads[-1]:
+        for wk in reversed(weeks):
+            if (by_week[wk].get(s.ticker) or {}).get("quadrant") != s.rrg_quadrant:
                 break
             held += 1
         etfs.append({"ticker": s.ticker, "name": rotation_reference.rotation_etfs().get(s.ticker, {}).get("name", s.ticker),
@@ -1256,13 +1256,13 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <th class="group th-g2" colspan="3">Return vs {benchmark}</th>
 <th class="group th-g3 c-rot" colspan="2">Rotation</th>
 <th class="group th-g1 c-price" colspan="1">Price</th>
-<th class="group th-g3 c-flow" colspan="2" title="Change in the fund's shares outstanding times its price, as a % of its size at the window's start (SSGA's own daily count for the 11 Select Sector SPDRs; Compustat's daily count, one session behind the issuer, for the rest)">Net creations</th>
+<th class="group th-g3 c-flow" colspan="2" title="Change in the fund's shares outstanding times its price, as a % of its size at the window's start (SSGA's own daily count for the 11 Select Sector SPDRs where it is stored, each cell says which; otherwise Compustat's daily count, one session behind the issuer)">Net creations</th>
 <th class="group th-g2 c-own" colspan="2">13F owners</th>
 </tr><tr>
 <th class="th-g1">Ticker</th><th class="th-g1">Name</th><th class="th-g1 center">Quadrant</th>
 <th class="th-g2 num c-1w">RS 1W</th><th class="th-g2 num">RS 1M</th><th class="th-g2 num">RS 3M</th>
 <th class="th-g3 num c-rot">RS-Ratio</th><th class="th-g3 num c-rot">RS-Mom</th>
-<th class="th-g1 num c-price">Price</th>
+<th class="th-g1 num c-price" title="Total-return close of the last completed week the session stands for, the close the RS numbers are measured on">Price</th>
 <th class="th-g3 num c-flow" title="Last 5 sessions">1W</th><th class="th-g3 num c-flow" title="Last 21 sessions">4W</th>
 <th class="th-g2 num c-own" title="Institutions holding it in the newest settled 13F quarter, change on the quarter before">Holders</th><th class="th-g2 num c-own" title="Dollars those institutions hold, change on the quarter before; no % for an ETF, whose units change daily">$ held</th>
 </tr></thead><tbody>{rows}</tbody></table>

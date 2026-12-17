@@ -88,7 +88,7 @@ case "$cmd" in
     ;;
   menu)      require_key; run -m revenuechaser.main ;;
   radar)     require_key; run -m revenuechaser.main ;;
-  rotation)  require_key; run -m revenuechaser.module_sector_rotation ;;
+  rotation)  run -m revenuechaser.module_sector_rotation ;;
   spx)       require_key; run -m revenuechaser.module_spx_gamma "$@" ;;
   fin)       run -m revenuechaser.module_financials "$@" ;;
 
