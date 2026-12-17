@@ -41,7 +41,10 @@ def path() -> Path:
 
 def lists() -> Optional[dict[str, frozenset[str]]]:
     """``{category: lower-case words}``, or None when the file is not on this box or carries no such column."""
-    return _load(str(path()))
+    p = path()
+    if not p.is_file():      # not cached: a file installed later is read without a restart (ER-R8-F10)
+        return None
+    return _load(str(p))
 
 
 @functools.lru_cache(maxsize=4)

@@ -40,7 +40,7 @@ No revenue estimates exist on this endpoint.
 
 ```
 avg_bias  = mean(winsorized surprise)          # capped at ±50% per event
-beat_rate = fraction of prints where actual > estimate
+beat_rate = fraction of prints whose surprise (actual − estimate) / max(|estimate|, R2_EST_FLOOR) > R2_BEAT_MIN
 ```
 
 **Sign gate** (`rule2_guidance.py`): a sign needs the recency-weighted mean, the median surprise and the beat
