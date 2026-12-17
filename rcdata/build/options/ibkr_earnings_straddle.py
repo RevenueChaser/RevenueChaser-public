@@ -64,7 +64,7 @@ ER_STRADDLE = tables.Table(
 
 
 def session_root(session: date) -> Path:
-    return base.raw_root() / "ibkr" / "earnings_straddle" / session.isoformat()
+    return base.dataset_dir("ibkr/earnings_straddle", "raw") / session.isoformat()
 
 
 def records_path(session: date) -> Path:

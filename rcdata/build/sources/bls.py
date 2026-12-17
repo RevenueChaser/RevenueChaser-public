@@ -19,7 +19,7 @@ _DTSTART = re.compile(r"^DTSTART[^:]*:(\d{8})", re.M)
 
 def fetch(ctx, as_of: date) -> list[Path]:
     from ..market_series import save_raw
-    path = base.raw_root() / SOURCE / DATASET_DIR / f"{as_of.isoformat()}.ics"
+    path = base.dataset_dir(f"{SOURCE}/{DATASET_DIR}", "raw") / f"{as_of.isoformat()}.ics"
     if not path.exists():
         url = BASE + PATH
         save_raw(ctx, path, base.http_get(ctx, SOURCE, url).content, as_of, url)

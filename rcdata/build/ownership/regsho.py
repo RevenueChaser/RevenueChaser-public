@@ -58,11 +58,11 @@ COLUMNS = {"security_name": "Security Name", "market_category": "Market Category
 
 
 def raw_dir(market: str) -> Path:
-    return base.raw_root() / "regsho" / "threshold" / market
+    return base.dataset_dir("regsho/threshold", "raw") / market
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "regsho" / "threshold"
+    return base.dataset_dir("regsho/threshold", "parquet")
 
 
 def raw_path(market: str, day: date) -> Path:

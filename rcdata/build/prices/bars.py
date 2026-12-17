@@ -63,15 +63,15 @@ RETRIED_KINDS = ("symbol_refused",)
 
 
 def raw_dir(as_of: date) -> Path:
-    return base.raw_root().joinpath(*SOURCE_DIR, as_of.isoformat())
+    return base.dataset_dir("/".join(SOURCE_DIR), "raw") / as_of.isoformat()
 
 
 def partition_path(session: date) -> Path:
-    return base.parquet_root().joinpath(*SOURCE_DIR, f"date={session.isoformat()}", "part-0.parquet")
+    return base.dataset_dir("/".join(SOURCE_DIR), "parquet") / f"date={session.isoformat()}" / "part-0.parquet"
 
 
 def revision_path(session: date, run_id: str) -> Path:
-    return base.parquet_root() / "alpaca" / "bars_revision" / f"date={session.isoformat()}" / f"part-{run_id}.parquet"
+    return base.dataset_dir("alpaca/bars_revision", "parquet") / f"date={session.isoformat()}" / f"part-{run_id}.parquet"
 
 
 def window(as_of: date, n: int = WINDOW) -> list[date]:
@@ -304,11 +304,10 @@ class AlpacaBars:
     # ── build ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        root = base.parquet_root()
-        stage.create(con, "stg_alpaca_bars", SCHEMA, [f for _, f in stage.partitions(root.joinpath(*SOURCE_DIR),
-                                                                                       "date")])
+        stage.create(con, "stg_alpaca_bars", SCHEMA,
+                     [f for _, f in stage.partitions(base.dataset_dir("/".join(SOURCE_DIR), "parquet"), "date")])
         stage.create(con, "stg_alpaca_bar_revisions", REVISION_SCHEMA,
-                     sorted((root / "alpaca" / "bars_revision").glob("date=*/part-*.parquet")))
+                     sorted(base.dataset_dir("alpaca/bars_revision", "parquet").glob("date=*/part-*.parquet")))
         return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

@@ -47,7 +47,7 @@ RUN_BUDGET_S = uw.RUN_BUDGET_S
 
 
 def raw_path(session: date, ticker: str) -> Path:
-    return base.raw_root() / "uw" / "option_list" / session.isoformat() / f"{ticker}.json.gz"
+    return base.dataset_dir("uw/option_list", "raw") / session.isoformat() / f"{ticker}.json.gz"
 
 
 def provenance(doc: dict, session: date) -> dict:

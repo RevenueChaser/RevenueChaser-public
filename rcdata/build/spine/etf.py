@@ -275,7 +275,7 @@ def nport_mix(series_ids: list[str]) -> dict[str, dict[str, float]]:
     :data:`NPORT_QUARTERS` quarters of ``sec/nport`` Parquet (derivatives as absolute values); empty without it."""
     from .etf_class import _FUND_NAME, BUCKET, NPORT          # ``etf_class`` imports this module
     wanted = sorted({s for s in series_ids if s})
-    root = base.parquet_root().joinpath(*NPORT.split("/"))
+    root = base.dataset_dir(NPORT, "parquet")
     held = [f.parent for _, f in stage.partitions(root, "quarter", "fund.parquet")
             if (f.parent / "holdings.parquet").is_file()][-NPORT_QUARTERS:]
     if not wanted or not held:
@@ -505,7 +505,7 @@ def nport_reports(series_ids: list[str]) -> dict[str, tuple[date, set[str]]]:
     held (``fund.parquet``, linked by ``series_id`` as :func:`nport_mix` links it); a series with none is absent."""
     from .etf_class import NPORT          # ``etf_class`` imports this module
     wanted = sorted({s for s in series_ids if s})
-    files = [f for _, f in stage.partitions(base.parquet_root().joinpath(*NPORT.split("/")), "quarter",
+    files = [f for _, f in stage.partitions(base.dataset_dir(NPORT, "parquet"), "quarter",
                                             "fund.parquet")]
     if not wanted or not files:
         return {}

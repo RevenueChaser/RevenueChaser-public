@@ -144,7 +144,7 @@ def asked(want=None) -> list[dict]:
 
 
 def _partitions(*parts: str) -> list[Path]:
-    return [f for _, f in stage.partitions(base.parquet_root().joinpath(*parts), "date")]
+    return [f for _, f in stage.partitions(base.dataset_dir("/".join(parts), "parquet"), "date")]
 
 
 class YahooFloat:
@@ -161,7 +161,7 @@ class YahooFloat:
         return calendar.today_ny()
 
     def raw_dir(self, as_of: date) -> Path:
-        return base.raw_root() / "yfinance" / "float" / as_of.isoformat()
+        return base.dataset_dir("yfinance/float", "raw") / as_of.isoformat()
 
     def _order(self, names: list[dict]) -> list[dict]:
         """Never asked first (by ticker), then the longest ago."""
@@ -240,7 +240,7 @@ class YahooFloat:
                     "implied_shares": _num(e.get("impliedSharesOutstanding")), "quote_type": e.get("quoteType"),
                     "currency": e.get("currency"), "error": e.get("error"), "source_as_of": date.fromisoformat(
                         p["as_of"]), "fetched_at": p["fetched_at"], "run_id": p["run_id"]})
-        return [base.upsert_partition(rows, YAHOO_SCHEMA, ["ticker"], base.parquet_root() / "yfinance" / "float"
+        return [base.upsert_partition(rows, YAHOO_SCHEMA, ["ticker"], base.dataset_dir("yfinance/float", "parquet")
                                       / f"date={d}" / "part-0.parquet") for d, rows in sorted(days.items())]
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
@@ -279,7 +279,7 @@ class TradingViewFloat:
             # to the other (review D1 of #294).
             key = "\n".join([*scope.tiers, "|", *scope.names, "|", *scope.include])
             stem += "-" + hashlib.sha1(key.encode()).hexdigest()[:8]
-        return base.raw_root() / "tradingview" / "float" / f"{stem}.json.gz"
+        return base.dataset_dir("tradingview/float", "raw") / f"{stem}.json.gz"
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
         path = self.raw_path(as_of, ctx.scope)
@@ -321,7 +321,7 @@ class TradingViewFloat:
                      "exchange": e.get("exchange"), "type": e.get("type"),
                      "source_as_of": date.fromisoformat(p["as_of"]),
                      "fetched_at": p["fetched_at"], "run_id": p["run_id"]} for t, e in sorted(p["rows"].items())]
-            out.append(base.upsert_partition(rows, TV_SCHEMA, ["ticker"], base.parquet_root() / "tradingview" / "float"
+            out.append(base.upsert_partition(rows, TV_SCHEMA, ["ticker"], base.dataset_dir("tradingview/float", "parquet")
                                              / f"date={p['as_of']}" / "part-0.parquet"))
         return out
 

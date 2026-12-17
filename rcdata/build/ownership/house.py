@@ -64,11 +64,11 @@ NAMING = common.BY_SYMBOL._replace(date="transaction_date")   # a row is named b
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "house" / "ptr"
+    return base.dataset_dir("house/ptr", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "house" / "ptr"
+    return base.dataset_dir("house/ptr", "parquet")
 
 
 def index_path(year: int) -> Path:

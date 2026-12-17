@@ -29,11 +29,11 @@ SERVED = SCHEMA
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "sec" / "13f_sets_listed"
+    return base.dataset_dir("sec/13f_sets_listed", "raw")
 
 
 def parquet_path() -> Path:
-    return base.parquet_root() / "sec" / "13f_sets_listed" / "part-0.parquet"
+    return base.dataset_dir("sec/13f_sets_listed", "parquet") / "part-0.parquet"
 
 
 def _quarter_ends_before(day: date, n: int = 4) -> list[date]:

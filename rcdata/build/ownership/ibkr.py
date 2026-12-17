@@ -61,11 +61,11 @@ def host() -> str:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "ibkr" / "shortable"
+    return base.dataset_dir("ibkr/shortable", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "ibkr" / "shortable"
+    return base.dataset_dir("ibkr/shortable", "parquet")
 
 
 def raw_path(day: date) -> Path:

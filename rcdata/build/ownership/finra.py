@@ -65,11 +65,11 @@ def base_url() -> str:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "finra" / "short_interest"
+    return base.dataset_dir("finra/short_interest", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "finra" / "short_interest"
+    return base.dataset_dir("finra/short_interest", "parquet")
 
 
 def raw_path(day: date) -> Path:

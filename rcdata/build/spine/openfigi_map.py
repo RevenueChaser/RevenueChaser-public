@@ -93,19 +93,19 @@ def key_pacer(ctx: base.RunContext) -> _KeyPacer:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "openfigi" / "map"
+    return base.dataset_dir("openfigi/map", "raw")
 
 
 def partition() -> Path:
-    return base.parquet_root() / "openfigi" / "map" / "part-0.parquet"
+    return base.dataset_dir("openfigi/map", "parquet") / "part-0.parquet"
 
 
 def ticker_raw_dir() -> Path:
-    return base.raw_root() / "openfigi" / "map_ticker"
+    return base.dataset_dir("openfigi/map_ticker", "raw")
 
 
 def ticker_partition() -> Path:
-    return base.parquet_root() / "openfigi" / "map_ticker" / "part-0.parquet"
+    return base.dataset_dir("openfigi/map_ticker", "parquet") / "part-0.parquet"
 
 
 def _meta(raw: Path) -> Path:

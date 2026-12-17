@@ -67,7 +67,7 @@ def _locked(lock: threading.Lock, fn, *a, **k):
 
 
 def raw_path(ticker: str) -> Path:
-    return base.raw_root() / "uw" / "iv_history" / f"{ticker}.json.gz"
+    return base.dataset_dir("uw/iv_history", "raw") / f"{ticker}.json.gz"
 
 
 def partition(ticker: str) -> Path:

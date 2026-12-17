@@ -35,7 +35,7 @@ def fetch(ctx, as_of: date) -> list[Path]:
     pacer = base.Pacer(PER_MINUTE, clock=ctx.clock, sleep=ctx.sleep)
     out, failed = [], 0
     for series in SERIES:
-        path = base.raw_root() / SOURCE / DATASET_DIR / as_of.isoformat() / f"{series}.json"
+        path = base.dataset_dir(f"{SOURCE}/{DATASET_DIR}", "raw") / as_of.isoformat() / f"{series}.json"
         if not path.exists():
             pacer.wait()
             try:

@@ -25,7 +25,7 @@ def fetch(ctx, as_of: date) -> list[Path]:
     from ..market_series import save_raw
     out, failed = [], 0
     for sym in SYMBOLS:
-        path = base.raw_root() / SOURCE / DATASET_DIR / as_of.isoformat() / f"{sym}_History.csv"
+        path = base.dataset_dir(f"{SOURCE}/{DATASET_DIR}", "raw") / as_of.isoformat() / f"{sym}_History.csv"
         # The evening pass (as-of = the session just closed) comes before Cboe adds that close: fetch again until
         # the file holds it, or the close lands only with the next session's file, after SPX Gamma's 06:30 run.
         if not path.exists() or newest(path) < as_of:

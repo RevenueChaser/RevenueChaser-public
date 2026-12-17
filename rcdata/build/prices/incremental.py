@@ -122,14 +122,13 @@ def whole_reason(ctx: Any) -> str | None:
     """``wrds/prices``' ``full_rebuild_reason``: a change the build on the live copy cannot place on a day."""
     from .. import base
     changed = getattr(ctx, "changed", None) or ()
-    root = base.parquet_root()
-    idhist = root / "wrds" / "sec_idhist"
+    idhist = base.dataset_dir("wrds/sec_idhist", "parquet")
     for p in changed:
         if _under(p, idhist):
             return "the spine's exchange history (wrds/sec_idhist) changed"
     # A new snapshot is the monthly WRDS refresh (``wrds_history.SNAPSHOT_DAYS``): the owner's rule is a whole build
     # then (#446 item 6), which also brings the difference report up to date (``KEPT``).
-    splits = root / "wrds" / "prices" / "sec_split"
+    splits = base.dataset_dir("wrds/prices/sec_split", "parquet")
     if any(_under(p, splits) for p in changed):
         return "a new comp.sec_split snapshot (the monthly WRDS refresh)"
     return None
@@ -176,13 +175,12 @@ def _first_day(path: Path, column: str) -> date | None:
 def _since_of_files(changed) -> list[tuple[date, str]]:
     """The first day each changed file of a dated source touches, with what it is."""
     from .. import base
-    root = base.parquet_root()
     dated = {("wrds", "prices", "secd"): "datadate", ("wrds", "prices", "dsf"): "dlycaldt",
              ("wrds", "prices", "sec_divid"): "datadate", ("alpaca", "bars"): "session_date"}
     out = []
     for p in changed:
         for parts, column in dated.items():
-            if _under(p, root.joinpath(*parts)):
+            if _under(p, base.dataset_dir("/".join(parts), "parquet")):
                 day = _first_day(Path(p), column)
                 if day is not None:
                     out.append((day, "/".join(parts[-2:])))
@@ -262,7 +260,7 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     # only when its bars changed, so the name of a changed file is rebuilt whole, keyed as ``serving.YAHOO_BARS`` is.
     from .. import base
     from . import yahoo_bars
-    folder = base.parquet_root() / "yfinance" / "bars"
+    folder = base.dataset_dir("yfinance/bars", "parquet")
     yahoo = [p for p in changed if _under(p, folder) and Path(p).is_file()]
     if yahoo:
         add(con.execute(f"""

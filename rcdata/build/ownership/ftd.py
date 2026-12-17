@@ -84,11 +84,11 @@ def label(h: str) -> str:
 
 
 def raw_dir() -> Path:
-    return base.raw_root() / "sec" / "ftd"
+    return base.dataset_dir("sec/ftd", "raw")
 
 
 def parquet_dir() -> Path:
-    return base.parquet_root() / "sec" / "ftd"
+    return base.dataset_dir("sec/ftd", "parquet")
 
 
 def raw_path(h: str) -> Path:

@@ -217,11 +217,11 @@ def tickers_by_cik(rows: Iterable[dict]) -> dict[str, list[str]]:
 
 def raw_dir(dataset: str) -> Path:
     """``raw/<source>/<name>`` of dataset ``<source>/<name>``."""
-    return base.raw_root().joinpath(*dataset.split("/", 1))
+    return base.dataset_dir(dataset, "raw")
 
 
 def parquet_dir(dataset: str) -> Path:
-    return base.parquet_root().joinpath(*dataset.split("/", 1))
+    return base.dataset_dir(dataset, "parquet")
 
 
 def meta_path(raw: Path) -> Path:

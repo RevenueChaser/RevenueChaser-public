@@ -120,7 +120,7 @@ def cover_classes(rows: list[dict]) -> list[dict]:
     shares too, which the spine does not hold (the server's sample, 29 Oct 2026: BRK-B's cap 0.658 of Yahoo's)."""
     from .. import base
     from .stage import partitions
-    files = [f for _, f in partitions(base.parquet_root() / "sec" / "cover_shares", "year")]
+    files = [f for _, f in partitions(base.dataset_dir("sec/cover_shares", "parquet"), "year")]
     if not files:
         return []
     con = base.scratch_con()

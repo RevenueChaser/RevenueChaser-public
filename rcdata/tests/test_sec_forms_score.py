@@ -48,7 +48,7 @@ def _store(root, case, html, exhibit=None):
 
 @pytest.fixture
 def raw(tmp_path, monkeypatch):
-    monkeypatch.setattr(score.base, "raw_root", lambda: tmp_path / "raw")
+    monkeypatch.setattr(score.base.config, "MARKET_RAW_DIR", tmp_path)   # raw/ is under it
     return tmp_path
 
 

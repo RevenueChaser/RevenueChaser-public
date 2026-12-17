@@ -58,7 +58,7 @@ SCHEMA = [("date", "DATE"), ("fund", "TEXT"), ("holdings_as_of", "TEXT"), ("laye
 
 
 def root() -> Path:
-    return base.raw_root() / "tickerinside" / "archive"
+    return base.dataset_dir("tickerinside/archive", "raw")
 
 
 def day_dir(day: date) -> Path:
@@ -74,7 +74,7 @@ def history_dir() -> Path:
 
 
 def partition(day: date) -> Path:
-    return base.parquet_root() / "tickerinside" / "archive" / "fund_holdings" / f"date={day.isoformat()}" / "part.parquet"
+    return base.dataset_dir("tickerinside/archive", "parquet") / "fund_holdings" / f"date={day.isoformat()}" / "part.parquet"
 
 
 def read_kept() -> dict:

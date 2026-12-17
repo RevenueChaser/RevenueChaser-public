@@ -98,7 +98,7 @@ def parse_index(html: str, page: str, suffix: str = "_form13f") -> dict[str, str
 
 
 def raw_dir(sub: str = "13f_sets") -> Path:
-    return base.raw_root() / "sec" / sub
+    return base.dataset_dir(f"sec/{sub}", "raw")
 
 
 def raw_path(name: str, sub: str = "13f_sets") -> Path:

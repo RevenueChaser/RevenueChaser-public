@@ -164,7 +164,7 @@ def answers_dir() -> Path:
     nothing in the files to say which cut which -- and that mixture is the thing the whole version pin exists to
     prevent.
     """
-    return base.raw_root() / "sec_forms" / f"cutter-{CUTTER_VERSION}-edgartools-{pinned_version()}"
+    return base.dataset_dir(f"sec_forms/cutter-{CUTTER_VERSION}-edgartools-{pinned_version()}", "raw")
 
 
 def answer_path(accession: str) -> Path:

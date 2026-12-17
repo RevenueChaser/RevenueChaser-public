@@ -50,15 +50,15 @@ DATES = ("ex_date", "record_date", "payable_date", "process_date", "effective_da
 
 
 def raw_path(as_of: date) -> Path:
-    return base.raw_root().joinpath(*SOURCE_DIR, f"{as_of.isoformat()}.json.gz")
+    return base.dataset_dir("/".join(SOURCE_DIR), "raw") / f"{as_of.isoformat()}.json.gz"
 
 
 def backfill_path(start: date, end: date) -> Path:
-    return base.raw_root().joinpath(*SOURCE_DIR, "backfill", f"{start.isoformat()}_{end.isoformat()}.json.gz")
+    return base.dataset_dir("/".join(SOURCE_DIR), "raw") / "backfill" / f"{start.isoformat()}_{end.isoformat()}.json.gz"
 
 
 def partition_path(year: int) -> Path:
-    return base.parquet_root().joinpath(*SOURCE_DIR, f"year={year}", "part-0.parquet")
+    return base.dataset_dir("/".join(SOURCE_DIR), "parquet") / f"year={year}" / "part-0.parquet"
 
 
 def _day(value) -> date | None:
@@ -160,7 +160,7 @@ class AlpacaActions:
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         stage.create(con, "stg_alpaca_actions", SCHEMA,
-                     [f for _, f in stage.partitions(base.parquet_root().joinpath(*SOURCE_DIR), "year")])
+                     [f for _, f in stage.partitions(base.dataset_dir("/".join(SOURCE_DIR), "parquet"), "year")])
         return {}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

@@ -74,20 +74,20 @@ FAR_LIMIT = 500                 # UW's documented maximum for /option-trades
 
 
 def calendar_path(session: date, day: date, report_session: str) -> Path:
-    folder = base.raw_root() / "uw" / "earnings_calendar" / session.isoformat()
+    folder = base.dataset_dir("uw/earnings_calendar", "raw") / session.isoformat()
     return folder / f"{day.isoformat()}-{report_session}.json.gz"
 
 
 def screener_path(session: date, part: int) -> Path:
-    return base.raw_root() / "uw" / "screener" / session.isoformat() / f"part-{part:02d}.json.gz"
+    return base.dataset_dir("uw/screener", "raw") / session.isoformat() / f"part-{part:02d}.json.gz"
 
 
 def er_path(session: date, ticker: str) -> Path:
-    return base.raw_root() / "uw" / "er_options" / session.isoformat() / f"{ticker}.json.gz"
+    return base.dataset_dir("uw/er_options", "raw") / session.isoformat() / f"{ticker}.json.gz"
 
 
 def far_path(session: date) -> Path:
-    return base.raw_root() / "uw" / "far_prints" / session.isoformat() / "prints.json.gz"
+    return base.dataset_dir("uw/far_prints", "raw") / session.isoformat() / "prints.json.gz"
 
 
 def report_days(session: date) -> list[date]:
@@ -344,9 +344,9 @@ class UWOptionScreener:
     def _raws(self, session: date) -> list[Path]:
         """The session's calendar and screener files (small, so every run types the session's screener set again),
         and its earnings-set files not typed yet."""
-        screener = sorted((base.raw_root() / "uw" / "screener" / session.isoformat()).glob("part-*.json.gz"))
+        screener = sorted((base.dataset_dir("uw/screener", "raw") / session.isoformat()).glob("part-*.json.gz"))
         done = tables.names_done(SOURCE, session)
-        earnings = sorted(p for p in (base.raw_root() / "uw" / "er_options" / session.isoformat()).glob("*.json.gz")
+        earnings = sorted(p for p in (base.dataset_dir("uw/er_options", "raw") / session.isoformat()).glob("*.json.gz")
                           if p.name.removesuffix(".json.gz") not in done)
         far = [far_path(session)] if far_path(session).exists() else []
         return [p for p in calendar_files(session) if p.exists()] + screener + far + earnings
@@ -387,7 +387,7 @@ class UWOptionScreener:
     def to_parquet_all(self, ctx: base.RunContext, raws: list[Path]) -> list[Path]:
         """The screener set of each session the files belong to, then the earnings-set files: one write per table and
         session, and their ``names`` rows last."""
-        er_root = base.raw_root() / "uw" / "er_options"
+        er_root = base.dataset_dir("uw/er_options", "raw")
         out: list[Path] = []
         for session in sorted({date.fromisoformat(p.parent.name) for p in raws if er_root not in p.parents}):
             day_rows = screener_rows(session)
