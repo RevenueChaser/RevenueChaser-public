@@ -907,7 +907,8 @@ function _headLi(r){
   var li = document.createElement('li'); li.className = 'hd';
   li.setAttribute('data-hid', r.headline_id); li.setAttribute('data-at', r.published_at);
   var m = document.createElement('div'); m.className = 'muted';
-  var sw = {positive: 'pos', neutral: 'neu', negative: 'neg'}[r.sentiment];
+  var sk = String(r.sentiment || '').toLowerCase();
+  var sw = sk === 'positive' ? 'pos' : sk === 'neutral' ? 'neu' : sk === 'negative' ? 'neg' : '';
   if(sw && r.lane !== 'x'){ var sd = document.createElement('span'); sd.className = 'sd ' + sw;
     sd.setAttribute('role', 'img'); sd.title = 'Sentiment: ' + r.sentiment;
     sd.setAttribute('aria-label', 'Sentiment: ' + r.sentiment); m.appendChild(sd); }

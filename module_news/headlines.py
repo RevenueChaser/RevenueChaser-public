@@ -128,7 +128,11 @@ def _merge_tickers(rows: list[dict]) -> list[dict]:
     changed = []
     for r in rows:
         held = stored.get(r["headline_id"])
-        old = json.loads(held["tickers"] or "[]") if held else []
+        try:
+            old = json.loads(held["tickers"] or "[]") if held else []
+        except ValueError:
+            old = []
+        old = old if isinstance(old, list) else []          # a stored 'null' or bad text holds no names
         merged = sorted(set(old) | set(r["tickers"]))
         if held is None or merged != sorted(old):
             changed.append(r)

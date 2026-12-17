@@ -1347,7 +1347,7 @@ def run_news_x_follow(uw=None) -> dict | None:
 
 
 def run_news_earnings(uw=None) -> Path:
-    """The News board's weekly earnings pass (#886): next week's report day of every watch-list name, from the
+    """The News board's earnings pass (#886; hourly with News Fetch and Sunday 09:00): the shown week's report day of every watch-list name, from the
     stored Alpha Vantage calendar (``fundamentals.earnings_event``), into ``boards/news.duckdb``, then the page.
 
     Store-only, no provider call. Queued by ``RC-News-Earnings-Weekly`` every Sunday 09:00 Amsterdam, and by the

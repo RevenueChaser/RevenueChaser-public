@@ -95,7 +95,7 @@ def rows(now: float | None = None) -> list[dict] | None:
 
 
 def build(now: float | None = None, run_id: str | None = None) -> dict:
-    """One weekly pass: next week's rows replace the table, and the mark moves. Returns ``week_start`` and the
+    """One pass (hourly with News Fetch, and Sunday 09:00): the shown week's rows replace the table, and the mark moves. Returns ``week_start`` and the
     number of names written."""
     now = time.time() if now is None else now
     run_id = run_id or f"news-earnings-{int(now)}"
@@ -118,7 +118,7 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
 
 
 def stored(now: float | None = None) -> tuple[list[dict], float | None]:
-    """What the board shows: the stored rows of next week, and when the pass last ran. A table holding another
+    """What the board shows: the stored rows of the shown week, and when the pass last ran. A table holding another
     week (the pass has not run since the week turned) answers no rows, so the tab says the week is not built
     rather than showing last week's days."""
     monday, _friday = week(now)
