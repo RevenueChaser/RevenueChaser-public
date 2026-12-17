@@ -162,6 +162,7 @@ def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
             with lock:
                 run["skipped"] = run.get("skipped", 0) + 1
                 if run["skipped"] >= TRANSIENT_STOP:
+                    run["halt"] = True      # no further company is sent while the caller reads this stop
                     raise                   # that many is the source, not one company: stop as before
                 _note_once(ctx, f"{q.id}: cik {job.cik} skipped this run: {e}")
             return None

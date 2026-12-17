@@ -142,7 +142,8 @@ _COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs
 #: The KPI directions that say "against what was expected" rather than "against a prior period".
 _AGAINST_EXPECTED = ("beat", "miss", "above_plan", "below_plan")
 #: What a beat or a miss is measured against: an expectation, a plan, a guide or a consensus.
-_EXPECTED = re.compile(r"\bplan\b|guid|expect|consensus|estimate|target|forecast|outlook", re.IGNORECASE)
+_EXPECTED = re.compile(r"\bplan\b|guid|expectations?\b|expected|consensus|estimates?\b|targets?\b|forecast|outlook|"
+                       r"\bstreet\b", re.IGNORECASE)
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
                        "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})
 
@@ -512,9 +513,10 @@ def check(answer: dict | None, message: str) -> dict | None:
     for it in out["segment_kpis"]:
         quote = it.get("quote") or ""
         it["compared"] = bool(_COMPARED.search(quote))
-        # The direction is derived, not taken on trust (#2361, LA4-F1): no comparison in the quote is a stated
-        # level, and a beat or miss needs an expectation or a plan, not only last year.
-        if not it["compared"] or (it.get("direction") in _AGAINST_EXPECTED and not _EXPECTED.search(quote)):
+        # The direction is derived, not taken on trust (#2361, LA4-F1): a beat or miss needs an expectation or a
+        # plan in the quote, not only last year; any other direction needs a comparison, or it is a stated level.
+        expected = it.get("direction") in _AGAINST_EXPECTED
+        if not (_EXPECTED.search(quote) if expected else it["compared"]):
             it["direction"] = "stated"
     officers = [text for sid, (kind, text) in sorted(src.items()) if kind == "filing"]
     out["management_change"] = [{**m, "item_502": officers} for m in out["management_change"]]

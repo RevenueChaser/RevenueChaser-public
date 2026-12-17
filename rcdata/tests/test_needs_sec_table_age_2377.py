@@ -2,7 +2,7 @@
 
 One company's newest annual report may be 400 days old (``max_lag``), but a table whose newest filing is weeks old
 means the nightly fetch stopped, and the Data screen read it ``fresh`` for 400 days. The summary now uses
-``table_max_lag`` (14 days); ``ask`` for named companies keeps ``max_lag``.
+``table_max_lag`` (14 days, release 35); ``ask`` for named companies keeps ``max_lag``.
 """
 from __future__ import annotations
 
@@ -25,9 +25,16 @@ def _summary(monkeypatch, need: str, newest: date) -> dict:
 
 
 @pytest.mark.parametrize("need", SEC)
-def test_a_table_with_nothing_new_for_three_weeks_is_stale(monkeypatch, need):
-    got = _summary(monkeypatch, need, TODAY - timedelta(days=21))
-    assert got["state"] == "stale" and got["freshness"]["max_lag"] == needs.catalog.TABLE_MAX_LAG_DAYS
+def test_a_table_with_nothing_new_past_its_bound_is_stale(monkeypatch, need):
+    bound = needs.catalog.NEEDS[need].table_max_lag
+    assert bound == (needs.catalog.RELEASE_TABLE_MAX_LAG_DAYS if need == "sec.release"
+                     else needs.catalog.TABLE_MAX_LAG_DAYS)
+    got = _summary(monkeypatch, need, TODAY - timedelta(days=bound + 7))
+    assert got["state"] == "stale" and got["freshness"]["max_lag"] == bound
+
+
+def test_a_release_gap_of_four_weeks_is_not_a_stopped_fetch(monkeypatch):
+    assert _summary(monkeypatch, "sec.release", TODAY - timedelta(days=28))["state"] == "fresh"
 
 
 @pytest.mark.parametrize("need", SEC)

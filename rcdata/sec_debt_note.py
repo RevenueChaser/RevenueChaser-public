@@ -218,7 +218,8 @@ def parse(raw) -> dict | None:
 
 #: The words a note states its scale with, per scale (the system prompt's examples, and "$'000", "000's omitted",
 #: "$MM").
-_SCALE_WORDS = {1_000: re.compile(r"thousand|\(\s*0{3}'?s?\s*\)|\$\s*'?0{3}'?s?\b|in 0{3}'?s?\b|0{3}'?s?\s+omitted",
+_SCALE_WORDS = {1_000: re.compile(r"thousand|\(\s*0{3}'?s?\s*\)|(?:\$|USD|£|€)\s*'?0{3}'?s?\b|in 0{3}'?s?\b|"
+                                  r"0{3}'?s?\s+omitted",
                                   re.IGNORECASE),
                 1_000_000: re.compile(r"million|\bmn\b|\$\s*m{1,2}\b", re.IGNORECASE),
                 1_000_000_000: re.compile(r"billion|\bbn\b", re.IGNORECASE)}
@@ -226,17 +227,21 @@ _SPACES = re.compile(r"\s+")
 _HEADER_DATE = re.compile(r"^Balance sheet date: (\d{4}-\d{2}-\d{2})$", re.MULTILINE)
 #: A 52/53-week year ends on a weekday, while its note labels the column with the month end.
 _DATE_SLACK_DAYS = 7
-#: Above this many numbers in a quote, a total is not searched for as a sum of some of them.
+#: Only the first this many numbers of a quote are searched for a sum (2**12 subsets at most).
 _MAX_PARTS = 12
+#: A sum of written parts may differ from the total by rounding only (a 1% slack let a prior-year column pass).
+_SUM_SLACK = 0.001
+#: A rate ("5.25% notes") is never a part.
+_RATE = re.compile(r"\d[\d.,]*\s*%")
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 
 
 def _summed(total: float, quote: str) -> bool:
-    """Whether ``total`` is, within :data:`TOLERANCE`, the sum of two or more numbers the quote writes (years left
+    """Whether ``total`` is, within :data:`_SUM_SLACK`, the sum of two or more numbers the quote writes (years left
     out): the prompt asks for the sum of every borrowing, and a note without a total line is the common case."""
-    nums = [n for n in numbers_in(_YEAR.sub(" ", quote)) if n > 0][:_MAX_PARTS]
+    nums = [n for n in numbers_in(_RATE.sub(" ", _YEAR.sub(" ", quote))) if n > 0][:_MAX_PARTS]
     for size in range(2, len(nums) + 1):
-        if any(_close(sum(c), total) for c in combinations(nums, size)):
+        if any(abs(sum(c) - total) <= _SUM_SLACK * total for c in combinations(nums, size)):
             return True
     return False
 
@@ -261,8 +266,11 @@ def why_unsupported(answer: dict, message: str) -> str:
         return "the total is not in the quote"
     scale = answer.get("scale") or 1
     body = message.split("\n\n", 1)[-1]           # the note, not the header ("Company: Thousand Oaks ...")
-    if scale > 1 and not _SCALE_WORDS[scale].search(body):
-        return "the scale is not stated in the note"
+    stated = {s for s, words in _SCALE_WORDS.items() if words.search(body)}
+    # A note that names no scale says nothing either way (its caption may sit outside the block, #2357); a note
+    # that names others but not the answer's contradicts it, an unscaled answer included (IPGP).
+    if stated and scale not in stated:
+        return "the scale is not the note's"
     header = _HEADER_DATE.search(message)
     if header and not _same_day(header.group(1), answer.get("balance_date")):
         return "another column than the balance sheet date"

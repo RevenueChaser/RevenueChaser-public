@@ -104,8 +104,11 @@ class Need:
         return read.KIND_OF_TABLE[self.table]
 
 
-#: The whole-table bound of the five sec form needs (#2377), in days.
+#: The whole-table bound of the five sec form needs (#2377), in days. Measured 17 Dec 2026 on the live file
+#: (read-only, filing days since 1 Dec 2025): the largest gap between filing days was 6 days for whole, business,
+#: proxy and note, and 28 for release (99th percentile 18), so release gets its own bound.
 TABLE_MAX_LAG_DAYS = 14
+RELEASE_TABLE_MAX_LAG_DAYS = 35
 
 _NEEDS = (
     # ── The identity spine (serving kind ``spine``; weekly sources) ──────────────────────────────────────────────
@@ -292,9 +295,8 @@ _NEEDS = (
     # because the text is gigabytes: nothing is answered unless a company is named.
     # The whole table is judged by its newest filing day (#2377, avo 17 Dec 2026 01:22 "123 tavsiyeyi kabul"): SEC
     # filings come every business day and the sections are fetched nightly, so 14 days of nothing new is a stopped
-    # fetch, not a quiet market. 14, not the issue's 7: the Christmas weeks and sparse sections (proxy,
-    # release) would read stale at 7 with nothing wrong (measured 17 Dec 2026 on the live file, read-only: newest
-    # filing day 15 Dec for all five; gaps over 7 days are only in the older, sparser history).
+    # fetch, not a quiet market. 14, not the issue's 7, for the Christmas weeks; release has its own bound
+    # (the measured gaps are at ``TABLE_MAX_LAG_DAYS``).
     Need("sec.whole", "form_whole", "filing_section", "filing_date", "cik", 400, max_lag_unit=DAYS,
          table_max_lag=TABLE_MAX_LAG_DAYS,
          ask_param="ciks", ask_required=True, where="section = 'whole'", providers=("sec",)),
@@ -308,7 +310,7 @@ _NEEDS = (
     # proxy's: a company files one every quarter, so 200 days is the bound a reported quarter can age by before
     # the words are no longer about the quarter being scored (``store_reads.RELEASE_MAX_AGE_DAYS``).
     Need("sec.release", "form_release", "filing_section", "filing_date", "cik", 200, max_lag_unit=DAYS,
-         table_max_lag=TABLE_MAX_LAG_DAYS,
+         table_max_lag=RELEASE_TABLE_MAX_LAG_DAYS,
          ask_param="ciks", ask_required=True, where="section = 'release'", providers=("sec",)),
     Need("sec.note", "form_notes", "filing_note", "filing_date", "cik", 400, max_lag_unit=DAYS,
          table_max_lag=TABLE_MAX_LAG_DAYS,

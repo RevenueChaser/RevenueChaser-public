@@ -74,7 +74,15 @@ _DECLINE = re.compile(r"\b(?:declin\w*|decreas\w*|down|fell|fall\w*|lower|drop\w
                       r"reduc\w*|weak\w*)\b", re.IGNORECASE)
 #: What makes a decline a risk ahead rather than a result: a word about the future.
 _FUTURE = re.compile(r"(?:\b(?:expect\w*|will|would|should|likely|going to|anticipat\w*|could|may|might|outlook|"
-                     r"guid\w*|forecast\w*|next|coming|ahead|remain\w*|continu\w*)|['\u2019]ll)\b", re.IGNORECASE)
+                     r"guid\w*|forecast\w*|next|coming|ahead|remain\w*|continu\w*)|going forward|headwind\w*|['\u2019]ll)\b",
+                     re.IGNORECASE)
+#: The comparisons that make a decline a reported result: a prior period, not "versus the dollar" (review 17 Dec).
+_PERIOD_COMPARED = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|sequential|quarter[- ]over[- ]quarter|"
+                              r"prior[- ](?:year|quarter|period)|last (?:year|quarter)|same (?:quarter|period)|"
+                              r"a (?:year|quarter) ago|(?:compared|versus|vs\.?)\s+(?:(?:to|with)\s+)?(?:the\s+)?"
+                              r"(?:(?:fiscal\s+)?(?:19|20)\d{2}|prior|last|year[- ]ago|same)", re.IGNORECASE)
+#: Words that make two amounts a span even behind "from" or a change verb ("anywhere from $50 to $70 million").
+_SPAN = re.compile(r"\b(?:anywhere|somewhere|between|range[sd]?|ranging)\b", re.IGNORECASE)
 #: Period and year labels a point may name without its quote writing them ("Q3", "FY2026", "2026").
 _PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
@@ -142,11 +150,11 @@ def _a_range(quote: str) -> bool:
     pattern also hits (#2266 LA3-F2, LA4-M1, LA3-D10: HOFT dropped 11 and kept 1): a percent move to a money level
     ("fell 3% to $1.2 billion"), a "by" or "from" amount, and a change verb before two amounts. Hits may overlap:
     "from $9 billion to $7 billion to $8 billion" holds the range "$7 billion to $8"."""
-    ahead, at = _FUTURE.search(quote), 0
+    ahead, at = _FUTURE.search(quote) or _SPAN.search(quote), 0
     while m := cr._RANGE.search(quote, at):
         at = m.start() + 1
         hit, before = m.group(0), quote[:m.start()]
-        if before[-1:].isdigit() or before[-1:] in ".,":
+        if before and (before[-1].isdigit() or before[-1] in ".,"):
             continue                                    # a hit inside a number the scan already judged
         if not hit[:1].isdigit():
             return True                                 # "plus or minus", "±", "mid- to high-": a range
@@ -177,8 +185,9 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "miss with no comparison in the quote"
     if (s[0] == "analyst") != (item["kind"] == "pushback"):
         return "an analyst's turn is a pushback" if s[0] == "analyst" else "a pushback is an analyst's turn"
-    if item["kind"] in ("risk", "other") and _DECLINE.search(item["quote"]) and cr._COMPARED.search(item["quote"]) \
-            and not _FUTURE.search(item["quote"]):
+    quote = item["quote"]
+    if item["kind"] in ("risk", "other") and _DECLINE.search(quote) and _PERIOD_COMPARED.search(quote) \
+            and not _FUTURE.search(quote):
         return "a compared decline is a miss"       # the prompt's rule, now checked (#2359, LA3-F1)
     if item["kind"] == "guide_cut" and _REAFFIRM.search(item["quote"]):
         return "a reaffirmed outlook is not a cut"

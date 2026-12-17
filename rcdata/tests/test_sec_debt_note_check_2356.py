@@ -38,10 +38,16 @@ def test_a_total_the_quote_does_not_write_loses_its_total():
     assert got["total_usd"] is None and got["unsupported"] == "the total is not in the quote"
 
 
-def test_a_scale_the_note_never_states_loses_its_total():
+def test_a_scale_the_note_contradicts_loses_its_total():
+    msg = note.build_user("ACME", "10-K", [block(text="(in thousands)\nTotal debt 5,442")])
+    for scale in (1_000_000, 1):                    # millions for a thousands note, and an unscaled reading (IPGP)
+        got = note.check(note.parse(reply(scale=scale, quote="Total debt 5,442")), msg)
+        assert got["total_usd"] is None and got["unsupported"] == "the scale is not the note's", scale
+
+
+def test_a_note_that_names_no_scale_says_nothing_either_way():
     msg = note.build_user("ACME", "10-K", [block(text="Total debt 5,442")])
-    got = note.check(note.parse(reply(quote="Total debt 5,442")), msg)
-    assert got["total_usd"] is None and got["unsupported"] == "the scale is not stated in the note"
+    assert "unsupported" not in note.check(note.parse(reply(quote="Total debt 5,442")), msg)
 
 
 def test_another_column_than_the_balance_sheet_date_loses_its_total():
@@ -74,13 +80,13 @@ def test_a_stated_reply_without_a_total_is_unusable_not_none_stated():
 
 
 def test_a_scale_only_in_the_header_is_not_a_scale_the_note_states():
-    msg = note.build_user("Thousand Oaks Corp", "10-K", [block(text="Total debt 5,442")])
+    msg = note.build_user("Thousand Oaks Corp", "10-K", [block(text="(in millions)\nTotal debt 5,442")])
     got = note.check(note.parse(reply(scale=1_000, quote="Total debt 5,442")), msg)
-    assert got["unsupported"] == "the scale is not stated in the note"
+    assert got["unsupported"] == "the scale is not the note's"
 
 
 def test_the_ifrs_thousands_marks_state_a_scale():
-    for mark in ("US$'000", "(000's omitted)"):
+    for mark in ("US$'000", "(000's omitted)", "USD'000", "£000"):
         msg = note.build_user("ACME", "10-K", [block(text=f"{mark}\nTotal debt 5,442")])
         got = note.check(note.parse(reply(scale=1_000, quote="Total debt 5,442")), msg)
         assert "unsupported" not in got, mark
@@ -93,3 +99,13 @@ def test_a_respaced_quote_and_a_52_week_year_end_are_kept():
     got = note.check(note.parse(reply(total_debt=5379.3, long_term=None, current=None,
                                       quote="Total debt $ 5,379.3")), msg)
     assert "unsupported" not in got
+
+
+def test_a_prior_year_column_summed_with_this_years_lines_is_not_a_sum():
+    msg = note.build_user("ACME", "10-K", [block(text="(in millions)\nTerm loan 500 480\nRevolver 120 150\n"
+                                                      "Senior notes 5.25% 300 300")])
+    quote = "Term loan 500 480 Revolver 120 150 Senior notes 5.25% 300 300"
+    assert "unsupported" not in note.check(note.parse(reply(total_debt=920, long_term=None, current=None,
+                                                            quote=quote)), msg)
+    got = note.check(note.parse(reply(total_debt=925.25, long_term=None, current=None, quote=quote)), msg)
+    assert got["unsupported"] == "the total is not in the quote"     # a rate is never a part
