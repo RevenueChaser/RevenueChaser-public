@@ -13,7 +13,7 @@ from revenuechaser.module_earnings_radar.rules import (
     rule5_positioning, rule6_macro, rule7_accounting, rule8_sentiment,
 )
 from revenuechaser.module_earnings_radar.composite import compute_composite_scores, select_action, classify_bias, classify_conviction, recommend_options_structure
-from revenuechaser.module_earnings_radar import report_move, store_reads, stored_inputs, wide_record
+from revenuechaser.module_earnings_radar import report_inputs, store_reads, stored_inputs
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import read
 from revenuechaser.core import universe as _spine
@@ -617,7 +617,7 @@ class EarningsPipeline:
 
     def _reported_series(self, ticker: str) -> list[dict]:
         """R2's input from ``earnings_reported``: the company's quarters reported by today, in the shape
-        ``wide_record`` records, so the card and the wide record score the same rows. One store read per run."""
+        ``report_inputs.inputs_of`` builds. One store read per run."""
         if getattr(self, "_reported_by_ticker", None) is None:
             by_cik: dict[str, list[dict]] = {}
             for r in read.earnings_reported():
@@ -630,7 +630,7 @@ class EarningsPipeline:
                     by_ticker[str(newest).upper()] = rows
             self._reported_by_ticker = by_ticker
         rows = self._reported_by_ticker.get(str(ticker).upper())
-        return wide_record.inputs_of(rows, today_ny()) if rows else []
+        return report_inputs.inputs_of(rows, today_ny()) if rows else []
 
     def _score(self, ticker: str) -> TradeCard:
         captured: dict = {}      # stored answers behind R4 that only a derived value keeps (the history row's inputs)
@@ -661,7 +661,7 @@ class EarningsPipeline:
         cluster = classify_ticker(ticker, sector, industry)
         name = cal_raw.get("full_name") or earn.get("company_name") or ticker
         report_time_raw = cal_raw.get("report_time") or cal_raw.get("earnings_time") or earn.get("report_time") or ""
-        before_open = report_move.is_before_open(report_time_raw)
+        before_open = report_inputs.is_before_open(report_time_raw)
         report_time_label = "—" if before_open is None else "AM" if before_open else "PM"
 
         rotation_quadrant = rotation_basis = ""

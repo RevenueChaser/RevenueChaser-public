@@ -339,10 +339,6 @@ def run_earnings_range(uw=None, start: date | None = None, end: date | None = No
     nrc = _compute_nrc_results(cards)
     export_html(cards, events, nrc, filename=str(EARNINGS_LATEST.relative_to(OUTPUT_DIR)),
                 filter_stats=pipeline._filter_stats, run_at=run_at)
-    # Last step of the Fetch, after the board file is written (#580). The Earnings Radar has no Refresh, so every
-    # run is a Fetch. A refused freeze is a note, never a JobMessage; a freeze *error* propagates, so the job shows it.
-    from revenuechaser.module_earnings_radar import freeze as earnings_freeze
-    earnings_freeze.freeze_cards(cards, run_id=_freeze_run_id())
     counts = _earnings_counts(len(tickers), len(cards), sources)
     if not cards:
         # E23: an empty table with a "done" job reads as a broken Fetch. Say why.

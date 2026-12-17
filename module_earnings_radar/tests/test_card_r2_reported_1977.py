@@ -1,7 +1,7 @@
 """The Radar card's R2 reads ``earnings_reported`` first (#1977; UW stopped 7 Dec 2026). Offline.
 
 Before this, the card asked UW's ``/stock/{t}/earnings`` (removed with #1860) and fell back to the calendar history;
-with UW off, a new card had no R2. Now the card scores the same rows ``wide_record`` records: the company's quarters reported by today.
+with UW off, a new card had no R2. Now the card scores the company's quarters reported by today, the same rows ``report_inputs.inputs_of`` reads.
 """
 from __future__ import annotations
 

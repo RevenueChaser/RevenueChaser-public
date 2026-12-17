@@ -23,8 +23,8 @@ SHARES_DIRECTION = 18
 
 # ── Forecast ledger (#580) ──
 # Bump by hand when the scoring logic changes in a way the hashed config does not show. The ledger stamps every
-# frozen card with "<SELECTION_VERSION>+<hash of RULE_WEIGHTS, the two ranges, the gates and SCORING_CUTS>", and a
-# golden test (module_earnings_radar/tests/test_earnings_freeze_580.py) fails when one of those changes without this bump.
+# frozen card with "<SELECTION_VERSION>+<hash of RULE_WEIGHTS, the two ranges, the gates and SCORING_CUTS>" (the
+# other boards' freezes; the Earnings Radar stopped freezing in RC-ER0).
 # 1: the first frozen Earnings Radar board (#580).
 # 2: R8 no longer scores the transcript text; it votes on retail call share alone and the text is shadow (#1868).
 # 3: R2 (EPS surprise history) weight 0: recorded, no vote (#1980).
@@ -32,7 +32,7 @@ SHARES_DIRECTION = 18
 #    medians are true medians (#2128).
 SELECTION_VERSION = "4"
 
-# What ``module_earnings_radar.freeze`` hashes for the ledger's model version: every cut above, by name.
+# The cuts a board's freeze hashes for the ledger's model version: every cut above, by name.
 SCORING_CUTS = {
     "BIAS_LEAN": BIAS_LEAN, "CONVICTION_HIGH": list(CONVICTION_HIGH), "CONVICTION_MEDIUM": list(CONVICTION_MEDIUM),
     "WATCH_DIRECTION": WATCH_DIRECTION, "WATCH_CONFIDENCE": WATCH_CONFIDENCE,

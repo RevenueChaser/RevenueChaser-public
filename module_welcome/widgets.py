@@ -30,6 +30,8 @@ BOARDS = "macro-boards"
 #: The calendar part: the next releases from now, at most this many, over this many days.
 CALENDAR_DAYS = 7
 CALENDAR_LIMIT = 12
+#: The Earnings Radar's ledger source name; the Radar stopped freezing in RC-ER0, so its tile is absent after the purge.
+EARNINGS_SOURCE = "earnings_radar"
 
 #: Tenor -> months, for the curve's x position.
 _MONTHS = {t: (float(t[:-1]) * (12 if t.endswith("Y") else 1)) for t in build.CURVE_TENORS}
@@ -185,7 +187,6 @@ def boards_part() -> dict | None:
     A tile with nothing stored is absent (the web draws "—" in its place); no part when all four are absent.
     """
     from revenuechaser.core import ledger
-    from revenuechaser.module_earnings_radar.freeze import SOURCE as EARNINGS_SOURCE
     from revenuechaser.module_fundamentals.freeze import TURN_SOURCE
     from revenuechaser.module_sector_rotation.report import strongest_sector
     from revenuechaser.module_swing_potential import head as swing_head

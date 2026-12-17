@@ -1160,7 +1160,7 @@ MANIFEST: dict[str, dict] = {
     # gets one row per horizon (30 and 90 calendar days); a dated target (an SPX pin, its own writer
     # later) gets one row with ``horizon_days`` = target_date - forecast_date, so no key column is NULL.
     # ``ref_price``/``mfe``/``mae`` are on the D01 nominal basis; ``status`` is open / closed / no_bars / split_check.
-    # Additive (no schema bump). Writer: core/outcomes.py.
+    # Additive (no schema bump). No writer since RC-ER0; rows kept for rollback.
     "forecast_outcomes": {
         "db": "forecast",
         "history_mode": "latest_cache",
@@ -1185,7 +1185,8 @@ MANIFEST: dict[str, dict] = {
     # ``vol_lo``/``vol_hi`` are the realised-vol range it covers (``vol_lo`` inclusive, ``vol_hi`` exclusive, NULL at
     # either end), so a pick's own trailing vol maps to one basis without a second table. ``status`` is open / closed
     # like the outcomes, and ``mae_mean`` is there because "up 5% on average" means something else with a -40%
-    # drawdown. Additive (no schema bump; the ``forecast_outcomes`` precedent). Writer: core/baselines.py.
+    # drawdown. Additive (no schema bump; the ``forecast_outcomes`` precedent). No writer since RC-ER0; rows kept for
+    # rollback.
     "forecast_baselines": {
         "db": "forecast",
         "history_mode": "latest_cache",
@@ -1208,7 +1209,7 @@ MANIFEST: dict[str, dict] = {
     # of the card's three results (``direction``, ``volatility_edge``, ``confidence``); a rule with no data is a row
     # too (``available`` false, ``score`` NULL). ``metrics`` is the rule's ``raw_metrics``, the figures behind the
     # score (avo 4 Dec 2026 09:19, "Evet, saklansın"). Additive (no schema bump; the ``forecast_outcomes``
-    # precedent). Writer: module_earnings_radar/freeze.py.
+    # precedent). No writer since RC-ER0; rows kept for rollback.
     "earnings_rule_record": {
         "db": "forecast",
         "history": True,
@@ -1230,7 +1231,7 @@ MANIFEST: dict[str, dict] = {
     # and the live ``score()`` of them, recorded the night the input was first seen, so a later reader takes the newest
     # row recorded before each report. ``history`` makes it append-only, first write wins: the same input under the
     # same rule version adds nothing. No return or move is written. Additive (no schema bump; the
-    # ``forecast_outcomes`` precedent). Writer: module_earnings_radar/wide_record.py.
+    # ``forecast_outcomes`` precedent). No writer since RC-ER0; rows kept for rollback.
     "earnings_wide_record": {
         "db": "forecast",
         "history": True,
@@ -1252,7 +1253,7 @@ MANIFEST: dict[str, dict] = {
     # basis. Derived from the ledger, the rule record's report day and time (else the freeze session's stored UW
     # calendar row, ``date_source``) and the bars, recomputed, so a keyed upsert (``latest_cache``) like
     # ``forecast_outcomes``. ``status`` is open / closed / no_bars / split_check / no_report_time / no_report_date / error.
-    # Additive (no schema bump; the ``forecast_outcomes`` precedent). Writer: module_earnings_radar/report_move.py.
+    # Additive (no schema bump; the ``forecast_outcomes`` precedent). No writer since RC-ER0; rows kept for rollback.
     "earnings_report_move": {
         "db": "forecast",
         "history_mode": "latest_cache",

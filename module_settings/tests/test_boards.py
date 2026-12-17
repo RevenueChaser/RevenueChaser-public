@@ -131,7 +131,7 @@ def test_every_data_board_has_a_board_inputs_entry():
     want = _data_board_keys()
     got = [e["key"] for e in boards.BOARD_INPUTS]
     assert got == want
-    assert len(got) == 18   # 19 until the UW Interaction board left (7 Dec 2026)
+    assert len(got) == 17   # 18 until the Hit Rate board left (RC-ER0)
 
 
 # Boards whose rendered payload emits ``funnel_steps`` (core.funnel). The rest

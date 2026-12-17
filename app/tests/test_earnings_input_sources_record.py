@@ -32,7 +32,6 @@ class FakePipeline:
 @pytest.fixture
 def recorded(monkeypatch):
     """Stub everything around the runner and record the counts the job hands to the run log."""
-    from revenuechaser.module_earnings_radar import freeze as er_freeze
     from revenuechaser.module_earnings_radar import report as er_report
 
     def calendar(start, end):
@@ -43,7 +42,6 @@ def recorded(monkeypatch):
     monkeypatch.setattr(runners, "EarningsPipeline", FakePipeline)
     monkeypatch.setattr(runners, "_compute_nrc_results", lambda cards: {})
     monkeypatch.setattr(er_report, "export_html", lambda *a, **k: None)
-    monkeypatch.setattr(er_freeze, "freeze_cards", lambda cards, **kw: None)
     monkeypatch.setattr(jobs, "_ensure_worker", lambda: None)
     monkeypatch.setattr(jobs, "_ensure_long_worker", lambda: None)
     seen: list = []
