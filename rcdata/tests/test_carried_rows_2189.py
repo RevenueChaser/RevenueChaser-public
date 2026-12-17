@@ -44,6 +44,14 @@ def _seed():
 
 def test_by_ticker_reads_skip_the_carried_row_and_keep_the_no_trade_row():
     _seed()
+    # a market cap the builder made from the carried row is not the newest cap
+    con = prices_store._connect()
+    try:
+        for day in (DAYS[2], DAYS[3]):
+            con.execute("INSERT INTO market_cap_daily (security_id, session_date, market_cap, issuer_market_cap) "
+                        "VALUES ('sym:AAA', ?, 1100.0, 1100.0)", [day])
+    finally:
+        con.close()
     seen = [DAYS[0], DAYS[1], DAYS[2], DAYS[4]]
     assert [d.date() for d in read.ticker_bars(["AAA"])["session_date"]] == seen
     assert read.last_sessions(["AAA"]) == {"AAA": DAYS[4]}
@@ -52,6 +60,7 @@ def test_by_ticker_reads_skip_the_carried_row_and_keep_the_no_trade_row():
     assert facts["first"] == {"AAA": DAYS[0].isoformat()}
     assert facts["last"] == {"AAA": DAYS[4].isoformat()}
     assert facts["sessions"] == [d.isoformat() for d in seen]
+    assert str(read.latest_market(["AAA"])["AAA"]["cap_session"])[:10] == DAYS[2].isoformat()
 
 
 def test_core_prices_daily_bars_has_no_row_on_the_carried_date():

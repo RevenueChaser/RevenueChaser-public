@@ -946,7 +946,10 @@ def latest_market(tickers: Iterable[str]) -> dict[str, dict]:
              cap AS (SELECT security_id, arg_max(market_cap, session_date) AS market_cap,
                             arg_max(issuer_market_cap, session_date) AS issuer_market_cap,
                             max(session_date) AS cap_session
-                     FROM market_cap_daily WHERE market_cap IS NOT NULL AND session_date >= (SELECT d FROM since)
+                     FROM market_cap_daily m WHERE market_cap IS NOT NULL AND session_date >= (SELECT d FROM since)
+                     -- a cap on a carried-forward row is no session's cap either (#2189, OpenCode review)
+                     AND NOT EXISTS (SELECT 1 FROM price_bar_daily b WHERE b.security_id = m.security_id
+                                     AND b.session_date = m.session_date AND NOT ({_TRADED}))
                      GROUP BY ALL)
         SELECT s.symbol AS ticker, s.security_id, bar.price, bar.price_session, cap.market_cap, cap.issuer_market_cap,
                cap.cap_session
