@@ -40,7 +40,7 @@ def droppable_boards() -> dict[str, Path]:
 
     Both halves come from ``app/dashboard.py`` so there is no second copy of the mapping: ``_STORE_REFRESHABLE``
     says which boards re-derive from the store, and ``_module_file`` gives the artifact of the ones that keep one
-    (LEAPS, Watch lists and Hit Rate render in memory and have no file).
+    (LEAPS and Watch lists render in memory and have no file).
     """
     d = _dashboard()
     out = {}

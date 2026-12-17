@@ -23,7 +23,7 @@ def test_the_earnings_job_does_not_require_uw():
 
 def test_a_radar_fetch_builds_no_uw_client_and_sends_no_request(http_mock, rawstore_tmp_db, monkeypatch):
     from revenuechaser.core.providers import unusual_whales
-    from revenuechaser.module_earnings_radar import freeze, stored_inputs
+    from revenuechaser.module_earnings_radar import stored_inputs
 
     built = []
     real_init = unusual_whales.UWClient.__init__
@@ -36,7 +36,6 @@ def test_a_radar_fetch_builds_no_uw_client_and_sends_no_request(http_mock, rawst
     monkeypatch.setattr(stored_inputs, "av_calendar_items", lambda days, today=None: (
         {(DAY, "premarket"): [{"symbol": "AAA", "street_mean_est": 1.0, "source": "Finnhub"}],
          (DAY, "afterhours"): []}, date(2026, 12, 9)))
-    monkeypatch.setattr(freeze, "freeze_cards", lambda cards, **kw: None)
     http_mock.fallback("", b"{}")             # anything that did go out would be answered, then caught below
 
     out = runners.run_earnings_range(None, DAY, DAY)

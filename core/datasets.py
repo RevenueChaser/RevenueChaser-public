@@ -239,18 +239,17 @@ REGISTRY: tuple[DatasetSpec, ...] = (
     ),
     DatasetSpec(
         key="forecast_ledger", label="Forecast ledger",
-        tables=("forecast_ledger", "earnings_rule_record"),     # the rule record is frozen in the same step (#1250)
+        tables=("forecast_ledger",),
         db="forecast", source=Source.derived, writer=None,
         writer_note="the board's own Fetch on the dashboard; not an automations.REGISTRY entry",
         freshness=("forecast_ledger", "forecast_date"),
     ),
     _runlog(
-        "forecast_outcomes", "Forecast outcomes", ("forecast_outcomes", "earnings_report_move", "earnings_wide_record"),
-        "forecast", Source.derived, "RC-Forecast-Outcomes",
-    ),
-    _runlog(
-        "forecast_baselines", "Forecast baselines", ("forecast_baselines",),
-        "forecast", Source.derived, "RC-Forecast-Baselines",
+        "forecast_retired", "Forecast retired tables",
+        ("forecast_outcomes", "forecast_baselines", "earnings_rule_record", "earnings_report_move",
+         "earnings_wide_record"),
+        "forecast", Source.derived, None,
+        writer_note="no writer since RC-ER0; rows kept for rollback",
     ),
     DatasetSpec(
         key="comovement", label="Co-movement runs",

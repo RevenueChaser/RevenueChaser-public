@@ -195,7 +195,6 @@ export const SAMPLE_BOARDS = [
   { key: 'asymmetric-growth', name: 'Asymmetric Growth', group: 'Screeners' },
   { key: 'swing-potential', name: 'Swing Potential', group: 'Screeners' },
   { key: 'fundamentals', name: 'Fundamentals', group: 'Screeners' },
-  { key: 'hit-rate', name: 'Hit Rate', group: 'Screeners' },
   { key: 'classification', name: 'Classification', group: 'More' },
   { key: 'ownership', name: 'Ownership', group: 'More' },
   { key: 'ops', name: 'Ops', group: 'More' },

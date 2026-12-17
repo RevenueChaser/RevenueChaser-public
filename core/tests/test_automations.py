@@ -33,20 +33,6 @@ def _cache(tmp_path, monkeypatch):
 _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
 
 
-def test_the_forecast_baselines_row_is_chained_on_the_outcomes_run():
-    """#25 HR-1: the baselines read the same stored bars and write raw.duckdb, so they wait for tonight's
-    RC-Forecast-Outcomes instead of running beside it, on their own 23:50 trigger, and write
-    ``forecast_baselines`` alone."""
-    e = A.entry("RC-Forecast-Baselines")
-    assert (e.after, e.time, e.days) == ("RC-Forecast-Outcomes", "23:50", ())
-    assert e.args == ("-m", "revenuechaser.scripts.forecast_baselines", "--nightly")
-    assert e.schedule == "daily 23:50 (local), after RC-Forecast-Outcomes"
-    assert e.tables_written == ("forecast_baselines",)
-    assert e.chain_wait_minutes == 120 and not e.default_install and not e.offpeak_gated
-    names = [x.name for x in A.REGISTRY]
-    assert names.index("RC-Forecast-Outcomes") + 1 == names.index("RC-Forecast-Baselines")    # after it, never before
-
-
 def test_no_row_is_marked_default_install():
     """RC-Store-Backup was the one default install; it retired with the weekly backup (avo, 8 Nov 2026)."""
     assert [e.name for e in A.REGISTRY if e.default_install] == []
@@ -373,7 +359,7 @@ def test_a_host_with_no_scheduler_shows_the_servers_own_timers_read_only():
         "not_installed", "system", None)
     assert state["available"] is True
     assert ["life-rc-relatedness.timer", "life-rc-relatedness.service"] in asked
-    assert ["life-rc-forecast-outcomes.timer", "life-rc-forecast-outcomes.service"] in asked
+    assert ["life-rc-fetch-earnings.timer", "life-rc-fetch-earnings.service"] in asked
     nothing = A.live_state(A.UnavailableScheduler(), NOW, lambda e: None)
     assert nothing["available"] is False and {r["state"] for r in nothing["rows"]} == {"unavailable"}
 

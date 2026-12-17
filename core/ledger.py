@@ -337,7 +337,7 @@ def _day_frozen(source: str, forecast_date: date) -> bool:
 def newest_day(source: str) -> dict | None:
     """The newest frozen day of ``source``: ``{forecast_date, count, model_version}``, or ``None`` when it has none.
 
-    The one reader of the day's pick count outside the Hit Rate board (the Welcome tiles, #1834 N7). A refused day
+    The one reader of the day's pick count besides the boards' own freezes (the Welcome tiles, #1834 N7). A refused day
     was never written, so "newest" is the newest day that froze. ``model_version`` is ``None`` unless the day has
     exactly one (one freeze writes one, so a second means a fault worth not hiding behind either value).
     """

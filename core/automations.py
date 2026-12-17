@@ -232,26 +232,6 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                         "llm_cache", "chain_filings", "chain_meta"),
         offpeak_gated=True),
     AutomationEntry(
-        name="RC-Forecast-Outcomes", label="Forecast outcomes",
-        args=("-m", "revenuechaser.scripts.forecast_outcomes", "--nightly"), time="23:35",
-        description="Recomputes the 30- and 90-day outcome (reference open, "
-                    "MFE, MAE, open/closed) of every frozen pick not closed yet, from the stored bars; no calls "
-                    "(#380 S0), the move over the report of every frozen Earnings Radar card (#1250), and the wide "
-                    "forward record of R2 for every company with a reported EPS series (#1964). 23:35 is "
-                    "its own trigger (avo, #620). A busy forecast-outcomes lock exits 3, and nothing was "
-                    "written.",
-        tables_written=("forecast_outcomes", "earnings_report_move", "earnings_wide_record")),
-    AutomationEntry(
-        name="RC-Forecast-Baselines", label="Forecast baselines",
-        args=("-m", "revenuechaser.scripts.forecast_baselines", "--nightly"), time="23:50",
-        after="RC-Forecast-Outcomes",
-        description="Once tonight's outcomes run exited 0, recomputes the baselines still open: what each freeze "
-                    "date's own universe did over the same 30- and 90-day windows, and the same names split into ten "
-                    "trailing-volatility deciles, from the stored bars and the universe change history; no calls "
-                    "(#25 HR-1). Chained on RC-Forecast-Outcomes, the other writer of the 23:35 slot, so "
-                    "the two never run together; 23:50 is its own trigger.",
-        tables_written=("forecast_baselines",)),
-    AutomationEntry(
         name="RC-IBKR-Login-Check", label="IBKR Gateway login check",
         args=("-m", "revenuechaser.scripts.ibkr_login_check"), time="09:15",
         description="Looks at whether the IBKR Gateway is still logged in: one TCP connection to the "

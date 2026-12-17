@@ -50,7 +50,6 @@ WITHOUT_PAIR = {
     # direction instead: a menu on the OTHER boards that puts a ticker on one of these lists.
     "module_watchlists": "the board is avo's own named lists; a row here is already on a list",
     "module_credit_report": "a credit market report, not a row of names (#63)",
-    "module_hit_rate": "a card per screener and rule version, not a row of names (#25)",
 }
 
 # ``[^"']``: the client template in the mounted script spells the same attributes around ``' + rcEsc(t) + '``; a

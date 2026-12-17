@@ -37,7 +37,7 @@ def test_the_two_tasks_that_post_their_own_run_are_named():
 def test_a_task_that_runs_in_its_own_process_queues_no_dashboard_job():
     # The builder, the backups, the login check and the scoring pass write from their own process.
     for name in ("RC-Build", "RC-SEC-Read", "RC-Backup-Weekly", "RC-Backup-Watchlists-Daily",
-                 "RC-IBKR-Login-Check", "RC-Relatedness-Score", "RC-Forecast-Outcomes"):
+                 "RC-IBKR-Login-Check", "RC-Relatedness-Score"):
         assert A.dashboard_job_modules(_entry(name)) == (), name
 
 

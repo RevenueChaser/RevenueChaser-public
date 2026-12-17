@@ -1,7 +1,7 @@
 """PL6-a (#26): the ``job_lock`` docstring lists every lock name in use, so the list cannot rot again.
 
 #26's body rotted exactly this way: it described a single ``"edgar"`` lock that no longer existed. The module
-docstring is the one place that says which names exist and who takes them, so it is asserted here — the fourteen
+docstring is the one place that says which names exist and who takes them, so it is asserted here — the lock
 names by contract, plus every name the sources hand to ``acquire()``, whether it is a literal or a module-level
 constant. A new lock name that is not in the docstring fails this test.
 """
@@ -16,8 +16,7 @@ NAMES = (
     "edgar_sync",              # module_value_chain/reslice.py
     "relatedness",             # module_relatedness/engine.py (+ reslice)
     "sec_13f",                 # app/runners.py: the three 13F jobs (#26, PL6-a)
-    "forecast_outcomes",       # scripts/forecast_outcomes.py (#26, PL6-a)
-    "forecast_baselines",      # scripts/forecast_baselines.py (#25 HR-1)
+    "forecast_purge",          # scripts/purge_earnings_radar_er0.py (RC-ER0)
     "rcdata_build",            # rcdata/build/__main__.py: the market-store builder (#206)
     "sec_reads_ask",           # rcdata/build/sec_reads/reads.py: one asker at a time (#894)
 )
@@ -60,7 +59,7 @@ def _keyword_names_in(text: str) -> set[str]:
 
 
 def _keyword_names() -> set[str]:
-    """The names passed as a ``lock="..."`` keyword, e.g. a ``forecast_cli.WriterCli`` (#110)."""
+    """The names passed as a ``lock="..."`` keyword, e.g. a script's CLI wrapper (#110)."""
     return {name for path in _sources() for name in _keyword_names_in(path.read_text(encoding="utf-8"))}
 
 
@@ -84,7 +83,7 @@ def test_every_lock_name_in_the_sources_is_documented():
 def test_a_lock_name_passed_as_a_constant_is_found():
     """A name only a constant carries — no literal anywhere — still has to reach the scan, or the guard misses it."""
     literals, constants = _literal_names(), _constant_names()
-    assert {"forecast_outcomes", "forecast_baselines", "rcdata_build"} <= constants
+    assert {"rcdata_build"} <= constants
     assert "rcdata_build" not in literals, "a module-level lock constant is the only source of this name"
     assert constants <= set(NAMES)
     # What the guard actually judges has to contain them: this is the assertion that keeps the union in place.
@@ -95,29 +94,15 @@ def test_a_lock_name_passed_as_a_constant_is_found():
 
 
 def test_a_lock_name_passed_as_a_keyword_is_found(tmp_path, monkeypatch):
-    """#110: ``forecast_cli.WriterCli(..., lock="x")`` hands the name to ``acquire`` through an attribute, which
+    """#110: a CLI wrapper's ``(..., lock="x")`` hands the name to ``acquire`` through an attribute, which
     neither the literal nor the constant scan sees, so a keyword spelling of the name is scanned too."""
     import sys
 
     src = tmp_path / "writer.py"
-    src.write_text('CLI = forecast_cli.WriterCli(prog="x", what="x", lock="sneaky_writer", run=f)\n',
+    src.write_text('CLI = SomeCli(prog="x", what="x", lock="sneaky_writer", run=f)\n',
                    encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "_sources", lambda: [src])
     assert "sneaky_writer" in _scanned_names(), "the guard does not see a lock passed as a keyword"
-
-
-def test_every_writer_cli_takes_a_documented_lock():
-    """The same promise at run time: every ``WriterCli`` a script defines names a lock in the docstring."""
-    import importlib
-
-    root = Path(job_lock.__file__).resolve().parents[1]
-    found = []
-    for path in sorted((root / "scripts").glob("*.py")):
-        if "WriterCli(" in path.read_text(encoding="utf-8") and path.stem != "forecast_cli":
-            mod = importlib.import_module(f"revenuechaser.scripts.{path.stem}")
-            found.append(mod.CLI.lock)
-    assert found, "no WriterCli found: the scan is looking at the wrong tree"
-    assert set(found) <= set(NAMES), f"undocumented WriterCli lock(s): {sorted(set(found) - set(NAMES))}"
 
 
 def test_every_lock_name_declares_the_store_it_writes():
