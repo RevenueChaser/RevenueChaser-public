@@ -466,10 +466,13 @@ def _quality_metrics(annual: list[dict], quarterly: list[dict] | None = None, *,
     # income + interest expense, labelled derived. Built before ``trailing_year`` runs so a year with derived EBIT
     # and no EBIT year to date on the quarter refuses the trailing year (the card reads the fiscal year). IFRS stays
     # unknown (``derive_ebit`` False). Never mutates the caller's list or record.
-    if derive_ebit and a.get("ebit") is None:
+    if derive_ebit and _to_float(a.get("ebit")) is None:
         pretax = _to_float(a.get("pretax_income"))
         interest = _to_float(a.get("interest_expense"))
-        if pretax is not None and interest is not None and interest >= 0:
+        # the two lines must be revenue's own span where the record says theirs (Fable T9 review 3)
+        same_span = all((a.get(k) or {}).get(f, (a.get(k) or {}).get("revenue")) == (a.get(k) or {}).get("revenue")
+                        for k in ("period_starts", "period_ends") for f in ("pretax_income", "interest_expense"))
+        if pretax is not None and interest is not None and interest >= 0 and same_span:
             a2 = {**a, "ebit": pretax + interest, "ebit_derived": True}
             for key in ("period_starts", "period_ends"):
                 if isinstance(a.get(key), dict):
@@ -497,7 +500,10 @@ def _quality_metrics(annual: list[dict], quarterly: list[dict] | None = None, *,
     # avo D1 (17 Nov 2026): one period per card. ``trailing`` False when the Rule of 40 reads the fiscal year, so
     # Quality reads it too (``_compute_row``).
     ttm_why: list = []
-    ttm_rec = _quality_ttm(annual, quarterly or [], i, why=ttm_why) if trailing else None
+    # T9: a derived EBIT year never mixes with the quarters' filed EBIT year to date: the card reads the year.
+    if trailing and a.get("ebit_derived"):
+        ttm_why.append("ebit_derived")
+    ttm_rec = _quality_ttm(annual, quarterly or [], i, why=ttm_why) if trailing and not ttm_why else None
     out["quality_ttm_why"] = ttm_why[0] if ttm_why else None
     if ttm_rec is not None:
         # The same rule on the trailing year, read on the quarter its balance sheet comes from: the debt tags are a

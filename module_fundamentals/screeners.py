@@ -171,8 +171,8 @@ def evaluate_quality(m: dict, t: dict | None = None) -> dict:
     if m.get("gross_margin_before_da") and gm is not None and not old:     # beside the micro note too (Grok)
         rules[1]["label"] += f" ({BEFORE_DA_NOTE})"
     if m.get("ebit_derived"):        # T9 (#2063): only on the rules whose figure the derived EBIT made
-        for at, figure in ((0, roic), (2, nde)):
-            if figure is not None:
+        for at, known in ((0, roic is not None), (2, nde is not None or m.get("net_cash") is not None)):
+            if known:
                 rules[at]["label"] += f" ({EBIT_DERIVED_NOTE})"
     if old:
         for r in rules:

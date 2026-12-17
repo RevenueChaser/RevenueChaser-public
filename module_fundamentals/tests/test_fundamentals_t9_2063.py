@@ -71,7 +71,28 @@ def test_a_derived_year_without_quarterly_ebit_year_to_date_reads_the_fiscal_yea
     annual, quarterly = _records_with_q1_2026()
     q = fp._quality_metrics(annual, quarterly, derive_ebit=True)
     assert q["quality_basis"] == "FY"
-    assert q["quality_ttm_why"] == "flow_missing:ebit"
+    assert q["quality_ttm_why"] == "ebit_derived"
+    # quarters that do file an EBIT year to date still never mix with the derived year
+    for rec in quarterly:
+        if "ytd" in rec:
+            rec["ebit"] = 10.0
+            rec["ytd"]["ebit"] = {**rec["ytd"]["revenue"], "val": 10.0 * rec["ytd"]["revenue"]["months"] / 3}
+    assert fp._quality_metrics(annual, quarterly, derive_ebit=True)["quality_basis"] == "FY"
+
+
+def test_a_pretax_line_of_another_span_is_not_summed():
+    annual = _year(pretax_income=80.0, interest_expense=20.0)
+    annual[0]["period_starts"]["pretax_income"] = "2025-07-01"
+    q = fp._quality_metrics(annual, derive_ebit=True)
+    assert q["ebit_derived"] is False and q["roic"] is None
+
+
+def test_the_derived_note_rides_on_the_rules_it_made():
+    from revenuechaser.module_fundamentals import screeners
+    q = fp._quality_metrics(_year(pretax_income=-100.0, interest_expense=20.0), derive_ebit=True)
+    labels = [r["label"] for r in screeners.evaluate_quality({**q, "rev_growth_ttm": 0.5})["rules"]]
+    assert screeners.EBIT_DERIVED_NOTE in labels[0] and screeners.EBIT_DERIVED_NOTE in labels[2]
+    assert screeners.EBIT_DERIVED_NOTE not in labels[1]
     assert q["ebit_derived"] is True
 
 
