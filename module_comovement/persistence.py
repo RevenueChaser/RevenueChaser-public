@@ -8,9 +8,11 @@ market has ~20 real factors. The harder question is whether a group is a
 1. **Form** groups on a full window that ends ``OOS_HOLDOUT`` sessions ago
    (same returns, benchmark, winsorisation, linkage and cuts as the board).
 2. **Test** each of those lagged groups on the held-out last quarter only: its
-   mean pairwise r there (on residuals winsorised like the formation window's),
-   against random names of the same size in the same held-out matrix. Random names are a valid null *here* because the held-out
-   data played no part in choosing the group.
+   mean pairwise r there, on held-out returns residualised with the formation
+   window's betas and clipped to the formation window's winsor bounds (#2302),
+   against random names of the same size in the same held-out matrix. Random
+   names are a valid null *here* because the held-out data played no part in
+   choosing the group or its parameters.
 3. **Match** each current group to its best lagged group by Jaccard overlap:
    ``>= PERSIST_MIN_JACCARD`` → the same group a quarter ago (held or not);
    below → new this quarter.
@@ -29,19 +31,6 @@ from . import returns as returns_mod
 from . import settings as settings_mod
 
 RANDOM_DRAWS = 200
-
-
-def _residual(ret: pd.DataFrame, bench_ticker: str | None,
-              apply: bool, winsor_k: float | None = None) -> pd.DataFrame:
-    """The board's market removal: the benchmark column never joins a group;
-    when the board applied it, one-factor OLS residuals, else raw returns."""
-    if bench_ticker and bench_ticker in ret.columns:
-        market = ret[bench_ticker]
-        uni = ret.drop(columns=[bench_ticker])
-        if apply and int(market.notna().sum()) >= 3 and uni.shape[1] >= 3:
-            return returns_mod.residualize(uni, market, winsor_k)
-        return uni
-    return ret
 
 
 def random_names_baseline(corr: pd.DataFrame, sizes, draws: int = RANDOM_DRAWS,
@@ -85,7 +74,9 @@ def lagged_test(prices: pd.DataFrame, cuts, horizon: int,
     printers already dropped); ``apply_bench`` mirrors whether the board
     residualized on it. ``held`` is ``None`` when fewer than two members
     have held-out returns. Empty when the history is too short for a lagged
-    window of at least ``MIN_OBS`` returns.
+    window of at least ``MIN_OBS`` returns. The held-out quarter is read with
+    the formation window's betas and winsor bounds, so no held-out data enters
+    the parameters (#2302).
     """
     eff = eff or settings_mod.effective()
     holdout = eff.oos_holdout if holdout is None else int(holdout)
@@ -96,8 +87,19 @@ def lagged_test(prices: pd.DataFrame, cuts, horizon: int,
         return {}
     lag_ret, _ = returns_mod.log_returns(prices.iloc[:-holdout], window=eff.window,
                                          min_obs=eff.min_obs, horizon=horizon)
-    lag = returns_mod.winsorize_mad(_residual(lag_ret, bench_ticker, apply_bench, eff.winsor_k),
-                                    eff.winsor_k)
+    params = None
+    if bench_ticker and bench_ticker in lag_ret.columns:
+        market = lag_ret[bench_ticker]
+        uni = lag_ret.drop(columns=[bench_ticker])
+        if apply_bench and int(market.notna().sum()) >= 3 and uni.shape[1] >= 3:
+            params = returns_mod.fit_beta(uni, market, eff.winsor_k)
+            resid = returns_mod.apply_beta(uni, market, params)
+        else:
+            resid = uni
+    else:
+        resid = lag_ret
+    bounds = returns_mod.mad_bounds(resid, eff.winsor_k)
+    lag = returns_mod.clip_bounds(resid, bounds)
     if lag.shape[1] < 3:
         return {}
     res = cluster_fn(lag, tuple(int(k) for k in cuts))
@@ -107,9 +109,24 @@ def lagged_test(prices: pd.DataFrame, cuts, horizon: int,
 
     test_ret, _ = returns_mod.log_returns(prices, window=holdout,
                                           min_obs=oos_min_obs, horizon=horizon)
-    # Winsorised like the formation window (S10), so one shared print in the held-out quarter cannot make a group
-    # that broke up read as held (Co-movement review S3).
-    test = returns_mod.winsorize_mad(_residual(test_ret, bench_ticker, apply_bench, eff.winsor_k), eff.winsor_k)
+    if bench_ticker and bench_ticker in test_ret.columns:
+        test_market = test_ret[bench_ticker]
+        test_uni = test_ret.drop(columns=[bench_ticker])
+    else:
+        test_market = None
+        test_uni = test_ret
+    formation_cols = set(lag.columns)
+    if params is not None:
+        if test_market is None or int(test_market.notna().sum()) < 3:
+            test_resid = test_uni.iloc[:, :0]
+        else:
+            test_resid = returns_mod.apply_beta(test_uni, test_market, params)
+    else:
+        test_resid = test_uni
+    test_resid = test_resid[[c for c in test_resid.columns if c in formation_cols]]
+    # Read with the formation window's bounds (S10, S3), so no held-out data
+    # enters the winsorisation either (#2302).
+    test = returns_mod.clip_bounds(test_resid, bounds)
     corr = test.corr(min_periods=oos_min_obs)
     a = np.where(np.isnan(corr.to_numpy(dtype=float)), 0.0, corr.to_numpy(dtype=float))
     pos = {t: i for i, t in enumerate(corr.columns)}

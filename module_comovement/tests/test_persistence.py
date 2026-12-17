@@ -85,6 +85,17 @@ def test_benchmark_column_never_joins_a_group():
         assert all("SPY" not in g["members"] for g in lag[4])
 
 
+def test_no_held_out_benchmark_bars_means_no_lagged_verdict():
+    """#2302: without fixed-betas market data in the held-out quarter the held-out
+    returns cannot be residualised, so every lagged row goes unjudged."""
+    prices = _prices()
+    prices["SPY"] = 100 * np.exp(np.random.default_rng(9).normal(0, 0.01, len(prices)).cumsum())
+    prices.loc[prices.index[-config.OOS_HOLDOUT:], "SPY"] = np.nan
+    lag = persistence.lagged_test(prices, (4,), 1, "SPY", _fn, apply_bench=True)
+    assert lag and all(g["held"] is None and g["oos_r"] is None and g["oos_base"] is None
+                       for rows in lag.values() for g in rows)
+
+
 def test_short_history_has_no_lagged_test():
     short = _prices(n_rows=config.OOS_HOLDOUT + config.MIN_OBS)
     assert persistence.lagged_test(short, (4,), 1, None, _fn) == {}
@@ -129,7 +140,9 @@ def test_random_names_baseline_is_reproducible_and_strict():
 def test_the_held_out_quarter_is_read_with_the_boards_winsorised_estimator():
     """Fable review of Co-movement (28 Oct 2026), S3: the groups are formed on winsorised returns (one print must
     not decide a group, S10), but the held-out quarter was tested on raw ones. A shared print there moved ``oos_r``
-    by however large it was; now the held-out r is the mean pairwise r of the winsorised held-out returns."""
+    by however large it was; now the held-out r is the mean pairwise r of the winsorised held-out returns. Since
+    #2302 the held-out returns are clipped to the formation window's bounds, so no held-out data enters the
+    winsorisation."""
     prices = _prices()
     day = prices.index[-20]
     jump = pd.Series(1.0, index=prices.index)
@@ -138,11 +151,47 @@ def test_the_held_out_quarter_is_read_with_the_boards_winsorised_estimator():
         prices[name] = prices[name] * jump
     g = _block_row(persistence.lagged_test(prices, (4,), 1, None, _fn), 4)
     held_out = np.log(prices / prices.shift(1)).iloc[-config.OOS_HOLDOUT:]
+    formation, _ = returns_mod.log_returns(prices.iloc[:-config.OOS_HOLDOUT],
+                                           window=config.WINDOW, min_obs=config.MIN_OBS, horizon=1)
+    bounds = returns_mod.mad_bounds(formation, config.WINSOR_K)
     members = [m for m in g["members"] if m in held_out.columns]
 
     def mean_r(ret):
         c = ret[members].corr().to_numpy()
         return c[np.triu_indices(len(members), 1)].mean()
 
-    assert g["oos_r"] == pytest.approx(mean_r(returns_mod.winsorize_mad(held_out, config.WINSOR_K)), abs=1e-9)
+    assert g["oos_r"] == pytest.approx(mean_r(returns_mod.clip_bounds(held_out, bounds)), abs=1e-9)
     assert g["oos_r"] < mean_r(held_out) - 0.005           # the raw read, which the shared print inflated
+
+
+def test_the_held_out_quarter_uses_the_formation_betas():
+    """#2302: the block loads 1.0 on SPY in the formation window and jumps to 2.0 in the held-out quarter.
+    Residualised with the formation beta the extra 1.0 * SPY stays in common; a held-out refit would remove it."""
+    rng = np.random.default_rng(2302)
+    n = 400
+    n_hold = config.OOS_HOLDOUT
+    spy = rng.normal(0, 0.02, n)
+    shared = rng.normal(0, 0.003, n)
+    data = {"SPY": spy}
+    for i in range(8):
+        own = rng.normal(0, 0.004, n)
+        r = spy + shared + own
+        r[-n_hold:] = 2.0 * spy[-n_hold:] + shared[-n_hold:] + own[-n_hold:]
+        data[f"B{i}"] = r
+    for i in range(30):
+        data[f"N{i:02d}"] = rng.normal(0, 0.01, n)
+    ret = pd.DataFrame(data, index=pd.date_range("2025-01-01", periods=n, freq="B"))
+    prices = 100 * np.exp(ret.cumsum())
+
+    lag = persistence.lagged_test(prices, (4,), 1, "SPY", _fn, apply_bench=True)
+    g = max(lag[4], key=lambda row: len(BLOCK & set(row["members"])))
+    assert len(BLOCK & set(g["members"])) >= 2
+    assert g["oos_r"] > 0.5
+
+    test_ret, _ = returns_mod.log_returns(prices, window=n_hold,
+                                          min_obs=config.OOS_MIN_OBS, horizon=1)
+    members = [m for m in g["members"] if m in test_ret.columns]
+    refit = returns_mod.residualize(test_ret[members], test_ret["SPY"], config.WINSOR_K)
+    c = refit.corr().to_numpy()
+    refit_r = c[np.triu_indices(len(members), 1)].mean()
+    assert g["oos_r"] > refit_r + 0.2

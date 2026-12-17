@@ -87,3 +87,33 @@ def test_it_matches_the_per_column_loop_it_replaced_on_a_frame_of_every_hard_cas
     frame["NEGMED"] = pd.Series(rng.normal(-0.05, 0.01, n))
     ret = pd.DataFrame(frame)
     pd.testing.assert_frame_equal(returns.winsorize_mad(ret, K), _loop_winsorize(ret, K))
+
+
+def test_residualize_is_fit_beta_then_apply_beta_exactly():
+    """The split (#2302) must keep ``residualize`` bit for bit what it was."""
+    rng = np.random.default_rng(2302)
+    rows, cols = 80, 12
+    idx = pd.date_range("2025-01-01", periods=rows, freq="B")
+    ret = pd.DataFrame(rng.normal(0, 0.02, (rows, cols)), index=idx,
+                       columns=[f"T{i}" for i in range(cols)])
+    ret = ret.mask(rng.random((rows, cols)) < 0.15)
+    ret.iloc[: rows - 2, 0] = np.nan
+    market = pd.Series(rng.normal(0, 0.02, rows), index=idx)
+    market.iloc[::13] = np.nan
+    got = returns.residualize(ret, market, winsor_k=5).to_numpy()
+    want = returns.apply_beta(ret, market, returns.fit_beta(ret, market, 5)).to_numpy()
+    assert np.array_equal(got, want, equal_nan=True)
+
+
+def test_winsorize_mad_is_mad_bounds_then_clip_bounds_exactly():
+    """The split (#2302) must keep ``winsorize_mad`` bit for bit what it was."""
+    rng = np.random.default_rng(2303)
+    ret = pd.DataFrame(rng.normal(0, 0.02, (60, 10)),
+                       columns=[f"N{i}" for i in range(10)])
+    ret = ret.mask(rng.random(ret.shape) < 0.2)
+    ret["SPIKE"] = np.r_[rng.normal(0, 0.02, 59), 0.9]
+    ret["CONST"] = 0.01
+    ret["HALTED"] = [0.0] * 59 + [0.30]
+    got = returns.winsorize_mad(ret, K).to_numpy()
+    want = returns.clip_bounds(ret, returns.mad_bounds(ret, K)).to_numpy()
+    assert np.array_equal(got, want, equal_nan=True)

@@ -105,7 +105,8 @@ ENGINE_EPOCH = "2026-12-06T22:15:00+00:00"
 #    run's window, not the whole stored history).
 # 5: the xReview of 17 Nov 2026: the market beta is fitted on winsorised returns.
 # 6: review v2 (17 Nov 2026), N10: the h > 1 null shuffles residualised daily returns, like the groups it judges.
-METHOD = 6
+# 7: #2302, the held-out quarter is residualised and winsorised with the formation window's betas and bounds.
+METHOD = 7
 
 # ── "Moves with" neighbour list (#583) ──────────────────────────────────────
 # avo's decision (6 Dec 2026, via Brain): up to NEIGHBOUR_TOP neighbours with r >= NEIGHBOUR_MIN_R, cut from the

@@ -185,7 +185,7 @@ def test_recompute_reproduces_the_pre_change_payload(rawstore_tmp_db):
     got = payloads()
     assert list(got) == list(golden)
     diffs = [d for name in golden for d in _diff(got[name], golden[name], name)]
-    assert not diffs, diffs[:20]
+    assert not diffs, diffs
 
 
 def test_residualize_does_not_fragment_a_wide_frame():

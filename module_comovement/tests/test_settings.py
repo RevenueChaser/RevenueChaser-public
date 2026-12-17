@@ -361,7 +361,7 @@ def test_default_settings_reproduce_the_pre_change_payload(rawstore_tmp_db):
     for v in golden.values():
         v["funnel"] = {a: b for a, b in v["funnel"].items() if a not in new_funnel_keys}
     diffs = _diff(json.loads(json.dumps(got, default=str)), golden)
-    assert not diffs, diffs[:20]
+    assert not diffs, diffs
 
 
 # ── the recompute job + the settings route ─────────────────────────────────
