@@ -235,6 +235,12 @@ def test_a_run_the_day_cap_stops_stays_due_the_same_day_for_the_next_keys(av, mo
     assert check["next_check_due"] == "2026-10-28", check
 
 
+def test_a_run_that_gets_everything_is_next_due_on_a_later_day(av):
+    av.add("av.test/query", MEASURED)
+    check = fx.run(transcripts.NAME, "2026-10-28")
+    assert check["next_check_due"] > "2026-10-28", check
+
+
 def test_the_calls_are_paced_so_the_free_key_does_not_refuse_a_burst(av, monkeypatch):
     """#1323, measured 6 Dec 2026: 25 unpaced calls in 3.7 s drew ~20 ``Information`` refusals, so a run kept 3
     calls of its 25. The run waits between calls instead (the window is made one call wide here to see the wait)."""
