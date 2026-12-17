@@ -132,5 +132,7 @@ TAX_RATE = 0.21
 # 19: C16, a short-term-investments line missing at the quarter counts as 0 and no longer refuses the trailing year;
 #     an "FY EBITDA" Rule of 40 sorts and freezes as unknown; a UW-only quarter is no newer 10-Q (RC-public #2171,
 #     #2175 M6, #2176 L11).
-SELECTION_VERSION = "19"
+# 20: EBIT derived from pretax income + interest expense when no operating subtotal is tagged (avo D1 of 11 Dec,
+#     RC-public #2063 T9); IFRS stays unknown; such a year reads the fiscal year.
+SELECTION_VERSION = "20"
 

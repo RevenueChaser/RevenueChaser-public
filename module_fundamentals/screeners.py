@@ -93,6 +93,7 @@ INFERRED_DEBT_NOTE = "debt not tagged, no interest: counted 0"
 NOTE_DEBT_NOTE = "debt read from the filing's note"
 # Unknown-rules C1 (avo, 11 Dec 2026): the filer tags its cost of revenue only before D&A.
 BEFORE_DA_NOTE = "cost before D&A: reads a little high"
+EBIT_DERIVED_NOTE = "EBIT derived: pretax income + interest"
 _BASIS_NOTE = {debt.INFERRED_NONE: INFERRED_DEBT_NOTE, debt.NOTE: NOTE_DEBT_NOTE}
 
 
@@ -169,6 +170,10 @@ def evaluate_quality(m: dict, t: dict | None = None) -> dict:
         rules[1]["label"] += f" ({_micro_note()})"
     if m.get("gross_margin_before_da") and gm is not None and not old:     # beside the micro note too (Grok)
         rules[1]["label"] += f" ({BEFORE_DA_NOTE})"
+    if m.get("ebit_derived"):        # T9 (#2063): only on the rules whose figure the derived EBIT made
+        for at, figure in ((0, roic), (2, nde)):
+            if figure is not None:
+                rules[at]["label"] += f" ({EBIT_DERIVED_NOTE})"
     if old:
         for r in rules:
             r["passed"] = None

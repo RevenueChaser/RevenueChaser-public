@@ -365,7 +365,8 @@ def _quality_of(a: dict, debt_free: bool = False, note: float | None = None) -> 
     give none: basis ``note``, ahead of the inference (filed > note > inferred).
     """
     out = {"gross_margin": None, "roic": None, "net_debt_ebitda": None, "net_cash": None,
-           "net_income": None, "total_equity": None, "debt_basis": None, "gross_margin_before_da": False}
+           "net_income": None, "total_equity": None, "debt_basis": None, "gross_margin_before_da": False,
+           "ebit_derived": bool(a.get("ebit_derived"))}
     ebit = _to_float(a.get("ebit"))
     dep = _to_float(a.get("depreciation"))
     debt = _to_float(a.get("total_debt"))
@@ -450,7 +451,7 @@ def _quarters_after(quarterly: list[dict], year_end, upto=None) -> list[dict]:
 
 
 def _quality_metrics(annual: list[dict], quarterly: list[dict] | None = None, *, infer_debt_free: bool = True,
-                     debt_note: dict | None = None, trailing: bool = True) -> dict:
+                     debt_note: dict | None = None, trailing: bool = True, derive_ebit: bool = False) -> dict:
     """Quality's three figures and their basis (G6, build plan PR 13: Quality reads the quarter store).
 
     ``quality_basis`` ``TTM`` when a 10-Q follows the anchor year and the quarters give every figure the year gives
@@ -461,6 +462,24 @@ def _quality_metrics(annual: list[dict], quarterly: list[dict] | None = None, *,
     if i is None:
         return {**_quality_of({}), "quality_basis": None, "quality_period_end": None}
     a = annual[i]
+    # T9 (#2063, avo D1 of 11 Dec 2026): a US-GAAP filer that tags no operating-income subtotal gets EBIT = pretax
+    # income + interest expense, labelled derived. Built before ``trailing_year`` runs so a year with derived EBIT
+    # and no EBIT year to date on the quarter refuses the trailing year (the card reads the fiscal year). IFRS stays
+    # unknown (``derive_ebit`` False). Never mutates the caller's list or record.
+    if derive_ebit and a.get("ebit") is None:
+        pretax = _to_float(a.get("pretax_income"))
+        interest = _to_float(a.get("interest_expense"))
+        if pretax is not None and interest is not None and interest >= 0:
+            a2 = {**a, "ebit": pretax + interest, "ebit_derived": True}
+            for key in ("period_starts", "period_ends"):
+                if isinstance(a.get(key), dict):
+                    span = dict(a[key])
+                    if "revenue" in span:
+                        span["ebit"] = span["revenue"]
+                    a2[key] = span
+            annual = list(annual)
+            annual[i] = a2
+            a = a2
     end = fiscal_year.period_end(a)
     # ``infer_debt_free`` False: an IFRS filer, whose debt and finance-cost tags the facts do not map yet
     # (``rcdata/build/fundamentals/facts.py`` ``IFRS_AS_GAAP``), so "no tag" says nothing; its debt stays unknown
@@ -685,7 +704,8 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     # old drop): the name is no longer dropped, so Quality and Momentum still read it; the screener makes that Rule
     # of 40 unknown and the card DISTORTED (screeners.evaluate_rule_of_40, is_distorted).
     qual = _quality_metrics(annual, quarterly, infer_debt_free=(emeta or {}).get("us_gaap") is not False,
-                            debt_note=(emeta or {}).get("debt_note"), trailing=ttm["ro40_basis"] == "TTM")
+                            debt_note=(emeta or {}).get("debt_note"), trailing=ttm["ro40_basis"] == "TTM",
+                            derive_ebit=(emeta or {}).get("us_gaap") is not False)
     if ttm["ro40_basis"] == "TTM" and qual["quality_basis"] != "TTM":
         # avo D1: Quality could not read the trailing year, so the Rule of 40 reads the fiscal year with it.
         ttm = {**ttm, **{k: v for k, v in _ttm_metrics([], annual).items()
@@ -714,6 +734,7 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
         "ttm_revenue": ttm["ttm_revenue"],
         "gross_margin": qual["gross_margin"],
         "gross_margin_before_da": qual.get("gross_margin_before_da", False),
+        "ebit_derived": qual.get("ebit_derived", False),
         "roic": qual["roic"],
         "net_debt_ebitda": qual["net_debt_ebitda"],
         "net_cash": qual.get("net_cash"),
