@@ -389,6 +389,9 @@ def run(asof_date: str, data_root=None, token: str | None = None, mode: str = "o
         return refresh(asof_date, data_root=root, ticker=ticker, mode=mode, builder_request=builder_request)
     if FETCH_SOURCE == "chain":
         return _run_chain(asof_date, root, ticker, mode, force, builder_request)
+    if FETCH_SOURCE != "uw":
+        # Only "uw" reaches the UW fetch; a mistyped value would fetch from UW and be stamped "+thetadata" (#2168).
+        raise ValueError(f"RC_SPX_FETCH_SOURCE must be 'chain' or 'uw', not {FETCH_SOURCE!r}")
     if uw is None:
         tok = token if token is not None else UW_API_TOKEN
         if not tok:

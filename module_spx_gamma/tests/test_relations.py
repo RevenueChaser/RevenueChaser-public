@@ -76,3 +76,10 @@ def test_zero_net_delta_is_neutral_not_bearish():
 def test_rows_without_delta_are_unknown_not_neutral():
     """12.2-F7: all-missing rows used to sum to 0.0."""
     assert _delta_card([{"strike": 7800.0, "net_delta": None}])["headline"] == "Net Delta — unknown"
+
+
+def test_rows_without_vanna_are_unknown_not_long():
+    """#2259 F6: all-missing vanna summed to 0.0 and printed the "Long vanna" claim for absent data."""
+    snap = {"spot_exposures": [{"strike": 7800.0}, {"strike": 7810.0}]}
+    card = {c["greek"]: c for c in relations.greek_relations(snap)}["Vanna"]
+    assert card["headline"] == "Vanna — unknown"

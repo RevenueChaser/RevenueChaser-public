@@ -55,12 +55,14 @@ DTE_BANDS = [
 
 def _walls(rows: list[dict], spot: float) -> dict:
     """Put and call wall of ``rows``: the strike below / above spot whose net gamma, summed over the rows' expiries,
-    is the largest (Fable review S5: the largest single (expiry, strike) cell let one big expiry win)."""
+    is the largest positive one (Fable review S5: the largest single (expiry, strike) cell let one big expiry win);
+    None on a side where no strike is positive."""
     by_strike: dict[float, float] = {}
     for r in rows:
         by_strike[r["strike"]] = by_strike.get(r["strike"], 0.0) + r["net_gamma"]
-    below = [k for k in by_strike if k < spot]
-    above = [k for k in by_strike if k > spot]
+    # Only a strike with positive net gamma is a wall; a side with none has no wall (#2150), as the docstring says.
+    below = [k for k in by_strike if k < spot and by_strike[k] > 0]
+    above = [k for k in by_strike if k > spot and by_strike[k] > 0]
     pw = max(below, key=lambda k: by_strike[k]) if below else None
     cw = max(above, key=lambda k: by_strike[k]) if above else None
     return {

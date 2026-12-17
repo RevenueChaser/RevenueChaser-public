@@ -171,3 +171,16 @@ def test_a_band_wall_is_the_strike_with_the_most_gamma_summed_over_the_band():
     assert (walls["181-365"]["put_wall"], walls["181-365"]["put_wall_net"]) == (7500.0, 130.0)
     assert (walls["181-365"]["call_wall"], walls["181-365"]["call_wall_net"]) == (7900.0, 90.0)
     assert (walls["ALL"]["call_wall"], walls["ALL"]["call_wall_net"]) == (7800.0, 100.0)
+
+
+def test_a_side_with_no_positive_gamma_has_no_wall():
+    """#2150: with every strike below spot at net <= 0, the put wall was a zero-gamma strike (200 on 10 Dec)."""
+    rows = [
+        {"expiry": "2027-06-18", "dte": 300, "strike": 200.0, "net_gamma": 0.0},
+        {"expiry": "2027-06-18", "dte": 300, "strike": 7500.0, "net_gamma": -50.0},
+        {"expiry": "2027-06-18", "dte": 300, "strike": 7900.0, "net_gamma": 40.0},
+        {"expiry": "2027-06-18", "dte": 300, "strike": 8000.0, "net_gamma": -10.0},
+    ]
+    walls = {w["band"]: w for w in band_walls(rows, spot=7700.0)}
+    assert (walls["ALL"]["put_wall"], walls["ALL"]["put_wall_net"]) == (None, None)
+    assert (walls["ALL"]["call_wall"], walls["ALL"]["call_wall_net"]) == (7900.0, 40.0)

@@ -161,6 +161,16 @@ def test_a_chain_day_record_carries_its_source():
     assert spx_run.gex_record({}, "2026-12-10")["source"] == "uw"
 
 
+def test_an_unknown_fetch_source_never_reaches_the_uw_fetch(monkeypatch):
+    """#2168: only "uw" reaches the UW fetch; a mistyped value fetched from UW and was stamped "+thetadata"."""
+    monkeypatch.setattr(spx_run, "FETCH_SOURCE", "Chain")
+    called = []
+    monkeypatch.setattr(spx_run, "fetch_snapshot", lambda *a, **k: called.append(a))
+    with pytest.raises(ValueError, match="RC_SPX_FETCH_SOURCE"):
+        spx_run.run("2099-01-02", uw=object(), force=True)
+    assert called == []
+
+
 def test_the_brier_scorecard_restarts_on_the_chain(monkeypatch):
     """K6: the chain fetch scores under its own rule, so UW-era records stay for the audit, uncounted."""
     monkeypatch.setattr(spx_run, "FETCH_SOURCE", "chain")
@@ -211,3 +221,23 @@ def test_charm_card_on_a_chain_day_reads_positioning_only_and_casts_no_vote():
     assert charm["signal"]["label"] == "Positioning only" and charm["lean"] is None
     assert dict((r[0], r[1]) for r in charm["rows"])["Positioning"] != "N/A"
     assert "imbalance" not in dict((r[0], r[2]) for r in charm["rows"])["Positioning"], "no live leg to compare"
+
+
+def test_a_chain_day_call_wall_and_magnet_are_not_labelled_provider_levels():
+    """#2259 F7: the Put Wall row switched by source, the Call Wall row said "Provider GEX Level" on a chain day."""
+    from revenuechaser.module_spx_gamma import render
+    rows = {d["level"]: d for d in render.build_context(_chain_snapshot())["details"]}
+    assert rows["Call Wall"]["ref"] == "Chain GEX Level" and "ThetaData" in rows["Call Wall"]["method"]
+    assert "Provider" not in rows["Gamma Magnet"]["method"] and "ThetaData" in rows["Gamma Magnet"]["method"]
+
+
+def test_a_chain_day_stays_a_chain_day_when_the_stored_close_sets_its_spot():
+    """#2259 F4: the day's stored close replaces the chain's spot, and the day still reads as a chain day."""
+    raw = chain_day.raw(SESSION, ROWS)
+    raw["_meta"] = {"effective_date": SESSION.isoformat(), "origin": chain_day.ORIGIN,
+                    "api_snapshot_time": chain_day.snapshot_time(SESSION)}
+    raw["ohlc"] = {"source": "rcdata:market_series SPX", "data": [
+        {"date": SESSION.isoformat(), "open": SPOT, "high": SPOT + 9.0, "low": SPOT - 9.0, "close": SPOT + 5.0}]}
+    snap = normalize_snapshot(raw, SESSION.isoformat())
+    assert snap["current_level"] == SPOT + 5.0
+    assert day_source(snap) == "chain" and spx_run.gex_record(snap, SESSION.isoformat())["source"] == "chain"

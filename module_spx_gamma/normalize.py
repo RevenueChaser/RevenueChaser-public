@@ -538,6 +538,13 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
     # The snapshot records a live spot during an open session (the owner's choice, 2026-10-22); the stored
     # window's last close is the fallback, so a closed-market run is unchanged.
     recorded = (raw.get("spot") or {}).get("value")
+    recorded_source = (raw.get("spot") or {}).get("source") if recorded is not None else None
+    # Once the store holds the day's own close, the close wins over a recorded live quote or a close that lagged
+    # at fetch time, so a Refresh and the GEX record never keep a stale spot (#2259 F4, #2342 "B: kapanışa çek").
+    own_close = next((c["close"] for c in candles if c.get("date") == asof_str and c.get("close") is not None), None)
+    if own_close is not None and (recorded is None or abs(float(recorded) - own_close) > 1e-6):
+        recorded = own_close
+        recorded_source = f"{(raw.get('ohlc') or {}).get('source') or 'stored candles'} (close of {asof_str})"
     spot = recorded if recorded is not None else current_level(candles)
     levels["zero_dte_cumulative_crossing"] = cumulative_gex_crossing(strike_expiry_rows, asof_str, spot)
 
@@ -653,7 +660,10 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
         "vanna_mode": cv_mode,
         "current_level": spot,
         # Where the spot came from (review N4): the recorded source, or None when it is the stored window's last close.
-        "spot_source": (raw.get("spot") or {}).get("source") if recorded is not None else None,
+        "spot_source": recorded_source,
+        # Which fetch built the day, read by ``day_source``; the spot source alone no longer says it once a stored
+        # close replaces the chain's spot (#2259 F4).
+        "origin": (raw.get("_meta") or {}).get("origin"),
         "regime": regime_detail["label"],
         "regime_detail": regime_detail,
         "net_gamma_total": net_gamma_total,
@@ -745,7 +755,8 @@ CHAIN_SPOT_SOURCE = "thetadata/spx_chain"
 
 def day_source(snapshot: dict) -> str:
     """Which fetch built the day: ``"chain"`` (the ThetaData evening chain) or ``"uw"`` (Unusual Whales)."""
-    return "chain" if snapshot.get("spot_source") == CHAIN_SPOT_SOURCE else "uw"
+    chain = snapshot.get("origin") == "chain" or snapshot.get("spot_source") == CHAIN_SPOT_SOURCE
+    return "chain" if chain else "uw"
 
 
 def compute_positioning_deltas(current_val, metric_key, history_data, asof=None, source=None) -> dict:

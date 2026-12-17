@@ -60,7 +60,9 @@ def greek_relations(snapshot: dict) -> list[dict]:
     # The day's mode: a chain day has OI fields only, so volume would read 0.0 "Long vanna" (M3 5-A).
     v_mode = snapshot.get("vanna_mode") or MODE_DIRECTIONALIZED_VOLUME
     c_mode = snapshot.get("charm_mode") or MODE_DIRECTIONALIZED_VOLUME
-    net_v = sum((net_vanna(r, v_mode) or 0.0) for r in spot_expo) if spot_expo else None
+    # Rows without a vanna value are no data, not a zero, as the charm sum below (#2259 F6).
+    vanna_vals = [v for v in (net_vanna(r, v_mode) for r in spot_expo) if v is not None]
+    net_v = sum(vanna_vals) if vanna_vals else None
     # Rows without a charm value are no data, not a zero (review N1). On a UW day this is the Charm card's Live
     # charm; on a chain day it is the OI sum (the card's Positioning), the card's Live leg being absent.
     charm_vals = [v for v in (net_charm(r, c_mode) for r in spot_expo) if v is not None]

@@ -358,6 +358,24 @@ def _put_wall_source(snapshot: dict, role: str) -> dict:
     return {"ref": "Provider GEX Level", "method": "Unusual Whales gex-levels put_wall — " + floor}
 
 
+def _call_wall_source(snapshot: dict, role: str) -> dict:
+    """The Call Wall row's reference and method: a chain day's wall is our rule, not a provider level (#2259 F7)."""
+    ceiling = f"a magnetic ceiling; dealers may sell into rallies as price approaches. Role: {role}."
+    if _from_chain(snapshot):
+        return {"ref": "Chain GEX Level", "method": ("Strike above spot with the largest call gamma in the ThetaData "
+                                                     "chain (our rule) — " + ceiling)}
+    return {"ref": "Provider GEX Level", "method": "Largest positive net gamma above spot — " + ceiling}
+
+
+def _magnet_source(snapshot: dict) -> dict:
+    """The Gamma Magnet row's method, by the day's source (#2259 F7)."""
+    if _from_chain(snapshot):
+        return {"ref": "High-GEX Concentration", "method": ("Strike near spot with the largest-magnitude net gamma in "
+                                                            "the ThetaData chain (our rule).")}
+    return {"ref": "High-GEX Concentration",
+            "method": "Provider gex-levels output: largest-magnitude net gamma concentration."}
+
+
 def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=None) -> dict:
     levels = snapshot.get("levels", {})
     prev_levels = (prev_snapshot or {}).get("levels", {}) or {}
@@ -417,11 +435,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
     details = [
         {"level": charm_label, "value": _cell(charm.get("strike"), charm.get("signed_net_charm")),
          "ref": "Strike & Signed Charm", "method": charm_disclosure},
-        {"level": "Call Wall", "value": lv("upper_resistance_band"),
-         "ref": "Provider GEX Level",
-         "method": f"Largest positive net gamma above spot — a magnetic ceiling; dealers may sell into rallies as price approaches. Role: {role}."},
-        {"level": "Gamma Magnet", "value": lv("equilibrium_point"),
-         "ref": "High-GEX Concentration", "method": "Provider gex-levels output: largest-magnitude net gamma concentration."},
+        {"level": "Call Wall", "value": lv("upper_resistance_band"), **_call_wall_source(snapshot, role)},
+        {"level": "Gamma Magnet", "value": lv("equilibrium_point"), **_magnet_source(snapshot)},
         {"level": "0DTE Gamma Concentration", "value": lv("zero_dte_concentration"),
          "ref": "Intraday Concentration", "method": f"Active expiration {asof}: maximum absolute call_gex + put_gex."},
         {"level": "SPX Close / Spot", "value": fmt_level(current),
