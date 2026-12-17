@@ -103,7 +103,15 @@ def _insider_buys(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dic
     (``closes``); ``{}`` and a warning when the store cannot be read, never a failed board."""
     ref = {t: px[max(px)] for t, px in closes.items() if px}
     try:
-        return ownership.insider_buys(tickers, ref_price=ref)
+        from revenuechaser.core import prices
+        names = sorted({str(t).strip().upper() for t in tickers if t})
+        splits: dict[str, list] = {}
+        start = date.today() - timedelta(days=ownership.INSIDER_BUY_DAYS)
+        for r in (prices._read(f"SELECT * FROM price_actions WHERE action = 'split' AND ticker IN "
+                               f"({', '.join('?' * len(names))}) AND ex_date > ?", [*names, start], layer=True)
+                  if names else []):
+            splits.setdefault(r["ticker"], []).append((r["ex_date"], r["value"]))
+        return ownership.insider_buys(tickers, ref_price=ref, splits=splits)
     except Exception as exc:  # noqa: BLE001 - no Form 4 rows is "no insider buys", never a failed board
         logger.warning("13F insider buys unread, the cell stays empty: %s: %s", type(exc).__name__, exc)
         return {}

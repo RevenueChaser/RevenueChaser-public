@@ -55,3 +55,20 @@ def test_a_line_priced_far_from_the_close_is_a_typo_and_is_left_out(monkeypatch)
     got = ownership.insider_buys(["AAA", "BBB"], today=TODAY, ref_price={"AAA": 10.0, "BBB": 10.0})
     assert got["AAA"]["usd"] == 1200.0 and got["AAA"]["dropped"] == 1
     assert "BBB" not in got                                            # only a typo: no buy
+
+
+def test_a_buy_before_a_ten_for_one_split_is_not_a_typo(monkeypatch):
+    """#2251 M2: the reference close is on today's share basis, the Form 4 price on the buy day's. A buy at 100 before
+    a 10-for-1 split, against a close of 10 after it, is a real buy, not a price 10x off."""
+    from datetime import timedelta
+
+    from revenuechaser.core import prices
+    from revenuechaser.module_sec_13f import enrich
+    from revenuechaser.rcdata import read
+    today = date.today()
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
+        _tx("AAA", "1", today - timedelta(days=20), shares=10.0, price=100.0)])
+    monkeypatch.setattr(prices, "_read", lambda sql, params, layer=False: [
+        {"ticker": "AAA", "action": "split", "ex_date": today - timedelta(days=10), "value": 10.0}])
+    got = enrich._insider_buys(["AAA"], {"AAA": {"2026-09-30": 10.0}})
+    assert got["AAA"]["usd"] == 1000.0 and got["AAA"]["dropped"] == 0

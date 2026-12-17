@@ -68,9 +68,12 @@ def expected_report_date(today: date = None) -> str:
 
 
 def release_schedule(n: int = 8, today: date = None) -> list:
-    """Upcoming 13F release dates (45-day filing deadline) for the next ``n`` quarters."""
+    """Upcoming 13F release dates (45-day filing deadline) for the next ``n`` quarters, starting with the latest
+    quarter end whose due date has not passed (#2251 F1: on 1 Apr the Q1 release due 15 May comes first)."""
     d = today or date.today()
-    qe = _add_quarter(_quarter_end_before(d))
+    qe = _quarter_end_before(d)
+    if qe + timedelta(days=FILING_LAG_DAYS) < d:
+        qe = _add_quarter(qe)
     out = []
     for _ in range(n):
         due = qe + timedelta(days=FILING_LAG_DAYS)

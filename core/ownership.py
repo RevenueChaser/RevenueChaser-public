@@ -20,8 +20,9 @@ SEC13F_METRICS = ("shares", "value", "holders", "top10_pct", "hhi", "new_holders
 
 def sec13f_totals(tickers=None) -> dict[str, dict]:
     """The served 13F per-ticker totals, ``{ticker: {"YYYY-MM-DD": metrics + ``complete``}}`` — nothing recomputed,
-    no network. ``complete`` says the period's filing deadline has passed; before it the quarter is still arriving
-    and its numbers are a part of themselves (#514).
+    no network. ``complete`` says the SEC has published the data set that covers the period's filing deadline
+    (``closed``, #732), or, where the store cannot say that yet, that the deadline has passed; before it the quarter
+    is still arriving and its numbers are a part of themselves (#514, #2251 M3).
 
     The builder owns these numbers (``rcdata/build/ownership``, PR 16: ``sec13f_ticker_period`` in
     ``ownership.duckdb``), and since G9 nothing else writes them: the dashboard's own derive and the
@@ -38,7 +39,8 @@ def sec13f_totals(tickers=None) -> dict[str, dict]:
     for r in rcread.holders_13f(tickers):       # every ticker when None; the chart route asks for one (#732)
         # ``complete`` is not one of the store's metrics, and it is not optional either: a period whose filing
         # deadline has not passed holds a part of itself, so a reader that cannot tell shows a quarter still
-        # arriving as a collapse (#514). ``rcdata.read`` computes it from the deadline; this used to drop it.
+        # arriving as a collapse (#514). ``rcdata.read._completed`` computes it (``closed`` first, else the deadline);
+        # this used to drop it.
         # ``closed`` (#732): the SEC data set covering the period's deadline is published, so the quarter takes no
         # more change. Left out when the store cannot say (nothing listed yet, or a store built before the column).
         cell = {**{m: r[m] for m in SEC13F_METRICS}, "complete": r["complete"]}
@@ -455,14 +457,19 @@ INSIDER_PRICE_BAND = 5.0    # a line priced over 5x, or under 1/5 of, the stock'
 
 
 def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAYS,
-                 ref_price: dict[str, float] | None = None) -> dict[str, dict]:
+                 ref_price: dict[str, float] | None = None,
+                 splits: dict[str, list] | None = None) -> dict[str, dict]:
     """``{ticker: {usd, buys, buyers, cluster, newest, dropped}}``: the open-market purchases (Form 4 code ``P``,
     common stock lines) of officers, directors and 10 % owners with a transaction date in the last ``days`` up to
     ``today``. Awards, option exercises, tax withholding and sales are not buys, so they are left out. ``usd`` is
     shares times price; ``cluster`` is whether two or more distinct insiders bought within ``INSIDER_CLUSTER_DAYS``
     of each other. A line whose price lies outside ``INSIDER_PRICE_BAND`` of ``ref_price[ticker]`` is a typo in the
     filing (SLBT 29 Sep 2026: the total, $2.27M, in the price box) and is counted in ``dropped``, not summed. A
-    ticker with no buy has no key. A store error is raised, as ``finra_short`` does."""
+    ticker with no buy has no key. A store error is raised, as ``finra_short`` does.
+
+    ``ref_price`` is on today's share basis, a Form 4 price on the buy day's: ``splits`` (``{ticker: [(ex_date,
+    ratio)]}``, ``price_actions``' split rows) divides a line's price by each split after its day before the band
+    check (#2251 M2), so a buy before a 10-for-1 split is not a typo. ``usd`` (shares x price) needs no split."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
@@ -480,7 +487,11 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
         ticker = str(r.get("ticker") or "").upper()
         row = got.setdefault(ticker, {"usd": 0.0, "buys": 0, "owners": set(), "days": [], "dropped": 0})
         ref = (ref_price or {}).get(ticker)
-        if ref and not ref / INSIDER_PRICE_BAND <= float(price) <= ref * INSIDER_PRICE_BAND:
+        basis = float(price)
+        for ex_date, ratio in (splits or {}).get(ticker, []):
+            if ratio and day < ex_date:
+                basis /= float(ratio)
+        if ref and not ref / INSIDER_PRICE_BAND <= basis <= ref * INSIDER_PRICE_BAND:
             row["dropped"] += 1
             continue
         row["usd"] += float(shares) * float(price)

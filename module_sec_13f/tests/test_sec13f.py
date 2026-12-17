@@ -25,6 +25,13 @@ class TestReleaseSchedule:
         assert sched[0]["filing_due"] == "2026-11-14"
         assert sched[1]["quarter_end"] == "2026-12-31"
 
+    def test_a_quarter_still_due_comes_first(self):
+        """#2251 F1: the day after a quarter end, that quarter's release (due 45 days later) is the next one."""
+        for today in (date(2026, 4, 1), date(2026, 5, 15)):
+            first = sf.release_schedule(1, today=today)[0]
+            assert (first["quarter_end"], first["filing_due"]) == ("2026-03-31", "2026-05-15")
+        assert sf.release_schedule(1, today=date(2026, 5, 16))[0]["quarter_end"] == "2026-06-30"
+
 
 class TestNormalize:
     def test_period(self):
