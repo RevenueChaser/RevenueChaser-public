@@ -489,7 +489,7 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
         ref = (ref_price or {}).get(ticker)
         basis = float(price)
         for ex_date, ratio in (splits or {}).get(ticker, []):
-            if ratio and day < ex_date:
+            if ratio and 0 < float(ratio) < float("inf") and day < ex_date:   # NaN fails both
                 basis /= float(ratio)
         if ref and not ref / INSIDER_PRICE_BAND <= basis <= ref * INSIDER_PRICE_BAND:
             row["dropped"] += 1
