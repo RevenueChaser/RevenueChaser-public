@@ -1,4 +1,6 @@
-"""Off-peak CLI for the Relatedness board.
+"""CLI for the Relatedness board. The board itself calls no model since #1520: its profiles are the SEC reading
+service's answers. Only theme naming (``--name-themes``, ``--rebuild-themes --name``) calls one, through its own
+Settings pair (job ``relatedness.naming``).
 
     python -m revenuechaser.module_relatedness --run [--limit N] [--cap USD] [--floor M | --tickers A,B]
     python -m revenuechaser.module_relatedness --score [--force]
@@ -20,7 +22,8 @@ cut over; the live run stays.
 ``--coarse sector`` (#108) builds the coarse level from the 11 Morningstar sectors instead of the agglomerative cut;
 once the live run is a sector run, every later --rebuild-themes / --cutover must pass it too (the default is nmf).
 
-``--score`` is the weekly scoring step (#884; avo, 16 Nov 2026: "A) Haftada bir, Pazar gecesi"). It scores every
+``--score`` is the weekly scoring step (#884; the RC-Relatedness-Score timer, Saturday 07:30), which rescores only when
+the SEC reading service answered something new since the saved payload (avo, 20 Nov 2026). It scores every
 pair of the **stored** profiles, so it calls no writer, downloads nothing and costs nothing, and it takes no
 selection, no ``--cap`` and no ``--limit``. Unlike a Refresh it writes: the company vectors it embeds are cached
 and the peers go to ``relatedness_scores``. A week whose profiles are all older than the saved payload is skipped
@@ -51,12 +54,10 @@ realised fine count, which is the live default and what #57 asks to compare. The
 realised ``k_fine`` and ``k_medium``. A sweep is therefore three ``--rebuild-themes --build-only --k-medium N``
 runs, which make no provider call and no cutover.
 
-``--provider evren`` (no fee) has no off-peak gate; ``--limit N`` caps its **calls** (it never shortens the universe
-the board covers); without it there is no call cap (avo, 2 Nov 2026). ``--cap`` is USD and DeepSeek's only.
-
-Without ``--provider``, ``--run`` writes with the board's writer (#360, ``module_relatedness/settings.py``: EVREN by
-default, the ``--provider evren`` path; a missing ``LITELLM_RC_KEY`` stops before any request). The cap counts only
-when the board's writer is DeepSeek.
+``--provider``, ``--limit`` and ``--cap`` are still accepted with ``--run`` (the dashboard and RC-Relatedness-OffPeak
+pass them) but reach no model: the board's writer went with #1520 (#2257 F7). The writer's key is the SEC reading
+service's concern, so ``--run`` no longer stops on a missing one (#2257 F6). ``--provider`` does not go with theme
+naming, which runs on its own Settings pair (#2257 F4).
 
 ``--run`` here is a writer process of its own, so it opens the board file: beside another RevenueChaser process it
 waits ~29 s (``core.rawstore.brief_wait``) and then raises ``StoreLockedError``. That is what ended the weekly
@@ -161,16 +162,18 @@ MAX_UNTHEMED = 0.10
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Relatedness board (off-peak LLM)")
+    p = argparse.ArgumentParser(description="Relatedness board: profiles are the SEC reading service's answers, so "
+                                            "this board calls no model; only theme naming does (its Settings pair)")
     p.add_argument("--run", action="store_true", help="run the profile job")
-    p.add_argument("--limit", type=int, default=None, help="cap tickers")
-    p.add_argument("--cap", type=float, default=None, help="USD hard-stop for this run")
+    p.add_argument("--limit", type=int, default=None, help="accepted with --run; no effect, the board calls no model")
+    p.add_argument("--cap", type=float, default=None, help="accepted with --run; no effect, the board calls no model")
     p.add_argument("--score", action="store_true",
                    help="rescore every pair from the stored profiles and persist the scores, the vectors and the "
-                        "payload: no LLM call, no download, no cost (the weekly step of #884)")
+                        "payload: no LLM call, no download, no cost (the weekly step of #884, Saturday 07:30, only "
+                        "when the SEC reads brought something new)")
     p.add_argument("--force", action="store_true",
                    help="with --score: rescore although no profile is newer than the saved payload")
-    p.add_argument("--status", action="store_true", help="show last run + off-peak state")
+    p.add_argument("--status", action="store_true", help="show the saved payload (as_of, n, similarity)")
     p.add_argument("--name-themes", action="store_true",
                    help="LLM-name the current (or --run-id) theme run only")
     p.add_argument("--rebuild-themes", action="store_true",
@@ -209,11 +212,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--nmf-max-iter", type=_max_iter, default=None, metavar="N",
                    help=f"with --rebuild-themes: the NMF iterations (default {DEFAULT_FIT.max_iter})")
     p.add_argument("--provider", choices=tuple(writers.WRITERS), default=None,
-                   help="the LLM that writes profiles (--run) or theme names (--name-themes, --rebuild-themes "
-                        "--name). Without it --run uses the board's writer (Settings, #360; EVREN by default) and "
-                        "theme naming its own pair (Settings, #404; EVREN by default). deepseek is off-peak gated "
-                        "and capped by --cap USD; evren (no "
-                        "fee) has no off-peak gate and no call cap unless --limit N (avo, 2 Nov 2026)")
+                   help="accepted with --run; no effect, the board calls no model (#1520). Theme naming runs on "
+                        "its own Settings pair (job relatedness.naming) and refuses --provider")
     args = p.parse_args(argv)
     explicit = args.provider
     # --run writes with the board's writer unless --provider names one (#360). ``--score`` and ``--status`` write
@@ -231,6 +231,9 @@ def main(argv: list[str] | None = None) -> int:
         run_writer, run_model = explicit or writers.DEFAULT, None
     if explicit == "evren" and not args.run:
         p.error(f"--provider {explicit} goes with --run only")
+    if explicit and (args.name_themes or args.name):
+        # Naming reads its own pair; a --provider here was printed in the banner and never called (#2257 F4).
+        p.error("--provider does not go with theme naming: it runs on its Settings pair (relatedness.naming)")
     if args.run and run_writer != "deepseek":
         if explicit and args.cap is not None:
             p.error(f"--cap is USD and DeepSeek's only; with --provider {explicit}, --limit N caps the calls")
@@ -291,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Peak override ON (set from the Hermes usage card) — DeepSeek calls "
                   "will run at the 2x peak rate until this window ends.")
     if args.status:
+        saved = engine.load_payload()
+        print(json.dumps({k: saved.get(k) for k in ("as_of", "n", "pending", "similarity")}, ensure_ascii=False))
         return 0
 
     if args.compare_themes:
@@ -389,12 +394,6 @@ def main(argv: list[str] | None = None) -> int:
               "--rebuild-themes or --cutover")
         return 0
 
-    absent = writers.missing_text(run_writer) if run_writer == "evren" else None
-    if absent:
-        # Nothing runs without the writer's key: no SEC request, no store write (#360). Not green.
-        print(json.dumps({"provider": run_writer, "model": run_model or evren.MODEL, "calls": 0, "cost_usd": 0.0,
-                          "stopped_reason": "missing", "error": absent}, ensure_ascii=False))
-        return 1
     if run_writer != "deepseek":
         return _free_run(run_writer, chosen, args.limit, run_model)
     return _deepseek_run(chosen, args.limit, args.cap, run_model)

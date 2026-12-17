@@ -16,6 +16,7 @@ from revenuechaser.core.html_safe import fill, script_json
 from revenuechaser.module_comovement import config as comov_config
 
 from . import config
+from .similarity import STRUCT_FIELDS
 from revenuechaser.core.reporting_common import (
     FILTERS_CSS,
     FILTERS_JS,
@@ -95,6 +96,9 @@ def _summary_html(payload: dict) -> str:
     # The names without filing text are not pending (#388 D4): they wait for a 10-K text, not for the next run.
     # Nor are the ones whose Item 1 came out under the splitter's own floor (#313): too short to profile from.
     no_text_line = f'<div class="d">{no_text:,} without filing text</div>' if no_text else ""
+    # A shell company is neither profiled nor pending (#400); the banner names it apart (#2264 BD-P8-F4).
+    shell = payload.get("shell") or 0
+    shell_line = f'<div class="d">{shell:,} shell companies</div>' if shell else ""
     short_text_line = (f'<div class="d">{short_text:,} with too short a filing text</div>'
                        if short_text else "")
     no_parties = len(payload.get("no_parties") or [])
@@ -104,7 +108,7 @@ def _summary_html(payload: dict) -> str:
         f'<div class="stat"><div class="v">{n}</div>'
         f'<div class="l">Profiled</div><div class="d">business profiles</div>{no_parties_line}</div>',
         f'<div class="stat"><div class="v">{pending}</div>'
-        f'<div class="l">Pending</div><div class="d">no SEC service read yet</div>{no_text_line}{short_text_line}</div>',
+        f'<div class="l">Pending</div><div class="d">no SEC service read yet</div>{no_text_line}{short_text_line}{shell_line}</div>',
         f'<div class="stat"><div class="v">{payload.get("universe_total") or 0}</div>'
         f'<div class="l">Universe</div><div class="d">operating companies, no market-cap floor</div></div>',
         f'<div class="stat"><div class="v">{shown:,}</div>'
@@ -457,14 +461,18 @@ function init(){
         "Each company's profile is the SEC reading service's answer for its latest 10-K, 20-F or 40-F: what it "
         "sells, to whom, its customers and suppliers, its value-chain role. Relatedness measures "
         "<b>similar business</b>, not co-movement (see Co-movement) or trading links "
-        f"(see Value Chain). {n} companies · model <b>{model}</b>. This board's <b>Fetch</b> has no button "
-        "(the writer may be the paid one): it is the <b>weekly Sunday run</b>, which "
-        "copies new profiles from the service and rescores every pair; <b>Refresh</b> rebuilds the board from "
+        f"(see Value Chain). {n} companies · model <b>{model}</b>. This board calls no model itself. Its "
+        "<b>Fetch</b> has no button: it is the <b>weekly Sunday run</b>, and a Saturday scoring step rescores "
+        "every pair when the service read something new; <b>Refresh</b> rebuilds the board from "
         f"the stored profiles and scores with no network call. A pair's score is {config.W_DO:g} × how alike the "
         f"two business descriptions read (local embeddings) + {config.W_CHAIN:g} × the customer and supplier "
-        f"types and names they share + {config.W_STRUCT:g} × matching structure (business model, role). Each "
+        f"types and names they share + {config.W_STRUCT:g} × matching structure "
+        f"({', '.join(f.replace('_', ' ') for f in STRUCT_FIELDS)}). Each "
         f"company shows its top {config.TOP_PEERS} peers — the first {config.VISIBLE_PEERS} open with the board and "
-        "the rest on the button under them; the percentile ranks a peer among every pair compared.")
+        "the rest on the button under them; "
+        + ("the percentile ranks a peer among every pair compared."
+           if payload.get("similarity") == "embedding" else
+           "on the shared-tag fallback the percentile ranks a peer among the pairs that share a tag."))
     page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>

@@ -114,8 +114,8 @@ def peer_lists(profiles: dict[str, dict], top: int = 25, min_score: float = conf
     inv = 1.0 / np.maximum(np.sqrt(M.multiply(M).sum(axis=1)).A1, 1e-12)
     M = M.multiply(inv[:, None]).tocsr()
     S = (M @ M.T).tocsr()
-    # Only the upper triangle, no self-pairs, no zero-score pairs: the caller
-    # adds the zeros back analytically.
+    # Only the upper triangle, no self-pairs, no zero-score pairs: the tag fallback ranks a peer among the
+    # pairs that share a tag (#395, #2264 BD-P8-F3).
     scores = [float(x) for x in triu(S, k=1).tocsr().data if x > 0]
 
     out: dict[str, list] = {}
@@ -124,15 +124,15 @@ def peer_lists(profiles: dict[str, dict], top: int = 25, min_score: float = conf
         idx, vals = row.indices, row.data
         keep = idx != i
         idx, vals = idx[keep], vals[keep]
-        if len(vals) > top:
-            sel = np.argpartition(-vals, top - 1)[:top]
-            idx, vals = idx[sel], vals[sel]
-        order = np.argsort(-vals)
+        # Walk the whole sorted row until ``top`` peers pass the filters: cutting to ``top`` first left fewer (#2257 F8).
+        order = np.argsort(-vals, kind="stable")
         out[t] = []
         for k in order:
+            if len(out[t]) >= top or vals[k] < min_score:     # sorted: every later score is lower too
+                break
             peer = tickers[int(idx[k])]
             n_shared = len(set(weights[t]) & set(weights[peer]))
-            if vals[k] < min_score or n_shared < min_shared:
+            if n_shared < min_shared:
                 continue
             out[t].append({"peer": peer, "score": round(float(vals[k]), 4), "score_raw": float(vals[k]),
                            "shared": shared_terms(weights[t], weights[peer]), "n_shared": n_shared})
@@ -205,8 +205,9 @@ class Blend:
         self._t_size = np.asarray(self._T.sum(axis=1)).ravel()
         self._codes = []
         for f in STRUCT_FIELDS:
-            vals = [str((sectors or {}).get(t) if f == "sector" else (pjs.get(t) or {}).get(f) or "").strip().lower()
-                    for t in self.tickers]
+            # Both branches parenthesised: a missing sector reads "" (no code), never "none" shared by all (#2257 F2).
+            vals = [str(((sectors or {}).get(t) or "") if f == "sector" else ((pjs.get(t) or {}).get(f) or ""))
+                    .strip().lower() for t in self.tickers]
             index = {v: k for k, v in enumerate(sorted({v for v in vals if v}))}
             self._codes.append(np.asarray([index.get(v, -1) for v in vals]))
         scale = idf(profiles)

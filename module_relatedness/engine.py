@@ -617,9 +617,9 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
 def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None = None) -> dict:
     """Rescore every pair from the SEC service's answers, persist the scores and the payload. No call.
 
-    The scoring step of #884, **daily and only when the SEC reading service answered something new** (avo, 20 Nov
-    2026: "Sec raporunda degisiklik var ise yapilacak sekilde ayarla, gunluk olsun"; his 16 Nov weekly Sunday word
-    was what the cadence was before). It is the Fetch's second half:
+    The scoring step of #884, **only when the SEC reading service answered something new** (avo, 20 Nov 2026: "Sec
+    raporunda degisiklik var ise yapilacak sekilde ayarla, gunluk olsun"). Its timer, RC-Relatedness-Score, fires
+    weekly on Saturday 07:30 (measured on the server 18 Dec 2026; #2257 M2). It is the Fetch's second half:
 
     * the profiles are the service's ``company.profile`` answers, read where they are (``service_rows``,
       #894 step 3b; the board copied them into its own tables until then, and #1520 retired those). Each carries

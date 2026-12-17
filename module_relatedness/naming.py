@@ -243,7 +243,9 @@ def name_themes(run_id: str | None = None, *, complete=None,
             error = str(exc)              # the service is down: stop, keep what we have
             break
         except llm_jobs.AuthError:
-            raise                         # a bad key fails every call: write nothing
+            # A bad key fails every call: stop, but the names written so far still reach ticker_themes (#2257 F5).
+            _sync_ticker_themes(run_id, rows)
+            raise
         except llm_jobs.Error:
             # thinking-low sometimes spends the whole budget on reasoning and
             # returns empty content. Retry once without thinking.
@@ -260,6 +262,7 @@ def name_themes(run_id: str | None = None, *, complete=None,
                 error = str(exc)
                 break
             except llm_jobs.AuthError:
+                _sync_ticker_themes(run_id, rows)
                 raise
             except llm_jobs.Error:
                 raw = ""

@@ -97,13 +97,13 @@ def test_the_cli_runs_the_boards_writer_without_a_call_cap(rawstore_tmp_db, monk
 
 
 
-def test_a_writer_without_its_key_stops_before_any_call(rawstore_tmp_db, monkeypatch, capsys):
+def test_a_missing_writer_key_no_longer_stops_the_run(rawstore_tmp_db, monkeypatch, capsys):
+    """#2257 F6: the board calls no model since #1520, so the writer's key is the SEC service's concern."""
     monkeypatch.delenv("LITELLM_RC_KEY", raising=False)
-    monkeypatch.setattr(cli.engine, "run", lambda **k: pytest.fail("must not run"))
-    assert cli.main(["--run", "--cap", "10"]) == 1
-    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert out["provider"] == "evren" and out["calls"] == 0 and out["stopped_reason"] == "missing"
-    assert "LITELLM_RC_KEY" in out["error"]
+    got = {}
+    monkeypatch.setattr(cli.engine, "run", lambda **k: got.update(k) or {"n": 1, "pending": 0, "companies": []})
+    assert cli.main(["--run", "--cap", "10"]) == 0
+    assert got["provider"] == "evren"
 
 
 
