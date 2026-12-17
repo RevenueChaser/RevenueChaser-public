@@ -85,16 +85,16 @@ FIGI_MOVED_SQL = f"""
     SELECT y.ticker, any_value(s.security_id) AS security_id
     FROM (SELECT DISTINCT ticker, security_id FROM {STAGING} WHERE security_id LIKE 'figi:%') y
     JOIN stg_spine s ON s.composite_figi = substr(y.security_id, 6)
-    WHERE s.security_id IS NOT NULL
+    WHERE s.security_id IS NOT NULL AND nullif(s.composite_figi, '') IS NOT NULL
     GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1 AND any_value(s.security_id) <> any_value(y.security_id)"""
-#: ``_yahoo_rekey``: a renamed name's old ticker (:data:`RENAMED_SQL`), a FIGI the spine now keys to another id
-#: (:data:`FIGI_MOVED_SQL`), and a fund only the ``etf`` table holds (:data:`ETF_FIGI_SQL`); one row per ticker, in
-#: that order.
+#: ``_yahoo_rekey``: a FIGI the spine now keys to another id (:data:`FIGI_MOVED_SQL`, the security's own evidence,
+#: first), a renamed name's old ticker (:data:`RENAMED_SQL`), and a fund only the ``etf`` table holds
+#: (:data:`ETF_FIGI_SQL`); one row per ticker, in that order.
 REKEY_SQL = f"""
-    WITH renamed AS ({RENAMED_SQL}), moved AS ({FIGI_MOVED_SQL})
-    SELECT ticker, security_id FROM renamed
+    WITH moved AS ({FIGI_MOVED_SQL}), renamed AS ({RENAMED_SQL})
+    SELECT ticker, security_id FROM moved
     UNION ALL
-    SELECT m.ticker, m.security_id FROM moved m WHERE m.ticker NOT IN (SELECT ticker FROM renamed)
+    SELECT r.ticker, r.security_id FROM renamed r WHERE r.ticker NOT IN (SELECT ticker FROM moved)
     UNION ALL
     SELECT e.ticker, e.security_id FROM ({ETF_FIGI_SQL}) e
     WHERE e.ticker NOT IN (SELECT ticker FROM renamed) AND e.ticker NOT IN (SELECT ticker FROM moved)"""

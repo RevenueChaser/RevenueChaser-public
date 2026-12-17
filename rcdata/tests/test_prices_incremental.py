@@ -551,8 +551,9 @@ def test_an_alpaca_dividend_fetched_again_under_a_new_id_is_applied_once(live, m
     once = _q("SELECT security_id, ex_date, amount FROM corporate_action WHERE source = ?",
               [prices_serving.ALPACA_ACTIONS])
     factor = _q("SELECT * FROM adj_factor ORDER BY ALL")
-    again = [{**r, "action_id": r["action_id"] + "-again", "fetched_at": (r["fetched_at"] or 0) + 86400.0}
-             for r in divs]
+    # A later fetch under a new id, the special flag flipped (JCSE 0.20 ex 30 Nov 2026): still the same dividend.
+    again = [{**r, "action_id": r["action_id"] + "-again", "fetched_at": (r["fetched_at"] or 0) + 86400.0,
+              "special": not r["special"]} for r in divs]
     stage.write_rows(rows + again, actions.SCHEMA, path)
     row = _serve()
     assert _q("SELECT security_id, ex_date, amount FROM corporate_action WHERE source = ?",
@@ -561,4 +562,19 @@ def test_an_alpaca_dividend_fetched_again_under_a_new_id_is_applied_once(live, m
                                        [prices_serving.ALPACA_ACTIONS])} == {r["action_id"] for r in again}
     assert _q("SELECT * FROM adj_factor ORDER BY ALL") == factor, "the dividend is applied twice"
     assert f"{len(again)} Alpaca cash dividend(s) left out" in _note(row), _note(row)
+    _same_as_whole(monkeypatch, row)
+
+
+def test_two_alpaca_dividends_of_one_fetch_are_both_applied(live, monkeypatch):
+    """Review of #2440: PNNT paid 0.04 + 0.04 on 15 Oct 2026 (Compustat div 0.08 = divd 0.04 + divsp 0.04), two Alpaca
+    rows of one fetch. Only a later fetch supersedes a row, so both stay."""
+    from revenuechaser.rcdata.build.prices import actions
+    path = actions.partition_path(2026)
+    rows = stage.read_rows(path)
+    divs = [r for r in rows if r["action_type"] == "cash_dividend"]
+    assert divs
+    stage.write_rows(rows + [{**r, "action_id": r["action_id"] + "-twin"} for r in divs], actions.SCHEMA, path)
+    row = _serve()
+    assert len(_q("SELECT 1 FROM corporate_action WHERE source = ?", [prices_serving.ALPACA_ACTIONS])) == 2 * len(divs)
+    assert "Alpaca cash dividend(s) left out" not in _note(row), _note(row)
     _same_as_whole(monkeypatch, row)

@@ -271,15 +271,17 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
         words.append(f"{len(yahoo)} {yahoo_bars.NAME} file(s) changed: their names rebuilt whole")
     # An id the Yahoo fetch saw that its rows are now served under another one (review N2): rebuilt, it comes out
     # empty and ``serving._move_rekeyed`` moves its live bars to the new id instead of carrying it frozen.
+    # The id they move to is rebuilt whole too (review of #2440): it may be served already, and the old id's Yahoo
+    # actions and the caps of its carried sessions are then made under it, as a whole build makes them.
     add(con.execute(f"""
-        SELECT DISTINCT y.security_id FROM {yahoo_bars.STAGING} y {yahoo_bars.JOIN}
+        SELECT DISTINCT unnest([y.security_id, {yahoo_bars.ID}]) FROM {yahoo_bars.STAGING} y {yahoo_bars.JOIN}
         WHERE y.security_id <> {yahoo_bars.ID} AND y.security_id IN {served}""").fetchall())
     # A ``figi:`` id the spine now keys to a stronger id (#1601): the live file holds it in ``_universe`` as every
     # served id, so nothing above rebuilds it; rebuilt, it comes out empty and ``serving._move_rekeyed`` moves its
     # live bars to the spine's id instead of the build keeping it beside that id.
     figi = [r[0] for r in con.execute(f"SELECT security_id FROM {served} WHERE security_id LIKE 'figi:%'").fetchall()]
     if figi:
-        add([(old_id,) for old_id, _ in con.execute(s.FIGI_REKEYED_SQL, [figi]).fetchall()])
+        add([(sid,) for pair in con.execute(s.FIGI_REKEYED_SQL, [figi]).fetchall() for sid in pair])
     # The issuer behind each served cap; a security the issuer rule cannot place has none, before and now.
     con.execute(f"CREATE OR REPLACE TEMP TABLE _issuer AS SELECT DISTINCT security_id, cik FROM ({s.ISSUER_SQL})")
     issuer = con.execute("""

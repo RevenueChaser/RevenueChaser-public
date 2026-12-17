@@ -1075,19 +1075,20 @@ class PricesServing:
         if split_twins:
             ctx.notes.append(f"{split_twins} Compustat split(s) left out: Alpaca has a split within "
                              f"{SPLIT_SAME_DAYS} days")
-        # Alpaca's re-read of a cash dividend under a new action id (the same security, ex-date, type, amount, special
-        # flag and currency) is one dividend: only the newest fetch is kept, so it is applied once (#2164: COST's 30.0
-        # ex 24 Nov 2026, stored by the fetches of 12 Nov and 5 Dec, adjusted by (1 - 30/1097.91)^2; avo 17 Dec 2026,
-        # #2335 "A: düzelt ve sil"). A pair of different amounts that day stays, as do the repeats on other days below.
+        # Alpaca's re-read of a cash dividend under a new action id (the same security, ex-date, type, amount and
+        # currency, from a **later** fetch) is one dividend: only the newest fetch is kept, so it is applied once
+        # (#2164: COST's 30.0 ex 24 Nov 2026, stored by the fetches of 12 Nov and 5 Dec, adjusted by
+        # (1 - 30/1097.91)^2; avo 17 Dec 2026, #2335 "A: düzelt ve sil"). A re-read may flip the special flag (JCSE
+        # 0.20 ex 30 Nov 2026), so the flag is not in the key. Rows of one fetch are never merged: PNNT's two 0.04
+        # dividends of one day are real (Compustat div 0.08 = divd 0.04 + divsp 0.04, review of #2440). A pair of
+        # different amounts stays, as do the repeats on other days below.
         same_day = con.execute(f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
             AND {ACTION_KIND.format(a='a')} = 'cash_dividend'
             AND EXISTS (SELECT 1 FROM _act b WHERE b.source = '{ALPACA_ACTIONS}' AND b.security_id = a.security_id
                         AND b.ex_date = a.ex_date AND b.action_type = a.action_type
-                        AND abs(b.rate - a.rate) < 1e-9 AND b.special IS NOT DISTINCT FROM a.special
+                        AND abs(b.rate - a.rate) < 1e-9
                         AND coalesce(upper(b.currency), 'USD') = coalesce(upper(a.currency), 'USD')
-                        AND (coalesce(b.fetched_at, 0) > coalesce(a.fetched_at, 0)
-                             OR (coalesce(b.fetched_at, 0) = coalesce(a.fetched_at, 0)
-                                 AND b.action_id > a.action_id)))""").fetchone()[0]
+                        AND coalesce(b.fetched_at, 0) > coalesce(a.fetched_at, 0))""").fetchone()[0]
         if same_day:
             ctx.notes.append(f"{same_day} Alpaca cash dividend(s) left out: the same dividend fetched again under a "
                              "new action id (#2164)")
