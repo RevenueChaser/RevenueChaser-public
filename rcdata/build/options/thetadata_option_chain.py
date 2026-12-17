@@ -79,6 +79,9 @@ READ_FROM = dtime(17, 20)       # New York on D: after the 17:15 end-of-day repo
 WORKERS = thetadata.SLOTS
 RUN_BUDGET_S = 45 * 60          # a pass stops asking here; the next pass goes on where it stopped (as the Alpaca chain)
 STEMS = ("quote", "oi", "greeks")
+#: At most this many served roots' greeks/eod are kept as no data after the evening (16 Dec 2026: one, BFLR); more
+#: reads as a missing end-of-day report, and the session stays open for a look (PR 2413 review).
+GREEKS_NO_DATA_MAX = 10
 QUERY = {
     "quote": ("option/at_time/quote", lambda d, cut: {"start_date": d, "end_date": d,
                                                       "time_of_day": f"{cut:%H:%M:%S}.000"}),
@@ -120,6 +123,11 @@ def list_path(session: date) -> Path:
 
 def answer_path(session: date, stem: str, root: str) -> Path:
     return session_root(session) / stem / f"{root.replace('/', '_')}.csv.gz"
+
+
+def greeks_472_path(session: date, root: str) -> Path:
+    """Marks that ``root``'s greeks/eod answered 472 on a pass of D, so ``_close`` may keep it as no data later."""
+    return session_root(session) / "greeks_472" / f"{root.replace('/', '_')}.json.gz"
 
 
 def by_hand_path(session: date) -> Path:
@@ -481,10 +489,12 @@ class ThetaDataOptionChain:
         failed = [e for e in results if e and e != "budget"]
         # A served name's quote or greeks answered 472 (no data yet, or a late report): not an answer. The empty
         # file goes, so the session stays open and the next pass asks again (plan step 0 "Done", G35).
-        empty = [p for r in served for stem in ("quote", "greeks")
+        empty = [(stem, r) for r in served for stem in ("quote", "greeks")
                  if (p := answer_path(session, stem, r)).exists() and not base.read_raw(p)]
-        for p in empty:
-            p.unlink()
+        for stem, r in empty:
+            answer_path(session, stem, r).unlink()
+            if stem == "greeks":
+                base.write_raw_json(greeks_472_path(session, r), {"at": time.time(), "run_id": ctx.run_id})
         if not self._close(ctx, session, plan, state):
             if empty:
                 state["stopped"] += f"; {len(empty)} served answers with no data yet"
@@ -494,6 +504,23 @@ class ThetaDataOptionChain:
     def _close(self, ctx: base.RunContext, session: date, plan: dict, state: dict) -> bool:
         """Write ``done`` when every served answer is held and far_contracts of the session is done."""
         left = missing(session, plan)
+        if evening_over(session):
+            # avo, 17 Dec 2026 01:22 Amsterdam ("A"): BFLR's greeks/eod answered 472 all evening of 16 Dec while its
+            # quote and open interest came, and that one answer held 6,416 roots open for good. Once the evening is
+            # over, a greeks answer that did answer 472 (not one a failure or the budget left unasked) and is still
+            # missing beside a held quote and oi is kept as no data (an empty file).
+            gone = [r for stem, r in left if stem == "greeks" and greeks_472_path(session, r).exists()
+                    and answer_path(session, "quote", r).exists() and answer_path(session, "oi", r).exists()]
+            if len(gone) > GREEKS_NO_DATA_MAX:
+                ctx.notes.append(f"{NAME} {session}: greeks/eod answered 472 for {len(gone)} roots, over "
+                                 f"{GREEKS_NO_DATA_MAX}: the session stays open")
+                gone = []
+            for r in gone:
+                base.write_raw(answer_path(session, "greeks", r), b"")
+            if gone:
+                ctx.notes.append(f"{NAME} {session}: greeks/eod kept as no data after the evening for {len(gone)} "
+                                 f"root(s) ({', '.join(sorted(gone)[:10])})")
+                left = missing(session, plan)
         why = [f"{len(left)} answers left for the next pass"] if left else []
         if not far.done_path(session).exists():
             why.append(f"waits for {far.NAME} of {session}")
@@ -577,7 +604,7 @@ class ThetaDataOptionChain:
         21:17 Amsterdam, "Evet": the Friday session the evening missed). Measured 12 Dec 20:57: the Terminal still
         answered 11 Dec's at_time/quote, greeks/eod and open_interest (200). A session marked so is resumed by the
         later daily passes (``by_hand``) until it is done; a served root's empty answer is asked again as on its
-        evening."""
+        evening, except a greeks/eod that answered 472, which the same pass keeps as no data (``_close``)."""
         state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0, "roots": 0})
         day, asked = start or end, []
         while day <= end:
