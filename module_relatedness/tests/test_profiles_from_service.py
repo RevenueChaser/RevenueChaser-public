@@ -31,7 +31,7 @@ def test_the_services_answer_is_the_boards_profile_and_nothing_is_copied(from_se
     ask_the_service()                                       # the service reads the filing: one call, its own
     (answer,) = read.sec_reads([MSFT], cp.PROFILE_ID)
 
-    profiles = engine.build_profiles(["MSFT"], usd_cap=1.0)
+    profiles = engine.build_profiles(["MSFT"])
     assert len(mock.calls("/chat/completions")) == 1                     # the board asked nobody
     assert profiles["MSFT"] == profile_v3.to_attributes(answer["answer"]) and any(profiles["MSFT"].values())
     # The two tables the board kept its own copy in are retired: no code path names them, and the store file the
@@ -60,7 +60,7 @@ def test_no_tickers_reads_the_whole_board(from_service):
 def test_before_the_service_has_an_answer_there_is_no_profile_and_nobody_is_asked(from_service):
     """No answer, no profile: the board has no table of its own to fall back on and no writer to ask (#1520)."""
     mock = from_service
-    assert engine.build_profiles(["MSFT"], usd_cap=1.0) == {}
+    assert engine.build_profiles(["MSFT"]) == {}
     assert store.profile_rows(["MSFT"]) == [] and store.load_profiles(["MSFT"]) == {}
     assert mock.calls("/chat/completions") == []
 

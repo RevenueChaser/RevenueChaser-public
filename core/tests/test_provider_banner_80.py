@@ -68,21 +68,4 @@ def test_comovement_rendered_from_a_failed_fetch_shows_the_banner(rawstore_tmp_d
     assert "2 of 4" in html
 
 
-# ── Relatedness: a provider stop the run already records ────────────────────────────────────────
-def test_relatedness_rendered_from_an_auth_stop_shows_the_banner(rawstore_tmp_db, monkeypatch, tmp_path):
-    from revenuechaser.module_relatedness import engine, report
-
-    monkeypatch.setattr(engine.config, "RELATEDNESS_JSON", tmp_path / "r.json")
-    monkeypatch.setattr(engine.vc_engine, "fetch_corpus", lambda *_a, **_k: {"no_fetch": True})
-
-    def auth(*_a, **_k):
-        raise engine.RunStopped("auth", None, "DeepSeek rejected the API key (HTTP 401)")
-
-    monkeypatch.setattr(engine, "build_profiles", auth)
-    payload = engine.run(no_fetch=False, tickers=["AAA"], run_id="r1")
-    html = report.render_relatedness_dashboard(payload)
-    assert _BANNER in html
-    assert "401" in html
-
-
 # ── Settings: the stored column, not a live client ──────────────────────────────────────────────

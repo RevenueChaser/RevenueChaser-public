@@ -23,8 +23,8 @@ next to the tables it names.
 
 A reader that the boards' filters call keeps its caller's lenience: ``core.universe`` wraps its three calls in
 ``try`` because a filter must never break a board. That stays with the caller — only one read here is strict by
-contract (:func:`pinned_run_id`), because the guards that refuse to rebuild or prune the current run must not read
-a failure as "no current run".
+contract (:func:`pinned_run_id`, which also raises on a missing file or table, #2433), because the guards that
+refuse to rebuild or prune the current run must not read a failure as "no current run".
 
 The nine tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md`` the contract). It was
 eleven until #1520: ``relatedness_profiles`` and ``relatedness_attributes`` were the board's own profile writer's,
@@ -99,9 +99,10 @@ def pinned_run_id() -> str | None:
     ``theme_runs`` reads could not be checked against it. It is this function now.
 
     This read does **not** swallow a failure: ``current_theme_run`` catches it for a filter (a filter never breaks
-    a board) and lets it through for the guards that refuse to rebuild or prune the current run.
+    a board) and lets it through for the guards that refuse to rebuild or prune the current run. A missing store
+    file or ``theme_runs`` table raises too (#2433): ``rawstore.query`` reads those as no rows unless asked strictly.
     """
-    rows = _query(f"SELECT id FROM {THEME_RUNS} WHERE is_current = 1 LIMIT 1")
+    rows = rawstore.query(f"SELECT id FROM {THEME_RUNS} WHERE is_current = 1 LIMIT 1", db=DB, strict=True)
     return rows[0]["id"] if rows else None
 
 

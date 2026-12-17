@@ -35,20 +35,6 @@ NO_WRITER = ""
 PARTIAL = ":partial"
 
 
-class RunStopped(RuntimeError):
-    """A profile run stopped early. Nothing raises it since #1520: it belonged to the board's own writer (a
-    DeepSeek peak hour, an auth failure, repeated transient failures, a free writer's unusable replies, no spine,
-    or a business text the SEC form reader could not serve). The SEC reading service carries those rules now
-    (``rcdata/build/sec_reads/asker.py``). Kept as the name the board's callers catch.
-    """
-
-    def __init__(self, reason: str, next_off_peak=None, message: str | None = None):
-        self.reason = reason
-        self.next_off_peak = next_off_peak
-        self.message = message
-        super().__init__(message or reason)
-
-
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -103,6 +89,13 @@ def service_rows(tickers: list[str] | None = None) -> list[dict]:
     out = []
     for t in tickers:
         cik = read._cik(ciks.get(t)) if ciks.get(t) else ""
+        if not cik:
+            # No company row in the layer, so no CIK and no answer can exist: counted apart, never pending (#2331 D6).
+            out.append({"ticker": t, "cik": "", "model": None, "prompt_version": None, "fetched_at": None,
+                        "cache_key": "", "status": "no_cik", "attempts": 0, "provider": None, "profile_json": None,
+                        "label_source": None, "accession": None,
+                        "attributes": {f: [] for f in config.PROFILE_FIELDS}})
+            continue
         if cik in no_text:
             r = no_text[cik]
             out.append({"ticker": t, "cik": str(ciks.get(t)), "model": r.get("model"),
@@ -148,12 +141,7 @@ def _writer(provider: str) -> tuple[str, bool, str]:
     return deepseek.MODEL, False, ""         # v3 sends no thinking (#400)
 
 
-def build_profiles(tickers: list[str], use_llm: bool = True,
-                   workers: int | None = None,
-                   usd_cap: float | None = None,
-                   provider: str = NO_WRITER,
-                   max_calls: int | None = None,
-                   model: str | None = None) -> dict[str, dict]:
+def build_profiles(tickers: list[str]) -> dict[str, dict]:
     """``{ticker: {field: [str, ...]}}`` of ``tickers``: the SEC reading service's answers, read where they are.
 
     It calls nobody and writes nothing. The board had its own writer here until #1520 (avo's "Sil simdi",
@@ -163,8 +151,7 @@ def build_profiles(tickers: list[str], use_llm: bool = True,
     (``rcdata/build/sec_reads/company_profile.py``), and both tables are retired
     (``rawstore.RETIRED_TABLES``), so this is a read (``store.load_profiles`` -> ``service_rows``).
 
-    Every argument is kept because the callers pass them (the dashboard's ``usd_cap``, the CLI's ``--limit``, the
-    board's writer): none of them can reach a model from here any more.
+    The writer arguments it kept for its callers went with #2369: none of them could reach a model.
     """
     from . import store
     return store.load_profiles(tickers)
@@ -449,8 +436,8 @@ def _score_grid(arr) -> list[float]:
 def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: str | None = None,
              write: bool = False, reuse: dict | None = None) -> dict:
     from revenuechaser.core.gics_map import canonical_sector, sector_path
-    from revenuechaser.core.universe import (BOARD_OPERATING_ONLY, classification_universe, filter_fields,
-                                             theme_catalog)
+    from revenuechaser.core.universe import (BOARD_OPERATING_ONLY, classification_universe, current_theme_run,
+                                             filter_fields, theme_catalog)
     # One read of the company fields (#49): ``filter_fields`` carries name/sector/industry/market_cap already,
     # so the second ``equity_universe`` query this function used to run only risked disagreeing with it.
     from revenuechaser.module_value_chain import aliases
@@ -549,6 +536,8 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
         "universe_total": len(classification_universe(operating_only=BOARD_OPERATING_ONLY["module_relatedness"],
                                                       board="relatedness")),
         "theme_catalog": theme_catalog(),
+        # The theme run the labels came from: a cutover makes the saved payload stale (#2365).
+        "theme_run": current_theme_run(),
         # The score grid the next incremental Refresh ranks against (#1132); an incremental run carries the grid of
         # the full run that built it.
         "score_quantiles": grid,
@@ -556,20 +545,6 @@ def _payload(profiles: dict[str, dict], stale: set[str] | None = None, model: st
     if incr is not None:
         payload["incremental"] = dict(counts)
     return payload
-
-
-def _stop_health(provider: str, reason: str | None, message: str | None) -> dict | None:
-    """The banner's health when this run stopped on a provider failure (#80).
-
-    A peak stop is a schedule, not a failed call, so it leaves the banner empty. ``auth`` carries
-    HTTP 401 so the banner names a rejected key."""
-    if reason not in ("auth", "transient", "unusable"):
-        return None
-    name = provider or "deepseek"
-    return {"provider": name, "calls": 1, "failed": 1,
-            "auth_error": {"status": 401} if reason == "auth" else None,
-            "failures": [{"endpoint": name, "error": message or reason}],
-            "breaker_open": False, "skipped_calls": 0}
 
 
 class AlreadyRunning(RuntimeError):
@@ -668,17 +643,8 @@ def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None,
     vc_engine.fetch_corpus(tickers, no_fetch=no_fetch or fundamentals_layer.reads_layer())
 
     # The profiles are a read of the service's answers (#1520), so this board has no peak hour, no day cap and no
-    # unusable reply of its own to stop on: the DeepSeek branches that caught those are gone with its writer. A
-    # ``RunStopped`` is still rendered rather than raised, because it is what the board's banner reads (#80).
-    next_off_peak = None
-    stopped_reason = None
-    stopped_message = None
-    try:
-        profiles = build_profiles(tickers, use_llm=not no_fetch, usd_cap=usd_cap, provider=provider,
-                                  max_calls=max_calls, model=model)
-    except RunStopped as exc:
-        stopped_reason, next_off_peak, stopped_message = exc.reason, exc.next_off_peak, exc.message
-        profiles = store.load_profiles(tickers)
+    # unusable reply of its own to stop on (#2369: the stop machinery that caught those is gone).
+    profiles = build_profiles(tickers)
 
     # "Profiled" counts usable profiles only: empty / no_text / short_text rows are not done. Mixed writers (avo,
     # 11 Nov 2026): another writer's profiles stay current and in the matrix; the board names each one's writer.
@@ -699,7 +665,10 @@ def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None,
     short_text = {t for t, m in meta_now.items() if m["status"] == "short_text" and t not in profiles}
     # A shell (#400) is no company to profile: neither a peer nor pending.
     shell = {t for t, m in meta_now.items() if m["status"] == "shell" and t not in profiles}
+    # No company row in the fundamentals layer: no CIK, so the service can never answer it (#2331 D6).
+    no_cik = {t for t, m in meta_now.items() if m["status"] == "no_cik"}
     payload["no_text"] = len(no_text)
+    payload["no_cik"] = len(no_cik)
     payload["short_text"] = len(short_text)
     payload["shell"] = len(shell)
     # Which companies' Item the writer located from the headings (avo, 8 Nov 2026: logged per company).
@@ -707,17 +676,8 @@ def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None,
         r["ticker"] for r in store.profile_rows(tickers)
         if r["ticker"] in set(tickers) and isinstance(r.get("label_source"), dict)
         and r["label_source"].get("input") == "llm_locator")
-    payload["pending"] = max(0, len(tickers) - len(profiles) - len(no_text) - len(short_text) - len(shell))
-    if next_off_peak is not None:
-        payload["next_off_peak"] = next_off_peak.strftime("%Y-%m-%d %H:%M")
-    if stopped_reason:
-        payload["stopped_reason"] = stopped_reason
-    if stopped_message:
-        payload["error"] = stopped_message
-    # The banner reads this key (#80). A Refresh has no live provider call: the last Fetch's stored health.
-    health = _stop_health(provider, stopped_reason, stopped_message)
-    if health:
-        payload["provider_health"] = health
+    payload["pending"] = max(0, len(tickers) - len(profiles) - len(no_text) - len(short_text) - len(shell)
+                             - len(no_cik))
     _save(config.RELATEDNESS_JSON, payload)
     return payload
 
@@ -739,11 +699,19 @@ def _reusable_payload(provider: str, model: str | None) -> dict | None:
         cutoff = datetime.fromisoformat(str(as_of)).timestamp()
     except ValueError:
         return None
+    from revenuechaser.core.universe import current_theme_run
     from . import store
+    rows = store.profile_rows()
     # A ``no_text`` row is no profile: the service re-checking a company with no text is nothing to rescore.
-    newest = max((float(r.get("fetched_at") or 0) for r in store.profile_rows() if r.get("status") != "no_text"),
-                 default=None)
+    newest = max((float(r.get("fetched_at") or 0) for r in rows if r.get("status") != "no_text"), default=None)
     if newest is None or newest > cutoff:
+        return None
+    # The fingerprint (#2365, #2264 BD-P8-F1): a universe entrant or departure, or a theme cutover, changes no
+    # profile's date, so the payload of an earlier universe or run was served until the next Fetch.
+    usable = {r["ticker"] for r in rows if any((r.get("attributes") or {}).values())}
+    companies = payload["companies"]
+    served = {c.get("ticker") for c in companies} | {t for c in companies for t in (c.get("also") or ())}
+    if usable != served or payload.get("theme_run") != current_theme_run():
         return None
     return payload
 

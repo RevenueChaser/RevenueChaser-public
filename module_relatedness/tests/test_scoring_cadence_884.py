@@ -48,9 +48,10 @@ def saved_payload(tmp_path, monkeypatch):
 
 
 def _answers(monkeypatch, seen: list, fetched_at):
-    """The service's answers, as ``engine.service_rows`` reads them: one company, asked at ``fetched_at``."""
-    monkeypatch.setattr(engine, "service_rows",
-                        lambda tickers=None: seen.append(tickers) or [{"ticker": "AAA", "fetched_at": fetched_at}])
+    """The service's answers, as ``engine.service_rows`` reads them: the two companies the payload serves, with a tag
+    each (the reuse gate compares the served set too, #2365), asked at ``fetched_at``."""
+    rows = [{"ticker": t, "fetched_at": fetched_at, "attributes": {"products": ["x"]}} for t in BOARD]
+    monkeypatch.setattr(engine, "service_rows", lambda tickers=None: seen.append(tickers) or rows)
     monkeypatch.setattr(rawstore, "get_all", lambda *a, **k: pytest.fail("a board table was read for a profile"))
 
 

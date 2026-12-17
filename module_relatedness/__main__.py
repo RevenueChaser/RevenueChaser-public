@@ -79,15 +79,6 @@ from . import engine
 from . import settings as rel_settings
 
 
-# Why a run stopped that the next (off-peak) run cannot fix on its own, so the task exits 1: a rejected
-# credential, repeated transient failures and a free run whose first replies were all unusable. Peak, the cost cap
-# and names still pending (no filing text yet) are the normal night-to-night state, so they exit 0 and the
-# scheduled task stays green (C-F1).
-# ``forms`` (#841): the SEC form reader cannot serve the business text; every run stops until ``sec/forms`` builds
-# with the awaited rule version, so a green task would hide a board that no longer refreshes.
-_FAILED_STOP_REASONS = frozenset({"auth", "transient", "unusable", "forms"})
-
-
 def _summary(**kwargs) -> str:
     fields = ("provider", "run_id", "named", "copied", "pending", "next_off_peak", "stopped_reason",
               "themes", "rows", "adopted", "fines_reparented", "dropped_mediums", "profiled",
@@ -118,7 +109,7 @@ def _free_run(provider: str, chosen, limit: int | None, model: str | None = None
     if payload.get("error"):
         out["error"] = payload["error"]
     print(json.dumps(out, ensure_ascii=False))
-    return 1 if reason in _FAILED_STOP_REASONS else 0
+    return 0
 
 
 def _floor(value: str) -> float:
@@ -316,18 +307,37 @@ def main(argv: list[str] | None = None) -> int:
         print(_summary(**named))
         return 0
 
+    live = None
+    if args.cutover or (args.rebuild_themes and args.run_id) or args.adopt_medium_from == "current":
+        from . import themes
+        try:
+            live = themes.current_run_id()
+        except Exception as exc:  # noqa: BLE001 - a guard that cannot read the live run must not act (#2433)
+            print(json.dumps({"error": f"cannot read the current theme run: {exc}"}, ensure_ascii=False))
+            return 1
+    if args.adopt_medium_from == "current":
+        # Resolved before --cutover too: finalize_run got the literal "current" and adopted nothing (#2417).
+        args.adopt_medium_from = live
+
     if args.cutover:
         from . import themes
-        run_id = args.run_id or themes.current_run_id()
+        run_id = args.run_id or live
         if not run_id:
             print(json.dumps({"error": "no run_id / no current theme run"},
                              ensure_ascii=False))
             return 1
-        if run_id == themes.current_run_id():
+        if run_id == live:
             print(json.dumps({"error": f"theme run {run_id!r} is the current (live) run; "
                               "--cutover would rewrite it in place. Build a new run "
                               "with --rebuild-themes (or pass another --run-id)."},
                              ensure_ascii=False))
+            return 1
+        unthemed, themed = themes.unthemed_count(run_id)
+        share = unthemed / max(1, themed + unthemed)
+        if share > MAX_UNTHEMED:
+            # The rebuild path's check, now on --cutover too (#2257 F1, #2264 BD-P8-F2).
+            print(json.dumps({"error": f"run {run_id!r} leaves {share:.0%} of the profiled companies unthemed "
+                              f"(limit {MAX_UNTHEMED:.0%}); not cut over, the live run stays"}, ensure_ascii=False))
             return 1
         try:
             print(_summary(**themes.finalize_run(run_id, args.adopt_medium_from, coarse=args.coarse)))
@@ -336,13 +346,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
 
-    if args.adopt_medium_from == "current":
-        from . import themes
-        args.adopt_medium_from = themes.current_run_id()
-
     if args.rebuild_themes:
         from . import naming, themes
-        if args.run_id and args.run_id == themes.current_run_id():
+        if args.run_id and args.run_id == live:
             print(json.dumps({"error": f"theme run {args.run_id!r} is the current "
                               "(live) run; a rebuild would blank it in place. "
                               "Use a new --run-id."}, ensure_ascii=False))
@@ -415,9 +421,8 @@ def _deepseek_run(chosen, limit, cap, model: str | None = None) -> int:
     pending = payload.get("pending") or 0
     reason = payload.get("stopped_reason")
     if reason or pending > 0:
-        # Stopped (peak, cap) or work left: one JSON object naming what is done, what is pending and why.
-        # Exit 1 only for a stop the next run cannot fix on its own (a bad credential or repeated transient
-        # failures); peak, the cost cap and pending names exit 0 (C-F1) — they are the normal night-to-night state.
+        # Work left: one JSON object naming what is done, what is pending and why. Green: the board stops on no
+        # failure of its own since #1520, and the exits for one went with #2369 (C-F1: pending is the normal state).
         out = {"done": done, "pending": pending,
                "next_off_peak": payload.get("next_off_peak")}
         if reason:
@@ -425,7 +430,7 @@ def _deepseek_run(chosen, limit, cap, model: str | None = None) -> int:
         if payload.get("error"):
             out["error"] = payload["error"]
         print(json.dumps(out, ensure_ascii=False))
-        return 1 if reason in _FAILED_STOP_REASONS else 0
+        return 0
     print(json.dumps({"n": done, "pending": pending,
                       "next_off_peak": payload.get("next_off_peak")},
                      ensure_ascii=False))

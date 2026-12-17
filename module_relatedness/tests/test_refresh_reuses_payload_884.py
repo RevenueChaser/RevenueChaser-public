@@ -25,7 +25,7 @@ def _saved(tmp_path, monkeypatch, writer=("deepseek", "deepseek-flash")):
 
 
 def _profiles(monkeypatch, fetched_at):
-    svc.seed(monkeypatch, [svc.row("AAPL", fetched_at=fetched_at)])
+    svc.seed(monkeypatch, [svc.row("AAPL", {"products": ["phones"]}, fetched_at=fetched_at)])
 
 
 def _run_must_not_happen(monkeypatch):

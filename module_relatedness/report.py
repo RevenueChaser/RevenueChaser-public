@@ -99,6 +99,8 @@ def _summary_html(payload: dict) -> str:
     # A shell company is neither profiled nor pending (#400); the banner names it apart (#2264 BD-P8-F4).
     shell = payload.get("shell") or 0
     shell_line = f'<div class="d">{shell:,} shell companies</div>' if shell else ""
+    no_cik = payload.get("no_cik") or 0
+    no_cik_line = f'<div class="d">{no_cik:,} without a company record</div>' if no_cik else ""
     short_text_line = (f'<div class="d">{short_text:,} with too short a filing text</div>'
                        if short_text else "")
     no_parties = len(payload.get("no_parties") or [])
@@ -108,7 +110,7 @@ def _summary_html(payload: dict) -> str:
         f'<div class="stat"><div class="v">{n}</div>'
         f'<div class="l">Profiled</div><div class="d">business profiles</div>{no_parties_line}</div>',
         f'<div class="stat"><div class="v">{pending}</div>'
-        f'<div class="l">Pending</div><div class="d">no SEC service read yet</div>{no_text_line}{short_text_line}{shell_line}</div>',
+        f'<div class="l">Pending</div><div class="d">no SEC service read yet</div>{no_text_line}{short_text_line}{shell_line}{no_cik_line}</div>',
         f'<div class="stat"><div class="v">{payload.get("universe_total") or 0}</div>'
         f'<div class="l">Universe</div><div class="d">operating companies, no market-cap floor</div></div>',
         f'<div class="stat"><div class="v">{shown:,}</div>'
