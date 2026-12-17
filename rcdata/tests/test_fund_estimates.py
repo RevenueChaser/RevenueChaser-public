@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from datetime import date
 
+import duckdb
 import pytest
 
 from revenuechaser.core.providers import spend
 from revenuechaser.rcdata import ops
-from revenuechaser.rcdata.build.fundamentals import estimates
+from revenuechaser.rcdata.build import ticker_history
+from revenuechaser.rcdata.build.fundamentals import estimates, tables
 
 from . import fund_fixture as fx
 
@@ -109,6 +111,27 @@ def test_a_company_that_changed_ticker_keeps_one_row_a_period(yf):
                 "ORDER BY period") == [("MSFT", "+1q", 1.6), ("MSFT", "+1y", 7.2), ("MSFT", "0q", 1.55),
                                        ("MSFT", "0y", 6.5)]
     assert fx.q("SELECT count(*) FROM estimate_latest WHERE ticker = 'MSFTOLD'") == [(0,)]
+
+
+def test_yahoo_estimates_outside_their_own_range_are_not_served_2160(monkeypatch):
+    monkeypatch.setattr(ticker_history, "periods", lambda *a, **k: [])
+    con = duckdb.connect()
+    tables.create(con, "fundamental_company")
+    tables._ensure_staging(con)
+    for cik, ticker, avg, low, high, payload in (
+            ("1", "DHT", 3.42552, 1.04, 1.45, '{"dht": true}'),
+            ("2", "OPRX", 0.336, 0.27, 0.22, '{"oprx": true}'),
+            ("3", "SANE", 1.0, 0.9, 1.1, '{"sane": true}')):
+        con.execute("INSERT INTO fundamental_company (ticker, cik) VALUES (?, ?)", [ticker, cik])
+        con.execute(f"INSERT INTO {estimates.STAGING} (cik, ticker, period, eps_est_avg, eps_est_low, eps_est_high, "
+                    "payload, source_as_of, fetched_at, run_id) VALUES (?, ?, '0q', ?, ?, ?, ?, "
+                    "DATE '2026-12-01', 1.0, 'r')", [cik, ticker, avg, low, high, payload])
+    tables._estimates(con)
+    assert con.execute("SELECT ticker, eps_est_avg, eps_est_low, eps_est_high, payload "
+                       "FROM estimate_latest ORDER BY ticker").fetchall() == [
+        ("DHT", None, None, None, '{"dht": true}'),
+        ("OPRX", None, None, None, '{"oprx": true}'),
+        ("SANE", 1.0, 0.9, 1.1, '{"sane": true}')]
 
 
 def test_failures_in_a_row_stop_the_run(yf, monkeypatch):

@@ -46,6 +46,7 @@ today. What this layer adds:
   the first filing gave for the same tag and span, with that filing's accession and filed date (``first_value``,
   ``first_accn``, ``first_filed``). Equal to the served value unless a later filing restated it. A derived value (a
   YTD difference, a sum) has none: no filing ever reported it as such.
+- **A future schedule is not a fact** (#2158): a fact filed before the period it starts is left out.
 """
 from __future__ import annotations
 
@@ -302,6 +303,37 @@ def gaap_in_usd(facts: dict, fx: dict | None = None) -> dict:
     branches = facts.get("facts") or {}
     gaap = {c: _in_usd(body, fx or {}, only=cur) for c, body in (branches.get("us-gaap") or {}).items()}
     return {**facts, "facts": {**branches, "us-gaap": gaap}}
+
+
+def _drop_projections(facts: dict, counts: dict) -> dict:
+    """``facts`` without the facts filed before their period starts (#2158): a filer's future amortization schedule
+    tagged in an earlier 10-K is not that period's actual. Instants (no ``start``) are kept, and ``filed < end`` is
+    not a reason; returns ``facts`` itself when nothing is dropped, else a copy with the count in
+    ``counts["filed_before_period"]``."""
+    dropped = 0
+    branches = {}
+    for taxonomy, branch in (facts.get("facts") or {}).items():
+        concepts = {}
+        for concept, body in (branch or {}).items():
+            units = (body or {}).get("units") or {}
+            kept_units = {}
+            changed = False
+            for unit, items in units.items():
+                items = items or []
+                kept = [f for f in items if not (
+                    f.get("start") and f.get("filed") and str(f["filed"])[:10] < str(f["start"])[:10])]
+                if len(kept) != len(items):
+                    dropped += len(items) - len(kept)
+                    kept_units[unit] = kept
+                    changed = True
+                else:
+                    kept_units[unit] = items
+            concepts[concept] = {**body, "units": kept_units} if changed else body
+        branches[taxonomy] = concepts
+    if not dropped:
+        return facts
+    counts["filed_before_period"] = counts.get("filed_before_period", 0) + dropped
+    return {**facts, "facts": branches}
 
 
 STATEMENT_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A", "10-QT", "10-QT/A",
@@ -705,6 +737,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
+    facts = _drop_projections(facts, counts)
     index = _Index(facts)
     non_usd: set[str] = set()
     annual = sec_edgar.extract_annual(facts, non_usd)

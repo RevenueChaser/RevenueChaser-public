@@ -708,8 +708,16 @@ def _estimates(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     carry the same company's estimates, and a board that reads the company's period got both."""
     _clear(con, "estimate_latest", ciks, "true")
     _company_ticker(con)
-    names = ", ".join("coalesce(t.ticker, e.ticker)" if c == "ticker" else f'e."{c}"'
-                      for c, _ in estimates.schema())
+    # #2160: Yahoo's avg outside its own [low, high], or low > high, is not served; NULLs leave the value as is.
+    def _col(c: str) -> str:
+        if c == "ticker":
+            return "coalesce(t.ticker, e.ticker)"
+        for p in ("eps_est", "rev_est"):
+            if c in (f"{p}_avg", f"{p}_low", f"{p}_high"):
+                return (f'CASE WHEN e."{p}_low" > e."{p}_high" OR e."{p}_avg" < e."{p}_low" '
+                        f'OR e."{p}_avg" > e."{p}_high" THEN NULL ELSE e."{c}" END')
+        return f'e."{c}"'
+    names = ", ".join(_col(c) for c, _ in estimates.schema())
     con.execute(f"""
         INSERT INTO estimate_latest
         SELECT {names}, '{estimates.NAME}'

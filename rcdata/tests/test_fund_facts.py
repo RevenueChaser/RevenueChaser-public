@@ -267,6 +267,33 @@ def test_eps_is_read_per_period():
     assert rows[("eps_diluted", "quarterly", date(2025, 9, 30))]["unit"] == "USD/shares"
 
 
+def test_a_fact_filed_before_its_period_starts_is_not_read_2158():
+    accn = "0000000001-16-000001"
+    later = "0000000001-18-000001"
+    # Revenue gives both years a record (amortization alone adds none); the FY2018 amortization is the 2016 10-K's
+    # schedule, filed before the year starts, and no later filing restates it.
+    filer = {"cik": 7, "entityName": "X", "facts": {"us-gaap": {
+        "Revenues": {"units": {"USD": [
+            fx._fact(1_000_000, "2016-09-30", accn, "2016-11-20", "10-K", "FY", 2016, "2015-10-01"),
+            fx._fact(1_200_000, "2018-09-30", later, "2018-11-20", "10-K", "FY", 2018, "2017-10-01")]}},
+        "AmortizationOfIntangibleAssets": {"units": {"USD": [
+            fx._fact(74_000, "2016-09-30", accn, "2016-11-20", "10-K", "FY", 2016, "2015-10-01"),
+            fx._fact(0, "2018-09-30", accn, "2016-11-20", "10-K", "FY", 2018, "2017-10-01")]}}}}}
+    rows, _, counts = facts.fact_rows(filer, "7")
+    amort = [(r["period_end"], r["value"]) for r in rows if r["field"] == "amortization_intangibles"]
+    assert amort == [(date(2016, 9, 30), 74_000)]
+    assert counts["filed_before_period"] == 1
+
+
+def test_an_instant_fact_filed_before_its_end_is_kept_2158():
+    filer = {"cik": 8, "entityName": "X", "facts": {"us-gaap": {"Assets": {"units": {
+        "USD": [fx._fact(5_000, "2017-12-31", "a-1", "2016-11-20", "10-K", "FY", 2017)]}}}}}
+    rows, _, counts = facts.fact_rows(filer, "8")
+    held = [(r["period_end"], r["value"]) for r in rows if r["field"] == "total_assets"]
+    assert held == [(date(2017, 12, 31), 5_000)]
+    assert counts.get("filed_before_period") is None
+
+
 def test_an_ifrs_filer_has_no_rows_and_says_so():
     rows, company, _ = facts.fact_rows(fx.tm_facts(), "1094517")
     assert rows == [] and company["us_gaap"] is False and company["is_us"] is False
