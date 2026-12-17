@@ -49,7 +49,10 @@ def _num(v) -> str:
 
 
 def _amount(value, unit: str = "", high=None) -> str:
-    """``value`` (to ``high`` when that is a different number) with its unit, as the quote wrote them."""
+    """``value`` (to ``high`` when that is a different number) with its unit, as the quote wrote them; from ``high``
+    when only that end is present, as :func:`guide_value` does (BC-NEWS-F9)."""
+    if value is None:
+        value, high = high, None
     if value is None:
         return ""
     text = _num(value) if high in (None, value) else f"{_num(value)}–{_num(high)}"

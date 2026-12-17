@@ -8,8 +8,8 @@ The shape, and why it is this shape
 -----------------------------------
 One row per ``(window_end, field)`` of :data:`FIELDS` in ``boards/news.duckdb`` (``news_reading``). A field is a
 **row, not a column**, so its sentence cannot be optional: every row carries ``quote`` (the sentence) and
-``headline_id`` (the headline it was copied from), and :func:`store` refuses a row whose quote is empty or does
-not occur in that headline. A model answer that names a headline the window did not hold, or writes a sentence of
+``headline_id`` (the headline it was copied from): :func:`parse` drops a field whose quote does not occur in that
+headline, and :func:`store` refuses a row whose quote or headline id is empty (BC-NEWS-F10). A model answer that names a headline the window did not hold, or writes a sentence of
 its own, stores **nothing for that field** — it is counted in ``unsourced`` and said in the job's note. So a
 stored reading is always traceable to the tape, and a reading that could not be traced is absent rather than
 pretty.

@@ -178,6 +178,28 @@ def test_load_tape_reads_into_the_next_day_and_keeps_a_ticker_already_stored():
     assert json.loads(rows["Apple beats"]["tickers"]) == ["AAPL"] and "Asia opens" in rows
 
 
+def test_a_story_met_again_keeps_its_first_time_source_and_link():
+    """#2154, BC-NEWS-F5: a later sighting of a stored story must not move its ``published_at`` past the reading that
+    cites it, nor replace its source or link; the tape does not write it again at all."""
+    rawstore.write_rows("news_headlines", [{
+        "headline_id": headlines.story_id("Fed holds rates"), "provider": "ibkr", "published_at": NOW - 900,
+        "headline": "Fed holds rates", "source": "Dow Jones", "tickers": "[]", "url": "https://example.test/a",
+        "fetched_at": NOW - 900, "run_id": "s", "run_at": NOW - 900}])
+    _tape([_line("Fed holds rates", at=NOW - 60)])
+    assert headlines.load_tape(now=NOW) == {"read": 1, "stored": 0}
+    row = _heads()["Fed holds rates"]
+    assert row["published_at"] == pytest.approx(NOW - 900) and row["source"] == "Dow Jones"
+    assert row["url"] == "https://example.test/a" and row["run_id"] == "s"
+    # The per-name path: the story gains a ticker and is written, still with its first time and source.
+    again = [{"headline_id": headlines.story_id("Fed holds rates"), "provider": "ibkr", "published_at": NOW,
+              "headline": "Fed holds rates", "source": "BRFG", "tickers": ["SPY"], "url": None,
+              "fetched_at": NOW, "run_id": "r2", "run_at": NOW}]
+    out = headlines._merge_tickers(again)
+    assert len(out) == 1 and out[0]["published_at"] == pytest.approx(NOW - 900)
+    assert out[0]["source"] == "Dow Jones" and out[0]["url"] == "https://example.test/a"
+    assert json.loads(out[0]["tickers"]) == ["SPY"]
+
+
 def test_peek_tape_shows_the_lines_not_stored_yet_and_writes_nothing():
     _tape([_line("Fed holds rates"), _line("Fed holds rates", provider="DJ-N")])
     rows = headlines.peek_tape(now=NOW)
@@ -185,6 +207,41 @@ def test_peek_tape_shows_the_lines_not_stored_yet_and_writes_nothing():
     assert _heads() == {}                                   # nothing stored, no mark moved
     headlines.load_tape(now=NOW)
     assert headlines.peek_tape(now=NOW) == []               # stored now: the poll reads it from the table
+
+
+def test_a_recurring_title_on_a_later_day_is_a_new_row_and_the_old_one_keeps_its_time():
+    """#2154: "North American Morning Briefing" comes every day; the next day's is its own row (shown again), while
+    yesterday's row, which a reading may cite, keeps its time."""
+    rawstore.write_rows("news_headlines", [{
+        "headline_id": headlines.story_id("Morning Briefing"), "provider": "ibkr", "published_at": NOW - 86400,
+        "headline": "Morning Briefing", "source": "Dow Jones", "tickers": "[]", "url": None,
+        "fetched_at": NOW - 86400, "run_id": "s", "run_at": NOW - 86400}])
+    _tape([_line("Morning Briefing", at=NOW - 60, provider="DJ-N")])
+    assert [r["headline_id"] for r in headlines.peek_tape(now=NOW)] == [
+        headlines.story_id("Morning Briefing") + ":20261110"]
+    assert headlines.load_tape(now=NOW)["stored"] == 1
+    got = {r["headline_id"]: r["published_at"] for r in
+           rawstore.query("SELECT headline_id, published_at FROM news_headlines", db="news")}
+    assert got == {headlines.story_id("Morning Briefing"): pytest.approx(NOW - 86400),
+                   headlines.story_id("Morning Briefing") + ":20261110": pytest.approx(NOW - 60)}
+
+
+def test_peek_tape_leaves_out_a_story_already_stored():
+    """#2154: a re-sighted story is not shown again at its new time; the table's row stands."""
+    rawstore.write_rows("news_headlines", [{
+        "headline_id": headlines.story_id("Fed holds rates"), "provider": "ibkr", "published_at": NOW - 900,
+        "headline": "Fed holds rates", "source": "BRFG", "tickers": "[]", "url": None,
+        "fetched_at": NOW - 900, "run_id": "s", "run_at": NOW - 900}])
+    _tape([_line("Fed holds rates"), _line("Oil slips")])
+    assert [r["headline"] for r in headlines.peek_tape(now=NOW)] == ["Oil slips"]
+
+
+def test_an_entity_in_a_headline_is_unescaped_once_and_keeps_one_id():
+    """BC-NEWS-F6: ``clean`` turns ``&amp;`` into ``&``, so a story has one id whichever source sent it; a text
+    that already held ``&lt;`` literally (Finnhub's ``&amp;lt;``) is unescaped once, not twice."""
+    assert headlines.clean("{A:1:C:2}!AT&amp;T up") == "AT&T up"
+    assert headlines.story_id(headlines.clean("AT&amp;T up")) == headlines.story_id("AT&T up")
+    assert headlines.clean("a &amp;lt; b") == "a &lt; b"
 
 
 def test_a_refused_feed_is_asked_again_and_an_unknown_request_error_is_ignored():
@@ -274,7 +331,8 @@ def test_one_story_under_both_sources_is_one_row_in_either_order(monkeypatch):
     _tape([_line("Fed holds rates", provider="DJ-N")])                      # the tape brings the other one later
     headlines.load_tape(now=NOW + 60)
     rows = _heads()
-    assert len(rows) == 2 and rows["Fed holds rates"]["provider"] == "ibkr"
+    # #2154: the stored story keeps its row (time, publisher, link); the tape does not write it again.
+    assert len(rows) == 2 and rows["Fed holds rates"]["provider"] == "finnhub"
 
 
 def test_a_names_list_shows_both_sources_once_and_company_stories_reach_no_other_reader(monkeypatch):
@@ -293,3 +351,26 @@ def test_a_names_list_shows_both_sources_once_and_company_stories_reach_no_other
         ("Invented supplier note on Apple", "Example Wire", "https://news.example/a"),
         ("Apple beats", "Dow Jones", "https://news.example/beats")]          # IBKR's row, Finnhub's link
     assert _heads() == before        # nothing written: the lanes, the poll, Welcome and the reading read this table
+
+
+def test_a_recurring_title_sent_again_across_midnight_utc_stays_one_row():
+    """#2154 (review of 18 Dec): the day's appearance at 23:58 UTC and its re-send at 00:03 are one story, not two."""
+    late = datetime(2026, 11, 10, 23, 58, tzinfo=timezone.utc).timestamp()
+    base = headlines.story_id("Asian Market Data")
+    rawstore.write_rows("news_headlines", [{
+        "headline_id": base, "provider": "ibkr", "published_at": late - 86400, "headline": "Asian Market Data",
+        "source": "Dow Jones", "tickers": "[]", "url": None, "fetched_at": late - 86400, "run_id": "s",
+        "run_at": late - 86400}])
+
+    def seen(at):
+        return [{"headline_id": base, "provider": "ibkr", "published_at": at, "headline": "Asian Market Data",
+                 "source": "DJ-N", "tickers": [], "url": None, "fetched_at": at, "run_id": "r", "run_at": at}]
+    rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late)))
+    rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late + 300)))
+    got = {r["headline_id"] for r in rawstore.query("SELECT headline_id FROM news_headlines", db="news")}
+    assert got == {base, base + ":20261110"}
+    # The other order: the 00:03 sighting stored first, the 23:58 one arriving later, joins it too.
+    rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late + 86400 + 300)))
+    rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late + 86400)))
+    got = {r["headline_id"] for r in rawstore.query("SELECT headline_id FROM news_headlines", db="news")}
+    assert got == {base, base + ":20261110", base + ":20261112"}     # the next day's appearance is its own row

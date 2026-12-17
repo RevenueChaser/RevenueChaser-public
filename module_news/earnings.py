@@ -2,17 +2,18 @@
 
 The board's third calendar tab. avo's answers of 20 Nov 2026 ("Olur", yes to all four): the names come from the
 **News watch lists** (``module_news/headlines.LISTS``: avo's own lists, the stock picks, the News list), the days
-come from the **Alpha Vantage earnings calendar** the builder already serves (``fundamentals.earnings_event``),
-and the pass runs **every Sunday at 09:00 Amsterdam**, once a week, because a calendar of next week does not
-change by the hour.
+come from the **Alpha Vantage earnings calendar** the builder already serves (``fundamentals.earnings_event``).
+The pass first ran every Sunday at 09:00 Amsterdam; since 7 Dec 2026 every hourly News Fetch runs it too, and the
+tab shows the running week Monday to Friday, the coming one at the weekend (:func:`week`).
 
-Store-only: no provider call. One ``news_earnings`` row a name, kept for one week at a time — Sunday's pass
-writes next week's rows and drops every other week, so the table is the week the board shows and nothing else.
+Store-only: no provider call. One ``news_earnings`` row a name, kept for one week at a time — each pass writes the
+tab's week and drops every other week, so the table is the week the board shows and nothing else.
 The refresh time itself travels in ``news_meta`` under ``earnings_refresh``, which is the "last refresh" line on
 the page: without it a stale tab cannot be told from a quiet week.
 """
 from __future__ import annotations
 
+import logging
 import time
 from datetime import date, datetime, timedelta
 
@@ -48,11 +49,20 @@ def is_this_week(now: float | None = None) -> bool:
     return local_day(time.time() if now is None else now).weekday() < TRADING_DAYS
 
 
-def _names() -> set[str]:
+def _names() -> set[str] | None:
     """The watch-list names, the same lists the per-ticker headlines read. A list that cannot be read is logged
-    and left out (``read.picked``), so one bad list never empties the tab."""
+    and left out, so one bad list never empties the tab; None when **no** list could be read, so the pass keeps
+    the stored week instead of replacing it with nothing (BC-NEWS-F3)."""
     from revenuechaser.module_news import headlines
-    return read.picked(headlines.LISTS)
+    out: set[str] = set()
+    failed = 0
+    for feeds in headlines.LISTS:
+        try:
+            out.update(read.job_list(feeds))
+        except read.JobListUnreadable as e:
+            failed += 1
+            logging.getLogger(__name__).warning("watch lists %r not read: %s", feeds or "own", e)
+    return None if headlines.LISTS and failed == len(headlines.LISTS) else out
 
 
 def _better(new: dict, old: dict) -> bool:
@@ -62,15 +72,16 @@ def _better(new: dict, old: dict) -> bool:
         bool(old.get("confirmed")), str(old.get("source_as_of") or ""), str(new.get("report_date") or ""))
 
 
-def rows(now: float | None = None) -> list[dict]:
-    """The watch-list names reporting next week, one row a name, by day then name. Reads the market store only."""
+def rows(now: float | None = None) -> list[dict] | None:
+    """The watch-list names reporting in the tab's week, one row a name, by day then name. Reads the market store
+    only. None when the names or their companies could not be read: not an empty week (BC-NEWS-F3)."""
     monday, friday = week(now)
     names = _names()
     if not names:
-        return []
+        return [] if names is not None else None
     company = {c["cik"]: c for c in read.fundamental_companies(names) if c.get("cik")}
     if not company:
-        return []
+        return None                                 # names held, no company read: the store, not the week, is empty
     best: dict[str, dict] = {}
     for e in read.earnings_events(start=monday, end=friday):
         c = company.get(e.get("cik"))
@@ -84,12 +95,14 @@ def rows(now: float | None = None) -> list[dict]:
 
 
 def build(now: float | None = None, run_id: str | None = None) -> dict:
-    """One weekly pass: next week's rows replace the table, and the mark moves. Returns ``week_start`` and the
+    """One pass (hourly with News Fetch, and Sunday 09:00): the shown week's rows replace the table, and the mark moves. Returns ``week_start`` and the
     number of names written."""
     now = time.time() if now is None else now
     run_id = run_id or f"news-earnings-{int(now)}"
     monday, _friday = week(now)
     found = rows(now)
+    if found is None:                               # unreadable lists or store: keep the stored week and its mark
+        return {"week_start": monday.isoformat(), "names": 0, "kept": True}
     # The board file is made on its first write, so a DELETE on a store nobody has written to yet would
     # fail on a table that is not there. Ensure it, then empty it: one week at a time, never a second
     # week's leftovers.
@@ -105,7 +118,7 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
 
 
 def stored(now: float | None = None) -> tuple[list[dict], float | None]:
-    """What the board shows: the stored rows of next week, and when the pass last ran. A table holding another
+    """What the board shows: the stored rows of the shown week, and when the pass last ran. A table holding another
     week (the pass has not run since the week turned) answers no rows, so the tab says the week is not built
     rather than showing last week's days."""
     monday, _friday = week(now)

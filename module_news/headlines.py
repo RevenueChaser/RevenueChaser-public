@@ -23,7 +23,7 @@ import html
 import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from revenuechaser.core import config, ibkr_login, rawstore
@@ -68,8 +68,9 @@ def tickers(*lists) -> list[str]:
 
 
 def clean(headline: str) -> str:
-    """The headline without Dow Jones' ``{A:…:C:…}!`` metadata prefix."""
-    return _META_PREFIX.sub("", str(headline or "")).strip()
+    """The headline without Dow Jones' ``{A:…:C:…}!`` metadata prefix, its HTML entities (``&amp;``, ``&apos;``)
+    turned into the characters (BC-NEWS-F6), so a story's id is the same whichever source sent it."""
+    return _META_PREFIX.sub("", html.unescape(str(headline or ""))).strip()
 
 
 def _epoch(text: str) -> float | None:
@@ -94,17 +95,64 @@ def story_id(text: str) -> str:
     return "ibkr:" + hashlib.sha1(key.encode()).hexdigest()[:16]
 
 
+#: A sighting this much later than the stored one is a new appearance of a recurring title, not the same story sent
+#: again: the tape repeats columns such as "North American Morning Briefing" or "Asian Market Data" every day (measured
+#: 18 Dec 2026: 29 of 147 tape titles of 10-17 Dec on two days or more), while one story re-sent comes minutes later.
+REPEAT_S = 12 * 3600
+
+
+def _held(rows: list[dict]) -> dict[str, dict]:
+    """The stored rows under the ids of ``rows``. A row met ``REPEAT_S`` or more after its stored twin is moved to
+    the id ``<id>:<UTC day>``, so a recurring title shows again on its new day while the stored row, and any reading
+    citing it, keeps its own time (#2154). A batch holds one row a story (``_tape_rows`` keeps the first sighting),
+    so two appearances inside one batch stay one row: shortcut, split in-batch if catch-up loads span days."""
+    stored = store_reads.stored_heads(r["headline_id"] for r in rows)
+    moved = []
+    for r in rows:
+        held = stored.get(r["headline_id"])
+        if held and held.get("published_at") is not None and (
+                float(r["published_at"]) - float(held["published_at"]) >= REPEAT_S):
+            day = datetime.fromtimestamp(float(r["published_at"]), timezone.utc)
+            near = [f'{r["headline_id"]}:{day + timedelta(days=k):%Y%m%d}' for k in (0, -1, 1)]
+            r["headline_id"] = near[0]
+            moved.append((r, near[1:]))
+    if moved:
+        got = store_reads.stored_heads([i for r, near in moved for i in [r["headline_id"], *near]])
+        for r, near in moved:
+            # A sighting across 00:00 UTC from a stored appearance, in either order, is that appearance sent again.
+            for i in near:
+                twin = got.get(i)
+                if twin and twin.get("published_at") is not None and (
+                        abs(float(r["published_at"]) - float(twin["published_at"])) < REPEAT_S):
+                    r["headline_id"] = i
+                    break
+        stored.update(got)
+    return stored
+
+
 def _merge_tickers(rows: list[dict]) -> list[dict]:
-    """Each row's ``tickers`` (a list) joined with what is stored under its id, as the JSON text the table keeps.
+    """Each row joined with what is stored under its id (:func:`_held`): ``tickers`` (a list) merged, as the JSON
+    text the table keeps; the stored ``published_at`` kept when it is earlier, and the stored ``source`` and ``url``
+    when set, so a story sent again never moves its time past a reading that cites it (#2154, BC-NEWS-F5).
     Returns the rows that are new or gained a name: the others are already stored as they are."""
-    stored = store_reads.stored_tickers(r["headline_id"] for r in rows)
+    stored = _held(rows)
     changed = []
     for r in rows:
-        old = json.loads(stored[r["headline_id"]] or "[]") if r["headline_id"] in stored else []
+        held = stored.get(r["headline_id"])
+        try:
+            old = json.loads(held["tickers"] or "[]") if held else []
+        except ValueError:
+            old = []
+        old = old if isinstance(old, list) else []          # a stored 'null' or bad text holds no names
         merged = sorted(set(old) | set(r["tickers"]))
-        if r["headline_id"] not in stored or merged != sorted(old):
+        if held is None or merged != sorted(old):
             changed.append(r)
         r["tickers"] = json.dumps(merged)
+        if held:
+            if held.get("published_at") is not None:
+                r["published_at"] = min(float(held["published_at"]), float(r["published_at"]))
+            r["source"] = held.get("source") or r.get("source")
+            r["url"] = held.get("url") or r.get("url")
     return changed
 
 
@@ -222,8 +270,7 @@ def load_tape(now: float | None = None, run_id: str | None = None) -> dict:
     now = time.time() if now is None else now
     run_id = run_id or f"news-{int(now)}"
     lines, mark, new_mark = _new_lines(tape.tape_dir(), TAPE_MARK_KEY, tape.day_file(now - WINDOW_S).name)
-    rows = _tape_rows(lines, now, run_id)
-    _merge_tickers(rows)
+    rows = _merge_tickers(_tape_rows(lines, now, run_id))   # a story already stored is not written again (#2154)
     if rows:
         rawstore.write_rows(TABLE, rows)
     _move_mark(TAPE_MARK_KEY, mark, new_mark, now)
@@ -238,8 +285,8 @@ def _market_file() -> bool:
 def load_finnhub(now: float | None = None, run_id: str | None = None) -> dict:
     """Copy Finnhub's market stories the builder fetched since the mark (``market.market_news``, #1857) into
     ``news_headlines`` as Market-lane rows: no name, the publisher as ``source``, the story's link. The id is the
-    words' (``story_id``), so a story the tape or a name's fetch already stored is left as it is, and one of them
-    bringing it later replaces this row. The mark moves after the write, so a pass that stops between the two only
+    words' (``story_id``), so a story the tape or a name's fetch already stored is left as it is; one of them
+    bringing it later keeps this row's time, publisher and link, and a name's fetch adds its ticker (#2154). The mark moves after the write, so a pass that stops between the two only
     repeats the copy. Stories older than ``WINDOW_S`` are not copied: the lane is the last day's."""
     now = time.time() if now is None else now
     run_id = run_id or f"news-{int(now)}"
@@ -251,7 +298,7 @@ def load_finnhub(now: float | None = None, run_id: str | None = None) -> dict:
     stories = read.market_news(fetched_after=mark) if _market_file() else []
     found: dict[str, dict] = {}
     for s in stories:
-        text = clean(html.unescape(str(s.get("headline") or "")))       # the source sends &apos; and &amp;
+        text = clean(s.get("headline"))                  # clean() unescapes &apos; and &amp;
         if not text or float(s["published_at"]) < now - WINDOW_S:
             continue
         found.setdefault(story_id(text), {
@@ -274,7 +321,9 @@ def peek_tape(now: float | None = None) -> list[dict]:
     ``run_at`` is ``None``: the poll's cursor must not move past rows a running pass has not written yet."""
     now = time.time() if now is None else now
     lines, _, _ = _new_lines(tape.tape_dir(), TAPE_MARK_KEY, tape.day_file(now - WINDOW_S).name)
-    return [{**r, "tickers": "[]", "run_at": None} for r in _tape_rows(lines, now, "peek")]
+    rows = _tape_rows(lines, now, "peek")
+    held = _held(rows)                    # a story sent again keeps its stored row and time (#2154)
+    return [{**r, "tickers": "[]", "run_at": None} for r in rows if r["headline_id"] not in held]
 
 
 # Contract ids do not change; kept for the dashboard process's life so a 5-minute pass asks one request a name.
@@ -393,7 +442,7 @@ def ticker_rows(name: str, now: float | None = None) -> dict:
     # reading. A story both carry is IBKR's row, with Finnhub's link when IBKR has none.
     by_id = {r["headline_id"]: r for r in rows}
     for s in (read.company_news(name, since) if _market_file() else []):
-        text = clean(html.unescape(str(s.get("headline") or "")))       # the source sends &apos; and &amp;
+        text = clean(s.get("headline"))                  # clean() unescapes &apos; and &amp;
         if not text:
             continue
         hid = story_id(text)

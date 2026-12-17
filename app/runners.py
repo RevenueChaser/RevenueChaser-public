@@ -1229,7 +1229,9 @@ def run_news(uw=None) -> Path:
     rid = run_id()
     out = calendar.build(run_id=rid)
     weeks = earnings.build(run_id=rid)       # the tab week's watch-list earnings too (this week on weekdays, avo 7 Dec 2026)
-    ledger.add_note(f"News earnings: {weeks['names']} watch-list names report in the week of {weeks['week_start']}")
+    ledger.add_note("News earnings: the watch lists or the store could not be read; the stored week is kept"
+                    if weeks.get("kept") else
+                    f"News earnings: {weeks['names']} watch-list names report in the week of {weeks['week_start']}")
     ledger.add_note(f"News calendar: {out['read']} raw rows read, {out['upserted']} events upserted, "
                     f"{out['retired']} retired, {out['highlights']} day highlights")
     if out.get("fda_read"):
@@ -1345,7 +1347,7 @@ def run_news_x_follow(uw=None) -> dict | None:
 
 
 def run_news_earnings(uw=None) -> Path:
-    """The News board's weekly earnings pass (#886): next week's report day of every watch-list name, from the
+    """The News board's earnings pass (#886; hourly with News Fetch and Sunday 09:00): the shown week's report day of every watch-list name, from the
     stored Alpha Vantage calendar (``fundamentals.earnings_event``), into ``boards/news.duckdb``, then the page.
 
     Store-only, no provider call. Queued by ``RC-News-Earnings-Weekly`` every Sunday 09:00 Amsterdam, and by the
@@ -1353,7 +1355,9 @@ def run_news_earnings(uw=None) -> Path:
     """
     from revenuechaser.module_news import earnings, report
     out = earnings.build(run_id=run_id())
-    ledger.add_note(f"News earnings: {out['names']} watch-list names report in the week of {out['week_start']}")
+    ledger.add_note("News earnings: the watch lists or the store could not be read; the stored week is kept"
+                    if out.get("kept") else
+                    f"News earnings: {out['names']} watch-list names report in the week of {out['week_start']}")
     return report.render()
 
 

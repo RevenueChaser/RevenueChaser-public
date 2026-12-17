@@ -103,12 +103,15 @@ def _load(now: float) -> tuple[list[dict], list[dict], dict | None, list[dict], 
     start = datetime(days[0].year, days[0].month, days[0].day, tzinfo=AMS)
     end = start + timedelta(days=WEEK_DAYS)
     today = local_day(now)
-    events = store_reads.live_events_in_window(start.timestamp(), end.timestamp())
     # The FDA catalysts UW gives no day for (a quarter, a half year, "late"): they belong to no day of the strip,
-    # so they stand in their own group under the FDA tab and are read outside the week's window (#808).
+    # so they stand in their own group under the FDA tab and are read outside the week's window (#808). One whose
+    # window starts this week (1 Jan, 1 Apr, ...) is left out of the strip and the day lists too (BC-NEWS-F1).
+    events = [e for e in store_reads.live_events_in_window(start.timestamp(), end.timestamp()) if dated(e)]
+    # Every live undated row is read and the expired windows dropped before the cap, so they cannot crowd out the
+    # open ones (BC-NEWS-F4).
     undated = [e for e in store_reads.live_fda_outside_a_day(
-        DAY_PRECISION, (start - timedelta(days=UNDATED_LOOKBACK_DAYS)).timestamp(), UNDATED_LIMIT)
-        if window_open(e, today)]
+        DAY_PRECISION, (start - timedelta(days=UNDATED_LOOKBACK_DAYS)).timestamp())
+        if window_open(e, today)][:UNDATED_LIMIT]
     hl = store_reads.highlight(today.isoformat())
     heads = store_reads.headlines_by_lane(now - HEADLINE_HOURS * 3600, HEADLINE_LIMIT)
     # The page's "updated" time is its newest write: the calendar's, or the 5-minute headline pass's.
@@ -266,8 +269,10 @@ def _econ_cd(events: list[dict], now: float) -> str:
     if not nxt:
         return _cd("econ", "No release left this week.")
     left = float(nxt["event_ts"]) - now
+    d = local_day(nxt["event_ts"])
+    day = "" if d == local_day(now) else f"{day_label(d)} "           # the day when it is not today (#2383)
     return _cd("econ", f'Coming in <b data-ts="{float(nxt["event_ts"]):.0f}">{_hms(left)}</b> · '
-                       f'<span class="nm2">{esc(nxt["event"])}</span> {hm(nxt["event_ts"])}')
+                       f'<span class="nm2">{esc(nxt["event"])}</span> {day}{hm(nxt["event_ts"])}')
 
 
 def _fda_cd(rows: list[dict], now: float) -> str:
@@ -481,7 +486,27 @@ def _fold(label: str, chart: str) -> str:
     return f'<details class="xd"><summary>{label}</summary>{chart}</details>' if chart else ""
 
 
-def _head_li(r: dict) -> str:
+#: The sentiment label of a headline (``news_sentiment.label``, the hourly LLM pass) as its dot's class and word.
+_SENT = {"positive": ("pos", "positive"), "neutral": ("neu", "neutral"), "negative": ("neg", "negative")}
+
+
+def _sent_html(label) -> str:
+    """The headline's sentiment dot (#2106 step 2), or nothing for a headline not scored yet or an unknown label."""
+    got = _SENT.get(str(label or "").lower())
+    if not got:
+        return ""
+    return (f'<span class="sd {got[0]}" role="img" title="Sentiment: {got[1]}" '
+            f'aria-label="Sentiment: {got[1]}"></span>')
+
+
+def _sentiments(rows: list[dict]) -> dict[str, str]:
+    """``{headline_id: label}`` of the non-X rows that have a stored sentiment: one read for the page or a poll."""
+    got = store_reads.sentiment_of(r["headline_id"] for r in rows if lane(r) != "x")
+    # One closed set for the page and the poll's script: the canonical word, or nothing.
+    return {hid: word for hid, row in got.items() if (word := str(row.get("label") or "").strip().lower()) in _SENT}
+
+
+def _head_li(r: dict, sentiment: str | None = None) -> str:
     tk = "".join(f'<span class="tk">{esc(t)}</span>' for t in _tickers(r.get("tickers")))
     kind = f'<span class="xk">{esc(X_KINDS.get(r.get("kind") or "", r.get("kind")))}</span>' if r.get("kind") else ""
     src = f' · {esc(r["source"])}' if r.get("source") else ""
@@ -502,7 +527,8 @@ def _head_li(r: dict) -> str:
         opt += _fold("Trade chart", x_check.chart_svg(state, float(r["published_at"])))
     badge = _badge_html(state) if x else ""
     return (f'<li class="hd" data-hid="{esc(r["headline_id"])}" data-at="{float(r["published_at"])}">'
-            f'<div class="muted meta">{hm(r["published_at"])}{src} {kind}{tk}{badge}</div>'
+            f'<div class="muted meta">{_sent_html(sentiment) if not x else ""}{hm(r["published_at"])}{src} '
+            f'{kind}{tk}{badge}</div>'
             f'<div class="htext">{text}</div>{opt}</li>')
 
 
@@ -575,7 +601,8 @@ def _headlines(rows: list[dict], fresh: dict, now: float) -> dict[str, str]:
     for key, (title, empty) in _LANES.items():
         mine = [r for r in rows if lane(r) == key]
         mine = (_curated(mine) if key == "x" else mine)[:HEADLINE_LIMIT]
-        body = _x_groups(mine) if key == "x" else "".join(_head_li(r) for r in mine)
+        sent = {} if key == "x" else _sentiments(mine)
+        body = _x_groups(mine) if key == "x" else "".join(_head_li(r, sent.get(r["headline_id"])) for r in mine)
         out[key] = (f'<section class="card"><h2 class="lbl">{title} · last {HEADLINE_HOURS} h</h2>'
                     f'{_fresh_html(key, fresh, now)}'
                     f'<p class="empty"{" hidden" if mine else ""}>{empty}</p>'
@@ -592,12 +619,14 @@ def api_rows(since: float, limit: int = 2 * HEADLINE_LIMIT) -> list[dict]:
     cutoff, seen = time.time() - HEADLINE_HOURS * 3600, {r["headline_id"] for r in rows}
     rows += [r for r in headlines.peek_tape() if r["headline_id"] not in seen and r["published_at"] >= cutoff]
     rows = sorted(rows, key=lambda r: -float(r["published_at"]))[:int(limit)]
-    return [_api_headline(r) for r in rows]
+    sent = _sentiments(rows)
+    return [_api_headline(r, sent.get(r["headline_id"])) for r in rows]
 
 
-def _api_headline(r: dict) -> dict:
+def _api_headline(r: dict, sentiment: str | None = None) -> dict:
     """One stored headline as every read-only answer writes it: the page's poll and #809's windowed read alike."""
-    return {"headline_id": r["headline_id"], "published_at": r["published_at"], "hm": hm(r["published_at"]),
+    return {"sentiment": sentiment or "",
+            "headline_id": r["headline_id"], "published_at": r["published_at"], "hm": hm(r["published_at"]),
             "headline": r["headline"], "source": r.get("source") or "",
             "tickers": [x_lines(r)[0]] if lane(r) == "x" and x_lines(r)[0] else (
                 [] if lane(r) == "x" else _tickers(r.get("tickers"))),
@@ -664,7 +693,9 @@ def headline_rows(start: float, end: float, ticker: str | None = None,
         want = str(ticker).strip().upper()
         rows = [r for r in rows if want in {t.upper() for t in _tickers(r.get("tickers"))}
                 or want == (x_group(r) or "").upper()]
-    return [_api_headline(r) for r in rows[:max(1, min(int(limit), API_LIMIT))]]
+    rows = rows[:max(1, min(int(limit), API_LIMIT))]
+    sent = _sentiments(rows)
+    return [_api_headline(r, sent.get(r["headline_id"])) for r in rows]
 
 
 def _picker() -> list[dict]:
@@ -680,6 +711,19 @@ def _picker() -> list[dict]:
         by = {r["ticker"]: r.get("name") or "" for r in read.identity(names)} if names else {}
     except Exception:  # noqa: BLE001 - a page must render; the box then takes any symbol
         return []
+    # A fund the spine holds only as an ETF has no security row (VOO, QQQ; #2430): its name comes from the spine's
+    # fund table, then from My Universe, as the 13F board names them (module_sec_13f/engine.py). A fallback that
+    # fails leaves the name blank, never the box empty.
+    missing = {t for t in names if not by.get(t)}
+    try:
+        if missing:
+            by.update({r["ticker"]: r["name"] for r in read.etf_names(missing) if r.get("name")})
+            rest = missing - {t for t in missing if by.get(t)}
+            if rest:
+                by.update({r["ticker"]: r["name"] for r in read.my_universe()
+                           if r.get("ticker") in rest and r.get("name")})
+    except Exception:  # noqa: BLE001 - the names stay blank
+        logging.getLogger(__name__).warning("the ticker box's fund names could not be read", exc_info=True)
     return [{"ticker": t, "name": by.get(t, "")} for t in sorted(names)]
 
 
@@ -759,6 +803,8 @@ h1{margin:2px 0 0;color:var(--bright);font-size:22px}
 .vb{display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:0 7px;border-radius:999px;font-size:11.5px;
  border:1px solid currentColor;line-height:18px;white-space:nowrap}
 .vb b{font-weight:700}
+.sd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.sd.pos{background:var(--pos)}.sd.neg{background:var(--neg)}.sd.neu{border:1.5px solid var(--muted);box-sizing:border-box}
 .vb.ok{color:var(--pos)}.vb.no{color:var(--neg)}.vb.warn{color:var(--amber)}.vb.wait{color:var(--muted)}
 .vb.id{color:var(--sky)}
 .xg{padding:12px 0 4px;border-bottom:2px solid var(--border)}
@@ -861,7 +907,12 @@ function _headLi(r){
   var li = document.createElement('li'); li.className = 'hd';
   li.setAttribute('data-hid', r.headline_id); li.setAttribute('data-at', r.published_at);
   var m = document.createElement('div'); m.className = 'muted';
-  m.textContent = r.hm + (r.source ? ' · ' + r.source : '') + ' ';
+  var sk = String(r.sentiment || '').toLowerCase();
+  var sw = sk === 'positive' ? 'pos' : sk === 'neutral' ? 'neu' : sk === 'negative' ? 'neg' : '';
+  if(sw && r.lane !== 'x'){ var sd = document.createElement('span'); sd.className = 'sd ' + sw;
+    sd.setAttribute('role', 'img'); sd.title = 'Sentiment: ' + r.sentiment;
+    sd.setAttribute('aria-label', 'Sentiment: ' + r.sentiment); m.appendChild(sd); }
+  m.appendChild(document.createTextNode(r.hm + (r.source ? ' · ' + r.source : '') + ' '));
   if(r.kind){ var k = document.createElement('span'); k.className = 'xk'; k.textContent = r.kind; m.appendChild(k); }
   r.tickers.forEach(function(t){ var s = document.createElement('span'); s.className = 'tk'; s.textContent = t; m.appendChild(s); });
   if(r.badge){ var b = document.createElement('span'); b.className = 'vb ' + r.badge[0];
@@ -1081,6 +1132,9 @@ HELP = help_html(
     "and the tweet moments drawn above each group: from 4 hours before the tweet to 15 minutes after it, that "
     "contract's trades over $25k (size, contract, premium, ask/bid side) and the next day's open-interest change. "
     "The actual value is not shown: forecast and previous value.</p>"
+    "<p>The <b>dot</b> before a Market or Stocks headline's time is its sentiment as a language model read it "
+    "(green positive, red negative, hollow neutral); the hourly sentiment pass labels new headlines, so a headline "
+    "not read yet has no dot. X posts carry none.</p>"
     "<p><b>The week strip</b> stands above the calendar: one button a day, Monday to Sunday, with that day's "
     "number of economic releases and of FDA catalysts, and today marked. Pressing a day shows that day under "
     "both the <b>Economic</b> and the <b>FDA</b> tab; the line above each list is the next one still to come.</p>"
@@ -1093,10 +1147,10 @@ HELP = help_html(
     "ones priced or filed in the last 30 days, with the price or range and the deal's size when the source gives "
     "them. A filed listing's date is the day it filed. Withdrawn listings are counted, not shown. The week strip "
     "does not filter this tab. A name here is the calendar's own; it is not yet a ticker in the store.</p>"
-    "<p><b>Earnings</b> is next week, Monday to Friday: the report day of every name on your watch lists, from "
-    "the Alpha Vantage earnings calendar the market store already holds. It is <b>your watch lists only</b>, and "
-    "it is refreshed <b>once a week, Sunday 09:00</b>, because a calendar of next week does not change by the "
-    "hour; the line under the heading says when that pass last ran. <b>Before open</b> and <b>After close</b> "
+    "<p><b>Earnings</b> is this week, Monday to Friday (on Saturday and Sunday the coming week): the report day "
+    "of every name on your watch lists, from the Alpha Vantage earnings calendar the market store already holds. "
+    "It is <b>your watch lists only</b>, and it is refreshed <b>with every News Fetch</b> (hourly) and by the "
+    "Sunday 09:00 pass; the line under the heading says when it last ran. <b>Before open</b> and <b>After close</b> "
     "are the calendar's own words; a company whose time is not published says so.</p>"
     "<p>Market headlines land on the page within seconds of arriving; stock headlines come every 5 minutes. "
     "Under each lane's heading stands that lane's <b>own</b> last data time: the clock at the top of the page is "

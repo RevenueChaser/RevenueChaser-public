@@ -78,6 +78,31 @@ def test_a_key_seen_only_in_an_older_fetch_of_the_same_batch_is_retired_not_lost
     assert out["retired"] == 1 and out["upserted"] == 2
 
 
+def test_an_event_whose_type_changed_is_retired_by_the_later_fetch_that_covers_it():
+    """#2155 (FOMC Minutes of 18 Nov stored as ``fomc`` and ``report``, both live): the old-type key is retired by a
+    later fetch of the batch that covers its time, even when the newest fetch's span does not reach that day."""
+    _raw([(T0, "FOMC Minutes", "fomc"), (T0 + HOUR, "GDP", "report")], fetched_at=100.0)
+    _raw([(T0, "FOMC Minutes", "report"), (T0 + HOUR, "GDP", "report")], fetched_at=300.0)
+    _raw([(T0 + 48 * HOUR, "CPI, M/M%", "report")], fetched_at=500.0)
+    out = cal.build(now=600.0)
+    rows = rawstore.query("SELECT type, retired_at FROM news_events WHERE event = 'FOMC Minutes' ORDER BY type",
+                          db="news")
+    assert [(r["type"], r["retired_at"]) for r in rows] == [("fomc", 600.0), ("report", None)]
+    assert out["retired"] == 1
+
+
+def test_a_stored_live_event_an_older_fetch_of_the_batch_dropped_is_retired():
+    """#2155: the retire of a stored live key is fetch by fetch too, not only inside the newest fetch's span."""
+    _raw([(T0, "CPI, M/M%", "report"), (T0 + HOUR, "Housing starts", "report")], fetched_at=100.0)
+    cal.build(now=200.0)
+    _raw([(T0, "CPI, M/M%", "report"), (T0 + 2 * HOUR, "GDP", "report")], fetched_at=300.0)
+    _raw([(T0 + 48 * HOUR, "Retail sales", "report")], fetched_at=500.0)
+    cal.build(now=600.0)
+    ev = _events()
+    assert ev["Housing starts"]["retired_at"] == 600.0
+    assert ev["CPI, M/M%"]["retired_at"] is None and ev["Retail sales"]["retired_at"] is None
+
+
 def test_a_retired_event_that_comes_back_is_live_again():
     _raw([(T0, "CPI, M/M%", "report"), (T0 + HOUR, "Housing starts", "report"),
           (T0 + 2 * HOUR, "GDP", "report")], fetched_at=100.0)
@@ -115,6 +140,19 @@ def test_a_retired_event_is_never_the_highlight():
     cal.build(now=T0 - 4 * HOUR)
     hl = rawstore.query("SELECT event FROM news_highlight WHERE session_date = '2026-11-10'", db="news")
     assert hl == [{"event": "Housing starts"}]
+
+
+def test_a_day_whose_every_event_was_retired_shows_no_highlight():
+    """BC-NEWS-F2: a later fetch retires the day's only event; the stored highlight row stays, the page's read
+    no longer answers with it."""
+    from revenuechaser.module_news import store_reads
+    _raw([(T0, "CPI, M/M%", "report"), (T0 + 48 * HOUR, "GDP", "report")], fetched_at=100.0)
+    cal.build(now=T0 - 5 * HOUR)
+    assert store_reads.highlight("2026-11-10")["event"] == "CPI, M/M%"
+    _raw([(T0 - 24 * HOUR, "Retail sales", "report"), (T0 + 48 * HOUR, "GDP", "report")], fetched_at=300.0)
+    cal.build(now=T0 - 4 * HOUR)
+    assert _events()["CPI, M/M%"]["retired_at"] is not None
+    assert store_reads.highlight("2026-11-10") is None
 
 
 @pytest.mark.parametrize("event, kind, prev, fc, want", [

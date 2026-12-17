@@ -558,6 +558,10 @@ def _news_rows(now: float) -> None:
     rawstore.write_rows("news_events", [{
         "event_ts": now, "event": H("event"), "type": "report", "importance": 3, "forecast": H("forecast"),
         "prev": H("prev"), "reported_period": H("reported_period"), "first_seen": now, "last_seen": now,
+        "retired_at": None, "run_id": "r1", "run_at": now}, {
+        # The highlight's own live event: highlight() shows a day only while its event is live (BC-NEWS-F2).
+        "event_ts": now, "event": H("hl_event"), "type": "report", "importance": 3, "forecast": H("hl_forecast"),
+        "prev": H("hl_prev"), "reported_period": None, "first_seen": now, "last_seen": now,
         "retired_at": None, "run_id": "r1", "run_at": now}])
     rawstore.write_rows("news_highlight", [{
         "session_date": local_day(now), "event_ts": now, "event": H("hl_event"), "type": "report", "importance": 3,

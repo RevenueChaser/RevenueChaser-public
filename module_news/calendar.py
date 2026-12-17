@@ -6,8 +6,9 @@ Plan 2026-11-09 §5 and the incremental rule (DECISIONS S16, migration plan §10
 - Only the rows fetched after the last build (``news_meta`` key ``calendar_mark``) are read.
 - Each event key ``(event_ts, event, type)`` is upserted: its first sighting is kept, its last sighting, forecast and
   previous value move forward.
-- An event the newest fetch no longer lists, inside the time span that fetch covers, is marked ``retired_at``; it is
-  never deleted. A fetch with no rows (a failed or empty sweep) retires nothing.
+- An event a fetch no longer lists, inside the time span that fetch covers, is marked ``retired_at`` unless a newer
+  fetch lists it again; it is never deleted (#2155: fetch by fetch, not only the newest). A fetch with no rows (a
+  failed or empty sweep) retires nothing. The FDA lane still retires by its newest fetch only.
 - The highlight of an Amsterdam day is its most important live event; on a tie a release beats a Fed speech, then
   the earliest wins.
 
@@ -151,7 +152,6 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
         return {"read": 0, "upserted": 0, "retired": 0, "highlights": hl, **fda}
 
     newest_fetch = max(float(r["fetched_at"]) for r in raw)
-    newest = [r for r in raw if float(r["fetched_at"]) == newest_fetch]
     seen: dict[tuple, dict] = {}
     for r in raw:                                   # oldest first, so the latest sighting of a key wins
         key = (float(r["event_ts"]), r["event"], r["type"])
@@ -168,19 +168,24 @@ def build(now: float | None = None, run_id: str | None = None) -> dict:
             "last_seen": float(r["fetched_at"]), "retired_at": None, "run_id": run_id, "run_at": now,
         })
 
-    # Retire: inside the newest fetch's span, every key that fetch no longer lists — a live stored one, or one seen only
-    # in an older fetch of this batch. It keeps its row with ``retired_at`` set; nothing is deleted.
-    newest_keys = {(float(r["event_ts"]), r["event"], r["type"]) for r in newest}
-    lo, hi = min(k[0] for k in newest_keys), max(k[0] for k in newest_keys)
+    # Retire, fetch by fetch (#2155: the provider changed an event's type between two fetches of one batch, and both
+    # keys stayed live): a key of the batch that a fetch newer than its last sighting covers (its time inside that
+    # fetch's span) and no longer lists, and a live stored key that no fetch lists while one covers it. It keeps its
+    # row with ``retired_at`` set; nothing is deleted.
+    spans: dict[float, list[float]] = {}
+    for r in raw:
+        span = spans.setdefault(float(r["fetched_at"]), [float(r["event_ts"])] * 2)
+        span[0], span[1] = min(span[0], float(r["event_ts"])), max(span[1], float(r["event_ts"]))
     retired = 0
     for row in rows:
-        if lo <= row["event_ts"] <= hi and (row["event_ts"], row["event"], row["type"]) not in newest_keys:
+        last = float(seen[(row["event_ts"], row["event"], row["type"])]["fetched_at"])
+        if any(f > last and a <= row["event_ts"] <= b for f, (a, b) in spans.items()):
             row["retired_at"] = now
             retired += 1
-    live = store_reads.live_economic_between(lo, hi)
+    live = store_reads.live_economic_between(min(a for a, _ in spans.values()), max(b for _, b in spans.values()))
     for r in live:
         key = (r["event_ts"], r["event"], r["type"])
-        if key not in seen:
+        if key not in seen and any(a <= float(r["event_ts"]) <= b for a, b in spans.values()):
             rows.append({**{c: r.get(c) for c in _EVENT_COLS}, "retired_at": now, "run_id": run_id, "run_at": now})
             retired += 1
 
