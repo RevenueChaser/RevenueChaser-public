@@ -1073,6 +1073,21 @@ class PricesServing:
         if split_twins:
             ctx.notes.append(f"{split_twins} Compustat split(s) left out: Alpaca has a split within "
                              f"{SPLIT_SAME_DAYS} days")
+        # Alpaca's re-read of a cash dividend under a new action id (the same security, ex-date, type, amount, special
+        # flag and currency) is one dividend: only the newest fetch is kept, so it is applied once (#2164: COST's 30.0
+        # ex 24 Nov 2026, stored by the fetches of 12 Nov and 5 Dec, adjusted by (1 - 30/1097.91)^2; avo 17 Dec 2026,
+        # #2335 "A: düzelt ve sil"). A pair of different amounts that day stays, as do the repeats on other days below.
+        same_day = con.execute(f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
+            AND {ACTION_KIND.format(a='a')} = 'cash_dividend'
+            AND EXISTS (SELECT 1 FROM _act b WHERE b.source = '{ALPACA_ACTIONS}' AND b.security_id = a.security_id
+                        AND b.ex_date = a.ex_date AND b.action_type = a.action_type
+                        AND abs(b.rate - a.rate) < 1e-9 AND b.special IS NOT DISTINCT FROM a.special
+                        AND coalesce(upper(b.currency), 'USD') = coalesce(upper(a.currency), 'USD')
+                        AND (b.fetched_at > a.fetched_at
+                             OR (b.fetched_at = a.fetched_at AND b.action_id > a.action_id)))""").fetchone()[0]
+        if same_day:
+            ctx.notes.append(f"{same_day} Alpaca cash dividend(s) left out: the same dividend fetched again under a "
+                             "new action id (#2164)")
         # Alpaca's own repeats (041545:03 on 22 and 23 Oct 2026) are counted, not dropped: avo decides (prices plan P5).
         alpaca_twins = con.execute(f"""SELECT count(*) FROM _act a JOIN _act b ON b.security_id = a.security_id
             AND a.source = '{ALPACA_ACTIONS}' AND b.source = '{ALPACA_ACTIONS}' AND a.ex_date < b.ex_date
