@@ -414,9 +414,17 @@ def _quote_tickers(session: date) -> set[str] | None:
         con.close()
 
 
-def _derive(session: date, served: set[str]) -> list[Path]:
-    """Derive the frozen UW tables of ``session`` for its served names."""
-    sets = {"list": set(served) & (set(names.list_names()) - {"SPX"})}
+def _derive(session: date, served: set[str]) -> list[Path] | None:
+    """Derive the frozen UW tables of ``session`` for its served names; None when the job list cannot be read now
+    (the session stays un-derived and the next pass tries again)."""
+    if tables.partition_path(tables.LIST_SOURCE, tables.OPTION_EOD.name, session).exists():
+        return []                     # owner is per session: a UW session keeps all its UW rows (SPX, other names)
+    from ... import read
+    try:
+        listed = set(names.list_names())
+    except read.JobListUnreadable:
+        return None
+    sets = {"list": set(served) & (listed - {"SPX"})}
     reports = {t: v for t, v in names.coming_reports(session).items() if t in served}
     return chain_derived.derive_session(session, sets, reports)
 
@@ -584,6 +592,8 @@ class ThetaDataOptionChain:
                 if not served:
                     continue
                 derived_paths = _derive(session, served)
+                if derived_paths is None:
+                    continue
                 out += derived_paths
                 base.write_raw_json(typed_path(session), {**typed, "derived": _derived_count(derived_paths)})
                 continue
@@ -641,10 +651,11 @@ class ThetaDataOptionChain:
             if ivs:
                 out += tables.upsert(SOURCE, tables.IV_DAILY, ivs)
             derived_paths = _derive(session, served)
-            out += derived_paths
+            out += derived_paths or []
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
                                                       "liquidity": len(sums), "iv": len(ivs),
-                                                      "derived": _derived_count(derived_paths),
+                                                      **({} if derived_paths is None else
+                                                         {"derived": _derived_count(derived_paths)}),
                                                       "quote_rows": 0 if lacking else len(quotes),
                                                       "lacking": lacking, "run_id": ctx.run_id})
         return out

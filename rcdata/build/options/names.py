@@ -31,6 +31,10 @@ def list_names() -> list[str]:
     return [*ALWAYS, *sorted(read.watched("option") - set(ALWAYS))]
 
 
+# earnings_event.report_time in er_options.report_session's words (as fundamentals' earnings view maps it).
+REPORT_SESSION = {"pre-market": "premarket", "post-market": "afterhours"}
+
+
 def coming_reports(session: date) -> dict[str, tuple[date, str | None]]:
     """``{ticker: (report_date, report_time)}`` of the names reporting on one of the next ``REPORT_DAYS`` sessions.
 
@@ -49,7 +53,7 @@ def coming_reports(session: date) -> dict[str, tuple[date, str | None]]:
         if not ticker or day not in days:
             continue
         if ticker not in out or day < out[ticker][0]:
-            out[ticker] = (day, r.get("report_time"))
+            out[ticker] = (day, REPORT_SESSION.get(r.get("report_time"), r.get("report_time")))
     return out
 
 

@@ -82,8 +82,9 @@ def strike_rows(rows: list[dict], set_name: str) -> list[dict]:
             "price": spot,
             "call_gamma_oi": item["call"],
             "put_gamma_oi": item["put"],
-            "call_gex": item["call"],
-            "put_gex": item["put"],
+            # UW's ``*_gex`` is another convention than gamma x OI x spot^2 (live 2026-12-04: ratio ~6e-4, not 1).
+            "call_gex": None,
+            "put_gex": None,
             "snapshot_time": snapshot,
             **_prov(first),
         })
@@ -104,10 +105,6 @@ def expiry_rows(rows: list[dict], set_name: str) -> list[dict]:
         first = group[0]
         session = first.get("session_date")
         spot = _spot(group)
-        call_gex = put_gex = 0.0
-        for item in gex.strike_exposure(_gex_rows(group), spot):
-            call_gex += item["call"]
-            put_gex += item["put"]
         calls = [r for r in group if _side(r) == "call"]
         puts = [r for r in group if _side(r) == "put"]
         mids: dict[float, dict[str, float]] = {}
@@ -130,8 +127,8 @@ def expiry_rows(rows: list[dict], set_name: str) -> list[dict]:
             "chains": len(group),
             "open_interest": _sum_oi(group),
             "volume": _sum_count(group, "day_volume"),
-            "call_gex": call_gex,
-            "put_gex": put_gex,
+            "call_gex": None,             # UW's own convention; not derivable from the chain (see strike_rows)
+            "put_gex": None,
             "call_premium": sum(_premium(r) for r in calls),
             "put_premium": sum(_premium(r) for r in puts),
             "call_volume": _sum_count(calls, "day_volume"),

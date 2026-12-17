@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from revenuechaser.core import calendar
-from revenuechaser.rcdata import read
+from revenuechaser.rcdata import read, serving
 from revenuechaser.rcdata.build import base, thetadata
 from revenuechaser.rcdata.build.options import alpaca_chain, names, tables
 from revenuechaser.rcdata.build.options import thetadata_far_contracts as far
@@ -497,3 +497,44 @@ def test_a_derive_only_backfill_without_an_option_quote_partition_uses_the_serve
         oc.DATASET.to_parquet_all(ctx, [oc.done_path(D)])
     assert asked == [] and {r["ticker"] for r in _table_rows("option_daily")} == {"AAA", "EEE"}
     assert base.read_raw_json(oc.typed_path(D))["derived"] == 10
+
+
+def test_the_derived_rows_reach_the_options_file_and_read_names_their_source():
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    with serving.build("options") as b:
+        b.swap(tables.build_tables(b.con, list(tables.TABLES)))
+    rows = read.option_daily("AAA")
+    assert [(r["session_date"], r["source"]) for r in rows] == [(D, "thetadata")]
+    assert rows[0]["status"] == read.dataset_status(oc.NAME)
+    chain = read.option_chain("AAA", D)
+    assert chain and {r["source"] for r in chain} == {"thetadata"}
+
+
+def test_a_session_uw_holds_is_not_derived_so_its_uw_rows_stay_served():
+    uw = tables.partition_path(tables.LIST_SOURCE, "option_eod", D)
+    uw.parent.mkdir(parents=True)
+    uw.touch()
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    assert base.read_raw_json(oc.typed_path(D))["derived"] == 0
+    assert _table_rows("option_daily") == [] and _table_rows("option_eod") == []
+
+
+def test_an_unreadable_job_list_leaves_the_session_to_derive_next_pass(monkeypatch):
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.to_parquet_all(ctx, oc.DATASET.fetch(ctx, D))
+    typed = base.read_raw_json(oc.typed_path(D))
+    typed.pop("derived")
+    base.write_raw_json(oc.typed_path(D), typed)
+
+    def unreadable():
+        raise read.JobListUnreadable("locked")
+
+    monkeypatch.setattr(names, "list_names", unreadable)
+    with _ctx(_handler()[0]) as ctx:
+        oc.DATASET.to_parquet_all(ctx, [oc.done_path(D)])
+    assert "derived" not in base.read_raw_json(oc.typed_path(D)) and oc.needs_typing(D)

@@ -53,7 +53,7 @@ def test_strike_rows_parity_exposure_and_absent_columns():
     assert (r["session_date"], r["ticker"], r["set_name"], r["strike"], r["price"]) == (
         D, "AAA", "list", 100.0, spot)
     assert r["call_gamma_oi"] == pytest.approx(call) and r["put_gamma_oi"] == pytest.approx(put)
-    assert r["call_gex"] == r["call_gamma_oi"] and r["put_gex"] == r["put_gamma_oi"]
+    assert r["call_gex"] is None and r["put_gex"] is None      # UW's own convention, not gamma x OI x spot^2
     assert r["snapshot_time"] == CUTOFF
     assert {k: r[k] for k in PROV} == PROV
     assert set(r) <= set(tables.OPTION_STRIKE.columns)
@@ -92,11 +92,9 @@ def test_expiry_rows_sums_exposure_flow_volatility_and_implied_move():
     out = cd.expiry_rows(rows, tables.SET_LIST)
     assert [r["expiry"] for r in out] == [EXP1, EXP2]
     first = out[0]
-    call_gex = 0.04 * 120 * spot * spot + 0.02 * 50 * spot * spot
-    put_gex = -0.03 * 80 * spot * spot
     assert first["days_to_expiry"] == (EXP1 - D).days
     assert (first["chains"], first["open_interest"], first["volume"]) == (3, 250, 20)
-    assert first["call_gex"] == pytest.approx(call_gex) and first["put_gex"] == pytest.approx(put_gex)
+    assert first["call_gex"] is None and first["put_gex"] is None
     assert first["call_premium"] == pytest.approx((10 * 2.5 + 6 * 1.5) * 100)
     assert first["put_premium"] == pytest.approx(4 * 1.2 * 100)
     assert (first["call_volume"], first["put_volume"]) == (16, 4)
@@ -107,8 +105,7 @@ def test_expiry_rows_sums_exposure_flow_volatility_and_implied_move():
     second = out[1]
     assert second["days_to_expiry"] == (EXP2 - D).days
     assert (second["chains"], second["open_interest"], second["volume"]) == (2, 90, 3)
-    assert second["call_gex"] == pytest.approx(0.02 * 50 * spot * spot)
-    assert second["put_gex"] == pytest.approx(-0.01 * 40 * spot * spot)
+    assert second["call_gex"] is None and second["put_gex"] is None
     assert (second["call_premium"], second["put_premium"]) == pytest.approx((600.0, 250.0))
     assert second["volatility"] == pytest.approx(0.31)
     assert second["implied_move"] == pytest.approx(5.5)
@@ -228,10 +225,10 @@ def test_coming_reports_reads_the_next_two_sessions_including_confirmed(monkeypa
 
     monkeypatch.setattr(read, "earnings_events", events)
     assert names.coming_reports(D) == {
-        "AAA": (first, "post-market"),
-        "BBB": (second, "pre-market"),
+        "AAA": (first, "afterhours"),
+        "BBB": (second, "premarket"),
         "DDD": (first, None),
-        "EEE": (first, "post-market"),
+        "EEE": (first, "afterhours"),
     }
     assert seen["bounds"] == (first, second)
 
