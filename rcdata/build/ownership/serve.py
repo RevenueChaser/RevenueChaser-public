@@ -715,6 +715,13 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
         con.execute("DETACH prices_src")
 
 
+# One spine row per ticker for a join on the ticker (#2273 item 1): a ticker in both ``security`` and ``etf`` (452 on
+# 13 Dec 2026, 166 of them with two different CUSIPs) has two ``_sp_security`` rows, and OpenFIGI's ticker joined to
+# both put every such CUSIP in ``sec13f_cusip_map`` twice (SPY 2026-09-30 $870.6bn for $435.3bn). The Compustat-linked
+# row wins, as the owner guard needs its gvkey.
+SP_TICKER = ("(SELECT * FROM _sp_security WHERE ticker IS NOT NULL "
+             "QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY gvkey IS NULL, gvkey, iid, cusip) = 1)")
+
 OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DATE"), ("effthru", "DATE")]
 
 
@@ -1178,12 +1185,12 @@ class OwnershipServe:
               AND NOT EXISTS (SELECT 1 FROM d y WHERE y.tic = d.tic AND y.period = d.period
                               AND (y.gvkey <> d.gvkey OR y.iid IS DISTINCT FROM d.iid)))""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("ticker", "TEXT")])
-        con.execute("""CREATE OR REPLACE TEMP TABLE _m_figi AS
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _m_figi AS
             SELECT f.cusip, f.ticker, s.gvkey, s.iid,
                    s.gvkey IS NOT NULL AND EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip)
                    AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND o.gvkey = s.gvkey
                                    AND o.iid IS NOT DISTINCT FROM s.iid) AS refused
-            FROM _figi f JOIN _sp_security s ON s.ticker = f.ticker""")
+            FROM _figi f JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
         common.create_table(con, "sec13f_cusip_map", MAP)
         _by_period(con, periods, "sec13f_cusip_map", f"""
             SELECT c.cusip, c.period,
@@ -1204,6 +1211,11 @@ class OwnershipServe:
             LEFT JOIN _m_dated d ON d.cusip = c.cusip AND d.period = c.period
             LEFT JOIN _m_figi f ON f.cusip = c.cusip
             WHERE c.period = ? ORDER BY c.cusip""")
+        dup = con.execute("SELECT count(*), min(cusip), min(period) FROM (SELECT cusip, period FROM sec13f_cusip_map "
+                          "GROUP BY ALL HAVING count(*) > 1)").fetchone()
+        if dup[0]:
+            # #2273 item 1: a second map row for a CUSIP doubles every holding of it in every table after this one
+            raise ValueError(f"sec13f_cusip_map holds {dup[0]} (cusip, period) twice, e.g. {dup[1]} {dup[2]}")
         return common.count(con, "sec13f_cusip_map")
 
     @staticmethod
@@ -1507,7 +1519,7 @@ class OwnershipServe:
         for cusip, ticker, periods, value, owners, gvkey, iid, current in con.execute(f"""
                 WITH r AS (SELECT m.cusip, m.period, m.value, m.candidate_ticker, s.gvkey, s.iid,
                                   coalesce(b.refused, false) AS cur
-                           FROM sec13f_cusip_map m LEFT JOIN _sp_security s ON s.ticker = m.candidate_ticker
+                           FROM sec13f_cusip_map m LEFT JOIN {SP_TICKER} s ON s.ticker = m.candidate_ticker
                            LEFT JOIN _m_cur b ON b.cusip = m.cusip AND b.period = m.period
                            WHERE m.map_source = '{REFUSED}'),
                      w AS (SELECT r.cusip, string_agg(DISTINCT o.gvkey || '/' || coalesce(o.iid, '?'), ', '

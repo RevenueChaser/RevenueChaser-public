@@ -265,3 +265,17 @@ def test_a_dated_symbol_that_could_name_another_security_leaves_the_row_refused(
     assert _served("SELECT ticker, map_source, candidate_ticker FROM sec13f_cusip_map "
                    "WHERE cusip = '594918104' AND period = ?", Q2) == [(None, "refused", "MSFT")]
     assert not _served("SELECT * FROM sec13f_cusip_map WHERE map_source = 'compustat/owner_dated'")
+
+
+def test_a_ticker_in_both_spine_tables_names_a_cusip_once(store):
+    """#2273 item 1 (MR01 P5-F1, K2-M1): a ticker the spine lists in ``security`` and in ``etf`` with another CUSIP
+    (166 of the 452 such tickers on 13 Dec 2026) had two ``_sp_security`` rows; OpenFIGI's ticker joined to both, so
+    the map held its CUSIP twice and every later table doubled its holdings (SPY 2026-09-30 $870.6bn for $435.3bn)."""
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute("CREATE TABLE IF NOT EXISTS etf (ticker TEXT)")
+        con.execute("ALTER TABLE etf ADD COLUMN IF NOT EXISTS cusip TEXT")
+        con.execute("INSERT INTO etf (ticker, cusip) VALUES ('WFC-PC', '949746999')")
+    assert _serve()["result"] != "failed"
+    assert _served("SELECT ticker, map_source, value FROM sec13f_cusip_map WHERE cusip = ? AND period = ?",
+                   WFC_PC, Q3) == [("WFC-PC", "openfigi/map", 250.0)]
+    assert not _served("SELECT cusip, period FROM sec13f_cusip_map GROUP BY ALL HAVING count(*) > 1")
