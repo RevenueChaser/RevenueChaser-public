@@ -140,17 +140,19 @@ def calendar_next_dates(today: date | None = None, days: int = CALENDAR_DAYS) ->
     try:
         ans = needs.ask("fundamentals.earnings_event", as_of=today, start=today,
                         end=today + timedelta(days=days))
-        used, _as_of = calendar_rows(ans.rows, today)
+        max_age = {source: age for source, _label, age in CALENDAR_SOURCES}
+        # A row's own snapshot must be fresh, and before the Finnhub-first pick: a name only a stale Finnhub
+        # snapshot lists is not read and does not hide a fresh Alpha Vantage row.
+        fresh = [r for r in ans.rows or () if r.get("source") in max_age and _day(r.get("source_as_of")) is not None
+                 and (today - _day(r.get("source_as_of"))).days <= max_age[r.get("source")]]
+        used, _as_of = calendar_rows(fresh, today)
     except Exception as exc:  # noqa: BLE001 - a card keeps the stored date (or none)
         logger.warning("the served earnings calendar could not be read (%s)", exc)
         return {}
-    max_age = {label: age for _source, label, age in CALENDAR_SOURCES}
     by_ticker: dict[str, list[dict]] = {}
-    for row, label in used:
+    for row, _label in used:
         ticker = str(row.get("ticker") or "").strip().upper()
-        stamp = _day(row.get("source_as_of"))
-        # A row's own snapshot must be fresh too: a name an older snapshot listed and the newest dropped is not read.
-        if ticker and stamp is not None and (today - stamp).days <= max_age[label]:
+        if ticker:
             by_ticker.setdefault(ticker, []).append(row)
     out: dict[str, date] = {}
     for ticker, rows in by_ticker.items():

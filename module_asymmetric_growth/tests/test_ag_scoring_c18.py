@@ -220,7 +220,7 @@ def test_calendar_next_dates_reads_the_served_calendar(monkeypatch):
         {"ticker": "AAA", "report_date": "2026-12-20", "source": earnings_dates.FINNHUB_CALENDAR_SOURCE,
          "source_as_of": "2026-12-10"},
         {"ticker": "AAA", "report_date": "2026-12-11", "source": earnings_dates.FINNHUB_CALENDAR_SOURCE,
-         "source_as_of": "2026-12-01"},          # older snapshot for the same ticker is ignored
+         "source_as_of": "2026-12-08"},          # an older (still fresh) snapshot for the same ticker is ignored
         {"ticker": "AAA", "report_date": "2026-12-09", "source": earnings_dates.FINNHUB_CALENDAR_SOURCE,
          "source_as_of": "2026-12-10"},          # before today is not a coming report
         {"ticker": "DDD", "report_date": "2026-12-10", "source": earnings_dates.FINNHUB_CALENDAR_SOURCE,
@@ -229,6 +229,10 @@ def test_calendar_next_dates_reads_the_served_calendar(monkeypatch):
          "source_as_of": "2026-12-05"},
         {"ticker": "EEE", "report_date": "2026-12-12", "source": earnings_dates.FINNHUB_CALENDAR_SOURCE,
          "source_as_of": "2026-12-01"},          # listed only by a snapshot older than Finnhub's 4 days: not read
+        {"ticker": "FFF", "report_date": "2026-12-12", "source": earnings_dates.FINNHUB_CALENDAR_SOURCE,
+         "source_as_of": "2026-12-01"},          # a stale Finnhub row does not hide ...
+        {"ticker": "FFF", "report_date": "2026-12-14", "source": earnings_dates.AV_CALENDAR_SOURCE,
+         "source_as_of": "2026-12-05"},          # ... a fresh Alpha Vantage row
     ]
     calls = []
 
@@ -240,7 +244,8 @@ def test_calendar_next_dates_reads_the_served_calendar(monkeypatch):
     out = earnings_dates.calendar_next_dates(today)
     assert calls == [("fundamentals.earnings_event", today,
                       {"start": today, "end": today + timedelta(days=earnings_dates.CALENDAR_DAYS)})]
-    assert out == {"AAA": date(2026, 12, 18), "BBB": date(2026, 12, 15), "DDD": date(2026, 12, 10)}
+    assert out == {"AAA": date(2026, 12, 18), "BBB": date(2026, 12, 15), "DDD": date(2026, 12, 10),
+                   "FFF": date(2026, 12, 14)}
 
 
 def test_calendar_next_dates_defaults_to_new_york_today(monkeypatch):
