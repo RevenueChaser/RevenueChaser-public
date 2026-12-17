@@ -564,18 +564,11 @@ def test_an_alpaca_dividend_fetched_again_under_a_new_id_is_applied_once(live, m
     assert _q("SELECT * FROM adj_factor ORDER BY ALL") == factor, "the dividend is applied twice"
     assert f"{len(again)} Alpaca cash dividend(s) left out" in _note(row), _note(row)
     _same_as_whole(monkeypatch, row)
-
-
-def test_two_alpaca_dividends_of_one_fetch_are_both_applied(live, monkeypatch):
-    """Review of #2440: PNNT paid 0.04 + 0.04 on 15 Oct 2026 (Compustat div 0.08 = divd 0.04 + divsp 0.04), two Alpaca
-    rows of one fetch. Only a later fetch supersedes a row, so both stay."""
-    from revenuechaser.rcdata.build.prices import actions
-    path = actions.partition_path(2026)
-    rows = stage.read_rows(path)
-    divs = [r for r in rows if r["action_type"] == "cash_dividend"]
-    assert divs
-    stage.write_rows(rows + [{**r, "action_id": r["action_id"] + "-twin"} for r in divs], actions.SCHEMA, path)
+    # Rows of one fetch are never merged (review of #2440): PNNT paid 0.04 + 0.04 on 15 Oct 2026 (Compustat div 0.08 =
+    # divd 0.04 + divsp 0.04), two Alpaca rows of one fetch. A twin of the newest fetch stays beside it.
+    twins = [{**r, "action_id": r["action_id"] + "-twin"} for r in again]
+    stage.write_rows(rows + again + twins, actions.SCHEMA, path)
     row = _serve()
-    assert len(_q("SELECT 1 FROM corporate_action WHERE source = ?", [prices_serving.ALPACA_ACTIONS])) == 2 * len(divs)
-    assert "Alpaca cash dividend(s) left out" not in _note(row), _note(row)
+    assert {r["source_id"] for r in _q("SELECT source_id FROM corporate_action WHERE source = ?",
+                                       [prices_serving.ALPACA_ACTIONS])} == {r["action_id"] for r in again + twins}
     _same_as_whole(monkeypatch, row)
