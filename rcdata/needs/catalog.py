@@ -43,6 +43,10 @@ class Need:
     key_column: str
     max_lag: int
     max_lag_unit: str = SESSIONS
+    #: How old the newest row of the **whole table** may be (``summary``), in ``max_lag_unit``, when that is not
+    #: ``max_lag``: one company's annual report may be 400 days old, but a table whose newest filing is weeks old
+    #: means the nightly fetch stopped (#2377). None: the summary judges by ``max_lag`` too.
+    table_max_lag: int | None = None
     #: The table's own key column, when the reader renames it on the way out (``latest_market`` returns ``ticker``
     #: for a table keyed ``security_id``). A summary counts this one; a row's key stays ``key_column``.
     table_key_column: str | None = None
@@ -99,6 +103,9 @@ class Need:
         """The serving file the need is read from (``rcdata.read``'s own map)."""
         return read.KIND_OF_TABLE[self.table]
 
+
+#: The whole-table bound of the five sec form needs (#2377), in days.
+TABLE_MAX_LAG_DAYS = 14
 
 _NEEDS = (
     # ── The identity spine (serving kind ``spine``; weekly sources) ──────────────────────────────────────────────
@@ -283,18 +290,28 @@ _NEEDS = (
     # Each has a reader of its own and a ``where``: a need filters on its key column, and four of them share one
     # table keyed by ``cik``, so without it ``sec.proxy`` would read fresh off a ``whole`` row. ``ask_required``
     # because the text is gigabytes: nothing is answered unless a company is named.
+    # The whole table is judged by its newest filing day (#2377, avo 17 Dec 2026 01:22 "123 tavsiyeyi kabul"): SEC
+    # filings come every business day and the sections are fetched nightly, so 14 days of nothing new is a stopped
+    # fetch, not a quiet market. 14, not the issue's 7: the 2025-26 Christmas weeks and sparse sections (proxy,
+    # release) would read stale at 7 with nothing wrong (measured 17 Dec 2026 on the live file, read-only: newest
+    # filing day 15 Dec for all five; gaps over 7 days are only in the older, sparser history).
     Need("sec.whole", "form_whole", "filing_section", "filing_date", "cik", 400, max_lag_unit=DAYS,
+         table_max_lag=TABLE_MAX_LAG_DAYS,
          ask_param="ciks", ask_required=True, where="section = 'whole'", providers=("sec",)),
     Need("sec.business", "form_business", "filing_section", "filing_date", "cik", 400, max_lag_unit=DAYS,
+         table_max_lag=TABLE_MAX_LAG_DAYS,
          ask_param="ciks", ask_required=True, where="section = 'business'", providers=("sec",)),
     Need("sec.proxy", "form_proxy", "filing_section", "filing_date", "cik", 400, max_lag_unit=DAYS,
+         table_max_lag=TABLE_MAX_LAG_DAYS,
          ask_param="ciks", ask_required=True, where="section = 'proxy'", providers=("sec",)),
     # The earnings press release (#1214) is the one section of this table that is not an annual report's or a
     # proxy's: a company files one every quarter, so 200 days is the bound a reported quarter can age by before
     # the words are no longer about the quarter being scored (``store_reads.RELEASE_MAX_AGE_DAYS``).
     Need("sec.release", "form_release", "filing_section", "filing_date", "cik", 200, max_lag_unit=DAYS,
+         table_max_lag=TABLE_MAX_LAG_DAYS,
          ask_param="ciks", ask_required=True, where="section = 'release'", providers=("sec",)),
     Need("sec.note", "form_notes", "filing_note", "filing_date", "cik", 400, max_lag_unit=DAYS,
+         table_max_lag=TABLE_MAX_LAG_DAYS,
          ask_param="ciks", ask_required=True, providers=("sec",)),
     # ── The SEC reader tool (serving kind ``sec_reads``): a model's answers, asked by question and company. The
     # age is the filing's, as for the text the answer is about (above).

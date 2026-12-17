@@ -234,14 +234,15 @@ def summary(need: str, *, sample: int = 0, count: bool = True) -> dict:
 
     as_of = s["newest_day"]
     lag = lag_in(spec.max_lag_unit, as_of, reference_session()) if as_of is not None else None
+    limit = spec.max_lag if spec.table_max_lag is None else spec.table_max_lag     # the whole table's bound (#2377)
     if s["row_count"] == 0:
         state = MISSING
-    elif lag is None or lag <= spec.max_lag:
+    elif lag is None or lag <= limit:
         state = FRESH
     else:
         state = STALE
     return {"need": need, "state": state,
-            "freshness": {"as_of_session": as_of, "lag_sessions": lag, "max_lag": spec.max_lag,
+            "freshness": {"as_of_session": as_of, "lag_sessions": lag, "max_lag": limit,
                           "unit": spec.max_lag_unit},
             "coverage": {"asked": None, "served": s["key_count"], "missing": [], "from_fallback": 0},
             "status": str(s["status"]), "row_count": s["row_count"], "key_count": s["key_count"],
