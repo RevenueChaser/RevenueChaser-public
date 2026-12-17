@@ -98,7 +98,7 @@ def store_closes(ticker: str) -> dict[str, float]:
     unadjusted, as the strikes of that day were; one read a root (``to_parquet_all`` clears it each run)."""
     from ... import read
     bars = read.ticker_bars([ticker], start=FIRST, end=min(STOCK_FROM - timedelta(days=1), LAST), basis="nominal")
-    return {f"{d:%Y-%m-%d}": c for d, c in zip(bars["session_date"], bars["close"]) if (c := _num(c))}
+    return {f"{d:%Y-%m-%d}": x for d, c in zip(bars["session_date"], bars["close"]) if (x := _num(c))}
 
 
 def _rows(path: Path) -> list[dict[str, str]]:
