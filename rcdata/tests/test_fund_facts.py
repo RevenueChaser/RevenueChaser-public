@@ -267,6 +267,29 @@ def test_eps_is_read_per_period():
     assert rows[("eps_diluted", "quarterly", date(2025, 9, 30))]["unit"] == "USD/shares"
 
 
+def test_a_fact_filed_before_its_period_starts_is_not_read_2158():
+    accn = "0000000001-16-000001"
+    later = "0000000001-18-000001"
+    # Revenue gives both years a record (amortization alone adds none); the FY2018 amortization is the 2016 10-K's
+    # schedule, filed before the year starts, and no later filing restates it.
+    filer = {"cik": 7, "entityName": "X", "facts": {"us-gaap": {
+        "Revenues": {"units": {"USD": [
+            fx._fact(1_000_000, "2016-09-30", accn, "2016-11-20", "10-K", "FY", 2016, "2015-10-01"),
+            fx._fact(1_200_000, "2018-09-30", later, "2018-11-20", "10-K", "FY", 2018, "2017-10-01")]}},
+        "AmortizationOfIntangibleAssets": {"units": {"USD": [
+            fx._fact(74_000, "2016-09-30", accn, "2016-11-20", "10-K", "FY", 2016, "2015-10-01"),
+            fx._fact(0, "2018-09-30", accn, "2016-11-20", "10-K", "FY", 2018, "2017-10-01")]}}}}}
+    rows, _, counts = facts.fact_rows(filer, "7")
+    amort = [(r["period_end"], r["value"]) for r in rows if r["field"] == "amortization_intangibles"]
+    assert amort == [(date(2016, 9, 30), 74_000)]
+    assert counts["filed_before_period"] == 1
+    # An instant filed before its end is no schedule: a balance sheet line stays.
+    filer["facts"]["us-gaap"]["Assets"] = {"units": {"USD": [
+        fx._fact(5_000, "2018-09-30", accn, "2016-11-20", "10-K", "FY", 2018)]}}
+    rows, _, _ = facts.fact_rows(filer, "7")
+    assert [r["value"] for r in rows if r["field"] == "total_assets"] == [5_000]
+
+
 def test_an_ifrs_filer_has_no_rows_and_says_so():
     rows, company, _ = facts.fact_rows(fx.tm_facts(), "1094517")
     assert rows == [] and company["us_gaap"] is False and company["is_us"] is False
@@ -1092,3 +1115,44 @@ def test_the_wide_ifrs_purchase_line_fills_capex_only_when_the_mapped_line_is_ab
     assert _by_key(facts.fact_rows(both, "2")[0])[("capex", "annual", y)]["value"] == 40   # the mapped line wins
     # the add-only lines never flip a mover's taxonomy
     assert facts.reads_ifrs(_gaap_filer_with("CashFlowsFromUsedInOperatingActivitiesContinuingOperations")) is False
+
+
+# #2210 (avo, 17 Dec 2026): IFRS banks' top line = net interest income + net fee income in the two existing bank
+# fields, never revenue; only when both parts are tagged, so a miner's interest on cash is not a bank.
+def _ifrs_bank_shape(**flows) -> dict:
+    accn, filed, end = "0000000002-26-000002", "2026-03-01", "2025-12-31"
+
+    def flow(val):
+        return {"units": {"USD": [fx._fact(val, end, accn, filed, "20-F", "FY", 2025, "2025-01-01")]}}
+
+    ifrs = {tag: flow(val) for tag, val in flows.items()}
+    ifrs["ProfitLoss"] = flow(1_000)
+    ifrs["Assets"] = {"units": {"USD": [fx._fact(100_000, end, accn, filed, "20-F", "FY", 2025)]}}
+    return {"cik": 2, "entityName": "IFRS Bank", "facts": {"ifrs-full": ifrs}}
+
+
+def test_an_ifrs_bank_top_line_is_net_interest_plus_net_fee_never_revenue_2210():
+    filer = _ifrs_bank_shape(InterestRevenueExpense=34_794, FeeAndCommissionIncomeExpense=13_343,
+                             RevenueFromInterest=97_872)
+    rows, company, _ = facts.fact_rows(filer, "2")
+    by, y = _by_key(rows), date(2025, 12, 31)
+    top = by[("revenue_net_of_interest_expense", "annual", y)]
+    assert top["value"] == 48_137 and top["derived"] is True and top.get("first_value") is None
+    assert by[("interest_and_dividend_income", "annual", y)]["value"] == 97_872
+    assert not [r for r in rows if r["field"] == "revenue"]
+    assert company["us_gaap"] is False
+    # a miner tagging only interest on cash is no bank
+    by = _by_key(facts.fact_rows(_ifrs_bank_shape(Revenue=100, InterestRevenueExpense=5), "2")[0])
+    assert ("revenue_net_of_interest_expense", "annual", y) not in by
+    assert ("interest_and_dividend_income", "annual", y) not in by
+    assert by[("revenue", "annual", y)]["value"] == 100
+
+
+def test_ifrs_lease_liabilities_is_collected_as_finance_lease_total_only_2210():
+    with_lease = _ifrs_with(NoncurrentPortionOfNoncurrentBorrowings=900, LeaseLiabilities=3_320)
+    without = _ifrs_with(NoncurrentPortionOfNoncurrentBorrowings=900)
+    rows = facts.fact_rows(with_lease, "2")[0]
+    y = date(2025, 12, 31)
+    assert _by_key(rows)[("finance_lease_total", "annual", y)]["value"] == 3_320
+    debt = [r for r in rows if r["field"] == "total_debt"]
+    assert debt and debt == [r for r in facts.fact_rows(without, "2")[0] if r["field"] == "total_debt"]

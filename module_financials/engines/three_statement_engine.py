@@ -141,10 +141,12 @@ def run_three_statement(financials: dict, assumptions: dict | None = None) -> di
             draw = min_cash - cash_end
             revolver += draw
             cash_end = min_cash
+            cff += draw      # the plug is a financing flow: CFF carries the draw (#2351 F9)
         else:
             repay = min(revolver, cash_end - min_cash)
             revolver -= repay
             cash_end -= repay
+            cff -= repay
 
         ppe += capex - dna
 

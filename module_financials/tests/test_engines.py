@@ -81,3 +81,16 @@ def test_validator_required_fields(financials):
 def test_dcf_does_not_echo_an_unused_sector_band(financials):
     """DF42: the sector band never set growth or margin, so the result no longer carries it."""
     assert "sector_defaults" not in run_dcf(financials)
+
+
+def test_three_statement_cash_moves_by_cfo_cfi_cff_including_the_revolver(financials):
+    """#2351 F9/F10: the revolver plug is a financing flow, so each year's cash change is CFO + CFI + CFF."""
+    # the default run; and one whose high minimum cash forces a draw, then a revenue fall lets cash repay it
+    for over in (None, {"min_cash_pct_rev": 0.5, "revenue_growth": [0.3, -0.5, -0.5, -0.5, -0.5]}):
+        proj = run_three_statement(financials, over)["projection"]
+        if over:
+            balance = [p["revolver_draw"] for p in proj]          # the revolver balance at each year end
+            assert balance[0] > 0 and min(balance[1:]) < balance[0]
+        opening = financials["annual"][-1]["cash"]
+        for prev_cash, cur in zip([opening] + [p["cash"] for p in proj], proj):
+            assert abs((cur["cash"] - prev_cash) - (cur["cfo"] + cur["cfi"] + cur["cff"])) < 1e-6

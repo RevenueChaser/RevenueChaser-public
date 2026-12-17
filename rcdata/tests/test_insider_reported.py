@@ -192,3 +192,14 @@ def test_one_issuer_whose_titles_disagree_gets_no_number():
 def test_no_qualifying_position_is_a_reason_never_a_zero():
     got = read._insider_cell("AAA", [], "s1", {}, {}, TODAY, 3)
     assert got["pct"] is None and got["state"] == "no positions" and got["other_securities"] == 3
+
+
+def test_an_ads_title_with_leftover_words_is_still_the_ads_part():
+    """#2351 F11/F12: ``security_key`` keeps the title's leftover words after ``ads``; the ADS part must still match."""
+    key = read.security_key("American Depositary Shares, each representing two Ordinary Shares of Acme Holdings")
+    assert key is not None and key[3].startswith("ads ")
+    assert read._ads(key[3]) and read._ads("ads")
+    assert not read._ads("tracking")
+    # the cell divides the ADS holding by the ADS divisor, not the ordinary one
+    got = _cell([_position("o1", 1_000_000.0, date(2026, 6, 1), key=key)], {"ads": 10_000_000.0, "": 100_000_000.0})
+    assert got["state"] == "ok" and round(got["pct"], 2) == 10.0

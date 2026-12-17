@@ -140,4 +140,4 @@ def test_through_fact_rows_jazz_shaped_filer_serves_the_wider_year():
     served = {(r["period_type"], r["period_end"]): r["value"] for r in rows if r["field"] == "depreciation"}
     assert served[(facts.ANNUAL, END)] == 41_636 + 654_661
     assert sum(v for (t, _), v in served.items() if t == facts.QUARTERLY) == 41_636 + 654_661
-    assert sec_edgar.EXTRACT_VERSION == 5
+    assert sec_edgar.EXTRACT_VERSION >= 5

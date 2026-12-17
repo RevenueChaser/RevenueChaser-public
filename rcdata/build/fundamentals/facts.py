@@ -46,6 +46,7 @@ today. What this layer adds:
   the first filing gave for the same tag and span, with that filing's accession and filed date (``first_value``,
   ``first_accn``, ``first_filed``). Equal to the served value unless a later filing restated it. A derived value (a
   YTD difference, a sum) has none: no filing ever reported it as such.
+- **A future schedule is not a fact** (#2158): a fact filed before the period it starts is left out.
 """
 from __future__ import annotations
 
@@ -140,6 +141,9 @@ IFRS_ADD_ONLY = {
         "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets",
     "CashFlowsFromUsedInOperatingActivitiesContinuingOperations": "CashFlowsFromUsedInOperatingActivitiesContinuingOperations",
 }
+# #2210: IFRS 16 has one lease liability; served as ``finance_lease_total``, collected only (in no debt ladder).
+# Kept out of ``IFRS_AS_GAAP`` so ``reads_ifrs`` does not count it and no filer's taxonomy flips.
+IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability"}
 
 
 # A rate counts for a day when one is held at most this many days before it (weekends, holidays, a late fetch).
@@ -199,6 +203,41 @@ def _in_usd(body: dict, fx: dict, only: str | None = None) -> dict:
     return {**body, "units": out} if changed else body
 
 
+def _bank_top_line(ifrs: dict, fx: dict) -> dict:
+    """The IFRS bank top line bodies for ``as_gaap`` (#2210, avo 17 Dec 2026): a bank's top line is net interest
+    income plus net fee income, served in the two existing bank fields, never in ``revenue``. Applies ONLY when the
+    filer tags both ``InterestRevenueExpense`` and ``FeeAndCommissionIncomeExpense`` (miners and biotechs tag
+    ``InterestRevenueExpense`` or ``RevenueFromInterest`` for interest on cash and must not get a bank top line).
+
+    ``RevenuesNetOfInterestExpense`` is a sum of two parts the filer tags on one span and filing, never a part added
+    to a total: items of the two converted ``USD`` bodies paired on ``(start, end, accn)``, each a copy of the
+    net-interest item with the two values summed (no ``frame``) and none when either side is missing. Never
+    ``RevenueFromInterest`` or gross fee income. ``InterestAndDividendIncomeOperating`` is the converted gross
+    interest income ``RevenueFromInterest`` when tagged, only for such a bank. ``revenue`` and no ``IFRS_AS_GAAP``
+    target is touched."""
+    if "InterestRevenueExpense" not in ifrs or "FeeAndCommissionIncomeExpense" not in ifrs:
+        return {}
+    net = _in_usd(ifrs["InterestRevenueExpense"], fx)
+    fee = _in_usd(ifrs["FeeAndCommissionIncomeExpense"], fx)
+    fees = {(f.get("start"), f.get("end"), f.get("accn")): f
+            for f in (fee.get("units") or {}).get("USD") or []}
+    items = []
+    for f in (net.get("units") or {}).get("USD") or []:
+        other = fees.get((f.get("start"), f.get("end"), f.get("accn")))
+        if (other is None or not isinstance(f.get("val"), (int, float))
+                or not isinstance(other.get("val"), (int, float))):
+            continue
+        item = {**f, "val": f["val"] + other["val"]}
+        item.pop("frame", None)
+        items.append(item)
+    out = {}
+    if items:
+        out["RevenuesNetOfInterestExpense"] = {**net, "units": {"USD": items}}
+    if "RevenueFromInterest" in ifrs:
+        out["InterestAndDividendIncomeOperating"] = _in_usd(ifrs["RevenueFromInterest"], fx)
+    return out
+
+
 _ANNUAL_FORMS = frozenset({"10-K", "10-K/A", "10-KT", "10-KT/A", "20-F", "20-F/A", "40-F", "40-F/A"})
 
 
@@ -240,9 +279,13 @@ def as_gaap(facts: dict, fx: dict | None = None) -> dict:
     ifrs = branches.get("ifrs-full") or {}
     if not reads_ifrs(facts):
         return facts
-    mapped = {**IFRS_AS_GAAP, **IFRS_ADD_ONLY}
+    mapped = {**IFRS_AS_GAAP, **IFRS_ADD_ONLY, **IFRS_COLLECT}
     gaap = {mapped[c]: _in_usd(body, fx or {}) for c, body in ifrs.items() if c in mapped}
-    return {**facts, "facts": {"us-gaap": gaap}}
+    top = _bank_top_line(ifrs, fx or {})
+    gaap.update(top)
+    # the summed top line is no reported fact: ``fact_rows`` marks it derived, with no first-reported columns
+    return {**facts, "facts": {"us-gaap": gaap}, **({"bank_top_line_summed": True}
+                                                    if "RevenuesNetOfInterestExpense" in top else {})}
 
 
 def _money_unit(unit: str) -> str:
@@ -302,6 +345,37 @@ def gaap_in_usd(facts: dict, fx: dict | None = None) -> dict:
     branches = facts.get("facts") or {}
     gaap = {c: _in_usd(body, fx or {}, only=cur) for c, body in (branches.get("us-gaap") or {}).items()}
     return {**facts, "facts": {**branches, "us-gaap": gaap}}
+
+
+def _drop_projections(facts: dict, counts: dict) -> dict:
+    """``facts`` without the facts filed before their period starts (#2158): a filer's future amortization schedule
+    tagged in an earlier 10-K is not that period's actual. Instants (no ``start``) are kept, and ``filed < end`` is
+    not a reason; returns ``facts`` itself when nothing is dropped, else a copy with the count in
+    ``counts["filed_before_period"]``."""
+    dropped = 0
+    branches = {}
+    for taxonomy, branch in (facts.get("facts") or {}).items():
+        concepts = {}
+        for concept, body in (branch or {}).items():
+            units = (body or {}).get("units") or {}
+            kept_units = {}
+            changed = False
+            for unit, items in units.items():
+                items = items or []
+                kept = [f for f in items if not (
+                    f.get("start") and f.get("filed") and str(f["filed"])[:10] < str(f["start"])[:10])]
+                if len(kept) != len(items):
+                    dropped += len(items) - len(kept)
+                    kept_units[unit] = kept
+                    changed = True
+                else:
+                    kept_units[unit] = items
+            concepts[concept] = {**body, "units": kept_units} if changed else body
+        branches[taxonomy] = concepts
+    if not dropped:
+        return facts
+    counts["filed_before_period"] = counts.get("filed_before_period", 0) + dropped
+    return {**facts, "facts": branches}
 
 
 STATEMENT_FORMS = frozenset({"10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A", "10-QT", "10-QT/A",
@@ -705,6 +779,7 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
     # converted here, after ``as_gaap``, whose output is already in USD (``reporting_currency`` then says None).
     facts = gaap_in_usd(facts, fx)
+    facts = _drop_projections(facts, counts)
     index = _Index(facts)
     non_usd: set[str] = set()
     annual = sec_edgar.extract_annual(facts, non_usd)
@@ -719,6 +794,10 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     rows += _eps_rows(facts, index)
     for r in rows:
         r["cik"] = cik
+        if facts.get("bank_top_line_summed") and r["field"] == "revenue_net_of_interest_expense":
+            r["derived"] = True                         # #2210: net interest + net fee, a sum no filing reported
+            for k in ("first_value", "first_accn", "first_filed"):
+                r.pop(k, None)
     company = {"cik": cik, "entity_name": facts.get("entityName"), "is_us": is_us,
                "non_usd_units": ",".join(sorted(non_usd)) or None, "us_gaap": us_gaap}
     return rows, company, counts

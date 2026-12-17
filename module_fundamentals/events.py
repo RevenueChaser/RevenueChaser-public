@@ -185,9 +185,9 @@ def audit_badges(tickers, *, today=None, rows=None) -> dict[str, list[dict]]:
         for ticker, cik in cik_of.items():
             tickers_of.setdefault(cik, []).append(ticker)
         rows = []
-        for cik, names in tickers_of.items():
-            for row in rc_read.audit_flags(cik, start=since, end=today):
-                rows += [{**row, "ticker": t} for t in names]
+        for row in rc_read.audit_flags(start=since, end=today):
+            for ticker in tickers_of.get(_norm_cik(row.get("cik")), ()):
+                rows.append({**row, "ticker": ticker})
     out: dict[str, list[dict]] = {}
     for row in rows:
         day = row.get("file_date")
