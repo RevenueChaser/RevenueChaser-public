@@ -1468,8 +1468,11 @@ class OwnershipServe:
             JOIN (SELECT cik FROM _sp_issuer GROUP BY cik
                   HAVING NOT bool_or(coalesce(sector, '') = '{PUBLIC_EXCLUDED}')) i ON i.cik = k.bare""")
         sics = ", ".join(f"'{s}'" for s in BIOTECH_SIC)
+        # #2273 item 23: the filer's newest quarter is read from ``sec13f_filer_period`` (merged, every quarter), not
+        # from ``_held``, which a per-quarter derive fills with the quarters it reads only; a filer whose newest quarter
+        # is not read keeps the label the live file gave it (shortcut: its SIC share is the one of that derive).
         con.execute(f"""INSERT INTO _tag_src
-            WITH last AS (SELECT cik, max(period) AS period FROM _held GROUP BY cik),
+            WITH last AS (SELECT cik, max(period) AS period FROM sec13f_filer_period GROUP BY cik),
                  book AS (SELECT h.cik, m.ticker, sum(h.value) AS value FROM _held h
                           JOIN last l ON l.cik = h.cik AND l.period = h.period
                           JOIN sec13f_cusip_map m ON m.cusip = h.cusip AND m.period = h.period
@@ -1481,6 +1484,12 @@ class OwnershipServe:
                               ON s.ticker = b.ticker GROUP BY b.cik)
             SELECT cik, 'biotech', '{ORIGIN_13F}' FROM bio
             WHERE bio_names >= {BIOTECH_NAMES} AND bio_value >= {BIOTECH_SHARE} * value""")
+        if common.has_table(con, f"_was_{FILER_TYPE_TABLE}"):
+            con.execute(f"""INSERT INTO _tag_src
+                SELECT DISTINCT w.cik, 'biotech', '{ORIGIN_13F}' FROM _was_{FILER_TYPE_TABLE} w
+                JOIN (SELECT cik, max(period) AS period FROM sec13f_filer_period GROUP BY cik) l ON l.cik = w.cik
+                WHERE w.tag = 'biotech' AND w.origin = '{ORIGIN_13F}'
+                  AND l.period NOT IN (SELECT DISTINCT period FROM _held)""")
         if common.has_table(con, "beneficial_ownership"):
             con.execute(f"""INSERT INTO _tag_src
                 SELECT DISTINCT k.cik, '{D13_TAG}', '{ORIGIN_13D}' FROM {filers} k

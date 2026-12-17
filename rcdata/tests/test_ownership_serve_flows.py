@@ -417,3 +417,40 @@ def test_a_renamed_tickers_split_factor_is_that_of_the_security_it_named_then(tm
             (date(2024, 9, 30), 8.0), (date(2024, 12, 31), 1.0)]
     finally:
         con.close()
+
+
+def _tags_world(was_biotech: list[str]) -> duckdb.DuckDBPyConnection:
+    """A connection as ``_tags`` finds it on a per-quarter derive: ``sec13f_filer_period`` whole, ``_held`` only the
+    read quarter 2026-06-30, and the live file's labels as ``_was_sec13f_filer_type``. Filer 1 last filed 2020-09-30
+    (not read); filer 2's newest quarter is 2026-09-30 (not read) and its read 2026-06-30 book is all biotech."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE sec13f_filer_period AS SELECT * FROM (VALUES ('1', DATE '2020-09-30'), "
+                "('2', DATE '2026-06-30'), ('2', DATE '2026-09-30')) t(cik, period)")
+    tickers = [f"BIO{i}" for i in range(serve.BIOTECH_NAMES)]
+    con.execute("CREATE TEMP TABLE _held (cik TEXT, period DATE, cusip TEXT, value DOUBLE)")
+    con.executemany("INSERT INTO _held VALUES ('2', DATE '2026-06-30', ?, 100.0)", [[t] for t in tickers])
+    con.execute("CREATE TABLE sec13f_cusip_map (cusip TEXT, period DATE, ticker TEXT)")
+    con.executemany("INSERT INTO sec13f_cusip_map VALUES (?, DATE '2026-06-30', ?)", [[t, t] for t in tickers])
+    con.execute("CREATE TEMP TABLE _sp_issuer (cik TEXT, ticker TEXT, sic TEXT, sector TEXT)")
+    con.executemany("INSERT INTO _sp_issuer VALUES (?, ?, ?, 'Health Care')",
+                    [[str(9000 + i), t, serve.BIOTECH_SIC[0]] for i, t in enumerate(tickers)])
+    con.execute(f"CREATE TABLE _was_{serve.FILER_TYPE_TABLE} (cik TEXT, tag TEXT, origin TEXT, as_of DATE)")
+    con.executemany(f"INSERT INTO _was_{serve.FILER_TYPE_TABLE} VALUES (?, 'biotech', ?, DATE '2026-12-01')",
+                    [[c, serve.ORIGIN_13F] for c in was_biotech])
+    return con
+
+
+def test_a_per_quarter_derive_keeps_the_biotech_label_of_a_filer_whose_newest_quarter_it_did_not_read(tmp_path,
+                                                                                                      monkeypatch):
+    """#2273 item 23 (MR01 P5-F2): ``_tags`` took each filer's newest quarter from ``_held``, which a per-quarter
+    derive fills with the quarters it reads only, while ``sec13f_filer_type`` is rebuilt whole: filer 1 (newest quarter
+    not read) lost its label, and filer 2 was labelled from an older quarter's book."""
+    from revenuechaser.rcdata.build.ownership import adv
+    monkeypatch.setattr(adv, "adviser_path", lambda: tmp_path / "no-adv.parquet")
+    con = _tags_world(["1"])
+    try:
+        serve.OwnershipServe._tags(con, date(2026, 12, 17))
+        assert con.execute(f"SELECT cik FROM {serve.FILER_TYPE_TABLE} WHERE tag = 'biotech' ORDER BY cik"
+                           ).fetchall() == [("1",)]
+    finally:
+        con.close()
