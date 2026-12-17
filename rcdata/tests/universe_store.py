@@ -112,6 +112,31 @@ def changes(rows) -> None:
         ops.record_check("spine/security", "changed")
 
 
+def my_list(rows) -> None:
+    """``rows`` as the whole of avo's list, ``my_universe`` (its columns from ``my_universe.SCHEMA``, so a column the
+    list gains arrives here too). A row's ``market_cap`` and ``price`` go to ``MARKET``, as ``put``'s do."""
+    from revenuechaser.core import spine_reads
+    from revenuechaser.rcdata.build.spine import my_universe
+    cols = [c for c, _ in my_universe.SCHEMA]
+    rows = list(rows)
+    for r in rows:
+        if r.get("market_cap") is not None or r.get("price") is not None:
+            MARKET[str(r["ticker"]).strip().upper()] = {"market_cap": r.get("market_cap"), "price": r.get("price")}
+    con = _connect()
+    try:
+        con.execute(f"CREATE OR REPLACE TABLE {my_universe.TABLE} "
+                    f"({', '.join(f'{c} {t}' for c, t in my_universe.SCHEMA)})")
+        if rows:
+            con.executemany(f"INSERT INTO {my_universe.TABLE} VALUES ({', '.join('?' * len(cols))})",
+                            [[r.get(c) for c in cols] for r in rows])
+        con.execute("CHECKPOINT")
+    finally:
+        con.close()
+    spine_reads.clear()
+    if ops.latest_unskipped_check("spine/security") is None:
+        ops.record_check("spine/security", "changed")
+
+
 def membership(slug: str, tickers) -> None:
     """``tickers`` as the current members of index ``slug`` in the spine, replacing that slug's rows.
 

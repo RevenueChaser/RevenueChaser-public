@@ -46,7 +46,7 @@ def _render():
 def test_a_render_reads_each_spine_answer_once(opens):
     first = _render()
     n = len(opens)
-    assert n <= 5, opens                   # universe, my_universe, membership, identity (+ provenance)
+    assert n <= 6, opens                   # universe, my_universe tickers and rows, membership, identity (+ provenance)
     assert _render() == first and len(opens) == n           # a second render opens nothing
 
 
