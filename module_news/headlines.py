@@ -23,7 +23,7 @@ import html
 import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from revenuechaser.core import config, ibkr_login, rawstore
@@ -112,10 +112,18 @@ def _held(rows: list[dict]) -> dict[str, dict]:
         if held and held.get("published_at") is not None and (
                 float(r["published_at"]) - float(held["published_at"]) >= REPEAT_S):
             day = datetime.fromtimestamp(float(r["published_at"]), timezone.utc)
+            prev = f'{r["headline_id"]}:{day - timedelta(days=1):%Y%m%d}'
             r["headline_id"] = f'{r["headline_id"]}:{day:%Y%m%d}'
-            moved.append(r["headline_id"])
+            moved.append((r, prev))
     if moved:
-        stored.update(store_reads.stored_heads(moved))
+        got = store_reads.stored_heads([r["headline_id"] for r, _ in moved] + [p for _, p in moved])
+        for r, prev in moved:
+            twin = got.get(prev)
+            # A re-send just after 00:00 UTC stays with the appearance stored just before it.
+            if twin and twin.get("published_at") is not None and (
+                    float(r["published_at"]) - float(twin["published_at"]) < REPEAT_S):
+                r["headline_id"] = prev
+        stored.update(got)
     return stored
 
 

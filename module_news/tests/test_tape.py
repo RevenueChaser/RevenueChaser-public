@@ -351,3 +351,21 @@ def test_a_names_list_shows_both_sources_once_and_company_stories_reach_no_other
         ("Invented supplier note on Apple", "Example Wire", "https://news.example/a"),
         ("Apple beats", "Dow Jones", "https://news.example/beats")]          # IBKR's row, Finnhub's link
     assert _heads() == before        # nothing written: the lanes, the poll, Welcome and the reading read this table
+
+
+def test_a_recurring_title_sent_again_across_midnight_utc_stays_one_row():
+    """#2154 (review of 18 Dec): the day's appearance at 23:58 UTC and its re-send at 00:03 are one story, not two."""
+    late = datetime(2026, 11, 10, 23, 58, tzinfo=timezone.utc).timestamp()
+    base = headlines.story_id("Asian Market Data")
+    rawstore.write_rows("news_headlines", [{
+        "headline_id": base, "provider": "ibkr", "published_at": late - 86400, "headline": "Asian Market Data",
+        "source": "Dow Jones", "tickers": "[]", "url": None, "fetched_at": late - 86400, "run_id": "s",
+        "run_at": late - 86400}])
+
+    def seen(at):
+        return [{"headline_id": base, "provider": "ibkr", "published_at": at, "headline": "Asian Market Data",
+                 "source": "DJ-N", "tickers": [], "url": None, "fetched_at": at, "run_id": "r", "run_at": at}]
+    rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late)))
+    rawstore.write_rows("news_headlines", headlines._merge_tickers(seen(late + 300)))
+    got = {r["headline_id"] for r in rawstore.query("SELECT headline_id FROM news_headlines", db="news")}
+    assert got == {base, base + ":20261110"}
