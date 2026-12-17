@@ -136,13 +136,14 @@ _SPACE = re.compile(r"\s+")
 #: the quote, not the point.
 _RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u2013|and|or)\s*\$?\d"
                     r"|\$\d[\d.,]*\s*,\s*\$\d|plus or minus|\u00b1|\b(?:low|mid|high)-(?:\s*to\s*(?:low|mid|high)-)?\s*\d", re.IGNORECASE)
-#: What a KPI direction is compared with. Without one in the quote, a page hides the direction (``compared``).
+#: What a KPI direction is compared with. Without one in the quote, a page hides the direction (``compared``); a
+#: beat or miss against an expectation (``_EXPECTED``) is compared too.
 _COMPARED = re.compile(r"year[- ]over[- ]year|\by/?o/?y\b|sequential|versus|\bvs\.?|compared|prior[- ]year|last year|"
                        r"from \$?\d|\bplan\b|guid|expectation|outlook|consensus|a year ago|quarter ago", re.IGNORECASE)
 #: The KPI directions that say "against what was expected" rather than "against a prior period".
 _AGAINST_EXPECTED = ("beat", "miss", "above_plan", "below_plan")
 #: What a beat or a miss is measured against: an expectation, a plan, a guide or a consensus.
-_EXPECTED = re.compile(r"\bplan\b|guid|expectations?\b|expected|consensus|estimates?\b|targets?\b|forecast|outlook|"
+_EXPECTED = re.compile(r"\bplan\b|guid|expectations?\b|expected|consensus|estimates?\b|(?-i:\btargets?\b)|forecast|outlook|"
                        r"\bstreet\b", re.IGNORECASE)
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
                        "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})

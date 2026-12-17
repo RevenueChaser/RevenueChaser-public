@@ -43,6 +43,10 @@ def test_a_scale_the_note_contradicts_loses_its_total():
     for scale in (1_000_000, 1):                    # millions for a thousands note, and an unscaled reading (IPGP)
         got = note.check(note.parse(reply(scale=scale, quote="Total debt 5,442")), msg)
         assert got["total_usd"] is None and got["unsupported"] == "the scale is not the note's", scale
+    for caption in ("(in 000's)", "($MM)", "(US$ million)"):
+        msg = note.build_user("ACME", "10-K", [block(text=f"{caption}\nTotal debt 5,442")])
+        got = note.check(note.parse(reply(scale=1, quote="Total debt 5,442")), msg)
+        assert got["unsupported"] == "the scale is not the note's", caption
 
 
 def test_a_note_that_names_no_scale_says_nothing_either_way():

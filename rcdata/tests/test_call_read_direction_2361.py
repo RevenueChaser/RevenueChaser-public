@@ -43,5 +43,6 @@ def test_a_beat_needs_an_expectation_or_plan_not_only_last_year():
 def test_a_beat_against_an_estimate_is_kept_and_a_bare_expect_is_not_an_expectation():
     got = _kpis({"direction": "beat", "value": 1.10, "quote": "EPS of $1.10 was above the Street estimate of $1.02"},
                 {"direction": "beat", "value": 5,
-                 "quote": "Units grew 5% compared to last year and we expect that to continue"})
-    assert [(k["direction"], k["compared"]) for k in got] == [("beat", True), ("stated", True)]
+                 "quote": "Units grew 5% compared to last year and we expect that to continue"},
+                {"direction": "beat", "value": 40, "quote": "Sales to Target grew to $40 million"})
+    assert [(k["direction"], k["compared"]) for k in got] == [("beat", True), ("stated", True), ("stated", False)]

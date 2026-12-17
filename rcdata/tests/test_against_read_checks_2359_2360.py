@@ -73,9 +73,10 @@ def test_only_a_prior_period_decline_the_miss_rule_would_keep_is_a_miss():
               "content": "Bookings were down 6% quarter-over-quarter. The weaker yen versus the dollar is a headwind. "
                          "Revenue declined 5% year-over-year due to FX headwinds."}]
     msg = cr.build_user("ACME", "2026Q2", turns, None)
-    for quote in ("Bookings were down 6% quarter-over-quarter",       # no comparison the miss rule reads
-                  "The weaker yen versus the dollar is a headwind",   # not a prior period
-                  "Revenue declined 5% year-over-year due to FX headwinds"):
+    def why(quote):
         out = ar.check(ar.parse(json.dumps({"against": [{"kind": "risk", "point": "Pressure", "source": "T0",
                                                            "quote": quote}]})), msg)
-        assert out["dropped"] == [], quote
+        return out["dropped"][0]["why"] if out["dropped"] else ""
+    assert why("Bookings were down 6% quarter-over-quarter") == ""            # no comparison the miss rule reads
+    assert why("The weaker yen versus the dollar is a headwind") == ""        # not a prior period
+    assert why("Revenue declined 5% year-over-year due to FX headwinds") == "a compared decline is a miss"

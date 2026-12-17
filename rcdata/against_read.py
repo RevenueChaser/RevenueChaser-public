@@ -74,9 +74,7 @@ _DECLINE = re.compile(r"\b(?:declin\w*|decreas\w*|down|fell|fall\w*|lower|drop\w
                       r"reduc\w*|weak\w*)\b", re.IGNORECASE)
 #: What makes a decline a risk ahead rather than a result: a word about the future.
 _FUTURE = re.compile(r"(?:\b(?:expect\w*|will|would|should|likely|going to|anticipat\w*|could|may|might|outlook|"
-                     r"guid\w*|forecast\w*|next|coming|ahead|remain\w*|continu\w*)|['\u2019]ll)\b", re.IGNORECASE)
-#: What else keeps a decline a risk (the decline rule only, never the range rule: "on currency headwinds").
-_RISK_AHEAD = re.compile(r"\b(?:going forward|headwinds?)\b", re.IGNORECASE)
+                     r"guid\w*|forecast\w*|next|coming|ahead|remain\w*|continu\w*|going forward)|['\u2019]ll)\b", re.IGNORECASE)
 #: The comparisons that make a decline a reported result: a prior period, not "versus the dollar" (review 17 Dec).
 _PERIOD_COMPARED = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|sequential|quarter[- ]over[- ]quarter|"
                               r"prior[- ](?:year|quarter|period)|last (?:year|quarter)|same (?:quarter|period)|"
@@ -189,7 +187,7 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
     quote = item["quote"]
     # Both comparisons: the miss rule reads ``cr._COMPARED``, so a decline it would refuse as a miss stays a risk.
     if item["kind"] in ("risk", "other") and _DECLINE.search(quote) and _PERIOD_COMPARED.search(quote) \
-            and cr._COMPARED.search(quote) and not _FUTURE.search(quote) and not _RISK_AHEAD.search(quote):
+            and cr._COMPARED.search(quote) and not _FUTURE.search(quote):
         return "a compared decline is a miss"       # the prompt's rule, now checked (#2359, LA3-F1)
     if item["kind"] == "guide_cut" and _REAFFIRM.search(item["quote"]):
         return "a reaffirmed outlook is not a cut"

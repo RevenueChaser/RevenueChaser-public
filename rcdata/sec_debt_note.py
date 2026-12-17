@@ -224,17 +224,16 @@ _SCALE_WORDS = {1_000: re.compile(r"thousand|\(\s*0{3}'?s?\s*\)|(?:\$|USD|£|€
                 1_000_000: re.compile(r"million|\bmn\b|\$\s*m{1,2}\b", re.IGNORECASE),
                 1_000_000_000: re.compile(r"billion|\bbn\b", re.IGNORECASE)}
 _SPACES = re.compile(r"\s+")
-#: A table caption's scale ("(in thousands)", "($ in millions)", "US$'000"): the only words that contradict an unscaled
-#: answer; a sentence's "up to $2.0 million" does not.
-_CAPTION = re.compile(r"\(\s*(?:(?:US)?\$|USD)?\s*(?:in\s+)?(?:thousands|millions|billions)|\bin (?:thousands|millions|"
-                      r"billions)(?: of)?\b|0{3}'?s?\s+omitted|\(\s*0{3}'?s?\s*\)|(?:\$|USD|£|€)\s*'?0{3}",
-                      re.IGNORECASE)
+#: An amount written in a sentence ("up to $2.0 million"): it names no table scale, so it is left out before the
+#: scale words are looked for.
+_PROSE_AMOUNT = re.compile(r"\d[\d.,]*\s*(?:thousand|million|billion|mn|bn)\b", re.IGNORECASE)
 _HEADER_DATE = re.compile(r"^Balance sheet date: (\d{4}-\d{2}-\d{2})$", re.MULTILINE)
 #: A 52/53-week year ends on a weekday, while its note labels the column with the month end.
 _DATE_SLACK_DAYS = 7
 #: Only the first this many numbers of a quote are searched for a sum (2**12 subsets at most).
 _MAX_PARTS = 12
-#: A sum of written parts may differ from the total by rounding only (a 1% slack let a prior-year column pass).
+#: A sum of written parts may differ from the total by rounding only. A prior-year column mixed into the sum can
+#: still pass; the debt.note reread's dry run counts it.
 _SUM_SLACK = 0.001
 #: A rate ("5.25% notes") is never a part.
 _RATE = re.compile(r"\d[\d.,]*\s*%")
@@ -271,10 +270,11 @@ def why_unsupported(answer: dict, message: str) -> str:
         return "the total is not in the quote"
     scale = answer.get("scale") or 1
     body = message.split("\n\n", 1)[-1]           # the note, not the header ("Company: Thousand Oaks ...")
-    stated = {s for s, words in _SCALE_WORDS.items() if words.search(body)}
+    words = _PROSE_AMOUNT.sub(" ", body)
+    stated = {s for s, pattern in _SCALE_WORDS.items() if pattern.search(words)}
     # A note that names no scale says nothing either way (its caption may sit outside the block, #2357); a note
     # that names others but not the answer's contradicts it, an unscaled answer included (IPGP).
-    if stated and scale not in stated and (scale > 1 or _CAPTION.search(body)):
+    if stated and scale not in stated:
         return "the scale is not the note's"
     header = _HEADER_DATE.search(message)
     if header and not _same_day(header.group(1), answer.get("balance_date")):

@@ -34,6 +34,8 @@ RANGES = [
     ("chain", "Revenue moved from $9 billion to $7 billion to $8 billion versus last year", 9),
     ("start", "3% to 5% decline in same-store sales versus last year", 3),
     ("span", "Tariff costs were anywhere from $50 million to $70 million versus plan", 50),
+    ("forward", "We see tariffs reducing operating income by $50 million to $70 million going forward versus plan",
+     50),
 ]
 
 
