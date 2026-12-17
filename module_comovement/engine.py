@@ -113,7 +113,6 @@ def config_hash(window: int, linkage: str, cuts,
         raw += "|returns=raw"
     if bench_fallback:
         raw += f"|fallback={bench_fallback}"
-    raw += f"|view={view}"
     if stock_filter:
         raw += "|sf=1"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
