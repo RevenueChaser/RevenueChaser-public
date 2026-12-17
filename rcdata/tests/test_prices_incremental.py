@@ -479,3 +479,96 @@ def test_a_renamed_yahoo_tickers_old_id_moves_to_the_spines_current_id(live, mon
     con.execute("INSERT INTO stg_spine VALUES ('RNMH', ?, ?)", [RNMF_CIK, f"cik:{RNMF_CIK}:RNMH"])
     assert con.execute(yahoo_bars.RENAMED_SQL).fetchall() == []
     con.close()
+
+
+WQX_FIGI = "figi:BBG00WQX0X1"
+
+
+def test_a_yahoo_file_keyed_by_a_figi_the_spine_moved_to_a_gvkey_is_served_once(live, monkeypatch):
+    """#2213: WQEY's Yahoo file was fetched under ``figi:BBG025N3SGZ0`` with CIK 2107968. On 11 Dec 2026 the spine gave
+    WQEY CIK 1738699 and gvkey 321467: the file's CIK no longer met the spine row, so its rows kept keying the FIGI id,
+    the build kept that id in ``_universe`` and served it beside ``321467:01``, two rows a session for 44 sessions. The
+    file's FIGI is now read as the evidence (``yahoo_bars.FIGI_MOVED_SQL``): its rows key the spine's id, and the old
+    id's bars move there and do not come back on the next build."""
+    from revenuechaser.rcdata.build.prices import yahoo_bars
+    days = ["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-26", "2026-10-27"]
+    answer = [{"date": d, "open": 11.0, "high": 11.0, "low": 11.0, "close": 11.0, "volume": 500.0, "split": 0}
+              for d in days]
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [dict(r) for r in answer])
+    stock = {"ticker": "WQX", "cik": "2107968", "name": "WQX CORP", "exchange": "Nasdaq", "tier": "A",
+             "security_type": "common", "gvkey": None, "iid": None, "composite_figi": WQX_FIGI[5:]}
+    _respine(SPINE + [stock])
+    row = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["WQX"]}})
+    assert row["result"] != "failed", row
+    assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [WQX_FIGI])) == len(days)
+    # Compustat prices the new series on every day but the first, so both sources hold a session (WQEY's shape).
+    _write_secd(2026, _secd_rows(2026) + [
+        {**_aapl_day(date.fromisoformat(d), 11.0), "gvkey": "099777", "iid": "01", "tic": "WQX", "cusip": None,
+         "ajexdi": 1.0, "trfd": 1.0, "div": None, "divd": None, "divsp": None} for d in days[1:]])
+    _respine(SPINE + [{**stock, "cik": "1738699", "gvkey": "099777", "iid": "01"}])
+    row = _serve()
+    assert not _q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [WQX_FIGI]), "the FIGI id is still served"
+    served = {str(r["session_date"]): r["source"] for r in _q(
+        "SELECT session_date, source FROM price_bar_daily WHERE security_id = '099777:01'")}
+    assert served == {days[0]: yahoo_bars.NAME, **{d: wrds_history.COMPUSTAT for d in days[1:]}}, served
+    assert len(_q("SELECT 1 FROM price_bars_daily WHERE ticker = 'WQX'")) == len(days), "two rows a session"
+    assert not _q("SELECT 1 FROM security_symbol WHERE security_id = ?", [WQX_FIGI])
+    assert f"{WQX_FIGI} -> 099777:01" in _note(row), _note(row)
+    _serve()                                    # and the next build does not bring the FIGI id back
+    assert not _q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [WQX_FIGI]), "the FIGI id came back"
+    _same_as_whole(monkeypatch, row)
+
+
+def test_a_figi_the_spine_holds_under_two_ids_or_as_its_own_id_moves_nothing():
+    """``yahoo_bars.FIGI_MOVED_SQL`` moves a file only on one spine id of its FIGI, and never to the FIGI id itself
+    (FLG: a spine row with no gvkey keeps its FIGI id)."""
+    import duckdb
+
+    from revenuechaser.rcdata.build.prices import yahoo_bars
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE {yahoo_bars.STAGING} (ticker TEXT, security_id TEXT)")
+    con.execute(f"INSERT INTO {yahoo_bars.STAGING} VALUES ('WQX', ?), ('FLG', ?)", [WQX_FIGI, FLG_FIGI])
+    con.execute("CREATE TABLE stg_spine (ticker TEXT, composite_figi TEXT, security_id TEXT)")
+    con.execute("INSERT INTO stg_spine VALUES ('WQX', ?, '099777:01'), ('FLG', ?, ?)",
+                [WQX_FIGI[5:], FLG_FIGI[5:], FLG_FIGI])
+    assert con.execute(yahoo_bars.FIGI_MOVED_SQL).fetchall() == [("WQX", "099777:01")]
+    con.execute("INSERT INTO stg_spine VALUES ('WQXB', ?, '099777:02')", [WQX_FIGI[5:]])
+    assert con.execute(yahoo_bars.FIGI_MOVED_SQL).fetchall() == []
+    con.execute("INSERT INTO stg_spine VALUES ('FLGB', ?, '088888:01')", [FLG_FIGI[5:]])
+    assert con.execute(yahoo_bars.FIGI_MOVED_SQL).fetchall() == [], "a FIGI on its own id and a gvkey is ambiguous"
+    con.close()
+
+
+def test_an_alpaca_dividend_fetched_again_under_a_new_id_is_applied_once(live, monkeypatch):
+    """#2164 / #2335: Alpaca returned COST's 30.0 dividend ex 24 Nov 2026 again under a new action id, both rows were
+    stored and applied, and every adjusted close before it came out (1 - 30/1097.91)^2 instead of once. The newest
+    fetch of the same security, ex-date, type, amount and currency is kept (the special flag may flip), and the build
+    note counts the other."""
+    from revenuechaser.rcdata.build.prices import actions
+    path = actions.partition_path(2026)
+    rows = stage.read_rows(path)
+    divs = [r for r in rows if r["action_type"] == "cash_dividend"]
+    assert divs
+    once = _q("SELECT security_id, ex_date, amount FROM corporate_action WHERE source = ?",
+              [prices_serving.ALPACA_ACTIONS])
+    factor = _q("SELECT * FROM adj_factor ORDER BY ALL")
+    # A later fetch under a new id, the special flag flipped (JCSE 0.20 ex 30 Nov 2026): still the same dividend.
+    again = [{**r, "action_id": r["action_id"] + "-again", "fetched_at": (r["fetched_at"] or 0) + 86400.0,
+              "special": not r["special"]} for r in divs]
+    stage.write_rows(rows + again, actions.SCHEMA, path)
+    row = _serve()
+    assert _q("SELECT security_id, ex_date, amount FROM corporate_action WHERE source = ?",
+              [prices_serving.ALPACA_ACTIONS]) == once, "the dividend is stored twice"
+    assert {r["source_id"] for r in _q("SELECT source_id FROM corporate_action WHERE source = ?",
+                                       [prices_serving.ALPACA_ACTIONS])} == {r["action_id"] for r in again}
+    assert _q("SELECT * FROM adj_factor ORDER BY ALL") == factor, "the dividend is applied twice"
+    assert f"{len(again)} Alpaca cash dividend(s) left out" in _note(row), _note(row)
+    _same_as_whole(monkeypatch, row)
+    # Rows of one fetch are never merged (review of #2440): PNNT paid 0.04 + 0.04 on 15 Oct 2026 (Compustat div 0.08 =
+    # divd 0.04 + divsp 0.04), two Alpaca rows of one fetch. A twin of the newest fetch stays beside it.
+    twins = [{**r, "action_id": r["action_id"] + "-twin"} for r in again]
+    stage.write_rows(rows + again + twins, actions.SCHEMA, path)
+    row = _serve()
+    assert {r["source_id"] for r in _q("SELECT source_id FROM corporate_action WHERE source = ?",
+                                       [prices_serving.ALPACA_ACTIONS])} == {r["action_id"] for r in again + twins}
+    _same_as_whole(monkeypatch, row)

@@ -603,6 +603,8 @@ REKEYED_SQL = """
 # and ``027187:03``, measured 5 Dec 2026). The evidence is the pair (old FIGI id, the spine row that holds that
 # FIGI), never a ticker: a reused ticker would pull a dead name's history onto a new one. The target is the spine's
 # own id (``SPINE_ID``), so a name whose spine row has no ``gvkey`` keeps its FIGI id and nothing moves.
+# A source can still key the FIGI id after the spine moved it (#2213: a Yahoo file fetched under an old CIK):
+# ``yahoo_bars.FIGI_MOVED_SQL`` keys such a file to the spine's id, so the FIGI id is rebuilt empty and moves here.
 FIGI_REKEYED_SQL = """
     SELECT l.security_id AS old_id, any_value(s.security_id) AS new_id
     FROM (SELECT unnest(?) AS security_id) l
@@ -1073,6 +1075,23 @@ class PricesServing:
         if split_twins:
             ctx.notes.append(f"{split_twins} Compustat split(s) left out: Alpaca has a split within "
                              f"{SPLIT_SAME_DAYS} days")
+        # Alpaca's re-read of a cash dividend under a new action id (the same security, ex-date, type, amount and
+        # currency, from a **later** fetch) is one dividend: only the newest fetch is kept, so it is applied once
+        # (#2164: COST's 30.0 ex 24 Nov 2026, stored by the fetches of 12 Nov and 5 Dec, adjusted by
+        # (1 - 30/1097.91)^2; avo 17 Dec 2026, #2335 "A: düzelt ve sil"). A re-read may flip the special flag (JCSE
+        # 0.20 ex 30 Nov 2026), so the flag is not in the key. Rows of one fetch are never merged: PNNT's two 0.04
+        # dividends of one day are real (Compustat div 0.08 = divd 0.04 + divsp 0.04, review of #2440). A pair of
+        # different amounts stays, as do the repeats on other days below.
+        same_day = con.execute(f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
+            AND {ACTION_KIND.format(a='a')} = 'cash_dividend'
+            AND EXISTS (SELECT 1 FROM _act b WHERE b.source = '{ALPACA_ACTIONS}' AND b.security_id = a.security_id
+                        AND b.ex_date = a.ex_date AND b.action_type = a.action_type
+                        AND abs(b.rate - a.rate) < 1e-9
+                        AND coalesce(upper(b.currency), 'USD') = coalesce(upper(a.currency), 'USD')
+                        AND coalesce(b.fetched_at, 0) > coalesce(a.fetched_at, 0))""").fetchone()[0]
+        if same_day:
+            ctx.notes.append(f"{same_day} Alpaca cash dividend(s) left out: the same dividend fetched again under a "
+                             "new action id (#2164)")
         # Alpaca's own repeats (041545:03 on 22 and 23 Oct 2026) are counted, not dropped: avo decides (prices plan P5).
         alpaca_twins = con.execute(f"""SELECT count(*) FROM _act a JOIN _act b ON b.security_id = a.security_id
             AND a.source = '{ALPACA_ACTIONS}' AND b.source = '{ALPACA_ACTIONS}' AND a.ex_date < b.ex_date
