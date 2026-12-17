@@ -105,6 +105,11 @@ def _rr_select(csv_path: Path) -> str:
     header has (GLEIF stamps like ``2012-11-29T00:00:00.000Z``), else NULL."""
     with open(csv_path, newline="", encoding="utf-8") as f:
         head = set(next(csv.reader(f), []))
+    need = {"Relationship.StartNode.NodeID", "Relationship.EndNode.NodeID", "Relationship.RelationshipType",
+            "Relationship.RelationshipStatus", "Relationship.Period.1.startDate", "Relationship.Period.1.periodType"}
+    if not need <= head:
+        # a start date that fails open would let today's parents name every quarter (Fable r2 F6)
+        raise base.SourceError(f"gleif rr: the CSV lacks {', '.join(sorted(need - head))} (its shape changed?)")
     starts = [f"WHEN \"Relationship.Period.{n}.periodType\" = 'RELATIONSHIP_PERIOD' "
               f"THEN try_cast(left(\"Relationship.Period.{n}.startDate\", 10) AS DATE)"
               for n in range(1, RR_PERIODS + 1)

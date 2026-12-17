@@ -519,13 +519,14 @@ def _class_shares(con: duckdb.DuckDBPyConnection, held: list[Path],
                           WHERE aum_day >= report_date - INTERVAL {SHARE_WINDOW_DAYS} DAY
                           QUALIFY row_number() OVER (PARTITION BY series_id, accession, etf_ticker
                                                      ORDER BY aum DESC, gid) = 1),
-                 -- #2095: launch day is the first priced day of the series that carries the ticker as of its newest
-                 -- day; one series per ticker (newest day, then gid); a ticker nobody carries today has none
+                 -- #2095: launch day is the first priced day of the series that carry the ticker as of their newest
+                 -- day, every such series within the window of the newest one (two lines of one ETF keep the older
+                 -- start, Fable r2 F3); a ticker nobody carries today has none
                  holder AS (SELECT gid, ticker, datadate FROM _np_px
                             QUALIFY row_number() OVER (PARTITION BY gid ORDER BY datadate DESC) = 1),
                  owners AS (SELECT gid, ticker, datadate FROM holder
-                            QUALIFY row_number() OVER (PARTITION BY ticker
-                                                       ORDER BY datadate DESC, gid) = 1),
+                            QUALIFY datadate >= max(datadate) OVER (PARTITION BY ticker)
+                                                - INTERVAL {SHARE_WINDOW_DAYS} DAY),
                  launch AS (SELECT o.ticker, min(p.datadate) AS first_day
                             FROM owners o JOIN _np_px p ON p.gid = o.gid GROUP BY 1),
                  -- #2095: the history's pick for each quarter and ticker, over every series it reads
@@ -585,7 +586,7 @@ def _share_issues(ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> None:
         note += f"; N-CEN quarters with no class list (typed before #1891): {', '.join(unclassed)}"
     ctx.notes.append(note)
     for s, t, k, total, last in con.execute("""
-            SELECT series_id, string_agg(DISTINCT etf_ticker) FILTER (WHERE share IS NULL),
+            SELECT series_id, string_agg(DISTINCT etf_ticker ORDER BY etf_ticker) FILTER (WHERE share IS NULL),
                    count(*) FILTER (WHERE share IS NULL), count(*),
                    max(report_date) FILTER (WHERE share IS NULL)
             FROM _np_share WHERE served GROUP BY 1 HAVING count(*) FILTER (WHERE share IS NULL) > 0
@@ -1174,6 +1175,9 @@ class Nport:
         _parent_leis(con)
         debt = self._debt_holding(con, [f for f in held if (f / "debt.parquet").exists()])
         ctx.notes.append(f"{DEBT}: {debt} company-quarters of debt registered funds hold")
+        parents, via = con.execute(f"SELECT (SELECT count(*) FROM _np_parent), sum(via_parent_usd) FROM {DEBT}"
+                                   ).fetchone()
+        ctx.notes.append(f"{DEBT}: {parents} GLEIF parent links (#1925), {via or 0:,.0f} USD named through a parent")
         con.execute("DROP TABLE _np_etf; DROP TABLE _np_etf_hist; DROP TABLE _np_cusip; DROP TABLE _np_cusip_at; "
                     "DROP TABLE _np_isin; DROP TABLE _np_isin_at; DROP TABLE _np_lei; DROP TABLE _np_parent; "
                     "DROP TABLE _np_mixed; DROP TABLE _np_share; DROP TABLE _np_rest")
@@ -1272,11 +1276,11 @@ class Nport:
                            LEFT JOIN _np_c6 c ON c.c6 = left(h.cusip, 6)
                            LEFT JOIN _np_lei l ON c.ticker IS NULL AND l.lei = h.issuer_lei
                            LEFT JOIN _np_parent pu ON c.ticker IS NULL AND l.ticker IS NULL
-                                                AND pu.lei = h.issuer_lei AND pu.kind = 'ultimate'
+                                                AND pu.lei = upper(h.issuer_lei) AND pu.kind = 'ultimate'
                                                 AND (pu.start_date IS NULL OR pu.start_date <= fw.report_date)
                            LEFT JOIN _np_lei lu ON lu.lei = pu.parent_lei
                            LEFT JOIN _np_parent pd ON c.ticker IS NULL AND l.ticker IS NULL
-                                                AND pd.lei = h.issuer_lei AND pd.kind = 'direct'
+                                                AND pd.lei = upper(h.issuer_lei) AND pd.kind = 'direct'
                                                 AND (pd.start_date IS NULL OR pd.start_date <= fw.report_date)
                            LEFT JOIN _np_lei ld ON ld.lei = pd.parent_lei
                            WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0)
