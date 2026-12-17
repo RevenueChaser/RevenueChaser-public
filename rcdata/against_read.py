@@ -69,6 +69,12 @@ SYSTEM = (
 
 #: A reaffirmed or unchanged outlook (the -2 audit's HEI "not a cut" items).
 _REAFFIRM = re.compile(r"\b(?:reaffirm\w*|reiterat\w*|unchanged|maintain\w*)\b", re.IGNORECASE)
+#: A reported result that went down (#2359): with a comparison and no future marker it is a miss, never a risk.
+_DECLINE = re.compile(r"\b(?:declin\w*|decreas\w*|down|fell|fall\w*|lower|drop\w*|shrank|contract\w*|"
+                      r"reduc\w*|weak\w*)\b", re.IGNORECASE)
+#: What makes a decline a risk ahead rather than a result: a word about the future.
+_FUTURE = re.compile(r"\b(?:expect\w*|will|going to|anticipat\w*|could|may|might|outlook|guid\w*|forecast\w*|"
+                     r"next|coming|ahead|remain\w*|continu\w*)\b", re.IGNORECASE)
 #: Period and year labels a point may name without its quote writing them ("Q3", "FY2026", "2026").
 _PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
 _FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
@@ -110,7 +116,10 @@ def parse(raw) -> dict | None:
     if not isinstance(data, dict) or not isinstance(data.get("against", []), list) or "against" not in data:
         return None
     out: dict = {"prompt_version": PROMPT_VERSION, "against": [], "dropped": []}
-    for i, item in enumerate(data["against"][:MAX_ITEMS]):
+    for i, item in enumerate(data["against"]):
+        if i >= MAX_ITEMS:      # cut, but named, so a stored answer shows what the cap left out (#2360)
+            out["dropped"].append({"field": "against", "index": i, "why": "over MAX_ITEMS"})
+            continue
         shaped, why = _shape(item)
         if shaped is None:
             out["dropped"].append({"field": "against", "index": i, "why": why})
@@ -138,6 +147,9 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
         return "miss with no comparison in the quote"
     if (s[0] == "analyst") != (item["kind"] == "pushback"):
         return "an analyst's turn is a pushback" if s[0] == "analyst" else "a pushback is an analyst's turn"
+    if item["kind"] in ("risk", "other") and _DECLINE.search(item["quote"]) and cr._COMPARED.search(item["quote"]) \
+            and not _FUTURE.search(item["quote"]):
+        return "a compared decline is a miss"       # the prompt's rule, now checked (#2359, LA3-F1)
     if item["kind"] == "guide_cut" and _REAFFIRM.search(item["quote"]):
         return "a reaffirmed outlook is not a cut"
     if not cr.numbers_written(cr.numbers_in(_PERIOD.sub(" ", item.get("point") or "")), item["quote"]):
