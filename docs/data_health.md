@@ -664,9 +664,7 @@ it, so without that line its old archives would never be listed. The newest copy
 `core/automations.py` is the one registry of the scheduled tasks RevenueChaser owns, and the one
 installer. Rows: `RC-Relatedness-OffPeak` (weekly Sunday 22:15, `scripts.board_fetch relatedness`: the board's whole-board Fetch queued on the dashboard with the 10 USD cap, #360, #1255), `RC-Relatedness-Score` (weekly Saturday 07:30, after `RC-SEC-Read`, `module_relatedness --score`: the service's new profile answers mirrored and every pair rescored, skipped when nothing is newer — both weekly on avo's word of 20 Nov 2026), `RC-ValueChain-Sync` (daily 04:20, after `RC-SEC-Read`, `module_value_chain --nightly`: the links rebuilt from the SEC layer through the dashboard),
 `RC-Daily-Bars` (23:00, `scripts.daily_bars --nightly --sec-files`), `RC-Screeners-Daily` (weekdays
-23:30, after `RC-Daily-Bars`, `app.universe_cli`), `RC-Forecast-Outcomes` (daily 23:35, after
-`RC-Daily-Bars`, `scripts.forecast_outcomes --nightly`), `RC-Forecast-Baselines` (daily 23:50, after
-`RC-Forecast-Outcomes`, `scripts.forecast_baselines --nightly`), `RC-Index-Lists` (Saturday 10:00,
+23:30, after `RC-Daily-Bars`, `app.universe_cli`), `RC-Index-Lists` (Saturday 10:00,
 `scripts.index_lists --weekly`) and the Earnings inputs, one `scripts.nightly_inputs <step>` entry per
 schedule (#620, none chained): `RC-Earnings-Calendar` (Monday and Thursday 23:40), `RC-Short-Interest`
 (weekdays 23:40), `RC-Earnings-Daytime` (Tuesday and Thursday 13:00), `RC-Macro-Weekly` (Thursday 23:40) and

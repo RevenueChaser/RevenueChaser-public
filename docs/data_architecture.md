@@ -247,7 +247,7 @@ them it reads from rcdata's serving layer instead (see The market store).
 | *(removed)* | The caches of the deleted files, each named in `rawstore.RETIRED_TABLES` with the issue that took its last reader: `ticker_payload_cache`, `swing_ohlc`, `quote_snapshot`, `vendor_valuation`, `sec_company_tickers`, `sec_company_sic`, `sec_exchange_file`, `sec_mf_file`, `sec_submissions_cik`, `sec13f_enrichment`, `sec13f_ticker_names`, `cusip_ticker`, `identity_source_cache`, `leaps_cache` and `leaps_flow_prints`. Their writers went with them (`core/quotes.py`, `core/sec_files.py`, `core/sec_submissions.py`, `core/vendor_data.py` and the rest of `test_no_old_store.REMOVED_MODULES`) | — | — |
 | *(retired with the old files)* | The Stage 2 rows #1209 dropped, with what holds the data now. **Gone with no live home:** `catalyst_events`, `orphan_designations` / `orphan_lookups` (the Biotech board was never built, so nothing ever wrote them), `tradewhisperer_*`, `sec13f_edgar_backfill`, `sec13f_filers` (manifest only, never written; the ownership store's `sec13f_filings` is the live record), `source_checks` and `price_checks` (the builder keeps its own per-dataset state in ops, `dataset_check`). **Served elsewhere now:** `edgar_documents` → the gzipped filings under `EDGAR_DOCS_DIR` (`core/edgar_docs.py`) with `filing_item` / `filing_section` for their metadata; `sec13f_security_meta` and `identity_cusip` → the spine's `security` (and `sec13f_cusip_map` for the 13F CUSIP map); `etf_holdings` → the spine's `etf_holdings` and `etf_holdings_nport`, the whole list per fund rather than a top 10; `watchlist` → `wl_list` / `wl_item` in `watchlists.duckdb` and the stock watch list in ops (D5); `earnings_history` → `earnings_reported` / `earnings_report_history`; `macro_series`, `vol_index_daily` and `cftc_cot` → the market store's `market_series` (mapped by name in `rcdata/needs/screen.RETIRING`); `economic_calendar` → the market store's `economic_event` (`public/economic_calendar`, hourly; retired 11 Nov 2026); `ownership_snapshot` → the prices store's `shares_class` for shares outstanding, while the ownership store keeps the filings themselves (`sec13f_ticker_period`, `beneficial_ownership`, `insider_transactions`) instead of Yahoo's two percentages; `vendor_financials` → nothing: the Financials board reads the SEC's own facts (`fundamental_fact`), so a vendor-only card has nothing to render (#860) | — | — |
 | `edgar_financials` (VIEW) | **A bridge view (D4), not a cache.** The old companyfacts row per ticker, served by `fundamentals.duckdb` over `fundamental_fact` and `fundamental_company` (`rcdata/build/fundamentals/tables._financial_view`): `annual` and `quarterly` as JSON record lists in the shape `sec_edgar.extract_*` wrote, with `period_ends` / `filed` / `accn` maps, plus `meta`; a field with no value has no key, and a preliminary row (no accession) is left out. The board's own reads go through `core/fundamentals_layer.py`, not this view | fundamentals | — |
-| `price_bars_daily` (VIEW) | **A bridge view (D4).** Daily bars per `(ticker, session_date)` in the old column shape, served by `prices.duckdb` over `price_bar_daily` joined to `security_symbol_now`, with the split factor applied to OHLC and volume and the total-return factor to `adj_close` (`adj_source` `prices/adj_factor`); index rows are left out, and `split_ratio` is NULL. `fetched_at` and `run_at` are the serving file's `built_at`, so they age with the build, not with a fetch. Readers (windowed by SQL, K8a): Swing and Fundamentals (#383 R3), Asymmetric Growth's momentum (#380 S4), the forecast outcomes, Co-movement and the Relatedness peer market (`module_comovement/ohlc.py` `price_frame`, #379 D01), and the Earnings Fetch's reaction window (`module_earnings_radar/stored_inputs.ohlc_bars`, #372 E5e) | prices | — |
+| `price_bars_daily` (VIEW) | **A bridge view (D4).** Daily bars per `(ticker, session_date)` in the old column shape, served by `prices.duckdb` over `price_bar_daily` joined to `security_symbol_now`, with the split factor applied to OHLC and volume and the total-return factor to `adj_close` (`adj_source` `prices/adj_factor`); index rows are left out, and `split_ratio` is NULL. `fetched_at` and `run_at` are the serving file's `built_at`, so they age with the build, not with a fetch. Readers (windowed by SQL, K8a): Swing and Fundamentals (#383 R3), Asymmetric Growth's momentum (#380 S4), Co-movement and the Relatedness peer market (`module_comovement/ohlc.py` `price_frame`, #379 D01), and the Earnings Fetch's reaction window (`module_earnings_radar/stored_inputs.ohlc_bars`, #372 E5e) | prices | — |
 | `rotation_holdings` | Per-ETF holdings + RS rows for today. `fetched_at DOUBLE` (#127); NULL on older rows is unknown, never 0 | sector_rotation | same-day |
 | `equity_universe` (VIEW) | **A bridge view (D4).** The shared US universe in the old column shape, served by `spine.duckdb` over `security` (tiers A and B) with the old membership rule (#264); market cap, price and the quote are NULL of their old type, because they are market data and not identity, and the type filter stays with the reader. The boards' universe is `core/universe.py` over the spine — `RC_UNIVERSE_SOURCE` and the old table's path are gone (#642 PR 6) | spine | — |
 | `comov_runs` / `comov_nodes` / `comov_members` / `comov_lag` | Co-movement board: dated return-cluster runs, clusters, members; groups formed a quarter earlier with their held-out-quarter test | comovement | per Fetch run (latest as_of wins); each stored run deletes runs older than 14 days (`config.KEEP_DAYS`), keeping each config hash's newest (review v2 N2) |
@@ -292,12 +292,12 @@ Computed from the raw caches above and from the serving layer, and persisted in 
 
 | Table / VIEW | Derived from | Notes |
 |---|---|---|
-| `forecast_ledger` | Frozen forecasts of every board (#128 / #62 D-3) | **append-only, first write wins** (nothing is ever updated; don't call `update_columns`/`replace_all`/`delete`/`clear` on it); `forecast_date` = the NY session of the newest complete bar used; `target_date` = the session the forecast resolves on (the forecast date for picks). Outcomes live in the derived `forecast_outcomes` table (62b-1, #380 S0) |
-| `forecast_outcomes` | `forecast_ledger` picks + D01 bars (`price_bars_daily` / `price_actions`, nominal basis) | **derived, keyed upsert** (`latest_cache`): recomputed from the ledger and the bars, never a fact of its own. Writer `core/outcomes.py` (CLI `scripts/forecast_outcomes.py`, task RC-Forecast-Outcomes 23:45, after RC-Daily-Bars); one row per pick and horizon (30 and 90 calendar days). See "The forecast-outcomes writer" below |
-| `forecast_baselines` | the dated universe of a freeze date (`my_universe_changes` in the spine, stocks only) + D01 bars (nominal outcomes, adjusted closes for the volatility) | **derived, keyed upsert** (`latest_cache`, #25 HR-1, added with no schema bump): what the same day's universe did, so a family's hit rate can be compared with something. Writer `core/baselines.py` (CLI `scripts/forecast_baselines.py`, task RC-Forecast-Baselines 23:50, after RC-Forecast-Outcomes); one row per freeze date, horizon (30 and 90) and basis (`universe`, `vol_decile_1` … `vol_decile_10`) |
-| `earnings_rule_record` | the Earnings Radar cards the ledger froze that day (`rule_audit` on each card, #1250) | **append-only, first write wins** (`history`, like the ledger; added with no schema bump): one row per frozen card and component — the eight rules `rule1_drivers` .. `rule8_sentiment` and the three results `direction`, `volatility_edge`, `confidence` — with `score`, `weight`, `coverage`, `available`, `contribution`, `flags`, `reasons` and `metrics` (the rule's `raw_metrics`), plus `earnings_date`/`earnings_time` and the ledger row's `run_id`, `frozen_at`, `model_version`. Key `(forecast_date, subject, component)`, joins the ledger on `(forecast_date, subject)`. Writer `module_earnings_radar/freeze.py`, in the ledger's own transaction (`core/ledger.write_picks` `extra`, #2129): the record and the ledger rows land together or not at all |
-| `earnings_report_move` | `forecast_ledger` Earnings Radar cards + the report day and time (`earnings_rule_record`, else the freeze session's `option_screener_daily` row) + D01 bars (nominal basis) | **derived, keyed upsert** (`latest_cache`, like `forecast_outcomes`; added with no schema bump): one row per frozen card, the last close before the report (`anchor_*`, `calendar.trade_by_date`) against the first and the fifth close after it (`move_1`, `move_5`). Key `(forecast_date, subject)`. Writer `module_earnings_radar/report_move.py`, in the RC-Forecast-Outcomes run (#1250) |
-| `earnings_wide_record` | `earnings_reported` (fundamentals, every company) + the coming report dates of `earnings_event` (a label only) | **append-only, first write wins** (`history`, `change_history`; added with no schema bump): the wide forward record (#1964, R2 first). One row per company each time its rule input changes: the input rows (`inputs`, the newest 12 quarters reported by that night), their `input_sha256`, the live `score()`, `available` and `metrics`, `record_date` the New York day it was first seen. Key `(cik, component, model_version, input_sha256)`. No return or move. Writer `module_earnings_radar/wide_record.py`, in the RC-Forecast-Outcomes run |
+| `forecast_ledger` | Frozen forecasts of every board (#128 / #62 D-3) | **append-only, first write wins** (nothing is ever updated; don't call `update_columns`/`replace_all`/`delete`/`clear` on it); `forecast_date` = the NY session of the newest complete bar used; `target_date` = the session the forecast resolves on (the forecast date for picks). The derived `forecast_outcomes` table (62b-1, #380 S0) stopped updating in RC-ER0; its rows are kept for rollback |
+| `forecast_outcomes` | `forecast_ledger` picks + D01 bars (`price_bars_daily` / `price_actions`, nominal basis) | **derived, keyed upsert** (`latest_cache`): one row per pick and horizon (30 and 90 calendar days). No writer since RC-ER0; rows kept for rollback |
+| `forecast_baselines` | the dated universe of a freeze date (`my_universe_changes` in the spine, stocks only) + D01 bars (nominal outcomes, adjusted closes for the volatility) | **derived, keyed upsert** (`latest_cache`, #25 HR-1, added with no schema bump): one row per freeze date, horizon (30 and 90) and basis (`universe`, `vol_decile_1` … `vol_decile_10`). No writer since RC-ER0; rows kept for rollback |
+| `earnings_rule_record` | the Earnings Radar cards the ledger froze that day (`rule_audit` on each card, #1250) | **append-only, first write wins** (`history`, like the ledger; added with no schema bump): one row per frozen card and component — the eight rules `rule1_drivers` .. `rule8_sentiment` and the three results `direction`, `volatility_edge`, `confidence` — with `score`, `weight`, `coverage`, `available`, `contribution`, `flags`, `reasons` and `metrics` (the rule's `raw_metrics`), plus `earnings_date`/`earnings_time` and the ledger row's `run_id`, `frozen_at`, `model_version`. Key `(forecast_date, subject, component)`. No writer since RC-ER0; rows kept for rollback |
+| `earnings_report_move` | `forecast_ledger` Earnings Radar cards + the report day and time (`earnings_rule_record`, else the freeze session's `option_screener_daily` row) + D01 bars (nominal basis) | **derived, keyed upsert** (`latest_cache`, like `forecast_outcomes`; added with no schema bump): one row per frozen card, the last close before the report (`anchor_*`, `calendar.trade_by_date`) against the first and the fifth close after it (`move_1`, `move_5`). Key `(forecast_date, subject)`. No writer since RC-ER0; rows kept for rollback |
+| `earnings_wide_record` | `earnings_reported` (fundamentals, every company) + the coming report dates of `earnings_event` (a label only) | **append-only, first write wins** (`history`, `change_history`; added with no schema bump): the wide forward record (#1964, R2 first). One row per company each time its rule input changes: the input rows (`inputs`, the newest 12 quarters reported by that night), their `input_sha256`, the live `score()`, `available` and `metrics`, `record_date` the New York day it was first seen. Key `(cik, component, model_version, input_sha256)`. No return or move. No writer since RC-ER0; rows kept for rollback |
 | `index_constituents` (VIEW) | **A bridge view (D4), in `spine.duckdb`** over `index_membership`: the current fund-file members (`sp500`, `sp400`, `sp600`, `ndx`, `dow` from DIA's file alone) and `nasdaq`, the listed Nasdaq rows (the old slug meant "listed on Nasdaq") | `index_tickers` is built over this view and `equity_universe` |
 | `index_tickers` (VIEW) | **A bridge view (D4), in `spine.duckdb`** over `index_constituents` and `equity_universe` | adds `name` and `sector` to a slug's members; it replaced the old `ticker_registry`, and `core/rawstore.py` no longer defines it — the spine does (`rcdata/build/spine/views.py`) |
 | `ticker_scores` | Asymmetric Growth cards (ex-SQLite `tickers.db`) | single writer = market-cap scan; others read-only |
@@ -330,8 +330,8 @@ date; no table or board does its own `date.today()` or UTC-date cut.
 
 **The forecast-ledger writer (#128).** `core/ledger.py` is the only code that writes `forecast_ledger`,
 through `rawstore.write_rows` alone. A board freezes its shown picks at the end of a **Fetch** (`no_fetch=False`;
-a Refresh never freezes), from `app/runners.py` (`run_swing`, `run_fundamentals`, `run_asymmetric_growth`,
-`run_earnings_range`) into the module's own `freeze.py`, which maps the board to ledger rows. The rule, applied by
+a Refresh never freezes), from `app/runners.py` (`run_swing`, `run_fundamentals`, `run_asymmetric_growth`) into
+the module's own `freeze.py`, which maps the board to ledger rows. The rule, applied by
 `ledger.freeze_board`:
 - the data is one complete New York session D, and D is the latest complete session (`core/calendar.py`:
   30 minutes after the 16:00 ET close; early-close days use 16:00, which is conservative);
@@ -352,14 +352,9 @@ a Refresh never freezes), from `app/runners.py` (`run_swing`, `run_fundamentals`
   change it unless Daily Bars is run again). D01 is append-only, so a pick's own bar always carries its own
   session's write time and cannot tell the two apart (#434 review S2).
   AG: SPY's D01 bar for that session, written after its close + 30 min (`ledger.d01_has_session`, #380 S4); not the
-  universe snapshot behind the quote prices, and not `ohlc_gaps` (one name's gap must not refuse the board);
-  Earnings Radar (#580): SPY's D01 bar for that session, the same anchor as AG and for the same reason — a card is
-  scored from the option chain, the flow and the estimates, so one name without its own bar must not refuse the
-  board. One rule is the Earnings Radar's own: **only a report still to come is frozen.** A card whose earnings date
-  is on or before D is a report the market has already heard, so it is left out and the rest keep the board's order
-  (`module_earnings_radar/freeze.picks`); a Fetch of past days therefore freezes nothing. The Earnings Radar has no
-  Refresh, so every run of it is a Fetch. Its `score` is the number the board ranks by (confidence plus the preselect
-  score) and its `bucket` is `"<final_action>|<conviction>"`, so the action carries the direction;
+  universe snapshot behind the quote prices, and not `ohlc_gaps` (one name's gap must not refuse the board).
+  The Earnings Radar stopped freezing in RC-ER0; its old `forecast_ledger` rows are kept with the other retired
+  tables for rollback (see "The retired forecast-outcome tables" below);
 - first write wins per (source, day), not just per row: the key includes `subject`, so the writer checks the whole
   (source, day) under one lock before writing, and a second Fetch the same day writes nothing.
 
@@ -373,71 +368,13 @@ which the Logs tab shows in the Server log. A note is never a `JobMessage`, beca
 boards in a row. A job that fails after a board froze appends its notes to its `error` text
 (`... (before the error: Froze 4,251 AG rows for 2026-10-02.)`), because the dashboard shows `error` for a failed job.
 
-**The forecast-outcomes writer (#62 62b-1, #380 S0).** `core/outcomes.py` is the only code that writes
-`forecast_outcomes`, through `rawstore.write_rows` alone; it reads `forecast_ledger` and never writes it, and it makes
-no network call (`prices.daily_bars` reads the store). For every ledger row with `target_type` 'pick' it writes one row
-per horizon (`HORIZONS` = 30 and 90 calendar days), keyed by the ledger's key plus `horizon_days`:
-- the window is the sessions after `forecast_date` up to the last session on or before `forecast_date` + N
-  (`window_end`); the forecast day itself is never in it;
-- `ref_price` is the open of the first session after `forecast_date` (card O-1's default: the first price the pick
-  could be bought at), from the same `daily_bars(basis="nominal")` series as the bars, so a split inside the window
-  changes nothing; when that session's bar is missing or has no usable open, a later open never stands in for it: the
-  row has no reference and stays `open`, so the nightly retries it;
-- `mfe` = max(High) / ref - 1 and `mae` = min(Low) / ref - 1 over the sessions seen so far (`sessions_seen`);
-- `status` is `closed` once the row has a reference and the ticker has a bar on or after the window's last session,
-  `no_bars` when a session has completed since `forecast_date` and the ticker has no bar in the window, else `open` (a
-  ticker whose bars stop inside the window stays `open`);
-- `status` is `split_check` instead when a bar's open (else its close, when the open is unusable) is 2.5 times (or
-  1/2.5 of) the last usable close before it, from the forecast day's close to the window's end (`SPLIT_JUMP`): a split with no action in `price_actions`, so the bars mix
-  two bases (a reverse split between the freeze and the next open showed 0.14 → 2.12 on the PC store). The row keeps its
-  values but is not final; once D01 records the split, the nightly recomputes it on one basis and it closes;
-- a `closed` row of the current `MODEL_VERSION` is final and the nightly run (`--nightly`) skips it, selecting the picks
-  still to do in SQL rather than loading the whole ledger; `--full` recomputes every row (the first fill, or after a
-  rule change bumps `MODEL_VERSION`); `--dry-run` writes nothing;
-- with no daily bar stored at all (a missing or empty `prices.duckdb`) while a pick has a completed session, the run
-  refuses before any write (exit 1), so final rows never turn into `no_bars`.
-
-**The baselines beside it (#25 HR-1).** `core/baselines.py` writes `forecast_baselines` and nothing else, from the
-store alone (no provider call, no ledger write). A hit rate on its own says nothing — 41% means a different thing in a
-market where the average name rose 20% — so for every date the ledger froze a pick on it records what the same day's
-universe did, over the same windows (`outcomes.outcome` is reused, so the rules cannot drift):
-- `basis` `universe`: every stock of avo's list (`my_universe`, kind `stock`) on that date, from the **dated
-  universe** `rcdata.read.my_universe_spans` (one span `entered_on` .. `left_on` per stay, read from the spine's
-  append-only `my_universe_changes`; each build applied the rules to that day's spine). Never today's membership: a
-  name that has since left still counts on the day it was in it. A date before the list's first build has no
-  snapshot, and the rows say `n = 0`. A member the prices store holds no bar for is counted in the run's `members`,
-  not in `n`;
-- `basis` `vol_decile_1` … `vol_decile_10`: the same names split into ten groups by trailing realised volatility (the
-  standard deviation of the last 20 daily log returns of the **adjusted** closes up to and including the date,
-  annualised; 1 the calmest). A name with fewer than 21 closes is in the universe baseline and in no decile. Fewer
-  than ten members with a trailing vol have no deciles at all (ten groups cannot be made of fewer than ten names, and
-  a "decile" of one name is not a peer group): the ten decile rows are still written, with `n = 0`, and those names are
-  counted in the universe row alone. `vol_lo` / `vol_hi` are the group's boundaries, so a pick's own trailing vol maps
-  to one basis without a second table;
-- the **two bases are a stated choice**: the outcomes (MFE/MAE) are on the **nominal** basis — the prices the board
-  froze on, and the basis `forecast_outcomes` measures the pick itself on — while the trailing volatility is on the
-  **adjusted** one. Nominal already carries every split the store has recorded, so a split is the reason for neither;
-  the dividend adjustment is, because an ex-dividend date is a one-day fall of the printed price that is not a move of
-  the stock and one such day distorts a 20-session volatility, while a 30- or 90-day MFE/MAE is not distorted by it;
-- `n` counts the members whose MFE is measurable; a `split_check` name is left out (a previous close → open ratio at or
-  past `SPLIT_JUMP` on that one nominal series: a split the store has no action for, so its window is not one series —
-  the same exclusion the hit-rate gates make on the picks), and a name with no reference open is out too.
-  `mfe_mean` averages those members; `mae_mean` averages their MAE, which a bar can lack when its high is there and
-  its low is not, so it can rest on fewer members than `n`;
-- `ge20` / `ge10` / `ge5` are the cumulative counts a baseline hit rate is read off, `mfe_mean` / `mae_mean` the means
-  ("up 5% on average" means something else with a −40% drawdown);
-- all eleven bases are written for every date, so the table's key set never changes shape; `status` is `open` until
-  the horizon's window has ended **and** the store holds a bar on or after that end (the rule the outcomes writer
-  closes a pick on), the run past both moments writes `closed`, and the following nights recompute
-  only the rows still open (a date whose 30-day window has ended keeps its 30-day rows and is recomputed for its
-  90-day ones; `full` recomputes the date, after a bar backfill or a rule change). A night whose Daily Bars failed
-  therefore leaves the rows open instead of freezing them on a short window.
-
-The task RC-Forecast-Outcomes runs daily at 23:35, chained on RC-Daily-Bars (the bars it reads), after
-RC-Screeners-Daily (weekdays from 23:30), the night's other store writer. The task RC-Forecast-Baselines
-runs daily at 23:50, chained on RC-Forecast-Outcomes (the same night's other writer of
-`boards/forecast.duckdb`, so the two never overlap) and writes `forecast_baselines` alone; its `--full` is the attended first fill. A dated target (an SPX pin)
-gets one row with `horizon_days` = `target_date` - `forecast_date` from its own writer later; S0 writes picks only.
+**The retired forecast-outcome tables (RC-ER0).** `core/outcomes.py`, `core/baselines.py`,
+`scripts/forecast_outcomes.py` and `scripts/forecast_baselines.py` were removed in RC-ER0, with the
+`RC-Forecast-Outcomes` and `RC-Forecast-Baselines` tasks. `forecast_outcomes`, `forecast_baselines`,
+`earnings_rule_record`, `earnings_report_move` and `earnings_wide_record` stay in the manifest with their rows kept
+for rollback; nothing writes them now, so open outcomes stay open and the non-Radar rows stop updating. The
+one-off `scripts/purge_earnings_radar_er0.py` removes the Earnings Radar rows and leaves the other sources' rows
+alone. The derivations that once filled these tables are in git history.
 
 **Daily-bar cache and the freeze.** To let a post-close Fetch meet the rule above, `load_ohlc`
 (`module_swing_potential/indicators.py`) treats a cached series as stale, besides its TTL, when its last bar is D or
@@ -695,9 +632,7 @@ gets the run's id in `RC_CHAIN_ID` (`ops.CHAIN_ID_ENV`), which the runs it start
   (Value Chain filing sync) and 23:00 (daily price bars, #156; first the SEC exchange and fund files, #301; last the
   `^GSPC` daily levels, #293), plus Saturday 10:00 weekly (index lists,
   RC-Index-Lists, #302), weekdays not before 23:30 (the screeners Fetch RC-Screeners-Daily, chained on the
-  daily price bars, #129), daily not before 23:35 (the forecast outcomes RC-Forecast-Outcomes, chained on the daily
-  price bars, #380 S0), daily 23:50 (the forecast baselines RC-Forecast-Baselines, chained on the outcomes run, #25
-  HR-1), the Earnings inputs (E0 #372, one entry per schedule since #620, none chained: the sweeps read no
+  daily price bars, #129), the Earnings inputs (E0 #372, one entry per schedule since #620, none chained: the sweeps read no
   bars) RC-Earnings-Calendar Monday and Thursday 23:40, RC-Short-Interest weekdays 23:40, RC-Earnings-Daytime
   Tuesday and Thursday 13:00, RC-Macro-Weekly Thursday 23:40 and RC-CFTC-Weekly Friday 23:40, plus daily 09:15 (the IBKR Gateway login check RC-IBKR-Login-Check, #162:
   `scripts/ibkr_login_check.py`, one TCP connection and the TWS API version handshake, which writes no table and
@@ -848,11 +783,11 @@ schema, reachable with path expressions like `payload.market_cap::DOUBLE`).
 | `orphan_designations` | `ticker`, `generic_name`, `designation`, `date_designated DATE`, `designation_status`, `approval_status`, `marketing_approval_date DATE` / `trade_name` (the earliest approval), `sponsor`, `fetched_at DOUBLE`. Key `(ticker, generic_name, designation, date_designated)` | `approvals` (every `{marketing_approval_date, trade_name}`) |
 | `orphan_lookups` | `ticker`, `session_date DATE`, `sec_name`, `query`, `match` (`matched`/`unmatched`/`no_hits`/`failed`), `provider_status`, `n_rows INTEGER`, `error`, `source`, `fetched_at DOUBLE`, `run_id`, `run_at DOUBLE`. Key `(ticker, session_date)` (schema 11; was `(ticker)`) | `candidates` |
 | `forecast_ledger` | `source`, `forecast_date DATE`, `subject`, `target_type`, `target_date DATE` (NOT NULL), `frozen_at DOUBLE`, `run_id`, `model_version`, `rank INTEGER`, `score DOUBLE`, `bucket`, `market_cap DOUBLE`, `sector`, `shown_price DOUBLE`, `stop DOUBLE`, `target DOUBLE`. Key `(source, forecast_date, subject, target_type, target_date)`; no outcome columns | `probs` |
-| `forecast_outcomes` | The ledger key (`source`, `forecast_date DATE`, `subject`, `target_type`, `target_date DATE` NOT NULL) + `horizon_days INTEGER`, `ref_price DOUBLE`, `mfe DOUBLE`, `mae DOUBLE`, `sessions_seen INTEGER`, `status` (`open`/`closed`/`no_bars`/`split_check`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(source, forecast_date, subject, target_type, target_date, horizon_days)`; keyed upsert (derived, #380 S0, added after schema 11 with no bump) | — |
-| `forecast_baselines` | `forecast_date DATE`, `horizon_days INTEGER`, `basis` (`universe` or `vol_decile_1` … `vol_decile_10`, 1 the calmest), `n INTEGER` (members with a measurable outcome), `ge20`/`ge10`/`ge5 INTEGER` (cumulative counts of them whose MFE reached 20% / 10% / 5%), `mfe_mean DOUBLE`, `mae_mean DOUBLE`, `vol_lo DOUBLE`, `vol_hi DOUBLE` (the decile's boundaries, `vol_lo` inclusive and `vol_hi` exclusive, NULL at either end), `status` (`open`/`closed`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(forecast_date, horizon_days, basis)`; keyed upsert (derived, #25 HR-1, added after schema 12 with no bump) | — |
-| `earnings_rule_record` | `forecast_date DATE`, `subject`, `component` (`rule1_drivers` .. `rule8_sentiment`, `direction`, `volatility_edge`, `confidence`), `earnings_date DATE`, `earnings_time`, `score DOUBLE`, `weight DOUBLE`, `coverage DOUBLE`, `available BOOLEAN`, `contribution DOUBLE`, `model_version`, `run_id`, `frozen_at DOUBLE`. Key `(forecast_date, subject, component)`; append-only, first write wins (`history`, #1250, added after schema 13 with no bump) | `flags`, `reasons`, `metrics` |
-| `earnings_report_move` | `forecast_date DATE`, `subject`, `earnings_date DATE`, `earnings_time`, `date_source` (`rule_record`/`screener`), `anchor_session DATE`, `anchor_close DOUBLE`, `session_1 DATE`, `close_1 DOUBLE`, `move_1 DOUBLE`, `session_5 DATE`, `close_5 DOUBLE`, `move_5 DOUBLE`, `status` (`open`/`closed`/`no_bars`/`split_check`/`no_report_time`/`no_report_date`/`error`), `computed_at DOUBLE`, `model_version`, `run_id`, `resolved_on DATE` (the session of the last close a move used, NULL with none; #1933, so a replay of day D reads only what was known by D). Key `(forecast_date, subject)`; keyed upsert (derived, #1250, added after schema 13 with no bump) | — |
-| `earnings_wide_record` | `cik`, `component` (`rule2_guidance` today), `model_version`, `input_sha256`, `ticker`, `record_date DATE`, `expected_report_date DATE`, `score DOUBLE`, `available BOOLEAN`, `source`, `run_id`, `frozen_at DOUBLE`. Key `(cik, component, model_version, input_sha256)`; append-only, first write wins (`history`, #1964, added after schema 13 with no bump) | `metrics`, `inputs` |
+| `forecast_outcomes` | The ledger key (`source`, `forecast_date DATE`, `subject`, `target_type`, `target_date DATE` NOT NULL) + `horizon_days INTEGER`, `ref_price DOUBLE`, `mfe DOUBLE`, `mae DOUBLE`, `sessions_seen INTEGER`, `status` (`open`/`closed`/`no_bars`/`split_check`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(source, forecast_date, subject, target_type, target_date, horizon_days)`; keyed upsert (derived, #380 S0, added after schema 11 with no bump); no writer since RC-ER0, rows kept for rollback | — |
+| `forecast_baselines` | `forecast_date DATE`, `horizon_days INTEGER`, `basis` (`universe` or `vol_decile_1` … `vol_decile_10`, 1 the calmest), `n INTEGER` (members with a measurable outcome), `ge20`/`ge10`/`ge5 INTEGER` (cumulative counts of them whose MFE reached 20% / 10% / 5%), `mfe_mean DOUBLE`, `mae_mean DOUBLE`, `vol_lo DOUBLE`, `vol_hi DOUBLE` (the decile's boundaries, `vol_lo` inclusive and `vol_hi` exclusive, NULL at either end), `status` (`open`/`closed`), `computed_at DOUBLE`, `model_version`, `run_id`. Key `(forecast_date, horizon_days, basis)`; keyed upsert (derived, #25 HR-1, added after schema 12 with no bump); no writer since RC-ER0, rows kept for rollback | — |
+| `earnings_rule_record` | `forecast_date DATE`, `subject`, `component` (`rule1_drivers` .. `rule8_sentiment`, `direction`, `volatility_edge`, `confidence`), `earnings_date DATE`, `earnings_time`, `score DOUBLE`, `weight DOUBLE`, `coverage DOUBLE`, `available BOOLEAN`, `contribution DOUBLE`, `model_version`, `run_id`, `frozen_at DOUBLE`. Key `(forecast_date, subject, component)`; append-only, first write wins (`history`, #1250, added after schema 13 with no bump); no writer since RC-ER0, rows kept for rollback | `flags`, `reasons`, `metrics` |
+| `earnings_report_move` | `forecast_date DATE`, `subject`, `earnings_date DATE`, `earnings_time`, `date_source` (`rule_record`/`screener`), `anchor_session DATE`, `anchor_close DOUBLE`, `session_1 DATE`, `close_1 DOUBLE`, `move_1 DOUBLE`, `session_5 DATE`, `close_5 DOUBLE`, `move_5 DOUBLE`, `status` (`open`/`closed`/`no_bars`/`split_check`/`no_report_time`/`no_report_date`/`error`), `computed_at DOUBLE`, `model_version`, `run_id`, `resolved_on DATE` (the session of the last close a move used, NULL with none; #1933, so a replay of day D reads only what was known by D). Key `(forecast_date, subject)`; keyed upsert (derived, #1250, added after schema 13 with no bump); no writer since RC-ER0, rows kept for rollback | — |
+| `earnings_wide_record` | `cik`, `component` (`rule2_guidance` today), `model_version`, `input_sha256`, `ticker`, `record_date DATE`, `expected_report_date DATE`, `score DOUBLE`, `available BOOLEAN`, `source`, `run_id`, `frozen_at DOUBLE`. Key `(cik, component, model_version, input_sha256)`; append-only, first write wins (`history`, #1964, added after schema 13 with no bump); no writer since RC-ER0, rows kept for rollback | `metrics`, `inputs` |
 | `rotation_snapshots` | `as_of_date`, `ticker`, `name`, `"group"`, `close_price`, `rs_*`, `rs_ratio`, `rs_momentum`, `quadrant`, `benchmark`, `generated_at`, `source` (`live` from a Rotation Fetch, `backfill` from a range backfill; added by #374, no schema bump; older rows are NULL). Since M-ROT-2 (#374) both come from one function on D01 weekly closes and `as_of_date` is the latest complete session they end on (no weekend or holiday rows) | — |
 | `ticker_scores` | 30 scalar columns (`market_cap DOUBLE`, `sector`, `industry_group`, `sub_industry`, `themes`, `signals`, …), plus `tier INTEGER` (3 Balanced, 2 Strong, NULL none), `flags` (JSON list of the C17/C18 data checks), `model_version` (the AG model version that scored the row), `anchor_fy INTEGER`, `prior_fy INTEGER` and `period_ends` (JSON object: revenue ends of the anchor and two prior years, balance-sheet and cash-flow ends), added by #380 AG W1 with no schema bump (ALTER on the first store call; rows of an older Fetch read NULL and the board shows them under a "scored before" notice) | — |
 | `sec13f_submissions` | `accession`, `cik`, `period`, `filing_date`, `type`, `report_type`, `is_amendment`, `amendment_type`, `amendment_no`, `other_managers_count` | — |
@@ -1012,7 +947,7 @@ shape of the News bug (`news_calendar` never existed, and a read swallows `Catal
 had been blank for ever). A date that comes from a board's rows is read by that board. 33 -> 30.
 
 That is every board with a file of its own. What is left under `rawstore.query` is `core`'s own single-purpose
-modules (`outcomes.py`, `provenance.py`, `baselines.py`, `ledger.py`, `ticker_store.py`, `ticker_themes.py`,
+modules (`provenance.py`, `ledger.py`, `ticker_store.py`, `ticker_themes.py`,
 `universe.py`), each already the only owner of its tables, where wrapping buys nothing: #217's harm is a rename
 touching every file of a board, and that does not apply there.
 

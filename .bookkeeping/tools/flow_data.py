@@ -478,7 +478,7 @@ AREAS = [
    planned="Built (#306): change history through the store capture of design C (schema 11); readers keep the live tables."),
  ]),
  ("Results kept", [
-  dict(id="#128", name="Forecast ledger: the picks a board showed", readers="none yet (the hit-rate scorer, #62b)",
+  dict(id="#128", name="Forecast ledger: the picks a board showed", readers="module_welcome's earnings tile (core.ledger.newest_day)",
    flows=[
     ("the shown picks of the Swing, Fundamentals and AG boards (their own Fetch data)",
      "module_swing_potential/freeze.py:34; module_fundamentals/freeze.py:33; module_asymmetric_growth/freeze.py:32",
@@ -488,18 +488,7 @@ AREAS = [
      "Kept, growing: nothing removes a row. One set of picks per source per session, written only by a Fetch after that session's close + 30 min, all or nothing, first write wins (core/ledger.py:267, :311-314). A refused day writes nothing and says why in the job's `notes` (shown by /api/jobs and the Server log, not as a popup). Since #286 the table carries the \"history\" flag: rawstore refuses a rewrite or delete and a duplicate key keeps the first row.",
      "core/ledger.py:22-24, :111, :350; app/jobs.py:261-273"),
    ],
-   planned="Stays in raw.duckdb (history.duckdb holds result history only, 2.6-1). The \"history\" flag is on (#286, after the first real freezes); the scorer (#62b, forecast_outcomes) reads it."),
-  dict(id="#380 S0", name="Forecast outcomes: what happened after each pick", readers="none yet (the #62 hit-rate board)",
-   flows=[
-    ("forecast_ledger picks + the stored D01 bars (prices.daily_bars, nominal basis; no network)",
-     "core/outcomes.py:112-150",
-     "RC-Forecast-Outcomes 23:45 after RC-Daily-Bars · scripts/forecast_outcomes.py --nightly (--full for the first fill) · outcomes.run",
-     "core/outcomes.py:153, :191; core/automations.py:160-166",
-     "raw", "forecast_outcomes", ":1514", "the ledger key + horizon_days", "upsert",
-     "Derived, recomputed: one row per pick and horizon (30 and 90 calendar days); reference = the open of the first session after the forecast date (missing or unusable: no reference, the row stays open), MFE/MAE on High/Low over the window, status open/closed/no_bars/split_check (an open, else a close, 2.5x the last usable close = a split with no action: flagged, not final). A closed row of the current model version is final and the nightly skips it (picks still to do selected in SQL); --full recomputes every row; no bar stored at all = refuse before any write. Never writes forecast_ledger.",
-     "core/outcomes.py:1-32, :47-53"),
-   ],
-   planned="Built (#380 S0, card 7/7; card O-1 default = the next session's open). The SPX pin writer adds its rows later with horizon_days = target_date - forecast_date; the #62 board reads the table."),
+   planned="Stays in raw.duckdb (history.duckdb holds result history only, 2.6-1). The \"history\" flag is on (#286, after the first real freezes); the hit-rate scorer (#62b) was retired in RC-ER0."),
  ]),
 ]
 
@@ -517,11 +506,11 @@ STORES = [
      "swing_gates", "fundamentals_scores", "fundamentals_gates", "comov_runs", "comov_nodes", "comov_members", "comov_lag",
      "rotation_snapshots", "relatedness_scores", "theme_runs", "relatedness_themes", "relatedness_theme_tags",
      "relatedness_theme_members", "relatedness_theme_etfs", "ticker_themes", "sec13f_totals", "equity_universe_provenance",
-     "forecast_ledger", "forecast_outcomes"]),
+     "forecast_ledger"]),
    ("Your settings and run logs", ["watchlist", "board_settings", "store_meta", "run_registry", "migration_manifest",
      "identity_runs", "job_runs", "source_checks"]),
    ("Declared, no live writer", ["catalyst_events", "orphan_designations", "orphan_lookups",
-     "leaps_daily_scores", "sec13f_edgar_backfill"]),
+     "leaps_daily_scores", "sec13f_edgar_backfill", "forecast_outcomes"]),
    ("Change history, filled by the store in the write's transaction (schema 11, history redesign C)", [
      "equity_universe_changes", "security_master_changes", "identity_source_cache_changes",
      "index_constituents_changes", "watchlist_changes", "board_settings_changes", "catalyst_events_changes",
