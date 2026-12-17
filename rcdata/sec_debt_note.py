@@ -22,6 +22,8 @@ import math
 import re
 from datetime import date
 
+from .call_read import numbers_written, quoted
+
 #: ``debt.note-2`` (avo, 24 Nov 2026 23:49, card D5 "A"): ``-1``'s answers agreed with Compustat ``dltt + dlc`` within
 #: 2 % for 13 of 54 companies (review plan step 4, homesrv 25 Nov 2026). Two faults: the scale (IPGP's "$21,723" of a
 #: note in thousands read as dollars, CMTL's thousands read as millions) and one facility read as the whole (CAL's
@@ -183,6 +185,8 @@ def parse(raw) -> dict | None:
     money = {k: _num(data.get(k)) for k in ("total_debt", "long_term", "current", "finance_leases")}
     if any(v is False for v in money.values()):
         return None
+    if status == "stated" and not money["total_debt"] and not money["long_term"] and not money["current"]:
+        status = "none_stated"      # "stated" with nothing owed is the note saying nothing is outstanding (LA2-F4)
     if status != "stated":
         return {"status": status, "total_usd": None}
     scale, day = data.get("scale"), str(data.get("balance_date") or "")
@@ -207,3 +211,42 @@ def parse(raw) -> dict | None:
             "basis": "principal" if data.get("basis") == "principal" else "carrying",
             "quote": str(data.get("quote") or "")[:300],
             "total_usd": borrowings * scale if currency == "USD" and borrowings > 0 else None}
+
+
+#: The words a note states its scale with, per scale (the system prompt's examples).
+_SCALE_WORDS = {1_000: re.compile(r"thousand|\(\s*0{3}s?\s*\)|\$\s*0{3}s?\b|in 0{3}s?\b", re.IGNORECASE),
+                1_000_000: re.compile(r"million|\bmn\b|\$\s*m\b", re.IGNORECASE),
+                1_000_000_000: re.compile(r"billion|\bbn\b", re.IGNORECASE)}
+_HEADER_DATE = re.compile(r"^Balance sheet date: (\d{4}-\d{2}-\d{2})$", re.MULTILINE)
+
+
+def why_unsupported(answer: dict, message: str) -> str:
+    """Why a ``stated`` answer is not supported by the message it answered, or "" when it is (#2356, LA2-F1)."""
+    quote = str(answer.get("quote") or "")
+    if not quote or not quoted(quote, message):
+        return "quote not in the note"
+    parts = [answer.get("long_term"), answer.get("current")]
+    if not numbers_written([answer.get("total_debt")], quote) \
+            and not (None not in parts and numbers_written(parts, quote)):
+        return "the total is not in the quote"
+    scale = answer.get("scale") or 1
+    if scale > 1 and not _SCALE_WORDS[scale].search(message):
+        return "the scale is not stated in the note"
+    header = _HEADER_DATE.search(message)
+    if header and header.group(1) != answer.get("balance_date"):
+        return "another column than the balance sheet date"
+    return ""
+
+
+def check(answer: dict | None, message: str) -> dict | None:
+    """``answer`` (:func:`parse`'s) checked against the message it answered (#2356, LA2-F1, LA2-F2, LA2-M1-r).
+
+    A ``stated`` answer the note does not support keeps its fields and its reason (``unsupported``) but loses its
+    ``total_usd``, the one value a board reads (``module_fundamentals.debt.note_debt``), so it never becomes a debt
+    figure: the quote must be in the note, the total (or both parts) written in the quote, a scale above 1 named in
+    the note, and the date the header's balance sheet date. Never repaired.
+    """
+    if answer is None or answer.get("status") != "stated":
+        return answer
+    why = why_unsupported(answer, message)
+    return {**answer, "total_usd": None, "unsupported": why} if why else answer
