@@ -51,6 +51,7 @@ def test_main_deletes_only_the_radar_rows_on_a_real_store(rawstore_tmp_db, capsy
             conn.execute("INSERT INTO forecast_outcomes (source, forecast_date, subject, target_type, target_date, "
                          "horizon_days) VALUES (?, ?, 'AAA', 'pick', ?, 30)", [source, day, day])
         conn.execute("INSERT INTO earnings_report_move (forecast_date, subject) VALUES (?, 'AAA')", [day])
+    assert purge.main(["--dry-run"]) == purge.REFUSED_EXIT    # 1 Radar ledger row, not 100: refused
     assert purge.main(["--dry-run", "--force"]) == 0
     with rawstore.connect(db="forecast") as conn:
         assert conn.execute("SELECT count(*) FROM forecast_ledger").fetchone()[0] == 2      # dry run wrote nothing
@@ -59,3 +60,14 @@ def test_main_deletes_only_the_radar_rows_on_a_real_store(rawstore_tmp_db, capsy
         assert conn.execute("SELECT source FROM forecast_ledger").fetchall() == [("swing",)]
         assert conn.execute("SELECT source FROM forecast_outcomes").fetchall() == [("swing",)]
         assert conn.execute("SELECT count(*) FROM earnings_report_move").fetchone()[0] == 0
+
+
+def test_main_writes_nothing_while_another_run_holds_the_lock(monkeypatch):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def busy(name, wait=0):
+        yield False
+
+    monkeypatch.setattr(purge.job_lock, "acquire", busy)
+    assert purge.main(["--force"]) == purge.BUSY_EXIT
