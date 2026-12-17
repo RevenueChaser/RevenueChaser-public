@@ -130,6 +130,7 @@ def _hash(**over) -> str:
     ("window", 126), ("linkage", "average"), ("cuts", (10, 30, 80)), ("horizon", 5),
     ("benchmark", "qqq"), ("min_obs", 100), ("oos_holdout", 84), ("winsor_k", 6.0),
     ("min_periods", 40), ("bench_stale_sessions", 3), ("floor", 500_000_000.0),
+    ("bench_stale", True),
     ("operating_only", True),                                     # PR 2 review M1
     ("view", "etf"), ("view", "all"),
 ])
@@ -441,3 +442,28 @@ def test_a_name_listed_after_a_stale_benchmarks_last_bar_is_listed_recently(raws
     p = engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=persist)
     assert p["benchmark_status"] == "stale" and "NEW" in p["dropped"]
     assert p["funnel"]["listed_recently"] == 1 and p["funnel"]["missing_bars"] == 0
+
+
+def test_a_stale_benchmark_run_has_its_own_hash(rawstore_tmp_db):
+    """A window cut at a stale benchmark's last bar never serves, or is served by, an up-to-date run's verdicts."""
+    ret = _market_two_groups(n=300)
+    ret.loc[ret.index[-6:], "SPY"] = np.nan
+    tickers = [t for t in ret.columns if t != "SPY"]
+    _seed_universe(tickers)
+    _seed_prices(ret)
+    p = engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=False)
+    assert p["benchmark_status"] == "stale"
+    assert p["config_hash"] != engine.config_hash(252, config.LINKAGE, (2,), 1, "spy")
+    assert p["config_hash"] == engine.config_hash(
+        252, config.LINKAGE, (2,), 1, "spy", bench_stale=True)
+
+
+def test_load_payload_keeps_the_runs_own_funnel_counts(rawstore_tmp_db):
+    ret = _two_group_returns()
+    tickers = list(ret.columns)
+    _seed_universe(tickers)
+    _seed_ohlc(ret)
+    engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=True)
+    _seed_universe(tickers + ["NEWNAME"])
+    loaded = engine.load_payload()
+    assert loaded["funnel"]["scanned_total"] == loaded["funnel_steps"][0]["count"]

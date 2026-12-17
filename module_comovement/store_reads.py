@@ -57,6 +57,13 @@ RUN_TABLES = (NODES, MEMBERS, LAG)
 #: renders them in this order and the board shows them in it.
 NODE_ORDER = "cut, n DESC"
 
+#: The one run-picking order: newest prices first, then the board's default window, then the latest. Both
+#: ``latest_run_as_of`` and ``default_run_as_of`` use it, so the board and the other boards never disagree.
+RUN_ORDER = "prices_through DESC NULLS LAST, (window_days = ?) DESC, as_of DESC"
+
+#: The window value no stored run has, so the window term ties for every row when no default window is asked for.
+_NO_WINDOW = -1
+
 
 def _query(sql: str, params: list | None = None) -> list[dict]:
     """One place where this board's file is read."""
@@ -119,11 +126,13 @@ def clustered_tickers(as_of: str) -> set[str]:
 
 
 def latest_run_as_of(horizon: int | None = None, benchmark: str | None = None,
-                     view: str = DEFAULT_VIEW) -> str | None:
+                     view: str = DEFAULT_VIEW,
+                     default_window: int | None = None) -> str | None:
     """``as_of`` of the newest run matching ``horizon``/``benchmark``/``view``, or ``None``.
 
     An unset horizon/benchmark filter matches any run, which is what ``load_payload()`` with no arguments asks for;
-    a legacy NULL view stands for ``stock``.
+    a legacy NULL view stands for ``stock``. The same order as ``default_run_as_of``: the newest prices first
+    (NULL last), then ``default_window`` when given (otherwise every row ties there), then the latest.
     """
     view = DEFAULT_VIEW if view is None else str(view)
     where, params = ["COALESCE(view, 'stock') = ?"], [view]
@@ -136,7 +145,8 @@ def latest_run_as_of(horizon: int | None = None, benchmark: str | None = None,
     sql = f"SELECT as_of FROM {RUNS}"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY as_of DESC LIMIT 1"
+    sql += f" ORDER BY {RUN_ORDER} LIMIT 1"
+    params.append(_NO_WINDOW if default_window is None else int(default_window))
     row = _query(sql, params)
     return row[0]["as_of"] if row else None
 
@@ -154,7 +164,7 @@ def default_run_as_of(horizon: int, benchmark: str, default_window: int,
     rows = _query(
         f"SELECT as_of FROM {RUNS} WHERE horizon = ? AND benchmark = ? "
         f"AND COALESCE(view, 'stock') = ? "
-        f"ORDER BY prices_through DESC NULLS LAST, (window_days = ?) DESC, as_of DESC LIMIT 1",
+        f"ORDER BY {RUN_ORDER} LIMIT 1",
         [int(horizon), str(benchmark), view, int(default_window)])
     return rows[0]["as_of"] if rows else None
 

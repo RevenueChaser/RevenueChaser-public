@@ -121,6 +121,20 @@ def test_the_payload_carries_the_lists_by_name_index():
     assert "co" not in report.render_comovement_board(_payload())[1]        # a run with no list sends none
 
 
+def test_the_no_list_sentence_names_a_stale_or_stand_in_benchmark():
+    new = ("Moves with: listed only when SPY's own prices are up to date "
+           "(this run removed the market with a stale or stand-in series).")
+    base = {**_payload(), "window": 252, "horizon": 1, "benchmark": "spy",
+            "benchmark_applied": True}
+    for status in ("stale", "fallback:SPX"):
+        html = report.render_comovement_dashboard({**base, "benchmark_status": status})
+        assert new in html
+        assert "listed only for the 1y window" not in html
+    applied = report.render_comovement_dashboard(
+        {**base, "window": 126, "benchmark_status": "applied"})
+    assert "listed only for the 1y window" in applied
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
 def test_the_page_shows_the_list_or_says_there_is_none(tmp_path):
     html = report.render_comovement_dashboard({**_payload(), "neighbours": _LIST})

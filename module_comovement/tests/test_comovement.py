@@ -2175,10 +2175,33 @@ def test_the_funnel_adds_up_in_every_view(rawstore_tmp_db, view):
     assert p["funnel"]["out_of_view"] == {"stock": 3, "all": 0, "etf": 6}[view]
 
 
+def test_the_funnel_counts_the_removed_benchmark_when_it_is_in_the_universe(rawstore_tmp_db):
+    from revenuechaser.core import funnel as funnel_mod
 
-
-
-
+    ret = _two_group_returns()
+    stocks = list(ret.columns)
+    rng = np.random.default_rng(5)
+    base = rng.normal(0, 0.01, len(ret))
+    funds = {"F1": "etf", "F2": "etf", "F3": "trust"}
+    for t in funds:
+        ret[t] = base + rng.normal(0, 0.0005, len(ret))
+    ret["SPY"] = rng.normal(0, 0.01, len(ret))
+    universe_store.replace([
+        {"ticker": t, "market_cap": 1.0e10, "sector": "Technology", "price": 10.0,
+         "name": t, "industry": "Semiconductors", "quote": {"symbol": t},
+         **({"security_type": "etp"} if t in funds or t == "SPY" else {})}
+        for t in [*stocks, *funds, "SPY"]])
+    universe_store.my_list([
+        {"ticker": t, "kind": "stock", "security_type": "common", "name": t}
+        for t in stocks] + [
+        {"ticker": t, "kind": funds[t], "security_type": "etf", "name": t}
+        for t in funds] + [
+        {"ticker": "SPY", "kind": "etf", "security_type": "etf", "name": "SPY"}])
+    _seed_ohlc(ret)
+    p = engine.run(no_fetch=True, cuts=(2,), view="all", benchmark="spy")
+    assert funnel_mod.validate(p["funnel_steps"]) == []
+    by = {s["key"]: s for s in p["funnel_steps"]}
+    assert by["benchmark"]["count"] == 1
 
 
 
