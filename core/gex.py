@@ -50,10 +50,14 @@ def zero_gamma(book: list[tuple[float, float, float, float]], spot: float) -> li
         return []
     grid = [spot * (1 - FLIP_RANGE + 2 * FLIP_RANGE * i / FLIP_STEPS) for i in range(FLIP_STEPS + 1)]
     prof = [(s, sum(w * bs_gamma(s, k, t, iv) for k, t, iv, w in book) * s * s) for s in grid]
+    if all(g == 0 for _, g in prof):
+        return []                     # gamma underflowed everywhere (strikes far off): no level, not spot
     out = []
     for (s0, g0), (s1, g1) in zip(prof, prof[1:]):
-        if g0 == 0 or (g0 < 0) != (g1 < 0):
-            out.append(s0 if g0 == 0 else s0 + (s1 - s0) * (-g0) / (g1 - g0))
+        if g0 == 0:
+            out.append(s0)
+        elif g1 != 0 and (g0 < 0) != (g1 < 0):   # an exact zero at s1 is the next step's, counted once
+            out.append(s0 + (s1 - s0) * (-g0) / (g1 - g0))
     return sorted(out, key=lambda x: abs(x - spot))
 
 

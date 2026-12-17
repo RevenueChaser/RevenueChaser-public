@@ -347,8 +347,11 @@ def test_a_stale_quote_is_not_the_sessions_price():
 
 
 def test_the_flip_is_the_repriced_zero_gamma_and_never_the_far_crossing():
-    puts_only = [_contract("P", 60, gamma=0.001, open_interest=500), _contract("P", 95, gamma=0.05, open_interest=100)]
-    assert cd.daily_row(puts_only)["gamma_flip"] is None, "a short-gamma book has no zero in the sweep"
+    far = [_contract("C", 50, gamma=0.02, open_interest=3000), _contract("P", 95, gamma=0.05, open_interest=2000),
+           _contract("P", 105, gamma=0.05, open_interest=100)]
+    assert gex.chain_profile([{k: r[k] for k in ("strike", "gamma", "open_interest")} | {"option_type": cd._side(r)}
+                              for r in far], 100.0)["flip"] < 90.0, "the cumulative walk crosses far from spot"
+    assert cd.daily_row(far)["gamma_flip"] is None, "short gamma across the sweep: no flip, not the far crossing"
     no_iv = [_contract("C", 105, gamma=0.05, open_interest=120, iv=None),
              _contract("P", 95, gamma=0.05, open_interest=100, iv=None)]
     assert cd.daily_row(no_iv)["gamma_flip"] is None, "no IV: the cumulative crossing is not stored"

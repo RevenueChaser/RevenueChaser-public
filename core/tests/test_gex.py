@@ -86,6 +86,9 @@ class TestRepricedFlip:
         assert chain_profile(good + bad, SPOT)["flip"] == chain_profile(good, SPOT)["flip"]
 
     def test_the_nearest_zero_wins(self):
-        book = [(80.0, 0.1, 0.3, -500.0), (95.0, 0.1, 0.3, 400.0), (105.0, 0.1, 0.3, -400.0)]
-        zeros = zero_gamma(book, SPOT)
-        assert zeros == sorted(zeros, key=lambda z: abs(z - SPOT))
+        zeros = zero_gamma([(92.0, 0.1, 0.2, -300.0), (99.0, 0.1, 0.2, 500.0), (108.0, 0.1, 0.2, -400.0)], SPOT)
+        assert len(zeros) == 2 and abs(zeros[0] - SPOT) < abs(zeros[1] - SPOT)
+        assert 100.0 < zeros[0] < 108.0 and 92.0 < zeros[1] < 99.0
+
+    def test_gamma_that_underflows_everywhere_has_no_zero(self):
+        assert zero_gamma([(20.0, 0.002, 0.3, 100.0), (400.0, 0.002, 0.3, -100.0)], SPOT) == []
