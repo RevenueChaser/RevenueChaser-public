@@ -5,7 +5,7 @@ numpy>=1.24.0
 pytest>=8.0.0
 # Parallel test execution: the unit tier is single-core bound (one pytest process at ~100% CPU),
 # so CI runs it with `-n auto`.
-pytest-xdist>=3.6.0
+pytest-xdist>=3.9.0
 flask>=3.0.0
 # Single-file raw data store (all caches / derived data). Pin >=1.0: on-disk
 # format only became stable at 1.0. Capped below 2.0: the block layout
