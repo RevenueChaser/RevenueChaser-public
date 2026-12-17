@@ -389,3 +389,95 @@ def test_a_listed_bank_is_no_public_company_even_through_a_line_with_no_sector(m
     _serve(day="2026-11-20")
     assert _served("SELECT cik, tag, origin FROM sec13f_filer_type WHERE tag = 'public_companies'") == [
         ("4000002", "public_companies", "derived/13f")]
+
+
+def _split(tmp_path, monkeypatch, symbols: str, factors: str, pos: str) -> list:
+    """``_split`` from a hand-made live prices file holding ``symbols`` and ``factors`` (SQL VALUES rows), for the
+    ``_pos`` rows ``pos``."""
+    path = tmp_path / "prices.duckdb"
+    with duckdb.connect(str(path)) as p:
+        p.execute("CREATE TABLE security_symbol (security_id TEXT, symbol TEXT, cik TEXT, valid_from DATE, "
+                  "valid_to DATE, source TEXT)")
+        p.execute(f"INSERT INTO security_symbol VALUES {symbols}")
+        p.execute("CREATE TABLE adj_factor (security_id TEXT, valid_from DATE, valid_to DATE, split_factor DOUBLE, "
+                  "tr_factor DOUBLE, events INTEGER)")
+        p.execute(f"INSERT INTO adj_factor VALUES {factors}")
+        p.execute("CREATE TABLE price_bar_daily (security_id TEXT, session_date DATE)")
+        p.execute("INSERT INTO price_bar_daily SELECT DISTINCT security_id, DATE '2026-12-01' FROM security_symbol")
+    monkeypatch.setattr(serving, "live_path", lambda kind: path)
+    con = duckdb.connect()
+    try:
+        con.execute(f"CREATE TEMP TABLE _pos AS SELECT * FROM (VALUES {pos}) t(ticker, period)")
+        serve._splits(con)
+        return con.execute("SELECT period, factor FROM _split ORDER BY period").fetchall()
+    finally:
+        con.close()
+
+
+def test_a_renamed_tickers_split_factor_is_that_of_the_security_it_named_then(tmp_path, monkeypatch):
+    """#2273 item 18 (MR01 K2-F1): AMZE was 040428:01's symbol until 2 Jan 2025 (AMZED since). The split factor was
+    looked up through current symbols only, so AMZE's quarters got factor 1 and a 1-for-8 reverse split read as a sale
+    (AMZE sell 427,870 on the 13 Dec copy)."""
+    assert _split(tmp_path, monkeypatch,
+                  "('040428:01', 'AMZE', NULL, '2021-12-14', '2025-01-02', 'x'), "
+                  "('040428:01', 'AMZED', NULL, '2025-01-02', NULL, 'x')",
+                  "('040428:01', NULL, '2024-11-15', 8.0, 8.0, 1), ('040428:01', '2024-11-15', NULL, 1.0, 1.0, 0)",
+                  "('AMZE', DATE '2024-09-30'), ('AMZE', DATE '2024-12-31')") == [
+        (date(2024, 9, 30), 8.0), (date(2024, 12, 31), 1.0)]
+
+
+def test_a_reused_symbols_split_factor_is_that_of_todays_security(tmp_path, monkeypatch):
+    """Fable review r1 F6: a 13F ticker is today's name, so the current row (step 0) beats an older security that
+    held the symbol at the quarter end (step 1); swapping the two steps gives 2.0 here."""
+    assert _split(tmp_path, monkeypatch,
+                  "('000001:01', 'GOLD', NULL, '2000-01-01', '2025-01-01', 'x'), "
+                  "('000002:01', 'GOLD', NULL, '2025-01-01', NULL, 'x')",
+                  "('000001:01', NULL, '2025-06-01', 2.0, 2.0, 1), ('000002:01', NULL, NULL, 1.0, 1.0, 0)",
+                  "('GOLD', DATE '2024-09-30')") == [(date(2024, 9, 30), 1.0)]
+
+
+def test_a_symbol_that_ended_between_two_quarter_ends_keeps_its_one_securitys_factor(tmp_path, monkeypatch):
+    """Fable review r1 F6: OLDZ ended on 15 Nov 2024 and named one security only; its 31 Dec holdings were filed under
+    it still, so step 2 gives that security's factor, not 1."""
+    assert _split(tmp_path, monkeypatch,
+                  "('000003:01', 'OLDZ', NULL, '2020-01-01', '2024-11-15', 'x'), "
+                  "('000003:01', 'NEWZ', NULL, '2024-11-15', NULL, 'x')",
+                  "('000003:01', NULL, '2025-06-01', 3.0, 3.0, 1), ('000003:01', '2025-06-01', NULL, 1.0, 1.0, 0)",
+                  "('OLDZ', DATE '2024-12-31')") == [(date(2024, 12, 31), 3.0)]
+
+
+def _tags_world(was_biotech: list[str]) -> duckdb.DuckDBPyConnection:
+    """A connection as ``_tags`` finds it on a per-quarter derive: ``sec13f_filer_period`` whole, ``_held`` only the
+    read quarter 2026-06-30, and the live file's labels as ``_was_sec13f_filer_type``. Filer 1 last filed 2020-09-30
+    (not read); filer 2's newest quarter is 2026-09-30 (not read) and its read 2026-06-30 book is all biotech."""
+    con = duckdb.connect()
+    con.execute("CREATE TABLE sec13f_filer_period AS SELECT * FROM (VALUES ('1', DATE '2020-09-30'), "
+                "('2', DATE '2026-06-30'), ('2', DATE '2026-09-30')) t(cik, period)")
+    tickers = [f"BIO{i}" for i in range(serve.BIOTECH_NAMES)]
+    con.execute("CREATE TEMP TABLE _held (cik TEXT, period DATE, cusip TEXT, value DOUBLE)")
+    con.executemany("INSERT INTO _held VALUES ('2', DATE '2026-06-30', ?, 100.0)", [[t] for t in tickers])
+    con.execute("CREATE TABLE sec13f_cusip_map (cusip TEXT, period DATE, ticker TEXT)")
+    con.executemany("INSERT INTO sec13f_cusip_map VALUES (?, DATE '2026-06-30', ?)", [[t, t] for t in tickers])
+    con.execute("CREATE TEMP TABLE _sp_issuer (cik TEXT, ticker TEXT, sic TEXT, sector TEXT)")
+    con.executemany("INSERT INTO _sp_issuer VALUES (?, ?, ?, 'Health Care')",
+                    [[str(9000 + i), t, serve.BIOTECH_SIC[0]] for i, t in enumerate(tickers)])
+    con.execute(f"CREATE TABLE _was_{serve.FILER_TYPE_TABLE} (cik TEXT, tag TEXT, origin TEXT, as_of DATE)")
+    con.executemany(f"INSERT INTO _was_{serve.FILER_TYPE_TABLE} VALUES (?, 'biotech', ?, DATE '2026-12-01')",
+                    [[c, serve.ORIGIN_13F] for c in was_biotech])
+    return con
+
+
+def test_a_per_quarter_derive_keeps_the_biotech_label_of_a_filer_whose_newest_quarter_it_did_not_read(tmp_path,
+                                                                                                      monkeypatch):
+    """#2273 item 23 (MR01 P5-F2): ``_tags`` took each filer's newest quarter from ``_held``, which a per-quarter
+    derive fills with the quarters it reads only, while ``sec13f_filer_type`` is rebuilt whole: filer 1 (newest quarter
+    not read) lost its label, and filer 2 was labelled from an older quarter's book."""
+    from revenuechaser.rcdata.build.ownership import adv
+    monkeypatch.setattr(adv, "adviser_path", lambda: tmp_path / "no-adv.parquet")
+    con = _tags_world(["1"])
+    try:
+        serve.OwnershipServe._tags(con, date(2026, 12, 17))
+        assert con.execute(f"SELECT cik FROM {serve.FILER_TYPE_TABLE} WHERE tag = 'biotech' ORDER BY cik"
+                           ).fetchall() == [("1",)]
+    finally:
+        con.close()

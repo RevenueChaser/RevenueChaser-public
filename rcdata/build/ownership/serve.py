@@ -37,11 +37,14 @@
   (2) is refused or absent, Compustat's owner of the CUSIP in the period (``comp.sec_idhist`` ``efffrom``..``effthru``,
   or a security's own CUSIP with no dates), when exactly one security owns it then and that security is exactly one
   spine ticker: ``compustat/owner`` (#278: a CUSIP Compustat moved to another security after the quarter, or a
-  spine row whose own CUSIP differs or is empty); (2c) only where (2) is refused and (2b) names nothing, that one
-  owner's Compustat ``tic`` in force in the period (the spine's ``security_history``, a delisted security's rows
-  carry no ticker, #1562 PR 1), unless the symbol is a spine or ETF ticker today, another gvkey's ``tic`` in the
-  period, or the period gives it to another security too: ``compustat/owner_dated``. Such a ticker has no spine row,
-  so the board shows it Unclassified and its flows as filed (no split factor); (3) the spine's OpenFIGI map, when its ticker is a spine ticker:
+  spine row whose own CUSIP differs or is empty); (2c) where (2) is refused and (2b) names nothing, or where no spine
+  row holds the CUSIP and OpenFIGI (3) names nothing (#2273 item 11: WBD), that one owner's Compustat ``tic`` in force
+  in the period (the spine's ``security_history``, a delisted security's rows carry no ticker, #1562 PR 1), unless
+  the symbol is a spine or ETF ticker today (an ETF without a CUSIP too), another gvkey's ``tic`` in the period (for
+  a CUSIP no spine row holds: anywhere in the served span), or the period gives it to another security too:
+  ``compustat/owner_dated``. Such a ticker has no spine row,
+  so the board shows it Unclassified; its flows take the split factor of the security the symbol named then
+  (#2273 item 18); (3) the spine's OpenFIGI map, when its ticker is a spine ticker:
   ``openfigi/map`` (the map asks the newest two quarters' 13F CUSIPs too, a CINS as ``ID_CINS``). A CUSIP is never
   named from an issuer name.
 - *The reused-ticker guard* (#236, on the 13F side): OpenFIGI's ticker is refused when Compustat gives the CUSIP to
@@ -548,8 +551,9 @@ _TYPE_POS = f"""pos AS MATERIALIZED (SELECT m.ticker, h.period, h.cik,
 # and ``prev_adj``, the shares of the quarter before on that basis.
 _PAIRS = f"""
     SELECT p.*, c.cik IS NOT NULL AS reported, c.omitted, cp.cik IS NOT NULL AS reported_before,
-           coalesce(sn.factor / sp.factor, 1) AS split_ratio,
-           p.prev_s * coalesce(sn.factor / sp.factor, 1) AS prev_adj
+           coalesce(CASE WHEN sn.security_id = sp.security_id THEN sn.factor / sp.factor END, 1) AS split_ratio,
+           p.prev_s * coalesce(CASE WHEN sn.security_id = sp.security_id THEN sn.factor / sp.factor END, 1)
+               AS prev_adj
     FROM _pairs p LEFT JOIN _conf c ON c.cik = p.cik AND c.period = p.period
     LEFT JOIN (SELECT cik, period FROM _conf UNION SELECT DISTINCT successor, {PREV} FROM _succ p) cp
            ON cp.cik = p.cik AND cp.period = {PREV}
@@ -581,6 +585,14 @@ def _successions(con: duckdb.DuckDBPyConnection) -> None:
         JOIN k kp ON kp.bare = u.pre AND kp.period = CAST(date_trunc('quarter', u.period) - INTERVAL 1 DAY AS DATE)
         JOIN k ks ON ks.bare = u.suc AND ks.period = u.period
         WHERE NOT EXISTS (SELECT 1 FROM k WHERE k.bare = u.pre AND k.period = u.period)""")
+
+
+def _one_per_key(con: duckdb.DuckDBPyConnection) -> None:
+    """#2273 item 1: a second map row for a CUSIP doubles every holding of it in every table after the map."""
+    dup = con.execute("SELECT count(*), min(cusip), arg_min(period, cusip) FROM (SELECT cusip, period FROM sec13f_cusip_map "
+                      "GROUP BY ALL HAVING count(*) > 1)").fetchone()
+    if dup[0]:
+        raise base.SourceError(f"sec13f_cusip_map holds {dup[0]} (cusip, period) twice, e.g. {dup[1]} {dup[2]}")
 
 
 def _by_period(con: duckdb.DuckDBPyConnection, periods: list, table: str, select: str,
@@ -635,6 +647,7 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
     _empty(con, "_sp_tic", [("gvkey", "TEXT"), ("iid", "TEXT"), ("tic", "TEXT"), ("valid_from", "DATE"),
                             ("valid_to", "DATE")])
     _empty(con, "_sp_sp500", [("ticker", "TEXT")])
+    _empty(con, "_sp_tickers", [("ticker", "TEXT")])
     _empty(con, "_sp_issuer", [("cik", "TEXT"), ("ticker", "TEXT"), ("sic", "TEXT"), ("sector", "TEXT")])
     path = serving.live_path(SPINE)
     if not path.exists():
@@ -654,6 +667,10 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
             # Compustat link, so the owner guard of ``_m_cur`` does not apply to it
             con.execute("INSERT INTO _sp_security SELECT ticker, NULL, NULL, upper(cusip) FROM spine_src.etf "
                         "WHERE cusip IS NOT NULL")
+        # every ticker the spine lists today, an ETF with no CUSIP too (561 on 17 Dec 2026): the dated symbol's guard
+        con.execute("INSERT INTO _sp_tickers SELECT ticker FROM _sp_security WHERE ticker IS NOT NULL")
+        if "etf" in have:
+            con.execute("INSERT INTO _sp_tickers SELECT ticker FROM spine_src.etf WHERE ticker IS NOT NULL")
         if common.count(con, "duckdb_columns()", "database_name = 'spine_src' AND table_name = 'security' "
                                                   "AND column_name = 'sector'"):
             con.execute("INSERT INTO _sp_sector SELECT ticker, min(sector) FROM spine_src.security "
@@ -684,12 +701,15 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
 
 
 def _splits(con: duckdb.DuckDBPyConnection) -> None:
-    """``_split(ticker, period, factor)`` (TEMP): per ticker and quarter of ``_pos``, the live prices store's
-    ``split_factor`` at the quarter end (shares of that day ÷ factor = today's basis), attached read-only and detached
-    again. The ticker's security is the one ``rcdata.read.security_ids`` gives (its current symbol, the newer bar on a
-    tie) and the factor the one ``rcdata.read.bars`` joins (``adj_factor``, ASOF on ``valid_to``), so the builder and
-    the board share one split rule. Empty without a live prices file: every flow then stays as filed."""
-    _empty(con, "_split", [("ticker", "TEXT"), ("period", "DATE"), ("factor", "DOUBLE")])
+    """``_split(ticker, period, security_id, factor)`` (TEMP): per ticker and quarter of ``_pos``, the live prices
+    store's ``split_factor`` at the quarter end (shares of that day ÷ factor = today's basis), attached read-only and detached
+    again. The ticker's security is the one ``rcdata.read.security_ids`` gives (its current symbol, the newer bar on
+    a tie; a 13F ticker is today's name, so a reused symbol stays today's company), else the one the symbol named at
+    the quarter end (``security_symbol``'s ``valid_from``/``valid_to``), else the one security the symbol ever named:
+    a renamed ticker's old symbol has no current row and kept factor 1, a phantom flow (#2273 item 18: AMZE). The
+    board reads current symbols only (``read.security_ids``), so it shows no flow for such a symbol. The factor is the one ``rcdata.read.bars`` joins (``adj_factor``, ASOF on ``valid_to``). Empty without a
+    live prices file: every flow then stays as filed."""
+    _empty(con, "_split", [("ticker", "TEXT"), ("period", "DATE"), ("security_id", "TEXT"), ("factor", "DOUBLE")])
     path = serving.live_path(PRICES)
     if not path.exists():
         return
@@ -701,19 +721,32 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
             return
         con.execute("""INSERT INTO _split
             WITH k AS (SELECT DISTINCT ticker, period FROM _pos),
-                 c AS (SELECT symbol, security_id FROM prices_src.security_symbol
-                       WHERE valid_to IS NULL AND symbol IN (SELECT ticker FROM k)),
-                 s AS (SELECT c.symbol, c.security_id FROM c
-                       LEFT JOIN (SELECT security_id, max(session_date) AS last FROM prices_src.price_bar_daily
-                                  WHERE security_id IN (SELECT security_id FROM c) GROUP BY ALL) b USING (security_id)
-                       QUALIFY row_number() OVER (PARTITION BY c.symbol
-                                                  ORDER BY b.last DESC NULLS LAST, c.security_id) = 1),
-                 q AS (SELECT k.ticker, k.period, s.security_id FROM k JOIN s ON s.symbol = k.ticker)
-            SELECT q.ticker, q.period, coalesce(a.split_factor, 1) FROM q
+                 c AS (SELECT symbol, security_id, valid_from, valid_to FROM prices_src.security_symbol
+                       WHERE symbol IN (SELECT ticker FROM k)),
+                 b AS (SELECT security_id, max(session_date) AS last FROM prices_src.price_bar_daily
+                       WHERE security_id IN (SELECT security_id FROM c) GROUP BY ALL),
+                 one AS (SELECT symbol FROM c GROUP BY 1 HAVING count(DISTINCT security_id) = 1),
+                 r AS (SELECT k.ticker, k.period, c.security_id,
+                              CASE WHEN c.valid_to IS NULL THEN 0
+                                   WHEN (c.valid_from IS NULL OR c.valid_from <= k.period) AND k.period < c.valid_to
+                                   THEN 1 WHEN c.symbol IN (SELECT symbol FROM one) THEN 2 END AS step
+                       FROM k JOIN c ON c.symbol = k.ticker),
+                 q AS (SELECT r.ticker, r.period, r.security_id FROM r LEFT JOIN b USING (security_id)
+                       WHERE r.step IS NOT NULL
+                       QUALIFY row_number() OVER (PARTITION BY r.ticker, r.period
+                                                  ORDER BY r.step, b.last DESC NULLS LAST, r.security_id) = 1)
+            SELECT q.ticker, q.period, q.security_id, coalesce(a.split_factor, 1) FROM q
             ASOF LEFT JOIN prices_src.adj_factor a ON a.security_id = q.security_id AND q.period < a.valid_to""")
     finally:
         con.execute("DETACH prices_src")
 
+
+# One spine row per ticker for a join on the ticker (#2273 item 1): a ticker in both ``security`` and ``etf`` (452 on
+# 13 Dec 2026, 166 of them with two different CUSIPs) has two ``_sp_security`` rows, and OpenFIGI's ticker joined to
+# both put every such CUSIP in ``sec13f_cusip_map`` twice (SPY 2026-09-30 $870.6bn for $435.3bn). The Compustat-linked
+# row wins, as the owner guard needs its gvkey.
+SP_TICKER = ("(SELECT * FROM _sp_security WHERE ticker IS NOT NULL "
+             "QUALIFY row_number() OVER (PARTITION BY ticker ORDER BY gvkey IS NULL, gvkey, iid, cusip) = 1)")
 
 OWNERS = [("cusip", "TEXT"), ("gvkey", "TEXT"), ("iid", "TEXT"), ("efffrom", "DATE"), ("effthru", "DATE")]
 
@@ -743,7 +776,7 @@ def _figi(con: duckdb.DuckDBPyConnection) -> None:
                     f"AND ticker IS NOT NULL")
 
 
-TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
+TEMPS = ("_closed", "_sets", "_sp_security", "_sp_hist", "_sp_tic", "_sp_tickers", "_sp_sp500", "_sp_sector", "_sp_issuer", "_tag_src", "_split", "_owners", "_figi", "_active", "_conf", "_long", "_px", "_ratio",
          "_pxfix", "_fac", "_rowfix", "_held", "_succ",
          "_cp", "_m_hist", "_m_cur", "_m_owner", "_m_dated", "_m_figi", "_filers", "_filed", "_deadline", "_tot", "_pos", "_shape",
          "_family",
@@ -1158,43 +1191,57 @@ class OwnershipServe:
         # #1562: where (2) is refused, the period's one owner (the same ``_owners`` set as ``_m_owner``) and its one
         # dated symbol then, kept only when it can name no other security: no spine or ETF ticker today, no other
         # gvkey's symbol in the period, and no other security under it in the same period. Ticker is the sum key.
+        # #2273 item 11: also where no spine row holds the CUSIP today at all, a delisted security's own CUSIP (WBD,
+        # 934423104: unnamed 2023q1-2026q2, about $51-53bn and 1,330 holders a quarter on the live file of 16 Dec 2026).
         _by_period(con, periods, "_m_dated", """SELECT cusip, period, tic FROM (
-            WITH w AS (SELECT c.cusip, c.period, min(o.gvkey) AS gvkey, min(o.iid) AS iid FROM _cp c
-                       JOIN _m_cur b ON b.cusip = c.cusip AND b.period = c.period AND b.refused
+            WITH w AS (SELECT c.cusip, c.period, min(o.gvkey) AS gvkey, min(o.iid) AS iid,
+                              bool_or(b.cusip IS NULL) AS no_cur FROM _cp c
+                       LEFT JOIN _m_cur b ON b.cusip = c.cusip AND b.period = c.period
                        JOIN _owners o ON o.cusip = c.cusip AND (o.efffrom IS NULL OR o.efffrom <= c.period)
                                      AND (o.effthru IS NULL OR c.period <= o.effthru)
-                       WHERE c.period = ? GROUP BY ALL
+                       WHERE c.period = ? AND coalesce(b.refused, true) GROUP BY ALL
                        HAVING count(DISTINCT o.gvkey || '/' || coalesce(o.iid, '')) = 1),
-                 d AS (SELECT w.cusip, w.period, w.gvkey, w.iid, min(t.tic) AS tic FROM w
+                 span AS (SELECT min(period) AS lo, max(period) AS hi FROM sec13f_filer_period),
+                 d AS (SELECT w.cusip, w.period, w.gvkey, w.iid, w.no_cur, min(t.tic) AS tic FROM w
                        JOIN _sp_tic t ON t.gvkey = w.gvkey AND t.iid IS NOT DISTINCT FROM w.iid
                                      AND (t.valid_from IS NULL OR t.valid_from <= w.period)
                                      AND (t.valid_to IS NULL OR w.period < t.valid_to)
                        GROUP BY ALL HAVING count(DISTINCT t.tic) = 1)
-            SELECT * FROM d
-            WHERE d.tic NOT IN (SELECT ticker FROM _sp_security WHERE ticker IS NOT NULL)
+            SELECT d.cusip, d.period, d.gvkey, d.iid, d.tic FROM d, span
+            WHERE d.tic NOT IN (SELECT ticker FROM _sp_tickers)
+              -- unheld CUSIP: no other gvkey's symbol anywhere in the served span, as the ticker key would join two
+              -- companies' quarters (MON, DCT, DTV: 325 symbols on 17 Dec 2026; WBD's 2002-2009 one is outside it)
               AND NOT EXISTS (SELECT 1 FROM _sp_tic x WHERE x.tic = d.tic AND x.gvkey <> d.gvkey
-                              AND (x.valid_from IS NULL OR x.valid_from <= d.period)
-                              AND (x.valid_to IS NULL OR d.period < x.valid_to))
+                              AND (x.valid_from IS NULL OR x.valid_from <= CASE WHEN d.no_cur THEN span.hi
+                                                                                 ELSE d.period END)
+                              AND (x.valid_to IS NULL OR CASE WHEN d.no_cur THEN span.lo ELSE d.period END
+                                                         < x.valid_to))
               AND NOT EXISTS (SELECT 1 FROM d y WHERE y.tic = d.tic AND y.period = d.period
                               AND (y.gvkey <> d.gvkey OR y.iid IS DISTINCT FROM d.iid)))""",
                    [("cusip", "TEXT"), ("period", "DATE"), ("ticker", "TEXT")])
-        con.execute("""CREATE OR REPLACE TEMP TABLE _m_figi AS
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _m_figi AS
             SELECT f.cusip, f.ticker, s.gvkey, s.iid,
                    s.gvkey IS NOT NULL AND EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip)
                    AND NOT EXISTS (SELECT 1 FROM _owners o WHERE o.cusip = f.cusip AND o.gvkey = s.gvkey
                                    AND o.iid IS NOT DISTINCT FROM s.iid) AS refused
-            FROM _figi f JOIN _sp_security s ON s.ticker = f.ticker""")
+            FROM (SELECT cusip, min(ticker) AS ticker FROM _figi WHERE ticker IN (SELECT ticker FROM _sp_security)
+                  GROUP BY cusip HAVING count(DISTINCT ticker) = 1) f
+            JOIN {SP_TICKER} s ON s.ticker = f.ticker""")
         common.create_table(con, "sec13f_cusip_map", MAP)
         _by_period(con, periods, "sec13f_cusip_map", f"""
             SELECT c.cusip, c.period,
-                   coalesce(a.ticker, CASE WHEN NOT b.refused THEN b.ticker END, o.ticker, d.ticker,
-                            CASE WHEN b.ticker IS NULL AND NOT f.refused THEN f.ticker END) AS ticker,
+                   -- #2273 item 11: with no spine row, OpenFIGI's present-day name goes before the dated symbol
+                   coalesce(a.ticker, CASE WHEN NOT b.refused THEN b.ticker END, o.ticker,
+                            CASE WHEN b.refused THEN d.ticker END,
+                            CASE WHEN b.ticker IS NULL AND NOT f.refused THEN f.ticker END,
+                            CASE WHEN b.ticker IS NULL THEN d.ticker END) AS ticker,
                    CASE WHEN a.ticker IS NOT NULL THEN '{HIST}' WHEN NOT b.refused THEN '{CURRENT}'
-                        WHEN o.ticker IS NOT NULL THEN '{OWNER}' WHEN d.ticker IS NOT NULL THEN '{DATED}'
+                        WHEN o.ticker IS NOT NULL THEN '{OWNER}' WHEN b.refused AND d.ticker IS NOT NULL THEN '{DATED}'
                         WHEN b.refused THEN '{REFUSED}' WHEN NOT f.refused THEN '{FIGI}'
-                        WHEN f.refused THEN '{REFUSED}' END AS map_source,
+                        WHEN d.ticker IS NOT NULL THEN '{DATED}' WHEN f.refused THEN '{REFUSED}' END AS map_source,
                    CASE WHEN a.ticker IS NULL AND o.ticker IS NULL AND d.ticker IS NULL AND b.refused THEN b.ticker
-                        WHEN a.ticker IS NULL AND o.ticker IS NULL AND b.ticker IS NULL AND f.refused THEN f.ticker
+                        WHEN a.ticker IS NULL AND o.ticker IS NULL AND d.ticker IS NULL AND b.ticker IS NULL
+                             AND f.refused THEN f.ticker
                         END AS candidate_ticker,
                    c.issuer_name, c.value, c.holders
             FROM _cp c
@@ -1204,6 +1251,7 @@ class OwnershipServe:
             LEFT JOIN _m_dated d ON d.cusip = c.cusip AND d.period = c.period
             LEFT JOIN _m_figi f ON f.cusip = c.cusip
             WHERE c.period = ? ORDER BY c.cusip""")
+        _one_per_key(con)
         return common.count(con, "sec13f_cusip_map")
 
     @staticmethod
@@ -1444,8 +1492,11 @@ class OwnershipServe:
             JOIN (SELECT cik FROM _sp_issuer GROUP BY cik
                   HAVING NOT bool_or(coalesce(sector, '') = '{PUBLIC_EXCLUDED}')) i ON i.cik = k.bare""")
         sics = ", ".join(f"'{s}'" for s in BIOTECH_SIC)
+        # #2273 item 23: the filer's newest quarter is read from ``sec13f_filer_period`` (merged, every quarter), not
+        # from ``_held``, which a per-quarter derive fills with the quarters it reads only; a filer whose newest quarter
+        # is not read keeps the label the live file gave it (shortcut: its SIC share is the one of that derive).
         con.execute(f"""INSERT INTO _tag_src
-            WITH last AS (SELECT cik, max(period) AS period FROM _held GROUP BY cik),
+            WITH last AS (SELECT cik, max(period) AS period FROM sec13f_filer_period GROUP BY cik),
                  book AS (SELECT h.cik, m.ticker, sum(h.value) AS value FROM _held h
                           JOIN last l ON l.cik = h.cik AND l.period = h.period
                           JOIN sec13f_cusip_map m ON m.cusip = h.cusip AND m.period = h.period
@@ -1457,6 +1508,12 @@ class OwnershipServe:
                               ON s.ticker = b.ticker GROUP BY b.cik)
             SELECT cik, 'biotech', '{ORIGIN_13F}' FROM bio
             WHERE bio_names >= {BIOTECH_NAMES} AND bio_value >= {BIOTECH_SHARE} * value""")
+        if common.has_table(con, f"_was_{FILER_TYPE_TABLE}"):
+            con.execute(f"""INSERT INTO _tag_src
+                SELECT DISTINCT w.cik, 'biotech', '{ORIGIN_13F}' FROM _was_{FILER_TYPE_TABLE} w
+                JOIN (SELECT cik, max(period) AS period FROM sec13f_filer_period GROUP BY cik) l ON l.cik = w.cik
+                WHERE w.tag = 'biotech' AND w.origin = '{ORIGIN_13F}'
+                  AND l.period NOT IN (SELECT DISTINCT period FROM _held)""")
         if common.has_table(con, "beneficial_ownership"):
             con.execute(f"""INSERT INTO _tag_src
                 SELECT DISTINCT k.cik, '{D13_TAG}', '{ORIGIN_13D}' FROM {filers} k
@@ -1507,7 +1564,7 @@ class OwnershipServe:
         for cusip, ticker, periods, value, owners, gvkey, iid, current in con.execute(f"""
                 WITH r AS (SELECT m.cusip, m.period, m.value, m.candidate_ticker, s.gvkey, s.iid,
                                   coalesce(b.refused, false) AS cur
-                           FROM sec13f_cusip_map m LEFT JOIN _sp_security s ON s.ticker = m.candidate_ticker
+                           FROM sec13f_cusip_map m LEFT JOIN {SP_TICKER} s ON s.ticker = m.candidate_ticker
                            LEFT JOIN _m_cur b ON b.cusip = m.cusip AND b.period = m.period
                            WHERE m.map_source = '{REFUSED}'),
                      w AS (SELECT r.cusip, string_agg(DISTINCT o.gvkey || '/' || coalesce(o.iid, '?'), ', '
