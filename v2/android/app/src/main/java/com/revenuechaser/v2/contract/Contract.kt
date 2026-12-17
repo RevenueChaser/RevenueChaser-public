@@ -62,6 +62,7 @@ data class ComovementData(
     @SerialName("vocab") val vocab: List<JsonElement>,
     @SerialName("names") val names: List<JsonArray>,
     @SerialName("members") val members: List<JsonArray>,
+    @SerialName("view") val view: String? = null,
 )
 
 /** The packed group rows the page unpacks in the browser (module_comovement/report._pack_rows plus schema). */

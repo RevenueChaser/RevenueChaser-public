@@ -183,15 +183,22 @@ def _provider_health(fetch: dict | None) -> dict | None:
             "breaker_open": False, "skipped_calls": 0}
 
 
+def _view_or_default(view) -> str:
+    """A requested or stored view inside ``config.VIEWS``; anything else reads as the default."""
+    v = str(view).strip().lower() if view is not None else ""
+    return v if v in config.VIEWS else config.DEFAULT_VIEW
+
+
 def _empty_payload(tickers, fetch, dropped, n, cuts, horizon, benchmark,
                    prices_through=None, benchmark_status=None,
                    window_end=None, no_prices=None, n_factors=None,
-                   flat_prints=None, eff=None) -> dict:
+                   flat_prints=None, eff=None, view=None) -> dict:
     return {
         "as_of": _now(), "generated_at": _now(), "universe_total": len(tickers),
         "eligible": n, "dropped": dropped, "cuts": list(cuts or []),
         "clusters": {}, "fetch": fetch, "config_hash": None,
-        "horizon": horizon, "benchmark": benchmark, "benchmark_applied": False,
+        "horizon": horizon, "benchmark": benchmark, "view": _view_or_default(view),
+        "benchmark_applied": False,
         "theme_catalog": {}, "funnel": {}, "funnel_steps": [], "source": _source(eff),
         "prices_through": prices_through, "benchmark_status": benchmark_status,
         "window_end": window_end, "no_prices": no_prices, "n_factors": n_factors,
@@ -589,6 +596,7 @@ def _serve_stored(as_of: str, eff: settings_mod.Effective, *, tickers, fetch,
         "oos_note": (f"Not evaluated: a {eff.window}-session window is too short "
                      "for the out-of-sample persistence test.")
         if eff.short_window else None,
+        "view": _view_or_default(p.get("view")),
         "provider_health": _provider_health(fetch),
     })
     return p
@@ -869,7 +877,8 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                               horizon, benchmark, prices_through=prices_through,
                               benchmark_status=benchmark_status,
                               window_end=window_end, no_prices=no_prices,
-                              n_factors=n_factors, flat_prints=flat_prints, eff=eff)
+                              n_factors=n_factors, flat_prints=flat_prints, eff=eff,
+                              view=view)
 
     if cuts is None:
         cuts = config.cuts_for(n)
@@ -880,7 +889,8 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                               horizon, benchmark, prices_through=prices_through,
                               benchmark_status=benchmark_status,
                               window_end=window_end, no_prices=no_prices,
-                              n_factors=n_factors, flat_prints=flat_prints, eff=eff)
+                              n_factors=n_factors, flat_prints=flat_prints, eff=eff,
+                              view=view)
     _Z, labels, corr, groups = result
     nbrs = neighbours(corr) if _neighbour_run(eff, horizon, benchmark, benchmark_status) else None
     chash = config_hash(eff.window, config.LINKAGE, cuts, horizon, benchmark,
@@ -981,7 +991,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         "as_of": as_of, "generated_at": as_of, "universe_total": len(tickers),
         "eligible": n, "dropped": dropped, "cuts": list(cuts),
         "clusters": clusters, "fetch": fetch, "config_hash": chash,
-        "horizon": horizon, "benchmark": benchmark,
+        "horizon": horizon, "benchmark": benchmark, "view": view,
         "benchmark_applied": benchmark_applied,
         "theme_catalog": universe_mod.theme_catalog(),
         "prices_through": prices_through, "benchmark_status": benchmark_status,
@@ -1087,10 +1097,10 @@ def load_payload(as_of: str | None = None, horizon: int | None = None,
             raise ValueError(f"unknown view {view!r}; expected one of {config.VIEWS}")
         as_of = sr.latest_run_as_of(horizon, benchmark, view=view)
         if as_of is None:
-            return _empty_payload([], {}, [], 0, (), horizon, benchmark)
+            return _empty_payload([], {}, [], 0, (), horizon, benchmark, view=view)
     run = sr.run_row(as_of)
     if not run:
-        return _empty_payload([], {}, [], 0, (), horizon, benchmark)
+        return _empty_payload([], {}, [], 0, (), horizon, benchmark, view=view)
     # ``SELECT *`` so a store that predates a column (``last_residual_pct``,
     # then ``core``) still loads: the value is simply
     # absent, not a hard error.
@@ -1140,6 +1150,7 @@ def load_payload(as_of: str | None = None, horizon: int | None = None,
         "dropped": None, "no_prices": None,       # not persisted: unknown on reload
         "flat_prints": None,
         "horizon": rr.get("horizon"), "benchmark": bench,
+        "view": _view_or_default(rr.get("view")),
         "benchmark_status": rr.get("benchmark_status"),
         "benchmark_applied": benchmark_applied_status(rr.get("benchmark_status")),
         "prices_through": rr.get("prices_through"),

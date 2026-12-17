@@ -754,13 +754,13 @@ class TestComovementRefresh:
         captured = {}
 
         def fake_run(no_fetch=False, tickers=None, cuts=None,
-                     horizon=None, benchmark=None, window=None):
+                     horizon=None, benchmark=None, window=None, view=None):
             captured.update(no_fetch=no_fetch, horizon=horizon, benchmark=benchmark,
-                            window=window)
+                            window=window, view=view)
             return {"as_of": "2026-09-17T00:00:00+00:00", "generated_at": "x",
                     "universe_total": 0, "eligible": 0, "dropped": [],
                     "cuts": [], "clusters": {}, "fetch": {}, "config_hash": None,
-                    "horizon": horizon, "benchmark": benchmark,
+                    "horizon": horizon, "benchmark": benchmark, "view": view,
                     "benchmark_applied": False, "themes": []}
 
         monkeypatch.setattr(eng, "run", fake_run)
@@ -771,7 +771,7 @@ class TestComovementRefresh:
         r = c.get("/view/module_comovement?refresh=1&horizon=3&benchmark=qqq")
         assert r.status_code == 200
         assert captured == {"no_fetch": True, "horizon": 3, "benchmark": "qqq",
-                            "window": None}
+                            "window": None, "view": "stock"}
 
     def test_refresh_forwards_a_valid_window_and_rejects_others(self, monkeypatch, tmp_path):
         import revenuechaser.app.runners as rn
@@ -780,12 +780,12 @@ class TestComovementRefresh:
         seen = []
 
         def fake_run(no_fetch=False, tickers=None, cuts=None,
-                     horizon=None, benchmark=None, window=None):
+                     horizon=None, benchmark=None, window=None, view=None):
             seen.append(window)
             return {"as_of": "x", "generated_at": "x", "universe_total": 0,
                     "eligible": 0, "dropped": [], "cuts": [], "clusters": {},
                     "fetch": {}, "config_hash": None, "horizon": 1,
-                    "benchmark": "spy", "benchmark_applied": False, "themes": []}
+                    "benchmark": "spy", "view": view, "benchmark_applied": False, "themes": []}
 
         monkeypatch.setattr(eng, "run", fake_run)
         monkeypatch.setattr(rn, "OUTPUT_DIR", tmp_path)
@@ -796,6 +796,29 @@ class TestComovementRefresh:
         assert c.get("/view/module_comovement?refresh=1&window=100").status_code == 400
         assert c.get("/view/module_comovement?refresh=1&window=abc").status_code == 400
         assert seen == [42]
+
+    def test_refresh_forwards_a_valid_view_and_falls_back_on_unknown(self, monkeypatch, tmp_path):
+        import revenuechaser.app.runners as rn
+        import revenuechaser.module_comovement.engine as eng
+
+        seen = []
+
+        def fake_run(no_fetch=False, tickers=None, cuts=None,
+                     horizon=None, benchmark=None, window=None, view=None):
+            seen.append(view)
+            return {"as_of": "x", "generated_at": "x", "universe_total": 0,
+                    "eligible": 0, "dropped": [], "cuts": [], "clusters": {},
+                    "fetch": {}, "config_hash": None, "horizon": 1,
+                    "benchmark": "spy", "view": view, "benchmark_applied": False,
+                    "themes": []}
+
+        monkeypatch.setattr(eng, "run", fake_run)
+        monkeypatch.setattr(rn, "OUTPUT_DIR", tmp_path)
+        monkeypatch.setattr(rn, "COMOVEMENT_LATEST", tmp_path / "comovement_latest.html")
+        c = panel_test_client(dashboard.app)
+        assert c.get("/view/module_comovement?refresh=1&view=etf").status_code == 200
+        assert c.get("/view/module_comovement?refresh=1&view=bogus").status_code == 200
+        assert seen == ["etf", "stock"]
 
 
 class TestOipdParentChrome:

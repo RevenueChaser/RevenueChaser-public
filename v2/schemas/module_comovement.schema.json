@@ -101,6 +101,13 @@
           "items": {
             "type": "array"
           }
+        },
+        "view": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the universe view the page shows (stock / all / etf); absent on payloads written before the toggle"
         }
       }
     }

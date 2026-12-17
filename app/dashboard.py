@@ -528,8 +528,8 @@ def view(mod: str):
             return send_from_directory(path.parent, path.name)
         return _empty_view(mod)
     if mod == "module_comovement" and is_refresh:
-        # Changing Remove market / Horizon reloads the iframe with
-        # ?refresh=1&horizon=..&benchmark=..; re-cluster the stored residuals at
+        # Changing Universe / Remove market / Horizon / Window reloads the iframe with
+        # ?refresh=1&window=..&horizon=..&benchmark=..&view=..; re-cluster the stored residuals at
         # those settings with zero network. This runs BEFORE the generic refresh
         # so the query args are not dropped.
         horizon = request.args.get("horizon", type=int)
@@ -537,9 +537,10 @@ def view(mod: str):
         window = request.args.get("window", type=int)
         if request.args.get("window") not in (None, "") and window not in _comovement_windows():
             return "bad window", 400, {"Content-Type": "text/plain; charset=utf-8"}
+        view = _comovement_view(request.args.get("view"))
         drop_board_data(f)                           # K10 + v2 envelope: the rebuild writes new ones or none
         path = runners.run_comovement(None, no_fetch=True, horizon=horizon,
-                                      benchmark=benchmark, window=window)
+                                      benchmark=benchmark, window=window, view=view)
         if path is not None and path.exists():
             return send_from_directory(path.parent, path.name)
         return _empty_view(mod)
@@ -1352,6 +1353,13 @@ def run_module_relatedness():
 def _comovement_windows() -> tuple[int, ...]:
     from revenuechaser.module_comovement import config as comov_config
     return tuple(comov_config.WINDOW_OPTIONS)
+
+
+def _comovement_view(raw) -> str:
+    """A requested Co-movement view inside ``config.VIEWS``; missing or unknown falls back to the default."""
+    from revenuechaser.module_comovement import config as comov_config
+    view = str(raw or "").strip().lower()
+    return view if view in comov_config.VIEWS else comov_config.DEFAULT_VIEW
 
 
 @app.route("/api/automations")

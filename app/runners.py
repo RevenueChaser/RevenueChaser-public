@@ -1007,7 +1007,8 @@ def run_fundamentals(uw, refresh_universe: bool = False, no_fetch: bool = False)
 def run_comovement(uw=None, no_fetch: bool = False,
                    horizon: int | None = None,
                    benchmark: str | None = None,
-                   window: int | None = None) -> Path:
+                   window: int | None = None,
+                   view: str | None = None) -> Path:
     """Run the Co-movement board (return-correlation clusters).
 
     Fetch fills daily OHLC for the liquid universe then clusters; the
@@ -1015,8 +1016,9 @@ def run_comovement(uw=None, no_fetch: bool = False,
     zero network. ``horizon`` (1/3/5/10) and ``benchmark`` (off/spy/dia/qqq)
     come from the board's Remove-market / Horizon controls and drive the
     residual clustering; ``window`` (sessions) is the board's window control,
-    ``None`` meaning the Settings default. Writes the JSON payload, the
-    HTML board and its K10 payload file (#584).
+    ``None`` meaning the Settings default; ``view`` (stock/all/etf) is the
+    board's Universe control, ``None`` meaning the default view. Writes the JSON
+    payload, the HTML board and its K10 payload file (#584).
 
     After a Fetch's board is written, the popular windows
     (``config.PRECOMPUTE_WINDOWS``) are computed and stored so switching to them
@@ -1029,7 +1031,8 @@ def run_comovement(uw=None, no_fetch: bool = False,
 
     run = None if no_fetch else _freeze_run_id()       # a store-only run stores nothing, so it has no id
     payload = engine.run(no_fetch=no_fetch, horizon=horizon, benchmark=benchmark,
-                         window=window, **({} if no_fetch else {"run_id": run}))
+                         window=window, view=view,
+                         **({} if no_fetch else {"run_id": run}))
     _write_to(COMOVEMENT_JSON, json.dumps(payload, ensure_ascii=False, default=str))
     _write_board(COMOVEMENT_LATEST, *report.render_comovement_board(payload), asof=_run_asof(payload),
                  parts=v2_widget_parts.comovement)
