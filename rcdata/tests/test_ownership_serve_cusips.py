@@ -308,6 +308,23 @@ def test_a_cusip_no_spine_row_holds_is_named_by_its_delisted_owners_dated_symbol
         ("VAYL", "compustat/owner_dated", None)]
 
 
+@pytest.mark.parametrize("spine", [
+    # an ETF the spine lists with no CUSIP of its own (561 on 17 Dec 2026: TOT, LMNX, ULTI)
+    "CREATE TABLE IF NOT EXISTS etf (ticker TEXT); INSERT INTO etf (ticker) VALUES ('VAYL')",
+    # another company's symbol inside the served span, in force at no quarter end (MON, DCT: 325 on 17 Dec 2026)
+    "INSERT INTO security_history (ticker, cik, gvkey, iid, field, value, valid_from, valid_to, source) VALUES "
+    "(NULL, NULL, '999999', '01', 'tic', 'VAYL', DATE '2026-07-01', DATE '2026-08-01', 'wrds/sec_idhist')",
+], ids=["etf-without-cusip", "other-gvkey-in-the-span"])
+def test_an_unheld_cusips_dated_symbol_that_names_another_security_leaves_it_unnamed(store, spine):
+    """Gemini review r1 F2, F3 (Fable F2): for a CUSIP no spine row holds, the dated symbol is the ticker key of every
+    served quarter, so it must name no ETF today and no other company anywhere in the served span."""
+    _owned_by_vayl(NOBODY)
+    with duckdb.connect(str(serving.live_path("spine"))) as con:
+        con.execute(spine)
+    _serve()
+    assert _served("SELECT DISTINCT ticker FROM sec13f_cusip_map WHERE cusip = ?", NOBODY) == [(None,)]
+
+
 def test_openfigis_present_name_goes_before_an_unheld_cusips_dated_symbol(store):
     """Fable review r1 F1: with no spine row holding the CUSIP, the dated symbol came before OpenFIGI's name, so a
     renamed unlinked line (an ETF, a preferred) moved its older quarters to the old symbol and cut its series."""
