@@ -371,12 +371,14 @@ def _read_series(tickers: list[str], start: date | None = None, end: date | None
                    list(tickers), layer=True):
         actions.setdefault(r["ticker"], []).append(r)
     cols = ", ".join(f"b.{c}" for c in _READ_COLUMNS)
-    source, where, params = "price_bars_daily b", [f"b.ticker IN ({marks})"], list(tickers)
+    source, where, params = ("price_bars_daily b",
+                             [f"b.ticker IN ({marks})", "NOT (b.open IS NULL AND b.volume IS NULL)"], list(tickers))
     if start is not None:
         # One grouped read of each ticker's last bar before start, joined once: a correlated MAX per row took
         # ~20 s a call on the served view (Swing Fetch timing, 17 Nov 2026: 22.7 s vs 0.2 s for one name).
         source += (f" LEFT JOIN (SELECT ticker, MAX(session_date) AS prev_day FROM price_bars_daily "
-                   f"WHERE ticker IN ({marks}) AND session_date < ? GROUP BY ticker) f ON f.ticker = b.ticker")
+                   f"WHERE ticker IN ({marks}) AND session_date < ? AND NOT (open IS NULL AND volume IS NULL) "
+                   f"GROUP BY ticker) f ON f.ticker = b.ticker")
         where.append("b.session_date >= COALESCE(f.prev_day, ?)")
         params = [*tickers, start, *tickers, start]
     if end is not None:
@@ -387,17 +389,19 @@ def _read_series(tickers: list[str], start: date | None = None, end: date | None
         # Past end: each ticker's first bar (it has bars to adjust exactly when the unbounded read had: the skipped
         # count and an empty frame stay the same) and, for the adjusted basis, each C_prev bar.
         keys = [f"SELECT ticker, MIN(session_date) AS session_date FROM price_bars_daily WHERE ticker IN ({marks}) "
-                f"AND session_date > ? GROUP BY ticker"]
+                f"AND session_date > ? AND NOT (open IS NULL AND volume IS NULL) GROUP BY ticker"]
         key_params = [*tickers, end]
         if prev_closes:
             keys.append(f"SELECT p.ticker, p.session_date FROM (SELECT DISTINCT ticker, ex_date FROM price_actions "
                         f"WHERE ticker IN ({marks}) AND action IN ('dividend', 'capital_gain') AND ex_date > ?) a "
-                        f"ASOF JOIN price_bars_daily p ON a.ticker = p.ticker AND a.ex_date > p.session_date")
+                        f"ASOF JOIN (SELECT * FROM price_bars_daily "
+                        f"WHERE NOT (open IS NULL AND volume IS NULL)) p "
+                        f"ON a.ticker = p.ticker AND a.ex_date > p.session_date")
             key_params += [*tickers, end if start is None else max(start, end)]   # an amount ex <= start: unused
         parts.append(_read_columns(
             f"SELECT {cols} FROM price_bars_daily b JOIN (SELECT DISTINCT ticker, session_date FROM "
             f"({' UNION ALL '.join(keys)})) c ON b.ticker = c.ticker AND b.session_date = c.session_date "
-            f"WHERE b.session_date > ?", [*key_params, end]))
+            f"WHERE b.session_date > ? AND NOT (b.open IS NULL AND b.volume IS NULL)", [*key_params, end]))
     return _columns_from_read(parts), actions
 
 

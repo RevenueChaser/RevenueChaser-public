@@ -921,21 +921,27 @@ def market_cap(security_ids: Iterable[str], start=None, end=None) -> list[dict]:
 # Alpaca stopped answering, a history-only security) is no current value.
 LATEST_WITHIN_DAYS = 14
 
+# A Compustat carried-forward row (open and volume both NULL) is not a session bar (#2165, #2189).
+_TRADED = "NOT (b.open IS NULL AND b.volume IS NULL)"
+
 
 def latest_market(tickers: Iterable[str]) -> dict[str, dict]:
     """``{ticker: row}`` for the tickers (upper-cased, the SEC form ``BRK-B``) a security trades under now: its newest
     nominal close (``price``, ``price_session``) and its newest market cap (``market_cap``, the class's own;
     ``issuer_market_cap``, the sum over the issuer's listed classes; ``cap_session``), each only when it is at most
     ``LATEST_WITHIN_DAYS`` before the store's newest session. A bar with no shares has a price and no cap (None). Of
-    two securities whose newest symbol is the ticker, the one with the newer bar, as ``security_ids``."""
+    two securities whose newest symbol is the ticker, the one with the newer bar, as ``security_ids``. A carried-forward
+    row (open and volume both NULL) is not a session bar (#2189)."""
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     if not wanted:
         return {}
     sql = f"""
         WITH since AS (SELECT max(session_date) - INTERVAL {int(LATEST_WITHIN_DAYS)} DAY AS d FROM price_bar_daily
                        WHERE security_id NOT LIKE 'index:%'),
-             bar AS (SELECT security_id, arg_max(close, session_date) AS price, max(session_date) AS price_session
-                     FROM price_bar_daily WHERE close IS NOT NULL AND session_date >= (SELECT d FROM since)
+             bar AS (SELECT b.security_id, arg_max(b.close, b.session_date) AS price,
+                            max(b.session_date) AS price_session
+                     FROM price_bar_daily b WHERE b.close IS NOT NULL AND b.session_date >= (SELECT d FROM since)
+                     AND {_TRADED}
                      GROUP BY ALL),
              cap AS (SELECT security_id, arg_max(market_cap, session_date) AS market_cap,
                             arg_max(issuer_market_cap, session_date) AS issuer_market_cap,
@@ -959,7 +965,8 @@ def latest_volume(tickers: Iterable[str], sessions: int = VOLUME_SESSIONS) -> di
     screener prefilter tests together (price, then price times volume: ``core/screen_common.py``). Both are on
     today's share basis (``split``), so a split inside the window moves neither. Only a bar at most
     ``LATEST_WITHIN_DAYS`` before the store's newest session counts, as :func:`latest_market`; a ticker with no such
-    bar is absent. ``avg_volume`` is None when no bar in the window has a volume (#642 F9)."""
+    bar is absent. ``avg_volume`` is None when no bar in the window has a volume (#642 F9). A carried-forward row
+    (open and volume both NULL) is not a session bar (#2189)."""
     names = _bar_tickers(tickers)
     if not names:
         return {}
@@ -971,6 +978,7 @@ def latest_volume(tickers: Iterable[str], sessions: int = VOLUME_SESSIONS) -> di
                           b.volume / coalesce(a.split_factor, 1) AS volume
                    FROM price_bar_daily b JOIN now USING (security_id) {_FACTOR_JOIN}
                    WHERE b.close IS NOT NULL AND NOT isnan(b.close) AND b.session_date >= (SELECT d FROM since)
+                   AND {_TRADED}
                    QUALIFY row_number() OVER (PARTITION BY now.ticker ORDER BY b.session_date DESC) <= {int(sessions)})
         SELECT ticker, security_id, arg_max(close, session_date) AS price, max(session_date) AS session_date,
                avg(volume) AS avg_volume, count(volume) AS volume_sessions
@@ -1021,7 +1029,8 @@ def ticker_bars(tickers: Iterable[str], start=None, end=None, basis: str = "spli
 
     ``split`` is the price as the old D01 store served it as "nominal" (splits applied, dividends not: the level a
     chart shows); ``total_return`` its "adjusted" (every cash dividend after the bar taken out too: the returns). A bar
-    with no close (NULL or NaN, a halt row) is left out, as the other by-ticker reads leave it out."""
+    with no close (NULL or NaN, a halt row) and a carried-forward row (open and volume both NULL, #2189) are left out,
+    as the other by-ticker reads leave them out."""
     if basis not in BASES:
         raise ValueError(f"unknown basis {basis!r}: one of {', '.join(BASES)}")
     import pandas as pd
@@ -1034,7 +1043,7 @@ def ticker_bars(tickers: Iterable[str], start=None, end=None, basis: str = "spli
            f"session_date, b.open * {price} AS open, b.high * {price} AS high, b.low * {price} AS low, "
            f"b.close * {price} AS close, b.volume / {shares} AS volume, b.source, b.fetched_at, '{basis}' AS basis "
            f"FROM price_bar_daily b JOIN now USING (security_id) {_FACTOR_JOIN} "
-           "WHERE b.close IS NOT NULL AND NOT isnan(b.close)")
+           f"WHERE b.close IS NOT NULL AND NOT isnan(b.close) AND {_TRADED}")
     params: list = list(names)
     sql = _bounded(sql, params, "b.session_date", start, end)
     frame = _frame("price_bar_daily", sql + " ORDER BY now.ticker, b.session_date", params, TICKER_BAR_COLUMNS)
@@ -1042,12 +1051,13 @@ def ticker_bars(tickers: Iterable[str], start=None, end=None, basis: str = "spli
 
 
 def last_sessions(tickers: Iterable[str]) -> dict[str, date]:
-    """``{ticker: newest session with a close}`` of the ``tickers`` the store has a bar of."""
+    """``{ticker: newest session with a close}`` of the ``tickers`` the store has a bar of (a carried-forward row
+    with open and volume both NULL is not a session, #2189)."""
     names = _bar_tickers(tickers)
     if not names:
         return {}
     sql = (f"WITH {_now_cte(len(names))} SELECT now.ticker, max(b.session_date) AS d FROM price_bar_daily b "
-           "JOIN now USING (security_id) WHERE b.close IS NOT NULL AND NOT isnan(b.close) GROUP BY ALL")
+           f"JOIN now USING (security_id) WHERE b.close IS NOT NULL AND NOT isnan(b.close) AND {_TRADED} GROUP BY ALL")
     return {r["ticker"]: r["d"] for r in _rows("price_bar_daily", sql, names)}
 
 
@@ -1074,12 +1084,13 @@ def changed_at(tickers: Iterable[str]) -> float:
 
 
 def bar_sessions(tickers: Iterable[str], start=None) -> list[date]:
-    """The sessions, oldest first, on which any of ``tickers`` has a close (from ``start`` on when given)."""
+    """The sessions, oldest first, on which any of ``tickers`` has a close (from ``start`` on when given). A
+    carried-forward row (open and volume both NULL) is not a session (#2189)."""
     names = _bar_tickers(tickers)
     if not names:
         return []
     sql = (f"WITH {_now_cte(len(names))} SELECT DISTINCT b.session_date AS d FROM price_bar_daily b "
-           "JOIN now USING (security_id) WHERE b.close IS NOT NULL AND NOT isnan(b.close)")
+           f"JOIN now USING (security_id) WHERE b.close IS NOT NULL AND NOT isnan(b.close) AND {_TRADED}")
     params: list = list(names)
     sql = _bounded(sql, params, "b.session_date", start, None)
     return [r["d"] for r in _rows("price_bar_daily", sql + " ORDER BY d", params)]
@@ -1093,7 +1104,8 @@ def bar_facts(tickers: Iterable[str], start, flat_run: int) -> dict:
     - ``flat``: the tickers with ``flat_run`` steps in a row on which the close did not move. The bars are as traded,
       so a step counts as unmoved when the stored close is equal OR an applied action has its ex-date inside it (its
       adjusted closes can be equal while the stored ones are not); the caller judges these candidates on their
-      adjusted closes. A split needs no rule of its own here: a bar is as traded whenever it was fetched.
+      adjusted closes. A split needs no rule of its own here: a bar is as traded whenever it was fetched. A
+      carried-forward row (open and volume both NULL) is not a session bar (#2189).
     """
     names = _bar_tickers(tickers)
     empty = {"first": {}, "last": {}, "sessions": [], "flat": []}
@@ -1102,8 +1114,8 @@ def bar_facts(tickers: Iterable[str], start, flat_run: int) -> dict:
     run = max(2, int(flat_run))
     lo = _day(start)
     bars = (f"WITH {_now_cte(len(names))}, bars AS (SELECT now.ticker, b.security_id, b.session_date AS d, b.close "
-            "FROM price_bar_daily b JOIN now USING (security_id) WHERE b.session_date >= ? AND b.close IS NOT NULL "
-            "AND NOT isnan(b.close))")
+            f"FROM price_bar_daily b JOIN now USING (security_id) WHERE b.session_date >= ? AND b.close IS NOT NULL "
+            f"AND NOT isnan(b.close) AND {_TRADED})")
     sql = (bars + ", ex AS (SELECT DISTINCT security_id, ex_date FROM corporate_action WHERE applied AND ex_date > ? "
            "AND security_id IN (SELECT security_id FROM now)), "
            "steps AS (SELECT ticker, security_id, d, close, lag(close) OVER w AS pc, lag(d) OVER w AS pd FROM bars "
