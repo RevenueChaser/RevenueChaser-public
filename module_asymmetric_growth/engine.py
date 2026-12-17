@@ -53,9 +53,6 @@ TIER_MIN_PASSES = 2   # a signal counts toward the tier with at least 2 of its 3
 THIN_DOLLAR_VOLUME = 250_000
 EDGAR_SOURCE = "sec_edgar"   # ``financials["source"]`` when EDGAR supplied the annual figures (the card keeps it)
 
-# Market-cap filtre kovaları (varsayılan aralık + 5 kova)
-DEFAULT_MC_RANGE = (50_000_000, 5_000_000_000)
-
 US_COUNTRY = "United States"
 
 PRELOAD_BATCH = 500   # tickers whose stored rows one bulk read loads (bounds memory)
@@ -74,12 +71,6 @@ SIGNAL_NAMES = {
     "survival": "Survival / Runway",
     "momentum": "Momentum / Volume",
 }
-
-
-def _pct_div(num, den):
-    if num is None or den is None or den == 0:
-        return None
-    return num / den
 
 
 def _pos_div(num, den):
@@ -111,6 +102,9 @@ def _card_anchor(annual: list[dict], as_of: date | None) -> tuple[int | None, li
 # Review SF-4 (G6, build plan PR 14): the figures a trailing year is built for, and the ones read on its quarter.
 _TTM_FLOWS = ("revenue", "gross_profit", "cost_of_revenue", "operating_cash_flow", "capex", "capital_expenditure",
               "rd_expense")
+# #2252 F1: flows whose quarters must add up to the year, as Fundamentals' C15 rule; a restated year leaves the
+# card on fiscal years.
+_TTM_WHOLE_YEARS = ("revenue", "gross_profit", "cost_of_revenue")
 _TTM_BALANCE = ("total_debt", "cash", "short_term_investments", "total_assets", "diluted_shares", "basic_shares")
 
 
@@ -122,13 +116,15 @@ def _trailing_years(annual: list[dict], quarterly: list[dict], ai: int | None) -
     ppi = _prior(annual, pi)
     if ai is None or pi is None or ppi is None or not quarterly:
         return None
-    r0 = trailing_year.trailing_year(annual, quarterly, ai, _TTM_FLOWS, _TTM_BALANCE)
+    r0 = trailing_year.trailing_year(annual, quarterly, ai, _TTM_FLOWS, _TTM_BALANCE,
+                                     whole_years=_TTM_WHOLE_YEARS)
     if r0 is None:
         return None
     out = [r0]
     for j in (pi, ppi):
         r = trailing_year.trailing_year(annual, quarterly, j, _TTM_FLOWS, _TTM_BALANCE, months=r0["months"],
-                                        near=trailing_year.year_before(out[-1]["period"]))
+                                        near=trailing_year.year_before(out[-1]["period"]),
+                                        whole_years=_TTM_WHOLE_YEARS)
         if r is None:
             return None
         out.append(r)
@@ -224,6 +220,7 @@ def _run_day() -> date:
 
 def _is_us(info: dict) -> bool:
     # No exchange leg (G4 K1): the spine universe is US-listed by construction; a foreign listing is not the test.
+    # ADRs leave as foreign, by the security type the universe row carries (#2252 M1).
     country = (info.get("country") or "").strip()
     return not country or country == US_COUNTRY
 
@@ -342,14 +339,15 @@ def score_ticker(ticker: str, financials: dict, technical: dict, meta: dict | No
     liquid, _liquidity_basis = liquid_assets(cur)
     total_assets = to_float(cur.get("total_assets"))
     net_debt = (total_debt - liquid) if (total_debt is not None and liquid is not None) else None
-    net_debt_assets = _pct_div(net_debt, total_assets)
+    net_debt_assets = _pos_div(net_debt, total_assets)   # #2252 F7
 
-    # Runway: FCF>=0 => kendi kendini finanse eder (999.0 sentinel, JSON-safe); FCF<0 => liquidity/|FCF| yıl
+    # Runway: FCF>0 => self-funded (999.0 sentinel, JSON-safe); FCF == 0 funds nothing and has no runway: unknown,
+    # #2252 F6; FCF<0 => liquidity/|FCF| years.
     runway = None
     if fcf is not None:
-        if fcf >= 0:
+        if fcf > 0:
             runway = 999.0
-        elif liquid is not None and fcf < 0:
+        elif fcf < 0 and liquid is not None:
             runway = liquid / abs(fcf)
 
     rd_intensity = _pos_div(to_float(cur.get("rd_expense")), to_float(cur.get("revenue")))   # #2252 F7
@@ -375,15 +373,18 @@ def score_ticker(ticker: str, financials: dict, technical: dict, meta: dict | No
 
     # ── Sinyal 1: Accelerated Growth ──
     # A sub-criterion whose input is missing is UNKNOWN (``passed`` None), never a fail (#151, decision 8-A).
+    # A growth the board distrusts gives no accelerating point either (#2400).
+    suspicious = "suspicious_growth" in flags
     s1 = [
         {"label": "Revenue growth ≥ 20%", "value": rev_growth, "unit": "pct", "threshold": "≥ 20%",
          "op": "gte", "param": "rev_growth",
          # Decision F1 (avo, 17 Nov 2026): growth above +500 % keeps its value and flag but scores as unknown.
-         "suspicious": "suspicious_growth" in flags,
-         "passed": None if "suspicious_growth" in flags else tri.rule((rev_growth,), lambda g: g >= REV_GROWTH_MIN)},
+         "suspicious": suspicious,
+         "passed": None if suspicious else tri.rule((rev_growth,), lambda g: g >= REV_GROWTH_MIN)},
         {"label": "Growth accelerating YoY", "value": (rev_growth, rev_growth_last), "unit": "pair_pct", "threshold": "this > last",
          "op": "pair", "param": "accelerating",
-         "passed": tri.rule((rev_growth, rev_growth_last), lambda a, b: a > b)},
+         "suspicious": suspicious,
+         "passed": None if suspicious else tri.rule((rev_growth, rev_growth_last), lambda a, b: a > b)},
         {"label": "Gross margin ≥ 40%", "value": gross_margin, "unit": "pct", "threshold": "≥ 40%",
          "op": "gte", "param": "gross_margin",
          "passed": tri.rule((gross_margin,), lambda g: g >= GROSS_MARGIN_MIN)},
@@ -472,7 +473,7 @@ def score_ticker(ticker: str, financials: dict, technical: dict, meta: dict | No
 
 
 def _cached_financials(ticker: str, no_fetch: bool = False, preload: dict | None = None,
-                       spine_country: str | None = None) -> dict | None:
+                       spine_country: str | None = None, security_type: str | None = None) -> dict | None:
     """The stored SEC EDGAR annual and quarterly figures of ``ticker``, or None when there are none.
 
     Yahoo is not asked (owner, 10 Nov 2026, #645 option A): a name with no SEC annual data gets no card, and the
@@ -490,12 +491,14 @@ def _cached_financials(ticker: str, no_fetch: bool = False, preload: dict | None
     if not edgar_annual:
         return None
     info: dict = {}
-    # G4 K1: non-US = a 20-F / 40-F filer (``is_us`` False) or a business outside the US. The country is the
-    # spine's (``security.country``, spine 10): Compustat's own country of the company where it links one, which is
-    # the maintained source, and the SEC submissions address only where it does not (avo, 21 Nov 2026). A name
-    # neither places is US, as the spine universe is US-listed by construction.
+    # G4 K1: non-US = a 20-F / 40-F filer (``is_us`` False), a business outside the US, or an ADR (by security type,
+    # which the universe row carries; #2252 M1). The country is the spine's (``security.country``, spine 10):
+    # Compustat's own country of the company where it links one, which is the maintained source, and the SEC
+    # submissions address only where it does not (avo, 21 Nov 2026). A name neither places is US, as the spine
+    # universe is US-listed by construction.
     country = (spine_country or "").strip().upper() or (edgar_meta.get("business_country") or "").strip().upper()
-    if edgar_meta.get("is_us") is False or (country and country != "US"):
+    adr = (security_type or "").strip().lower() == "adr"
+    if edgar_meta.get("is_us") is False or (country and country != "US") or adr:
         info["country"] = "Foreign"
     else:
         info["country"] = US_COUNTRY
@@ -689,7 +692,8 @@ def enrich_and_score(ticker: str, meta: dict, no_fetch: bool = False,
 
     try:
         financials = _cached_financials(ticker, no_fetch=no_fetch, preload=preload,
-                                        spine_country=(meta or {}).get("country"))
+                                        spine_country=(meta or {}).get("country"),
+                                        security_type=(meta or {}).get("security_type"))
     except (OSError, ValueError, KeyError) as exc:  # pragma: no cover - network / bad payload
         # Anything else (AttributeError, TypeError, ...) is a programming error: it
         # propagates so the runner counts it in ``score_errors`` (#202).
@@ -704,7 +708,9 @@ def enrich_and_score(ticker: str, meta: dict, no_fetch: bool = False,
     technical = _technical_for(ticker, financials, meta, preload)
     if technical.get("price") is None:
         return dropped("no_price")            # no price in any source, momentum unknown is still a card
-    stored = preload["earnings"] if preload is not None and "earnings" in preload else earnings_dates.stored_next_dates()
+    # #2338: UW's screener is stale since UW is off (7 Dec 2026), the served calendar answers, as on Welcome (#1860).
+    stored = (preload["earnings"] if preload is not None and "earnings" in preload
+              else {**earnings_dates.calendar_next_dates(), **earnings_dates.stored_next_dates()})
     scored_meta = earnings_dates.with_stored_date({**meta, "ticker": ticker}, stored)
     card = score_ticker(ticker, financials, technical, scored_meta, spine,
                         pinned_themes=preload["themes"] if preload is not None else None, as_of=as_of)
@@ -720,7 +726,7 @@ def enrich_and_score(ticker: str, meta: dict, no_fetch: bool = False,
 # Funnel steps in the order a name can leave: (key, label, by design). ``excluded_types`` and the scorer's own
 # reasons come first; ``score_errors`` and ``unrecorded`` are added by ``_funnel_steps``.
 _DROP_STEPS = (
-    ("foreign", "Non-US filers (a 20-F / 40-F filer, or an SEC business address outside the US)", True),
+    ("foreign", "Non-US filers and depositary receipts (a 20-F / 40-F filer, an SEC business address outside the US, or an ADR)", True),
     ("stale_annual", f"Latest annual report ended more than {fiscal_year.STALE_DAYS} days ago", True),
     ("no_annual", "No stored SEC EDGAR annual financials", False),
     ("no_price", "No price in any source (the stored close, the financials, the stored quote)", False),
@@ -810,31 +816,26 @@ def _settled(periods: dict) -> list:
     return sorted(k for k, v in periods.items() if v.get("complete", True))
 
 
-def _split_factors(latest: dict[str, str]) -> dict[str, float]:
-    """``{ticker: split_factor}`` of each ticker's 13F quarter end (``latest``: ticker -> ISO period): the factor that
-    turns a share count of that day into today's basis (shares ÷ factor; a 1-for-25 reverse split after it serves
-    25). The rule is the shared one, ``core.ownership.split_factors_13f`` (the 13F board uses it too, #732). A ticker
-    the store cannot place, or a store it cannot read, has no factor: its shares stay as filed."""
-    by = ownership.split_factors_13f({t: [p] for t, p in latest.items()})
-    return {t: f for t, p in latest.items() if (f := (by.get(t) or {}).get(str(p)[:10])) is not None}
-
-
 def _institutional(ticker: str, totals: dict, shares_outstanding: float | None = None,
-                   shares_out_source: str = "stored", split_factor: float = 1.0) -> dict:
+                   shares_out_source: str = "stored", factors: dict | None = None) -> dict:
     """13F institutional ownership: the newest settled quarter, and its share change against the quarter right
     before it. ``inst_quarter`` / ``inst_prev_quarter`` name them (``2026 Q1``); when the quarter before is not
     stored, there is no QoQ change rather than one over two quarters (AG review SF-3, PR 6).
 
     A quarter whose filing deadline has not passed (``complete`` false) holds a part of itself (#514) and is skipped.
-    ``inst_ownership_pct`` is that quarter's shares ÷ ``shares_outstanding``, the 13F board's ``% Out`` (#481), and
-    ``ownership`` says which quarter it came from and where the shares outstanding came from
-    (``shares_out_source``); without either there is no share and no provenance. The 13F shares are first put on
-    today's basis (÷ ``split_factor``, a split after the quarter: avo, 9 Nov 2026, GOSS read 6,242 % without it)."""
+    ``factors`` maps an ISO quarter end to the split factor that puts its share count on today's basis (shares ÷
+    factor, a split after the quarter: avo, 9 Nov 2026, GOSS read 6,242 % without it). ``inst_ownership_pct`` is
+    that quarter's shares ÷ ``shares_outstanding``, the 13F board's ``% Out`` (#481), and ``ownership`` says which
+    quarter it came from and where the shares outstanding came from (``shares_out_source``); without either there
+    is no share and no provenance. A 13F share above shares outstanding cannot be a holding: the bases differ, so
+    the share is unknown and ``inst_over_100`` says so (#2399; the issuer-wide basis is open). The QoQ change is
+    computed only when both quarters have a known split factor, on one basis; otherwise there is no change rather
+    than two bases mixed (#2399 F4)."""
     out = {"inst_holders": None, "inst_new": None, "inst_exited": None,
            "inst_buy_flow": None, "inst_sell_flow": None,
            "inst_shares": None, "inst_shares_delta_pct": None,
            "inst_quarter": None, "inst_prev_quarter": None,
-           "inst_ownership_pct": None, "ownership": None}
+           "inst_ownership_pct": None, "ownership": None, "inst_over_100": None}
     periods = totals.get(ticker)
     if not periods:
         return out
@@ -846,6 +847,8 @@ def _institutional(ticker: str, totals: dict, shares_outstanding: float | None =
         return out
     latest = sorted_periods[-1]
     p = periods[latest]
+    factors = factors or {}
+    f_cur = factors.get(str(latest)[:10])
     out["inst_holders"] = p.get("holders")
     out["inst_new"] = p.get("new_holders")
     out["inst_exited"] = p.get("exited_holders")
@@ -853,19 +856,27 @@ def _institutional(ticker: str, totals: dict, shares_outstanding: float | None =
     out["inst_sell_flow"] = p.get("sell_flow")
     out["inst_shares"] = p.get("shares")
     if p.get("shares") is not None and shares_outstanding:
-        out["inst_ownership_pct"] = p["shares"] / split_factor / shares_outstanding
+        ratio = p["shares"] / (f_cur or 1.0) / shares_outstanding
+        out["inst_ownership_pct"] = None if ratio > 1 else ratio
+        out["inst_over_100"] = ratio > 1
         out["ownership"] = {"source": "sec13f", "session": str(latest)[:10], "shares_out": shares_out_source,
-                            "split_factor": split_factor}
+                            "split_factor": f_cur, "over_100": ratio > 1}
     q = _quarter(latest)
     out["inst_quarter"] = f"{q[0]} Q{q[1]}" if q else None
     if len(sorted_periods) >= 2 and q:
         pq = _quarter(sorted_periods[-2])
         if pq and pq[0] * 4 + pq[1] == q[0] * 4 + q[1] - 1:          # the quarter right before, not two back
             out["inst_prev_quarter"] = f"{pq[0]} Q{pq[1]}"
-            prev_shares = periods[sorted_periods[-2]].get("shares")
+            prev_key = sorted_periods[-2]
+            prev_shares = periods[prev_key].get("shares")
             cur = p.get("shares")
-            if prev_shares is not None and cur is not None and prev_shares:
-                out["inst_shares_delta_pct"] = (cur - prev_shares) / prev_shares
+            f_prev = factors.get(str(prev_key)[:10])
+            if (prev_shares is not None and cur is not None and prev_shares
+                    and f_cur is not None and f_prev is not None):
+                cur_adj = cur / f_cur
+                prev_adj = prev_shares / f_prev
+                if prev_adj:
+                    out["inst_shares_delta_pct"] = (cur_adj - prev_adj) / prev_adj
     return out
 
 
@@ -910,7 +921,9 @@ def _ownership_counts(cards: list[dict]) -> dict:
     answers ``None``/``None`` — unknown, never 0, the rule ``low_liquidity`` follows."""
     if not any("ownership" in c for c in cards):
         return {"sec13f": None, "quarter": None}
-    marks = [c["ownership"] for c in cards if c.get("ownership")]
+    # A card whose share is unknown (13F above 100 %, #2399) shows no institutional share, so it is not counted.
+    marks = [c["ownership"] for c in cards
+             if c.get("ownership") and c.get("inst_ownership_pct") is not None]
     return {"sec13f": len(marks), "quarter": max((m["session"] for m in marks), default=None)}
 
 
@@ -1047,7 +1060,9 @@ def run_asymmetric_growth_hunter(uw=None, max_workers: int = 10,
     drops = _Drops()
     run_day = _run_day()                    # anchor age is judged against the day the scan runs (card O-2)
     scan_session = _price_session()         # one price cutoff for the whole Fetch, so no batch reads a newer SPY bar
-    stored_earnings = earnings_dates.stored_next_dates()      # #304: one read per run, not per batch
+    # #2338: UW's screener is stale since UW is off (7 Dec 2026), the served calendar answers, as on Welcome (#1860);
+    # the screener wins where it holds a name. One read per run, not per batch (#304).
+    stored_earnings = {**earnings_dates.calendar_next_dates(), **earnings_dates.stored_next_dates()}
     flagged: dict[str, str] = {}            # ticker -> price-hygiene reason (#116), decided once the scan is in
     with ThreadPoolExecutor(max_workers=max_workers, **opens.pool_kwargs()) as ex:
         # The store is read in bulk per batch (a fixed number of queries each), not once per ticker (#150 U13);
@@ -1100,22 +1115,26 @@ def run_asymmetric_growth_hunter(uw=None, max_workers: int = 10,
 
     totals = ownership.sec13f_totals()      # #16: the stored rows, not the 13F board's engine
     shares_out = ownership.shares_outstanding(c["ticker"] for c in cards)   # the 13F board's reader (#646)
-    latest_13f = {}
+    # #2399: the factor of both quarters a card reads (the newest and the one before it), one rule for every quarter.
+    factor_periods = {}
     for c in cards:
         try:
             settled = _settled(totals.get(c["ticker"]) or {})
         except TypeError:
             settled = []
         if settled:
-            latest_13f[c["ticker"]] = settled[-1]
-    splits = _split_factors(latest_13f)
+            factor_periods[c["ticker"]] = settled[-2:]
+    factors = ownership.split_factors_13f(factor_periods)
     from revenuechaser.module_asymmetric_growth import freeze
     version = freeze.model_version()        # the rows say which rules scored them (old-rows view, #380 S2)
     for c in cards:
         so_row = shares_out.get(str(c["ticker"]).strip().upper()) or {}
         so = so_row.get("shares")
         so_source = "market_cap/price" if so_row.get("source") == "estimate" else "stored"
-        inst = _institutional(c["ticker"], totals, so, so_source, splits.get(c["ticker"], 1.0))
+        inst = _institutional(c["ticker"], totals, so, so_source, factors.get(c["ticker"], {}))
+        over = inst.pop("inst_over_100")
+        if over is True:
+            c.setdefault("flags", []).append("inst_pct_over_100")
         # The 13F quarters the card read are period ends it read: they ride in ``period_ends`` (a JSON column of
         # ``ticker_scores``), so a Refresh shows them too (AG review SF-3).
         c.setdefault("period_ends", {})["inst_13f"] = [inst.pop("inst_quarter"), inst.pop("inst_prev_quarter")]
@@ -1183,7 +1202,7 @@ RULES = {
 
 # ── Forecast ledger (#128) ──
 # Bump by hand when the scoring logic changes in a way THRESHOLDS and RULES do not show. The ledger stamps
-# every frozen row with "<SELECTION_VERSION>+<hash of THRESHOLDS, DEFAULT_MC_RANGE and RULES>"; a golden
+# every frozen row with "<SELECTION_VERSION>+<hash of THRESHOLDS and RULES>"; a golden
 # test (tests/test_ag_freeze_128.py) fails when a threshold changes without this bump.
 # 4: #380 S1 honest signals (C18 growth / margin / share basis, stale anchors excluded).
 # 5: #380 S2 tiers (sort by tier, ledger bucket tier + points).
@@ -1198,7 +1217,8 @@ RULES = {
 #     Fundamentals unknown-rules plan v2, E1).
 # 11: quarters under an older tag fill the quarterly pick (sec_edgar._backfill_quarters, Fundamentals unknown-rules F).
 # 12: capex components, IFRS lines and partnership equity fill missing years (Fundamentals unknown-rules E4).
-SELECTION_VERSION = "12"
+# 13: C18 lane (RC-AG): accelerating unknown on suspicious growth (#2400), trailing year only when the quarters add up to the year (#2252 F1), zero FCF has no runway (F6), non-positive assets give no net-debt share (F7), ADRs leave as foreign (M1), 13F share above 100 % unknown and the QoQ change on one split basis (#2399), the unused market-cap range leaves the model identity (#2307).
+SELECTION_VERSION = "13"
 # A run where more than this share of the tickers it attempted failed to score is not frozen:
 # the board is missing too much to stand for the day (#202 counts the errors).
 FREEZE_MAX_SCORE_ERROR_RATE = 0.01

@@ -519,13 +519,14 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
         <tr><td>Sector</td><td>—</td><td>Financial Services and Real Estate (the universe sector) are not comparable on revenue, margin and free cash flow: their cards keep their points, carry a "Not comparable" badge and get no tier.</td></tr>
         <tr><td>Data checks</td><td>—</td><td>A prior year with revenue of zero or less, gross profit above revenue, or share counts on different bases (diluted against basic) make that figure unknown, not a fail. Growth above +{int(engine.RULES["suspicious_growth"] * 100)}% is flagged, scores as unknown and sorts with the unknowns. A name whose latest annual report ended more than {engine.RULES["stale_days"]} days ago is excluded and listed in the funnel. When only its revenue figure is that old (the newer reports carry none), the card reads the latest report with revenue unknown, is flagged and gets no tier.</td></tr>
         <tr><td>Overlays</td><td>—</td><td>Themed (any pinned theme of the rotation map; no theme is graded as disruptive) · Technological Breakthrough (research and development (R&amp;D) spending divided by revenue of at least 15%)</td></tr>
-        <tr><td>Warnings</td><td>—</td><td>High dilution (year-over-year (YoY) diluted share count growth above +20%)</td></tr>
+        <tr><td>Warnings</td><td>—</td><td>High dilution (year-over-year (YoY) share count growth above +20%, on diluted shares when both years report them, else basic)</td></tr>
       </table>
       <div class="note">
         Data: fundamentals from the Securities and Exchange Commission (SEC) EDGAR filings (annual 10-K) ·
         price, volume, 52-week high and 50-day mean from the stored daily price bars (the prices store, the session in the header) ·
         institutional ownership from SEC Form 13F (reported quarterly, ~45-day filing lag; the newest quarter whose filing
-        deadline has passed), held % = 13F shares (put on today's share basis by the splits since the quarter, from the prices store) ÷ shares outstanding (market cap ÷ price where none is stored); above 100% is shown as a check ·
+        deadline has passed), held % = 13F shares (put on today's share basis by the splits since the quarter, from the prices store) ÷ shares outstanding (market cap ÷ price where none is stored); above 100% is stored as unknown and flagged ·
+        next earnings date: the options screener's calendar, else Finnhub's, else Alpha Vantage's ·
         Unusual Whales (UW) options flow is manual-only (rule K3) ·
         no Seeking Alpha confirmation (rule 3).
         The scanner produces candidate lists, not directional signals.
@@ -745,7 +746,8 @@ var FLAG_TEXT = {{
   short_price_history: "Listed less than a year: the 52-week high is the highest since listing (at least {engine.BARS_52W_MIN} sessions)",
   mixed_share_basis: "Share counts on different bases (diluted against basic): dilution unknown",
   price_bar_older: "Price and momentum from an older session than the board's (a halt or a gap in the stored bars)",
-  no_recent_revenue: "No revenue figure in the last {engine.RULES["stale_days"]} days (the newer reports carry none): revenue unknown, no tier"
+  no_recent_revenue: "No revenue figure in the last {engine.RULES["stale_days"]} days (the newer reports carry none): revenue unknown, no tier",
+  inst_pct_over_100: "13F shares above 100% of shares outstanding: the share bases do not match, held % unknown"
 }};
 function flagsHtml(c) {{
   var lines = (c.flags || []).filter(function(f){{ return f !== "sector_not_comparable"; }})

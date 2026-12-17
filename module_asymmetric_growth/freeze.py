@@ -21,9 +21,8 @@ LABEL = "AG"
 
 
 def effective_config() -> dict:
-    """What the board scores with: the default thresholds, the default market-cap range and the C18 rules."""
-    return {"THRESHOLDS": engine.THRESHOLDS, "DEFAULT_MC_RANGE": list(engine.DEFAULT_MC_RANGE),
-            "RULES": dict(engine.RULES)}
+    """What the board scores with: the default thresholds and the C18 rules."""
+    return {"THRESHOLDS": engine.THRESHOLDS, "RULES": dict(engine.RULES)}
 
 
 def model_version() -> str:

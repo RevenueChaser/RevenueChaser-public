@@ -12,7 +12,7 @@ it is counted in (one session). A session older than that, or later than ``today
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from revenuechaser.core import calendar
 
@@ -95,6 +95,8 @@ AV_CALENDAR_SOURCE = "alphavantage/earnings_calendar"     # ``rcdata/build/funda
 #: is the served day since #1860 (avo, 9 Dec 2026) and is fetched daily: a missed weekend still reads, a missed week
 #: does not. Alpha Vantage's is fetched weekly (avo, 21 Nov 2026): one missed week still reads, two do not.
 CALENDAR_SOURCES = ((FINNHUB_CALENDAR_SOURCE, "Finnhub", 4), (AV_CALENDAR_SOURCE, "AV", 14))
+#: Days ahead ``calendar_next_dates`` asks the served calendar for.
+CALENDAR_DAYS = 120
 
 
 def _day(value) -> date | None:
@@ -125,3 +127,34 @@ def calendar_rows(rows, today: date) -> tuple[list[tuple[dict, str]], date | Non
         used += [(r, label) for r in mine if str(r["ticker"]).upper() not in taken]
         taken |= {str(r["ticker"]).upper() for r in mine}
     return used, (max(stamps) if stamps else None)
+
+
+def calendar_next_dates(today: date | None = None, days: int = CALENDAR_DAYS) -> dict[str, date]:
+    """``{ticker: next earnings date on or after today}`` from the served calendars
+    (``fundamentals.earnings_event``, Finnhub then Alpha Vantage, #1860): for each ticker the rows of its newest
+    snapshot only, the earliest coming report kept. A report dated today is kept. ``{}`` when the calendar cannot be
+    read; never an error (#2338)."""
+    today = today or calendar.today_ny()
+    from revenuechaser.rcdata import needs
+
+    try:
+        ans = needs.ask("fundamentals.earnings_event", as_of=today, start=today,
+                        end=today + timedelta(days=days))
+        used, _as_of = calendar_rows(ans.rows, today)
+    except Exception as exc:  # noqa: BLE001 - a card keeps the stored date (or none)
+        logger.warning("the served earnings calendar could not be read (%s)", exc)
+        return {}
+    by_ticker: dict[str, list[dict]] = {}
+    for row, _label in used:
+        ticker = str(row.get("ticker") or "").strip().upper()
+        if ticker:
+            by_ticker.setdefault(ticker, []).append(row)
+    out: dict[str, date] = {}
+    for ticker, rows in by_ticker.items():
+        stamps = [_day(r.get("source_as_of")) for r in rows]
+        newest = max((s for s in stamps if s is not None), default=None)
+        coming = [_day(r.get("report_date")) for r in rows if _day(r.get("source_as_of")) == newest]
+        coming = [d for d in coming if d is not None and d >= today]
+        if coming:
+            out[ticker] = min(coming)
+    return out

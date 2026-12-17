@@ -83,15 +83,14 @@ GOLDEN_CONFIG = {
         "net_debt_assets": 0.1, "runway": 2.0, "dist_52w": 0.1, "vol_ratio": 1.4,
         "above_sma50": True, "rd_intensity": 0.15, "dilution": 0.2,
     },
-    "DEFAULT_MC_RANGE": [50000000, 5000000000],
     "RULES": {"stale_days": 470, "suspicious_growth": 5.0,           # #380 S1 (C18)
               "tier_min_passes": 2,                                   # #380 S2 (tiers)
               "not_comparable_sectors": ["Financial Services", "Real Estate"],   # #380 S6 (C17)
               "momentum_windows": {"high_52w": 252, "high_52w_min": 63,   # #380 S4, D1 (#1001)
                                    "sma50": 50, "vol_3m": 63, "vol_10d": 10}},
 }
-GOLDEN_VERSION = "12"
-GOLDEN_MODEL_VERSION = "12+64bc4699"
+GOLDEN_VERSION = "13"
+GOLDEN_MODEL_VERSION = "13+19d99b12"
 
 
 def test_the_effective_config_is_the_golden_config():

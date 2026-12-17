@@ -6,9 +6,10 @@ from revenuechaser.module_asymmetric_growth import engine, report
 from revenuechaser.module_asymmetric_growth.tests.test_score_ticker import _fin, _tech
 
 
-def _summary_card(ticker: str, period_ends: dict | None = None) -> dict:
+def _summary_card(ticker: str, period_ends: dict | None = None, inst_ownership_pct: float | None = None) -> dict:
     return {"ticker": ticker, "sector": "Technology", "total_points": 7, "tier": None, "themes": [], "flags": [],
-            "signals": [], "tech_breakthrough": False, "source": "sec_edgar", "period_ends": period_ends or {}}
+            "signals": [], "tech_breakthrough": False, "source": "sec_edgar", "period_ends": period_ends or {},
+            "inst_ownership_pct": inst_ownership_pct}
 
 
 # ── F7: ratios over a non-positive denominator are unknown ───────────────────
@@ -51,8 +52,11 @@ def _stored(monkeypatch, cards):
 
 def test_m3_stored_result_restores_ownership_from_period_ends(monkeypatch):
     prov = {"source": "sec13f", "session": "2026-03-31", "shares_out": "stored", "split_factor": 1.0}
-    cards = [_summary_card("AAA", {"inst_13f_source": prov}),
-             _summary_card("BBB", {"inst_13f_source": None})]
+    over = {**prov, "session": "2026-06-30", "over_100": True}
+    cards = [_summary_card("AAA", {"inst_13f_source": prov}, inst_ownership_pct=0.4),
+             _summary_card("BBB", {"inst_13f_source": None}),
+             # #2399: a share above 100 % is stored unknown, so it is not counted as a 13F share.
+             _summary_card("CCC", {"inst_13f_source": over})]
     result = _stored(monkeypatch, cards)
     by = {c["ticker"]: c for c in result["cards"]}
     assert by["AAA"]["ownership"] == prov

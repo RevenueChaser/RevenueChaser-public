@@ -130,7 +130,7 @@ def trailing_year(annual: list[dict], quarterly: list[dict], i: int, flows, bala
     on it, and a UW preliminary figure is none). The quarter is the newest one after the year whose revenue year to date starts the day after the year
     ends; ``months`` pins its length and ``near`` its end (within ``NEAR_DAYS``), for the trailing year a year
     before another one. A flow named in ``whole_years`` whose quarters do not add up to the year (``year_adds_up``
-    False) leaves no trailing year (C15; Fundamentals only, the other boards pass none). The record carries
+    False) leaves no trailing year (C15; Fundamentals and Asymmetric Growth pass it). The record carries
     ``period`` (its end), ``months``, ``period_ends`` (every field: that
     end) and ``fiscal_year`` (the year it starts from). ``why``, a list, gets the reason when there is no record
     (Fundamentals' card says why it reads the fiscal year while a newer 10-Q is filed, #2171); nothing else reads it."""
