@@ -95,12 +95,36 @@ def story_id(text: str) -> str:
     return "ibkr:" + hashlib.sha1(key.encode()).hexdigest()[:16]
 
 
-def _merge_tickers(rows: list[dict]) -> list[dict]:
-    """Each row joined with what is stored under its id: ``tickers`` (a list) merged, as the JSON text the table
-    keeps; the stored ``published_at`` kept when it is earlier, and the stored ``source`` and ``url`` when set, so a
-    later sighting of a story never moves its time past a reading that cites it (#2154, BC-NEWS-F5).
-    Returns the rows that are new or gained a name: the others are already stored as they are."""
+#: A sighting this much later than the stored one is a new appearance of a recurring title, not the same story sent
+#: again: the tape repeats columns such as "North American Morning Briefing" or "Asian Market Data" every day (measured
+#: 18 Dec 2026: 29 of 147 tape titles of 10-17 Dec on two days or more), while one story re-sent comes minutes later.
+REPEAT_S = 12 * 3600
+
+
+def _held(rows: list[dict]) -> dict[str, dict]:
+    """The stored rows under the ids of ``rows``. A row met ``REPEAT_S`` or more after its stored twin is moved to
+    the id ``<id>:<UTC day>``, so a recurring title shows again on its new day while the stored row, and any reading
+    citing it, keeps its own time (#2154)."""
     stored = store_reads.stored_heads(r["headline_id"] for r in rows)
+    moved = []
+    for r in rows:
+        held = stored.get(r["headline_id"])
+        if held and held.get("published_at") is not None and (
+                float(r["published_at"]) - float(held["published_at"]) >= REPEAT_S):
+            day = datetime.fromtimestamp(float(r["published_at"]), timezone.utc)
+            r["headline_id"] = f'{r["headline_id"]}:{day:%Y%m%d}'
+            moved.append(r["headline_id"])
+    if moved:
+        stored.update(store_reads.stored_heads(moved))
+    return stored
+
+
+def _merge_tickers(rows: list[dict]) -> list[dict]:
+    """Each row joined with what is stored under its id (:func:`_held`): ``tickers`` (a list) merged, as the JSON
+    text the table keeps; the stored ``published_at`` kept when it is earlier, and the stored ``source`` and ``url``
+    when set, so a story sent again never moves its time past a reading that cites it (#2154, BC-NEWS-F5).
+    Returns the rows that are new or gained a name: the others are already stored as they are."""
+    stored = _held(rows)
     changed = []
     for r in rows:
         held = stored.get(r["headline_id"])
@@ -283,7 +307,7 @@ def peek_tape(now: float | None = None) -> list[dict]:
     now = time.time() if now is None else now
     lines, _, _ = _new_lines(tape.tape_dir(), TAPE_MARK_KEY, tape.day_file(now - WINDOW_S).name)
     rows = _tape_rows(lines, now, "peek")
-    held = _stored_ids([r["headline_id"] for r in rows])   # a story met again keeps its stored row and time (#2154)
+    held = _held(rows)                    # a story sent again keeps its stored row and time (#2154)
     return [{**r, "tickers": "[]", "run_at": None} for r in rows if r["headline_id"] not in held]
 
 

@@ -66,8 +66,8 @@ FDA_TYPE = "fda"
 LANES = ("market", "stocks", "x")
 #: "This row carries no ticker", the SQL twin of ``report._tickers`` being empty: null, text that is no JSON array, or
 #: an array of length 0, whatever its spelling (``'[]'``, ``'[ ]'``; BC-NEWS-M3-w).
-NO_TICKERS = ("coalesce(CASE WHEN json_valid(tickers) AND json_type(tickers) = 'ARRAY' "
-              "THEN json_array_length(tickers) END, 0) = 0")
+NO_TICKERS = ("coalesce(CASE WHEN json_valid(tickers) THEN CASE WHEN json_type(tickers) = 'ARRAY' "
+              "THEN json_array_length(tickers) END END, 0) = 0")      # nested: json_type never sees bad text
 
 
 def _x_providers() -> tuple[str, ...]:

@@ -25,7 +25,7 @@ def _seed():
     rawstore.write_rows("news_headlines", [_head("ibkr:a", "Fed holds rates"),
                                            _head("ibkr:b", "Apple beats", tickers='["AAPL"]'),
                                            _head("ibkr:c", "Oil slips")])
-    rawstore.write_rows("news_sentiment", [_sent("ibkr:a", "positive"), _sent("ibkr:b", "negative"),
+    rawstore.write_rows("news_sentiment", [_sent("ibkr:a", "positive"), _sent("ibkr:b", "Negative"),
                                            _sent("ibkr:zz", "neutral")])
 
 
@@ -42,7 +42,7 @@ def test_the_poll_rows_carry_the_label_and_the_script_draws_the_dot():
     _seed()
     got = {r["headline_id"]: r["sentiment"] for r in report.api_rows(0)}
     assert got == {"ibkr:a": "positive", "ibkr:b": "negative", "ibkr:c": ""}
-    assert "'sd ' + sw" in report._JS
+    assert "'sd ' + sw" in report._JS               # "Negative" is sent as the page's own word, as drawn
 
 
 def test_an_unknown_label_draws_nothing():

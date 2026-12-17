@@ -209,6 +209,23 @@ def test_peek_tape_shows_the_lines_not_stored_yet_and_writes_nothing():
     assert headlines.peek_tape(now=NOW) == []               # stored now: the poll reads it from the table
 
 
+def test_a_recurring_title_on_a_later_day_is_a_new_row_and_the_old_one_keeps_its_time():
+    """#2154: "North American Morning Briefing" comes every day; the next day's is its own row (shown again), while
+    yesterday's row, which a reading may cite, keeps its time."""
+    rawstore.write_rows("news_headlines", [{
+        "headline_id": headlines.story_id("Morning Briefing"), "provider": "ibkr", "published_at": NOW - 86400,
+        "headline": "Morning Briefing", "source": "Dow Jones", "tickers": "[]", "url": None,
+        "fetched_at": NOW - 86400, "run_id": "s", "run_at": NOW - 86400}])
+    _tape([_line("Morning Briefing", at=NOW - 60, provider="DJ-N")])
+    assert [r["headline_id"] for r in headlines.peek_tape(now=NOW)] == [
+        headlines.story_id("Morning Briefing") + ":20261110"]
+    assert headlines.load_tape(now=NOW)["stored"] == 1
+    got = {r["headline_id"]: r["published_at"] for r in
+           rawstore.query("SELECT headline_id, published_at FROM news_headlines", db="news")}
+    assert got == {headlines.story_id("Morning Briefing"): pytest.approx(NOW - 86400),
+                   headlines.story_id("Morning Briefing") + ":20261110": pytest.approx(NOW - 60)}
+
+
 def test_peek_tape_leaves_out_a_story_already_stored():
     """#2154: a re-sighted story is not shown again at its new time; the table's row stands."""
     rawstore.write_rows("news_headlines", [{
@@ -314,7 +331,8 @@ def test_one_story_under_both_sources_is_one_row_in_either_order(monkeypatch):
     _tape([_line("Fed holds rates", provider="DJ-N")])                      # the tape brings the other one later
     headlines.load_tape(now=NOW + 60)
     rows = _heads()
-    assert len(rows) == 2 and rows["Fed holds rates"]["provider"] == "ibkr"
+    # #2154: the stored story keeps its row (time, publisher, link); the tape does not write it again.
+    assert len(rows) == 2 and rows["Fed holds rates"]["provider"] == "finnhub"
 
 
 def test_a_names_list_shows_both_sources_once_and_company_stories_reach_no_other_reader(monkeypatch):

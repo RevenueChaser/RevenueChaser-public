@@ -23,7 +23,7 @@ from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html, write_board
 from revenuechaser.module_news import store_reads as news_reads
 from revenuechaser.module_news.calendar import AMS, local_day
-from revenuechaser.module_news.report import (WEEKDAYS, _head_li, day_label, dots_html, esc, hm, ipo_line,
+from revenuechaser.module_news.report import (WEEKDAYS, _head_li, dated, day_label, dots_html, esc, hm, ipo_line,
                                               ipo_rows, long_date, vals_html)
 from revenuechaser.module_welcome import store_reads, widgets
 from revenuechaser.module_welcome.build import FILE_LABELS, NY, UNKNOWN_SESSION, earnings_days
@@ -76,7 +76,8 @@ def _calendar_card(now: float) -> str:
     start = datetime(today.year, today.month, today.day, tzinfo=AMS).timestamp()
     # The News board's own reader, not SQL of this card's own (#217): a rename of a news table is one file.
     events = news_reads.live_events_in_window(start, start + 86400 + 3600)
-    events = [e for e in events if local_day(e["event_ts"]) == today]
+    # An undated FDA window starting today (1 Jan, 1 Apr, ...) is no event of the day (BC-NEWS-F1).
+    events = [e for e in events if local_day(e["event_ts"]) == today and dated(e)]
     hl = news_reads.highlight(today.isoformat())
     # A listing day is a US market day, so "today" is New York's, as the earnings card's is (#1855).
     ipo = ipo_line(ipo_rows(), datetime.fromtimestamp(now, NY).date())

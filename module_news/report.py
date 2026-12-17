@@ -502,7 +502,8 @@ def _sent_html(label) -> str:
 def _sentiments(rows: list[dict]) -> dict[str, str]:
     """``{headline_id: label}`` of the non-X rows that have a stored sentiment: one read for the page or a poll."""
     got = store_reads.sentiment_of(r["headline_id"] for r in rows if lane(r) != "x")
-    return {hid: str(row.get("label") or "") for hid, row in got.items()}
+    # One closed set for the page and the poll's script: the canonical word, or nothing.
+    return {hid: word for hid, row in got.items() if (word := str(row.get("label") or "").strip().lower()) in _SENT}
 
 
 def _head_li(r: dict, sentiment: str | None = None) -> str:
