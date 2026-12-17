@@ -43,6 +43,8 @@ avg_bias  = recency-weighted mean(winsorized surprise)   # capped at ±50% per e
 beat_rate = fraction of prints whose surprise (actual − estimate) / max(|estimate|, R2_EST_FLOOR) > R2_BEAT_MIN
 ```
 
+The worked example further down predates the recency weights and the sign gate; `rule2_guidance.py` is the reference.
+
 **Sign gate** (`rule2_guidance.py`): a sign needs the recency-weighted mean, the median surprise and the beat
 rate to agree (bull: mean > 0, median > 0, beat rate ≥ `R2_BEAT_RATE_MIN` 5/8; bear: the mirror). When they do
 not, R2 scores 0 ("mixed guidance quality") and the components below are not added.

@@ -32,4 +32,3 @@ def test_inputs_of_keeps_the_newest_quarters_reported_by_the_day_in_print_shape(
         {"fiscal_date_ending": "2025-06-30", "report_date": "2025-08-01", "eps_reported": 1.1,
          "eps_estimate": 1.0, "source": "yahoo/earnings"},
     ]
-

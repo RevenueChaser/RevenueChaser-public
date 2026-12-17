@@ -30,7 +30,7 @@ def _to_float(v) -> float | None:
         f = float(v)
     except (TypeError, ValueError):
         return None
-    return f
+    return f if math.isfinite(f) else None   # a NaN strike would poison every sum it enters (#2149 review)
 
 
 def _suffix(mode: str) -> str:

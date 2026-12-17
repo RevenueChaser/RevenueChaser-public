@@ -44,11 +44,12 @@ def lists() -> Optional[dict[str, frozenset[str]]]:
     p = path()
     if not p.is_file():      # not cached: a file installed later is read without a restart (ER-R8-F10)
         return None
-    return _load(str(p))
+    st = p.stat()
+    return _load(str(p), st.st_mtime_ns, st.st_size)   # a replaced file is read again
 
 
 @functools.lru_cache(maxsize=4)
-def _load(where: str) -> Optional[dict[str, frozenset[str]]]:
+def _load(where: str, _mtime_ns: int = 0, _size: int = 0) -> Optional[dict[str, frozenset[str]]]:
     p = Path(where)
     if not p.is_file():
         return None
