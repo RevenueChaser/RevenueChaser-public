@@ -520,6 +520,8 @@ def check(answer: dict | None, message: str) -> dict | None:
     out["guide_direction"] = d
     out["dropped"] = dropped
     out["checked"] = {"call_only_guide": sum(1 for g in out["guide"] if g.get("in_release") is False),
-                      "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None)),
+                      # a kept call format counts like a dropped one does (#2146), so the two counts add up
+                      "kept": sum(len(out[f]) for f in LIST_FIELDS) + (d.get("value") not in ("", "none", None))
+                      + bool(fmt.get("prepared_separately") or fmt.get("moderated")),
                       "dropped": len(dropped), "release": any(k.startswith("R") for k in src)}
     return out
