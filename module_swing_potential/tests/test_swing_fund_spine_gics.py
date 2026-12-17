@@ -95,7 +95,7 @@ def test_run_scan_drops_excluded_types_and_counts_them(rawstore_tmp_db, monkeypa
         [{"ticker": "OPCO", "market_cap": 1e9, "price": 10.0, "name": "O", "sector": "Energy"},
          {"ticker": "FUND", "market_cap": 1e9, "price": 10.0, "name": "F", "sector": "Financial Services"}],
         {"out_of_universe": 0}))
-    monkeypatch.setattr(mod, "prefilter", lambda rows: screen_common.Prefiltered(seen.setdefault("rows", rows)))
+    monkeypatch.setattr(mod, "prefilter", lambda rows, eff=None: screen_common.Prefiltered(seen.setdefault("rows", rows)))
     monkeypatch.setattr(screen_common, "load_bars", lambda *a, **k: (pd.DataFrame(), pd.DataFrame()))
     mod.run_scan()
     assert [r["ticker"] for r in seen["rows"]] == ["OPCO"]

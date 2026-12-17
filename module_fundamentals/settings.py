@@ -7,12 +7,15 @@ in ``board_settings``, and *Reset* deletes it. A store that cannot be read is th
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from types import SimpleNamespace
 
 from revenuechaser.core import board_settings
 
 from . import config
+
+logger = logging.getLogger(__name__)
 
 BOARD = "module_fundamentals"
 
@@ -27,6 +30,7 @@ class Effective:
     thresholds: dict = None               # the seven rule thresholds (``board_settings.FUND_THRESHOLDS``), None = config
     excluded_sectors: tuple = tuple(config.EXCLUDED_SECTORS)
     override_values: tuple = ()           # ((KEY, stored value), ...): what the ledger's model version hashes
+    settings_unreadable: bool = False     # the saved settings could not be read; defaults are in use (#2176 L12)
 
     def prefilter_cfg(self) -> SimpleNamespace:
         """The ``cfg`` ``core.screen_common.prefilter`` reads (it knows only these two names)."""
@@ -41,8 +45,9 @@ _READ = ("MIN_PRICE", "MIN_DOLLAR_VOLUME", "OPERATING_ONLY", *board_settings.FUN
 def _stored() -> dict:
     try:
         return board_settings.values(BOARD)
-    except Exception:  # noqa: BLE001 - a store read that fails is the defaults, never a failed scan
-        return {}
+    except Exception as exc:  # noqa: BLE001 - a store read that fails is the defaults, never a failed scan
+        logger.warning("fundamentals: board settings unreadable (%s); using defaults", exc)
+        return {"unreadable": True}
 
 
 def effective() -> Effective:
@@ -57,6 +62,7 @@ def effective() -> Effective:
         excluded_sectors=excluded_sectors(v),
         # Only the keys this scan reads move the model version.
         override_values=tuple((k, v[k]) for k in over if k in v and k in _READ),
+        settings_unreadable=bool(vals.get("unreadable")),
     )
 
 

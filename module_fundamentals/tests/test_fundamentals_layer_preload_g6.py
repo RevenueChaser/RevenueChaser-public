@@ -34,7 +34,7 @@ def test_the_layer_is_read_once_per_scan_chunk(monkeypatch):
 def _captured_scan(monkeypatch, layer: bool, no_fetch: bool):
     seen = {}
     monkeypatch.setattr(fundamentals_layer, "reads_layer", lambda: layer)
-    monkeypatch.setattr(pipeline, "prefilter", lambda rows: screen_common.Prefiltered(kept=rows))
+    monkeypatch.setattr(pipeline, "prefilter", lambda rows, eff=None: screen_common.Prefiltered(kept=rows))
     monkeypatch.setattr(pipeline, "_compute_row", lambda row, spy_df, **kw: seen.setdefault("layer", kw["layer"]))
 
     def run_screen(**kw):

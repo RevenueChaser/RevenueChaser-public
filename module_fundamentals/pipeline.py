@@ -1069,7 +1069,7 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
 
     def prefilter_and_chunk(rows: list[dict]) -> screen_common.Prefiltered:
         from revenuechaser.core import fundamentals_layer
-        pf = prefilter(rows)
+        pf = prefilter(rows, eff)
         # Batched only when the file is there: without it every name reads as unavailable anyway.
         if not no_fetch and fundamentals_layer.reads_layer():
             chunks.append(_LayerChunks([str(r.get("ticker") or "").strip().upper() for r in pf.kept]))
@@ -1103,6 +1103,9 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
     _note_non_usd(payload, non_usd, non_usd_seen)
     # The banner reads this key (#80). A Refresh serves the stored payload, which already carries it.
     if not no_fetch:
+        if eff.settings_unreadable:
+            # #2176 L12: only a Fetch says the saved settings could not be read; other payloads keep their shape.
+            payload.setdefault("data_quality", {})["settings_unreadable"] = True
         payload["provider_health"] = _EDGAR_HEALTH.health()
         # Review F3 (G6): the store this Fetch read its statements from (the page says so; a Refresh keeps it).
         from revenuechaser.core import fundamentals_layer

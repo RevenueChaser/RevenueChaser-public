@@ -62,7 +62,7 @@ def seeded(rawstore_tmp_db, monkeypatch):
             for t in ("AAA", "BBB")]
     universe_store.replace(rows)
     for mod in (fp, sp):
-        monkeypatch.setattr(mod, "prefilter", lambda r: screen_common.Prefiltered(list(r)))
+        monkeypatch.setattr(mod, "prefilter", lambda r, eff=None: screen_common.Prefiltered(list(r)))
     monkeypatch.setattr(fp.sec_edgar, "get_fundamentals", lambda *a, **k: (ANNUAL, [], {}))
     monkeypatch.setattr(sp, "data_as_of", lambda: None)
     monkeypatch.setattr(cal, "_now", lambda: scn.NOW)
