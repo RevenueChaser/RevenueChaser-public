@@ -90,6 +90,8 @@ def test_the_ifrs_thousands_marks_state_a_scale():
         msg = note.build_user("ACME", "10-K", [block(text=f"{mark}\nTotal debt 5,442")])
         got = note.check(note.parse(reply(scale=1_000, quote="Total debt 5,442")), msg)
         assert "unsupported" not in got, mark
+        got = note.check(note.parse(reply(scale=1_000_000, quote="Total debt 5,442")), msg)
+        assert got["unsupported"] == "the scale is not the note's", mark
 
 
 def test_a_respaced_quote_and_a_52_week_year_end_are_kept():
@@ -101,7 +103,7 @@ def test_a_respaced_quote_and_a_52_week_year_end_are_kept():
     assert "unsupported" not in got
 
 
-def test_a_prior_year_column_summed_with_this_years_lines_is_not_a_sum():
+def test_a_rate_is_never_a_part_of_a_summed_total():
     msg = note.build_user("ACME", "10-K", [block(text="(in millions)\nTerm loan 500 480\nRevolver 120 150\n"
                                                       "Senior notes 5.25% 300 300")])
     quote = "Term loan 500 480 Revolver 120 150 Senior notes 5.25% 300 300"
@@ -109,3 +111,11 @@ def test_a_prior_year_column_summed_with_this_years_lines_is_not_a_sum():
                                                             quote=quote)), msg)
     got = note.check(note.parse(reply(total_debt=925.25, long_term=None, current=None, quote=quote)), msg)
     assert got["unsupported"] == "the total is not in the quote"     # a rate is never a part
+
+
+def test_a_facility_limit_in_millions_does_not_contradict_a_whole_dollar_table():
+    msg = note.build_user("ACME", "10-K", [block(text="Notes payable 1,250,000\nLine of credit 400,000\nThe line "
+                                                      "provides for borrowings of up to $2.0 million.")])
+    got = note.check(note.parse(reply(scale=1, total_debt=1_650_000, long_term=1_250_000, current=400_000,
+                                      quote="Notes payable 1,250,000 Line of credit 400,000")), msg)
+    assert "unsupported" not in got and got["total_usd"] == 1_650_000

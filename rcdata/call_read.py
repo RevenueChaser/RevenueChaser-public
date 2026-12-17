@@ -516,6 +516,7 @@ def check(answer: dict | None, message: str) -> dict | None:
         # The direction is derived, not taken on trust (#2361, LA4-F1): a beat or miss needs an expectation or a
         # plan in the quote, not only last year; any other direction needs a comparison, or it is a stated level.
         expected = it.get("direction") in _AGAINST_EXPECTED
+        it["compared"] = it["compared"] or (expected and bool(_EXPECTED.search(quote)))   # an estimate is one
         if not (_EXPECTED.search(quote) if expected else it["compared"]):
             it["direction"] = "stated"
     officers = [text for sid, (kind, text) in sorted(src.items()) if kind == "filing"]

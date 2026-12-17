@@ -74,8 +74,9 @@ _DECLINE = re.compile(r"\b(?:declin\w*|decreas\w*|down|fell|fall\w*|lower|drop\w
                       r"reduc\w*|weak\w*)\b", re.IGNORECASE)
 #: What makes a decline a risk ahead rather than a result: a word about the future.
 _FUTURE = re.compile(r"(?:\b(?:expect\w*|will|would|should|likely|going to|anticipat\w*|could|may|might|outlook|"
-                     r"guid\w*|forecast\w*|next|coming|ahead|remain\w*|continu\w*)|going forward|headwind\w*|['\u2019]ll)\b",
-                     re.IGNORECASE)
+                     r"guid\w*|forecast\w*|next|coming|ahead|remain\w*|continu\w*)|['\u2019]ll)\b", re.IGNORECASE)
+#: What else keeps a decline a risk (the decline rule only, never the range rule: "on currency headwinds").
+_RISK_AHEAD = re.compile(r"\b(?:going forward|headwinds?)\b", re.IGNORECASE)
 #: The comparisons that make a decline a reported result: a prior period, not "versus the dollar" (review 17 Dec).
 _PERIOD_COMPARED = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|sequential|quarter[- ]over[- ]quarter|"
                               r"prior[- ](?:year|quarter|period)|last (?:year|quarter)|same (?:quarter|period)|"
@@ -150,7 +151,7 @@ def _a_range(quote: str) -> bool:
     pattern also hits (#2266 LA3-F2, LA4-M1, LA3-D10: HOFT dropped 11 and kept 1): a percent move to a money level
     ("fell 3% to $1.2 billion"), a "by" or "from" amount, and a change verb before two amounts. Hits may overlap:
     "from $9 billion to $7 billion to $8 billion" holds the range "$7 billion to $8"."""
-    ahead, at = _FUTURE.search(quote) or _SPAN.search(quote), 0
+    ahead, at = _FUTURE.search(quote), 0
     while m := cr._RANGE.search(quote, at):
         at = m.start() + 1
         hit, before = m.group(0), quote[:m.start()]
@@ -160,7 +161,7 @@ def _a_range(quote: str) -> bool:
             return True                                 # "plus or minus", "±", "mid- to high-": a range
         if not hit.rstrip("0123456789").endswith("$"):
             return True                                 # "5 to 7%", "by 5 to 7%": a range, whatever stands before
-        if ahead or not _TO.search(hit):
+        if ahead or not _TO.search(hit) or _SPAN.search(before[-40:]):
             return True                                 # "expect ... by $50 million to $70 million", "$20-$25"
         if "%" in hit or "percent" in hit.lower() or _MOVE_BY.search(before) or _MOVE_VERB.search(before):
             continue                                    # a move to a dollar level
@@ -186,8 +187,9 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
     if (s[0] == "analyst") != (item["kind"] == "pushback"):
         return "an analyst's turn is a pushback" if s[0] == "analyst" else "a pushback is an analyst's turn"
     quote = item["quote"]
+    # Both comparisons: the miss rule reads ``cr._COMPARED``, so a decline it would refuse as a miss stays a risk.
     if item["kind"] in ("risk", "other") and _DECLINE.search(quote) and _PERIOD_COMPARED.search(quote) \
-            and not _FUTURE.search(quote):
+            and cr._COMPARED.search(quote) and not _FUTURE.search(quote) and not _RISK_AHEAD.search(quote):
         return "a compared decline is a miss"       # the prompt's rule, now checked (#2359, LA3-F1)
     if item["kind"] == "guide_cut" and _REAFFIRM.search(item["quote"]):
         return "a reaffirmed outlook is not a cut"

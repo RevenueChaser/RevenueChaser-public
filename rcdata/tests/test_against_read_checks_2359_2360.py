@@ -66,3 +66,16 @@ def test_the_cap_is_counted_apart_from_what_the_text_did_not_support():
     out = ar.check(ar.parse(json.dumps({"against": items})), MSG)
     assert out["checked"]["kept"] == ar.MAX_ITEMS
     assert out["checked"]["dropped"] == 0 and out["checked"]["capped"] == 2
+
+
+def test_only_a_prior_period_decline_the_miss_rule_would_keep_is_a_miss():
+    turns = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO",
+              "content": "Bookings were down 6% quarter-over-quarter. The weaker yen versus the dollar is a headwind. "
+                         "Revenue declined 5% year-over-year due to FX headwinds."}]
+    msg = cr.build_user("ACME", "2026Q2", turns, None)
+    for quote in ("Bookings were down 6% quarter-over-quarter",       # no comparison the miss rule reads
+                  "The weaker yen versus the dollar is a headwind",   # not a prior period
+                  "Revenue declined 5% year-over-year due to FX headwinds"):
+        out = ar.check(ar.parse(json.dumps({"against": [{"kind": "risk", "point": "Pressure", "source": "T0",
+                                                           "quote": quote}]})), msg)
+        assert out["dropped"] == [], quote

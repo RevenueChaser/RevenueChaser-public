@@ -17,6 +17,10 @@ MOVES = [
     ("ACI", "Net revenue increased $20 million to $125 million compared to $105 million", 125),
     ("AIR", "Sales decreased 1% to $215 million year over year", 215),
     ("LA4", "Revenue fell 3% to $1.2 billion compared to last year", 1.2),
+    # the delta review of 17 Dec 2026 (N2): a risk word or a "between" far from the amounts is not a span
+    ("headwind", "Revenue fell 3% to $1.2 billion versus last year on currency headwinds", 1.2),
+    ("between", "Operating income decreased by $7 million to $17.7 million versus last year, split between "
+                "freight and labor", 17.7),
 ]
 RANGES = [
     ("guide", "We now expect EPS of $0.93 to $0.98 compared to $1.10 last year", 0.93),
@@ -28,6 +32,8 @@ RANGES = [
     ("from-range", "We now expect revenue to range from $4.1 billion to $4.3 billion versus last year", 4.1),
     ("dash", "Lowering the outlook by $20-$25 million versus last year", 20),
     ("chain", "Revenue moved from $9 billion to $7 billion to $8 billion versus last year", 9),
+    ("start", "3% to 5% decline in same-store sales versus last year", 3),
+    ("span", "Tariff costs were anywhere from $50 million to $70 million versus plan", 50),
 ]
 
 

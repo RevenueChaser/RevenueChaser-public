@@ -224,6 +224,11 @@ _SCALE_WORDS = {1_000: re.compile(r"thousand|\(\s*0{3}'?s?\s*\)|(?:\$|USD|£|€
                 1_000_000: re.compile(r"million|\bmn\b|\$\s*m{1,2}\b", re.IGNORECASE),
                 1_000_000_000: re.compile(r"billion|\bbn\b", re.IGNORECASE)}
 _SPACES = re.compile(r"\s+")
+#: A table caption's scale ("(in thousands)", "($ in millions)", "US$'000"): the only words that contradict an unscaled
+#: answer; a sentence's "up to $2.0 million" does not.
+_CAPTION = re.compile(r"\(\s*(?:(?:US)?\$|USD)?\s*(?:in\s+)?(?:thousands|millions|billions)|\bin (?:thousands|millions|"
+                      r"billions)(?: of)?\b|0{3}'?s?\s+omitted|\(\s*0{3}'?s?\s*\)|(?:\$|USD|£|€)\s*'?0{3}",
+                      re.IGNORECASE)
 _HEADER_DATE = re.compile(r"^Balance sheet date: (\d{4}-\d{2}-\d{2})$", re.MULTILINE)
 #: A 52/53-week year ends on a weekday, while its note labels the column with the month end.
 _DATE_SLACK_DAYS = 7
@@ -269,7 +274,7 @@ def why_unsupported(answer: dict, message: str) -> str:
     stated = {s for s, words in _SCALE_WORDS.items() if words.search(body)}
     # A note that names no scale says nothing either way (its caption may sit outside the block, #2357); a note
     # that names others but not the answer's contradicts it, an unscaled answer included (IPGP).
-    if stated and scale not in stated:
+    if stated and scale not in stated and (scale > 1 or _CAPTION.search(body)):
         return "the scale is not the note's"
     header = _HEADER_DATE.search(message)
     if header and not _same_day(header.group(1), answer.get("balance_date")):
@@ -282,8 +287,8 @@ def check(answer: dict | None, message: str) -> dict | None:
 
     A ``stated`` answer the note does not support keeps its fields and its reason (``unsupported``) but loses its
     ``total_usd``, the one value a board reads (``module_fundamentals.debt.note_debt``), so it never becomes a debt
-    figure: the quote must be in the note, the total (or both parts) written in the quote, a scale above 1 named in
-    the note, and the date the header's balance sheet date. Never repaired.
+    figure: the quote must be in the note, the total (or both parts) written in the quote, a scale the note does not
+    contradict, and the date the header's balance sheet date. Never repaired.
     """
     if answer is None or answer.get("status") != "stated":
         return answer
