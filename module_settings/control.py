@@ -791,6 +791,47 @@ def _read_switches() -> dict:
     return ops.read_switches()
 
 
+#: Boards whose stock filter applies at their next run, not on a Refresh (their stored result was built from the
+#: older, wider universe). The others read the universe live on every render/run.
+STOCK_FILTER_NEXT_RUN = frozenset({"comovement", "relatedness", "value_chain"})
+
+
+def stock_filter_view(rows) -> list[dict]:
+    """One row per board in ``ops.STOCK_FILTER_BOARDS`` for the Settings stock filter card: ``{board, name, label,
+    on, hides, next_run}``. ``rows`` is ``ops.read_switches``'s answer (or None when unreadable); a missing row is
+    off, the reverse of the other switches. ``hides`` is ``|stock_filter_caught() ∩ board's pre-filter tickers|``
+    (the stock view for Co-movement), zero when the spine cannot be read."""
+    from revenuechaser.rcdata import ops
+    labels = {key.removeprefix("module_"): label for _group, tabs in BOARD_MENU for key, label in tabs}
+    caught: set[str] = set()
+    pre: dict[str, set[str]] = {}
+    try:
+        from revenuechaser.core import universe
+        caught = universe.stock_filter_caught()
+        if caught:
+            op_only = set(universe.classification_universe(operating_only=True))
+            wide = set(universe.classification_universe(operating_only=False))
+            stocks = set(universe.classification_universe(kinds=("stock",)))
+            for board in ops.STOCK_FILTER_BOARDS:
+                if board == "comovement":
+                    pre[board] = stocks
+                elif universe.BOARD_OPERATING_ONLY.get(f"module_{board}", board == "welcome"):
+                    pre[board] = op_only
+                else:
+                    pre[board] = wide
+    except Exception:  # noqa: BLE001 - an unreadable spine shows zero hidden, never fails the Settings board
+        caught, pre = set(), {}
+    out = []
+    for board in ops.STOCK_FILTER_BOARDS:
+        row = (rows or {}).get(f"stock-filter-{board}")
+        on = row is not None and row.get("off_at") is None
+        out.append({"board": board, "name": f"stock-filter-{board}",
+                    "label": labels.get(board, board.replace("_", " ").title()),
+                    "on": on, "hides": len(caught & pre.get(board, set())),
+                    "next_run": board in STOCK_FILTER_NEXT_RUN})
+    return out
+
+
 def switches_view(rows, now: datetime | None = None) -> dict:
     """``{name: {"on", "by", "at"}}`` for the board's two switches (#527). ``rows`` is ``ops.read_switches``'s answer,
     or None when the store could not be read: then ``on`` is None (not known), never a guessed on."""
@@ -1270,7 +1311,8 @@ def build(nd: dict, *, applied: dict | None = None, ibkr: dict | None = None, no
                          switches=switch_rows, jobs_now=running),
         "running": running,
         "timer": timer_view, "longest_build": longest,
-        "switches": switches_view(switch_rows), "gateway": dict(zip(("cls", "n", "label"), _gateway(ibkr))),
+        "switches": switches_view(switch_rows), "stock_filter": stock_filter_view(switch_rows),
+        "gateway": dict(zip(("cls", "n", "label"), _gateway(ibkr))),
         "universe": uni, "identity": nd.get("identity"), "my_universe": nd.get("my_universe"), "scope": scope(uni), "files": file_views, "providers": provider_rows,
         # The storage picture's per-dataset folders, once for the page: the journey table of every file reads this
         # one map (#310 N8).

@@ -404,6 +404,35 @@ def _phone_flow(f: dict, colour: str, own: dict) -> str:
             f'which boards read it">{"".join(parts)}</svg></section>')
 
 
+def _stock_filter(view: dict) -> str:
+    """The Settings stock filter card: one switch row per board (``ops.STOCK_FILTER_BOARDS``), all off until
+    turned on, each saying how many stocks it hides today and, for a board whose stored result needs a rebuild,
+    that it takes effect at the next run. The switches post to ``/api/build/switch/<name>`` like the old top bar."""
+    rows = view.get("stock_filter") or []
+    if not rows:
+        return ""
+    parts = []
+    for r in rows:
+        on = bool(r.get("on"))
+        words = f'hides {int(r.get("hides") or 0)} today'
+        if r.get("next_run"):
+            words += " · takes effect at the next run"
+        parts.append(
+            f'<button type="button" class="swt {"ok" if on else "bad"}" data-job="switch" '
+            f'data-name="{esc(r["name"])}" data-board="{esc(r["board"])}" data-on="{1 if on else 0}" '
+            f'aria-pressed="{"true" if on else "false"}" '
+            f'title="{esc(r["label"])} stock filter: press to turn it {"off" if on else "on"}">'
+            f'<b>{esc(r["label"])}: {"on" if on else "off"}</b>'
+            f'<span class="dim">{esc(words)}</span></button>')
+    return ('<details class="sec" id="sec-stock-filter" open><summary><h2>Stock filter</h2>'
+            '<span class="secs">per board · off until you turn it on</span></summary>'
+            '<p class="sub">Hides small, illiquid stocks: a stock is shown when its market cap is at least $50M or its '
+            '20-day average dollar volume is at least $1M (it stays until both fall under $40M / $0.8M). ETFs and trusts '
+            'are never hidden. Off on every board until you turn it on.</p>'
+            f'<div class="topbar" role="group" aria-label="Stock filter switches">{"".join(parts)}'
+            '<span role="status" class="dim"></span></div></details>')
+
+
 def _flow(view: dict) -> str:
     fl = view["flow"]
     legend = "".join(f'<span><i style="background:{esc(f["line"])}"></i>{esc(f["name"])}</span>' for f in fl["files"])
@@ -888,7 +917,7 @@ def render_data(view: dict, lookup_html: str = "") -> str:
     view = _ready(view)
     panels = "".join(_panel(f, view, i == 0) for i, f in enumerate(view["files"]))
     return ('<section id="ctl" class="ctl" aria-label="Settings · Data control board"><div class="wrap">'
-            f'{_header(view)}{lookup_html}{_flow(view)}{_builds(view)}'
+            f'{_header(view)}{lookup_html}{_stock_filter(view)}{_flow(view)}{_builds(view)}'
             f'<div class="fpanels">{panels}</div>{_board_panels(view.get("board_cards") or [])}</div></section>')
 
 

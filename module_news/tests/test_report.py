@@ -131,3 +131,46 @@ def test_a_lane_with_no_row_at_all_says_so(seeded):
     page = report.render_html(now=NOW)                 # `seeded` has a stocks and a market row, no tweet
     assert page.count("no data in this lane yet") == 1
     assert page.index('id="heads-x"') > page.index("no data in this lane yet")
+
+
+# ── stock filter switch (#2191 PR 2) ─────────────────────────────────────────
+
+def _seed_news_universe():
+    from revenuechaser.rcdata.tests import universe_store
+    universe_store.replace([
+        {"ticker": "CAUGHT", "name": "Caught Co", "market_cap": 2.0e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "FUND", "name": "Fund ETF", "market_cap": 5.0e10, "price": 100.0, "security_type": "etp"},
+        {"ticker": "KEPT", "name": "Kept Inc", "market_cap": 2.0e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "NULLFLAG", "name": "Null Flag", "market_cap": 2.0e9, "price": 10.0, "security_type": "common"},
+    ])
+    universe_store.my_list([
+        {"ticker": "CAUGHT", "kind": "stock", "name": "Caught Co", "stock_filter_pass": False},
+        {"ticker": "FUND", "kind": "etf", "name": "Fund ETF", "stock_filter_pass": False},
+        {"ticker": "KEPT", "kind": "stock", "name": "Kept Inc", "stock_filter_pass": True},
+        {"ticker": "NULLFLAG", "kind": "stock", "name": "Null Flag", "stock_filter_pass": None},
+    ])
+
+
+def test_news_picker_drops_only_caught_stocks_and_only_when_its_switch_is_on(rawstore_tmp_db):
+    from revenuechaser.rcdata import ops
+    _seed_news_universe()
+    assert report._picker() == [
+        {"ticker": "CAUGHT", "name": "Caught Co"},
+        {"ticker": "FUND", "name": "Fund ETF"},
+        {"ticker": "KEPT", "name": "Kept Inc"},
+        {"ticker": "NULLFLAG", "name": "Null Flag"},
+    ]
+    ops.switch_set("stock-filter-news", True, by="avo")
+    assert report._picker() == [
+        {"ticker": "FUND", "name": "Fund ETF"},
+        {"ticker": "KEPT", "name": "Kept Inc"},
+        {"ticker": "NULLFLAG", "name": "Null Flag"},
+    ]
+
+
+def test_news_picker_is_empty_when_the_universe_cannot_be_read(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("no spine")
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(read, "my_universe_tickers", boom)
+    assert report._picker() == []

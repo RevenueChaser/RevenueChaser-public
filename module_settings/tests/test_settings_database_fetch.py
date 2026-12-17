@@ -27,7 +27,9 @@ def test_the_tabs_are_database_and_fetch_health():
 def test_the_database_tab_starts_no_job():
     html = _page()
     db = _between(html, 'id="panel-data"', 'id="panel-health"')
-    assert "data-job=" not in db
+    # The only data-job on the Database tab is the stock filter switch (it posts to /api/build/switch/<name> and
+    # starts no build job); no old Fetch/Pause/timer job button is here.
+    assert set(re.findall(r'data-job="([^"]+)"', db)) <= {"switch"}
     assert 'id="sec-flow"' in db and "<h2>Data flow</h2>" in db and "plan step" not in db.lower()
 
 

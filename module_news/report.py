@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from revenuechaser.core import econ_importance
+from revenuechaser.core import universe
 from revenuechaser.core.config import OUTPUT_DIR
 from revenuechaser.core.html_safe import esc
 from revenuechaser.core.html_safe import script_json
@@ -668,10 +669,14 @@ def headline_rows(start: float, end: float, ticker: str | None = None,
 
 def _picker() -> list[dict]:
     """The ticker box's names: My Universe (a watch list holds names picked inside it; avo, 18 Nov 2026), with the
-    spine's company name. A spine that cannot be read leaves the box open to any symbol instead of empty."""
+    spine's company name; with the News stock filter switch on (#2191 PR 2), less the stocks the filter catches. A
+    spine that cannot be read leaves the box open to any symbol instead of empty."""
+    from revenuechaser.rcdata import ops
     from revenuechaser.rcdata import read
     try:
         names = read.my_universe_tickers() or set()
+        if names and ops.stock_filter_on("news"):
+            names = names - universe.stock_filter_caught()
         by = {r["ticker"]: r.get("name") or "" for r in read.identity(names)} if names else {}
     except Exception:  # noqa: BLE001 - a page must render; the box then takes any symbol
         return []
