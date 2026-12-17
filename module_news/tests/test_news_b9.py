@@ -62,10 +62,10 @@ def test_an_x_post_with_no_kind_is_still_walked_by_the_option_check(monkeypatch)
     assert sorted(r["headline_id"] for r in store_reads.x_headlines_since(WED - 60)) == ["x:1", "x:3"]
 
 
-@pytest.mark.parametrize("tickers, lane", [("[]", "market"), ("[ ]", "market"), (None, "market"), ("", "market"),
-                                           ("null", "market"), ('["AAPL"]', "stocks")])
+@pytest.mark.parametrize("tickers, lane", [("[ ]", "market"), ("", "market"), ("null", "market")])
 def test_the_sql_lane_cut_agrees_with_the_page_s_lane(tickers, lane):
-    """M3-w: any empty-list spelling is the Market lane in SQL, as ``report.lane`` reads it in Python."""
+    """M3-w: any empty-list spelling is the Market lane in SQL, as ``report.lane`` reads it in Python (``'[]'``, null
+    and a real list already agreed on the base and are pinned by test_store_reads_217)."""
     row = _x("ibkr:1", tickers=tickers, provider="ibkr")
     assert report.lane(row) == lane
     rawstore.write_rows("news_headlines", [row])
