@@ -542,7 +542,8 @@ def test_a_figi_the_spine_holds_under_two_ids_or_as_its_own_id_moves_nothing():
 def test_an_alpaca_dividend_fetched_again_under_a_new_id_is_applied_once(live, monkeypatch):
     """#2164 / #2335: Alpaca returned COST's 30.0 dividend ex 24 Nov 2026 again under a new action id, both rows were
     stored and applied, and every adjusted close before it came out (1 - 30/1097.91)^2 instead of once. The newest
-    fetch of the same security, ex-date, type, amount and special flag is kept, and the build note counts the other."""
+    fetch of the same security, ex-date, type, amount and currency is kept (the special flag may flip), and the build
+    note counts the other."""
     from revenuechaser.rcdata.build.prices import actions
     path = actions.partition_path(2026)
     rows = stage.read_rows(path)

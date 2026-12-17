@@ -60,7 +60,7 @@ RENAMED_SQL = f"""
     WHERE s.security_id IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM stg_spine o WHERE o.ticker = y.ticker)
     GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1"""
-#: ``_yahoo_rekey``'s second part (#1600): a fund of the spine's ``etf`` table that its ``security`` table does not
+#: ``_yahoo_rekey``'s third part (#1600): a fund of the spine's ``etf`` table that its ``security`` table does not
 #: hold, whose ``etf`` row has a composite FIGI, is served under ``figi:<FIGI>`` -- the id the spine implies
 #: (``serving.SPINE_ID``) -- and not under the ``sym:<ticker>`` the fetch minted for a name with no ``security`` row
 #: (DVAL, ``sym:DVAL`` with ``figi:BBG01B8C7YW2`` implied, measured 27 Nov and 5 Dec 2026). The link is the fund's
@@ -76,7 +76,7 @@ ETF_FIGI_SQL = f"""
       AND f.ticker IN (SELECT DISTINCT ticker FROM {STAGING})
       AND NOT EXISTS (SELECT 1 FROM stg_spine s WHERE s.ticker = f.ticker)
     GROUP BY 1 HAVING count(DISTINCT f.composite_figi) = 1"""
-#: ``_yahoo_rekey``'s third part (#2213): a ticker file keyed ``figi:<FIGI>`` whose FIGI the spine now holds under
+#: ``_yahoo_rekey``'s first part (#2213): a ticker file keyed ``figi:<FIGI>`` whose FIGI the spine now holds under
 #: another id. The file keeps the CIK it was fetched with, and when the issuer's CIK changes the spine join of
 #: :data:`ID` misses (WQEY: CIK 2107968 until 11 Dec 2026, then 1738699 with gvkey 321467), so the rows kept keying
 #: ``figi:BBG025N3SGZ0`` beside ``321467:01``: two rows a session in ``price_bars_daily`` for 44 sessions. The
