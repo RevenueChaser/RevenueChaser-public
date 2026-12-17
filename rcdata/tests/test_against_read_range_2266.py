@@ -23,6 +23,11 @@ RANGES = [
     ("pct", "Margins were down 5 to 7% versus last year", 5),
     ("by-pct", "We cut costs by 5 to 7% compared to plan", 5),
     ("pm", "Revenue of $12.2 million plus or minus 5% versus last year", 12.2),
+    # the review of 17 Dec 2026 (B3): an outlook, a dash, a "from" range, and a range behind a move
+    ("expect-by", "We expect tariffs to reduce operating income by $50 million to $70 million versus plan", 50),
+    ("from-range", "We now expect revenue to range from $4.1 billion to $4.3 billion versus last year", 4.1),
+    ("dash", "Lowering the outlook by $20-$25 million versus last year", 20),
+    ("chain", "Revenue moved from $9 billion to $7 billion to $8 billion versus last year", 9),
 ]
 
 

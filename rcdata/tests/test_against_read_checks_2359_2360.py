@@ -45,3 +45,24 @@ def test_items_past_the_cap_are_named_in_dropped():
     assert len(got["against"]) == ar.MAX_ITEMS
     assert got["dropped"] == [{"field": "against", "index": i, "why": "over MAX_ITEMS"}
                               for i in (ar.MAX_ITEMS, ar.MAX_ITEMS + 1)]
+
+
+def test_a_decline_ahead_in_a_contraction_or_a_would_stays_a_risk():
+    turns = [{"quarter": "2026Q2", "speaker": "Jane CFO", "title": "CFO",
+              "content": "We'll see gross margin down about 100 basis points sequentially in Q4. Margins would be "
+                         "lower compared to last year. Contract renewals are priced below last year."}]
+    msg = cr.build_user("ACME", "2026Q2", turns, None)
+    for quote in ("We'll see gross margin down about 100 basis points sequentially in Q4",
+                  "Margins would be lower compared to last year",
+                  "Contract renewals are priced below last year"):
+        out = ar.check(ar.parse(json.dumps({"against": [{"kind": "risk", "point": "Margin pressure",
+                                                           "source": "T0", "quote": quote}]})), msg)
+        assert out["dropped"] == [], quote
+
+
+def test_the_cap_is_counted_apart_from_what_the_text_did_not_support():
+    items = [{"kind": "risk", "point": "Margins to fall", "source": "T0",
+              "quote": "We expect margins to be lower compared to last year"}] * (ar.MAX_ITEMS + 2)
+    out = ar.check(ar.parse(json.dumps({"against": items})), MSG)
+    assert out["checked"]["kept"] == ar.MAX_ITEMS
+    assert out["checked"]["dropped"] == 0 and out["checked"]["capped"] == 2
