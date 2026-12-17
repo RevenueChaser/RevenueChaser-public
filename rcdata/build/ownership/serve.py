@@ -686,9 +686,11 @@ def _spine(con: duckdb.DuckDBPyConnection, found: list) -> bool:
 def _splits(con: duckdb.DuckDBPyConnection) -> None:
     """``_split(ticker, period, factor)`` (TEMP): per ticker and quarter of ``_pos``, the live prices store's
     ``split_factor`` at the quarter end (shares of that day ÷ factor = today's basis), attached read-only and detached
-    again. The ticker's security is the one ``rcdata.read.security_ids`` gives (its current symbol, the newer bar on a
-    tie) and the factor the one ``rcdata.read.bars`` joins (``adj_factor``, ASOF on ``valid_to``), so the builder and
-    the board share one split rule. Empty without a live prices file: every flow then stays as filed."""
+    again. The ticker's security is the one whose symbol it was at the quarter end (``security_symbol``'s
+    ``valid_from``/``valid_to``), else the one ``rcdata.read.security_ids`` gives (its current symbol), the newer bar
+    on a tie; a renamed ticker's old symbol has no current row and kept factor 1, a phantom flow (#2273 item 18:
+    AMZE). The factor is the one ``rcdata.read.bars`` joins (``adj_factor``, ASOF on ``valid_to``). Empty without a
+    live prices file: every flow then stays as filed."""
     _empty(con, "_split", [("ticker", "TEXT"), ("period", "DATE"), ("factor", "DOUBLE")])
     path = serving.live_path(PRICES)
     if not path.exists():
@@ -701,14 +703,19 @@ def _splits(con: duckdb.DuckDBPyConnection) -> None:
             return
         con.execute("""INSERT INTO _split
             WITH k AS (SELECT DISTINCT ticker, period FROM _pos),
-                 c AS (SELECT symbol, security_id FROM prices_src.security_symbol
-                       WHERE valid_to IS NULL AND symbol IN (SELECT ticker FROM k)),
-                 s AS (SELECT c.symbol, c.security_id FROM c
-                       LEFT JOIN (SELECT security_id, max(session_date) AS last FROM prices_src.price_bar_daily
-                                  WHERE security_id IN (SELECT security_id FROM c) GROUP BY ALL) b USING (security_id)
-                       QUALIFY row_number() OVER (PARTITION BY c.symbol
-                                                  ORDER BY b.last DESC NULLS LAST, c.security_id) = 1),
-                 q AS (SELECT k.ticker, k.period, s.security_id FROM k JOIN s ON s.symbol = k.ticker)
+                 c AS (SELECT symbol, security_id, valid_from, valid_to FROM prices_src.security_symbol
+                       WHERE symbol IN (SELECT ticker FROM k)),
+                 b AS (SELECT security_id, max(session_date) AS last FROM prices_src.price_bar_daily
+                       WHERE security_id IN (SELECT security_id FROM c) GROUP BY ALL),
+                 q AS (SELECT k.ticker, k.period, c.security_id FROM k JOIN c ON c.symbol = k.ticker
+                       LEFT JOIN b USING (security_id)
+                       WHERE c.valid_to IS NULL OR ((c.valid_from IS NULL OR c.valid_from <= k.period)
+                                                    AND k.period < c.valid_to)
+                       QUALIFY row_number() OVER (
+                           PARTITION BY k.ticker, k.period
+                           ORDER BY (c.valid_from IS NULL OR c.valid_from <= k.period)
+                                    AND (c.valid_to IS NULL OR k.period < c.valid_to) DESC,
+                                    b.last DESC NULLS LAST, c.security_id) = 1)
             SELECT q.ticker, q.period, coalesce(a.split_factor, 1) FROM q
             ASOF LEFT JOIN prices_src.adj_factor a ON a.security_id = q.security_id AND q.period < a.valid_to""")
     finally:

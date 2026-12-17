@@ -389,3 +389,31 @@ def test_a_listed_bank_is_no_public_company_even_through_a_line_with_no_sector(m
     _serve(day="2026-11-20")
     assert _served("SELECT cik, tag, origin FROM sec13f_filer_type WHERE tag = 'public_companies'") == [
         ("4000002", "public_companies", "derived/13f")]
+
+
+def test_a_renamed_tickers_split_factor_is_that_of_the_security_it_named_then(tmp_path, monkeypatch):
+    """#2273 item 18 (MR01 K2-F1): AMZE was 040428:01's symbol until 2 Jan 2025 (AMZED since). The split factor was
+    looked up through current symbols only, so AMZE's quarters got factor 1 and a 1-for-8 reverse split read as a sale
+    (AMZE sell 427,870 on the 13 Dec copy)."""
+    path = tmp_path / "prices.duckdb"
+    with duckdb.connect(str(path)) as p:
+        p.execute("CREATE TABLE security_symbol (security_id TEXT, symbol TEXT, cik TEXT, valid_from DATE, "
+                  "valid_to DATE, source TEXT)")
+        p.execute("INSERT INTO security_symbol VALUES ('040428:01', 'AMZE', NULL, '2021-12-14', '2025-01-02', 'x'), "
+                  "('040428:01', 'AMZED', NULL, '2025-01-02', NULL, 'x')")
+        p.execute("CREATE TABLE adj_factor (security_id TEXT, valid_from DATE, valid_to DATE, split_factor DOUBLE, "
+                  "tr_factor DOUBLE, events INTEGER)")
+        p.execute("INSERT INTO adj_factor VALUES ('040428:01', NULL, '2024-11-15', 8.0, 8.0, 1), "
+                  "('040428:01', '2024-11-15', NULL, 1.0, 1.0, 0)")
+        p.execute("CREATE TABLE price_bar_daily (security_id TEXT, session_date DATE)")
+        p.execute("INSERT INTO price_bar_daily VALUES ('040428:01', '2026-12-01')")
+    monkeypatch.setattr(serving, "live_path", lambda kind: path)
+    con = duckdb.connect()
+    try:
+        con.execute("CREATE TEMP TABLE _pos AS SELECT * FROM (VALUES ('AMZE', DATE '2024-09-30'), "
+                    "('AMZE', DATE '2024-12-31')) t(ticker, period)")
+        serve._splits(con)
+        assert con.execute("SELECT period, factor FROM _split ORDER BY period").fetchall() == [
+            (date(2024, 9, 30), 8.0), (date(2024, 12, 31), 1.0)]
+    finally:
+        con.close()
