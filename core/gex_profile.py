@@ -15,6 +15,8 @@ spot and get deterministic levels. Missing fields stay ``None``, never 0.
 """
 from __future__ import annotations
 
+import math
+
 MODE_OPEN_INTEREST = "open_interest"
 MODE_DIRECTIONALIZED_VOLUME = "directionalized_volume"
 
@@ -284,7 +286,8 @@ def build_profile(rows: list[dict], spot: float | None, em_pct: float | None = N
     band = max(band, 0.03)
     in_band = [r for r in rows if abs(r["strike"] - spot) / spot <= band]
     net_in = sum(net_gamma(r) or 0.0 for r in in_band)
-    if in_band and net_in != 0:      # a zero or all-missing band has no sign: readers fall back to the flip (#2149)
+    # a zero, all-missing or NaN band has no sign: readers fall back to the flip (#2149)
+    if in_band and net_in != 0 and math.isfinite(net_in):
         prof["regime"] = "short" if net_in < 0 else "long"
 
     flip = volume_flip(rows, spot)
