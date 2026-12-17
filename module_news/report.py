@@ -484,7 +484,26 @@ def _fold(label: str, chart: str) -> str:
     return f'<details class="xd"><summary>{label}</summary>{chart}</details>' if chart else ""
 
 
-def _head_li(r: dict) -> str:
+#: The sentiment label of a headline (``news_sentiment.label``, the hourly LLM pass) as its dot's class and word.
+_SENT = {"positive": ("pos", "positive"), "neutral": ("neu", "neutral"), "negative": ("neg", "negative")}
+
+
+def _sent_html(label) -> str:
+    """The headline's sentiment dot (#2106 step 2), or nothing for a headline not scored yet or an unknown label."""
+    got = _SENT.get(str(label or "").lower())
+    if not got:
+        return ""
+    return (f'<span class="sd {got[0]}" role="img" title="Sentiment: {got[1]}" '
+            f'aria-label="Sentiment: {got[1]}"></span>')
+
+
+def _sentiments(rows: list[dict]) -> dict[str, str]:
+    """``{headline_id: label}`` of the non-X rows that have a stored sentiment: one read for the page or a poll."""
+    got = store_reads.sentiment_of(r["headline_id"] for r in rows if lane(r) != "x")
+    return {hid: str(row.get("label") or "") for hid, row in got.items()}
+
+
+def _head_li(r: dict, sentiment: str | None = None) -> str:
     tk = "".join(f'<span class="tk">{esc(t)}</span>' for t in _tickers(r.get("tickers")))
     kind = f'<span class="xk">{esc(X_KINDS.get(r.get("kind") or "", r.get("kind")))}</span>' if r.get("kind") else ""
     src = f' · {esc(r["source"])}' if r.get("source") else ""
@@ -505,7 +524,8 @@ def _head_li(r: dict) -> str:
         opt += _fold("Trade chart", x_check.chart_svg(state, float(r["published_at"])))
     badge = _badge_html(state) if x else ""
     return (f'<li class="hd" data-hid="{esc(r["headline_id"])}" data-at="{float(r["published_at"])}">'
-            f'<div class="muted meta">{hm(r["published_at"])}{src} {kind}{tk}{badge}</div>'
+            f'<div class="muted meta">{_sent_html(sentiment) if not x else ""}{hm(r["published_at"])}{src} '
+            f'{kind}{tk}{badge}</div>'
             f'<div class="htext">{text}</div>{opt}</li>')
 
 
@@ -578,7 +598,8 @@ def _headlines(rows: list[dict], fresh: dict, now: float) -> dict[str, str]:
     for key, (title, empty) in _LANES.items():
         mine = [r for r in rows if lane(r) == key]
         mine = (_curated(mine) if key == "x" else mine)[:HEADLINE_LIMIT]
-        body = _x_groups(mine) if key == "x" else "".join(_head_li(r) for r in mine)
+        sent = {} if key == "x" else _sentiments(mine)
+        body = _x_groups(mine) if key == "x" else "".join(_head_li(r, sent.get(r["headline_id"])) for r in mine)
         out[key] = (f'<section class="card"><h2 class="lbl">{title} · last {HEADLINE_HOURS} h</h2>'
                     f'{_fresh_html(key, fresh, now)}'
                     f'<p class="empty"{" hidden" if mine else ""}>{empty}</p>'
@@ -595,12 +616,14 @@ def api_rows(since: float, limit: int = 2 * HEADLINE_LIMIT) -> list[dict]:
     cutoff, seen = time.time() - HEADLINE_HOURS * 3600, {r["headline_id"] for r in rows}
     rows += [r for r in headlines.peek_tape() if r["headline_id"] not in seen and r["published_at"] >= cutoff]
     rows = sorted(rows, key=lambda r: -float(r["published_at"]))[:int(limit)]
-    return [_api_headline(r) for r in rows]
+    sent = _sentiments(rows)
+    return [_api_headline(r, sent.get(r["headline_id"])) for r in rows]
 
 
-def _api_headline(r: dict) -> dict:
+def _api_headline(r: dict, sentiment: str | None = None) -> dict:
     """One stored headline as every read-only answer writes it: the page's poll and #809's windowed read alike."""
-    return {"headline_id": r["headline_id"], "published_at": r["published_at"], "hm": hm(r["published_at"]),
+    return {"sentiment": sentiment or "",
+            "headline_id": r["headline_id"], "published_at": r["published_at"], "hm": hm(r["published_at"]),
             "headline": r["headline"], "source": r.get("source") or "",
             "tickers": [x_lines(r)[0]] if lane(r) == "x" and x_lines(r)[0] else (
                 [] if lane(r) == "x" else _tickers(r.get("tickers"))),
@@ -667,7 +690,9 @@ def headline_rows(start: float, end: float, ticker: str | None = None,
         want = str(ticker).strip().upper()
         rows = [r for r in rows if want in {t.upper() for t in _tickers(r.get("tickers"))}
                 or want == (x_group(r) or "").upper()]
-    return [_api_headline(r) for r in rows[:max(1, min(int(limit), API_LIMIT))]]
+    rows = rows[:max(1, min(int(limit), API_LIMIT))]
+    sent = _sentiments(rows)
+    return [_api_headline(r, sent.get(r["headline_id"])) for r in rows]
 
 
 def _picker() -> list[dict]:
@@ -762,6 +787,8 @@ h1{margin:2px 0 0;color:var(--bright);font-size:22px}
 .vb{display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:0 7px;border-radius:999px;font-size:11.5px;
  border:1px solid currentColor;line-height:18px;white-space:nowrap}
 .vb b{font-weight:700}
+.sd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.sd.pos{background:var(--pos)}.sd.neg{background:var(--neg)}.sd.neu{border:1.5px solid var(--muted);box-sizing:border-box}
 .vb.ok{color:var(--pos)}.vb.no{color:var(--neg)}.vb.warn{color:var(--amber)}.vb.wait{color:var(--muted)}
 .vb.id{color:var(--sky)}
 .xg{padding:12px 0 4px;border-bottom:2px solid var(--border)}
@@ -864,7 +891,11 @@ function _headLi(r){
   var li = document.createElement('li'); li.className = 'hd';
   li.setAttribute('data-hid', r.headline_id); li.setAttribute('data-at', r.published_at);
   var m = document.createElement('div'); m.className = 'muted';
-  m.textContent = r.hm + (r.source ? ' · ' + r.source : '') + ' ';
+  var sw = {positive: 'pos', neutral: 'neu', negative: 'neg'}[r.sentiment];
+  if(sw && r.lane !== 'x'){ var sd = document.createElement('span'); sd.className = 'sd ' + sw;
+    sd.setAttribute('role', 'img'); sd.title = 'Sentiment: ' + r.sentiment;
+    sd.setAttribute('aria-label', 'Sentiment: ' + r.sentiment); m.appendChild(sd); }
+  m.appendChild(document.createTextNode(r.hm + (r.source ? ' · ' + r.source : '') + ' '));
   if(r.kind){ var k = document.createElement('span'); k.className = 'xk'; k.textContent = r.kind; m.appendChild(k); }
   r.tickers.forEach(function(t){ var s = document.createElement('span'); s.className = 'tk'; s.textContent = t; m.appendChild(s); });
   if(r.badge){ var b = document.createElement('span'); b.className = 'vb ' + r.badge[0];
@@ -1084,6 +1115,9 @@ HELP = help_html(
     "and the tweet moments drawn above each group: from 4 hours before the tweet to 15 minutes after it, that "
     "contract's trades over $25k (size, contract, premium, ask/bid side) and the next day's open-interest change. "
     "The actual value is not shown: forecast and previous value.</p>"
+    "<p>The <b>dot</b> before a Market or Stocks headline's time is its sentiment as a language model read it "
+    "(green positive, red negative, hollow neutral); the hourly sentiment pass labels new headlines, so a headline "
+    "not read yet has no dot. X posts carry none.</p>"
     "<p><b>The week strip</b> stands above the calendar: one button a day, Monday to Sunday, with that day's "
     "number of economic releases and of FDA catalysts, and today marked. Pressing a day shows that day under "
     "both the <b>Economic</b> and the <b>FDA</b> tab; the line above each list is the next one still to come.</p>"
