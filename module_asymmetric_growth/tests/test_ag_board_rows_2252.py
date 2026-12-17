@@ -34,9 +34,7 @@ def test_f8_cards_key_changes_with_points_model_and_price_bar():
     assert engine.cards_key([base]) != engine.cards_key([_key_card(points=8)])
     assert engine.cards_key([base]) != engine.cards_key([_key_card(model="12+def")])
     assert engine.cards_key([base]) != engine.cards_key([_key_card(price_bar="2026-11-19")])
-
-
-def test_f8_cards_key_rounds_points_and_ignores_order():
+    # The key still reads back equal from the typed table, in any order.
     assert engine.cards_key([_key_card(points=7)]) == engine.cards_key([_key_card(points=7.0)])
     a, b = _key_card("AAA"), _key_card("BBB")
     assert engine.cards_key([a, b]) == engine.cards_key([b, a])
@@ -60,9 +58,7 @@ def test_m3_stored_result_restores_ownership_from_period_ends(monkeypatch):
     assert by["AAA"]["ownership"] == prov
     assert by["BBB"]["ownership"] is None
     assert result["summary"]["ownership"] == {"sec13f": 1, "quarter": "2026-03-31"}
-
-
-def test_m3_cards_without_the_key_keep_ownership_unknown(monkeypatch):
+    # A row stored before the key keeps answering unknown, never 0.
     result = _stored(monkeypatch, [_summary_card("AAA", {"revenue": [None, None, None]})])
     assert result["cards"][0].get("ownership") is None
     assert result["summary"]["ownership"] == {"sec13f": None, "quarter": None}
