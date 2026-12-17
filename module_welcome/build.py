@@ -269,10 +269,12 @@ def _earnings(now: float, run_id: str) -> int:
         move = r.get("expected_move_perc")
         if move is None:
             move = r.get("implied_move_perc")
+        # A stored move is a fraction; the screener holds rows above 1 (#2157). Out of range is no number.
+        move = float(move) if move is not None and 0 < float(move) <= 1 else None
         before = held.get(key)
         out.append({"earnings_date": key[0], "ticker": ticker, "report_session": key[2],
                     "full_name": (str(r.get("full_name") or "").strip() or names.get(ticker) or None),
-                    "expected_move_perc": None if move is None else float(move),
+                    "expected_move_perc": move,
                     "report_time": r.get("report_time") or None, "source_session": session,
                     "first_seen": (before or {}).get("first_seen") or now, "last_seen": now,
                     "retired_at": None, "run_id": run_id, "run_at": now})
@@ -300,6 +302,7 @@ def _freshness(now: float, run_id: str) -> int:
     ``ok`` and ``skipped`` are a file that built (a skip is "nothing was due"); anything else is an error, with the
     run's own message. A file with no finished run inside the window gets no row, and the card says so in its own
     words rather than claiming a state nothing recorded.
+    The stored vocabulary is exactly ``ok`` and ``error`` (builder ``failed`` and ``killed`` are ``error``).
     """
     try:
         runs = ops.builder_runs_since(now - FRESHNESS_LOOKBACK_DAYS * 86400)
@@ -343,7 +346,7 @@ def breadth_counts(frame, universe: int, sessions: int = SPARK_DAYS) -> list[dic
     wide = frame.pivot_table(index="session_date", columns="ticker", values="close", aggfunc="last").sort_index()
     avg = wide.rolling(MA_SESSIONS, min_periods=MA_SESSIONS).mean()
     high = wide.rolling(HIGH_SESSIONS, min_periods=HIGH_SESSIONS).max()
-    prev = wide.shift(1)
+    prev = wide.ffill().shift(1)      # the previous bar, not the previous union session (#2142)
     out = []
     for d in wide.index[-sessions:]:
         close, p, a, h = wide.loc[d], prev.loc[d], avg.loc[d], high.loc[d]

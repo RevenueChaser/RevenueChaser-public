@@ -208,7 +208,7 @@ def _freshness_card(now: float) -> str:
         return float(r["last_finished_at"]) < cutoff
 
     def failing(r):
-        return (r.get("last_status") in ("error", "gaps") or quiet(r)
+        return (r.get("last_status") == "error" or quiet(r)
                 or (r.get("last_failed_at") or 0) >= now - 86400)
 
     order = list(FILE_LABELS)
@@ -225,9 +225,8 @@ def _freshness_card(now: float) -> str:
     for r in rows[:FRESH_LIMIT]:
         bad = failing(r)
         state = '<span class="st bad">✕ error</span>' if r.get("last_status") == "error" else (
-            '<span class="st warn">! missing data</span>' if r.get("last_status") == "gaps" else (
-                f'<span class="st warn">! no run in {FRESH_DAYS} days</span>' if quiet(r) else (
-                    '<span class="st warn">! error in 24 h</span>' if bad else '<span class="st ok">✓ ok</span>')))
+            f'<span class="st warn">! no run in {FRESH_DAYS} days</span>' if quiet(r) else (
+                '<span class="st warn">! error in 24 h</span>' if bad else '<span class="st ok">✓ ok</span>'))
         err = f'<div class="muted small err">{esc(r["last_error"])}</div>' if bad and r.get("last_error") else ""
         out.append(f'<li class="row fr"><div><div class="name">{esc(FILE_LABELS[r["job"]])}</div>{err}</div>'
                    f'{state}<span class="muted small">{_ago(r["last_finished_at"], now)}</span></li>')

@@ -95,8 +95,11 @@ def legs(rows: list[dict], rule: dict) -> list[dict]:
                 item.update(z=round(float(med.iloc[-1]), 4), as_of=day.date().isoformat(),
                             contracts=[{"code": c, "z": round(float(z.loc[day, c]), 4)} for c in wide.columns])
             else:
-                # Too short for the window, or a contract missing: the newest net week, so the block shows how old.
-                item["as_of"] = wide.dropna(how="all").index[-1].date().isoformat()
+                # Too short for the window, or a contract missing: the newest net week, so the block shows how old;
+                # no net week at all (one side of every contract stored) leaves as_of None.
+                dated = wide.dropna(how="all")
+                if not dated.empty:
+                    item["as_of"] = dated.index[-1].date().isoformat()
         out.append(item)
     return out
 

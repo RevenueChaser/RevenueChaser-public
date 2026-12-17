@@ -337,3 +337,23 @@ def test_a_stale_screener_hands_the_card_to_the_served_calendar(monkeypatch):
     assert (rows["AAA"]["earnings_date"], rows["AAA"]["report_session"]) == (TUE, "premarket"), "Finnhub's day wins"
     assert (rows["BBB"]["earnings_date"], rows["BBB"]["report_session"]) == (WED, "afterhours")
     assert rows["AAA"]["source_session"] == date(2026, 11, 9) and rows["AAA"]["expected_move_perc"] is None
+
+
+def test_a_name_back_after_a_session_without_a_bar_is_counted_against_its_previous_bar():
+    """#2142: the previous bar is the name's own, not the union calendar's previous session."""
+    import pandas as pd
+    d1, d2, d3 = pd.bdate_range("2026-11-04", periods=3)
+    frame = pd.DataFrame([("AAA", d1, 10.0), ("AAA", d3, 11.0), ("BBB", d1, 5.0), ("BBB", d2, 5.0), ("BBB", d3, 4.0)],
+                         columns=["ticker", "session_date", "close"])
+    gap, last = wb.breadth_counts(frame, 2)[-2:]
+    assert (gap["names"], gap["advancers"], gap["decliners"]) == (1, 0, 0)
+    assert (last["names"], last["advancers"], last["decliners"]) == (2, 1, 1)
+
+
+def test_an_expected_move_outside_zero_to_one_is_stored_as_no_move():
+    """#2157: the screener holds fractions above 1 (PARA 107.03); the card stores no move rather than ±10703 %."""
+    _screener([_screener_row("AAA", TUE, expected_move_perc=107.03, implied_move_perc=0.04),
+               _screener_row("BBB", TUE)])
+    wb.build(now=NOW)
+    rows = _earnings()
+    assert rows["AAA"]["expected_move_perc"] is None and rows["BBB"]["expected_move_perc"] == 0.05
