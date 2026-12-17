@@ -24,10 +24,21 @@ def test_the_options_kind_is_served_at_version_7():
     assert tables.TABLES["option_quote"].sources == ("alpaca/option_chain", "thetadata/option_chain")
     assert tables.TABLES["option_quote"].owner == ("thetadata", "alpaca")
     assert tables.TABLES["option_quote"].window == tables.EOD_SESSIONS
-    assert tables.TABLES["option_eod"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE)
-    assert tables.TABLES["option_eod"].owner is None
-    assert tables.TABLES["option_daily"].sources == (tables.LIST_SOURCE,)
-    assert tables.TABLES["option_daily"].owner is None
+    assert tables.TABLES["option_eod"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE,
+                                                    tables.THETADATA_OPTION_CHAIN_SOURCE)
+    assert tables.TABLES["option_eod"].owner == ("thetadata", "uw")
+    assert tables.TABLES["option_strike"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE,
+                                                     tables.THETADATA_OPTION_CHAIN_SOURCE)
+    assert tables.TABLES["option_expiry"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE,
+                                                     tables.THETADATA_OPTION_CHAIN_SOURCE)
+    assert tables.TABLES["option_daily"].sources == (tables.LIST_SOURCE, tables.THETADATA_OPTION_CHAIN_SOURCE)
+    assert tables.TABLES["option_daily"].owner == ("thetadata", "uw")
+    for name in ("option_eod", "option_strike", "option_expiry", "option_daily", "er_options"):
+        assert tables.THETADATA_OPTION_CHAIN_SOURCE in tables.TABLES[name].sources, name
+        assert tables.TABLES[name].owner == ("thetadata", "uw"), name
+    assert tables.TABLES["er_options"].sources == (tables.SCREENER_SOURCE, tables.THETADATA_OPTION_CHAIN_SOURCE)
+    assert tables.TABLES["option_print"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE)
+    assert tables.TABLES["option_print"].owner is None
     assert tables.TABLES["spx_chain_expiry_strike"].key == ("session_date", "expiry", "strike")
     assert tables.TABLES["spx_chain_expiry_strike"].sources == ("ibkr/spx_chain", "thetadata/spx_chain")
     assert tables.TABLES["spx_chain_expiry_strike"].window is None, "every session is served"

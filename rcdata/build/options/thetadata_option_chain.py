@@ -46,6 +46,11 @@ thetadata, then alpaca):
   expected move: owner ThetaData since avo 12 Dec 2026 22:47 Amsterdam ("evet"; Alpaca off since 10 Dec, F36 was
   Alpaca). A root not served takes its spot from the stock's end-of-day close of D (``STOCK``).
 
+- the frozen UW tables ``option_strike``, ``option_expiry``, ``option_daily`` and ``option_eod`` for the list set,
+  and ``er_options`` plus the earnings-set ``option_strike`` and ``option_expiry`` for names reporting on the next
+  ``names.REPORT_DAYS`` sessions (``chain_derived.derive_session``, #2017/#2019): the same columns, sourced
+  ``thetadata`` with the chain's provenance. A session typed before these rows existed is back-filled once.
+
 Alpaca, when on, is the check and the backup.
 Terms: individual use (F38); no ThetaData row in this public repository.
 """
@@ -66,7 +71,7 @@ import duckdb
 
 from ....core import calendar
 from .. import base, thetadata
-from . import KIND, alpaca_chain, ibkr_spx_chain, tables, thetadata_spx_chain
+from . import KIND, alpaca_chain, chain_derived, ibkr_spx_chain, names, tables, thetadata_spx_chain
 from . import thetadata_far_contracts as far
 
 NAME = "thetadata/option_chain"
@@ -194,12 +199,14 @@ def stock_close(session: date, root: str) -> float | None:
 
 
 def needs_typing(session: date) -> bool:
-    """A done session not typed yet, or typed before ``option_expiry_liquidity`` or ``iv_daily`` (12-13 Dec 2026) and
-    now holding every stock close: typed again once, so those rows are written."""
+    """A done session not typed yet, or typed before ``option_expiry_liquidity``/``iv_daily`` (12-13 Dec 2026) or the
+    derived UW tables (``chain_derived``, #2017/#2019) and now due to be typed again. A session typed before the
+    liquidity/iv rows waits until every stock close is held; one holding both only lacks the derived rows."""
     if not typed_path(session).exists():
         return True
-    if {"liquidity", "iv"} <= set(base.read_raw_json(typed_path(session))):
-        return False
+    typed = base.read_raw_json(typed_path(session))
+    if {"liquidity", "iv"} <= set(typed):
+        return "derived" not in typed
     return not missing(session, base.read_raw_json(plan_path(session)))
 
 
@@ -394,6 +401,46 @@ def iv30(session: date, rows: list[dict]) -> float | None:
 
 # ── the dataset ──
 
+def _quote_tickers(session: date) -> set[str] | None:
+    """The distinct tickers of the session's ThetaData ``option_quote`` partition; None when it has none."""
+    part = tables.partition_path(SOURCE, tables.OPTION_QUOTE.name, session)
+    if not part.exists():
+        return None
+    con = base.scratch_con()
+    try:
+        return {str(r[0]) for r in con.execute(
+            f"SELECT DISTINCT ticker FROM read_parquet({base.sql_path(part)}) WHERE ticker IS NOT NULL").fetchall()}
+    finally:
+        con.close()
+
+
+def _derive(session: date, served: set[str]) -> list[Path] | None:
+    """Derive the frozen UW tables of ``session`` for its served names; None when the job list cannot be read now
+    (the session stays un-derived and the next pass tries again)."""
+    if tables.partition_path(tables.LIST_SOURCE, tables.OPTION_EOD.name, session).exists():
+        return []                     # owner is per session: a UW session keeps all its UW rows (SPX, other names)
+    from ... import read
+    try:
+        listed = set(names.list_names())
+    except read.JobListUnreadable:
+        return None
+    sets = {"list": set(served) & (listed - {"SPX"})}
+    reports = {t: v for t, v in names.coming_reports(session).items() if t in served}
+    return chain_derived.derive_session(session, sets, reports)
+
+
+def _derived_count(paths: list[Path]) -> int:
+    """The rows of the derived partitions ``paths`` hold."""
+    if not paths:
+        return 0
+    con = base.scratch_con()
+    try:
+        return sum(int(con.execute(f"SELECT count(*) FROM read_parquet({base.sql_path(p)})").fetchone()[0])
+                   for p in paths)
+    finally:
+        con.close()
+
+
 class ThetaDataOptionChain:
     name = NAME
     kind = KIND
@@ -537,6 +584,19 @@ class ThetaDataOptionChain:
         for session in sorted({date.fromisoformat(p.parent.name) for p in raws}):
             if not done_path(session).exists():
                 continue                      # the completeness gate: nothing of a partial night is typed
+            typed = base.read_raw_json(typed_path(session)) if typed_path(session).exists() else None
+            if typed is not None and {"liquidity", "iv"} <= set(typed) and "derived" not in typed:
+                served = _quote_tickers(session)
+                if served is None:
+                    served = alpaca_chain.watch_earnings_served(session)
+                if not served:
+                    continue
+                derived_paths = _derive(session, served)
+                if derived_paths is None:
+                    continue
+                out += derived_paths
+                base.write_raw_json(typed_path(session), {**typed, "derived": _derived_count(derived_paths)})
+                continue
             plan = base.read_raw_json(plan_path(session))
             etfs = set(plan["etfs"])
             served = alpaca_chain.watch_earnings_served(session)
@@ -590,8 +650,12 @@ class ThetaDataOptionChain:
                 out += tables.upsert(SOURCE, tables.OPTION_EXPIRY_LIQUIDITY, sums)
             if ivs:
                 out += tables.upsert(SOURCE, tables.IV_DAILY, ivs)
+            derived_paths = _derive(session, served)
+            out += derived_paths or []
             base.write_raw_json(typed_path(session), {"typed_at": time.time(), "contracts": contracts,
                                                       "liquidity": len(sums), "iv": len(ivs),
+                                                      **({} if derived_paths is None else
+                                                         {"derived": _derived_count(derived_paths)}),
                                                       "quote_rows": 0 if lacking else len(quotes),
                                                       "lacking": lacking, "run_id": ctx.run_id})
         return out

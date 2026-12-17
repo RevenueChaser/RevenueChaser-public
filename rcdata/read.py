@@ -2110,8 +2110,12 @@ KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "opt
                                              "option_far_print", "earnings_tape", "option_far_contract",
                                              "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
-# year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's. Their ``status`` is that dataset's newest check.
-_SHARED_STATUS = (("set_name", "earnings", "uw/option_screener"), ("source", "ibkr", "ibkr/iv_history"))
+# year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's, a row the ThetaData chain derived (``source`` thetadata,
+# #2017/#2019) is thetadata/option_chain's. Their ``status`` is that dataset's newest check; the last match wins.
+# The ThetaData entry holds for the derived tables only: ``iv_daily`` also has thetadata/iv_history's thetadata rows.
+_DERIVED = ("option_eod", "option_strike", "option_expiry", "option_daily", "er_options")
+_SHARED_STATUS = (("set_name", "earnings", "uw/option_screener", None), ("source", "ibkr", "ibkr/iv_history", None),
+                  ("source", "thetadata", "thetadata/option_chain", _DERIVED))
 
 
 def _ticker_list(tickers: Iterable[str] | str) -> list[str]:
@@ -2122,8 +2126,8 @@ def _ticker_list(tickers: Iterable[str] | str) -> list[str]:
 
 def _option_rows(table: str, sql: str, params: list) -> list[dict]:
     rows = _rows(table, sql, params)
-    for column, value, dataset in _SHARED_STATUS:
-        if any(r.get(column) == value for r in rows):
+    for column, value, dataset, only in _SHARED_STATUS:
+        if (only is None or table in only) and any(r.get(column) == value for r in rows):
             status = dataset_status(dataset)
             for r in rows:
                 if r.get(column) == value:

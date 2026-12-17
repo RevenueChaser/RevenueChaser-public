@@ -153,3 +153,28 @@ def test_source_text_and_rendered_page_match_each_source():
         "horizon_days": 365, "risk_free": _R, "error": None, "warnings": [], "expiries": [], **uw_src,
     })
     assert "Unusual Whales" in uw_html and "Alpaca" not in uw_html
+
+
+def test_thetadata_session_is_named_thetadata_not_alpaca():
+    """#2012: a session ``thetadata/option_chain`` wrote to ``option_quote`` is labelled ThetaData, and its quotes go
+    through the same quote-time filter (``quote_at`` is the cutoff asked for, so every row passes it)."""
+    raw = []
+    for K in (96.0, 98.0, 100.0, 102.0, 104.0):
+        for cp in ("C", "P"):
+            row = _qrow("AAPL", cp, K, 1.0, 1.2, quote_at=_STOCK_CUTOFF, quote_cutoff=_STOCK_CUTOFF)
+            row["source"] = "thetadata"
+            raw.append(row)
+    mapped = uw_chain.map_quote_rows(raw)
+    assert {c["quote_source"] for c in mapped} == {"thetadata"}
+    assert len(uw_chain.filter_session_quotes(mapped, _ASOF)) == len(mapped)
+    src = engine._source_meta(mapped)
+    assert src["chain_source"] == "thetadata"
+    assert "ThetaData quotes at the close cutoff; spot is the 16:00 close" in src["source"]
+    assert "Alpaca" not in src["source"]
+    html = report.render_oipd_dashboard({
+        "ticker": "AAPL", "asof": _ASOF, "spot": _SPOT, "n_contracts": len(mapped),
+        "horizon_days": 365, "risk_free": _R, "error": None, "warnings": [], "expiries": [], **src,
+    })
+    assert "ThetaData quotes at the close cutoff" in html
+    assert "Alpaca" not in html and "Unusual Whales" not in html
+    assert "16:00 close" in html
