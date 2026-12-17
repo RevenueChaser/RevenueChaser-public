@@ -139,6 +139,39 @@ def test_replace_empties_the_list_first(export_dir):
     assert store.symbols(first.list_id) == ["NYSE:IONQ"]
 
 
+def test_a_replace_that_fails_midway_leaves_the_list_as_it_was(tmp_path, monkeypatch):
+    path = tmp_path / "1- Büyüme Motoru.txt"
+    path.write_text(GROWTH, encoding="utf-8")
+    first = importer.import_file(path, apply=True)
+    before = store.symbols(first.list_id)
+    real_record = store._record
+    adds = {"n": 0}
+
+    def flaky(list_id, symbol, action, by, note, *, tx):
+        if action == "add":
+            adds["n"] += 1
+            if adds["n"] == 2:
+                raise RuntimeError("write failed midway")
+        return real_record(list_id, symbol, action, by, note, tx=tx)
+
+    monkeypatch.setattr(store, "_record", flaky)
+    path.write_text("### QUANTUM,NYSE:IONQ,NASDAQ:QBTS", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        importer.import_file(path, apply=True, replace=True)
+    assert store.symbols(first.list_id) == before
+
+
+def test_a_replace_with_a_file_that_has_no_symbol_keeps_the_list(tmp_path):
+    path = tmp_path / "1- Büyüme Motoru.txt"
+    path.write_text(GROWTH, encoding="utf-8")
+    first = importer.import_file(path, apply=True)
+    before = store.symbols(first.list_id)
+    path.write_text("### QUANTUM", encoding="utf-8")
+    with pytest.raises(store.WatchlistError):
+        importer.import_file(path, apply=True, replace=True)
+    assert store.symbols(first.list_id) == before
+
+
 # ── exporting ────────────────────────────────────────────────────────────────
 
 def test_a_list_goes_back_out_in_the_format_it_came_in(export_dir):

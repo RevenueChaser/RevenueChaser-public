@@ -140,6 +140,27 @@ def test_the_macd_histogram_is_positive_while_the_rise_is_quickening():
     assert ind.macd_histogram([100 * 1.01 ** i for i in range(80)]) > 0
 
 
+def test_the_macd_histogram_uses_one_running_line_and_its_ema_signal():
+    values = [100.0 + i for i in range(30)] + [129.0 - i for i in range(30)]
+
+    def running_ema(period):
+        k = 2 / (period + 1)
+        value = sum(values[:period]) / period
+        out = {period - 1: value}
+        for i in range(period, len(values)):
+            value = values[i] * k + value * (1 - k)
+            out[i] = value
+        return out
+
+    fast, slow = running_ema(12), running_ema(26)
+    line = [fast[i] - slow[i] for i in range(25, len(values))]
+    signal = sum(line[:9]) / 9
+    for value in line[9:]:
+        signal = value * 2 / 10 + signal * 8 / 10
+    expected = line[-1] - signal
+    assert ind.macd_histogram(values) == pytest.approx(expected, abs=1e-9)
+
+
 @pytest.mark.parametrize("fn", [ind.cci, ind.awesome, ind.stochastic, ind.williams_r, ind.ultimate,
                                 ind.bull_bear_power])
 def test_an_oscillator_without_highs_and_lows_is_none(fn):

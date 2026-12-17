@@ -84,15 +84,22 @@ def _equity_numbers(tickers: list[str]) -> dict[str, dict]:
     out: dict[str, dict] = {}
     if len(frame):
         for ticker, rows in frame.sort_values("session_date").groupby("ticker", sort=False):
-            closes = [_f(v) for v in rows["close"].tolist()]
-            volumes = [_f(v) for v in rows["volume"].tolist()]
-            window = [v for v in volumes[-VOLUME_SESSIONS:] if v is not None]
+            bars, volumes = [], []
+            for day, close, volume in zip(rows["session_date"], rows["close"], rows["volume"]):
+                vol = _f(volume)
+                volumes.append(vol)
+                value = _f(close)
+                if value is not None:
+                    bars.append((value, vol, day))
+            if not bars:
+                continue
+            window = [v for v in volumes if v is not None][-VOLUME_SESSIONS:]
             out[str(ticker)] = {
-                "last": closes[-1] if closes else None,
-                "prev": closes[-2] if len(closes) > 1 else None,
-                "vol": volumes[-1] if volumes else None,
+                "last": bars[-1][0],
+                "prev": bars[-2][0] if len(bars) > 1 else None,
+                "vol": bars[-1][1],
                 "avol": (sum(window) / len(window)) if window else None,
-                "session": rows["session_date"].iloc[-1].date().isoformat(),
+                "session": bars[-1][2].date().isoformat(),
             }
     for ticker, row in read.latest_market(tickers).items():
         out.setdefault(ticker, {}).setdefault("last", _f(row.get("price")))
@@ -411,7 +418,8 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
     """``{symbol: Financials values}`` for the US listings of a list (``module_watchlists/financials.py``).
 
     Four reads for the whole list, whatever its length: the statements (two, inside ``records_many``), the newest
-    closes, a year of bars for the beta, and the dividends of the last year.
+    closes, a year of bars for the beta, and the corporate actions from the dividend window back to the oldest EPS
+    filing day.
     """
     statements = fundamentals_layer.records_many(wanted)
     prices = read.latest_market(wanted)
@@ -419,17 +427,26 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
     market = history.get(MARKET_TICKER) or {}
     ids = read.security_ids(wanted)
     today = date.today()
-    actions_of: dict[str, list[dict]] = {}
-    for a in read.actions(ids.values(), start=today - timedelta(days=financials.DIVIDEND_DAYS)):
-        actions_of.setdefault(str(a["security_id"]), []).append(a)
-    values: dict[str, dict] = {}
+    found_rows = []
     for symbol in parsed:
         if symbol.coverage != "us_equity":
             continue
         annual, quarterly, _meta = statements.get(symbol.ticker, ([], [], {}))
-        found = financials.statements(annual, quarterly)
+        found_rows.append((symbol, financials.statements(annual, quarterly)))
+    actions_start = today - timedelta(days=financials.DIVIDEND_DAYS)
+    for _symbol, found in found_rows:
+        basis_day = financials._day(found.get("basis"))
+        if basis_day is not None and basis_day < actions_start:
+            actions_start = basis_day
+    actions_of: dict[str, list[dict]] = {}
+    for a in read.actions(ids.values(), start=actions_start):
+        actions_of.setdefault(str(a["security_id"]), []).append(a)
+    values: dict[str, dict] = {}
+    for symbol, found in found_rows:
+        actions = actions_of.get(ids.get(symbol.ticker, ""), [])
+        found["eps"] = financials.eps_on_today(found.get("eps"), found.get("basis"), actions, today)
         price = _f((prices.get(symbol.ticker) or {}).get("price"))
-        dividend = financials.dividends_per_share(actions_of.get(ids.get(symbol.ticker, ""), []), today)
+        dividend = financials.dividends_per_share(actions, today)
         bars = history.get(symbol.ticker)
         beta = None
         if bars and bars["bars"]:

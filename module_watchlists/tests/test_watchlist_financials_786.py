@@ -53,7 +53,8 @@ def test_with_no_quarter_after_the_year_the_year_itself_stands_with_the_filers_o
     annual = [_year(2024, 300.0, 20.0, 10.0, eps=1.9, start="2023-10-01", end="2024-09-30"),
               _year(2025, 400.0, 40.0, 10.0, eps=3.9)]
     got = financials.statements(annual, [])
-    assert got == {"rev": 400.0, "eps": 3.9, "fb": "FY2025"}, "the newest year, and the EPS the filer tagged"
+    assert got == {"rev": 400.0, "eps": 3.9, "fb": "FY2025", "basis": None}, \
+        "the newest year, and the EPS the filer tagged"
 
 
 def test_a_year_without_a_tagged_eps_divides_net_income_by_the_diluted_shares():
@@ -62,7 +63,7 @@ def test_a_year_without_a_tagged_eps_divides_net_income_by_the_diluted_shares():
 
 
 def test_a_company_the_layer_does_not_hold_has_no_numbers():
-    assert financials.statements([], []) == {"rev": None, "eps": None, "fb": None}
+    assert financials.statements([], []) == {"rev": None, "eps": None, "fb": None, "basis": None}
 
 
 # ── dividend, P/E and yield ──────────────────────────────────────────────────
@@ -91,6 +92,32 @@ def test_a_split_after_a_dividend_puts_that_dividend_on_todays_shares():
 def test_no_dividend_is_none_and_not_zero():
     assert financials.dividends_per_share([], TODAY) is None
     assert financials.dividends_per_share([_div(TODAY - timedelta(days=10), 0.3, currency="CAD")], TODAY) is None
+
+
+def test_a_split_after_today_does_not_adjust_a_dividend_yet():
+    actions = [_div(TODAY - timedelta(days=30), 0.50),
+               {"security_id": "S1", "ex_date": TODAY + timedelta(days=10), "action": "split", "ratio": 2.0}]
+    assert financials.dividends_per_share(actions, TODAY) == pytest.approx(0.50)
+
+
+def test_a_split_recorded_twice_divides_the_dividend_once():
+    actions = [_div(TODAY - timedelta(days=30), 0.50),
+               {"security_id": "S1", "ex_date": TODAY - timedelta(days=10), "action": "split", "ratio": 2.0},
+               {"security_id": "S1", "ex_date": TODAY - timedelta(days=10), "action": "split", "ratio": 2.0}]
+    assert financials.dividends_per_share(actions, TODAY) == pytest.approx(0.25)
+
+
+def test_eps_on_today_divides_by_splits_after_the_basis_day_only():
+    basis = TODAY - timedelta(days=100)
+    actions = [
+        {"security_id": "S1", "ex_date": basis - timedelta(days=10), "action": "split", "ratio": 2.0},
+        {"security_id": "S1", "ex_date": basis, "action": "split", "ratio": 4.0},
+        {"security_id": "S1", "ex_date": basis + timedelta(days=20), "action": "split", "ratio": 2.0},
+        {"security_id": "S1", "ex_date": TODAY + timedelta(days=5), "action": "split", "ratio": 3.0},
+    ]
+    assert financials.eps_on_today(10.0, basis.isoformat(), actions, TODAY) == pytest.approx(5.0)
+    assert financials.eps_on_today(10.0, None, actions, TODAY) == 10.0
+    assert financials.eps_on_today(None, basis.isoformat(), actions, TODAY) is None
 
 
 def test_pe_is_the_close_over_eps_and_a_loss_has_none():

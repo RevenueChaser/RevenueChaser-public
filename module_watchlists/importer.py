@@ -8,8 +8,9 @@ touched. ``--apply`` makes the lists.
 
 A file's name becomes the list's name (``1- Büyüme Motoru.txt`` -> "1- Büyüme Motoru"), because that is what avo
 called it in TradingView. Re-running an import over a list that is already there **adds what is missing and
-changes nothing else** (``--replace`` empties the list first, and asks for it in as many words). A symbol already
-on the list keeps its place, its note and the day it was added.
+changes nothing else** (``--replace`` empties the list first, and asks for it in as many words; a replace is one
+transaction, so a failure midway leaves the list as it was). A symbol already on the list keeps its place, its note
+and the day it was added.
 
 ``export`` writes a list back out in the same one-line format, so a list edited here can go back into TradingView.
 """
@@ -66,7 +67,8 @@ def files_under(target: Path) -> list[Path]:
 
 
 def import_file(path: Path, *, apply: bool = False, replace: bool = False, by: str = "avo") -> ImportReport:
-    """Read one export. With ``apply`` the list is made (or found) and the missing symbols are added, in order."""
+    """Read one export. With ``apply`` the list is made (or found) and the missing symbols are added, in order.
+    A replace of an existing list is one transaction, so a failed write leaves the list as it was."""
     sections = read_file(path)
     report = ImportReport(path, list_name_of(path), sections)
     if not apply:
@@ -80,8 +82,10 @@ def import_file(path: Path, *, apply: bool = False, replace: bool = False, by: s
         if replace:
             if existing.get("feeds"):   # shortcut: refused whole, a replace that keeps the shared symbols when asked for
                 raise store.WatchlistError(f"the {existing['feeds']!r} jobs read {report.name!r}: it is not replaced")
-            for symbol in store.symbols(report.list_id):
-                store.remove_symbol(report.list_id, symbol, by=by)
+            added, skipped = store.replace_items(report.list_id, sections, by=by)
+            report.added = added
+            report.already_there = skipped
+            return report
 
     for section in sections:
         section_id = (store.add_section(report.list_id, section.name, by=by) if section.name

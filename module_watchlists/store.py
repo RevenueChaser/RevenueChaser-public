@@ -375,6 +375,102 @@ def add_symbol(list_id: str, symbol: str, *, section_id: str = DEFAULT_SECTION, 
     return True
 
 
+def replace_items(list_id: str, sections: list, *, by: str = "avo") -> tuple[int, int]:
+    """Replace every symbol of a list with a file's sections, in one transaction.
+
+    Returns ``(added, skipped)``: the items written and the symbols dropped as duplicates inside the file. A replace
+    with no symbol left is refused before any write, and a failure midway rolls the whole list back to what it was.
+    """
+    prepared: list[tuple[str, list]] = []
+    seen_raw: set[str] = set()
+    seen_tickers: set[str] = set()
+    skipped = 0
+    for section in sections:
+        name = _clean_name(section.name, what="section name") if section.name else ""
+        kept = []
+        for symbol in section.symbols:
+            parsed = symbols_mod.parse(symbol)
+            if not parsed.raw:
+                continue
+            if parsed.raw in seen_raw:
+                skipped += 1
+                continue
+            if parsed.coverage == "us_equity":
+                key = symbols_mod.ticker_key(parsed.ticker)
+                if key in seen_tickers:
+                    skipped += 1
+                    continue
+                seen_tickers.add(key)
+            seen_raw.add(parsed.raw)
+            kept.append(parsed)
+        prepared.append((name, kept))
+    added = sum(len(kept) for _, kept in prepared)
+    if not added:
+        raise WatchlistError(f"{list_id!r} is empty: a replace would empty the list")
+    now = time.time()
+    with rawstore.transaction(db=DB) as tx:
+        found = tx.execute(f"SELECT list_id, feeds FROM {LISTS} WHERE list_id = ?", [list_id]).fetchall()
+        if not found:
+            raise WatchlistError(f"no watch list {list_id!r}")
+        if found[0][1]:
+            raise WatchlistError(f"the {found[0][1]!r} jobs read this watch list")
+        rows = tx.execute(f"SELECT section_id, name, position FROM {SECTIONS} WHERE list_id = ? "
+                          "ORDER BY position, name", [list_id]).fetchall()
+        by_name: dict[str, str] = {}
+        taken: set[str] = set()
+        highest = -1
+        for section_id, name, position in rows:
+            taken.add(section_id)
+            if name not in by_name:
+                by_name[name] = section_id
+            if position is not None:
+                highest = max(highest, int(position))
+        next_position = highest + 1
+        if DEFAULT_SECTION not in taken and any(name == "" for name, _ in prepared):
+            tx.write_rows(SECTIONS, [{"list_id": list_id, "section_id": DEFAULT_SECTION, "name": "",
+                                      "position": 0, "created_at": now}])
+            taken.add(DEFAULT_SECTION)
+            highest = max(highest, 0)
+            next_position = highest + 1
+        resolved: list[tuple[str, list]] = []
+        for name, kept in prepared:
+            if name == "":
+                section_id = DEFAULT_SECTION
+            elif name in by_name:
+                section_id = by_name[name]
+            else:
+                section_id = derive_id(name, taken)
+                taken.add(section_id)
+                by_name[name] = section_id
+                tx.write_rows(SECTIONS, [{"list_id": list_id, "section_id": section_id, "name": name,
+                                          "position": next_position, "created_at": now}])
+                next_position += 1
+                _record(list_id, section_id, "section_add", by, None, tx=tx)
+            resolved.append((section_id, kept))
+        old = [r[0] for r in tx.execute(
+            f"SELECT symbol FROM {ITEMS} WHERE list_id = ? ORDER BY section_id, position", [list_id]).fetchall()]
+        tx.execute(f"DELETE FROM {ITEMS} WHERE list_id = ?", [list_id])
+        for symbol in old:
+            _record(list_id, symbol, "remove", by, None, tx=tx)
+        item_rows = []
+        positions: dict[str, int] = {}
+        for section_id, kept in resolved:
+            for parsed in kept:
+                at = positions.get(section_id, 0)
+                positions[section_id] = at + 1
+                item_rows.append({
+                    "list_id": list_id, "symbol": parsed.raw, "section_id": section_id, "position": at,
+                    "exchange": parsed.exchange, "ticker": parsed.ticker, "coverage": parsed.coverage,
+                    "note": None, "added_at": now, "added_by": by,
+                })
+        tx.write_rows(ITEMS, item_rows)
+        for _section_id, kept in resolved:
+            for parsed in kept:
+                _record(list_id, parsed.raw, "add", by, None, tx=tx)
+        _touch(list_id, tx=tx)
+    return added, skipped
+
+
 def _holds_ticker(list_id: str, ticker: str) -> bool:
     """Whether a US listing of ``ticker`` is on the list in any spelling of its share class (plan v6 step 5c)."""
     key = symbols_mod.ticker_key(ticker)

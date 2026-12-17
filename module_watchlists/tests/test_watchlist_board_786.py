@@ -69,6 +69,30 @@ def test_one_bar_is_a_price_with_no_change_rather_than_a_change_of_zero(monkeypa
     assert row["chg"] is None and row["chgp"] is None
 
 
+def test_average_volume_over_twenty_bars_that_have_a_volume(monkeypatch, no_data):
+    today = date.today()
+    rows = []
+    for i in range(25):
+        volume = float("nan") if i in (22, 24) else float(i + 1)
+        rows.append(("NVDA", today - timedelta(days=24 - i), 100.0 + i, volume))
+    monkeypatch.setattr(board.read, "ticker_bars", lambda *a, **k: _bars(rows))
+    got = board._equity_numbers(["NVDA"])["NVDA"]
+    expected = sum(list(range(4, 23)) + [24]) / board.VOLUME_SESSIONS
+    assert got["avol"] == pytest.approx(expected)
+
+
+def test_a_nan_final_close_leaves_last_and_session_on_the_bar_before(monkeypatch, no_data):
+    first, second, last_day = date(2026, 3, 2), date(2026, 3, 3), date(2026, 3, 4)
+    monkeypatch.setattr(board.read, "ticker_bars", lambda *a, **k: _bars([
+        ("NVDA", first, 100.0, 1_000.0),
+        ("NVDA", second, 110.0, 2_000.0),
+        ("NVDA", last_day, float("nan"), 3_000.0),
+    ]))
+    got = board._equity_numbers(["NVDA"])["NVDA"]
+    assert got["last"] == 110.0
+    assert got["session"] == second.isoformat()
+
+
 def test_a_symbol_we_have_no_source_for_keeps_its_row_and_shows_no_number(no_data):
     list_id = store.create_list("Growth")
     store.add_symbol(list_id, "BIST:THYAO")
@@ -310,6 +334,34 @@ def test_the_history_read_covers_the_five_year_window_with_holidays():
     # 250 sessions a year is the low end of a US year; the window must hold all 1,261 sessions the 5Y column needs.
     assert board.HISTORY_SESSIONS == 1261
     assert board.HISTORY_DAYS >= board.HISTORY_SESSIONS * 365.25 / 250
+
+
+def test_a_split_after_the_filing_puts_eps_on_todays_share_basis_and_doubles_the_pe(monkeypatch):
+    today = date.today()
+    basis = today - timedelta(days=500)
+    split_day = today - timedelta(days=400)
+    year = {"fiscal_year": "2025", "revenue": 130e9, "net_income": 72e9, "diluted_shares": 24.5e9,
+            "eps_diluted": 4.0,
+            "period_starts": {"revenue": "2024-10-01", "net_income": "2024-10-01"},
+            "period_ends": {"revenue": "2025-09-30", "net_income": "2025-09-30"},
+            "filed": {"eps_diluted": basis.isoformat(), "diluted_shares": basis.isoformat()}}
+    starts = []
+
+    def actions(security_ids, start=None, end=None):
+        starts.append(start)
+        return [{"security_id": "S-NVDA", "ex_date": split_day, "action": "split", "ratio": 2.0}]
+
+    monkeypatch.setattr(board.fundamentals_layer, "records_many", lambda tickers: {"NVDA": ([year], [], {})})
+    monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {"NVDA": {"price": 100.0}})
+    monkeypatch.setattr(board.read, "security_ids", lambda *a, **k: {"NVDA": "S-NVDA"})
+    monkeypatch.setattr(board.read, "actions", actions)
+    monkeypatch.setattr(board, "_history", lambda *a, **k: {})
+    row = board._financials([board._parse("NASDAQ:NVDA", False)], ["NVDA"])["NASDAQ:NVDA"]
+    assert row["eps"] == pytest.approx(2.0)
+    assert row["pe"] == pytest.approx(50.0)
+    assert row["pe"] == pytest.approx(2 * 100.0 / 4.0), "twice the P/E on the filed EPS"
+    assert "basis" not in row
+    assert starts and starts[0] <= basis, "actions are read back to the EPS filing day"
 
 
 def test_ytd_counts_the_new_york_year_when_the_box_is_already_in_the_next(monkeypatch, no_data, a_long_list):
