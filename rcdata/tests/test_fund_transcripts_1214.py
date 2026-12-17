@@ -226,6 +226,15 @@ def test_the_run_stops_at_the_day_cap_and_says_what_is_left_for_the_next_one(av,
     assert len(av.requests) == 1              # one of the two companies, then the cap
 
 
+def test_a_run_the_day_cap_stops_stays_due_the_same_day_for_the_next_keys(av, monkeypatch):
+    """17 Dec 2026: the rotation opens 8 keys at a time; a run that met the cap closed the day at 16 of 137 keys."""
+    from revenuechaser.rcdata import caps
+    monkeypatch.setitem(caps.DAY_CAPS, "alphavantage", 1)
+    av.add("av.test/query", MEASURED)
+    check = fx.run(transcripts.NAME, "2026-10-28")
+    assert check["next_check_due"] == "2026-10-28", check
+
+
 def test_the_calls_are_paced_so_the_free_key_does_not_refuse_a_burst(av, monkeypatch):
     """#1323, measured 6 Dec 2026: 25 unpaced calls in 3.7 s drew ~20 ``Information`` refusals, so a run kept 3
     calls of its 25. The run waits between calls instead (the window is made one call wide here to see the wait)."""

@@ -385,6 +385,9 @@ class EarningsTranscripts:
                 left, capped = self._part(ctx, keys, turn, out, p_due, p_ask, as_of, part)
                 missing += left
                 if capped:
+                    # Still due today: home-server's life-av-rotate opens the next 8 keys as these reach 25, and only
+                    # a later pass can use them (17 Dec 2026: one pass a day used 16 of 137 keys, 400 calls).
+                    ctx.next_check_due = as_of.isoformat()
                     break
         finally:
             av_keys.close(ctx)
