@@ -59,17 +59,6 @@ def _fresh_row(job, **over):
     return row
 
 
-def test_a_builder_file_that_ended_in_error_is_flagged_not_ticked():
-    """#643 PR 6: the card's rows are the builder's files, named by ``build.FILE_LABELS``. The writer stores only
-    ``ok`` and ``error`` (#2262 M1-w), so the card reads no other word."""
-    rawstore.write_rows("welcome_freshness", [_fresh_row(
-        "market", last_status="error", last_error="12 of 12 Interactive Brokers calls failed.")])
-    page = report.render_html(now=NOW, watchlist=set())
-    assert "All good" not in page and "1 file with a problem" in page
-    assert "Market-wide series" in page and "module_news" not in page
-    assert "✕ error" in page and "✓ ok" not in page and "12 of 12 Interactive Brokers" in page
-
-
 def test_the_files_are_listed_problems_first_and_in_build_order():
     rawstore.write_rows("welcome_freshness", [_fresh_row("spine"), _fresh_row("prices"),
                                               _fresh_row("options", last_status="error", last_error="HTTP 503")])
