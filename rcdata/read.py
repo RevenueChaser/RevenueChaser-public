@@ -2478,6 +2478,11 @@ _BOILERPLATE = re.compile(r"\b(class|series|common|ordinary|capital|stock|shares
                           r"|american|depositary|receipts?)\b|[$%,.]|\d+(\.\d+)?", re.I)
 
 
+def _ads(business: str) -> bool:
+    """A depositary key: ``security_key`` writes ``ads`` plus the title's leftover words, so ``ads`` alone or first."""
+    return business == "ads" or business.startswith("ads ")
+
+
 def security_key(title: str) -> tuple[str, str, str, str] | None:
     """``(class, series, voting, business)`` for a Form 4 ``security_title`` that is common equity, else None.
 
@@ -2677,7 +2682,7 @@ def _insider_cell(ticker: str, positions: list[dict], security_id: str | None,
             stale += adjusted                   # the two-year cut: counted in stale_share, not summed
             continue
         recent.add(p["owner"])
-        part = "ads" if business == "ads" else (voting or klass)
+        part = "ads" if _ads(business) else (voting or klass)
         shares_by_class[part] = shares_by_class.get(part, 0.0) + adjusted
         total += adjusted
         filed = _day(row.get("filed"))
