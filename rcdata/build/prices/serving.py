@@ -603,6 +603,8 @@ REKEYED_SQL = """
 # and ``027187:03``, measured 5 Dec 2026). The evidence is the pair (old FIGI id, the spine row that holds that
 # FIGI), never a ticker: a reused ticker would pull a dead name's history onto a new one. The target is the spine's
 # own id (``SPINE_ID``), so a name whose spine row has no ``gvkey`` keeps its FIGI id and nothing moves.
+# A source can still key the FIGI id after the spine moved it (#2213: a Yahoo file fetched under an old CIK):
+# ``yahoo_bars.FIGI_MOVED_SQL`` keys such a file to the spine's id, so the FIGI id is rebuilt empty and moves here.
 FIGI_REKEYED_SQL = """
     SELECT l.security_id AS old_id, any_value(s.security_id) AS new_id
     FROM (SELECT unnest(?) AS security_id) l
@@ -1083,8 +1085,9 @@ class PricesServing:
                         AND b.ex_date = a.ex_date AND b.action_type = a.action_type
                         AND abs(b.rate - a.rate) < 1e-9 AND b.special IS NOT DISTINCT FROM a.special
                         AND coalesce(upper(b.currency), 'USD') = coalesce(upper(a.currency), 'USD')
-                        AND (b.fetched_at > a.fetched_at
-                             OR (b.fetched_at = a.fetched_at AND b.action_id > a.action_id)))""").fetchone()[0]
+                        AND (coalesce(b.fetched_at, 0) > coalesce(a.fetched_at, 0)
+                             OR (coalesce(b.fetched_at, 0) = coalesce(a.fetched_at, 0)
+                                 AND b.action_id > a.action_id)))""").fetchone()[0]
         if same_day:
             ctx.notes.append(f"{same_day} Alpaca cash dividend(s) left out: the same dividend fetched again under a "
                              "new action id (#2164)")

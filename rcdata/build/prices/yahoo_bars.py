@@ -85,8 +85,8 @@ FIGI_MOVED_SQL = f"""
     SELECT y.ticker, any_value(s.security_id) AS security_id
     FROM (SELECT DISTINCT ticker, security_id FROM {STAGING} WHERE security_id LIKE 'figi:%') y
     JOIN stg_spine s ON s.composite_figi = substr(y.security_id, 6)
-    WHERE s.security_id IS NOT NULL AND s.security_id <> y.security_id
-    GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1"""
+    WHERE s.security_id IS NOT NULL
+    GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1 AND any_value(s.security_id) <> any_value(y.security_id)"""
 #: ``_yahoo_rekey``: a renamed name's old ticker (:data:`RENAMED_SQL`), a FIGI the spine now keys to another id
 #: (:data:`FIGI_MOVED_SQL`), and a fund only the ``etf`` table holds (:data:`ETF_FIGI_SQL`); one row per ticker, in
 #: that order.

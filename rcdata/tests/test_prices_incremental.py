@@ -501,10 +501,16 @@ def test_a_yahoo_file_keyed_by_a_figi_the_spine_moved_to_a_gvkey_is_served_once(
     row = base.run_request({"dataset": yahoo_bars.NAME, "params": {"as_of": "2026-10-27", "names": ["WQX"]}})
     assert row["result"] != "failed", row
     assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [WQX_FIGI])) == len(days)
+    # Compustat prices the new series on every day but the first, so both sources hold a session (WQEY's shape).
+    _write_secd(2026, _secd_rows(2026) + [
+        {**_aapl_day(date.fromisoformat(d), 11.0), "gvkey": "099777", "iid": "01", "tic": "WQX", "cusip": None,
+         "ajexdi": 1.0, "trfd": 1.0, "div": None, "divd": None, "divsp": None} for d in days[1:]])
     _respine(SPINE + [{**stock, "cik": "1738699", "gvkey": "099777", "iid": "01"}])
     row = _serve()
     assert not _q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [WQX_FIGI]), "the FIGI id is still served"
-    assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = '099777:01'")) == len(days)
+    served = {str(r["session_date"]): r["source"] for r in _q(
+        "SELECT session_date, source FROM price_bar_daily WHERE security_id = '099777:01'")}
+    assert served == {days[0]: yahoo_bars.NAME, **{d: wrds_history.COMPUSTAT for d in days[1:]}}, served
     assert len(_q("SELECT 1 FROM price_bars_daily WHERE ticker = 'WQX'")) == len(days), "two rows a session"
     assert not _q("SELECT 1 FROM security_symbol WHERE security_id = ?", [WQX_FIGI])
     assert f"{WQX_FIGI} -> 099777:01" in _note(row), _note(row)
@@ -528,6 +534,8 @@ def test_a_figi_the_spine_holds_under_two_ids_or_as_its_own_id_moves_nothing():
     assert con.execute(yahoo_bars.FIGI_MOVED_SQL).fetchall() == [("WQX", "099777:01")]
     con.execute("INSERT INTO stg_spine VALUES ('WQXB', ?, '099777:02')", [WQX_FIGI[5:]])
     assert con.execute(yahoo_bars.FIGI_MOVED_SQL).fetchall() == []
+    con.execute("INSERT INTO stg_spine VALUES ('FLGB', ?, '088888:01')", [FLG_FIGI[5:]])
+    assert con.execute(yahoo_bars.FIGI_MOVED_SQL).fetchall() == [], "a FIGI on its own id and a gvkey is ambiguous"
     con.close()
 
 
