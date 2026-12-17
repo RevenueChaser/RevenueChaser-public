@@ -122,6 +122,11 @@ def answer_path(session: date, stem: str, root: str) -> Path:
     return session_root(session) / stem / f"{root.replace('/', '_')}.csv.gz"
 
 
+def greeks_472_path(session: date, root: str) -> Path:
+    """Marks that ``root``'s greeks/eod answered 472 on a pass of D, so ``_close`` may keep it as no data later."""
+    return session_root(session) / "greeks_472" / f"{root.replace('/', '_')}.json.gz"
+
+
 def by_hand_path(session: date) -> Path:
     return session_root(session) / "by_hand.json.gz"
 
@@ -481,10 +486,12 @@ class ThetaDataOptionChain:
         failed = [e for e in results if e and e != "budget"]
         # A served name's quote or greeks answered 472 (no data yet, or a late report): not an answer. The empty
         # file goes, so the session stays open and the next pass asks again (plan step 0 "Done", G35).
-        empty = [p for r in served for stem in ("quote", "greeks")
+        empty = [(stem, r) for r in served for stem in ("quote", "greeks")
                  if (p := answer_path(session, stem, r)).exists() and not base.read_raw(p)]
-        for p in empty:
-            p.unlink()
+        for stem, r in empty:
+            answer_path(session, stem, r).unlink()
+            if stem == "greeks":
+                base.write_raw_json(greeks_472_path(session, r), {"at": time.time(), "run_id": ctx.run_id})
         if not self._close(ctx, session, plan, state):
             if empty:
                 state["stopped"] += f"; {len(empty)} served answers with no data yet"
@@ -497,8 +504,9 @@ class ThetaDataOptionChain:
         if evening_over(session):
             # avo, 17 Dec 2026 01:22 Amsterdam ("A"): BFLR's greeks/eod answered 472 all evening of 16 Dec while its
             # quote and open interest came, and that one answer held 6,416 roots open for good. Once the evening is
-            # over, a greeks answer still missing beside a held quote and oi is kept as no data (an empty file).
-            gone = [r for stem, r in left if stem == "greeks"
+            # over, a greeks answer that did answer 472 (not one a failure or the budget left unasked) and is still
+            # missing beside a held quote and oi is kept as no data (an empty file).
+            gone = [r for stem, r in left if stem == "greeks" and greeks_472_path(session, r).exists()
                     and answer_path(session, "quote", r).exists() and answer_path(session, "oi", r).exists()]
             for r in gone:
                 base.write_raw(answer_path(session, "greeks", r), b"")
@@ -589,7 +597,7 @@ class ThetaDataOptionChain:
         21:17 Amsterdam, "Evet": the Friday session the evening missed). Measured 12 Dec 20:57: the Terminal still
         answered 11 Dec's at_time/quote, greeks/eod and open_interest (200). A session marked so is resumed by the
         later daily passes (``by_hand``) until it is done; a served root's empty answer is asked again as on its
-        evening."""
+        evening, except a greeks/eod that answered 472, which the same pass keeps as no data (``_close``)."""
         state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0, "roots": 0})
         day, asked = start or end, []
         while day <= end:

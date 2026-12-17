@@ -220,7 +220,25 @@ def test_a_greeks_answer_still_missing_after_the_evening_is_kept_as_no_data(monk
         assert raws == [oc.done_path(D)] and any("kept as no data" in n and "AAA" in n for n in ctx.notes), ctx.notes
         oc.DATASET.to_parquet_all(ctx, raws)
     assert asked == [] and base.read_raw(oc.answer_path(D, "greeks", "AAA")) == b""
-    assert oc.typed_path(D).exists(), "the session is typed"
+    assert oc.typed_path(D).exists() and oc.parquet_path(D, "AAA").exists() and oc.parquet_path(D, "EEE").exists()
+    assert {r["ticker"] for r in _quotes(D)} == {"AAA", "EEE"}, "the no-data root keeps its quote rows"
+
+
+def test_a_greeks_answer_a_failure_left_unasked_keeps_the_session_open_after_the_evening(monkeypatch):
+    """PR 2413 review: only a greeks/eod that answered 472 is kept as no data; a 500 or a budget stop is asked again."""
+    def failed_greeks(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("symbol") == "AAA" and request.url.path.endswith("greeks/eod"):
+            return httpx.Response(500, text="")
+        return handler(request)
+    handler, _ = _handler()
+    with _ctx(failed_greeks) as ctx:
+        oc.DATASET.fetch(ctx, D)
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 3, 0, tzinfo=calendar.NY))
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        assert oc.DATASET.fetch(ctx, D) == []
+        assert "1 answers left" in ctx.pending[oc.NAME]["stopped"], ctx.pending[oc.NAME]["stopped"]
+    assert not oc.done_path(D).exists() and not oc.answer_path(D, "greeks", "AAA").exists()
 
 
 def test_an_earlier_day_quote_has_no_quote_at():
