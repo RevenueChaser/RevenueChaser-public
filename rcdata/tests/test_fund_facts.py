@@ -1140,12 +1140,8 @@ def test_an_ifrs_bank_top_line_is_net_interest_plus_net_fee_never_revenue_2210()
     assert by[("interest_and_dividend_income", "annual", y)]["value"] == 97_872
     assert not [r for r in rows if r["field"] == "revenue"]
     assert company["us_gaap"] is False
-
-
-def test_a_miner_tagging_only_interest_revenue_expense_gets_no_bank_top_line_2210():
-    filer = _ifrs_bank_shape(Revenue=100, InterestRevenueExpense=5)
-    rows = facts.fact_rows(filer, "2")[0]
-    by, y = _by_key(rows), date(2025, 12, 31)
+    # a miner tagging only interest on cash is no bank
+    by = _by_key(facts.fact_rows(_ifrs_bank_shape(Revenue=100, InterestRevenueExpense=5), "2")[0])
     assert ("revenue_net_of_interest_expense", "annual", y) not in by
     assert ("interest_and_dividend_income", "annual", y) not in by
     assert by[("revenue", "annual", y)]["value"] == 100
