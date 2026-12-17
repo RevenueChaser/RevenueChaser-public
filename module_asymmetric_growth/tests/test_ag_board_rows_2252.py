@@ -79,3 +79,4 @@ def test_f5_no_nine_point_band_in_engine_or_page():
         "asof": "2026-11-17T00:00:00", "universe_total": 1, "summary": summary, "cards": [card],
         "thresholds": engine.THRESHOLDS})
     assert 'id="b-9"' not in html
+    assert "0 to 8 with the default rules" in html and "Point buckets: 9" not in html

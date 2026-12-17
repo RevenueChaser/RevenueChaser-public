@@ -144,10 +144,13 @@ def calendar_next_dates(today: date | None = None, days: int = CALENDAR_DAYS) ->
     except Exception as exc:  # noqa: BLE001 - a card keeps the stored date (or none)
         logger.warning("the served earnings calendar could not be read (%s)", exc)
         return {}
+    max_age = {label: age for _source, label, age in CALENDAR_SOURCES}
     by_ticker: dict[str, list[dict]] = {}
-    for row, _label in used:
+    for row, label in used:
         ticker = str(row.get("ticker") or "").strip().upper()
-        if ticker:
+        stamp = _day(row.get("source_as_of"))
+        # A row's own snapshot must be fresh too: a name an older snapshot listed and the newest dropped is not read.
+        if ticker and stamp is not None and (today - stamp).days <= max_age[label]:
             by_ticker.setdefault(ticker, []).append(row)
     out: dict[str, date] = {}
     for ticker, rows in by_ticker.items():

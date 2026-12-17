@@ -110,12 +110,14 @@ def _ttm_fin(quarterly=None):
 def test_trailing_year_only_when_the_quarters_add_up_to_the_year():
     # One test for both cases, so the red-on-base check sees the consistent case beside the restated one.
     bases = {}
-    for q3_revenue in (300.0, 500.0):
+    for case, (period, revenue) in {"consistent": ("2025-09-30", 300.0), "anchor": ("2025-09-30", 500.0),
+                                    "prior": ("2024-09-30", 400.0)}.items():
         quarterly = _ttm_quarters()
-        q3 = next(q for q in quarterly if q["period"] == "2025-09-30")
-        q3["revenue"] = q3_revenue
-        bases[q3_revenue] = score_ticker("TEST", _ttm_fin(quarterly), TECH, spine={})["basis"]
-    assert bases == {300.0: "TTM", 500.0: "FY"}
+        q = next(q for q in quarterly if q["period"] == period)
+        q["revenue"] = revenue
+        bases[case] = score_ticker("TEST", _ttm_fin(quarterly), TECH, spine={})["basis"]
+    # A restated anchor year or a restated year before it keeps the card on fiscal years (both calls, #2252 F1).
+    assert bases == {"consistent": "TTM", "anchor": "FY", "prior": "FY"}
 
 
 # ── #2252 F6: zero FCF has no runway ─────────────────────────────────────────
@@ -225,6 +227,8 @@ def test_calendar_next_dates_reads_the_served_calendar(monkeypatch):
          "source_as_of": "2026-12-10"},          # a report today is kept
         {"ticker": "BBB", "report_date": "2026-12-15", "source": earnings_dates.AV_CALENDAR_SOURCE,
          "source_as_of": "2026-12-05"},
+        {"ticker": "EEE", "report_date": "2026-12-12", "source": earnings_dates.FINNHUB_CALENDAR_SOURCE,
+         "source_as_of": "2026-12-01"},          # listed only by a snapshot older than Finnhub's 4 days: not read
     ]
     calls = []
 
@@ -260,3 +264,48 @@ def test_calendar_next_dates_returns_empty_when_the_calendar_fails(monkeypatch, 
     with caplog.at_level(logging.WARNING):
         assert earnings_dates.calendar_next_dates(date(2026, 12, 10)) == {}
     assert "earnings calendar could not be read" in caplog.text
+
+
+# ── the scan wires it together: both 13F quarters, the flag, the provenance, the calendar ─
+
+def test_the_scan_wires_the_13f_basis_the_provenance_and_the_calendar(monkeypatch, rawstore_tmp_db):
+    from revenuechaser.core import index_registry
+    from revenuechaser.module_asymmetric_growth import freeze
+    seen, asked = {}, {}
+    monkeypatch.setattr(engine._spine, "universe_with_stats",
+                        lambda *a, **k: ([{"ticker": "ERNA"}, {"ticker": "BIG"}], {}))
+    monkeypatch.setattr(engine._spine, "excluded_tickers", lambda: set())
+    monkeypatch.setattr(engine._spine, "spine_gics", lambda: {})
+    monkeypatch.setattr(engine, "_price_session", lambda: date(2026, 11, 20))
+    monkeypatch.setattr(engine, "_preload", lambda t, no_fetch, session=None: {
+        "edgar": {}, "quarterly": {}, "themes": {}, "bars": {}, "bars_adjusted": {}, "session": date(2026, 11, 20)})
+
+    def card(ticker, meta, no_fetch=False, spine=None, preload=None):
+        seen["earnings"] = preload["earnings"]
+        return {"ticker": ticker, "sector": "Technology", "total_points": 5, "tier": None, "themes": [],
+                "tech_breakthrough": False, "signals": [], "flags": [], "source": "sec_edgar"}
+
+    def factors(periods):
+        asked.update(periods)
+        return {"ERNA": {"2026-03-31": 100.0, "2026-06-30": 1.0}, "BIG": {"2026-06-30": 1.0}}
+
+    monkeypatch.setattr(engine, "enrich_and_score", card)
+    monkeypatch.setattr(engine.earnings_dates, "stored_next_dates", lambda: {"ERNA": date(2026, 12, 1)})
+    monkeypatch.setattr(engine.earnings_dates, "calendar_next_dates",
+                        lambda: {"ERNA": date(2026, 12, 9), "BIG": date(2026, 12, 2)})
+    monkeypatch.setattr(engine.ownership, "sec13f_totals", lambda: {
+        "ERNA": {"2026-03-31": _p(3_574_375.0), "2026-06-30": _p(35_525.0)}, "BIG": {"2026-06-30": _p(185.0)}})
+    monkeypatch.setattr(engine.ownership, "shares_outstanding", lambda t: {
+        "ERNA": {"shares": 10_000_000.0, "source": "cover"}, "BIG": {"shares": 100.0, "source": "cover"}})
+    monkeypatch.setattr(engine.ownership, "split_factors_13f", factors)
+    monkeypatch.setattr(index_registry, "annotate_cards", lambda cards: None)
+    monkeypatch.setattr(freeze, "model_version", lambda: "test")
+    result = engine.run_asymmetric_growth_hunter(no_fetch=True)
+    by = {c["ticker"]: c for c in result["cards"]}
+    assert asked["ERNA"] == ["2026-03-31", "2026-06-30"]                  # both quarters the change reads
+    assert seen["earnings"] == {"ERNA": date(2026, 12, 1), "BIG": date(2026, 12, 2)}   # the screener wins
+    assert by["ERNA"]["inst_shares_delta_pct"] == pytest.approx((35_525.0 - 35_743.75) / 35_743.75)
+    assert "inst_pct_over_100" in by["BIG"]["flags"] and by["BIG"]["inst_ownership_pct"] is None
+    assert "inst_pct_over_100" not in by["ERNA"]["flags"]
+    assert all(c["period_ends"]["inst_13f_source"] == c["ownership"] for c in result["cards"])
+    assert result["summary"]["ownership"] == {"sec13f": 1, "quarter": "2026-06-30"}
