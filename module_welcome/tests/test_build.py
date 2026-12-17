@@ -357,3 +357,24 @@ def test_an_expected_move_outside_zero_to_one_is_stored_as_no_move():
     wb.build(now=NOW)
     rows = _earnings()
     assert rows["AAA"]["expected_move_perc"] is None and rows["BBB"]["expected_move_perc"] == 0.05
+
+
+def test_a_stale_screener_with_no_fresh_calendar_writes_and_retires_nothing(monkeypatch):
+    """#2394 (#2262 F1/F2): stale screener rows never stand in for the calendar; the card keeps what it has."""
+    monkeypatch.setattr(wb, "_screener", lambda day: ([_screener_row("AAA", TUE)], SCREENER_SESSION, True))
+    wb.build(now=NOW)
+    stale = date(2026, 11, 2)
+    monkeypatch.setattr(wb, "_screener", lambda day: ([_screener_row("OLD", TUE, session_date=stale)], stale, False))
+    monkeypatch.setattr(wb, "_calendar", lambda day, days: ([], None))
+    assert wb.build(now=NOW + 60)["earnings"] == 0
+    rows = _earnings()
+    assert set(rows) == {"AAA"} and rows["AAA"]["retired_at"] is None
+
+
+def test_a_weekly_series_still_gets_a_full_line():
+    """#2393 (#2262 F3): 20 weekly observations need more than the 60 days that held 20 daily sessions."""
+    weeks = [date(2026, 11, 4) - timedelta(weeks=i) for i in range(24, -1, -1)]
+    _series("WALCL", weeks, [7000.0 + i for i in range(len(weeks))])
+    wb.build(now=NOW)
+    walcl = _snap()["WALCL"]
+    assert walcl["session_date"] == weeks[-1] and len(json.loads(walcl["spark"])) == wb.SPARK_DAYS

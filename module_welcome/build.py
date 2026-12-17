@@ -99,9 +99,9 @@ FILE_LABELS = {
 #: that has not built for a week is a row that says so rather than a row that is not there.
 FRESHNESS_LOOKBACK_DAYS = 30
 
-#: Calendar days read back to hold ``SPARK_DAYS`` sessions: 20 sessions are 4 weeks, and a holiday or a provider's
-#: gap makes them longer. The reader has no row limit, so the window is the bound.
-SPARK_LOOKBACK_DAYS = 60
+#: Calendar days read back to hold ``SPARK_DAYS`` observations. Sized for the weekly series (WALCL, MORTGAGE30US):
+#: 20 weeks are 140 days, plus a margin for missed weeks (#2393). Daily series keep the newest 20.
+SPARK_LOOKBACK_DAYS = 180
 
 #: Breadth (#1820): the average and the high it is measured against, in sessions, and how close to the high counts
 #: as "near". The read goes back far enough for the 252-session high of the oldest of the ``SPARK_DAYS`` sessions.
@@ -250,9 +250,9 @@ def _earnings(now: float, run_id: str) -> int:
     days = earnings_days(now)
     rows, session, fresh = _screener(ny_day(now))
     if not fresh:
-        cal_rows, cal_day = _calendar(ny_day(now), days)
-        if cal_day is not None:
-            rows, session = cal_rows, cal_day
+        # Stale screener rows are never authoritative (#2394): the fresh calendar answers, or nothing is written
+        # and nothing retired (session None returns below).
+        rows, session = _calendar(ny_day(now), days)
     if session is None:
         return 0
     held = sr.earnings_held(days)
