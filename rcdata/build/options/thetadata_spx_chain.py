@@ -69,8 +69,12 @@ ENDPOINTS = (
 )
 SPOT = ("index/history/eod", {"symbol": "SPX", "start_date": "{d}", "end_date": "{d}"})
 #: The history (``backfill``): ThetaData's option EOD reaches back to 2016 (measured 17 Dec 2026: 2016-01-04 answers
-#: 200). A past session has no 16:15 quote to ask, so its greeks are ThetaData's (``greek_source`` 'thetadata').
+#: 200; greeks/eod answers none for 2016, so that year has OI and volume and no gamma). History asks no 16:15 quote
+#: (the pull of 11 Dec 2026 took none), so its greeks are ThetaData's 17:15 ones (``greek_source`` 'thetadata'), not
+#: ours on the mid: a method break at ``LIVE_FROM``. It ends the day before ``LIVE_FROM``, so a missed evening is
+#: never typed without its quote: ``fetch`` with that date asks it whole.
 HISTORY_FROM = date(2016, 1, 1)
+LIVE_FROM = date(2026, 12, 9)    # the first evening this dataset fetched
 HISTORY_STEMS = ("oi", "eod", "greeks")
 
 THETADATA_SPX_CHAIN = tables.Table(
@@ -143,7 +147,7 @@ def _pos(v) -> float | None:
 # ── rows ──
 
 def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[dict]]], prov: dict) -> list[dict]:
-    """One row per contract of both classes, keyed on the quote file's contracts (the whole listed chain)."""
+    """One row per contract of both classes, keyed on the quote and EOD files' contracts (the whole listed chain)."""
     oi_date = oi_date_of(session)
     quote_at = datetime.combine(session, QUOTE_AT, tzinfo=calendar.NY)
     rows = []
@@ -248,18 +252,20 @@ class ThetaDataSPXChain:
         return self.to_parquet_all(ctx, [raw])
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        """The chain's history from ``HISTORY_FROM`` (avo 17 Dec 2026, "A": SPX and SPXW history into SPX Gamma). Each
-        past session with no done marker before the newest one (that is the evening's) gets its missing ``oi``,
-        ``eod`` and ``greeks`` answers, no quote; a 472 there is kept as no data, because a past day does not change.
-        The spot is our store's SPX close of the session, else ThetaData's ``underlying_price``. Each session is typed
-        as soon as it is marked done, so a stopped run keeps what it typed and the next one resumes."""
+        """The chain's history from ``HISTORY_FROM`` to the day before ``LIVE_FROM`` (avo 17 Dec 2026, "A": SPX and
+        SPXW history into SPX Gamma). Each session with no done marker gets its missing ``oi``, ``eod`` and ``greeks``
+        answers, no quote; a 472 there is kept as no data, because a past day does not change. The spot is our
+        store's SPX close of the session, else ThetaData's ``underlying_price``. A session is typed as soon as it is
+        done, and one that is done with no strike partition (a run stopped in between) is typed again."""
         state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0})
-        first, last = max(start or HISTORY_FROM, HISTORY_FROM), min(end, self.default_as_of() - timedelta(days=1))
+        first = max(start or HISTORY_FROM, HISTORY_FROM)
+        last = min(end, LIVE_FROM - timedelta(days=1))
         closes = spx_closes(first)
         day, typed = first, 0
         while day <= last:
-            if calendar.is_trading_day(day) and not done_path(day).exists():
-                if self._history(ctx, day, closes.get(day.isoformat()), state):
+            if calendar.is_trading_day(day) and not tables.partition_path(SOURCE, STRIKE_TABLE, day).exists():
+                ctx.check_pause()
+                if done_path(day).exists() or self._history(ctx, day, closes.get(day.isoformat()), state):
                     self.to_parquet_all(ctx, [done_path(day)])
                     typed += 1
             day += timedelta(days=1)

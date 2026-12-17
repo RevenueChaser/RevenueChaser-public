@@ -141,7 +141,7 @@ def test_the_table_is_owned_by_thetadata():
     assert t.owner == "thetadata" and sc.SOURCE in t.sources and "ibkr/spx_chain" in t.sources
 
 
-PAST = date(2026, 12, 8)        # a session before the newest complete one (9 Dec at EVENING): history
+PAST = date(2026, 12, 8)        # the last session before LIVE_FROM (9 Dec): history
 
 
 def _seed(session: date, stems=("oi", "eod", "greeks")):
@@ -160,7 +160,7 @@ def test_history_types_a_seeded_past_session_with_the_stores_spot_and_asks_nothi
     assert asked == [], "every answer was held; a past session has no quote to ask"
     done = base.read_raw_json(sc.done_path(PAST))
     assert done["history"] and done["quote"] is False and done["no_data"] == []
-    assert not sc.done_path(D).exists(), "the newest session is the evening's, not history's"
+    assert sc.LIVE_FROM == D and not sc.done_path(D).exists(), "a live session is the evening's, not history's"
     assert sc._csv(sc.spot_path(PAST))[0]["close"] == "1001.0"
     import duckdb
     part = tables.partition_path(sc.SOURCE, sc.STRIKE_TABLE, PAST)
@@ -184,9 +184,18 @@ def test_history_asks_a_missing_answer_keeps_a_472_as_no_data_and_falls_back_to_
 def test_history_without_any_spot_leaves_the_session_open(monkeypatch):
     _seed(PAST, stems=("oi", "eod"))
     monkeypatch.setattr(sc, "spx_closes", lambda start: {})
-    handler, _ = _handler(missing="SPX")
-    handler2, _ = _handler(missing="SPXW")
-    with _ctx(lambda r: handler(r) if r.url.params.get("symbol") == "SPX" else handler2(r)) as ctx:
+    with _ctx(lambda r: httpx.Response(472, text="")) as ctx:
         sc.DATASET.backfill(ctx, PAST, PAST)
-        assert "left open" in "; ".join(ctx.notes)
+        assert "no SPX close stored and no underlying_price" in "; ".join(ctx.notes)
     assert not sc.done_path(PAST).exists()
+
+
+def test_history_types_again_a_done_session_a_stopped_run_left_without_its_partition(monkeypatch):
+    _seed(PAST)
+    monkeypatch.setattr(sc, "spx_closes", lambda start: {PAST.isoformat(): 1001.0})
+    base.write_raw(sc.spot_path(PAST), b"close,from\n1001.0,store index:SPX\n")
+    base.write_raw_json(sc.done_path(PAST), {"session_date": PAST.isoformat(), "history": True})
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        sc.DATASET.backfill(ctx, PAST, PAST)
+    assert asked == [] and tables.partition_path(sc.SOURCE, sc.STRIKE_TABLE, PAST).exists()
