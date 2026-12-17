@@ -176,7 +176,32 @@ def _list_only() -> list[dict]:
             and r.get("kind") in FUNDS]
 
 
-def _spine_universe() -> list[dict]:
+def _stock_filter_active(board: str | None) -> bool:
+    """Whether the per-board stock filter switch is on; a switch store that cannot answer reads as off."""
+    if not board:
+        return False
+    try:
+        from ..rcdata import ops
+        return bool(ops.stock_filter_on(board))
+    except Exception:  # noqa: BLE001 - a switch read never fails a board render
+        logger.debug("stock filter switch read failed for %r", board, exc_info=True)
+        return False
+
+
+def stock_filter_caught() -> set[str]:
+    """The stock tickers avo's list marks as failing the stock filter (``stock_filter_pass`` is False).
+
+    Only ``kind == "stock"`` rows with an explicit False flag: funds, trusts and rows whose flag is NULL are never
+    caught. The list is read through ``spine_reads`` (cached per spine file); no switch is consulted here.
+    """
+    from . import spine_reads
+    if spine_reads.my_universe_tickers() is None:
+        return set()
+    return {r["ticker"] for r in spine_reads.my_universe()
+            if r.get("ticker") and r.get("kind") == "stock" and r.get("stock_filter_pass") is False}
+
+
+def _spine_universe(board: str | None = None) -> list[dict]:
     """The universe rows: identity from ``rcdata.read``; market cap and price from the prices store
     (``read.latest_market``), NULL where it has none; ``quote`` is always None (the old quote table is gone, #860). The cap is the issuer's (every listed class,
     as Yahoo's was), a fund's its own: one trust's CIK files many funds. No spine file yet: no rows.
@@ -185,12 +210,19 @@ def _spine_universe() -> list[dict]:
     keeps since #417): every tier it names, the list alone. Without that table -- a spine built before schema 5 --
     the old rule, the spine's Tiers A and B whole. The list is read once a render
     (``spine_reads.my_universe_tickers``), and every caller below goes through this function, so the boards, the
-    funnel of ``universe_counts`` and the peer ladder can never read different sets."""
+    funnel of ``universe_counts`` and the peer ladder can never read different sets.
+
+    **Stock filter.** With ``board`` given and its ``stock-filter-<board>`` switch on, a ``kind == "stock"`` row
+    whose list row has ``stock_filter_pass is False`` is dropped; funds, trusts and a NULL flag stay. ``board=None``
+    drops nothing (the wide universe the filters and health checks read). The switch is checked per call, never
+    memoized; a switch read error reads as off.
+    """
     from . import spine_reads
     ids = _universe_ids()
     if not ids:
         return []
     listed_kinds = None
+    caught = stock_filter_caught() if _stock_filter_active(board) else set()
     if spine_reads.my_universe_tickers() is not None:
         listed_kinds = {r["ticker"]: r.get("kind") for r in spine_reads.my_universe() if r.get("ticker")}
     latest = spine_reads.latest_market(r["ticker"] for r in ids)
@@ -201,6 +233,8 @@ def _spine_universe() -> list[dict]:
         kind = listed_kinds.get(r["ticker"]) if listed_kinds is not None else None
         if kind is None:
             kind = "etf" if r.get("security_type") in EXCLUDED_TYPES else "stock"
+        if kind == "stock" and r["ticker"] in caught:
+            continue
         out.append({"ticker": r["ticker"], "market_cap": cap, "price": n.get("price"), "quote": None,
                     "name": r.get("name") or "", "sector": r.get("sector") or "",
                     "industry": r.get("industry") or "", "industry_group": None, "sub_industry": None,
@@ -248,22 +282,23 @@ def excluded_tickers() -> set[str]:
 
 
 def classification_universe(mc_min: float = DEFAULT_MC_MIN, *, operating_only: bool = False,
-                            kinds=()) -> list[str]:
+                            kinds=(), board: str | None = None) -> list[str]:
     """The universe's tickers (every member, every type) with ``COALESCE(market_cap, 0) >= mc_min``.
 
     Cap-descending. ``operating_only=True`` (a board that screens operating companies) drops the names whose
     identity-master type is excluded (``identity.types.EXCLUDED_TYPES``); untyped names stay. ``kinds`` (the
-    spine's ``stock`` / ``etf`` / ``trust``) keeps only those kinds when given.
+    spine's ``stock`` / ``etf`` / ``trust``) keeps only those kinds when given. ``board`` applies that board's
+    stock filter switch (``core.universe._spine_universe``); None is the wide universe.
     """
     excluded = excluded_tickers() if operating_only else set()
     wanted_kinds = set(kinds)
-    return [r["ticker"] for r in _by_cap(_spine_universe(), mc_min)
+    return [r["ticker"] for r in _by_cap(_spine_universe(board=board), mc_min)
             if r["ticker"] not in excluded and not (operating_only and r.get("security_type") in EXCLUDED_TYPES)
             and not (wanted_kinds and r.get("kind") not in wanted_kinds)]
 
 
 def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_only: bool = False,
-                                 kinds=()) -> list[dict]:
+                                 kinds=(), board: str | None = None) -> list[dict]:
     """The ``classification_universe`` slice with the columns a board needs, not just the ticker.
 
     Same floor, same type filter and same cap-descending order as :func:`classification_universe`; one row per
@@ -275,7 +310,7 @@ def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_on
 
     The old ``industry_group`` / ``sub_industry`` names stay absent: the codes are the finer levels.
     """
-    rows = _by_cap(_spine_universe(), mc_min)
+    rows = _by_cap(_spine_universe(board=board), mc_min)
     types = _security_types()
     wanted_kinds = set(kinds)
     return [{"ticker": r["ticker"],
@@ -289,7 +324,7 @@ def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_on
             and not (wanted_kinds and r.get("kind") not in wanted_kinds)]
 
 
-def universe_counts(mc_min: float = DEFAULT_MC_MIN) -> dict:
+def universe_counts(mc_min: float = DEFAULT_MC_MIN, *, board: str | None = None) -> dict:
     """The universe funnel every board states: all caps, the floor slice, the types.
 
     ``scanned_total`` is the whole spine (the "Scanned Universe" number, the same
@@ -312,8 +347,12 @@ def universe_counts(mc_min: float = DEFAULT_MC_MIN) -> dict:
     ``unknown_type`` counts, among the
     kept names, those whose type is not an operating type (no master row, NULL,
     ``unknown``, ``other``): kept, but their type is not established.
+
+    With ``board`` and its stock filter switch on, the counts are of the post-filter universe and
+    ``stock_filter_caught`` is the number of caught stocks dropped from the floor slice; with the switch off (or no
+    board) no such key is added and the funnel is unchanged.
     """
-    spine = _spine_universe()
+    spine = _spine_universe(board=board)
     caps = [x.get("market_cap") for x in spine]
     r = {"n": len(spine), "ok": sum(1 for c in caps if _at_floor(c, mc_min)),
          "low": sum(1 for c in caps if c is not None and c < mc_min),
@@ -331,15 +370,20 @@ def universe_counts(mc_min: float = DEFAULT_MC_MIN) -> dict:
             group_n[group] += 1
         elif ty not in OPERATING_TYPES:
             unknown_type += 1
-    return {"scanned_total": int(r.get("n") or 0),
-            "floor_total": floor_total,
-            **group_n,
-            "classification_total": floor_total,
-            "operating_total": floor_total - sum(group_n.values()),
-            "unknown_type": unknown_type,
-            "below_floor": int(r.get("low") or 0),
-            "no_market_cap": int(r.get("nocap") or 0),
-            "floor": mc_min}
+    out = {"scanned_total": int(r.get("n") or 0),
+           "floor_total": floor_total,
+           **group_n,
+           "classification_total": floor_total,
+           "operating_total": floor_total - sum(group_n.values()),
+           "unknown_type": unknown_type,
+           "below_floor": int(r.get("low") or 0),
+           "no_market_cap": int(r.get("nocap") or 0),
+           "floor": mc_min}
+    if _stock_filter_active(board):
+        unfiltered = _spine_universe()
+        at_floor_unfiltered = sum(1 for x in unfiltered if _at_floor(x.get("market_cap"), mc_min))
+        out["stock_filter_caught"] = at_floor_unfiltered - floor_total
+    return out
 
 
 def has_universe() -> bool:
@@ -354,8 +398,8 @@ def has_market_caps() -> bool:
     return any(r.get("market_cap") is not None for r in _spine_universe())
 
 
-def load_cached_universe() -> list[dict]:
-    rows = _spine_universe()
+def load_cached_universe(board: str | None = None) -> list[dict]:
+    rows = _spine_universe(board=board)
     out = []
     for r in rows:
         rec = {
@@ -382,13 +426,15 @@ def load_cached_universe() -> list[dict]:
     return out
 
 
-def universe_with_stats(*_args, **_kwargs) -> tuple[list[dict], dict]:
-    """``(load_cached_universe(), stats)``: the screeners' universe and the funnel's stats about it, never a fetch.
+def universe_with_stats(*_args, board: str | None = None, **_kwargs) -> tuple[list[dict], dict]:
+    """``(load_cached_universe(board=board), stats)``: the screeners' universe and the funnel's stats about it,
+    never a fetch.
 
     It takes the place of the old Yahoo universe pull (``core/universe_fetch``, gone with the old store, #860), whose
-    arguments the callers still pass and this ignores: the universe is the spine's, built by the builder.
+    other arguments the callers still pass and this ignores: the universe is the spine's, built by the builder.
+    ``board`` applies that board's stock filter switch.
     """
-    rows = load_cached_universe()
+    rows = load_cached_universe(board=board)
     return rows, {"raw_total": len(rows), "out_of_universe": None, "cached": True, "partial": False,
                   "empty_store": not rows, "universe_generated_at": None, "universe_refreshed_by": None}
 
@@ -577,4 +623,5 @@ def filter_fields(tickers: list[str] | None = None) -> dict[str, dict]:
 
 __all__ = ["classification_universe", "universe_with_stats", "classification_universe_rows", "spine_gics", "gics_of",
            "DEFAULT_MC_MIN", "TYPE_GROUPS", "BOARD_OPERATING_ONLY", "excluded_tickers", "filter_fields", "theme_catalog",
-           "current_theme_run", "universe_counts", "universe_source", "spine_provenance", "SPINE"]
+           "current_theme_run", "universe_counts", "universe_source", "spine_provenance", "SPINE",
+           "stock_filter_caught"]

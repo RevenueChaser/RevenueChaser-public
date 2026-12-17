@@ -60,7 +60,7 @@ def data_as_of() -> str | None:
 def fetch_universe_stats(refreshed_by: str | None = None,
                          refresh: bool = False,
                          no_fetch: bool = False) -> tuple[list[dict], dict]:
-    return _universe.universe_with_stats()
+    return _universe.universe_with_stats(board="swing_potential")
 
 
 def prefilter(rows: list[dict], eff=None) -> screen_common.Prefiltered:

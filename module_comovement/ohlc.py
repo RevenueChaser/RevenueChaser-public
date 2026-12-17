@@ -66,17 +66,18 @@ def history_start() -> date | None:
 
 
 def universe_tickers(mc_min: float = DEFAULT_MC_MIN, *, operating_only: bool = False,
-                     view: str | None = None) -> list[str]:
+                     view: str | None = None, board: str | None = None) -> list[str]:
     """Liquid slice of the shared universe (highest market cap first).
 
     Delegates to the one shared selector so every classification board reads the
     same ticker set (see core/universe.py). ``operating_only`` is the board's type
     filter (PR 2; off by default: Co-movement correlates every A+B type); ``view``
-    selects one of ``config.VIEWS`` by kind.
+    selects one of ``config.VIEWS`` by kind; ``board`` is the board whose
+    size-filter switch applies (Co-movement passes ``"comovement"``).
     """
     if view is not None:
-        return classification_universe(mc_min, kinds=config.VIEW_KINDS[view])
-    return classification_universe(mc_min, operating_only=operating_only)
+        return classification_universe(mc_min, kinds=config.VIEW_KINDS[view], board=board)
+    return classification_universe(mc_min, operating_only=operating_only, board=board)
 
 
 def fetch_bulk(tickers: list[str] | None = None, no_fetch: bool = False) -> dict:
@@ -88,7 +89,7 @@ def fetch_bulk(tickers: list[str] | None = None, no_fetch: bool = False) -> dict
     keys are the ones the board had before the D01 switch.
     """
     if tickers is None:
-        tickers = universe_tickers()
+        tickers = universe_tickers(board="comovement")
     fetch_list = _names([*tickers, *BENCHMARK_TICKERS])
     lo = history_start()
     held: set[str] = set()

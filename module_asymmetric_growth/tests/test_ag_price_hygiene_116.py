@@ -133,7 +133,7 @@ def scan(monkeypatch, rawstore_tmp_db):
     def _run(names, bars, adjusted=None):
         from revenuechaser.core import index_registry
         monkeypatch.setattr(engine._spine, "universe_with_stats",
-                            lambda: ([{"ticker": t} for t in names], {}))
+                            lambda *a, **k: ([{"ticker": t} for t in names], {}))
         monkeypatch.setattr(engine._spine, "excluded_tickers", lambda: set())
         monkeypatch.setattr(engine._spine, "spine_gics", lambda: {})
         monkeypatch.setattr(engine, "_price_session", lambda: date(2026, 11, 20))

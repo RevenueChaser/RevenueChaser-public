@@ -22,6 +22,7 @@ from revenuechaser.core import funnel as funnel_mod
 from revenuechaser.core import ledger
 from revenuechaser.core import rawstore
 from revenuechaser.core import universe as universe_mod
+from revenuechaser.rcdata import ops
 
 from . import cluster as cluster_mod
 from . import config
@@ -75,13 +76,16 @@ def config_hash(window: int, linkage: str, cuts,
                 benchmark_applied: bool | None = None,
                 operating_only: bool | None = None,
                 bench_fallback: str | None = None,
-                view: str | None = None) -> str:
+                view: str | None = None,
+                stock_filter: bool | None = None) -> str:
     """Identity of everything that changes a run's numbers.
 
     window, linkage, cuts, horizon, benchmark, MIN_OBS, OOS_HOLDOUT, WINSOR_K,
     MIN_PERIODS, BENCH_STALE_SESSIONS, the market-cap floor, the type filter
     (``OPERATING_ONLY``, PR 2: like the floor it changes the universe, 7,670 names
-    against 5,655), the view (``config.VIEWS``, always written, stock when unset) and the engine's
+    against 5,655), the view (``config.VIEWS``, always written, stock when unset), the stock size filter
+    (``stock_filter``: its own hash when on, so filtered and unfiltered runs never serve each other's
+    null or lagged test) and the engine's
     method (``config.METHOD``): a stored null or lagged test is reused only under
     exactly these inputs. An input left ``None``
     is resolved by ``settings.effective(window)`` (what a run at ``window``
@@ -110,6 +114,8 @@ def config_hash(window: int, linkage: str, cuts,
     if bench_fallback:
         raw += f"|fallback={bench_fallback}"
     raw += f"|view={view}"
+    if stock_filter:
+        raw += "|sf=1"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
 
 
@@ -327,10 +333,11 @@ def split_short_history(prices, dropped, window: int, horizon: int, first: dict 
     return recent, missing
 
 
-def _view_counts(mc_min: float, view: str) -> tuple[dict, int]:
+def _view_counts(mc_min: float, view: str, board: str | None = None) -> tuple[dict, int]:
     """The universe counts and how many at-floor names fall outside the view's kinds."""
-    counts = universe_mod.universe_counts(mc_min)
-    in_view = len(universe_mod.classification_universe(mc_min, kinds=config.VIEW_KINDS[view]))
+    counts = universe_mod.universe_counts(mc_min, board=board)
+    in_view = len(universe_mod.classification_universe(mc_min, kinds=config.VIEW_KINDS[view],
+                                                        board=board))
     return counts, max(0, int(counts.get("floor_total") or 0) - in_view)
 
 
@@ -773,9 +780,10 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
     # #393: an ETF the store lacks is stood in for (the S&P 500 level, else QQQ); the status names the stand-in.
     bench_fallback = ohlc.benchmark_fallback(bench_ticker)
     bench_ticker = bench_fallback or bench_ticker
+    stock_filter = ops.stock_filter_on("comovement")
     if tickers is None:
         # The view replaces the retired OPERATING_ONLY setting for the run's universe.
-        tickers = ohlc.universe_tickers(view=view)
+        tickers = ohlc.universe_tickers(view=view, board="comovement")
     fetch = ohlc.fetch_bulk(tickers, no_fetch=no_fetch)
 
     price_tickers = list(tickers)
@@ -849,11 +857,11 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                             floor=eff.floor, benchmark_applied=benchmark_applied,
                             operating_only=False,
                             bench_fallback=bench_fallback if benchmark_applied else None,
-                            view=view)
+                            view=view, stock_filter=stock_filter)
         stored = _stored_run(chash, prices_through, set(universe_ret.columns),
                              price_tickers)
         if stored:
-            counts, out_of_view = _view_counts(eff.floor, view)
+            counts, out_of_view = _view_counts(eff.floor, view, board="comovement")
             funnel = _funnel(counts, no_prices,
                              dropped, flat_prints, n, short_split=short_split,
                              window=eff.window, min_obs=eff.min_obs,
@@ -900,7 +908,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                         floor=eff.floor, benchmark_applied=benchmark_applied,
                         operating_only=False,
                         bench_fallback=bench_fallback if benchmark_applied else None,
-                        view=view)
+                        view=view, stock_filter=stock_filter)
 
     # The significance null and the lagged persistence test are Fetch-only
     # costs — NULL_PERMS + 1 extra clusterings. A Refresh reuses the last
@@ -974,7 +982,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                     if len(clustered_ret) else None)
     oos_start = (prices.index[-1 - eff.oos_holdout].strftime("%Y-%m-%d")
                  if len(prices) > eff.oos_holdout and not eff.short_window else None)
-    counts, out_of_view = _view_counts(eff.floor, view)
+    counts, out_of_view = _view_counts(eff.floor, view, board="comovement")
     funnel = _funnel(counts, no_prices, dropped,
                      flat_prints, n, short_split=short_split, window=eff.window,
                      min_obs=eff.min_obs, operating_only=False, view=view,
@@ -1158,7 +1166,7 @@ def load_payload(as_of: str | None = None, horizon: int | None = None,
         "oos": _loads_or_empty(rr.get("oos_json")),
         "neighbours": json.loads(rr["neighbours_json"]) if rr.get("neighbours_json") else None,
         "window_start": rr.get("window_start"), "oos_start": rr.get("oos_start"),
-        "funnel": {**persisted_funnel, **universe_mod.universe_counts()},
+        "funnel": {**persisted_funnel, **universe_mod.universe_counts(board="comovement")},
         # steps come from the run's own persisted counts, so they add up exactly
         # as they did when the run was made (the live universe may have moved on)
         "funnel_steps": funnel_steps(persisted_funnel),

@@ -85,6 +85,12 @@ SWITCHES = ("fetch", "backup")
 FILE_KINDS = ("market", "spine", "ownership", "prices", "delisted", "fundamentals", "options", "sec_forms",
               "sec_reads")
 FILE_SWITCHES = tuple(f"file-{k}" for k in FILE_KINDS)
+#: One switch per board that hides small, illiquid stocks from its universe (RC-public #2191 PR 2). These are not in
+#: ``SWITCHES`` / ``FILE_SWITCHES``: the fetch/backup switches and the Settings gauge loops keep their own list, and a
+#: stock filter switch has the opposite default (a missing row is OFF).
+STOCK_FILTER_BOARDS = ("asymmetric_growth", "comovement", "financials", "fundamentals", "relatedness",
+                       "sector_rotation", "swing_potential", "value_chain", "welcome", "news")
+STOCK_FILTER_SWITCHES = tuple(f"stock-filter-{b}" for b in STOCK_FILTER_BOARDS)
 # avo, 8 Nov 2026 ("B", #387): a resolved build issue is kept seven days; an open one until it is resolved.
 RESOLVED_ISSUE_DAYS = 7
 #: How long a finished run's rows are kept (avo, 20 Nov 2026: "Bir yil yeterli ama her seyi tuttugundan emin ol,
@@ -1298,8 +1304,9 @@ def copy_kind_modes(datasets: dict, *, by: str) -> list[tuple[str, str]]:
 
 
 def _switch(name: str) -> str:
-    if name not in SWITCHES + FILE_SWITCHES:
-        raise ValueError(f"unknown switch {name!r}; known: {', '.join(SWITCHES + FILE_SWITCHES)}")
+    known = SWITCHES + FILE_SWITCHES + STOCK_FILTER_SWITCHES
+    if name not in known:
+        raise ValueError(f"unknown switch {name!r}; known: {', '.join(known)}")
     return name
 
 
@@ -1514,6 +1521,23 @@ def read_schedule(dataset: str) -> dict | None:
 def read_switches() -> dict[str, dict]:
     """``{name: switch row}`` for a reader, without creating the file."""
     return {r["name"]: r for r in _select("SELECT * FROM switch")}
+
+
+def stock_filter_on(board: str) -> bool:
+    """Whether the stock filter switch for ``board`` is on.
+
+    ``board`` is the board key (the module name without ``module_``; a ``module_`` prefix is accepted). A missing row
+    is OFF -- the reverse of every other switch (``SWITCHES`` / ``FILE_SWITCHES``), where a missing row or
+    ``off_at`` NULL is ON. Here ``off_at`` NULL is ON, an ``off_at`` set is OFF, and an unknown board is OFF.
+    """
+    name = str(board or "").strip().removeprefix("module_")
+    if name not in STOCK_FILTER_BOARDS:
+        return False
+    try:
+        row = read_switches().get(f"stock-filter-{name}")
+    except Exception:  # noqa: BLE001 - a switch store that cannot answer reads as off, never fails a render
+        return False
+    return row is not None and row.get("off_at") is None
 
 
 @_routed

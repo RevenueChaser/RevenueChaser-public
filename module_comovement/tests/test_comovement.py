@@ -449,6 +449,13 @@ def test_config_hash_changes_with_the_view_and_defaults_to_stock():
     assert engine.config_hash(252, "average", (2, 3)) == hashes["stock"]
 
 
+def test_config_hash_changes_with_the_stock_filter_switch():
+    """#2191 PR 2: a filtered run must not serve an unfiltered run's stored null or lagged test."""
+    off = engine.config_hash(252, "average", (2, 3))
+    assert engine.config_hash(252, "average", (2, 3), stock_filter=False) == off
+    assert engine.config_hash(252, "average", (2, 3), stock_filter=True) != off
+
+
 def test_engine_run_persists_horizon_and_benchmark(rawstore_tmp_db):
     ret = _market_two_groups()
     tickers = [c for c in ret.columns if c != "SPY"]

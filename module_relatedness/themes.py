@@ -90,7 +90,7 @@ def member_ranks(tickers, caps: dict | None = None) -> dict[str, int]:
         try:
             from revenuechaser.core.universe import BOARD_OPERATING_ONLY, classification_universe_rows
             caps = {r["ticker"]: r.get("market_cap") for r in classification_universe_rows(
-                operating_only=BOARD_OPERATING_ONLY["module_relatedness"])}
+                operating_only=BOARD_OPERATING_ONLY["module_relatedness"], board="relatedness")}
         except Exception as exc:  # noqa: BLE001 - a rank is the prompt's order, never the run's success
             logger.warning("theme member ranks fall back to the ticker order: %s", exc)
             caps = {}
@@ -249,7 +249,8 @@ def build_shadow(candidates=(60, 90, 120, 150), k_medium: int | None = None,
         profiles = rel_store.load_profiles()
         if universe is None:
             from revenuechaser.core.universe import BOARD_OPERATING_ONLY, classification_universe
-            universe = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_relatedness"])
+            universe = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_relatedness"],
+                                               board="relatedness")
     profiles = {t: p for t, p in profiles.items() if any(p.values())}
     out_of_universe = 0
     if universe is not None:

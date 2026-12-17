@@ -85,7 +85,7 @@ def payload(today: date | None = None) -> dict | None:
     newest session read keeps no change (a halted or delisted name is not shown as flat)."""
     try:
         from revenuechaser.core import universe
-        rows = {r["ticker"]: r for r in universe.load_cached_universe()
+        rows = {r["ticker"]: r for r in universe.load_cached_universe(board="sector_rotation")
                 if r.get("security_type") in STOCK_TYPES and (r.get("market_cap") or 0) > 0}
         if not rows:
             return None

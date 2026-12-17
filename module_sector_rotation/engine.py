@@ -84,7 +84,7 @@ def sector_industry_tree(max_per_industry: int = 12) -> dict[str, list[dict]]:
     industry with none is omitted.
     """
     from revenuechaser.core import universe
-    return build_industry_tree(universe.load_cached_universe(), max_per_industry)
+    return build_industry_tree(universe.load_cached_universe(board="sector_rotation"), max_per_industry)
 
 
 def build_industry_tree(rows: list[dict], max_per_industry: int = 12) -> dict[str, list[dict]]:
