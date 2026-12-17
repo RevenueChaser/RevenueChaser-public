@@ -537,10 +537,10 @@ def view(mod: str):
         window = request.args.get("window", type=int)
         if request.args.get("window") not in (None, "") and window not in _comovement_windows():
             return "bad window", 400, {"Content-Type": "text/plain; charset=utf-8"}
-        view = _comovement_view(request.args.get("view"))
+        comov_view = _comovement_view(request.args.get("view"))
         drop_board_data(f)                           # K10 + v2 envelope: the rebuild writes new ones or none
         path = runners.run_comovement(None, no_fetch=True, horizon=horizon,
-                                      benchmark=benchmark, window=window, view=view)
+                                      benchmark=benchmark, window=window, view=comov_view)
         if path is not None and path.exists():
             return send_from_directory(path.parent, path.name)
         return _empty_view(mod)

@@ -27,9 +27,7 @@ def test_the_tabs_are_database_and_fetch_health():
 def test_the_database_tab_starts_no_job():
     html = _page()
     db = _between(html, 'id="panel-data"', 'id="panel-health"')
-    # The only data-job on the Database tab is the stock filter switch (it posts to /api/build/switch/<name> and
-    # starts no build job); no old Fetch/Pause/timer job button is here.
-    assert set(re.findall(r'data-job="([^"]+)"', db)) <= {"switch"}
+    assert "data-job=" not in db
     assert 'id="sec-flow"' in db and "<h2>Data flow</h2>" in db and "plan step" not in db.lower()
 
 
@@ -38,7 +36,7 @@ def test_fetch_health_keeps_the_universe_once_and_only_the_presses_grafana_does_
     board's. Under the frame stay the universe's Fetch, the Recount and one group a served file."""
     html = _page()
     fh = _between(html, 'id="panel-health"', 'id="panel-logs"')
-    assert sorted(set(re.findall(r'data-job="([^"]+)"', fh))) == ["fetch", "picture"]
+    assert sorted(set(re.findall(r'data-job="([^"]+)"', fh))) == ["fetch", "picture", "stockfilter"]
     assert html.count('id="universe"') == 1 and 'id="universe"' in fh
     assert 'id="sec-providers"' not in fh and 'id="needs"' not in fh
     groups = re.findall(r'<details class="sec fgrp" data-file="([a-z_]+\.duckdb)"', fh)

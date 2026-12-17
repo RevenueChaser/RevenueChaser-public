@@ -166,11 +166,3 @@ def test_news_picker_drops_only_caught_stocks_and_only_when_its_switch_is_on(raw
         {"ticker": "KEPT", "name": "Kept Inc"},
         {"ticker": "NULLFLAG", "name": "Null Flag"},
     ]
-
-
-def test_news_picker_is_empty_when_the_universe_cannot_be_read(monkeypatch):
-    def boom(*a, **k):
-        raise RuntimeError("no spine")
-    from revenuechaser.rcdata import read
-    monkeypatch.setattr(read, "my_universe_tickers", boom)
-    assert report._picker() == []

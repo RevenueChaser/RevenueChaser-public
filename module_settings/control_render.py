@@ -407,30 +407,32 @@ def _phone_flow(f: dict, colour: str, own: dict) -> str:
 def _stock_filter(view: dict) -> str:
     """The Settings stock filter card: one switch row per board (``ops.STOCK_FILTER_BOARDS``), all off until
     turned on, each saying how many stocks it hides today and, for a board whose stored result needs a rebuild,
-    that it takes effect at the next run. The switches post to ``/api/build/switch/<name>`` like the old top bar."""
+    that it takes effect at the next run. The switches post to ``/api/build/switch/<name>`` like the old top bar;
+    ``data-job="stockfilter"`` keeps them apart from the fetch switches Grafana carries (#715). It sits in the
+    Universe section of Fetch/Health: the Database tab starts nothing."""
     rows = view.get("stock_filter") or []
     if not rows:
         return ""
     parts = []
     for r in rows:
-        on = bool(r.get("on"))
+        on = r.get("on")
+        state = "not known" if on is None else ("on" if on else "off")
         words = f'hides {int(r.get("hides") or 0)} today'
         if r.get("next_run"):
             words += " · takes effect at the next run"
         parts.append(
-            f'<button type="button" class="swt {"ok" if on else "bad"}" data-job="switch" '
+            f'<button type="button" class="swt {"ok" if on else "bad"}" data-job="stockfilter" '
             f'data-name="{esc(r["name"])}" data-board="{esc(r["board"])}" data-on="{1 if on else 0}" '
-            f'aria-pressed="{"true" if on else "false"}" '
+            f'aria-pressed="{"true" if on else "false"}"{" disabled" if on is None else ""} '
             f'title="{esc(r["label"])} stock filter: press to turn it {"off" if on else "on"}">'
-            f'<b>{esc(r["label"])}: {"on" if on else "off"}</b>'
+            f'<b>{esc(r["label"])}: {state}</b>'
             f'<span class="dim">{esc(words)}</span></button>')
-    return ('<details class="sec" id="sec-stock-filter" open><summary><h2>Stock filter</h2>'
-            '<span class="secs">per board · off until you turn it on</span></summary>'
-            '<p class="sub">Hides small, illiquid stocks: a stock is shown when its market cap is at least $50M or its '
-            '20-day average dollar volume is at least $1M (it stays until both fall under $40M / $0.8M). ETFs and trusts '
-            'are never hidden. Off on every board until you turn it on.</p>'
+    return ('<div id="sec-stock-filter"><h3>Stock filter</h3>'
+            '<p class="sub">Per board, off until you turn it on. Hides small, illiquid stocks: a stock is shown when its '
+            'market cap is at least $50M or its 20-day average dollar volume is at least $1M (it stays until both fall '
+            'under $40M / $0.8M). ETFs and trusts are never hidden. Off on every board until you turn it on.</p>'
             f'<div class="topbar" role="group" aria-label="Stock filter switches">{"".join(parts)}'
-            '<span role="status" class="dim"></span></div></details>')
+            '<span role="status" class="dim"></span></div></div>')
 
 
 def _flow(view: dict) -> str:
@@ -917,7 +919,7 @@ def render_data(view: dict, lookup_html: str = "") -> str:
     view = _ready(view)
     panels = "".join(_panel(f, view, i == 0) for i, f in enumerate(view["files"]))
     return ('<section id="ctl" class="ctl" aria-label="Settings · Data control board"><div class="wrap">'
-            f'{_header(view)}{lookup_html}{_stock_filter(view)}{_flow(view)}{_builds(view)}'
+            f'{_header(view)}{lookup_html}{_flow(view)}{_builds(view)}'
             f'<div class="fpanels">{panels}</div>{_board_panels(view.get("board_cards") or [])}</div></section>')
 
 
@@ -977,7 +979,7 @@ def render_fetch(view: dict) -> str:
             f'<div class="topbar" role="group" aria-label="The IBKR gateway">{_gateway(view)}</div>'
             f'<details class="sec" id="sec-universe" open><summary><h2>Universe</h2><span class="secs">'
             f'{esc(view["universe_summary"])} · the tier sets the next fetches and fills use</span></summary>'
-            f'{_universe(view)}{_legend(view)}</details>'
+            f'{_universe(view)}{_legend(view)}{_stock_filter(view)}</details>'
             '<div class="ffilter" id="ffilter" hidden></div><div class="emptyst" id="ffempty" hidden></div>'
             f'<div class="fgrps">{groups}</div>{_picture_control(view)}</div></section>')
 

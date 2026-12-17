@@ -543,7 +543,7 @@ def test_two_boards_in_one_render_do_not_share_the_filtered_universe(rawstore_tm
     ops.switch_set("stock-filter-swing_potential", False, by="avo")
     assert "CAUGHT" not in universe.classification_universe(board="fundamentals")
     assert "CAUGHT" in universe.classification_universe(board="swing_potential")
-    assert "CAUGHT" not in universe.load_cached_universe(board="fundamentals")
+    assert "CAUGHT" not in [r["ticker"] for r in universe.load_cached_universe(board="fundamentals")]
     assert "CAUGHT" in [r["ticker"] for r in universe.load_cached_universe(board="swing_potential")]
 
 

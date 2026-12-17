@@ -824,7 +824,8 @@ def stock_filter_view(rows) -> list[dict]:
     out = []
     for board in ops.STOCK_FILTER_BOARDS:
         row = (rows or {}).get(f"stock-filter-{board}")
-        on = row is not None and row.get("off_at") is None
+        # rows None: the switch store could not be read, so the state is not known (as switches_view says it)
+        on = None if rows is None else (row is not None and row.get("off_at") is None)
         out.append({"board": board, "name": f"stock-filter-{board}",
                     "label": labels.get(board, board.replace("_", " ").title()),
                     "on": on, "hides": len(caught & pre.get(board, set())),

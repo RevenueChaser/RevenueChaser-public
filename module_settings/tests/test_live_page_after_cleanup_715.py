@@ -17,9 +17,7 @@ def test_render_data_holds_its_parts_in_order_and_no_fetch_control():
     marks = ['<h1>Settings · Database</h1>', 'id="sec-flow"', 'class="sec fpanel" data-file="spine.duckdb"']
     at = [html.index(m) for m in marks]
     assert at == sorted(at)
-    assert 'id="sec-health"' not in html and 'id="sec-crosscheck"' not in html
-    # the stock filter card's switches are the only data-job on the Database page; no fetch control starts a job
-    assert set(re.findall(r'data-job="([^"]+)"', html)) <= {"switch"}
+    assert 'id="sec-health"' not in html and 'id="sec-crosscheck"' not in html and "data-job=" not in html
     assert 'id="openall"' not in html and 'id="shutall"' not in html and 'id="dataempty"' not in html
     assert "No file matches the diagram" not in html
     assert html.count('id="universe"') == 0, "the universe is on the Fetch/Health tab only"

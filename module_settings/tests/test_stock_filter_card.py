@@ -36,7 +36,7 @@ def _seed():
 
 def _card(html: str) -> str:
     start = html.index('id="sec-stock-filter"')
-    return html[start:html.index('id="sec-flow"', start)]
+    return html[start:html.index('id="ffilter"', start)]
 
 
 def _button(card: str, board: str) -> str:
@@ -68,10 +68,10 @@ def test_stock_filter_card_has_ten_off_toggles_with_today_counts_and_next_run(ra
                "welcome"}
     for board in ops.STOCK_FILTER_BOARDS:
         assert rows[board]["hides"] == (1 if board in op_only else 2), board
-    card = _card(control_render.render_data(view))
+    card = _card(control_render.render_fetch(view))
     assert CARD_TEXT in card
     assert re.findall(r'data-board="([^"]+)"', card) == list(ops.STOCK_FILTER_BOARDS)
-    assert card.count('data-job="switch"') == 10
+    assert card.count('data-job="stockfilter"') == 10
     assert card.count('data-on="0"') == 10 and 'data-on="1"' not in card
     assert card.count('aria-pressed="false"') == 10 and 'aria-pressed="true"' not in card
     assert card.count("hides 1 today") == 7 and card.count("hides 2 today") == 3
@@ -88,7 +88,7 @@ def test_stock_filter_card_shows_a_switch_that_is_on(rawstore_tmp_db):
     ops.switch_set("stock-filter-news", True, by="avo")
     view = control.build(control_nd(), now=NOW)
     assert next(r for r in view["stock_filter"] if r["board"] == "news")["on"] is True
-    card = _card(control_render.render_data(view))
+    card = _card(control_render.render_fetch(view))
     button = _button(card, "news")
     assert 'data-on="1"' in button and 'aria-pressed="true"' in button
     assert "<b>News: on</b>" in button and "hides 2 today" in button
@@ -109,3 +109,10 @@ def test_the_page_with_the_stock_filter_card_keeps_its_one_escaper_and_scripts(t
     assert CARD_TEXT in html
     check_page(html)
     assert_scripts_parse(html, tmp_path)
+
+
+def test_an_unreadable_switch_store_shows_the_state_as_not_known():
+    rows = control.stock_filter_view(None)
+    assert all(r["on"] is None for r in rows)
+    card = control_render._stock_filter({"stock_filter": rows})
+    assert card.count(" disabled ") == 10 and card.count(": not known</b>") == 10
