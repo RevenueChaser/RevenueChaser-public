@@ -94,3 +94,35 @@ def test_the_day_iv_lies_between_the_two_expiries_around_30_days():
     only = {e: ih.day_ivs(D, 100.0, [c for c in contracts if c["expiration"] == e]) for e in ("2026-11-27", "2026-12-04")}
     assert min(only.values()) <= v <= max(only.values()), (v, only)
     assert ih.day_ivs(D, 100.0, [c for c in contracts if c["expiration"] == "2026-11-03"]) is None, "1 day: left out"
+
+
+def test_a_month_before_the_plans_stock_history_asks_only_the_options_and_takes_the_stores_close(monkeypatch):
+    """Measured 17 Dec 2026: ``stock/history/eod`` answers 403 before 2023-06-01 on our plan."""
+    import pandas as pd
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(ih, "STOCK_FROM", date(2026, 12, 1))
+    asked_store = []
+
+    def bars(tickers, start=None, end=None, basis="split"):
+        asked_store.append((list(tickers), start, end, basis))
+        return pd.DataFrame({"session_date": [pd.Timestamp(D)], "close": [100.0]})
+    monkeypatch.setattr(read, "ticker_bars", bars)
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        raws = ih.DATASET.fetch(ctx, date(2026, 12, 11))
+        ih.DATASET.to_parquet_all(ctx, raws)
+    assert asked == [("option/history/eod", "AAA", "20261101")], asked
+    assert asked_store == [(["AAA"], D, date(2026, 11, 3), "nominal")], asked_store       # FIRST to LAST, once
+    part = tables.partition_path(ih.SOURCE, "iv_daily", D)
+    assert duckdb.connect().execute(f"SELECT count(*) FROM read_parquet({base.sql_path(part)})").fetchone()[0] == 1
+
+
+def test_a_root_typed_before_first_moved_back_is_typed_again_once_its_months_are_held():
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
+    base.write_raw_json(ih.typed_path("AAA"), {"typed_at": 1.0, "run_id": "old"})        # an older run's marker
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        assert ih.DATASET.fetch(ctx, date(2026, 12, 11)) == [ih.answer_path("AAA", D.replace(day=1), "eod")]
+    assert asked == [], "held months are not asked again"
