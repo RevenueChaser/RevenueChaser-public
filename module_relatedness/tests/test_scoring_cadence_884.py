@@ -56,8 +56,7 @@ def _answers(monkeypatch, seen: list, fetched_at):
 
 
 def _fake_run(monkeypatch, calls: list):
-    def run(no_fetch, tickers, limit, usd_cap, run_id=None, provider="deepseek", max_calls=None, model=None,
-            write=None):
+    def run(no_fetch, tickers, limit, provider="deepseek", model=None, write=None):
         calls.append({"no_fetch": no_fetch, "write": write})
         return dict(PAYLOAD)
     monkeypatch.setattr(engine, "_run", run)

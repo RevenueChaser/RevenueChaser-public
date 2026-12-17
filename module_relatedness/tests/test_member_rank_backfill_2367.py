@@ -74,3 +74,9 @@ def test_2367_a_bulk_backfill_keeps_every_member_its_theme_and_weight(rawstore_t
     after = sr.run_rows(sr.THEME_MEMBERS, "r1")
     assert {(r["ticker"], r["theme_id"]): r["weight"] for r in after} == before
     assert [r["ticker"] for r in sorted(after, key=lambda r: r["rank"])] == tickers[::-1]
+
+
+def test_2367_an_unknown_run_id_is_an_error(rawstore_tmp_db, capsys):
+    _unranked_run()
+    assert cli.main(["--backfill-member-ranks", "--run-id", "emb-typo"]) == 1
+    assert "unknown theme run" in capsys.readouterr().out

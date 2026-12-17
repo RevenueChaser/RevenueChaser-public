@@ -68,7 +68,7 @@ def mode_stamp(writer: tuple[str, str] | None = None) -> dict:
 
 
 def profile_rows(tickers: list[str] | None = None) -> list[dict]:
-    """The board's profile rows of ``tickers``, every row when None or empty.
+    """The board's profile rows of ``tickers``: every row when None, none when empty.
 
     They are the SEC reading service's ``company.profile`` answers, read where they are, as Value Chain reads them
     (``engine.service_rows``, #894 step 3b); each also carries ``attributes``, the tag lists. The row has the shape

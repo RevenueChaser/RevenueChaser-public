@@ -270,7 +270,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.backfill_member_ranks:
         if any((args.run, args.score, args.status, args.name_themes, args.rebuild_themes, args.cutover,
-                args.compare_themes, args.provider)):
+                args.compare_themes, args.provider, args.name, args.adopt_medium_from,
+                args.cap is not None, args.limit is not None)):
             p.error("--backfill-member-ranks runs on its own (with --run-id at most)")
         from . import store_reads as sr, themes
         try:
@@ -280,6 +281,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if not run_id:
             print(json.dumps({"error": "no run_id / no current theme run"}, ensure_ascii=False))
+            return 1
+        from revenuechaser.core import rawstore
+        if rawstore.get(sr.THEME_RUNS, run_id) is None:
+            print(json.dumps({"error": f"unknown theme run: {run_id!r}"}, ensure_ascii=False))
             return 1
         ranked = themes.backfill_member_ranks(run_id)
         left = sum(1 for m in sr.run_rows(sr.THEME_MEMBERS, run_id) if m.get("rank") is None)
@@ -324,9 +329,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.name_themes:
-        from . import naming
+        from . import naming, themes
         try:
-            named = naming.name_themes(args.run_id)
+            run_id = args.run_id or themes.current_run_id()
+        except Exception as exc:  # noqa: BLE001 - the strict read of the pinned run (#2433)
+            print(json.dumps({"error": f"cannot read the current theme run: {exc}"}, ensure_ascii=False))
+            return 1
+        try:
+            named = naming.name_themes(run_id)
         except deepseek.DeepSeekAuthError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
@@ -358,13 +368,14 @@ def main(argv: list[str] | None = None) -> int:
                               "with --rebuild-themes (or pass another --run-id)."},
                              ensure_ascii=False))
             return 1
+        from . import store_reads as sr
+        if not sr.member_count_of_run(run_id):
+            print(json.dumps({"error": f"theme run {run_id!r} has no members; cutover refused"}, ensure_ascii=False))
+            return 1
         try:
             unthemed, themed = themes.unthemed_count(run_id)
         except Exception as exc:  # noqa: BLE001 - a check that cannot read the profiles must not let the switch by
             print(json.dumps({"error": f"cannot count the unthemed companies: {exc}"}, ensure_ascii=False))
-            return 1
-        if not themed:
-            print(json.dumps({"error": f"theme run {run_id!r} has no members; cutover refused"}, ensure_ascii=False))
             return 1
         share = unthemed / max(1, themed + unthemed)
         if share > MAX_UNTHEMED:

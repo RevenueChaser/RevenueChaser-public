@@ -554,14 +554,11 @@ class AlreadyRunning(RuntimeError):
 def run(no_fetch: bool = False, tickers: list[str] | None = None,
         limit: int | None = None, usd_cap: float | None = None, run_id: str | None = None,
         provider: str = NO_WRITER, max_calls: int | None = None, model: str | None = None) -> dict:
-    """A Fetch of the profiles and scores. ``run_id`` is kept for the callers; the result history it keyed went with
-    history.duckdb (#860).
-
-    ``provider`` is the profile writer (``writers.WRITERS``, #360): the CLI and the dashboard pass the board's
-    (``settings.writer``); a call without one runs on ``config.default_writer()``, the unpaid EVREN. A free writer
-    (``evren``) writes the missing and stale profiles with no call cap unless ``max_calls`` is given (``limit``
-    slices the names). ``model`` is the board's model (``None``: the chat module's ``MODEL``). Mixed writers (avo,
-    11 Nov 2026): every writer's current profile is shown and scored; each company names its writer."""
+    """A Fetch of the profiles and scores. It calls no model since #1520 (#2257 F7): the profiles are the SEC reading
+    service's answers. ``usd_cap``, ``run_id`` and ``max_calls`` are accepted for the callers and reach nothing
+    (#2369); ``limit`` slices the names. ``provider`` / ``model`` name the writer the payload reports and the
+    staleness check compares (``None``: ``config.default_writer()``). Mixed writers (avo, 11 Nov 2026): every
+    writer's current profile is shown and scored; each company names its writer."""
     provider = provider or config.default_writer()
     if no_fetch:
         if tickers is None and limit is None:
@@ -569,18 +566,14 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
             if cached is not None:
                 return cached
             # Something is newer than the saved payload. Score the pairs it touches, not the matrix (#1132).
-            return _run(True, tickers, limit, usd_cap, provider=provider, model=model, reuse=_incremental_base())
-        return _run(True, tickers, limit, usd_cap, provider=provider, model=model)
+            return _run(True, tickers, limit, provider=provider, model=model, reuse=_incremental_base())
+        return _run(True, tickers, limit, provider=provider, model=model)
     # Scheduled (CLI) and dashboard Fetch runs must not overlap. Refresh writes
     # nothing, so it never needs the lock.
     with job_lock.acquire("relatedness", wait=0) as got:
         if not got:
             raise AlreadyRunning("Another Relatedness run is already in progress.")
-        if provider == "deepseek" and model is None:
-            payload = _run(False, tickers, limit, usd_cap, run_id, provider=provider)
-        else:
-            payload = _run(False, tickers, limit, usd_cap, run_id, provider=provider, max_calls=max_calls,
-                           model=model)
+        payload = _run(False, tickers, limit, provider=provider, model=model)
         # Decision F (avo, 16 Nov 2026): a whole-board Fetch keeps its peer scores in the store. A sliced run scored
         # a subset only, and syncing it would retire every other pair.
         if tickers is None and not limit:
@@ -621,15 +614,14 @@ def score(only_if_new: bool = True, provider: str = NO_WRITER, model: str | None
                 logger.info("relatedness score: no profile is newer than the saved payload (%s); nothing rescored",
                             cached.get("as_of"))
                 return {**cached, "skipped": "no profile is newer than the saved payload"}
-        payload = _run(True, None, None, None, provider=provider, model=model, write=True)
+        payload = _run(True, None, None, provider=provider, model=model, write=True)
         store.save_scores(payload.get("peers") or {})
         return payload
 
 
-def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None,
-         usd_cap: float | None, run_id: str | None = None, provider: str = NO_WRITER,
-         max_calls: int | None = None, model: str | None = None, write: bool | None = None,
-         reuse: dict | None = None) -> dict:
+def _run(no_fetch: bool, tickers: list[str] | None, limit: int | None, provider: str = NO_WRITER,
+         model: str | None = None, write: bool | None = None, reuse: dict | None = None) -> dict:
+    # The writer's arguments (usd_cap, run_id, max_calls) went with #2369: nothing here calls a model since #1520.
     # ``write`` overrides the default "a Fetch writes, a Refresh does not" (``not no_fetch``): the weekly scoring
     # step fetches nothing and still writes its vectors (``score``).
     from . import store

@@ -655,11 +655,12 @@ COARSE_MODES = ("nmf", "sector")     # how finalize_run builds the coarse level 
 
 
 def unthemed_count(run_id: str) -> tuple[int, int]:
-    """``(unthemed, themed)``: the universe's usable profiles the run leaves out, and the tickers it holds. What
+    """``(unthemed, themed)`` over the universe's usable profiles: those the run leaves out and those it holds, so
+    the two add up to the profiled companies (a member that has left the board counts in neither). What
     ``--cutover`` checks against ``MAX_UNTHEMED`` before a switch, as ``--rebuild-themes`` does (#2257 F1)."""
     members = {r["ticker"] for r in sr.member_tickers_of_run(run_id)}
     usable = {t for t, p in rel_store.load_profiles().items() if any(p.values())}
-    return len(usable - members), len(members)
+    return len(usable - members), len(usable & members)
 
 
 def finalize_run(run_id: str, adopt_from: str | None = None, coarse: str = "nmf") -> dict:

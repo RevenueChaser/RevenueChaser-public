@@ -30,13 +30,16 @@ def test_2433_a_missing_store_file_is_an_error_for_the_guards_and_none_for_a_fil
     assert universe.current_theme_run() is None
 
 
-def test_2433_a_store_file_without_theme_runs_is_an_error_not_an_empty_table(isolate_rawstore):
+def test_2433_a_store_file_without_theme_runs_is_an_error_not_an_empty_table(isolate_rawstore, monkeypatch):
     import duckdb
+    monkeypatch.setenv("RC_STORE_AUTO_ENSURE", "1")   # production's default; conftest turns it off
     path = rawstore._db_path(sr.DB)
     path.parent.mkdir(parents=True, exist_ok=True)
     duckdb.connect(str(path)).close()
     with pytest.raises(duckdb.CatalogException):
         sr.pinned_run_id()
+    with duckdb.connect(str(path), read_only=True) as conn:   # the strict read created nothing
+        assert not conn.execute("SELECT table_name FROM information_schema.tables").fetchall()
 
 
 # ── #2417 ────────────────────────────────────────────────────────────────────
@@ -60,10 +63,23 @@ def test_f1_cutover_refuses_a_run_that_leaves_most_profiled_names_unthemed(rawst
     assert sr.pinned_run_id() == "live"
 
 
+def test_f1_members_that_left_the_board_do_not_dilute_the_unthemed_share(rawstore_tmp_db, monkeypatch, capsys):
+    board = [f"P{i:02d}" for i in range(20)]
+    _run("live", 1, board)
+    _run("sparse", 0, board[:17] + [f"GONE{i}" for i in range(30)])   # 3 of 20 unthemed: 15 %, not 3 / 50
+    svc.seed_profiles(monkeypatch, {t: svc.attributes(products=["x"]) for t in board})
+    monkeypatch.setattr(engine, "select_pilot", lambda: board)
+    assert cli.main(["--cutover", "--run-id", "sparse"]) == 1
+    assert "15%" in capsys.readouterr().out
+
+
 # ── #2369 ────────────────────────────────────────────────────────────────────
 def test_2369_the_dead_stop_machinery_is_gone():
+    import inspect
     assert not hasattr(engine, "RunStopped") and not hasattr(engine, "_stop_health")
     assert not hasattr(cli, "_FAILED_STOP_REASONS")
+    assert list(inspect.signature(engine.build_profiles).parameters) == ["tickers"]
+    assert not {"usd_cap", "max_calls", "run_id"} & set(inspect.signature(engine._run).parameters)
 
 
 # ── #2365 / BD-P8-F1 ─────────────────────────────────────────────────────────
@@ -87,6 +103,13 @@ def _answered(monkeypatch, tickers):
 def test_2365_a_payload_of_the_same_names_and_run_is_reused(tmp_path, monkeypatch):
     saved = _saved(tmp_path, monkeypatch)
     _answered(monkeypatch, ["AAA", "BBB"])
+    assert engine._reusable_payload("evren", None) == saved
+
+
+def test_2365_a_share_class_twin_and_the_same_theme_run_still_reuse(tmp_path, monkeypatch):
+    saved = _saved(tmp_path, monkeypatch, companies=[{"ticker": "AAA", "also": ["BBB"]}], theme_run="r1")
+    _answered(monkeypatch, ["AAA", "BBB"])
+    monkeypatch.setattr(universe, "current_theme_run", lambda strict=False: "r1")
     assert engine._reusable_payload("evren", None) == saved
 
 
