@@ -1,5 +1,5 @@
 """Tests for core/gex — the chain-based exposure profile and its three levels (lane A of #1431)."""
-from revenuechaser.core.gex import chain_profile, strike_exposure
+from revenuechaser.core.gex import chain_profile, strike_exposure, zero_gamma
 
 SPOT = 100.0
 
@@ -57,3 +57,38 @@ class TestChainProfile:
     def test_empty_without_usable_rows(self):
         assert chain_profile(_chain(), None) == {}
         assert chain_profile([_row(100, "call", None, 500)], SPOT) == {}
+
+
+class TestRepricedFlip:
+    """#2445 (avo "A"): with ``iv`` and ``years`` the flip is the re-priced zero-gamma level, as UW's sits."""
+
+    def _r(self, strike, side, oi, iv=0.3, years=0.1):
+        return {**_row(strike, side, 0.02, oi), "iv": iv, "years": years}
+
+    def test_zero_between_put_and_call_books(self):
+        prof = chain_profile([self._r(105, "call", 300), self._r(95, "put", 200)], SPOT)
+        assert prof["flip_method"] == "repriced"
+        assert prof["flip"] == zero_gamma([(105.0, 0.1, 0.3, 300.0), (95.0, 0.1, 0.3, -200.0)], SPOT)[0]
+        assert 95.0 < prof["flip"] < 105.0
+
+    def test_short_gamma_everywhere_has_no_flip_not_the_far_crossing(self):
+        prof = chain_profile([self._r(60, "put", 900), self._r(95, "put", 200)], SPOT)
+        assert prof["flip_method"] == "repriced" and prof["flip"] is None
+
+    def test_rows_without_iv_keep_the_cumulative_crossing(self):
+        prof = chain_profile(_chain(), SPOT)
+        assert prof["flip_method"] == "cumulative" and round(prof["flip"], 2) == 108.33
+
+    def test_bad_rows_stay_out_of_the_book(self):
+        good = [self._r(105, "call", 300), self._r(95, "put", 200)]
+        bad = [self._r(100, "put", 900, iv=0), self._r(100, "put", 900, iv=None), self._r(100, "put", None),
+               self._r(100, "put", 900, years=None), {**self._r(0, "put", 900), "strike": 0}]
+        assert chain_profile(good + bad, SPOT)["flip"] == chain_profile(good, SPOT)["flip"]
+
+    def test_the_nearest_zero_wins(self):
+        zeros = zero_gamma([(92.0, 0.1, 0.2, -300.0), (99.0, 0.1, 0.2, 500.0), (108.0, 0.1, 0.2, -400.0)], SPOT)
+        assert len(zeros) == 2 and abs(zeros[0] - SPOT) < abs(zeros[1] - SPOT)
+        assert 100.0 < zeros[0] < 108.0 and 92.0 < zeros[1] < 99.0
+
+    def test_gamma_that_underflows_everywhere_has_no_zero(self):
+        assert zero_gamma([(20.0, 0.002, 0.3, 100.0), (400.0, 0.002, 0.3, -100.0)], SPOT) == []

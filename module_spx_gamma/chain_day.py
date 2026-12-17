@@ -26,7 +26,7 @@ from __future__ import annotations
 import math
 from datetime import date, datetime, time as dtime, timedelta, timezone
 
-from ..core import calendar
+from ..core import calendar, gex
 from ..core.gex_profile import cumulative_crossings, nearest_crossing
 from . import store_reads
 
@@ -97,17 +97,6 @@ SIDES = ("gex", "delta", "charm", "vanna", "gamma_oi")
 STRIKE_FIELDS = tuple(f"{s}_{f}" for f in SIDES for s in ("call", "put"))
 
 
-FLIP_RANGE = 0.10                  # the zero-gamma sweep covers spot +-10 %
-FLIP_STEPS = 80
-MIN_YEARS = 0.25 / 365.0
-
-
-def _bs_gamma(s: float, k: float, t: float, iv: float) -> float:
-    sd = iv * math.sqrt(t)
-    d1 = (math.log(s / k) + 0.5 * iv * iv * t) / sd
-    return math.exp(-0.5 * d1 * d1) / (math.sqrt(2.0 * math.pi) * s * sd)
-
-
 def zero_gamma(live: list[dict], spot: float, session: date) -> list[float]:
     """Spot levels where the whole book's dealer gamma changes sign, nearest to ``spot`` first.
 
@@ -118,20 +107,12 @@ def zero_gamma(live: list[dict], spot: float, session: date) -> list[float]:
     """
     book = []
     for r in live:
-        t = max(_f(r.get("dte_days")) / 365.0, MIN_YEARS)
+        t = max(_f(r.get("dte_days")) / 365.0, gex.MIN_YEARS)
         for side, sign in (("call", 1.0), ("put", -1.0)):
             oi, iv = r.get(f"{side}_oi"), r.get(f"{side}_iv")
             if oi and iv and iv > 0:
                 book.append((float(r["strike"]), t, float(iv), sign * float(oi)))
-    if not book:
-        return []
-    grid = [spot * (1 - FLIP_RANGE + 2 * FLIP_RANGE * i / FLIP_STEPS) for i in range(FLIP_STEPS + 1)]
-    prof = [(s, sum(w * _bs_gamma(s, k, t, iv) for k, t, iv, w in book) * s * s) for s in grid]
-    out = []
-    for (s0, g0), (s1, g1) in zip(prof, prof[1:]):
-        if g0 == 0 or (g0 < 0) != (g1 < 0):
-            out.append(s0 if g0 == 0 else s0 + (s1 - s0) * (-g0) / (g1 - g0))
-    return sorted(out, key=lambda x: abs(x - spot))
+    return gex.zero_gamma(book, spot)
 
 
 def levels(strikes: dict[float, dict], spot: float, flips: list[float] | None = None) -> dict:

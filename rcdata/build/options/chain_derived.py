@@ -43,7 +43,21 @@ def _spot(rows: list[dict]):
 def _gex_rows(rows: list[dict]) -> list[dict]:
     """The contract rows reshaped for ``core.gex``'s strike/profile helpers."""
     return [{"strike": r.get("strike"), "option_type": _side(r), "gamma": r.get("gamma"),
-             "open_interest": r.get("open_interest")} for r in rows]
+             "open_interest": r.get("open_interest"), "iv": r.get("iv"), "years": _years(r)} for r in rows]
+
+
+def _years(row: dict) -> float | None:
+    """Years to expiry for the zero-gamma flip; None (out of the re-priced book, kept for the walls) for a contract
+    that expires on the session, which an evening chain holds already expired."""
+    expiry, session = row.get("expiry"), row.get("session_date")
+    if expiry is None or session is None or expiry <= session:
+        return None
+    return (expiry - session).days / 365.0
+
+
+def _flip(profile: dict) -> float | None:
+    """The stored ``gamma_flip``: the re-priced zero-gamma level only, never the cumulative crossing (#2445)."""
+    return profile.get("flip") if profile.get("flip_method") == "repriced" else None
 
 
 def _premium(row: dict) -> float:
@@ -160,7 +174,7 @@ def daily_row(rows: list[dict]) -> dict | None:
         "contracts": len(rows),
         "call_wall": profile.get("call_wall"),
         "put_wall": profile.get("put_wall"),
-        "gamma_flip": profile.get("flip"),
+        "gamma_flip": _flip(profile),
         "call_volume": _sum_count(calls, "day_volume"),
         "put_volume": _sum_count(puts, "day_volume"),
         "call_open_interest": _sum_oi(calls),
@@ -223,7 +237,7 @@ def er_row(rows: list[dict], report_date, report_session) -> dict | None:
         "expiries": len({r.get("expiry") for r in rows if r.get("expiry") is not None}),
         "call_wall": profile.get("call_wall"),
         "put_wall": profile.get("put_wall"),
-        "gamma_flip": profile.get("flip"),
+        "gamma_flip": _flip(profile),
         "call_volume": _sum_count(calls, "day_volume"),
         "put_volume": _sum_count(puts, "day_volume"),
         "call_open_interest": _sum_oi(calls),

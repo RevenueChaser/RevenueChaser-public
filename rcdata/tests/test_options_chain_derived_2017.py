@@ -6,6 +6,7 @@ from datetime import date
 import duckdb
 import pytest
 
+from revenuechaser.core import gex
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.options import chain_derived as cd
@@ -36,6 +37,13 @@ def _contract(right: str, strike: float, expiry: date = EXP1, **kw) -> dict:
     cp = "C" if right == "C" else "P"
     contract = f"AAA{expiry.strftime('%y%m%d')}{cp}{int(round(strike * 1000)):08d}"
     return _row(contract=contract, expiry=expiry, right=right, strike=float(strike), **kw)
+
+
+def _zero(rows: list[dict], spot: float = 100.0) -> float:
+    """The re-priced zero-gamma level of ``rows`` by hand: ``(strike, years, iv, signed OI)`` (#2445)."""
+    book = [(r["strike"], (r["expiry"] - r["session_date"]).days / 365.0, r["iv"],
+             r["open_interest"] * (1 if r["right"] == "C" else -1)) for r in rows]
+    return gex.zero_gamma(book, spot)[0]
 
 
 def test_strike_rows_parity_exposure_and_absent_columns():
@@ -140,7 +148,7 @@ def test_daily_row_takes_chain_profile_levels_flow_and_close():
     assert r is not None
     assert (r["session_date"], r["ticker"], r["expiries"], r["contracts"]) == (D, "AAA", 2, 4)
     assert (r["call_wall"], r["put_wall"]) == (105.0, 95.0)
-    assert r["gamma_flip"] == pytest.approx(95.0 + 10.0 * 4.9 / 5.9)
+    assert r["gamma_flip"] == pytest.approx(_zero(rows)) and 95.0 < r["gamma_flip"] < 105.0
     assert (r["call_volume"], r["put_volume"]) == (11, 10)
     assert (r["call_open_interest"], r["put_open_interest"]) == (130, 110)
     assert r["call_premium"] == pytest.approx((5 * 1.0 + 6 * 2.0) * 100)
@@ -197,7 +205,7 @@ def test_er_row_sums_the_earnings_chain_without_prints():
     assert r["dollar_option_volume"] == pytest.approx((5 * 1.0 + 8 * 0.5 + 6 * 2.0 + 2 * 0.2) * 100)
     assert (r["strikes"], r["expiries"]) == (2, 2)
     assert (r["call_wall"], r["put_wall"]) == (105.0, 95.0)
-    assert r["gamma_flip"] == pytest.approx(95.0 + 10.0 * 4.9 / 5.9)
+    assert r["gamma_flip"] == pytest.approx(_zero(rows)) and 95.0 < r["gamma_flip"] < 105.0
     assert (r["call_volume"], r["put_volume"]) == (11, 10)
     assert (r["call_open_interest"], r["put_open_interest"]) == (130, 110)
     assert (r["call_premium"], r["put_premium"]) == pytest.approx((1700.0, 440.0))
@@ -336,3 +344,19 @@ def test_a_stale_quote_is_not_the_sessions_price():
     eod = {r["option_symbol"]: r for r in cd.eod_rows(rows)}
     assert [(r["nbbo_bid"], r["nbbo_ask"]) for r in eod.values() if r["strike"] == 100] == [(None, None)] * 2
     assert {(r["nbbo_bid"], r["nbbo_ask"]) for r in eod.values() if r["strike"] == 105} == {(0.5, 0.7), (5.3, 5.5)}
+
+
+def test_the_flip_is_the_repriced_zero_gamma_and_never_the_far_crossing():
+    far = [_contract("C", 50, gamma=0.02, open_interest=3000), _contract("P", 95, gamma=0.05, open_interest=2000),
+           _contract("P", 105, gamma=0.05, open_interest=100)]
+    assert gex.chain_profile([{k: r[k] for k in ("strike", "gamma", "open_interest")} | {"option_type": cd._side(r)}
+                              for r in far], 100.0)["flip"] < 90.0, "the cumulative walk crosses far from spot"
+    assert cd.daily_row(far)["gamma_flip"] is None, "short gamma across the sweep: no flip, not the far crossing"
+    no_iv = [_contract("C", 105, gamma=0.05, open_interest=120, iv=None),
+             _contract("P", 95, gamma=0.05, open_interest=100, iv=None)]
+    assert cd.daily_row(no_iv)["gamma_flip"] is None, "no IV: the cumulative crossing is not stored"
+    rows = [_contract("C", 105, gamma=0.05, open_interest=120), _contract("P", 95, gamma=0.05, open_interest=100)]
+    today = _contract("P", 99, expiry=D, gamma=0.5, open_interest=10_000)
+    with_today = cd.daily_row(rows + [today])
+    assert with_today["gamma_flip"] == pytest.approx(_zero(rows)), "a contract expiring on the session is left out"
+    assert with_today["put_wall"] == 99.0, "it still counts for the walls"
