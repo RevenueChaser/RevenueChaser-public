@@ -92,10 +92,12 @@ def test_the_settings_record_accounts_for_the_runs_the_board_reads_back():
 
 # ── rows ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 def _run(as_of: str, *, chash: str = HASH, null_json: str | None = None, prices_through: str | None = None,
-         horizon: int = 1, benchmark: str = "SPY", window_days: int = 180) -> dict:
+         horizon: int = 1, benchmark: str = "SPY", window_days: int = 180,
+         view: str | None = None) -> dict:
     return {"as_of": as_of, "generated_at": as_of, "window_days": window_days, "n_tickers": 2,
             "linkage": "average", "config_hash": chash, "horizon": horizon, "benchmark": benchmark,
-            "benchmark_status": None, "prices_through": prices_through, "null_json": null_json}
+            "benchmark_status": None, "prices_through": prices_through, "null_json": null_json,
+            "view": view}
 
 
 def _node(as_of: str, cut: int, cluster_id: str, n: int, label: str = "") -> dict:
@@ -195,6 +197,28 @@ def test_the_latest_run_is_filtered_by_horizon_and_benchmark_and_an_unset_filter
     assert sr.latest_run_as_of(horizon=7) is None
 
 
+def test_latest_run_returns_the_stock_run_when_an_etf_run_is_newer(rawstore_tmp_db):
+    rawstore.write_rows(sr.RUNS, [
+        _run("2026-11-19T00:00:00", view="stock"),
+        _run("2026-11-21T00:00:00", view="etf"),
+        _run("2026-11-20T00:00:00", view="all")])
+    assert sr.latest_run_as_of() == "2026-11-19T00:00:00"
+    assert sr.latest_run_as_of(view="etf") == "2026-11-21T00:00:00"
+    assert sr.latest_run_as_of(view="all") == "2026-11-20T00:00:00"
+
+
+def test_a_null_view_row_serves_as_stock_and_loses_to_a_newer_stock_run(rawstore_tmp_db):
+    rawstore.write_rows(sr.RUNS, [_run("2026-11-19T00:00:00", prices_through="2026-11-18")])
+    assert sr.latest_run_as_of() == "2026-11-19T00:00:00"
+    assert sr.default_run_as_of(1, "SPY", 180) == "2026-11-19T00:00:00"
+    assert sr.latest_run_as_of(view="etf") is None
+    assert sr.default_run_as_of(1, "SPY", 180, view="etf") is None
+    rawstore.write_rows(sr.RUNS, [
+        _run("2026-11-21T00:00:00", prices_through="2026-11-20", view="stock")])
+    assert sr.latest_run_as_of() == "2026-11-21T00:00:00"
+    assert sr.default_run_as_of(1, "SPY", 180) == "2026-11-21T00:00:00"
+
+
 def test_the_run_header_reads_every_column_so_an_older_store_still_loads(rawstore_tmp_db):
     rawstore.write_rows(sr.RUNS, [_run("2026-11-21T00:00:00", prices_through="2026-11-20")])
     row = sr.run_row("2026-11-21T00:00:00")
@@ -236,6 +260,14 @@ def test_the_default_run_is_the_newest_prices_then_the_default_window_then_the_l
     rawstore.write_rows(sr.RUNS, [_run("2026-11-17T00:00:00", prices_through="2026-11-19", window_days=60)])
     assert sr.default_run_as_of(1, "SPY", 180) == "2026-11-17T00:00:00", "newer prices beat the default window"
     assert sr.default_run_as_of(5, "SPY", 180) is None, "another horizon is another board default"
+
+
+def test_default_run_returns_the_stock_run_when_an_etf_run_is_newer(rawstore_tmp_db):
+    rawstore.write_rows(sr.RUNS, [
+        _run("2026-11-19T00:00:00", prices_through="2026-11-18", window_days=180, view="stock"),
+        _run("2026-11-21T00:00:00", prices_through="2026-11-20", window_days=180, view="etf")])
+    assert sr.default_run_as_of(1, "SPY", 180) == "2026-11-19T00:00:00"
+    assert sr.default_run_as_of(1, "SPY", 180, view="etf") == "2026-11-21T00:00:00"
 
 
 def test_a_run_with_no_prices_is_read_last_and_not_first(rawstore_tmp_db):

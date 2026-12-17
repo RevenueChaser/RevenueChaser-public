@@ -461,3 +461,32 @@ def test_a_listed_fund_whose_security_row_has_no_type_is_typed_by_the_list(rawst
     assert "VOO" in universe.excluded_tickers()
     counts = universe.universe_counts()
     assert (counts["funds_etfs"], counts["operating_total"]) == (1, 1)
+
+
+def test_kinds_keep_only_the_view_s_names(rawstore_tmp_db):
+    """The Co-movement views read the universe by the spine's ``kind``: stocks only, funds only (ETF + trust), or all."""
+    universe_store.replace([
+        {"ticker": "AAA", "name": "A Co", "market_cap": 2e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "SPY", "name": "SPDR S&P 500", "market_cap": 5e11, "price": 600.0, "security_type": "etp"},
+        {"ticker": "GLD", "name": "SPDR Gold Trust", "market_cap": 1e11, "price": 200.0, "security_type": "etp"},
+        {"ticker": "VOO", "name": "Vanguard S&P 500 ETF", "market_cap": 1e12, "price": 550.0, "security_type": None}])
+    universe_store.my_list([
+        {"ticker": "AAA", "kind": "stock", "security_type": "common", "name": "A Co"},
+        {"ticker": "SPY", "kind": "etf", "security_type": "etf", "name": "SPDR S&P 500"},
+        {"ticker": "GLD", "kind": "trust", "security_type": "etp", "name": "SPDR Gold Trust"},
+        {"ticker": "VOO", "kind": "etf", "security_type": "etf", "name": "Vanguard S&P 500 ETF"}])
+    assert universe.classification_universe(kinds=("stock",)) == ["AAA"]
+    assert set(universe.classification_universe(kinds=("etf", "trust"))) == {"SPY", "GLD", "VOO"}
+    assert set(universe.classification_universe()) == {"AAA", "SPY", "GLD", "VOO"}
+    assert [r["ticker"] for r in universe.classification_universe_rows(kinds=("stock",))] == ["AAA"]
+    assert {r["ticker"] for r in universe.classification_universe_rows(kinds=("etf", "trust"))} == {
+        "SPY", "GLD", "VOO"}
+    assert len(universe.classification_universe_rows()) == 4
+
+
+def test_without_a_list_a_fund_is_the_kind_of_its_security_type(rawstore_tmp_db):
+    universe_store.replace([
+        {"ticker": "AAA", "name": "A Co", "market_cap": 2e9, "price": 10.0, "security_type": "common"},
+        {"ticker": "SPY", "name": "SPDR S&P 500", "market_cap": 5e11, "price": 600.0, "security_type": "etp"}])
+    assert universe.classification_universe(kinds=("stock",)) == ["AAA"]
+    assert universe.classification_universe(kinds=("etf", "trust")) == ["SPY"]

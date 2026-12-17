@@ -752,6 +752,8 @@ MANIFEST: dict[str, dict] = {
             # #583: the run's "moves with" lists {ticker: [[neighbour, r], ...]}, NULL on a run that carries
             # none (any but 252 sessions / 1-day / SPY applied). Additive ALTER, no schema bump.
             "neighbours_json TEXT",
+            # Co-movement view (stock / all / etf); NULL on a legacy run, read as stock. Additive ALTER, no schema bump.
+            "view VARCHAR",
         ],
         "kind": "tabular",
         "write": "replace",

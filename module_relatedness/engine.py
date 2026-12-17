@@ -223,7 +223,7 @@ def _cluster_levels() -> dict[str, dict]:
 
     as_of = comov_reads.default_run_as_of(
         comov_config.DEFAULT_HORIZON, comov_config.DEFAULT_BENCHMARK,
-        comov_settings.effective().default_window)
+        comov_settings.effective().default_window, view="stock")
     if not as_of:
         return {}
     try:

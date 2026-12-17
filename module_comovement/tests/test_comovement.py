@@ -435,6 +435,13 @@ def test_config_hash_changes_with_horizon_and_benchmark():
     assert base != engine.config_hash(252, "average", (2, 3), horizon=5, benchmark="off")
 
 
+def test_config_hash_changes_with_the_view_and_defaults_to_stock():
+    hashes = {view: engine.config_hash(252, "average", (2, 3), view=view)
+              for view in config.VIEWS}
+    assert len(set(hashes.values())) == len(config.VIEWS)
+    assert engine.config_hash(252, "average", (2, 3)) == hashes["stock"]
+
+
 def test_engine_run_persists_horizon_and_benchmark(rawstore_tmp_db):
     ret = _market_two_groups()
     tickers = [c for c in ret.columns if c != "SPY"]
@@ -2071,6 +2078,43 @@ def test_a_funnel_persisted_before_the_type_filter_has_no_type_rows_and_no_note(
 def test_the_required_step_keys_do_not_include_the_new_type_keys():
     assert engine._STEP_KEYS == ("scanned_total", "below_floor", "no_market_cap",
                                  "no_prices", "short_history", "flat", "clustered")
+
+
+@pytest.mark.parametrize("view", config.VIEWS)
+def test_the_funnel_adds_up_in_every_view(rawstore_tmp_db, view):
+    from revenuechaser.core import funnel as funnel_mod
+
+    ret = _two_group_returns()
+    stocks = list(ret.columns)
+    rng = np.random.default_rng(5)
+    base = rng.normal(0, 0.01, len(ret))
+    funds = {"F1": "etf", "F2": "etf", "F3": "trust"}
+    for t in funds:
+        ret[t] = base + rng.normal(0, 0.0005, len(ret))
+    universe_store.replace([
+        {"ticker": t, "market_cap": 1.0e10, "sector": "Technology", "price": 10.0,
+         "name": t, "industry": "Semiconductors", "quote": {"symbol": t},
+         **({"security_type": "etp"} if t in funds else {})}
+        for t in [*stocks, *funds]])
+    universe_store.my_list([
+        {"ticker": t, "kind": "stock", "security_type": "common", "name": t}
+        for t in stocks] + [
+        {"ticker": t, "kind": funds[t], "security_type": "etf", "name": t}
+        for t in funds])
+    _seed_ohlc(ret)
+    p = engine.run(no_fetch=True, cuts=(2,), view=view)
+    assert funnel_mod.validate(p["funnel_steps"]) == []
+    assert p["funnel"]["view"] == view
+    by = {s["key"]: s for s in p["funnel_steps"]}
+    keys = [s["key"] for s in p["funnel_steps"]]
+    assert keys[:4] == ["scanned", "below_floor", "no_market_cap", "out_of_view"]
+    # the type notes count the whole universe, so only Hepsi shows them
+    assert ("funds_etfs" in keys) is (view == "all")
+    assert by["out_of_view"]["count"] == p["funnel"]["out_of_view"]
+    assert by["out_of_view"]["kind"] == "drop" and by["out_of_view"]["by_design"] is True
+    drops = sum(s["count"] for s in p["funnel_steps"] if s["kind"] == "drop")
+    assert p["funnel"]["scanned_total"] - drops == p["funnel"]["clustered"]
+    assert p["funnel"]["out_of_view"] == {"stock": 3, "all": 0, "etf": 6}[view]
 
 
 

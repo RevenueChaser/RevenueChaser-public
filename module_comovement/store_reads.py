@@ -37,6 +37,8 @@ from __future__ import annotations
 
 from revenuechaser.core import rawstore
 
+from .config import DEFAULT_VIEW
+
 #: The board's DuckDB file, as ``rawstore`` names it.
 DB = "comovement"
 
@@ -116,12 +118,15 @@ def clustered_tickers(as_of: str) -> set[str]:
     return {r["ticker"] for r in _query(f"SELECT DISTINCT ticker FROM {MEMBERS} WHERE as_of = ?", [as_of])}
 
 
-def latest_run_as_of(horizon: int | None = None, benchmark: str | None = None) -> str | None:
-    """``as_of`` of the newest run matching ``horizon``/``benchmark``, or ``None``.
+def latest_run_as_of(horizon: int | None = None, benchmark: str | None = None,
+                     view: str = DEFAULT_VIEW) -> str | None:
+    """``as_of`` of the newest run matching ``horizon``/``benchmark``/``view``, or ``None``.
 
-    An unset filter matches any run, which is what ``load_payload()`` with no arguments asks for.
+    An unset horizon/benchmark filter matches any run, which is what ``load_payload()`` with no arguments asks for;
+    a legacy NULL view stands for ``stock``.
     """
-    where, params = [], []
+    view = DEFAULT_VIEW if view is None else str(view)
+    where, params = ["COALESCE(view, 'stock') = ?"], [view]
     if horizon is not None:
         where.append("horizon = ?")
         params.append(int(horizon))
@@ -136,18 +141,21 @@ def latest_run_as_of(horizon: int | None = None, benchmark: str | None = None) -
     return row[0]["as_of"] if row else None
 
 
-def default_run_as_of(horizon: int, benchmark: str, default_window: int) -> str | None:
-    """``as_of`` of the run another board should read for this ``(horizon, benchmark)``, or ``None``.
+def default_run_as_of(horizon: int, benchmark: str, default_window: int,
+                      view: str = DEFAULT_VIEW) -> str | None:
+    """``as_of`` of the run another board should read for this ``(horizon, benchmark, view)``, or ``None``.
 
     The newest prices first, then the board's default window — a Fetch also stores other windows (#95), which must
     not displace it — then the latest. ``module_relatedness`` reads the co-movement cluster of a pair through this,
     rather than through a horizon of its own: a hardcoded ``horizon = 5`` went stale the moment the board's
     default moved to 1d (S7).
     """
+    view = DEFAULT_VIEW if view is None else str(view)
     rows = _query(
         f"SELECT as_of FROM {RUNS} WHERE horizon = ? AND benchmark = ? "
+        f"AND COALESCE(view, 'stock') = ? "
         f"ORDER BY prices_through DESC NULLS LAST, (window_days = ?) DESC, as_of DESC LIMIT 1",
-        [int(horizon), str(benchmark), int(default_window)])
+        [int(horizon), str(benchmark), view, int(default_window)])
     return rows[0]["as_of"] if rows else None
 
 

@@ -19,8 +19,7 @@ from revenuechaser.core import board_settings as bs
 from revenuechaser.core import rawstore
 from revenuechaser.module_comovement import cluster as cluster_mod
 from revenuechaser.module_comovement import config, engine
-from revenuechaser.module_comovement.tests.test_comovement import (
-    _market_two_groups, _seed_ohlc, _seed_universe)
+from revenuechaser.module_comovement.tests.test_comovement import (_market_two_groups, _seed_ohlc)
 from revenuechaser.module_comovement.tests.test_settings import _diff, _norm
 
 B = "module_comovement"
@@ -28,12 +27,22 @@ B = "module_comovement"
 
 @pytest.fixture
 def market(rawstore_tmp_db):
-    """Two residual groups on a SPY factor, 400 sessions; tickers exclude SPY."""
+    """Two residual groups on a SPY factor, 400 sessions, plus three funds; tickers exclude SPY."""
     ret = _market_two_groups(n=400)
-    tickers = [t for t in ret.columns if t != "SPY"]
-    _seed_universe(tickers)
+    rng = np.random.default_rng(31)
+    base = rng.normal(0, 0.008, len(ret))
+    funds = ["F1", "F2", "F3"]
+    for t in funds:
+        ret[t] = base + rng.normal(0, 0.0004, len(ret))
+    stocks = [t for t in ret.columns if t != "SPY" and t not in funds]
+    universe_store.replace([{
+        "ticker": t, "market_cap": 1.0e10, "sector": "Technology",
+        "price": 10.0, "name": t, "industry": "Semiconductors",
+        "quote": {"symbol": t},
+        **({"security_type": "etp"} if t in funds else {}),
+    } for t in stocks + funds])
     _seed_ohlc(ret)
-    return ret, tickers
+    return ret, stocks + funds
 
 
 @pytest.fixture
@@ -227,24 +236,45 @@ def test_precompute_windows_default():
 
 
 def test_precompute_computes_then_skips(market, clusterings):
-    assert engine.precompute() == {126: "computed", 252: "computed"}
-    assert rawstore.count("comov_runs") == 2
+    all_six = {(view, w): "computed" for view in config.VIEWS for w in (126, 252)}
+    assert engine.precompute() == all_six
+    assert rawstore.count("comov_runs") == 6
     clusterings.clear()
-    assert engine.precompute() == {126: "reused", 252: "reused"}
-    assert clusterings == [] and rawstore.count("comov_runs") == 2
+    assert engine.precompute() == {k: "reused" for k in all_six}
+    assert clusterings == [] and rawstore.count("comov_runs") == 6
     w = sorted(r["w"] for r in rawstore.query("SELECT window_days w FROM comov_runs", db="comovement"))
-    assert w == [126, 252]
+    assert w == [126, 126, 126, 252, 252, 252]
 
 
 def test_precompute_after_a_fetch_reuses_the_fetch_window(market):
-    engine.run(no_fetch=True, persist=True)                # the Fetch's own run (252)
-    assert engine.precompute() == {126: "computed", 252: "reused"}
+    engine.run(no_fetch=True, persist=True)                # the Fetch's own run (stock, 252)
+    assert engine.precompute() == {
+        ("stock", 126): "computed", ("stock", 252): "reused",
+        ("all", 126): "computed", ("all", 252): "computed",
+        ("etf", 126): "computed", ("etf", 252): "computed"}
 
 
 def test_precompute_records_a_full_run(market):
     engine.precompute(windows=(126,))
-    row = rawstore.query("SELECT * FROM comov_runs", db="comovement")[0]
+    row = rawstore.query("SELECT * FROM comov_runs WHERE view = 'stock' AND window_days = 126",
+                         db="comovement")[0]
     assert row["window_days"] == 126 and row["null_json"] and row["funnel_json"]
+
+
+def test_precompute_runs_every_view_each_window_stock_first(rawstore_tmp_db, monkeypatch):
+    calls = []
+
+    def fake_run(**kw):
+        calls.append((kw["view"], kw["window"]))
+        return {"config_hash": "h", "as_of": "2099-01-01T00:00:00+00:00"}
+
+    monkeypatch.setattr(engine, "run", fake_run)
+    out = engine.precompute(windows=(126, 252))
+    expected = [("stock", 126), ("stock", 252), ("all", 126), ("all", 252),
+                ("etf", 126), ("etf", 252)]
+    assert calls == expected
+    assert list(out) == expected
+    assert set(out.values()) == {"computed"}
 
 
 # ── the Fetch runner ────────────────────────────────────────────────────────
@@ -265,7 +295,7 @@ def test_fetch_precomputes_the_popular_windows(runner, monkeypatch):
     runner.run_comovement(None)
     assert len(seen) == 1
     assert sorted(r["w"] for r in rawstore.query("SELECT window_days w FROM comov_runs", db="comovement")) \
-        == [126, 252]
+        == [126, 126, 126, 252, 252, 252]
 
 
 def test_a_store_only_run_does_not_precompute(runner, monkeypatch):

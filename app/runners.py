@@ -1040,8 +1040,8 @@ def run_comovement(uw=None, no_fetch: bool = False,
         # is already written; there is nothing to precompute.
         raise JobMessage(f"No groups: {int(payload.get('eligible') or 0)} names had enough daily prices in the "
                          f"window to cluster (3 needed). The prices build fills them after each close.")
-    as_ofs: dict[int, str] = {}
-    done: dict[int, str] = {}
+    as_ofs: dict[tuple[str, int], str] = {}
+    done: dict[tuple[str, int], str] = {}
     warnings: list[str] = []
     if payload.get("config_hash"):
         try:

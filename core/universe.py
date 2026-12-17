@@ -170,7 +170,8 @@ def _list_only() -> list[dict]:
     if spine_reads.my_universe_tickers() is None:
         return []
     listed = {r["ticker"] for r in spine_reads.universe(ALL_TIERS)}
-    return [{"ticker": r["ticker"], "name": r.get("name") or "", "security_type": "etp"}
+    return [{"ticker": r["ticker"], "name": r.get("name") or "", "security_type": "etp",
+             "kind": r.get("kind")}
             for r in spine_reads.my_universe() if r.get("ticker") and r["ticker"] not in listed
             and r.get("kind") in FUNDS]
 
@@ -189,16 +190,23 @@ def _spine_universe() -> list[dict]:
     ids = _universe_ids()
     if not ids:
         return []
+    listed_kinds = None
+    if spine_reads.my_universe_tickers() is not None:
+        listed_kinds = {r["ticker"]: r.get("kind") for r in spine_reads.my_universe() if r.get("ticker")}
     latest = spine_reads.latest_market(r["ticker"] for r in ids)
     out = []
     for r in ids:
         n = latest.get(r["ticker"]) or {}
         cap = n.get("market_cap") if r.get("security_type") in EXCLUDED_TYPES else n.get("issuer_market_cap")
+        kind = listed_kinds.get(r["ticker"]) if listed_kinds is not None else None
+        if kind is None:
+            kind = "etf" if r.get("security_type") in EXCLUDED_TYPES else "stock"
         out.append({"ticker": r["ticker"], "market_cap": cap, "price": n.get("price"), "quote": None,
                     "name": r.get("name") or "", "sector": r.get("sector") or "",
                     "industry": r.get("industry") or "", "industry_group": None, "sub_industry": None,
                     "ggroup": r.get("ggroup") or None, "gind": r.get("gind") or None,
                     "gsubind": r.get("gsubind") or None, "security_type": r.get("security_type"),
+                    "kind": kind,
                     # Where the business is (ISO alpha-2, spine 10): Compustat's own country, else the SEC
                     # business address. None is unknown, never "not US" (``build/spine/security.bridge_country``).
                     "country": r.get("country") or None})
@@ -239,18 +247,23 @@ def excluded_tickers() -> set[str]:
     return {t for t, ty in _security_types().items() if ty in EXCLUDED_TYPES}
 
 
-def classification_universe(mc_min: float = DEFAULT_MC_MIN, *, operating_only: bool = False) -> list[str]:
+def classification_universe(mc_min: float = DEFAULT_MC_MIN, *, operating_only: bool = False,
+                            kinds=()) -> list[str]:
     """The universe's tickers (every member, every type) with ``COALESCE(market_cap, 0) >= mc_min``.
 
     Cap-descending. ``operating_only=True`` (a board that screens operating companies) drops the names whose
-    identity-master type is excluded (``identity.types.EXCLUDED_TYPES``); untyped names stay.
+    identity-master type is excluded (``identity.types.EXCLUDED_TYPES``); untyped names stay. ``kinds`` (the
+    spine's ``stock`` / ``etf`` / ``trust``) keeps only those kinds when given.
     """
     excluded = excluded_tickers() if operating_only else set()
+    wanted_kinds = set(kinds)
     return [r["ticker"] for r in _by_cap(_spine_universe(), mc_min)
-            if r["ticker"] not in excluded and not (operating_only and r.get("security_type") in EXCLUDED_TYPES)]
+            if r["ticker"] not in excluded and not (operating_only and r.get("security_type") in EXCLUDED_TYPES)
+            and not (wanted_kinds and r.get("kind") not in wanted_kinds)]
 
 
-def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_only: bool = False) -> list[dict]:
+def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_only: bool = False,
+                                 kinds=()) -> list[dict]:
     """The ``classification_universe`` slice with the columns a board needs, not just the ticker.
 
     Same floor, same type filter and same cap-descending order as :func:`classification_universe`; one row per
@@ -264,6 +277,7 @@ def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_on
     """
     rows = _by_cap(_spine_universe(), mc_min)
     types = _security_types()
+    wanted_kinds = set(kinds)
     return [{"ticker": r["ticker"],
              "market_cap": r.get("market_cap"),
              "sector": r.get("sector") or "",
@@ -271,7 +285,8 @@ def classification_universe_rows(mc_min: float = DEFAULT_MC_MIN, *, operating_on
              "ggroup": r.get("ggroup"), "gind": r.get("gind"), "gsubind": r.get("gsubind"),
              "security_type": types.get(r["ticker"])}
             for r in rows if not (operating_only and (types.get(r["ticker"]) in EXCLUDED_TYPES
-                                                      or r.get("security_type") in EXCLUDED_TYPES))]
+                                                      or r.get("security_type") in EXCLUDED_TYPES))
+            and not (wanted_kinds and r.get("kind") not in wanted_kinds)]
 
 
 def universe_counts(mc_min: float = DEFAULT_MC_MIN) -> dict:

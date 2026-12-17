@@ -11,6 +11,11 @@ from revenuechaser.core.config import OUTPUT_DIR
 COMOVEMENT_LATEST = OUTPUT_DIR / "comovement_latest.html"
 COMOVEMENT_JSON = OUTPUT_DIR / "comovement" / "comovement_latest.json"
 
+# avo, 13 Dec 2026: "Hepsi(hisse+eft) / hisse / eft" — the board's three views, default Hisse, one run per view.
+VIEWS = ("stock", "all", "etf")
+DEFAULT_VIEW = "stock"
+VIEW_KINDS = {"stock": ("stock",), "etf": ("etf", "trust"), "all": ("stock", "etf", "trust")}
+
 # ── Universe / OHLC ─────────────────────────────────────────────────────────
 # Cluster the shared universe. There is no market-cap floor any more (avo, 29 Oct
 # 2026): ``core.universe.DEFAULT_MC_MIN`` is 0 and the universe is ``my_universe``
@@ -47,7 +52,8 @@ WINSOR_K_LO, WINSOR_K_HI = 4.0, 8.0
 BENCH_STALE_LO, BENCH_STALE_HI = 0, 5
 
 # The board's type filter (PR 2, a setting): 0 correlates every type ``my_universe`` holds (ETFs and funds
-# included: a return correlation means something for them too), 1 operating companies only.
+# included: a return correlation means something for them too), 1 operating companies only. Retired for the run's
+# universe (avo, 13 Dec 2026): the view (``VIEWS``) replaces it; the setting stays readable, unused by ``engine.run``.
 OPERATING_ONLY = 0
 
 # ── Robust inputs (S10) ─────────────────────────────────────────────────────

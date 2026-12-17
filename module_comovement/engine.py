@@ -74,13 +74,14 @@ def config_hash(window: int, linkage: str, cuts,
                 floor: float | None = None,
                 benchmark_applied: bool | None = None,
                 operating_only: bool | None = None,
-                bench_fallback: str | None = None) -> str:
+                bench_fallback: str | None = None,
+                view: str | None = None) -> str:
     """Identity of everything that changes a run's numbers.
 
     window, linkage, cuts, horizon, benchmark, MIN_OBS, OOS_HOLDOUT, WINSOR_K,
     MIN_PERIODS, BENCH_STALE_SESSIONS, the market-cap floor, the type filter
     (``OPERATING_ONLY``, PR 2: like the floor it changes the universe, 7,670 names
-    against 5,655) and the engine's
+    against 5,655), the view (``config.VIEWS``, always written, stock when unset) and the engine's
     method (``config.METHOD``): a stored null or lagged test is reused only under
     exactly these inputs. An input left ``None``
     is resolved by ``settings.effective(window)`` (what a run at ``window``
@@ -92,6 +93,7 @@ def config_hash(window: int, linkage: str, cuts,
     the stand-in never serve each other's null or lagged test.
     """
     horizon, benchmark = _resolve(horizon, benchmark)
+    view = config.DEFAULT_VIEW if view is None else str(view)
     eff = settings_mod.effective(window)
     pick = lambda v, d: d if v is None else v  # noqa: E731
     raw = "|".join(str(x) for x in (
@@ -107,6 +109,7 @@ def config_hash(window: int, linkage: str, cuts,
         raw += "|returns=raw"
     if bench_fallback:
         raw += f"|fallback={bench_fallback}"
+    raw += f"|view={view}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
 
 
@@ -317,22 +320,34 @@ def split_short_history(prices, dropped, window: int, horizon: int, first: dict 
     return recent, missing
 
 
+def _view_counts(mc_min: float, view: str) -> tuple[dict, int]:
+    """The universe counts and how many at-floor names fall outside the view's kinds."""
+    counts = universe_mod.universe_counts(mc_min)
+    in_view = len(universe_mod.classification_universe(mc_min, kinds=config.VIEW_KINDS[view]))
+    return counts, max(0, int(counts.get("floor_total") or 0) - in_view)
+
+
 def _funnel(counts: dict, no_prices, dropped, flat_prints, eligible: int,
             short_split: tuple[list, list] | None = None,
             window: int | None = None, min_obs: int | None = None,
-            operating_only: bool | None = None) -> dict:
+            operating_only: bool | None = None,
+            view: str | None = None, out_of_view: int | None = None) -> dict:
     """The universe line every board states (ADR-2): all caps → floor → drops.
 
     ``short_history`` stays the sum of ``listed_recently`` + ``missing_bars``
     (legacy readers), which are recorded when ``short_split`` is given.
     ``operating_only`` is the run's type filter (PR 2), recorded so its type rows read as drops or as the kept
-    names' type mix.
+    names' type mix; ``view`` and ``out_of_view`` record the view and its by-design drop.
     """
     out = {**counts,
            "no_prices": len(no_prices or []), "short_history": len(dropped or []),
            "flat": len(flat_prints or []), "clustered": int(eligible)}
     if operating_only is not None:
         out["operating_only"] = bool(operating_only)
+    if view is not None:
+        out["view"] = str(view)
+    if out_of_view is not None:
+        out["out_of_view"] = int(out_of_view)
     if short_split is not None:
         out["listed_recently"] = len(short_split[0])
         out["missing_bars"] = len(short_split[1])
@@ -388,7 +403,9 @@ def _type_steps(f: dict) -> list[dict]:
     keys = [key for key, _label, _types in universe_mod.TYPE_GROUPS]
     if any(f.get(k) is None for k in keys):
         return []
-    if f.get("operating_only") is False:
+    if f.get("view") not in (None, "all"):
+        steps = []                      # the type counts are the whole universe's: only Hepsi keeps every type
+    elif f.get("operating_only") is False or f.get("view") is not None:
         steps = [funnel_mod.step(key, f"Kept, of which: {label}", f[key], "note")
                  for key, label, _types in universe_mod.TYPE_GROUPS]
     else:
@@ -423,6 +440,9 @@ def funnel_steps(f: dict) -> list[dict]:
                         f["below_floor"], "drop", by_design=True),
         funnel_mod.step("no_market_cap", "No market cap", f["no_market_cap"],
                         "drop", by_design=False, fix=caps),
+        *([funnel_mod.step("out_of_view", "Outside this view", f["out_of_view"],
+                           "drop", by_design=True)]
+          if f.get("out_of_view") is not None else []),
         *_type_steps(f),
         funnel_mod.step("no_prices", "No price history", f["no_prices"],
                         "drop", by_design=False, fix=prices),
@@ -576,30 +596,32 @@ def _serve_stored(as_of: str, eff: settings_mod.Effective, *, tickers, fetch,
 
 def precompute(windows=None, horizon: int | None = None,
                benchmark: str | None = None, *, run_id: str | None = None,
-               as_ofs: dict[int, str] | None = None) -> dict[int, str]:
-    """Compute and store the ``windows`` runs a board switch will ask for (#95).
+               as_ofs: dict[tuple[str, int], str] | None = None) -> dict[tuple[str, int], str]:
+    """Compute and store the ``windows`` runs for every view that a board switch will ask for (#95).
 
-    Store-only (``no_fetch``), at the current settings. A window whose stored run
-    is still current (``_stored_run``) is served, not recomputed. Returns
-    ``{window: "computed" | "reused" | "empty"}``; a run is reused when its
+    Store-only (``no_fetch``), at the current settings, one run per ``(view, window)`` with
+    :data:`config.VIEWS` order (stock first). A window whose stored run is still current
+    (``_stored_run``) is served, not recomputed. Returns
+    ``{(view, window): "computed" | "reused" | "empty"}``; a run is reused when its
     ``as_of`` predates this call.
 
     Every run it stores carries ``run_id`` (the Fetch's, #379 D2; one fresh id
     for the whole call when none is given). ``as_ofs``, when given, receives
-    ``{window: as_of}`` of each window's run, computed or reused (no caller reads it today; the run header it
+    ``{(view, window): as_of}`` of each window's run, computed or reused (no caller reads it today; the run header it
     once fed is gone).
     """
     windows = config.PRECOMPUTE_WINDOWS if windows is None else tuple(windows)
     run_id = run_id or ledger.new_run_id()
     start = _now()
-    out: dict[int, str] = {}
-    for w in windows:
-        p = run(no_fetch=True, persist=True, reuse=True, window=int(w),
-                horizon=horizon, benchmark=benchmark, run_id=run_id)
-        out[int(w)] = ("empty" if not p.get("config_hash") else
-                       "reused" if (p.get("as_of") or "") < start else "computed")
-        if as_ofs is not None and p.get("config_hash"):
-            as_ofs[int(w)] = p["as_of"]
+    out: dict[tuple[str, int], str] = {}
+    for view in config.VIEWS:
+        for w in windows:
+            p = run(no_fetch=True, persist=True, reuse=True, window=int(w),
+                    horizon=horizon, benchmark=benchmark, run_id=run_id, view=view)
+            out[(view, int(w))] = ("empty" if not p.get("config_hash") else
+                                   "reused" if (p.get("as_of") or "") < start else "computed")
+            if as_ofs is not None and p.get("config_hash"):
+                as_ofs[(view, int(w))] = p["as_of"]
     return out
 
 
@@ -710,13 +732,15 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         cuts: tuple[int, ...] | None = None, horizon: int | None = None,
         benchmark: str | None = None, persist: bool | None = None,
         window: int | None = None, reuse: bool = False,
-        run_id: str | None = None) -> dict:
+        run_id: str | None = None, view: str | None = None) -> dict:
     """Compute the dated co-movement hierarchy for the liquid universe.
 
     ``horizon`` is the overlapping return window (1/3/5/10); ``benchmark`` names
     the one-factor market to residualize against (``off`` keeps raw returns).
     ``window`` is the number of sessions (a board control like ``horizon``);
-    ``None`` means the Settings default. Every other input comes from
+    ``None`` means the Settings default. ``view`` is one of ``config.VIEWS``
+    (stock / all / etf; ``None`` means ``config.DEFAULT_VIEW``) and selects the
+    ticker kinds. Every other input comes from
     ``settings.effective`` — a window under ``config.SHORT_WINDOW`` scales
     MIN_OBS / MIN_PERIODS, locks the horizon to 1 and skips the lagged test.
     ``persist`` defaults to ``not no_fetch``: only a Fetch records a dated run.
@@ -731,6 +755,9 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
     given), its session and its drop lists (#379 D2).
     """
     eff = settings_mod.effective(window)
+    view = config.DEFAULT_VIEW if view is None else str(view)
+    if view not in config.VIEWS:
+        raise ValueError(f"unknown view {view!r}; expected one of {config.VIEWS}")
     horizon, benchmark = _resolve(horizon, benchmark)
     if eff.horizon_locked:
         horizon = 1
@@ -739,7 +766,8 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
     bench_fallback = ohlc.benchmark_fallback(bench_ticker)
     bench_ticker = bench_fallback or bench_ticker
     if tickers is None:
-        tickers = ohlc.universe_tickers(operating_only=eff.operating_only)
+        # The view replaces the retired OPERATING_ONLY setting for the run's universe.
+        tickers = ohlc.universe_tickers(view=view)
     fetch = ohlc.fetch_bulk(tickers, no_fetch=no_fetch)
 
     price_tickers = list(tickers)
@@ -811,14 +839,17 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                             min_periods=eff.min_periods,
                             bench_stale_sessions=eff.bench_stale_sessions,
                             floor=eff.floor, benchmark_applied=benchmark_applied,
-                            operating_only=eff.operating_only,
-                            bench_fallback=bench_fallback if benchmark_applied else None)
+                            operating_only=False,
+                            bench_fallback=bench_fallback if benchmark_applied else None,
+                            view=view)
         stored = _stored_run(chash, prices_through, set(universe_ret.columns),
                              price_tickers)
         if stored:
-            funnel = _funnel(universe_mod.universe_counts(eff.floor), no_prices,
+            counts, out_of_view = _view_counts(eff.floor, view)
+            funnel = _funnel(counts, no_prices,
                              dropped, flat_prints, n, short_split=short_split,
-                             window=eff.window, min_obs=eff.min_obs, operating_only=eff.operating_only)
+                             window=eff.window, min_obs=eff.min_obs,
+                             operating_only=False, view=view, out_of_view=out_of_view)
             return _serve_stored(stored, eff, tickers=tickers, fetch=fetch,
                                  dropped=dropped, no_prices=no_prices,
                                  flat_prints=flat_prints, window_end=window_end,
@@ -857,8 +888,9 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                         winsor_k=eff.winsor_k, min_periods=eff.min_periods,
                         bench_stale_sessions=eff.bench_stale_sessions,
                         floor=eff.floor, benchmark_applied=benchmark_applied,
-                        operating_only=eff.operating_only,
-                        bench_fallback=bench_fallback if benchmark_applied else None)
+                        operating_only=False,
+                        bench_fallback=bench_fallback if benchmark_applied else None,
+                        view=view)
 
     # The significance null and the lagged persistence test are Fetch-only
     # costs — NULL_PERMS + 1 extra clusterings. A Refresh reuses the last
@@ -932,9 +964,11 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                     if len(clustered_ret) else None)
     oos_start = (prices.index[-1 - eff.oos_holdout].strftime("%Y-%m-%d")
                  if len(prices) > eff.oos_holdout and not eff.short_window else None)
-    funnel = _funnel(universe_mod.universe_counts(eff.floor), no_prices, dropped,
+    counts, out_of_view = _view_counts(eff.floor, view)
+    funnel = _funnel(counts, no_prices, dropped,
                      flat_prints, n, short_split=short_split, window=eff.window,
-                     min_obs=eff.min_obs, operating_only=eff.operating_only)
+                     min_obs=eff.min_obs, operating_only=False, view=view,
+                     out_of_view=out_of_view)
     if persisting:
         _persist(as_of, chash, n, nodes, members, horizon, benchmark, eff.window,
                  benchmark_status=benchmark_status, prices_through=prices_through,
@@ -942,7 +976,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                  window_start=window_start, oos_start=oos_start, funnel=funnel,
                  run_id=run_id or ledger.new_run_id(),
                  dropped={"dropped": dropped, "no_prices": no_prices,
-                          "flat_prints": flat_prints}, neighbours=nbrs)
+                          "flat_prints": flat_prints}, neighbours=nbrs, view=view)
     return {
         "as_of": as_of, "generated_at": as_of, "universe_total": len(tickers),
         "eligible": n, "dropped": dropped, "cuts": list(cuts),
@@ -999,7 +1033,8 @@ def _persist(as_of: str, chash: str, n: int, nodes: list[dict],
              funnel: dict | None = None,
              run_id: str | None = None,
              dropped: dict | None = None,
-             neighbours: dict | None = None) -> None:
+             neighbours: dict | None = None,
+             view: str | None = None) -> None:
     # One transaction: the run header, its clusters and its members land
     # together or not at all. The explicit DELETEs also clear a re-run whose
     # new batch is empty (write_rows' "replace" only clears groups it sees).
@@ -1018,6 +1053,7 @@ def _persist(as_of: str, chash: str, n: int, nodes: list[dict],
             "run_id": run_id, "session_date": _session_date(as_of),
             "dropped_json": json.dumps(dropped) if dropped is not None else None,
             "neighbours_json": json.dumps(neighbours) if neighbours is not None else None,
+            "view": config.DEFAULT_VIEW if view is None else str(view),
         }])
         for table in sr.RUN_TABLES:
             tx.ensure_table(table)
@@ -1039,14 +1075,17 @@ def _persist(as_of: str, chash: str, n: int, nodes: list[dict],
 
 
 def load_payload(as_of: str | None = None, horizon: int | None = None,
-                 benchmark: str | None = None) -> dict:
+                 benchmark: str | None = None, view: str | None = None) -> dict:
     """Rebuild the board payload from the store (zero network).
 
-    With no ``as_of``, returns the latest run matching ``horizon``/``benchmark``
-    (unset filters match any run).
+    With no ``as_of``, returns the latest run matching ``horizon``/``benchmark``/``view``
+    (unset horizon/benchmark filters match any run; ``view`` defaults to ``config.DEFAULT_VIEW``).
     """
     if as_of is None:
-        as_of = sr.latest_run_as_of(horizon, benchmark)
+        view = config.DEFAULT_VIEW if view is None else str(view)
+        if view not in config.VIEWS:
+            raise ValueError(f"unknown view {view!r}; expected one of {config.VIEWS}")
+        as_of = sr.latest_run_as_of(horizon, benchmark, view=view)
         if as_of is None:
             return _empty_payload([], {}, [], 0, (), horizon, benchmark)
     run = sr.run_row(as_of)
