@@ -112,7 +112,7 @@ def test_a_month_before_the_plans_stock_history_asks_only_the_options_and_takes_
         raws = ih.DATASET.fetch(ctx, date(2026, 12, 11))
         ih.DATASET.to_parquet_all(ctx, raws)
     assert asked == [("option/history/eod", "AAA", "20261101")], asked
-    assert asked_store == [(["AAA"], date(2026, 11, 1), date(2026, 11, 3), "nominal")], asked_store
+    assert asked_store == [(["AAA"], D, date(2026, 11, 3), "nominal")], asked_store       # FIRST to LAST, once
     part = tables.partition_path(ih.SOURCE, "iv_daily", D)
     assert duckdb.connect().execute(f"SELECT count(*) FROM read_parquet({base.sql_path(part)})").fetchone()[0] == 1
 
