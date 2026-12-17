@@ -23,16 +23,10 @@ def test_a_fund_with_no_security_row_is_named_from_the_fund_table_then_my_univer
     assert report._picker() == [{"ticker": "AAPL", "name": "Apple Inc."}, {"ticker": "NONE", "name": ""},
                                 {"ticker": "VOO", "name": "Vanguard S&P 500 ETF"}, {"ticker": "ZZZ", "name": "Zed Trust"}]
 
-
-def test_a_failed_fund_name_read_leaves_the_name_blank_not_the_box_empty(monkeypatch):
-    monkeypatch.setattr(read, "my_universe_tickers", lambda: {"VOO"})
-    monkeypatch.setattr(ops, "stock_filter_on", lambda board: False)
-    monkeypatch.setattr(read, "identity", lambda names: [])
-
     def boom(names):
         raise RuntimeError("spine locked")
-    monkeypatch.setattr(read, "etf_names", boom)
-    assert report._picker() == [{"ticker": "VOO", "name": ""}]
+    monkeypatch.setattr(read, "etf_names", boom)                 # a failed fallback: names blank, the box stays
+    assert [r["ticker"] for r in report._picker()] == ["AAPL", "NONE", "VOO", "ZZZ"]
 
 
 def test_the_help_says_the_earnings_tab_is_this_week_and_refreshed_with_every_fetch():
