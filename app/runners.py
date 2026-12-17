@@ -1155,7 +1155,7 @@ def run_relatedness(uw=None, no_fetch: bool = False, usd_cap: float | None = Non
     universe and scores them; the ``no_fetch`` path re-renders from the same answers with zero network.
 
     ``usd_cap`` is still passed through (the weekly task sends avo's 10 USD of 2 Nov 2026) but reaches no model.
-    The stop-reason branch below stays for a payload saved before #2369; a new run sets no ``stopped_reason``.
+    Since #2369 a run sets no ``stopped_reason``, so of the branch below only ``pending > 0`` still fires.
     """
     from revenuechaser.module_relatedness import engine, report
     from revenuechaser.module_relatedness import settings as rel_settings

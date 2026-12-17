@@ -59,8 +59,8 @@ runs, which make no provider call and no cutover.
 
 ``--provider``, ``--limit`` and ``--cap`` are still accepted with ``--run`` (the dashboard and RC-Relatedness-OffPeak
 pass them) but reach no model: the board's writer went with #1520 (#2257 F7). ``--provider`` still picks the ``--run``
-path, and on the DeepSeek path ``--limit N`` keeps only the first N names, so the payload then covers only them. The writer's key is the SEC reading
-service's concern, so ``--run`` no longer stops on a missing one (#2257 F6). ``--provider`` does not go with theme
+path, and on the DeepSeek path ``--limit N`` keeps only the first N names, so the payload then covers only them.
+The writer's key is the SEC reading service's concern, so ``--run`` no longer stops on a missing one (#2257 F6). ``--provider`` does not go with theme
 naming, which runs on its own Settings pair (#2257 F4).
 
 ``--run`` here is a writer process of its own, so it opens the board file: beside another RevenueChaser process it
@@ -196,8 +196,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--build-only", action="store_true",
                    help="with --rebuild-themes: write the shadow run only (no cutover, no naming)")
     pick = p.add_mutually_exclusive_group()
-    warn = (" With --run: a full Fetch of exactly these names (SEC filings, the reading service's profiles) that replaces "
-            "every peer score and relatedness_latest.json until the next default run.")
+    warn = (" With --run: a full Fetch of exactly these names (SEC filings, the reading service's profiles) that "
+            "replaces every peer score and relatedness_latest.json until the next default run.")
     pick.add_argument("--floor", type=_floor, default=None, metavar="M",
                       help="operating names with a market cap >= M USD millions (default: no floor, every member)."
                            + warn)
@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.backfill_member_ranks:
         if any((args.run, args.score, args.status, args.name_themes, args.rebuild_themes, args.cutover,
                 args.compare_themes, args.provider, args.name, args.adopt_medium_from,
-                args.cap is not None, args.limit is not None)):
+                args.cap is not None, args.limit is not None, args.method != "nmf")):
             p.error("--backfill-member-ranks runs on its own (with --run-id at most)")
         from . import store_reads as sr, themes
         try:
@@ -287,8 +287,12 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"error": f"unknown theme run: {run_id!r}"}, ensure_ascii=False))
             return 1
         ranked = themes.backfill_member_ranks(run_id)
-        left = sum(1 for m in sr.run_rows(sr.THEME_MEMBERS, run_id) if m.get("rank") is None)
-        print(json.dumps({"run_id": run_id, "ranked": ranked, "unranked_after": left}, ensure_ascii=False))
+        members = sr.run_rows(sr.THEME_MEMBERS, run_id)
+        caps = themes._universe_caps()
+        print(json.dumps({"run_id": run_id, "ranked": ranked, "members": len(members),
+                          "with_cap": sum(1 for m in members if caps.get(m["ticker"]) is not None),
+                          "unranked_after": sum(1 for m in members if m.get("rank") is None)}, ensure_ascii=False))
+        left = sum(1 for m in members if m.get("rank") is None)
         return 1 if left else 0
 
     if args.score:
@@ -368,10 +372,6 @@ def main(argv: list[str] | None = None) -> int:
                               "with --rebuild-themes (or pass another --run-id)."},
                              ensure_ascii=False))
             return 1
-        from . import store_reads as sr
-        if not sr.member_count_of_run(run_id):
-            print(json.dumps({"error": f"theme run {run_id!r} has no members; cutover refused"}, ensure_ascii=False))
-            return 1
         try:
             unthemed, themed = themes.unthemed_count(run_id)
         except Exception as exc:  # noqa: BLE001 - a check that cannot read the profiles must not let the switch by
@@ -380,6 +380,11 @@ def main(argv: list[str] | None = None) -> int:
         share = unthemed / max(1, themed + unthemed)
         if share > MAX_UNTHEMED:
             # The rebuild path's check, now on --cutover too (#2257 F1, #2264 BD-P8-F2).
+            from . import store_reads as sr
+            if not sr.member_count_of_run(run_id):   # a mistyped id reads as 100 % unthemed: say what it is
+                print(json.dumps({"error": f"theme run {run_id!r} has no members; cutover refused"},
+                                 ensure_ascii=False))
+                return 1
             print(json.dumps({"error": f"run {run_id!r} leaves {share:.0%} of the profiled companies unthemed "
                               f"(limit {MAX_UNTHEMED:.0%}); not cut over, the live run stays"}, ensure_ascii=False))
             return 1

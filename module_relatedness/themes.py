@@ -104,7 +104,9 @@ def _universe_caps() -> dict:
         return {}
 
 
-MIN_CAPPED_SHARE = 0.5   # below it the caps count as unreadable for a rank backfill (#2367)
+# Below it the caps count as unreadable for a rank backfill (#2367); the live run had 4,672 of 5,110 (91 %) on
+# 18 Dec 2026, so a half-loaded prices file is refused rather than stored with an alphabetical tail.
+MIN_CAPPED_SHARE = 0.8
 
 
 def member_rank_rows(run_id: str) -> list[dict]:

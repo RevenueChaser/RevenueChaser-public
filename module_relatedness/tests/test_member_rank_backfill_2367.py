@@ -42,7 +42,9 @@ def test_2337_the_cli_backfills_the_current_run_once(rawstore_tmp_db, monkeypatc
     _unranked_run()
     monkeypatch.setattr(themes, "_universe_caps", lambda: CAPS)
     assert cli.main(["--backfill-member-ranks"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"run_id": "r1", "ranked": 3, "unranked_after": 0}
+    out = json.loads(capsys.readouterr().out)
+    assert {k: out[k] for k in ("run_id", "ranked", "members", "with_cap", "unranked_after")} == \
+        {"run_id": "r1", "ranked": 3, "members": 3, "with_cap": 3, "unranked_after": 0}
     assert _order() == ["NVDA", "AAPL", "ADBE"]
     assert cli.main(["--backfill-member-ranks"]) == 0
     assert json.loads(capsys.readouterr().out)["ranked"] == 0
@@ -80,3 +82,8 @@ def test_2367_an_unknown_run_id_is_an_error(rawstore_tmp_db, capsys):
     _unranked_run()
     assert cli.main(["--backfill-member-ranks", "--run-id", "emb-typo"]) == 1
     assert "unknown theme run" in capsys.readouterr().out
+
+
+def test_2433_the_backfill_reports_an_unreadable_store_as_an_error(isolate_rawstore, capsys):
+    assert cli.main(["--backfill-member-ranks"]) == 1
+    assert "cannot read the current theme run" in capsys.readouterr().out
