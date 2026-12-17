@@ -202,6 +202,27 @@ def test_the_session_waits_for_far_contracts_and_closes_after_the_evening(monkey
     assert asked == [], "past the evening nothing is asked; the held answers close the session"
 
 
+def test_a_greeks_answer_still_missing_after_the_evening_is_kept_as_no_data(monkeypatch):
+    """16 Dec 2026: BFLR's greeks/eod answered 472 all evening, its quote and oi came; the session never closed."""
+    def no_greeks(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("symbol") == "AAA" and request.url.path.endswith("greeks/eod"):
+            return httpx.Response(472, text="")
+        return handler(request)
+    handler, _ = _handler()
+    with _ctx(no_greeks) as ctx:
+        oc.DATASET.fetch(ctx, D)
+        assert "1 answers left" in ctx.pending[oc.NAME]["stopped"], ctx.pending[oc.NAME]["stopped"]
+    assert not oc.done_path(D).exists() and not oc.answer_path(D, "greeks", "AAA").exists(), "still asked tonight"
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 10, 3, 0, tzinfo=calendar.NY))
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        raws = oc.DATASET.fetch(ctx, D)
+        assert raws == [oc.done_path(D)] and any("kept as no data" in n and "AAA" in n for n in ctx.notes), ctx.notes
+        oc.DATASET.to_parquet_all(ctx, raws)
+    assert asked == [] and base.read_raw(oc.answer_path(D, "greeks", "AAA")) == b""
+    assert oc.typed_path(D).exists(), "the session is typed"
+
+
 def test_an_earlier_day_quote_has_no_quote_at():
     prov = {"source": "thetadata", "source_as_of": D, "fetched_at": 1.0, "run_id": "r", "observed": True}
     old = {k: v.replace(f"{D.isoformat()}T15:59:58", "2026-12-08T15:59:58") for k, v in ANSWERS["AAA"].items()}

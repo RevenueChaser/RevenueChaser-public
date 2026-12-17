@@ -494,6 +494,18 @@ class ThetaDataOptionChain:
     def _close(self, ctx: base.RunContext, session: date, plan: dict, state: dict) -> bool:
         """Write ``done`` when every served answer is held and far_contracts of the session is done."""
         left = missing(session, plan)
+        if evening_over(session):
+            # avo, 17 Dec 2026 01:22 Amsterdam ("A"): BFLR's greeks/eod answered 472 all evening of 16 Dec while its
+            # quote and open interest came, and that one answer held 6,416 roots open for good. Once the evening is
+            # over, a greeks answer still missing beside a held quote and oi is kept as no data (an empty file).
+            gone = [r for stem, r in left if stem == "greeks"
+                    and answer_path(session, "quote", r).exists() and answer_path(session, "oi", r).exists()]
+            for r in gone:
+                base.write_raw(answer_path(session, "greeks", r), b"")
+            if gone:
+                ctx.notes.append(f"{NAME} {session}: greeks/eod kept as no data after the evening for {len(gone)} "
+                                 f"root(s) ({', '.join(sorted(gone)[:10])})")
+                left = missing(session, plan)
         why = [f"{len(left)} answers left for the next pass"] if left else []
         if not far.done_path(session).exists():
             why.append(f"waits for {far.NAME} of {session}")
