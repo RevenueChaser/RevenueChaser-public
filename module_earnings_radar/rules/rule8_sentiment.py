@@ -81,7 +81,8 @@ def score(
         score=round(score_val, 1),
         available=True,
         coverage=1.0,
-        reasons=reasons if reasons else ["retail share not extreme"],
+        reasons=reasons or ["retail share not extreme" if retail_call_share is not None
+                            else "no extreme reading in " + ", ".join(sorted(raw_metrics))],   # ER-R8-F7
         raw_metrics=raw_metrics,
     )
 

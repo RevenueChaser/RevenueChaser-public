@@ -195,3 +195,11 @@ class TestRegime:
         from revenuechaser.core.gex_profile import regime
         r = regime(7750.0, 7700.0)
         assert r["sides"]["vol"] is None and r["sides"]["cumulative"] is None
+
+
+def test_a_zero_net_gamma_band_has_no_regime_so_readers_use_the_flip():
+    """#2149 (SR 2026-11-13): the only in-band strike nets to 0; that is no sign, not "long"."""
+    rows = [_row(90, cg=5, pg=-5), _row(120, cg=10)]
+    assert "regime" not in build_profile(normalize_strike_rows(rows), 90.0, em_pct=2.83)
+    assert build_profile(normalize_strike_rows([_row(90, cg=5, pg=-4)]), 90.0, em_pct=2.83)["regime"] == "long"
+    assert "regime" not in build_profile(normalize_strike_rows([_row(90, cg="nan")]), 90.0, em_pct=2.83)

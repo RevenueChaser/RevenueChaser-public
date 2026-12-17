@@ -18,6 +18,8 @@ Honest inputs:
 - coverage is 1.0 when Sloan is present, else 0 — the score is not scaled;
 - deferred revenue / RPO are **not** scored here (R3 SaaS already owns them).
 """
+import math
+
 from revenuechaser.core.config import SCORE_RANGE, R7_NI_MISMATCH_TOL as NI_MISMATCH_TOL
 from revenuechaser.module_earnings_radar.models import RuleResult
 
@@ -45,7 +47,8 @@ def score(fundamentals_history: list[dict]) -> RuleResult:
     cfo = _get(latest, "cash_from_operations")
     ta = _get(latest, "total_assets")
 
-    if ni is None or cfo is None or ta is None or ta == 0:
+    # a NaN passes the None check and fails every comparison below, which scored +20 (ER-R7-F4)
+    if ni is None or cfo is None or ta is None or ta == 0 or not all(map(math.isfinite, (ni, cfo, ta))):
         return RuleResult(
             score=None, available=False, coverage=0,
             reasons=["no Sloan inputs"],

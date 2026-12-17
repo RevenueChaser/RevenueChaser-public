@@ -32,16 +32,18 @@ No revenue estimates exist on this endpoint.
    series with no dates keeps its given oldest-first order (`rule2_guidance.py`).
 3. Only the **last 8 completed prints** (`MAX_WINDOW`) steer the score, so a
    great 2019 no longer carries a 2026 setup.
-4. Each surprise `(actual − estimate) / |estimate|` is **winsorized to ±50%**
+4. Each surprise `(actual − estimate) / max(|estimate|, R2_EST_FLOOR)` is **winsorized to ±50%**
    (`SURPRISE_CLIP`), so one special item or an estimate near zero cannot
    dominate the mean.
 
 ### Core Metrics (over the window)
 
 ```
-avg_bias  = mean(winsorized surprise)          # capped at ±50% per event
-beat_rate = fraction of prints where actual > estimate
+avg_bias  = recency-weighted mean(winsorized surprise)   # capped at ±50% per event
+beat_rate = fraction of prints whose surprise (actual − estimate) / max(|estimate|, R2_EST_FLOOR) > R2_BEAT_MIN
 ```
+
+The worked example further down predates the recency weights and the sign gate; `rule2_guidance.py` is the reference.
 
 **Sign gate** (`rule2_guidance.py`): a sign needs the recency-weighted mean, the median surprise and the beat
 rate to agree (bull: mean > 0, median > 0, beat rate ≥ `R2_BEAT_RATE_MIN` 5/8; bear: the mirror). When they do

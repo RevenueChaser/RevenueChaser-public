@@ -8,6 +8,7 @@ pipeline passes neither. The LM words come from the Master Dictionary file
 """
 import pytest
 
+from revenuechaser.module_earnings_radar.rules import lm_dictionary
 from revenuechaser.module_earnings_radar.rules.rule8_sentiment import score
 
 
@@ -112,3 +113,18 @@ def test_the_older_edition_with_one_modal_column_is_read_too(tmp_path, monkeypat
     lists = lm_dictionary.lists()
     assert lists["negative"] == {"loss"} and lists["uncertainty"] == {"may"}
     assert lists["weak_modal"] == {"may"} and lists["strong_modal"] == {"must"}
+
+
+def test_the_default_reason_names_the_inputs_present():
+    """ER-R8-F7: a pass without the retail share does not blame the retail share."""
+    assert score(small_lot_call_share=0.1).reasons == ["no extreme reading in small_lot_call_share"]
+    assert score(retail_call_share=0.1).reasons == ["retail share not extreme"]
+
+
+def test_a_dictionary_installed_after_a_miss_is_read_without_a_restart(tmp_path, monkeypatch):
+    """ER-R8-F10: the missing-file answer is not cached."""
+    f = tmp_path / "late.csv"
+    monkeypatch.setenv(lm_dictionary.ENV, str(f))
+    assert lm_dictionary.lists() is None
+    f.write_text("Word,Negative,Positive,Uncertainty,Litigious,Constraining\nLOSS,2009,0,0,0,0\n", encoding="utf-8")
+    assert "loss" in lm_dictionary.lists()["negative"]

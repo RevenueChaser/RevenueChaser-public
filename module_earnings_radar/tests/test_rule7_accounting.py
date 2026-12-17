@@ -102,3 +102,9 @@ def test_missing_cash_net_income_does_not_block():
     r = score(hist)
     assert r.available is True
     assert r.score == 20.0
+
+
+def test_a_nan_input_is_unavailable_not_low_accruals():
+    """ER-R7-F4: NaN failed every comparison and scored +20."""
+    r = score([{"net_income": float("nan"), "cash_from_operations": 90, "total_assets": 1000}])
+    assert r.available is False and r.score is None
