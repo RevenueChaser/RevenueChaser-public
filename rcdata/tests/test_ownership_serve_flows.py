@@ -432,7 +432,7 @@ def test_a_reused_symbols_split_factor_is_that_of_todays_security(tmp_path, monk
     assert _split(tmp_path, monkeypatch,
                   "('000001:01', 'GOLD', NULL, '2000-01-01', '2025-01-01', 'x'), "
                   "('000002:01', 'GOLD', NULL, '2025-01-01', NULL, 'x')",
-                  "('000001:01', NULL, NULL, 2.0, 2.0, 1), ('000002:01', NULL, NULL, 1.0, 1.0, 0)",
+                  "('000001:01', NULL, '2025-06-01', 2.0, 2.0, 1), ('000002:01', NULL, NULL, 1.0, 1.0, 0)",
                   "('GOLD', DATE '2024-09-30')") == [(date(2024, 9, 30), 1.0)]
 
 

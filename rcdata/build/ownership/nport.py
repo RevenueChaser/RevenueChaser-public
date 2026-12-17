@@ -558,7 +558,9 @@ def _class_shares(con: duckdb.DuckDBPyConnection, held: list[Path],
     con.execute("DROP TABLE _np_total")
     con.execute("""CREATE OR REPLACE TEMP TABLE _np_rest AS
                    SELECT series_id, accession,
-                          CASE WHEN bool_and(share IS NOT NULL) THEN greatest(1.0 - sum(share), 0.0) END AS rest
+                          -- shares scaled to sum 1 can sum to 1 - 2^-53: no dust mutual-fund part (Fable r3 F2)
+                          CASE WHEN bool_and(share IS NOT NULL) THEN CASE WHEN sum(share) > 1.0 - 1e-9 THEN 0.0
+                                                               ELSE 1.0 - sum(share) END END AS rest
                    FROM _np_share GROUP BY 1, 2""")
 
 
@@ -1277,11 +1279,11 @@ class Nport:
                            LEFT JOIN _np_lei l ON c.ticker IS NULL AND l.lei = h.issuer_lei
                            LEFT JOIN _np_parent pu ON c.ticker IS NULL AND l.ticker IS NULL
                                                 AND pu.lei = upper(h.issuer_lei) AND pu.kind = 'ultimate'
-                                                AND (pu.start_date IS NULL OR pu.start_date <= fw.report_date)
+                                                AND pu.start_date <= fw.report_date
                            LEFT JOIN _np_lei lu ON lu.lei = pu.parent_lei
                            LEFT JOIN _np_parent pd ON c.ticker IS NULL AND l.ticker IS NULL
                                                 AND pd.lei = upper(h.issuer_lei) AND pd.kind = 'direct'
-                                                AND (pd.start_date IS NULL OR pd.start_date <= fw.report_date)
+                                                AND pd.start_date <= fw.report_date
                            LEFT JOIN _np_lei ld ON ld.lei = pd.parent_lei
                            WHERE h.payoff_profile = 'Long' AND h.currency_value <> 0)
                 SELECT '{q.name[8:]}' AS quarter, ticker, CAST(count(DISTINCT fund_key) AS INTEGER) AS funds,
