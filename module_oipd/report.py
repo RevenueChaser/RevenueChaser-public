@@ -308,7 +308,9 @@ def _rate_line(payload: dict) -> str:
 
 
 def _is_alpaca(payload: dict) -> bool:
-    return payload.get("chain_source") == "alpaca" or "Alpaca" in str(payload.get("source") or "")
+    """A quoted session (Alpaca or ThetaData ``option_quote``), not a UW chain (#2012)."""
+    return (payload.get("chain_source") in ("alpaca", "thetadata")
+            or any(w in str(payload.get("source") or "") for w in ("Alpaca", "ThetaData")))
 
 
 def _source_line(payload: dict) -> str:
@@ -415,7 +417,9 @@ def render_oipd_dashboard(payload: dict) -> str:
   </div>"""
 
     if _is_alpaca(payload):
-        source_help = "Alpaca indicative quotes; spot is the 16:00 close"
+        source_help = ("ThetaData quotes at the 16:00 cutoff; spot is the 16:00 close"
+                       if payload.get("chain_source") == "thetadata" or "ThetaData" in str(payload.get("source") or "")
+                       else "Alpaca indicative quotes; spot is the 16:00 close")
         if payload.get("quote_cutoff_ny") == "16:15" or "option quotes to 16:15" in str(payload.get("source") or ""):
             source_help += ", option quotes to 16:15"
     else:

@@ -165,7 +165,7 @@ def _fit_payload(ticker: str, contracts: list[dict], meta: dict,
         by_expiry.setdefault(c["expiry"], []).append(c)
 
     entries, curves = [], []
-    quote_filter = meta.get("chain_source") == "alpaca"
+    quote_filter = meta.get("chain_source") in QUOTE_SOURCES
     for expiry in sorted(by_expiry):
         chain, dropped = uw_chain.one_root(by_expiry[expiry])
         if dropped:
@@ -270,7 +270,7 @@ def _iso_time(epoch) -> str | None:
 
 
 def stored_chain(ticker: str, session: str | None = None) -> tuple[str | None, list[dict], float | None, str | None]:
-    """``(session, contracts, spot, fetched_at)`` of one name's stored chain: ``option_quote`` (Alpaca) if it holds
+    """``(session, contracts, spot, fetched_at)`` of one name's stored chain: ``option_quote`` (ThetaData or Alpaca) if it holds
     rows for the name (and ``session`` when given), else ``option_eod`` (Unusual Whales). Spot is the row's ``spot``
     on ``option_quote``; on ``option_eod`` it is ``option_daily.close``, else ``option_strike.price`` (earnings set)."""
     from revenuechaser.rcdata import read
@@ -292,9 +292,17 @@ def stored_chain(ticker: str, session: str | None = None) -> tuple[str | None, l
     return day, uw_chain.map_rows(rows), spot, _iso_time(fetched)
 
 
+#: ``option_quote`` sources and their banner text (#2012). The ThetaData spot is the stored 16:00 close (measured
+#: 17 Dec 2026: 177 of 177 names of the 15 Dec session equal ``price_bars_daily.close``).
+QUOTE_TEXT = {"alpaca": "Alpaca indicative quotes; spot is the 16:00 close",
+              "thetadata": "ThetaData quotes at the 16:00 cutoff; spot is the 16:00 close"}
+QUOTE_SOURCES = tuple(QUOTE_TEXT)
+
+
 def _source_meta(contracts: list[dict]) -> dict:
-    """Session source label and Alpaca quote metadata derived from the mapped contracts."""
-    if not any(c.get("quote_source") == "alpaca" for c in contracts):
+    """Session source label and quote metadata (Alpaca or ThetaData) derived from the mapped contracts."""
+    source = next((c["quote_source"] for c in contracts if c.get("quote_source") in QUOTE_SOURCES), None)
+    if source is None:
         return {"source": "Unusual Whales, nightly options build", "chain_source": "uw",
                 "oi_date": None, "no_oi_share": None, "quote_cutoff_ny": None}
     cut_dt = next((dt for c in contracts if (dt := uw_chain.parse_instant(c.get("quote_cutoff"))) is not None), None)
@@ -303,14 +311,14 @@ def _source_meta(contracts: list[dict]) -> dict:
     oi_date = max(oi_dates) if oi_dates else None
     no_oi = sum(1 for c in contracts if c.get("open_interest") is None)
     no_oi_share = round(no_oi / len(contracts), 4) if contracts else None
-    parts = ["Alpaca indicative quotes; spot is the 16:00 close"]
+    parts = [QUOTE_TEXT[source]]
     if cutoff_ny == "16:15":
         parts.append("option quotes to 16:15")
     if oi_date:
         parts.append(f"OI as of {oi_date}")
     if no_oi_share is not None:
         parts.append(f"{no_oi_share:.1%} without OI")
-    return {"source": " · ".join(parts), "chain_source": "alpaca",
+    return {"source": " · ".join(parts), "chain_source": source,
             "oi_date": oi_date, "no_oi_share": no_oi_share, "quote_cutoff_ny": cutoff_ny}
 
 
