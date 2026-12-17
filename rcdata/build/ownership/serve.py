@@ -37,11 +37,14 @@
   (2) is refused or absent, Compustat's owner of the CUSIP in the period (``comp.sec_idhist`` ``efffrom``..``effthru``,
   or a security's own CUSIP with no dates), when exactly one security owns it then and that security is exactly one
   spine ticker: ``compustat/owner`` (#278: a CUSIP Compustat moved to another security after the quarter, or a
-  spine row whose own CUSIP differs or is empty); (2c) only where (2) is refused and (2b) names nothing, that one
-  owner's Compustat ``tic`` in force in the period (the spine's ``security_history``, a delisted security's rows
-  carry no ticker, #1562 PR 1), unless the symbol is a spine or ETF ticker today, another gvkey's ``tic`` in the
-  period, or the period gives it to another security too: ``compustat/owner_dated``. Such a ticker has no spine row,
-  so the board shows it Unclassified and its flows as filed (no split factor); (3) the spine's OpenFIGI map, when its ticker is a spine ticker:
+  spine row whose own CUSIP differs or is empty); (2c) where (2) is refused and (2b) names nothing, or where no spine
+  row holds the CUSIP and OpenFIGI (3) names nothing (#2273 item 11: WBD), that one owner's Compustat ``tic`` in force
+  in the period (the spine's ``security_history``, a delisted security's rows carry no ticker, #1562 PR 1), unless
+  the symbol is a spine or ETF ticker today (an ETF without a CUSIP too), another gvkey's ``tic`` in the period (for
+  a CUSIP no spine row holds: anywhere in the served span), or the period gives it to another security too:
+  ``compustat/owner_dated``. Such a ticker has no spine row,
+  so the board shows it Unclassified; its flows take the split factor of the security the symbol named then
+  (#2273 item 18); (3) the spine's OpenFIGI map, when its ticker is a spine ticker:
   ``openfigi/map`` (the map asks the newest two quarters' 13F CUSIPs too, a CINS as ``ID_CINS``). A CUSIP is never
   named from an issuer name.
 - *The reused-ticker guard* (#236, on the 13F side): OpenFIGI's ticker is refused when Compustat gives the CUSIP to
