@@ -156,7 +156,12 @@ def _ask_one(ctx: base.RunContext, job: Job, started: float, lock: threading.Loc
             return None
     kept = job.input
     with FILL_LOCK:
-        job.input = q.fill(job.cik, kept)
+        try:
+            job.input = q.fill(job.cik, kept)
+        except base.SourceError as e:   # one company's text changed under the run: skip it, not the run (LA1-F3)
+            with lock:
+                _note_once(ctx, f"{q.id}: cik {job.cik} skipped this run: {e}")
+            return None
     try:
         return _ask_filled(ctx, job, started, lock, run)
     finally:

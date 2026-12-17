@@ -35,5 +35,6 @@ def test_a_compared_direction_is_kept():
 
 def test_a_beat_needs_an_expectation_or_plan_not_only_last_year():
     got = _kpis({"direction": "beat", "value": 5, "quote": "Units grew 5% compared to last year"},
-                {"direction": "above_plan", "value": 12, "quote": "Cloud revenue of $12 million came in ahead of our plan"})
+                {"direction": "above_plan", "value": 12,
+                 "quote": "Cloud revenue of $12 million came in ahead of our plan"})
     assert [k["direction"] for k in got] == ["stated", "above_plan"]

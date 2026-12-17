@@ -401,7 +401,7 @@ LOCATE = Question(
 PROFILE = Question(
     id=PROFILE_ID, owner=OWNER, system=sec_profile.system_prompt(), prompt_version=sec_profile.PROMPT_VERSION,
     scope=_PROFILE.scope, inputs=_PROFILE.inputs, fill=_PROFILE.fill, parse=sec_profile.parse,
-    merge=_merge_profile, max_tokens=8000, provider=writer_for(PROFILE_ID)[0],
+    check=sec_profile.check, merge=_merge_profile, max_tokens=8000, provider=writer_for(PROFILE_ID)[0],
     model=writer_for(PROFILE_ID)[1], max_calls=_cap(PROFILE_ID))
 
 #: Run order: the locator's answers are in Parquet before the profile builds its inputs.

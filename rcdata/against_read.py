@@ -129,7 +129,8 @@ def parse(raw) -> dict | None:
 
 
 #: What may stand just before a "<number> to <number>" that is a move, not a range: "by $7 million to $17.7
-#: million", "from $105 million to", or a past change verb, "increased $20 million to $125 million". Only ever before a second amount in dollars.
+#: million", "from $105 million to", or a past change verb, "increased $20 million to $125 million". Only ever
+#: before a second amount in dollars.
 _MOVE_BY = re.compile(r"\b(?:by|from)\s*\$?\s*$", re.IGNORECASE)
 _MOVE_VERB = re.compile(r"\b(?:increased|decreased|rose|fell|grew|declined|dropped|climbed|jumped|improved|"
                         r"slipped|gained|lost)\s*\$?\s*$", re.IGNORECASE)
