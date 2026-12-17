@@ -173,6 +173,24 @@ def test_a_quarter_typed_before_the_class_file_is_typed_again(env):
     assert (ncen.parquet_dir() / "quarter=2026q2" / "class.parquet").exists()
 
 
+def test_a_class_ticker_listed_under_another_funds_id_is_not_listed(env):
+    """Coverage, green on base: ``listed`` joins the exchange table on the class's own ``FUND_ID``, so a ticker
+    listed for another series of the trust (``BBB``) does not make this series' class a listed one."""
+    a = fx.ncen_fund("0001-26-000050", 4000101, "S000010001", "Example Fund A", etf=False, index="Y")
+    b = fx.ncen_fund("0001-26-000051", 4000101, "S000010002", "Example Fund B", index="Y", ticker="BBB")
+    body = fx.ncen_zip([a, b], [("0001-26-000050", 4000101, "28-JUL-2026", "31-DEC-2025"),
+                                ("0001-26-000051", 4000101, "28-JUL-2026", "31-DEC-2025")],
+                       classes=[(a, "C1", "ETF Shares", "AAA"), (a, "C2", "Other Shares", "BBB"),
+                                (b, "C3", "Example Class", "BBB")])
+    env.routes.insert(0, ("2026q3_ncen.zip", body, 200, {}))
+    row = _run()
+    assert row["result"] == "changed", row["note"]
+    assert _read("2026q3", "class.parquet", "series_id, class_id, ticker, listed", order="series_id, class_id") == [
+        ("S000010001", "C1", "AAA", False),
+        ("S000010001", "C2", "BBB", False),
+        ("S000010002", "C3", "BBB", True)]
+
+
 def test_it_is_a_weekly_keyless_spine_dataset_that_starts_by_hand():
     from revenuechaser.rcdata.build import DATASETS
     ds = DATASETS[ncen.NAME]
