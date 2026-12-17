@@ -11,6 +11,7 @@ Settings pair (job ``relatedness.naming``).
     python -m revenuechaser.module_relatedness --cutover --run-id ID
         [--adopt-medium-from ID] [--coarse {nmf,sector}]
     python -m revenuechaser.module_relatedness --compare-themes A,B
+    python -m revenuechaser.module_relatedness --backfill-member-ranks [--run-id ID]
 
 ``--method embedding`` (avo, 16 Nov 2026) builds the fine themes from the companies' stored vectors (k-means)
 instead of the tag NMF; everything after the fine cut is shared. ``--compare-themes A,B`` prints two runs side by
@@ -18,6 +19,10 @@ side (theme counts per level, adjusted Rand index over the companies both theme)
 ``--adopt-medium-from current`` adopts the live run's medium names, which is what the monthly run does (decision D:
 an unchanged theme keeps its name). A run that leaves more than ``MAX_UNTHEMED`` of its companies unthemed is not
 cut over; the live run stays.
+
+``--backfill-member-ranks`` (#2367) fills the NULL ``relatedness_theme_members.rank`` of the current (or ``--run-id``)
+run from today's caps, the order the naming prompt takes its example companies in; store-only, no model call. A
+cutover fills them itself.
 
 ``--coarse sector`` (#108) builds the coarse level from the 11 Morningstar sectors instead of the agglomerative cut;
 once the live run is a sector run, every later --rebuild-themes / --cutover must pass it too (the default is nmf).
@@ -185,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="with --rebuild-themes: the fine cut, nmf (tags) or embedding (stored vectors, k-means)")
     p.add_argument("--compare-themes", default=None, metavar="A,B",
                    help="print two theme runs side by side; writes nothing")
+    p.add_argument("--backfill-member-ranks", action="store_true",
+                   help="fill the NULL member ranks of the current (or --run-id) theme run; store-only (#2367)")
     p.add_argument("--build-only", action="store_true",
                    help="with --rebuild-themes: write the shadow run only (no cutover, no naming)")
     pick = p.add_mutually_exclusive_group()
@@ -259,6 +266,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.build_only and (args.name or args.adopt_medium_from):
         p.error("--build-only writes the shadow run only: --name and --adopt-medium-from belong to "
                 "--name-themes / --cutover")
+
+    if args.backfill_member_ranks:
+        if any((args.run, args.score, args.status, args.name_themes, args.rebuild_themes, args.cutover,
+                args.compare_themes, args.provider)):
+            p.error("--backfill-member-ranks runs on its own (with --run-id at most)")
+        from . import store_reads as sr, themes
+        run_id = args.run_id or themes.current_run_id()
+        if not run_id:
+            print(json.dumps({"error": "no run_id / no current theme run"}, ensure_ascii=False))
+            return 1
+        ranked = themes.backfill_member_ranks(run_id)
+        left = sum(1 for m in sr.run_rows(sr.THEME_MEMBERS, run_id) if m.get("rank") is None)
+        print(json.dumps({"run_id": run_id, "ranked": ranked, "unranked_after": left}, ensure_ascii=False))
+        return 1 if left else 0
 
     if args.score:
         t0 = time.monotonic()
