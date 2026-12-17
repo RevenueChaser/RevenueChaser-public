@@ -913,8 +913,12 @@ def _flip_methods(snapshot: dict) -> list[dict]:
     sides = d.get("sides") or {}
     side_text = {"long": "spot above (long gamma)", "short": "spot below (short gamma)",
                  "at_flip": "spot at the flip", None: "—"}
+    first = (("Chain flip, open interest (decides the regime)", "oi",
+              "zero-gamma level of the ThetaData chain, else its cumulative crossing (our rule)")
+             if _from_chain(snapshot) else
+             ("UW flip, open interest (decides the regime)", "oi", "UW gex-levels source=oi"))
     rows = [
-        ("UW flip, open interest (decides the regime)", "oi", "UW gex-levels source=oi"),
+        first,
         ("UW flip, volume", "vol", "UW gex-levels source=vol"),
         ("Local cumulative crossing, open interest book", "cumulative",
          "interpolated zero of cumulative OI gamma across strikes, nearest to spot"),

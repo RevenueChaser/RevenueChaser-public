@@ -229,15 +229,17 @@ def test_a_chain_day_call_wall_and_magnet_are_not_labelled_provider_levels():
     rows = {d["level"]: d for d in render.build_context(_chain_snapshot())["details"]}
     assert rows["Call Wall"]["ref"] == "Chain GEX Level" and "ThetaData" in rows["Call Wall"]["method"]
     assert "Provider" not in rows["Gamma Magnet"]["method"] and "ThetaData" in rows["Gamma Magnet"]["method"]
+    flip = render._flip_methods(_chain_snapshot())[0]
+    assert flip["method"].startswith("Chain flip") and "UW" not in flip["note"]
 
 
-def test_a_chain_day_stays_a_chain_day_when_the_stored_close_sets_its_spot():
-    """#2259 F4: the day's stored close replaces the chain's spot, and the day still reads as a chain day."""
+def test_a_chain_day_keeps_its_own_spot_when_the_store_has_the_close():
+    """#2259 F4 exempts a chain day: its book was priced at the chain's spot, and that spot marks the day."""
     raw = chain_day.raw(SESSION, ROWS)
     raw["_meta"] = {"effective_date": SESSION.isoformat(), "origin": chain_day.ORIGIN,
                     "api_snapshot_time": chain_day.snapshot_time(SESSION)}
     raw["ohlc"] = {"source": "rcdata:market_series SPX", "data": [
         {"date": SESSION.isoformat(), "open": SPOT, "high": SPOT + 9.0, "low": SPOT - 9.0, "close": SPOT + 5.0}]}
     snap = normalize_snapshot(raw, SESSION.isoformat())
-    assert snap["current_level"] == SPOT + 5.0
+    assert snap["current_level"] == SPOT
     assert day_source(snap) == "chain" and spx_run.gex_record(snap, SESSION.isoformat())["source"] == "chain"
