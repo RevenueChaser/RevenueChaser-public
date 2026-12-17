@@ -269,8 +269,10 @@ def _econ_cd(events: list[dict], now: float) -> str:
     if not nxt:
         return _cd("econ", "No release left this week.")
     left = float(nxt["event_ts"]) - now
+    d = local_day(nxt["event_ts"])
+    day = "" if d == local_day(now) else f"{day_label(d)} "           # the day when it is not today (#2383)
     return _cd("econ", f'Coming in <b data-ts="{float(nxt["event_ts"]):.0f}">{_hms(left)}</b> · '
-                       f'<span class="nm2">{esc(nxt["event"])}</span> {hm(nxt["event_ts"])}')
+                       f'<span class="nm2">{esc(nxt["event"])}</span> {day}{hm(nxt["event_ts"])}')
 
 
 def _fda_cd(rows: list[dict], now: float) -> str:
@@ -708,6 +710,19 @@ def _picker() -> list[dict]:
         by = {r["ticker"]: r.get("name") or "" for r in read.identity(names)} if names else {}
     except Exception:  # noqa: BLE001 - a page must render; the box then takes any symbol
         return []
+    # A fund the spine holds only as an ETF has no security row (VOO, QQQ; #2430): its name comes from the spine's
+    # fund table, then from My Universe, as the 13F board names them (module_sec_13f/engine.py). A fallback that
+    # fails leaves the name blank, never the box empty.
+    missing = {t for t in names if not by.get(t)}
+    try:
+        if missing:
+            by.update({r["ticker"]: r["name"] for r in read.etf_names(missing) if r.get("name")})
+            rest = missing - {t for t in missing if by.get(t)}
+            if rest:
+                by.update({r["ticker"]: r["name"] for r in read.my_universe()
+                           if r.get("ticker") in rest and r.get("name")})
+    except Exception:  # noqa: BLE001 - the names stay blank
+        logging.getLogger(__name__).warning("the ticker box's fund names could not be read", exc_info=True)
     return [{"ticker": t, "name": by.get(t, "")} for t in sorted(names)]
 
 
@@ -1130,10 +1145,10 @@ HELP = help_html(
     "ones priced or filed in the last 30 days, with the price or range and the deal's size when the source gives "
     "them. A filed listing's date is the day it filed. Withdrawn listings are counted, not shown. The week strip "
     "does not filter this tab. A name here is the calendar's own; it is not yet a ticker in the store.</p>"
-    "<p><b>Earnings</b> is next week, Monday to Friday: the report day of every name on your watch lists, from "
-    "the Alpha Vantage earnings calendar the market store already holds. It is <b>your watch lists only</b>, and "
-    "it is refreshed <b>once a week, Sunday 09:00</b>, because a calendar of next week does not change by the "
-    "hour; the line under the heading says when that pass last ran. <b>Before open</b> and <b>After close</b> "
+    "<p><b>Earnings</b> is this week, Monday to Friday (on Saturday and Sunday the coming week): the report day "
+    "of every name on your watch lists, from the Alpha Vantage earnings calendar the market store already holds. "
+    "It is <b>your watch lists only</b>, and it is refreshed <b>with every News Fetch</b> (hourly) and by the "
+    "Sunday 09:00 pass; the line under the heading says when it last ran. <b>Before open</b> and <b>After close</b> "
     "are the calendar's own words; a company whose time is not published says so.</p>"
     "<p>Market headlines land on the page within seconds of arriving; stock headlines come every 5 minutes. "
     "Under each lane's heading stands that lane's <b>own</b> last data time: the clock at the top of the page is "

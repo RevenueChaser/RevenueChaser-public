@@ -2,12 +2,12 @@
 
 The board's third calendar tab. avo's answers of 20 Nov 2026 ("Olur", yes to all four): the names come from the
 **News watch lists** (``module_news/headlines.LISTS``: avo's own lists, the stock picks, the News list), the days
-come from the **Alpha Vantage earnings calendar** the builder already serves (``fundamentals.earnings_event``),
-and the pass runs **every Sunday at 09:00 Amsterdam**, once a week, because a calendar of next week does not
-change by the hour.
+come from the **Alpha Vantage earnings calendar** the builder already serves (``fundamentals.earnings_event``).
+The pass first ran every Sunday at 09:00 Amsterdam; since 7 Dec 2026 every hourly News Fetch runs it too, and the
+tab shows the running week Monday to Friday, the coming one at the weekend (:func:`week`).
 
-Store-only: no provider call. One ``news_earnings`` row a name, kept for one week at a time — Sunday's pass
-writes next week's rows and drops every other week, so the table is the week the board shows and nothing else.
+Store-only: no provider call. One ``news_earnings`` row a name, kept for one week at a time — each pass writes the
+tab's week and drops every other week, so the table is the week the board shows and nothing else.
 The refresh time itself travels in ``news_meta`` under ``earnings_refresh``, which is the "last refresh" line on
 the page: without it a stale tab cannot be told from a quiet week.
 """
