@@ -52,6 +52,13 @@ class Job:
     where: str              #: the module that makes the call, for the card's second line
     env: str = ""           #: an environment switch that still sets this job's default provider
     paid_ok: bool = True    #: False: a paid writer is never offered nor saved for this job (#1318)
+    #: The writers this job's code can call; empty = every writer. The SEC reading service has pools for EVREN and
+    #: DeepSeek only (``rcdata.build.sec_reads.questions.PROVIDERS``), so a ``claude`` pick there broke its import
+    #: (#2266 LA1-F1, LA5-F1, LA5-M1-r): it is neither offered nor saved, and a stored one reads the default.
+    writers: tuple[str, ...] = ()
+
+    def allows(self, slug: str) -> bool:
+        return not self.writers or slug in self.writers
 
     @property
     def key(self) -> str:
@@ -67,6 +74,10 @@ class Job:
         return f"{self.key}_MODEL"
 
 
+#: The SEC reading service's pools (``rcdata.build.sec_reads.questions.PROVIDERS``, not imported: reading the
+#: registry must not load the builder). ``test_llm_jobs_404`` holds the two lists equal.
+SEC_READS_WRITERS = ("evren", "deepseek")
+
 JOBS: dict[str, Job] = {
     j.id: j for j in (
         # The Relatedness board called this writer itself until #1520; the SEC reading service owns the profile
@@ -78,15 +89,20 @@ JOBS: dict[str, Job] = {
         # The SEC reading service's three questions. One switch set all three before #404; it still sets their
         # default, so a box that exports it keeps running the way it did.
         Job("sec_reads.business.locate", "SEC reads · business.locate",
-            "rcdata/build/sec_reads/company_profile.py", env="RC_SEC_READS_PROVIDER"),
+            "rcdata/build/sec_reads/company_profile.py", env="RC_SEC_READS_PROVIDER",
+            writers=SEC_READS_WRITERS),
         Job("sec_reads.company.profile", "SEC reads · company.profile",
-            "rcdata/build/sec_reads/company_profile.py", env="RC_SEC_READS_PROVIDER"),
+            "rcdata/build/sec_reads/company_profile.py", env="RC_SEC_READS_PROVIDER",
+            writers=SEC_READS_WRITERS),
         Job("sec_reads.debt.note", "SEC reads · debt.note",
-            "rcdata/build/sec_reads/debt_note.py", env="RC_SEC_READS_PROVIDER"),
+            "rcdata/build/sec_reads/debt_note.py", env="RC_SEC_READS_PROVIDER",
+            writers=SEC_READS_WRITERS),
         Job("sec_reads.earnings.call", "SEC reads · earnings.call",
-            "rcdata/build/sec_reads/earnings_call.py", env="RC_SEC_READS_PROVIDER"),
+            "rcdata/build/sec_reads/earnings_call.py", env="RC_SEC_READS_PROVIDER",
+            writers=SEC_READS_WRITERS),
         Job("sec_reads.earnings.against", "SEC reads · earnings.against",
-            "rcdata/build/sec_reads/earnings_against.py", env="RC_SEC_READS_PROVIDER"),
+            "rcdata/build/sec_reads/earnings_against.py", env="RC_SEC_READS_PROVIDER",
+            writers=SEC_READS_WRITERS),
         # The News board's hourly reading of the headline flow (#1234, avo 21 Nov 2026). EVREN by default like
         # every job here; the pass itself refuses to run on a paid writer unless it is started with
         # ``allow_paid``, because an hourly pass is a standing cost and a paid run needs avo's own word.
@@ -111,7 +127,7 @@ def default_provider(job_id: str) -> str:
     job = get(job_id)
     if job.env:
         chosen = os.environ.get(job.env, "").strip().lower()
-        if chosen in llm_writers.WRITERS:
+        if chosen in llm_writers.WRITERS and job.allows(chosen):
             return chosen
     return llm_writers.DEFAULT
 
@@ -153,6 +169,9 @@ def rules(v: dict) -> list[str]:
         slug, model = v.get(job.writer_key), v.get(job.model_key)
         writer = llm_writers.WRITERS.get(slug)
         if writer is None:
+            continue
+        if not job.allows(slug):
+            out.append(f"{job.writer_key} {slug} cannot be chosen: {job.label} runs on {', '.join(job.writers)} only")
             continue
         if model not in writer.models:
             out.append(f"{job.model_key} must be one of {slug}'s models: {', '.join(writer.models)}; got {model}")
@@ -198,7 +217,7 @@ def pair(job_id: str) -> tuple[str, str]:
     job = get(job_id)
     values = settings_store.overrides(BOARD)
     slug = values.get(job.writer_key)
-    if slug not in llm_writers.WRITERS:
+    if slug not in llm_writers.WRITERS or not job.allows(slug):
         slug = default_provider(job_id)
     models = llm_writers.get(slug).models
     model = values.get(job.model_key)
@@ -226,7 +245,8 @@ def options() -> list[dict]:
             "paid": llm_writers.get(slug).paid,
             # ``selectable``: what the Settings card may offer this job (a credential here, and no paid writer
             # where the job refuses one); the save checks the same through ``rules``
-            "writers": [{**w, "selectable": w["available"] and (job.paid_ok or not w["paid"])} for w in writers],
+            "writers": [{**w, "selectable": w["available"] and (job.paid_ok or not w["paid"])
+                         and job.allows(w["provider"])} for w in writers],
             "writer_key": job.writer_key, "model_key": job.model_key,
         })
     return out
