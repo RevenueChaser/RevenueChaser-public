@@ -8,6 +8,7 @@ quarters (avo, 12 Dec 2026).
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 from revenuechaser.rcdata.build.fundamentals import transcripts
 
@@ -26,7 +27,11 @@ def test_the_gate_holds_for_a_label_ask_too():
     assert transcripts.wanted(HISTORY, TICKERS, lambda t: None, date(2024, 12, 18)) == ([], ["MSFT"])
 
 
+def test_alpha_vantages_own_report_day_gates_too():
+    fiscal = {**FISCAL, "MSFT": {**FISCAL["MSFT"], "latest_label": "2025Q2", "latest_report_date": date(2024, 12, 18)}}
+    assert transcripts.wanted(HISTORY, TICKERS, fiscal.get, date(2024, 12, 18)) == ([], [])
+
+
 def test_the_run_passes_its_day():
-    src = (transcripts.__file__)
-    text = open(src, encoding="utf-8").read()
+    text = Path(transcripts.__file__).read_text(encoding="utf-8")
     assert text.count("av_earnings.fiscal_of, as_of)") == 2

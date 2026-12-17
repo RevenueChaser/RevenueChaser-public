@@ -43,10 +43,6 @@ class Need:
     key_column: str
     max_lag: int
     max_lag_unit: str = SESSIONS
-    #: How old the newest row of the **whole table** may be (``summary``), in ``max_lag_unit``, when that is not
-    #: ``max_lag``: one company's annual report may be 400 days old, but a table whose newest filing is weeks old
-    #: means the nightly fetch stopped (#2377). None: the summary judges by ``max_lag`` too.
-    table_max_lag: int | None = None
     #: The table's own key column, when the reader renames it on the way out (``latest_market`` returns ``ticker``
     #: for a table keyed ``security_id``). A summary counts this one; a row's key stays ``key_column``.
     table_key_column: str | None = None
@@ -76,6 +72,10 @@ class Need:
     fallbacks: tuple[str, ...] = ()
     legacy: bool = False
     extra: dict = field(default_factory=dict)
+    #: How old the newest row of the **whole table** may be (``summary``), in ``max_lag_unit``, when that is not
+    #: ``max_lag``: one company's annual report may be 400 days old, but a table whose newest filing is weeks old
+    #: means the nightly fetch stopped (#2377). None: the summary judges by ``max_lag`` too.
+    table_max_lag: int | None = None
 
     @property
     def summary_key(self) -> str:
@@ -292,7 +292,7 @@ _NEEDS = (
     # because the text is gigabytes: nothing is answered unless a company is named.
     # The whole table is judged by its newest filing day (#2377, avo 17 Dec 2026 01:22 "123 tavsiyeyi kabul"): SEC
     # filings come every business day and the sections are fetched nightly, so 14 days of nothing new is a stopped
-    # fetch, not a quiet market. 14, not the issue's 7: the 2025-26 Christmas weeks and sparse sections (proxy,
+    # fetch, not a quiet market. 14, not the issue's 7: the Christmas weeks and sparse sections (proxy,
     # release) would read stale at 7 with nothing wrong (measured 17 Dec 2026 on the live file, read-only: newest
     # filing day 15 Dec for all five; gaps over 7 days are only in the older, sparser history).
     Need("sec.whole", "form_whole", "filing_section", "filing_date", "cik", 400, max_lag_unit=DAYS,

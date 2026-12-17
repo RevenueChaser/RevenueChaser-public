@@ -75,7 +75,7 @@ class Job:
 
 
 #: The SEC reading service's pools (``rcdata.build.sec_reads.questions.PROVIDERS``, not imported: reading the
-#: registry must not load the builder). ``test_llm_jobs_404`` holds the two lists equal.
+#: registry must not load the builder). ``test_llm_jobs_sec_reads_writers_2266`` holds the two lists equal.
 SEC_READS_WRITERS = ("evren", "deepseek")
 
 JOBS: dict[str, Job] = {

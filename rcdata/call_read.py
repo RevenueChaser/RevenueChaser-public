@@ -144,7 +144,7 @@ _AGAINST_EXPECTED = ("beat", "miss", "above_plan", "below_plan")
 #: What a beat or a miss is measured against: an expectation, a plan, a guide or a consensus.
 _EXPECTED = re.compile(r"\bplan\b|guid|expect|consensus|estimate|target|forecast|outlook", re.IGNORECASE)
 _FOLD = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-",
-                       "−": "-", " ": " "})
+                       "−": "-", "\u2010": "-", "\u2011": "-", " ": " "})
 
 
 def system_prompt() -> str:

@@ -218,9 +218,9 @@ def wanted(rows: list[dict], tickers: dict[str, list[str]], fiscal_of,
             last[ticker] = day
     pairs, ask = [], []
     for ticker, day in sorted(last.items()):
-        if as_of is not None and day >= as_of:
-            continue
         f = fiscal_of(ticker)
+        if as_of is not None and max(day, (f or {}).get("latest_report_date") or date.min) >= as_of:
+            continue                    # Alpha Vantage's own report day counts too
         if f is None or not f.get("latest_label") or (f.get("latest_report_date") or date.min) < day:
             ask.append(ticker)
         else:
@@ -417,7 +417,8 @@ class EarningsTranscripts:
                 answers.append(raw)
         if answers:
             av_earnings.DATASET.to_parquet_all(ctx, answers)
-            fresh = [(t, (av_earnings.fiscal_of(t) or {}).get("latest_label")) for _, t in ask[:asked]]
+            fresh = [(t, f.get("latest_label")) for _, t in ask[:asked]
+                     if ((f := av_earnings.fiscal_of(t) or {}).get("latest_report_date") or date.min) < as_of]
             # A newly labelled newest call goes before the panel; the order of what was already due is kept.
             due = by_next_report([(t, q) for t, q in fresh if q and not held(t, q)],
                                  ctx.pending.get("_transcript_events") or []) + due

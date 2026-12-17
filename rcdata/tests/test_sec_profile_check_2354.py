@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from revenuechaser.rcdata import sec_profile
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.sec_reads import company_profile, questions, reads
+from revenuechaser.rcdata.build.sec_reads import asker, company_profile, questions, reads
 
 from .test_sec_reads import TEXT, chat, env, parse, run  # noqa: F401 - env is the autouse fixture
 
@@ -69,3 +69,20 @@ def test_a_company_whose_text_is_gone_is_skipped_and_the_run_goes_on(http_mock):
     check = run()
     assert "cik 320193 skipped this run" in check["note"]
     assert {k[2]: r["status"] for k, r in reads.held(q.id).items()} == {"789019": "ok"}
+
+
+def test_a_source_error_for_many_companies_stops_the_run(http_mock):
+    http_mock.add("/chat/completions", chat('{"products": ["Azure"]}'))
+    ciks = [str(100 + i) for i in range(asker.TRANSIENT_STOP + 1)]
+
+    def fill(cik, inp):
+        raise base.SourceError("the forms table is gone")
+
+    questions.register(questions.Question(
+        id="test.gone.all", owner="test", system="List the products as JSON.", prompt_version="t1",
+        scope=lambda: ciks,
+        inputs=lambda wanted: {c: questions.Input(f"acc-{c}", f"{c}.htm", None, "", "ours-2", hash=f"h-{c}")
+                               for c in wanted},
+        parse=parse, fill=fill))
+    check = run()
+    assert check["result"] == "failed" and reads.held("test.gone.all") == {}
