@@ -104,7 +104,8 @@ def greek_relations(snapshot: dict) -> list[dict]:
         "symbol": "Γ",
         "headline": gamma_head,
         "english": gamma_effect_en,
-        "row": [("Net dealer Γ", _fmt_usd(snapshot.get("net_gamma_total")),
+        # The UW greek-exposure sum, not dollars (#2259 F1, owner's A 18 Dec 2026: keep the unit, name it).
+        "row": [("Net dealer Γ (UW units)", _fmt_usd(snapshot.get("net_gamma_total")).replace("$", ""),
                  {"long": "Long", "short": "Short"}.get(state, "N/A"))],
     })
 

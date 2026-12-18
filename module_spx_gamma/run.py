@@ -54,7 +54,7 @@ def gex_record(snapshot: dict, asof_date: str) -> dict:
         "spot": snapshot.get("current_level"),
         "net_dex": snapshot.get("net_dex"),
         # The UW greek-exposure sum (call_gex + put_gex), not dollars; the board's Net GEX and its deltas share
-        # this unit (#2259 F1, open).
+        # this unit, named "UW units" on the board (#2259 F1, owner's "A", 18 Dec 2026).
         "net_gex_oi": snapshot.get("net_gamma_total"),
         "net_vanna": snapshot.get("net_vanna"),
         "live_charm": snapshot.get("live_charm"),
