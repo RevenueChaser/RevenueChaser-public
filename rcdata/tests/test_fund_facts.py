@@ -315,6 +315,16 @@ def test_a_fallback_provenance_is_the_fact_of_the_same_span():
     assert index.newest(["X"], "2025-06-30", "2025-01-01") == ("2025-08-01", "k-1")     # no such span: the newest
 
 
+def test_a_converted_fact_keeps_its_usd_value_at_its_span_2434():
+    # #2434: ``_in_usd`` keeps the EUR unit and adds a USD copy of the same filing after it. The span's newest filing
+    # is the same either way, and its USD value is the copy's, never dropped.
+    eur = fx._fact(100.0, "2025-12-31", "a-1", "2026-03-01", "20-F", "FY", 2025, "2025-01-01")
+    usd = fx._fact(108.0, "2025-12-31", "a-1", "2026-03-01", "20-F", "FY", 2025, "2025-01-01")
+    index = facts._Index({"facts": {"us-gaap": {"X": {"units": {"EUR": [eur], "USD": [usd]}}}}})
+    span = ("X", "2025-01-01", "2025-12-31")
+    assert index.at_span[span] == ("2026-03-01", "a-1") and index.usd_at_span[span] == 108.0
+
+
 def test_the_filers_year_to_date_is_served_only_where_a_quarter_of_it_is_missing():
     # CRMD's shape (avo 11 Dec 2026): no Q1 2024 revenue fact, so the quarters cannot add up to the 9-month year to
     # date; 2025 has all its quarters, so its year to date is the layer's own sum and no ``ytd`` row is served.

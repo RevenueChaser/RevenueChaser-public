@@ -141,3 +141,24 @@ def test_the_restore_check_scratch_goes_under_the_hdd_temp_root(backup_dir, tmp_
     with contextlib.suppress(Exception):
         restore.restore_check()
     assert seen == [tmp_path / "hddtmp" / "restore-check"]
+
+
+def test_a_failed_first_restore_leaves_no_partial_file_and_never_puts_an_old_aside_live(backup_dir, monkeypatch):
+    """#2418: no live file yet, a stale ``.pre-restore`` from an earlier restore beside it, and the copy fails part
+    way. The partial target goes; the stale aside is not moved into its place."""
+    _serve(5)
+    backup.run_backup(only="duckdb")
+    copy = restore.latest("duckdb", "market")
+    live = serving.live_path("market")
+    stale = live.with_name(live.name + restore.PRE_RESTORE)
+    live.unlink()
+    stale.write_bytes(b"an older restore's file")
+
+    def half(src, dst):
+        Path(dst).write_bytes(b"half a file")
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(restore.shutil, "copy2", half)
+    with pytest.raises(OSError):
+        restore.restore_live("duckdb", copy)
+    assert not live.exists()
+    assert stale.read_bytes() == b"an older restore's file"

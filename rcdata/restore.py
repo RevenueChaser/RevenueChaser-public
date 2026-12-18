@@ -161,18 +161,26 @@ def restore_live(step: str, src: Path) -> Path:
                              "open the store once so it checkpoints (or move the .wal aside), then restore again")
     aside = target.with_name(target.name + PRE_RESTORE)
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
+    # Only an aside this call made goes back: a stale ``.pre-restore`` of an earlier restore is never put live (#2418).
+    moved = target.exists()
+    if moved:
         os.replace(target, aside)
+
+    def put_back() -> None:
+        if moved:
+            os.replace(aside, target)
+        else:
+            target.unlink(missing_ok=True)       # a first restore that failed leaves no partial file live
+
     try:
         shutil.copy2(src, target)
         got = {t: list(v) for t, v in backup._fingerprints(target).items()}
     except Exception:
-        if aside.exists():
-            os.replace(aside, target)
+        put_back()
         raise
     want = entry.get("tables")
     if isinstance(want, dict) and got != want:
-        os.replace(aside, target) if aside.exists() else target.unlink(missing_ok=True)
+        put_back()
         raise RestoreRefused(f"the restored {target.name} does not match the copy; the previous file is back")
     return target
 
