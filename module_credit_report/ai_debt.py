@@ -113,6 +113,8 @@ def shift(dataset: str, quarters: int) -> str | None:
 def money(v: float | None) -> str:
     if v is None:
         return "—"
+    if v == 0:
+        return "$0"                      # none at all is not "<$1M" (outside review of PR #2478)
     if abs(v) < 0.5e6:
         return "<$1M"                    # never "$0M" for a holding that is there
     # the branch is read on the rounded millions: 999.6M is "$1.00B", never "$1000M" (#2254 F1)

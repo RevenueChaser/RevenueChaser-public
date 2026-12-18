@@ -225,7 +225,8 @@ def test_the_fetch_reads_and_checks_in_one_pass(monkeypatch):
     [_map_reply(sections={"credit_spreads": [0, 2], "treasury_curve": ["2", "2"]})],   # no usable page range
     [_map_reply(), json.dumps({"cells": None})],                                # a section with no cells list
     [_map_reply(), _sections_reply(dict(CELL, item="Başka bir satır"))],        # every cell dropped: no cell left
-    [_map_reply(report_date=None), _sections_reply(CELL)],                      # a date the firewall refuses
+    [_map_reply(report_date=None)],                                             # a date the firewall refuses
+    [_map_reply(), _sections_reply(dict(CELL, printed="999", snippet="Yüksek getirili risk primi 999 bp"))],
 ])
 def test_a_reply_that_reads_nothing_writes_no_reading_and_the_report_waits(tmp_path, monkeypatch, replies):
     # review of PR #2478: an empty or broken reply must not become a reading that is never read again
@@ -301,3 +302,31 @@ def test_a_pdf_pdftotext_refuses_is_a_counted_try(tmp_path, monkeypatch):
 
     out = reader.run(folder=tmp_path, read_pages=refused)
     assert out["failed"] == 1 and (tmp_path / f"{sha}.reader.json").is_file()
+
+
+def test_two_copies_of_one_pdf_are_one_report_and_one_try(tmp_path, monkeypatch):
+    # outside review of PR #2478: a copy must not spend the report's second try, nor the pass's errors
+    bad = _drop(tmp_path, "R1.pdf", b"%PDF-1.4 invented report one")
+    _drop(tmp_path, "R1_copy.pdf", b"%PDF-1.4 invented report one")
+    good = _drop(tmp_path, "R2.pdf", b"%PDF-1.4 invented report two")
+    _use(monkeypatch, ["not json", _map_reply(), _sections_reply(CELL)])
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["failed"] == 1 and out["written"] == 1 and out["waiting_left"] == 1
+    assert json.loads((tmp_path / f"{bad}.reader.json").read_text(encoding="utf-8"))["failures"] == 1
+    assert (tmp_path / f"{good}.extract.json").is_file()
+
+
+def test_a_reading_just_written_skips_the_settle_wait(rawstore_tmp_db, monkeypatch):
+    import os
+    import time
+    monkeypatch.setattr(ingest, "SETTLE_SECONDS", 60)
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    old = time.time() - 120
+    os.utime(folder / "R1.pdf", (old, old))
+    _use(monkeypatch, [_map_reply(), _sections_reply(CELL)])
+    out = reader.run(read_pages=_pages)
+    reading = folder / f"{sha}.extract.json"
+    assert out["written_files"] == [reading]
+    assert ingest.ingest(read_pages=_pages)["settling"] == 1
+    assert ingest.ingest(read_pages=_pages, fresh={reading})["ok"] == 1

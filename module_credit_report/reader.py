@@ -30,7 +30,7 @@ PROMPT_VERSION = "credit-reading-v1"
 MAX_REPORTS = 4           # reports read a pass
 MAX_ERRORS = 2            # failed reports that stop the pass
 MAX_TRIES = 2             # failed readings of one report under one PROMPT_VERSION before it is left
-MAP_TOKENS = 4096
+MAP_TOKENS = 8192          # EVREN thinks inside max_tokens; news reading truncated at 4096 (#1950)
 SECTION_TOKENS = 16000
 
 _SECTION_MEANINGS = {
@@ -132,6 +132,9 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
     spans = {key: _page_range(sections.get(key), len(pages)) for key in extract.SECTIONS}
     if not any(spans.values()):
         raise ValueError("the map names no section page range")
+    report = dict({key: layout_map.get(key) for key in ("report_date", "date_page", "date_printed", "run")},
+                  layout=layout)
+    extract.check({"schema": extract.SCHEMA, "report": report, "cells": []}, pages)   # the date before the calls
     cells: list[dict] = []
     dropped = 0
     for key, span in spans.items():
@@ -164,27 +167,28 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
         raise ValueError("the reading has no cells")
     result = {
         "schema": extract.SCHEMA,
-        "report": dict({key: layout_map.get(key) for key in ("report_date", "date_page", "date_printed", "run")},
-                       layout=layout),
+        "report": report,
         "cells": cells,
         "reader": _meta(model, calls, dropped, time.time()),
     }
-    extract.check(result, pages)   # a reading the firewall refuses whole (its date) is a failed try, never a file
+    _, rows = extract.check(result, pages)
+    if not any(r["status"] == extract.OK for r in rows):
+        raise ValueError("the firewall rejected every cell")   # a counted try, never a reading that hides the last
     return result
 
 
 def _waiting_left(folder: Path) -> int:
     if not folder.is_dir():
         return 0
-    count = 0
+    waiting = set()
     for pdf in sorted(folder.glob("*.pdf")):
         try:
             sha = ingest._sha256(pdf)
         except OSError:
             continue
         if not (folder / f"{sha}.extract.json").exists():
-            count += 1
-    return count
+            waiting.add(sha)              # two copies of one PDF are one report
+    return len(waiting)
 
 
 def _write_reading(path: Path, result: dict) -> None:
@@ -226,6 +230,7 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
     if not folder.is_dir():
         return out
     attempts = 0
+    seen: set[str] = set()
     for pdf in sorted(folder.glob("*.pdf")):
         if attempts >= limit:
             break
@@ -241,6 +246,9 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
                 out["stopped"] = f"{out['failed']} reports failed, the last: {exc}"
                 break
             continue
+        if sha in seen:                   # a copy of a PDF already tried this pass
+            continue
+        seen.add(sha)
         reading = folder / f"{sha}.extract.json"
         tries = folder / f"{sha}.reader.json"
         if reading.exists():
