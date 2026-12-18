@@ -154,7 +154,10 @@ def _details(raw_over: dict | None = None) -> dict:
 
 
 def test_n4_a_live_spot_is_not_called_a_verified_candle_close():
-    row = _details({"spot": {"source": "yfinance (live)", "value": 7790.0}})["SPX Close / Spot"]
+    from .conftest import make_candles
+    # Fetched in its own session: the store does not hold the day's close yet (#2259 F4).
+    open_day = {"source": "yfinance ^GSPC", "data": make_candles()[:-1]}
+    row = _details({"spot": {"source": "yfinance (live)", "value": 7790.0}, "ohlc": open_day})["SPX Close / Spot"]
     assert "candle close" not in row["method"].lower()
     assert "live" in row["method"].lower() and "yfinance" in row["method"]
     assert "quote read at fetch time" in row["method"]
@@ -165,6 +168,22 @@ def test_n4_a_stored_close_names_its_source():
     row = _details({"spot": {"source": source, "value": 7784.0}})["SPX Close / Spot"]
     assert source in row["method"]
     assert "Verified" not in row["method"]
+
+
+def test_f4_the_stored_close_of_the_day_replaces_a_live_or_lagged_spot():
+    """#2259 F4 / #2342: a recorded live quote, or a close that lagged at fetch time, was kept by every Refresh after
+    the store had the day's own close (2026-11-02 kept the 10-30 close 7580.07 against 7541.40)."""
+    from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
+    from .conftest import make_raw
+    for recorded in ({"source": "yfinance (live)", "value": 7790.0},
+                     {"source": "market_series SPX (cboe) (close of 2026-08-13)", "value": 7780.0}):
+        raw = make_raw()
+        raw["spot"] = recorded
+        snap = normalize_snapshot(raw, "2026-08-14")
+        assert snap["current_level"] == 7784.0, "the 2026-08-14 close in the stored window"
+        assert "close of 2026-08-14" in snap["spot_source"]
+    row = _details({"spot": {"source": "yfinance (live)", "value": 7790.0}})["SPX Close / Spot"]
+    assert "live" not in row["method"].lower() and "close of 2026-08-14" in row["method"]
 
 
 def test_n4_without_a_recorded_spot_the_row_names_the_candle_source():

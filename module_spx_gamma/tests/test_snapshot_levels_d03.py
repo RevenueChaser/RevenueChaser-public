@@ -169,6 +169,8 @@ def test_normalize_and_a_reload_both_keep_the_recorded_live_spot(tmp_path):
     from .conftest import make_raw, store_day
 
     raw = make_raw()
+    # until the store holds the day's own close (#2259 F4): drop the 2026-08-14 candle
+    raw["ohlc"]["data"] = [c for c in raw["ohlc"]["data"] if c["date"] != "2026-08-14"]
     raw["spot"] = {"source": "yfinance (live)", "value": 8123.45}
     assert normalize_snapshot(raw, "2026-08-14")["current_level"] == 8123.45
 
@@ -179,6 +181,8 @@ def test_normalize_and_a_reload_both_keep_the_recorded_live_spot(tmp_path):
     # and the board built from the reloaded day shows the same level, not the window's last close
     rebuilt = {**raw, **reloaded}
     assert normalize_snapshot(rebuilt, "2026-08-14")["current_level"] == 8123.45
+    # once the close is stored, it wins (#2342 "B: kapanışa çek")
+    assert normalize_snapshot({**make_raw(), **reloaded}, "2026-08-14")["current_level"] == 7784.0
 
 
 def test_live_spot_reads_the_newest_minute_of_todays_bars(monkeypatch):

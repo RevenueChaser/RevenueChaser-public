@@ -111,6 +111,16 @@ def _gex(src: Path, extra: list[Path], apply: bool, out: dict) -> None:
     if apply:
         for day, rec in new.items():
             store.put_gex(day, rec)
+    # A stored raw day the tree has no record for is derived from the raw day itself (#2156: 10-15 and 10-19 kept
+    # their raw files and no GEX row for good). A dry run names the days it would derive.
+    from .run import recompute_gex
+    have = set(store.gex_days()) | set(found)
+    missing = [d for d in store.stored_days() if d not in have]
+    if apply:
+        res = recompute_gex(days=missing, apply=True) if missing else {"added": [], "skipped": {}}
+        out["spx_gex_daily"].update(derived=res["added"], derive_skipped=res["skipped"])
+    else:
+        out["spx_gex_daily"]["would_derive"] = missing
 
 
 def _latest(src: Path, apply: bool, out: dict) -> None:

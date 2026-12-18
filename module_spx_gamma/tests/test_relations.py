@@ -76,3 +76,21 @@ def test_zero_net_delta_is_neutral_not_bearish():
 def test_rows_without_delta_are_unknown_not_neutral():
     """12.2-F7: all-missing rows used to sum to 0.0."""
     assert _delta_card([{"strike": 7800.0, "net_delta": None}])["headline"] == "Net Delta — unknown"
+
+
+def test_rows_without_vanna_are_unknown_not_long():
+    """#2259 F6: all-missing vanna summed to 0.0 and printed the "Long vanna" claim for absent data."""
+    snap = {"spot_exposures": [{"strike": 7800.0}, {"strike": 7810.0}]}
+    card = {c["greek"]: c for c in relations.greek_relations(snap)}["Vanna"]
+    assert card["headline"] == "Vanna — unknown"
+
+
+def test_the_snapshot_net_vanna_is_none_without_vanna():
+    """#2259 F6: the snapshot's net_vanna (stored in the GEX row) summed missing vanna to 0."""
+    from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
+    from .conftest import make_raw
+    raw = make_raw()
+    for r in raw["spot_exposure"]["data"]:
+        for k in [k for k in r if "vanna" in k]:
+            del r[k]
+    assert normalize_snapshot(raw, "2026-08-14")["net_vanna"] is None

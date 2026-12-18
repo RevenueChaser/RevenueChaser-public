@@ -79,8 +79,8 @@ def load_raw_day(day) -> dict:
         "effective_date": effective,
         "api_snapshot_time": manifest.get("api_snapshot_time"),
     }
-    # The Fetch's own spot, when it recorded one (#293): a day fetched during an open session used a live
-    # level, and a Refresh must show that level, not the stored window's last close.
+    # The Fetch's own spot, when it recorded one (#293). Once the day's own close is stored, normalize uses
+    # that close instead (#2342 F4); until then a Refresh shows this recorded level.
     if manifest.get("spot"):
         raw["spot"] = manifest["spot"]
     return raw

@@ -55,12 +55,14 @@ DTE_BANDS = [
 
 def _walls(rows: list[dict], spot: float) -> dict:
     """Put and call wall of ``rows``: the strike below / above spot whose net gamma, summed over the rows' expiries,
-    is the largest (Fable review S5: the largest single (expiry, strike) cell let one big expiry win)."""
+    is the largest positive one (Fable review S5: the largest single (expiry, strike) cell let one big expiry win);
+    None on a side where no strike is positive."""
     by_strike: dict[float, float] = {}
     for r in rows:
         by_strike[r["strike"]] = by_strike.get(r["strike"], 0.0) + r["net_gamma"]
-    below = [k for k in by_strike if k < spot]
-    above = [k for k in by_strike if k > spot]
+    # Only a strike with positive net gamma is a wall; a side with none has no wall (#2150), as the docstring says.
+    below = [k for k in by_strike if k < spot and by_strike[k] > 0]
+    above = [k for k in by_strike if k > spot and by_strike[k] > 0]
     pw = max(below, key=lambda k: by_strike[k]) if below else None
     cw = max(above, key=lambda k: by_strike[k]) if above else None
     return {
@@ -123,7 +125,9 @@ def intraday_put_concentration(strike_expiry_rows: list[dict], asof_date: str) -
 def hedge_for_move(net_gex_per_1pct: float | None, spot: float | None, move_pts: float = 25.0) -> float | None:
     """The reports' hedge for a move (28 Aug Ek C p.12; reproduces the 30 Oct 10.72M): |Net GEX per 1 %| x move %.
 
-    UW's net GEX is dollars per 1 % move, so a move of ``move_pts`` at ``spot`` is ``move_pts / spot x 100`` of it.
+    A move of ``move_pts`` at ``spot`` is ``move_pts / spot x 100`` of a 1 % move; the result is in the input's unit.
+    The board feeds it the summed call_gex + put_gex of its strike rows, whose unit is not settled as dollars per
+    1 % (#2259 F2, open), so the hedge is in that same unit.
     """
     if net_gex_per_1pct is None or not spot:
         return None

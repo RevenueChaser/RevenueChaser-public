@@ -6,7 +6,9 @@ The one module that writes the file. Five tables (``core/rawstore.py`` MANIFEST,
   kept). Written together in one transaction, so a day is either whole or absent. UW serves no history, so these
   rows cannot be fetched again.
 - ``spx_brier``: the scenario-probability records; a scored record is never changed (SPX-4).
-- ``spx_gex_daily``: the daily GEX record, every day kept (D2: no 10-day prune), written by a Fetch only (F2).
+- ``spx_gex_daily``: the daily GEX record, every day kept (D2: no 10-day prune), written by a Fetch, or by the
+  operator-run repair ``run.recompute_gex`` (#2342: dry run by default; the spot fields and VIX of UW-era days, and
+  missing rows); a Refresh never writes it (F2).
 - ``spx_meta``: ``latest``, the manifest of the newest day the board shows.
 
 Parsed snapshots, charts and reports are regenerable and stay files under the cache folder (D4).

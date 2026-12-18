@@ -345,8 +345,8 @@ def _from_chain(snapshot: dict) -> bool:
 
 
 def _put_wall_source(snapshot: dict, role: str) -> dict:
-    """The Put Wall row's reference and method (review N5): it called the 181-365 day band's wall a provider level
-    and claimed "positive" net gamma, which the band's largest strike sum need not be."""
+    """The Put Wall row's reference and method (review N5): it called the 181-365 day band's wall a provider level.
+    Since #2150 a band wall is a strike with positive net gamma, or none."""
     floor = f"a trampoline floor; dealers may buy into dips as price approaches. Role: {role}."
     if snapshot.get("put_wall_origin") == "band_181_365":
         return {"ref": "181-365 DTE Band Wall",
@@ -356,6 +356,24 @@ def _put_wall_source(snapshot: dict, role: str) -> dict:
         return {"ref": "Chain GEX Level", "method": ("Strike below spot with the largest put gamma in the ThetaData "
                                                      "chain (our rule) — " + floor)}
     return {"ref": "Provider GEX Level", "method": "Unusual Whales gex-levels put_wall — " + floor}
+
+
+def _call_wall_source(snapshot: dict, role: str) -> dict:
+    """The Call Wall row's reference and method: a chain day's wall is our rule, not a provider level (#2259 F7)."""
+    ceiling = f"a magnetic ceiling; dealers may sell into rallies as price approaches. Role: {role}."
+    if _from_chain(snapshot):
+        return {"ref": "Chain GEX Level", "method": ("Strike above spot with the largest call gamma in the ThetaData "
+                                                     "chain (our rule) — " + ceiling)}
+    return {"ref": "Provider GEX Level", "method": "Largest positive net gamma above spot — " + ceiling}
+
+
+def _magnet_source(snapshot: dict) -> dict:
+    """The Gamma Magnet row's method, by the day's source (#2259 F7)."""
+    if _from_chain(snapshot):
+        return {"ref": "High-GEX Concentration", "method": ("Strike near spot with the largest-magnitude net gamma in "
+                                                            "the ThetaData chain (our rule).")}
+    return {"ref": "High-GEX Concentration",
+            "method": "Provider gex-levels output: largest-magnitude net gamma concentration."}
 
 
 def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=None) -> dict:
@@ -417,11 +435,8 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
     details = [
         {"level": charm_label, "value": _cell(charm.get("strike"), charm.get("signed_net_charm")),
          "ref": "Strike & Signed Charm", "method": charm_disclosure},
-        {"level": "Call Wall", "value": lv("upper_resistance_band"),
-         "ref": "Provider GEX Level",
-         "method": f"Largest positive net gamma above spot — a magnetic ceiling; dealers may sell into rallies as price approaches. Role: {role}."},
-        {"level": "Gamma Magnet", "value": lv("equilibrium_point"),
-         "ref": "High-GEX Concentration", "method": "Provider gex-levels output: largest-magnitude net gamma concentration."},
+        {"level": "Call Wall", "value": lv("upper_resistance_band"), **_call_wall_source(snapshot, role)},
+        {"level": "Gamma Magnet", "value": lv("equilibrium_point"), **_magnet_source(snapshot)},
         {"level": "0DTE Gamma Concentration", "value": lv("zero_dte_concentration"),
          "ref": "Intraday Concentration", "method": f"Active expiration {asof}: maximum absolute call_gex + put_gex."},
         {"level": "SPX Close / Spot", "value": fmt_level(current),
@@ -890,17 +905,24 @@ def _flip_methods(snapshot: dict) -> list[dict]:
     """The gamma flip by each method, side by side, with which side of it spot is on.
 
     UW does not document how it computes its flip, and the OI and volume flips can differ, so
-    all of them are shown. Only the first (UW, open interest) decides the regime; the others
-    are cross-checks.
+    all of them are shown. Only the first (open interest: UW's, or the chain's on a chain day) decides the regime;
+    the others are cross-checks.
     """
     d = snapshot.get("regime_detail") or {}
     flips = d.get("flips") or {}
     sides = d.get("sides") or {}
     side_text = {"long": "spot above (long gamma)", "short": "spot below (short gamma)",
                  "at_flip": "spot at the flip", None: "—"}
+    if _from_chain(snapshot):     # a chain day: our rule, and no volume flip (open interest only) (#2259 F7)
+        first = ("Chain flip, open interest (decides the regime)", "oi",
+                 "zero-gamma level of the ThetaData chain, else its cumulative crossing (our rule)")
+        second = ("Volume flip", "vol", "none: the ThetaData chain holds open interest only")
+    else:
+        first = ("UW flip, open interest (decides the regime)", "oi", "UW gex-levels source=oi")
+        second = ("UW flip, volume", "vol", "UW gex-levels source=vol")
     rows = [
-        ("UW flip, open interest (decides the regime)", "oi", "UW gex-levels source=oi"),
-        ("UW flip, volume", "vol", "UW gex-levels source=vol"),
+        first,
+        second,
         ("Local cumulative crossing, open interest book", "cumulative",
          "interpolated zero of cumulative OI gamma across strikes, nearest to spot"),
     ]
