@@ -244,6 +244,8 @@ def _fill_ops() -> None:
     ops.enqueue("market_series", {"x": 1}, by="test")
     ops.sync_issues("prices/serving", ["price_gap_no_action"], [("price_gap_no_action", "SPY", "price missing")])
     ops.put_rows("watchlist_stock", [{"ticker": "AAPL", "added_at": 1.0, "added_by": "avo", "note": "pinned"}])
+    ops.put_rows("watchlist_stock_changes", [{"id": 1, "ticker": "AAPL", "action": "add", "at": 1.0, "by": "avo",
+                                              "note": "pinned"}])
     ops.count_calls("uw", 3)
     ops.kind_mode_set("market", "full", by="test")
 

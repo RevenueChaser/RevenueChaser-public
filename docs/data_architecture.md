@@ -588,29 +588,10 @@ gets the run's id in `RC_CHAIN_ID` (`ops.CHAIN_ID_ENV`), which the runs it start
   whole, to `core/tests/ddl292_frozen.py` (a frozen copy of the reviewed
   `ddl_292.md` entries). Changing a G1 table's DDL means changing that copy in
   the same commit, on purpose.
-- **A table with no writer is marked planned or retired (#289).** The first
-  store call creates it like any other table, so without a flag an empty one
-  reads as "0 rows" — the same as a table whose writer broke. `"planned": true`
-  means a writer is still to come. `"retired": true` means the only writer is
-  in the past. Both mean an empty table is expected; they differ in the word a
-  future listing prints. A label, as `history_mode` is: rawstore does not read
-  either, so neither changes DDL or a write and neither needs a
-  `_SCHEMA_VERSION` bump. Planned today: `catalyst_events` (the fetchers of
-  #186-#192), `orphan_designations` and `orphan_lookups` (#190) and `sec13f_filers`
-  (G1 #292, manifest only). Retired today:
-  `leaps_daily_scores` and `sec13f_ticker_names`, which only the legacy import
-  `scripts/migrate_rawdata_to_duckdb.py` fills, and `sec13f_edgar_backfill`,
-  which that same import fills and which is scheduled to leave the manifest at
-  the next bump. The review that raised this also named `price_bars_daily`,
-  `forecast_ledger` and `job_runs`; each has a writer now (`core/prices.py`,
-  `core/ledger.py`, `app/jobs.py` and `core/automations.py`), so none of the
-  three is marked. Nothing renders either flag yet: the Settings inventory
-  lists its own dataset rows and none of these tables is among them, so showing
-  "planned" or "retired" there instead of a row count is a template change for
-  when such a listing arrives. `core/tests/test_manifest_planned_289.py` pins
-  the flagged set — the thing to edit, together with the entry, when a writer
-  lands — and pins the DDL a fresh store creates for those tables, so neither
-  flag can ever reach the create path.
+- **The planned/retired flag (#289) is retired.** It marked a MANIFEST table
+  with no writer (planned: a writer to come; retired: the writer is gone), so an
+  empty table would not read as a broken one. No entry carries either key any
+  more, so the flag, its test and its rawstore comment went (#2248 xs3-34-I8).
 - **Contention is retried, at two levels.** DuckDB signals it four different
   ways and `core/rawstore.py` handles each:
   | Where | What DuckDB raises | Retried by |

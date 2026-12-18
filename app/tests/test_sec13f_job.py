@@ -40,8 +40,8 @@ def _tickers() -> set:
     return {row[0] for row in _payload()["rows"]}
 
 
-def test_the_fetch_renders_the_served_names_and_asks_no_provider(store):
-    """#2248 xs3-24-I8: the build takes no client any more; what it must do is render the served totals."""
+def test_the_fetch_renders_the_served_names(store):
+    """#2248 xs3-24-I8: the build passes no client to the render; what it must do is render the served totals."""
     try:
         runners.build_sec13f()
     except runners.JobMessage:

@@ -23,6 +23,13 @@ from revenuechaser.core.providers import unusual_whales as uwmod
 from revenuechaser.core.providers.result import ProviderResult
 from revenuechaser.core.providers.unusual_whales import UWClient
 
+
+def _body(c, ep, params=None):
+    """The old ``UWClient._get`` contract (gone, #2248): the payload, or ``{}`` on final failure."""
+    res = c.get_result(ep, params)
+    return res.data if res.status == "ok" else {}
+
+
 EVIL = "A/B?x=1"
 EVIL_SEG = "A%2FB%3Fx%3D1"
 
@@ -78,7 +85,6 @@ def _path_of(method: str, ticker: str) -> str:
         return ProviderResult("ok", {"data": []}, None, ep)
 
     c.get_result = fake_get_result  # type: ignore[method-assign]
-    c._get = lambda ep, params=None: (seen.append(ep) or {"data": []})  # type: ignore[method-assign]
     getattr(c, method)(ticker)
     assert seen, f"{method} made no request"
     return seen[0]
@@ -286,7 +292,7 @@ def test_an_empty_key_never_puts_bearer_on_the_wire(monkeypatch):
 
     c = UWClient()
     c._client = httpx.Client(transport=httpx.MockTransport(handler), headers=c.headers)
-    c._get("/stock/AAPL/info")
+    _body(c, "/stock/AAPL/info")
     assert "authorization" not in {k.lower() for k in seen[0].headers}
 
 
@@ -300,7 +306,7 @@ def test_a_key_in_the_environment_is_sent_as_a_bearer_token(monkeypatch):
 
     c = UWClient()
     c._client = httpx.Client(transport=httpx.MockTransport(handler), headers=c.headers)
-    c._get("/stock/AAPL/info")
+    _body(c, "/stock/AAPL/info")
     assert seen[0].headers["authorization"] == "Bearer padded-key"
 
 

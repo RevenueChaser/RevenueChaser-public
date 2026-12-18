@@ -93,7 +93,7 @@ class TestGetRecordsAuthFailures:
 
     def test_success_leaves_auth_error_unset(self, monkeypatch):
         c = _client(monkeypatch, _Resp(200, {"data": [1]}))
-        assert c.get_result("/x") == {"data": [1]}
+        assert c.get_result("/x").data == {"data": [1]}
         assert c.auth_error is None
 
 

@@ -1,4 +1,4 @@
-"""#150 (27-6): one fiscal year per AG score (U8) and the EDGAR fallback on a store-only run (U7).
+"""#150 (27-6): one fiscal year per AG score (U8): no figure of an older year is paired with a newer one.
 
 Synthetic records, no network, no live store.
 """
@@ -97,9 +97,6 @@ def test_dilution_compares_adjacent_years_only():
 def test_string_fiscal_years_are_adjacent_too():
     card = _card([_rec("2022", revenue=100.0), _rec("2023", revenue=150.0)])
     assert card["rev_growth"] == pytest.approx(0.5)
-
-
-# ── U7 ──────────────────────────────────────────────────────────────────────
 
 
 def test_a_new_ocf_is_not_paired_with_an_old_capex():

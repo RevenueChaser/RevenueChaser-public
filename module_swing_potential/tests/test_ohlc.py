@@ -1,6 +1,21 @@
 """Swing scan provenance: the payload's data date (``load_ohlc`` and its cache tests went with the loader)."""
 from __future__ import annotations
 
+import pandas as pd
+
+
+def _df(periods=300) -> pd.DataFrame:
+    """300 business days of rising bars; other test files import it."""
+    idx = pd.bdate_range("2024-01-01", periods=periods)
+    close = pd.Series(100 + pd.Series(range(periods), index=idx) * 0.1, index=idx)
+    return pd.DataFrame({
+        "Open": close.shift(1).fillna(close.iloc[0]),
+        "High": close * 1.01,
+        "Low": close * 0.99,
+        "Close": close,
+        "Volume": 1_000_000,
+    })
+
 
 class TestScanProvenance:
     """``generated_at`` is when the scan RAN; the data date lives in

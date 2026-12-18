@@ -1,7 +1,7 @@
 """R6 — Macro (veto-only). Table-driven, no network.
 
 Pin: unavailable is None (never 0); a beta above ``R6_RATE_VETO`` vetoes and one above ``R6_RATE_HIGH`` is a
-reason only; regulatory_risk='low' is not a signal; yield_beta needs >=20 paired returns and nonzero yield
+reason only; yield_beta needs >=20 paired returns and nonzero yield
 variance. The cases are written off the constants, never off a literal 2 / 4, so a recalibration (#635) does
 not silently turn a veto case into a badge case.
 """

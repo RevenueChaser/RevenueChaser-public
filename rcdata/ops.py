@@ -28,8 +28,8 @@ The tables and what writes them:
   and ``usd_micros`` (#166 item 3). ``core/llm_spend.py`` writes it after a paid answer and reads it for
   the day cap.
 - ``watchlist_option`` / ``watchlist_stock``: the two watch lists (D2), one row per ticker with when, by which board
-  and an optional note; ``watchlist_*_changes`` is their history, one row per add or remove. The dashboard's toggle
-  routes write them (PR 4); the option list is what the options build will cover besides SPX.
+  and an optional note; ``watchlist_*_changes`` is their history, one row per add or remove. Nothing in the app writes them since the
+  lists moved to watchlists.duckdb (7g, #2420); the one-time seed reads them. The option list is what the options build will cover besides SPX.
 - ``dataset_schedule``: cadence and pause state per dataset.
 - ``dataset_slot``: the Amsterdam time a daily or weekly dataset starts at, and its weekday for a weekly one
   (avo, 24 Nov 2026); no row is any time of day.
