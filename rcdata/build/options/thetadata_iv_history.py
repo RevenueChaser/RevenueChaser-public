@@ -209,10 +209,16 @@ def typed_path(root: str) -> Path:
 
 
 def typed(root: str) -> bool:
-    """Typed from ``FIRST`` on with its ``option_daily`` rows: a root typed before either is typed again."""
+    """Typed from ``FIRST`` on with its ``option_daily`` rows and every oi file it holds now: a root typed before
+    any of them is typed again (an oi pull copied in later reaches its rows). It is a count: a file replaced under
+    its own name does not type the root again."""
     p = typed_path(root)
     got = (base.read_raw_json(p) or {}) if p.exists() else {}
-    return got.get("first") == FIRST.isoformat() and got.get("daily") is True
+    return got.get("first") == FIRST.isoformat() and got.get("daily") is True and got.get("oi") == oi_files(root)
+
+
+def oi_files(root: str) -> int:
+    return len(list(answer_path(root, FIRST, "oi").parent.glob("*_oi.csv.gz")))
 
 
 class ThetaDataIvHistory:
@@ -272,21 +278,22 @@ class ThetaDataIvHistory:
         out: list[Path] = []
         rows: list[dict] = []
         daily: list[dict] = []
-        done = []
+        done: dict[str, int] = {}
         for raw in raws:
             root = raw.parent.name
+            done[root] = oi_files(root)              # before its rows: a file copied in meanwhile types it again
             prov = {"source": ROW_SOURCE, "fetched_at": 0.0, "run_id": ctx.run_id, "observed": True}
             for m in months():                       # fetched_at 0: the evening chain's own rows of a day win
                 rows += root_rows(root, m, prov)
-                daily += daily_rows(root, m, prov)
-            done.append(root)
+                daily += daily_rows(root, m, {**prov, "fetched_at": time.time()})   # a re-type's row wins
         if rows:
             out += tables.upsert(SOURCE, tables.IV_DAILY, rows)
         if daily:
             out += tables.upsert(SOURCE, tables.OPTION_DAILY, daily)
-        for root in done:
+        for root, n_oi in done.items():
             base.write_raw_json(typed_path(root), {"typed_at": time.time(), "run_id": ctx.run_id,
-                                                   "first": FIRST.isoformat(), "daily": True})
+                                                   "first": FIRST.isoformat(), "daily": True,
+                                                   "oi": n_oi})
         return out
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:

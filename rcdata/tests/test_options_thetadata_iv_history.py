@@ -175,3 +175,16 @@ def test_no_option_daily_row_after_daily_to_and_a_root_typed_without_them_is_typ
 
 def test_option_daily_reads_the_iv_history_folder():
     assert ih.SOURCE in tables.OPTION_DAILY.sources
+
+
+def test_an_oi_file_copied_in_after_typing_types_the_root_again_and_its_open_interest_wins():
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
+        assert ih.typed("AAA") and _daily(D)["call_open_interest"] is None
+        base.write_raw(ih.answer_path("AAA", D.replace(day=1), "oi"),
+                       (OI + f'"AAA","2026-11-27",100.000,"CALL",{D}T06:30:00.000,70\n').encode())
+        assert not ih.typed("AAA"), "a new oi file types the root again"
+        ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
+    row = _daily(D)
+    assert ih.typed("AAA") and row["call_open_interest"] == 70 and row["fetched_at"] > 0, "the re-type's row wins"
