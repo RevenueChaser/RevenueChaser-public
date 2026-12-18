@@ -888,15 +888,6 @@ def fetch_hours_get(kind: str) -> dict | None:
     return _one("kind_fetch_hours", kind)
 
 
-def kind_mode_set(kind: str, mode: str, *, by: str) -> None:
-    row = {"kind": kind, "mode": ops._kind_mode(mode), "set_at": time.time(), "set_by": by}
-    _transaction(["kind_automation"], lambda: (None, lambda p: _put(p, "kind_automation", row)))
-
-
-def kind_mode_get(kind: str) -> dict | None:
-    return _one("kind_automation", kind)
-
-
 def switch_set(name: str, on: bool, *, by: str) -> None:
     row = {"name": ops._switch(name), "off_at": None if on else time.time(), "off_by": None if on else by}
     _transaction(["switch"], lambda: (None, lambda p: _put(p, "switch", row)))

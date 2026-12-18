@@ -247,7 +247,7 @@ def _fill_ops() -> None:
     ops.put_rows("watchlist_stock_changes", [{"id": 1, "ticker": "AAPL", "action": "add", "at": 1.0, "by": "avo",
                                               "note": "pinned"}])
     ops.count_calls("uw", 3)
-    ops.kind_mode_set("market", "full", by="test")
+    ops.put_rows("kind_automation", [{"kind": "market", "mode": "full", "set_at": 1.0, "set_by": "test"}])
 
 
 def test_the_ops_copy_holds_the_kept_tables_and_empties_the_rest(sqlite_ops, backup_dir):

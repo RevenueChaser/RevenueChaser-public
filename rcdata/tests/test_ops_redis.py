@@ -331,22 +331,16 @@ def test_pause_cancels_the_queued_request_on_redis_too():
 
 
 def test_kind_automation_on_redis_too():
-    """The same answers as SQLite's ``test_kind_automation``: no row is off, the last set wins, a bad mode writes
-    nothing."""
-    assert ops.kind_mode("market") == "off" and ops.read_kind_modes() == {}
-    ops.kind_mode_set("market", "raw", by="avo")
-    ops.kind_mode_set("market", "parquet", by="settings")
+    """The same answers as SQLite's: the kept ``kind_automation`` table reads back what was put (Settings reads it)."""
+    assert ops.read_kind_modes() == {}
+    ops.put_rows("kind_automation", [{"kind": "market", "mode": "parquet", "set_at": 1.0, "set_by": "settings"}])
     got = {k: (r["mode"], r["set_by"]) for k, r in ops.read_kind_modes().items()}
     assert got == {"market": ("parquet", "settings")}
-    with pytest.raises(ValueError):
-        ops.kind_mode_set("prices", "x", by="avo")
-    assert ops.kind_mode_get("prices") is None
 
 
 def test_a_sources_own_automation_on_redis_too():
     """#527: the same answers as SQLite's ``test_dataset_automation``: no row is off whatever the kind says (avo,
     10 Nov 2026), ``file`` drops the row, a bad mode writes nothing."""
-    ops.kind_mode_set("market", "raw", by="avo")
     assert ops.dataset_mode("market_series", "market") == "off" and ops.read_dataset_modes() == {}
     ops.dataset_mode_set("market_series", "off", by="avo")
     assert ops.dataset_mode("market_series", "market") == "off"

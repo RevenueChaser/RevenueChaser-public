@@ -33,7 +33,6 @@ def test_the_request_windows_are_the_official_ones():
         "sec": (10, 1.0),
         "alpaca": (200, 60.0),
         "openfigi": (250, 60.0),
-        "openfigi_search": (20, 60.0),
         "finra": (1_200, 60.0),
         "finnhub": (60, 60.0),
     }

@@ -362,7 +362,6 @@ FETCH_MINUTES = (0, 15, 30, 45)
 #: fetches an hour (Brain's read of #1876 and home-server #784, 7 Dec 2026), so it keeps the old timer's :45. None
 #: takes every tick: rcdata/tests/conftest.py sets that for the tests that do not pin the clock.
 NO_ROW_MINUTE: int | None = FETCH_MINUTE
-DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _FORM = re.compile(r"(?:hourly :(\d\d)|daily (\d\d):(\d\d)|weekly (Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d\d):(\d\d))",
                    re.ASCII)
 

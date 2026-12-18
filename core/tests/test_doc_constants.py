@@ -276,9 +276,7 @@ def test_the_market_store_section_names_every_ops_table_root_and_cap():
     assert "uw" not in caps.DAY_CAPS and "UW has none (owner-removed avo 2026-11-10)" in flat
     units = {1.0: "a second", 60.0: "a minute", 3_600.0: "an hour"}
     for provider, (limit, window) in caps.WINDOWS.items():
-        if provider != "openfigi_search":
-            assert f"{provider} {limit:,} {units[window]}" in flat, provider
-    assert f"`/v3/search` {caps.WINDOWS['openfigi_search'][0]} a minute" in flat
+        assert f"{provider} {limit:,} {units[window]}" in flat, provider
     assert f"newest {backup.KEEP}" in section
     for table in sorted(backup.OPS_BACKUP_TABLES):
         assert f"`{table}`" in section, table

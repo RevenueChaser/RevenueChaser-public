@@ -1294,7 +1294,7 @@ by `ALTER`, so nothing is rewritten and the builder's rows keep their values):
 | `dataset_schedule` | Cadence and pause state per dataset (Pause / Resume on Settings, PR 2) |
 | `dataset_slot` | The Amsterdam time a daily or weekly dataset starts at, and a weekly one's weekday (avo, 24 Nov 2026) |
 | `kind_fetch_hours` | The Amsterdam hours the storage fetch (`:45`) takes one serving file's sources at, as `7,22` (avo, 24 Nov 2026: a fetch time per DuckDB). No row is every hour, and the row is the only home of a kind's hours; set from Grafana (`POST /api/build/fetch-hours/<kind>`) |
-| `kind_automation` | The old file-level mode (Settings, 6 Nov 2026): kept, no longer read; `ops.copy_kind_modes` moved it onto each dataset (10 Nov 2026) |
+| `kind_automation` | The old file-level mode (Settings, 6 Nov 2026): kept, read only by Settings; a one-time deploy step moved it onto each dataset (10 Nov 2026) and nothing writes it since |
 | `switch` | The board's two switches (#527): `fetch` stops every fetch, build and RC timer task but the backups and the IBKR login check; `backup` stops the three backups. No row, or `off_at` NULL, is on |
 | `dataset_automation` | One source's own automation (#527): `off`, `raw`, `parquet` or `full`; no row is `off`. The only mode the hourly pass reads (avo, 10 Nov 2026) |
 | `board_setting_change` | A board's saved settings, append-only (live-funnel plan PR 3): `id`, `change_id` (one per Save or Reset, the set's first row's id), `board`, `key`, `value` (NULL = back to the default), `at`, `by`, `value_text` (#1318, 12 Dec 2026: a text setting, a provider or a model name; `value` is then NULL; added to an older SQLite file by `ensure` with `ALTER TABLE ADD COLUMN` and no schema bump, so a rollback still opens the file and reads a text row as the default). A key's newest row is its override (`core/settings_store.py`, `stored()`); `module_fundamentals` and `llm_writers` read it. Written by `board_settings.save` / `reset` through the dashboard's `/api/settings/board/module_fundamentals` and `/api/settings/llm-writers/save`/`reset` routes (a move to a paid writer needs the Tailscale login and `confirm_paid`); nothing is updated or deleted |
@@ -1315,8 +1315,8 @@ built two years ago still reads true. `ops.oldest_run_rows` says how far the kep
 its source): alphavantage 25 (its free tier, shared by the earnings calendar and the spine's
 `alphavantage/listing_status`, #346); UW has none (owner-removed avo 2026-11-10). **Request windows**
 (`caps.WINDOWS`, enforced by `base.Pacer`, one pacer per provider and run through `base.run_pacer`): sec 10 a second,
-alpaca 200 a minute (Basic plan, historical), openfigi 250 a minute (keyed `/v3/mapping`; `/v3/search` 20 a minute,
-no caller yet), finra 1,200 a minute (synchronous, per IP), finnhub 60 a minute (free plan; one pace file under
+alpaca 200 a minute (Basic plan, historical), openfigi 250 a minute (keyed `/v3/mapping`),
+finra 1,200 a minute (synchronous, per IP), finnhub 60 a minute (free plan; one pace file under
 `RC_MARKET_DIR` shares it between processes, #1854); yfinance none (Yahoo publishes none and the owner removed ours,
 avo 2026-11-23). A provider with no published limit (FRED, WRDS, SSGA, iShares, Nasdaq,
 Invesco, ARK, Nasdaq Trader, the NYSE threshold file, IBKR's short-stock file and its gateway's 1-day bars) has no
@@ -1424,7 +1424,7 @@ in; `open_read` opens and closes per call so each request sees the file live at 
 `BEGIN IMMEDIATE`, so a dataset with a request already queued or running gets no second one and two overlapping
 passes queue it once. A dataset whose own automation (`ops.dataset_automation`, set per source on the Settings
 Fetch/Health tab) is `off` — the default, no row — is not queued (the file-level `kind_automation` is no longer read,
-avo 10 Nov 2026; `ops.copy_kind_modes` copied each kind's mode onto its datasets once at that deploy); `raw` and `parquet` queue the same partial run a Fetch's ▾
+avo 10 Nov 2026; a one-time step copied each kind's mode onto its datasets at that deploy); `raw` and `parquet` queue the same partial run a Fetch's ▾
 asks for, and that run's own `skipped` check then counts as the run for the cadence; `full` queues the whole run. A
 person's Fetch is not touched by the setting. A paused dataset is not queued, and `dataset_schedule.next_due`, while later than today in New
 York, holds a dataset until that day. `due.EARLIEST_NY_HOUR` holds one until its hour in New York: `wrds/prices` not

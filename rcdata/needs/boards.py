@@ -160,9 +160,7 @@ def need_literals(board: str) -> tuple[str, ...]:
     A test names a need to pin behaviour, which is not the board reading it, so ``tests`` directories are skipped.
     """
     found: set[str] = set()
-    for path in sorted((root() / board).rglob("*.py")):
-        if "tests" in path.relative_to(root() / board).parts:
-            continue
+    for path in _board_sources(board):
         found.update(n for n in _quoted_names(path.read_text(encoding="utf-8")) if n in catalog.NEEDS)
     return tuple(sorted(found))
 

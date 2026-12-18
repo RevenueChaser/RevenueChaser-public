@@ -60,8 +60,6 @@ VERSION = 9
 LISTED = ("Nasdaq", "NYSE", "CBOE", "TXSE")
 OTC = "OTC"
 TIERS = ("A", "B", "C", "D")
-WORDS = {"A": "listed, operating company or untyped", "B": "listed, excluded security type",
-         "C": "over the counter", "D": "no exchange"}
 
 
 def listed(exchange: str | None) -> bool:
