@@ -8,6 +8,7 @@ from __future__ import annotations
 import shutil
 from datetime import date
 
+import duckdb
 import pytest
 
 from revenuechaser.rcdata import ops, serving
@@ -91,6 +92,27 @@ def test_changed_new_and_gone_partitions_serve_what_a_whole_build_serves(monkeyp
     with serving.open_read("market") as con:
         assert con.execute(f"SELECT count(*) FROM {greek.TABLE} WHERE session_date = ?", (D1,)).fetchone() == (0,)
         assert con.execute(f"SELECT count(*) FROM {spot.TABLE} WHERE session_date = ?", (D3,)).fetchone() == (3,)
+    _same_as_whole(monkeypatch)
+
+
+def test_a_dataset_whose_own_code_changed_is_reloaded_whole_on_the_live_copy(monkeypatch):
+    """#2020: its dirty set is "everything" (``dirty.ALL``, no key), which the loader read as "no key": the run
+    ended done and unchanged, and the served table kept the rows the old code wrote."""
+    _seed()
+    _build()
+    _uw(spot, D2, value=2.0, fetched=2.0)           # what the new code writes for a session
+    con = duckdb.connect(str(serving.live_path("market")))
+    try:
+        con.execute(f"UPDATE {dirty.RULES_TABLE} SET fingerprint = 'the code of a deploy ago' WHERE dataset = ?",
+                    (spot.NAME,))
+    finally:
+        con.close()
+    ctxs = [(d, base.RunContext(run_id=f"t-{d.name}", dataset=d.name, allow_shrink=True, as_of=D3))
+            for d in (spot.DATASET, ms.DATASET, greek.DATASET)]
+    checks = base.build_kind_many("market", ctxs, lead=ctxs[0][1])
+    note = " ".join(ctxs[0][1].notes)
+    assert f"restated for new build code: {spot.NAME}" in note, note
+    assert checks[spot.NAME]["added"] == 3 and checks[spot.NAME]["removed"] == 3, checks[spot.NAME]
     _same_as_whole(monkeypatch)
 
 
