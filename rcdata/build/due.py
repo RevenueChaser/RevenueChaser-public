@@ -70,6 +70,10 @@ CYCLE_DAYS = {"weekly": 7, "monthly": 30, "quarterly": 91}
 #: Under 60 so a pass that starts a few minutes early (timer jitter, a long pass before it) still finds it due.
 HOURLY_MIN = 55
 REQUESTED_BY = "schedule"
+#: The night chain's kinds (core/automations.py NIGHT_BUILD_CHAIN), each with a build timer of its own that waits for
+#: the kind before it. The hourly build pass leaves them to that timer, so a chained kind never builds ahead of its
+#: predecessor (fundamentals at 02:16 before the 05:05 spine, #2267 NC2-F2 NC1-M2); a press still runs from the queue.
+CHAINED_KINDS = ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
 #: A start time is an Amsterdam clock (avo's), for these cadences only; a weekly one names its day too.
 AMS = ZoneInfo("Europe/Amsterdam")
 SLOT_CADENCES = ("daily", "weekly")
@@ -522,13 +526,17 @@ def enqueue_due(datasets: dict | None = None, stage: str | None = None,
     No id: not due, already queued or running, or an error (``why`` says which). ``error`` is True when the due check
     raised or ``ops.sqlite`` stayed locked past its busy timeout; one dataset's error does not stop the others.
     ``stage`` is the split pass (``run --fetch-only`` / ``--build-only``, ``_pass_mode``); None is the old whole pass.
-    ``kinds``, when given, leaves every other kind's dataset out (``run --build-only --kind market``).
+    ``kinds``, when given, leaves every other kind's dataset out (``run --build-only --kind market``). The hourly
+    build pass (``stage`` build, no ``kinds``) leaves out the night chain's ``CHAINED_KINDS``.
     """
     if datasets is None:
         from . import DATASETS as datasets
     out = []
     for name in datasets:                     # registry order: sources before the kind's derived datasets (PR A)
         if kinds and datasets[name].kind not in kinds:
+            continue
+        if stage == "build" and not kinds and datasets[name].kind in CHAINED_KINDS:
+            out.append((name, f"not due (the {datasets[name].kind} build has its own night chain timer)", None, False))
             continue
         try:
             # avo, 10 Nov 2026 ("burada yaptigim her ayarin uygulanabilir oldugundan emin ol"): a dataset the fetch

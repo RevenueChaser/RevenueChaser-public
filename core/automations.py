@@ -185,8 +185,9 @@ NIGHT_BUILD_LIMIT_MIN = NIGHT_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 120
 FETCH_AFTER_PRICES = "RC-Build-Prices"
 FETCH_CHAIN_WAIT_MIN = BUILD_LOCK_WAIT_S // 60 + 120
 FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
-# Earnings Radar waits for the Sector Rotation Fetch, which itself may wait that long, plus that Fetch's own run.
-EARNINGS_CHAIN_WAIT_MIN = FETCH_CHAIN_WAIT_MIN + 20
+# Earnings Radar waits for the Sector Rotation Fetch's whole limit: that Fetch's own wait plus its hour (#2267 NC1-F2;
+# the old 20 minutes gave up while a slow Fetch still had 40 minutes of its allotment left).
+EARNINGS_CHAIN_WAIT_MIN = FETCH_LIMIT_MIN
 EARNINGS_LIMIT_MIN = EARNINGS_CHAIN_WAIT_MIN + 60
 
 
@@ -262,7 +263,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "swapped in, and the queued Fetch and Backfill requests run. It sends no provider call for "
                     "what the fetch staged (the raw file is the resume marker). It does not start while a job lock "
                     "is held or another builder runs (exit 3); a request a dead builder left running is failed at "
-                    "start. Writes only the market store and ops.sqlite, with its own job_runs2 row per run.",
+                    "start. The night chain's kinds are left to their own timers (#2267: a chained kind never builds ahead of the one "
+                    "before it). Writes only the market store and ops.sqlite, with its own job_runs2 row per run.",
         # 2 h (avo 6 Nov 2026, #527): 166 runs since 20 Oct peaked at 107 min; at 50 min one was killed (2 Nov)
         settings=TaskSettings(time_limit_minutes=120)),
     AutomationEntry(
@@ -1320,7 +1322,9 @@ def apply(name: str, action: str, sched: Scheduler | None = None) -> dict:
 # in the log.
 # An order-only step (``chain_order_only``, the night builds) is never blocked: any exit of the
 # predecessor's run of tonight releases it, no such run releases it after ``ORDER_ONLY_START_GRACE_MIN``
-# (a timer that is off or a start condition that skipped it brings none), and so does the wait running out. The check runs when the task starts, not when it was scheduled, so a catch-up
+# (a timer that is off or a start condition that skipped it brings none), and so does the wait running out. A run
+# started by hand before the predecessor's time and still running holds the step like tonight's run, until it ends
+# or passes the predecessor's limit (#2182). The check runs when the task starts, not when it was scheduled, so a catch-up
 # after a sleeping night waits for the predecessor's own catch-up.
 
 CHAIN_POLL_SECONDS = 60
@@ -1391,12 +1395,18 @@ def wait_for_chain(e: AutomationEntry, *, clock: Callable[[], datetime] | None =
     while True:
         r = last_run(pred.log_path)
         tonight = r is not None and r.start >= cutoff
+        # A run started by hand before the predecessor's time and still without a footer is running (#2182): wait
+        # for it while it is younger than the predecessor's own limit (a run past its limit died without a footer).
+        limit = pred.settings.limit_minutes
+        early = (r is not None and not tonight and r.rc is None
+                 and (limit is None or clock() - r.start < timedelta(minutes=limit)))
         if tonight and r.rc is not None:
             line = f"{pred.name} exit {r.rc} at {r.end.isoformat() if r.end else '?'}"
             if e.chain_order_only:
                 return True, line + " (order only: any exit releases)"
             return r.rc == RESULT_OK, line
-        if e.chain_order_only and not tonight and clock() - started >= timedelta(minutes=ORDER_ONLY_START_GRACE_MIN):
+        if (e.chain_order_only and not tonight and not early
+                and clock() - started >= timedelta(minutes=ORDER_ONLY_START_GRACE_MIN)):
             # The predecessor's time is earlier, so a run that has not started by now will not start tonight: its
             # timer is off or its start condition skipped it. Order only does not wait for a run that will not come;
             # the short grace covers two timers that fire together after a sleep.
