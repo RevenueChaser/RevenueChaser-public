@@ -12,6 +12,8 @@ MAP_TOKENS); then one call per section of ``extract.SECTIONS`` inside the map's 
 no cell at all writes no reading, so the report waits for the next pass. Limits: at most MAX_REPORTS reports a pass,
 MAX_ERRORS failed reports stop the pass, a report that failed MAX_TRIES times under this PROMPT_VERSION is left
 (``<sha256>.reader.json`` counts them) so it cannot starve the others, and a paid writer is refused outright.
+A reading this job wrote under an older PROMPT_VERSION whose report is stored ``issues`` or ``unreadable`` is read
+again and replaced; a hand reading is never replaced.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ from revenuechaser.core import llm_jobs, llm_writers
 from revenuechaser.module_credit_report import extract, ingest
 
 JOB = "credit_report.reading"
-PROMPT_VERSION = "credit-reading-v1"
+PROMPT_VERSION = "credit-reading-v2"   # v2: the token without its unit word (deploy run of #2478)
 MAX_REPORTS = 4           # reports read a pass
 MAX_ERRORS = 2            # failed reports that stop the pass
 MAX_TRIES = 2             # failed readings of one report under one PROMPT_VERSION before it is left
@@ -63,7 +65,7 @@ SECTION_SYSTEM = (
     "object {\"cells\": [...]}. For every number in the section's tables, one cell per row and column, each number "
     "cell is exactly: {\"section\": \"<the given section key>\", \"item\": \"<row label as printed>\", "
     "\"column\": \"<column header as printed>\", \"printed\": \"<number token exactly as printed, with its sign and "
-    "percent sign, e.g. -%0,25 or +11 or 1.234,5>\", \"unit\": \"<unit>\", \"asof_date\": \"YYYY-MM-DD\" or null, "
+    "percent sign but never its unit word, e.g. -%0,25, or +11 where the page prints +11 bp, or 1.234,5>\", \"unit\": \"<unit>\", \"asof_date\": \"YYYY-MM-DD\" or null, "
     "\"page\": N, \"snippet\": \"<a verbatim span of that page, at most 300 characters, that contains the item label "
     "and the token>\"}. For week_diff prose cells, return {\"section\": \"week_diff\", \"item\": ..., "
     "\"column\": ..., \"text\": \"<sentence exactly as printed>\", \"page\": N, "
@@ -73,6 +75,9 @@ SECTION_SYSTEM = (
     "A value that is not printed is left out, never guessed. Keep a Turkish decimal comma as printed. The unit is "
     "one of: " + ", ".join(extract.UNITS) + "."
 )
+
+
+_UNIT_WORD = re.compile(r"\s*(?:bp|bps|baz puan)\.?$", re.IGNORECASE)
 
 
 def pages_text(pages: list[str], first: int = 1, last: int | None = None) -> str:
@@ -154,6 +159,8 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
             if not isinstance(cell, dict):
                 continue
             cell = dict(cell, section=key)
+            if isinstance(cell.get("printed"), str):   # "+5 bp" is the token "+5"; the firewall still finds it
+                cell["printed"] = _UNIT_WORD.sub("", cell["printed"]).strip()
             if cell.get("printed") is not None:
                 item = cell.get("item")
                 snippet = cell.get("snippet")
@@ -214,6 +221,17 @@ def _tries(path: Path) -> int:
     return got["failures"] if ok else 0
 
 
+def _stale(reading: Path, status: str | None) -> bool:
+    """A machine reading of an older prompt whose report did not pass whole is read again; a hand reading never."""
+    if status not in (ingest.ISSUES, ingest.UNREADABLE):
+        return False
+    try:
+        meta = json.loads(reading.read_text(encoding="utf-8")).get("reader")
+    except (OSError, ValueError, AttributeError):
+        return False
+    return isinstance(meta, dict) and meta.get("job") == JOB and meta.get("prompt_version") != PROMPT_VERSION
+
+
 def run(folder: Path | None = None, read_pages=None, max_reports: int | None = None) -> dict:
     """Read the waiting weekly PDFs of ``folder`` and write their readings; never raises for a writer or file error."""
     folder = Path(folder) if folder is not None else ingest.inbox()
@@ -229,6 +247,10 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
     client = llm_jobs.client(JOB)
     if not folder.is_dir():
         return out
+    try:
+        known = ingest._known()
+    except Exception:  # noqa: BLE001 -- no board file yet: nothing stored to read again
+        known = {}
     attempts = 0
     seen: set[str] = set()
     for pdf in sorted(folder.glob("*.pdf")):
@@ -251,7 +273,8 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
         seen.add(sha)
         reading = folder / f"{sha}.extract.json"
         tries = folder / f"{sha}.reader.json"
-        if reading.exists():
+        stale = reading.exists() and _stale(reading, (known.get(sha) or {}).get("status"))
+        if reading.exists() and not stale:
             continue
         if _tries(tries) >= MAX_TRIES:
             out["left"] += 1
@@ -259,7 +282,7 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
         attempts += 1
         try:
             result = read_report(pdf, pages_of(pdf), client, model)
-            if reading.exists():          # a hand reading arrived during the calls: it wins
+            if reading.exists() and not stale:   # a hand reading arrived during the calls: it wins
                 continue
             _write_reading(reading, result)
         except (llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent, llm_jobs.TransientError,
