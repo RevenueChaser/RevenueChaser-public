@@ -228,8 +228,8 @@ SWEEP_STOPS = 3
 # only reports what it would remove unless ``PRUNE_ENV`` is "1": the first real removal is avo's word at that time.
 PRUNE_ENV = "RC_ETF_HOLDINGS_PRUNE"
 # The sweep runs only when this is "1" (owner, 2 Nov 2026, option B): UW answers at most 250 holdings a fund, so the
-# sweep waited for N-PORT's full lists (#354). A named request still asks UW; no daily fund does, since they read
-# the issuers' own files and TickerInside (#1365).
+# sweep waited for N-PORT's full lists (#354). Only the sweep asks UW: a named request does not (#2169), and no daily
+# fund does, since they read the issuers' own files and TickerInside (#1365).
 # D3 is now set and it asks UW for nothing (avo, 22 Nov 2026: do not use UW): a fund with no issuer file is read
 # from TickerInside, and from the quarterly N-PORT Parquet behind it, so this stays off for good. #354 C6's 133
 # ETFs select nothing; see the doc.
@@ -586,8 +586,8 @@ class EtfHoldings:
         a ``source_failed`` issue, keyed by the fund's own file and naming each source's failure.
 
         **No key is needed for any of the daily funds** since #1365: the issuer files and TickerInside are all
-        keyless. ``UNUSUAL_WHALES_API_KEY`` is asked for only by a request that names an ETF of no daily fund and by
-        the sweep, both of which are still UW's."""
+        keyless. ``UNUSUAL_WHALES_API_KEY`` is asked for only by the sweep; a named ETF of no daily fund is noted and
+        not asked (#2169)."""
         keyed = bool(credentials.key_for(UW_KEY))
         out, failed = [], []
         day = raw_dir() / as_of.isoformat()

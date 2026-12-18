@@ -270,8 +270,8 @@ missing file or list raises). `SEED_ROTATION_ETFS` and `SEED_INDUSTRY_GROUPS` ma
   screeners, and `app/dashboard.py`), `core/tristate.py` (the three screeners) and
   `core/info_fallback.py` (Asymmetric Growth + Swing) are the screeners' machinery that
   stays in `core/`: each has more than one reader. The two that had a single importer have
-  moved beside it (#18): `core/sector_rules.py` -> `module_asymmetric_growth/sector_rules.py`,
-  and `core/ohlc_cache.py` -> `module_swing_potential/ohlc_cache.py`.
+  moved beside it (#18): `core/sector_rules.py` -> `module_asymmetric_growth/sector_rules.py`
+  (the other, `ohlc_cache.py`, is gone since).
 - `app/universe_cli.py` is the universe-refresh CLI living in the app shell while the
   universe belongs to `classification` (`core/universe_fetch.py`). **Not worth its own
   issue**; fold it into the next universe change.

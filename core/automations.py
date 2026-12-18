@@ -223,14 +223,14 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                      "measured on the server 20 Nov 2026, #884) and the "
                      "board rendered. Weekly, Sunday 22:15 (avo 20 Nov 2026: \"Tamam haftalik\"; that is also what "
                      "the installed homesrv timer has had since 16 Nov, while these words still said every other "
-                     "Sunday 07:30). With DeepSeek it is capped at 10 USD (avo, 2 Nov 2026) and defers itself "
-                     "outside off-peak hours. The run happens in the dashboard (POST /run/module_relatedness, the "
+                     "Sunday 07:30). It calls no model since #1520 (the 10 USD DeepSeek cap and the off-peak "
+                     "wait stay as guards). The run happens in the dashboard (POST /run/module_relatedness, the "
                      "one writer, with that cap): the task waits for the store to be idle, then queues it and "
                      "waits. Until #1255 it opened the board file itself and a peer holding it ended the week's "
                      "run on StoreLockedError after ~29 s; now a busy store exits 3 and nothing is written, and "
                      "with the dashboard down it exits 1."),
-        # chain_filings and chain_meta are no longer this job's (RC-ValueChain-Sync writes chain_meta, #2423)
-        tables_written=("relatedness_scores", "relatedness_embeddings", "llm_cache"),
+        # chain_meta is RC-ValueChain-Sync's (#2423); chain_filings is still written off the fundamentals layer
+        tables_written=("relatedness_scores", "relatedness_embeddings", "llm_cache", "chain_filings"),
         offpeak_gated=True),
     AutomationEntry(
         name="RC-IBKR-Login-Check", label="IBKR Gateway login check",

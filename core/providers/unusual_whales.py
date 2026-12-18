@@ -1042,7 +1042,8 @@ class UWClient:
 
     def calendar_day_raw_result(self, d: date, session: str) -> ProviderResult:
         """:meth:`calendar_day_raw` with the paging outcome (#259): ``ok`` (every page answered), ``partial`` (a
-        later page failed: ``data`` holds the earlier pages, ``error`` names the page) or ``failed`` (the first page
+        later page failed, or ``CALENDAR_MAX_PAGES`` pages were all full: ``data`` holds the pages read, ``error``
+        says which) or ``failed`` (the first page
         failed: ``data`` is empty). A full page asks for the next one (UW pages from 0, so the first request sends
         no ``page``); the read stops at a short page, a page repeating the last one, or ``CALENDAR_MAX_PAGES``."""
         ep = f"/earnings/{_seg(session)}"
