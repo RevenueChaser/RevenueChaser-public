@@ -607,7 +607,7 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
             and horizon == config.NEIGHBOUR_HORIZON
             and benchmark == config.NEIGHBOUR_BENCHMARK
             and (status == "stale" or status.startswith("fallback:"))):
-        co_none = ("Moves with: listed only when SPY's own prices are up to date "
+        co_none = ("Moves with: listed only when SPY's own prices are in the store and up to date "
                    "(this run removed the market with a stale or stand-in series).")
     else:
         co_none = "Moves with: listed only for the 1y window, 1d horizon, S&amp;P 500 removed."

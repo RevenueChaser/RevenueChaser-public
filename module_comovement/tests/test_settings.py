@@ -472,3 +472,17 @@ def test_load_payload_keeps_the_runs_own_funnel_counts(rawstore_tmp_db):
     _seed_universe(tickers + ["NEWNAME"])
     loaded = engine.load_payload()
     assert loaded["funnel"]["scanned_total"] == loaded["funnel_steps"][0]["count"]
+
+
+def test_load_payload_with_no_as_of_serves_the_default_window(rawstore_tmp_db):
+    """#2253 M3: a Fetch also stores the precompute windows (#95); the newest of them must not displace the board's
+    default window when ``load_payload()`` picks a run."""
+    ret = _two_group_returns(n=700)
+    tickers = list(ret.columns)
+    _seed_universe(tickers)
+    _seed_ohlc(ret)
+    default = cs.effective().default_window
+    other = next(w for w in config.PRECOMPUTE_WINDOWS if w != default)
+    engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=True, window=default)
+    engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=True, window=other)
+    assert engine.load_payload()["window"] == default

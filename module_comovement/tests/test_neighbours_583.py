@@ -122,7 +122,7 @@ def test_the_payload_carries_the_lists_by_name_index():
 
 
 def test_the_no_list_sentence_names_a_stale_or_stand_in_benchmark():
-    new = ("Moves with: listed only when SPY's own prices are up to date "
+    new = ("Moves with: listed only when SPY's own prices are in the store and up to date "
            "(this run removed the market with a stale or stand-in series).")
     base = {**_payload(), "window": 252, "horizon": 1, "benchmark": "spy",
             "benchmark_applied": True}
