@@ -41,13 +41,18 @@ NAME = "thetadata/iv_history"
 SOURCE = tables.THETADATA_IV_SOURCE
 PROVIDER = thetadata.PROVIDER
 ROW_SOURCE = chain.ROW_SOURCE                # one ThetaData series with the evening chain's rows
-OWNED = ("iv_daily",)
+OWNED = ("iv_daily",)                        # option_daily is served as option_chain's: uw/option_list builds it
 LAST = date(2026, 12, 10)                    # the day before thetadata/option_chain's first session (11 Dec 2026)
 # avo, 17 Dec 2026 02:16 Amsterdam ("A"): as deep as the plan reaches, option EOD from 2016-01-01 (was 2025-11-01).
 FIRST = date(2016, 1, 1)
 #: Measured 17 Dec 2026: our ThetaData plan answers ``stock/history/eod`` from 2023-06-01 on (403 before). An earlier
 #: month asks only the option eod; its spot is the close of our own price store (``read.ticker_bars``, nominal).
 STOCK_FROM = date(2023, 6, 1)
+#: ``option_daily`` rows (call and put volume, open interest, the close) end the day before UW's list rows begin (9 Nov
+#: 2026), so a session is never served from two sources (``tables.OPTION_DAILY.owner``).
+DAILY_TO = date(2026, 11, 8)
+#: Open interest is the ``<YYYY-MM>_oi.csv.gz`` a root holds: ThetaData answers it one day per call, so this dataset
+#: does not ask it; the pull of 11 Dec 2026 (181 roots, 2018-04 on) was copied in (avo 18 Dec 2026, "A").
 REACH = 70                                   # the expiries that can be one side of a 30-day tenor
 NEAREST = 2                                  # strikes on each side of the close whose IV is taken
 WORKERS = thetadata.SLOTS
@@ -163,14 +168,48 @@ def root_rows(root: str, m: date, prov: dict) -> list[dict]:
     return out
 
 
+def daily_rows(root: str, m: date, prov: dict) -> list[dict]:
+    """``option_daily`` rows of one root's month up to ``DAILY_TO``: contracts, expiries, call and put volume from the
+    eod, call and put open interest from the oi file where the root holds one (stamped D, the close before D, as the
+    evening chain's), and the close. The exposure and premium fields stay NULL: no greeks or quotes here."""
+    ticker = alpaca_chain.spine_ticker(root)
+    closes = ({r["created"][:10]: c for r in _rows(answer_path(root, m, "stock")) if (c := _num(r.get("close")))}
+              if m >= STOCK_FROM else store_closes(ticker))
+    def put(r) -> bool:
+        return str(r.get("right", "")).upper().startswith("P")
+    oi: dict[str, list[int]] = {}
+    for r in _rows(answer_path(root, m, "oi")):
+        x = _num(r.get("open_interest"))
+        if x:
+            oi.setdefault(str(r.get("timestamp") or "")[:10], [0, 0])[put(r)] += int(x)
+    by_day: dict[str, list[dict]] = {}
+    for r in _rows(answer_path(root, m, "eod")):
+        by_day.setdefault(str(r.get("created") or "")[:10], []).append(r)
+    out = []
+    for d, contracts in sorted(by_day.items()):
+        day = date.fromisoformat(d)
+        if day > DAILY_TO:
+            continue
+        vol = [0, 0]
+        for c in contracts:
+            vol[put(c)] += int(_num(c.get("volume")) or 0)
+        call_oi, put_oi = oi.get(d, (None, None))
+        out.append({"session_date": day, "ticker": ticker, "contracts": len(contracts),
+                    "expiries": len({c["expiration"] for c in contracts}),
+                    "call_volume": vol[0], "put_volume": vol[1], "call_open_interest": call_oi,
+                    "put_open_interest": put_oi, "close": closes.get(d), **prov, "source_as_of": day})
+    return out
+
+
 def typed_path(root: str) -> Path:
     return base.raw_root() / "thetadata" / "iv_history" / "typed" / root.replace("/", "_")
 
 
 def typed(root: str) -> bool:
-    """Typed from ``FIRST`` on: a root typed before ``FIRST`` moved back is typed again once its new months are held."""
+    """Typed from ``FIRST`` on with its ``option_daily`` rows: a root typed before either is typed again."""
     p = typed_path(root)
-    return p.exists() and (base.read_raw_json(p) or {}).get("first") == FIRST.isoformat()
+    got = (base.read_raw_json(p) or {}) if p.exists() else {}
+    return got.get("first") == FIRST.isoformat() and got.get("daily") is True
 
 
 class ThetaDataIvHistory:
@@ -229,18 +268,22 @@ class ThetaDataIvHistory:
         store_closes.cache_clear()                   # the store may hold new bars since the last run
         out: list[Path] = []
         rows: list[dict] = []
+        daily: list[dict] = []
         done = []
         for raw in raws:
             root = raw.parent.name
             prov = {"source": ROW_SOURCE, "fetched_at": 0.0, "run_id": ctx.run_id, "observed": True}
             for m in months():                       # fetched_at 0: the evening chain's own rows of a day win
                 rows += root_rows(root, m, prov)
+                daily += daily_rows(root, m, prov)
             done.append(root)
         if rows:
             out += tables.upsert(SOURCE, tables.IV_DAILY, rows)
+        if daily:
+            out += tables.upsert(SOURCE, tables.OPTION_DAILY, daily)
         for root in done:
             base.write_raw_json(typed_path(root), {"typed_at": time.time(), "run_id": ctx.run_id,
-                                                   "first": FIRST.isoformat()})
+                                                   "first": FIRST.isoformat(), "daily": True})
         return out
 
     def to_parquet(self, ctx: base.RunContext, raw: Path) -> list[Path]:
@@ -257,7 +300,7 @@ class ThetaDataIvHistory:
         return tables.full_rebuild_reason(ctx)
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return {}                              # iv_daily is built by uw/option_list from every source folder
+        return {}               # iv_daily and option_daily are built by uw/option_list from every source folder
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()
