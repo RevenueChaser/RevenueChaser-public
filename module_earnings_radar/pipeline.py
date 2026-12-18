@@ -48,16 +48,7 @@ def yield_beta_tstat(stock_by_date: dict[str, float], yield_by_date: dict[str, f
     if beta is None:
         return None
     dates = sorted(set(stock_by_date) & set(yield_by_date))
-    r, dy = [], []
-    for a, b in zip(dates, dates[1:]):
-        if b in exclude:
-            continue
-        p0, p1 = stock_by_date[a], stock_by_date[b]
-        y0, y1 = yield_by_date[a], yield_by_date[b]
-        if p0 in (None, 0) or p1 is None or y0 is None or y1 is None:
-            continue
-        r.append((p1 - p0) / p0)
-        dy.append((y1 - y0) / 100.0)
+    r, dy = rule6_macro.pairs(dates, stock_by_date, yield_by_date, exclude)
     n = len(r)
     if n < 3:
         return None
@@ -1510,8 +1501,7 @@ def _compute_price_action(ohlc: list[dict], ed_str: str = "", timing: str = "") 
     if not dates:
         return {"1d": "", "1w": "", "2w": "", "4w": ""}
 
-    tim = (timing or "").lower().strip()
-    is_am = tim in ("premarket", "pre-market", "bmo", "before", "am")
+    is_am = timing_kind(timing) == "bmo"
     ed_str = str(ed_str or "")[:10]
 
     anchor_date = None
@@ -1592,8 +1582,7 @@ def _compute_return_since_er(hist: list[dict], closes: list[float], ohlc: list[d
         return "", "", ""
 
     ed_str = str(ed_str)[:10]
-    tim = (timing or "").lower().strip()
-    is_am = tim in ("premarket", "pre-market", "bmo", "before", "am")
+    is_am = timing_kind(timing) == "bmo"
 
     pre_close = None
     pre_date = ""

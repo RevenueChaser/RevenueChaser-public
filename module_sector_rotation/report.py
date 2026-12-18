@@ -527,12 +527,6 @@ def _rs_heat_style(val: float) -> str:
     return ""
 
 
-def _rs_color(val: float) -> str:
-    if val > 0: return "pos"
-    if val < 0: return "neg"
-    return "zero"
-
-
 def _quadrant_badge(q: str) -> str:
     if not q:
         return '<span class="badge" style="color:#8b949e">—</span>'
@@ -1602,7 +1596,7 @@ def _catmull_rom_path(coords: list[tuple[float, float]]) -> str:
     return d
 
 
-def _rs_color2(val):
+def _rs_color(val):
     if val is None:
         return "zero"
     if val > 0:
@@ -1663,7 +1657,7 @@ def render_holdings_fragment(rows: list[dict]) -> str:
     def _rs_cell(v):
         if v is None:
             return '<td class="num" style="color:#8b949e">—</td>'
-        return f'<td class="num {_rs_color2(v)}" style="{_rs_heat_style(v)}">{_pct(v)}</td>'
+        return f'<td class="num {_rs_color(v)}" style="{_rs_heat_style(v)}">{_pct(v)}</td>'
 
     body = ""
     total_w = 0.0

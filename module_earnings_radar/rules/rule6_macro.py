@@ -27,6 +27,24 @@ from revenuechaser.core.config import (
 from revenuechaser.module_earnings_radar.models import RuleResult
 
 
+def pairs(dates: list[str], stock_by_date: dict[str, float], yield_by_date: dict[str, float],
+          exclude: frozenset | set = frozenset()) -> tuple[list[float], list[float]]:
+    """``(returns, yield changes)`` over consecutive ``dates`` (sorted, common to both): the pairs R6's beta and
+    its t-stat (``pipeline.yield_beta_tstat``) are both formed from. A pair ending on a date in ``exclude`` or with
+    a missing (or zero start) value is left out; the yield change is in decimal (percent / 100)."""
+    r, dy = [], []
+    for a, b in zip(dates, dates[1:]):
+        if b in exclude:
+            continue
+        p0, p1 = stock_by_date[a], stock_by_date[b]
+        y0, y1 = yield_by_date[a], yield_by_date[b]
+        if p0 in (None, 0) or p1 is None or y0 is None or y1 is None:
+            continue
+        r.append((p1 - p0) / p0)
+        dy.append((y1 - y0) / 100.0)
+    return r, dy
+
+
 def yield_beta(
     stock_by_date: dict[str, float],
     yield_by_date: dict[str, float],
@@ -46,16 +64,7 @@ def yield_beta(
     dates = sorted(set(stock_by_date) & set(yield_by_date))
     if len(dates) < min_obs + 1:
         return None
-    r, dy = [], []
-    for i in range(1, len(dates)):
-        if dates[i] in exclude:
-            continue
-        p0, p1 = stock_by_date[dates[i - 1]], stock_by_date[dates[i]]
-        y0, y1 = yield_by_date[dates[i - 1]], yield_by_date[dates[i]]
-        if p0 in (None, 0) or p1 is None or y0 is None or y1 is None:
-            continue
-        r.append((p1 - p0) / p0)
-        dy.append((y1 - y0) / 100.0)
+    r, dy = pairs(dates, stock_by_date, yield_by_date, exclude)
     if len(r) < min_obs:
         return None
     n = len(r)

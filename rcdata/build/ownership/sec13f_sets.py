@@ -225,6 +225,11 @@ def _day(col: str) -> str:
     return f"CAST(try_strptime(trim({col}), '%d-%b-%Y') AS DATE)"
 
 
+def num(col: str, typ: str = "DOUBLE") -> str:
+    """SQL: ``col``'s text as a number of ``typ`` (commas dropped), NULL when it is not one."""
+    return f"TRY_CAST(TRY_CAST(replace(trim({col}), ',', '') AS DOUBLE) AS {typ})"
+
+
 def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, forms, dollars_from: date,
            fetched_at: float, run_id: str | None, cusip_none=()) -> None:
     """``filings`` and ``holdings`` of the set's 13F-HR and 13F-HR/A filed from ``first`` to ``last``, typed as the
@@ -316,9 +321,6 @@ def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, f
                nullif(trim(o.CRDNUMBER), '') AS crd_number, nullif(trim(o.SECFILENUMBER), '') AS sec_file_number,
                nullif(trim(o.NAME), '') AS name
         FROM filings f JOIN z_othermanager o ON trim(o.ACCESSION_NUMBER) = f.accession""")
-
-    def num(col: str, typ: str = "DOUBLE") -> str:
-        return f"TRY_CAST(TRY_CAST(replace(trim({col}), ',', '') AS DOUBLE) AS {typ})"
 
     con.execute(f"""CREATE TABLE holdings AS
         SELECT f.accession, f.cik, f.period, f.filed,

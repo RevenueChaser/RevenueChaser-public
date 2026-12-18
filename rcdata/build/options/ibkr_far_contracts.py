@@ -115,11 +115,7 @@ def wanted(session: date) -> list[ibkr_tws.OptionContract]:
 
 def read_snapshot(session: date) -> dict[int, dict]:
     """``{conId: record}`` of ``session``'s snapshot (empty without one)."""
-    path = snapshot_path(session)
-    if not path.exists():
-        return {}
-    with gzip.open(path, "rt") as f:
-        return {int(r["conId"]): r for r in map(json.loads, f) if r}
+    return ibkr_spx_chain.read_jsonl_gz(snapshot_path(session), lambda r: int(r["conId"]))
 
 
 def occ_symbol(rec: dict) -> str:

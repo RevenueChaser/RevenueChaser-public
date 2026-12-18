@@ -11,22 +11,8 @@ from __future__ import annotations
 import plotly.graph_objects as go
 
 from ..config import TORNADO_WINDOW_PCT
+from ..render import fmt_signed_compact
 
-
-def fmt_signed_compact(v) -> str:
-    if v is None:
-        return "N/A"
-    a = abs(v)
-    sign = "+" if v >= 0 else "-"
-    if a >= 1e12:
-        return f"{sign}{a / 1e12:,.1f}T"
-    if a >= 1e9:
-        return f"{sign}{a / 1e9:,.1f}B"
-    if a >= 1e6:
-        return f"{sign}{a / 1e6:,.1f}M"
-    if a >= 1e3:
-        return f"{sign}{a / 1e3:,.1f}K"
-    return f"{sign}{a:,.0f}"
 
 BG = "#0b1220"
 GRID = "#1e293b"

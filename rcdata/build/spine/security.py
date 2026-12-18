@@ -231,10 +231,7 @@ GICS_GROUPS = {
     "6020": "Real Estate Management & Development"}
 
 
-def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[dict]:
-    cur = con.execute(sql)
-    cols = [d[0] for d in cur.description]
-    return [dict(zip(cols, r)) for r in cur.fetchall()]
+_rows = my_universe._rows
 
 
 #: The ``effthru`` Compustat writes for a period that has not ended.
