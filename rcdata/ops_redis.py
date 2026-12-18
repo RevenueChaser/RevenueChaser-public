@@ -800,59 +800,6 @@ def need_reads(first_day: str) -> list[dict]:
 
 # ── Watch lists and the schedule ───────────────────────────────────────────────────────────────────────────────
 
-def _watch_change(kind: str, ticker: str, action: str, by: str, note: str | None, now: float) -> list:
-    """The writes of one add or remove: the list row and its history row (with a new id)."""
-    change = {"id": _new_ids(f"watchlist_{kind}_changes")[0], "ticker": ticker, "action": action, "at": now,
-              "by": by, "note": note}
-    row = {"ticker": ticker, "added_at": now, "added_by": by, "note": note}
-    head = ((lambda p: _put(p, f"watchlist_{kind}", row)) if action == "add"
-            else (lambda p: _delete(p, f"watchlist_{kind}", row)))
-    return [head, lambda p: _put(p, f"watchlist_{kind}_changes", change)]
-
-
-def _watch_tables(kind: str) -> list[str]:
-    return [f"watchlist_{kind}", f"watchlist_{kind}_changes"]
-
-
-def _watch_run(kind: str, plan: Callable[[set[str]], tuple[Any, list[tuple[str, str]]]], by: str,
-               note: str | None = None) -> Any:
-    """``plan(tickers on the list)`` -> ``(result, [(ticker, action)])``; the moves are written in one step."""
-    def work():
-        result, moves = plan(set(_client().zrange(_key(f"watchlist_{kind}"), 0, -1)))
-        now = time.time()
-        writes = [w for t, action in moves for w in _watch_change(kind, t, action, by, note, now)]
-
-        def run(p):
-            for w in writes:
-                w(p)
-        return result, (run if writes else None)
-    return _transaction(_watch_tables(kind), work)
-
-
-def watch_add(kind: str, ticker: str, *, by: str, note: str | None = None) -> bool:
-    kind, ticker = ops._watch_kind(kind), ticker.strip().upper()
-    return _watch_run(kind, lambda have: (False, []) if ticker in have else (True, [(ticker, "add")]), by, note)
-
-
-def watch_remove(kind: str, ticker: str, *, by: str) -> bool:
-    kind, ticker = ops._watch_kind(kind), ticker.strip().upper()
-    return _watch_run(kind, lambda have: (True, [(ticker, "remove")]) if ticker in have else (False, []), by)
-
-
-def watch_toggle(kind: str, ticker: str, *, by: str) -> bool:
-    kind, ticker = ops._watch_kind(kind), ticker.strip().upper()
-    return _watch_run(kind, lambda have: ((False, [(ticker, "remove")]) if ticker in have
-                                          else (True, [(ticker, "add")])), by)
-
-
-def watch_replace(kind: str, tickers, *, by: str) -> tuple[int, int]:
-    kind = ops._watch_kind(kind)
-    want = {str(t).strip().upper() for t in tickers if str(t).strip()}
-    return _watch_run(kind, lambda have: ((len(want - have), len(have - want)),
-                                          [(t, "remove") for t in sorted(have - want)]
-                                          + [(t, "add") for t in sorted(want - have)]), by)
-
-
 def setting_change(board: str, changes: dict, *, by: str) -> int:
     _ready()
     now = time.time()
@@ -871,21 +818,8 @@ def setting_changes(board: str) -> list[dict]:
             for r in _all("board_setting_change") if r["board"] == board]
 
 
-def watch_list(kind: str) -> list[str]:
-    return sorted(_client().zrange(_key(f"watchlist_{ops._watch_kind(kind)}"), 0, -1))
-
-
-def watch_count(kind: str) -> int:
-    return _client().zcard(_key(f"watchlist_{ops._watch_kind(kind)}"))
-
-
 def watch_rows(kind: str) -> list[dict]:
     return sorted(_all(f"watchlist_{ops._watch_kind(kind)}"), key=lambda r: r["ticker"])
-
-
-def watch_last_change() -> float | None:
-    stamps = [r["at"] for k in ops.WATCH_KINDS for r in _all(f"watchlist_{k}_changes") if r["at"] is not None]
-    return max(stamps) if stamps else None
 
 
 def _schedule(dataset: str, change: Callable[[dict | None], dict | None]) -> None:
@@ -952,15 +886,6 @@ def fetch_hours_set(kind: str, hours: str | None) -> None:
 
 def fetch_hours_get(kind: str) -> dict | None:
     return _one("kind_fetch_hours", kind)
-
-
-def kind_mode_set(kind: str, mode: str, *, by: str) -> None:
-    row = {"kind": kind, "mode": ops._kind_mode(mode), "set_at": time.time(), "set_by": by}
-    _transaction(["kind_automation"], lambda: (None, lambda p: _put(p, "kind_automation", row)))
-
-
-def kind_mode_get(kind: str) -> dict | None:
-    return _one("kind_automation", kind)
 
 
 def switch_set(name: str, on: bool, *, by: str) -> None:

@@ -83,3 +83,8 @@ def test_the_heaviest_share_is_the_longest_file_over_a_shards_worker():
     table = {f"f{i}.py": 10.0 for i in range(24)}
     assert mod.heaviest_share(table) == pytest.approx(1.0)
     assert mod.heaviest_share({}) == 0.0
+
+
+def test_a_file_that_took_no_time_keeps_its_place():
+    """14-F3: a 0.0 time is a run that ran the file, not a run that skipped it."""
+    assert mod.merge([{"a.py": 0.0}, {"a.py": 2.0}], exists=lambda rel: True) == {"a.py": 1.0}

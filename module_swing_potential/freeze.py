@@ -14,7 +14,7 @@ SOURCE = "swing"
 LABEL = "Swing"
 
 # The thresholds the board scores with. ``model_version`` hashes exactly these; ``OHLC_TTL_DAYS``
-# and the options-flow flag change how fresh or how annotated the board is, not which picks it shows.
+# changes how fresh the board is, not which picks it shows.
 # A settings override (#384 SW-S4) replaces its key here, so a saved value versions the ledger rows it produced.
 _HASHED = (
     "MIN_PRICE", "MIN_DOLLAR_VOLUME",

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from revenuechaser.core.html_safe import fill, script_json
 from revenuechaser.module_comovement import config as comov_config
+from revenuechaser.module_sec_13f.v2_split import fnv1a32
 
 from . import config
 from .similarity import STRUCT_FIELDS
@@ -192,10 +193,7 @@ def peers_shard(ticker: str) -> int:
 
     The v2 screen computes the same number to know which part to fetch; FNV-1a is a few lines in any language.
     """
-    h = 0x811C9DC5
-    for byte in ticker.encode("utf-8"):
-        h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
-    return h % PEERS_SHARDS
+    return fnv1a32(ticker) % PEERS_SHARDS
 
 
 def peers_part_key(ticker: str) -> str:

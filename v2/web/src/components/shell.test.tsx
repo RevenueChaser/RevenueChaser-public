@@ -3,7 +3,7 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setDensity } from '../theme/density';
-import { ScreenToolbar } from './shell';
+import { CommandBox, ScreenToolbar } from './shell';
 
 /** #2187 (avo "tam bir universal design"): six controls in one order on every screen; a greyed one says why. */
 describe('screen toolbar', () => {
@@ -43,5 +43,18 @@ describe('screen toolbar', () => {
     fireEvent.change(range, { target: { value: '2' } });
     expect(document.documentElement.getAttribute('data-density')).toBe('tight');
     expect(container.querySelector('.rc-density-label')?.textContent).toBe('Tight');
+  });
+});
+
+/** #2269 UXV2A-F10: a screen with nowhere to take a ticker does not offer tickers; one that has a route still does. */
+describe('command box', () => {
+  const boards = [{ key: 'module_value_chain', name: 'Value Chain' }];
+  it('asks for a board only when the screen takes no ticker', () => {
+    const { container } = render(<CommandBox boards={boards} onPickBoard={() => undefined} />);
+    expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Board');
+  });
+  it('asks for a ticker or a board where a ticker has a route', () => {
+    const { container } = render(<CommandBox boards={boards} onPickBoard={() => undefined} onPickTicker={() => undefined} />);
+    expect(container.querySelector('input')?.getAttribute('placeholder')).toBe('Ticker or board');
   });
 });

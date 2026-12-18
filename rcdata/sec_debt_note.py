@@ -91,7 +91,6 @@ SYSTEM = (
     "Return JSON only."
 )
 
-_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 
@@ -176,7 +175,8 @@ def parse(raw) -> dict | None:
     finance leases not above the total. ``not_in_text`` and ``none_stated`` are answers, not failed replies.
     """
     if isinstance(raw, str):
-        raw = _FENCE.sub("", raw.strip())
+        from .sec_locator import strip_fence  # here: the module loads only the standard library
+        raw = strip_fence(raw)
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
     except (json.JSONDecodeError, TypeError):

@@ -6,15 +6,12 @@ renders with autoescape on; the three Plotly fragments are the only trusted mark
 are marked ``Markup`` in ``render_html``. The Markdown template stays unescaped (it is
 not HTML).
 
-Autoescape must change nothing for normal data. ``golden/position_map.base.html`` and
-``golden/position_map.base.md`` are the output of the pre-change renderer for
-``make_snapshot()`` with the fixed chart fragments below. The HTML is compared as a
-sequence of tags, attributes and text nodes after entity decoding (what a browser shows),
-the Markdown byte for byte.
+``golden/position_map.base.md`` is the pre-change renderer's Markdown for ``make_snapshot()``, compared byte for
+byte. The HTML golden went stale and unread (no help block) and was removed (#2248 xs3-37-I1): the HTML is checked
+by its fragments and two hostile payloads below.
 """
 from __future__ import annotations
 
-from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -47,38 +44,6 @@ def _snapshot(**over) -> dict:
 def _html(snap=None) -> str:
     return render.render_html(snap or _snapshot(), chart_png="chart.png", chart_html=CHART,
                               tornado_html=TORNADO, envelope_html=ENVELOPE)
-
-
-class _Sequence(HTMLParser):
-    """Tags with attributes, text nodes and comments, in document order."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.out: list[list] = []
-
-    def handle_starttag(self, tag, attrs):
-        self.out.append(["<", tag, [[k, v] for k, v in attrs]])
-
-    def handle_endtag(self, tag):
-        self.out.append([">", tag])
-
-    def handle_data(self, data):
-        if self.out and self.out[-1][0] == "#":
-            self.out[-1][1] += data
-        else:
-            self.out.append(["#", data])
-
-    def handle_comment(self, data):
-        self.out.append(["!", data])
-
-
-def sequence(html: str) -> list[list]:
-    parser = _Sequence()
-    parser.feed(html)
-    parser.close()
-    return parser.out
-
-
 
 
 def test_the_three_plotly_fragments_stay_markup():

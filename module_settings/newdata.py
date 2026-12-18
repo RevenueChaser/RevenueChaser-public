@@ -271,6 +271,9 @@ def status_of(dataset: str, last: dict | None, base: dict | None, cadence: str,
         return "stale", "the last check failed", last
     if base is None:
         return "never", "only skipped checks so far", last
+    if base["result"] == "failed":
+        # A failed run followed by skips (the hourly fetch-only pass) is still a failure, never "unchanged" (#2181).
+        return "stale", "the last run failed", base
     missed = _missed(cadence, base, now, dataset)
     unit = ("publication window" if dataset in LAG_NEED
             else "session" if cadence in ("daily", "hourly") else f"{cadence} cycle")
@@ -538,16 +541,19 @@ def _cached_sample(table: str, now: datetime, read, kind: str | None = None):
         return hit[1]
     with _MISS_GUARD:
         lock = _MISS_LOCKS.setdefault(key, threading.Lock())
-    with lock:
-        # Read again under the lock: the caller that held it may have filled the cache while this one waited.
-        hit = _SAMPLE_CACHE.get(table)
-        if hit is not None and hit[0] == key:
-            return hit[1]
-        value = read(table)
-        _SAMPLE_CACHE[table] = (key, value)
-    with _MISS_GUARD:
-        _MISS_LOCKS.pop(key, None)
-    return value
+    try:
+        with lock:
+            # Read again under the lock: the caller that held it may have filled the cache while this one waited.
+            hit = _SAMPLE_CACHE.get(table)
+            if hit is not None and hit[0] == key:
+                return hit[1]
+            value = read(table)
+            _SAMPLE_CACHE[table] = (key, value)
+        return value
+    finally:
+        # Every exit drops the key, a raising read and the early return too (#2131).
+        with _MISS_GUARD:
+            _MISS_LOCKS.pop(key, None)
 
 
 def _read_sample(con, table: str, day_column: str | None, limit: int = SAMPLE_ROWS) -> dict:

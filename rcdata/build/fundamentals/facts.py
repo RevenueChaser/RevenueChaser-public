@@ -428,7 +428,10 @@ class _Index:
                         if isinstance(val, (int, float)) and (filed, accn) < self.first_at_span.get(
                                 span + (unit,), ("~", "~", 0.0))[:2]:
                             self.first_at_span[span + (unit,)] = (filed, accn, float(val))
-                        if (filed, accn) > self.at_span.get(span, ("", "")):
+                        held = self.at_span.get(span, ("", ""))
+                        # The USD copy of a converted fact (``_in_usd``) carries the same filing as its original
+                        # unit, which comes first: it still gives the span its USD value (#2434).
+                        if (filed, accn) > held or ((filed, accn) == held and unit == "USD" and span not in self.usd_at_span):
                             self.at_span[span] = (filed, accn)
                             if unit == "USD" and isinstance(f.get("val"), (int, float)):
                                 self.usd_at_span[span] = float(f["val"])

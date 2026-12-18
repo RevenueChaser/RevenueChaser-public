@@ -108,7 +108,6 @@ class Question:
     parse: Callable[[str], dict | None]
     provider: str = PROVIDER
     model: str = ""
-    user: Callable[[str], str] = field(default=lambda chunk: chunk)
     merge: Callable[[list[tuple[dict, int]]], dict] = field(default=_one)
     chunk_chars: int = CHUNK_CHARS
     max_tokens: int = MAX_TOKENS
@@ -123,7 +122,7 @@ class Question:
     def chunks(self, text: str) -> list[str]:
         """The user messages the text is sent as: the exact bytes, so the input hash is theirs."""
         n = max(1, self.chunk_chars)
-        return [self.user(text[i:i + n]) for i in range(0, len(text), n)] or [self.user("")]
+        return [text[i:i + n] for i in range(0, len(text), n)] or [""]
 
     def read_inputs(self, ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
         """``(each company's input, why a named company has none)``.

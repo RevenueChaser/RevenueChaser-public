@@ -84,7 +84,6 @@ _PERIOD_COMPARED = re.compile(r"year[- ](?:over|on)[- ]year|\by/?o/?y\b|sequenti
 _SPAN = re.compile(r"\b(?:anywhere|somewhere|between|range[sd]?|ranging)\b", re.IGNORECASE)
 #: Period and year labels a point may name without its quote writing them ("Q3", "FY2026", "2026").
 _PERIOD = re.compile(r"\b(?:[QH][1-4]|FY\s?\d{2,4}|CY\s?\d{2,4}|(?:19|20)\d{2})\b", re.IGNORECASE)
-_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 
 
 def system_prompt() -> str:
@@ -115,7 +114,8 @@ def parse(raw) -> dict | None:
     """The reply in its stored shape, or None when it cannot be used (never raises). Only the shape is checked
     here; whether the quotes are in the text is :func:`check`'s."""
     if isinstance(raw, str):
-        raw = _FENCE.sub("", raw.strip())
+        from .sec_locator import strip_fence  # here, as call_read does
+        raw = strip_fence(raw)
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
     except (json.JSONDecodeError, TypeError):

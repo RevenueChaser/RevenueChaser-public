@@ -20,7 +20,6 @@ from functools import lru_cache as _lru_cache
 from urllib.parse import urlsplit
 
 from revenuechaser.core import automations, datasets, rawstore
-from revenuechaser.rcdata.needs import screen as api_screen
 from revenuechaser.module_settings import control as control_model, control_render, needs_tab
 from revenuechaser.core.html_safe import esc, script_json
 from revenuechaser.core.reporting_common import (
@@ -923,13 +922,17 @@ def _settings_form(card: dict) -> str:
     d = s.get("derived") or {}
     derived = (f'<div class="sderived">{_html.escape(str(d.get("label") or ""))}: '
                f'<b>{_html.escape(_num(d.get("value")))}</b> (read-only)</div>' if d else "")
-    # One disabled fieldset turns off every input inside it.
+    # One disabled fieldset turns off every input inside it. A saved override (Fundamentals, #2133) is named as such.
+    saved = any(f.get("overridden") for f in (s.get("inputs") or []) + (s.get("fine") or []))
+    caption = ("Fields marked custom hold a saved override; the rest are the board's config defaults. None can be "
+               "changed here." if saved else
+               "These are the board's config defaults. They cannot be changed here: the saved overrides went with "
+               "the old store (#860).")
     return (
         f'<div class="bset" id="settings-{board}"><h4>Inputs</h4>'
         f'<fieldset disabled class="sfields">{inputs}{derived}'
         f'<details class="fine"><summary>Fine tuning</summary>{fine}</details></fieldset>'
-        f'<p class="muted">These are the board\'s config defaults. They cannot be changed here: the saved '
-        f'overrides went with the old store (#860).</p></div>')
+        f'<p class="muted">{_html.escape(caption)}</p></div>')
 
 
 # The LLM writers card (#404; mock approved by avo, 20 Nov 2026). One row per LLM job: its provider and model as
@@ -2038,8 +2041,6 @@ ND_STATUS_WORDS = {"fresh": "fresh", "unchanged": "unchanged", "late": "late", "
 #: A status is a word and a shape, never a colour alone (M6, A23): the palette stays as it was and each status
 #: gains an icon, marked decorative so a screen reader hears the word and not the shape.
 ND_STATUS_ICONS = {"fresh": "●", "unchanged": "○", "late": "▲", "stale": "■", "never": "–"}
-#: The worker is counted silent past this many minutes, and the "verified running" line turns red (M7).
-ND_WORKER_SILENT_MINUTES = 70
 #: The page never refreshes itself (A26). Past this many minutes since it was read, a ribbon says to refresh (M8).
 ND_PAGE_STALE_MINUTES = 15
 ND_PAUSE_STOPS = "A Pause cancels a queued request and stops a running one before its next provider call."
@@ -2137,216 +2138,6 @@ def _nd_bar(done, total) -> str:
     return f'<div class="nd-bar" role="img" aria-label="{pct:.0f}%"><span style="width:{pct:.1f}%"></span></div>'
 
 
-def _nd_flag(ok) -> str:
-    if ok is True:
-        return '<span class="nd-ok">ok</span>'
-    if ok is False:
-        return '<span class="nd-bad">check</span>'
-    return '<span class="nd-k">info</span>'
-
-
-def _nd_status_cls(status) -> str:
-    return f"nd-st-{status}" if status in ND_STATUS_WORDS else "nd-st-never"
-
-
-def _nd_status_chip(status) -> str:
-    """The status as a word and a shape (M6). The shape is ``aria-hidden``: a reader hears the word."""
-    icon = ND_STATUS_ICONS.get(status, ND_STATUS_ICONS["never"])
-    return (f'<span class="nd-chip {_nd_status_cls(status)}"><span aria-hidden="true">{esc(icon)}</span> '
-            f'{esc(ND_STATUS_WORDS.get(status, status))}</span>')
-
-
-def _nd_cross_check(cross: dict | None) -> str:
-    """The cross-check table (A17-B, Karar 32-B): per field, what the second source said and what asking again
-    costs.
-
-    avo chose that this button may ask the live source. The three conditions that make that safe are visible here:
-    it happens only on a press, the press queues a run through the build queue rather than calling a provider from
-    the page, and the call count and the provider's remaining day budget sit beside the button. A field with no
-    second source in the store says so, because a blank would read as "no difference".
-    """
-    rows = (cross or {}).get("fields") or []
-    if not rows:
-        return ""
-    cards = []
-    for f in rows:
-        dataset = f.get("dataset")
-        dsa = esc(str(dataset or ""))
-        cost = (f'about {_nd(f.get("calls"))} calls' if f.get("calls") else "call count not estimated")
-        left = (f'{_nd(f.get("remaining"))} left today' if f.get("remaining") is not None else "no cap")
-        button = (f'<button type="button" class="nd-btn" data-nd-act="cross" data-dataset="{dsa}"'
-                  + ("" if dataset else " disabled") + ">Cross-check now</button>")
-        body = [_nd_row("Second source", _nd(f.get("second_source")) if f.get("second_source")
-                        else f'{DASH} · {_nd(f.get("why"))}')]
-        if f.get("second_source"):
-            body += [_nd_row("Report as of", _nd(f.get("as_of")) if f.get("as_of") else f'{DASH} · {_nd(f.get("why"))}'),
-                     _nd_row("Compared", _nd(f.get("checked"))),
-                     _nd_row("Differ by more than the rule", _nd(f.get("differs"))),
-                     _nd_row("Worst difference", _nd(f.get("worst")))]
-        cards.append(
-            f'<div class="nd-field" data-cross-field="{esc(str(f.get("field") or ""))}">'
-            f'<h3>{esc(str(f.get("field") or ""))}</h3>'
-            f'<div class="nd-rows">{"".join(body)}</div>'
-            + f'<div class="nd-actions">{button}</div>'
-            + (f'<div class="nd-cost">Cost: {cost} · {left}. {esc(ND_PAUSE_STOPS)}</div>' if dataset else
-               f'<div class="nd-off-why">The button is off: {_nd(f.get("cannot_queue"))}.</div>'
-               + (f'<div class="nd-k">Run it there: <code>{_nd(f.get("command"))}</code></div>'
-                  if f.get("command") else ""))
-            + '<div class="nd-msg" aria-live="polite" data-nd-msg></div></div>')
-    return ('<div class="nd-card" id="nd-cross"><h3>Cross-check against a second source</h3>'
-            '<div class="nd-sub">A second source is looked for in these two fields only (avo, 29 Oct 2026). '
-            'The numbers below are the stored report: opening this page asks nobody anything. A fresh check runs '
-            'only when you press the button, and the press queues a run for the builder - this page never calls a '
-            f'provider itself.</div>{"".join(cards)}</div>')
-
-
-def _nd_sample(block: dict) -> str:
-    """One table's example rows (A16): the columns with their types, up to five rows stacked, and the cases that
-    look like a bug and are not (K13).
-
-    Stacked rather than a wide table: a phone must not scroll sideways, so a row is shown as its own list of
-    column-and-value pairs. Every value is escaped, and a value is a string by the time it gets here.
-    """
-    table = esc(str(block.get("table") or ""))
-    columns = block.get("columns") or []
-    heads = "".join(f'<li><span class="nd-k">{esc(str(c.get("name") or ""))}</span> '
-                    f'<span class="nd-type">{esc(str(c.get("type") or ""))}</span></li>' for c in columns)
-    if block.get("built"):
-        rows = "".join('<div class="nd-rows">'
-                       + "".join(_nd_row(str((columns[i].get("name") if i < len(columns) else i)), _nd(v))
-                                 for i, v in enumerate(row))
-                       + "</div>" for row in block.get("rows") or [])
-        body = rows or '<div class="nd-k">The file is built and holds no row for this table yet.</div>'
-    else:
-        body = ('<div class="nd-off-why">This serving file is not built yet, so there is no row to show. '
-                "These are the columns it will have.</div>")
-    notes = "".join(f'<div class="nd-why">\u26a0 {_nd(n)}</div>' for n in block.get("notes") or ())
-    return (f'<details class="nd-sample"><summary>Example rows \u00b7 {table}</summary>'
-            f'<ul class="nd-list nd-cols">{heads}</ul>{body}{notes}</details>')
-
-
-def _nd_report_cell(slot: dict | None) -> str:
-    """A report's cell (S8): its own words when it has run, a dash and "not produced yet" when it has not."""
-    slot = slot or {}
-    if slot.get("produced"):
-        return _nd(slot.get("text"))
-    return f'{DASH} · not produced yet'
-
-
-def _nd_cost_line(cost: dict | None) -> str:
-    """What a run costs, beside the buttons (M3, A22): the calls it sends and what the provider has left today."""
-    cost = cost or {}
-    per = cost.get("calls_per_partition")
-    calls = f"about {_nd(per)} calls a run" if per else "call count not estimated"
-    provider = cost.get("provider")
-    if not provider:
-        left = "no provider of its own"
-    elif cost.get("cap") is None:
-        left = f"{esc(str(provider))}: no cap"
-    else:
-        left = f'{esc(str(provider))}: {_nd(cost.get("remaining"))} of {_nd(cost.get("cap"))} left today'
-    return f'<div class="nd-cost">Cost: {calls} · {left}. {esc(ND_PAUSE_STOPS)}</div>'
-
-
-def _nd_dataset_card(c: dict, *, open_: bool = False) -> str:
-    ds = c.get("dataset")
-    status = c.get("status")
-    cov = c.get("coverage")
-    rows = [
-        _nd_row("Status", f'{_nd_status_chip(status)} · {_nd(c.get("status_reason"))}'),
-        _nd_row("Checked on", _nd(c.get("checked_on"))),
-        _nd_row("Source as of", _nd(c.get("source_as_of"))),
-        _nd_row("Next check due", _nd(c.get("next_check_due"))),
-        _nd_row("Rows served", _nd(c.get("table_rows")) + " · newest " + _nd(c.get("newest"))),
-        _nd_row("Last run: added / removed", _nd(c.get("added")) + " / " + _nd(c.get("removed"))),
-        _nd_row("Last run: calls", _nd(c.get("calls"))),
-        _nd_row("Coverage", (f"{cov:.1%}" if isinstance(cov, (int, float)) else DASH)
-                + (f" (target {c['coverage_target']:.0%})" if isinstance(c.get("coverage_target"), (int, float))
-                   else "")),
-        _nd_row("Cadence", _nd(c.get("cadence"))),
-    ]
-    if c.get("measured_at"):
-        rows.append(_nd_row("Measured", f'{esc(str(c["measured_at"]))} (UTC)'))
-    if c.get("last_note"):
-        rows.append(_nd_row("Last note", _nd(c.get("last_note"))))
-    checks = "".join(_nd_row(str(k.get("label") or ""), _nd_flag(k.get("ok")) + " " + _nd(k.get("detail")))
-                     for k in c.get("checks") or [])
-    issues = "".join(f'<li>{_nd(i.get("kind"))} · {_nd(i.get("key"))}: {_nd(i.get("detail"))}'
-                     f' <span class="nd-k">({_nd(i.get("found_on"))})</span></li>' for i in c.get("issues") or [])
-    checks_html = (f'<details class="nd-checks"><summary>Checks ({len(c.get("checks") or [])})</summary>'
-                   f'<div class="nd-rows">{checks}</div>'
-                   + (f'<ul class="nd-list">{issues}</ul>' if issues else "") + "</details>")
-    bf = c.get("backfill") or {}
-    if bf:
-        done, expected = bf.get("done"), bf.get("expected")
-        progress = _nd(done) + (f" of {_nd(expected)} partitions" if expected is not None else " partitions")
-        bf_html = ('<div class="nd-rows">' + _nd_row("Backfill", progress)
-                   + _nd_row("Last partition", _nd(bf.get("last_partition")))
-                   + _nd_row("Resumable", _nd(bf.get("resumable"))) + "</div>" + _nd_bar(done, expected))
-    else:
-        bf_html = ('<div class="nd-off-why">No backfill view for this dataset, so there is nothing to backfill: '
-                   'the builder fetches it whole on its next pass.</div>')
-    sched = c.get("schedule") or {}
-    paused = bool(sched.get("paused"))
-    cadence = str(sched.get("cadence_effective") or "daily")
-    own = sched.get("cadence") is None            # no row of its own: the dataset's (or the catalog's) default
-    hold = sched.get("next_due")
-    how_often = f"{esc(cadence)}{' (its own)' if own else ''}" + (f", held until {esc(hold)}" if hold else "")
-    sched_text = (f"paused by {_nd(sched.get('paused_by'))} at {_nd(sched.get('paused_at'))}" if paused
-                  else "never queued by the schedule (attended)" if c.get("attended")
-                  else f"running on its schedule: {how_often}")
-    dsa = esc(ds)
-    earliest = bf.get("from_earliest")
-    pause = (f'<button type="button" class="nd-btn" data-nd-act="{"resume" if paused else "pause"}" '
-             f'data-dataset="{dsa}">{"Resume" if paused else "Pause"}</button>')
-    # The frequency and the hold: ``due.py`` has read both since PR 2, but nothing could set them (avo, 5 Nov
-    # 2026). One press sends both, so a reader cannot half-apply a schedule.
-    key = esc(ds.replace("/", "-"))               # a dataset name carries slashes; an id must not
-    options = "".join(f'<option value="{o}"{" selected" if o == cadence else ""}>{o}</option>'
-                      for o in ("daily", "weekly", "monthly"))
-    schedule_fields = (
-        '<div class="nd-actions nd-sched-set">'
-        f'<label class="nd-k" for="nd-cad-{key}">How often</label>'
-        f'<select class="nd-sel" id="nd-cad-{key}" data-nd-cadence data-dataset="{dsa}">{options}</select>'
-        f'<label class="nd-k" for="nd-hold-{key}">Hold until</label>'
-        f'<input type="date" class="nd-date" id="nd-hold-{key}" data-nd-hold data-dataset="{dsa}"'
-        + (f' value="{esc(hold)}"' if hold else "") + ">"
-        f'<button type="button" class="nd-btn" data-nd-act="cadence" data-dataset="{dsa}">Save schedule</button>'
-        "</div>")
-    if c.get("attended"):
-        # #1361: no WRDS dataset is attended any more. What is left declares it so that it never starts on its
-        # own (``delisted/serving``, #1219), so the page offers no Fetch or Backfill for it.
-        actions = (f'<div class="nd-k">Attended: runs only from a terminal on the server: '
-                   f'<code>{_nd(c.get("attended_command"))}</code></div>'
-                   f'<div class="nd-actions">{pause}</div>')
-    else:
-        actions = (
-            '<div class="nd-actions">'
-            f'<button type="button" class="nd-btn nd-primary" data-nd-act="fetch" data-dataset="{dsa}">Fetch</button>'
-            f'<input type="date" class="nd-date" aria-label="Backfill from" data-nd-from data-dataset="{dsa}"'
-            + (f' min="{esc(earliest)}"' if earliest else "") + ">"
-            f'<button type="button" class="nd-btn" data-nd-act="backfill" data-dataset="{dsa}"'
-            + ("" if bf else " disabled") + ">Backfill</button>"
-            f"{pause}</div>"
-        )
-    samples = "".join(_nd_sample(b) for b in c.get("samples") or [])
-    actions += _nd_cost_line(c.get("cost"))
-    actions += '<div class="nd-msg" aria-live="polite" data-nd-msg></div>'
-    why = (f'<div class="nd-why">Why it is not fresh: {_nd(c.get("status_reason"))}</div>'
-           if status != "fresh" and c.get("status_reason") else "")
-    return (f'<details class="nd-card nd-dataset" data-dataset="{dsa}" data-status="{esc(status)}"'
-            + (" open" if open_ else "") + ">"
-            f'<summary><h3>{_nd(c.get("label"))} {_nd_status_chip(status)}</h3></summary>'
-            f'<div class="nd-sub tbl">{_nd(ds)}</div>'
-            f"{why}"
-            f'<div class="nd-rows">{"".join(rows)}</div>'
-            f"{checks_html}{samples}{bf_html}"
-            + _nd_row("WRDS difference", _nd_report_cell(c.get("wrds")))
-            + _nd_row("Schedule", f'<span data-nd-sched>{sched_text}</span>')
-            + schedule_fields
-            + actions + "</details>")
-
-
 ND_INDEX_LABELS = {"sp500": "S&P 500", "sp400": "S&P MidCap 400", "sp600": "S&P SmallCap 600", "ndx": "Nasdaq-100"}
 
 
@@ -2435,163 +2226,7 @@ def _nd_my_universe(u: dict | None) -> str:
             + by_hand + "</div>")
 
 
-def _nd_queue_rows(q: dict) -> str:
-    def item(r: dict) -> str:
-        return (f'<li>#{_nd(r.get("id"))} {_nd(r.get("dataset"))} · <b>{_nd(r.get("status"))}</b> · '
-                f'by {_nd(r.get("requested_by"))}' + (f' · {_nd(r.get("note"))}' if r.get("note") else "") + "</li>")
-    active = "".join(item(r) for r in q.get("active") or []) or '<li class="nd-k">Nothing queued or running.</li>'
-    done = "".join(item(r) for r in q.get("finished") or []) or '<li class="nd-k">No finished request yet.</li>'
-    return (f'<div class="nd-k">Queued and running</div><ul class="nd-list" id="nd-queue-active">{active}</ul>'
-            f'<details><summary>Last finished ({len(q.get("finished") or [])})</summary>'
-            f'<ul class="nd-list" id="nd-queue-finished">{done}</ul></details>')
-
-
-def _nd_spend(sp: dict) -> str:
-    rows = []
-    for p in sp.get("providers") or []:
-        cap = p.get("cap")
-        today = p.get("today")
-        text = f"today {_nd(today)}" + (f" of {_nd(cap)}" if cap is not None else " (no cap)")
-        text += f" · this week {_nd(p.get('week'))}"
-        if p.get("failures_today") or p.get("http_429_today"):
-            text += f" · failed {_nd(p.get('failures_today'))}, 429 {_nd(p.get('http_429_today'))}"
-        rows.append(_nd_row(str(p.get("provider") or ""), text) + _nd_bar(today, cap))
-    uw = sp.get("uw_remaining")
-    uw_text = (f"today {_nd(uw.get('daily_req_count'))} of our cap {_nd(uw.get('daily_cap'))} · "
-               f"{_nd(uw.get('daily_remaining_computed'))} left (computed) · per-minute remaining "
-               f"{_nd(uw.get('per_minute_remaining'))} · sampled {_nd(uw.get('sampled_at'))}"
-               if uw else "no Unusual Whales answer sampled yet")
-    return ('<div class="nd-card" id="nd-spend"><h3>Spend</h3>'
-            f'<div class="nd-sub">Calls per provider and New York day {_nd(sp.get("day"))}, week from '
-            f'{_nd(sp.get("week_from"))}, against the day caps.</div>'
-            f'<div class="nd-rows">{"".join(rows)}{_nd_row("Unusual Whales headers", uw_text)}</div></div>')
-
-
-def _nd_warn(text_html: str, warn) -> str:
-    return f'<span class="nd-warn">{text_html} · warn</span>' if warn else text_html
-
-
-def _nd_level(text_html: str, row: dict) -> str:
-    if row.get("alert"):
-        return f'<span class="nd-bad">{text_html} · red</span>'
-    if row.get("warn"):
-        return f'<span class="nd-warn">{text_html} · warn</span>'
-    return text_html
-
-
-def _nd_backups(b: dict) -> str:
-    """The weekly backup (avo, 8 Nov 2026): each step's last good run, then the newest copy of every file."""
-    rows = []
-    if not b.get("configured"):
-        rows.append(_nd_row("Backup folder", '<span class="nd-bad">not set: RAW_STORE_BACKUP_DIR is empty</span>'))
-    elif b.get("root"):
-        rows.append(_nd_row("Backup folder", f'<code>{_nd(b.get("root"))}</code>'))
-    for st in b.get("steps") or []:
-        age = st.get("age_days")
-        text = "never ran" if age is None else f"last good run {_nd(age)} d ago · {_nd(st.get('last_ok'))}"
-        if st.get("error"):
-            text += f' · <span class="nd-bad">last run failed: {_nd(st.get("error"))}</span>'
-        rows.append(_nd_row(f"Step {st.get('step')}", _nd_level(text, st)))
-    for k in b.get("kinds") or []:
-        age = k.get("age_days")
-        text = ("none" if age is None else f"{_nd(age)} d old · {_nd(k.get('newest'))}") \
-            + f" · {_nd(k.get('copies'))} kept"
-        rows.append(_nd_row(f"Newest {k.get('kind')} copy", _nd_level(text, k)))
-    return ('<div class="nd-card" id="nd-backups"><h3>Weekly backups</h3>'
-            f'<div class="nd-sub">One job every Sunday 03:30, the newest 4 copies of every file kept on the HDD. '
-            f'Amber past {_nd(b.get("warn_days"))} days, red past {_nd(b.get("alert_days"))}. '
-            f'The watch lists also get a daily copy on a day they changed, 7 kept, red past '
-            f'{_nd(b.get("daily_alert_days"))} days.</div>'
-            f'<div class="nd-rows">{"".join(rows)}</div></div>')
-
-
-def _nd_retirement(rows: list[dict]) -> str:
-    body = "".join(_nd_row(str(r.get("table") or ""),
-                           f"{_nd(r.get('reads_14d'))} reads in 14 d · replaced by {_nd(r.get('replaced_by'))}"
-                           f" · writer {', '.join(_nd(w) for w in r.get('writers') or []) or 'none'}")
-                   for r in rows)
-    return ('<div class="nd-card" id="nd-retirement"><h3>Retirement</h3>'
-            '<div class="nd-sub">Reads of each old table the new data replaces, from the read log.</div>'
-            f'<div class="nd-rows">{body}</div></div>')
-
-
 ND_OPTIONS_LATER = "the options build comes later (build-plan step 11)"
-def _nd_filters(cards: list) -> str:
-    """One link per status, carrying the filter in the address bar (S14), so "4 late" can be linked to.
-
-    A link rather than a button: it works with JavaScript off (the whole section renders either way) and it is
-    what makes the filtered view shareable at all.
-    """
-    counts: dict[str, int] = {}
-    for c in cards:
-        counts[str(c.get("status"))] = counts.get(str(c.get("status")), 0) + 1
-    chips = [f'<a class="nd-chip nd-filter" href="?nd_status=#newdata" data-nd-status="">All '
-             f"({len(cards)})</a>"]
-    for status in api_screen.STATUS_ORDER:
-        chips.append(f'<a class="nd-chip nd-filter {_nd_status_cls(status)}" href="?nd_status={status}#newdata" '
-                     f'data-nd-status="{status}">{_nd_status_chip(status)} ({counts.get(status, 0)})</a>')
-    return f'<div class="nd-filters" id="nd-filters">{"".join(chips)}</div>'
-
-
-def _nd_read_at() -> str:
-    """The minute this page was rendered, in UTC and machine-readable, for the stale ribbon's own clock (M8)."""
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
-
-
-def _newdata_section(nd: dict | None) -> str:
-    if not nd:
-        return ""
-    if nd.get("error"):
-        return ('<section id="newdata"><h2>New data system</h2>'
-                f'<div class="nd-card nd-bad">Could not read the new data system: {_nd(nd.get("error"))}</div></section>')
-    v = nd.get("verified") or {}
-    run = v.get("builder_last_run") or {}
-    swaps = " · ".join(f"last swap {_nd(k)} {_nd(t)}" for k, t in (v.get("swaps") or {}).items())
-    verified = (f'builder last run {_nd(run.get("started_at"))} ({_nd(run.get("status"))})' if run
-                else "builder last run: none recorded") + (f" · {swaps}" if swaps else "") \
-        + f' · ops schema {_nd(v.get("ops_schema"))}'
-    # M7: a worker that has not started a run for over an hour is the page's own alarm, not a number to read off
-    # the line, so the line turns red and says the limit it passed.
-    silent = v.get("silent_minutes")
-    quiet = isinstance(silent, (int, float)) and silent > ND_WORKER_SILENT_MINUTES
-    if quiet:
-        verified += (f' · the builder has started nothing for {_nd(int(silent))} minutes, past the '
-                     f'{ND_WORKER_SILENT_MINUTES}-minute limit')
-    # M1: the datasets arrive sorted worst first (``newdata.collect``), so the first row is the group's worst and
-    # the only one born open; every other row opens from its own title.
-    verified_html = (f'<div class="nd-sub nd-ribbon nd-bad" id="nd-verified">Verified running: {verified}</div>'
-                     if quiet else
-                     f'<div class="nd-sub" id="nd-verified">Verified running: {verified}</div>')
-    cards = "".join(_nd_dataset_card(c, open_=(i == 0))
-                    for i, c in enumerate(nd.get("datasets") or []))
-    ret = nd.get("retention") or {}
-    return (
-        '<section id="newdata" aria-labelledby="newdata-h">'
-        '<h2 id="newdata-h">New data system</h2>'
-        f'{verified_html}'
-        '<div class="nd-sub">Read when this page was rendered. Fetch, Backfill and Pause / Resume only put a request '
-        'in the queue; the builder runs it. Remove takes a name off a watch list. Nothing on this page writes market '
-        f'data. {esc(ND_PAUSE_STOPS)}</div>'
-        # M8 (A26): the page carries the minute it was read and never refreshes itself. Past
-        # ``ND_PAGE_STALE_MINUTES`` the ribbon below appears and says to refresh; the reader decides when.
-        f'<div class="nd-sub" id="nd-read-at" data-nd-read-at="{esc(_nd_read_at())}">'
-        f'Read {esc(_nd_read_at()[11:16])} (UTC). This page does not refresh itself.</div>'
-        f'<div class="nd-sub nd-ribbon nd-warn" id="nd-page-stale" hidden>This page was read over '
-        f'{ND_PAGE_STALE_MINUTES} minutes ago. Refresh it to see the store as it is now.</div>'
-        f'{_nd_filters(nd.get("datasets") or [])}'
-        f'{_nd_identity(nd.get("identity"))}'
-        f'{_nd_my_universe(nd.get("my_universe"))}'
-        f"{cards}"
-        f'<div class="nd-card" id="nd-queue"><h3>Queue</h3>{_nd_queue_rows(nd.get("queue") or {})}</div>'
-        f'{_nd_spend(nd.get("spend") or {})}'
-        f'{_nd_backups(nd.get("backups") or {})}'
-        '<div class="nd-card" id="nd-retention"><h3>Raw option retention</h3>'
-        f'<div class="nd-rows">{_nd_row("Retention", _nd_warn(_nd(ret.get("text")), ret.get("warn")))}'
-        + (_nd_row("Set by", _nd(ret.get("source"))) if ret.get("source") else "") + "</div></div>"
-        f'{_nd_cross_check(nd.get("cross_check"))}'
-        f'{_nd_retirement(nd.get("retirement") or [])}'
-        + "</section>")
 
 
 def _nd_client(nd: dict | None) -> dict:

@@ -53,8 +53,9 @@ instead.
 ## Not wired
 
 FX tailwind / FX exposure, regulatory / geopolitical text, consensus crowding.
-Optional kwargs still exist for a later pass; `regulatory_risk="low"` is not a
-signal. Pipeline passes **only** `rate_sensitivity` (the 10Y beta).
+Their optional kwargs had no caller and were removed (#2248 xs3-26-I2); a later
+pass adds the input it wires. Pipeline passes `rate_sensitivity` (the 10Y beta),
+`rate_event_overlap` and `beta_tstat`.
 
 ## Coverage
 

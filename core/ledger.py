@@ -33,8 +33,8 @@ Rules (decisions D1 / 4-A):
   runs; ``write_picks`` therefore checks the whole (source, day) before writing.
 
 The writer calls ``rawstore.write_rows``, ``rawstore.atomic`` and ``rawstore.query`` only, and never
-``update_columns``, ``replace_all``, ``delete`` or ``clear``: rawstore does not refuse those for this table, so the
-append-only guarantee is this module's discipline (a test pins it). ``atomic`` is used only when a board hands in
+``update_columns``, ``replace_all``, ``delete`` or ``clear``: rawstore refuses a rewrite of this table itself
+(``history: True``, #286), and this module adds the whole (source, day) check above (a test pins it). ``atomic`` is used only when a board hands in
 ``extra`` rows that must land with its ledger rows or not at all (the Earnings Radar rule record, #2129).
 
 ``forecast_date`` and ``target_date`` are always ``datetime.date`` (``rawstore._dedupe`` keys on the

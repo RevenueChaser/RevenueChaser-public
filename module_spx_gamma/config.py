@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from revenuechaser.core.config import OUTPUT_DIR, load_env_file
+from revenuechaser.core.config import OUTPUT_DIR, load_env_file, to_float
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 load_env_file(_REPO_ROOT / "revenuechaser" / ".env")   # writer keys never from .env (#360)
@@ -120,19 +120,6 @@ CONF_MARGIN_DISTANCE = 0.65   # S_dir distance at which confidence saturates to 
 CONF_PIN_WEIGHT = 0.25        # share of confidence contributed by the 0DTE pin
 CONF_PIN_DOMINANCE_AT_FULL = 3.0  # pin dominance ratio (top/2nd) reaching full pin confidence
 CONF_PIN_AT_FULL_DISTANCE = 0.004  # pin distance (pct of spot) reaching full pin confidence
-
-
-def to_float(v):
-    """Coerce an API value to float; missing/NaN/invalid -> None (never 0)."""
-    if v is None:
-        return None
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
-        return None
-    if f != f:  # NaN guard
-        return None
-    return f
 
 
 def net_sum(call, put):

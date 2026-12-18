@@ -311,7 +311,7 @@ WATCHLIST_CSS = """<style>
 </style>"""
 
 WATCHLIST_JS = ESC_JS + r"""
-var RC_WATCH = {board: 'board', lists: [], loaded: false, touched: {}, open: null};
+var RC_WATCH = {board: 'board', lists: [], loaded: false, reading: false, failed: false, touched: {}, open: null};
 var RC_WATCH_RE = /^""" + WATCH_TICKER_PATTERN + r"""$/;
 var RC_WATCH_ICON = """ + json.dumps(WATCH_ICON) + r""";
 var RC_WATCH_GROUPS = ['Your lists', 'Read by the jobs'];
@@ -351,9 +351,16 @@ function rcWatchSync(root){
 }
 function rcWatchInit(board){
   RC_WATCH.board = String(board || 'board');
+  RC_WATCH.reading = true;
+  // A failed read is said in the menu and tried again on the next open, never left at "Reading" (#2130).
+  function failed(){
+    RC_WATCH.reading = false; RC_WATCH.failed = true;
+    if(RC_WATCH.open) rcWatchDraw();
+  }
   return fetch('/api/watchlists', {cache: 'no-store', credentials: 'same-origin'}).then(function(r){ return r.json(); })
     .then(function(d){
-      if(!d || !d.ok) return;
+      if(!d || !d.ok){ failed(); return; }
+      RC_WATCH.reading = false; RC_WATCH.failed = false;
       var before = {};
       RC_WATCH.lists.forEach(function(l){ before[l.id] = l.has; });
       RC_WATCH.lists = (d.lists || []).map(function(l){
@@ -371,7 +378,7 @@ function rcWatchInit(board){
       RC_WATCH.loaded = true;
       rcWatchSync(document);
       if(RC_WATCH.open) rcWatchDraw();
-    }).catch(function(){});
+    }).catch(failed);
 }
 function rcWatchMenuEl(){
   var m = document.getElementById('rc-watch-menu');
@@ -389,7 +396,8 @@ function rcWatchDraw(){
   if(!o) return;
   var t = o.ticker, html = '<div class="rc-wm-top"><b>' + rcEsc(t) + ' · Watch lists</b>' +
     '<button type="button" class="rc-wm-x" data-rc-wm-close="" aria-label="Close">×</button></div>';
-  if(!RC_WATCH.loaded) html += '<div class="rc-wm-empty">Reading the lists…</div>';
+  if(!RC_WATCH.loaded) html += '<div class="rc-wm-empty">' + (RC_WATCH.failed ?
+    'The lists could not be read. Close and open this menu to try again.' : 'Reading the lists…') + '</div>';
   RC_WATCH_GROUPS.forEach(function(g){
     var rows = RC_WATCH.lists.filter(function(l){ return l.group === g; });
     if(!rows.length) return;
@@ -424,6 +432,7 @@ function rcWatchOpen(btn){
   if(RC_WATCH.open && RC_WATCH.open.btn === btn){ rcWatchClose(true); return; }
   rcWatchClose(false);
   RC_WATCH.open = {btn: btn, ticker: t, busy: {}, errors: {}, msg: ''};
+  if(!RC_WATCH.loaded && !RC_WATCH.reading){ RC_WATCH.failed = false; rcWatchInit(RC_WATCH.board); }
   btn.setAttribute('aria-expanded', 'true');
   var m = rcWatchMenuEl();
   m.setAttribute('aria-label', 'Watch lists for ' + t);

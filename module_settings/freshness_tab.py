@@ -9,8 +9,9 @@ the part lists no board now; this module only draws it, in the
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from html import escape as esc
 from zoneinfo import ZoneInfo
+
+from revenuechaser.core.html_safe import esc
 
 #: avo's clock (CLAUDE.md: Europe/Amsterdam).
 LOCAL = ZoneInfo("Europe/Amsterdam")

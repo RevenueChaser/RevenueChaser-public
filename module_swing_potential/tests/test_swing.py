@@ -151,7 +151,7 @@ def test_build_payload_shape():
     assert c["themes"] == ["Software"]
     assert c["atr"] == pytest.approx(2.0)
     assert set(c["gates"].keys()) == {"minervini", "weinstein", "qullamaggie", "direction"}
-    assert c["flow"] == {"status": "not_scanned"}
+    assert "flow" not in c      # #2402: the flow field went with flow.py
     assert (c["sector"], c["industry"]) == ("Technology", "Software - Application")
     assert "industry_group" not in c and "sub_industry" not in c
 

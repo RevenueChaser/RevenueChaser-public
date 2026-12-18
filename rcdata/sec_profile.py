@@ -211,7 +211,8 @@ def parse(raw) -> dict | None:
     ``None`` means unusable: not JSON, not an object, or an object that carries nothing at all.
     """
     if isinstance(raw, str):
-        raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw.strip(), flags=re.IGNORECASE)
+        from .sec_locator import strip_fence  # here: sec_locator imports this module
+        raw = strip_fence(raw)
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
     except (json.JSONDecodeError, TypeError):

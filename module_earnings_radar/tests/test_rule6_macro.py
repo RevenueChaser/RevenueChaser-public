@@ -1,7 +1,7 @@
 """R6 — Macro (veto-only). Table-driven, no network.
 
 Pin: unavailable is None (never 0); a beta above ``R6_RATE_VETO`` vetoes and one above ``R6_RATE_HIGH`` is a
-reason only; regulatory_risk='low' is not a signal; yield_beta needs >=20 paired returns and nonzero yield
+reason only; yield_beta needs >=20 paired returns and nonzero yield
 variance. The cases are written off the constants, never off a literal 2 / 4, so a recalibration (#635) does
 not silently turn a veto case into a badge case.
 """
@@ -116,57 +116,6 @@ def test_mild_rate_sensitivity_no_penalty():
     assert r.available is True
     assert r.flags == []
     assert r.score == 0.0
-
-
-def test_high_regulatory_risk_veto():
-    r = score(regulatory_risk="High regulatory exposure")
-    assert r.available is True
-    assert r.flags == ["regulatory: High regulatory exposure"]
-    assert r.score == -20.0
-
-
-def test_sanction_regulatory_risk_veto():
-    r = score(regulatory_risk="sanction risk")
-    assert r.available is True
-    assert len(r.flags) == 1
-    assert "sanction" in r.flags[0]
-
-
-def test_low_regulatory_risk_is_not_a_signal():
-    r = score(regulatory_risk="low")
-    assert r.available is False
-    assert r.score is None
-    assert r.flags == []
-
-
-def test_consensus_crowded():
-    r = score(consensus_long=True)
-    assert r.available is True
-    assert r.score == -15.0
-
-
-def test_fx_tailwind_inflating_growth():
-    r = score(constant_currency_growth=0.05, reported_growth=0.10)
-    assert r.available is True
-    assert r.score == -10.0
-
-
-def test_fx_tailwind_small_no_penalty():
-    r = score(constant_currency_growth=0.10, reported_growth=0.11)
-    assert r.available is True
-    assert r.score == 0.0
-
-
-def test_geopolitical_and_fx():
-    r = score(geopolitical_risk="Tensions", fx_exposure=0.40)
-    assert r.available is True
-    assert r.score == -30.0  # -20 geo + -10 fx
-
-
-def test_geopolitical_low_is_not_a_signal():
-    r = score(geopolitical_risk="none")
-    assert r.available is False
-    assert r.score is None
 
 
 class TestYieldBeta:

@@ -143,6 +143,7 @@ DATASETS: dict[str, DatasetCard] = {
     'thetadata/far_contracts': DatasetCard('Far-dated contracts of the whole market: evening OI and volume (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'thetadata/iv_history': DatasetCard('A year of 30-day IV before the evening chain, served names (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'thetadata/spx_chain': DatasetCard('SPX and SPXW evening chain, whole, 16:15 quote, our greeks (ThetaData)', coverage_target=0.95, step=11, role='first'),
+    'thetadata/vix_chain': DatasetCard('VIX and VIXW evening chain, whole, ThetaData greeks, from 2016 (ThetaData)', coverage_target=0.95, step=11, role='first'),
     'alpaca/option_chain': DatasetCard('Nightly option chain of my_universe, our IV and greeks (Alpaca)', coverage_target=0.95, step=11, role='first'),
     'uw/option_screener': DatasetCard('Earnings options: calendar, screener and earnings set (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
     'uw/spot_expiry_strike': DatasetCard('SPX expiry-strike (Unusual Whales)', coverage_target=0.95, step=11, role='first'),
@@ -478,8 +479,10 @@ PROVIDERS: dict[str, ProviderWords] = {
                             "200 historical calls a minute (Basic plan) · no SIP data of the last 15 minutes"),
     "yfinance": ProviderWords("yfinance", "float, estimates, MOVE", "not paced (avo 2026-11-23) · a 401 or 429 stops the run",
                               "none published"),
-    "tradingview": ProviderWords("TradingView", "the float of every US listing", "one request a run",
-                                 "no key, no quota published (public stock scanner)"),
+    # One key: a second "tradingview" further down replaced this entry and the float feed went unnamed (#2145).
+    "tradingview": ProviderWords("TradingView", "the float of every US listing, the US economic calendar",
+                                 "one request a run (each)",
+                                 "no key, no quota published (the public stock scanner and a public page's endpoint)"),
     "alphavantage": ProviderWords("Alpha Vantage", "the earnings calendar, the listing status (ETF list)",
                                   "one request a run (calendar) · two (listing status)", "25 a day (free tier)"),
     "finnhub": ProviderWords("Finnhub", "the earnings calendar with the hour (the served day, #1860) and the IPO calendar (#1855)",
@@ -524,8 +527,6 @@ PROVIDERS: dict[str, ProviderWords] = {
     "fed": ProviderWords("Fed", "policy rates, the FOMC dates and the Board's calendar"),
     "federalregister": ProviderWords("Federal Register", "FDA advisory committee meeting notices",
                                      "one request a run", "none published"),
-    "tradingview": ProviderWords("TradingView", "the US economic calendar", "one request a run",
-                                 "no key and no quota published (a public page's own endpoint)"),
     "bls": ProviderWords("BLS", "CPI and jobs"),
 }
 

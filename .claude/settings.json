@@ -3,8 +3,7 @@
     "allow": [
       "mcp__github__merge_pull_request",
       "Bash(gh api -X PUT repos/RevenueChaser/*/pulls/*/merge *sha=*)",
-      "Bash(gh api -X PUT repos/revenuechaser/*/pulls/*/merge *sha=*)",
-      "Bash(gh api -X PUT repos/alsanvolkan/*/pulls/*/merge *sha=*)"
+      "Bash(gh api -X PUT repos/revenuechaser/*/pulls/*/merge *sha=*)"
     ]
   },
   "hooks": {

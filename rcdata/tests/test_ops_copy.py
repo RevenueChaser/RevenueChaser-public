@@ -35,8 +35,8 @@ def source(monkeypatch, tmp_path):
     ops.start_run("r1", "market_series", "cli", {"once": True})
     ops.count_calls("uw", 7, failures=1)
     ops.sample_uw_headers({"x-uw-daily-req-count": "355"}, run_id="r1")
-    ops.watch_add("stock", "AAPL", by="avo", note="pinned")
-    ops.watch_toggle("option", "NVDA", by="board")
+    ops.put_rows("watchlist_stock", [{"ticker": "AAPL", "added_at": 1.0, "added_by": "avo", "note": "pinned"}])
+    ops.put_rows("watchlist_option_changes", [{"ticker": "NVDA", "action": "add", "at": 1.0, "by": "board"}])
     ops.schedule_pause("market_series", by="avo")
     log = ops.ReadLog(process="cli")
     log.bump("market_series")
@@ -83,7 +83,7 @@ def test_the_copy_holds_every_row_as_it_was_and_keeps_the_price_issues(source, c
 
 def test_a_redis_that_already_holds_this_root_is_refused_unless_forced(source, capsys):
     path, _ = source
-    ops.watch_add("stock", "MSFT", by="someone")
+    ops.put_rows("watchlist_stock", [{"ticker": "MSFT", "added_at": 1.0, "added_by": "someone", "note": None}])
     assert ops_copy.main(["--sqlite", str(path)]) == 2
     assert "already holds" in capsys.readouterr().out
     assert ops.rows("build_issues") == []

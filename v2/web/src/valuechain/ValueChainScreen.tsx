@@ -32,7 +32,7 @@ import { runRefresh } from '../screener/refresh';
 import { useWatchLists, WatchSheet } from '../screener/watch';
 import { filingLine, firstFocal, graphIn, headOf, metaOf, partKey, rowsOf, unnamedNote, type Graph, type VcData, type VcHead } from './data';
 import {
-  EVIDENCE_PAGE,
+  evidencePage,
   chartOf,
   dualRole,
   fundText,
@@ -272,7 +272,8 @@ export default function ValueChainScreen() {
 
   const at = selectedLink === null ? -1 : ranked.indexOf(selectedLink);
   const selected = at < 0 ? null : at;
-  const shownEvidence = allEvidence ? ranked : ranked.slice(0, EVIDENCE_PAGE);
+  const firstPage = useMemo(() => evidencePage(ranked), [ranked]);
+  const shownEvidence = allEvidence ? ranked : firstPage;
   const evidenceRefs = useRef(new Map<number, HTMLElement>());
   const onEdge = useCallback(
     (id: string) => {
@@ -284,11 +285,11 @@ export default function ValueChainScreen() {
         setSelectedLink(null);
         return;
       }
-      if (i >= EVIDENCE_PAGE) setAllEvidence(true);
+      if (!firstPage.includes(link)) setAllEvidence(true);
       setSelectedLink(link);
       requestAnimationFrame(() => evidenceRefs.current.get(i)?.scrollIntoView({ block: 'nearest' }));
     },
-    [chart, ranked, selectedLink],
+    [chart, firstPage, ranked, selectedLink],
   );
   const onNode = useCallback(
     (id: string) => {
@@ -488,7 +489,7 @@ export default function ValueChainScreen() {
           >
             {graphBody !== null ? null : (
               <ol className="rc-vc-evidence" data-rc="vc-evidence">
-                {shownEvidence.map((l, i) => (
+                {shownEvidence.map((l) => [l, ranked.indexOf(l)] as const).map(([l, i]) => (
                   <li
                     key={i}
                     ref={(el) => {
@@ -526,9 +527,9 @@ export default function ValueChainScreen() {
                 ))}
               </ol>
             )}
-            {graphBody === null && !allEvidence && ranked.length > EVIDENCE_PAGE && (
+            {graphBody === null && !allEvidence && ranked.length > firstPage.length && (
               <button type="button" className="rc-button" data-rc="vc-more" onClick={() => setAllEvidence(true)}>
-                {`Show the other ${ranked.length - EVIDENCE_PAGE} links`}
+                {`Show the other ${ranked.length - firstPage.length} links`}
               </button>
             )}
             {graphBody === null && unnamedNote(focalCompany) && <p className="rc-vc-note">{unnamedNote(focalCompany)}</p>}

@@ -89,6 +89,15 @@ describe('the tile and the judgement card', () => {
     expect(container.querySelector('[data-rc="sparkline"]')).toBeTruthy();
   });
 
+  it('turns the sparkline tone round for a series whose rise is bad news (#2098)', () => {
+    const tone = (upIsBad: boolean) =>
+      render(<Tile label="HY OAS" value="3.1%" sparkline={[2.9, 3.0, 3.1]} upIsBad={upIsBad} />)
+        .container.querySelector('[data-rc="sparkline"]')
+        ?.getAttribute('data-tone');
+    expect(tone(false)).toBe('pos');
+    expect(tone(true)).toBe('neg');
+  });
+
   it('shows no score without the rule that produced it', () => {
     const { container } = render(
       <JudgementCard

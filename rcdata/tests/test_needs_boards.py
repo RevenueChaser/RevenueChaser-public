@@ -282,12 +282,3 @@ def test_every_board_not_migrated_yet_plans_every_need_its_code_reads():
     because a board importing a core module may use none of that module's reads."""
     missing = {b: boards.unplanned_reads(b) for b in sorted(boards.UNDECLARED)}
     assert {b: m for b, m in missing.items() if m} == {}
-
-
-def test_a_planned_need_the_code_never_reads_is_a_warning_not_a_failure():
-    import warnings
-    for board in sorted(boards.UNDECLARED):
-        unread = boards.unread_plans(board)
-        if unread:
-            warnings.warn(f"{board}: planned but not read by its own package (maybe through core): "
-                          f"{', '.join(unread)}", stacklevel=1)

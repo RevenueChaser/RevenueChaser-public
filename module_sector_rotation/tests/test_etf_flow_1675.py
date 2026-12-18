@@ -71,8 +71,12 @@ def test_sparse_fund_shows_no_number(monkeypatch):
     assert _flow_cells(None).count("—") == 2
 
 
-def test_read_skips_non_equity_groups_without_reading():
+def test_read_skips_non_equity_groups_without_reading(monkeypatch):
+    from revenuechaser.rcdata import read
+    asked = []      # read_fund_flows swallows any raise, so a raising stub would not fail the test
+    monkeypatch.setattr(read, "security_ids", lambda t: asked.append(list(t)) or {})
     assert etf_flow.read_fund_flows(["TLT", "EEM"], {"TLT": "bond", "EEM": "region"}) == {}
+    assert asked == []
 
 
 def test_issuer_count_dates_the_flow_on_the_day_the_issuer_booked_it():

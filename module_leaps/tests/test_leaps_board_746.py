@@ -439,3 +439,14 @@ def test_a_print_of_a_spine_fund_is_listed_under_etfs(monkeypatch):
     monkeypatch.setattr(board.read, "etf_tickers", lambda tickers: {"QQQ", "SPX"} & set(tickers))
     data = board.payload(date(2026, 11, 30))
     assert {p["t"]: p["prod"] for p in data["prints"]} == {"QQQ": "etfs", "AXON": "stocks", "SPX": "index"}
+
+
+def test_an_ibkr_session_offers_no_premium_sort_and_no_side_columns(monkeypatch):
+    """#2268 UXV1B-F8: a session with no premium and no side split shows neither the sort nor the dash columns."""
+    _two_sources(monkeypatch)
+    page = board.render_html(board.payload(date(2026, 12, 7)))
+    assert 'value="premium"' not in page.split('id="lp-sort"')[1].split("</select>")[0]
+    assert "<span>At ask</span>" not in page and '<span class="x two"><span>Volume</span>' in page
+    assert "if(LP_IBKR) stats = stats.slice(0, 2);" in board._JS
+    uw = board.render_html(board.payload(date(2026, 11, 30)))
+    assert '<option value="premium">Sort: premium</option>' in uw and "<span>At ask</span>" in uw

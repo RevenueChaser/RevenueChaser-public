@@ -320,12 +320,9 @@ def ask(need: str, *, fill: str = NEVER, as_of: date | str | None = None, **para
 
     if rows and rows[0].get("status") is not None:
         status = rows[0]["status"]
-    elif rows:
-        # A reader whose rows carry no status column: the dataset's own newest check, never the string "None"
-        # on a card (the review's m4).
-        status = read.dataset_status(spec.dataset) if spec.dataset else read.NEVER_CHECKED
     else:
-        # No rows and no single owning dataset (a table several datasets write): there is no status to give.
+        # Rows with no status column, or no rows: the dataset's own newest check, never the string "None" on a card
+        # (the review's m4); a table several datasets write has no single owner and so no status to give.
         status = read.dataset_status(spec.dataset) if spec.dataset else read.NEVER_CHECKED
     return Answer(need=need, rows=rows, state=state, freshness=freshness, coverage=coverage,
                   provenance=_provenance(spec, rows), status=str(status), fill=None)

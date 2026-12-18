@@ -161,19 +161,25 @@ def restore_live(step: str, src: Path) -> Path:
                              "open the store once so it checkpoints (or move the .wal aside), then restore again")
     aside = target.with_name(target.name + PRE_RESTORE)
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        os.replace(target, aside)
+    # The copy is written and checked beside the live file and swapped in only when it matches: the live file is never
+    # missing or partial, an interrupted copy (Ctrl-C, a kill) leaves it as it was, and a stale ``.pre-restore`` of an
+    # earlier restore is never put live (#2418).
+    tmp = target.with_name(target.name + ".restore-tmp")
     try:
-        shutil.copy2(src, target)
-        got = {t: list(v) for t, v in backup._fingerprints(target).items()}
-    except Exception:
-        if aside.exists():
-            os.replace(aside, target)
+        shutil.copy2(src, tmp)
+        got = {t: list(v) for t, v in backup._fingerprints(tmp).items()}
+    except BaseException:
+        tmp.unlink(missing_ok=True)
         raise
     want = entry.get("tables")
     if isinstance(want, dict) and got != want:
-        os.replace(aside, target) if aside.exists() else target.unlink(missing_ok=True)
-        raise RestoreRefused(f"the restored {target.name} does not match the copy; the previous file is back")
+        tmp.unlink(missing_ok=True)
+        raise RestoreRefused(f"the restored {target.name} does not match the copy; the live file was not touched")
+    if target.exists():
+        os.replace(target, aside)
+    else:
+        aside.unlink(missing_ok=True)            # no previous file: no stale aside to mistake for one
+    os.replace(tmp, target)
     return target
 
 
@@ -263,7 +269,9 @@ def run(args) -> int:
                 src = backup.step_dir(args.step) / args.file
         if args.live:
             target = restore_live(args.step, src)
-            print(f"restored {src.name} -> {target} (previous file: {target.name}{PRE_RESTORE})", flush=True)
+            aside = target.with_name(target.name + PRE_RESTORE)
+            print(f"restored {src.name} -> {target}" + (f" (previous file: {aside.name})" if aside.exists() else ""),
+                  flush=True)
         else:
             dest = restore_into(args.step, src, args.into)
             print(f"verified {src.name} and wrote {dest}", flush=True)

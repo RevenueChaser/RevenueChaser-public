@@ -549,6 +549,9 @@ const SERIES_TILES: ReadonlyArray<[string, string]> = [
   ['MOVE', 'MOVE (bond volatility)'],
 ];
 
+/** Yields and credit spreads: a rise is tighter money or more credit risk, so their line reads up = bad (#2098). */
+export const UP_IS_BAD: ReadonlySet<string> = new Set(['DGS2', 'US10Y', 'DGS30', 'BAMLH0A0HYM2', 'BAMLC0A0CM', 'MORTGAGE30US']);
+
 /** A stored value in its unit: `%` yields and spreads, `$` with the part's scale (`USD mn`, `USD bn`), plain index. */
 function inUnit(value: number | null, unit: string, change = false): string {
   if (value === null) return MISSING;
@@ -584,6 +587,7 @@ export const SERIES_WIDGET: PartWidget = {
           comparison: `${inUnit(num(t.change), unit, true)} vs prior print · ${day(t.as_of)}`,
           // No line drawn rather than an empty one, and no zeros padded onto a short weekly line.
           sparkline: line(t.line),
+          upIsBad: UP_IS_BAD.has(series),
         };
       }),
     };

@@ -8,8 +8,6 @@ from revenuechaser.core.identity.sources import SourceResult
 from revenuechaser.module_asymmetric_growth import engine as agh
 
 
-
-
 def _financials(country="United States", exchange="NMS") -> dict:
     return {
         "ticker": "TEST",
@@ -114,66 +112,7 @@ def test_runway_fcf_negative():
     assert abs(c["runway_years"] - 5 / 15) < 1e-9
 
 
-
-
-
-
-
-
 # ── Universe membership = the SEC exchange file (#264) ────────────────────────
-
-def _sec_rows(*pairs):
-    """``[(ticker, exchange), ...]`` as the SEC map adapter returns them (name ``"<T> Inc (SEC)"``)."""
-    return [{"ticker": t, "cik": str(1000 + i), "name": f"{t} Inc (SEC)", "exchange": ex}
-            for i, (t, ex) in enumerate(pairs)]
-
-
-
-
-
-
-def _screen_quotes(monkeypatch, quotes):
-    """Fake ``yf.screen`` paging over ``quotes``; the returned list records each call."""
-    import yfinance as yf
-    calls: list[int] = []
-
-    def fake_screen(query, offset=None, size=None, **kw):
-        calls.append(1)
-        start = offset or 0
-        return {"total": len(quotes), "quotes": quotes[start:start + size]}
-
-    monkeypatch.setattr(yf, "screen", fake_screen)
-    return calls
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def test_render_dashboard_universe_provenance():
@@ -199,79 +138,6 @@ def test_render_dashboard_universe_provenance():
 
 # ── Universe Phase B (market-cap backfill) — docs/data_health.md ──────────────
 
-class _FakeFastInfo:
-    """Minimal ``fast_info`` stand-in; market_cap must never be touched."""
-
-    def __init__(self, shares, last_price):
-        self.shares = shares
-        self.last_price = last_price
-
-    @property
-    def market_cap(self):
-        raise AssertionError("fast_info.market_cap must not be read (falls back to .info)")
-
-
-def _fake_ticker_factory(shares=1.35e9, last_price=925.57, calls=None):
-    class _FakeTicker:
-        def __init__(self, ticker):
-            if calls is not None:
-                calls.append(ticker)
-
-        @property
-        def fast_info(self):
-            return _FakeFastInfo(shares, last_price)
-
-        @property
-        def info(self):
-            raise AssertionError("Ticker.info must never be called")
-
-    return _FakeTicker
-
-
-def _one_quote(symbol="MU", **extra):
-    q = {"symbol": symbol, "quoteType": "EQUITY", "exchange": "NMS", "currency": "USD",
-         "regularMarketPrice": 925.57, "shortName": "Micron Technology, Inc."}
-    q.update(extra)
-    return q
-
-
-def _screen_one(quote):
-    def fake_screen(query, offset=None, size=None, **kw):
-        start = offset or 0
-        return {"total": 1, "quotes": [quote][start:start + size]}
-    return fake_screen
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 def test_render_uses_the_shared_filter_kit():
     """#383 C1c: the universal filters are the rc_filters bar, not the old Sector cascade / MC / EWEEK / INDEX controls."""
@@ -295,38 +161,5 @@ def test_render_uses_the_shared_filter_kit():
 
 
 # ── Phase B rate-limit survival — docs/data_health.md ─────────────────────────
-
-def _failing_ticker_factory(behavior, shares=1e9, last_price=10.0):
-    """Fake ``yf.Ticker`` whose construction can raise per ``behavior(ticker, idx)``.
-
-    ``behavior`` returns an exception instance to raise on that ticker's ``idx``-th
-    construction, or ``None`` to succeed. ``fast_info``/``info`` guards match the
-    existing fakes so a stray ``.info`` / ``fast_info.market_cap`` read fails loudly.
-    """
-    calls = []
-
-    class _FakeTicker:
-        def __init__(self, ticker):
-            idx = sum(1 for c in calls if c == ticker)
-            calls.append(ticker)
-            exc = behavior(ticker, idx)
-            if exc is not None:
-                raise exc
-
-        @property
-        def fast_info(self):
-            return _FakeFastInfo(shares, last_price)
-
-        @property
-        def info(self):
-            raise AssertionError("Ticker.info must never be called")
-
-    return _FakeTicker, calls
-
-
-
-
-
-
 
 

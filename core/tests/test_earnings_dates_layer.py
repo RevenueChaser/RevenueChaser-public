@@ -65,6 +65,29 @@ def test_the_age_window_is_the_needs_own(monkeypatch):
 
 
 
+class _Ans:
+    def __init__(self, session, rows):
+        self.freshness = {"as_of_session": session}
+        self.rows = rows
+
+
+def _row(session, report):
+    return {"ticker": "aapl", "session_date": session, "report_date": report}
+
+
+@pytest.mark.parametrize("session, report, expected", [
+    (TODAY, TODAY + timedelta(days=7), {"AAPL": TODAY + timedelta(days=7)}),
+    (AT_THE_EDGE, TODAY, {"AAPL": TODAY}),
+    (None, TODAY + timedelta(days=7), {}),                      # no session: nothing read
+    (TODAY + timedelta(days=1), TODAY + timedelta(days=7), {}),  # a session not reached yet
+    (PAST_THE_EDGE, TODAY + timedelta(days=7), {}),             # older than the need's max_lag
+    (TODAY, TODAY - timedelta(days=1), {}),                     # a report date already past
+], ids=["fresh", "at-edge", "no-session", "future-session", "past-lag", "past-report"])
+def test_layer_dates_guards(monkeypatch, session, report, expected):
+    from revenuechaser.rcdata import needs
+    monkeypatch.setattr(needs, "reference_session", lambda: TODAY)
+    ans = _Ans(session, [_row(session, report)])
+    assert ed._layer_dates(ans, TODAY, needs.catalog.NEEDS["earnings.next"]) == expected
 
 
 # The real path (the file built from the UW mock at the HTTP boundary) is in

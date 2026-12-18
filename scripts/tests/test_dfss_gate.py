@@ -114,7 +114,7 @@ def test_the_header_is_matched_by_its_words_in_any_case_and_order():
 
 
 def test_a_table_with_a_placeholder_target_or_measure_does_not_pass():
-    for cell in ("TBD", "todo", "n/a", "-", "?", ""):
+    for cell in ("TBD", "todo", "n/a", "-", "?", "", "TBD.", "n/a:"):
         for row in (f"| rows | 0 | {cell} | a query |", f"| rows | 0 | 5 | {cell} |"):
             body = f"| Criterion | Today | Target | How it is measured |\n|---|---|---|---|\n{row}\n"
             state, detail = mod.body_state(body)
@@ -161,6 +161,30 @@ def test_a_new_design_without_a_table_fails_and_says_how_to_fix_it():
 
 def test_a_new_design_with_a_table_passes():
     assert mod.verdict(["dataset: rcdata/build/options/alpaca_chain.py"], TABLE)["dfss"] == "pass"
+
+
+@pytest.mark.parametrize("verdict", ["fail", "pass"])
+def test_main_writes_the_verdict_from_checkout_to_github_output(verdict, tmp_path, monkeypatch):
+    """main() is the step that hands the verdict to merge-gate; an empty or wrong dfss= lets a new design through."""
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(mod, "from_checkout", lambda base, body: {
+        "dfss": verdict, "scope": ["dataset: x"], "table": "", "note": "a\nb"})
+    assert mod.main(["origin/main"]) == 0
+    assert out.read_text(encoding="utf-8").splitlines() == [f"dfss={verdict}", "dfss_note=a b"]
+
+
+def test_main_fails_closed_when_the_diff_cannot_be_read(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    def _boom(base, body):
+        raise RuntimeError("no git")
+    monkeypatch.setattr(mod, "from_checkout", _boom)
+    assert mod.main(["origin/main"]) == 0
+    assert out.read_text(encoding="utf-8").splitlines()[0] == "dfss=fail"
 
 
 # ---- the gate in .github/workflows/tests.yml (#1957, step 3) ------------------------------------------------------

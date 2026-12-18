@@ -86,7 +86,7 @@ def merge(tables: list[dict[str, float]], exists=None) -> dict[str, float]:
     names = {rel for t in tables for rel in t}
     out = {}
     for rel in sorted(names):
-        seen = [t[rel] for t in tables if t.get(rel)]
+        seen = [t[rel] for t in tables if rel in t]  # a 0.0 time is a time, not a skipped run
         if seen and exists(rel):
             out[rel] = round(sum(seen) / len(seen), 1)
     return out

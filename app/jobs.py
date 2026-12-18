@@ -270,7 +270,7 @@ def _trim_history() -> None:
     counter), not ``queued_at`` — that has one-second resolution.
     """
     finished = [k for k, j in _JOBS.items() if j["status"] in ("done", "error", "cancelled")]
-    excess = len(_JOBS) - MAX_HISTORY
+    excess = len(finished) - MAX_HISTORY             # finished jobs only: a queued or running one is no history (#2415)
     # The listener's 5-minute News pass (#673) goes first, so it cannot push every other job out of the history.
     for k in sorted(finished, key=lambda k: (_JOBS[k].get("module") != "news_headlines", _SEQ.get(k, 0)))[:max(0, excess)]:
         _JOBS.pop(k, None)

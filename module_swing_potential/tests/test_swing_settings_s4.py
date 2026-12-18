@@ -1,17 +1,11 @@
 """Swing thresholds as editable board settings (#384 SW-S4).
 
 The defaults stay ``module_swing_potential/config.py``'s and are read at call time; only a value a user saved
-lives in ``board_settings``, and Reset deletes it. ``test_defaults_reproduce_the_pre_change_output`` pins the
-board's output at defaults against a golden captured from the code **before** this slice (so the change cannot
-move a single pick), and the tests after it are the ones that failed before the slice existed.
-
-``settings`` is imported inside the tests that exercise it: that keeps the golden pin runnable against the tree
-the golden came from (the module did not exist yet).
+lives in ``board_settings``, and Reset deletes it. The defaults-vs-golden pin and its golden file are gone (#2248
+xs3-30-I3): nothing read the golden after the test was removed.
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
 
 import pytest
 
@@ -21,7 +15,6 @@ from revenuechaser.core.tests.panel_client import panel_test_client
 from revenuechaser.module_swing_potential import config, freeze, pipeline, ranking, screeners
 
 B = "module_swing_potential"
-_GOLDEN = Path(__file__).with_name("golden_swing_defaults_s4.json")
 
 
 def _settings():

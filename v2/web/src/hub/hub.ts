@@ -128,6 +128,9 @@ export class Hub {
       const runIds = body.run_ids ?? {};
       const byTopic = Object.fromEntries([...this.loaded.keys()].map((topic) => [topic, runIds[topic.split('/')[0]] ?? null]));
       for (const topic of changedBoards(this.loaded, byTopic)) this.load(topic);
+      // A topic whose first load failed is in neither map: ask it again, or its panel waits for a manual Refresh
+      // (#2352 PD-rc-a-2-F3). `load` skips one still in flight.
+      for (const topic of new Set(ALL_WIDGETS.map(topicOf))) if (!this.loaded.has(topic)) this.load(topic);
     } catch {
       // The door is away; the panels keep what they drew, and the next poll tries again.
     } finally {

@@ -3,37 +3,22 @@ I need curated processed informational. When it says spx option bla bla, we need
 sources").
 
 An X row of kind ``option`` names a contract in its ``option`` field (``SPY 759C 11/20exp $1.8M ...``). ``contract``
-turns that into the OCC symbol; ``check`` asks Unusual Whales for that contract's prints of the tweet's session
-(``/option-contract/{id}/flow``, the 50 newest at or above ``MIN_PREMIUM``) and keeps what traded around the tweet
-(``BEFORE_S`` before it, ``AFTER_S`` after it): trades, contracts, premium, the side (a print at or above the ask is a
-buy, at or below the bid a sell) and the first and last time. Once the next session is open it asks the contract's
-daily history (``/historic``) once more for the open-interest change across the session, which says whether the
-position was opened (OI up) or closed (OI down).
+turns that into the OCC symbol. The row's ``x_check`` (JSON text) is what the cards render: ``facts``, ``chip``,
+``badge``, ``chart_svg``, ``price_move``.
 
-The result is the row's ``x_check`` (JSON text). ``run`` is the dashboard pass: it checks at most ``MAX_CALLS`` rows a
-pass and builds the UW client only when a row is waiting, so the 5-minute News pass costs no call on a quiet hour.
+The Unusual Whales check that wrote ``x_check`` (``run``, ``check``) went with UW's subscription on 6 Dec 2026
+(#2248 xs3-28-I2): the News job had stopped calling it. A new check comes with the options lane's prints source.
 """
 from __future__ import annotations
 
 import html
-import json
 import re
-import time
 from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
 
-from revenuechaser.core import rawstore
-from revenuechaser.module_news import store_reads, x_lane
+from revenuechaser.core.calendar import NY
+from revenuechaser.module_news import x_lane
 
-NY = ZoneInfo("America/New_York")
-TABLE = store_reads.HEADLINES
 MIN_PREMIUM = 25_000          # a tweet is about a block print; this keeps UW's 50 newest prints to the large ones
-BEFORE_S, AFTER_S = 4 * 3600, 15 * 60
-MAX_CALLS = 20
-ROW_CALLS = 3                 # flow, historic and bars: the most one row asks in a pass
-MAX_TRIES = 3
-OI_EVERY_S = 3600             # the next day's open interest is asked at most hourly until UW has it
-RECHECK_DAYS = 3              # a row older than this is no longer checked (its OI change is asked within this)
 # Index options trade under their weekly root; the tweets write the index name.
 _ROOTS = {"SPX": "SPXW", "NDX": "NDXP", "RUT": "RUTW"}
 _CONTRACT = re.compile(r"\$?([A-Z]{1,6})\s+\$?(\d+(?:\.\d+)?)\s*([CP])\b(?:[^\d/]{0,6}(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?)?",
@@ -59,168 +44,8 @@ def contract(text: str, published_at: float) -> dict | None:
     return {"ticker": ticker, "strike": strike, "right": right, "expiry": expiry.isoformat(), "occ": occ}
 
 
-def _num(v) -> float | None:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
-def _epoch(text) -> float | None:
-    try:
-        return datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
-
-
-def prints_summary(prints: list[dict], published_at: float) -> dict:
-    """What traded in the contract around the tweet: ``trades``, ``contracts``, ``premium``, ``ask``/``bid``/``mid``
-    contracts, ``first``/``last`` (epoch) and ``pts``, each print as ``[epoch, size, premium, side]`` (at most UW's
-    50). ``trades`` 0 when nothing did."""
-    out = {"trades": 0, "contracts": 0, "premium": 0.0, "ask": 0, "bid": 0, "mid": 0, "first": None, "last": None,
-           "pts": []}
-    for p in prints or []:
-        at = _epoch(p.get("executed_at"))
-        if at is None or p.get("canceled") or not published_at - BEFORE_S <= at <= published_at + AFTER_S:
-            continue
-        size = int(_num(p.get("size")) or 0)
-        price, ask, bid = _num(p.get("price")), _num(p.get("nbbo_ask")), _num(p.get("nbbo_bid"))
-        side = "ask" if price is not None and ask and price >= ask else (
-            "bid" if price is not None and bid and price <= bid else "mid")
-        out["trades"] += 1
-        out["contracts"] += size
-        out["premium"] += _num(p.get("premium")) or 0.0
-        out[side] += size
-        out["pts"].append([round(at, 1), size, round(_num(p.get("premium")) or 0.0), side])   # the card's chart
-        out["first"] = min(at, out["first"] or at)
-        out["last"] = max(at, out["last"] or at)
-    return out
-
-
-def oi_change(chains: list[dict], session: str) -> int | None:
-    """Open interest on the first day after ``session`` less that on ``session`` (UW's daily row of a day carries the
-    open interest at its start), or None while the next day is not there."""
-    by_day = {str(r.get("date")): _num(r.get("open_interest")) for r in chains or []}
-    later = sorted(d for d in by_day if d > session)
-    if session not in by_day or not later or by_day[session] is None or by_day[later[0]] is None:
-        return None
-    return int(by_day[later[0]] - by_day[session])
-
-
 def session_day(published_at: float) -> str:
     return datetime.fromtimestamp(published_at, NY).date().isoformat()
-
-
-def _row_ticker(row: dict, state: dict) -> str:
-    if state.get("ticker"):
-        return state["ticker"]
-    try:
-        got = json.loads(row.get("tickers") or "[]")
-    except ValueError:
-        return ""
-    return str(got[0]).upper() if isinstance(got, list) and got else ""
-
-
-def bars_line(candles: list[dict]) -> list[list]:
-    """UW intraday candles as ``[[epoch, close], ...]``, oldest first (pre-market and after-hours kept)."""
-    out = {}
-    for c in candles or []:
-        at, close = _epoch(c.get("start_time")), _num(c.get("close"))
-        if at is not None and close is not None:
-            out[round(at)] = round(close, 4)
-    return [[t, out[t]] for t in sorted(out)]
-
-
-def _close_of(session: str) -> float:
-    d = date.fromisoformat(session)
-    return datetime(d.year, d.month, d.day, 16, 20, tzinfo=NY).timestamp()
-
-
-def _px_due(state: dict, session: str, now: float) -> bool:
-    """The price chart is asked until a fetch lands after the session's close, at most hourly."""
-    if state.get("px_tries", 0) >= MAX_TRIES:
-        return False
-    at = state.get("px_at")
-    return at is None or (at < _close_of(session) and now - at >= OI_EVERY_S)
-
-
-def check(uw, row: dict, now: float, px_cache: dict | None = None) -> tuple[dict, int]:
-    """The row's next ``x_check`` and the UW calls it took. A failed call keeps the step for the next pass (at most
-    ``MAX_TRIES``). Every X row with a ticker also gets its session's 5-minute closes (``px``), one call a ticker and
-    session a pass (``px_cache``)."""
-    px_cache = {} if px_cache is None else px_cache
-    state = json.loads(row["x_check"]) if row.get("x_check") else {}
-    calls = 0
-    if not state:
-        c = None
-        if row.get("kind") == "option":
-            c = contract(row.get("option") or "", row["published_at"]) or contract(row.get("headline") or "",
-                                                                                    row["published_at"])
-        state = ({**c, "session": session_day(row["published_at"]), "status": "pending", "tries": 0} if c else
-                 {"status": "no_contract" if row.get("kind") == "option" else "x_only"})
-    if state["status"] == "pending":
-        calls += 1
-        got = uw.option_contract_flow_result(state["occ"], date=state["session"], min_premium=MIN_PREMIUM)
-        if got.status != "ok":
-            state["tries"] = state.get("tries", 0) + 1
-            if state["tries"] >= MAX_TRIES:
-                state["status"] = "failed"
-        else:
-            s = prints_summary(got.data, row["published_at"])
-            state.update(s, status="seen" if s["trades"] else "not_seen", checked_at=now)
-    if state["status"] in ("seen", "not_seen") and state.get("oi_change") is None and session_day(now) > state["session"]:
-        calls += 1
-        state["oi_asked_at"] = now
-        got = uw.option_contract_historic_result(state["occ"])
-        if got.status == "ok":
-            state["oi_change"] = oi_change(got.data, state["session"])
-    tk, session = _row_ticker(row, state), session_day(row["published_at"])
-    if tk and _px_due(state, session, now):
-        if (tk, session) not in px_cache:
-            calls += 1
-            got = uw.intraday_bars_result(tk, session)
-            px_cache[(tk, session)] = bars_line(got.data) if got.status == "ok" else None
-        if px_cache[(tk, session)] is None:
-            state["px_tries"] = state.get("px_tries", 0) + 1
-        else:
-            state.update(px=px_cache[(tk, session)], px_at=now, px_tk=tk)
-    return state, calls
-
-
-def _waiting(now: float) -> list[dict]:
-    rows = store_reads.x_headlines_since(now - RECHECK_DAYS * 86400)
-    out = []
-    for r in rows:
-        state = json.loads(r["x_check"]) if r.get("x_check") else {}
-        if not state or state.get("status") == "pending" or (
-                state.get("status") in ("seen", "not_seen") and state.get("oi_change") is None
-                and session_day(now) > state.get("session", "") and now - state.get("oi_asked_at", 0) >= OI_EVERY_S) or (
-                _row_ticker(r, state) and _px_due(state, session_day(r["published_at"]), now)):
-            out.append(r)
-    return out
-
-
-def run(make_uw, now: float | None = None) -> dict:
-    """Check the X rows still waiting. Returns ``checked`` and ``calls``. ``make_uw()`` builds the client, only
-    when a row waits; the client is closed after."""
-    now = time.time() if now is None else now
-    rows = _waiting(now)
-    if not rows:
-        return {"checked": 0, "calls": 0}
-    uw = make_uw()
-    calls, done, px_cache = 0, [], {}
-    try:
-        for r in rows:
-            if calls + ROW_CALLS > MAX_CALLS:      # a row can take up to ROW_CALLS; never pass the cap
-                break
-            state, n = check(uw, r, now, px_cache)
-            calls += n
-            done.append({**r, "x_check": json.dumps(state)})
-    finally:
-        getattr(uw, "close", lambda: None)()
-    if done:
-        rawstore.write_rows(TABLE, done)
-    return {"checked": len(done), "calls": calls}
 
 
 def _int(n: float) -> str:

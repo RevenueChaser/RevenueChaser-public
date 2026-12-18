@@ -41,6 +41,11 @@ class TestQuadrantBadge:
         assert "bd-W" in result
         assert "↓" in result
 
+    @pytest.mark.parametrize("quadrant", ["LEADING", "WEAKENING"])   # the two the old 7-letter cut broke
+    def test_the_badge_shows_the_whole_word(self, quadrant):
+        """#2268 UXV1A-F8: never a cut word ("LEAD", "WEAKENI")."""
+        assert f">{quadrant} " in _quadrant_badge(quadrant)
+
     def test_lagging(self):
         result = _quadrant_badge("LAGGING")
         assert "bd-LG" in result
@@ -513,8 +518,12 @@ class TestExportHtml:
         path = export_html([card], [], {"AAPL": {"nrc": 50, "tier": "Ignore"}})
         content = path.read_text(encoding="utf-8")
         # The Name column should NOT show "AAPL" (that's the Ticker column)
-        # It should show — or nothing
-        assert "name-cell" in content
+        start = content.index('data-ticker="AAPL"')
+        row = content[start:content.index("</tr>", start)]
+        assert 'data-name="—"' in row
+        cell = row[row.index("name-cell"):]
+        cell = cell[cell.index(">") + 1:cell.index("</td>")]
+        assert "—" in cell and "AAPL" not in cell
 
     def test_bias_neutral_card(self):
         card = self._minimal_card(bias_label="NEUTRAL", direction_score=0)
@@ -761,7 +770,7 @@ class TestDecisionAttribution:
     def test_low_coverage_shows_reason(self):
         card = _minimal_card(final_action="WATCH_LOW_COVERAGE", confidence_score=30.0)
         content = self._html(card)
-        assert "coverage" in content
+        assert "coverage 30 <50" in content
 
     def test_why_chips_are_prefixed_with_the_rule(self):
         """Reasons reach the drawer (DECISION_DATA) tagged by rule short name."""
@@ -1000,11 +1009,19 @@ class TestContentFitWidths:
 
 
 def test_tier_desc_matches_live_cutoffs():
-    """Section descriptions must quote the live NRC tiers (A≥70 · B 55–69 · C 40–54)."""
-    assert "&ge; 70" in TIER_DESC["Tier A — Revenue Catalyst"]
-    assert "55&ndash;69" in TIER_DESC["Tier B — Watchlist"]
-    assert "40&ndash;54" in TIER_DESC["Tier C — Emerging"]
-    assert "&lt; 40" in TIER_DESC["Ignore"]
+    """Both TIER_DESC copies quote the cutoffs compute_nrc_score uses (read off the scorer, not literals)."""
+    from revenuechaser.module_earnings_radar.pipeline import compute_nrc_score
+    from revenuechaser.module_earnings_radar.rules.nrc import TIER_DESC as NRC_TIER_DESC
+    # growth alone is the only live slot, so the NRC equals the value passed in
+    first = {}
+    for n in range(101):
+        first.setdefault(compute_nrc_score(growth=n)[1], n)
+    a, b, c = first["Tier A — Revenue Catalyst"], first["Tier B — Watchlist"], first["Tier C — Emerging"]
+    for desc in (TIER_DESC, NRC_TIER_DESC):
+        assert f"&ge; {a}" in desc["Tier A — Revenue Catalyst"]
+        assert f"{b}&ndash;{a - 1}" in desc["Tier B — Watchlist"]
+        assert f"{c}&ndash;{b - 1}" in desc["Tier C — Emerging"]
+        assert f"&lt; {c}" in desc["Ignore"]
 
 
 # ──────────────────────────────────────────────

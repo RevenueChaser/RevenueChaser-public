@@ -65,10 +65,10 @@ def test_fundamentals_card_sector_and_industry_are_the_spine_not_yfinance(
         rawstore_tmp_db, swing_inputs, monkeypatch):
     _seed([("AAA", "Healthcare", "Biotechnology")])
     monkeypatch.setattr(fp.sec_edgar, "get_fundamentals", lambda *a, **k: (_fund_annual(), [], {}))
+    drops: list = []
     out = fp._compute_row({"ticker": "AAA", "name": "A", "market_cap": 1e9, "sector": "Technology"},
-                          _ohlcv())
-    if out is None:
-        pytest.skip("fundamentals fixture too thin for this tree")
+                          _ohlcv(), drops=drops)
+    assert out is not None, drops
     assert out["sector"] == "Healthcare"
     assert out["industry"] == "Biotechnology"
     assert "industry_group" not in out and "sub_industry" not in out
@@ -79,9 +79,9 @@ def test_fundamentals_a_ticker_with_no_pinned_theme_gets_no_theme_label(
     """C21 (#383): no pinned medium theme → ``themes == []``; the row still builds off the spine."""
     _seed([("AAA", "Healthcare", "Biotechnology")])
     monkeypatch.setattr(fp.sec_edgar, "get_fundamentals", lambda *a, **k: (_fund_annual(), [], {}))
-    out = fp._compute_row({"ticker": "AAA", "name": "A", "market_cap": 1e9}, _ohlcv())
-    if out is None:
-        pytest.skip("fundamentals fixture too thin for this tree")
+    drops: list = []
+    out = fp._compute_row({"ticker": "AAA", "name": "A", "market_cap": 1e9}, _ohlcv(), drops=drops)
+    assert out is not None, drops
     assert out["themes"] == []
     assert (out["sector"], out["industry"]) == ("Healthcare", "Biotechnology")
 

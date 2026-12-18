@@ -10,6 +10,6 @@ def test_template_loads_vendored_plotly():
 
 
 def test_no_cdn_reference_in_pipeline():
-    for rel in ("run.py", "tools/regenerate.py"):
+    for rel in ("run.py", "tools/regenerate.py", "templates/section_position_map.html.j2"):
         text = (_ROOT / rel).read_text(encoding="utf-8")
         assert "cdn" not in text, f"{rel} still references a CDN"

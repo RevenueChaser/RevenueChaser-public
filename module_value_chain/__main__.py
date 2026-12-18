@@ -60,6 +60,8 @@ def _nightly() -> int:
                 time.sleep(_POLL_S)
     except httpx.HTTPError as exc:
         out = {"status": "dashboard_down", "error": str(exc)}
+    except ValueError as exc:                        # an HTML answer is an outcome line, not a traceback (#2127)
+        out = {"status": "refused", "error": f"not JSON: {exc}"}
     print(json.dumps(out, ensure_ascii=False))
     return 0 if out["status"] == "done" else 1
 

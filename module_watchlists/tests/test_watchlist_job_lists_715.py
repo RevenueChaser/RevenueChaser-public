@@ -136,8 +136,8 @@ def test_a_derived_tab_answers_for_a_job_list(monkeypatch, no_data):
 # ── plan v5 step 7g: the two lists are rows of watchlists.duckdb, made once from the ops rows ───────────────────
 
 def test_the_seed_copies_the_ops_rows_once_and_says_the_two_sets_are_the_same():
-    for t in ("NVDA", "BRK-B", "SPY"):
-        ops.watch_add("option", t, by="leaps", note="n" if t == "SPY" else None)
+    ops.put_rows("watchlist_option", [{"ticker": t, "added_at": 1.0, "added_by": "leaps",
+                                       "note": "n" if t == "SPY" else None} for t in ("NVDA", "BRK-B", "SPY")])
     with pytest.raises(read.JobListUnreadable):
         read.watched("option")                                  # a job never reads "not moved yet" as no names
     assert read.watchlists() == {"option": [], "stock": []}     # a page shows it as empty
@@ -148,13 +148,13 @@ def test_the_seed_copies_the_ops_rows_once_and_says_the_two_sets_are_the_same():
     spy = next(r for r in read.watchlists()["option"] if r["ticker"] == "SPY")
     assert (spy["added_by"], spy["note"]) == ("leaps", "n")
     assert store.get_list("jobs.option")["feeds"] == "option"
-    ops.watch_add("option", "LATE", by="leaps")                 # ops is no longer read: a second seed only compares
+    ops.put_rows("watchlist_option", [{"ticker": "LATE", "added_at": 1.0, "added_by": "leaps", "note": None}])                 # ops is no longer read: a second seed only compares
     again = store.seed_job_lists()
     assert again["option"] == {"created": False, "ops": 4, "list": 3, "same": False}
 
 
 def test_the_first_board_write_makes_the_lists_from_ops_so_no_name_is_lost(client):
-    ops.watch_add("option", "AMD", by="leaps")
+    ops.put_rows("watchlist_option", [{"ticker": "AMD", "added_at": 1.0, "added_by": "leaps", "note": None}])
     assert client.post("/api/watchlist/option/toggle/NVDA").get_json()["on"] is True
     assert read.watched("option") == {"AMD", "NVDA"}
     assert sorted(store.symbols("jobs.option")) == ["AMD", "NVDA"], "the names are rows of the watch-list file"

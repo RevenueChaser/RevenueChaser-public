@@ -149,9 +149,11 @@ def peak_blocked(now=None) -> bool:
 
 
 def _cache_key(system: str, user: str, thinking: bool, model: str,
-               effort: str | None = None) -> str:
+               effort: str | None = None, extra: str = "") -> str:
     h = hashlib.sha256()
     h.update(f"{model}\x00{int(thinking)}\x00{effort or ''}\x00{system}\x00{user}".encode("utf-8"))
+    if extra:                                  # only a non-default ask: every default key stays byte for byte
+        h.update(f"\x00{extra}".encode("utf-8"))
     return h.hexdigest()[:32]
 
 
@@ -237,7 +239,11 @@ def complete(system: str, user: str, *, thinking: bool = False,
     """
     effort = (reasoning_effort or "").lower() or None
     model = model or MODEL                 # the board's model (#360), a parameter, never a module-level swap
-    key = _cache_key(system, user, thinking, model, effort)
+    # A sent temperature or a plain-text ask changes the answer, so it is part of the key (#2352 PD-rc-a-2-F5).
+    # ``max_tokens`` is not: it only cuts an answer short, and a cut answer fails ``validate`` and is not cached.
+    extra = "\x00".join(([f"temperature={temperature!r}"] if not thinking and temperature != 0.0 else [])
+                         + ([] if json_mode else ["json_mode=0"]))
+    key = _cache_key(system, user, thinking, model, effort, extra)
     if use_cache:
         hit = _cache_get(key)
         if hit is not None:

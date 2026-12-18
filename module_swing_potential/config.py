@@ -1,6 +1,6 @@
 """Swing Screener configuration.
 
-Thresholds, ranking weights, and the manual-review options-flow flag. The scan
+Thresholds and ranking weights. The scan
 universe is the Asymmetric Growth Hunter's broad US universe; market-cap
 filtering is applied client-side (same buckets as the Growth Hunter).
 """
@@ -92,5 +92,3 @@ SELECTION_VERSION = "7"   # 7: periods read from config and hashed, RS date-alig
 #                           3: the whole universe on D01 bars, returns adjusted, 7-A prefilter, no cap or top-N (#383 R3)
 #                           C12; 2: mom_12_1 is the true 12-1 return (#153 U15)
 
-# ── Options flow (constitutional bypass) ──
-MANUAL_FLOW_ONLY = True

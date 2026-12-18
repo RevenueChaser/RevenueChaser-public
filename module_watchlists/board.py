@@ -67,15 +67,8 @@ EMPTY_WHY = {"unsupported": "No source for this market", "derived": "Spread not 
 SERIES_UNITS = {"T10Y2Y": "%", "BAMLH0A0HYM2": "%", "RRPONTSYD": "B"}
 
 
-def _f(value) -> float | None:
-    """A number or None; a NaN reads as None, because a bar's volume can be one."""
-    if value is None:
-        return None
-    try:
-        out = float(value)
-    except (TypeError, ValueError):
-        return None
-    return None if out != out else out
+#: A number or None; a NaN reads as None, because a bar's volume can be one.
+_f = financials._f
 
 
 def _equity_numbers(tickers: list[str]) -> dict[str, dict]:
@@ -129,6 +122,9 @@ def _series_numbers(series_ids: list[str]) -> dict[str, dict]:
     return out
 
 
+#: The words of a stored ticker the spine does not hold (#2268 UXV1B-F11).
+NOT_IN_SPINE = "No such security in the spine"
+
 def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: dict[str, str], *,
          job: bool = False) -> dict:
     """One stored symbol as the page's row (short keys: a list can hold hundreds)."""
@@ -154,6 +150,10 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
         row["chgp"] = (row["last"] - prev) / abs(prev) * 100.0
     # Why a row has no number, said on the row itself (plan v6 step 9): None when it has one.
     row["why"] = (EMPTY_WHY.get(parsed.coverage) if row["last"] is None else None)
+    if parsed.coverage == "us_equity" and names and parsed.ticker not in names and row["last"] is None:
+        # A stale export entry (renamed or delisted) says so under its symbol (#2268 UXV1B-F11); an empty identity
+        # answer (the spine not read) names nobody missing.
+        row["why"] = NOT_IN_SPINE
     return row
 
 

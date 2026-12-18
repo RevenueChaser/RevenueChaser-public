@@ -165,6 +165,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "thetadata/option_chain": "every optionable root of the evening's contract list (avo's B, 10 Dec 2026)",
         "thetadata/iv_history": "the roots the evening chain served, a year before its first session",
         "thetadata/spx_chain": "SPX and SPXW only, the SPX Gamma board's chain from ThetaData (plan v3.2 step 1)",
+        "thetadata/vix_chain": "VIX and VIXW only, the VIX board's chain (avo 18 Dec 2026)",
         "uw/far_contracts": "UW's contract screener pages the whole market (#746, avo's universe A)",
         "uw/greek_expiry_strike": "SPX only",
         "uw/spot_expiry_strike": "SPX only",

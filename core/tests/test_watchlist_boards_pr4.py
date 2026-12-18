@@ -65,7 +65,8 @@ def test_every_board_is_classified():
 @pytest.mark.parametrize("key", sorted(WITH_PAIR))
 def test_the_board_mounts_the_pair_once_with_its_own_key(key, tmp_path, monkeypatch, rawstore_tmp_db):
     page = BOARDS[key].render(tmp_path, monkeypatch)
-    assert page.count("rcWatchInit(") == 2, "the definition and exactly one mount"
+    # the definition once and exactly one mount (the menu's own retry, #2130, calls it with its stored board)
+    assert page.count("function rcWatchInit(") == 1 and page.count('rcWatchInit("') == 1
     assert f'rcWatchInit("{WITH_PAIR[key]}");' in page
     assert "min-width:36px;\n  min-height:36px" in page
     check_page(page)

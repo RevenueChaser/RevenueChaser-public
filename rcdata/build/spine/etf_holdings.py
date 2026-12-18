@@ -228,8 +228,8 @@ SWEEP_STOPS = 3
 # only reports what it would remove unless ``PRUNE_ENV`` is "1": the first real removal is avo's word at that time.
 PRUNE_ENV = "RC_ETF_HOLDINGS_PRUNE"
 # The sweep runs only when this is "1" (owner, 2 Nov 2026, option B): UW answers at most 250 holdings a fund, so the
-# sweep waited for N-PORT's full lists (#354). A named request still asks UW; no daily fund does, since they read
-# the issuers' own files and TickerInside (#1365).
+# sweep waited for N-PORT's full lists (#354). Only the sweep asks UW: a named request does not (#2169), and no daily
+# fund does, since they read the issuers' own files and TickerInside (#1365).
 # D3 is now set and it asks UW for nothing (avo, 22 Nov 2026: do not use UW): a fund with no issuer file is read
 # from TickerInside, and from the quarterly N-PORT Parquet behind it, so this stays off for good. #354 C6's 133
 # ETFs select nothing; see the doc.
@@ -432,15 +432,11 @@ class EtfFile:
     ext: str
 
     def url(self) -> str:
-        from .funds import provider_base
+        from .funds import ishares_url, provider_base, ssga_url
         if self.provider == "ssga":
-            return (provider_base("RC_SSGA_BASE", "https://www.ssga.com")
-                    + "/us/en/intermediary/library-content/products/fund-data/etfs/us/"
-                    + f"holdings-daily-us-en-{self.etf.lower()}.xlsx")
+            return ssga_url(self.etf)
         if self.provider == "ishares":
-            pid, slug, _typed = ISHARES_PRODUCTS[self.etf]
-            return (provider_base("RC_ISHARES_BASE", "https://www.ishares.com")
-                    + f"/us/products/{pid}/{slug}/latest-holdings.csv")
+            return ishares_url(ISHARES_PRODUCTS[self.etf])
         if self.provider == "ark":
             return (provider_base("RC_ARK_BASE", "https://assets.ark-funds.com")
                     + "/fund-documents/funds-etf-csv/" + ARK_FUNDS[self.etf])
@@ -586,8 +582,8 @@ class EtfHoldings:
         a ``source_failed`` issue, keyed by the fund's own file and naming each source's failure.
 
         **No key is needed for any of the daily funds** since #1365: the issuer files and TickerInside are all
-        keyless. ``UNUSUAL_WHALES_API_KEY`` is asked for only by a request that names an ETF of no daily fund and by
-        the sweep, both of which are still UW's."""
+        keyless. ``UNUSUAL_WHALES_API_KEY`` is asked for only by the sweep; a named ETF of no daily fund is noted and
+        not asked (#2169)."""
         keyed = bool(credentials.key_for(UW_KEY))
         out, failed = [], []
         day = raw_dir() / as_of.isoformat()
@@ -645,15 +641,16 @@ class EtfHoldings:
             ctx.notes.append("failed files: " + ", ".join(failed))
             if not out:
                 raise base.SourceError("every fund file failed")
-        # UW is asked for nothing but an ETF outside the daily funds: a request that names one, or the sweep.
+        # UW is not used for ETF holdings (SP2, #2169): a named ETF outside the daily funds is said, not asked; only
+        # the sweep (off for good) still reads UW until the UW removal takes it.
         others = sorted(names - DAILY)
-        wants_uw = bool(others) if names else (not ctx.scope and os.environ.get(SWEEP_ENV) == "1")
+        wants_uw = not names and not ctx.scope and os.environ.get(SWEEP_ENV) == "1"
         if wants_uw and not keyed:
             ctx.issue("missing_key", UW_KEY, credentials.missing_message(UW_KEY))
             ctx.notes.append(f"no key for {UW_KEY}: the ETFs outside the {len(FILES)} daily funds were not asked")
         if names:
-            if keyed and others:
-                out += self._named(ctx, as_of, others)
+            if others:
+                ctx.notes.append(f"not a daily fund, not asked (SP2: no UW for ETF holdings): {', '.join(others)}"[:300])
         elif ctx.scope:
             ctx.notes.append(f"no sweep: the request's scope ({ctx.scope.text()}) names no ETF")
         elif os.environ.get(SWEEP_ENV) != "1":

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from revenuechaser.core import rawstore
-from revenuechaser.module_news import x_check, x_lane, x_reader
+from revenuechaser.module_news import x_lane, x_reader
 
 NY = ZoneInfo("America/New_York")
 ID = 2120251362529419593                                 # @kiantrades, 10 Nov 2026 15:24 New York
@@ -130,9 +130,3 @@ def test_missing_cookies_are_named_not_read(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(x_reader.ReadFailed, match="RC_X_AUTH_TOKEN and RC_X_CT0"):
         x_reader.run(now=AT)
-
-
-def test_an_option_post_of_the_reader_waits_for_its_uw_check():
-    rawstore.write_rows("news_headlines", [x_reader.row(
-        {"id": str(ID), "account": "kiantrades", "text": "$SPY 759C 11/20exp $1.8M premium"}, AT, "r")])
-    assert [r["headline_id"] for r in x_check._waiting(AT + 60)] == [f"x:{ID}"]

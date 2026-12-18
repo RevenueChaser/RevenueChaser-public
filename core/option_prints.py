@@ -18,6 +18,8 @@ stock-tied (``tl*``, ``tasl``) or older spread, straddle, buy-write or combo cod
 Sweep and block are the two rules lane D of #1431 asked for, at the bottom of this file: sweep from OPRA's
 intermarket-sweep marker (measured, UW carries it twice and the two agree), block from the size cut, because
 no vendor tags one. Neither is stored on ``option_print`` yet — that column pair is a schema bump of its own.
+Parked (#2248 xs3-40-I3): no code calls the two rules until ``rows.py`` stores the flags; their tests pin the
+rules for that day, not anything served.
 """
 from __future__ import annotations
 

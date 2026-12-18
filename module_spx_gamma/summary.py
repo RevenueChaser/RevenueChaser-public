@@ -3,26 +3,11 @@ from __future__ import annotations
 
 from .charm_pin import (CHARM_SIGN_CAVEAT, MODE_DIRECTIONALIZED_VOLUME, MODE_OPEN_INTEREST, charm_direction, net_charm,
                         net_vanna)
+from .relations import _fmt_usd
 
 
 def _uw(v) -> str:
     return _fmt_usd(v).replace("$", "")
-
-
-def _fmt_usd(v) -> str:
-    if v is None:
-        return "N/A"
-    a = abs(v)
-    sign = "+" if v >= 0 else "-"
-    if a >= 1e12:
-        return f"{sign}${a / 1e12:,.2f}T"
-    if a >= 1e9:
-        return f"{sign}${a / 1e9:,.2f}B"
-    if a >= 1e6:
-        return f"{sign}${a / 1e6:,.2f}M"
-    if a >= 1e3:
-        return f"{sign}${a / 1e3:,.1f}K"
-    return f"{sign}${a:,.0f}"
 
 
 def _sum(rows, key, spot=None, side=None):

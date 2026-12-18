@@ -40,7 +40,7 @@ import subprocess
 import sys
 
 VERSION_LINE = re.compile(r"^([A-Z_]*SCHEMA_VERSION[A-Z_]*(?:\[[^\]]+\])?)\s*(?::[^=]+)?=\s*(.+?)\s*(?:#.*)?$")
-PLACEHOLDER = re.compile(r"^(tbd|todo|n/?a|-+|\?+|)$", re.I)
+PLACEHOLDER = re.compile(r"^(tbd|todo|n/?a|-+|\?+|)[.:;!]*$", re.I)  # "TBD." is still a placeholder
 HEADER_WORDS = ("criterion", "today", "target", "measured")
 DFSS_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**DFSS\**\s*:\s*(.+?)\s*$", re.I | re.M)
 NA = re.compile(r"^n/?a\s*[-:–—]\s*(\S.*)$", re.I)

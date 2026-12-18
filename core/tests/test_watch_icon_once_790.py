@@ -14,7 +14,9 @@ BOARDS = {"sec_13f": sec13f.CSS}
 
 
 def test_only_the_component_draws_the_glyph():
-    for b in re.findall(r"<button\b[^>]*data-rc-watch[^>]*>.*?</button>", rc.watch_buttons_html("NVDA"), re.S):
+    buttons = re.findall(r"<button\b[^>]*data-rc-watch[^>]*>.*?</button>", rc.watch_buttons_html("NVDA"), re.S)
+    assert buttons, "no data-rc-watch button: the glyph check below would check nothing"
+    for b in buttons:
         assert "<svg" in b, "the component is where the glyph comes from"
     for name, css in BOARDS.items():
         assert "mask:var(--ico)" not in css, f"{name} paints a second glyph over the component's"

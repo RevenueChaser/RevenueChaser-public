@@ -17,7 +17,6 @@ from revenuechaser.core import board_settings as bs
 from revenuechaser.core import funnel as funnel_mod
 from revenuechaser.core import rawstore
 from revenuechaser.module_comovement.tests import prices_bars
-from revenuechaser.core.tests.panel_client import panel_test_client
 from revenuechaser.core import universe as universe_mod
 from revenuechaser.module_comovement import config, engine, ohlc
 from revenuechaser.module_comovement import settings as cs
@@ -72,14 +71,6 @@ def test_default_effective_equals_todays_constants(rawstore_tmp_db):
     assert e.floor == universe_mod.DEFAULT_MC_MIN == 0        # no market-cap floor since 29 Oct 2026
     assert not e.short_window and not e.horizon_locked and e.oos_enabled
     assert e.custom is False and e.overridden == ()
-
-
-
-
-
-
-
-
 
 
 def test_window_126_is_not_short(rawstore_tmp_db):
@@ -138,8 +129,6 @@ def test_config_hash_covers_every_input(rawstore_tmp_db, name, value):
     assert _hash(**{name: value}) != _hash()
 
 
-
-
 def test_config_hash_is_stable_for_equal_inputs(rawstore_tmp_db):
     assert _hash() == _hash()
     assert engine.config_hash(252, "ward", (20, 80, 250)) == _hash()    # resolved defaults
@@ -151,10 +140,6 @@ def _market_run(**kw):
     _seed_universe(tickers)
     _seed_ohlc(ret)
     return tickers, dict(no_fetch=True, tickers=tickers, cuts=(2,), **kw)
-
-
-
-
 
 
 # ── the window is a run argument; short windows ────────────────────────────
@@ -381,32 +366,6 @@ def test_the_recompute_job_is_registered_short_lane_no_uw():
     assert re.findall(r'"(\w+)"', re.search(r"\[(.*?)\]", call, re.S).group(1)) == [
         "module_comovement", "module_settings"]
     assert "requires_uw=False" in call and "lane=" not in call      # short lane (default)
-
-
-
-
-@pytest.fixture
-def client(rawstore_tmp_db, monkeypatch):
-    from revenuechaser.app import dashboard
-    submitted = []
-    monkeypatch.setattr(dashboard.jobs, "submit",
-                        lambda module, params=None: submitted.append((module, params)) or "job123")
-    dashboard.app.config["TESTING"] = True
-    c = panel_test_client(dashboard.app)
-    c.submitted = submitted
-    return c
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def test_config_hash_carries_the_engine_method(rawstore_tmp_db, monkeypatch):

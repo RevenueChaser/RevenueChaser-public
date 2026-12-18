@@ -153,20 +153,6 @@ def _si_routes(screener=(), interest=(), screener_status=200):
     return routes
 
 
-@pytest.fixture
-def yf_info(monkeypatch):
-    from revenuechaser.core.providers import yfinance as yfp
-    asked = []
-    infos = {"B": {"shortPercentOfFloat": 0.05, "floatShares": 1_000_000, "sharesShort": 50_000}}
-
-    def get_info(ticker):
-        asked.append(ticker)
-        return {"info": infos.get(ticker, {})}
-
-    monkeypatch.setattr(yfp, "get_info", get_info)
-    return asked
-
-
 # --- D14 estimate snapshots (A6, #323) ------------------------------------------------------------------------------
 
 def _trend_blocks(nan_avg=False, revisions_key="downLast7days"):

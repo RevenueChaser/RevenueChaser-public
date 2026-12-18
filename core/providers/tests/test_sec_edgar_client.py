@@ -110,22 +110,6 @@ class TestBackoff:
             se.get_bytes("http://x", client)
 
 
-class TestFetchFacts:
-    def test_404_returns_none(self, monkeypatch):
-        monkeypatch.setattr(se, "get_json", lambda url, client=None: (_ for _ in ()).throw(
-            httpx.HTTPStatusError("404", request=httpx.Request("GET", "http://x"),
-                                  response=_Resp(404))))
-        assert se._fetch_facts(123) is None
-
-    def test_other_errors_propagate(self, monkeypatch):
-        def _boom(url, client=None):
-            raise httpx.HTTPStatusError("500", request=httpx.Request("GET", "http://x"),
-                                        response=_Resp(500))
-        monkeypatch.setattr(se, "get_json", _boom)
-        with pytest.raises(httpx.HTTPStatusError):
-            se._fetch_facts(123)
-
-
 @pytest.fixture(autouse=True)
 def _fresh_breaker():
     se.reset_breaker()

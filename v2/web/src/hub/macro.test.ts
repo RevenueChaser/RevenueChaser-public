@@ -98,6 +98,13 @@ describe('the macro series', () => {
     expect(by.MOVE.value).toBe('86.1');
   });
 
+  it('marks yields and credit spreads as series whose rise is bad news (#2098)', () => {
+    const body = tiles(SERIES_WIDGET.select(PART['macro-series']));
+    const by = Object.fromEntries(body.tiles.map((t) => [t.id, t]));
+    for (const id of ['DGS2', 'US10Y', 'DGS30', 'BAMLH0A0HYM2', 'BAMLC0A0CM', 'MORTGAGE30US']) expect(by[id].upIsBad).toBe(true);
+    for (const id of ['WALCL', 'DCOILWTICO', 'T10YIE']) expect(by[id].upIsBad).toBe(false);
+  });
+
   it('keeps a tile the part does not carry in its place, with "—"', () => {
     const part = PART['macro-series'] as { tiles: Array<{ series: string }> };
     const body = tiles(SERIES_WIDGET.select({ ...part, tiles: part.tiles.filter((t) => t.series !== 'T10YIE') }));

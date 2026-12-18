@@ -154,7 +154,7 @@ function UniverseBox({ x, applied, onApply }: { x: Extras; applied: Applied; onA
         )}
       </div>
       <p className="rc-more-dim">
-        <b>{u.filled === null ? 'No session in prices yet.' : `${fmt(u.filled)} names have a bar on the newest session.`}</b> C and D are shown for the whole
+        <b>{u.filled === null ? 'No session in prices yet.' : `${fmt(u.filled)} names have a bar on the newest session${u.filled_session ? `, ${u.filled_session}` : ''}.`}</b> C and D are shown for the whole
         picture, not offered. All tiers: {fmt(u.total)} tickers on the spine{u.as_of ? ` of ${u.as_of}` : ''}.
       </p>
       <div className="rc-fx-inc">
@@ -311,8 +311,9 @@ function Funnel({ u }: { u: Universe }) {
   const ne = last(f.etfs);
   return (
     <div className="rc-fx-funnel" data-rc="fx-funnel">
-      <h4>How the list comes down to {ns === null || ns === undefined ? 'not counted' : fmt(ns)} stocks and {ne === null || ne === undefined ? 'not counted' : fmt(ne)} ETFs</h4>
-      <div className="rc-fx-fcols">{col('Stocks', f.stocks)}{col('ETFs', f.etfs)}</div>
+      <h4>How the list comes down to {ns === null || ns === undefined ? 'not counted' : fmt(ns)} stocks and {ne === null || ne === undefined ? 'not counted' : fmt(ne)} ETFs and trusts</h4>
+      {/* The card above counts trusts apart from ETFs; this column holds both (#2269 UXV2B-F4). */}
+      <div className="rc-fx-fcols">{col('Stocks', f.stocks)}{col('ETFs and trusts', f.etfs)}</div>
       {f.added !== null && f.added !== undefined && <p className="rc-more-dim">added by hand: {typeof f.added === 'string' ? f.added : fmt(f.added)}</p>}
     </div>
   );

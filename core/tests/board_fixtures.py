@@ -6,8 +6,8 @@ synthetic payload in which every text field holds ``H(field)``. ``H`` fires
 inside an inline handler, or after a ``</script>`` breakout; it also carries a
 ``<!--<script>`` that would swallow the board's own ``</script>``.
 
-Used by ``core/tests/test_board_html_guard.py`` (static) and
-``module_testing/e2e/test_board_html_browser.py`` (headless Chrome). A new board
+Used by ``core/tests/test_board_html_guard.py`` (the browser half, ``test_board_html_browser.py``, is removed).
+A new board
 in ``TABS`` must add an entry here, or the completeness test fails. Not a test
 module (no ``test_`` prefix).
 """
@@ -186,8 +186,7 @@ def _swing(tmp_path, monkeypatch):
                         "ma_alignment": "stacked", "entry": 10.0, "target": 12.0, "stop": 9.0,
                         "rr": 2.0, "atr": 0.5,
                         "gates": {"minervini": gate("Minervini"), "weinstein": gate("Weinstein"),
-                                  "qullamaggie": gate("Q")},
-                        "flow": {"status": "not_scanned"}}]
+                                  "qullamaggie": gate("Q")}}]
     hp = hostile(p)
     hp["is_fixture"] = False
     hp["provider_health"] = health("swing")

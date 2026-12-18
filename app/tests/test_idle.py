@@ -16,10 +16,6 @@ from revenuechaser.app import jobs
 from revenuechaser.core import config, procs, rawstore
 
 REPO = Path(__file__).resolve().parents[2]
-_HOLD = ("import sys, time; from pathlib import Path; from revenuechaser.core import rawstore, job_lock\n"
-         "rawstore.DB_PATH = Path(sys.argv[1])\n"
-         "with job_lock.acquire(sys.argv[2], wait=0) as got:\n"
-         "    print(got, flush=True); time.sleep(60)")
 
 
 @pytest.fixture(autouse=True)
@@ -53,8 +49,6 @@ def test_idle_when_nothing_runs():
     assert jobs.idle() == (True, [])
 
 
-
-
 def test_not_idle_while_an_in_memory_job_is_queued_or_running():
     with jobs._LOCK:
         jobs._JOBS["j1"] = {"id": "j1", "module": "earnings", "status": "running", "queued_at": "x"}
@@ -65,6 +59,18 @@ def test_not_idle_while_an_in_memory_job_is_queued_or_running():
     assert jobs.idle() == (True, [])
 
 
+def test_not_idle_while_a_job_lock_is_held(monkeypatch):
+    from revenuechaser.core import job_lock
+    monkeypatch.setattr(job_lock, "holders", lambda: [("market_build", 4242)])
+    assert jobs.idle() == (False, ["job lock market_build held by pid 4242"])
+
+
+def test_not_idle_while_a_live_process_marks_the_board_files(sleeper):
+    boards = Path(rawstore.STORE_DIR) / "boards"
+    boards.mkdir(parents=True, exist_ok=True)
+    _marker(boards, sleeper.pid)
+    ok, reasons = jobs.idle()
+    assert not ok and reasons == [f"process pid {sleeper.pid} uses {boards}"]
 
 
 def test_api_idle_mirrors_idle_and_needs_no_header(sleeper):

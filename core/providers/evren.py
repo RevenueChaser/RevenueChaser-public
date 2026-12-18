@@ -127,9 +127,11 @@ def base_url() -> str:
     return (os.getenv("RC_EVREN_BASE") or "").strip().rstrip("/") or DEFAULT_BASE
 
 
-def _cache_key(system: str, user: str, model: str) -> str:
+def _cache_key(system: str, user: str, model: str, extra: str = "") -> str:
     h = hashlib.sha256()
     h.update(f"{PROVIDER}\x00{model}\x00{system}\x00{user}".encode("utf-8"))
+    if extra:                        # a default ask keeps its old key, so the held cache still answers
+        h.update(f"\x00{extra}".encode("utf-8"))
     return h.hexdigest()[:32]
 
 
@@ -165,7 +167,10 @@ def complete(system: str, user: str, *, thinking: bool = False,
     accepted for the writer signature and not sent. ``model`` is the board's
     (#360), else ``MODEL``; it is a parameter, never a module-level swap."""
     model = model or MODEL
-    key = _cache_key(system, user, model)
+    # A sent temperature or a plain-text ask changes the answer, so it is part of the key (as deepseek.py, #2352).
+    extra = "\x00".join(([f"temperature={float(temperature)!r}"] if temperature != 0.0 else [])
+                         + ([] if json_mode else ["json_mode=0"]))
+    key = _cache_key(system, user, model, extra)
     if use_cache:
         hit = deepseek._cache_get(key)
         if hit is not None:

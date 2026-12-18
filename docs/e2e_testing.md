@@ -122,19 +122,15 @@ module_testing/e2e/
 │   ├── yfinance_fake.py            # fake yf.Ticker / yf.screen + call counter
 │   └── provider_fixtures/          # hand-written JSON, one file per endpoint
 ├── test_board_<name>.py            # one per board
-├── test_board_html_browser.py      # hostile fixtures in headless Chrome (ADR-X1)
 ├── test_phone_shell.py             # the shell on avo's phone (basics only, 15 Nov 2026) and on desktops (#184)
 ├── test_cdp_browser.py             # the DevTools harness stays off the network; a device emulates as itself
 ├── test_screenshots.py             # PNGs of Data/Health and Runs for a reviewer (only with RC_SHOTS_DIR)
 └── test_live_provider_fetch.py     # the --live tier
 ```
 
-`test_board_html_browser.py` loads each board's hostile fixture
-(`core/tests/board_fixtures.py`) with `chrome --headless --dump-dom` and fails if
-any payload ran script. It needs no dashboard; it finds Chrome as `$RC_CHROME`,
-`google-chrome`, `google-chrome-stable`, `chromium` or `chromium-browser`. With no
-browser it skips locally and fails under `CI=true`. A new board adds an entry to
-the registry, or `core/tests/test_board_html_guard.py` fails.
+The browser half of the board HTML guard (`test_board_html_browser.py`) is removed; the static half,
+`core/tests/test_board_html_guard.py`, renders each board's hostile fixture (`core/tests/board_fixtures.py`) and
+fails if any payload lands raw. A new board adds an entry to the registry, or that test fails.
 
 `test_phone_shell.py` drives Chrome through `harness/cdp_browser.py`, a DevTools client over a loopback
 WebSocket with no pip dependency. `--window-size` cannot give a phone viewport (new headless Chrome clamps

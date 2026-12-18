@@ -1,7 +1,7 @@
 """PL1 / ADR-1 — a provider outage must not look like "no data".
 
-``UWClient._get`` keeps its old contract (a dict/list, ``{}`` on final failure)
-so no caller breaks, but it now retries transient failures (429, 5xx,
+``UWClient.get_result``, read here through ``_body`` (the old ``_get`` contract: a dict/list, ``{}`` on final
+failure), retries transient failures (429, 5xx,
 timeouts, connect errors) and records every final failure on the client, where
 ``health()`` exposes it to the job and the board. ``get_result`` is the typed
 ``ProviderResult`` API for new code.
@@ -16,6 +16,12 @@ import pytest
 from revenuechaser.core.providers import unusual_whales as uwmod
 from revenuechaser.core.providers.result import ProviderResult
 from revenuechaser.core.providers.unusual_whales import UWClient
+
+
+def _body(c, ep, params=None):
+    """The old ``UWClient._get`` contract (gone, #2248): the payload, or ``{}`` on final failure."""
+    res = c.get_result(ep, params)
+    return res.data if res.status == "ok" else {}
 
 
 class _Resp:
@@ -63,7 +69,7 @@ def _scripted(monkeypatch, *outcomes, key: str = "k"):
 class TestRetry:
     def test_retries_a_5xx_then_succeeds(self, monkeypatch):
         c, sleeps, calls = _scripted(monkeypatch, _Resp(503), _Resp(200, {"data": [1]}))
-        assert c._get("/stock/AAPL/ohlc") == {"data": [1]}
+        assert _body(c, "/stock/AAPL/ohlc") == {"data": [1]}
         assert len(calls) == 2
         assert sleeps == [1.0]
         assert c.health()["failed"] == 0
@@ -72,38 +78,38 @@ class TestRetry:
         c, sleeps, calls = _scripted(
             monkeypatch, httpx.ReadTimeout("slow"), httpx.ConnectError("down"),
             _Resp(200, {"data": [2]}))
-        assert c._get("/x") == {"data": [2]}
+        assert _body(c, "/x") == {"data": [2]}
         assert len(calls) == 3
         assert sleeps == [1.0, 2.0]  # exponential backoff
 
     def test_429_honours_retry_after(self, monkeypatch):
         c, sleeps, _ = _scripted(
             monkeypatch, _Resp(429, headers={"Retry-After": "7"}), _Resp(200, {"data": []}))
-        c._get("/x")
+        _body(c, "/x")
         assert sleeps == [7.0]
 
     def test_retry_after_is_capped(self, monkeypatch):
         c, sleeps, _ = _scripted(
             monkeypatch, _Resp(429, headers={"Retry-After": "3600"}), _Resp(200, {"data": []}))
-        c._get("/x")
+        _body(c, "/x")
         assert sleeps == [30.0]
 
     def test_unparseable_retry_after_falls_back_to_backoff(self, monkeypatch):
         c, sleeps, _ = _scripted(
             monkeypatch, _Resp(429, headers={"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}),
             _Resp(200, {"data": []}))
-        c._get("/x")
+        _body(c, "/x")
         assert sleeps == [1.0]
 
     def test_gives_up_after_three_attempts(self, monkeypatch):
         c, sleeps, calls = _scripted(monkeypatch, _Resp(500, text="boom"))
-        assert c._get("/x") == {}
+        assert _body(c, "/x") == {}
         assert len(calls) == 3
         assert len(sleeps) == 2  # no sleep after the last attempt
 
     def test_a_404_is_not_retried(self, monkeypatch):
         c, sleeps, calls = _scripted(monkeypatch, _Resp(404))
-        assert c._get("/x") == {}
+        assert _body(c, "/x") == {}
         assert len(calls) == 1 and sleeps == []
 
     def test_module_sleep_is_patchable(self, monkeypatch):
@@ -112,7 +118,7 @@ class TestRetry:
         c = UWClient(key="k")
         seq = [_Resp(502), _Resp(200, {"data": []})]
         monkeypatch.setattr(c._client, "get", lambda *a, **kw: seq.pop(0))
-        c._get("/x")
+        _body(c, "/x")
         assert slept == [1.0]
 
 
@@ -124,7 +130,7 @@ class TestHealth:
 
     def test_final_failure_is_recorded_while_the_return_value_stays_empty(self, monkeypatch):
         c, _, _ = _scripted(monkeypatch, _Resp(429, text="slow down"))
-        assert c._get("/stock/XYZ/ohlc", {"limit": 5}) == {}
+        assert _body(c, "/stock/XYZ/ohlc", {"limit": 5}) == {}
         h = c.health()
         assert h["calls"] == 1 and h["failed"] == 1
         f = h["failures"][0]
@@ -134,34 +140,34 @@ class TestHealth:
 
     def test_transport_failure_records_the_error_kind(self, monkeypatch):
         c, _, _ = _scripted(monkeypatch, httpx.ConnectError("down"))
-        assert c._get("/x") == {}
+        assert _body(c, "/x") == {}
         f = c.health()["failures"][0]
         assert f["status"] is None and f["error"] == "ConnectError"
 
     def test_endpoint_never_carries_the_key(self, monkeypatch):
         c, _, _ = _scripted(monkeypatch, _Resp(500), key="SECRET-KEY-123")
-        c._get("/x")
+        _body(c, "/x")
         assert "SECRET-KEY-123" not in repr(c.health())
 
     def test_failures_list_is_capped_at_20_but_counted_in_full(self, monkeypatch):
         c, _, _ = _scripted(monkeypatch, _Resp(500))
         for i in range(25):
-            c._get(f"/e/{i}")
+            _body(c, f"/e/{i}")
         h = c.health()
         assert h["calls"] == 25 and h["failed"] == 25
         assert len(h["failures"]) == 20
 
     def test_successes_count_as_calls(self, monkeypatch):
         c, _, _ = _scripted(monkeypatch, _Resp(200, {"data": [1]}))
-        c._get("/a")
-        c._get("/b")
+        _body(c, "/a")
+        _body(c, "/b")
         assert c.health()["calls"] == 2 and c.health()["failed"] == 0
 
 
 class TestAuthUnchanged:
     def test_401_sets_auth_error_is_not_retried_and_shows_in_health(self, monkeypatch):
         c, sleeps, calls = _scripted(monkeypatch, _Resp(401, text="token invalid"))
-        assert c._get("/stock/AAPL/info") == {}
+        assert _body(c, "/stock/AAPL/info") == {}
         assert len(calls) == 1 and sleeps == []
         assert c.auth_error["status"] == 401
         assert c.auth_error["endpoint"] == "/stock/AAPL/info"
@@ -203,14 +209,14 @@ class TestJitter:
     def test_the_delay_is_a_random_fraction_of_the_exponential_step(self, monkeypatch):
         monkeypatch.setattr(uwmod, "_random", lambda: 0.25)
         c, sleeps, _ = _scripted(monkeypatch, _Resp(503), _Resp(503), _Resp(200, {"data": []}))
-        c._get("/x")
+        _body(c, "/x")
         assert sleeps == [0.25 * 1.0, 0.25 * 2.0]
 
     def test_the_bounds_are_zero_and_the_full_step(self, monkeypatch):
         for value, expected in ((0.0, [0.0, 0.0]), (1.0, [1.0, 2.0])):
             monkeypatch.setattr(uwmod, "_random", lambda v=value: v)
             c, sleeps, _ = _scripted(monkeypatch, _Resp(503), _Resp(503), _Resp(200, {"data": []}))
-            c._get("/x")
+            _body(c, "/x")
             assert sleeps == expected
 
     def test_with_the_real_generator_every_delay_stays_inside_its_step(self, monkeypatch):
@@ -218,7 +224,7 @@ class TestJitter:
         first = set()
         for _ in range(60):
             c, sleeps, _ = _scripted(monkeypatch, _Resp(503), _Resp(503), _Resp(200, {"data": []}))
-            c._get("/x")
+            _body(c, "/x")
             assert 0.0 <= sleeps[0] <= 1.0 and 0.0 <= sleeps[1] <= 2.0
             first.add(sleeps[0])
         assert len(first) > 1                      # not a constant: the delay really is random
@@ -227,7 +233,7 @@ class TestJitter:
         monkeypatch.setattr(uwmod, "_random", lambda: 0.1)
         c, sleeps, _ = _scripted(
             monkeypatch, _Resp(429, headers={"Retry-After": "7"}), _Resp(200, {"data": []}))
-        c._get("/x")
+        _body(c, "/x")
         assert sleeps == [7.0]
 
 
@@ -267,7 +273,7 @@ class TestBreaker:
         assert r.status == "failed" and r.data == {}
         assert r.error["error"] == "breaker_open" and r.error["endpoint"] == "/e/6"
         assert len(calls) == 5 * uwmod.MAX_ATTEMPTS         # no HTTP for the 6th call
-        assert c._get("/e/7") == {}                          # the dict wrapper too
+        assert _body(c, "/e/7") == {}                          # the dict wrapper too
         assert len(calls) == 5 * uwmod.MAX_ATTEMPTS
 
     def test_four_failures_leave_it_closed(self, monkeypatch):

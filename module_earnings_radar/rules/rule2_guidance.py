@@ -16,6 +16,8 @@ recency-aware without changing the −100..+100 ladder:
 
 Unavailable below 3 usable quarters (never 0).
 """
+from statistics import median
+
 from revenuechaser.module_earnings_radar.models import RuleResult
 from revenuechaser.core.config import (
     R2_MAX_WINDOW as MAX_WINDOW,
@@ -86,14 +88,6 @@ def _recency_weights(n: int) -> list[float]:
     return [float(i + 1) for i in range(n)]
 
 
-def _median(vals: list[float]) -> float:
-    s = sorted(vals)
-    n = len(s)
-    if n % 2 == 1:
-        return s[n // 2]
-    return (s[n // 2 - 1] + s[n // 2]) / 2.0
-
-
 def score(ticker: str, earnings_history: list[dict] = None) -> RuleResult:
     rows = _usable_rows(earnings_history)
     window = rows[-MAX_WINDOW:]
@@ -113,7 +107,7 @@ def score(ticker: str, earnings_history: list[dict] = None) -> RuleResult:
 
     wsum = sum(weights)
     recency_avg = sum(w * s for w, s in zip(weights, surprises)) / wsum
-    median_surp = _median(surprises)
+    median_surp = median(surprises)
     beat_rate = beats / n
     reasons = []
     raw = {

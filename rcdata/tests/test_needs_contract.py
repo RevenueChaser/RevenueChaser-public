@@ -194,7 +194,8 @@ def test_ask_list_agrees_with_what_the_reader_takes(name):
     annotation = inspect.signature(need.reader).parameters[need.ask_param].annotation
     text = annotation if isinstance(annotation, str) else getattr(annotation, "__name__", str(annotation))
     if text is inspect.Parameter.empty or "empty" in str(text):
-        return                                  # unannotated (``cik``): nothing to compare against
+        assert need.ask_list is False, f"{name}: an unannotated {need.ask_param!r} (``cik``) takes one value"
+        return
     takes_many = "Iterable" in str(text) or "list" in str(text)
     assert need.ask_list == takes_many, (
         f"{name}: ask_list={need.ask_list} but {need.reader_name}'s {need.ask_param!r} is {text!r}")

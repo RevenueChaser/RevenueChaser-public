@@ -115,6 +115,18 @@ export function rankLinks(links: readonly Link[]): Link[] {
     .map((p) => p.l);
 }
 
+/** The first page of evidence holds both sides (#2391): the links it shows are taken from the suppliers and the
+ * customers in turn, each side in ranking order, and are then listed in ranking order. Past the page, all of them. */
+export function evidencePage(ranked: readonly Link[], size: number = EVIDENCE_PAGE): Link[] {
+  if (ranked.length <= size) return [...ranked];
+  const sides = [ranked.filter((l) => focalRelation(l) === 'supplier'), ranked.filter((l) => focalRelation(l) !== 'supplier')];
+  const picked = new Set<Link>();
+  for (let k = 0; picked.size < size; k++) {
+    for (const side of sides) if (k < side.length && picked.size < size) picked.add(side[k]);
+  }
+  return ranked.filter((l) => picked.has(l));
+}
+
 /** v1: a pair both companies state is drawn once, the first the ranking puts. */
 export function dropReverseDuplicates(links: readonly Link[]): Link[] {
   const seen = new Set<string>();

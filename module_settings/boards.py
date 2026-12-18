@@ -220,7 +220,9 @@ def _watchlists_latest() -> dict | None:
 def _spx_latest() -> dict | None:
     """SPX Gamma's latest pointer lives in its board file (``spx_meta``), not in a file (review F4)."""
     from revenuechaser.module_spx_gamma import store as spx_store
-    return spx_store.latest()
+    m = spx_store.latest()
+    # The manifest names its day ``asof_date``; the card reads ``as_of`` like every sibling's (#2132).
+    return {**m, "as_of": m.get("asof_date")} if m else m
 
 
 def _leaps_latest() -> dict | None:

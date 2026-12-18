@@ -126,7 +126,6 @@ SYSTEM = (
     "Return JSON only."
 )
 
-_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
@@ -354,7 +353,8 @@ def parse(raw) -> dict | None:
     text is :func:`check`'s, which has the message.
     """
     if isinstance(raw, str):
-        raw = _FENCE.sub("", raw.strip())
+        from .sec_locator import strip_fence  # here: the module loads only the standard library
+        raw = strip_fence(raw)
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
     except (json.JSONDecodeError, TypeError):

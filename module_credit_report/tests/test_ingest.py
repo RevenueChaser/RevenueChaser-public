@@ -179,8 +179,10 @@ def test_pdftotext_pages_drop_the_trailing_form_feed(monkeypatch, tmp_path):
     class Done:
         stdout = "page one\fpage two\f".encode("utf-8")
 
-    monkeypatch.setattr(ingest.subprocess, "run", lambda *a, **k: Done())
+    argv = []
+    monkeypatch.setattr(ingest.subprocess, "run", lambda a, **k: argv.append(a) or Done())
     assert ingest.page_texts(tmp_path / "x.pdf") == ["page one", "page two"]
+    assert argv == [["pdftotext", "-layout", "-enc", "UTF-8", str(tmp_path / "x.pdf"), "-"]]  # text to stdout
 
 
 def test_a_reading_with_no_cells_is_unreadable_not_read(rawstore_tmp_db):

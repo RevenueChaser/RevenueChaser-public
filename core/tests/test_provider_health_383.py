@@ -1,4 +1,4 @@
-"""Common K3 (#383 R1): provider health is provider-agnostic, and Yahoo counts a failed statement read.
+"""Common K3 (#383 R1): provider health is provider-agnostic.
 
 Shape ``{provider, calls, failed, auth_error, failures[], breaker_open, skipped_calls}``; the last two are what
 A3's ``history.uw_problems`` reads beside ``calls``/``failed``/``auth_error``, so every provider carries them. The
@@ -6,10 +6,6 @@ banner names the provider; the Unusual Whales text stays byte-identical (a healt
 """
 from __future__ import annotations
 
-import pandas as pd
-import pytest
-
-from revenuechaser.core.providers import yfinance as yfp
 from revenuechaser.core.providers.result import ProviderHealth
 from revenuechaser.core.reporting_common import provider_health_html
 
@@ -68,58 +64,3 @@ def test_provider_health_keeps_the_first_20_failures():
         ph.call(error=f"e{i}", endpoint=f"T{i}.info")
     h = ph.health()
     assert h["failed"] == 25 and len(h["failures"]) == 20 and h["failures"][0]["error"] == "e0"
-
-
-class _RaisingTicker:
-    """Every statement read raises; ``info`` answers."""
-    info = {"longName": "Raise Co"}
-
-    def __getattr__(self, name):
-        raise RuntimeError(f"{name} unavailable")
-
-
-def test_a_raised_statement_read_is_counted(monkeypatch):
-    import yfinance
-
-    monkeypatch.setattr(yfinance, "Ticker", lambda t: _RaisingTicker())
-    yfp.reset_health()
-    out = yfp.get_financials("RAISE")
-    assert out["annual"] == []
-    h = yfp.health()
-    assert h["provider"] == "yfinance"
-    # income_stmt, financials, cashflow, cash_flow, balance_sheet: each raised
-    assert h["failed"] == 5 and h["calls"] == 6               # + the .info read that answered
-    assert h["failures"][0]["endpoint"] == "RAISE.income_stmt"
-    assert "income_stmt unavailable" in h["failures"][0]["error"]
-
-
-def test_a_raised_info_read_is_counted(monkeypatch):
-    import yfinance
-
-    class _NoInfo:
-        @property
-        def info(self):
-            raise RuntimeError("network down")
-
-    monkeypatch.setattr(yfinance, "Ticker", lambda t: _NoInfo())
-    yfp.reset_health()
-    yfp.get_info("NOINFO")
-    assert yfp.health()["failed"] == 1
-    assert yfp.health()["failures"] == [{"endpoint": "NOINFO.info", "error": "network down"}]
-
-
-def test_a_successful_statement_read_is_counted(monkeypatch):
-    import pandas as pd
-    import yfinance
-
-    class _EmptyTicker:
-        """Every statement read answers with an empty frame, so each of the five labels is tried."""
-        info = {"longName": "Empty Co"}
-
-        def __getattr__(self, name):
-            return pd.DataFrame()
-
-    monkeypatch.setattr(yfinance, "Ticker", lambda t: _EmptyTicker())
-    yfp.reset_health()
-    yfp.get_financials("EMPTY")
-    assert yfp.health()["calls"] == 6 and yfp.health()["failed"] == 0   # five statement reads + .info

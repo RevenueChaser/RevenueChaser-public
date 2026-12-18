@@ -42,11 +42,3 @@ def validate_annual(annual: list[dict]) -> tuple[list[dict], list[str]]:
             warnings.append(f"{r.get('fiscal_year')}: missing {missing}")
         out.append(r)
     return out, warnings
-
-
-def latest_valid(annual: list[dict]) -> dict | None:
-    """En son zorunlu-alan tam kaydı döndürür."""
-    for rec in reversed(annual):
-        if all(to_float(rec.get(f)) is not None for f in REQUIRED_FIELDS):
-            return rec
-    return None
