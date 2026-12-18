@@ -1556,11 +1556,15 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
         cells.append(_cell(breadth_text, breadth, "zero", of))
         cells.append(_cell(_f(last.get("top10_pct"), 1, "%", False), last.get("top10_pct"), "zero", of))
         cells.append(_cell(str(_num(last.get("hhi"))), last.get("hhi"), "zero", of))
-        if netflow_pct is not None:     # as % of shares outstanding (decision B); shares where there is no count
+        if netflow_pct is not None:     # as % of shares outstanding (decision B)
             cells.append(_cell(_f(netflow_pct, 2), netflow_pct, _sign_class(netflow_pct),
                                f"{of}; {netflow:+,.0f} shares" if of else f"{netflow:+,.0f} shares"))
+        elif netflow is not None:       # shares where there is no count: sorts as missing (#1794)
+            bits = [b for b in (of, f"{netflow:+,.0f} shares",
+                                "no shares-outstanding count, so it sorts as missing") if b]
+            cells.append(_cell(_fmt_shares(netflow), None, _sign_class(netflow), "; ".join(bits)))
         else:
-            cells.append(_cell(_fmt_shares(netflow), netflow, _sign_class(netflow), of))
+            cells.append(_cell(_fmt_shares(netflow), None, _sign_class(netflow), of))
         cells.append(_cell(str(e["streak"]) if e["streak"] is not None else "—", e["streak"], "zero"))
         cells.append(_cell(_f(e["accel"], 1, "pp"), e["accel"], _sign_class(e["accel"])))
         cells.append(_cell(_f(e["price_delta"]), e["price_delta"], _sign_class(e["price_delta"])))
