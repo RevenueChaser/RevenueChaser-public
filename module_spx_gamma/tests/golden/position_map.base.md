@@ -5,7 +5,7 @@ SPX · Price yfinance ^GSPC · Report date 2026-08-14 · Sessions 2026-08-03 →
 | Metric | Value |
 |---|---|
 | Spot | 7,784 |
-| Net GEX | +374 |
+| Net GEX (UW units) | +374 |
 | Call Wall | 7,900 |
 | Put Support | 7,500 |
 | Gamma Flip (all-tenor) | 7,821 |
@@ -63,11 +63,11 @@ Short Γ → Amplifying regime. Largest level is the call wall at $7,900, dealer
 
 | Metric | Value | Note |
 |---|---|---|
-| Net dealer Γ | +$374 | Short (spot below flip) |
-| Γ vs prev close | +$32 (+9%) |  |
-| Top wall | $7,900 | +$198 |
+| Net dealer Γ (UW units) | +374 | Short (spot below flip) |
+| Γ vs prev close | +32 (+9%) |  |
+| Top wall | $7,900 | +198 |
 | Flip distance | +0.5% | at $7,820.63 |
-| 0–1d rolls off | +$54.5K | by tomorrow |
+| 0–1d rolls off | +54.5K | by tomorrow |
 
 
 #### Vanna — VOLATILITY `Long`
@@ -155,7 +155,7 @@ Board rule (the reports name the zones but print no thresholds): negative gamma 
 | Absorption (positive gamma) | 7,800–8,000 | +623 | 200 |
 | Air Gap (negative gamma) | 7,700–7,750 | -249 | 80 |
 
-Hedge for a 25-pt move = band Net GEX per 1 % x (25 / spot x 100 %), the reports' formula.
+Hedge for a 25-pt move = band Net GEX x (25 / spot x 100 %), the reports' formula; both in UW units, not dollars.
 
 Zero crossing (approx. gamma flip): **7,800**
 
@@ -184,7 +184,7 @@ Spot 7,784 sits below the gamma flip 7,821 (+0.5%). Dealers trade WITH the move:
 
 | Metric | Value | Note |
 |---|---|---|
-| Net dealer Γ | +$374 | Short |
+| Net dealer Γ (UW units) | +374 | Short |
 
 
 ### Vanna — Long vanna — IV spikes pressure lower

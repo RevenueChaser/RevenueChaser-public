@@ -5,7 +5,7 @@
 | Metric | Value |
 |---|---|
 | Spot | {{ header_strip.spot }} |
-| Net GEX | {{ header_strip.net_gex }} |
+| Net GEX (UW units) | {{ header_strip.net_gex }} |
 | Call Wall | {{ header_strip.call_wall }} |
 | Put Support | {{ header_strip.put_support }} |
 | Gamma Flip (all-tenor) | {{ header_strip.gamma_flip }} |
@@ -102,7 +102,7 @@ n/a (historical): the option chains behind it were fetched in a later session th
 | Absorption (positive gamma) | {{ gex_envelope.absorption.range }} | {{ gex_envelope.absorption.net_gex }} | {{ gex_envelope.absorption.per_25pt }} |
 | Air Gap (negative gamma) | {{ gex_envelope.air_gap.range }} | {{ gex_envelope.air_gap.net_gex }} | {{ gex_envelope.air_gap.per_25pt }} |
 
-Hedge for a 25-pt move = band Net GEX per 1 % x (25 / spot x 100 %), the reports' formula.
+Hedge for a 25-pt move = band Net GEX x (25 / spot x 100 %), the reports' formula; both in UW units, not dollars.
 
 Zero crossing (approx. gamma flip): **{{ gex_envelope.zero_crossing }}**
 

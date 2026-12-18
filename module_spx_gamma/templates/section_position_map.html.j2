@@ -206,7 +206,7 @@ tr:last-child td{ border-bottom:0; }
   </div>
   <div class="list">
     <div class="li"><span class="k">Regime</span><span class="v">{{ header_strip.regime }}</span></div>
-    <div class="li"><span class="k">Net GEX (OI) · 1D / 1W</span><span class="v n"><span class="{{ header_strip.net_gex_tone }}">{{ header_strip.net_gex }}</span> · {{ header_strip.net_gex_delta_1d }} / {{ header_strip.net_gex_delta_1w }}</span></div>
+    <div class="li"><span class="k">Net GEX (OI, UW units) · 1D / 1W</span><span class="v n"><span class="{{ header_strip.net_gex_tone }}">{{ header_strip.net_gex }}</span> · {{ header_strip.net_gex_delta_1d }} / {{ header_strip.net_gex_delta_1w }}</span></div>
     <div class="li"><span class="k">Net DEX · net vanna · live charm</span><span class="v n">{{ header_strip.net_dex }} · {{ header_strip.net_vanna }} · {{ header_strip.live_charm }}</span></div>
     <div class="li"><span class="k">Charm pin · vanna pin</span><span class="v n">{{ header_strip.charm }} · {{ header_strip.vanna }}</span></div>
     <div class="li"><span class="k">VIX</span><span class="v n">{{ header_strip.vix }}</span></div>
@@ -333,7 +333,7 @@ tr:last-child td{ border-bottom:0; }
   </div>
 </div>
 <div class="at-glance" style="margin:10px 0 0"><span class="muted">Zero crossing (approx. gamma flip):</span> {{ gex_envelope.zero_crossing }}</div>
-<div class="muted" style="margin:6px 0 0">Hedge per 25 pt = band Net GEX per 1 % &times; (25 / spot &times; 100 %), the reports' formula.</div>
+<div class="muted" style="margin:6px 0 0">Hedge per 25 pt = band Net GEX &times; (25 / spot &times; 100 %), the reports' formula; both in UW units, not dollars.</div>
 </div>
 
 <details class="collapsible">

@@ -176,3 +176,10 @@ def test_flip_methods_and_dte_table():
     assert len(ctx["dte_band_walls"]) == 6
 
 
+
+
+def test_net_gex_is_named_in_uw_units_not_dollars():
+    """#2259 F1/F2, owner's "A" (18 Dec 2026): the board keeps the UW greek-exposure unit and says so."""
+    md = render.render_markdown(make_snapshot())
+    assert "| Net dealer Γ (UW units) | +374 |" in md and "Net dealer Γ | +$" not in md
+    assert "| Net GEX (UW units) |" in md and "per 1 % x (25 / spot" not in md
