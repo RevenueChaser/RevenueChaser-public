@@ -28,12 +28,12 @@ from revenuechaser.core import llm_jobs, llm_writers
 from revenuechaser.module_credit_report import extract, ingest
 
 JOB = "credit_report.reading"
-PROMPT_VERSION = "credit-reading-v2"   # v2: the token without its unit word (deploy run of #2478)
+PROMPT_VERSION = "credit-reading-v3"   # v2: the token without its unit word; v3: SECTION_TOKENS 32000 (deploy run)
 MAX_REPORTS = 4           # reports read a pass
 MAX_ERRORS = 2            # failed reports that stop the pass
 MAX_TRIES = 2             # failed readings of one report under one PROMPT_VERSION before it is left
 MAP_TOKENS = 8192          # EVREN thinks inside max_tokens; news reading truncated at 4096 (#1950)
-SECTION_TOKENS = 16000
+SECTION_TOKENS = 32000     # EVREN thinks inside max_tokens; at 16000 two section replies were cut (deploy run)
 
 _SECTION_MEANINGS = {
     "credit_spreads": "credit spreads (section 1, Kredi Risk Primleri)",
