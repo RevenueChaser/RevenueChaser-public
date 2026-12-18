@@ -1,6 +1,7 @@
 """R3 — Financial Quality (Sector-Adaptive). Fixed: coverage, proxies, flags, falsey checks."""
 import numpy as np
 from datetime import date
+from statistics import median
 from typing import Tuple, Optional
 from revenuechaser.core.config import (
     SCORE_RANGE,
@@ -33,11 +34,7 @@ _CLUSTER_SCORES_OM = frozenset({
 
 
 def _median(vals: list[float]) -> Optional[float]:
-    if not vals:
-        return None
-    s = sorted(vals)
-    n = len(s)
-    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+    return median(vals) if vals else None
 
 
 def _om_row(row: dict) -> Optional[float]:

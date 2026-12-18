@@ -25,13 +25,12 @@ from __future__ import annotations
 import re
 import time
 from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
 
 from revenuechaser.core import econ_importance, rawstore
+from revenuechaser.core.calendar import AMS
 from revenuechaser.module_news import store_reads
 from revenuechaser.rcdata import read as market_read
 
-AMS = ZoneInfo("Europe/Amsterdam")
 MARK_KEY = "calendar_mark"
 FDA_MARK_KEY = "fda_mark"
 # The table names and the FDA row type are the board's reader's (``module_news/store_reads.py``, #217); the writes

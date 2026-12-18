@@ -20,6 +20,7 @@ from datetime import date as _date
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+from revenuechaser.core.config import to_float as _to_float
 from revenuechaser.core.index_registry import annotate_cards
 from revenuechaser.core.liquidity import liquid_assets
 from revenuechaser.core.providers import sec_edgar
@@ -47,16 +48,6 @@ logger = logging.getLogger(__name__)
 
 # This Fetch's EDGAR reads (Common K3, #80). A Refresh does not reset it: it serves the stored payload.
 _EDGAR_HEALTH = ProviderHealth("SEC EDGAR")
-
-
-def _to_float(v):
-    try:
-        if v is None:
-            return None
-        f = float(v)
-        return f if f == f else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _now() -> str:

@@ -13,18 +13,11 @@ from __future__ import annotations
 from datetime import date
 
 from revenuechaser.core import fiscal_year
+from revenuechaser.core.config import to_float as _num
 
 from . import config
 
 SIGNALS = ("fcf_turn", "margin_up3", "ro40_up10")
-
-
-def _num(v) -> float | None:
-    try:
-        f = float(v) if v is not None else None
-    except (TypeError, ValueError):
-        return None
-    return f if f is not None and f == f else None
 
 
 def _fy(rec: dict) -> int | None:

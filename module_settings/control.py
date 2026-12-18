@@ -32,6 +32,7 @@ from revenuechaser.rcdata import caps, scaffold
 from revenuechaser.rcdata.needs import boards as api_boards
 from revenuechaser.rcdata.needs import catalog
 from revenuechaser.rcdata.needs import screen
+from revenuechaser.rcdata.needs.serve import _day
 from revenuechaser.module_settings.control_sources import PV_LABELS  # noqa: F401 - re-exported for the render
 from revenuechaser.module_settings import control_sources
 
@@ -162,17 +163,6 @@ ICONS: dict[str, str] = {
 
 def _local(now: datetime) -> datetime:
     return (now if now.tzinfo else now.replace(tzinfo=timezone.utc)).astimezone(LOCAL)
-
-
-def _day(value) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    try:
-        return date.fromisoformat(str(value)[:10]) if value else None
-    except ValueError:
-        return None
 
 
 def day_words(value) -> str:

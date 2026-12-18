@@ -14,11 +14,10 @@ from __future__ import annotations
 import html
 import re
 from datetime import date, datetime, timezone
-from zoneinfo import ZoneInfo
 
+from revenuechaser.core.calendar import NY
 from revenuechaser.module_news import x_lane
 
-NY = ZoneInfo("America/New_York")
 MIN_PREMIUM = 25_000          # a tweet is about a block print; this keeps UW's 50 newest prints to the large ones
 # Index options trade under their weekly root; the tweets write the index name.
 _ROOTS = {"SPX": "SPXW", "NDX": "NDXP", "RUT": "RUTW"}

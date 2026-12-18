@@ -11,9 +11,9 @@ still carries them, which is how the removal stays done.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 
-AMS = ZoneInfo("Europe/Amsterdam")
+from revenuechaser.core.calendar import AMS
+
 #: RC's own X reader (``x_reader.py``): the Following timeline of RC's X account, the X lane's one source.
 PROVIDER = "x-follow"
 #: Every provider whose rows are the X lane. A tuple, as the reads that cut the lane take one parameter per name.

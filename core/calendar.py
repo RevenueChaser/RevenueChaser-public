@@ -202,6 +202,8 @@ def trade_by_date(report_date: date | None, is_am: bool | None) -> date | None:
 # ── New York session clock ──────────────────────────────────────────────────
 
 NY = ZoneInfo("America/New_York")
+#: avo's clock (Europe/Amsterdam).
+AMS = ZoneInfo("Europe/Amsterdam")
 SESSION_OPEN = time(9, 30)
 SESSION_CLOSE = time(16, 0)
 # Daily bars are only trusted once the data vendors have settled the session. 30 minutes

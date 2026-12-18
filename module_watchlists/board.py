@@ -67,15 +67,8 @@ EMPTY_WHY = {"unsupported": "No source for this market", "derived": "Spread not 
 SERIES_UNITS = {"T10Y2Y": "%", "BAMLH0A0HYM2": "%", "RRPONTSYD": "B"}
 
 
-def _f(value) -> float | None:
-    """A number or None; a NaN reads as None, because a bar's volume can be one."""
-    if value is None:
-        return None
-    try:
-        out = float(value)
-    except (TypeError, ValueError):
-        return None
-    return None if out != out else out
+#: A number or None; a NaN reads as None, because a bar's volume can be one.
+_f = financials._f
 
 
 def _equity_numbers(tickers: list[str]) -> dict[str, dict]:

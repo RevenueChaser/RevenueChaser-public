@@ -29,9 +29,9 @@ import random
 import re
 import time
 from datetime import datetime, time as dtime
-from zoneinfo import ZoneInfo
 
 from revenuechaser.core import rawstore
+from revenuechaser.core.calendar import NY
 from revenuechaser.module_news import store_reads, x_check, x_lane
 
 PROVIDER = x_lane.PROVIDER
@@ -46,7 +46,6 @@ PAUSE_S = (2.0, 5.0)       # seconds between two pages, drawn at random
 SESSION_EVERY_S = 30 * 60  # avo: every half hour while the session is open...
 OFF_EVERY_S = 4 * 3600     # ...else every 4 hours
 SLACK_S = 120              # a timer tick a little early still counts
-NY = ZoneInfo("America/New_York")
 _CASHTAG = re.compile(r"\$([A-Z][A-Z0-9.]{0,9})\b")
 _ID = re.compile(r"\d{1,25}")
 
