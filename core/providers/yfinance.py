@@ -191,7 +191,8 @@ def get_earnings_trend(ticker: str) -> ProviderResult:
     endpoint = f"{ticker}.earningsTrend"
     # Through ``attempt`` (#2352 PD-rc-a-2-F5): counted in the board's scope and retried once after a 401.
     blocks, error = attempt(lambda: (lambda t: {name: getattr(t, f"get_{name}")(as_dict=True)
-                                                for name in TREND_BLOCKS})(yf.Ticker(ticker)), endpoint=endpoint)
+                                                for name in TREND_BLOCKS})(yf.Ticker(ticker)), endpoint=endpoint,
+                           empty=lambda b: not b or all(not isinstance(v, dict) or not v for v in b.values()))
     if error is not None:
         return ProviderResult("failed", {}, {"error": error, "attempts": 1}, endpoint)
     return ProviderResult("ok", {k: v if isinstance(v, dict) else {} for k, v in blocks.items()}, None, endpoint)
@@ -235,10 +236,11 @@ def get_fx_history(currency: str, start: str | None = None) -> ProviderResult:
 
     def call():
         t = yf.Ticker(f"{currency}USD=X")
-        return t.history(start=start, auto_adjust=False) if start else t.history(period="max", auto_adjust=False)
+        f = t.history(start=start, auto_adjust=False) if start else t.history(period="max", auto_adjust=False)
+        if f is not None and not f.empty and "Close" not in f:
+            raise ValueError("the answer has no Close column")  # counted as a failed read, not a crash
+        return f
     frame, error = attempt(call, endpoint=endpoint, empty=lambda f: f is None or f.empty)
-    if error is None and frame is not None and not frame.empty and "Close" not in frame:
-        error = "the answer has no Close column"            # a changed answer is a failed read, not a crash
     if error is not None:
         return ProviderResult("failed", {}, {"error": error, "attempts": 1}, endpoint)
     closes = {} if frame is None or frame.empty else {

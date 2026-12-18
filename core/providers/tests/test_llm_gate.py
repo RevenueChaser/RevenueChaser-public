@@ -80,3 +80,16 @@ def test_a_sent_temperature_gets_its_own_cache_key_and_the_default_key_stays_pin
     assert default == pinned and len({default, warm, plain}) == 3
     # thinking sends no temperature, so it is not in the key
     assert thinking == deepseek._cache_key("s", "u", True, "deepseek-v4-flash", None)
+
+
+def test_an_evren_ask_with_a_sent_temperature_gets_its_own_cache_key(monkeypatch):
+    """Gemini read of #2504: evren shares ``llm_cache`` and sends temperature and json_mode, so they are in its key
+    as in deepseek's; the default ask's key is the old one, byte for byte."""
+    import hashlib
+    looked = []
+    monkeypatch.setattr(deepseek, "_cache_get", lambda key: looked.append(key))   # a miss
+    for kw in ({}, {"temperature": 0.7}, {"json_mode": False}):
+        evren.complete("s", "u", client=_Client(), model="evren-deepseek-v4.1-flash", **kw)
+    pinned = hashlib.sha256(f"{evren.PROVIDER}\x00evren-deepseek-v4.1-flash\x00s\x00u".encode()).hexdigest()[:32]
+    default, warm, plain = looked
+    assert default == pinned and len({default, warm, plain}) == 3

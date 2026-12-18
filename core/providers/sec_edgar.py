@@ -530,7 +530,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 5: a year's D&A narrower than its four quarters takes the wider line its annual report tags (``facts._widen_year_da``,
 #    #2172 K1, avo 14 Dec 2026), so Net Debt / EBITDA before and after the build rest on two bases.
 # 6: a fact filed before its period starts (a future schedule) is not read (facts._drop_projections, #2158), and the IFRS bank top line and lease liabilities (#2210).
-EXTRACT_VERSION = 6
+# 7: a converted fact's USD copy (``_in_usd``, same filing as its own unit) gives the span its USD value (#2434).
+EXTRACT_VERSION = 7
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

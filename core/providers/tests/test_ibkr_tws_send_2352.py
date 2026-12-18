@@ -23,6 +23,7 @@ def _client():
     lambda c: c.con_id(1, ibkr_tws.contract_for("AAPL")),
     lambda c: c.option_params(1, "AAPL", "STK", 265598),
     lambda c: c.news(1, 265598, "BRFG", "", "", 10),
+    lambda c: c.option_contracts(1, "SPX", "20261218", "SPXW"),
 ])
 def test_a_send_on_a_closed_socket_is_a_tws_error(call):
     with pytest.raises(ibkr_tws.TWSError, match="went away"):
