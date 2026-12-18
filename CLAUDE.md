@@ -187,32 +187,28 @@ When the owner wants problems or improvements collected (standing rule, all repo
 6. **Screens.** Web is measured at 1187 px only (huor's screen), light and dark, plus the page open time (avo, 11 Dec 2026: "Sadece 1187 de bak"). The phone is the APK's, checked with Roborazzi screenshots: 28 px controls there and in the panel CSS its WebView shows, tables stack instead of scrolling sideways (avo, 11 Dec 2026: "Telefon icin ugrasma apk yapilacak"; 23 Nov 2026: 28 px). The old 44 px touch target is retired.
 7. **Hourly.** Scheduled jobs and monitors refresh hourly unless the owner says otherwise.
 
+## Shared rules, short form (avo 18 Dec 2026: token saving)
+
+The full text is claude-coordinator `vault-memory/rules/rules.md`, which every thread reads first and which wins.
+
 ## No shortcut (avo 5 Dec 2026, all repos)
 
-When an index, a HANDOVER, a plan, a brief or a folder points to several files, read every file in full, one by one,
-before you summarise, plan or report; never sample, judge by title or skip. Open the reply with "read N of M" and name
-each unread file with the reason; a partial read is never presented as complete. A question over a set is answered
-over every member. Source: claude-coordinator `vault-memory/rules/rules.md` section 8, `measure-and-verify.md` 24, 26, 27.
+Read every file an index, HANDOVER, plan, brief or folder points to, in full, before you summarise, plan or report;
+open the reply with "read N of M" and name each unread file with the reason (rules.md section 8).
 
 ## Copy box (avo 5 Dec 2026, all repos)
 
-Every text avo may copy (a command, a value, a sentence he writes in a thread, an approval word) stands in its own
-fenced code block with one label above it (çalıştır, yapıştır or yaz); never inside a sentence, never in quotes, never
-as inline code. Source: claude-coordinator `vault-memory/rules/rules.md` section 8, `rules/communication-style.md`.
+Every text avo may copy stands in its own fenced code block with one label above it (çalıştır, yapıştır or yaz),
+never inside a sentence (rules.md section 8).
 
 ## Provider fetches (avo 5 Dec 2026, all repos)
 
-A fetch from any data provider the project already uses needs no approval from avo, the first run and a large pull
-included; never ask him to type a word for one. Stay inside the free quota and rate limit, use the job route, never
-run beside a build. Deletes keep their typed word. A paid LLM run (DeepSeek API or any fee) needs avo's typed OK each
-time; EVREN needs none (avo 10 Dec 2026 19:13). Every LLM rule: claude-coordinator `vault-memory/rules/llm-models.md`.
-Source: claude-coordinator `vault-memory/rules/rules.md` section 2.
+A fetch from a provider the project already uses needs no approval: inside its free quota, through the job route,
+never beside a build; deletes keep "sil". A paid LLM run needs avo's typed OK, except DeepSeek used for implementation
+(avo 18 Dec 2026); EVREN needs none (rules.md section 2, `vault-memory/rules/llm-models.md`).
 
 ## No code change, direct merge (avo 9 Dec 2026, all repos)
 
-A PR with no code change merges directly, pinned to its 40-character head SHA, without waiting for CI and without
-avo's word; a PR with a code change merges only on green CI, pinned to the head SHA. No code change means every file
-the PR adds, changes or renames is a Markdown file (`*.md`) and none of them is under `.github/`, in a `tests/`,
-`fixtures/` or `e2e/` folder, or read by a test or script by path; any other file is a code change. A check that has
-already finished red still blocks; a deletion keeps its typed word. Source: claude-coordinator
-`vault-memory/rules/rules.md` section 1.
+A PR whose every file is `*.md`, none under `.github/`, in `tests/`, `fixtures/` or `e2e/`, or read by a test or
+script by path, merges directly pinned to its 40-character head SHA; any other PR merges only on green CI pinned to
+the head SHA; a check already finished red still blocks; a deletion keeps "sil" (rules.md section 1).
