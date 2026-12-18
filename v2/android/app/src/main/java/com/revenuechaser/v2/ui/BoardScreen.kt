@@ -395,7 +395,11 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
                     .background(if (on) c.accentSoft else c.card2).clickable { onSelect(key) },
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) c.accent else c.fg, fontSize = 12.5.sp, maxLines = 1) }
+            ) {
+                // Five labels share 411 dp: the type steps down a size rather than cutting a word.
+                Text(label, color = if (on) c.accent else c.fg, fontSize = if (options.size > 4) 11.sp else 12.5.sp, maxLines = 1,
+                    softWrap = false)
+            }
         }
     }
 }

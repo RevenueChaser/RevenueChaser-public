@@ -753,33 +753,26 @@ private fun WatchRow(
             Box(Modifier.clickable(onClick = onOpenTile)) { SymbolTile(sym) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(sym, color = c.bright, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                // Explicit line heights: two lines must fit the 36 dp row (contract §5.2) without clipping the name.
+                Text(sym, color = c.bright, fontSize = 12.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 if (name.isNotEmpty()) {
-                    Text(name, color = c.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(name, color = c.muted, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (tab == "price") {
                 Column(Modifier.width(90.dp), horizontalAlignment = Alignment.End) {
                     Text(
                         quoteOrBoard?.let { priceText(it, "$", 2) } ?: DASH,
-                        color = c.bright, fontSize = 12.5.sp, style = Tabular, maxLines = 1,
+                        color = c.bright, fontSize = 12.5.sp, lineHeight = 15.sp, style = Tabular, maxLines = 1,
                     )
+                    // The web's price tab has Last and Chg% (no 1W column on this board): the change sits under the price.
                     val d1 = merged["chgp"]
-                    val w1 = (values[raw] ?: values[sym] ?: JsonObject(emptyMap()))["p1W"] ?: merged["p1W"]
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            cellText("pct", d1),
-                            color = when (toneOf("pct", d1)) { 1 -> c.pos; -1 -> c.neg; else -> c.muted },
-                            fontSize = 11.sp, style = Tabular, maxLines = 1,
-                        )
-                        Text(" | ", color = c.muted, fontSize = 11.sp, style = Tabular)
-                        Text(
-                            cellText("pct", w1),
-                            color = when (toneOf("pct", w1)) { 1 -> c.pos; -1 -> c.neg; else -> c.muted },
-                            fontSize = 11.sp, style = Tabular, maxLines = 1,
-                        )
-                    }
+                    Text(
+                        cellText("pct", d1),
+                        color = when (toneOf("pct", d1)) { 1 -> c.pos; -1 -> c.neg; else -> c.muted },
+                        fontSize = 11.sp, lineHeight = 13.sp, style = Tabular, maxLines = 1,
+                    )
                 }
             } else {
                 Row(Modifier.weight(1.1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
