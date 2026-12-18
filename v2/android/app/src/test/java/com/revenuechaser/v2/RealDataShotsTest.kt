@@ -143,4 +143,26 @@ class RealDataShotsTest {
             )
         }
     }
+
+    /** Value Chain on the real envelope, `vc-head` and the default focal company's graph part (saved as `vc.part_<key>.json`). */
+    @Test fun realValueChain() {
+        tallVc()
+        val body = bytes("vc.boards_module_value_chain.json")
+        val data = parseVcData(body)
+        val head = parseVcHead(bytes("vc.boards_module_value_chain_part_vc-head.json"))
+        shot("valuechain") {
+            com.revenuechaser.v2.ui.ValueChainScreen(Snapshot(body, now, checked = true), data, head, now) { path, done ->
+                val f = File(dir, "vc.part_" + path.substringAfterLast('/') + ".json")
+                done(if (f.isFile) Result.success(200 to f.readText()) else Result.success(404 to ""))
+            }
+        }
+    }
+
+    private fun tallVc() = org.robolectric.RuntimeEnvironment.setQualifiers("+w411dp-h2400dp")
+
+    /** Live on the real watch lists; no quote stream in a test, so it shows the connecting line and empty cells. */
+    @Test fun realLive() {
+        val lists = parseWatchLists(bytes("watchlists.json"))
+        shot("live") { com.revenuechaser.v2.ui.LiveScreen(lists, null, now) {} }
+    }
 }

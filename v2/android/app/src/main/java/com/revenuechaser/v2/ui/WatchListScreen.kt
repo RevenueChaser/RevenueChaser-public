@@ -112,14 +112,6 @@ private fun orderJson(order: List<String>): JsonArray = JsonArray(order.map { Js
 private fun amsterdamTime(ms: Long): String =
     Instant.ofEpochMilli(ms).atZone(ZoneId.of("Europe/Amsterdam")).format(DateTimeFormatter.ofPattern("HH:mm"))
 
-/** US equity hours, 09:30-16:00 New York, Monday to Friday (LiveScreen's `marketOpen`). */
-private fun marketOpen(ms: Long): Boolean {
-    val t = Instant.ofEpochMilli(ms).atZone(ZoneId.of("America/New_York"))
-    if (t.dayOfWeek == DayOfWeek.SATURDAY || t.dayOfWeek == DayOfWeek.SUNDAY) return false
-    val minutes = t.hour * 60 + t.minute
-    return minutes in 9 * 60 + 30 until 16 * 60
-}
-
 private fun feedText(feed: Feed, reached: Boolean, open: Boolean, lastMs: Long?, notLive: String?): Pair<String, Int> {
     if (!reached) return "Connecting to the live feed" to 0
     if (feed.state == "down") {

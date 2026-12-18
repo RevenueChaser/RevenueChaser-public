@@ -64,6 +64,8 @@ import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.repo.parseRuns
 import com.revenuechaser.v2.repo.parseTickers
 import com.revenuechaser.v2.repo.parseTabValues
+import com.revenuechaser.v2.repo.parseVcData
+import com.revenuechaser.v2.repo.parseVcHead
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.runRefresh
 import com.revenuechaser.v2.repo.watchPost
@@ -72,6 +74,7 @@ import com.revenuechaser.v2.ui.BoardRef
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.DESTS
 import com.revenuechaser.v2.ui.Dest
+import com.revenuechaser.v2.ui.LiveScreen
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcBanner
 import com.revenuechaser.v2.ui.RcBottomBar
@@ -86,6 +89,7 @@ import com.revenuechaser.v2.ui.PanelState
 import com.revenuechaser.v2.ui.ScreenTab
 import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ThemePref
+import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.ViewsUi
 import com.revenuechaser.v2.ui.applyScreenerView
 import com.revenuechaser.v2.ui.captureScreenerView
@@ -99,6 +103,8 @@ import com.revenuechaser.v2.ui.WidgetDef
 import com.revenuechaser.v2.ui.WidgetPayload
 import com.revenuechaser.v2.ui.settings.SettingsScreen
 import com.revenuechaser.v2.ui.age
+import com.revenuechaser.v2.ui.asofText
+import com.revenuechaser.v2.ui.liveListId
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.parseWatchLists
@@ -123,6 +129,14 @@ class ScreenerState {
     val head = Lane(::parsePart)
     val countries = Lane(::parsePart)
     val refresh = MutableStateFlow<RefreshState>(RefreshState.Idle)
+}
+
+/** The Value Chain board's lanes: envelope, `vc-head` part, REFRESH state and the part-cache epoch. */
+class ValueChainState {
+    val data = Lane(::parseVcData)
+    val head = Lane(::parseVcHead)
+    val refresh = MutableStateFlow<RefreshState>(RefreshState.Idle)
+    val reload = MutableStateFlow(0)
 }
 
 /** Per-route Settings read lanes (`settings.<route>`), shared by the Settings sections. */
@@ -156,7 +170,31 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val welcomeLanes = mutableMapOf<String, Lane<WidgetPayload>>()
     val watchTabsVersion = MutableStateFlow(0)
     val lists = Lane(::parseWatchLists)
+    val valueChain = ValueChainState()
     val settings = SettingsLanes()
+
+    private suspend fun readValueChain() {
+        val s = valueChain
+        s.data.run(repo, "module_value_chain", "api/v1/boards/module_value_chain")
+        s.head.run(repo, "module_value_chain.vc-head", "api/v1/boards/module_value_chain/part/vc-head")
+    }
+
+    fun refreshValueChain() = viewModelScope.launch { readValueChain() }
+
+    /** Value Chain REFRESH: v1's model-only run (`module_value_chain/refresh`), then reload envelope, head and parts. */
+    fun pressValueChainRefresh() {
+        val s = valueChain
+        if (s.refresh.value == RefreshState.Running) return
+        s.refresh.value = RefreshState.Running
+        viewModelScope.launch {
+            val note = withContext(Dispatchers.IO) { runRefresh(door, "module_value_chain/refresh") }
+            if (note == null) {
+                readValueChain()
+                s.reload.value += 1
+            }
+            s.refresh.value = note?.let { RefreshState.Failed(it) } ?: RefreshState.Idle
+        }
+    }
 
     fun screener(key: String): ScreenerState = screeners.getOrPut(key) { ScreenerState() }
 
@@ -363,9 +401,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun PlaceholderScreen(name: String) = RcNotice("$name is being built in this round.")
-
-@Composable
 fun App(vm: RcViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -425,6 +460,13 @@ fun App(vm: RcViewModel) {
     var settingsSection by remember { mutableStateOf<String?>(null) }
     var watchList by rememberSaveable { mutableStateOf("first") }
     var watchTab by rememberSaveable { mutableStateOf<String?>(null) }
+    var livePicked by rememberSaveable { mutableStateOf("") }
+    val liveList = remember(listsParsed, livePicked) { liveListId(listsParsed, livePicked) }
+    val vcSnap by vm.valueChain.data.snapshot.collectAsState()
+    val vcData by vm.valueChain.data.parsed.collectAsState()
+    val vcHead by vm.valueChain.head.parsed.collectAsState()
+    val vcRefresh by vm.valueChain.refresh.collectAsState()
+    val vcReload by vm.valueChain.reload.collectAsState()
     val watchLane = remember(watchList) { vm.watchBoard(watchList) }
     val watchSnap by watchLane.snapshot.collectAsState()
     val watchParsed by watchLane.parsed.collectAsState()
@@ -498,10 +540,51 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // Value Chain re-checks its envelope and `vc-head` while its page is open; stopped on ON_STOP.
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != "module_value_chain") return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshValueChain().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
+    // The Live page's watch lists and its 1 s clock; stopped on ON_STOP.
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != "live") return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshLists().join()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != "live") return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1_000L)
+            }
+        }
+    }
+
     LaunchedEffect(page, actualWatchId) {
         if (page != 1 || actualWatchId.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             vm.pollQuotes(actualWatchId)
+        }
+    }
+
+    LaunchedEffect(page, moreKey, liveList) {
+        if (page != 3 || moreKey != "live" || liveList == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.pollQuotes(liveList)
         }
     }
 
@@ -512,6 +595,7 @@ fun App(vm: RcViewModel) {
         val currentSnap = when (page) {
             1 -> watchSnap
             2 -> boardSnap
+            3 -> if (moreKey == "module_value_chain") vcSnap else if (moreKey == "live") listsSnap else null
             else -> null
         }
         val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
@@ -523,36 +607,55 @@ fun App(vm: RcViewModel) {
             else -> c.muted
         }
         val themeLabel = when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" }
+        val vcNote = if (page == 3 && moreKey == "module_value_chain") (vcRefresh as? RefreshState.Failed)?.sentence else null
         val statusText = when (page) {
             0 -> welcomeChecked?.let { "Door · checked ${age(now - it)}" } ?: "—"
             1 -> watchSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
             2 -> if (screenerBoard.native) boardSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—" else "—"
-            else -> if (page == 3 && moreKey == "module_settings") {
-                settingsFlowSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
-            } else "—"
+            else -> when {
+                moreKey == "module_settings" -> settingsFlowSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                moreKey == "module_value_chain" -> vcNote ?: (vcSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—")
+                moreKey == "live" -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+                else -> "—"
+            }
         }
         val toolbarName = when (page) {
             0 -> "Welcome"
             1 -> "Watch lists"
             2 -> screenerBoard.name
-            else -> if (moreKey == "module_settings") "Settings" else moreBoard.name
+            else -> when (moreKey) {
+                "module_settings" -> "Settings"
+                "module_value_chain" -> "Value Chain"
+                else -> moreBoard.name
+            }
         }
         val toolbarState = when (page) {
             1 -> if (watchBusy || listsBusy) "Refreshing" else null
             2 -> if (boardBusy) "Refreshing" else null
-            3 -> if (moreKey == "module_settings") settingsSection else null
+            3 -> when (moreKey) {
+                "module_settings" -> settingsSection
+                "module_value_chain" -> if (vcRefresh == RefreshState.Running) "Refreshing…"
+                    else vcData?.asOf?.let { "as of ${asofText(it, now)}" }
+                else -> null
+            }
             else -> null
         }
         val toolbarCount = when (page) {
             0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
+            3 -> if (moreKey == "module_value_chain") vcData?.companies?.size else null
             else -> null
         }
-        val canRefresh = page == 2 && screenerBoard.native
+        val vcRunning = page == 3 && moreKey == "module_value_chain" && vcRefresh == RefreshState.Running
+        val canRefresh = (page == 2 && screenerBoard.native) || (page == 3 && moreKey == "module_value_chain")
         val refreshLabel = if (canRefresh) {
-            if (refresh == RefreshState.Running) "Running" else "Refresh"
+            if (page == 2) {
+                if (refresh == RefreshState.Running) "Running" else "Refresh"
+            } else if (vcRunning) "Refreshing…" else "Refresh"
         } else null
-        val onRefresh = if (canRefresh && refresh != RefreshState.Running) ({ vm.pressRefresh(screenersKey) }) else null
+        val onRefresh = if (canRefresh && !(page == 2 && refresh == RefreshState.Running) && !vcRunning) ({
+            if (page == 2) vm.pressRefresh(screenersKey) else vm.pressValueChainRefresh()
+        }) else null
         val currentGroups = DESTS.mapNotNull { d ->
             (d as? Dest.Group)?.let { it.label to (groupBoard[it.label] ?: it.boards.first().key) }
         }.toMap()
@@ -570,7 +673,7 @@ fun App(vm: RcViewModel) {
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
                     views = if (page == 2 && isFundamentals) viewsUi else null,
                 )
-                if (canRefresh) {
+                if (page == 2 && canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
                 }
                 HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { p ->
@@ -618,15 +721,30 @@ fun App(vm: RcViewModel) {
                                 } else null,
                             )
                         }
-                        else -> if (moreBoard.key == "module_settings") {
-                            SettingsScreen(
+                        else -> when (moreBoard.key) {
+                            "module_settings" -> SettingsScreen(
                                 vm = vm,
                                 theme = theme,
                                 onTheme = { next -> theme = next.also { ThemePref.set(context, it) } },
                                 onSection = { settingsSection = it },
                                 nowMs = now,
                             )
-                        } else PlaceholderScreen(moreBoard.name)
+                            "module_value_chain" -> ValueChainScreen(
+                                snapshot = vcSnap,
+                                data = vcData,
+                                head = vcHead,
+                                nowMs = now,
+                                reload = vcReload,
+                                onPart = { path, done -> vm.doorGet(path, done) },
+                            )
+                            "live" -> LiveScreen(
+                                lists = listsParsed,
+                                listId = liveList,
+                                nowMs = now,
+                                onPick = { livePicked = it },
+                            )
+                            else -> RcNotice("${moreBoard.name} is being built in this round.")
+                        }
                     }
                 }
                 RcStatusLine(statusText)

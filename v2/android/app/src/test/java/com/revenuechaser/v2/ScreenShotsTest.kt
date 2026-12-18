@@ -14,10 +14,14 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.revenuechaser.v2.repo.Problem
+import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.repo.VcData
 import com.revenuechaser.v2.ui.AboutFold
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.Choice
+import com.revenuechaser.v2.ui.LiveScreen
+import com.revenuechaser.v2.ui.ValueChainScreen
 import com.revenuechaser.v2.ui.RcDetailSheet
 import com.revenuechaser.v2.ui.FilterSheet
 import com.revenuechaser.v2.ui.FilterState
@@ -152,6 +156,19 @@ class ScreenShotsTest {
 
     @Test fun fundamentalsStaleCopy() {
         shot { BoardScreen("module_fundamentals", Snapshot(body, null, Problem.ServerDown, "HTTP 502"), board, head, countries, now, false, {}) }
+        capture()
+    }
+
+    @Test fun valueChainEmpty() {
+        shot { ValueChainScreen(Snapshot("{}".toByteArray(), null), VcData(), null, now) }
+        capture()
+    }
+
+    @Test fun liveEmpty() {
+        QuoteHub.applyFrame(
+            """{"seq":1,"feed":{"state":"live","since":"","lines_used":"0","last_error":"","not_live":{}},"quotes":{}}""",
+        )
+        shot { LiveScreen(emptyList(), null, now) {} }
         capture()
     }
 }
