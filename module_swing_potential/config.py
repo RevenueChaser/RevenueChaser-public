@@ -46,10 +46,12 @@ SMA_SHORT = 50
 SMA_MID = 150
 SMA_LONG = 200
 MA_PREV_SESSIONS = 21
-YEAR_SESSIONS = 252
+YEAR_SESSIONS = 252                  # the 52-week range and the 12-month return windows (mom_12_1, RS 12m)
+# The 5/21/63-session change windows and the 20-session ADR/volume means stay literals: they are the labels the board
+# prints (1W, 1M, 3M, 20-day). module_fundamentals reads these periods through compute_indicators, unhashed there.
 
 # ── Quality (40/30/30, #65 / #384 SW-S1) ──
-# Rank = 40 × Minervini rules passed/8 + 30 × Weinstein/5 + 30 × Qullamaggie/6. The old ``composite``
+# Rank = 40 × Minervini rules passed/8 + 30 × Weinstein/5 + 30 × Qullamaggie/7. The old ``composite``
 # (W_12_1 / W_PROX / W_CONS above) is the momentum tie-break.
 Q_WEIGHTS = {"minervini": 40, "weinstein": 30, "qullamaggie": 30}
 Q_RULE_TOTALS = {"minervini": 8, "weinstein": 5, "qullamaggie": 7}

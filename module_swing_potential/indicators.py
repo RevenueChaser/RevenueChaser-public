@@ -84,7 +84,7 @@ def _atr(df: pd.DataFrame, n: int) -> float | None:
     tr = pd.concat(
         [df["High"] - df["Low"], (df["High"] - prev_close).abs(), (df["Low"] - prev_close).abs()],
         axis=1,
-    ).max(axis=1)
+    ).max(axis=1, skipna=False)          # a missing High or Low is an unknown range, never a smaller one (#2265 IN1-F7)
     return _to_float(tr.rolling(n).mean().iloc[-1])
 
 
@@ -223,7 +223,7 @@ def compute_indicators(df: pd.DataFrame, spy_df: pd.DataFrame | None = None,
     ind["vol_ratio"] = _breakout_volume(vol, close)
 
     ind["move_max_1_3m"] = _max_move_1_3m(rclose)
-    mom_12 = _ret(rclose, 252)
+    mom_12 = _ret(rclose, config.YEAR_SESSIONS)
     mom_1 = _ret(rclose, 21)
     # Jegadeesh-Titman 12-1: the return from 12 months ago to 1 month ago
     # (skip the latest month), i.e. (1 + r12) / (1 + r1) - 1, not r12 - r1.
@@ -236,8 +236,8 @@ def compute_indicators(df: pd.DataFrame, spy_df: pd.DataFrame | None = None,
             joined = pd.concat([rclose.rename("r"), spy["Close"].rename("s")], axis=1, join="inner").dropna()
             if not joined.empty:
                 rc, sc = joined["r"], joined["s"]
-                r12 = _ret(rc, 252)
-                s12 = _ret(sc, 252)
+                r12 = _ret(rc, config.YEAR_SESSIONS)
+                s12 = _ret(sc, config.YEAR_SESSIONS)
                 r3 = _ret(rc, 63)
                 s3 = _ret(sc, 63)
                 ind["rs_vs_spy_12m"] = (r12 - s12) if (r12 is not None and s12 is not None) else None

@@ -43,11 +43,17 @@ def test_a_name_exactly_five_sessions_behind_is_soft_not_hard(monkeypatch):
     _patch_last(monkeypatch, last)
     assert screen_common.stale_names(names, REF) == {"SIX"}
 
-
-def test_soft_stale_under_the_cap_drops_too(monkeypatch):
+    # Under the cap a soft-stale name still drops, beside the hard one.
     one = _behind(1)
-    names = [f"F{i:02d}" for i in range(20)] + ["LATE"]
+    names = [f"F{i:02d}" for i in range(20)] + ["LATE", "SIX"]
     last = {t: REF for t in names[:20]}
-    last["LATE"] = one
+    last.update({"LATE": one, "SIX": six})
     _patch_last(monkeypatch, last)
-    assert screen_common.stale_names(names, REF) == {"LATE"}
+    assert screen_common.stale_names(names, REF) == {"LATE", "SIX"}
+
+    # Over half the names hard-stale is a Daily Bars outage, not dead names: none drops, the board stays.
+    names = [f"H{i:02d}" for i in range(15)] + [f"F{i:02d}" for i in range(5)]
+    last = {t: six for t in names[:15]}
+    last.update({t: REF for t in names[15:]})
+    _patch_last(monkeypatch, last)
+    assert screen_common.stale_names(names, REF) == set()

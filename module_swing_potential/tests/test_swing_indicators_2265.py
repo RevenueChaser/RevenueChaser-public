@@ -51,14 +51,13 @@ def test_a_nan_high_in_the_window_makes_the_range_and_high_unknown():
     assert ind["adr_pct"] is None
     assert ind["range_recent"] is None
     assert ind["high_52w"] is None
+    assert ind["atr14"] is None
     assert ind["price"] == pytest.approx(float(df["Close"].iloc[-1]))
 
-
-def test_a_nan_open_only_keeps_the_range_defined():
+    # An Open-only gap (the store's no-trade bar) keeps every range defined.
     df = _bars(260)
     df.loc[df.index[-3], "Open"] = np.nan
-    ind = indicators.compute_indicators(df)
-    assert isinstance(ind["adr_pct"], float)
+    assert isinstance(indicators.compute_indicators(df)["adr_pct"], float)
 
 
 def test_a_short_history_has_no_52_week_values():

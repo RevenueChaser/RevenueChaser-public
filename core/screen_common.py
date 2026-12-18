@@ -254,6 +254,7 @@ def load_bars(ticker: str, now=None) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 STALE_DROP_MAX_SHARE = 0.05      # at most this share of the scored names drops as ``stale_bars`` (S1, #434 review)
 STALE_HARD_SESSIONS = 5          # more than this many sessions behind the reference always drops (#2265 IN2-F5)
+STALE_HARD_MAX_SHARE = 0.5      # ... unless that is over half the names: an outage, and the board must not empty
 
 
 def stale_names(tickers, reference: date | None) -> set[str]:
@@ -286,10 +287,14 @@ def stale_names(tickers, reference: date | None) -> set[str]:
             try:
                 lag = lag_sessions(date.fromisoformat(last_day), reference)
             except (TypeError, ValueError):
-                lag = STALE_HARD_SESSIONS + 1
+                lag = 0                     # an unreadable day is never proof of a long gap: soft at most
             lag_by_day[last_day] = lag
         if lag > STALE_HARD_SESSIONS:
             hard.add(t)
+    if len(hard) > STALE_HARD_MAX_SHARE * len(names):
+        logger.warning("%d of %d names are more than %d sessions behind %s: a Daily Bars outage, not dead names; "
+                       "none drops", len(hard), len(names), STALE_HARD_SESSIONS, reference)
+        return set()
     soft = stale - hard
     if len(soft) > STALE_DROP_MAX_SHARE * len(names):
         logger.warning("%d of %d names have no recent D01 bar of %s: a Daily Bars failure, not a few gaps; "

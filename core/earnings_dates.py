@@ -121,7 +121,9 @@ def served_next_dates(today: date | None = None) -> dict[str, date]:
     try:
         ans = needs.ask("fundamentals.earnings_event", as_of=today, start=today,
                         end=today + timedelta(days=SERVED_HORIZON_DAYS))
-        used, _ = calendar_rows(ans.rows, today)
+        # A past row never claims a name, so Alpha Vantage's coming date still counts where Finnhub's is old.
+        rows = [r for r in ans.rows if (_day(r.get("report_date")) or today) >= today]
+        used, _ = calendar_rows(rows, today)
         out: dict[str, date] = {}
         for row, _ in used:
             day = _day(row.get("report_date"))

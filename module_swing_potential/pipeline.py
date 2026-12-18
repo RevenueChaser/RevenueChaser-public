@@ -286,8 +286,11 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
     # The settings are resolved once and pinned for the whole run (Swing review finding 2): prefilter /
     # build_payload / persist each still call ``effective()``, and all of them get these.
     persist = scores.persist if rows_sink is None else (lambda results: scores.persist(results, sink=rows_sink))
-    compute_row = (_compute_row if no_fetch
-                   else functools.partial(_compute_row, calendar=earnings_dates.served_next_dates()))
+    compute_row = _compute_row
+    if not no_fetch:
+        cal = earnings_dates.served_next_dates()
+        logger.info("swing: the served earnings calendar holds %d names (the fallback for a quote without a date)", len(cal))
+        compute_row = functools.partial(_compute_row, calendar=cal)
     with swing_settings.pinned(swing_settings.effective()) as eff:
         payload = screen_common.run_screen(
             board="swing", refreshed_by="Swing Potential", cfg=config,
