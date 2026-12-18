@@ -12,7 +12,7 @@ from datetime import date
 from revenuechaser.core import rawstore
 from revenuechaser.core.html_safe import esc
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
-from revenuechaser.module_credit_report import ai_debt, extract, ingest
+from revenuechaser.module_credit_report import ai_debt, extract, ingest, own_debt
 
 TITLE = "Credit Report"
 # The page's own words are English (core/tests/test_board_text_is_english.py); the report's section numbers stay.
@@ -33,7 +33,8 @@ def payload() -> dict:
         cells = rawstore.query(
             f"SELECT section, item, col, printed, text, unit, asof_date, page, status, reason FROM {ingest.FIELDS} "
             "WHERE sha256 = ? ORDER BY seq", [read[0]["sha256"]], db=ingest.DB)
-    return {"reports": reports, "latest": read[0] if read else None, "cells": cells, "ai_debt": ai_debt.payload()}
+    return {"reports": reports, "latest": read[0] if read else None, "cells": cells, "ai_debt": ai_debt.payload(),
+            "own_debt": own_debt.payload()}
 
 
 def _cell(c: dict) -> str:
@@ -97,6 +98,7 @@ report's own page.</span>{_age_line(data["latest"], today)}</header>
 {sections}
 {_status_list(data["reports"])}
 {ai_debt.render(data.get("ai_debt"))}
+{own_debt.render(data.get("own_debt"))}
 </main></body></html>"""
 
 
@@ -107,7 +109,8 @@ _HELP = help_html(
     "<b>Fetch</b> stores the reports and readings that arrived since the last pass; <b>Refresh</b> re-reads the "
     "stored rows. Below it, the AI infrastructure debt that US registered funds hold, from TickerInside's N-PORT file "
     "(CC BY 4.0, fetched by the builder), beside the high-yield and investment-grade spreads of the market store (#1753). "
-    "Nothing here is a forecast or advice. Issue #63.")
+    "Under it, our own count of the debt registered funds hold per listed company of the list, from SEC N-PORT "
+    "(#1753, #1925). Nothing here is a forecast or advice. Issue #63.")
 
 _CSS = """
 .cr{max-width:960px;margin:0 auto;padding:16px}
