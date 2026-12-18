@@ -12,7 +12,7 @@ from datetime import date
 from revenuechaser.core import rawstore
 from revenuechaser.core.html_safe import esc
 from revenuechaser.core.reporting_common import THEME_CSS, THEME_JS, help_html
-from revenuechaser.module_credit_report import ai_debt, extract, ingest, own_debt
+from revenuechaser.module_credit_report import ai_debt, extract, ingest, numbers, own_debt
 
 TITLE = "Credit Report"
 # The page's own words are English (core/tests/test_board_text_is_english.py); the report's section numbers stay.
@@ -31,7 +31,8 @@ def payload() -> dict:
     cells = []
     if read:
         cells = rawstore.query(
-            f"SELECT section, item, col, printed, text, unit, asof_date, page, status, reason FROM {ingest.FIELDS} "
+            f"SELECT section, item, col, printed, value, text, unit, asof_date, page, status, reason "
+            f"FROM {ingest.FIELDS} "
             "WHERE sha256 = ? ORDER BY seq", [read[0]["sha256"]], db=ingest.DB)
     return {"reports": reports, "latest": read[0] if read else None, "cells": cells, "ai_debt": ai_debt.payload(),
             "own_debt": own_debt.payload()}
@@ -40,6 +41,10 @@ def payload() -> dict:
 def _cell(c: dict) -> str:
     if c["status"] != extract.OK:
         return f'<td class="cr-bad" colspan="2">not shown: {esc(c["reason"])}</td>'
+    if c["printed"] is not None and c.get("value") is not None and c["unit"] in numbers.SHOW:
+        asof = esc(c["asof_date"]) if c["asof_date"] else "—"
+        return (f'<td title="as printed: {esc(c["printed"])}">{esc(numbers.show(c["value"], c["unit"], c["printed"]))}'
+                f'</td><td><span class="k">{asof}</span></td>')
     shown = c["printed"] if c["printed"] is not None else c["text"]
     unit = f' <span class="k">{esc(c["unit"])}</span>' if c["printed"] is not None and c["unit"] else ""
     asof = f'<span class="k">{esc(c["asof_date"])}</span>' if c["asof_date"] else '<span class="k">—</span>'
@@ -49,7 +54,7 @@ def _cell(c: dict) -> str:
 def _section(key: str, cells: list[dict]) -> str:
     rows = "".join(f'<tr><td>{esc(c["item"])}</td><td>{esc(c["col"])}</td>{_cell(c)}'
                    f'<td class="k">p. {esc(c["page"])}</td></tr>' for c in cells if c["section"] == key)
-    body = (f'<table class="cr-t"><thead><tr><th>Item</th><th>Column</th><th>As printed</th><th>As of</th>'
+    body = (f'<table class="cr-t"><thead><tr><th>Item</th><th>Column</th><th>Value</th><th>As of</th>'
             f'<th>Page</th></tr></thead><tbody>{rows}</tbody></table>') if rows else \
         '<div class="cr-wait">This section is not in the reading.</div>'
     return f'<section><h2>{esc(SECTION_TITLES[key])}</h2>{body}</section>'

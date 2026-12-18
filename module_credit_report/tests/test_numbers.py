@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from revenuechaser.module_credit_report.numbers import parse
+from revenuechaser.module_credit_report import extract
+from revenuechaser.module_credit_report.numbers import SHOW, parse, show
 
 
 @pytest.mark.parametrize("token, value", [
@@ -33,3 +34,24 @@ def test_a_printed_token_reads_as_its_value(token, value):
 def test_anything_else_is_refused_not_guessed(token):
     with pytest.raises(ValueError):
         parse(token)
+
+
+@pytest.mark.parametrize("printed, unit, shown", [
+    ("+11", "bp", "+11 bp"),
+    ("-%0,25", "pct", "−0.25%"),
+    ("%4,125", "pct", "4.125%"),          # never fewer decimals than printed: nothing is rounded
+    ("%1,75'e", "pct", "1.75%"),
+    ("1.234,5", "usd_bn", "$1,234.50B"),
+    ("−450", "usd_mn", "−$450M"),  # the sign stands before the dollar
+    ("215", "thousand", "215K"),
+    ("4.512", "index", "4,512"),
+    ("0,85", "ratio", "0.85"),
+    ("12", "count", "12"),
+])
+def test_show_writes_the_value_in_its_units_rule(printed, unit, shown):
+    # #2412
+    assert show(parse(printed), unit, printed) == shown
+
+
+def test_every_unit_the_reading_may_name_has_a_rule():
+    assert set(SHOW) == set(extract.UNITS)

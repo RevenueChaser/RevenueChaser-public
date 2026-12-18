@@ -30,3 +30,18 @@ def parse(token: str) -> float:
         raise ValueError(f"not a number token: {token!r}")
     value = float(m["body"].replace(".", "").replace(",", "."))
     return -value if (m["sign"] or m["sign2"]) in tuple(_MINUS) else value
+
+
+#: unit -> (fewest decimals, prefix, suffix) of the shown number (#2412)
+SHOW = {"bp": (0, "", " bp"), "pct": (2, "", "%"), "usd_bn": (2, "$", "B"), "usd_mn": (0, "$", "M"),
+        "thousand": (0, "", "K"), "index": (0, "", ""), "ratio": (2, "", ""), "count": (0, "", "")}
+
+
+def show(value: float, unit: str, printed: str) -> str:
+    """The stored value in one rule per unit (#2412): sign as printed (U+2212 minus), never fewer decimals than the
+    token, so the shown number is the printed one and is never rounded. ``KeyError`` for a unit not in ``SHOW``."""
+    places, prefix, suffix = SHOW[unit]
+    m = _TOKEN.fullmatch(_SUFFIX.sub("", (printed or "").strip()))
+    places = max(places, len(m["body"].partition(",")[2]) if m else 0)
+    sign = "−" if value < 0 else ("+" if m and "+" in m["sign"] + m["sign2"] else "")
+    return f"{sign}{prefix}{abs(value):,.{places}f}{suffix}"
