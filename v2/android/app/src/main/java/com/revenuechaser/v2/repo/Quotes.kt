@@ -127,6 +127,8 @@ object QuoteHub {
 
     /** Poll until cancelled: one request at a time; 204 keeps the last frame, a failed poll leaves it to the next. */
     suspend fun poll(door: Door, list: String?, board: String?, metered: () -> Boolean) {
+        // The last feed the door itself sent: a 204 after a down feed of ours puts it back (as the web, #2352 F3).
+        var doorFeed: Feed? = null
         while (currentCoroutineContext().isActive) {
             val url = buildString {
                 append("api/v1/quotes?since=${_seq.value}")
@@ -135,8 +137,12 @@ object QuoteHub {
             }
             try {
                 val (code, text) = withContext(Dispatchers.IO) { door.getText(url) }
-                if (code == 200) applyFrame(text)
-                else if (code != 204) applyFailure("door $code")
+                if (code == 200) {
+                    applyFrame(text)
+                    doorFeed = _feed.value
+                } else if (code == 204) {
+                    doorFeed?.let { if (_feed.value !== it) _feed.value = it }
+                } else applyFailure("door $code")
             } catch (_: IOException) {
                 applyFailure("door unreachable")
             }
