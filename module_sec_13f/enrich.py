@@ -100,10 +100,22 @@ def _short_interest(tickers) -> dict[str, dict]:
 
 def _insider_buys(tickers, closes: dict[str, dict[str, float]]) -> dict[str, dict]:
     """The open-market insider buys of ``tickers``, each line checked against the newest quarter-end close
-    (``closes``); ``{}`` and a warning when the store cannot be read, never a failed board."""
+    (``closes``), a line's price first put on today's basis by the splits of the window (#2251 M2); ``{}`` and a
+    warning when the store cannot be read, never a failed board. Unread splits check every line as filed."""
+    from revenuechaser.core import prices
     ref = {t: px[max(px)] for t, px in closes.items() if px}
+    names = sorted({str(t).strip().upper() for t in tickers if t})
+    splits: dict[str, list] = {}
     try:
-        return ownership.insider_buys(tickers, ref_price=ref)
+        start = date.today() - timedelta(days=ownership.INSIDER_BUY_DAYS)
+        for r in (prices._read(f"SELECT * FROM price_actions WHERE action = 'split' AND ticker IN "
+                               f"({', '.join('?' * len(names))}) AND ex_date > ?", [*names, start], layer=True)
+                  if names else []):
+            splits.setdefault(r["ticker"], []).append((r["ex_date"], r["value"]))
+    except Exception as exc:  # noqa: BLE001 - no split rows is "prices as filed", never a lost cell
+        logger.warning("13F insider splits unread, prices checked as filed: %s: %s", type(exc).__name__, exc)
+    try:
+        return ownership.insider_buys(tickers, ref_price=ref, splits=splits)
     except Exception as exc:  # noqa: BLE001 - no Form 4 rows is "no insider buys", never a failed board
         logger.warning("13F insider buys unread, the cell stays empty: %s: %s", type(exc).__name__, exc)
         return {}

@@ -55,3 +55,36 @@ def test_a_line_priced_far_from_the_close_is_a_typo_and_is_left_out(monkeypatch)
     got = ownership.insider_buys(["AAA", "BBB"], today=TODAY, ref_price={"AAA": 10.0, "BBB": 10.0})
     assert got["AAA"]["usd"] == 1200.0 and got["AAA"]["dropped"] == 1
     assert "BBB" not in got                                            # only a typo: no buy
+
+
+def test_a_buy_before_a_ten_for_one_split_is_not_a_typo(monkeypatch):
+    """#2251 M2: the reference close is on today's share basis, the Form 4 price on the buy day's. A buy at 100 before
+    a 10-for-1 split, against a close of 10 after it, is a real buy, not a price 10x off."""
+    from datetime import timedelta
+
+    from revenuechaser.core import prices
+    from revenuechaser.module_sec_13f import enrich
+    from revenuechaser.rcdata import read
+    today = date.today()
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
+        _tx("AAA", "1", today - timedelta(days=20), shares=10.0, price=100.0)])
+    monkeypatch.setattr(prices, "_read", lambda sql, params, layer=False: [
+        {"ticker": "AAA", "action": "split", "ex_date": today - timedelta(days=10), "value": 10.0}])
+    got = enrich._insider_buys(["AAA"], {"AAA": {"2026-09-30": 10.0}})
+    assert got["AAA"]["usd"] == 1000.0 and got["AAA"]["dropped"] == 0
+
+
+def test_only_a_split_after_the_buy_moves_its_price_and_a_typo_still_drops(monkeypatch):
+    """#2251 M2: a split on or before the buy day leaves the price alone; a 1-for-10 reverse split after it (0.1)
+    multiplies it; a price far off even on today's basis is still a typo."""
+    from revenuechaser.rcdata import read
+    monkeypatch.setattr(read, "insider_transactions", lambda tickers, start=None, end=None: [
+        _tx("AAA", "1", date(2026, 11, 10), shares=10.0, price=10.0),          # split 1 Nov is before the buy
+        _tx("BBB", "2", date(2026, 11, 1), shares=10.0, price=1.0),            # reverse split 10 Nov is after it
+        _tx("CCC", "3", date(2026, 11, 1), shares=10.0, price=2_272_653.0)])   # a typo, split or not
+    splits = {"AAA": [(date(2026, 11, 1), 10.0)], "BBB": [(date(2026, 11, 10), 0.1)],
+              "CCC": [(date(2026, 11, 10), 10.0)]}
+    got = ownership.insider_buys(["AAA", "BBB", "CCC"], today=TODAY, splits=splits,
+                                 ref_price={"AAA": 10.0, "BBB": 10.0, "CCC": 10.0})
+    assert got["AAA"]["usd"] == 100.0 and got["BBB"]["usd"] == 10.0
+    assert got["AAA"]["dropped"] == got["BBB"]["dropped"] == 0 and "CCC" not in got

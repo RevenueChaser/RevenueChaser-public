@@ -1199,8 +1199,9 @@ def _completed(rows: list[dict]) -> list[dict]:
 def holders_13f(tickers: Iterable[str] | None = None, periods: Iterable | None = None) -> list[dict]:
     """``sec13f_ticker_period`` rows (13F institutional holders per ticker and report period: shares, value, holders,
     concentration, flows against the calendar quarter before, breadth) of ``tickers`` (every ticker when None) and
-    ``periods`` (every period when None), by ticker and period. ``complete`` says whether the period's filing
-    deadline has passed (New York today): before it, the quarter is still arriving."""
+    ``periods`` (every period when None), by ticker and period. ``complete`` is :func:`_completed`'s: the SEC data
+    set covering the deadline is published (``closed``), else the filing deadline has passed (New York today);
+    before it, the quarter is still arriving."""
     wanted = _tickers(tickers)
     if wanted == []:
         return []
