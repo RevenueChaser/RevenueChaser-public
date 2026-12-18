@@ -5,6 +5,10 @@ from .charm_pin import (CHARM_SIGN_CAVEAT, MODE_DIRECTIONALIZED_VOLUME, MODE_OPE
                         net_vanna)
 
 
+def _uw(v) -> str:
+    return _fmt_usd(v).replace("$", "")
+
+
 def _fmt_usd(v) -> str:
     if v is None:
         return "N/A"
@@ -96,13 +100,14 @@ def gamma_card(strike_rows, strike_rows_prev, expiry_rows, levels, spot, regime_
         if expiry_rows else None
 
     rows = [
-        ("Net dealer Γ", f"{_fmt_usd(net_gamma)}",
+        # UW greek-exposure units, not dollars (#2259 F1/F2, owner's "A", 18 Dec 2026)
+        ("Net dealer Γ (UW units)", _uw(net_gamma),
          {"long": "Long (spot above flip)", "short": "Short (spot below flip)",
           "at_flip": "At the flip"}.get(state, "N/A")),
-        ("Γ vs prev close", f"{_fmt_usd(gamma_vs_prev)} ({vs_prev_pct:+.0f}%)" if vs_prev_pct is not None else "N/A", ""),
-        ("Top wall", f"${magnet:,.0f}" if magnet else "N/A", f"{_fmt_usd(magnet_value)}"),
+        ("Γ vs prev close", f"{_uw(gamma_vs_prev)} ({vs_prev_pct:+.0f}%)" if vs_prev_pct is not None else "N/A", ""),
+        ("Top wall", f"${magnet:,.0f}" if magnet else "N/A", _uw(magnet_value)),
         ("Flip distance", f"{flip_pct:+.1f}%" if flip_pct is not None else "N/A", f"at ${flip:,.2f}" if flip else ""),
-        ("0–1d rolls off", f"{_fmt_usd(rolls_off)}" if rolls_off is not None else "N/A", "by tomorrow"),
+        ("0–1d rolls off", _uw(rolls_off) if rolls_off is not None else "N/A", "by tomorrow"),
     ]
     if magnet is not None:
         if call_wall is not None and abs(magnet - call_wall) < 0.5:

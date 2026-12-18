@@ -64,10 +64,10 @@ Short Γ → Amplifying regime. Largest level is the call wall at $7,900, dealer
 | Metric | Value | Note |
 |---|---|---|
 | Net dealer Γ (UW units) | +374 | Short (spot below flip) |
-| Γ vs prev close | +$32 (+9%) |  |
-| Top wall | $7,900 | +$198 |
+| Γ vs prev close | +32 (+9%) |  |
+| Top wall | $7,900 | +198 |
 | Flip distance | +0.5% | at $7,820.63 |
-| 0–1d rolls off | +$54.5K | by tomorrow |
+| 0–1d rolls off | +54.5K | by tomorrow |
 
 
 #### Vanna — VOLATILITY `Long`
