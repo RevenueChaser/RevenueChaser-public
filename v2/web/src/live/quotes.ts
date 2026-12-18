@@ -137,13 +137,30 @@ export function startPolling(
 ): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // The last feed the door itself sent. A 204 after a down frame of ours puts it back: the door is answering again and
+  // nothing moved, so its own word stands, never a feed made up here (#2352 PD-rc-a-2-F3).
+  let doorFeed: Feed | null = null;
+  // The feed this poller pushed last: the store's own feed moves only on a frame flush, which a hidden tab delays.
+  let pushed: Feed | null = null;
   const tick = async () => {
     try {
       const resp = await fetchFn(quotesUrl(store.seq, need()), { cache: 'no-store' });
-      if (resp.status === 200) store.push((await resp.json()) as Frame);
-      else if (resp.status !== 204) store.push({ seq: store.seq, feed: { ...NO_FEED, last_error: `door ${resp.status}` }, quotes: {} });
+      if (resp.status === 200) {
+        const frame = (await resp.json()) as Frame;
+        doorFeed = pushed = frame.feed;
+        store.push(frame);
+      } else if (resp.status === 204) {
+        if (doorFeed !== null && pushed !== doorFeed) {
+          pushed = doorFeed;
+          store.push({ seq: store.seq, feed: doorFeed, quotes: {} });
+        }
+      } else {
+        pushed = { ...NO_FEED, last_error: `door ${resp.status}` };
+        store.push({ seq: store.seq, feed: pushed, quotes: {} });
+      }
     } catch {
-      store.push({ seq: store.seq, feed: { ...NO_FEED, last_error: 'door unreachable' }, quotes: {} });
+      pushed = { ...NO_FEED, last_error: 'door unreachable' };
+      store.push({ seq: store.seq, feed: pushed, quotes: {} });
     }
     if (!stopped) timer = setTimeout(tick, POLL_MS);
   };
