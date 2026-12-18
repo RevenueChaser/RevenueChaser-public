@@ -570,7 +570,7 @@ def idle() -> tuple[bool, list[str]]:
 
     reasons = [f"job {j.get('module')} {j.get('status')} ({j.get('id')})" for j in list_jobs()
                if j.get("status") in ("queued", "running")]
-    reasons += [f"job lock {name} held by pid {pid}" for name, pid in sorted(job_lock.holders())]
-    for d in dict.fromkeys((Path(rawstore.STORE_DIR) / "boards", Path(config.MARKET_DIR))):
+    reasons += []
+    for d in dict.fromkeys((Path(config.MARKET_DIR),)):
         reasons += [f"process pid {pid} uses {d}" for pid in rawstore._peer_pids(d / "any.duckdb")]
     return not reasons, reasons

@@ -19,7 +19,7 @@ EARNINGS_AGAINST = Question(
     id=ID, owner=OWNER, system=against_read.system_prompt(), prompt_version=against_read.PROMPT_VERSION,
     scope=earnings_call.scope, inputs=earnings_call.inputs, parse=against_read.parse, check=against_read.check,
     provider=writer_for(ID)[0], model=writer_for(ID)[1],
-    max_calls=MAX_CALLS if writer_for(ID)[0] == "deepseek" else None, chunk_chars=earnings_call.call_read.MAX_CHARS,
+    max_calls=None, chunk_chars=earnings_call.call_read.MAX_CHARS,
     max_tokens=4_000)   # -2 pass: 4 of 113 answers stopped at 3,000 output tokens and came back empty
 
 

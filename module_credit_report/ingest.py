@@ -43,7 +43,7 @@ def _sha256(path: Path) -> str:
 
 def page_texts(pdf: Path) -> list[str]:
     """The PDF's text, one string per page (``pdftotext`` ends every page with a form feed)."""
-    out = subprocess.run(["pdftotext", "-layout", "-enc", "UTF-8", str(pdf), "-"],
+    out = subprocess.run(["pdftotext", "-enc", "UTF-8", str(pdf), "-"],
                          capture_output=True, check=True, timeout=120).stdout.decode("utf-8")
     pages = out.split("\f")
     return pages[:-1] if pages and not pages[-1].strip() else pages

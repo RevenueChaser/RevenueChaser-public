@@ -956,7 +956,7 @@ function cardHtml(g){
   var dir = "";
   if(g.last != null){
     var up = g.last >= 0;
-    dir = '<dt>Last ' + HORIZON + 'd</dt><dd class="dir ' + (up ? 'up' : 'dn') + '">' + (up ? '▲ +' : '▼ ') + Number(g.last).toFixed(1) + ' log pts ' +
+    dir = '<dt>Last ' + HORIZON + 'd</dt><dd class="dir ' + (up ? 'up' : 'dn') + '">' + (up ? '▲ +' : '▼ ') + Number(g.last).toFixed(1) + '% ' +
       (res ? 'vs ' + rcEsc(b) : '(raw, market included)') + ' <span class="meta">· average of the group’s members</span></dd>';
   }
   return '<div class="card' + (res && mean != null && mean >= 0.55 ? ' tight' : '') + '" id="card-' + cid + '" aria-labelledby="lbl-' + cid + '">' +

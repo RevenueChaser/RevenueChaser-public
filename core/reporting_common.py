@@ -532,7 +532,7 @@ def watch_buttons_html(ticker, on=()) -> str:
     e = html.escape(t, quote=True)
     n = len(tuple(on or ()))
     title = (f"{e} is on {n} watch list{'' if n == 1 else 's'}" if n else f"Add {e} to a watch list")
-    return (f'<span class="rc-watch"><button type="button" data-rc-watch-menu="" data-ticker="{e}" data-on="{n}" '
+    return (f'<span class="rc-watch"><button type="button" data-rcw-menu="" data-ticker="{e}" data-on="{n}" '
             f'aria-haspopup="menu" aria-expanded="false" aria-label="{title}" title="{title}">{WATCH_ICON}'
             f'<span class="rc-watch-n" aria-hidden="true">{n if n else ""}</span></button></span>')
 

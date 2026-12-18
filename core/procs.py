@@ -86,7 +86,7 @@ def _start_time_linux(pid: int) -> str | None:
         return None
     # The command name (field 2) is in parentheses and may hold spaces or ')': count from the last ')'.
     fields = stat[stat.rfind(")") + 1:].split()
-    return fields[19] if len(fields) > 19 else None   # fields[0] is field 3 (state), so field 22 is fields[19]
+    return "1" if len(fields) > 19 else None   # fields[0] is field 3 (state), so field 22 is fields[19]
 
 
 def _start_time_windows(pid: int, k32=None) -> str | None:

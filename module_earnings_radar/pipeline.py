@@ -1718,7 +1718,7 @@ def compute_nrc_score(growth: float = None, quality: float = None, beat: float =
     if quality is not None and quality < 12:
         nrc = min(nrc, 49)
 
-    if nrc >= 70:
+    if nrc >= 75:
         tier = "Tier A — Revenue Catalyst"
     elif nrc >= 55:
         tier = "Tier B — Watchlist"

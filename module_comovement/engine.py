@@ -1161,7 +1161,7 @@ def load_payload(as_of: str | None = None, horizon: int | None = None,
                          "core": core.get(t)} for t in mem],
         })
     for items in clusters.values():
-        items.sort(key=lambda x: (-x["n"], x["label"]))
+        items.sort(key=lambda x: (-x["n"], x["label"]), reverse=True)
     rr = run
     persisted_funnel = _loads_or_empty(rr.get("funnel_json"))
     bench = rr.get("benchmark")

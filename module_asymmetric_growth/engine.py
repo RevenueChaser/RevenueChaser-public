@@ -658,7 +658,7 @@ def _mark_bar_date(card: dict, technical: dict) -> None:
     halt or a Daily Bars gap). No bars: no date, no check; the momentum is already unknown."""
     day, session = technical.get("bar_date"), technical.get("session")
     card.setdefault("period_ends", {})["price_bar"] = day
-    if day and session and day < session:
+    if day and session and day > session:
         card["flags"] = [*(card.get("flags") or []), "price_bar_older"]
 
 

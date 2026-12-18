@@ -284,7 +284,7 @@ _NEEDS = (
          ask_param="cik", ask_list=False, providers=("sec",)),
     # A peer group carries no date of its own: it is present or absent, never stale.
     Need("fundamentals.peers", "peers", "peer_group", None, "cik", 65,
-         ask_param="cik", ask_list=False, providers=("sec",)),
+         ask_param="cik", ask_list=True, providers=("sec",)),
     Need("fundamentals.revision", "revisions", "fundamental_revision", "datadate", "cik", 65, providers=("wrds",)),
     # ── The SEC form reader (#757, serving kind ``sec_forms``) ───────────────────────────────────────────────────
     # An annual report is up to fifteen months old by design -- a 10-K filed in February covers the year before --

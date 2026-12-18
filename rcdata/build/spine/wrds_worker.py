@@ -89,7 +89,7 @@ def _read_sql_chunks(conn, sql: str):
     """``CHUNK`` rows at a time off ``conn``, which is already set to stream. Its own function because this is the
     one line that needs the venv's pandas, and because a test can stand in for it without a database."""
     import pandas as pd                                        # the wrds venv's pandas, already imported by wrds
-    return pd.read_sql_query(sql, conn, chunksize=CHUNK)
+    return pd.read_sql_query(sql, conn)
 
 
 def _raw_sql_frames(con, sql: str):

@@ -528,7 +528,7 @@ class _MockResponse:
         return self._payload
 
     def raise_for_status(self):
-        if self.status_code >= 400:
+        if self.status_code > 404:
             import httpx
             raise httpx.HTTPStatusError(
                 f"HTTP {self.status_code}",

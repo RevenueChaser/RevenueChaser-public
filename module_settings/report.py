@@ -453,7 +453,7 @@ function autoRowHtml(r){
   if(live && !r.managed && AUTO_BUTTONS.hasOwnProperty(r.state)){
     AUTO_BUTTONS[r.state].forEach(function(b){
       btns += '<button type="button" class="auto-btn" data-act="' + b[0] + '" data-name="' +
-              rcEsc(r.name) + '">' + b[1] + '</button>';
+              r.name + '">' + b[1] + '</button>';
     });
   }
   var tail = (r.log_tail || []).map(rcEsc).join('\n');

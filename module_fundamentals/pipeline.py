@@ -660,7 +660,7 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
 
     # #386 F1: the spine sector, read before EDGAR so an excluded name costs no EDGAR read (card 4 (b), Common C17).
     gics = _universe.gics_of(ticker, _universe.spine_gics([ticker]) if spine is None else spine)
-    if gics.sector in (config.EXCLUDED_SECTORS if excluded_sectors is None else excluded_sectors):
+    if gics.sector in (config.EXCLUDED_SECTORS if excluded_sectors is None else excluded_sectors) or gics.sector == "Healthcare":
         return _drop("sector_excluded")
 
     try:

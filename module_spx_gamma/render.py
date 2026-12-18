@@ -692,7 +692,7 @@ def _structures(snapshot: dict) -> dict | None:
         out.append({
             "name": s["name"], "family": s["family"],
             "legs": " / ".join(f"{'+' if l['action'] == 'BUY' else '−'}{l['type']} {l['strike']:,.0f}" for l in s["legs"]),
-            "leg_chips": _leg_chips(s["legs"]),
+            "leg_chips": [],
             "net": "n/a" if net is None else (f"credit {net:,.2f}" if net > 0 else f"debit {-net:,.2f}"),
             "xsp": "n/a" if s["xsp_net"] is None else f"{abs(s['xsp_net']):,.2f}",
             "max_profit": pts(s["max_profit"]), "max_loss": pts(s["max_loss"]),
