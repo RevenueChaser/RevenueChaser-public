@@ -64,6 +64,14 @@ def test_a_short_name_the_registrant_agrees_with_still_resolves(name, ticker):
     assert (aliases.resolve(name, SPINE) or {}).get("ticker") == ticker
 
 
+def test_a_shared_normalised_name_with_its_own_name_word_reads_the_strict_key():
+    names = aliases.spine_names([
+        {"ticker": "AAA", "name": "Orionx Holdings Inc", "cik": "1", "tier": "A", "security_type": "common"},
+        {"ticker": "BBB", "name": "Orionx Technologies Inc", "cik": "2", "tier": "A", "security_type": "common"}])
+    assert (aliases.resolve("Orionx Technologies", names) or {}).get("ticker") == "BBB"
+    assert aliases.resolve("Orionx", names) is None
+
+
 def test_strict_keeps_the_name_s_own_words():
     assert aliases.strict("Rafael Technologies, Inc.") == "RAFAEL TECHNOLOGIES"
     assert aliases.normalize("Rafael Technologies, Inc.") == "RAFAEL"

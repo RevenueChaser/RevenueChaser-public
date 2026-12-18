@@ -104,6 +104,11 @@ def test_a_fetch_downloads_nothing_on_the_layer(layer):
     assert rawstore.get_all("chain_filings") == []
 
 
+def test_a_layer_fetch_applies_the_limit_before_counting_requested(layer):
+    got = engine.fetch_corpus(tickers=["MSFT", "ORCL"], limit=1)
+    assert got["requested"] == 1
+
+
 def test_the_layer_is_not_the_corpus_before_sec_forms_has_built(layer, monkeypatch):
     from revenuechaser.rcdata import ops
     built = ops.ever_built

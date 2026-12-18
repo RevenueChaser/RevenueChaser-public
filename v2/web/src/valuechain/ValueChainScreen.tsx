@@ -59,8 +59,8 @@ const HELP =
   "Customers come from the filing's XBRL tags; links read from the company profile (an LLM reading of the same " +
   'report) are marked as such. The arrow shows the direction: a supplier sells to the focal company, a customer ' +
   'buys from it. A 2-hop edge is one step further out: a supplier or a customer of a first-hop company. A ' +
-  "percentage on an edge is the share of the filer's sales (a customer) or purchases (a supplier) that the filing " +
-  'itself states; those edges are listed first, largest share first. A customer is linked only when its name ' +
+  "percentage on an edge is the share of the filer's sales its filing states for that customer; those edges are " +
+  'listed first, largest share first. A supplier link carries no share. A customer is linked only when its name ' +
   'resolves to a listed company; an unnamed one ("Customer A") gives no link, and the company\'s row says how many ' +
   'it has. A link is what the filing states, not a confirmed relationship.';
 

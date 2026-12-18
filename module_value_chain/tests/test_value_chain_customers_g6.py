@@ -103,6 +103,15 @@ def test_only_one_named_other_company_is_an_edge_and_the_biggest_share_wins():
     assert (edge["dst_ticker"], edge["share_pct"]) == ("AAPL", 12.0) and "wrds/segments" in edge["snippet"]
 
 
+def test_xbrl_customer_edges_and_filing_edges_carry_the_accession():
+    rows = [{"customer": "Apple Inc", "share": 0.12, "period_end": "2025-06-30", "source": "sec/filings",
+             "form": "10-K", "accession": "0000789019-25-000001"}]
+    (edge,) = engine._xbrl_customer_edges("MSFT", rows)
+    assert edge["accession"] == "0000789019-25-000001"
+    (filed_edge,) = engine.filing_edges("MSFT", "", "2025-07-30", rows)
+    assert filed_edge["accession"] == "0000789019-25-000001"
+
+
 def test_a_sync_counts_the_customers_a_filing_does_not_name(layer):
     """D (owner, 17 Nov 2026): "Customer B" is no edge, but the sync records it so the row can say so."""
     _filing("We build cloud software for enterprises around the world.")

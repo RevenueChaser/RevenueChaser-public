@@ -386,11 +386,11 @@ function suspicious(l){
   if(l.relation === "customer" && (s.indexOf("supplier") >= 0 || s.indexOf("purchase") >= 0)) return "may be a supplier list";
   return "";
 }
-// #387 D7: the share of the filer's (src's) sales (a customer) or purchases (a supplier) its filing states.
+// #387 D7: only a customer share is stated, as the share of the filer's (src's) sales its filing names for it.
 function hasShare(l){ return typeof l.share_pct === "number" && isFinite(l.share_pct); }
 function shareText(l){
-  if(!hasShare(l)) return "";
-  return l.share_pct + "% of " + l.src + "'s " + (l.relation === "supplier" ? "purchases" : "sales");
+  if(!hasShare(l) || l.relation !== "customer") return "";
+  return l.share_pct + "% of " + l.src + "'s sales";
 }
 // #1674: the registered funds' own mark of a private counterparty (engine.private_marks). It is the funds' value
 // of their stake, never the size of the relationship, so the chip says whose number it is and the hover says
@@ -612,8 +612,8 @@ function init(){
         + "The arrow shows the direction: "
         "a <b>supplier</b> sells to the focal company, a <b>customer</b> buys from it. "
         "A <b>2-hop</b> edge is one step further out: a supplier or a customer of a first-hop company. "
-        "A <b>percentage</b> on an edge is the share of the filer's sales (a customer) or purchases (a supplier) "
-        "that the filing itself states; those edges are listed first, largest share first. "
+        "A <b>percentage</b> on an edge is the share of the filer's sales its filing states for that customer; "
+        "those edges are listed first, largest share first. A supplier link carries no share. "
         "A customer is linked only when its name resolves to a listed company; an unnamed one "
         "(\"Customer A\") gives no link, and the company's row says how many it has. "
         + fetch_help + "; <b>Refresh</b> redraws the board from the stored links with no network call.")

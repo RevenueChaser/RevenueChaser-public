@@ -62,8 +62,8 @@ export function hasShare(l: Link): boolean {
 }
 
 export function shareText(l: Link): string {
-  if (!hasShare(l)) return '';
-  return `${l.share_pct}% of ${l.src}'s ${l.relation === 'supplier' ? 'purchases' : 'sales'}`;
+  if (!hasShare(l) || l.relation !== 'customer') return '';
+  return `${l.share_pct}% of ${l.src}'s sales`;
 }
 
 export function usd(v: number): string {

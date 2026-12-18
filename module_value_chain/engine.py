@@ -306,6 +306,8 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
     tickers = _default_tickers() if tickers is None else list(tickers)
     if _reads_layer():
         # The layer (rcdata sec/filings) is the corpus: nothing is downloaded into chain_filings (plan F2, F3).
+        if limit is not None:
+            tickers = tickers[:limit]
         have = {r["ticker"] for batch in _layer_filings(tickers) for r in batch}
         return {"requested": len(tickers), "cached": len(have), "pending": len(set(tickers) - have),
                 "fetched": 0, "failed": 0, "no_cik": 0, "misses": 0, "no_fetch": no_fetch, "corpus": "layer"}
@@ -399,7 +401,8 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
             "dst_name": hit["name"], "dst_ticker": hit["ticker"], "relation": "customer",
             "snippet": (f"Annual report XBRL: {c['customer']} {pct:g}% of revenue (period ending {c.get('period_end')}"
                         + (f", {c['form']} {c['accession']})" if c.get("accession") else f", {c.get('source')})")),
-            "filed": filed, "share_pct": pct, "source": "xbrl"}
+            "filed": filed, "share_pct": pct, "source": "xbrl",
+            "accession": c.get("accession") or None}
     return list(out.values())
 
 
@@ -436,7 +439,8 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
     """
     return [{"src": ticker, "dst_name": c["dst_name"], "dst_ticker": c["dst_ticker"],
              "relation": c["relation"], "snippet": c["snippet"], "filed": c["filed"],
-             "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl"}
+             "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl",
+             "accession": c.get("accession")}
             for c in _xbrl_customer_edges(ticker, customers or [], names)]
 
 
@@ -466,7 +470,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
             hit = aliases.resolve(name, names) if name else None
             if not name or (hit and aliases.issuer(hit["ticker"]) == me):
                 continue
-            share = p.get("share")
+            # Upstream builds suppliers without a share; a supplier share can never be printed as "sales" (#2261 M3-w).
+            share = p.get("share") if relation == "customer" else None
             edge = {"src": ticker, "dst_name": name, "dst_ticker": hit["ticker"] if hit else "",
                     "relation": relation, "snippet": p.get("quote") or "", "filed": filed,
                     "share_pct": round(float(share) * 100, 2) if isinstance(share, (int, float)) else None,
@@ -682,13 +687,15 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     if profile_hidden:
         edges = [e for e in edges if e.get("source") != "profile"]
     # D (owner, 17 Nov 2026): a customer the filing does not name is no node on the graph; its company's row says
-    # "also N unnamed customers". Only served, the stored rows stay.
+    # "also N unnamed customers". An unresolved supplier is hidden too, but only a customer is counted there
+    # (#2261 F3). Only served, the stored rows stay.
     meta = _stored_meta()
     unnamed = {t: {aliases._key(n) for n in names} for t, names in _json_dict(meta.get("unnamed_customers")).items()}
     served = []
     for e in edges:
-        if e.get("relation") == "customer" and not e.get("dst_ticker") and aliases.unnamed(e.get("dst_name")):
-            unnamed.setdefault(e.get("src"), set()).add(aliases._key(e["dst_name"]))
+        if not e.get("dst_ticker") and aliases.unnamed(e.get("dst_name")):
+            if e.get("relation") == "customer":
+                unnamed.setdefault(e.get("src"), set()).add(aliases._key(e["dst_name"]))
         else:
             served.append(e)
     edges, private_review = private_marks(served)

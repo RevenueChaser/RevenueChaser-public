@@ -2,10 +2,10 @@
 
 Since #116/#200 the slicer has new Item 1/Item 4 patterns, while the stored
 ``chain_filings`` rows were cut with the old ones. ``dry_run`` re-slices the
-stored documents offline and reports how the corpus and the ``chain_mentions``
-edges would change — it writes nothing: neither DuckDB file nor the document
-tree. ``apply`` is the real re-slice: the same per-row logic, the rows written
-through ``engine.store_slices`` (its keep guard), then the edges rebuilt and the
+stored documents offline and reports how the corpus would change — it writes
+nothing: neither DuckDB file nor the document tree. ``apply`` is the real
+re-slice: the same per-row logic, the rows written through
+``engine.store_slices`` (its keep guard), then the edges rebuilt and the
 run recorded as a sync does. It holds the ``edgar_sync`` lock and never fetches.
 
 ``chain_filings`` and ``chain_mentions`` both live in ``boards/value_chain.duckdb``
@@ -61,18 +61,6 @@ def _classify(old_quality, old_text: str, new_quality, new_text: str) -> str:
     if splitter.base(old_quality) == "ok" and splitter.base(new_quality) == "ok":
         return "ok_text_changed"
     return "same_rank_text_changed"
-
-
-def _written(old_quality, stored_text: str, new_quality, new_text: str) -> tuple:
-    """The ``(quality, text)`` the store's guard would leave after the write.
-
-    ``engine.store_slices`` keeps the stored slice against a worse one and writes
-    the new one otherwise, so a kept row keeps the stored text; ``relabel`` and
-    ``no_doc`` keep it too.
-    """
-    if _rank(new_quality) >= _rank(old_quality):
-        return new_quality, new_text
-    return old_quality, stored_text
 
 
 def _as_text(cell) -> str:
@@ -138,15 +126,6 @@ def _table_rows(conn, name: str, order_by: str | None = None) -> list[dict]:
     return [dict(zip(cols, row)) for row in cur.fetchall()]
 
 
-def _edge_key(edge: dict) -> tuple:
-    return (edge.get("src"), edge.get("dst_name"), edge.get("relation"))
-
-
-def _edge_view(edge: dict) -> dict:
-    return {"src": edge.get("src"), "dst_name": edge.get("dst_name"),
-            "dst_ticker": edge.get("dst_ticker") or "", "relation": edge.get("relation")}
-
-
 def _first_diff(before: str, after: str) -> int:
     return len(os.path.commonprefix([before, after]))
 
@@ -159,38 +138,17 @@ def _diff(ticker, group, before: str, after: str) -> dict:
             "before": before[start:start + _EXCERPT], "after": after[start:start + _EXCERPT]}
 
 
-def _edge_diff(stored: dict, new: dict, baseline: dict, sample: int) -> dict:
-    added, removed, unchanged = new.keys() - stored.keys(), stored.keys() - new.keys(), new.keys() & stored.keys()
-    effect_added, effect_removed = new.keys() - baseline.keys(), baseline.keys() - new.keys()
-    drift_added, drift_removed = baseline.keys() - stored.keys(), stored.keys() - baseline.keys()
-    return {
-        "stored": len(stored), "new": len(new), "baseline": len(baseline),
-        "added": len(added), "removed": len(removed), "unchanged": len(unchanged),
-        "sample_added": [_edge_view(new[k]) for k in sorted(added)[:sample]],
-        "sample_removed": [_edge_view(stored[k]) for k in sorted(removed)[:sample]],
-        "sample_unchanged": [_edge_view(new[k]) for k in sorted(unchanged)[:sample]],
-        # The re-slice effect: current code on the re-sliced text vs current code on the stored text.
-        "reslice_effect": {"added": len(effect_added), "removed": len(effect_removed),
-                           "unchanged": len(new.keys() & baseline.keys())},
-        # Drift: the stored mentions against the current code on the stored text (should be 0).
-        "drift": {"added": len(drift_added), "removed": len(drift_removed),
-                  "unchanged": len(baseline.keys() & stored.keys())},
-    }
-
-
 def dry_run(chain_db, docs_dir, out_dir, sample: int = 20) -> dict:
     """Re-slice the stored corpus offline and write ``reslice_dry_run.{json,md}``.
 
     Classifies each ``chain_filings`` row into a group by comparing its stored slice
-    with a fresh slice of its stored document, and diffs the ``chain_mentions`` edges
-    against the edges the re-sliced corpus gives. Reads ``chain_db``
+    with a fresh slice of its stored document. Reads ``chain_db``
     (``boards/value_chain.duckdb``) read-only and writes nothing back.
     """
     out_dir = Path(out_dir)
     conn = duckdb.connect(str(chain_db), read_only=True)
     try:
         rows = _table_rows(conn, "chain_filings", order_by="ticker")
-        mention_rows = _table_rows(conn, "chain_mentions")
     finally:
         conn.close()
 
@@ -198,8 +156,6 @@ def dry_run(chain_db, docs_dir, out_dir, sample: int = 20) -> dict:
     counts.update({k: 0 for k in _EXTRA})
     transitions: dict[str, int] = {}
     diffs_by_group: dict[str, list[dict]] = {}
-    new_keys: dict[tuple, dict] = {}
-    baseline_keys: dict[tuple, dict] = {}
     for row in rows:
         ticker = row.get("ticker")
         old_quality = row.get("quality")
@@ -216,22 +172,10 @@ def dry_run(chain_db, docs_dir, out_dir, sample: int = 20) -> dict:
                 key = f"{old_quality} -> {new_quality}"
                 transitions[key] = transitions.get(key, 0) + 1
         except Exception as exc:  # noqa: BLE001 - one bad document must not stop the run
-            # A row whose slice failed keeps its stored slice, so its edges stay in both sets.
+            # A row whose slice failed is counted as an error, not as a change.
             logger.warning("reslice dry run: %s slice failed: %s", ticker, exc)
             group, new_quality, new_text = "error", None, None
         counts[group] += 1
-
-        # The store's guard keeps the stored slice against a worse one; model what it would write.
-        if new_quality is None:
-            written_quality, written_text = old_quality, stored_text
-        else:
-            written_quality, written_text = _written(old_quality, stored_text, new_quality, new_text)
-        if written_quality != "missing" and written_text:
-            for edge in engine.filing_edges(ticker, written_text, row.get("filed") or ""):
-                new_keys[_edge_key(edge)] = edge
-        if old_quality != "missing" and stored_text:
-            for edge in engine.filing_edges(ticker, stored_text, row.get("filed") or ""):
-                baseline_keys[_edge_key(edge)] = edge
 
         if group not in ("unchanged", "no_doc", "error"):
             diffs_by_group.setdefault(group, []).append(
@@ -259,9 +203,8 @@ def dry_run(chain_db, docs_dir, out_dir, sample: int = 20) -> dict:
         if not progressed:
             break
 
-    stored_by_key = {_edge_key(m): m for m in mention_rows}
     report = {"counts": counts, "total": len(rows), "transitions": transitions,
-              "diffs": diffs, "edges": _edge_diff(stored_by_key, new_keys, baseline_keys, sample)}
+              "diffs": diffs}
 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "reslice_dry_run.json").write_text(
@@ -332,7 +275,7 @@ def apply(docs_dir=None, out_dir=None, run_id: str | None = None) -> dict:
 
 
 def _markdown(report: dict) -> str:
-    c, e = report["counts"], report["edges"]
+    c = report["counts"]
     lines = ["# Value Chain re-slice dry run (#185)", "",
              f"- filings: {report['total']}"]
     for g in _GROUPS:
@@ -357,16 +300,4 @@ def _markdown(report: dict) -> str:
         lines += [f"### {d['ticker']} — {d['group']}", "",
                   f"before ({d['before_len']} chars):", "", "```", d["before"] or "(empty)", "```", "",
                   f"after ({d['after_len']} chars):", "", "```", d["after"] or "(empty)", "```", ""]
-    lines += ["## Edge diff", "",
-              f"- stored: {e['stored']}, new: {e['new']}, baseline: {e['baseline']}, "
-              f"added: {e['added']}, removed: {e['removed']}, unchanged: {e['unchanged']}",
-              f"- re-slice effect (new vs baseline): added {e['reslice_effect']['added']}, "
-              f"removed {e['reslice_effect']['removed']}, unchanged {e['reslice_effect']['unchanged']}",
-              f"- drift (stored vs baseline): added {e['drift']['added']}, "
-              f"removed {e['drift']['removed']}, unchanged {e['drift']['unchanged']}", ""]
-    for label in ("added", "removed", "unchanged"):
-        lines.append(f"### {label}")
-        sample = e[f"sample_{label}"]
-        lines += [f"- {x['src']} -> {x['dst_name']} ({x['relation']})" for x in sample] or ["- _none_"]
-        lines.append("")
     return "\n".join(lines) + "\n"
