@@ -28,7 +28,7 @@ import duckdb
 from ....core import calendar
 from .. import base, secd
 from . import KIND, scope, stage, universe
-from .floats import STOP, YahooRefused, _num, refusal_checked
+from .floats import STOP, YahooRefused, _Logged, _num
 
 NAME = "yfinance/bars"
 STAGING = "stg_yahoo_bars"
@@ -144,10 +144,18 @@ def _lookup(ticker: str) -> list[dict]:
     shares), 0 for none; ``dividend`` the cash per share going ex that day, a fund's capital-gains distribution
     included (review N7), 0 for none. An empty answer after a logged 401 or 429 raises ``YahooRefused``. The one
     function that talks to Yahoo."""
+    import logging
+
     import yfinance as yf
-    frame = refusal_checked(
-        lambda: yf.Ticker(ticker).history(period="max", interval="1d", auto_adjust=False, actions=True),
-        lambda got: got is None or got.empty)
+    log, seen = logging.getLogger("yfinance"), _Logged()
+    log.addHandler(seen)
+    try:
+        frame = yf.Ticker(ticker).history(period="max", interval="1d", auto_adjust=False, actions=True)
+    finally:
+        log.removeHandler(seen)
+    refused = [m for m in seen.messages if STOP.search(m) and "continuing without crumb" not in m]
+    if refused and (frame is None or frame.empty):
+        raise YahooRefused(refused[-1][:300])
     if frame is None or frame.empty:
         return []
     return [{"date": ix.date().isoformat(), "open": r.get("Open"), "high": r.get("High"), "low": r.get("Low"),

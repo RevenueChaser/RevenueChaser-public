@@ -68,28 +68,21 @@ class YahooRefused(RuntimeError):
     """Yahoo refused a lookup (a 401 or 429 the library only logged)."""
 
 
-def refusal_checked(call, empty):
-    """``call()`` with the ``yfinance`` logger listened to. An answer ``empty(answer)`` calls empty after a logged 401
-    or 429 raises ``YahooRefused`` with the logged text (a crumb warning alone is no refusal); else the answer."""
-    log, seen = logging.getLogger("yfinance"), _Logged()
-    log.addHandler(seen)
-    try:
-        answer = call()
-    finally:
-        log.removeHandler(seen)
-    refused = [m for m in seen.messages if STOP.search(m) and "continuing without crumb" not in m]
-    if refused and empty(answer):
-        raise YahooRefused(refused[-1][:300])
-    return answer
-
-
 def _lookup(ticker: str) -> dict:
     """Yahoo's fields of ``FIELDS`` for one ticker (the SEC file's form, which is Yahoo's: ``BRK-B``). An empty
     answer after a logged 401 or 429 raises ``YahooRefused`` with the logged text (the run's stop rule reads it)."""
     import yfinance as yf
-    info = refusal_checked(lambda: yf.Ticker(ticker).get_info() or {},
-                           lambda got: all(got.get(k) is None for k in FIELDS))
-    return {k: info.get(k) for k in FIELDS}
+    log, seen = logging.getLogger("yfinance"), _Logged()
+    log.addHandler(seen)
+    try:
+        info = yf.Ticker(ticker).get_info() or {}
+    finally:
+        log.removeHandler(seen)
+    out = {k: info.get(k) for k in FIELDS}
+    refused = [m for m in seen.messages if STOP.search(m) and "continuing without crumb" not in m]
+    if refused and all(v is None for v in out.values()):
+        raise YahooRefused(refused[-1][:300])
+    return out
 
 
 def _refused(text: str) -> bool:

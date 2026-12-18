@@ -75,7 +75,7 @@ import duckdb
 from ....core import calendar, ibkr_login
 from ....core.providers import ibkr_tws, spend
 from .. import base
-from . import KIND, alpaca_chain, tables
+from . import KIND, tables
 
 NAME = "ibkr/spx_chain"
 SOURCE = NAME
@@ -200,6 +200,10 @@ def refused(quote: dict) -> bool:
             and all(quote.get(k) is None for k in VALUE_KEYS))
 
 
+def _n(x: float) -> float:
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
 def charm_vanna(spot: float, strike: float, t: float, sigma: float, right: str) -> tuple[float, float] | None:
     """Black-Scholes charm (the change of delta per calendar day) and vanna (of delta per 1.00 of volatility) at
     ``R``, no dividend; None when ``t`` or ``sigma`` leave no value."""
@@ -240,17 +244,13 @@ def read_json(path: Path):
     return base.read_raw_json(path) if path.exists() else None
 
 
-def read_jsonl_gz(path: Path, key) -> dict:
-    """``{key(record): record}`` of a gzip JSONL file, blank lines skipped (empty without the file)."""
+def read_snapshot(session: date) -> dict[int, dict]:
+    """``{conId: record}`` of ``session``'s snapshot (empty without one)."""
+    path = snapshot_path(session)
     if not path.exists():
         return {}
     with gzip.open(path, "rt") as f:
-        return {key(r): r for r in map(json.loads, f) if r}
-
-
-def read_snapshot(session: date) -> dict[int, dict]:
-    """``{conId: record}`` of ``session``'s snapshot (empty without one)."""
-    return read_jsonl_gz(snapshot_path(session), lambda r: int(r["conId"]))
+        return {int(r["conId"]): r for r in map(json.loads, f) if r}
 
 
 def listed(session: date, plan: dict) -> list[tuple[str, str, list[dict] | None]]:
@@ -268,7 +268,7 @@ def contract_rows(session: date, snap: dict[int, dict], spot: float, prov: dict)
     rows = []
     for con_id, rec in sorted(snap.items()):
         bid, ask = rec.get("bid"), rec.get("ask")
-        mid = alpaca_chain.mid(bid, ask)
+        mid = (bid + ask) / 2 if bid and ask and bid > 0 and ask > 0 and ask >= bid else None
         rows.append({
             "session_date": session, "con_id": con_id,
             "contract": occ_symbol(rec["tradingClass"], rec["expiry"], rec["right"], rec["strike"]),

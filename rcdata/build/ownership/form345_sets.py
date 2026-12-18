@@ -68,6 +68,10 @@ def index_url() -> str:
     return os.getenv(INDEX_ENV) or sec.www_base() + INDEX_PATH
 
 
+def _num(col: str, typ: str = "DOUBLE") -> str:
+    return f"TRY_CAST(TRY_CAST(replace(trim({col}), ',', '') AS DOUBLE) AS {typ})"
+
+
 def _flag(col: str) -> str:
     return (f"CASE lower(trim({col})) WHEN '1' THEN true WHEN 'true' THEN true WHEN 'y' THEN true "
             "WHEN 'yes' THEN true WHEN '0' THEN false WHEN 'false' THEN false WHEN 'n' THEN false "
@@ -78,7 +82,7 @@ def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, f
            run_id: str | None, notes: list[str]) -> None:
     """``rows``: the set's filings of ``forms`` filed from ``first`` to ``last``, one row per reported transaction,
     typed as the EDGAR path writes them."""
-    day, num = sec13f_sets._day, sec13f_sets.num
+    day = sec13f_sets._day
     form_list = ", ".join(f"'{f}'" for f in sorted(forms))
     # One row per accession in each of the two per-filing members: a row written twice would fan the filing's
     # transactions out. Of conflicting rows the first the file holds is kept (``rowid`` is the file order).
@@ -139,15 +143,15 @@ def _typed(con: duckdb.DuckDBPyConnection, name: str, first: date, last: date, f
         SELECT trim(t.ACCESSION_NUMBER) AS accession, '{label}' AS tx_table, t.{sk} AS sk,
                nullif(trim(t.SECURITY_TITLE), '') AS security_title, {day('t.TRANS_DATE')} AS transaction_date,
                nullif(trim(t.TRANS_CODE), '') AS code, {_flag('t.EQUITY_SWAP_INVOLVED')} AS equity_swap,
-               {num('t.TRANS_SHARES')} AS shares, {num('t.TRANS_PRICEPERSHARE')} AS price,
+               {_num('t.TRANS_SHARES')} AS shares, {_num('t.TRANS_PRICEPERSHARE')} AS price,
                nullif(trim(t.TRANS_ACQUIRED_DISP_CD), '') AS acquired_disposed,
-               {num('t.SHRS_OWND_FOLWNG_TRANS')} AS shares_after,
+               {_num('t.SHRS_OWND_FOLWNG_TRANS')} AS shares_after,
                nullif(trim(t.DIRECT_INDIRECT_OWNERSHIP), '') AS direct_indirect,
-               {num('t.CONV_EXERCISE_PRICE') if label == 'derivative' else 'CAST(NULL AS DOUBLE)'}
+               {_num('t.CONV_EXERCISE_PRICE') if label == 'derivative' else 'CAST(NULL AS DOUBLE)'}
                    AS exercise_price,
                {"nullif(trim(t.UNDLYNG_SEC_TITLE), '')" if label == 'derivative' else 'CAST(NULL AS VARCHAR)'}
                    AS underlying_title,
-               {num('t.UNDLYNG_SEC_SHARES') if label == 'derivative' else 'CAST(NULL AS DOUBLE)'}
+               {_num('t.UNDLYNG_SEC_SHARES') if label == 'derivative' else 'CAST(NULL AS DOUBLE)'}
                    AS underlying_shares,
                {day('t.EXPIRATION_DATE') if label == 'derivative' else 'CAST(NULL AS DATE)'} AS expiration_date
         FROM {table} t JOIN z_head h ON h.accession = trim(t.ACCESSION_NUMBER)""" for label, table, sk in TX)

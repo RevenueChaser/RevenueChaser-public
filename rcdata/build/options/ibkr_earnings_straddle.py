@@ -39,9 +39,7 @@ from ....core.identity.sources import norm_ticker
 from ....core.providers import ibkr_tws, spend
 from .. import base
 from . import KIND, names, tables, uw
-from .alpaca_chain import mid
 from .ibkr_far_contracts import contracts_file
-from .ibkr_spx_chain import read_jsonl_gz
 
 NAME = "ibkr/earnings_straddle"
 SOURCE = NAME
@@ -107,7 +105,11 @@ def reporters(session: date) -> list[dict]:
 
 def read_records(session: date) -> dict[str, dict]:
     """``{ticker: record}`` of ``session``'s raw file (empty without one)."""
-    return read_jsonl_gz(records_path(session), lambda r: r["ticker"])
+    path = records_path(session)
+    if not path.exists():
+        return {}
+    with gzip.open(path, "rt") as f:
+        return {r["ticker"]: r for r in map(json.loads, f) if r}
 
 
 def contract_list(tickers: set[str]) -> dict[str, list[ibkr_tws.OptionContract]]:
@@ -146,6 +148,10 @@ def straddle_contracts(contracts, report_date: date, report_time, spot: float):
         return None
     k = min(both, key=lambda s: (abs(s - spot), s))
     return by[k]["C"], by[k]["P"]
+
+
+def mid(bid, ask) -> float | None:
+    return (bid + ask) / 2 if bid and ask and bid > 0 and ask > 0 and ask >= bid else None
 
 
 def spot_of(q: dict) -> tuple[float | None, str | None]:

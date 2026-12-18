@@ -216,8 +216,8 @@ def test_a_funds_capital_gains_distribution_is_a_cash_distribution(monkeypatch):
 
 
 def test_an_empty_history_after_a_logged_401_is_a_refusal_and_a_crumb_warning_alone_is_not(monkeypatch):
-    """The bars lookup shares floats.refusal_checked (#2244 xs2-42-I4): yfinance only logs a refusal, so an empty
-    history after a logged 401 raises ``YahooRefused``; the crumb warning alone leaves an empty answer empty."""
+    """#2244 xs2-42-I4: yfinance only logs a refusal, so an empty history after a logged 401 raises
+    ``YahooRefused``; the crumb warning alone leaves an empty answer empty."""
     import logging
 
     import pandas as pd
