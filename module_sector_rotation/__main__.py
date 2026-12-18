@@ -19,13 +19,13 @@ def run_rotation_map():
     snapshots = engine.process_all()
 
     if not snapshots:
-        print("  No rotation data: the prices store holds too few weekly closes.")
+        print("  No rotation data: the prices store has no SPY bar or too few weekly closes.")
         return None
 
     print(f"  Processed {len(snapshots)} ETFs.")
 
     # Embed per-ticker holdings so the exported map is self-contained (no server needed).
-    print("  Fetching ETF holdings RS (theme ETFs)...")
+    print("  Reading ETF holdings RS (theme ETFs)...")
     holdings = fetch_all_holdings(None, snapshots)
     print(f"  Holdings ready for {len(holdings)} ETFs.")
 

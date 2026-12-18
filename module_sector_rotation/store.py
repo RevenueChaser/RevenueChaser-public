@@ -46,7 +46,7 @@ class BackfillResult(int):
         if self.empty:
             noun = "day" if self.empty == 1 else "days"
             parts.append(f"{self.empty} {noun} not written: SPY is there, but no rotation ETF could be computed "
-                         f"for it (no bar in its week, or under {engine.MIN_WEEKS} weeks of bars).")
+                         f"(no bar in its week, or under {engine.MIN_WEEKS} weeks of bars).")
         if self.left_out:
             # The sessions are still written (the store is what it is; a re-run gives the same cross-section), but a gap in
             # a trail or a z-score shift between sessions is explained (review 2026-10-16).

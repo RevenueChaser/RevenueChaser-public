@@ -848,7 +848,7 @@ def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
             rz, mz = r.get("rs_ratio_z"), r.get("rs_momentum_z")
             pts.append(None if rz is None or mz is None else [round(100 + rz, 3), round(100 + mz, 3), wk])
         held, wk = 0, date.fromisoformat(now_wk)        # a week with no stored session ends the run, as a change does
-        while held < TRAIL_WEEKS:
+        while s.rrg_quadrant and held < TRAIL_WEEKS:
             if ((by_week.get(wk.isoformat()) or {}).get(s.ticker) or {}).get("quadrant") != s.rrg_quadrant:
                 break
             held += 1
