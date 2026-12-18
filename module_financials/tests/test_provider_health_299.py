@@ -85,7 +85,7 @@ def test_the_comps_peer_read_is_no_longer_a_provider_read_at_all(monkeypatch):
     """
     import sys
     fake = type(sys)("yfinance")
-    fake.Ticker = lambda ticker: _Boom(ticker)
+    fake.Ticker = lambda ticker: _outage()
     monkeypatch.setitem(sys.modules, "yfinance", fake)
 
     from revenuechaser.module_financials import store_reads
@@ -110,7 +110,7 @@ def test_the_run_reports_no_provider_health_at_all(monkeypatch, tmp_path):
     from revenuechaser.core import universe as spine
 
     fake = type(sys)("yfinance")
-    fake.Ticker = lambda ticker: _Boom(ticker)
+    fake.Ticker = lambda ticker: _outage()
     monkeypatch.setitem(sys.modules, "yfinance", fake)
 
     monkeypatch.setattr(fin_run, "OUTPUT_DIR", tmp_path)

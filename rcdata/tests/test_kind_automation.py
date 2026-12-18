@@ -48,6 +48,14 @@ def test_each_mode_queues_the_stage_a_fetch_press_asks_for(mode, params):
     assert _queued() == [{"dataset": MS, "requested_by": "schedule", "params": params}]
 
 
+def test_a_kinds_mode_no_longer_opens_its_datasets():
+    # avo, 10 Nov 2026: the file-level setting is gone; only a dataset's own row queues it. The row can still be
+    # there (Settings reads it, a backup restores it), so it is written here directly (its setter went, T12-3 17-L2).
+    ops.put_rows("kind_automation", [{"kind": "market", "mode": "full", "set_at": 1.0, "set_by": "avo"}])
+    due.enqueue_due()
+    assert _queued() == []
+
+
 @pytest.mark.parametrize("mode, note, due_now", [
     ("raw", base.skip_note(1, raw_only=True), False),      # its own raw run: done until the next check
     ("raw", base.skip_note(1), False),                     # a raw + Parquet Fetch covers raw too

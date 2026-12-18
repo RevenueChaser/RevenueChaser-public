@@ -29,6 +29,8 @@ def _queued() -> list[dict]:
 def test_no_row_is_off_whatever_the_file_says_and_the_reader_never_creates_the_file():
     assert ops.read_dataset_modes() == {} and not ops.ops_path().exists()
     assert ops.dataset_mode(MS, "market") == "off"
+    ops.put_rows("kind_automation", [{"kind": "market", "mode": "raw", "set_at": 1.0, "set_by": "avo"}])
+    assert ops.dataset_mode(MS, "market") == "off"
 
 
 def test_a_sources_own_mode_wins_for_that_source_only():
