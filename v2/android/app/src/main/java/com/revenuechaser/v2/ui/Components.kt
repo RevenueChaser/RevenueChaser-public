@@ -37,33 +37,6 @@ enum class Place(val align: TextAlign, val box: Alignment) {
     Right(TextAlign.End, Alignment.CenterEnd),
 }
 
-/** The 48 dp top bar (contract §6): mark · freshness dot · the theme button. */
-@Composable
-fun RcTopBar(
-    fresh: Color,
-    themeLabel: String,
-    refreshLabel: String? = null,
-    onRefresh: (() -> Unit)? = null,
-    onTheme: () -> Unit,
-) {
-    val c = LocalRc.current
-    Row(
-        Modifier.fillMaxWidth().height(48.dp).background(c.sidebar).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("RevenueChaser", color = c.bright, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(8.dp).clip(CircleShape).background(fresh))
-        Spacer(Modifier.weight(1f))
-        // The screener's REFRESH (D7 = B): no [onRefresh] while its job runs, so the press is disabled.
-        if (refreshLabel != null) {
-            RcButton(refreshLabel, onRefresh ?: {}, enabled = onRefresh != null)
-            Spacer(Modifier.width(8.dp))
-        }
-        RcButton(themeLabel, onTheme)
-    }
-}
-
 /** A 28 dp control, the phone size everywhere (rules/ui-design.md "Phone first"). */
 @Composable
 fun RcButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {

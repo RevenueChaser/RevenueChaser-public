@@ -99,7 +99,7 @@ fun BoardScreen(
             RcNotice(
                 "${SCREENERS.firstOrNull { it.first == board }?.second ?: board} is not drawn in the app yet.",
                 "Open on the web",
-            ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE))) }
+            ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE + "?view=board&board=" + board))) }
             return@Column
         }
         snapshot?.problem?.let { p ->
@@ -109,7 +109,7 @@ fun BoardScreen(
         if (snapshot?.problem != null && snapshot.body == null) return@Column
         if (snapshot?.body != null && parsed == null) {
             RcNotice("This board's envelope is a version the app does not read.", "Open on the web") {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE)))
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE + "?view=board&board=" + board)))
             }
             return@Column
         }

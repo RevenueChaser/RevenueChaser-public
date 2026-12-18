@@ -31,6 +31,7 @@ import com.revenuechaser.v2.ui.gicsNodes
 import com.revenuechaser.v2.ui.passAll
 import com.revenuechaser.v2.ui.themeNodes
 import com.revenuechaser.v2.ui.LocalRc
+import com.revenuechaser.v2.ui.PreviewFrame
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.obj
 import com.revenuechaser.v2.ui.parsePart
@@ -80,6 +81,11 @@ class ScreenShotsTest {
     private fun capture() {
         compose.waitForIdle()
         compose.onRoot().captureRoboImage()
+    }
+
+    @Test fun frameWatchLists() {
+        shot { PreviewFrame() }
+        capture()
     }
 
     @Test fun fundamentalsList() {
