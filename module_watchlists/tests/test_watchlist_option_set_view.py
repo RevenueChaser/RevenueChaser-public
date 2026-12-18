@@ -37,7 +37,7 @@ def setup(monkeypatch):
         {"ticker": "EARN", "confirmed": False, "report_date": date(2026, 12, 15)},
         {"ticker": "AAPL", "confirmed": False, "report_date": date(2026, 12, 20)},     # out of date order
         {"ticker": "AAPL", "confirmed": False, "report_date": date(2026, 12, 18)},
-        {"ticker": "DONE", "confirmed": True, "report_date": date(2026, 12, 12)}])
+        {"ticker": "DONE", "confirmed": True, "report_date": date(2026, 12, 1)}])
     monkeypatch.setattr(read, "option_quote_tickers", lambda *a, **k: ["AAPL", "OUTSIDE"])   # one not in the set
     monkeypatch.setattr(board.calendar, "today_ny", lambda: TODAY)
     store.create_list("Growth")
@@ -48,9 +48,10 @@ def setup(monkeypatch):
 
 def test_each_name_of_the_set_says_why_it_is_there_and_the_names_are_the_fetchs_own(setup):
     rows = names.watch_earnings_rows(TODAY)
-    assert [r["ticker"] for r in rows] == names.watch_earnings_names(TODAY) == ["SPX", "AAPL", "EARN"]
+    assert [r["ticker"] for r in rows] == names.watch_earnings_names(TODAY) == ["SPX", "AAPL", "DONE", "EARN"]
     assert {r["ticker"]: r["reasons"] for r in rows} == {
-        "SPX": ["always"], "AAPL": ["list", "reports 2026-12-18"], "EARN": ["reports 2026-12-15"]}
+        "SPX": ["always"], "AAPL": ["list", "reports 2026-12-18"], "DONE": ["reported 2026-12-01"],
+        "EARN": ["reports 2026-12-15"]}
 
 
 def test_the_view_shows_the_set_its_size_and_the_served_count_and_opens_on_its_option_state(setup):
@@ -58,10 +59,10 @@ def test_the_view_shows_the_set_its_size_and_the_served_count_and_opens_on_its_o
     assert data["list"]["id"] == VIEW and data["list"]["job"] == "view"
     assert [r["t"] for s in data["sections"] for r in s["rows"]] == names.watch_earnings_names(TODAY)
     assert [r["note"] for r in data["sections"][0]["rows"]] == ["always", "list, reports 2026-12-18",
-                                                                 "reports 2026-12-15"]
+                                                                 "reported 2026-12-01", "reports 2026-12-15"]
     assert data["list"]["served"] == 1 and data["tab"] == "options" and data["tabs"][0]["key"] == "options"
     row = next(r for r in data["lists"] if r["id"] == VIEW)
-    assert row["job"] is True and row["symbols"] == 3
+    assert row["job"] is True and row["symbols"] == 4
     assert "wl-view" in board.render_html(data)
     own = board.payload(_own())
     assert own["list"]["served"] is None and [t["key"] for t in own["tabs"]][0] == "price"
