@@ -47,6 +47,22 @@ import com.revenuechaser.v2.repo.Repository
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.repo.WatchBoard
 import com.revenuechaser.v2.repo.encodedWatchPath
+import com.revenuechaser.v2.repo.Lookup
+import com.revenuechaser.v2.repo.SettingsRoutes
+import com.revenuechaser.v2.repo.parseAutomations
+import com.revenuechaser.v2.repo.parseBoardInputs
+import com.revenuechaser.v2.repo.parseBuildState
+import com.revenuechaser.v2.repo.parseDatasets
+import com.revenuechaser.v2.repo.parseFetchExtras
+import com.revenuechaser.v2.repo.parseFlow
+import com.revenuechaser.v2.repo.parseJobs
+import com.revenuechaser.v2.repo.parseLlmWriters
+import com.revenuechaser.v2.repo.parseLogs
+import com.revenuechaser.v2.repo.parseLookup
+import com.revenuechaser.v2.repo.parseNeeds
+import com.revenuechaser.v2.repo.parseQueue
+import com.revenuechaser.v2.repo.parseRuns
+import com.revenuechaser.v2.repo.parseTickers
 import com.revenuechaser.v2.repo.parseTabValues
 import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.runRefresh
@@ -74,6 +90,7 @@ import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.WelcomeScreen
 import com.revenuechaser.v2.ui.WidgetDef
 import com.revenuechaser.v2.ui.WidgetPayload
+import com.revenuechaser.v2.ui.settings.SettingsScreen
 import com.revenuechaser.v2.ui.age
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
@@ -101,6 +118,25 @@ class ScreenerState {
     val refresh = MutableStateFlow<RefreshState>(RefreshState.Idle)
 }
 
+/** Per-route Settings read lanes (`settings.<route>`), shared by the Settings sections. */
+class SettingsLanes {
+    val flow = Lane(::parseFlow)
+    val needs = Lane(::parseNeeds)
+    val boardInputs = Lane(::parseBoardInputs)
+    val fetch = Lane(::parseFetchExtras)
+    val tickers = Lane(::parseTickers)
+    val llm = Lane(::parseLlmWriters)
+    val jobs = Lane(::parseJobs)
+    val queue = Lane(::parseQueue)
+    val buildState = Lane(::parseBuildState)
+    val datasets = Lane(::parseDatasets)
+    val automations = Lane(::parseAutomations)
+    val logs = Lane(::parseLogs)
+    val runs = Lane(::parseRuns)
+    private val lookups = mutableMapOf<String, Lane<Lookup>>()
+    fun lookup(ticker: String): Lane<Lookup> = lookups.getOrPut(ticker) { Lane(::parseLookup) }
+}
+
 class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
     private val door = Door(BuildConfig.DOOR_BASE.toHttpUrl(), vpnUp = {
@@ -113,6 +149,7 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val welcomeLanes = mutableMapOf<String, Lane<WidgetPayload>>()
     val watchTabsVersion = MutableStateFlow(0)
     val lists = Lane(::parseWatchLists)
+    val settings = SettingsLanes()
 
     fun screener(key: String): ScreenerState = screeners.getOrPut(key) { ScreenerState() }
 
@@ -246,6 +283,48 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshLists() = viewModelScope.launch { lists.run(repo, "watchlists", "api/v1/proxy/api/watchlists") }
+
+    /** The Settings screen's own reads, one per route and cached by `settings.<route>` (re-read by the 15 s loop). */
+    suspend fun refreshSettings() {
+        settings.flow.run(repo, "settings.flow", SettingsRoutes.FLOW)
+        settings.needs.run(repo, "settings.needs", SettingsRoutes.NEEDS)
+        settings.boardInputs.run(repo, "settings.board-inputs", SettingsRoutes.BOARD_INPUTS)
+        settings.fetch.run(repo, "settings.fetch-extras", SettingsRoutes.FETCH_EXTRAS)
+        settings.tickers.run(repo, "settings.tickers", SettingsRoutes.TICKERS)
+        settings.llm.run(repo, "settings.llm-writers", SettingsRoutes.LLM_WRITERS)
+        settings.jobs.run(repo, "settings.jobs", SettingsRoutes.JOBS)
+        settings.queue.run(repo, "settings.queue", SettingsRoutes.QUEUE)
+        settings.buildState.run(repo, "settings.build-state", SettingsRoutes.BUILD_STATE)
+        settings.datasets.run(repo, "settings.datasets", SettingsRoutes.DATASETS)
+        settings.automations.run(repo, "settings.automations", SettingsRoutes.AUTOMATIONS)
+        settings.runs.run(repo, "settings.runs", SettingsRoutes.RUNS)
+    }
+
+    fun refreshLogs(src: String, run: String) {
+        viewModelScope.launch { settings.logs.run(repo, "settings.logs", SettingsRoutes.logs(src, run, 200)) }
+    }
+
+    fun loadLookup(ticker: String) {
+        viewModelScope.launch {
+            settings.lookup(ticker).run(repo, "settings.lookup.$ticker", SettingsRoutes.lookup(ticker))
+        }
+    }
+
+    /** One Settings press: JSON through `postJson`, or a bare panel POST for cancel / automations. Never retried. */
+    fun settingsPress(
+        path: String,
+        body: String?,
+        panel: String,
+        plain: Boolean,
+        done: (Result<Pair<Int, String>>) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { if (plain) door.post(path, panel) else door.postJson(path, body ?: "{}", panel) }
+            }
+            done(res)
+        }
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -291,6 +370,7 @@ fun App(vm: RcViewModel) {
     val listsParsed by vm.lists.parsed.collectAsState()
     val listsBusy by vm.lists.refreshing.collectAsState()
     val watchTabsVersion by vm.watchTabsVersion.collectAsState()
+    var settingsSection by remember { mutableStateOf<String?>(null) }
     var watchList by rememberSaveable { mutableStateOf("first") }
     var watchTab by rememberSaveable { mutableStateOf<String?>(null) }
     val watchLane = remember(watchList) { vm.watchBoard(watchList) }
@@ -306,6 +386,7 @@ fun App(vm: RcViewModel) {
     val noValues = remember { MutableStateFlow<Map<String, JsonObject>?>(null) }
     val watchTabSnap by (watchTabLane?.snapshot ?: noSnap).collectAsState()
     val watchTabValues by (watchTabLane?.parsed ?: noValues).collectAsState()
+    val settingsFlowSnap by vm.settings.flow.snapshot.collectAsState()
     val boardSnap by screener.board.snapshot.collectAsState()
     val boardBusy by screener.board.refreshing.collectAsState()
     val refresh by screener.refresh.collectAsState()
@@ -353,6 +434,18 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // Settings re-reads while its page is open (the same 15 s loop as the other boards).
+    LaunchedEffect(page, moreKey) {
+        if (page != 3 || moreKey != "module_settings") return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshSettings()
+                now = System.currentTimeMillis()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
     LaunchedEffect(page, actualWatchId) {
         if (page != 1 || actualWatchId.isEmpty()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -382,17 +475,20 @@ fun App(vm: RcViewModel) {
             0 -> welcomeChecked?.let { "Door · checked ${age(now - it)}" } ?: "—"
             1 -> watchSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
             2 -> if (screenerBoard.native) boardSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—" else "—"
-            else -> "—"
+            else -> if (page == 3 && moreKey == "module_settings") {
+                settingsFlowSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+            } else "—"
         }
         val toolbarName = when (page) {
             0 -> "Welcome"
             1 -> "Watch lists"
             2 -> screenerBoard.name
-            else -> moreBoard.name
+            else -> if (moreKey == "module_settings") "Settings" else moreBoard.name
         }
         val toolbarState = when (page) {
             1 -> if (watchBusy || listsBusy) "Refreshing" else null
             2 -> if (boardBusy) "Refreshing" else null
+            3 -> if (moreKey == "module_settings") settingsSection else null
             else -> null
         }
         val toolbarCount = when (page) {
@@ -456,7 +552,15 @@ fun App(vm: RcViewModel) {
                                 { vm.refreshBoard(screenersKey) },
                             ) { vm.openRow(screenersKey, it) }
                         }
-                        else -> PlaceholderScreen(moreBoard.name)
+                        else -> if (moreBoard.key == "module_settings") {
+                            SettingsScreen(
+                                vm = vm,
+                                theme = theme,
+                                onTheme = { next -> theme = next.also { ThemePref.set(context, it) } },
+                                onSection = { settingsSection = it },
+                                nowMs = now,
+                            )
+                        } else PlaceholderScreen(moreBoard.name)
                     }
                 }
                 RcStatusLine(statusText)

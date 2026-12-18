@@ -83,6 +83,15 @@ class Door(
         return pressHttp.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
     }
 
+    /** A bare POST with only the panel header (cancel / automation presses): no body, no retry. */
+    fun post(path: String, panel: String): Pair<Int, String> {
+        val request = Request.Builder().url(base.resolve(path)!!)
+            .header("X-RC-Panel", panel)
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        return pressHttp.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
+    }
+
     /** A plain GET with no ETag, for the quote stream's 204 answers. An IOException is the caller's. */
     fun getText(path: String): Pair<Int, String> {
         val request = Request.Builder().url(base.resolve(path)!!).build()

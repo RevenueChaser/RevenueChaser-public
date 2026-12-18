@@ -18,6 +18,12 @@ import com.revenuechaser.v2.ui.parseWidget
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.parseWatchLists
+import com.revenuechaser.v2.repo.*
+import com.revenuechaser.v2.ui.settings.DatabaseSection
+import com.revenuechaser.v2.ui.settings.FetchSection
+import com.revenuechaser.v2.ui.settings.LlmSection
+import com.revenuechaser.v2.ui.settings.LogsSection
+import com.revenuechaser.v2.ui.settings.SettingsScreen
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -89,4 +95,38 @@ class RealDataShotsTest {
             )
         }
     }
+
+    /** Settings on real door reads (`settings.<route>.json`): the lanes are filled as a finished read would fill them. */
+    private fun settingsVm(): RcViewModel {
+        val vm = RcViewModel(org.robolectric.RuntimeEnvironment.getApplication())
+        fun <T> fill(lane: Lane<T>, file: String, parse: (ByteArray) -> T?) {
+            val f = File(dir, "settings.$file.json")
+            if (!f.isFile) return
+            lane.snapshot.value = Snapshot(f.readBytes(), now, checked = true)
+            lane.parsed.value = parse(f.readBytes())
+        }
+        val s = vm.settings
+        fill(s.flow, "api_settings_flow", ::parseFlow)
+        fill(s.needs, "api_settings_needs", ::parseNeeds)
+        fill(s.boardInputs, "api_settings_board-inputs", ::parseBoardInputs)
+        fill(s.fetch, "api_settings_fetch-extras", ::parseFetchExtras)
+        fill(s.tickers, "api_settings_tickers", ::parseTickers)
+        fill(s.llm, "api_settings_llm-writers", ::parseLlmWriters)
+        fill(s.jobs, "api_jobs", ::parseJobs)
+        fill(s.queue, "api_build_queue", ::parseQueue)
+        fill(s.buildState, "api_build_state", ::parseBuildState)
+        fill(s.datasets, "api_build_datasets", ::parseDatasets)
+        fill(s.automations, "api_automations", ::parseAutomations)
+        fill(s.logs, "api_logs", ::parseLogs)
+        fill(s.runs, "api_runs", ::parseRuns)
+        return vm
+    }
+
+    private fun tall() = org.robolectric.RuntimeEnvironment.setQualifiers("+w411dp-h3600dp")
+
+    @Test fun realSettings() { val vm = settingsVm(); shot("settings") { SettingsScreen(vm, "light", {}, {}, now) } }
+    @Test fun realSettingsFetch() { tall(); val vm = settingsVm(); shot("settings-fetch") { FetchSection(vm, now) } }
+    @Test fun realSettingsDatabase() { tall(); val vm = settingsVm(); shot("settings-database") { DatabaseSection(vm, now) } }
+    @Test fun realSettingsLogs() { val vm = settingsVm(); shot("settings-logs") { LogsSection(vm) } }
+    @Test fun realSettingsLlm() { tall(); val vm = settingsVm(); shot("settings-llm") { LlmSection(vm) {} } }
 }
