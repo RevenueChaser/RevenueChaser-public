@@ -2383,6 +2383,13 @@ CLI or Settings):
   evening's own aggregation) under `parquet/thetadata/spx_chain/`; `ibkr/spx_chain` builds the served table from
   both folders, and a session ThetaData holds is served from it alone (owner `thetadata`). The rule is the module
   doc of `rcdata/build/options/thetadata_spx_chain.py`.
+- `thetadata/vix_chain` (avo 18 Dec 2026): from 17:20 New York on session D, the whole VIX and VIXW chain from
+  ThetaData: per class the open interest, the EOD row and ThetaData's EOD greeks (no 16:15 quote and no greeks of
+  ours: a VIX option prices off its own future, so Black-76 on the index level is wrong; ThetaData's greeks use the
+  index level too, so the exposures are indicative). The spot is the stored Cboe VIX close (`market_series` `VIX`),
+  else ThetaData's `underlying_price`. History from 2016 by `backfill` (seeded from the 14 Dec 2026 pull). Parquet
+  `thetadata_vix_chain` and `vix_chain_expiry_strike` (the SPX table's columns) under `parquet/thetadata/vix_chain/`;
+  not served until options 8. The rule is the module doc of `rcdata/build/options/thetadata_vix_chain.py`.
 - `thetadata/far_contracts` (avo 10 Dec 2026): from 17:20 New York on session D, the far-dated contracts of the
   whole market from ThetaData: the evening's contract list (one call) gives the roots with a contract 183 days or
   more after D (about 5,000), then per root the open interest of D (the close of the session before D, the figure

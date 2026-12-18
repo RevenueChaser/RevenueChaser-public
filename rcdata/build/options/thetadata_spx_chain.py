@@ -146,12 +146,13 @@ def _pos(v) -> float | None:
 
 # ── rows ──
 
-def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[dict]]], prov: dict) -> list[dict]:
-    """One row per contract of both classes, keyed on the quote and EOD files' contracts (the whole listed chain)."""
+def contract_rows(session: date, spot: float, answers: dict[str, dict[str, list[dict]]], prov: dict,
+                  classes: tuple[str, ...] = CLASSES) -> list[dict]:
+    """One row per contract of ``classes``, keyed on the quote and EOD files' contracts (the whole listed chain)."""
     oi_date = oi_date_of(session)
     quote_at = datetime.combine(session, QUOTE_AT, tzinfo=calendar.NY)
     rows = []
-    for cls in CLASSES:
+    for cls in classes:
         def by_key(stem: str) -> dict[tuple, dict]:
             return {(r["expiration"], r["strike"], thetadata.right(r["right"])): r
                     for r in answers[cls].get(stem, [])}
