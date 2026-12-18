@@ -101,7 +101,7 @@ class _FakeDate(date):
 class TestEarlyTurn:
     """#2403: the chip reads the two completed weeks before the session's own, as the score does."""
 
-    def test_early_turn_two_prior_weeks(self, rawstore_tmp_db):
+    def test_early_turn_two_consecutive(self, rawstore_tmp_db):  # two consecutive completed weeks
         from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
         for d in ["2026-08-05", "2026-08-12"]:                     # weeks ending 08-02 and 08-09
             _seed_snapshot(d, [_row(d, ticker="ITA", rz=-0.5, mz=0.4)])
