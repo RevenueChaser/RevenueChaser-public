@@ -281,3 +281,23 @@ def test_a_failure_of_the_box_stops_the_pass_and_counts_no_try(tmp_path, monkeyp
 
     out = reader.run(folder=tmp_path, read_pages=no_pdftotext)
     assert out["stopped"] and out["failed"] == 0 and not (tmp_path / f"{sha}.reader.json").exists()
+
+
+def test_a_gateway_outage_stops_the_pass_and_counts_no_try(tmp_path, monkeypatch):
+    sha = _drop(tmp_path)
+    _use(monkeypatch, [llm_jobs.TransientError("503")])
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["stopped"] and out["failed"] == 0 and not (tmp_path / f"{sha}.reader.json").exists()
+
+
+def test_a_pdf_pdftotext_refuses_is_a_counted_try(tmp_path, monkeypatch):
+    # third review of PR #2478: a damaged PDF is the report's fault and must not stop every pass
+    import subprocess
+    sha = _drop(tmp_path)
+    _use(monkeypatch, [])
+
+    def refused(_pdf):
+        raise subprocess.CalledProcessError(1, "pdftotext")
+
+    out = reader.run(folder=tmp_path, read_pages=refused)
+    assert out["failed"] == 1 and (tmp_path / f"{sha}.reader.json").is_file()

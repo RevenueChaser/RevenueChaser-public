@@ -1,8 +1,8 @@
 """The Credit report board's page (#63): the newest weekly report's three Slice 1 sections, as stored.
 
 Read-only and rendered in memory on every load, like LEAPS and Watch lists: it reads ``credit_report_reports`` and
-``credit_report_fields`` in ``boards/credit_report.duckdb`` and writes nothing. Every value is shown as the report
-printed it, with its page; a rejected cell shows its reason instead of a value, so a reading that failed its check
+``credit_report_fields`` in ``boards/credit_report.duckdb`` and writes nothing. Every value is shown in its unit's
+rule (#2412) with the token as printed in its title and its page; a rejected cell shows its reason instead of a value, so a reading that failed its check
 is visible and never looks like an empty week.
 """
 from __future__ import annotations

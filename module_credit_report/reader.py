@@ -255,11 +255,11 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
                 continue
             _write_reading(reading, result)
         except (llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent, llm_jobs.TransientError,
-                OSError, subprocess.SubprocessError) as exc:
+                OSError) as exc:
             # the writer or the box, not this report: no try is counted, the next pass reads it again
             out["stopped"] = str(exc)
             break
-        except (llm_jobs.Error, ValueError) as exc:
+        except (llm_jobs.Error, ValueError, subprocess.SubprocessError) as exc:   # this report's own fault
             out["failed"] += 1
             out["error"] = str(exc)
             try:
