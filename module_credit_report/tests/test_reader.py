@@ -1,0 +1,220 @@
+"""#2346: the Credit Report's reading is written by the EVREN job credit_report.reading, then checked on ingest.
+
+No network: a fake client returns canned JSON replies and records every call. The PDFs are invented bytes and the
+page text is Turkish-like with invented values; no real report is here.
+"""
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+
+import pytest
+
+from revenuechaser.core import llm_jobs, rawstore
+from revenuechaser.module_credit_report import ingest, reader
+
+PAGES = [
+    "Kapak\nRapor X1\nRapor tarihi 3 Ocak 2026\n",
+    "1  Kredi Risk Primleri\n   Seri                         2 Oca kesiti    Değişim\n"
+    "   Yüksek getirili risk primi   301 bp          +11 bp\n",
+]
+CELL = {"section": "credit_spreads", "item": "Yüksek getirili risk primi", "column": "2 Oca kesiti",
+        "printed": "301", "unit": "bp", "asof_date": "2026-01-02", "page": 2,
+        "snippet": "Yüksek getirili risk primi 301 bp"}
+
+
+@pytest.fixture(autouse=True)
+def _no_settle(monkeypatch):
+    monkeypatch.setattr(ingest, "SETTLE_SECONDS", 0)
+
+
+class FakeClient:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def complete(self, system, user, **kw):
+        self.calls.append({"system": system, "user": user, **kw})
+        reply = self.replies.pop(0)
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+
+def _use(monkeypatch, replies, provider="evren", model="evren-x"):
+    fake = FakeClient(replies)
+    monkeypatch.setattr(llm_jobs, "pair", lambda job: (provider, model))
+    monkeypatch.setattr(llm_jobs, "client", lambda job: fake)
+    return fake
+
+
+def _map_reply(**kw):
+    data = {"layout": "numbered", "report_date": "2026-01-03", "date_page": 1,
+            "date_printed": "3 Ocak 2026", "run": "X1",
+            "sections": {"credit_spreads": [2, 2], "treasury_curve": None, "week_diff": None}}
+    data.update(kw)
+    return json.dumps(data)
+
+
+def _sections_reply(*cells):
+    return json.dumps({"cells": list(cells)})
+
+
+def _pages(_pdf):
+    return PAGES
+
+
+def _drop(folder, name="R1.pdf", data=b"%PDF-1.4 invented report one"):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_bytes(data)
+    return ingest._sha256(folder / name)
+
+
+def _reports():
+    return {r["sha256"]: r for r in rawstore.query(f"SELECT * FROM {ingest.REPORTS}", db=ingest.DB)}
+
+
+def _fields(sha):
+    return rawstore.query(f"SELECT * FROM {ingest.FIELDS} WHERE sha256 = ? ORDER BY seq", [sha], db=ingest.DB)
+
+
+def test_a_waiting_report_gets_a_reading_the_firewall_accepts(rawstore_tmp_db, monkeypatch):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _use(monkeypatch, [_map_reply(), _sections_reply(CELL)])
+    out = reader.run(read_pages=_pages)
+    assert out["written"] == 1 and out["failed"] == 0 and out["waiting_left"] == 0
+    reading = folder / f"{sha}.extract.json"
+    assert reading in out["written_files"] and reading.is_file()
+    got = json.loads(reading.read_text(encoding="utf-8"))
+    assert got["schema"] == 1 and len(got["cells"]) == 1
+    assert ingest.ingest(read_pages=_pages)["ok"] == 1
+    assert _reports()[sha]["status"] == ingest.OK
+    assert [(f["status"], f["value"]) for f in _fields(sha)] == [("ok", 301.0)]
+
+
+def test_the_prompt_numbers_every_page(tmp_path, monkeypatch):
+    _drop(tmp_path)
+    fake = _use(monkeypatch, [_map_reply(), _sections_reply(CELL)])
+    reader.run(folder=tmp_path, read_pages=_pages)
+    user = fake.calls[0]["user"]
+    assert "=== page 1 ===" in user and "=== page 2 ===" in user
+
+
+def test_a_failed_call_writes_no_reading_and_the_report_still_waits(tmp_path, monkeypatch):
+    sha = _drop(tmp_path)
+    _use(monkeypatch, [llm_jobs.Error("boom")])
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["failed"] == 1 and out["written"] == 0 and out["waiting_left"] == 1
+    assert out["error"] == "boom"
+    assert not (tmp_path / f"{sha}.extract.json").exists()
+
+
+def test_an_auth_error_stops_the_pass(tmp_path, monkeypatch):
+    _drop(tmp_path, "R1.pdf", b"%PDF-1.4 invented report one")
+    _drop(tmp_path, "R2.pdf", b"%PDF-1.4 invented report two")
+    fake = _use(monkeypatch, [llm_jobs.AuthError("denied")])
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["stopped"] == "denied" and out["written"] == 0 and out["failed"] == 0
+    assert len(fake.calls) == 1
+    assert not list(tmp_path.glob("*.extract.json"))
+
+
+def test_a_reply_that_is_not_json_writes_nothing(tmp_path, monkeypatch):
+    sha = _drop(tmp_path)
+    _use(monkeypatch, ["not json"])
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["failed"] == 1 and out["written"] == 0 and out["waiting_left"] == 1
+    assert not (tmp_path / f"{sha}.extract.json").exists()
+
+
+def test_another_layout_is_written_as_such_and_listed_unread(rawstore_tmp_db, monkeypatch):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _use(monkeypatch, [_map_reply(layout="other", sections={})])
+    out = reader.run(read_pages=_pages)
+    assert out["written"] == 1
+    got = json.loads((folder / f"{sha}.extract.json").read_text(encoding="utf-8"))
+    assert got["report"] == {"layout": "other"} and got["cells"] == []
+    assert ingest.ingest(read_pages=_pages)[ingest.OTHER_LAYOUT] == 1
+    assert _reports()[sha]["status"] == ingest.OTHER_LAYOUT
+
+
+def test_a_number_cell_whose_label_is_not_in_its_snippet_is_left_out(tmp_path, monkeypatch):
+    _drop(tmp_path)
+    bad = dict(CELL, item="Başka bir satır")
+    _use(monkeypatch, [_map_reply(), _sections_reply(CELL, bad)])
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["written"] == 1 and out["dropped"] == 1
+    paths = list(tmp_path.glob("*.extract.json"))
+    got = json.loads(paths[0].read_text(encoding="utf-8"))
+    assert [c["item"] for c in got["cells"]] == [CELL["item"]]
+    assert got["reader"]["dropped"] == 1
+
+
+def test_at_most_max_reports_a_pass(tmp_path, monkeypatch):
+    for i, name in enumerate(("R1.pdf", "R2.pdf", "R3.pdf"), 1):
+        _drop(tmp_path, name, f"%PDF-1.4 invented report {i}".encode())
+    _use(monkeypatch, [_map_reply(), _sections_reply(CELL)] * 2)
+    out = reader.run(folder=tmp_path, read_pages=_pages, max_reports=2)
+    assert out["written"] == 2 and out["waiting_left"] == 1
+    assert len(out["written_files"]) == 2
+
+
+def test_an_existing_reading_is_never_overwritten(tmp_path, monkeypatch):
+    sha = _drop(tmp_path)
+    reading = tmp_path / f"{sha}.extract.json"
+    reading.write_text('{"keep": true}', encoding="utf-8")
+    fake = _use(monkeypatch, [])
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["written"] == 0 and out["waiting_left"] == 0
+    assert fake.calls == []
+    assert reading.read_text(encoding="utf-8") == '{"keep": true}'
+
+
+def test_a_paid_writer_is_refused(tmp_path, monkeypatch):
+    sha = _drop(tmp_path)
+    fake = _use(monkeypatch, [], provider="deepseek", model="x")
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["stopped"] == "credit_report.reading runs on EVREN only"
+    assert out["written"] == 0 and fake.calls == []
+    assert not (tmp_path / f"{sha}.extract.json").exists()
+
+
+def test_the_reader_names_no_provider():
+    source = Path(__file__).resolve().parents[1] / "reader.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    names = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.extend(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                names.append(node.module)
+            names.extend(a.name for a in node.names)
+    bad = [n for n in names if "providers" in n.split(".")
+           or n.split(".")[0] in ("httpx", "requests")]
+    assert bad == []
+
+
+def test_the_fetch_reads_and_checks_in_one_pass(monkeypatch):
+    from revenuechaser.app import runners
+    written = Path("/tmp/invented-reading.extract.json")
+    monkeypatch.setattr(reader, "run", lambda: {
+        "written": 1, "failed": 0, "waiting_left": 1, "stopped": None, "error": None,
+        "provider": "evren", "model": "evren-x", "calls": 2, "dropped": 0,
+        "written_files": [written]})
+    calls = []
+
+    def fake_ingest(*, fresh=frozenset()):
+        calls.append(set(fresh))
+        return {"waiting": 0, "ok": 1, "issues": 0, "unreadable": 0, "other_layout": 0,
+                "unchanged": 0, "settling": 0}
+
+    monkeypatch.setattr(ingest, "ingest", fake_ingest)
+    notes = []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    runners.run_credit_report()
+    assert calls == [{written}]
+    assert "Credit report reading: 1 written by evren evren-x" in notes[0]

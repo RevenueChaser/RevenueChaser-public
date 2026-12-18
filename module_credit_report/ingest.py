@@ -7,7 +7,8 @@ stored key because a PDF waiting for its reading has no date yet. The report's k
 (``extract.check``) and stored as ``ok`` (every cell passed) or ``issues``, or as ``other_layout`` or ``unreadable``
 with the reason. A reading is read again when its own bytes change (``extract_sha256``), and then its cells replace
 the report's earlier cells in one transaction; an ``unreadable`` report is read again on every pass. A file changed
-in the last ``SETTLE_SECONDS`` is left for the next pass, so a PDF still being copied in is never hashed half-way.
+in the last ``SETTLE_SECONDS`` is left for the next pass, so a PDF still being copied in is never hashed half-way; a
+reading passed in ``fresh`` (just written by the reader) skips that wait.
 
 Page text comes from ``pdftotext -layout`` (poppler), the reader step 0b measured on homesrv; no Python PDF library
 is added. The job writes only this board's file and reads nothing else of the store.
@@ -53,8 +54,12 @@ def _known() -> dict[str, dict]:
     return {r["sha256"]: r for r in rows}
 
 
-def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
-    """Store every PDF of ``folder`` not yet stored as it is now; returns counts per status of this pass."""
+def ingest(folder: Path | None = None, read_pages=page_texts, *,
+           fresh: set[Path] | frozenset = frozenset()) -> dict:
+    """Store every PDF of ``folder`` not yet stored as it is now; returns counts per status of this pass.
+
+    A reading path in ``fresh`` (written by this pass's reader) is not held back by the SETTLE_SECONDS check.
+    """
     folder = Path(folder) if folder is not None else inbox()
     counts = {WAITING: 0, OK: 0, ISSUES: 0, UNREADABLE: 0, OTHER_LAYOUT: 0, "unchanged": 0, "settling": 0}
     if not folder.is_dir():
@@ -67,7 +72,7 @@ def ingest(folder: Path | None = None, read_pages=page_texts) -> dict:
             continue
         sha = _sha256(pdf)
         reading = folder / f"{sha}.extract.json"
-        if reading.is_file() and now - reading.stat().st_mtime < SETTLE_SECONDS:
+        if reading.is_file() and reading not in fresh and now - reading.stat().st_mtime < SETTLE_SECONDS:
             counts["settling"] += 1
             continue
         before = known.get(sha) or {}

@@ -1,6 +1,7 @@
 """The reading of one report, ``<sha256>.extract.json``, checked against the report's own page text (#63).
 
-A Fable session writes the file; this module trusts none of it. Contract (``SCHEMA`` = 1)::
+The reader (the job ``credit_report.reading`` on EVREN, :mod:`module_credit_report.reader`) writes the file, or a
+hand-written one still works; this module trusts none of it. Contract (``SCHEMA`` = 1)::
 
     {"schema": 1,
      "report": {"report_date": "2026-01-03", "date_page": 1, "date_printed": "3 Ocak 2026",

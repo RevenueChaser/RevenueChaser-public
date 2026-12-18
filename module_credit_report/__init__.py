@@ -1,10 +1,10 @@
 """Weekly US credit market report board (#63): the reading of a weekly PDF, stored and checked against the PDF itself.
 
-A weekly report arrives as a PDF in ``<RC_STORE_DIR>/inbox/credit_report/01_kredi_haftalik/``. A Fable session (a
-Claude session, avo's choice of 6 Dec 2026: "Sen oku, fable ile") reads it and writes one
-``<sha256>.extract.json`` beside it. The board's own code never calls a model: ``ingest.py`` checks every cell of
-that file against the PDF's own page text (``extract.py``) and writes ``boards/credit_report.duckdb``; ``board.py``
-renders it on load.
+A weekly report arrives as a PDF in ``<RC_STORE_DIR>/inbox/credit_report/01_kredi_haftalik/``. The job
+``credit_report.reading`` on EVREN (free LLM, ``module_credit_report/reader.py``; avo 17 Dec 2026 02:54, "A: EVREN
+ile çıkar", #2346) reads it and writes one ``<sha256>.extract.json`` beside it; a hand-written reading still works.
+The firewall never trusts it: ``ingest.py`` checks every cell of that file against the PDF's own page text
+(``extract.py``) and writes ``boards/credit_report.duckdb``; ``board.py`` renders it on load from that file only.
 
 Slice 1 (Brain, 6 Dec 2026, after step 0b and its part 2): the numbered-section layout that ten of the twelve
 reports share, three sections: credit spreads (Bölüm 1), treasury and curve (Bölüm 2 and 3), and "Geçen Haftadan

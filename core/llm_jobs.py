@@ -112,6 +112,10 @@ JOBS: dict[str, Job] = {
         # job a paid writer is offered for on an hourly pass. EVREN by default; avo's pick of the DeepSeek API on
         # Settings is his OK for it, and the paid client's off-peak gate and day cap still hold.
         Job("news.sentiment", "News · headline sentiment", "module_news/sentiment_llm.py"),
+        # avo 17 Dec 2026 02:54 "A: EVREN ile çıkar" (#2346): EVREN (free LLM) reads the weekly credit report PDFs.
+        # EVREN only; a paid writer is never offered for it.
+        Job("credit_report.reading", "Credit Report · weekly report reading", "module_credit_report/reader.py",
+            paid_ok=False, writers=("evren",)),
     )
 }
 

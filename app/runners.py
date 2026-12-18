@@ -1506,13 +1506,20 @@ def run_storage_picture(uw=None) -> Path:
 
 
 def run_credit_report(uw=None) -> None:
-    """The Credit report board's Fetch (#63): store the weekly PDFs and their readings that arrived in the inbox.
+    """The Credit report board's Fetch (#63): EVREN reads the waiting weekly PDFs and the pass checks them.
 
-    Store-only: it reads ``<RC_STORE_DIR>/inbox/credit_report/01_kredi_haftalik/`` and writes
-    ``boards/credit_report.duckdb``; no provider is called and no model runs (a Fable session writes the readings).
-    The page is rendered on each load, so this writes no artifact.
+    The reading is EVREN's now (job ``credit_report.reading``, :mod:`module_credit_report.reader`); a reading written
+    by hand still works. It reads ``<RC_STORE_DIR>/inbox/credit_report/01_kredi_haftalik/`` and writes
+    ``boards/credit_report.duckdb`` with every cell checked against the PDF; the board's pages still only read the
+    board file. The page is rendered on each load, so this writes no artifact.
     """
-    from revenuechaser.module_credit_report import ingest
-    counts = ingest.ingest()
+    from revenuechaser.module_credit_report import ingest, reader
+    out = reader.run()
+    counts = ingest.ingest(fresh=set(out.get("written_files") or []))
+    reading_said = (f"Credit report reading: {out.get('written', 0)} written by {out.get('provider', '')} "
+                    f"{out.get('model', '')}, {out.get('failed', 0)} failed, {out.get('waiting_left', 0)} still "
+                    "waiting")
+    if out.get("stopped"):
+        reading_said += f"; stopped: {out['stopped']}"
     said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)
-    ledger.add_note(f"Credit report: {said or 'no report files in the inbox'}")
+    ledger.add_note(f"{reading_said}. Credit report: {said or 'no report files in the inbox'}")

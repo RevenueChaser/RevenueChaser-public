@@ -1,0 +1,245 @@
+"""The weekly credit report's reader (#2346): EVREN writes the reading the board checks.
+
+avo, 17 Dec 2026 02:54 ("A: EVREN ile çıkar"): the job ``credit_report.reading`` on EVREN (the free writer) reads
+each waiting weekly PDF and writes its ``<sha256>.extract.json`` beside it; a hand-written reading still works. This
+module never writes the board file (``boards/credit_report.duckdb``): ``ingest.py`` checks the reading and stores it,
+and the firewall in ``extract.py`` alone decides what is shown (a cell must stand on its page; nothing is trusted).
+
+Call shape: one map call over the whole report names the date, layout and section page ranges (MAP_SYSTEM,
+MAP_TOKENS); then one call per section of ``extract.SECTIONS`` inside the map's range returns its cells
+(SECTION_SYSTEM, SECTION_TOKENS). A number cell whose item label is not in its snippet is dropped here
+(``extract.check_cell`` does not test the label). Limits: at most MAX_REPORTS reports a pass, MAX_ERRORS failed
+reports stop the pass, and a paid writer is refused outright.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+from revenuechaser.core import llm_jobs, llm_writers
+from revenuechaser.module_credit_report import extract, ingest
+
+JOB = "credit_report.reading"
+PROMPT_VERSION = "credit-reading-v1"
+MAX_REPORTS = 4           # reports read a pass
+MAX_ERRORS = 2            # failed reports that stop the pass
+MAP_TOKENS = 4096
+SECTION_TOKENS = 16000
+
+_SECTION_MEANINGS = {
+    "credit_spreads": "credit spreads (section 1, Kredi Risk Primleri)",
+    "treasury_curve": "Treasury yields and the curve (sections 2 and 3, Hazine Getirileri ve Eğri and the curve "
+                      "dynamics)",
+    "week_diff": "changes from last week (Geçen Haftadan Farklar)",
+}
+
+MAP_SYSTEM = (
+    "You read a weekly US credit market report (Turkish, from a PDF turned into page text) and return only one JSON "
+    "object describing its structure. The page blocks are marked \"=== page N ===\". Answer with exactly these keys:\n"
+    "- \"layout\": \"numbered\" if the report has the numbered sections \"1 Kredi Risk Primleri\", "
+    "\"2 Hazine Getirileri ve Eğri\", \"3 ...\" (a numbered yield-curve dynamics section); otherwise a short word "
+    "such as \"other\".\n"
+    "- \"report_date\": the report's date as YYYY-MM-DD.\n"
+    "- \"date_page\": the page number (1-based) where the date is printed.\n"
+    "- \"date_printed\": the date exactly as printed on that page, e.g. \"21 Kasım 2026\".\n"
+    "- \"run\": the issue label exactly as printed, e.g. \"R33\", or null when none is printed.\n"
+    "- \"sections\": an object with three keys, each a [first_page, last_page] list of 1-based page numbers or null:\n"
+    "  \"credit_spreads\": section 1 (Kredi Risk Primleri).\n"
+    "  \"treasury_curve\": sections 2 and 3 (Hazine Getirileri ve Eğri, and the curve dynamics section).\n"
+    "  \"week_diff\": \"Geçen Haftadan Farklar\".\n"
+    "A section not in the report is null. Copy dates and labels as printed; never invent a value, a date or a page: "
+    "null is the answer over a guess."
+)
+
+SECTION_SYSTEM = (
+    "You read one section of a Turkish weekly US credit market report and return its printed cells as one JSON "
+    "object {\"cells\": [...]}. For every number in the section's tables, one cell per row and column, each number "
+    "cell is exactly: {\"section\": \"<the given section key>\", \"item\": \"<row label as printed>\", "
+    "\"column\": \"<column header as printed>\", \"printed\": \"<number token exactly as printed, with its sign and "
+    "percent sign, e.g. -%0,25 or +11 or 1.234,5>\", \"unit\": \"<unit>\", \"asof_date\": \"YYYY-MM-DD\" or null, "
+    "\"page\": N, \"snippet\": \"<a verbatim span of that page, at most 300 characters, that contains the item label "
+    "and the token>\"}. For week_diff prose cells, return {\"section\": \"week_diff\", \"item\": ..., "
+    "\"column\": ..., \"text\": \"<sentence exactly as printed>\", \"page\": N, "
+    "\"snippet\": \"<verbatim span containing the text>\"} "
+    "with no printed and no unit. Copy what is printed, never convert or round. The unit is \"pct\" if and only if "
+    "the token has a % sign; use \"bp\" for basis points. Never write a dot thousands group in a pct or ratio token. "
+    "A value that is not printed is left out, never guessed. Keep a Turkish decimal comma as printed. The unit is "
+    "one of: " + ", ".join(extract.UNITS) + "."
+)
+
+
+def pages_text(pages: list[str], first: int = 1, last: int | None = None) -> str:
+    """The pages ``first..last`` (1-based, inclusive) as page blocks, the same text the firewall checks."""
+    if last is None:
+        last = len(pages)
+    return "".join(f"=== page {n} ===\n{pages[n - 1]}\n" for n in range(first, last + 1))
+
+
+def _ask(client, model, system: str, user: str, max_tokens: int) -> dict:
+    reply = client.complete(system, user, model=model, max_tokens=max_tokens, json_mode=True,
+                            use_cache=False, prompt_version=PROMPT_VERSION)
+    try:
+        got = json.loads(reply)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"the reply is not JSON: {exc}") from exc
+    if not isinstance(got, dict):
+        raise ValueError("the reply is not a JSON object")
+    return got
+
+
+def _page_range(value, count: int) -> tuple[int, int] | None:
+    if not isinstance(value, list) or len(value) != 2:
+        return None
+    first, last = value
+    if not (isinstance(first, int) and isinstance(last, int)
+            and not isinstance(first, bool) and not isinstance(last, bool)):
+        return None
+    if 1 <= first <= last <= count:
+        return first, last
+    return None
+
+
+def _flatten(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _meta(model: str, calls: int, dropped: int, at: float) -> dict:
+    return {"job": JOB, "model": model, "prompt_version": PROMPT_VERSION, "calls": calls,
+            "dropped": dropped, "at": at}
+
+
+def read_report(pdf: Path, pages: list[str], client, model) -> dict:
+    """The reading of one report: the map call, then one call per section of ``extract.SECTIONS``."""
+    layout_map = _ask(client, model, MAP_SYSTEM, pages_text(pages), MAP_TOKENS)
+    calls = 1
+    layout = layout_map.get("layout")
+    if layout != extract.LAYOUT:
+        return {"schema": extract.SCHEMA, "report": {"layout": str(layout)}, "cells": [],
+                "reader": _meta(model, calls, 0, time.time())}
+    sections = layout_map.get("sections")
+    if not isinstance(sections, dict):
+        sections = {}
+    cells: list[dict] = []
+    dropped = 0
+    for key in extract.SECTIONS:
+        span = _page_range(sections.get(key), len(pages))
+        if span is None:
+            continue
+        first, last = span
+        user = (f"Section key: {key}\n"
+                f"Pages: {first}-{last}\n"
+                f"Meaning: {_SECTION_MEANINGS[key]}\n\n"
+                f"{pages_text(pages, first, last)}")
+        reply = _ask(client, model, SECTION_SYSTEM, user, SECTION_TOKENS)
+        calls += 1
+        got = reply.get("cells")
+        if not isinstance(got, list):
+            continue
+        for cell in got:
+            if not isinstance(cell, dict):
+                continue
+            cell = dict(cell, section=key)
+            if cell.get("printed") is not None:
+                item = cell.get("item")
+                snippet = cell.get("snippet")
+                label = _flatten(item) if isinstance(item, str) else ""
+                text = _flatten(snippet) if isinstance(snippet, str) else ""
+                if not label or label not in text:
+                    dropped += 1
+                    continue
+            cells.append(cell)
+    return {
+        "schema": extract.SCHEMA,
+        "report": {key: layout_map.get(key) for key in
+                   ("report_date", "date_page", "date_printed", "layout", "run")},
+        "cells": cells,
+        "reader": _meta(model, calls, dropped, time.time()),
+    }
+
+
+def _waiting_left(folder: Path) -> int:
+    if not folder.is_dir():
+        return 0
+    count = 0
+    for pdf in sorted(folder.glob("*.pdf")):
+        try:
+            sha = ingest._sha256(pdf)
+        except OSError:
+            continue
+        if not (folder / f"{sha}.extract.json").exists():
+            count += 1
+    return count
+
+
+def _write_reading(path: Path, result: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def run(folder: Path | None = None, read_pages=None, max_reports: int | None = None) -> dict:
+    """Read the waiting weekly PDFs of ``folder`` and write their readings; never raises for a writer or file error."""
+    folder = Path(folder) if folder is not None else ingest.inbox()
+    pages_of = ingest.page_texts if read_pages is None else read_pages
+    limit = MAX_REPORTS if max_reports is None else int(max_reports)
+    provider, model = llm_jobs.pair(JOB)
+    out = {"written": 0, "failed": 0, "waiting_left": 0, "stopped": None, "error": None,
+           "provider": provider, "model": model, "calls": 0, "dropped": 0, "written_files": []}
+    if llm_writers.get(provider).paid:
+        out["stopped"] = "credit_report.reading runs on EVREN only"
+        out["waiting_left"] = _waiting_left(folder)
+        return out
+    client = llm_jobs.client(JOB)
+    if not folder.is_dir():
+        return out
+    attempts = 0
+    for pdf in sorted(folder.glob("*.pdf")):
+        if attempts >= limit:
+            break
+        try:
+            if time.time() - pdf.stat().st_mtime < ingest.SETTLE_SECONDS:
+                continue
+            sha = ingest._sha256(pdf)
+        except OSError as exc:
+            attempts += 1
+            out["failed"] += 1
+            out["error"] = str(exc)
+            if out["failed"] >= MAX_ERRORS:
+                out["stopped"] = f"{out['failed']} reports failed, the last: {exc}"
+                break
+            continue
+        reading = folder / f"{sha}.extract.json"
+        if reading.exists():
+            continue
+        attempts += 1
+        try:
+            result = read_report(pdf, pages_of(pdf), client, model)
+            _write_reading(reading, result)
+        except (llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent) as exc:
+            out["stopped"] = str(exc)
+            break
+        except (llm_jobs.Error, ValueError, OSError, subprocess.SubprocessError) as exc:
+            out["failed"] += 1
+            out["error"] = str(exc)
+            if out["failed"] >= MAX_ERRORS:
+                out["stopped"] = f"{out['failed']} reports failed, the last: {exc}"
+                break
+            continue
+        out["written"] += 1
+        out["written_files"].append(reading)
+        meta = result.get("reader") if isinstance(result.get("reader"), dict) else {}
+        out["calls"] += int(meta.get("calls") or 0)
+        out["dropped"] += int(meta.get("dropped") or 0)
+    out["waiting_left"] = _waiting_left(folder)
+    return out
