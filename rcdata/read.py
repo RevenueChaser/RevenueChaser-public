@@ -2852,9 +2852,10 @@ def sec_reads(ciks: Iterable = (), question: str | None = None, *, provider: str
             sql += f" AND {col} = ?"
             params.append(str(value))
     # The current prompt's row first, even over a newer filing read under an older prompt (an imported or rolled
-    # back row); bound last, as the QUALIFY is last in the SQL.
+    # back row); then a complete ``ok`` answer over a ``partial`` one (a newer partial filing must not hide an
+    # older complete read, #1555); bound last, as the QUALIFY is last in the SQL.
     sql += (" QUALIFY row_number() OVER (PARTITION BY cik ORDER BY (prompt_version = ?) DESC, "
-            "filing_date DESC NULLS LAST, fetched_at DESC) = 1 ORDER BY cik")
+            "(status = 'ok') DESC, filing_date DESC NULLS LAST, fetched_at DESC) = 1 ORDER BY cik")
     params.append(q.prompt_version if q else "")
     rows = _rows("read_answer", sql, params)
     for r in rows:
