@@ -385,7 +385,7 @@ def test_a_non_session_row_is_not_a_point_of_the_line(monkeypatch):
     from types import SimpleNamespace
     rows = [{"series_id": "SP500", "obs_date": date(2026, 12, 4), "close": 7297.07},
             {"series_id": "SP500", "obs_date": date(2026, 12, 6), "close": 7297.07},
-            {"series_id": "SP500", "obs_date": "2026-12-07", "close": 7310.0}]
+            {"series_id": "SP500", "obs_date": date(2026, 12, 7), "close": 7310.0}]
     monkeypatch.setattr(wb.needs, "ask", lambda need, **params: SimpleNamespace(rows=rows))
     got = wb._observations("market.series", "SP500", date(2026, 12, 7))
     assert [str(r["session_date"]) for r in got] == ["2026-12-07", "2026-12-04"]

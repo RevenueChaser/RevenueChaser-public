@@ -129,6 +129,9 @@ def _series_numbers(series_ids: list[str]) -> dict[str, dict]:
     return out
 
 
+#: The words of a stored ticker the spine does not hold (#2268 UXV1B-F11).
+NOT_IN_SPINE = "No such security in the spine"
+
 def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: dict[str, str], *,
          job: bool = False) -> dict:
     """One stored symbol as the page's row (short keys: a list can hold hundreds)."""
@@ -139,9 +142,6 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
     if parsed.coverage == "us_equity":
         found = equities.get(parsed.ticker) or {}
         row["nm"] = names.get(parsed.ticker)
-        if row["nm"] is None and not found:
-            # A stale export entry (renamed or delisted) says so instead of a nameless row (#2268 UXV1B-F11).
-            row["nm"] = "No such security in the spine"
         row["last"], row["vol"] = found.get("last"), found.get("vol")
         row["avol"], row["cap"] = found.get("avol"), found.get("cap")
         prev = found.get("prev")
@@ -157,6 +157,10 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
         row["chgp"] = (row["last"] - prev) / abs(prev) * 100.0
     # Why a row has no number, said on the row itself (plan v6 step 9): None when it has one.
     row["why"] = (EMPTY_WHY.get(parsed.coverage) if row["last"] is None else None)
+    if parsed.coverage == "us_equity" and names and parsed.ticker not in names and row["last"] is None:
+        # A stale export entry (renamed or delisted) says so under its symbol (#2268 UXV1B-F11); an empty identity
+        # answer (the spine not read) names nobody missing.
+        row["why"] = NOT_IN_SPINE
     return row
 
 

@@ -598,9 +598,10 @@ def _android_step_script() -> str:
 
 
 def test_a_failed_git_diff_runs_the_android_job(tmp_path):
-    """#2246 xs3-24-I2: a diff that fails (here: no git repository) must not read as "no Android change"."""
+    """#2246 xs3-24-I2: a diff that fails (here: no git repository; the ceiling is the folder above the cwd, since
+    git never stops at the cwd itself) must not read as "no Android change"."""
     out = tmp_path / "out"
     out.write_text("")
-    env = {**os.environ, "BASE": "origin/main", "GITHUB_OUTPUT": str(out), "GIT_CEILING_DIRECTORIES": str(tmp_path)}
+    env = {**os.environ, "BASE": "origin/main", "GITHUB_OUTPUT": str(out), "GIT_CEILING_DIRECTORIES": str(tmp_path.parent)}
     subprocess.run(["bash", "-e", "-c", _android_step_script()], cwd=tmp_path, env=env, capture_output=True)
     assert "android=true" in out.read_text()
