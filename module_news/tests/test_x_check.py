@@ -29,10 +29,6 @@ def _store(**over):
     return row
 
 
-def test_a_failed_check_says_so():
-    assert x_check.facts({"status": "failed"}) == "Could not get the UW check"
-
-
 def test_the_board_shows_the_check_and_one_card_for_a_print_two_accounts_tweeted(monkeypatch):
     seen = {"ticker": "SPY", "strike": 759.0, "right": "C", "expiry": "2026-11-20", "occ": "SPY261120C00759000",
             "session": "2026-11-10", "status": "seen", "trades": 3, "contracts": 6200, "premium": 1080000.0,

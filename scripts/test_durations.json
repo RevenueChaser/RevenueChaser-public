@@ -49,7 +49,6 @@
  "app/tests/test_runs_tab_1205.py": 0.1,
  "app/tests/test_screener_payload_route_383.py": 2.4,
  "app/tests/test_screener_refresh_145.py": 0.7,
- "app/tests/test_sec13f_job.py": 0.7,
  "app/tests/test_settings_control_routes.py": 1.1,
  "app/tests/test_spx_fetch_enqueues.py": 0.1,
  "app/tests/test_ticker_routes.py": 1.0,
