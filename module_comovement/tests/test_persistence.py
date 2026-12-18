@@ -96,21 +96,18 @@ def test_no_held_out_benchmark_bars_means_no_lagged_verdict():
                        for rows in lag.values() for g in rows)
 
 
-def test_a_universe_too_short_for_the_formation_window_has_no_lagged_test():
-    """#2302 review: SPY has the whole history but every other name listed recently, so the formation window keeps
-    only SPY. The test returns no groups instead of failing on the empty matrix."""
+def test_an_empty_formation_window_has_empty_bounds_and_no_lagged_test():
+    """#2302 review (Gemini): the bounds of an empty frame are empty, and a formation window that keeps only SPY
+    (every other name listed recently) gives no groups instead of failing on the empty matrix."""
+    lo, hi = returns_mod.mad_bounds(pd.DataFrame(index=pd.date_range("2025-01-01", periods=3)), config.WINSOR_K)
+    assert lo.empty and hi.empty
+    assert returns_mod.mad_bounds(pd.DataFrame(), config.WINSOR_K)[0].empty
     prices = _prices()
     rows = len(prices)
     prices.iloc[: rows - 160, :] = np.nan                    # the names: 160 sessions, under MIN_OBS before the holdout
     prices["SPY"] = 100 * np.exp(np.random.default_rng(9).normal(0, 0.01, rows).cumsum())
     for apply in (True, False):
         assert persistence.lagged_test(prices, (4,), 1, "SPY", _fn, apply_bench=apply) == {}
-
-
-def test_mad_bounds_of_an_empty_frame_are_empty():
-    lo, hi = returns_mod.mad_bounds(pd.DataFrame(index=pd.date_range("2025-01-01", periods=3)), config.WINSOR_K)
-    assert lo.empty and hi.empty
-    assert returns_mod.mad_bounds(pd.DataFrame(), config.WINSOR_K)[0].empty
 
 
 def test_short_history_has_no_lagged_test():
