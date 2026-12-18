@@ -37,9 +37,9 @@ _ID = re.compile(r"^.+?\.py::\S")
 
 
 def is_test_file(path: str) -> bool:
-    """A pytest module by the default naming: test_*.py, never a conftest."""
+    """A pytest module by pytest's default naming (test_*.py or *_test.py, as select_tests.py), never a conftest."""
     name = PurePosixPath(path).name
-    return name.startswith("test_") and name.endswith(".py")
+    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
 
 
 def new_ids(head: list[str], base: list[str]) -> list[str]:

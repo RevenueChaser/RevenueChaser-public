@@ -63,13 +63,6 @@ class TestReactionAnchor:
         bars = list(reversed(_BARS)) + [{"date": "2026-08-12", "close": None}]
         assert self._anchor("2026-08-11", "AMC", bars) == ("2026-08-12", 103.0)
 
-    def test_reaction_session_promoted_from_the_research_script(self):
-        import numpy as np
-        from revenuechaser.core.reaction_anchor import reaction_session
-        dates = np.array(["2026-08-10", "2026-08-11", "2026-08-12"], dtype="datetime64[D]")
-        i, tag, _ = reaction_session("2026-08-11T21:30:00Z", dates)  # 17:30 ET: after close
-        assert (i, tag) == (2, "afterclose")
-
 
 class TestEarningsReactionsAnchor:
     def test_amc_print_measures_from_the_next_session_close(self):

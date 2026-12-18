@@ -575,6 +575,11 @@ def test_docs_mode_is_only_for_a_pull_request_and_only_for_docs(monkeypatch, cap
                       ["origin/main", "--pr", "--full", "the PR is labelled full-ci"]) == "FULL"
 
 
+def test_a_bare_full_as_the_last_argument_is_full(monkeypatch, capsys):
+    """14-F12: `--full` with no reason after it was an IndexError."""
+    assert _main_mode(monkeypatch, capsys, ["core/offpeak.py"], ["origin/main", "--full"]) == "FULL"
+
+
 def test_the_workflow_runs_every_pull_request_and_passes_docs_to_the_gate():
     wf = (_REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     trigger = wf.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)[0]

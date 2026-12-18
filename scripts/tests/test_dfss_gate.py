@@ -114,7 +114,7 @@ def test_the_header_is_matched_by_its_words_in_any_case_and_order():
 
 
 def test_a_table_with_a_placeholder_target_or_measure_does_not_pass():
-    for cell in ("TBD", "todo", "n/a", "-", "?", ""):
+    for cell in ("TBD", "todo", "n/a", "-", "?", "", "TBD.", "n/a:"):
         for row in (f"| rows | 0 | {cell} | a query |", f"| rows | 0 | 5 | {cell} |"):
             body = f"| Criterion | Today | Target | How it is measured |\n|---|---|---|---|\n{row}\n"
             state, detail = mod.body_state(body)

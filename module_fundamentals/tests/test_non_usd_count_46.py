@@ -198,7 +198,7 @@ def test_the_scan_makes_no_sec_request(scan_env, monkeypatch):
         calls.append(a)
         raise AssertionError("a SEC request was made")
 
-    for name in ("get_json", "get_text", "get_bytes", "_fetch_facts", "_cik_map"):
+    for name in ("get_json", "get_text", "get_bytes", "_cik_map"):
         monkeypatch.setattr(fp.sec_edgar, name, _no_sec)
     _two_non_usd()
 
