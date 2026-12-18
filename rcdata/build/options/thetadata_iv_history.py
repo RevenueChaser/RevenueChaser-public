@@ -187,7 +187,10 @@ def daily_rows(root: str, m: date, prov: dict) -> list[dict]:
         by_day.setdefault(str(r.get("created") or "")[:10], []).append(r)
     out = []
     for d, contracts in sorted(by_day.items()):
-        day = date.fromisoformat(d)
+        try:
+            day = date.fromisoformat(d)
+        except ValueError:                           # a row with no date is no session
+            continue
         if day > DAILY_TO:
             continue
         vol = [0, 0]

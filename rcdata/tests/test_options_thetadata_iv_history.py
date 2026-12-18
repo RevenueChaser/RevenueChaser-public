@@ -154,7 +154,7 @@ def test_typing_a_root_writes_its_option_daily_row_with_volume_and_the_held_open
     assert row["close"] == 100.0 and row["source"] == "thetadata" and row["call_wall"] is None
 
 
-def test_without_an_oi_file_the_row_keeps_volume_and_no_open_interest(monkeypatch):
+def test_without_an_oi_file_the_row_keeps_volume_and_no_open_interest():
     handler, _ = _handler()
     with _ctx(handler) as ctx:
         ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
