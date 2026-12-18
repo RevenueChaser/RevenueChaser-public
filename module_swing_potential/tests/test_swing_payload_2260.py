@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from revenuechaser.core import earnings_dates
-from revenuechaser.module_swing_potential import pipeline, ranking
+from revenuechaser.module_swing_potential import config, pipeline, ranking
 from revenuechaser.module_swing_potential.pipeline import build_payload
 from revenuechaser.module_swing_potential.report import render_swing_dashboard
 
@@ -67,3 +68,10 @@ def test_compute_row_falls_back_to_the_served_calendar(monkeypatch):
     monkeypatch.setattr(pipeline, "assign_themes", lambda ticker: [])
     out = pipeline._compute_row({"ticker": "AAA", "quote": {}}, None, calendar={"AAA": date(2027, 1, 15)})
     assert out["earnings_date"] == earnings_dates.epoch(date(2027, 1, 15))
+
+
+def test_config_comment_and_totals_name_seven_qullamaggie_rules():
+    """#2339 BC-SWING-D11: the config comment's denominator is the rule total the code divides by."""
+    src = Path(config.__file__).read_text(encoding="utf-8")
+    assert config.Q_RULE_TOTALS["qullamaggie"] == 7
+    assert "Qullamaggie/7" in src and "Qullamaggie/6" not in src
