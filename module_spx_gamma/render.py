@@ -727,7 +727,8 @@ def _leg_chips(legs: list[dict]) -> list[dict]:
 
 
 # The week chart's drawing box (SVG user units): about a phone's width, so 11-unit labels stay legible there.
-_WK_W, _WK_H, _WK_L, _WK_R, _WK_T, _WK_B = 360, 220, 40, 8, 16, 24
+# The top margin holds the spot and HVL labels on two rows above the bars, never across them (#2268 UXV1B-F3).
+_WK_W, _WK_H, _WK_L, _WK_R, _WK_T, _WK_B = 360, 240, 40, 8, 36, 24
 
 
 def _nice_step(span: float) -> float:

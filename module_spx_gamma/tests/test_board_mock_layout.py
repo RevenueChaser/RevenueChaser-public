@@ -138,3 +138,12 @@ def test_week_chart_spot_and_hvl_labels_sit_on_different_rows():
     hvl = re.search(r'<text[^>]*y="([\d.]+)"[^>]*fill="var\(--warn\)">', sec)
     assert spot and hvl
     assert abs(float(spot.group(1)) - float(hvl.group(1))) >= 12
+
+
+def test_week_chart_labels_sit_above_the_bars():
+    """#2268 UXV1B-F3: the HVL and spot labels stand in the top margin, where no bar reaches."""
+    sec = _html().split('id="h-wk"', 1)[1].split("</section>", 1)[0]
+    tops = [float(y) for y in re.findall(r'<rect x="[\d.]+" y="([\d.]+)"', sec)]
+    labels = [float(m) for m in re.findall(r'<text[^>]*y="([\d.]+)"[^>]*fill="var\(--(?:accent|warn)\)">', sec)]
+    assert tops and len(labels) == 2
+    assert max(labels) < min(tops)

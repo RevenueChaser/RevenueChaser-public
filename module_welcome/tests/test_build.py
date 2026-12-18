@@ -378,3 +378,14 @@ def test_a_weekly_series_still_gets_a_full_line():
     wb.build(now=NOW)
     walcl = _snap()["WALCL"]
     assert walcl["session_date"] == weeks[-1] and len(json.loads(walcl["spark"])) == wb.SPARK_DAYS
+
+
+def test_a_non_session_row_is_not_a_point_of_the_line(monkeypatch):
+    """#2268 UXV1A-F10: a Sunday row carrying Friday's close is not one of the plotted closes."""
+    from types import SimpleNamespace
+    rows = [{"series_id": "SP500", "obs_date": date(2026, 12, 4), "close": 7297.07},
+            {"series_id": "SP500", "obs_date": date(2026, 12, 6), "close": 7297.07},
+            {"series_id": "SP500", "obs_date": "2026-12-07", "close": 7310.0}]
+    monkeypatch.setattr(wb.needs, "ask", lambda need, **params: SimpleNamespace(rows=rows))
+    got = wb._observations("market.series", "SP500", date(2026, 12, 7))
+    assert [str(r["session_date"]) for r in got] == ["2026-12-07", "2026-12-04"]

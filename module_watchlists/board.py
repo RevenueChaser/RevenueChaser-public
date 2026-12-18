@@ -139,6 +139,9 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
     if parsed.coverage == "us_equity":
         found = equities.get(parsed.ticker) or {}
         row["nm"] = names.get(parsed.ticker)
+        if row["nm"] is None and not found:
+            # A stale export entry (renamed or delisted) says so instead of a nameless row (#2268 UXV1B-F11).
+            row["nm"] = "No such security in the spine"
         row["last"], row["vol"] = found.get("last"), found.get("vol")
         row["avol"], row["cap"] = found.get("avol"), found.get("cap")
         prev = found.get("prev")

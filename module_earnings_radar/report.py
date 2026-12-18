@@ -1181,7 +1181,7 @@ def _quadrant_badge(quadrant: str, basis: str = "") -> str:
     cls_map = {"LEADING": "bd-L", "IMPROVING": "bd-IM", "WEAKENING": "bd-W", "LAGGING": "bd-LG"}
     cls = cls_map.get(quadrant, "bd-I")
     tone = "bull" if lead else ("neutral" if quadrant == "WEAKENING" else "bear")
-    label = quadrant if quadrant == "IMPROVING" else (quadrant[:4] if quadrant == "LEADING" else quadrant[:7])
+    label = quadrant                     # the whole word: "LEAD" and "WEAKENI" read as unknown words (#2268 UXV1A-F8)
     by_sector = basis.startswith("sector ")
     tip = (f"From its sector fund {basis[7:]}: no map fund holds this company." if by_sector
            else "From the map funds that hold this company, weighted by its share of each (SPY-relative RS).")

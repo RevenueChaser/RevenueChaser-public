@@ -233,6 +233,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs-base)/1.4 var(-
   font:600 var(--fs-base) var(--font-sans);color:var(--accent);text-align:left}
 .lp-open:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .c-x.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.c-x.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 .lp-pick{display:contents}
 .lp select{height:var(--touch);border-radius:var(--r-sm);border:1px solid var(--input-border);background:var(--input-bg);
   color:var(--bright);padding:0 var(--sp-2);font:500 var(--fs-sm) var(--font-sans);min-width:0}
@@ -305,6 +306,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:var(--fs-base)/1.4 var(-
   .lp-head>:first-child{text-align:left}.lp-head>:last-child{text-align:right}
   .lp-head .x{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--sp-2)}
   .lp-head .x.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .lp-head .x.two{grid-template-columns:repeat(2,minmax(0,1fr))}
   .lp-head[hidden]{display:none}
   .lp-rows{gap:0}
   .ct{min-height:40px;border:0;border-bottom:1px solid var(--border);border-radius:0;background:transparent}
@@ -371,12 +373,13 @@ function lpCard(r){
   var stats = [['Volume', lpInt(r.vol), ''], ['Open int.', r.st === 'matched' && r.next != null ? lpInt(r.next) : lpInt(r.oi), oiSub,
                 'Open interest before: ' + lpInt(r.oi)],
                ['At ask', lpPct(r.ask), ''], ['At bid', lpPct(r.bid), ''], ['Multi-leg', lpPct(r.multi), '']];
+  if(LP_IBKR) stats = stats.slice(0, 2);   // IBKR and ThetaData carry no side split: no column of dashes (#2268 F8)
   var flags = (r.out ? '<span class="chip warn">Beyond ±1</span>' : '') +
               (r.roll ? '<span class="chip">Possible roll ↔ ' + e(r.roll) + '</span>' : '');
   return '<article class="ct" data-sym="' + e(r.sym) + '"><div class="c-w">' + rcWatchButtons(r.t) + '</div>' +
     '<div class="c-n"><b>' + e(r.t) + '</b><span>' + e(r.con) + '</span></div>' +
     '<div class="c-p" title="Premium"><b>' + lpMoney(r.prem) + '</b></div><div class="c-s">' + mid + '</div>' +
-    '<div class="c-x">' + stats.map(function(s){ return '<div' + (s[3] ? ' title="' + e(s[3]) + '"' : '') +
+    '<div class="c-x' + (LP_IBKR ? ' two' : '') + '">' + stats.map(function(s){ return '<div' + (s[3] ? ' title="' + e(s[3]) + '"' : '') +
       '><small>' + s[0] + '</small><b>' + e(s[1]) +
       '</b><em>' + e(s[2]) + '</em></div>'; }).join('') + '</div>' + (flags ? '<div class="c-f">' + flags + '</div>' : '') +
     '</article>';
@@ -570,6 +573,12 @@ def render_html(data: dict) -> str:
                      f'Prints: ${v // 1000}k and up</option>' for v in PRINT_FLOORS)
     share_sort = ('<option value="share">Sort: opened share</option>'
                   if not data["collecting"] and data.get("tested") else "")
+    uw = data.get("source", "uw") == "uw"
+    # A session with no premium and no side split offers neither (#2268 UXV1B-F8).
+    prem_sort = '<option value="premium">Sort: premium</option>\n' if uw else ""
+    head_x = ('<span class="x"><span>Volume</span><span>Open int.</span>\n<span>At ask</span><span>At bid</span>'
+              '<span>Multi-leg</span></span>' if uw else
+              '<span class="x two"><span>Volume</span><span>Open int.</span></span>')
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LEAPS</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}</style></head>
@@ -587,8 +596,7 @@ def render_html(data: dict) -> str:
 <button type="button" data-product="index" aria-pressed="false">Index<span></span></button></div>
 <div class="lp-pick"><select id="lp-side" aria-label="Side"><option value="all">Calls and puts</option>
 <option value="C">Calls</option><option value="P">Puts</option></select>
-<select id="lp-sort" aria-label="Sort"><option value="premium">Sort: premium</option>
-{share_sort}<option value="volume"{" selected" if data.get("source") != "uw" else ""}>Sort: volume</option>
+<select id="lp-sort" aria-label="Sort">{prem_sort}{share_sort}<option value="volume"{" selected" if data.get("source") != "uw" else ""}>Sort: volume</option>
 <option value="change">Sort: open interest rise</option></select>
 <select id="lp-list" aria-label="My lists"><option value="">All names</option>
 <option value="*">On any of my lists</option></select>
@@ -600,8 +608,7 @@ def render_html(data: dict) -> str:
 <div class="lp-counts" id="lp-counts">{counts}</div>
 </div>
 <div class="lp-table"><div class="lp-head" id="lp-head-c" aria-hidden="true"><span>Watch</span><span>Contract</span>
-<span>Premium</span><span>Opened share</span><span class="x"><span>Volume</span><span>Open int.</span>
-<span>At ask</span><span>At bid</span><span>Multi-leg</span></span>
+<span>Premium</span><span>Opened share</span>{head_x}
 <span>Flags</span></div><div class="lp-head" id="lp-head-n" aria-hidden="true" hidden><span>Watch</span><span>Name</span>
 <span>Premium</span><span>Calls · puts</span><span class="x three"><span>Volume</span><span>Open int. change</span>
 <span>Contracts</span></span><span>Flags</span></div><div class="lp-head" id="lp-head-p" aria-hidden="true" hidden>
