@@ -1392,6 +1392,7 @@ def wait_for_chain(e: AutomationEntry, *, clock: Callable[[], datetime] | None =
     started = clock()
     cutoff = chain_cutoff(pred.time, started, tz)
     deadline = started + timedelta(minutes=e.chain_wait_minutes)
+    held = False                     # a hand-started run held the step: its exit is the one that releases it
     while True:
         r = last_run(pred.log_path)
         tonight = r is not None and r.start >= cutoff
@@ -1400,7 +1401,8 @@ def wait_for_chain(e: AutomationEntry, *, clock: Callable[[], datetime] | None =
         limit = pred.settings.limit_minutes
         early = (r is not None and not tonight and r.rc is None
                  and (limit is None or clock() - r.start < timedelta(minutes=limit)))
-        if tonight and r.rc is not None:
+        held = held or (early and e.chain_order_only)    # a strict step still waits for tonight's own run
+        if (tonight or held) and r.rc is not None:
             line = f"{pred.name} exit {r.rc} at {r.end.isoformat() if r.end else '?'}"
             if e.chain_order_only:
                 return True, line + " (order only: any exit releases)"

@@ -1388,7 +1388,9 @@ documented lock name has no entry.
 
 **The builder as a service (PR 2).** Scheduled jobs run hourly unless avo says otherwise. The registry row
 RC-Build (`core/automations.py`) runs `rcdata.build run --once` every hour at :05, with a 120 min limit, as the
-systemd unit pair `life-rc-builder.service` / `.timer`. RC-Backup-Weekly runs `rcdata backup` every Sunday at
+systemd unit pair `life-rc-builder.service` / `.timer`. Its build pass leaves the night chain's kinds (options,
+spine, fundamentals, ownership, sec_forms, delisted: `due.CHAINED_KINDS`) to their own timers, so a chained kind
+never builds ahead of the one before it (#2267); a person's queued request of those kinds still runs. RC-Backup-Weekly runs `rcdata backup` every Sunday at
 03:30, with a 60 min limit, as `life-rc-backup-weekly`: every step, into `RAW_STORE_BACKUP_DIR/weekly-v2/<step>/`,
 the newest 4 copies of every file kept (avo, 8 Nov 2026; the section **Backups, restore and compaction** has the
 steps). It replaced the nightly RC-Build-Backup (04:30, `--subdir market`) and the weekly RC-Build-Backup-Heavy
