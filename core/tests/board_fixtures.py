@@ -186,8 +186,7 @@ def _swing(tmp_path, monkeypatch):
                         "ma_alignment": "stacked", "entry": 10.0, "target": 12.0, "stop": 9.0,
                         "rr": 2.0, "atr": 0.5,
                         "gates": {"minervini": gate("Minervini"), "weinstein": gate("Weinstein"),
-                                  "qullamaggie": gate("Q")},
-                        "flow": {"status": "not_scanned"}}]
+                                  "qullamaggie": gate("Q")}}]
     hp = hostile(p)
     hp["is_fixture"] = False
     hp["provider_health"] = health("swing")

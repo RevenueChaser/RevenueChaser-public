@@ -1384,17 +1384,14 @@ def _trade_flow_part(flow: dict, trade_read: str):
     return None
 
 
-def _institutional_flow_comment(flow: dict, failed: bool = False):
+def _institutional_flow_comment(flow: dict):
     """Deterministic institutional lean read. Returns (label, net, tone).
 
     The lean is read from the print side (``aggregate_flow``; docs/module_earnings_radar/redesign.md R5, review S4): net = bullish
     side premium (ask-side calls + bid-side puts) minus bearish (bid-side calls + ask-side puts), mid dropped. No
     print side served is no lean, never a call-minus-put guess. A package at or above ``INST_FLOW_MIN_NET`` is left
-    out of the net and marked "(package risk)". ``failed`` says the flow request itself failed: "no flow" would be a
-    claim about the market.
+    out of the net and marked "(package risk)".
     """
-    if failed:
-        return "Flow unavailable (provider failure)", 0.0, "neutral"
     bull = float(flow.get("inst_bull_side", 0) or 0)
     bear = float(flow.get("inst_bear_side", 0) or 0)
     outside = float(flow.get("inst_mid", 0) or 0) + float(flow.get("inst_no_side", 0) or 0)

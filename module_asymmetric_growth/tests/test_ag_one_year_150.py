@@ -101,22 +101,6 @@ def test_string_fiscal_years_are_adjacent_too():
 
 # ── U7 ──────────────────────────────────────────────────────────────────────
 
-_EDGAR_ANNUAL = [_rec(2022, revenue=100.0, gross_profit=60.0), _rec(2023, revenue=130.0, gross_profit=78.0)]
-_QUOTE = {"regularMarketPrice": 100.0, "fiftyTwoWeekHigh": 105.0, "fiftyDayAverage": 90.0,
-          "averageDailyVolume10Day": 160.0, "averageDailyVolume3Month": 100.0}
-
-
-def _edgar(monkeypatch, annual, meta):
-    monkeypatch.setattr(engine.sec_edgar, "get_fundamentals", lambda t, no_fetch=False: (annual, [], meta))
-
-
-
-
-
-
-
-
-
 
 def test_a_new_ocf_is_not_paired_with_an_old_capex():
     annual = [_rec(2022, revenue=100.0, capex=10.0), _rec(2023, revenue=130.0, operating_cash_flow=60.0)]
@@ -130,12 +114,5 @@ def test_total_assets_of_an_older_year_are_not_borrowed():
 
 
 # ── G4 K1: the SEC business address decides non-US ──────────────────────────
-
-
-
-
-
-
-
 
 

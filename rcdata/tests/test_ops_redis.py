@@ -82,10 +82,9 @@ def _script() -> dict:
     for t in ("market_series", "market_series", "macro_series", "need:prices.bars"):
         log.bump(t)
     log.flush()
-    out["watch"] = [ops.watch_add("option", "nvda", by="avo", note="earnings"), ops.watch_add("option", "NVDA", by="x"),
-                    ops.watch_toggle("stock", "aapl", by="board"), ops.watch_toggle("stock", "AAPL", by="board"),
-                    ops.watch_toggle("stock", "msft", by="board"), ops.watch_remove("option", "NVDA", by="avo"),
-                    ops.watch_remove("option", "NVDA", by="avo"), ops.watch_replace("option", ["spy", "QQQ", ""], by="r")]
+    ops.put_rows("watchlist_option", [{"ticker": "NVDA", "added_at": 1.0, "added_by": "avo", "note": "earnings"}])
+    ops.put_rows("watchlist_stock_changes", [{"id": 1, "ticker": "AAPL", "action": "add", "at": 2.0, "by": "board",
+                                              "note": None}])
     ops.schedule_set("market_series", "daily", "2026-10-28")
     ops.schedule_pause("market_series", by="avo")
     ops.schedule_pause("prices/serving", by="avo")
@@ -113,9 +112,7 @@ def _script() -> dict:
                   ops.spend_micros_today("deepseek"), ops.spend_micros_today("nobody")],
         "uw": ops.latest_uw_sample(), "reads": ops.reads_since("2000-01-01", ["market_series", "macro_series", "x"]),
         "between": [(r["dataset"], r["status"]) for r in ops.runs_between(0, 4e9)] + [ops.runs_between(0, 1)],
-        "last_run": ops.last_builder_run(), "watch": [ops.watch_count("option"), ops.watch_count("stock"),
-                                                      ops.watch_list("option"), ops.watch_list("stock"),
-                                                      ops.watch_rows("stock"), ops.watch_last_change() is not None],
+        "last_run": ops.last_builder_run(), "watch": [ops.watch_rows("option"), ops.watch_rows("stock")],
         "schema": ops.schema_version(),
         # smembers has no order: sorted, so the two backends compare (#539 review).
         "running": sorted(ops.running_runs(), key=lambda r: r["run_id"]),
@@ -157,9 +154,9 @@ def test_rows_keep_their_types_and_column_order():
 
 def test_each_market_root_is_its_own_namespace(monkeypatch, tmp_path):
     ops.enqueue("a", None, by="cli")
-    ops.watch_add("stock", "AAPL", by="avo")
+    ops.put_rows("watchlist_stock", [{"ticker": "AAPL", "added_at": 1.0, "added_by": "avo", "note": None}])
     monkeypatch.setattr(config, "MARKET_DIR", tmp_path / "other")
-    assert ops.read_queue()["active"] == [] and ops.watch_list("stock") == []
+    assert ops.read_queue()["active"] == [] and ops.watch_rows("stock") == []
 
 
 def test_two_racing_enqueue_once_calls_queue_one_request():
@@ -176,21 +173,17 @@ def test_two_racing_enqueue_once_calls_queue_one_request():
     assert len(ops.rows("build_requests")) == 1
 
 
-def test_racing_counters_and_toggles_lose_nothing():
+def test_racing_counters_lose_nothing():
     barrier = threading.Barrier(6)
 
     def work():
         barrier.wait()
         for _ in range(10):
             ops.count_calls("uw", 1)
-            ops.watch_toggle("stock", "NVDA", by="race")
     threads = [threading.Thread(target=work) for _ in range(6)]
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert ops.calls_today("uw") == 60
-    actions = [r["action"] for r in ops.rows("watchlist_stock_changes")]
-    assert len(actions) == 60 and actions == ["add", "remove"] * 30      # each flip in turn, none lost
-    assert ops.watch_list("stock") == []
 
 
 def test_ids_keep_counting_after_rows_are_copied_in():

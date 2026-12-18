@@ -237,19 +237,15 @@ def sync() -> tuple[dict, dict, bool]:
         return (stored or src_totals), (stored_breaks(strict=True) if stored else src_breaks), False
     stored = stored_totals(strict=True)
     totals, breaks = merge(stored, src_totals, stored_breaks(strict=True), src_breaks)
-    frozen = closed_periods(stored)
-    held = {(t, p) for t, periods in stored.items() for p in periods if p in frozen}
-    write(totals, breaks, stamp, keep=frozen, held=held)
+    write(totals, breaks, stamp, keep=closed_periods(stored))
     return totals, breaks, True
 
 
-def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
-          held: set[tuple[str, str]] = frozenset()) -> None:
+def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset()) -> None:
     """Replace the file's rows of every period not in ``keep`` with ``totals`` and ``breaks``, and set the stamp, in
     one transaction. In a period in ``keep`` (a closed quarter) no stored row changes: a cell or break is inserted only
     where its key is not stored yet (#2152), so a second sync that read the file before this one wrote cannot restate
-    it. ``held``, the ``(ticker, period)`` cells the file holds in those periods, only spares that insert the rows it
-    would leave anyway (an untested shortcut, not the guard)."""
+    it."""
     now = time.time()
     all_cells = [{"ticker": t, "period": p, **{m: cell.get(m) for m in METRICS},
                   "complete": bool(cell.get("complete")), "closed": cell.get("closed"), "stored_at": now}
@@ -258,8 +254,8 @@ def write(totals: dict, breaks: dict, stamp: str, keep: set[str] = frozenset(),
                for t, rows in breaks.items() for b in rows]
     cells = [r for r in all_cells if r["period"] not in keep]
     brk = [r for r in all_brk if r["period"] not in keep]
-    new_cells = [r for r in all_cells if r["period"] in keep and (r["ticker"], r["period"]) not in held]
-    new_brk = [r for r in all_brk if r["period"] in keep and (r["ticker"], r["period"]) not in held]
+    new_cells = [r for r in all_cells if r["period"] in keep]
+    new_brk = [r for r in all_brk if r["period"] in keep]
     kept = sorted(keep)
     marks = ", ".join("?" * len(kept))
     not_kept = f" WHERE period NOT IN ({marks})" if kept else ""

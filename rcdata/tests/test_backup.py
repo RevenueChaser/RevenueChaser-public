@@ -243,7 +243,7 @@ def test_no_watchlists_file_is_a_good_run_with_nothing_written(backup_dir):
 def _fill_ops() -> None:
     ops.enqueue("market_series", {"x": 1}, by="test")
     ops.sync_issues("prices/serving", ["price_gap_no_action"], [("price_gap_no_action", "SPY", "price missing")])
-    ops.watch_add("stock", "AAPL", by="avo", note="pinned")
+    ops.put_rows("watchlist_stock", [{"ticker": "AAPL", "added_at": 1.0, "added_by": "avo", "note": "pinned"}])
     ops.count_calls("uw", 3)
     ops.kind_mode_set("market", "full", by="test")
 
@@ -284,11 +284,11 @@ def test_the_ops_copy_restores_by_taking_the_file_into_an_empty_market_root(sqli
 
 def test_s3_a_write_landing_during_the_ops_backup_does_not_fail_it(sqlite_ops, backup_dir, monkeypatch):
     """The counts and the online backup are one read transaction: a write landing between them is in neither."""
-    ops.watch_add("stock", "AAPL", by="test")
+    ops.put_rows("watchlist_stock", [{"ticker": "AAPL", "added_at": 1.0, "added_by": "test", "note": None}])
     real = backup._online_backup
 
     def write_then_copy(source, target):
-        ops.watch_add("stock", "MSFT", by="a writer racing the backup")
+        ops.put_rows("watchlist_stock", [{"ticker": "MSFT", "added_at": 1.0, "added_by": "a writer racing the backup", "note": None}])
         real(source, target)
     monkeypatch.setattr(backup, "_online_backup", write_then_copy)
     copy = backup.run_backup(only="ops")["ops"]
@@ -314,7 +314,7 @@ def test_the_ops_copy_is_built_off_the_backup_folder(sqlite_ops, backup_dir, mon
 
 
 def test_an_ops_copy_whose_kept_rows_do_not_match_is_failed_and_leaves_nothing(sqlite_ops, backup_dir, monkeypatch):
-    ops.watch_add("stock", "AAPL", by="test")
+    ops.put_rows("watchlist_stock", [{"ticker": "AAPL", "added_at": 1.0, "added_by": "test", "note": None}])
     real = backup._sqlite_counts
     monkeypatch.setattr(backup, "_sqlite_counts", lambda p: {**real(p), "watchlist_stock": 0})
     with pytest.raises(backup.BackupFailed, match="ops"):
@@ -426,8 +426,8 @@ def test_on_redis_the_backup_restores_with_the_one_time_copy(backup_dir, monkeyp
 def test_the_redis_ops_copy_is_written_in_one_transaction_and_filtered(backup_dir, monkeypatch):
     # #387: an autocommit insert per row made 42k commits, 9-11 min a night and past the 30 min unit limit.
     from revenuechaser.rcdata import ops_copy, ops_redis
-    ops.watch_add("stock", "AAPL", by="test")
-    ops.watch_add("stock", "MSFT", by="test")
+    ops.put_rows("watchlist_stock", [{"ticker": "AAPL", "added_at": 1.0, "added_by": "test", "note": None}])
+    ops.put_rows("watchlist_stock", [{"ticker": "MSFT", "added_at": 1.0, "added_by": "test", "note": None}])
     ops.enqueue("market_series", {"x": 1}, by="test")
     taken = {t: ops.rows(t) for t in ops.TABLES if t != "ops_schema"}
     assert len(taken["watchlist_stock"]) == 2 and len(taken["build_requests"]) == 1

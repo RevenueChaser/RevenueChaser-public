@@ -23,7 +23,7 @@ from .result import ProviderResult
 
 logger = logging.getLogger(__name__)
 # Redirectable so the end-to-end harness can point fetches at a local mock
-# server. Read as a module global inside _get, never captured on the client.
+# server. Read as a module global inside get_result, never captured on the client.
 BASE = os.getenv("RC_UW_BASE") or "https://api.unusualwhales.com/api"
 
 # UW is called directly (avo, 9 Dec 2026: "UW de proxy kullanimini kapat, artik gerek olmayacak", #1995; the
@@ -107,7 +107,7 @@ def uw_segment(ticker) -> str:
 
 
 # Body shapes for the endpoint methods (B5): each takes a decoded body and returns what the method hands
-# back. ``shape({})`` is the empty placeholder a failed request gets, the same value ``_get``'s ``{}``
+# back. ``shape({})`` is the empty placeholder a failed request gets, the same value the old ``_get``'s ``{}``
 # used to turn into, so the plain methods return exactly what they returned before.
 def _rows(data) -> list:
     """The ``data`` list of a ``{"data": [...]}`` body (or a bare list body)."""
@@ -156,7 +156,7 @@ class UWClient:
         if self.key:
             self.headers["Authorization"] = f"Bearer {self.key}"
         self._client = httpx.Client(timeout=15, headers=self.headers, mounts=_mounts())
-        # Set by ``_get`` when the API rejects our credentials (401/403), so an
+        # Set by ``get_result`` when the API rejects our credentials (401/403), so an
         # empty board can be explained instead of just looking like "no data".
         self.auth_error: Optional[dict] = None
         self._verified: Optional[tuple[bool, Optional[str]]] = None
@@ -187,17 +187,6 @@ class UWClient:
         """True when a key is *present*. Says nothing about whether it works —
         use :meth:`verify` for that."""
         return bool(self.key)
-
-    def _get(self, ep: str, params: dict = None) -> dict | list:
-        """Compatibility wrapper (ADR-1): the payload, or ``{}`` on final failure.
-
-        The failure itself is not lost: it is recorded on the client and shows
-        in :meth:`health`. No client method calls it any more (B5, DF100): each
-        endpoint method has a ``*_result`` twin built on :meth:`get_result`, which
-        new code should call instead.
-        """
-        res = self.get_result(ep, params)
-        return res.data if res.status == "ok" else {}
 
     def _shaped(self, ep: str, params: Optional[dict], shape: Callable[[Any], Any]) -> ProviderResult:
         """One request through :meth:`get_result`, its body passed through ``shape``.
@@ -374,7 +363,7 @@ class UWClient:
         return ProviderResult("failed", {}, dict(rec), ep)
 
     def health(self) -> dict:
-        """Call accounting for this client: how many ``_get`` calls ran, how many
+        """Call accounting for this client: how many ``get_result`` calls ran, how many
         finally failed (after retries), the first 20 failures, and the auth
         error if the key was rejected. A job reads this after its runner.
 

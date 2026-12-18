@@ -486,8 +486,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         + (f"{vanna_note} A flow effect, not a support guarantee." if vanna_note else "")
     ).rstrip()
 
-    # ── v2 components ──
-    cards = build_summary(snapshot)
+    # ── v2 components ── (``cards`` is the summary built above)
     # 1D/1W deltas per positioning metric, keyed by summary card title. One history read for the whole report:
     # each card's pill and the header strip's GEX deltas (#49 — it used to be loaded and derived a second time).
     try:

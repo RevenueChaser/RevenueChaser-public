@@ -3,7 +3,7 @@
 Before B5, 36 endpoint methods called ``self._get``, which answers ``{}`` on a final failure, so a failed
 call read as an empty market. Now:
 
-* no ``UWClient`` method calls ``self._get`` (only the wrapper itself remains, for old outside callers);
+* no ``UWClient`` method calls ``self._get`` (the wrapper itself is gone too, #2248);
 * each endpoint method has a ``*_result`` method returning a ``ProviderResult``: ``ok`` with the shaped
   data (possibly empty), ``failed`` with the same empty placeholder the plain method returns, or
   ``partial`` for the methods that make several requests and lost some of them;
@@ -18,7 +18,6 @@ from datetime import date
 
 import pytest
 
-from revenuechaser.core.providers import unusual_whales as uwmod
 from revenuechaser.core.providers.result import ProviderResult
 from revenuechaser.core.providers.unusual_whales import UWClient
 
@@ -225,12 +224,6 @@ def test_no_tickers_is_ok_and_makes_no_request(twin):
     c, calls = _client(_failed())
     res = getattr(c, twin)([])
     assert res.status == "ok" and res.data == {} and calls == []
-
-
-def test_the_module_still_exposes_the_compatibility_wrapper():
-    c, _ = _client(_failed())
-    assert c._get("/x") == {}
-    assert uwmod.UWClient._get.__doc__
 
 
 # ── #519 finding 5: a dashed ticker outside a path is sent and keyed the way the caller wrote it ─────────────────

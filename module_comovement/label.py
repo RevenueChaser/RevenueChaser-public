@@ -4,8 +4,6 @@
 enriched versus the names clustered at the same cut. The text carries the share
 and the lift (``Regional Banks 83%, ×17``). Nothing that passes stays ``None``
 (the board shows ``Cluster N``).
-
-``label_cluster`` is the legacy majority rule, kept for research scripts.
 """
 from __future__ import annotations
 
@@ -20,7 +18,7 @@ from . import config
 
 
 def _kept(value) -> bool:
-    # Same skip as ``_majority``: blank, and unclassified ("Unclassified" / legacy "Other").
+    # Blank, and unclassified ("Unclassified" / legacy "Other").
     return bool(value) and not is_unclassified(value)
 
 
@@ -129,40 +127,3 @@ def label_level(clusters: dict[int, list[str]], industry_by_ticker: dict[str, st
     industry = _label_by(clusters, industry_tags, background)
     themes = _label_by(clusters, theme_tags, background)
     return {cid: industry[cid] or themes[cid] for cid in clusters}
-
-
-def _majority(counter: Counter, n: int, min_share: float) -> str | None:
-    # Never name a group after "no value": blank, the unknown bucket ("Unclassified", and the legacy
-    # "Other" on rows the identity master has not reached) and the theme catch-all ("Other") alike.
-    for key in [k for k in counter if not k or is_unclassified(k)]:
-        del counter[key]
-    if not counter:
-        return None
-    value, count = counter.most_common(1)[0]
-    # Strictly more than ``min_share`` — a 50/50 tie is not a shared business.
-    return value if count / n > min_share else None
-
-
-def label_cluster(members: list[str], industry_by_ticker: dict[str, str],
-                  themes_by_ticker: dict[str, list[str]] | None = None,
-                  min_share: float = config.LABEL_MIN_SHARE,
-                  min_n: int = config.LABEL_MIN_N) -> str | None:
-    """Legacy majority label, kept for research scripts. Prefer :func:`label_level`.
-
-    A shared industry / theme, or ``None`` for a neutral cluster.
-    """
-    n = len(members)
-    if n < min_n:
-        return None
-
-    industry = _majority(Counter(industry_by_ticker.get(t) for t in members), n, min_share)
-    if industry:
-        return industry
-
-    if themes_by_ticker:
-        themes: Counter = Counter()
-        for t in members:
-            for th in (themes_by_ticker.get(t) or []):
-                themes[th] += 1
-        return _majority(themes, n, min_share)
-    return None

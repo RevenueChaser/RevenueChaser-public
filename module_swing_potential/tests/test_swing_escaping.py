@@ -35,8 +35,7 @@ def _payload() -> dict:
         "ma_alignment": "stacked", "entry": 10.0, "target": 12.0, "stop": 9.0,
         "rr": 2.0, "atr": 0.5,
         "gates": {"minervini": _gate("Minervini"), "weinstein": _gate("Weinstein"),
-                  "qullamaggie": _gate("Qullamaggie")},
-        "flow": {"status": "not_scanned"}}]
+                  "qullamaggie": _gate("Qullamaggie")}}]
     return p
 
 

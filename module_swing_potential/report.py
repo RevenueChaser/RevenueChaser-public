@@ -638,7 +638,7 @@ function start(){
   <div class="grid" id="grid">{cards}</div>
 
   <footer>
-    <span>Sources: {names_from} (names) · daily bars and market caps (prices store) · Unusual Whales (flow — manual only). For information only, not financial advice.</span>
+    <span>Sources: {names_from} (names) · daily bars and market caps (prices store) · options flow is not read. For information only, not financial advice.</span>
     <span id="flow-flag">Flow not scanned</span>
   </footer>
 </div>

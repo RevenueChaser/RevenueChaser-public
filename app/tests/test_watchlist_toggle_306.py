@@ -44,7 +44,6 @@ def test_a_toggle_on_a_stale_read_keeps_a_ticker_added_meanwhile(client, monkeyp
 def test_the_route_never_rewrites_the_whole_list(client, monkeypatch):
     def boom(*a, **k):
         raise AssertionError("the toggle rewrote the whole watchlist")
-    monkeypatch.setattr(ops, "watch_replace", boom)
     monkeypatch.setattr(rawstore, "save_watchlist", boom)
     assert client.post("/api/watchlist/toggle/AAA").status_code == 200
     assert client.post("/api/watchlist/toggle/AAA").status_code == 200

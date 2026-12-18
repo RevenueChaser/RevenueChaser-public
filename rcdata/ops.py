@@ -1077,69 +1077,6 @@ def _watch_kind(kind: str) -> str:
     return kind
 
 
-def _watch_write(con: sqlite3.Connection, kind: str, ticker: str, action: str, by: str, note: str | None) -> bool:
-    """Add or remove ``ticker`` and write its history row, inside the caller's transaction; False when nothing moved."""
-    now = time.time()
-    if action == "add":
-        cur = con.execute(f"INSERT OR IGNORE INTO watchlist_{kind} VALUES (?, ?, ?, ?)", (ticker, now, by, note))
-    else:
-        cur = con.execute(f"DELETE FROM watchlist_{kind} WHERE ticker = ?", (ticker,))
-    if not cur.rowcount:
-        return False
-    con.execute(f"INSERT INTO watchlist_{kind}_changes (ticker, action, at, by, note) VALUES (?, ?, ?, ?, ?)",
-                (ticker, action, now, by, note))
-    return True
-
-
-@_routed
-def watch_add(kind: str, ticker: str, *, by: str, note: str | None = None) -> bool:
-    """Add ``ticker`` (upper-cased) to a watch list and its history; False when it was already there."""
-    kind, ticker = _watch_kind(kind), ticker.strip().upper()
-    with _open() as con, _tx(con):
-        return _watch_write(con, kind, ticker, "add", by, note)
-
-
-@_routed
-def watch_remove(kind: str, ticker: str, *, by: str) -> bool:
-    kind, ticker = _watch_kind(kind), ticker.strip().upper()
-    with _open() as con, _tx(con):
-        return _watch_write(con, kind, ticker, "remove", by, None)
-
-
-@_routed
-def watch_toggle(kind: str, ticker: str, *, by: str) -> bool:
-    """Add ``ticker`` when it is not on the list, else remove it; whether it is on the list now.
-
-    The read and the write are one ``BEGIN IMMEDIATE`` transaction, so two clicks that race flip it twice, in turn,
-    and each writes its own history row.
-    """
-    kind, ticker = _watch_kind(kind), ticker.strip().upper()
-    with _open() as con, _tx(con):
-        there = con.execute(f"SELECT 1 FROM watchlist_{kind} WHERE ticker = ?", (ticker,)).fetchone() is not None
-        _watch_write(con, kind, ticker, "remove" if there else "add", by, None)
-        return not there
-
-
-@_routed
-def watch_replace(kind: str, tickers, *, by: str) -> tuple[int, int]:
-    """Make the list exactly ``tickers`` in one transaction; ``(added, removed)``, each with its history row."""
-    kind = _watch_kind(kind)
-    want = {str(t).strip().upper() for t in tickers if str(t).strip()}
-    with _open() as con, _tx(con):
-        have = {r[0] for r in con.execute(f"SELECT ticker FROM watchlist_{kind}")}
-        for t in sorted(have - want):
-            _watch_write(con, kind, t, "remove", by, None)
-        for t in sorted(want - have):
-            _watch_write(con, kind, t, "add", by, None)
-    return len(want - have), len(have - want)
-
-
-@_routed
-def watch_list(kind: str) -> list[str]:
-    with _open() as con:
-        return [r[0] for r in con.execute(f"SELECT ticker FROM watchlist_{_watch_kind(kind)} ORDER BY ticker")]
-
-
 @_routed
 def schedule_set(dataset: str, cadence: str, next_due: str | None) -> None:
     with _open() as con:
@@ -1729,20 +1666,6 @@ def runs_exist(run_ids) -> set[str]:
         rows = _select(f"SELECT run_id FROM job_runs2 WHERE run_id IN ({', '.join('?' * len(chunk))})", tuple(chunk))
         found.update(r["run_id"] for r in rows)
     return found
-
-
-@_routed
-def watch_count(kind: str) -> int:
-    rows = _select(f"SELECT count(*) AS n FROM watchlist_{_watch_kind(kind)}")
-    return rows[0]["n"] if rows else 0
-
-
-@_routed
-def watch_last_change() -> float | None:
-    """The newest add or remove on either watch list (epoch seconds), or None; never creates the file."""
-    rows = _select(" UNION ALL ".join(f"SELECT max(at) AS at FROM watchlist_{k}_changes" for k in WATCH_KINDS))
-    stamps = [r["at"] for r in rows if r["at"] is not None]
-    return max(stamps) if stamps else None
 
 
 @_routed

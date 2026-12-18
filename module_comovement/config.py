@@ -153,10 +153,7 @@ OOS_MIN_OBS = round(OOS_MIN_SHARE * OOS_HOLDOUT)   # 40 at the default holdout
 PERSIST_MIN_JACCARD = 0.5
 
 # ── Labeling ────────────────────────────────────────────────────────────────
-# Legacy majority rule (label_cluster, research scripts only): more than half
-# the members share one industry or theme, and the cluster is big enough.
-LABEL_MIN_SHARE = 0.5
-# Both rules: a cluster smaller than this is never named.
+# A cluster smaller than this is never named.
 LABEL_MIN_N = 4
 # Enrichment rule (label_level, #97). Against the names clustered at that cut,
 # an industry (else a theme) must pass every gate: BH q, hits, share and lift.

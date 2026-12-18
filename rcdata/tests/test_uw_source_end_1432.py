@@ -5,6 +5,10 @@ source has ended must simply stop being asked for, instead of failing on every p
 Settings board for ever. That dataset is gone since F31 (its last snapshots are frozen Parquet, ``uw_frozen``), so
 the gate is shown on another quarterly ownership dataset. No provider call: every test stops at ``is_due`` or
 ``status_of``.
+
+Dormant gate (#2248 xs3-43-I3): ``due.SOURCE_ENDS`` is empty and nothing writes it, so the dated tests below guard
+branches no live dataset reaches today. They stay because a provider end can come back; delete the gate and these
+tests together if avo decides it will not.
 """
 from __future__ import annotations
 

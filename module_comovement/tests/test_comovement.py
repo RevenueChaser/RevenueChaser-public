@@ -14,7 +14,7 @@ import pytest
 from revenuechaser.rcdata.tests import universe_store
 from revenuechaser.core import rawstore
 from revenuechaser.module_comovement.tests import prices_bars
-from revenuechaser.module_comovement import (cluster, config, engine, label, noise,
+from revenuechaser.module_comovement import (cluster, config, engine, noise,
                                              ohlc, returns)
 
 
@@ -283,60 +283,6 @@ def test_mean_intra_corr_high_within_group():
     _Z, _l, corr, groups = cluster.clusters(ret, (2,))
     for members in groups[2].values():
         assert cluster.mean_intra_corr(corr, members) > 0.9
-
-
-# ── labeling (legacy majority: label_cluster, kept for research scripts) ───
-# #97 moved the board onto label_level. These tests still pin the old helper.
-def test_label_when_majority_shares_an_industry():
-    members = ["NVDA", "AMD", "AVGO", "INTC"]
-    industries = {t: "Semiconductors" for t in members}
-    assert label.label_cluster(members, industries) == "Semiconductors"
-
-
-def test_label_takes_the_industry_text_by_ticker_as_a_keyword():
-    """#266: a cluster is named after the industry (UW's two levels), not a sub-industry."""
-    members = ["MSFT", "ADBE", "CRM", "ORCL"]
-    industries = {"MSFT": "Software - Infrastructure", "ADBE": "Software - Application",
-                  "CRM": "Software - Application", "ORCL": "Software - Application"}
-    assert label.label_cluster(members, industry_by_ticker=industries) == "Software - Application"
-
-
-def test_label_does_not_merge_industries_that_share_a_prefix():
-    # "Software - Application" and "Software - Infrastructure" are two industries: 2 of 4 each is no majority.
-    members = ["A", "B", "C", "D"]
-    industries = {"A": "Software - Application", "B": "Software - Application",
-                  "C": "Software - Infrastructure", "D": "Software - Infrastructure"}
-    assert label.label_cluster(members, industries) is None
-
-
-def test_label_is_none_when_mixed_or_too_small():
-    mixed = ["A", "B", "C", "D"]
-    industries = {"A": "Semiconductors", "B": "Semiconductors", "C": "Banks - Regional", "D": "Banks - Regional"}
-    assert label.label_cluster(mixed, industries) is None
-    assert label.label_cluster(["A", "B", "C"], {"A": "Banks", "B": "Banks", "C": "Banks"}) is None
-
-
-def test_label_falls_back_to_theme():
-    members = ["A", "B", "C", "D"]
-    themes = {t: ["Cloud Computing"] for t in members}
-    assert label.label_cluster(members, {}, themes) == "Cloud Computing"
-
-
-def test_label_never_names_a_group_after_the_unknown_bucket():
-    """R3 (#86): ``Unclassified`` (the master's unknown) and the legacy ``Other`` are not businesses."""
-    members = ["A", "B", "C", "D"]
-    for unknown in ("Unclassified", "Other", ""):
-        assert label.label_cluster(members, {t: unknown for t in members}) is None, unknown
-    # the unknown bucket is skipped, so the theme still names the group
-    assert label.label_cluster(members, {t: "Unclassified" for t in members},
-                               {t: ["Cloud Computing"] for t in members}) == "Cloud Computing"
-    # ... and the theme catch-all is never a label either
-    assert label.label_cluster(members, {}, {t: ["Other"] for t in members}) is None
-    # a real industry still wins over a majority of unknowns being popped
-    industries = {"A": "Semiconductors", "B": "Semiconductors", "C": "Unclassified", "D": "Unclassified"}
-    assert label.label_cluster(members, industries) is None        # 2 / 4 is not a strict majority
-    industries = {"A": "Semiconductors", "B": "Semiconductors", "C": "Semiconductors", "D": "Unclassified"}
-    assert label.label_cluster(members, industries) == "Semiconductors"
 
 
 # ── ohlc ────────────────────────────────────────────────────────────────────

@@ -13,9 +13,8 @@ Live input (wired):
   of a run's names, not 100% and 82% of them. Fewer than 20 paired
   observations, or zero yield variance, is unavailable — never a 0 fill.
 
-Not wired (optional kwargs, pipeline does not pass them):
-- FX tailwind / FX exposure, regulatory / geopolitical text, consensus
-  crowding. ``regulatory_risk="low"`` is not a signal.
+The FX, regulatory, geopolitical, consensus and real-yield inputs were never
+wired (no caller passed them) and are gone (#2248 xs3-26-I2).
 """
 from typing import Optional
 
@@ -69,22 +68,10 @@ def yield_beta(
     return cov / var_dy
 
 
-def _regulatory_is_severe(text: str) -> bool:
-    low = text.lower()
-    return "high" in low or "sanction" in low
-
-
 def score(
     rate_sensitivity: Optional[float] = None,
     rate_event_overlap: Optional[bool] = None,
     beta_tstat: Optional[float] = None,
-    beta_to_10y_real_yields: Optional[float] = None,
-    constant_currency_growth: Optional[float] = None,
-    reported_growth: Optional[float] = None,
-    consensus_long: Optional[bool] = None,
-    regulatory_risk: Optional[str] = None,
-    geopolitical_risk: Optional[str] = None,
-    fx_exposure: Optional[float] = None,
 ) -> RuleResult:
     score_val = 0.0
     reasons: list[str] = []
@@ -116,44 +103,6 @@ def score(
             reasons.append(f"high rate sensitivity ({rate_sensitivity:.1f}x)")
         if rate_event_overlap and mag <= RATE_HIGH:
             reasons.append("rate event overlap but duration not extreme — no veto")
-
-    if beta_to_10y_real_yields is not None:
-        live = True
-        raw_metrics["beta_to_10y_real_yields"] = round(float(beta_to_10y_real_yields), 3)
-        if abs(beta_to_10y_real_yields) > 0.5:
-            score_val -= 10
-            reasons.append("strong yield beta")
-
-    if constant_currency_growth is not None and reported_growth is not None:
-        live = True
-        fx_tailwind = reported_growth - constant_currency_growth
-        raw_metrics["fx_tailwind"] = round(fx_tailwind, 4)
-        if fx_tailwind > 0.02:
-            score_val -= 10
-            reasons.append("FX tailwind inflating reported growth")
-
-    if consensus_long is True:
-        live = True
-        score_val -= 15
-        reasons.append("consensus crowded positioning")
-
-    if regulatory_risk and _regulatory_is_severe(regulatory_risk):
-        live = True
-        score_val -= 20
-        reasons.append(f"regulatory risk: {regulatory_risk}")
-        flags.append(f"regulatory: {regulatory_risk}")
-
-    if geopolitical_risk:
-        text = str(geopolitical_risk).strip()
-        if text and text.lower() not in ("low", "none", "n/a"):
-            live = True
-            score_val -= 20
-            reasons.append(f"geopolitical risk: {text}")
-
-    if fx_exposure is not None and abs(fx_exposure) > 0.25:
-        live = True
-        score_val -= 10
-        reasons.append(f"significant FX exposure ({fx_exposure:.0%})")
 
     if not live:
         return RuleResult(

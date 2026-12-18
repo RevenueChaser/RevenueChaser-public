@@ -1,8 +1,7 @@
 """A rejected API key must be loud, not an empty board.
 
-``UWClient._get`` swallows every exception by design (callers expect ``{}``),
-which meant a 401 looked exactly like a quiet market. These tests pin the two
-things that make it diagnosable: the client remembers the auth failure, and
+``UWClient.get_result`` answers a failure as a ``failed`` result, not an exception, so a 401 could look
+exactly like a quiet market. These tests pin the two things that make it diagnosable: the client remembers the auth failure, and
 ``verify`` refuses up front with an actionable message.
 """
 from __future__ import annotations
@@ -39,19 +38,19 @@ def _client(monkeypatch, response, key: str = "k") -> UWClient:
 class TestGetRecordsAuthFailures:
     def test_401_sets_auth_error_and_still_returns_empty(self, monkeypatch):
         c = _client(monkeypatch, _Resp(401, text="token invalid"))
-        assert c._get("/stock/AAPL/info") == {}
+        assert c.get_result("/stock/AAPL/info").status == "failed"
         assert c.auth_error["status"] == 401
         assert c.auth_error["endpoint"] == "/stock/AAPL/info"
 
     def test_403_is_also_an_auth_failure(self, monkeypatch):
         c = _client(monkeypatch, _Resp(403))
-        c._get("/stock/AAPL/info")
+        c.get_result("/stock/AAPL/info")
         assert c.auth_error["status"] == 403
 
     def test_first_auth_failure_logs_the_actionable_message(self, monkeypatch, caplog):
         c = _client(monkeypatch, _Resp(401))
         with caplog.at_level(logging.ERROR):
-            c._get("/stock/AAPL/info")
+            c.get_result("/stock/AAPL/info")
         assert "unusualwhales.com/api" in caplog.text
         assert "UNUSUAL_WHALES_API_KEY" in caplog.text
 
@@ -60,23 +59,23 @@ class TestGetRecordsAuthFailures:
         monkeypatch.delenv("UNUSUAL_WHALES_API_KEY", raising=False)
         c = _client(monkeypatch, _Resp(401), key="")
         with caplog.at_level(logging.ERROR):
-            c._get("/stock/AAPL/info")
+            c.get_result("/stock/AAPL/info")
         assert "missing" in caplog.text.lower() and "life-with-keys" in caplog.text
         assert "set but not valid" not in caplog.text
 
     def test_repeat_auth_failures_do_not_repeat_the_long_message(self, monkeypatch, caplog):
         c = _client(monkeypatch, _Resp(401))
-        c._get("/a")
+        c.get_result("/a")
         caplog.clear()
         with caplog.at_level(logging.DEBUG):
-            c._get("/b")
+            c.get_result("/b")
         assert "unusualwhales.com/api" not in caplog.text
         assert "credentials rejected" in caplog.text
 
     def test_non_auth_error_is_warned_but_not_recorded_as_auth(self, monkeypatch, caplog):
         c = _client(monkeypatch, _Resp(500, text="boom"))
         with caplog.at_level(logging.WARNING):
-            assert c._get("/x") == {}
+            assert c.get_result("/x").status == "failed"
         assert c.auth_error is None
         assert "HTTP 500" in caplog.text
 
@@ -88,13 +87,13 @@ class TestGetRecordsAuthFailures:
 
         monkeypatch.setattr(c._client, "get", _boom)
         with caplog.at_level(logging.WARNING):
-            assert c._get("/x") == {}
+            assert c.get_result("/x").status == "failed"
         assert "ConnectError" in caplog.text
         assert c.auth_error is None
 
     def test_success_leaves_auth_error_unset(self, monkeypatch):
         c = _client(monkeypatch, _Resp(200, {"data": [1]}))
-        assert c._get("/x") == {"data": [1]}
+        assert c.get_result("/x") == {"data": [1]}
         assert c.auth_error is None
 
 
