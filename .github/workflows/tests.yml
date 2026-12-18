@@ -139,7 +139,10 @@ jobs:
         env:
           BASE: origin/${{ github.base_ref }}
         run: |
-          if git diff --name-only "$BASE"...HEAD | grep -q '^v2/android/'; then echo "android=true" >> "$GITHUB_OUTPUT"; fi
+          # A failed diff (no merge-base, a missing base ref) runs the Android job, never skips it (#2246, xs3-24-I2).
+          if ! changed=$(git diff --name-only "$BASE"...HEAD); then
+            echo "::warning::git diff against $BASE failed; the Android job runs"; echo "android=true" >> "$GITHUB_OUTPUT"
+          elif printf '%s\n' "$changed" | grep -q '^v2/android/'; then echo "android=true" >> "$GITHUB_OUTPUT"; fi
       - id: dfss
         # A pull request that starts a new design (a schema-version value changes, a provider or dataset file is
         # added, a v2 board is added) carries its DFSS acceptance table, a `DFSS: <plan path>.md` line or

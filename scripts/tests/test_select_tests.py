@@ -589,3 +589,18 @@ def test_the_workflow_runs_every_pull_request_and_passes_docs_to_the_gate():
     env = {**os.environ, "PLAN": "success", "MODE": "DOCS", "UNIT": "skipped", "E2E": "skipped", "WEB": "skipped",
            "ANDROID": "skipped"}
     assert subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True).returncode == 0
+
+
+def _android_step_script() -> str:
+    wf = (_REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    step = wf.split("\n      - id: android\n", 1)[1].split("\n      - id: ", 1)[0]
+    return "\n".join(line[10:] for line in step.split("run: |\n", 1)[1].splitlines() if line.startswith(" " * 10))
+
+
+def test_a_failed_git_diff_runs_the_android_job(tmp_path):
+    """#2246 xs3-24-I2: a diff that fails (here: no git repository) must not read as "no Android change"."""
+    out = tmp_path / "out"
+    out.write_text("")
+    env = {**os.environ, "BASE": "origin/main", "GITHUB_OUTPUT": str(out), "GIT_CEILING_DIRECTORIES": str(tmp_path)}
+    subprocess.run(["bash", "-e", "-c", _android_step_script()], cwd=tmp_path, env=env, capture_output=True)
+    assert "android=true" in out.read_text()
