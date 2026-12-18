@@ -39,6 +39,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.FileStore
+import com.revenuechaser.v2.repo.Lane
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.runRefresh
 import com.revenuechaser.v2.repo.Repository
@@ -66,26 +67,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** How often an open screen asks again: the door answers 304 while the bytes are the same (plan section 3.3). */
 private const val RECHECK_MS = 15_000L
-
-/** One stored-then-checked read and its parsed form. Parses only when the bytes changed. */
-class Lane<T>(private val parse: (ByteArray) -> T?) {
-    val snapshot = MutableStateFlow<Snapshot?>(null)
-    val parsed = MutableStateFlow<T?>(null)
-    val refreshing = MutableStateFlow(false)
-    private var parsedFrom: ByteArray? = null
-
-    suspend fun run(repo: Repository, key: String, path: String) {
-        refreshing.value = true
-        repo.load(key, path).collect { s ->
-            if (s.body != null && s.body !== parsedFrom) {
-                parsed.value = withContext(Dispatchers.Default) { parse(s.body) }
-                parsedFrom = s.body
-            }
-            snapshot.value = s
-        }
-        refreshing.value = false
-    }
-}
 
 class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)

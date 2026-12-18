@@ -14,6 +14,7 @@ enum class Problem(val sentence: String) {
     ServerDown("The door on homesrv did not answer. Showing the last copy."),
     NoEnvelope("The server has no envelope for this board yet."),
     Refused("The door refused the read."),
+    Unreadable("The server's answer could not be read. Showing the last copy."),
 }
 
 sealed interface Fetch {
@@ -34,6 +35,9 @@ class Door(
         .readTimeout(15, TimeUnit.SECONDS)
         .build(),
 ) {
+    /** Presses are not retried by OkHttp: a silently repeated POST would run the job twice (#2244). */
+    private val pressHttp = http.newBuilder().retryOnConnectionFailure(false).build()
+
     fun get(path: String, etag: String?): Fetch {
         val request = Request.Builder().url(base.resolve(path)!!).apply {
             if (etag != null) header("If-None-Match", etag)
@@ -64,6 +68,6 @@ class Door(
                 post(FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build())
             }
         }.build()
-        return http.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
+        return (if (form != null) pressHttp else http).newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
     }
 }

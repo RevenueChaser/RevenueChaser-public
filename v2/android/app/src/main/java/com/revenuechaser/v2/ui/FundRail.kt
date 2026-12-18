@@ -82,9 +82,7 @@ private val CUR = mapOf("USD" to "$", "EUR" to "€", "GBP" to "£", "JPY" to "�
 /** v1 `money(unit, v)`: each row's own currency symbol, or the code and a space. */
 fun money(unit: String, v: Double?): String {
     if (v == null) return DASH
-    val a = kotlin.math.abs(v)
-    val n = when { a >= 1e9 -> "${f(a / 1e9, 2)}B"; a >= 1e6 -> "${f(a / 1e6, 1)}M"; a >= 1e3 -> "${f(a / 1e3, 1)}K"; else -> "${Math.round(a)}" }
-    return (if (v < 0) "-" else "") + (CUR[unit] ?: "$unit ") + n
+    return usd(v, CUR[unit] ?: "$unit ")
 }
 
 private val GEO_WHY = mapOf("no_compustat" to "no row", "region" to "region", "state" to "US state", "no_peer" to "no peer")

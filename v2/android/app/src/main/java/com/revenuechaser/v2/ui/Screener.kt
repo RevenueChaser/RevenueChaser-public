@@ -16,7 +16,9 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -74,15 +76,16 @@ internal fun fixed(v: Double, digits: Int, grouped: Boolean = false): String {
     return DecimalFormat(pattern, DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(BigDecimal(v))
 }
 
-/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. */
-fun usd(v: Double): String {
+/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. [sym] is v1 `money`'s
+ * per-row currency: the same scaling, one copy (#2241). */
+fun usd(v: Double, sym: String = "$"): String {
     val a = abs(v)
     val s = if (v < 0) "-" else ""
     return when {
-        a >= 1e9 -> "$s$${fixed(a / 1e9, 2)}B"
-        a >= 1e6 -> "$s$${fixed(a / 1e6, 1)}M"
-        a >= 1e3 -> "$s$${fixed(a / 1e3, 1)}K"
-        else -> "$s$${a.roundToLong()}"
+        a >= 1e9 -> "$s$sym${fixed(a / 1e9, 2)}B"
+        a >= 1e6 -> "$s$sym${fixed(a / 1e6, 1)}M"
+        a >= 1e3 -> "$s$sym${fixed(a / 1e3, 1)}K"
+        else -> "$s$sym${a.roundToLong()}"
     }
 }
 
@@ -298,11 +301,13 @@ fun statementsFoot(head: JsonObject?) =
 
 /** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8>`, as the web's
  * `fundFooter`: the date is the data's day (`data_asof`), never `built_at`. */
-fun fundFooter(shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String): String {
+fun fundFooter(shown: Int, total: Int, head: JsonObject?, asof: String?, nowMs: Long, runId: String,
+               zone: ZoneId = ZoneId.systemDefault()): String {
     val day = asof?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
     val when_ = if (day == null) "as of unknown" else {
-        val now = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).toLocalDate()
-        val days = ((nowMs - day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()) / 864e5).toLong().coerceAtLeast(0)
+        // The phone's own day, as the filters' "today" on the same screen (#2243).
+        val now = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        val days = ChronoUnit.DAYS.between(day, now).coerceAtLeast(0)
         val month = day.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.US)
         val text = "${day.dayOfMonth} $month" + if (day.year == now.year) "" else " ${day.year}"
         "as of $text · ${when (days) { 0L -> "today"; 1L -> "1 day ago"; else -> "$days days ago" }}"
