@@ -11,6 +11,7 @@ would make a correct deployment look broken.
 """
 from __future__ import annotations
 
+import re
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -91,6 +92,16 @@ def run(probes=None, budget_s: float | None = None) -> dict:
     return {"status": "degraded" if bad else "ok", "failed": bad, "budget_s": budget, "checks": checks}
 
 
+_URL_PASSWORD = re.compile(r"://[^\s/]*@")
+_QUERY_PASSWORD = re.compile(r"(?i)((?:^|[?&])[^=&\s]*password=)[^&\s]+")
+
+
+def _mask(text: str) -> str:
+    """Hide any URL password (``scheme://user:pass@host``) and password query value before it reaches /health."""
+    text = _URL_PASSWORD.sub("://***@", text)
+    return _QUERY_PASSWORD.sub(r"\1***", text)
+
+
 def _result(future, budget: float) -> dict:
     try:
         ok, detail = future.result(timeout=budget)
@@ -98,5 +109,5 @@ def _result(future, budget: float) -> dict:
         future.cancel()
         return {"ok": False, "detail": f"no answer in {budget:g}s"}
     except Exception as exc:                        # noqa: BLE001 - a probe's fault is a result, not a 500
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
-    return {"ok": ok, "detail": detail}
+        return {"ok": False, "detail": _mask(f"{type(exc).__name__}: {exc}")}
+    return {"ok": ok, "detail": _mask(detail)}

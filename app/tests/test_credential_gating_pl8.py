@@ -16,7 +16,7 @@ from revenuechaser.core import credentials
 from revenuechaser.core.tests.panel_client import panel_test_client
 
 # Never a real key: a recognisable string, only ever asserted absent from a message (see core/tests/test_credentials).
-DUMMY_TOKEN = "pl8-dummy-provider-key-value"
+DUMMY_TOKEN = "dummy-pl8-provider-key-value"
 
 # The providers core/credentials.py marks optional: a missing key degrades a board, it does not break a job.
 OPTIONAL_PROVIDERS = ("fred", "openfigi", "deepseek")
