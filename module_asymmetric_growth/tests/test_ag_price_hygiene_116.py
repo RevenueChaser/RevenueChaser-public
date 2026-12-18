@@ -147,6 +147,7 @@ def scan(monkeypatch, rawstore_tmp_db):
                                 "ticker": ticker, "sector": "Technology", "total_points": 7, "tier": 2,
                                 "themes": [], "tech_breakthrough": False, "signals": [], "flags": []})
         monkeypatch.setattr(engine.earnings_dates, "stored_next_dates", lambda: {})
+        monkeypatch.setattr(engine.earnings_dates, "calendar_next_dates", lambda: {})
         monkeypatch.setattr(engine.ownership, "sec13f_totals", lambda: {})
         monkeypatch.setattr(engine.ownership, "shares_outstanding", lambda t: {})
         monkeypatch.setattr(engine.ownership, "split_factors_13f", lambda p: {})

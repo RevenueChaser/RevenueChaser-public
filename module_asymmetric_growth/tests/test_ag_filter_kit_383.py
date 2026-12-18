@@ -116,11 +116,11 @@ def test_points_pill_and_a_sector_filter_narrow_more_than_either_alone(tmp_path,
 function shown(){ var g = _els['grid'].innerHTML; return ['AAA','BBB','CCC'].filter(function(t){ return g.indexOf(t) >= 0; }); }
 var log = {};
 log.all = shown();
-setPt('9'); log.pill = shown();
+setPt('8-7'); log.pill = shown();
 setPt('all');
 RCF.set({gics: {key: 'Technology', label: 'Technology', level: 1}});
 log.kit = shown();
-setPt('9'); log.both = shown();
+setPt('8-7'); log.both = shown();
 console.log(JSON.stringify(log));
 """, tmp_path, payload={"asof": "", "cards": _rows(cards)})
     both, pill, kit = set(out["both"]), set(out["pill"]), set(out["kit"])

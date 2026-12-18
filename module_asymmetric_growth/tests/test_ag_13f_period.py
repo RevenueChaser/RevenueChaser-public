@@ -13,27 +13,35 @@ def _p(shares: float) -> dict:
     return {"holders": 10, "new_holders": 2, "exited_holders": 1, "buy_flow": 5.0, "sell_flow": 1.0, "shares": shares}
 
 
+def _flat(*periods):
+    return {p: 1.0 for p in periods}
+
+
 def test_the_block_names_its_quarter_and_compares_the_one_before():
-    out = engine._institutional("AAA", {"AAA": {"2025-12-31": _p(100.0), "2026-03-31": _p(110.0)}})
+    out = engine._institutional("AAA", {"AAA": {"2025-12-31": _p(100.0), "2026-03-31": _p(110.0)}},
+                                factors=_flat("2025-12-31", "2026-03-31"))
     assert out["inst_quarter"] == "2026 Q1" and out["inst_prev_quarter"] == "2025 Q4"
     assert abs(out["inst_shares_delta_pct"] - 0.10) < 1e-12
 
 
 def test_a_skipped_quarter_gives_no_qoq_change():
-    out = engine._institutional("AAA", {"AAA": {"2025-09-30": _p(100.0), "2026-03-31": _p(150.0)}})
+    out = engine._institutional("AAA", {"AAA": {"2025-09-30": _p(100.0), "2026-03-31": _p(150.0)}},
+                                factors=_flat("2025-09-30", "2026-03-31"))
     assert out["inst_quarter"] == "2026 Q1" and out["inst_prev_quarter"] is None
     assert out["inst_shares_delta_pct"] is None
 
 
 def test_the_year_boundary_is_adjacent():
-    out = engine._institutional("AAA", {"AAA": {"2025-09-30": _p(100.0), "2025-12-31": _p(90.0)}})
+    out = engine._institutional("AAA", {"AAA": {"2025-09-30": _p(100.0), "2025-12-31": _p(90.0)}},
+                                factors=_flat("2025-09-30", "2025-12-31"))
     assert out["inst_prev_quarter"] == "2025 Q3" and abs(out["inst_shares_delta_pct"] + 0.10) < 1e-12
 
 
 def test_the_quarters_ride_with_the_stored_card_so_a_refresh_shows_them(rawstore_tmp_db):
     from revenuechaser.core import ticker_store
     card = {"ticker": "AAA", "period_ends": {"revenue": [None, None, None]}}
-    inst = engine._institutional("AAA", {"AAA": {"2025-12-31": _p(100.0), "2026-03-31": _p(110.0)}})
+    inst = engine._institutional("AAA", {"AAA": {"2025-12-31": _p(100.0), "2026-03-31": _p(110.0)}},
+                                 factors=_flat("2025-12-31", "2026-03-31"))
     card["period_ends"]["inst_13f"] = [inst.pop("inst_quarter"), inst.pop("inst_prev_quarter")]
     card.update(inst)
     ticker_store.write_from_cards([card], asof="2026-10-28")

@@ -46,10 +46,10 @@ def test_the_scan_passes_the_universe_rows_country(monkeypatch):
     """``enrich_and_score`` is where the universe row is in hand, so that is where the country comes from."""
     seen = {}
 
-    def spy(ticker, no_fetch=False, preload=None, spine_country=None):
-        seen["country"] = spine_country
+    def spy(ticker, no_fetch=False, preload=None, spine_country=None, security_type=None):
+        seen["country"], seen["security_type"] = spine_country, security_type
         return None
 
     monkeypatch.setattr(engine, "_cached_financials", spy)
-    engine.enrich_and_score("T", {"country": "JP", "quote": {}}, no_fetch=True, spine={})
-    assert seen["country"] == "JP"
+    engine.enrich_and_score("T", {"country": "JP", "security_type": "adr", "quote": {}}, no_fetch=True, spine={})
+    assert seen == {"country": "JP", "security_type": "adr"}        # and the type, for the ADR leg (#2252 M1)

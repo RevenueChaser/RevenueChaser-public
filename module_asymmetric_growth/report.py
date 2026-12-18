@@ -292,7 +292,8 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
         "Each card is a US-listed company scored on three signals: <b>accelerated growth</b> "
         "(revenue growth of 20%+ that is speeding up, gross margin 40%+), <b>survival</b> (positive free "
         "cash flow, low net debt, two years of runway) and <b>momentum</b> (near the 52-week high, rising "
-        "volume, above the 50-day average). Up to 9 points; the tiles above count the cards per band. "
+        "volume, above the 50-day average). Up to 8 points with the default rules (positive free cash flow "
+        "already scores survival, so runway is not counted); the tiles above count the cards per band. "
         "A signal is <b>strong</b> with 2 of its 3 checks passed: three strong signals make the <b>Balanced</b> "
         "tier, two the <b>Strong</b> tier, and the board opens on those two (ALL shows every card). The tier "
         "uses the default thresholds; the sliders move points only. "
@@ -436,8 +437,7 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
     {universe_tile}
     <div class="stat"><div class="v" id="b-tier3">{summary.get("tier_3", 0)}</div><div class="l">Balanced</div><div class="d">3 strong signals</div></div>
     <div class="stat"><div class="v" id="b-tier2">{summary.get("tier_2", 0)}</div><div class="l">Strong</div><div class="d">2 strong signals</div></div>
-    <div class="stat"><div class="v" id="b-9">{summary.get("pts_9", 0)}</div><div class="l">9 pts</div><div class="d">perfect score</div></div>
-    <div class="stat"><div class="v" id="b-87">{summary.get("pts_8_7", 0)}</div><div class="l">8-7 pts</div><div class="d">7-8 points</div></div>
+    <div class="stat"><div class="v" id="b-87">{summary.get("pts_8_7", 0)}</div><div class="l">8-7 pts</div><div class="d">7 points or more</div></div>
     <div class="stat"><div class="v" id="b-65">{summary.get("pts_6_5", 0)}</div><div class="l">6-5 pts</div><div class="d">5-6 points</div></div>
     <div class="stat"><div class="v" id="b-lt5">{summary.get("pts_lt5", 0)}</div><div class="l">&lt;5 pts</div><div class="d">0-4 points</div></div>
     <div class="stat"><div class="v" id="b-disruptive">{summary.get("disruptive_themed", 0)}</div><div class="l">Themed</div><div class="d">any pinned theme of the rotation map</div></div>
@@ -514,18 +514,19 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
         <tr><td rowspan="3">Signal 1</td><td>Accelerated Growth</td><td>Revenue growth of at least 20% · growth accelerating year-over-year (YoY) · gross profit margin of at least 40%</td></tr>
         <tr><td>Survival / Runway</td><td>Positive free cash flow (FCF) · net debt divided by total assets of at most 10% · cash runway of at least 2 years, read only when FCF is not positive (positive FCF needs no runway)</td></tr>
         <tr><td>Momentum / Volume</td><td>Price within 10% of the 52-week high · 10-day average trading volume at least 1.4× the 3-month average volume · price above the 50-day moving average (MA), read from the stored daily bars (the prices store) of the scored session</td></tr>
-        <tr><td>Scoring</td><td>—</td><td>Total points = the number of passed sub-criteria (0 to 9). Point buckets: 9 · 8-7 · 6-5 · below 5.</td></tr>
+        <tr><td>Scoring</td><td>—</td><td>Total points = the number of passed sub-criteria (0 to 8 with the default rules: positive FCF needs no runway). Point buckets: 8-7 · 6-5 · below 5.</td></tr>
         <tr><td>Tier</td><td>—</td><td>A signal is strong with at least {engine.TIER_MIN_PASSES} of its 3 sub-criteria passed. Balanced = 3 strong signals, Strong = 2. Computed with the default thresholds (the sliders move points only). Cards sort by tier, then points, then revenue growth capped at +100%.</td></tr>
         <tr><td>Sector</td><td>—</td><td>Financial Services and Real Estate (the universe sector) are not comparable on revenue, margin and free cash flow: their cards keep their points, carry a "Not comparable" badge and get no tier.</td></tr>
         <tr><td>Data checks</td><td>—</td><td>A prior year with revenue of zero or less, gross profit above revenue, or share counts on different bases (diluted against basic) make that figure unknown, not a fail. Growth above +{int(engine.RULES["suspicious_growth"] * 100)}% is flagged, scores as unknown and sorts with the unknowns. A name whose latest annual report ended more than {engine.RULES["stale_days"]} days ago is excluded and listed in the funnel. When only its revenue figure is that old (the newer reports carry none), the card reads the latest report with revenue unknown, is flagged and gets no tier.</td></tr>
         <tr><td>Overlays</td><td>—</td><td>Themed (any pinned theme of the rotation map; no theme is graded as disruptive) · Technological Breakthrough (research and development (R&amp;D) spending divided by revenue of at least 15%)</td></tr>
-        <tr><td>Warnings</td><td>—</td><td>High dilution (year-over-year (YoY) diluted share count growth above +20%)</td></tr>
+        <tr><td>Warnings</td><td>—</td><td>High dilution (year-over-year (YoY) share count growth above +20%, on diluted shares when both years report them, else basic)</td></tr>
       </table>
       <div class="note">
         Data: fundamentals from the Securities and Exchange Commission (SEC) EDGAR filings (annual 10-K) ·
         price, volume, 52-week high and 50-day mean from the stored daily price bars (the prices store, the session in the header) ·
         institutional ownership from SEC Form 13F (reported quarterly, ~45-day filing lag; the newest quarter whose filing
-        deadline has passed), held % = 13F shares (put on today's share basis by the splits since the quarter, from the prices store) ÷ shares outstanding (market cap ÷ price where none is stored); above 100% is shown as a check ·
+        deadline has passed), held % = 13F shares (put on today's share basis by the splits since the quarter, from the prices store) ÷ shares outstanding (market cap ÷ price where none is stored); above 100% is stored as unknown and flagged ·
+        next earnings date: the options screener's calendar, else Finnhub's, else Alpha Vantage's ·
         Unusual Whales (UW) options flow is manual-only (rule K3) ·
         no Seeking Alpha confirmation (rule 3).
         The scanner produces candidate lists, not directional signals.
@@ -548,7 +549,6 @@ def render_asymmetric_growth_hunter_html(result: dict) -> str:
       <span class="flbl">Points</span>
       <div class="tabs">
         <div class="tab on" data-pt="all" onclick="setPt('all')">ALL</div>
-        <div class="tab" data-pt="9" onclick="setPt('9')">9</div>
         <div class="tab" data-pt="8-7" onclick="setPt('8-7')">8-7</div>
         <div class="tab" data-pt="6-5" onclick="setPt('6-5')">6-5</div>
         <div class="tab" data-pt="<5" onclick="setPt('<5')">&lt;5</div>
@@ -639,7 +639,6 @@ function fmtDate(sec) {{
 }}
 
 function pointBucket(p) {{
-  if (p >= 9) return "9";
   if (p >= 7) return "8-7";
   if (p >= 5) return "6-5";
   return "<5";
@@ -747,7 +746,8 @@ var FLAG_TEXT = {{
   short_price_history: "Listed less than a year: the 52-week high is the highest since listing (at least {engine.BARS_52W_MIN} sessions)",
   mixed_share_basis: "Share counts on different bases (diluted against basic): dilution unknown",
   price_bar_older: "Price and momentum from an older session than the board's (a halt or a gap in the stored bars)",
-  no_recent_revenue: "No revenue figure in the last {engine.RULES["stale_days"]} days (the newer reports carry none): revenue unknown, no tier"
+  no_recent_revenue: "No revenue figure in the last {engine.RULES["stale_days"]} days (the newer reports carry none): revenue unknown, no tier",
+  inst_pct_over_100: "13F shares above 100% of shares outstanding: the share bases do not match, held % unknown"
 }};
 function flagsHtml(c) {{
   var lines = (c.flags || []).filter(function(f){{ return f !== "sector_not_comparable"; }})
@@ -781,7 +781,7 @@ function cardHtml(c) {{
       + 'margin and free cash flow: no tier">Not comparable</span>';
   }}
   return '<div class="card">'
-    + '<div class="head"><span class="mult">'+rcEsc(c.total_points)+'/9</span>' + tierBadge
+    + '<div class="head"><span class="mult">'+rcEsc(c.total_points)+'/'+rcEsc(c.signals.reduce(function(n,s){{ return n + (s.total||0); }}, 0))+'</span>' + tierBadge
     + (c.sector?'<span class="badge b-sector">'+rcEsc(c.sector)+'</span>':"")
     + indexBadges + '</div>'
     + '<div class="tick"><b>'+rcEsc(c.ticker)+'</b><span class="sep"> • </span>'+rcEsc(c.name)
@@ -905,8 +905,7 @@ function render() {{
   }});
   document.getElementById("b-tier3").textContent = DATA.filter(function(c){{ return c.tier===3; }}).length;
   document.getElementById("b-tier2").textContent = DATA.filter(function(c){{ return c.tier===2; }}).length;
-  document.getElementById("b-9").textContent = scored.filter(function(c){{ return c.total_points>=9; }}).length;
-  document.getElementById("b-87").textContent = scored.filter(function(c){{ return c.total_points>=7 && c.total_points<=8; }}).length;
+  document.getElementById("b-87").textContent = scored.filter(function(c){{ return c.total_points>=7; }}).length;
   document.getElementById("b-65").textContent = scored.filter(function(c){{ return c.total_points>=5 && c.total_points<=6; }}).length;
   document.getElementById("b-lt5").textContent = scored.filter(function(c){{ return c.total_points<5; }}).length;
   document.getElementById("b-disruptive").textContent = scored.filter(function(c){{ return c.themes && c.themes.length; }}).length;

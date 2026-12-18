@@ -59,12 +59,12 @@ def store(rawstore_tmp_db):
 
 def test_picks_map_the_shown_cards_column_by_column():
     rows = freeze.picks([_card("AAA", 9), _card("BBB", 6, price=None)])
-    assert rows[0] == {"subject": "AAA", "rank": 1, "score": 9.0, "bucket": "tier:none|pts_9", "market_cap": 8.0e8,
+    assert rows[0] == {"subject": "AAA", "rank": 1, "score": 9.0, "bucket": "tier:none|pts_8_7", "market_cap": 8.0e8,
                        "sector": "Information Technology", "shown_price": 12.5, "stop": None, "target": None}
     assert rows[1]["rank"] == 2 and rows[1]["bucket"] == "tier:none|pts_6_5" and rows[1]["shown_price"] is None
 
 
-@pytest.mark.parametrize("points, bucket", [(11, "pts_9"), (9, "pts_9"), (8, "pts_8_7"), (7, "pts_8_7"),
+@pytest.mark.parametrize("points, bucket", [(11, "pts_8_7"), (9, "pts_8_7"), (8, "pts_8_7"), (7, "pts_8_7"),
                                             (6, "pts_6_5"), (5, "pts_6_5"), (4, "pts_lt5"), (0, "pts_lt5")])
 def test_the_bucket_is_the_boards_points_bucket(points, bucket):
     # #380 S2: the tier leads the bucket (a card with no tier here); test_ag_tiers_380 covers tiers 3 and 2.
@@ -83,15 +83,14 @@ GOLDEN_CONFIG = {
         "net_debt_assets": 0.1, "runway": 2.0, "dist_52w": 0.1, "vol_ratio": 1.4,
         "above_sma50": True, "rd_intensity": 0.15, "dilution": 0.2,
     },
-    "DEFAULT_MC_RANGE": [50000000, 5000000000],
     "RULES": {"stale_days": 470, "suspicious_growth": 5.0,           # #380 S1 (C18)
               "tier_min_passes": 2,                                   # #380 S2 (tiers)
               "not_comparable_sectors": ["Financial Services", "Real Estate"],   # #380 S6 (C17)
               "momentum_windows": {"high_52w": 252, "high_52w_min": 63,   # #380 S4, D1 (#1001)
                                    "sma50": 50, "vol_3m": 63, "vol_10d": 10}},
 }
-GOLDEN_VERSION = "12"
-GOLDEN_MODEL_VERSION = "12+64bc4699"
+GOLDEN_VERSION = "13"
+GOLDEN_MODEL_VERSION = "13+19d99b12"
 
 
 def test_the_effective_config_is_the_golden_config():
@@ -115,7 +114,7 @@ def test_a_post_close_fetch_freezes_every_card(store):
     assert (out.frozen, out.source, out.label) == (3, "asymmetric_growth", "AG")
     rows = _stored()
     assert [(r["subject"], r["rank"], r["bucket"], r["forecast_date"], r["target_date"]) for r in rows] == [
-        ("AAA", 1, "tier:none|pts_9", D, D), ("BBB", 2, "tier:none|pts_8_7", D, D), ("CCC", 3, "tier:none|pts_lt5", D, D)]
+        ("AAA", 1, "tier:none|pts_8_7", D, D), ("BBB", 2, "tier:none|pts_8_7", D, D), ("CCC", 3, "tier:none|pts_lt5", D, D)]
     assert {r["run_id"] for r in rows} == {"job1"}
     assert {r["model_version"] for r in rows} == {freeze.model_version()}
     assert ledger.take_notes() == ["Froze 3 AG rows for 2026-10-02."]
