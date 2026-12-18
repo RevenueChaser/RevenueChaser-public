@@ -233,10 +233,8 @@ def test_a_chain_day_call_wall_and_magnet_are_not_labelled_provider_levels():
     flips = render._flip_methods(_chain_snapshot())
     assert flips[0]["method"].startswith("Chain flip")
     assert not any("UW" in f["method"] or "UW" in f["note"] for f in flips[:2])
-
-
-def test_a_chain_day_keeps_its_own_spot_when_the_store_has_the_close():
-    """#2259 F4 exempts a chain day: its book was priced at the chain's spot, and that spot marks the day."""
+    # Same chain day, F4 guard (green on base alone, so it rides here): F4 exempts a chain day, whose book was
+    # priced at the chain's spot and whose spot marks the day, even once the store has the close.
     raw = chain_day.raw(SESSION, ROWS)
     raw["_meta"] = {"effective_date": SESSION.isoformat(), "origin": chain_day.ORIGIN,
                     "api_snapshot_time": chain_day.snapshot_time(SESSION)}
