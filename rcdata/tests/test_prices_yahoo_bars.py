@@ -215,6 +215,31 @@ def test_a_funds_capital_gains_distribution_is_a_cash_distribution(monkeypatch):
     assert [r["dividend"] for r in rows] == [0, pytest.approx(1.0)]
 
 
+def test_an_empty_history_after_a_logged_401_is_a_refusal_and_a_crumb_warning_alone_is_not(monkeypatch):
+    """The bars lookup shares floats.refusal_checked (#2244 xs2-42-I4): yfinance only logs a refusal, so an empty
+    history after a logged 401 raises ``YahooRefused``; the crumb warning alone leaves an empty answer empty."""
+    import logging
+
+    import pandas as pd
+
+    lines: list[str] = []
+
+    class Ticker:
+        def __init__(self, ticker):
+            pass
+
+        def history(self, **kw):
+            for line in lines:
+                logging.getLogger("yfinance").error(line)
+            return pd.DataFrame()
+    monkeypatch.setattr("yfinance.Ticker", Ticker)
+    lines[:] = ["Crumb fetch rate-limited (HTTP 429), continuing without crumb"]
+    assert yahoo_bars._lookup("FLG") == []
+    lines.append("HTTP Error 401: Unauthorized")
+    with pytest.raises(yahoo_bars.YahooRefused, match="401"):
+        yahoo_bars._lookup("FLG")
+
+
 def test_a_name_compustat_prices_only_over_the_counter_is_asked(fake, monkeypatch):
     """Review N4 (24 Nov 2026 live check): CZZL is Nasdaq-listed, and Compustat prices its series only as the OTC
     ``CZZLF`` (exchange 19), whose days are never served. ``asked()`` counted those days as priced, so neither source

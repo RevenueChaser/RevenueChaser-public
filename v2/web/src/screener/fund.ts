@@ -4,6 +4,8 @@
  * ported from the HTML builders with the markup taken out. The inputs are the `fund-head` part (the run payload
  * without its row lists), one payload row, or its `fund-countries` entry. Nothing is recomputed.
  */
+import { dayText } from '../format/format';
+
 type Obj = Record<string, unknown>;
 
 function obj(v: unknown): Obj {
@@ -251,12 +253,6 @@ export function statementsFoot(head: Obj | null): string {
   return head?.statements_source === 'layer' ? 'SEC company facts (10-K + 10-Q), the fundamentals layer' : 'SEC EDGAR (10-K + 10-Q)';
 }
 const DAY = 864e5;
-/** `9 Dec` this year, `9 Dec 2025` another (as `core/funnel._day_text`). */
-function dayText(ms: number, nowMs: number): string {
-  const d = new Date(ms);
-  const text = `${d.getUTCDate()} ${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`;
-  return d.getUTCFullYear() === new Date(nowMs).getUTCFullYear() ? text : `${text} ${d.getUTCFullYear()}`;
-}
 /** `N of C names · Fundamentals: <statements_foot> · as of <date> · <age> · build <run_id, 8>`. The date is the
  * data's day (`data_asof`), never the envelope's `built_at` (`core/v2_envelope.py`). */
 export function fundFooter(a: { shown: number; total: number; head: Obj | null; asof: string | null; nowMs: number; runId: string }): string {
