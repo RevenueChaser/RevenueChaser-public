@@ -145,6 +145,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
     var note by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var scheduleAction by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var requestAsk by remember { mutableStateOf<Pair<String, MutableState<PressTrack?>>?>(null) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
         note?.let { RcNotice(it, "Dismiss") { note = null } }
@@ -153,6 +154,14 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                 title = "Confirm action", text = text,
                 onConfirm = { confirm = null; action() },
                 onDismiss = { confirm = null },
+            )
+        }
+        requestAsk?.let { (dataset, track) ->
+            ConfirmDialog(
+                title = "Request a build",
+                text = "Queue a build request for $dataset? It may call its provider.",
+                onConfirm = { requestAsk = null; sendTrack(vm, dataset, null, track) },
+                onDismiss = { requestAsk = null },
             )
         }
         scheduleAction?.let { (dataset, action) ->
@@ -272,7 +281,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                 else RcNotice("No datasets.")
             } else datasets.forEach { d ->
                 DatasetRequestRow(d, queue, { track ->
-                    sendTrack(vm, d.name, null, track)
+                    requestAsk = d.name to track
                 }, { action -> scheduleAction = d.name to action })
                 HorizontalDivider(color = c.border)
             }
@@ -317,7 +326,7 @@ fun FetchSection(vm: RcViewModel, nowMs: Long) {
                                                     val ok = runCatching {
                                                         (Json.parseToJsonElement(text2) as? JsonObject)?.get("ok") as? JsonPrimitive
                                                     }.getOrNull()?.content == "true"
-                                                    note = if (ok || code in 200..299 && text2.isBlank()) ""
+                                                    note = if (ok || code in 200..299 && text2.isBlank()) "Sent."
                                                     else errorText(text2.toByteArray()) ?: "failed"
                                                 }.onFailure { note = "request failed" }
                                             }

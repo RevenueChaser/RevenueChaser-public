@@ -78,7 +78,7 @@ fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
             res.onSuccess { (code, text) ->
                 when (val a = parseLlmAnswerText(code, text, confirm)) {
                     is LlmAnswer.Saved -> {
-                        vm.settings.llm.parsed.value?.let { it.copy(jobs = a.jobs) }
+                        vm.settings.llm.parsed.value = vm.settings.llm.parsed.value?.copy(jobs = a.jobs)
                         picks = picksOf(a.jobs)
                         note = "Saved: each job uses its pair the next time it starts."
                     }

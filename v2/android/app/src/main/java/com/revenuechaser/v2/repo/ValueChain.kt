@@ -160,7 +160,7 @@ fun parseValueChain(body: ByteArray): VcData? = runCatching {
         themeRun = d.s("theme_run"),
         defaultFocal = d.s("default_focal"),
         graphPartPrefix = d.s("graph_part_prefix") ?: "graph-",
-        graphShards = d.n("graph_shards")?.toInt() ?: 64,
+        graphShards = d.n("graph_shards")?.toInt()?.takeIf { it > 0 } ?: 64,
     )
 }.getOrNull()
 
