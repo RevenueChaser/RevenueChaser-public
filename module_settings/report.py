@@ -923,13 +923,17 @@ def _settings_form(card: dict) -> str:
     d = s.get("derived") or {}
     derived = (f'<div class="sderived">{_html.escape(str(d.get("label") or ""))}: '
                f'<b>{_html.escape(_num(d.get("value")))}</b> (read-only)</div>' if d else "")
-    # One disabled fieldset turns off every input inside it.
+    # One disabled fieldset turns off every input inside it. A saved override (Fundamentals, #2133) is named as such.
+    saved = any(f.get("overridden") for f in (s.get("inputs") or []) + (s.get("fine") or []))
+    caption = ("Fields marked custom hold a saved override; the rest are the board's config defaults. None can be "
+               "changed here." if saved else
+               "These are the board's config defaults. They cannot be changed here: the saved overrides went with "
+               "the old store (#860).")
     return (
         f'<div class="bset" id="settings-{board}"><h4>Inputs</h4>'
         f'<fieldset disabled class="sfields">{inputs}{derived}'
         f'<details class="fine"><summary>Fine tuning</summary>{fine}</details></fieldset>'
-        f'<p class="muted">These are the board\'s config defaults. They cannot be changed here: the saved '
-        f'overrides went with the old store (#860).</p></div>')
+        f'<p class="muted">{_html.escape(caption)}</p></div>')
 
 
 # The LLM writers card (#404; mock approved by avo, 20 Nov 2026). One row per LLM job: its provider and model as
