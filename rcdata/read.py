@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from datetime import date, timedelta
 from typing import Iterable
@@ -93,6 +94,25 @@ KIND_OF_TABLE.update({t: "ownership" for t in ("sec13f_ticker_period", "sec13f_p
                                                "gleif_isin_lei")})
 
 
+#: Kinds whose missing live file has already been logged in this process (#1644): once per process and kind.
+_WARNED_NO_FILE: set[str] = set()
+
+
+def _warn_no_file(kind: str) -> None:
+    """Make a read of a missing live file visible without changing the empty answer (#1644).
+
+    A board shows ``missing()``'s reason text, but a script or another module calling ``ticker_bars`` /
+    ``last_sessions`` directly cannot tell "no bars" from "wrong data root" (``RC_MARKET_DIR`` unset). Log the
+    path once per process and kind, naming the variable that chose the root."""
+    if kind in _WARNED_NO_FILE:
+        return
+    _WARNED_NO_FILE.add(kind)
+    path = serving.live_path(kind)
+    env = os.getenv("RC_MARKET_DIR", "").strip()
+    hint = f"RC_MARKET_DIR is {env}" if env else "RC_MARKET_DIR is not set"
+    logger.warning("no %s.duckdb at %s; %s", kind, path, hint)
+
+
 def missing(kind: str, dataset: str | None = None) -> str | None:
     """Why a board has no rows from ``kind``'s builder file, or None when it is there (and ``dataset`` has built).
 
@@ -148,6 +168,7 @@ def _rows(table: str, sql: str, params: list, *, missing_table_ok: bool = False)
         # #1182: a read the builder's swap caught mid-flight is read again on the new build, not a 500.
         rows = serving.read_live(KIND_OF_TABLE[table], query)
     except serving.ServingFileMissing:
+        _warn_no_file(KIND_OF_TABLE[table])
         return []
     if rows is None:                       # the table is not in this file (``missing_table_ok``)
         return []
@@ -503,6 +524,7 @@ def my_universe_tickers(kinds: Iterable[str] = ()) -> set[str] | None:
     try:
         return serving.read_live("spine", query)               # #1182
     except serving.ServingFileMissing:
+        _warn_no_file("spine")
         return None
 
 
@@ -1000,6 +1022,7 @@ def _frame(table: str, sql: str, params: list, columns: list[str]):
     try:
         frame = serving.read_live(KIND_OF_TABLE[table], lambda con: con.execute(sql, params).df())   # #1182
     except serving.ServingFileMissing:
+        _warn_no_file(KIND_OF_TABLE[table])
         return pd.DataFrame(columns=[*columns, "status"])
     frame["status"] = dataset_status(DATASET_OF_TABLE[table])
     return frame
@@ -2063,6 +2086,7 @@ def table_summary(table: str, day_column: str | None = None, key_column: str | N
     try:
         answer = serving.read_live(kind, query)                # #1182
     except serving.ServingFileMissing:
+        _warn_no_file(kind)
         return empty
     if answer is None:                                         # the table is not in this file
         return empty
