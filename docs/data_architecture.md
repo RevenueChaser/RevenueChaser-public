@@ -340,8 +340,8 @@ the module's own `freeze.py`, which maps the board to ledger rows. The rule, app
 - the payload is real (not a fixture, not "no data", not empty; Swing and Fundamentals need SPY not stale, AG needs
   at most 1% scoring errors);
 - Swing and Fundamentals: each shown pick's last D01 bar (`price_bars_daily`, the bars the board scored from since
-  #383 R3 C12/K8b) is D and was written after D's close + 30 min (`fetched_at`); SPY's too, read from D01 first and
-  from `swing_ohlc.cached_at` only when D01 lacks SPY's D bar (the board's SPY fallback). **All or nothing:** one
+  #383 R3 C12/K8b) is D and was written after D's close + 30 min (`fetched_at`); SPY's too, read from D01 (the
+  `swing_ohlc` fallback went with raw.duckdb, #860). **All or nothing:** one
   shown pick without such a bar refuses the whole board for the day (a thinner board would not be the forecast the
   user saw). A scored name whose last D01 bar is before SPY's newest D01 session (a halt, a Daily Bars gap) drops
   at the scan as `stale_bars` (a data-gap step in the funnel), so it never becomes a pick (#434 review S1); when more

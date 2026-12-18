@@ -34,7 +34,7 @@ def route_label(path: str) -> str:
     static web files, and a path under ``/api/v1`` that no route declares is ``unknown``.
     """
     api = config.API_PREFIX
-    if path in (f"{api}/health", f"{api}/version", f"{api}/boards", f"{api}/metrics"):
+    if path in (f"{api}/health", f"{api}/version", f"{api}/boards", f"{api}/metrics", f"{api}/quotes"):   # quotes: #2135
         return path
     if path.startswith(f"{api}/boards/"):
         if "/part/" in path[len(f"{api}/boards/"):]:   # #1788: a board part gets its own series, still one template

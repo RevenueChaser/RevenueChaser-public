@@ -165,3 +165,22 @@ def test_board_fetches_chain_on_the_prices_build_not_a_clock():
         assert e.time > prices.time, e.name             # its timer is only the earliest start, after the build's
         assert e.chain_wait_minutes >= prices.settings.time_limit_minutes, e.name
     assert prices.time >= "11:00"                       # not before WRDS's 05:00 New York (due.EARLIEST_NY_HOUR)
+
+
+class _Html(_Resp):
+    def json(self):
+        raise json.JSONDecodeError("Expecting value", "<!doctype html>", 0)
+
+
+@pytest.mark.parametrize("where", ["idle", "job"])
+def test_an_html_answer_is_one_outcome_line_not_a_traceback(seams, monkeypatch, capsys, where):
+    """#2127: a 404 or 500 page where JSON was asked ends in the JSON outcome line and exit 1."""
+    real = cli.httpx.get
+
+    def get(url, timeout=None):
+        if url.endswith("/api/idle" if where == "idle" else "/api/job/j1"):
+            return _Html(500, None)
+        return real(url, timeout=timeout)
+    monkeypatch.setattr(cli.httpx, "get", get)
+    assert cli.main(["swing"]) == 1
+    assert _line(capsys)["status"] == "dashboard_down"

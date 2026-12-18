@@ -98,7 +98,7 @@ def run(board: str) -> int:
     deadline = time.monotonic() + _BOARD_WAIT_S.get(board, _WAIT_S)
     try:
         busy = _wait_idle(deadline)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ValueError) as exc:     # ValueError: an HTML page where JSON was asked (#2127)
         print(json.dumps({"board": board, "status": "dashboard_down", "error": str(exc)}))
         return 1
     if busy:
@@ -126,7 +126,7 @@ def run(board: str) -> int:
                            "message": job.get("message") or job.get("error"), "notes": job.get("notes") or []}
                     break
                 time.sleep(_POLL_S)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ValueError) as exc:     # ValueError: a job poll answered HTML, not JSON (#2127)
         out = {"status": "dashboard_down", "error": str(exc)}
     print(json.dumps({"board": board, "session": session.isoformat(), **out}, ensure_ascii=False))
     return 0 if out["status"] == "done" else 1

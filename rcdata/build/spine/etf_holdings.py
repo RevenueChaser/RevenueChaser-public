@@ -645,15 +645,16 @@ class EtfHoldings:
             ctx.notes.append("failed files: " + ", ".join(failed))
             if not out:
                 raise base.SourceError("every fund file failed")
-        # UW is asked for nothing but an ETF outside the daily funds: a request that names one, or the sweep.
+        # UW is not used for ETF holdings (SP2, #2169): a named ETF outside the daily funds is said, not asked; only
+        # the sweep (off for good) still reads UW until the UW removal takes it.
         others = sorted(names - DAILY)
-        wants_uw = bool(others) if names else (not ctx.scope and os.environ.get(SWEEP_ENV) == "1")
+        wants_uw = not names and not ctx.scope and os.environ.get(SWEEP_ENV) == "1"
         if wants_uw and not keyed:
             ctx.issue("missing_key", UW_KEY, credentials.missing_message(UW_KEY))
             ctx.notes.append(f"no key for {UW_KEY}: the ETFs outside the {len(FILES)} daily funds were not asked")
         if names:
-            if keyed and others:
-                out += self._named(ctx, as_of, others)
+            if others:
+                ctx.notes.append(f"not a daily fund, not asked (SP2: no UW for ETF holdings): {', '.join(others)}"[:300])
         elif ctx.scope:
             ctx.notes.append(f"no sweep: the request's scope ({ctx.scope.text()}) names no ETF")
         elif os.environ.get(SWEEP_ENV) != "1":

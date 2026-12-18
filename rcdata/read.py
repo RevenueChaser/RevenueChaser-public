@@ -2668,6 +2668,11 @@ def _adjust(shares_after: float, when: date, periods: list[dict]) -> float | Non
         if (start is None or when >= start) and (end is None or when < end):
             factor = p.get("split_factor")
             return float(shares_after) if not factor else float(shares_after) / float(factor)
+    # The factor build writes no open last period (#2161): a day on or after the last period's end is already in
+    # today's basis, as ``bars`` reads it with factor 1.
+    ends = [_day(p.get("valid_to")) for p in periods]
+    if periods and None not in ends and when >= max(ends):
+        return float(shares_after)
     return float(shares_after) if not periods else None
 
 
@@ -2721,8 +2726,8 @@ def _insider_cell(ticker: str, positions: list[dict], security_id: str | None,
     outstanding = 0.0
     for part in sorted(shares_by_class):
         figure = held.get(part)
-        if figure is None and len(shares_by_class) == 1:
-            figure = held.get("")
+        if figure is None and len(shares_by_class) == 1 and part != "ads":
+            figure = held.get("")     # never for depositary shares: the unlabelled figure counts ordinaries (#2151)
         if figure is None:
             cell["state"] = "unmatched class"
             return cell
