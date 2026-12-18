@@ -12,14 +12,14 @@ logger = logging.getLogger("RotationMap")
 
 def run_rotation_map():
     print("\n  ROTATION MAP — Sector & Theme RRG")
-    print("  Fetching ETF OHLC data vs SPY...\n")
+    print("  Reading stored ETF closes vs SPY...\n")
 
     # The engine and the holdings read the prices store only, no provider call, so no UW key is needed (#2137).
     engine = RotationEngine(None)
     snapshots = engine.process_all()
 
     if not snapshots:
-        print("  No rotation data fetched. Check API connectivity.")
+        print("  No rotation data: the prices store holds too few weekly closes.")
         return None
 
     print(f"  Processed {len(snapshots)} ETFs.")

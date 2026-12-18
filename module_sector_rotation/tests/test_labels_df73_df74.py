@@ -4,7 +4,7 @@ from __future__ import annotations
 from revenuechaser.module_sector_rotation import report
 
 
-def test_df73_early_turn_legend_names_snapshots_not_days():
+def test_df73_early_turn_legend_names_weeks_not_days():
     src = open(report.__file__, encoding="utf-8").read()
     assert "2-day momentum reversal" not in src
     assert "two prior stored snapshots" not in src and "two completed weeks before" in src     # #2403

@@ -96,7 +96,7 @@ class TestPastDayNotStored:
 
         monkeypatch.setattr(rotation_engine, "RotationEngine", _StubEngine)
         assert rotation_engine.rotation_quadrant_map(uw=object(), as_of=date(2026, 9, 3)) == {}
-        assert rotation_store.load_snapshot(date(2026, 9, 3)) is None
+        assert rotation_store.list_snapshot_dates() == []
 
 
 class TestReadOnly:

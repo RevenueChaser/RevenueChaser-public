@@ -626,8 +626,8 @@ def rotation_quadrant_map(uw: UWClient = None, compute: bool = True,
 
     Returns ``{ETF ticker: quadrant}`` for ``as_of`` (default: the latest complete session, #283). A stored
     snapshot for that session is reused — the Sector Rotation board or an earlier run already refreshed it. When none
-    exists and ``compute=True`` the engine runs once (it computes the latest session only: a past ``as_of`` that is
-    not stored gives ``{}``, never the newer session's map) (stored closes, no call) and persists its snapshot under the
+    exists and ``compute=True`` the engine runs once (stored closes, no call; it computes the latest session only, so a
+    past ``as_of`` that is not stored gives ``{}``, never the newer session's map) and persists its snapshot under the
     session its closes end on, so Earnings Radar and the Sector Rotation board agree on the same read; a run that is
     not a complete session (intraday, or the store short of the session) never replaces a snapshot stored for that
     day.

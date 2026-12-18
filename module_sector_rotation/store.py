@@ -46,7 +46,7 @@ class BackfillResult(int):
         if self.empty:
             noun = "day" if self.empty == 1 else "days"
             parts.append(f"{self.empty} {noun} not written: SPY is there, but no rotation ETF could be computed "
-                         f"(none has {engine.MIN_WEEKS} weeks of stored bars up to that session).")
+                         f"for it (no bar in its week, or under {engine.MIN_WEEKS} weeks of bars).")
         if self.left_out:
             # The sessions are still written (the store is what it is; a re-run gives the same cross-section), but a gap in
             # a trail or a z-score shift between sessions is explained (review 2026-10-16).
@@ -178,7 +178,8 @@ SCALE_TOLERANCE = 0.01
 def old_scale(rows: list[dict]) -> bool:
     """True when a stored session carries a row on the pre-A1 scale (``rs_ratio_z`` is not ``rs_ratio - 100``, or the
     same for momentum) for a map ETF: such a session is recomputed like a missing one, so the trail never mixes the two
-    scales. A macro series row (on the map before B1) is not judged: the engine no longer computes one."""
+    scales. A macro series row (on the map before B1) is not judged, since the engine no longer computes one; the
+    table is written per session (``replace``), so a rewrite removes it (avo 18 Dec 2026, #2153 "A")."""
     return any(r.get("ticker") not in MACRO_SERIES and _finite(r.get(v)) and _finite(r.get(z))
                and abs(r[z] - (r[v] - 100)) > SCALE_TOLERANCE
                for r in rows for v, z in (("rs_ratio", "rs_ratio_z"), ("rs_momentum", "rs_momentum_z")))

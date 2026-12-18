@@ -847,11 +847,12 @@ def _rrg_payload(snapshots: list[ETFRotationSnapshot], as_of: date) -> dict:
             r = by_week[wk].get(s.ticker) or {}
             rz, mz = r.get("rs_ratio_z"), r.get("rs_momentum_z")
             pts.append(None if rz is None or mz is None else [round(100 + rz, 3), round(100 + mz, 3), wk])
-        held = 0
-        for wk in reversed(weeks):
-            if (by_week[wk].get(s.ticker) or {}).get("quadrant") != s.rrg_quadrant:
+        held, wk = 0, date.fromisoformat(now_wk)        # a week with no stored session ends the run, as a change does
+        while held < TRAIL_WEEKS:
+            if ((by_week.get(wk.isoformat()) or {}).get(s.ticker) or {}).get("quadrant") != s.rrg_quadrant:
                 break
             held += 1
+            wk -= timedelta(weeks=1)
         etfs.append({"ticker": s.ticker, "name": rotation_reference.rotation_etfs().get(s.ticker, {}).get("name", s.ticker),
                      "group": s.group_name, "quadrant": s.rrg_quadrant, "weeks_in_quadrant": held, "points": pts,
                      "rs_1m": s.rs_1m, "rs_3m": s.rs_3m, "differs": differs_from_quadrant(s)})
@@ -1245,7 +1246,7 @@ def export_rotation_dashboard(snapshots: list[ETFRotationSnapshot], filename: st
 <th class="group th-g2" colspan="3">Return vs {benchmark}</th>
 <th class="group th-g3 c-rot" colspan="2">Rotation</th>
 <th class="group th-g1 c-price" colspan="1">Price</th>
-<th class="group th-g3 c-flow" colspan="2" title="Change in the fund's shares outstanding times its price, as a % of its size at the window's start (SSGA's own daily count for the 11 Select Sector SPDRs where it is stored, each cell says which; otherwise Compustat's daily count, one session behind the issuer)">Net creations</th>
+<th class="group th-g3 c-flow" colspan="2" title="Change in the fund's shares outstanding times its price, as a % of its size at the window's start (SSGA's own daily count for the 11 Select Sector SPDRs where it is stored, and an SSGA cell says so; otherwise Compustat's daily count, one session behind the issuer)">Net creations</th>
 <th class="group th-g2 c-own" colspan="2">13F owners</th>
 </tr><tr>
 <th class="th-g1">Ticker</th><th class="th-g1">Name</th><th class="th-g1 center">Quadrant</th>

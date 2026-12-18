@@ -132,16 +132,28 @@ class TestEarlyTurn:
 
 
 class TestTrailPayload:
-    def test_one_point_per_completed_week_and_held_from_the_stored_quadrant(self, rawstore_tmp_db):
-        # #2258 F2: Friday 08-07 and Monday 08-10 stand for one completed week; F3: the weeks held come from the
-        # stored quadrant (walked from the whole history), not from a walk over the trail's few points
+    def test_a_friday_and_the_next_monday_are_one_week(self, rawstore_tmp_db):
+        # #2258 F2: both stand for the completed week ending Sunday 08-09
         from revenuechaser.module_sector_rotation.report import _rrg_payload
-        for d, mz in [("2026-07-31", -0.6), ("2026-08-07", 0.2), ("2026-08-10", 0.2)]:
-            _seed_snapshot(d, [_row(d, ticker="XLK", rz=-0.3, mz=mz, quadrant="LAGGING", group="sector")])
-        now = _snap("XLK", quadrant="LAGGING", rz=-0.3, mz=0.6)
-        payload = _rrg_payload([now], date(2026, 8, 14))
-        assert payload["weeks"] == ["2026-08-02", "2026-08-09", "2026-08-16"]
-        assert payload["etfs"][0]["weeks_in_quadrant"] == 3
+        for d in ("2026-08-07", "2026-08-10"):
+            _seed_snapshot(d, [_row(d, ticker="XLK", rz=-1.0, mz=0.2, quadrant="LAGGING", group="sector")])
+        payload = _rrg_payload([_snap("XLK", quadrant="IMPROVING", rz=-1.0, mz=0.6)], date(2026, 8, 14))
+        assert payload["weeks"] == ["2026-08-09", "2026-08-16"]
+
+    def test_weeks_in_quadrant_reads_the_stored_quadrant(self, rawstore_tmp_db):
+        # #2258 F3: the stored week says LAGGING; a walk over the trail alone starts unbanded and says IMPROVING
+        from revenuechaser.module_sector_rotation.report import _rrg_payload
+        _seed_snapshot("2026-08-07", [_row("2026-08-07", ticker="XLK", rz=-1.0, mz=0.2, quadrant="LAGGING",
+                                           group="sector")])
+        payload = _rrg_payload([_snap("XLK", quadrant="IMPROVING", rz=-1.0, mz=0.6)], date(2026, 8, 14))
+        assert payload["etfs"][0]["weeks_in_quadrant"] == 1
+
+    def test_a_week_with_no_stored_session_ends_the_run(self, rawstore_tmp_db):
+        from revenuechaser.module_sector_rotation.report import _rrg_payload
+        for d in ("2026-07-24", "2026-08-07"):                     # nothing stored for the week ending 08-02
+            _seed_snapshot(d, [_row(d, ticker="XLK", rz=0.5, mz=0.5, quadrant="LEADING", group="sector")])
+        payload = _rrg_payload([_snap("XLK", quadrant="LEADING", rz=0.5, mz=0.5)], date(2026, 8, 14))
+        assert payload["etfs"][0]["weeks_in_quadrant"] == 2
 
 
 class TestHeatStyle:
@@ -253,6 +265,23 @@ class TestBackfillWeekly:
         assert written == 1 and rotation_store.list_snapshot_dates() == ["2026-08-10"]
         row = rotation_store.load_snapshot(date(2026, 8, 10))["etfs"][0]
         assert row["source"] == "backfill" and not rotation_store.old_scale([row])
+
+    def test_the_rewrite_replaces_the_whole_session(self, rawstore_tmp_db, monkeypatch):
+        # #2153, avo 18 Dec 2026 "A": a macro row stored with an old session goes with the rewrite; a macro row alone
+        # does not make a session stale
+        pin_clock(monkeypatch, ny(2026, 8, 14, 18))
+        old = _row("2026-08-10", ticker="XLK")
+        old["rs_ratio"] = 3.2
+        macro = _row("2026-08-10", ticker="US10Y")
+        macro["rs_ratio"] = 0.4
+        _seed_snapshot("2026-08-10", [old, macro])
+        assert not rotation_store.old_scale([macro]) and rotation_store.old_scale([old, macro])
+        base = date(2026, 8, 14)
+        seed("SPY", base, closes=lambda i: 100.0 + i)
+        seed("XLK", base, closes=lambda i: 100.0 + i * 1.01)
+        assert rotation_store.backfill_weekly(_FakeUW(), date(2026, 8, 10), date(2026, 8, 10)) == 1
+        tickers = {r["ticker"] for r in rotation_store.load_snapshot(date(2026, 8, 10))["etfs"]}
+        assert tickers == {"XLK"}
 
 
 class TestUniverseShape:

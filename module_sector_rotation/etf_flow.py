@@ -36,8 +36,9 @@ def _ok(x) -> bool:
 
 
 def daily_flows(rows: list[dict], calendar: list) -> list[tuple]:
-    """``(session D, flow in dollars or None, AUM at D or None)`` per session of one fund's bars (``session_date``,
-    ``shares_outstanding``, ``close``, ``split_factor``; nominal, oldest first), the newest session left out (its flow
+    """``(session D, flow in dollars or None, AUM at D or None)`` per calendar session of one fund's span, from its
+    bars (``session_date``, ``shares_outstanding``, ``close``, ``split_factor``; nominal, oldest first), the newest
+    session left out (its flow
     needs the next count). ``calendar`` is every session in order: a fund missing one gets None across the gap.
     None also on a split (the split factor differs), a null or zero count, a |Δln| > 0.3 jump within one session of
     a split, or one that reverses the next session; a big one-way day stays."""
