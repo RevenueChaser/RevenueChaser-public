@@ -12,7 +12,7 @@ it is counted in (one session). A session older than that, or later than ``today
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from revenuechaser.core import calendar
 
@@ -106,6 +106,34 @@ def _day(value) -> date | None:
         return date.fromisoformat(str(value or "")[:10])
     except ValueError:
         return None
+
+
+SERVED_HORIZON_DAYS = 100     # the forward window the served calendars are read over (#2260 BC-SWING-F4)
+
+
+def served_next_dates(today: date | None = None) -> dict[str, date]:
+    """``{TICKER: earliest report date on or after today}`` from the served earnings calendars
+    (``fundamentals.earnings_event``, the same source ``module_welcome/build.py`` ``_calendar`` reads;
+    #2260 BC-SWING-F4). ``{}`` when the read fails; never an error."""
+    today = today or calendar.today_ny()
+    from revenuechaser.rcdata import needs
+
+    try:
+        ans = needs.ask("fundamentals.earnings_event", as_of=today, start=today,
+                        end=today + timedelta(days=SERVED_HORIZON_DAYS))
+        used, _ = calendar_rows(ans.rows, today)
+        out: dict[str, date] = {}
+        for row, _ in used:
+            day = _day(row.get("report_date"))
+            ticker = str(row.get("ticker") or "").strip().upper()
+            if day is None or day < today or not ticker:
+                continue
+            if ticker not in out or day < out[ticker]:
+                out[ticker] = day
+        return out
+    except Exception as exc:  # noqa: BLE001 - a missing calendar leaves the quote's date
+        logger.warning("the served earnings calendar could not be read (%s)", exc)
+        return {}
 
 
 def calendar_rows(rows, today: date) -> tuple[list[tuple[dict, str]], date | None]:

@@ -68,9 +68,11 @@ GOLDEN_CONFIG = {
     "W_CONS": 0.25, "CONSISTENCY_LOOKBACK": 126, "STOP_ATR": 2.0, "TARGET_R": 2.0, "ATR_PERIOD": 14,
     "Q_WEIGHTS": {"minervini": 40, "weinstein": 30, "qullamaggie": 30},
     "Q_RULE_TOTALS": {"minervini": 8, "weinstein": 5, "qullamaggie": 7},
+    "EMA_FAST": 10, "EMA_SLOW": 20, "EMA_PREV_SESSIONS": 5, "SMA_SHORT": 50, "SMA_MID": 150,
+    "SMA_LONG": 200, "MA_PREV_SESSIONS": 21, "YEAR_SESSIONS": 252,
 }
-GOLDEN_VERSION = "6"                # 6: Swing review B2/C2/D1 (avo 17 Nov 2026)
-GOLDEN_MODEL_VERSION = "6+de083dc2"
+GOLDEN_VERSION = "7"                # 7: #2265 periods from config, RS aligned
+GOLDEN_MODEL_VERSION = "7+a1203056"
 
 
 def test_the_effective_config_is_the_golden_config():

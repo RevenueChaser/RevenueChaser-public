@@ -49,10 +49,10 @@ def composite(mom_pct: float | None, prox_pct: float | None, cons_pct: float | N
 
 
 def quality_403030(m_count: int, w_count: int, q_count: int) -> int:
-    """#65's 40/30/30 quality: ``round(40·M/8 + 30·W/5 + 30·Q/6)`` (#384 SW-S1).
+    """#65's 40/30/30 quality: ``round(40·M/8 + 30·W/5 + 30·Q/7)`` (#384 SW-S1, #2260 BC-SWING-F3).
 
     ``M``/``W``/``Q`` are the numbers of KNOWN-passed rules in the Minervini (8), Weinstein (5) and
-    Qullamaggie (6) gates. The weights and rule totals live in ``config``.
+    Qullamaggie (7) gates. The weights and rule totals live in ``config``.
     """
     score = sum(config.Q_WEIGHTS[key] * count / config.Q_RULE_TOTALS[key]
                 for key, count in (("minervini", m_count), ("weinstein", w_count), ("qullamaggie", q_count)))
@@ -71,7 +71,7 @@ def execution_levels(ind: dict, eff=None) -> dict:
     target = entry + e.target_r * risk
     rr = e.target_r if risk > 0 else None
     return {
-        "entry": round(entry, 2),
+        "entry": entry,
         "stop": round(stop, 2),
         "target": round(target, 2),
         "rr": round(rr, 2) if rr is not None else None,

@@ -253,25 +253,49 @@ def load_bars(ticker: str, now=None) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 STALE_DROP_MAX_SHARE = 0.05      # at most this share of the scored names drops as ``stale_bars`` (S1, #434 review)
+STALE_HARD_SESSIONS = 5          # more than this many sessions behind the reference always drops (#2265 IN2-F5)
 
 
 def stale_names(tickers, reference: date | None) -> set[str]:
     """The names whose newest D01 bar is before ``reference`` (SPY's newest session): one store read.
 
-    These drop as ``stale_bars`` only while they are a few (``STALE_DROP_MAX_SHARE`` of ``tickers``): a halt or a
-    Daily Bars ``failed_both`` name, which would otherwise become a pick that refuses the whole board's freeze. More
-    than that is a Daily Bars failure, not a few gaps: the names are scored as before (marked stale) and the freeze
+    A name more than ``STALE_HARD_SESSIONS`` sessions behind ``reference`` always drops as ``stale_bars``: a real
+    data gap, never a few halted names (#2265 IN2-F5). The rest (soft-stale) drop only while they are a few
+    (``STALE_DROP_MAX_SHARE`` of ``tickers``): a halt or a Daily Bars ``failed_both`` name, which would otherwise
+    become a pick that refuses the whole board's freeze. More soft-stale names than that is a Daily Bars failure,
+    not a few gaps: only the hard-stale names drop, the rest are scored as before (marked stale) and the freeze
     refuses the day, so a failed nightly job never empties the board. ``set()`` with no reference.
     """
     if reference is None:
         return set()
     names = [str(t).strip().upper() for t in tickers if t]
     last = ledger.d01_last_bars(names)
-    stale = {t for t in names if t in last and last[t][0] < reference.isoformat()}
-    if len(stale) > STALE_DROP_MAX_SHARE * len(names):
-        logger.warning("%d of %d names have no D01 bar of %s: a Daily Bars failure, not a few gaps; "
-                       "they are scored as stale and none drops", len(stale), len(names), reference)
-        return set()
+    from revenuechaser.rcdata.needs.serve import lag_sessions   # lazy: the needs layer is not needed at import
+
+    lag_by_day: dict[str, int] = {}
+    stale: set[str] = set()
+    hard: set[str] = set()
+    ref_iso = reference.isoformat()
+    for t in names:
+        if t not in last or last[t][0] >= ref_iso:
+            continue
+        stale.add(t)
+        last_day = last[t][0]
+        lag = lag_by_day.get(last_day)
+        if lag is None:
+            try:
+                lag = lag_sessions(date.fromisoformat(last_day), reference)
+            except (TypeError, ValueError):
+                lag = STALE_HARD_SESSIONS + 1
+            lag_by_day[last_day] = lag
+        if lag > STALE_HARD_SESSIONS:
+            hard.add(t)
+    soft = stale - hard
+    if len(soft) > STALE_DROP_MAX_SHARE * len(names):
+        logger.warning("%d of %d names have no recent D01 bar of %s: a Daily Bars failure, not a few gaps; "
+                       "only the %d more than %d sessions behind drop, the rest are scored as stale",
+                       len(soft), len(names), reference, len(hard), STALE_HARD_SESSIONS)
+        return hard
     return stale
 
 
