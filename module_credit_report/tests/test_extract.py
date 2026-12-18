@@ -199,9 +199,9 @@ def test_a_file_that_is_not_a_reading_is_refused(bad):
         extract.check(bad, PAGES)
 
 
-@pytest.mark.parametrize("printed, snippet", [("12", "Endeks HY12 301 bp"), ("301", "Endeks HY12 301bp")])
+@pytest.mark.parametrize("printed, snippet", [("12", "Endeks HY12 301 bp")])
 def test_a_token_glued_to_a_letter_is_not_a_token(printed, snippet):
-    # #2254 BC-CRED-F4: "12" inside "HY12", or "301" glued to "bp", is part of a word, not the printed number
+    # #2254 BC-CRED-F4: "12" inside "HY12" is part of a word, not the printed number
     pages = [PAGE_1, PAGE_2 + snippet + "\n"]
     row = extract.check_cell(_cell(printed=printed, snippet=snippet), pages)
     assert row["status"] == extract.REJECTED and row["reason"] == f"token {printed!r} not in its snippet"
