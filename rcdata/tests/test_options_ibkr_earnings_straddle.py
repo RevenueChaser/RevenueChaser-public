@@ -195,3 +195,22 @@ def test_the_dataset_is_registered_starts_by_hand_and_serves_nothing_yet():
     assert ds.starts_by_hand is True and ds.kind == "options" and ds.providers == ("ibkr",)
     assert ds.tables == (), "Parquet only until #1640 part 3b serves it"
     assert er.CLIENT_ID not in (ibkr.CLIENT_ID, far.CLIENT_ID, 92)
+
+
+def test_the_option_quotes_are_booked_once_by_the_run(gateway, events, contracts, monkeypatch):
+    """#2422: ``ctx.count('ibkr', calls=2)`` books the two option requests; the client's own per-contract count must
+    not add two more, so the client runs inside ``spend.owned_by_caller`` as ibkr_spx_chain's does."""
+    from revenuechaser.core.providers import spend
+    events(("AAA", TUE, "amc", False))
+    contracts(AAA)
+    gateway.stock_ticks = {"AAA": {"bid": 100.9, "ask": 101.1, "last": 101.0}}
+    owned = []
+    real = ibkr.TWSClient.option_quotes
+
+    def spy(self, *a, **k):
+        owned.append(spend.owned())
+        return real(self, *a, **k)
+    monkeypatch.setattr(ibkr.TWSClient, "option_quotes", spy)
+    row = run()
+    assert row["result"] != "failed", row["note"]
+    assert owned == [True]

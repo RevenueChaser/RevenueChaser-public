@@ -439,14 +439,11 @@ def get_earnings_trend(ticker: str) -> ProviderResult:
     import yfinance as yf
 
     endpoint = f"{ticker}.earningsTrend"
-    try:
-        t = yf.Ticker(ticker)
-        blocks = {name: getattr(t, f"get_{name}")(as_dict=True) for name in TREND_BLOCKS}
-    except Exception as exc:  # noqa: BLE001 - network or a changed library; counted for the banner
-        logger.debug("yfinance earningsTrend %s: %s", ticker, exc)
-        _count(error=str(exc)[:200] or type(exc).__name__, endpoint=endpoint)
-        return ProviderResult("failed", {}, {"error": type(exc).__name__, "attempts": 1}, endpoint)
-    _count()
+    # Through ``attempt`` (#2352 PD-rc-a-2-F5): counted in the board's scope and retried once after a 401.
+    blocks, error = attempt(lambda: (lambda t: {name: getattr(t, f"get_{name}")(as_dict=True)
+                                                for name in TREND_BLOCKS})(yf.Ticker(ticker)), endpoint=endpoint)
+    if error is not None:
+        return ProviderResult("failed", {}, {"error": error, "attempts": 1}, endpoint)
     return ProviderResult("ok", {k: v if isinstance(v, dict) else {} for k, v in blocks.items()}, None, endpoint)
 
 
@@ -462,13 +459,10 @@ def get_earnings_dates(ticker: str, limit: int = 60) -> ProviderResult:
     import yfinance as yf
 
     endpoint = f"{ticker}.earnings_dates"
-    try:
-        frame = yf.Ticker(ticker).get_earnings_dates(limit=limit)
-    except Exception as exc:  # noqa: BLE001 - network or a changed library; counted for the banner
-        logger.debug("yfinance earnings_dates %s: %s", ticker, exc)
-        _count(error=str(exc)[:200] or type(exc).__name__, endpoint=endpoint)
-        return ProviderResult("failed", [], {"error": type(exc).__name__, "attempts": 1}, endpoint)
-    _count()
+    frame, error = attempt(lambda: yf.Ticker(ticker).get_earnings_dates(limit=limit), endpoint=endpoint,
+                           empty=lambda f: f is None or f.empty)
+    if error is not None:
+        return ProviderResult("failed", [], {"error": error, "attempts": 1}, endpoint)
     rows = []
     if frame is not None and not frame.empty:
         for stamp, rec in frame.iterrows():
@@ -488,14 +482,15 @@ def get_fx_history(currency: str, start: str | None = None) -> ProviderResult:
     import yfinance as yf
 
     endpoint = f"{currency}USD=X.history"
-    try:
+
+    def call():
         t = yf.Ticker(f"{currency}USD=X")
-        frame = t.history(start=start, auto_adjust=False) if start else t.history(period="max", auto_adjust=False)
-    except Exception as exc:  # noqa: BLE001 - network or a changed library; counted for the banner
-        logger.debug("yfinance fx %s: %s", currency, exc)
-        _count(error=str(exc)[:200] or type(exc).__name__, endpoint=endpoint)
-        return ProviderResult("failed", {}, {"error": type(exc).__name__, "attempts": 1}, endpoint)
-    _count()
+        return t.history(start=start, auto_adjust=False) if start else t.history(period="max", auto_adjust=False)
+    frame, error = attempt(call, endpoint=endpoint, empty=lambda f: f is None or f.empty)
+    if error is None and frame is not None and not frame.empty and "Close" not in frame:
+        error = "the answer has no Close column"            # a changed answer is a failed read, not a crash
+    if error is not None:
+        return ProviderResult("failed", {}, {"error": error, "attempts": 1}, endpoint)
     closes = {} if frame is None or frame.empty else {
         ts.date().isoformat(): float(v) for ts, v in frame["Close"].items()
         if v is not None and not math.isnan(float(v))}

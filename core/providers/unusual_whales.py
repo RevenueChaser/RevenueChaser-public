@@ -649,7 +649,7 @@ class UWClient:
 
         # Newest-first when dates are known; undated rows trail (never reordered
         # against a dated series into a lie).
-        records.sort(key=lambda r: (not bool(r["fiscal_date"]), r["fiscal_date"]), reverse=True)
+        records.sort(key=lambda r: (bool(r["fiscal_date"]), r["fiscal_date"] or ""), reverse=True)   # #2352 F5
         return records[:8]  # last 8 periods sufficient
 
     # ── Options Flow ──
@@ -1063,6 +1063,9 @@ class UWClient:
             if len(items) < CALENDAR_PAGE_LIMIT:
                 break
             last = items
+        else:
+            # Every page full up to the cap: there may be more, so the day is partial, not whole (#2352 F5).
+            return ProviderResult("partial", rows, {"error": "page cap", "page": CALENDAR_MAX_PAGES}, ep)
         return ProviderResult("ok", rows, None, ep)
 
     # ── ETF OHLC (used by Rotation Engine) ──

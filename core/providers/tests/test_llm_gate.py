@@ -65,3 +65,18 @@ def test_evren_goes_to_the_gate_by_its_config_name(model):
                                                         "Content-Type": "application/json"}
     assert post["json"]["model"] == (model or "evren-deepseek-v4.1-flash")
 
+
+
+def test_a_sent_temperature_gets_its_own_cache_key_and_the_default_key_stays_pinned(monkeypatch):
+    """#2352 PD-rc-a-2-F5/F6: two asks that differ only in a sent temperature (or in json_mode) never share a cached
+    answer; the default ask's key is the old one, byte for byte, so no stored answer is lost."""
+    import hashlib
+    looked = []
+    monkeypatch.setattr(deepseek, "_cache_get", lambda key: looked.append(key))   # a miss
+    for kw in ({}, {"temperature": 0.7}, {"json_mode": False}, {"thinking": True, "temperature": 0.7}):
+        deepseek.complete("s", "u", client=_Client(), model="deepseek-v4-flash", **kw)
+    pinned = hashlib.sha256("deepseek-v4-flash\x000\x00\x00s\x00u".encode()).hexdigest()[:32]
+    default, warm, plain, thinking = looked
+    assert default == pinned and len({default, warm, plain}) == 3
+    # thinking sends no temperature, so it is not in the key
+    assert thinking == deepseek._cache_key("s", "u", True, "deepseek-v4-flash", None)

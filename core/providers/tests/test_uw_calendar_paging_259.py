@@ -78,5 +78,6 @@ def test_the_read_stops_at_the_page_cap():
     res = c.calendar_day_raw_result(D, "premarket")
     assert len(calls) == uwmod.CALENDAR_MAX_PAGES
     assert len(res.data) == LIMIT * uwmod.CALENDAR_MAX_PAGES
+    assert res.status == "partial" and res.error["page"] == uwmod.CALENDAR_MAX_PAGES   # #2352 F5: there may be more
 
 

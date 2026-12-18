@@ -247,7 +247,7 @@ class TWSClient:
                 what: str = "OPTION_IMPLIED_VOLATILITY", use_rth: bool = True) -> list[dict]:
         """The daily bars of ``contract`` up to now: ``[{date, open, high, low, close}]``, oldest first."""
         _spent(1)
-        self._sock.sendall(encode(REQ_HISTORICAL_DATA, req_id, *contract.fields(), False, "", bar_size, duration,
+        self._send(encode(REQ_HISTORICAL_DATA, req_id, *contract.fields(), False, "", bar_size, duration,
                                   use_rth, what, 1, False, ""))
         while True:
             fields = self._read()
@@ -272,7 +272,7 @@ class TWSClient:
         if (self.server_version or 0) >= 176:
             fields.append("")                                   # issuerId
         _spent(1)
-        self._sock.sendall(encode(*fields))
+        self._send(encode(*fields))
         found = None
         at = 12 if (self.server_version or 0) >= 164 else 13
         while True:
@@ -293,7 +293,7 @@ class TWSClient:
         """``reqSecDefOptParams`` of an underlying: one ``{exchange, trading_class, multiplier, expirations,
         strikes}`` per exchange and trading class the gateway answers (expirations ``YYYYMMDD``, sorted)."""
         _spent(1)
-        self._sock.sendall(encode(REQ_SEC_DEF_OPT_PARAMS, req_id, symbol, "", sec_type, con_id))
+        self._send(encode(REQ_SEC_DEF_OPT_PARAMS, req_id, symbol, "", sec_type, con_id))
         out = []
         while True:
             got = self._read()
@@ -317,7 +317,7 @@ class TWSClient:
         if (self.server_version or 0) >= 176:
             fields.append("")                                   # issuerId
         _spent(1)
-        self._sock.sendall(encode(*fields))
+        self._send(encode(*fields))
         shift = 0 if (self.server_version or 0) >= 164 else 1   # a version field before 164
         out = []
         while True:
@@ -339,7 +339,7 @@ class TWSClient:
         gateway reads ``start`` as the newest time to return (measured 11 Nov on NVDA: ``start`` = a day ago gave
         nothing newer than a day ago), so pass ``""`` for the newest ``total`` and cut older ones yourself."""
         _spent(1)
-        self._sock.sendall(encode(REQ_HISTORICAL_NEWS, req_id, con_id, providers, start, end, total, ""))
+        self._send(encode(REQ_HISTORICAL_NEWS, req_id, con_id, providers, start, end, total, ""))
         out = []
         while True:
             try:
