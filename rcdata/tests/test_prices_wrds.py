@@ -519,7 +519,6 @@ def test_crsp_serves_no_bar_even_for_a_security_compustat_never_priced(monkeypat
         "SELECT ticker, count(*) AS n FROM price_bars_daily WHERE session_date < '2026-01-01' GROUP BY ALL")}
     assert counts.get("FLG", 0) == 0 and counts.get("BRK-B", 0) == 0, "CRSP's alone: no bar in the store"
     assert counts["GAPX"] == 1 and counts["AAPL"] == len(JUNE)
-    assert not _q("SELECT 1 FROM corporate_action WHERE source = ? AND applied", [wrds_history.NAME + ""]) or True
     assert not _q("SELECT 1 FROM corporate_action WHERE source_id LIKE 'wrds:crspsplit:%'"), \
         "a CRSP split Compustat also has is no row of its own (#661 serves only the ones Compustat lacks)"
     links = {i["key"]: i["detail"] for i in ops.open_issues(prices_serving.NAME, limit=500)[1]

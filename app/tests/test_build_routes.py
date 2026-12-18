@@ -151,11 +151,12 @@ def test_the_routes_never_open_a_duckdb_file(client, monkeypatch):
     import duckdb
     opened = []
     real = duckdb.connect
-    monkeypatch.setattr(duckdb, "connect", lambda *a, **k: opened.append(a) or real(*a, **k))
+    monkeypatch.setattr(duckdb, "connect", lambda *a, **k: opened.append((a, k)) or real(*a, **k))
     client.post("/api/build/request/market_series")
     client.get("/api/build/queue")
     client.post("/api/build/schedule/market_series/pause")
-    assert [a for a in opened if a and "market" in str(a[0])] == []
+    # every open counts, positional or ``database=``, any file: these routes read and write the ops queue only
+    assert opened == []
 
 
 def test_an_attended_dataset_is_queued_and_waits_for_the_runner_on_the_server(client):

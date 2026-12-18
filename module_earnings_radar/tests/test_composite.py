@@ -253,15 +253,6 @@ class TestRuleWeightGuard:
                 pytest.fail(f"{name} has weight {weight} but no scorer module rules/{name}.py")
             assert callable(getattr(mod, "score", None)), f"{name} has weight {weight} but no score()"
 
-    def test_rule1_stays_at_zero_until_it_has_a_scorer(self):
-        import importlib
-        from revenuechaser.core.config import RULE_WEIGHTS
-
-        try:
-            importlib.import_module("revenuechaser.module_earnings_radar.rules.rule1_drivers")
-        except ImportError:
-            assert RULE_WEIGHTS["rule1_drivers"] == 0.0
-
     def test_rule1_drivers_is_logged_only(self):
         """E6 (#372): the scorer exists and reads estimates, but the composite weight stays 0 until the decision
         to wire it — a weight > 0 would move every card as soon as a snapshot is stored."""

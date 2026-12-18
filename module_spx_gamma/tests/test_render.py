@@ -4,8 +4,6 @@ from __future__ import annotations
 from revenuechaser.module_spx_gamma import render
 from .conftest import make_snapshot
 
-LEGACY = []
-
 REQUIRED = [
     "Summary",
     "SPX Option Position Map",
@@ -28,21 +26,17 @@ REQUIRED = [
 ]
 
 
-def test_markdown_details_table_and_no_legacy():
+def test_markdown_details_table():
     md = render.render_markdown(make_snapshot())
     for t in REQUIRED:
         assert t in md, t
-    for legacy in LEGACY:
-        assert legacy not in md, f"legacy term leaked: {legacy}"
     assert "Unusual Whales API" in md
 
 
-def test_html_details_table_and_no_legacy():
+def test_html_details_table():
     html = render.render_html(make_snapshot())
     for t in REQUIRED:
         assert t in html, t
-    for legacy in LEGACY:
-        assert legacy not in html, f"legacy term leaked: {legacy}"
 
 
 def test_charm_peak_not_mislabeled_as_pin():

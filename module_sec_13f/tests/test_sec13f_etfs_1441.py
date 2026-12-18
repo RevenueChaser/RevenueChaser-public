@@ -69,7 +69,8 @@ def test_the_etf_route_answers_the_quarters_and_the_view(monkeypatch):
 
 def test_the_etf_route_refuses_a_bad_ticker_and_answers_404_without_a_quarter(monkeypatch):
     client, asked = _client(monkeypatch, {"quarters": [], "quarter": None, "rows": [], "prev_rows": []})
-    assert client.get("/api/sec_13f/etfs/<script>").status_code in (400, 404)
+    assert client.get("/api/sec_13f/etfs/<script>").status_code == 400
+    assert asked == [], "a refused ticker never reaches the store"
     assert client.get("/api/sec_13f/etfs/SPY").status_code == 404
 
 

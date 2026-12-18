@@ -69,17 +69,6 @@ class TestCompressedColumns:
             rawstore.get_all("chain_filings", columns=["nope"])
 
 
-# ── the manifest is applied on a process's first store call ──────────────────
-@pytest.mark.rawstore_schema_from_scratch
-class TestAutoEnsure:
-    @pytest.fixture
-    def auto(self, monkeypatch):
-        monkeypatch.setenv("RC_STORE_AUTO_ENSURE", "1")
-        monkeypatch.setattr(rawstore, "_ENSURED", {})
-
-
-
-
 # ── "replace" clears the whole group, not just the keys in the new batch ─────
 class TestReplaceGroups:
     def test_a_rerun_drops_clusters_that_disappeared(self, rawstore_tmp_db):
@@ -227,22 +216,17 @@ class TestAtomic:
 # ── compaction ───────────────────────────────────────────────────────────────
 
 
-# ── #202: edgar_financials.meta is a JSON column that legacy rows hold double-encoded ──
-class TestDoubleEncodedJsonColumn:
-    def _legacy(self, edgar_path, meta_cell: str):
-        with _raw_conn(edgar_path) as c:
-            c.execute("CREATE TABLE edgar_financials (ticker TEXT PRIMARY KEY, "
-                      "annual JSON, quarterly JSON, meta JSON)")
-            c.execute("INSERT INTO edgar_financials VALUES ('AAPL', '[]', '[]', ?)", [meta_cell])
-
-
-
-
 # ── an empty replace_all would empty the table: refused unless asked for (#284, B9) ─────────
 class TestReplaceAllEmptyGuard:
     """``replace_all(table, [])`` is DELETE + nothing: a degraded run (no peers, no edges, a
     failed fetch that produced no rows) used to wipe the last good data without a word."""
 
+    def test_an_empty_replace_all_raises_and_keeps_the_rows(self, rawstore_tmp_db):
+        rawstore.replace_all("ticker_scores", [{"ticker": "AAPL", "name": "Apple", "market_cap": 1.0,
+                                                "total_points": 3}])
+        with pytest.raises(rawstore.RawStoreError, match="would empty the table"):
+            rawstore.replace_all("ticker_scores", [])
+        assert [r["ticker"] for r in rawstore.get_all("ticker_scores")] == ["AAPL"]
 
     def test_an_unknown_table_is_still_reported_as_unknown(self, rawstore_tmp_db):
         with pytest.raises(rawstore.RawStoreError, match="unknown table"):

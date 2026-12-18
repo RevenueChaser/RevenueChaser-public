@@ -56,10 +56,13 @@ def test_board_renders_the_hostile_fixture_inertly(key, request, tmp_path, monke
     assert_inert(board.render(tmp_path, monkeypatch))
 
 
-def test_settings_fixture_renders_automation_buttons_with_the_hostile_name():
-    """N1: the hostile automation row has a live state, so its buttons (and their
-    data-name attribute) go through the renderer in the browser guard."""
-    from revenuechaser.core.tests.board_fixtures import BOARDS
-    import inspect
-    src = inspect.getsource(BOARDS["module_settings"].render)
-    assert 'state"] = "enabled"' in src
+def test_settings_fixture_renders_automation_buttons_with_the_hostile_name(tmp_path, monkeypatch,
+                                                                         rawstore_tmp_db):
+    """N1: the hostile automation row has a live state, so the page's own script draws its buttons, and the hostile
+    name reaches their data-name attribute escaped (a raw quote would end the attribute before the payload)."""
+    from revenuechaser.core.tests.board_js import run_board_js
+    html = BOARDS["module_settings"].render(tmp_path, monkeypatch)
+    body = run_board_js(html, "console.log(JSON.stringify(_els['auto-body'].innerHTML));", tmp_path)
+    names = re.findall(r'class="auto-btn" data-act="\w+" data-name="([^"]*)"', body)
+    assert names, "no automation button was rendered for the live hostile row"
+    assert all(n.startswith("name") and "&lt;img src=x onerror=__x(" in n for n in names), names

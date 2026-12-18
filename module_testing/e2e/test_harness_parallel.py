@@ -10,7 +10,6 @@ from __future__ import annotations
 import socket
 from pathlib import Path
 
-from .harness import dashboard_driver
 from .harness.shared import running_dashboard
 
 # Every folder the dashboard subprocess writes to outside .store/.cache.
@@ -24,15 +23,13 @@ def test_every_side_root_of_the_dashboard_is_the_tests_own(dashboard, tmp_path):
         assert Path(dashboard.env[var]).is_relative_to(tmp_path), (var, dashboard.env[var])
 
 
-def test_a_port_taken_before_the_dashboard_binds_it_cannot_break_startup(e2e_dirs, e2e_env, tmp_path,
-                                                                         monkeypatch):
+def test_a_port_taken_before_the_dashboard_binds_it_cannot_break_startup(e2e_dirs, e2e_env, tmp_path):
     store, cache = e2e_dirs
     with socket.socket() as busy:
         busy.bind(("127.0.0.1", 0))
         busy.listen()
         taken = busy.getsockname()[1]
-        # The race, made deterministic: whatever port the harness might pick ahead of time is already bound.
-        monkeypatch.setattr(dashboard_driver, "_free_port", lambda: taken, raising=False)
+        # The driver picks no port ahead of time: it passes 0 and reads the bound one from RC_E2E_PORT_FILE.
         # running_dashboard, like the fixture: every side root under tmp_path, never the run-wide one.
         with running_dashboard(tmp_path, store, cache, e2e_env) as dash:
             assert dash.port != taken

@@ -536,10 +536,6 @@ class _MockResponse:
                 response=self,
             )
 
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
 
 @pytest.fixture
 def mock_httpx(monkeypatch):

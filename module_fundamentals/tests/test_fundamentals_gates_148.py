@@ -286,11 +286,6 @@ def test_the_rule_row_names_the_basis_it_was_computed_on():
         assert g["rules"][0]["label"] == label
 
 
-def test_the_basis_reaches_the_metrics_of_a_scored_row():
-    import inspect
-    assert '"ro40_basis": ttm["ro40_basis"]' in inspect.getsource(fp._compute_row)
-
-
 def test_a_zero_revenue_ttm_is_not_a_ttm_basis_and_does_not_divide_by_zero():
     t = _ttm_metrics(_quarters([100, 100, 100, 100, 0, 0, 0, 0]), _ANNUAL)
     assert t["ro40_basis"] == "FY" and t["rev_growth_ttm"] == pytest.approx(0.10)

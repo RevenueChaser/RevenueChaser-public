@@ -73,7 +73,10 @@ TICKER_METHODS = [
     "short_interest", "insider", "etf_holdings",
     "etf_ohlc", "ohlc_daily", "ohlc_latest", "ticker_info", "options_volume", "etf_flow",
     "etf_ohlc_result", "ohlc_daily_result", "flow_recent_result", "option_contracts_result",
+    "option_contract_flow_result", "option_contract_historic_result", "intraday_bars_result",
 ]
+#: Arguments after the ticker for a method that needs more than one.
+EXTRA_ARGS = {"intraday_bars_result": ("2026-10-02",)}
 
 
 def _path_of(method: str, ticker: str) -> str:
@@ -85,7 +88,7 @@ def _path_of(method: str, ticker: str) -> str:
         return ProviderResult("ok", {"data": []}, None, ep)
 
     c.get_result = fake_get_result  # type: ignore[method-assign]
-    getattr(c, method)(ticker)
+    getattr(c, method)(ticker, *EXTRA_ARGS.get(method, ()))
     assert seen, f"{method} made no request"
     return seen[0]
 

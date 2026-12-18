@@ -253,6 +253,15 @@ def test_the_read_asks_for_a_server_side_cursor_on_a_connection_of_its_own(worke
     assert _lines(out) == [{"gvkey": "001"}, {"gvkey": "002"}]
 
 
+def test_the_cursor_read_asks_pandas_for_chunks_of_chunk_rows(worker_module, monkeypatch):
+    """The one line the test above stands in for: without ``chunksize`` pandas reads the whole result (#1574)."""
+    import pandas as pd
+    seen = {}
+    monkeypatch.setattr(pd, "read_sql_query", lambda sql, conn, **kw: seen.update(sql=sql, conn=conn, **kw) or "it")
+    assert worker_module._read_sql_chunks("the-conn", "SELECT 1") == "it"
+    assert seen == {"sql": "SELECT 1", "conn": "the-conn", "chunksize": worker_module.CHUNK}
+
+
 def test_the_package_answers_where_there_is_no_cursor_to_be_had(worker_module, monkeypatch, tmp_path):
     """The cursor is an optimisation, never the reason a fetch fails, in both ways it can be absent.
 
