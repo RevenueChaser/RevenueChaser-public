@@ -144,6 +144,7 @@ def test_a_replace_that_fails_midway_leaves_the_list_as_it_was(tmp_path, monkeyp
     path.write_text(GROWTH, encoding="utf-8")
     first = importer.import_file(path, apply=True)
     before = store.symbols(first.list_id)
+    sections_before = store.sections(first.list_id)
     real_record = store._record
     adds = {"n": 0}
 
@@ -155,10 +156,11 @@ def test_a_replace_that_fails_midway_leaves_the_list_as_it_was(tmp_path, monkeyp
         return real_record(list_id, symbol, action, by, note, tx=tx)
 
     monkeypatch.setattr(store, "_record", flaky)
-    path.write_text("### QUANTUM,NYSE:IONQ,NASDAQ:QBTS", encoding="utf-8")
+    path.write_text("### QUANTUM,NYSE:IONQ,### NEW HEADING,NASDAQ:QBTS", encoding="utf-8")
     with pytest.raises(RuntimeError):
         importer.import_file(path, apply=True, replace=True)
     assert store.symbols(first.list_id) == before
+    assert store.sections(first.list_id) == sections_before, "the new heading rolls back with the symbols"
 
 
 def test_a_replace_with_a_file_that_has_no_symbol_keeps_the_list(tmp_path):

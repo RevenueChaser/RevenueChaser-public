@@ -406,7 +406,7 @@ def replace_items(list_id: str, sections: list, *, by: str = "avo") -> tuple[int
         prepared.append((name, kept))
     added = sum(len(kept) for _, kept in prepared)
     if not added:
-        raise WatchlistError(f"{list_id!r} is empty: a replace would empty the list")
+        raise WatchlistError(f"the file for {list_id!r} has no symbol: a replace would empty the list")
     now = time.time()
     with rawstore.transaction(db=DB) as tx:
         found = tx.execute(f"SELECT list_id, feeds FROM {LISTS} WHERE list_id = ?", [list_id]).fetchall()

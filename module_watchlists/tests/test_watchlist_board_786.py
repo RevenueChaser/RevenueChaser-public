@@ -89,8 +89,9 @@ def test_a_nan_final_close_leaves_last_and_session_on_the_bar_before(monkeypatch
         ("NVDA", last_day, float("nan"), 3_000.0),
     ]))
     got = board._equity_numbers(["NVDA"])["NVDA"]
-    assert got["last"] == 110.0
+    assert got["last"] == 110.0 and got["prev"] == 100.0
     assert got["session"] == second.isoformat()
+    assert got["vol"] == 2_000.0 and got["avol"] == pytest.approx(1_500.0), "a close-less bar is no session"
 
 
 def test_a_symbol_we_have_no_source_for_keeps_its_row_and_shows_no_number(no_data):
@@ -367,16 +368,29 @@ def test_a_split_after_the_filing_puts_eps_on_todays_share_basis_and_doubles_the
             "filed": {"eps_diluted": basis.isoformat(), "diluted_shares": basis.isoformat()}}
     starts = []
 
-    def actions(security_ids, start=None, end=None):
-        starts.append(start)
-        return [{"security_id": "S-NVDA", "ex_date": split_day, "action": "split", "ratio": 2.0}]
+    # AMD: split between its period end and its filing, so the filed EPS already shows it. MU: split dated after
+    # the stored close, so the close does not show it yet.
+    amd_year = {**year, "filed": {"diluted_shares": (split_day + timedelta(days=5)).isoformat()}}
+    later = today - timedelta(days=1)
+    mu_year = {**year, "filed": {"diluted_shares": basis.isoformat()}}
 
-    monkeypatch.setattr(board.fundamentals_layer, "records_many", lambda tickers: {"NVDA": ([year], [], {})})
-    monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {"NVDA": {"price": 100.0}})
-    monkeypatch.setattr(board.read, "security_ids", lambda *a, **k: {"NVDA": "S-NVDA"})
-    monkeypatch.setattr(board.read, "actions", actions)
+    def actions_all(security_ids, start=None, end=None):
+        starts.append(start)
+        return [{"security_id": s, "ex_date": later if s == "S-MU" else split_day, "action": "split", "ratio": 2.0}
+                for s in ("S-NVDA", "S-AMD", "S-MU")]
+
+    monkeypatch.setattr(board.fundamentals_layer, "records_many", lambda tickers: {
+        "NVDA": ([year], [], {}), "AMD": ([amd_year], [], {}), "MU": ([mu_year], [], {})})
+    monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {
+        t: {"price": 100.0, "price_session": today - timedelta(days=2)} for t in ("NVDA", "AMD", "MU")})
+    monkeypatch.setattr(board.read, "security_ids", lambda *a, **k: {t: f"S-{t}" for t in ("NVDA", "AMD", "MU")})
+    monkeypatch.setattr(board.read, "actions", actions_all)
     monkeypatch.setattr(board, "_history", lambda *a, **k: {})
-    row = board._financials([board._parse("NASDAQ:NVDA", False)], ["NVDA"])["NASDAQ:NVDA"]
+    rows = board._financials([board._parse(s, False) for s in ("NASDAQ:NVDA", "NASDAQ:AMD", "NASDAQ:MU")],
+                             ["NVDA", "AMD", "MU"])
+    assert rows["NASDAQ:AMD"]["eps"] == pytest.approx(4.0), "a split before the filing is in the filed EPS"
+    assert rows["NASDAQ:MU"]["eps"] == pytest.approx(4.0), "a split after the stored close is not in the close"
+    row = rows["NASDAQ:NVDA"]
     assert row["eps"] == pytest.approx(2.0)
     assert row["pe"] == pytest.approx(50.0)
     assert row["pe"] == pytest.approx(2 * 100.0 / 4.0), "twice the P/E on the filed EPS"

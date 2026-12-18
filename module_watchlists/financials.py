@@ -67,10 +67,11 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
     eps = _f(newest.get("eps_diluted"))
     filed = newest.get("filed") or {}
     if eps is not None:
-        basis = filed.get("eps_diluted")
+        # The layer keeps no filing day for EPS itself; it came in the same 10-K as the share count and net income.
+        basis = filed.get("eps_diluted") or filed.get("diluted_shares") or filed.get("net_income")
     else:
         eps = _eps(newest.get("net_income"), newest.get("diluted_shares"))
-        basis = filed.get("diluted_shares")
+        basis = filed.get("diluted_shares") or filed.get("net_income")
     return {"rev": _f(newest.get("revenue")), "eps": eps, "fb": f"FY{newest.get('fiscal_year')}",
             "basis": str(basis)[:10] if basis else None}
 
@@ -84,16 +85,18 @@ def _day(value) -> date | None:
         return None
 
 
-def dividends_per_share(actions: list[dict], today: date) -> float | None:
+def dividends_per_share(actions: list[dict], today: date, *, splits_until: date | None = None) -> float | None:
     """The cash paid per share over the last ``DIVIDEND_DAYS``, on today's share basis; None when none was paid.
 
     ``actions`` are one security's ``corporate_action`` rows. A special dividend is left out (it does not recur, and
     a yield that counts it overstates what the name pays). A split after a dividend's ex-date and not after today
     divides that dividend by the split's ratio (new shares over old), so a 2-for-1 halves what each of today's shares
-    received; a split announced for after today is not applied yet, and one recorded twice counts once. A dividend
-    in another currency is left out, because the price it is compared with is in dollars.
+    received; a split after ``splits_until`` (today, or the session of the close the yield divides by) is not
+    applied yet, and one recorded twice counts once. A dividend in another currency is left out, because the price
+    it is compared with is in dollars.
     """
     start = today - timedelta(days=DIVIDEND_DAYS)
+    until = splits_until or today
     splits, seen = [], set()
     for a in actions:
         if a.get("action") not in SHARE_ACTIONS:
@@ -113,7 +116,7 @@ def dividends_per_share(actions: list[dict], today: date) -> float | None:
         if day is None or amount is None or not start < day <= today:
             continue
         for split_day, ratio in splits:
-            if split_day is not None and ratio and ratio > 0 and day < split_day <= today:
+            if split_day is not None and ratio and ratio > 0 and day < split_day <= until:
                 amount /= ratio
         total += amount
         paid = True

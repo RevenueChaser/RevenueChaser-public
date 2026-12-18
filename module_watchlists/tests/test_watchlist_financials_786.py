@@ -49,6 +49,18 @@ def test_a_10q_after_the_year_gives_the_trailing_twelve_months():
     assert got["fb"] == "TTM to 2025-12-31"
 
 
+def test_the_eps_basis_is_the_filing_day_of_the_share_count_it_divides_by():
+    """The layer keeps ``filed`` per field and none for EPS itself (``core/fundamentals_layer``): the trailing
+    year's basis is the newest quarter's share-count filing, the year's its 10-K's share count."""
+    annual = [{**_year(2025, 400.0, 40.0, 10.0, eps=4.0),
+               "filed": {"revenue": "2025-11-14", "net_income": "2025-11-14", "diluted_shares": "2025-11-14"}}]
+    quarterly = [_quarter("2024-12-31", "2024-10-01", 3, 100.0, 10.0, 10.0),
+                 {**_quarter("2025-12-31", "2025-10-01", 3, 120.0, 15.0, 10.0),
+                  "filed": {"net_income": "2026-01-30", "diluted_shares": "2026-01-30"}}]
+    assert financials.statements(annual, quarterly)["basis"] == "2026-01-30"
+    assert financials.statements(annual, [])["basis"] == "2025-11-14", "the filer's EPS rides its 10-K's day"
+
+
 def test_with_no_quarter_after_the_year_the_year_itself_stands_with_the_filers_own_eps():
     annual = [_year(2024, 300.0, 20.0, 10.0, eps=1.9, start="2023-10-01", end="2024-09-30"),
               _year(2025, 400.0, 40.0, 10.0, eps=3.9)]

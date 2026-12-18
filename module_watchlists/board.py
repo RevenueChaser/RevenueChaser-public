@@ -90,16 +90,14 @@ def _equity_numbers(tickers: list[str]) -> dict[str, dict]:
     out: dict[str, dict] = {}
     if len(frame):
         for ticker, rows in frame.sort_values("session_date").groupby("ticker", sort=False):
-            bars, volumes = [], []
+            bars = []                      # the sessions that have a close: a close-less bar is no session here
             for day, close, volume in zip(rows["session_date"], rows["close"], rows["volume"]):
-                vol = _f(volume)
-                volumes.append(vol)
                 value = _f(close)
                 if value is not None:
-                    bars.append((value, vol, day))
+                    bars.append((value, _f(volume), day))
             if not bars:
                 continue
-            window = [v for v in volumes if v is not None][-VOLUME_SESSIONS:]
+            window = [b[1] for b in bars if b[1] is not None][-VOLUME_SESSIONS:]
             out[str(ticker)] = {
                 "last": bars[-1][0],
                 "prev": bars[-2][0] if len(bars) > 1 else None,
@@ -452,9 +450,12 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
     values: dict[str, dict] = {}
     for symbol, found in found_rows:
         actions = actions_of.get(ids.get(symbol.ticker, ""), [])
-        found["eps"] = financials.eps_on_today(found.get("eps"), found.get("basis"), actions, today)
-        price = _f((prices.get(symbol.ticker) or {}).get("price"))
-        dividend = financials.dividends_per_share(actions, today)
+        market_row = prices.get(symbol.ticker) or {}
+        price = _f(market_row.get("price"))
+        # The splits that count are those the close already shows: one dated after the stored close is not in it yet.
+        shown = financials._day(market_row.get("price_session")) or today
+        found["eps"] = financials.eps_on_today(found.get("eps"), found.get("basis"), actions, min(shown, today))
+        dividend = financials.dividends_per_share(actions, today, splits_until=min(shown, today))
         bars = history.get(symbol.ticker)
         beta = None
         if bars and bars["bars"]:
