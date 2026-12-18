@@ -166,8 +166,9 @@ def test_an_unknown_fetch_source_never_reaches_the_uw_fetch(monkeypatch):
     monkeypatch.setattr(spx_run, "FETCH_SOURCE", "Chain")
     called = []
     monkeypatch.setattr(spx_run, "fetch_snapshot", lambda *a, **k: called.append(a))
+    uw = type("UW", (), {"key": "set"})()          # a keyed client: the base reached the UW fetch with it
     with pytest.raises(ValueError, match="RC_SPX_FETCH_SOURCE"):
-        spx_run.run("2099-01-02", uw=object(), force=True)
+        spx_run.run("2099-01-02", uw=uw, force=True)
     assert called == []
 
 
@@ -229,8 +230,9 @@ def test_a_chain_day_call_wall_and_magnet_are_not_labelled_provider_levels():
     rows = {d["level"]: d for d in render.build_context(_chain_snapshot())["details"]}
     assert rows["Call Wall"]["ref"] == "Chain GEX Level" and "ThetaData" in rows["Call Wall"]["method"]
     assert "Provider" not in rows["Gamma Magnet"]["method"] and "ThetaData" in rows["Gamma Magnet"]["method"]
-    flip = render._flip_methods(_chain_snapshot())[0]
-    assert flip["method"].startswith("Chain flip") and "UW" not in flip["note"]
+    flips = render._flip_methods(_chain_snapshot())
+    assert flips[0]["method"].startswith("Chain flip")
+    assert not any("UW" in f["method"] or "UW" in f["note"] for f in flips[:2])
 
 
 def test_a_chain_day_keeps_its_own_spot_when_the_store_has_the_close():

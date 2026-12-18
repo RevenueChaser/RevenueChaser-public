@@ -28,6 +28,7 @@ from . import chain_day, store_reads
 logger = logging.getLogger(__name__)
 
 #: Where a Fetch takes a new day from: the stored ThetaData chain since Unusual Whales ended (#2014 step 1.9).
+#: Only "chain" and "uw" are accepted; ``run`` refuses any other value (#2168).
 #: shortcut: "uw" keeps the old UW fetch path alive for the tests that drive the build through it; it goes with the
 #: PR that deletes the UW fetch code.
 FETCH_SOURCE = os.environ.get("RC_SPX_FETCH_SOURCE", "chain")
@@ -470,8 +471,8 @@ def _backfill_chain_history(ticker: str, days: int = HISTORY_LOOKBACK_DAYS) -> N
             logger.warning("spx backfill %s skipped: %s", day, exc)
 
 
-#: The GEX fields that follow the day's spot; ``recompute_gex`` rewrites these and ``vix``, nothing else.
-SPOT_FIELDS = ("spot", "regime", "source_chip", "vanna_at_spot", "live_charm")
+#: The GEX fields that follow the day's spot; ``recompute_gex`` rewrites these, only when the spot moved, and ``vix``.
+SPOT_FIELDS = ("spot", "regime", "source_chip", "vanna_at_spot")
 
 
 def _rebuilt(day: str, ticker: str = TICKER) -> tuple[str, dict, dict]:
@@ -500,17 +501,20 @@ def recompute_gex(days: list[str] | None = None, apply: bool = False, ticker: st
     stored = store.gex_days()
     out: dict = {"status": "applied" if apply else "dry_run", "rows_before": len(stored), "changed": {},
                  "added": [], "drift": {}, "skipped": {}, "chain_days": []}
-    for day in days or store.stored_days():
+    for day in store.stored_days() if days is None else days:
         try:
             effective, snap, new = _rebuilt(day, ticker)
         except Exception as exc:  # noqa: BLE001 - one bad day must not stop the rest
             out["skipped"][day] = f"rebuild failed: {exc}"
             continue
         old = stored.get(effective)
-        if new.get("source") == "chain":
-            out["chain_days"].append(effective)
+        if new.get("source") == "chain" or (old or {}).get("source") == "chain":
+            out["chain_days"].append({"day": effective, "stored_spot": (old or {}).get("spot"),
+                                      "stored_source": (old or {}).get("source")})
             continue
-        close_on_day = snap.get("last_session_date") == effective and new.get("spot") is not None
+        own_close = next((c["close"] for c in snap.get("candles") or []
+                          if c.get("date") == effective and c.get("close") is not None), None)
+        close_on_day = own_close is not None and new.get("spot") == own_close
         vix_on_day = ((snap.get("store_inputs") or {}).get("vix") or {}).get("obs_date") == effective
         if old is None:
             if not close_on_day:
@@ -519,7 +523,10 @@ def recompute_gex(days: list[str] | None = None, apply: bool = False, ticker: st
             row = {**new, "vix": new.get("vix") if vix_on_day else None}
             out["added"].append(effective)
         else:
-            fields = (SPOT_FIELDS if close_on_day else ()) + (("vix",) if vix_on_day else ())
+            # The spot fields move only with the spot itself; a field today's code computes differently on a day whose
+            # spot was right stays as its Fetch wrote it (F2), and is reported as drift.
+            spot_moved = close_on_day and (old.get("spot") is None or abs(float(old["spot"]) - own_close) > 0.005)
+            fields = (SPOT_FIELDS if spot_moved else ()) + (("vix",) if vix_on_day else ())
             replaced = {k: new.get(k) for k in fields if new.get(k) is not None and _differs(old.get(k), new.get(k))}
             drift = {k: [old.get(k), new.get(k)] for k in store.GEX_FIELDS
                      if k not in replaced and k != "source" and _differs(old.get(k), new.get(k))}

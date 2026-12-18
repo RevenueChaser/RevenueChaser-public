@@ -543,8 +543,8 @@ def normalize_snapshot(raw: dict, asof_date: str, ticker: str = TICKER, mode: st
     # at fetch time, so a Refresh and the GEX record never keep a stale spot (#2259 F4, #2342 "B: kapanışa çek").
     # A chain day keeps the chain's own spot: its book was priced at it, and its source marks the day (day_source).
     own_close = next((c["close"] for c in candles if c.get("date") == asof_str and c.get("close") is not None), None)
-    if (own_close is not None and recorded_source != CHAIN_SPOT_SOURCE
-            and (recorded is None or abs(float(recorded) - own_close) > 1e-6)):
+    if (own_close is not None and recorded is not None and recorded_source != CHAIN_SPOT_SOURCE
+            and abs(float(recorded) - own_close) > 1e-6):
         recorded = own_close
         recorded_source = f"{(raw.get('ohlc') or {}).get('source') or 'stored candles'} (close of {asof_str})"
     spot = recorded if recorded is not None else current_level(candles)

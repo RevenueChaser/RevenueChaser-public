@@ -345,8 +345,8 @@ def _from_chain(snapshot: dict) -> bool:
 
 
 def _put_wall_source(snapshot: dict, role: str) -> dict:
-    """The Put Wall row's reference and method (review N5): it called the 181-365 day band's wall a provider level
-    and claimed "positive" net gamma, which the band's largest strike sum need not be."""
+    """The Put Wall row's reference and method (review N5): it called the 181-365 day band's wall a provider level.
+    Since #2150 a band wall is a strike with positive net gamma, or none."""
     floor = f"a trampoline floor; dealers may buy into dips as price approaches. Role: {role}."
     if snapshot.get("put_wall_origin") == "band_181_365":
         return {"ref": "181-365 DTE Band Wall",
@@ -905,21 +905,24 @@ def _flip_methods(snapshot: dict) -> list[dict]:
     """The gamma flip by each method, side by side, with which side of it spot is on.
 
     UW does not document how it computes its flip, and the OI and volume flips can differ, so
-    all of them are shown. Only the first (UW, open interest) decides the regime; the others
-    are cross-checks.
+    all of them are shown. Only the first (open interest: UW's, or the chain's on a chain day) decides the regime;
+    the others are cross-checks.
     """
     d = snapshot.get("regime_detail") or {}
     flips = d.get("flips") or {}
     sides = d.get("sides") or {}
     side_text = {"long": "spot above (long gamma)", "short": "spot below (short gamma)",
                  "at_flip": "spot at the flip", None: "—"}
-    first = (("Chain flip, open interest (decides the regime)", "oi",
-              "zero-gamma level of the ThetaData chain, else its cumulative crossing (our rule)")
-             if _from_chain(snapshot) else
-             ("UW flip, open interest (decides the regime)", "oi", "UW gex-levels source=oi"))
+    if _from_chain(snapshot):     # a chain day: our rule, and no volume flip (open interest only) (#2259 F7)
+        first = ("Chain flip, open interest (decides the regime)", "oi",
+                 "zero-gamma level of the ThetaData chain, else its cumulative crossing (our rule)")
+        second = ("Volume flip", "vol", "none: the ThetaData chain holds open interest only")
+    else:
+        first = ("UW flip, open interest (decides the regime)", "oi", "UW gex-levels source=oi")
+        second = ("UW flip, volume", "vol", "UW gex-levels source=vol")
     rows = [
         first,
-        ("UW flip, volume", "vol", "UW gex-levels source=vol"),
+        second,
         ("Local cumulative crossing, open interest book", "cumulative",
          "interpolated zero of cumulative OI gamma across strikes, nearest to spot"),
     ]

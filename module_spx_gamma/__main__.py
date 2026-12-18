@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         from .run import recompute_gex
         out = recompute_gex(days=args.day or None, apply=args.apply, ticker=args.ticker)
         print(json.dumps(out, indent=2, default=str))
-        return 0
+        return 1 if out["skipped"] else 0
 
     if args.nightly:
         if args.ticker != TICKER:

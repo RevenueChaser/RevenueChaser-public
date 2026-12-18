@@ -126,8 +126,8 @@ def hedge_for_move(net_gex_per_1pct: float | None, spot: float | None, move_pts:
     """The reports' hedge for a move (28 Aug Ek C p.12; reproduces the 30 Oct 10.72M): |Net GEX per 1 %| x move %.
 
     A move of ``move_pts`` at ``spot`` is ``move_pts / spot x 100`` of a 1 % move; the result is in the input's unit.
-    The board feeds it the UW greek-exposure sums (call_gex + put_gex), which are not dollars per 1 %, so its hedge
-    is in those units too (#2259 F2, open: the dollar conversion is not settled).
+    The board feeds it the summed call_gex + put_gex of its strike rows, whose unit is not settled as dollars per
+    1 % (#2259 F2, open), so the hedge is in that same unit.
     """
     if net_gex_per_1pct is None or not spot:
         return None

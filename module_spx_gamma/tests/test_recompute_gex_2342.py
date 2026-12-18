@@ -44,6 +44,8 @@ def _put(**fields):
 
 
 def test_a_lagged_spot_follows_the_close_and_only_the_spot_fields_are_written(day):
+    # the Fetch recorded a close that lagged (the 10-30 close kept on 11-02); F4 moves it to the day's own close
+    day["raw"] = _raw(spot={"source": "rcdata:market_series SPX (last complete close)", "value": 7580.07})
     _put(spot=7580.07, vix=18.25, net_gex_oi=-1.0, regime=None, source="uw")
     dry = run.recompute_gex()
     assert dry["status"] == "dry_run" and set(dry["changed"]) == {DAY}
@@ -66,7 +68,8 @@ def test_a_vix_from_another_day_is_left_alone(day):
 def test_a_vix_of_the_day_replaces_the_old_live_file(day):
     _put(spot=7784.0, vix=17.52, source="uw")
     out = run.recompute_gex(apply=True)
-    assert store.gex_days()[DAY]["vix"] == 18.25 and set(out["changed"][DAY]) >= {"vix"}
+    assert store.gex_days()[DAY]["vix"] == 18.25 and set(out["changed"][DAY]) == {"vix"}, \
+        "a day whose spot was right keeps its other fields (F2); they are drift, not written"
 
 
 def test_a_raw_day_without_a_row_gets_one(day):
@@ -84,7 +87,8 @@ def test_a_chain_day_is_never_written(day):
     day["raw"] = _raw(spot={"source": "thetadata/spx_chain", "value": 7700.0})
     _put(spot=7700.0, source="chain")
     out = run.recompute_gex(apply=True)
-    assert out["chain_days"] == [DAY] and out["changed"] == {} and store.gex_days()[DAY]["spot"] == 7700.0
+    assert [c["day"] for c in out["chain_days"]] == [DAY] and out["changed"] == {}
+    assert store.gex_days()[DAY]["spot"] == 7700.0
 
 
 def test_import_tree_derives_a_stored_raw_day_with_no_row(day, tmp_path, monkeypatch):
@@ -99,3 +103,9 @@ def test_the_cli_dry_run_prints_the_report(day, capsys):
     _put(spot=7580.07, source="uw")
     assert main(["--recompute-gex"]) == 0
     assert '"dry_run"' in capsys.readouterr().out and store.gex_days()[DAY]["spot"] == 7580.07
+
+
+def test_the_cli_applies_only_the_named_days(day, capsys):
+    _put(spot=7580.07, source="uw")
+    assert main(["--recompute-gex", "--apply", "--day", DAY]) == 0
+    assert store.gex_days()[DAY]["spot"] == 7784.0
