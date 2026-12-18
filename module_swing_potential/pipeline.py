@@ -14,11 +14,13 @@ pass counts, avg_quality) are computed from the live run.
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 from datetime import datetime, timezone
 
 from revenuechaser.core.index_registry import annotate_cards
+from revenuechaser.core import earnings_dates
 from revenuechaser.core import screen_common
 from revenuechaser.core import universe as _universe
 from revenuechaser.core.reporting_common import write_artifact
@@ -74,7 +76,7 @@ def prefilter(rows: list[dict], eff=None) -> screen_common.Prefiltered:
 
 
 def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None = None,
-                 drops: list | None = None) -> dict | None:
+                 drops: list | None = None, calendar: dict | None = None) -> dict | None:
     """One ticker's row, or None. ``drops`` (a list) collects the reason for each None (#205)."""
     def _drop(reason: str):
         if drops is not None:
@@ -99,6 +101,10 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     gics = _universe.gics_of(t, _universe.spine_gics([t]) if spine is None else spine)
     themes = assign_themes(t)
     earnings_date = _to_float((row.get("quote") or {}).get("earningsTimestampStart"))
+    if earnings_date is None and calendar:
+        day = calendar.get(str(t).strip().upper())
+        if day is not None:
+            earnings_date = earnings_dates.epoch(day)
 
     return {
         "ticker": row["ticker"],
@@ -212,6 +218,8 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
                                    -(c["momentum"] if c["momentum"] is not None else float("-inf")),
                                    c["ticker"]))
     run_stats["passed_screens"] = len(candidates)       # before any top_n cut (the C16 funnel)
+    quals = [c["quality"] for c in candidates if c["quality"] is not None]
+    avg_quality = round(sum(quals) / len(quals), 2) if quals else None  # every passing candidate, before any top_n cut (#2260 BC-SWING-M3-w)
     # The C16 funnel: names that passed a method but not the direction rule are their own step, not "passed none
     # of the board's three screens" (#384 review).
     run_stats["screen_drops"] = [("direction_failed", "Passed a method but not the direction rule (50-day MA ≥ "
@@ -220,15 +228,13 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
         candidates = candidates[:top_n]
     annotate_cards(candidates)
 
-    quals = [c["quality"] for c in candidates if c["quality"] is not None]
-    avg_quality = round(sum(quals) / len(quals), 2) if quals else None
-
     regime = run_stats.get("regime")
     return {
         "generated_at": _now(),
         "data_as_of": run_stats.get("data_as_of"),
         "selection_version": config.SELECTION_VERSION,
         "regime": regime,
+        # every stored row; the tile shows summary.filtered_universe (#2260 BC-SWING-M1-w)
         "universe_total": run_stats.get("raw_universe", len(results)),
         "universe_generated_at": run_stats.get("universe_generated_at"),
         "universe_refreshed_by": run_stats.get("universe_refreshed_by"),
@@ -280,12 +286,17 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
     # The settings are resolved once and pinned for the whole run (Swing review finding 2): prefilter /
     # build_payload / persist each still call ``effective()``, and all of them get these.
     persist = scores.persist if rows_sink is None else (lambda results: scores.persist(results, sink=rows_sink))
+    compute_row = _compute_row
+    if not no_fetch:
+        cal = earnings_dates.served_next_dates()
+        logger.info("swing: the served earnings calendar holds %d names (the fallback for a quote without a date)", len(cal))
+        compute_row = functools.partial(_compute_row, calendar=cal)
     with swing_settings.pinned(swing_settings.effective()) as eff:
         payload = screen_common.run_screen(
             board="swing", refreshed_by="Swing Potential", cfg=config,
             load_universe=fetch_universe_stats, prefilter=prefilter,
             load_spy=screen_common.load_spy,
-            compute_row=_compute_row, build_payload=build_payload, persist=persist,
+            compute_row=compute_row, build_payload=build_payload, persist=persist,
             top_n=top_n, refresh_universe=refresh_universe, no_fetch=no_fetch,
             history_board="module_swing_potential", saved=config.SWING_JSON,
             operating_only=eff.operating_only)

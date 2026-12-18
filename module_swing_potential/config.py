@@ -37,8 +37,21 @@ W_PROX = 0.25                        # 52-week proximity weight
 W_CONS = 0.25                        # trend consistency weight
 CONSISTENCY_LOOKBACK = 126           # ~6 months of trading days
 
+# ── Periods (hashed; #2265) ──
+# Output keys (ema10, sma50, atr14, ...) keep their names: they are stored columns.
+EMA_FAST = 10
+EMA_SLOW = 20
+EMA_PREV_SESSIONS = 5
+SMA_SHORT = 50
+SMA_MID = 150
+SMA_LONG = 200
+MA_PREV_SESSIONS = 21
+YEAR_SESSIONS = 252                  # the 52-week range and the 12-month return windows (mom_12_1, RS 12m)
+# The 5/21/63-session change windows and the 20-session ADR/volume means stay literals: they are the labels the board
+# prints (1W, 1M, 3M, 20-day). module_fundamentals reads these periods through compute_indicators, unhashed there.
+
 # ── Quality (40/30/30, #65 / #384 SW-S1) ──
-# Rank = 40 × Minervini rules passed/8 + 30 × Weinstein/5 + 30 × Qullamaggie/6. The old ``composite``
+# Rank = 40 × Minervini rules passed/8 + 30 × Weinstein/5 + 30 × Qullamaggie/7. The old ``composite``
 # (W_12_1 / W_PROX / W_CONS above) is the momentum tie-break.
 Q_WEIGHTS = {"minervini": 40, "weinstein": 30, "qullamaggie": 30}
 Q_RULE_TOTALS = {"minervini": 8, "weinstein": 5, "qullamaggie": 7}
@@ -71,7 +84,8 @@ TARGET_R_LO, TARGET_R_HI = 0.5, 20.0                        # target in multiple
 # Bump by hand when the scoring logic changes in a way the thresholds above do not show. The
 # ledger stamps every frozen row with "<SELECTION_VERSION>+<hash of the thresholds>"; a golden test
 # (tests/test_swing_freeze_128.py) fails when a threshold changes without this bump.
-SELECTION_VERSION = "6"   # 6: Swing review B2/C2/D1 (avo 17 Nov): Qullamaggie needs the big move and a tightening
+SELECTION_VERSION = "7"   # 7: periods read from config and hashed, RS date-aligned with SPY, strict windows and warm-up (#2265, #2260)
+#                           6: Swing review B2/C2/D1 (avo 17 Nov): Qullamaggie needs the big move and a tightening
 #                           (6 of 7), Minervini 30 % above the low, Weinstein volume only on an up day;
 #                           5: Weinstein volume = best of the last 5 sessions vs the 20 before each (review 3, PR 6);
 #                           4: 40/30/30 quality, direction required, RS ranks only, method toggles (#384 SW-S1);

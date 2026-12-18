@@ -556,6 +556,12 @@ function start(){
         notice_html = ('<div class="notice" id="old-version">'
                        + _html.escape("Scored before v4 (40/30/30 quality and the direction rule). "
                                       "Run a Fetch to rescore.") + '</div>')
+    scanned_universe = (payload.get("summary") or {}).get("filtered_universe")
+    universe_total = payload.get("universe_total")
+    if scanned_universe is None or not universe_total:       # an old or no-data payload: the old tile
+        scanned_universe, scanned_note = universe_total or 0, "US-listed · all caps"
+    else:
+        scanned_note = f"of {int(universe_total):,} stored · US-listed"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -585,7 +591,7 @@ function start(){
   {notice_html}
 
   <div class="banner">
-    <div class="stat"><div class="v">{payload.get("universe_total") or 0}</div><div class="l">Scanned Universe</div><div class="d">US-listed · all caps</div></div>
+    <div class="stat"><div class="v">{_fmt_int(scanned_universe)}</div><div class="l">Scanned Universe</div><div class="d">{scanned_note}</div></div>
     <div class="stat"><div class="v">{passing.get("minervini") or 0}</div><div class="l">Minervini</div><div class="d">7 price rules · RS ranks</div></div>
     <div class="stat"><div class="v">{passing.get("weinstein") or 0}</div><div class="l">Weinstein</div><div class="d">5/5 stage 2</div></div>
     <div class="stat"><div class="v">{passing.get("qullamaggie") or 0}</div><div class="l">Qullamaggie</div><div class="d">6/7 breakout</div></div>

@@ -1705,7 +1705,7 @@
      "change_pct": 0.004409,
      "direction_ok": true,
      "earnings_date": null,
-     "entry": 117.0,
+     "entry": 117.000316,
      "flow": {
       "status": "not_scanned"
      },
@@ -1872,7 +1872,7 @@
      "change_pct": 0.004204,
      "direction_ok": true,
      "earnings_date": null,
-     "entry": 99.17,
+     "entry": 99.173021,
      "flow": {
       "status": "not_scanned"
      },
@@ -2039,7 +2039,7 @@
      "change_pct": 0.00402,
      "direction_ok": true,
      "earnings_date": null,
-     "entry": 87.29,
+     "entry": 87.288158,
      "flow": {
       "status": "not_scanned"
      },
@@ -2206,7 +2206,7 @@
      "change_pct": 0.003779,
      "direction_ok": true,
      "earnings_date": null,
-     "entry": 75.4,
+     "entry": 75.403295,
      "flow": {
       "status": "not_scanned"
      },
@@ -2463,7 +2463,7 @@
     "weinstein": 0
    },
    "regime": "RISK-ON",
-   "selection_version": "6",
+   "selection_version": "7",
    "settings": {
     "adr_min": 0.03,
     "breakout_high_pct": 0.98,
@@ -3926,7 +3926,7 @@
      "change_1w": -0.016329,
      "change_pct": -0.00277,
      "direction_ok": 0,
-     "entry": 15.98,
+     "entry": 15.97898,
      "m_pass": 0,
      "ma_alignment": "broken",
      "multiplier": 0,
@@ -3946,7 +3946,7 @@
      "change_1w": 0.00814,
      "change_pct": 0.002191,
      "direction_ok": 0,
-     "entry": 39.75,
+     "entry": 39.748706,
      "m_pass": 0,
      "ma_alignment": "broken",
      "multiplier": 0,
@@ -3966,7 +3966,7 @@
      "change_1w": 0.012036,
      "change_pct": 0.002963,
      "direction_ok": 1,
-     "entry": 51.63,
+     "entry": 51.633569,
      "m_pass": 0,
      "ma_alignment": "aligned",
      "multiplier": 0,
@@ -3986,7 +3986,7 @@
      "change_1w": 0.012036,
      "change_pct": 0.002963,
      "direction_ok": 1,
-     "entry": 51.63,
+     "entry": 51.633569,
      "m_pass": 0,
      "ma_alignment": "aligned",
      "multiplier": 0,
@@ -4006,7 +4006,7 @@
      "change_1w": 0.016176,
      "change_pct": 0.003779,
      "direction_ok": 1,
-     "entry": 75.4,
+     "entry": 75.403295,
      "m_pass": 1,
      "ma_alignment": "aligned",
      "multiplier": 1,
@@ -4026,7 +4026,7 @@
      "change_1w": 0.017406,
      "change_pct": 0.00402,
      "direction_ok": 1,
-     "entry": 87.29,
+     "entry": 87.288158,
      "m_pass": 1,
      "ma_alignment": "aligned",
      "multiplier": 1,
@@ -4046,7 +4046,7 @@
      "change_1w": 0.018344,
      "change_pct": 0.004204,
      "direction_ok": 1,
-     "entry": 99.17,
+     "entry": 99.173021,
      "m_pass": 1,
      "ma_alignment": "aligned",
      "multiplier": 1,
@@ -4066,7 +4066,7 @@
      "change_1w": 0.019396,
      "change_pct": 0.004409,
      "direction_ok": 1,
-     "entry": 117.0,
+     "entry": 117.000316,
      "m_pass": 1,
      "ma_alignment": "aligned",
      "multiplier": 1,

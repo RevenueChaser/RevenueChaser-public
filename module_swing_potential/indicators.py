@@ -56,6 +56,13 @@ def _ret(close: pd.Series, n: int) -> float | None:
     return last / base - 1.0
 
 
+def _strict_mean(series: pd.Series) -> float | None:
+    """The window's mean, or None when any value in it is NaN (#2265 IN1-F7)."""
+    if series.isna().any():
+        return None
+    return _to_float(series.mean())
+
+
 def _sma(close: pd.Series, n: int) -> float | None:
     if len(close) < n:
         return None
@@ -77,16 +84,20 @@ def _atr(df: pd.DataFrame, n: int) -> float | None:
     tr = pd.concat(
         [df["High"] - df["Low"], (df["High"] - prev_close).abs(), (df["Low"] - prev_close).abs()],
         axis=1,
-    ).max(axis=1)
+    ).max(axis=1, skipna=False)          # a missing High or Low is an unknown range, never a smaller one (#2265 IN1-F7)
     return _to_float(tr.rolling(n).mean().iloc[-1])
 
 
 def _consistency(df: pd.DataFrame, lookback: int) -> float | None:
-    if len(df) < lookback:
+    """Share of the last ``lookback`` sessions closing above the short SMA (#2265 IN1-F2): None unless every
+    comparison is valid (``lookback + SMA_SHORT - 1`` bars), so a short history is missing, never a lower share."""
+    if len(df) < lookback + config.SMA_SHORT - 1:
         return None
-    sma50 = df["Close"].rolling(50).mean()
-    recent = (df["Close"] > sma50).tail(lookback)
-    return _to_float(recent.mean())
+    close = df["Close"].iloc[-lookback:]
+    sma = df["Close"].rolling(config.SMA_SHORT).mean().iloc[-lookback:]
+    if close.isna().any() or sma.isna().any():
+        return None
+    return _to_float((close > sma).mean())
 
 
 def _max_move_1_3m(close: pd.Series) -> float | None:
@@ -106,23 +117,31 @@ def _max_move_1_3m(close: pd.Series) -> float | None:
 def _breakout_volume(vol: pd.Series, close: pd.Series | None = None) -> float | None:
     """Weinstein's volume confirmation (Swing review finding 3, PR 6): the best of the last ``VOL_WINDOW`` sessions'
     volume, each over the mean of the ``VOL_AVG_DAYS`` sessions before it (itself excluded, so a spike does not
-    inflate its own average). None without enough bars, or when no session of the window has both numbers.
-    With ``close`` only an up day (close above the previous close) counts (Swing review D1, avo 17 Nov): heavy
-    volume on a down day is selling, not a breakout. With no up day in the window the ratio is 0.0."""
+    inflate its own average). None without enough bars, or when an up day exists but no session of the window has
+    both numbers (#2265 IN1-F1). With ``close`` only an up day (close above the previous close) counts (Swing
+    review D1, avo 17 Nov): heavy volume on a down day is selling, not a breakout, and down days are skipped. The
+    window's average is missing when any of its ``VOL_AVG_DAYS`` values is NaN. With no up day in the window the
+    ratio is 0.0."""
     vol = pd.to_numeric(vol, errors="coerce")
     if len(vol) < config.VOL_WINDOW + config.VOL_AVG_DAYS:
         return None
     ratios = []
+    up_days = 0
     for i in range(len(vol) - config.VOL_WINDOW, len(vol)):
         if close is not None:
             today, prev = _to_float(close.iloc[i]), _to_float(close.iloc[i - 1])
             if today is None or prev is None or today <= prev:      # not a known up day: its volume never counts
-                ratios.append(0.0)
                 continue
+        up_days += 1
+        window_avg = vol.iloc[i - config.VOL_AVG_DAYS:i]
+        if window_avg.isna().any():                                 # the average is missing: this day is not evaluable
+            continue
         day = _to_float(vol.iloc[i])
-        avg = _to_float(vol.iloc[i - config.VOL_AVG_DAYS:i].mean())
+        avg = _to_float(window_avg.mean())
         if day is not None and avg:
             ratios.append(day / avg)
+    if up_days == 0:
+        return 0.0
     return max(ratios) if ratios else None
 
 
@@ -165,30 +184,32 @@ def compute_indicators(df: pd.DataFrame, spy_df: pd.DataFrame | None = None,
     ind["change_1m"] = _ret(rclose, 21)
     ind["ret_3m"] = _ret(rclose, 63)      # 3-month return on the RETURNS series (#384 SW-S1, D3)
 
-    ind["ema10"] = _ema(close, 10)
-    ind["ema20"] = _ema(close, 20)
-    ind["ema10_prev"] = _ema(close.iloc[:-5], 10) if len(close) > 10 else None
-    ind["ema20_prev"] = _ema(close.iloc[:-5], 20) if len(close) > 20 else None
-    ind["sma50"] = _sma(close, 50)
-    ind["sma150"] = _sma(close, 150)
-    ind["sma200"] = _sma(close, 200)
-    ind["sma200_prev_1m"] = _sma(close.iloc[:-21], 200) if len(close) > 220 else None
-    ind["sma150_prev_1m"] = _sma(close.iloc[:-21], 150) if len(close) > 170 else None
+    ind["ema10"] = _ema(close, config.EMA_FAST)
+    ind["ema20"] = _ema(close, config.EMA_SLOW)
+    ind["ema10_prev"] = _ema(close.iloc[:-config.EMA_PREV_SESSIONS], config.EMA_FAST)
+    ind["ema20_prev"] = _ema(close.iloc[:-config.EMA_PREV_SESSIONS], config.EMA_SLOW)
+    ind["sma50"] = _sma(close, config.SMA_SHORT)
+    ind["sma150"] = _sma(close, config.SMA_MID)
+    ind["sma200"] = _sma(close, config.SMA_LONG)
+    ind["sma200_prev_1m"] = _sma(close.iloc[:-config.MA_PREV_SESSIONS], config.SMA_LONG)
+    ind["sma150_prev_1m"] = _sma(close.iloc[:-config.MA_PREV_SESSIONS], config.SMA_MID)
 
     rng = (df["High"] - df["Low"]) / close
-    ind["adr_pct"] = _to_float(rng.tail(20).mean())
+    ind["adr_pct"] = _strict_mean(rng.tail(20))
     # Swing review B2: a consolidation proxy, the last sessions' mean range against the ones before them.
     n_recent, n_before = config.TIGHT_RECENT, config.TIGHT_BEFORE
     if len(rng) >= n_recent + n_before:
-        ind["range_recent"] = _to_float(rng.tail(n_recent).mean())
-        ind["range_before"] = _to_float(rng.iloc[-(n_recent + n_before):-n_recent].mean())
+        ind["range_recent"] = _strict_mean(rng.tail(n_recent))
+        ind["range_before"] = _strict_mean(rng.iloc[-(n_recent + n_before):-n_recent])
 
-    if len(df) >= 252:
-        low = _to_float(df["Low"].tail(252).min())
-        high = _to_float(df["High"].tail(252).max())
+    if len(df) >= config.YEAR_SESSIONS:
+        low_window = df["Low"].tail(config.YEAR_SESSIONS)
+        high_window = df["High"].tail(config.YEAR_SESSIONS)
+        low = _to_float(low_window.min()) if not low_window.isna().any() else None
+        high = _to_float(high_window.max()) if not high_window.isna().any() else None
     else:
-        low = _to_float(df["Low"].min())
-        high = _to_float(df["High"].max())
+        low = None
+        high = None
     ind["low_52w"] = low
     ind["high_52w"] = high
     ind["above_52w_low_pct"] = (price / low) if (price and low) else None
@@ -198,27 +219,29 @@ def compute_indicators(df: pd.DataFrame, spy_df: pd.DataFrame | None = None,
     # ``vol_20d`` is the plain 20-day mean, today included; ``vol_ratio`` is NOT today / vol_20d but the best of the
     # last VOL_WINDOW days, each against the VOL_AVG_DAYS before it (review 3). No card or row shows them side by
     # side (Opus review N4); do not divide one by the other.
-    ind["vol_20d"] = _to_float(vol.tail(20).mean())
+    ind["vol_20d"] = _strict_mean(vol.tail(20))
     ind["vol_ratio"] = _breakout_volume(vol, close)
 
     ind["move_max_1_3m"] = _max_move_1_3m(rclose)
-    mom_12 = _ret(rclose, 252)
+    mom_12 = _ret(rclose, config.YEAR_SESSIONS)
     mom_1 = _ret(rclose, 21)
     # Jegadeesh-Titman 12-1: the return from 12 months ago to 1 month ago
     # (skip the latest month), i.e. (1 + r12) / (1 + r1) - 1, not r12 - r1.
     ind["mom_12_1"] = ((1.0 + mom_12) / (1.0 + mom_1) - 1.0) if (mom_12 is not None and mom_1 is not None) else None
-    ind["consistency_6m"] = _consistency(df, 126)
+    ind["consistency_6m"] = _consistency(df, config.CONSISTENCY_LOOKBACK)
 
     if spy_df is not None:
         spy = normalize_ohlcv(spy_df)
         if not spy.empty:
-            sc = spy["Close"]
-            r12 = _ret(rclose, 252)
-            s12 = _ret(sc, 252)
-            r3 = _ret(rclose, 63)
-            s3 = _ret(sc, 63)
-            ind["rs_vs_spy_12m"] = (r12 - s12) if (r12 is not None and s12 is not None) else None
-            ind["rs_vs_spy_3m"] = (r3 - s3) if (r3 is not None and s3 is not None) else None
+            joined = pd.concat([rclose.rename("r"), spy["Close"].rename("s")], axis=1, join="inner").dropna().sort_index()
+            if not joined.empty:
+                rc, sc = joined["r"], joined["s"]
+                r12 = _ret(rc, config.YEAR_SESSIONS)
+                s12 = _ret(sc, config.YEAR_SESSIONS)
+                r3 = _ret(rc, 63)
+                s3 = _ret(sc, 63)
+                ind["rs_vs_spy_12m"] = (r12 - s12) if (r12 is not None and s12 is not None) else None
+                ind["rs_vs_spy_3m"] = (r3 - s3) if (r3 is not None and s3 is not None) else None
 
-    ind["atr14"] = _atr(df, 14)
+    ind["atr14"] = _atr(df, config.ATR_PERIOD)
     return ind
