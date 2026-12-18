@@ -48,16 +48,7 @@ def yield_beta_tstat(stock_by_date: dict[str, float], yield_by_date: dict[str, f
     if beta is None:
         return None
     dates = sorted(set(stock_by_date) & set(yield_by_date))
-    r, dy = [], []
-    for a, b in zip(dates, dates[1:]):
-        if b in exclude:
-            continue
-        p0, p1 = stock_by_date[a], stock_by_date[b]
-        y0, y1 = yield_by_date[a], yield_by_date[b]
-        if p0 in (None, 0) or p1 is None or y0 is None or y1 is None:
-            continue
-        r.append((p1 - p0) / p0)
-        dy.append((y1 - y0) / 100.0)
+    r, dy = rule6_macro.pairs(dates, stock_by_date, yield_by_date, exclude)
     n = len(r)
     if n < 3:
         return None
@@ -1384,17 +1375,14 @@ def _trade_flow_part(flow: dict, trade_read: str):
     return None
 
 
-def _institutional_flow_comment(flow: dict, failed: bool = False):
+def _institutional_flow_comment(flow: dict):
     """Deterministic institutional lean read. Returns (label, net, tone).
 
     The lean is read from the print side (``aggregate_flow``; docs/module_earnings_radar/redesign.md R5, review S4): net = bullish
     side premium (ask-side calls + bid-side puts) minus bearish (bid-side calls + ask-side puts), mid dropped. No
     print side served is no lean, never a call-minus-put guess. A package at or above ``INST_FLOW_MIN_NET`` is left
-    out of the net and marked "(package risk)". ``failed`` says the flow request itself failed: "no flow" would be a
-    claim about the market.
+    out of the net and marked "(package risk)".
     """
-    if failed:
-        return "Flow unavailable (provider failure)", 0.0, "neutral"
     bull = float(flow.get("inst_bull_side", 0) or 0)
     bear = float(flow.get("inst_bear_side", 0) or 0)
     outside = float(flow.get("inst_mid", 0) or 0) + float(flow.get("inst_no_side", 0) or 0)
@@ -1513,8 +1501,7 @@ def _compute_price_action(ohlc: list[dict], ed_str: str = "", timing: str = "") 
     if not dates:
         return {"1d": "", "1w": "", "2w": "", "4w": ""}
 
-    tim = (timing or "").lower().strip()
-    is_am = tim in ("premarket", "pre-market", "bmo", "before", "am")
+    is_am = timing_kind(timing) == "bmo"
     ed_str = str(ed_str or "")[:10]
 
     anchor_date = None
@@ -1595,8 +1582,7 @@ def _compute_return_since_er(hist: list[dict], closes: list[float], ohlc: list[d
         return "", "", ""
 
     ed_str = str(ed_str)[:10]
-    tim = (timing or "").lower().strip()
-    is_am = tim in ("premarket", "pre-market", "bmo", "before", "am")
+    is_am = timing_kind(timing) == "bmo"
 
     pre_close = None
     pre_date = ""

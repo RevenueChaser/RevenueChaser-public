@@ -11,6 +11,8 @@ scales them to pixels. A node is placed once, where it first appears.
 """
 from __future__ import annotations
 
+from revenuechaser.module_sec_13f.v2_split import fnv1a32
+
 _SIDE = {"supplier": -1, "customer": 1}
 
 
@@ -60,15 +62,8 @@ GRAPH_SHARDS = 256
 
 
 def graph_shard(ticker: str) -> int:
-    """32-bit FNV-1a of the ticker's UTF-8 bytes modulo ``GRAPH_SHARDS``: the screen computes the same number.
-
-    shortcut: the same hash as ``module_relatedness.report.peers_shard`` (#1760), kept here until both are merged;
-    then one shared helper.
-    """
-    h = 0x811C9DC5
-    for byte in ticker.encode("utf-8"):
-        h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
-    return h % GRAPH_SHARDS
+    """32-bit FNV-1a of the ticker's UTF-8 bytes modulo ``GRAPH_SHARDS``: the screen computes the same number."""
+    return fnv1a32(ticker) % GRAPH_SHARDS
 
 
 def graph_part_key(ticker: str) -> str:

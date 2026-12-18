@@ -153,16 +153,18 @@ def test_coverage_is_the_daily_funds_share_and_a_sweep_does_not_lift_it_past_one
     assert row["coverage"] == 1.0
 
 
-def test_a_request_naming_etfs_asks_only_those_and_starts_no_sweep(env):
-    """The trial before the first sweep: a Fetch with ``names`` asks those ETFs (daily funds or not) and nothing else."""
+def test_a_request_naming_etfs_asks_only_the_daily_funds_among_them_and_starts_no_sweep(env):
+    """SP2 (#2169): UW is not used for ETF holdings. A Fetch with ``names`` asks the daily funds it names, from their
+    own source, and says the others instead of asking UW for them."""
     row = base.run_request({"dataset": etf.NAME, "params": {"as_of": DAY, "names": ["GLD", "SPY", "SMH"]}})
-    assert _uw_asked(env) == ["GLD", "SPY"], "SMH is a daily fund: TickerInside's since #1365, never UW's"
-    assert len(env.requests) == 3 and any("tickerinside" in str(r.url) or "/fund/smh.json" in str(r.url)
+    assert _uw_asked(env) == [], "GLD and SPY are no daily fund: said, never asked of UW"
+    assert len(env.requests) == 1 and any("tickerinside" in str(r.url) or "/fund/smh.json" in str(r.url)
                                           for r in env.requests), "SMH is asked, from TickerInside"
-    assert {"GLD", "SPY", "SMH"} <= _served_etfs() and not (etf.raw_dir() / etf.SWEEP_STATE).exists()
+    assert "not a daily fund, not asked" in row["note"] and "GLD, SPY" in row["note"]
+    assert "SMH" in _served_etfs() and not (etf.raw_dir() / etf.SWEEP_STATE).exists()
     env.requests.clear()
     base.run_request({"dataset": etf.NAME, "params": {"as_of": DAY}})
-    assert _sweep_calls(env) == [t for t in OTHERS if t not in ("GLD", "SPY")], "the sweep starts on the next run"
+    assert _sweep_calls(env) == OTHERS, "the sweep starts on the next run"
 
 
 def test_pruning_needs_the_requests_allow_shrink_as_well(monkeypatch, env):
@@ -329,7 +331,7 @@ def test_a_request_scoped_by_tier_starts_no_sweep(env):
 
 def test_a_named_etf_that_is_no_ticker_is_not_asked(env):
     row = base.run_request({"dataset": etf.NAME, "params": {"as_of": DAY, "names": ["GLD", "A/B"]}})
-    assert _uw_asked(env) == ["GLD"] and "A/B" in row["note"]
+    assert _uw_asked(env) == [] and "A/B" in row["note"]
 
 
 def test_coverage_reads_the_latest_day_that_has_the_daily_funds(env):
@@ -439,12 +441,12 @@ def test_the_sweep_is_off_until_its_switch_says_1(monkeypatch, env):
     """Owner, 2 Nov 2026 (option B on UW's 250-holdings cap): no sweep until the full lists of N-PORT (#354) are
     there. D3 of 22 Nov 2026 made that permanent -- UW is not used for holdings at all and N-PORT serves the funds
     with no issuer file, so the sweep has no future caller and the note says so instead of "until".
-    An unscoped run asks the 38 daily funds as before and no other ETF; a named trial still works."""
+    An unscoped run asks the 38 daily funds as before and no other ETF; a named ETF outside them is said (SP2)."""
     monkeypatch.delenv(etf.SWEEP_ENV)
     row = base.run_request({"dataset": etf.NAME, "params": {"as_of": DAY}})
     assert _sweep_calls(env) == [] and not (etf.raw_dir() / etf.SWEEP_STATE).exists()
     assert f"no sweep: off for good, {etf.SWEEP_ENV}!=1" in row["note"] and "N-PORT" in row["note"]
     assert {f.etf for f in etf.FILES} <= _served_etfs()
     env.requests.clear()
-    base.run_request({"dataset": etf.NAME, "params": {"as_of": DAY, "names": ["GLD"]}})
-    assert _uw_asked(env) == ["GLD"]
+    row = base.run_request({"dataset": etf.NAME, "params": {"as_of": DAY, "names": ["GLD"]}})
+    assert _uw_asked(env) == [] and "not a daily fund, not asked" in row["note"]   # SP2 (#2169)

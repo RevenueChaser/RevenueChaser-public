@@ -1,4 +1,4 @@
-"""validator.py tests — EBITDA/capex derivation, missing-field warnings, latest_valid."""
+"""validator.py tests — EBITDA/capex derivation, missing-field warnings."""
 from __future__ import annotations
 
 from revenuechaser.core.providers import validator as v
@@ -59,26 +59,3 @@ def test_validate_annual_does_not_mutate_input_records():
     original = dict(rec)
     v.validate_annual([rec])
     assert rec == original
-
-
-def test_latest_valid_returns_most_recent_complete_record():
-    incomplete = _rec(fiscal_year="2022", cash=None)
-    complete_old = _rec(fiscal_year="2023")
-    complete_new = _rec(fiscal_year="2024")
-    result = v.latest_valid([incomplete, complete_old, complete_new])
-    assert result["fiscal_year"] == "2024"
-
-
-def test_latest_valid_skips_trailing_incomplete_records():
-    complete = _rec(fiscal_year="2023")
-    incomplete_latest = _rec(fiscal_year="2024", total_debt=None)
-    result = v.latest_valid([complete, incomplete_latest])
-    assert result["fiscal_year"] == "2023"
-
-
-def test_latest_valid_returns_none_when_nothing_qualifies():
-    assert v.latest_valid([_rec(revenue=None)]) is None
-
-
-def test_latest_valid_empty_list_returns_none():
-    assert v.latest_valid([]) is None

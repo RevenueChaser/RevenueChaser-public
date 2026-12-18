@@ -135,9 +135,12 @@ def test_load_payload_sorts_cards_by_size_then_label(market):
     with rawstore.connect(db="comovement") as conn:       # a tie, labelled out of order
         conn.execute("UPDATE comov_nodes SET n = 3, label = CASE cluster_id "
                      "WHEN '1' THEN 'Zeta' ELSE 'Alpha' END")
-    for items in engine.load_payload()["clusters"].values():
+    clusters = engine.load_payload()["clusters"]
+    assert clusters and all(clusters.values())                # an empty payload would pass the loop below
+    for items in clusters.values():
         assert [(c["n"], c["label"]) for c in items] == sorted(
             [(c["n"], c["label"]) for c in items], key=lambda x: (-x[0], x[1]))
+    assert any({"Alpha", "Zeta"} <= {c["label"] for c in items} for items in clusters.values())  # a tie to break
 
 
 def test_a_run_older_than_the_engine_epoch_is_not_served(market, clusterings, monkeypatch):

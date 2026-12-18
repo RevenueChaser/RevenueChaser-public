@@ -17,7 +17,7 @@ from revenuechaser.scripts import red_on_base as mod
 
 @pytest.mark.parametrize("path,want", [
     ("core/tests/test_x.py", True), ("test_top.py", True), ("module_a/tests/test_b_c.py", True),
-    ("core/tests/conftest.py", False), ("core/x.py", False), ("core/tests/helpers_test.py", False),
+    ("core/tests/conftest.py", False), ("core/x.py", False), ("core/tests/helpers_test.py", True),
     ("docs/test_notes.md", False), ("core/tests/test_x.pyc", False),
 ])
 def test_only_test_modules_count(path, want):

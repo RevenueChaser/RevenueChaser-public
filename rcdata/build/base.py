@@ -1838,7 +1838,8 @@ def _finish(ctx: RunContext, req: dict, check: dict, status: str, error: str | N
     if row.get("next_check_due") is None and ctx.as_of is not None:
         row["next_check_due"] = ctx.next_check_due or next_due(ctx.as_of)
     result = row.pop("result")
-    ops.record_check(ctx.dataset, result, run_id=ctx.run_id, note=notes, **row)
+    checked_on = ops._today()
+    check_id = ops.record_check(ctx.dataset, result, run_id=ctx.run_id, note=notes, checked_on=checked_on, **row)
     # The inside of the run: seconds per step, into the ``counts`` column the builder path left empty (ops schema
     # v3, #136), so no schema bump. A run that ended without reaching a step records only the steps it reached.
     # The note rides along: the check row keeps only the newest and the request row only the last 20, so a
@@ -1849,7 +1850,10 @@ def _finish(ctx: RunContext, req: dict, check: dict, status: str, error: str | N
     ops.finish_run(ctx.run_id, status, error, counts)
     if req.get("id") is not None:
         ops.finish_request(req["id"], {"ok": "done", "skipped": "skipped"}.get(status, "failed"), note=notes)
-    out = ops.latest_check(ctx.dataset)
+    # The row this run wrote, from its own values (#2183): the dataset's newest row can be another run's.
+    out = {"id": check_id, "dataset": ctx.dataset, "checked_on": checked_on, "result": result, "run_id": ctx.run_id,
+           "note": notes, **row,
+           "source_as_of": None if row.get("source_as_of") is None else str(row["source_as_of"])}
     line = format_check(out)
     if ctx.spill_peak_bytes is not None:
         line += f" spill_peak={ctx.spill_peak_bytes}"

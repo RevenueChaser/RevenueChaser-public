@@ -340,8 +340,8 @@ the module's own `freeze.py`, which maps the board to ledger rows. The rule, app
 - the payload is real (not a fixture, not "no data", not empty; Swing and Fundamentals need SPY not stale, AG needs
   at most 1% scoring errors);
 - Swing and Fundamentals: each shown pick's last D01 bar (`price_bars_daily`, the bars the board scored from since
-  #383 R3 C12/K8b) is D and was written after D's close + 30 min (`fetched_at`); SPY's too, read from D01 first and
-  from `swing_ohlc.cached_at` only when D01 lacks SPY's D bar (the board's SPY fallback). **All or nothing:** one
+  #383 R3 C12/K8b) is D and was written after D's close + 30 min (`fetched_at`); SPY's too, read from D01 (the
+  `swing_ohlc` fallback went with raw.duckdb, #860). **All or nothing:** one
   shown pick without such a bar refuses the whole board for the day (a thinner board would not be the forecast the
   user saw). A scored name whose last D01 bar is before SPY's newest D01 session (a halt, a Daily Bars gap) drops
   at the scan as `stale_bars` (a data-gap step in the funnel), so it never becomes a pick (#434 review S1); when more
@@ -588,29 +588,10 @@ gets the run's id in `RC_CHAIN_ID` (`ops.CHAIN_ID_ENV`), which the runs it start
   whole, to `core/tests/ddl292_frozen.py` (a frozen copy of the reviewed
   `ddl_292.md` entries). Changing a G1 table's DDL means changing that copy in
   the same commit, on purpose.
-- **A table with no writer is marked planned or retired (#289).** The first
-  store call creates it like any other table, so without a flag an empty one
-  reads as "0 rows" — the same as a table whose writer broke. `"planned": true`
-  means a writer is still to come. `"retired": true` means the only writer is
-  in the past. Both mean an empty table is expected; they differ in the word a
-  future listing prints. A label, as `history_mode` is: rawstore does not read
-  either, so neither changes DDL or a write and neither needs a
-  `_SCHEMA_VERSION` bump. Planned today: `catalyst_events` (the fetchers of
-  #186-#192), `orphan_designations` and `orphan_lookups` (#190) and `sec13f_filers`
-  (G1 #292, manifest only). Retired today:
-  `leaps_daily_scores` and `sec13f_ticker_names`, which only the legacy import
-  `scripts/migrate_rawdata_to_duckdb.py` fills, and `sec13f_edgar_backfill`,
-  which that same import fills and which is scheduled to leave the manifest at
-  the next bump. The review that raised this also named `price_bars_daily`,
-  `forecast_ledger` and `job_runs`; each has a writer now (`core/prices.py`,
-  `core/ledger.py`, `app/jobs.py` and `core/automations.py`), so none of the
-  three is marked. Nothing renders either flag yet: the Settings inventory
-  lists its own dataset rows and none of these tables is among them, so showing
-  "planned" or "retired" there instead of a row count is a template change for
-  when such a listing arrives. `core/tests/test_manifest_planned_289.py` pins
-  the flagged set — the thing to edit, together with the entry, when a writer
-  lands — and pins the DDL a fresh store creates for those tables, so neither
-  flag can ever reach the create path.
+- **The planned/retired flag (#289) is retired.** It marked a MANIFEST table
+  with no writer (planned: a writer to come; retired: the writer is gone), so an
+  empty table would not read as a broken one. No entry carries either key any
+  more, so the flag, its test and its rawstore comment went (#2248 xs3-34-I8).
 - **Contention is retried, at two levels.** DuckDB signals it four different
   ways and `core/rawstore.py` handles each:
   | Where | What DuckDB raises | Retried by |
@@ -1313,7 +1294,7 @@ by `ALTER`, so nothing is rewritten and the builder's rows keep their values):
 | `dataset_schedule` | Cadence and pause state per dataset (Pause / Resume on Settings, PR 2) |
 | `dataset_slot` | The Amsterdam time a daily or weekly dataset starts at, and a weekly one's weekday (avo, 24 Nov 2026) |
 | `kind_fetch_hours` | The Amsterdam hours the storage fetch (`:45`) takes one serving file's sources at, as `7,22` (avo, 24 Nov 2026: a fetch time per DuckDB). No row is every hour, and the row is the only home of a kind's hours; set from Grafana (`POST /api/build/fetch-hours/<kind>`) |
-| `kind_automation` | The old file-level mode (Settings, 6 Nov 2026): kept, no longer read; `ops.copy_kind_modes` moved it onto each dataset (10 Nov 2026) |
+| `kind_automation` | The old file-level mode (Settings, 6 Nov 2026): kept, read only by Settings; a one-time deploy step moved it onto each dataset (10 Nov 2026) and nothing writes it since |
 | `switch` | The board's two switches (#527): `fetch` stops every fetch, build and RC timer task but the backups and the IBKR login check; `backup` stops the three backups. No row, or `off_at` NULL, is on |
 | `dataset_automation` | One source's own automation (#527): `off`, `raw`, `parquet` or `full`; no row is `off`. The only mode the hourly pass reads (avo, 10 Nov 2026) |
 | `board_setting_change` | A board's saved settings, append-only (live-funnel plan PR 3): `id`, `change_id` (one per Save or Reset, the set's first row's id), `board`, `key`, `value` (NULL = back to the default), `at`, `by`, `value_text` (#1318, 12 Dec 2026: a text setting, a provider or a model name; `value` is then NULL; added to an older SQLite file by `ensure` with `ALTER TABLE ADD COLUMN` and no schema bump, so a rollback still opens the file and reads a text row as the default). A key's newest row is its override (`core/settings_store.py`, `stored()`); `module_fundamentals` and `llm_writers` read it. Written by `board_settings.save` / `reset` through the dashboard's `/api/settings/board/module_fundamentals` and `/api/settings/llm-writers/save`/`reset` routes (a move to a paid writer needs the Tailscale login and `confirm_paid`); nothing is updated or deleted |
@@ -1334,8 +1315,8 @@ built two years ago still reads true. `ops.oldest_run_rows` says how far the kep
 its source): alphavantage 25 (its free tier, shared by the earnings calendar and the spine's
 `alphavantage/listing_status`, #346); UW has none (owner-removed avo 2026-11-10). **Request windows**
 (`caps.WINDOWS`, enforced by `base.Pacer`, one pacer per provider and run through `base.run_pacer`): sec 10 a second,
-alpaca 200 a minute (Basic plan, historical), openfigi 250 a minute (keyed `/v3/mapping`; `/v3/search` 20 a minute,
-no caller yet), finra 1,200 a minute (synchronous, per IP), finnhub 60 a minute (free plan; one pace file under
+alpaca 200 a minute (Basic plan, historical), openfigi 250 a minute (keyed `/v3/mapping`),
+finra 1,200 a minute (synchronous, per IP), finnhub 60 a minute (free plan; one pace file under
 `RC_MARKET_DIR` shares it between processes, #1854); yfinance none (Yahoo publishes none and the owner removed ours,
 avo 2026-11-23). A provider with no published limit (FRED, WRDS, SSGA, iShares, Nasdaq,
 Invesco, ARK, Nasdaq Trader, the NYSE threshold file, IBKR's short-stock file and its gateway's 1-day bars) has no
@@ -1388,7 +1369,9 @@ documented lock name has no entry.
 
 **The builder as a service (PR 2).** Scheduled jobs run hourly unless avo says otherwise. The registry row
 RC-Build (`core/automations.py`) runs `rcdata.build run --once` every hour at :05, with a 120 min limit, as the
-systemd unit pair `life-rc-builder.service` / `.timer`. RC-Backup-Weekly runs `rcdata backup` every Sunday at
+systemd unit pair `life-rc-builder.service` / `.timer`. Its build pass leaves the night chain's kinds (options,
+spine, fundamentals, ownership, sec_forms, delisted: `due.CHAINED_KINDS`) to their own timers, so a chained kind
+never builds ahead of the one before it (#2267); a person's queued request of those kinds still runs. RC-Backup-Weekly runs `rcdata backup` every Sunday at
 03:30, with a 60 min limit, as `life-rc-backup-weekly`: every step, into `RAW_STORE_BACKUP_DIR/weekly-v2/<step>/`,
 the newest 4 copies of every file kept (avo, 8 Nov 2026; the section **Backups, restore and compaction** has the
 steps). It replaced the nightly RC-Build-Backup (04:30, `--subdir market`) and the weekly RC-Build-Backup-Heavy
@@ -1441,7 +1424,7 @@ in; `open_read` opens and closes per call so each request sees the file live at 
 `BEGIN IMMEDIATE`, so a dataset with a request already queued or running gets no second one and two overlapping
 passes queue it once. A dataset whose own automation (`ops.dataset_automation`, set per source on the Settings
 Fetch/Health tab) is `off` — the default, no row — is not queued (the file-level `kind_automation` is no longer read,
-avo 10 Nov 2026; `ops.copy_kind_modes` copied each kind's mode onto its datasets once at that deploy); `raw` and `parquet` queue the same partial run a Fetch's ▾
+avo 10 Nov 2026; a one-time step copied each kind's mode onto its datasets at that deploy); `raw` and `parquet` queue the same partial run a Fetch's ▾
 asks for, and that run's own `skipped` check then counts as the run for the cadence; `full` queues the whole run. A
 person's Fetch is not touched by the setting. A paused dataset is not queued, and `dataset_schedule.next_due`, while later than today in New
 York, holds a dataset until that day. `due.EARLIEST_NY_HOUR` holds one until its hour in New York: `wrds/prices` not

@@ -246,20 +246,6 @@ def test_sample_uw_headers_without_a_uw_cap_computes_nothing():
     assert len(ops.rows("uw_remaining")) == 1
 
 
-def test_watch_list_add_and_remove_write_history():
-    ops.watch_add("option", "nvda", by="avo", note="earnings")
-    ops.watch_add("option", "NVDA", by="avo")            # already there: no second history row
-    ops.watch_add("stock", "AAPL", by="avo")
-    assert ops.watch_list("option") == ["NVDA"]
-    ops.watch_remove("option", "NVDA", by="avo")
-    ops.watch_remove("option", "NVDA", by="avo")         # not there: no history row
-    assert ops.watch_list("option") == [] and ops.watch_list("stock") == ["AAPL"]
-    hist = [(r["ticker"], r["action"], r["by"]) for r in ops.rows("watchlist_option_changes")]
-    assert hist == [("NVDA", "add", "avo"), ("NVDA", "remove", "avo")]
-    with pytest.raises(ValueError):
-        ops.watch_add("bond", "X", by="avo")
-
-
 def test_schedule_set_pause_resume():
     ops.schedule_set("market_series", "daily", "2026-10-28")
     ops.schedule_pause("market_series", by="avo")
@@ -339,31 +325,25 @@ def test_threads_of_one_process_queue_for_the_write_lock_instead_of_running_out_
     import threading
     ops.ensure()
     monkeypatch.setattr(ops, "BUSY_TIMEOUT_MS", 300)
-    real = ops._watch_write
-
-    def slow(*a, **k):
-        time.sleep(0.08)                                  # a commit on a loaded disk
-        return real(*a, **k)
-
-    monkeypatch.setattr(ops, "_watch_write", slow)
     n = 8
-    gate, results, errors = threading.Barrier(n), [], []
+    gate, errors = threading.Barrier(n), []
 
-    def run():
+    def run(i):
         try:
             gate.wait(10)
-            results.append(ops.watch_toggle("stock", "AAA", by="test"))
+            with ops._open() as con, ops._tx(con):
+                time.sleep(0.08)                          # a commit on a loaded disk
+                con.execute("INSERT INTO watchlist_stock VALUES (?, ?, ?, ?)", (f"T{i}", time.time(), "test", None))
         except Exception as exc:  # noqa: BLE001
             errors.append(exc)
 
-    threads = [threading.Thread(target=run) for _ in range(n)]
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(n)]
     for t in threads:
         t.start()
     for t in threads:
         t.join(60)
     assert errors == [], errors[:2]
-    assert sorted(results) == [False] * 4 + [True] * 4
-    assert ops.watch_list("stock") == []
+    assert len(ops.watch_rows("stock")) == n
 
 
 # ── Who may claim which request (#queueing the attended and CLI jobs) ──────────────────────────────────────────

@@ -651,12 +651,6 @@ def _tx(conn):
 #   change_history   every change of a slow-moving value, with ``valid_from``
 #   latest_cache     latest value only, for data that can be fetched or rebuilt again
 #   operational      run stamps, pointers and logs of the store itself
-# planned: True marks a table whose writer is still to come (data backbone review B15, #289). retired: True
-# marks one whose only writer is in the past. Both mean an empty table is expected; they differ in the word a
-# future listing prints. The first store call creates either like any other, so without the flag an empty table
-# reads as "0 rows", the same as one whose writer broke. Like ``history_mode`` they are data only: rawstore does
-# not read either, so neither changes DDL or a write. Drop the flag and the name in
-# ``core/tests/test_manifest_planned_289.py`` together when a writer lands, or when a retired table leaves.
 HISTORY_MODES = ("event", "session_snapshot", "change_history", "latest_cache", "operational")
 _JSON_TYPES = {"JSON"}
 _STRUCT_TYPES = {"STRUCT", "UNION"}

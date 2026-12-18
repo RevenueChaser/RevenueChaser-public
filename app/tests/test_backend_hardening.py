@@ -121,9 +121,9 @@ class TestQueueIntegrity:
         ids = [jobs.submit("t_mark") for _ in range(5)]
         for i in ids:
             jobs.execute(i)
-        jobs.submit("t_mark")  # triggers a trim
+        jobs.submit("t_mark")  # triggers a trim; the queued job is not history (#2415)
         remaining = [i for i in ids if jobs.get(i) is not None]
-        assert remaining == ids[-2:]
+        assert remaining == ids[-3:]
 
     def test_concurrent_first_submits_start_one_worker(self, fresh_queue):
         jobs.register("t_mark", lambda uw, **k: None, [], requires_uw=False)

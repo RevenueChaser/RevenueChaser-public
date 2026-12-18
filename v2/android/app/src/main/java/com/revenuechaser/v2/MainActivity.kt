@@ -57,6 +57,7 @@ import com.revenuechaser.v2.ui.ScreenTab
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.parseWatchLists
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,18 +73,37 @@ class Lane<T>(private val parse: (ByteArray) -> T?) {
     val snapshot = MutableStateFlow<Snapshot?>(null)
     val parsed = MutableStateFlow<T?>(null)
     val refreshing = MutableStateFlow(false)
+    /** The last read that failed in this app, said instead of a crash; null while none has. */
+    val failure = MutableStateFlow<String?>(null)
     private var parsedFrom: ByteArray? = null
 
+    /** A read that fails (a parse that throws, a store error) ends this read and never the app: the screen keeps what
+     * it showed and the spinner stops. A cancel is passed on, so the scope still stops (#2352 PD-rc-a-2-F3). */
     suspend fun run(repo: Repository, key: String, path: String) {
         refreshing.value = true
-        repo.load(key, path).collect { s ->
-            if (s.body != null && s.body !== parsedFrom) {
-                parsed.value = withContext(Dispatchers.Default) { parse(s.body) }
-                parsedFrom = s.body
+        failure.value = null
+        try {
+            repo.load(key, path).collect { s ->
+                if (s.body != null && s.body !== parsedFrom) {
+                    parsedFrom = s.body
+                    // A body that does not parse (the cached one, say) leaves the read going for the checked one.
+                    try {
+                        parsed.value = withContext(Dispatchers.Default) { parse(s.body) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failure.value = e.message ?: e.javaClass.simpleName
+                    }
+                }
+                snapshot.value = s
             }
-            snapshot.value = s
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure.value = e.message ?: e.javaClass.simpleName
+        } finally {
+            refreshing.value = false
         }
-        refreshing.value = false
     }
 }
 
@@ -182,6 +202,8 @@ fun App(vm: RcViewModel) {
                     theme = ThemePref.next(theme).also { ThemePref.set(context, it) }
                 }
                 (refresh as? RefreshState.Failed)?.let { if (canRefresh) RcBanner(it.sentence, c.neg, c.negSoft) }
+                val readFailed by (if (tab == 0) vm.lists.failure else vm.board.failure).collectAsState()
+                readFailed?.let { RcBanner("This read failed: $it", c.neg, c.negSoft) }
                 Box(Modifier.weight(1f)) {
                     if (tab == 0) {
                         val lists by vm.lists.parsed.collectAsState()

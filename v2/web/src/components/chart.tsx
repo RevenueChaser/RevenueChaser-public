@@ -113,8 +113,13 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     }
 
     const resize = () => chart?.setSize({ width: element.clientWidth || 640, height });
+    // The panel settles after the first draw (the grid, the fonts): follow the host's own width, not only the
+    // window's, or the canvas keeps the width it was born with and sticks out of its panel (#2097).
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
+    observer?.observe(element);
     window.addEventListener('resize', resize);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('resize', resize);
       chart?.destroy();
     };

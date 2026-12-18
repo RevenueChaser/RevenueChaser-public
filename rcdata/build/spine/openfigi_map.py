@@ -50,6 +50,7 @@ from ....core.providers import openfigi as figi_client
 from ... import caps, serving
 from .. import base
 from . import KIND, stage
+from .funds import _cusip
 
 NAME = "openfigi/map"
 PROVIDER = "openfigi"
@@ -113,8 +114,7 @@ def _meta(raw: Path) -> Path:
 
 
 def valid_cusip(c) -> bool:
-    text = str(c or "").strip().upper()
-    return len(text) == 9 and text.isalnum()
+    return _cusip(c) is not None
 
 
 def id_type(code: str) -> str:

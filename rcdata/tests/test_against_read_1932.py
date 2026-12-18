@@ -64,10 +64,20 @@ def test_the_question_reads_the_same_calls_as_earnings_call_and_is_registered_af
     q = earnings_against.EARNINGS_AGAINST
     assert q.id == "earnings.against" and q.check is ar.check and q.parse is ar.parse
     assert q.scope is earnings_call.scope and q.inputs is earnings_call.inputs
-    if q.provider == "deepseek":
-        assert q.max_calls is not None
     ids = list(questions.QUESTIONS)
     assert ids.index("earnings.against") == ids.index("earnings.call") + 1
+
+
+def test_a_deepseek_writer_caps_its_calls_like_earnings_call(monkeypatch):
+    """The provider is fixed at import (evren in a test store), so the module is re-read with a deepseek writer."""
+    import importlib
+    monkeypatch.setattr(questions, "writer_for", lambda qid: ("deepseek", "deepseek-v4-flash"))
+    try:
+        q = importlib.reload(earnings_against).EARNINGS_AGAINST
+    finally:
+        monkeypatch.undo()
+        importlib.reload(earnings_against)
+    assert q.provider == "deepseek" and q.max_calls == earnings_call.MAX_CALLS
 
 
 def test_its_writer_is_its_own_settings_job():

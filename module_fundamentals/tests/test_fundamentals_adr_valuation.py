@@ -36,6 +36,15 @@ def test_the_universe_rows_carry_the_security_type(monkeypatch):
     assert universe.load_cached_universe()[0]["security_type"] == "adr"
 
 
-def test_the_card_marks_an_adr():
-    html = render_fundamental_dashboard(pipeline.build_payload([], run_stats={}))
-    assert "adr-warn" in html and "P/E – P/B –" not in html         # avo F1: P/E and P/B left the card
+def test_the_card_marks_an_adr(tmp_path):
+    from revenuechaser.core.tests.board_js import run_board_js
+    from revenuechaser.module_fundamentals.tests.test_fundamentals_gates_148 import _m, _row as _scored
+    ro40 = dict(rev_growth_ttm=0.30, fcf_margin=0.20, ro40=50.0, ttm_revenue=5e8)
+    p = pipeline.build_payload([{**_scored("BP", _m(**ro40)), "adr": True}, _scored("T", _m(**ro40))], top_n=10)
+    assert {c["ticker"]: c["adr"] for c in p["candidates"]} == {"BP": True, "T": False}
+    out = run_board_js(render_fundamental_dashboard(p), """
+render();
+console.log(JSON.stringify({grid: _els['grid'].innerHTML}));
+""", tmp_path)
+    assert out["grid"].count("⚠ ADR") == 1                          # the ADR card only
+    assert "P/E – P/B –" not in out["grid"]                         # avo F1: P/E and P/B left the card

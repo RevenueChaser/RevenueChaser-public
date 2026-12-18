@@ -9,7 +9,6 @@ from datetime import date
 
 import pytest
 
-from revenuechaser.core.providers import yfinance as yfinance_client
 from revenuechaser.module_asymmetric_growth import engine
 from revenuechaser.rcdata.tests import fund_store
 
@@ -30,11 +29,7 @@ def _edgar(ticker, annual=_ANNUAL, is_us=True, **meta):
 
 @pytest.fixture
 def no_yahoo(monkeypatch):
-    """Any Yahoo call fails the test; an EDGAR miss never goes online."""
-    def boom(*a, **k):
-        raise AssertionError("Yahoo was asked")
-    for name in ("get_info", "get_financials"):
-        monkeypatch.setattr(yfinance_client, name, boom)
+    """An EDGAR miss never goes online (the Yahoo statement readers are gone since #645)."""
     monkeypatch.setattr(engine.sec_edgar, "_cik_map", lambda: {})
 
 

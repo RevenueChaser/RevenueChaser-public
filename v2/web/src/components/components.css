@@ -631,7 +631,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* ---- chart ------------------------------------------------------------------------------------------- */
 
 .rc-chart { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.rc-chart-canvas { width: 100%; min-width: 0; }
+.rc-chart-canvas { width: 100%; min-width: 0; overflow: hidden; }
 .rc-chart-asof, .rc-chart-method { margin: 0; color: var(--muted); font-size: var(--fs-xs); }
 .rc-chart-blocked { margin: 0; padding: var(--sp-3); background: var(--amber-soft); border: 1px solid var(--amber); border-radius: var(--r-md); color: var(--fg); font-size: var(--fs-sm); }
 /* uPlot's own stylesheet positions the canvas; its colours come from our tokens. */

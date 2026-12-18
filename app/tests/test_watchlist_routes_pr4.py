@@ -1,6 +1,6 @@
 """The two watch-list routes (PR 4, D2): toggle per list, the old route on the stock list, the read for the buttons.
 
-Every write goes through ``ops.watch_toggle``; a refused request (no panel header, an unknown list, a ticker
+A refused request (no panel header, an unknown list, a ticker
 ``_valid_ticker`` refuses) writes nothing and does not even create ``ops.sqlite``.
 """
 from __future__ import annotations

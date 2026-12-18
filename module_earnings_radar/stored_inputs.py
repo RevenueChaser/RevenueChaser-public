@@ -20,6 +20,8 @@ from revenuechaser.core import calendar
 from revenuechaser.core.earnings_dates import AV_CALENDAR_SOURCE, FINNHUB_CALENDAR_SOURCE, calendar_rows  # noqa: F401
 from revenuechaser.rcdata import read as market_read
 
+from .store_reads import _sessions_after  # the same lag count, so the board measures one kind of lag
+
 logger = logging.getLogger(__name__)
 
 NY = ZoneInfo("America/New_York")
@@ -175,24 +177,6 @@ def liquidity_rows(tickers, cal_meta: dict | None = None, today=None) -> dict[st
                 ans["expected_move_perc"] = (call + put) / spot
         out[ticker] = ans
     return out
-
-
-def _sessions_after(obs: date, day: date) -> int | None:
-    """NYSE sessions after ``obs`` up to and including ``day`` (0 when ``obs >= day``); None past the calendar.
-
-    The same count ``store_reads._sessions_after`` makes, so the board measures one kind of lag.
-    """
-    n, d = 0, obs
-    while n <= 40:
-        try:
-            d = calendar.next_trading_day(d)
-        except ValueError:
-            return None
-        if d > day:
-            return n
-        n += 1
-    return None
-
 
 
 # ── D37: the economic calendar (rate events) ─────────────────────────────────────────────────────────────────────

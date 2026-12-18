@@ -768,6 +768,26 @@ def test_a_fund_with_a_compustat_volume_or_its_own_shares_aum_is_never_asked(mon
     assert {"SPY", "XLK"} <= set(rows) and asked == []
 
 
+def test_priced_since_reads_the_alpaca_and_yahoo_bars_on_or_after_the_day():
+    """The real Parquet read the four tests above stub: an old bar is no sign of life, a recent one is."""
+    root = base.parquet_root()
+    con = duckdb.connect()
+    try:
+        for sub, rows in (("alpaca/bars/date=2026-11-01", [("AOLD", "2026-11-01")]),
+                          ("alpaca/bars/date=2026-12-10", [("ANEW", "2026-12-10")]),
+                          ("yfinance/bars/ticker=YOLD", [("YOLD", "2026-11-01")]),
+                          ("yfinance/bars/ticker=YNEW", [("YNEW", "2026-11-01"), ("YNEW", "2026-12-10")])):
+            d = root / sub
+            d.mkdir(parents=True)
+            values = ", ".join(f"('{t}', DATE '{day}')" for t, day in rows)
+            con.execute(f"COPY (SELECT * FROM (VALUES {values}) v(ticker, session_date)) "
+                        f"TO '{d / 'part-0.parquet'}' (FORMAT PARQUET)")
+    finally:
+        con.close()
+    got = my_universe.priced_since(["aold", "ANEW", "YOLD", "YNEW", "ZZZ"], date(2026, 12, 1))
+    assert got == {"ANEW", "YNEW"}
+
+
 # ── The stock filter flag (UV02, RC-public #2191) ───────────────────────────────────────────────────────────────
 
 _FLT = my_universe.StockFilter(cap_floor=50e6, adv_floor=1e6, cap_exit_floor=40e6, adv_exit_floor=0.8e6)

@@ -64,7 +64,6 @@ def test_toggle_never_rewrites_the_whole_list(monkeypatch):
 
     def boom(*a, **k):
         raise AssertionError("a toggle rewrote the whole watchlist")
-    monkeypatch.setattr(ops, "watch_replace", boom)
     monkeypatch.setattr(rawstore, "replace_all", boom)
     rawstore.toggle_watchlist("AAA")
     rawstore.toggle_watchlist("AAA")

@@ -11,11 +11,7 @@ the move by the whole gap.
 """
 from __future__ import annotations
 
-from datetime import datetime, time as dtime, timezone
 from typing import Optional
-from zoneinfo import ZoneInfo
-
-ET = ZoneInfo("America/New_York")
 
 _BMO = frozenset({"premarket", "pre-market", "bmo", "before", "am"})
 _AMC = frozenset({"afterhours", "after-hours", "postmarket", "post-market", "amc", "after", "pm"})
@@ -61,29 +57,3 @@ def reaction_anchor(bars, report_date: str, timing) -> Optional[tuple[str, float
         if d > rd or (d == rd and not strictly_after):
             return d, by_date[d]
     return None
-
-
-def reaction_session(acc: str, dates):
-    """acceptanceDateTime (UTC ISO string) -> ``(session index in dates or None, tag, ET datetime)``.
-
-    after 16:00 ET: the next session; before 09:30 ET: the same session; in between: the same session, tagged
-    "intraday". A filing on a non-session day (weekend / holiday) goes to the next session. ``dates`` is a sorted
-    ``datetime64[D]`` array (the SPY sessions).
-    """
-    import numpy as np
-
-    dt = datetime.fromisoformat(acc.replace("Z", "+00:00"))
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    et = dt.astimezone(ET)
-    d = np.datetime64(et.date().isoformat(), "D")
-    if d < dates[0]:
-        return None, "before_history", et
-    t = et.time()
-    if t > dtime(16, 0, 0):
-        i, tag = int(np.searchsorted(dates, d, side="right")), "afterclose"
-    elif t < dtime(9, 30, 0):
-        i, tag = int(np.searchsorted(dates, d, side="left")), "premarket"
-    else:
-        i, tag = int(np.searchsorted(dates, d, side="left")), "intraday"
-    return (i if i < len(dates) else None), tag, et

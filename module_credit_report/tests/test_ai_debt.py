@@ -205,3 +205,13 @@ def test_a_set_with_snapshot_rows_is_whole_even_when_its_total_row_is_from_histo
     serve(rows)
     p = ai_debt.payload(date(2031, 9, 1))
     assert p is not None and p["snapshot"]["dataset"] == "2031q2"
+
+
+def test_rows_asks_the_served_ai_debt_need_for_the_day(monkeypatch):
+    """The one wiring the fake ``_rows`` above skips: the need's name and the day (xs3-25.2-I1)."""
+    from types import SimpleNamespace
+    from revenuechaser.rcdata import needs
+    asked = []
+    monkeypatch.setattr(needs, "ask", lambda name, **kw: asked.append((name, kw)) or SimpleNamespace(rows=["r"]))
+    assert ai_debt._rows(date(2031, 9, 1)) == ["r"]
+    assert asked == [("market.ai_debt", {"as_of": date(2031, 9, 1)})]

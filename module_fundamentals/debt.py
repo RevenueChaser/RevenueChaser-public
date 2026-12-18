@@ -55,6 +55,8 @@ from __future__ import annotations
 from datetime import date
 from functools import lru_cache
 
+from revenuechaser.core.config import to_float as _float
+
 
 @lru_cache(maxsize=1)
 def tag_fields() -> tuple[str, ...]:
@@ -109,16 +111,6 @@ NOTE_DAYS = 7
 #: debt Compustat puts at 17.2 m, REED 9,182 for 10.0 m, both passing every other guard. A year that repaid most of
 #: its debt before year end can exceed it too; it then stays unknown, which is a reading lost, not a wrong one.
 NOTE_MAX_RATE = 0.25
-
-
-def _float(v):
-    try:
-        if v is None:
-            return None
-        f = float(v)
-        return f if f == f else None
-    except (TypeError, ValueError):
-        return None
 
 
 def tags_no_debt(rec: dict | None) -> bool:

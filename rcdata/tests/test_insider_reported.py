@@ -203,3 +203,18 @@ def test_an_ads_title_with_leftover_words_is_still_the_ads_part():
     # the cell divides the ADS holding by the ADS divisor, not the ordinary one
     got = _cell([_position("o1", 1_000_000.0, date(2026, 6, 1), key=key)], {"ads": 10_000_000.0, "": 100_000_000.0})
     assert got["state"] == "ok" and round(got["pct"], 2) == 10.0
+
+
+def test_an_ads_holding_without_an_ads_figure_is_never_divided_by_the_ordinary_count():
+    """#2151: TSM's 1 ADS = 5 ordinaries; the unlabelled cover figure counts ordinaries, so the cell says so."""
+    key = read.security_key("American Depositary Shares, each representing five Ordinary Shares of Acme Holdings")
+    got = _cell([_position("o1", 1_000_000.0, date(2026, 6, 1), key=key)], {"": 100_000_000.0})
+    assert got["pct"] is None and got["state"] == "unmatched class"
+
+
+def test_a_day_on_or_after_the_last_factor_period_is_in_todays_basis():
+    """#2161: the factor build writes no open last period, so a position after the last ex-date is not dropped."""
+    periods = [{"valid_from": date(2020, 1, 1), "valid_to": date(2024, 1, 1), "split_factor": 0.5}]
+    assert read._adjust(100.0, date(2024, 1, 1), periods) == 100.0
+    assert read._adjust(100.0, date(2026, 12, 3), periods) == 100.0
+    assert read._adjust(100.0, date(2021, 6, 1), periods) == 200.0

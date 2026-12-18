@@ -89,7 +89,7 @@ def run(*, run_id: str = "", now: float | None = None, max_rows: int | None = No
     out = {"scored": 0, "asked": 0, "unusable": 0, "provider": provider, "model": model, "stopped": None,
            "waiting_left": False, "spent_usd": None}
     rawstore.ensure_table(store_reads.SENTIMENT)
-    rows = store_reads.headlines_to_score(VERSION_PREFIX, limit, prefix=True)
+    rows = store_reads.headlines_to_score(VERSION_PREFIX, limit)
     version = f"{VERSION_PREFIX}{model}"
     stop: list[str] = []
     errors: list[str] = []

@@ -36,7 +36,7 @@ import duckdb
 
 from ....core import calendar, ibkr_login
 from ....core.identity.sources import norm_ticker
-from ....core.providers import ibkr_tws
+from ....core.providers import ibkr_tws, spend
 from .. import base
 from . import KIND, names, tables, uw
 from .ibkr_far_contracts import contracts_file
@@ -216,7 +216,8 @@ class IBKREarningsStraddle:
         start, req, refused = ctx.clock(), 1, 0
         records_path(session).parent.mkdir(parents=True, exist_ok=True)
         try:
-            with ibkr_tws.TWSClient(host, port, client_id=CLIENT_ID) as client:
+            # ``ctx.count`` books the calls; the client's own per-contract count would book them twice (#2422).
+            with ibkr_tws.TWSClient(host, port, client_id=CLIENT_ID) as client, spend.owned_by_caller():
                 for i, r in enumerate(todo):
                     if ctx.clock() - start >= uw.RUN_BUDGET_S or calendar.now_ny() >= window(session)[1]:
                         state["stopped"] = f"{len(todo) - i} names left for the next run"

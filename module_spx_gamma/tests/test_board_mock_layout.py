@@ -94,6 +94,20 @@ def test_structures_are_cards_with_leg_chips(monkeypatch):
     assert "not advice" in sec
 
 
+def test_real_structures_rows_carry_leg_chips():
+    """The faked ``_structures`` above pins the template; this one runs the real one on a quoted chain."""
+    from revenuechaser.module_spx_gamma.scenarios import scenario_bands
+    from revenuechaser.module_spx_gamma.structures import snap_strike
+    snap = make_snapshot()
+    bands = scenario_bands(snap)
+    strikes = {snap_strike(v) + d for pair in (bands["consolidation"], bands["downside"], bands["upside"])
+               for v in pair for d in (-50, -25, 0, 25, 50)}
+    snap["target_chain_rows"] = [{"strike": float(k), "type": t, "mid": 5.0, "price_source": "quote",
+                                  "expiry": "2026-11-06"} for k in strikes for t in ("P", "C")]
+    rows = render._structures(snap)["rows"]
+    assert rows and all(r["leg_chips"] for r in rows)
+
+
 def test_structure_rows_carry_leg_chips():
     from revenuechaser.module_spx_gamma.structures import build_structures   # noqa: F401  (shape owner)
     chips = render._leg_chips([{"action": "BUY", "type": "PUT", "strike": 7575.0},
@@ -138,3 +152,12 @@ def test_week_chart_spot_and_hvl_labels_sit_on_different_rows():
     hvl = re.search(r'<text[^>]*y="([\d.]+)"[^>]*fill="var\(--warn\)">', sec)
     assert spot and hvl
     assert abs(float(spot.group(1)) - float(hvl.group(1))) >= 12
+
+
+def test_week_chart_labels_sit_above_the_bars():
+    """#2268 UXV1B-F3: the HVL and spot labels stand in the top margin, where no bar reaches."""
+    sec = _html().split('id="h-wk"', 1)[1].split("</section>", 1)[0]
+    tops = [float(y) for y in re.findall(r'<rect x="[\d.]+" y="([\d.]+)"', sec)]
+    labels = [float(m) for m in re.findall(r'<text[^>]*y="([\d.]+)"[^>]*fill="var\(--(?:accent|warn)\)">', sec)]
+    assert tops and len(labels) == 2
+    assert max(labels) < min(tops)

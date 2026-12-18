@@ -32,6 +32,7 @@ from revenuechaser.rcdata import caps, scaffold
 from revenuechaser.rcdata.needs import boards as api_boards
 from revenuechaser.rcdata.needs import catalog
 from revenuechaser.rcdata.needs import screen
+from revenuechaser.rcdata.needs.serve import _day
 from revenuechaser.module_settings.control_sources import PV_LABELS  # noqa: F401 - re-exported for the render
 from revenuechaser.module_settings import control_sources
 
@@ -162,17 +163,6 @@ ICONS: dict[str, str] = {
 
 def _local(now: datetime) -> datetime:
     return (now if now.tzinfo else now.replace(tzinfo=timezone.utc)).astimezone(LOCAL)
-
-
-def _day(value) -> date | None:
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    try:
-        return date.fromisoformat(str(value)[:10]) if value else None
-    except ValueError:
-        return None
 
 
 def day_words(value) -> str:
@@ -461,6 +451,7 @@ def universe(nd: dict, applied: dict | None) -> dict:
     default = set_bits == every_set and inc_bits == every_group
     return {"sets": sets, "include": include, "size": size, "total": u.get("total"), "default": default,
             "filled": sum(n for k, n in sessions[newest].items() if k in on_keys) if newest else None,
+            "filled_session": str(newest) if newest else None,      # the count names its day (#2269 UXV2B-F5)
             "tickers": u.get("tickers") or {},
             "as_of": ((nd.get("identity") or {}).get("as_of")), "set_bits": set_bits, "include_bits": inc_bits,
             "fill_enabled": screen.fill_enabled()}

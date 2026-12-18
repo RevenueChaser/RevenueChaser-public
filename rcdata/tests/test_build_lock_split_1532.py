@@ -32,7 +32,7 @@ AS_OF = date(2026, 11, 25)
 WED_EVENING = datetime(2026, 11, 25, 23, 0, tzinfo=timezone.utc)
 
 #: ``kinds_full`` gives every dataset its own ``full`` automation row, and a dataset's own row wins over its
-#: kind's (#527), so these tests set the mode with ``ops.dataset_mode_set``, never ``kind_mode_set``.
+#: kind's (#527), so these tests set the mode with ``ops.dataset_mode_set`` (the kind-wide setter is gone, T12-3).
 pytestmark = pytest.mark.usefixtures("kinds_full")
 
 

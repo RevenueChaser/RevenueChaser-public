@@ -1,28 +1,13 @@
-"""#566: every board run records which build of which source DuckDB it actually opened, and Data/Health says which
-boards are behind.
+"""#566: the Data/Health part that says which boards are behind (``freshness_tab.section``).
 
-- ``serving.open_read`` notes each open in ``rcdata/opens``: the build, and the job (or thread) that opened it.
-- ``board_sources.snapshot``: the files the run opened with their build; a declared file it did not open is
-  ``not_opened`` (with the old-store reason when the boards fell back); two builds in one run is flagged.
-- ``history.record_run`` keeps it in ``context["source_builds"]`` and never fails a run over it.
-- ``history.last_runs``: the newest header per board.
-- ``board_sources.freshness``: current / behind / rolled back / missing / old store / not opened / not recorded.
-- ``freshness_tab.section``: the Health tab part, the boards to look at first.
-Temp stores only.
+What the boards opened (``opens``, ``board_sources.snapshot``, ``history.record_run``) is tested where that code is
+(``rcdata/tests/test_serving.py`` and beside it); this file holds the Health tab part only.
 """
 from __future__ import annotations
 
-import threading
-from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
-import duckdb
-import pytest
-
-from revenuechaser.core import prices
 from revenuechaser.module_settings import freshness_tab
-from revenuechaser.rcdata import opens, serving
-from revenuechaser.rcdata.tests.conftest import market_roots  # noqa: F401  (fixture)
 
 BUILT = datetime(2026, 11, 9, 8, 52, tzinfo=timezone.utc).timestamp()      # 09:52 Amsterdam
 RUN = datetime(2026, 11, 9, 9, 10, tzinfo=timezone.utc).timestamp()
@@ -30,70 +15,7 @@ LATER = datetime(2026, 11, 9, 15, 1, tzinfo=timezone.utc).timestamp()
 BOARD = "module_swing_potential"
 
 
-def _prices_file(build_id: str = "b1", built_at: float = BUILT, last: date = date(2026, 11, 6)):
-    path = serving.live_path("prices")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name("prices.tmp.duckdb")
-    tmp.unlink(missing_ok=True)
-    con = duckdb.connect(str(tmp))
-    con.execute(f"CREATE TABLE {serving.VERSION_TABLE} (kind TEXT, version INTEGER, built_at DOUBLE, "
-                "build_id TEXT, build_mode TEXT)")
-    con.execute(f"INSERT INTO {serving.VERSION_TABLE} VALUES ('prices', 1, ?, ?, 'live')", [built_at, build_id])
-    con.execute("CREATE TABLE price_bar_daily (security_id VARCHAR, session_date DATE)")
-    con.execute("INSERT INTO price_bar_daily VALUES ('s1', ?), ('s1', DATE '2026-01-02')", [last])
-    con.close()
-    tmp.replace(path)                                    # a swap, as the builder does
-
-
-def _read_prices():
-    with serving.open_read("prices") as con:
-        con.execute("SELECT count(*) FROM price_bar_daily").fetchone()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def _run(sources):
-    return {"board": BOARD, "run_id": "r", "run_at": RUN, "quality": "complete",
-            "context": None if sources is None else {"source_builds": sources}}
-
-
 REC = {"kind": "prices", "file": "prices.duckdb", "reads": "file", "build_id": "b1", "built_at": BUILT}
-
-
-
-
 
 
 def test_the_part_lists_the_boards_to_look_at_first():

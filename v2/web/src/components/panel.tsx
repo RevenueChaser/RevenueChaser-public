@@ -99,19 +99,21 @@ export type TileProps = {
   /** The comparison line: a line under a figure is data, never a description (contract §5.2). */
   comparison?: string;
   sparkline?: readonly number[];
+  /** The sparkline's series is one where a rise is bad news (#2098). */
+  upIsBad?: boolean;
   /** A figure below its gate, as v1's "stat warn" (Value Chain precision, #2094). */
   tone?: 'warn';
 };
 
 /** `tile`: caps label · big value · delta chip · comparison line · optional sparkline (contract §9). */
-export function Tile({ label, value, delta, comparison, sparkline, tone }: TileProps) {
+export function Tile({ label, value, delta, comparison, sparkline, upIsBad, tone }: TileProps) {
   return (
     <div className="rc-tile" data-rc="tile" data-tone={tone}>
       <span className="rc-tile-label">{label}</span>
       <span className="rc-tile-value">{value}</span>
       {delta !== undefined && <DeltaChip value={delta.value} label={delta.label} />}
       {comparison !== undefined && <span className="rc-tile-comparison">{comparison}</span>}
-      {sparkline !== undefined && <Sparkline points={sparkline} label={`${label} trend`} />}
+      {sparkline !== undefined && <Sparkline points={sparkline} label={`${label} trend`} upIsBad={upIsBad} />}
     </div>
   );
 }

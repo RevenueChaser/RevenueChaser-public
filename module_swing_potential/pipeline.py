@@ -27,7 +27,6 @@ from revenuechaser.core.reporting_common import write_artifact
 from revenuechaser.core.taxonomy import assign_themes
 
 from . import config
-from . import flow as flow_mod
 from . import settings as swing_settings
 from revenuechaser.core.scan_quality import ohlc_drop_reason
 from .indicators import compute_indicators
@@ -182,7 +181,6 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
                                  _known_passes(gates["qullamaggie"]))
         momentum = composite(mom_pct.get(t), prox_pct.get(t), cons_pct.get(t), eff=e)
         levels = execution_levels(ind, eff=e)
-        flow = {"status": "not_scanned"} if config.MANUAL_FLOW_ONLY else flow_mod.poll_flow(None, t)
         candidates.append({
             "ticker": t,
             "name": r.get("name", ""),
@@ -208,7 +206,6 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
             "rr": levels["rr"],
             "atr": levels.get("atr"),
             "gates": {k: _slim_gate(v) for k, v in gates.items()},
-            "flow": flow,
             # Swing review F15: above the stale-drop cap a stale name is scored; its card says so.
             **({"ohlc_stale": True} if r.get("ohlc_stale") else {}),
             **({"price_flag": price_flag[t]} if t in price_flag else {}),
@@ -272,7 +269,7 @@ def build_payload(results: list[dict], top_n: int | None = None, run_stats: dict
 
 def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
              no_fetch: bool = False, rows_sink: dict | None = None) -> dict:
-    """End-to-end scan; returns the JSON payload. ``uw`` is unused (manual flow).
+    """End-to-end scan; returns the JSON payload. ``uw`` is unused.
 
     ``refresh_universe=True`` re-fetches the shared ticker universe; otherwise the
     cached universe is reused. ``no_fetch=True`` (a Refresh) scores nothing: it returns

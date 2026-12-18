@@ -185,8 +185,9 @@ NIGHT_BUILD_LIMIT_MIN = NIGHT_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 120
 FETCH_AFTER_PRICES = "RC-Build-Prices"
 FETCH_CHAIN_WAIT_MIN = BUILD_LOCK_WAIT_S // 60 + 120
 FETCH_LIMIT_MIN = FETCH_CHAIN_WAIT_MIN + 60
-# Earnings Radar waits for the Sector Rotation Fetch, which itself may wait that long, plus that Fetch's own run.
-EARNINGS_CHAIN_WAIT_MIN = FETCH_CHAIN_WAIT_MIN + 20
+# Earnings Radar waits for the Sector Rotation Fetch's whole limit: that Fetch's own wait plus its hour (#2267 NC1-F2;
+# the old 20 minutes gave up while a slow Fetch still had 40 minutes of its allotment left).
+EARNINGS_CHAIN_WAIT_MIN = FETCH_LIMIT_MIN
 EARNINGS_LIMIT_MIN = EARNINGS_CHAIN_WAIT_MIN + 60
 
 
@@ -222,14 +223,14 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                      "measured on the server 20 Nov 2026, #884) and the "
                      "board rendered. Weekly, Sunday 22:15 (avo 20 Nov 2026: \"Tamam haftalik\"; that is also what "
                      "the installed homesrv timer has had since 16 Nov, while these words still said every other "
-                     "Sunday 07:30). With DeepSeek it is capped at 10 USD (avo, 2 Nov 2026) and defers itself "
-                     "outside off-peak hours. The run happens in the dashboard (POST /run/module_relatedness, the "
+                     "Sunday 07:30). It calls no model since #1520 (the 10 USD DeepSeek cap and the off-peak "
+                     "wait stay as guards). The run happens in the dashboard (POST /run/module_relatedness, the "
                      "one writer, with that cap): the task waits for the store to be idle, then queues it and "
                      "waits. Until #1255 it opened the board file itself and a peer holding it ended the week's "
                      "run on StoreLockedError after ~29 s; now a busy store exits 3 and nothing is written, and "
                      "with the dashboard down it exits 1."),
-        tables_written=("relatedness_scores", "relatedness_embeddings",
-                        "llm_cache", "chain_filings", "chain_meta"),
+        # chain_meta is RC-ValueChain-Sync's (#2423); chain_filings is still written off the fundamentals layer
+        tables_written=("relatedness_scores", "relatedness_embeddings", "llm_cache", "chain_filings"),
         offpeak_gated=True),
     AutomationEntry(
         name="RC-IBKR-Login-Check", label="IBKR Gateway login check",
@@ -262,7 +263,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "swapped in, and the queued Fetch and Backfill requests run. It sends no provider call for "
                     "what the fetch staged (the raw file is the resume marker). It does not start while a job lock "
                     "is held or another builder runs (exit 3); a request a dead builder left running is failed at "
-                    "start. Writes only the market store and ops.sqlite, with its own job_runs2 row per run.",
+                    "start. The night chain's kinds are left to their own timers (#2267: a chained kind never builds ahead of the one "
+                    "before it). Writes only the market store and ops.sqlite, with its own job_runs2 row per run.",
         # 2 h (avo 6 Nov 2026, #527): 166 runs since 20 Oct peaked at 107 min; at 50 min one was killed (2 Nov)
         settings=TaskSettings(time_limit_minutes=120)),
     AutomationEntry(
@@ -342,8 +344,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         name="RC-Relatedness-Score", label="Relatedness scoring (weekly, when the SEC reads brought something new)",
         args=("-m", "revenuechaser.module_relatedness", "--score"), time="07:30", days=("Saturday",),
         after="RC-SEC-Read",
-        description=("Copies the SEC reading service's new company.profile answers into the board's profiles, then "
-                     "rescores every pair, caches the new company vectors and writes the payload the board renders. "
+        description=("Reads the SEC reading service's company.profile answers where they are (copied nowhere, "
+                     "#894 step 3b), then rescores every pair, caches the new company vectors and writes the payload the board renders. "
                      "No model call, no download and no cost, whatever the board's writer is. A run whose profiles "
                      "are all older than the saved payload is skipped and nothing is written, so a week the service "
                      "read nothing costs nothing. Scoring every pair is ~27 s of CPU for 5,111 profiles (measured "
@@ -500,8 +502,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "It asks nothing until the prices store holds SPY's complete bar of the last session (exit 3). "
                     "The Fetch runs in the dashboard (POST /run/earnings with no dates: the server's today, which "
                     "before the 15:30 Amsterdam open is the coming session): the task only queues it and waits; with "
-                    "the dashboard down it exits 1. The same Unusual Whales calls as one press of the board's Fetch "
-                    "button.",
+                    "the dashboard down it exits 1. Store-only, like one press of the board's Fetch button: no "
+                    "Unusual Whales call (#1860).",
         after="RC-Fetch-SectorRotation", chain_wait_minutes=EARNINGS_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=EARNINGS_LIMIT_MIN)),
 )
@@ -1320,7 +1322,9 @@ def apply(name: str, action: str, sched: Scheduler | None = None) -> dict:
 # in the log.
 # An order-only step (``chain_order_only``, the night builds) is never blocked: any exit of the
 # predecessor's run of tonight releases it, no such run releases it after ``ORDER_ONLY_START_GRACE_MIN``
-# (a timer that is off or a start condition that skipped it brings none), and so does the wait running out. The check runs when the task starts, not when it was scheduled, so a catch-up
+# (a timer that is off or a start condition that skipped it brings none), and so does the wait running out. A run
+# started by hand before the predecessor's time and still running holds the step like tonight's run, until it ends
+# or passes the predecessor's limit (#2182). The check runs when the task starts, not when it was scheduled, so a catch-up
 # after a sleeping night waits for the predecessor's own catch-up.
 
 CHAIN_POLL_SECONDS = 60
@@ -1388,15 +1392,23 @@ def wait_for_chain(e: AutomationEntry, *, clock: Callable[[], datetime] | None =
     started = clock()
     cutoff = chain_cutoff(pred.time, started, tz)
     deadline = started + timedelta(minutes=e.chain_wait_minutes)
+    held = False                     # a hand-started run held the step: its exit is the one that releases it
     while True:
         r = last_run(pred.log_path)
         tonight = r is not None and r.start >= cutoff
-        if tonight and r.rc is not None:
+        # A run started by hand before the predecessor's time and still without a footer is running (#2182): wait
+        # for it while it is younger than the predecessor's own limit (a run past its limit died without a footer).
+        limit = pred.settings.limit_minutes
+        early = (r is not None and not tonight and r.rc is None
+                 and (limit is None or clock() - r.start < timedelta(minutes=limit)))
+        held = held or (early and e.chain_order_only)    # a strict step still waits for tonight's own run
+        if (tonight or held) and r.rc is not None:
             line = f"{pred.name} exit {r.rc} at {r.end.isoformat() if r.end else '?'}"
             if e.chain_order_only:
                 return True, line + " (order only: any exit releases)"
             return r.rc == RESULT_OK, line
-        if e.chain_order_only and not tonight and clock() - started >= timedelta(minutes=ORDER_ONLY_START_GRACE_MIN):
+        if (e.chain_order_only and not tonight and not early
+                and clock() - started >= timedelta(minutes=ORDER_ONLY_START_GRACE_MIN)):
             # The predecessor's time is earlier, so a run that has not started by now will not start tonight: its
             # timer is off or its start condition skipped it. Order only does not wait for a run that will not come;
             # the short grace covers two timers that fire together after a sleep.

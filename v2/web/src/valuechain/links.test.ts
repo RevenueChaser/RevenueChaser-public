@@ -9,6 +9,8 @@ import {
   chartOf,
   dropReverseDuplicates,
   dualRole,
+  evidencePage,
+  focalRelation,
   fundText,
   fundTitle,
   missingReason,
@@ -145,5 +147,22 @@ describe('v1 parity (V5)', () => {
     );
     expect(sourceLine(link({ src: 'A', dst: 'B', source: 'xbrl' }), undefined)).toBe("from the filing's XBRL · source: annual report, ");
     expect(sourceLine(link({ src: 'A', dst: 'B' }), undefined)).toBe('auto-extracted, unverified · source: annual report, ');
+  });
+});
+
+describe('the first page of evidence (#2391)', () => {
+  it('holds both sides when one side alone would fill it, listed in ranking order', () => {
+    const ranked = rankLinks(hub());
+    const page = evidencePage(ranked, 25);
+    expect(page).toHaveLength(25);
+    expect(ranked.slice(0, 25).filter((l) => focalRelation(l) !== 'supplier').length).toBeLessThan(5); // the old one
+    const customers = page.filter((l) => focalRelation(l) !== 'supplier');
+    expect(customers.length).toBeGreaterThanOrEqual(5);
+    expect(page.map((l) => ranked.indexOf(l))).toEqual([...page.map((l) => ranked.indexOf(l))].sort((a, b) => a - b));
+  });
+
+  it('is every link when they fit on one page', () => {
+    const few = rankLinks(hub()).slice(0, 10);
+    expect(evidencePage(few, 25)).toEqual(few);
   });
 });

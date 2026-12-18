@@ -19,7 +19,8 @@ export type CommandBoxProps = {
   /** One entry point: a ticker **or** a board name (contract §9). */
   boards: readonly BoardRef[];
   onPickBoard: (key: string) => void;
-  onPickTicker: (ticker: string) => void;
+  /** Absent on a screen with nowhere to take a ticker: the box then suggests boards only (#2269 UXV2A-F10). */
+  onPickTicker?: (ticker: string) => void;
 };
 
 /** `command-box`: the app bar's one input. A ticker goes to its page, a board name opens the board. Both are
@@ -33,13 +34,17 @@ export function CommandBox({ boards, onPickBoard, onPickTicker }: CommandBoxProp
     const hits = boards.filter((board) => board.name.toLowerCase().includes(needle) || board.key.includes(needle)).slice(0, 4);
     return [
       ...hits.map((board) => ({ id: `board:${board.key}`, label: board.name, detail: board.group ?? 'Board' })),
-      ...matchTickers(names, text, 8 - hits.length).map((row) => ({ id: `ticker:${row.ticker}`, label: row.ticker, detail: row.name })),
+      ...(onPickTicker === undefined ? [] : matchTickers(names, text, 8 - hits.length)).map((row) => ({
+        id: `ticker:${row.ticker}`,
+        label: row.ticker,
+        detail: row.name,
+      })),
     ];
-  }, [boards, names, text]);
+  }, [boards, names, onPickTicker, text]);
 
   function pick(item: Suggestion) {
     if (item.id.startsWith('board:')) onPickBoard(item.id.slice(6));
-    else onPickTicker(item.id.slice(7));
+    else onPickTicker?.(item.id.slice(7));
     setText('');
   }
 
@@ -54,13 +59,17 @@ export function CommandBox({ boards, onPickBoard, onPickTicker }: CommandBoxProp
         onChange={setText}
         suggestions={suggestions}
         onPick={pick}
-        onEnterFree={(typed) => {
-          onPickTicker(typed.toUpperCase());
-          setText('');
-        }}
-        onFirstUse={askNames}
-        label="Ticker or board"
-        placeholder="Ticker or board"
+        onEnterFree={
+          onPickTicker === undefined
+            ? undefined
+            : (typed) => {
+                onPickTicker(typed.toUpperCase());
+                setText('');
+              }
+        }
+        onFirstUse={onPickTicker === undefined ? undefined : askNames}
+        label={onPickTicker === undefined ? 'Board' : 'Ticker or board'}
+        placeholder={onPickTicker === undefined ? 'Board' : 'Ticker or board'}
         inputClassName="rc-command-input"
       />
     </div>

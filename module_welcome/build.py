@@ -140,6 +140,10 @@ def _observations(need: str, series_id: str, day: date) -> list[dict]:
     for r in ans.rows:
         if r.get("series_id") != series_id or _value(r) is None:
             continue
+        obs = r["obs_date"]
+        if (obs if isinstance(obs, date) else date.fromisoformat(str(obs)[:10])).weekday() >= 5:
+            # a weekend row repeats Friday's close (#2268 F10); a weekday holiday stays, a FRED print can fall on one
+            continue
         held = newest.get(r["obs_date"])
         if held is None or (float(r.get("fetched_at") or 0.0), str(r.get("source") or "")) >= (
                 float(held.get("fetched_at") or 0.0), str(held.get("source") or "")):

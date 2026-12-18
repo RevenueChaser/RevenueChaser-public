@@ -217,7 +217,7 @@ def test_two_writes_from_the_same_old_read_keep_the_first_value(builder):
     store.sync()
     for shares in (7.0, 70.0):
         store.write({"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(shares, closed=True)}}, {},
-                    "build-2", keep={Q1}, held={("AAA", Q1)})
+                    "build-2", keep={Q1})
     assert store.stored_totals()["BBB"][Q1]["shares"] == 7.0
 
 
@@ -271,5 +271,5 @@ def test_a_second_write_adds_no_break_to_a_cell_the_first_one_inserted(builder):
     store.sync()
     for shares, cik in ((7.0, "1"), (70.0, "9")):
         store.write({"AAA": {Q1: _cell(100.0, closed=True)}, "BBB": {Q1: _cell(shares, closed=True)}},
-                    {"BBB": [_brk(Q1, shares, cik=cik)]}, "build-2", keep={Q1}, held={("AAA", Q1)})
+                    {"BBB": [_brk(Q1, shares, cik=cik)]}, "build-2", keep={Q1})
     assert store.stored_breaks()["BBB"] == [_brk(Q1, 7.0)]

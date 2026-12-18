@@ -10,6 +10,7 @@ they are testable without touching the DB.
 from __future__ import annotations
 
 from revenuechaser.core import rawstore
+from revenuechaser.core.config import to_float as _f
 
 from .screeners import (
     evaluate_momentum,
@@ -17,14 +18,6 @@ from .screeners import (
     evaluate_rule_of_40,
     is_distorted,
 )
-
-
-def _f(v):
-    try:
-        f = float(v)
-        return f if f == f else None
-    except (TypeError, ValueError):
-        return None
 
 
 def _pass_count(score) -> int | None:

@@ -423,3 +423,13 @@ def test_ytd_counts_the_new_york_year_when_the_box_is_already_in_the_next(monkey
                         lambda *a, **k: _frame_with_ranges(_series("NVDA", closes, start)))
     row = board.columns(a_long_list, "performance")["values"]["NASDAQ:NVDA"]
     assert row["pYTD"] == pytest.approx((closes[-1] - closes[-366]) / closes[-366] * 100)
+
+
+def test_a_ticker_the_spine_does_not_hold_says_so():
+    """#2268 UXV1B-F11: QRVO from an old export is not a nameless row of dashes."""
+    row = board._row({"symbol": "NASDAQ:QRVO"}, {}, {}, {"NVDA": "NVIDIA"})
+    assert row["why"] == "No such security in the spine"
+    # A spine ticker with no name and no bar yet is not called missing.
+    assert board._row({"symbol": "NASDAQ:NEWCO"}, {}, {}, {"NEWCO": None})["why"] != "No such security in the spine"
+    held = board._row({"symbol": "NASDAQ:NVDA"}, {"NVDA": {"last": 1.0}}, {}, {})
+    assert held["nm"] is None

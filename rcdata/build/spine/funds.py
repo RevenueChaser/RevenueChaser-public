@@ -346,6 +346,20 @@ def provider_base(env: str, default: str) -> str:
     return (os.getenv(env) or default).strip().rstrip("/")
 
 
+def ssga_url(ticker: str) -> str:
+    """SSGA's daily holdings file of ``ticker`` (fund file and ETF holdings file alike)."""
+    return (provider_base("RC_SSGA_BASE", "https://www.ssga.com")
+            + "/us/en/intermediary/library-content/products/fund-data/etfs/us/"
+            + f"holdings-daily-us-en-{ticker.lower()}.xlsx")
+
+
+def ishares_url(product: tuple) -> str:
+    """iShares' latest holdings file of a ``(product id, slug, typed)`` entry of an ``ISHARES_PRODUCTS`` map."""
+    pid, slug, _typed = product
+    return (provider_base("RC_ISHARES_BASE", "https://www.ishares.com")
+            + f"/us/products/{pid}/{slug}/latest-holdings.csv")
+
+
 @dataclass(frozen=True)
 class FundFile:
     index_slug: str
@@ -356,13 +370,9 @@ class FundFile:
 
     def url(self) -> str:
         if self.provider == "ssga":
-            return (provider_base("RC_SSGA_BASE", "https://www.ssga.com")
-                    + "/us/en/intermediary/library-content/products/fund-data/etfs/us/"
-                    + f"holdings-daily-us-en-{self.fund.lower()}.xlsx")
+            return ssga_url(self.fund)
         if self.provider == "ishares":
-            pid, slug, _typed = ISHARES_PRODUCTS[self.fund]
-            return (provider_base("RC_ISHARES_BASE", "https://www.ishares.com")
-                    + f"/us/products/{pid}/{slug}/latest-holdings.csv")
+            return ishares_url(ISHARES_PRODUCTS[self.fund])
         if self.provider == "proshares":
             return (provider_base("RC_PROSHARES_BASE", "https://accounts.profunds.com")
                     + f"/etfdata/ByFund/{self.fund}-psdlyhld.csv")

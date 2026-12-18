@@ -1,5 +1,4 @@
-"""The ops schema upgrades and the two watch lists (PR 4): the v1 -> v2 upgrade in place, the toggle and its
-history, the reads.
+"""The ops schema upgrades and the two watch lists (PR 4): the v1 -> v2 upgrade in place and the reads.
 
 The v1 file is written here from the v1 statements as PR 1 shipped them, not from ``ops._DDL``, so the test keeps
 describing a real old file after ``_DDL`` moves on. The current version is read from ``ops.OPS_SCHEMA_VERSION``
@@ -9,7 +8,6 @@ re-edit every assertion here.
 from __future__ import annotations
 
 import sqlite3
-import time
 
 import pytest
 
@@ -73,7 +71,8 @@ def test_a_v1_file_is_upgraded_in_place_and_keeps_every_row_in_written_order(sql
         names = {r[0] for r in con.execute("SELECT name FROM sqlite_master")}
     assert not {n for n in names if n.endswith("_v1")}
     assert "watchlist_option_changes_ticker" in names
-    assert ops.watch_toggle("option", "NVDA", by="leaps") is True    # the upgraded file takes writes
+    assert ops.put_rows("watchlist_option_changes",                  # the upgraded file takes writes
+                        [{"ticker": "NVDA", "action": "add", "at": 10.0, "by": "leaps", "note": None}]) == 1
 
 
 def test_a_failed_upgrade_leaves_the_v1_file_as_it_was(sqlite_ops, monkeypatch):
@@ -100,25 +99,6 @@ def test_a_file_stamped_newer_than_2_is_refused_and_not_touched(sqlite_ops):
         con.execute("INSERT INTO ops_schema VALUES (?, 0)", (ahead,))
     with pytest.raises(ops.OpsSchemaTooNew, match=f"ops schema {ahead}"):
         ops.ensure(path)
-
-
-def test_toggle_flips_and_writes_one_history_row_per_flip_with_the_board():
-    assert ops.watch_toggle("option", " nvda ", by="leaps") is True
-    assert ops.watch_toggle("option", "NVDA", by="sec_13f") is False
-    assert ops.watch_toggle("option", "NVDA", by="settings") is True
-    assert ops.watch_list("option") == ["NVDA"] and ops.watch_list("stock") == []
-    hist = [(r["ticker"], r["action"], r["by"]) for r in ops.rows("watchlist_option_changes")]
-    [row] = ops.rows("watchlist_option")
-    assert hist == [("NVDA", "add", "leaps"), ("NVDA", "remove", "sec_13f"), ("NVDA", "add", "settings")]
-    assert row["added_by"] == "settings" and row["added_at"] <= time.time()
-    with pytest.raises(ValueError):
-        ops.watch_toggle("bond", "NVDA", by="x")
-
-
-def test_add_keeps_the_note_on_the_row_and_its_history():
-    ops.watch_add("stock", "aapl", by="settings", note="earnings in May")
-    assert [r["note"] for r in ops.rows("watchlist_stock_changes")] == ["earnings in May"]
-    assert ops.watch_rows("stock")[0]["note"] == "earnings in May"
 
 
 def test_the_reads_never_create_the_ops_file():
@@ -177,7 +157,7 @@ def _stamp_down(path):
 
 def test_v1_code_refuses_the_v2_file_until_it_is_stamped_down_and_then_runs_on_it(sqlite_ops):
     path = ops.ops_path()
-    ops.watch_add("stock", "MSFT", by="leaps", note="pinned")
+    ops.put_rows("watchlist_stock", [{"ticker": "MSFT", "added_at": 1.0, "added_by": "leaps", "note": "pinned"}])
     ops.count_calls("uw", 7)
     with pytest.raises(ops.OpsSchemaTooNew):
         _v1_ensure(path)                                  # revert alone is not enough
@@ -188,8 +168,9 @@ def test_v1_code_refuses_the_v2_file_until_it_is_stamped_down_and_then_runs_on_i
 
 def test_redeploying_v2_after_a_stamp_down_keeps_the_history_its_ids_and_notes(sqlite_ops):
     path = ops.ops_path()
-    ops.watch_add("stock", "MSFT", by="leaps", note="pinned")
-    ops.watch_remove("stock", "MSFT", by="settings")
+    ops.put_rows("watchlist_stock_changes", [
+        {"id": 1, "ticker": "MSFT", "action": "add", "at": 1.0, "by": "leaps", "note": "pinned"},
+        {"id": 2, "ticker": "MSFT", "action": "remove", "at": 2.0, "by": "settings", "note": None}])
     _stamp_down(path)
     _v1_ensure(path)
     ops._ENSURED.discard(str(path))
@@ -200,33 +181,6 @@ def test_redeploying_v2_after_a_stamp_down_keeps_the_history_its_ids_and_notes(s
         assert [r[0] for r in con.execute("SELECT version FROM ops_schema ORDER BY version")] == [
             1, ops.OPS_SCHEMA_VERSION]
     assert hist == [(1, "MSFT", "add", "leaps", "pinned"), (2, "MSFT", "remove", "settings", None)]
-
-
-def test_concurrent_whole_list_replaces_raise_nothing_and_the_history_replays_to_the_list():
-    """``rawstore.save_watchlist`` (``watch_replace``) from several threads at once: each is one BEGIN IMMEDIATE."""
-    import threading
-    errors: list[Exception] = []
-
-    def add(ticker):
-        try:
-            for _ in range(10):
-                ops.watch_replace("stock", set(ops.watch_list("stock")) | {ticker}, by="t")
-        except Exception as exc:  # noqa: BLE001
-            errors.append(exc)
-
-    threads = [threading.Thread(target=add, args=(t,)) for t in ("AAPL", "MSFT", "NVDA")]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(60)
-    # #261: once seen failing here with the message cut off; #522 since queues a process's writers on one lock, so a
-    # failure now names its type and text, and a writer still running at the deadline is its own failure.
-    assert not [t for t in threads if t.is_alive()], "a writer was still running after 60 s"
-    assert not errors, [f"{type(e).__name__}: {e}" for e in errors[:3]]
-    state = {}
-    for r in ops.rows("watchlist_stock_changes"):
-        state[r["ticker"]] = r["action"] == "add"
-    assert {t for t, on in state.items() if on} == set(ops.watch_list("stock"))
 
 
 def test_picked_reads_avos_own_lists_and_the_stock_list_only():

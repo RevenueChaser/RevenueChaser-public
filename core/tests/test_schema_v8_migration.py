@@ -1,131 +1,13 @@
-"""Schema 7 -> 8 (#164): the stack adds tables and columns, nothing is rewritten.
+"""Schema 8 (#164): ``forecast_ledger``, forecast-only and append-only, keeps the first write for a key.
 
-The v7 store is built from a v7 MANIFEST (without the v8 tables and columns) and filled
-through ``write_rows``; then the real MANIFEST is restored and ``ensure_all_tables``
-runs again, the way the dashboard's first store call does after the merge.
+The v7 -> v8 migration this file once tested left with its tables (``edgar_financials``, ``price_bars_daily``, the
+catalyst and orphan tables are no longer MANIFEST tables, #860); the ledger is what is left of it (#2248 xs3-35-I8).
 """
 from __future__ import annotations
 
 import datetime as _dt
 
-import duckdb
-import pytest
-
 from revenuechaser.core import rawstore
-
-V8_EDGAR_COLUMNS = {"edgar_financials": ("fetched_at",)}
-_ANNUAL = [{"fy": 2025, "revenue": 1.5e9}, {"fy": 2024, "revenue": 1.2e9}]
-_META = {"cik": "0000320193", "name": "Apple Inc."}
-
-
-def _forget_reconciliation():
-    # A second ensure in the same process is a no-op unless the memos are reset.
-    rawstore._TABLE_READY.clear()
-    rawstore._ENSURED.clear()
-
-
-def _snapshot(path):
-    """{table: sorted [(column, type)]} of one store file, read-only."""
-    con = duckdb.connect(str(path), read_only=True)
-    try:
-        rows = con.execute(
-            "SELECT table_name, column_name, data_type FROM information_schema.columns "
-            "WHERE table_schema = 'main' ORDER BY table_name, ordinal_position").fetchall()
-    finally:
-        con.close()
-    out: dict[str, list] = {}
-    for t, c, ty in rows:
-        out.setdefault(t, []).append((c, ty))
-    return out
-
-
-def _columns(path, table):
-    return {c for c, _ in _snapshot(path).get(table, [])}
-
-
-
-
-def _migrate():
-    _forget_reconciliation()
-    rawstore.ensure_all_tables()
-
-
-def test_the_v8_tables_still_migrate_under_the_current_label():
-    """The v8 tables below still migrate whatever the label says; it reads 13 since the Relatedness v2 columns
-    (#401)."""
-    assert rawstore.schema_version() == "13"
-
-
-
-
-
-
-
-
-
-
-# Column types the v8 tables must keep: a JSON column read back as TEXT (or a DATE as TEXT)
-# changes what get() returns and how writers must serialise.
-
-
-
-
-# ── price_bars_daily (#164b) ─────────────────────────────────────────────────
-def _bar(ticker, d, close, **kw):
-    row = {"ticker": ticker, "session_date": d, "open": close, "high": close, "low": close,
-           "close": close, "adj_close": close, "volume": 100.0, "split_ratio": None,
-           "source": "yfinance", "fetched_at": 1.0}
-    row.update(kw)
-    return row
-
-
-
-
-
-
-# ── catalyst_events, orphan_designations, orphan_lookups (#164c) ─────────────
-def _event(**kw):
-    row = {"ticker": "AMGN", "event_date": "2026-11-15", "date_precision": "day",
-           "kind": "trial_readout", "title": "Phase 3 topline", "source": "ctgov",
-           "source_event_id": "NCT01234567:primary_completion",
-           "source_url": "https://clinicaltrials.gov/study/NCT01234567",
-           "confidence": "sponsor_entered", "nct_id": "NCT01234567", "fetched_at": 1.0}
-    row.update(kw)
-    return row
-
-
-
-
-def _designation(**kw):
-    row = {"ticker": "AMGN", "generic_name": "blinatumomab",
-           "designation": "Treatment of acute lymphoblastic leukemia",
-           "date_designated": "2008-11-20", "designation_status": "Designated",
-           "approval_status": None, "marketing_approval_date": "2014-12-03",
-           "trade_name": "Blincyto",
-           "approvals": [{"marketing_approval_date": "2014-12-03", "trade_name": "Blincyto"},
-                         {"marketing_approval_date": "2017-07-11", "trade_name": "Blincyto"}],
-           "sponsor": "Amgen Inc.", "fetched_at": 1.0}
-    row.update(kw)
-    return row
-
-
-_DESIGNATION_KEY = ("AMGN", "blinatumomab", "Treatment of acute lymphoblastic leukemia", "2008-11-20")
-
-
-
-
-
-
-
-
-def _lookup(ticker, match, **kw):
-    row = {"ticker": ticker, "session_date": "2026-10-06", "sec_name": f"{ticker} Inc.", "query": ticker, "match": match,
-           "provider_status": "ok", "n_rows": 0, "candidates": [], "error": None,
-           "fetched_at": 1.0}
-    row.update(kw)
-    return row
-
-
 
 
 # ── forecast_ledger (#164d): forecast-only, append-only, first write wins ────

@@ -168,16 +168,23 @@ def test_a_lock_that_changed_hands_is_not_broken(rawstore_tmp_db, live_proc):
 def test_process_start_time_is_stable_and_tells_two_processes_apart(live_proc):
     ours = procs.process_start_time(os.getpid())
     assert ours and ours == procs.process_start_time(os.getpid())
-    time.sleep(0.05)
-    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    try:
+    a = procs.process_start_time(live_proc.pid)
+    assert a
+    # Linux counts in clock ticks, so two quick starts can share one: start the second one again (up to a deadline)
+    # until it lands on a later tick, then the two marks must differ on every OS.
+    deadline = time.monotonic() + 10
+    while True:
         time.sleep(0.05)
-        a, b = procs.process_start_time(live_proc.pid), procs.process_start_time(other.pid)
-        assert a and b
-        assert a != b or os.name != "nt"     # Linux counts in clock ticks; two quick starts can share one
-    finally:
-        other.kill()
-        other.wait()
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            b = procs.process_start_time(other.pid)
+            assert b
+            if b != a or time.monotonic() > deadline:
+                break
+        finally:
+            other.kill()
+            other.wait()
+    assert a != b
 
 
 def test_process_start_time_of_a_gone_pid_is_none():

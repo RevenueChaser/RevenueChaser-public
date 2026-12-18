@@ -77,6 +77,32 @@ describe('startPolling', () => {
   });
 });
 
+describe('a 204 after a down frame (#2352 PD-rc-a-2-F3)', () => {
+  it("puts the door's last feed back", async () => {
+    vi.useFakeTimers();
+    const { store, run } = manual();
+    const frame: Frame = { seq: 3, feed: LIVE, quotes: {} };
+    const answers = [
+      () => Promise.resolve(new Response(JSON.stringify(frame), { status: 200 })),
+      () => Promise.reject(new Error('offline')),
+      () => Promise.resolve(new Response(null, { status: 204 })),
+    ];
+    let n = 0;
+    const fetchFn = vi.fn(() => answers[n++]()) as unknown as typeof fetch;
+    const stop = startPolling(store, () => ({ list: 'x' }), fetchFn);
+    await vi.advanceTimersByTimeAsync(0);
+    run();
+    await vi.advanceTimersByTimeAsync(1_000);
+    run();
+    expect(store.feed.state).toBe('down');
+    await vi.advanceTimersByTimeAsync(1_000);
+    run();
+    stop();
+    vi.useRealTimers();
+    expect(store.feed).toEqual(LIVE);
+  });
+});
+
 describe('feedLine', () => {
   it('names the down moment, a stale ingest, a closed market and a live feed', () => {
     expect(feedLine(LIVE, false, true, null).text).toBe('Connecting to the live feed');

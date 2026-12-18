@@ -151,11 +151,12 @@ def test_the_routes_never_open_a_duckdb_file(client, monkeypatch):
     import duckdb
     opened = []
     real = duckdb.connect
-    monkeypatch.setattr(duckdb, "connect", lambda *a, **k: opened.append(a) or real(*a, **k))
+    monkeypatch.setattr(duckdb, "connect", lambda *a, **k: opened.append((a, k)) or real(*a, **k))
     client.post("/api/build/request/market_series")
     client.get("/api/build/queue")
     client.post("/api/build/schedule/market_series/pause")
-    assert [a for a in opened if a and "market" in str(a[0])] == []
+    # every open counts, positional or ``database=``, any file: these routes read and write the ops queue only
+    assert opened == []
 
 
 def test_an_attended_dataset_is_queued_and_waits_for_the_runner_on_the_server(client):
@@ -361,7 +362,7 @@ def test_an_unknown_stage_is_refused_and_queues_nothing(client):
 def test_the_file_level_automation_route_is_gone(client):
     # avo, 10 Nov 2026: only a dataset's own mode counts, so nothing sets a kind's any more
     r = client.post("/api/build/automation/market", json={"mode": "raw"}, headers={"X-RC-Panel": "settings"})
-    assert r.status_code in (404, 405) and ops.kind_mode_get("market") is None
+    assert r.status_code in (404, 405) and ops.read_kind_modes() == {}
 
 
 def test_switch_turns_fetch_or_backup_off_and_on_and_refuses_anything_else(client):

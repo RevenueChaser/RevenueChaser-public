@@ -28,8 +28,8 @@ The tables and what writes them:
   and ``usd_micros`` (#166 item 3). ``core/llm_spend.py`` writes it after a paid answer and reads it for
   the day cap.
 - ``watchlist_option`` / ``watchlist_stock``: the two watch lists (D2), one row per ticker with when, by which board
-  and an optional note; ``watchlist_*_changes`` is their history, one row per add or remove. The dashboard's toggle
-  routes write them (PR 4); the option list is what the options build will cover besides SPX.
+  and an optional note; ``watchlist_*_changes`` is their history, one row per add or remove. Nothing in the app writes them since the
+  lists moved to watchlists.duckdb (7g, #2420); the one-time seed reads them. The option list is what the options build will cover besides SPX.
 - ``dataset_schedule``: cadence and pause state per dataset.
 - ``dataset_slot``: the Amsterdam time a daily or weekly dataset starts at, and its weekday for a weekly one
   (avo, 24 Nov 2026); no row is any time of day.
@@ -426,7 +426,8 @@ def _loads(value: Any) -> dict | None:
 
 @_routed
 def enqueue(dataset: str, params: dict | None = None, *, by: str) -> int:
-    """Queue one build of ``dataset``; returns the request id. The only write a page ever makes (F7 A)."""
+    """Queue one build of ``dataset``; returns the request id. The only build request a page makes (F7 A); a page also
+    writes its schedule, switch and setting rows."""
     with _open() as con:
         cur = con.execute("INSERT INTO build_requests (dataset, requested_at, requested_by, params, status) "
                           "VALUES (?, ?, ?, ?, 'queued')", (dataset, time.time(), by, _json(params)))
@@ -1076,69 +1077,6 @@ def _watch_kind(kind: str) -> str:
     return kind
 
 
-def _watch_write(con: sqlite3.Connection, kind: str, ticker: str, action: str, by: str, note: str | None) -> bool:
-    """Add or remove ``ticker`` and write its history row, inside the caller's transaction; False when nothing moved."""
-    now = time.time()
-    if action == "add":
-        cur = con.execute(f"INSERT OR IGNORE INTO watchlist_{kind} VALUES (?, ?, ?, ?)", (ticker, now, by, note))
-    else:
-        cur = con.execute(f"DELETE FROM watchlist_{kind} WHERE ticker = ?", (ticker,))
-    if not cur.rowcount:
-        return False
-    con.execute(f"INSERT INTO watchlist_{kind}_changes (ticker, action, at, by, note) VALUES (?, ?, ?, ?, ?)",
-                (ticker, action, now, by, note))
-    return True
-
-
-@_routed
-def watch_add(kind: str, ticker: str, *, by: str, note: str | None = None) -> bool:
-    """Add ``ticker`` (upper-cased) to a watch list and its history; False when it was already there."""
-    kind, ticker = _watch_kind(kind), ticker.strip().upper()
-    with _open() as con, _tx(con):
-        return _watch_write(con, kind, ticker, "add", by, note)
-
-
-@_routed
-def watch_remove(kind: str, ticker: str, *, by: str) -> bool:
-    kind, ticker = _watch_kind(kind), ticker.strip().upper()
-    with _open() as con, _tx(con):
-        return _watch_write(con, kind, ticker, "remove", by, None)
-
-
-@_routed
-def watch_toggle(kind: str, ticker: str, *, by: str) -> bool:
-    """Add ``ticker`` when it is not on the list, else remove it; whether it is on the list now.
-
-    The read and the write are one ``BEGIN IMMEDIATE`` transaction, so two clicks that race flip it twice, in turn,
-    and each writes its own history row.
-    """
-    kind, ticker = _watch_kind(kind), ticker.strip().upper()
-    with _open() as con, _tx(con):
-        there = con.execute(f"SELECT 1 FROM watchlist_{kind} WHERE ticker = ?", (ticker,)).fetchone() is not None
-        _watch_write(con, kind, ticker, "remove" if there else "add", by, None)
-        return not there
-
-
-@_routed
-def watch_replace(kind: str, tickers, *, by: str) -> tuple[int, int]:
-    """Make the list exactly ``tickers`` in one transaction; ``(added, removed)``, each with its history row."""
-    kind = _watch_kind(kind)
-    want = {str(t).strip().upper() for t in tickers if str(t).strip()}
-    with _open() as con, _tx(con):
-        have = {r[0] for r in con.execute(f"SELECT ticker FROM watchlist_{kind}")}
-        for t in sorted(have - want):
-            _watch_write(con, kind, t, "remove", by, None)
-        for t in sorted(want - have):
-            _watch_write(con, kind, t, "add", by, None)
-    return len(want - have), len(have - want)
-
-
-@_routed
-def watch_list(kind: str) -> list[str]:
-    with _open() as con:
-        return [r[0] for r in con.execute(f"SELECT ticker FROM watchlist_{_watch_kind(kind)} ORDER BY ticker")]
-
-
 @_routed
 def schedule_set(dataset: str, cadence: str, next_due: str | None) -> None:
     with _open() as con:
@@ -1236,26 +1174,6 @@ def _kind_mode(mode: str) -> str:
     return mode
 
 
-@_routed
-def kind_mode_set(kind: str, mode: str, *, by: str) -> None:
-    with _open() as con:
-        con.execute("INSERT INTO kind_automation (kind, mode, set_at, set_by) VALUES (?, ?, ?, ?) "
-                    "ON CONFLICT (kind) DO UPDATE SET mode = excluded.mode, set_at = excluded.set_at, "
-                    "set_by = excluded.set_by", (kind, _kind_mode(mode), time.time(), by))
-
-
-@_routed
-def kind_mode_get(kind: str) -> dict | None:
-    with _open() as con:
-        row = con.execute("SELECT * FROM kind_automation WHERE kind = ?", (kind,)).fetchone()
-    return dict(row) if row else None
-
-
-def kind_mode(kind: str) -> str:
-    """The kind's ``KIND_MODES`` value; ``off`` when it has no row."""
-    return (kind_mode_get(kind) or {}).get("mode") or "off"
-
-
 #: What a source's own Automated select sets (#527): any ``KIND_MODES`` value. ``file`` (the old "as the file") still
 #: drops the row, which is ``off`` now: the hourly pass no longer reads the kind's mode (avo, 10 Nov 2026).
 AS_THE_FILE = "file"
@@ -1285,22 +1203,6 @@ def dataset_mode(dataset: str, kind: str) -> str:
     """What the hourly pass runs for ``dataset``: its own row's mode, ``off`` when it has none. ``kind`` is no longer
     read (avo, 10 Nov 2026: the file-level setting is gone); the argument stays so the builder's call is unchanged."""
     return (dataset_mode_get(dataset) or {}).get("mode") or "off"
-
-
-def copy_kind_modes(datasets: dict, *, by: str) -> list[tuple[str, str]]:
-    """The one-time step of the deploy that drops the file-level setting: each dataset with no row of its own gets
-    its kind's mode as its own, so the hourly pass runs exactly what it ran before. ``datasets`` is ``{name: object
-    with .kind}`` (``rcdata.build.DATASETS``). Returns ``[(dataset, mode)]`` it wrote; ``off`` kinds write nothing,
-    and running it twice writes nothing the second time."""
-    out = []
-    for name, ds in datasets.items():
-        if dataset_mode_get(name) is not None:
-            continue
-        mode = kind_mode(ds.kind)
-        if mode != "off":
-            dataset_mode_set(name, mode, by=by)
-            out.append((name, mode))
-    return out
 
 
 def _switch(name: str) -> str:
@@ -1728,20 +1630,6 @@ def runs_exist(run_ids) -> set[str]:
         rows = _select(f"SELECT run_id FROM job_runs2 WHERE run_id IN ({', '.join('?' * len(chunk))})", tuple(chunk))
         found.update(r["run_id"] for r in rows)
     return found
-
-
-@_routed
-def watch_count(kind: str) -> int:
-    rows = _select(f"SELECT count(*) AS n FROM watchlist_{_watch_kind(kind)}")
-    return rows[0]["n"] if rows else 0
-
-
-@_routed
-def watch_last_change() -> float | None:
-    """The newest add or remove on either watch list (epoch seconds), or None; never creates the file."""
-    rows = _select(" UNION ALL ".join(f"SELECT max(at) AS at FROM watchlist_{k}_changes" for k in WATCH_KINDS))
-    stamps = [r["at"] for r in rows if r["at"] is not None]
-    return max(stamps) if stamps else None
 
 
 @_routed

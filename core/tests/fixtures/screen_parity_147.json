@@ -1706,9 +1706,6 @@
      "direction_ok": true,
      "earnings_date": null,
      "entry": 117.000316,
-     "flow": {
-      "status": "not_scanned"
-     },
      "gates": {
       "direction": {
        "passed": true,
@@ -1873,9 +1870,6 @@
      "direction_ok": true,
      "earnings_date": null,
      "entry": 99.173021,
-     "flow": {
-      "status": "not_scanned"
-     },
      "gates": {
       "direction": {
        "passed": true,
@@ -2040,9 +2034,6 @@
      "direction_ok": true,
      "earnings_date": null,
      "entry": 87.288158,
-     "flow": {
-      "status": "not_scanned"
-     },
      "gates": {
       "direction": {
        "passed": true,
@@ -2207,9 +2198,6 @@
      "direction_ok": true,
      "earnings_date": null,
      "entry": 75.403295,
-     "flow": {
-      "status": "not_scanned"
-     },
      "gates": {
       "direction": {
        "passed": true,

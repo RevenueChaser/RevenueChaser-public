@@ -119,7 +119,7 @@ export function SettingsScreen() {
       onSelectBoard={openBoard}
       appBar={
         <AppBar
-          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} onPickTicker={() => undefined} />}
+          command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />}
           freshness={{ tone: 'pos', label: 'settings' }}
           nowMs={nowMs}
           account="avo"

@@ -29,36 +29,20 @@ def _clean_global():
     yfinance_client.reset_health()
 
 
-class _Boom:
-    """A ``yf.Ticker`` whose every read raises, as an outage does."""
-
-    def __init__(self, ticker: str = "AAPL"):
-        self.ticker = ticker
-
-    @property
-    def info(self):
-        raise RuntimeError("503 Service Unavailable")
-
-    def __getattr__(self, name):
-        raise RuntimeError("503 Service Unavailable")
+def _outage():
+    raise RuntimeError("503 Service Unavailable")
 
 
-def test_a_failed_yahoo_read_is_counted_in_the_runs_scope(monkeypatch):
-    import sys
-    fake = type(sys)("yfinance")
-    fake.Ticker = lambda ticker: _Boom(ticker)
-    monkeypatch.setitem(sys.modules, "yfinance", fake)
-
+def test_a_failed_yahoo_read_is_counted_in_the_runs_scope():
     with yfinance_client.health_scope() as health:
-        yfinance_client.get_financials("AAPL")
+        for endpoint in ("AAPL.info", "AAPL.earningsTrend"):
+            yfinance_client.attempt(_outage, endpoint=endpoint)
         got = health.health()
 
     assert got["provider"] == "yfinance"
-    # ``.info`` plus every statement label the client tries: income_stmt/financials, cashflow/cash_flow,
-    # balance_sheet.
-    assert (got["calls"], got["failed"]) == (6, 6)
+    assert (got["calls"], got["failed"]) == (2, 2)
     assert got["failures"][0]["endpoint"] == "AAPL.info"
-    assert "6 of 6 Yahoo Finance calls failed" in provider_health_html(got)
+    assert "2 of 2 Yahoo Finance calls failed" in provider_health_html(got)
 
 
 def test_a_clean_read_raises_no_banner():
@@ -101,7 +85,7 @@ def test_the_comps_peer_read_is_no_longer_a_provider_read_at_all(monkeypatch):
     """
     import sys
     fake = type(sys)("yfinance")
-    fake.Ticker = lambda ticker: _Boom(ticker)
+    fake.Ticker = lambda ticker: _outage()
     monkeypatch.setitem(sys.modules, "yfinance", fake)
 
     from revenuechaser.module_financials import store_reads
@@ -126,7 +110,7 @@ def test_the_run_reports_no_provider_health_at_all(monkeypatch, tmp_path):
     from revenuechaser.core import universe as spine
 
     fake = type(sys)("yfinance")
-    fake.Ticker = lambda ticker: _Boom(ticker)
+    fake.Ticker = lambda ticker: _outage()
     monkeypatch.setitem(sys.modules, "yfinance", fake)
 
     monkeypatch.setattr(fin_run, "OUTPUT_DIR", tmp_path)

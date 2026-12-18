@@ -530,7 +530,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 5: a year's D&A narrower than its four quarters takes the wider line its annual report tags (``facts._widen_year_da``,
 #    #2172 K1, avo 14 Dec 2026), so Net Debt / EBITDA before and after the build rest on two bases.
 # 6: a fact filed before its period starts (a future schedule) is not read (facts._drop_projections, #2158), and the IFRS bank top line and lease liabilities (#2210).
-EXTRACT_VERSION = 6
+# 7: a converted fact's USD copy (``_in_usd``, same filing as its own unit) gives the span its USD value (#2434).
+EXTRACT_VERSION = 7
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -565,21 +566,11 @@ def reset_cik_map() -> None:
 
 
 def _as_cik(value) -> int | None:
-    """The CIK as the int ``_fetch_facts`` formats with ``{cik:010d}``; the store keeps it as TEXT."""
+    """The CIK as an int; the store keeps it as TEXT."""
     try:
         return int(str(value).strip())
     except (TypeError, ValueError):
         return None
-
-
-def _fetch_facts(cik: int) -> dict | None:
-    url = f"{SEC_DATA_BASE}/api/xbrl/companyfacts/CIK{cik:010d}.json"
-    try:
-        return get_json(url)
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code == 404:
-            return None
-        raise
 
 
 def _gaap(facts: dict) -> dict:
@@ -694,7 +685,7 @@ class _Fact(tuple):
 
 def _annual_facts(facts: dict, concepts: list[str], unit: str,
                   non_usd: set[str] | None = None) -> dict[str, tuple[float, str]]:
-    """{fiscal_year: (value, period_end)} of the best concept series (see ``_series_by_year``).
+    """{fiscal_year: (value, period_end)} of the best concept series.
 
     ``non_usd``, when given, collects the currencies other than ``unit`` a money concept was tagged in when it has
     no ``unit`` fact at all (#46). Those values are never read: the unit is recorded, not converted.
@@ -791,10 +782,6 @@ def _annual_facts(facts: dict, concepts: list[str], unit: str,
             if concept in _E4_ADD_ONLY:
                 add(concept, _one(concept, annual_fp=annual_fp))
     return merged
-
-
-def _series_by_year(facts: dict, concepts: list[str], unit: str) -> dict[str, float]:
-    return {y: v for y, (v, _end) in _annual_facts(facts, concepts, unit).items()}
 
 
 # Day spans of the periods a 10-Q / 10-K reports. A discrete quarter is 60-150 days (as before); the
@@ -1039,10 +1026,6 @@ def _backfill_quarters(primary: dict[str, tuple[float, str]],
         while (hit := step(prev, False)) is not None:
             merged[hit[0]], prev = hit[1], hit[0]
     return merged
-
-
-def _series_by_quarter(facts: dict, concepts: list[str], unit: str) -> dict[str, float]:
-    return {e: v for e, (v, _end) in _quarterly_facts(facts, concepts, unit).items()}
 
 
 def _series_by_priority(facts_fn, facts: dict, concepts: list[str], unit: str,
@@ -1332,17 +1315,3 @@ def get_quarterly(ticker: str, no_fetch: bool = False) -> tuple[list[dict], dict
     """Ticker için EDGAR çeyreklik finansallar; (quarterly, meta) döner. Cache'li."""
     _, quarterly, meta = get_fundamentals(ticker, no_fetch=no_fetch)
     return quarterly, meta
-
-
-def current_shares(facts: dict) -> float | None:
-    """En güncel hisse adedi (DeiEntityCommonStockSharesOutstanding)."""
-    units = facts.get("facts", {}).get("dei", {}).get("EntityCommonStockSharesOutstanding", {}).get("units", {}).get("shares", [])
-    latest = None
-    for f in units:
-        end = f.get("end") or ""
-        val = to_float(f.get("val"))
-        if val is None:
-            continue
-        if latest is None or end > latest[0]:
-            latest = (end, val)
-    return latest[1] if latest else None

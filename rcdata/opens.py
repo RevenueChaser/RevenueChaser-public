@@ -2,7 +2,7 @@
 
 ``serving.open_read`` is the one door to a live builder file (``prices.duckdb``, ``fundamentals.duckdb``, ...), so
 it notes every open here: when, the file's build (``build_id``, ``built_at``, read from the file's own version row
-once per file change, not per open), and who opened it. :func:`reads` answers what one job opened. Until #860 a
+once per file change, not per open), and who opened it. Nothing reads the log back today (17-L4). Until #860 a
 board's ``core/history.record_run`` asked it and kept the answer with the run (``core/board_sources.py``); that
 result history went with ``history.duckdb`` (#860), neither module exists any more, and the open log is kept for
 whoever asks next. Recording what was opened, not what a board declares, is the review's blocker 1 on PR #568: a
@@ -19,8 +19,7 @@ get the previous build while another handle holds it (DuckDB's per-path instance
 file's ``stat`` could record a build the run did not read (delta review A).
 
 The log keeps one entry per (scope, file, build) with the time of its newest open, so a board that opens a file
-a thousand times costs one entry; it is bounded (``MAX_ENTRIES``, oldest first), and a scope is dropped once
-:func:`take` has read it.
+a thousand times costs one entry; it is bounded (``MAX_ENTRIES``, oldest first).
 """
 from __future__ import annotations
 
@@ -94,35 +93,3 @@ def note(kind: str, path, con: duckdb.DuckDBPyConnection, version_table: str) ->
                 _LOG.popitem(last=False)
     except Exception:  # noqa: BLE001 - bookkeeping never fails a read
         pass
-
-
-def reads(of: tuple | None = None) -> dict[str, dict]:
-    """``{kind: {build_id: built_at}}`` opened by scope ``of`` (the caller's own by default)."""
-    of = of or scope()
-    out: dict[str, dict] = {}
-    with _LOCK:
-        entries = list(_LOG.items())
-    for (sc, kind, build_id), (_t, built_at) in entries:
-        if sc == of:
-            out.setdefault(kind, {})[build_id] = built_at
-    return out
-
-
-def take(of: tuple | None = None) -> dict[str, dict]:
-    """:func:`reads`, then forget a thread scope's own opens, so the next run on that thread starts empty. A job's
-    opens are kept (a job id is never reused, and the bound drops them): one job can record two boards
-    (``module_sector_rotation`` and ``module_money_flow``), and both read the files the job opened."""
-    of = of or scope()
-    got = reads(of)
-    if of[0] == "job":
-        return got
-    with _LOCK:
-        for key in [k for k in _LOG if k[0] == of]:
-            del _LOG[key]
-    return got
-
-
-def clear() -> None:
-    """Forget everything (tests)."""
-    with _LOCK:
-        _LOG.clear()

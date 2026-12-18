@@ -486,8 +486,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         + (f"{vanna_note} A flow effect, not a support guarantee." if vanna_note else "")
     ).rstrip()
 
-    # ── v2 components ──
-    cards = build_summary(snapshot)
+    # ── v2 components ── (``cards`` is the summary built above)
     # 1D/1W deltas per positioning metric, keyed by summary card title. One history read for the whole report:
     # each card's pill and the header strip's GEX deltas (#49 — it used to be loaded and derived a second time).
     try:
@@ -727,7 +726,8 @@ def _leg_chips(legs: list[dict]) -> list[dict]:
 
 
 # The week chart's drawing box (SVG user units): about a phone's width, so 11-unit labels stay legible there.
-_WK_W, _WK_H, _WK_L, _WK_R, _WK_T, _WK_B = 360, 220, 40, 8, 16, 24
+# The top margin holds the spot and HVL labels on two rows above the bars, never across them (#2268 UXV1B-F3).
+_WK_W, _WK_H, _WK_L, _WK_R, _WK_T, _WK_B = 360, 240, 40, 8, 36, 24
 
 
 def _nice_step(span: float) -> float:

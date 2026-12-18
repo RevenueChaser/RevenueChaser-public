@@ -277,6 +277,7 @@ def test_a_run_reads_every_fund_once_and_serves_its_whole_holdings(env):
     row = base.run_request({"dataset": etf.NAME, "params": {"as_of": AS_OF}})
     assert row["result"] == "changed" and row["calls"] == N + INDEX and row["coverage"] == 1.0
     assert len(env.calls()) == N + INDEX, "one request per fund, no retry"
+    assert "unmapped_pct " in row["note"], "#1365 T6: the build note records the unserved share"
     served = _served()
     assert len(served) == N * len(fx.SP500)
     assert {r[2] for r in served} == {"ssga", "ishares", "tickerinside"}

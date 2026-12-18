@@ -85,6 +85,7 @@ body{background:var(--bg);color:var(--fg);font-family:var(--font-sans);font-size
   border-bottom:1px solid var(--border);background:var(--topbar)}
 .topbar .sync{color:var(--muted);font-size:13px;margin-left:auto}
 .topbar .sync b{color:var(--fg);font-weight:500}
+.hbadge[hidden]{display:none}
 .hbadge{display:inline-block;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap}
 .hb-regime{background:var(--pos-soft);color:var(--pos)}
 .hb-regime-off{background:var(--neg-soft);color:var(--neg)}
@@ -292,8 +293,9 @@ button:disabled{opacity:.5;cursor:default}
       <input type="text" id="quick-ticker" value="{{ quick_ticker }}" placeholder="Ticker" style="width:110px" />
     </div>
     <div class="status">
-<span class="hbadge hb-regime">Regime: —</span>
-<span class="hbadge hb-spx-gray" id="spx-status">SPX: —</span>
+<!-- Hidden until the SPX Gamma read fills them: a bare "—" on every other tab read as broken (#2268 UXV1A-F7). -->
+<span class="hbadge hb-regime" hidden>Regime: —</span>
+<span class="hbadge hb-spx-gray" id="spx-status" hidden>SPX: —</span>
 <span class="hbadge hb-us">US-listed only</span>
     <div class="sync">Universe: <b id="universe-label">—</b></div>
     <div class="sync">Data: <b id="data-label">—</b></div>
@@ -896,12 +898,14 @@ function checkSpxgammaFreshness(){
     var badge = document.querySelector('.hb-regime');
     if(badge && d.regime){
       badge.textContent = 'Regime: ' + d.regime + ' · ' + (d.asof_date || '');
+      badge.hidden = false;
       badge.classList.toggle('hb-regime-off', d.regime.indexOf('Short') >= 0);
     }
     // Global SPX live status pill (Breakdown / Pin Zone / Acceleration).
     var spx = document.getElementById('spx-status');
     if(spx){
       var pv = d.put_wall_vol, cw = d.call_wall_vol, spot = d.spx_spot;
+      spx.hidden = (pv == null || cw == null || spot == null);
       if(pv == null || cw == null || spot == null){
         spx.textContent = 'SPX: —';
         spx.className = 'hbadge hb-spx-gray';
@@ -1145,7 +1149,9 @@ function refreshTab(){
         var box = comboTickerFromFrame('module_financials')
                   || (document.getElementById('quick-ticker').value||'').trim().toUpperCase() || 'AAPL';
         url += '&ticker=' + encodeURIComponent(box) + '&t=' + Date.now();
-        fetch(url, {cache: 'no-store'}).then(function(){
+        fetch(url, {cache: 'no-store'}).then(function(r){
+          // A 400 (bad ticker) or 500 shows its own answer in the frame, never the old cached board (#2143).
+          if(!r.ok){ f.setAttribute('src', url); checkDataAsOf(ACTIVE); return; }
           f.setAttribute('src', f.getAttribute('data-src') + '?t=' + Date.now());
           checkDataAsOf(ACTIVE);
         }).catch(function(){

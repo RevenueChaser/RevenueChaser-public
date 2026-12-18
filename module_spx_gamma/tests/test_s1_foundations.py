@@ -20,8 +20,8 @@ GOOD = {"Consolidation": 0.5, "Upside": 0.3, "Downside": 0.2}
 # ── G1: tests never touch the real tree ────────────────────────────────────
 def test_data_root_is_redirected_away_from_the_module_tree():
     module_tree = Path(config.__file__).resolve().parent
-    assert module_tree not in config.DATA_ROOT.resolve().parents
-    assert module_tree not in config.TREE_ROOT.resolve().parents
+    for root in (config.DATA_ROOT.resolve(), config.TREE_ROOT.resolve()):
+        assert root != module_tree and module_tree not in root.parents   # ``parents`` leaves out the path itself
 
 
 # ── #69: Brier reference, label validation, skill score ────────────────────

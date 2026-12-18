@@ -208,3 +208,9 @@ def test_cash_from_operations_reads_the_key_uw_actually_sends():
     cashflow = [{"fiscal_date_ending": "2026-03-31", "operating_cashflow": "300"}]
     c = _client(income=[_inc("2026-03-31", 1000)], cashflow=cashflow)
     assert c._map_financials("QXO")[0]["cash_from_operations"] == 300.0
+
+
+def test_an_undated_row_trails_the_dated_ones():
+    """#2352 PD-rc-a-2-F5: ``[0]`` is the latest quarter; an undated row never sorts ahead of a dated series."""
+    c = _client(income=[_inc("", 900), _inc("2025-12-31", 1100), _inc("2026-03-31", 1200)])
+    assert [r["fiscal_date"] for r in c._map_financials("QXO")] == ["2026-03-31", "2025-12-31", ""]

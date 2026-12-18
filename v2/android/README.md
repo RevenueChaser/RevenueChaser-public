@@ -13,6 +13,9 @@ Native Kotlin/Compose, reading the same `/api/v1` envelopes as the web (plan
   web's number forms, `ui/FundRail.kt` the detail sheet); the other boards say "open on the web".
 - Screenshots: `ScreenShotsTest` (Roborazzi under Robolectric, 411 dp, light) on the invented fixtures in
   `app/src/test/resources/fixtures/`; CI's Android job keeps them as the `android-screenshots` artifact.
+  The screenshot check is manual on purpose: no golden PNG is committed, so CI runs `recordRoborazziDebug`, never
+  `verifyRoborazziDebug` (with no goldens, verify would fail every Android run), and avo approves the images by eye.
+  Switching CI to verify is an owner step that first commits approved goldens (xs3-32-I1).
 - Not yet: the live quote poller (waits on the door's `/quotes`, #1764), the in-app update banner and the APK
   pipeline entry (after avo approves the emulator screenshots, `rules/android-apps.md` §3-4).
 

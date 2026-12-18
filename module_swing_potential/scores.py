@@ -1,10 +1,10 @@
-"""Persist the Swing scan to the raw store (single writer, ``replace_all``).
+"""Persist the Swing scan to the raw store (single writer, ``rawstore.sync_rows``).
 
 - ``swing_scores`` — per-ticker OWN metrics (ranking + execution levels).
 - ``swing_gates`` — one typed row per ``(ticker, gate, rule_id)``.
 
 ``score_rows``/``gate_rows`` are pure (no DB) so they are testable in isolation;
-``persist`` does the full-refresh write.
+``persist`` writes through ``sync_rows``: an upsert by key, and a key the new scan dropped is retired.
 """
 from __future__ import annotations
 

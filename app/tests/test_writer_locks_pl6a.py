@@ -5,9 +5,8 @@ Two halves:
 * the 13F Fetch takes ``job_lock`` name ``"sec_13f"`` for the whole composed job — the steps are building blocks,
   the job is the unit — so a second Fetch refuses and writes nothing (the rebuild and map jobs went with the
   retired derive, G9);
-* ``/run/module_sec_13f``, ``/run/identity``, ``/run/edgar-sync``,
-  ``/run/daily-bars``, ``/run/index-lists`` and ``/run/universe-stats`` answer ``409`` while a job of their family is
-  queued or running, instead of queueing a second multi-minute ingest behind the first.
+* ``/run/module_sec_13f`` answers ``409`` while a 13F job is queued or running, instead of queueing a second
+  multi-minute ingest behind the first.
 
 The universe run and the single-board Fetches keep their own locks (``refused_during_universe``, #244/#356) and are
 not touched here.
@@ -82,6 +81,13 @@ def _queued(module: str) -> list[dict]:
     return [j for j in jobs.list_jobs() if j["module"] == module]
 
 
+def test_a_second_13f_click_is_a_409_naming_the_job_already_queued(client):
+    first = client.post("/run/module_sec_13f")
+    assert first.status_code == 202
+    second = client.post("/run/module_sec_13f")
+    assert second.status_code == 409
+    assert second.get_json()["job_id"] == first.get_json()["job_id"]
+    assert len(_queued("module_sec_13f")) == 1
 
 
 def test_an_unrelated_route_still_submits(client):

@@ -408,7 +408,10 @@ def in_shard(nodeid: str, shard: str) -> bool:
 
 def main(argv: list[str]) -> int:
     base = argv[0] if argv else "origin/main"
-    full = argv[argv.index("--full") + 1] if "--full" in argv else ""
+    full = ""
+    if "--full" in argv:  # a bare --full as the last argument still means FULL, never an IndexError
+        at = argv.index("--full") + 1
+        full = argv[at] if at < len(argv) else "--full given without a reason"
     changed: list[str] = []
     if "--pr" in argv:  # a pull request: a docs-only one is DOCS, the full-ci label too (nothing to test)
         try:

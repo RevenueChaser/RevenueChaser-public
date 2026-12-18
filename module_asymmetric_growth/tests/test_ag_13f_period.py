@@ -6,7 +6,7 @@ quarter it read and the one it compared, and gives no QoQ change when they are n
 """
 from __future__ import annotations
 
-from revenuechaser.module_asymmetric_growth import engine, report
+from revenuechaser.module_asymmetric_growth import engine
 
 
 def _p(shares: float) -> dict:
@@ -37,7 +37,7 @@ def test_the_year_boundary_is_adjacent():
     assert out["inst_prev_quarter"] == "2025 Q3" and abs(out["inst_shares_delta_pct"] + 0.10) < 1e-12
 
 
-def test_the_quarters_ride_with_the_stored_card_so_a_refresh_shows_them(rawstore_tmp_db):
+def test_the_quarters_ride_with_the_stored_card_so_a_refresh_shows_them(rawstore_tmp_db, tmp_path):
     from revenuechaser.core import ticker_store
     card = {"ticker": "AAA", "period_ends": {"revenue": [None, None, None]}}
     inst = engine._institutional("AAA", {"AAA": {"2025-12-31": _p(100.0), "2026-03-31": _p(110.0)}},
@@ -45,6 +45,9 @@ def test_the_quarters_ride_with_the_stored_card_so_a_refresh_shows_them(rawstore
     card["period_ends"]["inst_13f"] = [inst.pop("inst_quarter"), inst.pop("inst_prev_quarter")]
     card.update(inst)
     ticker_store.write_from_cards([card], asof="2026-10-28")
-    assert ticker_store.all_cards()[0]["period_ends"]["inst_13f"] == ["2026 Q1", "2025 Q4"]
-    src = report.__loader__.get_source(report.__name__)
-    assert ".inst_13f" in src and "(13F " in src and "(vs " in src
+    stored = ticker_store.all_cards()[0]["period_ends"]["inst_13f"]
+    assert stored == ["2026 Q1", "2025 Q4"]
+    from revenuechaser.module_asymmetric_growth.tests.test_ag_card_face_380 import _grid
+    from revenuechaser.module_asymmetric_growth.tests.test_ag_payload_route_380 import _card
+    grid = _grid([_card("AAA", period_ends={"inst_13f": stored})], tmp_path)
+    assert "(13F 2026 Q1)" in grid and "(vs 2025 Q4)" in grid
