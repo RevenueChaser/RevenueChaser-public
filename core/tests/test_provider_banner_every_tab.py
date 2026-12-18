@@ -15,8 +15,8 @@ from revenuechaser.core.tests.test_help_every_tab import HELP_TABS
 BANNER = 'class="rc-provider-health"'
 #: Tabs that call no provider, so have no run that can fail: Welcome reads only stored data (its Fetch is a build);
 #: LEAPS reads the builder's stored ``option_far_contract`` and has no Fetch at all (#746); Watch lists are avo's
-#: own typed lists with no Fetch and no run of any kind (#786); Credit report reads only
-#: its inbox folder, its own board file (#63) and the builder's stored rows (#1753).
+#: own typed lists with no Fetch and no run of any kind (#786); Credit report's page reads only
+#: its own board file (#63) and the builder's stored rows (#1753); its Fetch's EVREN reading (#2346) reports in the ledger.
 NO_PROVIDER = {"module_welcome", "module_leaps", "module_watchlists", "module_credit_report"}
 
 

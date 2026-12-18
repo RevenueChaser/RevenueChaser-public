@@ -388,8 +388,15 @@ def _credit_report(tmp_path, monkeypatch):
                                                                         "value_usd": 2.0e9}]}]
     ai = {"snapshot": snap, "sets": sets, "prev": {}, "prev_total": 1.0e9,
           "year_total": None, "spreads": {}}
-    return board.render_html({"reports": [latest, other], "latest": latest, "ai_debt": ai,
-                              "cells": [cell, dict(cell, status="rejected", reason=H("reason"))]})
+    # #1753: the own-count section, every stored string hostile.
+    own = {"quarter": H("q"), "rows": [{"ticker": H("ticker"), "value_usd": 2.0e9, "convertible_usd": 1.0e9,
+                                        "via_parent_usd": 1.0e9, "funds": H("funds")}],
+           "more": 1, "companies": 2, "total": 2.0e9, "prev_total": None, "convertible": 1.0e9,
+           "via_parent": 1.0e9, "period_from": H("pf"), "period_to": H("pt"), "prev": None}
+    return board.render_html({"reports": [latest, other], "latest": latest, "ai_debt": ai, "own_debt": own,
+                              # #2412: a cell drawn from its value keeps the hostile token in its title
+                              "cells": [cell, dict(cell, value=-1.5, printed=H("printed_title")),
+                                        dict(cell, status="rejected", reason=H("reason"))]})
 
 
 def _watchlists(tmp_path, monkeypatch):

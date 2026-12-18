@@ -328,8 +328,9 @@ REGISTRY: tuple[DatasetSpec, ...] = (
         tables=("credit_report_reports", "credit_report_fields"),
         db="credit_report", source=Source.manual, writer=None,
         writer_note=("module_credit_report/ingest.py, started by POST /run/credit_report: avo drops the weekly PDF in "
-                     "the inbox folder, a Fable session writes its reading beside it, and the pass checks every cell "
-                     "against the PDF's own page text (#63); no timer yet"),
+                     "the inbox folder, the job credit_report.reading on EVREN writes its reading beside it "
+                     "(module_credit_report/reader.py, #2346), and the pass checks every cell against the PDF's own "
+                     "page text (#63); no timer yet"),
         freshness=("credit_report_reports", "report_date"),
     ),
     DatasetSpec(

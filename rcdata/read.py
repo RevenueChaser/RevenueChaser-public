@@ -1385,7 +1385,7 @@ def fund_private_marks(keys: Iterable[str] | None = None) -> list[dict]:
                  missing_table_ok=True)
 
 
-def fund_debt(tickers: Iterable[str]) -> list[dict]:
+def fund_debt(tickers: Iterable[str] = ()) -> list[dict]:
     """``fund_debt_holding`` rows of ``tickers`` (#1925): per company and N-PORT quarter, the debt registered funds
     hold (``funds``, ``value_usd``, straight and convertible apart), oldest quarter first. A store built before the
     table existed gives no rows."""

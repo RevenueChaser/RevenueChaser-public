@@ -168,3 +168,40 @@ def test_the_spread_is_the_newest_point_and_its_one_year_range_and_a_bad_point_i
 
 def test_money_never_says_zero_for_a_holding():
     assert ai_debt.money(0.2e6) == "<$1M" and ai_debt.money(1.25e9) == "$1.25B" and ai_debt.money(None) == "—"
+
+
+def test_money_reads_its_branch_on_the_rounded_millions():
+    # #2254 BC-CRED-F1: 999.6M rounds to 1000M, so it is written in billions, never "$1000M"
+    assert ai_debt.money(999.6e6) == "$1.00B" and ai_debt.money(-999.6e6) == "$-1.00B"
+    assert ai_debt.money(999.4e6) == "$999M"
+
+
+@pytest.mark.parametrize("label", ["2026q5", "2026q0"])
+def test_shift_refuses_a_label_that_is_not_a_quarter(label):
+    # #2254 BC-CRED-F2: "2026q5" used to be shifted as if quarter 5 existed
+    assert ai_debt.shift(label, 1) is None
+
+
+def test_a_borrower_with_no_convertible_share_has_no_split_and_stays_out_of_the_convertible_total(serve):
+    # #2254 BC-CRED-F8: an unknown share is a dash, never "all straight"
+    rows = _served(_snap(), _hist())
+    for r in rows:
+        if r["dataset"] == "2031q2" and r["row_kind"] == "borrower" and r["row_key"] == "beta":
+            r["convertible_share"] = None
+    serve(rows)
+    html = _html()
+    beta = _row(html, "Beta Racks")
+    straight = beta[beta.index('data-h="Straight"'):]
+    assert straight.startswith('data-h="Straight">—<') and 'data-h="Convertible">—<' in beta
+    assert "25.0% of held" in html          # alpha's 500M over alpha's 2.0B: beta's 1.0B is not in the base
+
+
+def test_a_set_with_snapshot_rows_is_whole_even_when_its_total_row_is_from_history(serve):
+    # #2254 BC-CRED-M2: the set's source came from its total row alone
+    rows = _served(_snap(), _hist())
+    for r in rows:
+        if r["dataset"] == "2031q2" and r["row_kind"] == "total":
+            r["source"] = "history"
+    serve(rows)
+    p = ai_debt.payload(date(2031, 9, 1))
+    assert p is not None and p["snapshot"]["dataset"] == "2031q2"

@@ -9,7 +9,8 @@ import pytest
 from revenuechaser.module_credit_report import board, ingest
 
 PAGES = {"2026-01-03": ["Kapak\nRapor tarihi 3 Ocak 2026\n", "Yüksek getirili risk primi   301 bp\n"],
-         "2026-01-10": ["Kapak\nRapor tarihi 10 Ocak 2026\n", "Yüksek getirili risk primi   288 bp\n"]}
+         "2026-01-10": ["Kapak\nRapor tarihi 10 Ocak 2026\n", "Yüksek getirili risk primi   288 bp\n"],
+         "2026-01-17": ["Kapak\nRapor tarihi 17 Ocak 2026\n", "Risk primi değişimi   -%0,25\n"]}
 
 
 @pytest.fixture(autouse=True)
@@ -42,7 +43,7 @@ def test_no_report_is_an_explicit_empty_state(rawstore_tmp_db):
 def test_the_newest_read_report_shows_its_values_and_its_rejected_cells_reason(rawstore_tmp_db):
     _store_one([_cell("301"), _cell("999")])
     page = board.render_html(board.payload(), today=date(2026, 1, 5))
-    assert "<td>301 " in page and "<td>999" not in page
+    assert ">301 bp</td>" in page and "as printed: 999" not in page
     assert "not shown: snippet not on page 2" in page
     assert "Last report: 2026-01-03 (X1), 2 days ago" in page
     assert "This section is not in the reading." in page            # the two sections the reading does not cover
@@ -55,9 +56,33 @@ def test_the_newest_report_is_the_latest_date_not_the_last_file_name(rawstore_tm
     data = board.payload()
     assert [r["file_name"] for r in data["reports"]] == ["A.pdf", "Z.pdf"]
     page = board.render_html(data, today=date(2026, 1, 12))
-    assert "Last report: 2026-01-10 (X2), 2 days ago" in page and "<td>288 " in page and "<td>301" not in page
+    assert "Last report: 2026-01-10 (X2), 2 days ago" in page and ">288 bp</td>" in page and ">301 bp</td>" not in page
 
 
 def test_a_late_report_says_so(rawstore_tmp_db):
     _store_one([_cell("301")])
     assert "a weekly report is overdue" in board.render_html(board.payload(), today=date(2026, 1, 20))
+
+
+def test_two_files_of_one_report_date_show_the_one_stored_last(rawstore_tmp_db):
+    # #2254 BC-CRED-F7: a tie on the report date was broken by the file name, so an older reading could win
+    folder = ingest.inbox()
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, printed in (("Z.pdf", "301"), ("A.pdf", "288")):
+        (folder / name).write_bytes(f"%PDF-1.4 invented {name}".encode())
+        sha = ingest._sha256(folder / name)
+        (folder / f"{sha}.extract.json").write_text(json.dumps(
+            {"schema": 1, "report": {"run": name[0], "report_date": "2026-01-03", "layout": "numbered",
+                                     "date_page": 1, "date_printed": "3 Ocak 2026"}, "cells": [_cell(printed)]}),
+            encoding="utf-8")
+        ingest.ingest(read_pages=lambda _pdf: [PAGES["2026-01-03"][0], "Yüksek getirili risk primi 301 bp 288 bp\n"])
+    data = board.payload()
+    assert data["latest"]["file_name"] == "A.pdf"
+
+
+def test_a_number_cell_is_shown_from_its_value_and_keeps_the_printed_token_as_its_title(rawstore_tmp_db):
+    # #2412: the stored value in the unit's rule; the token as printed stays one hover away
+    _store_one([dict(_cell("-%0,25"), item="Risk primi değişimi", unit="pct", snippet="Risk primi değişimi -%0,25")],
+               day="2026-01-17", run="X3")
+    page = board.render_html(board.payload(), today=date(2026, 1, 19))
+    assert '<td title="as printed: -%0,25">−0.25%</td>' in page and "<th>Value</th>" in page

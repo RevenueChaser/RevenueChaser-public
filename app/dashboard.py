@@ -329,9 +329,9 @@ jobs.register("news_reading", runners.run_news_reading, [], requires_uw=False)
 jobs.register("news_sentiment", runners.run_news_sentiment, [], requires_uw=False)
 # Welcome (decision A): store-only; builds boards/welcome.duckdb from stored inputs, then renders.
 jobs.register("module_welcome", runners.run_welcome, ["module_welcome"], requires_uw=False)
-# Credit report (#63): store-only; checks the inbox's weekly PDFs and their readings into boards/credit_report.duckdb.
-# Produces nothing: the page is rendered from the board file on each load.
-jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False)
+# Credit report (#63): EVREN reads waiting reports (#2346, job credit_report.reading), then the pass checks the
+# inbox's weekly PDFs and their readings into boards/credit_report.duckdb. Produces nothing: the page reads the board.
+jobs.register("credit_report", runners.run_credit_report, [], requires_uw=False, lane="long")
 
 TABS = [
     # The opening screen (decision A, avo 9 Nov 2026 17:26: "welcome gelsin").

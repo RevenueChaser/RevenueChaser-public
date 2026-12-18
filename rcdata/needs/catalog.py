@@ -350,6 +350,10 @@ _NEEDS = (
     # 150 days old; 150 days reads "stale" once a whole quarter is missed.
     Need("ownership.fund_private_marks", "fund_private_marks", "fund_private_holding", "period_to", "company_key", 150,
          max_lag_unit=DAYS, ask_param="keys", providers=("sec",)),
+    # The debt registered funds hold per listed company and N-PORT quarter (#1925), read by the Credit Report's
+    # own-count section (#1753); quarterly like fund_private_marks, so 150 days.
+    Need("ownership.fund_debt", "fund_debt", "fund_debt_holding", "period_to", "ticker", 150, max_lag_unit=DAYS,
+         ask_param="tickers", ask_required=True, normalize=TICKER, providers=("sec",)),
     Need("ownership.beneficial", "beneficial_ownership", "beneficial_ownership", "filed", "ticker", 5,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),
     # ── Options ─────────────────────────────────────────────────────────────────────────────────────────────────
