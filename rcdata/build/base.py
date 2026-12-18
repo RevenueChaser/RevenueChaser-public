@@ -24,13 +24,15 @@ import contextvars
 import gzip
 import json
 import logging
+import math
 import os
 import threading
 import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
@@ -46,6 +48,7 @@ logger = logging.getLogger(__name__)
 # Keyless sources: a small retry ladder of their own (429, 5xx and transport errors), every attempt counted.
 HTTP_ATTEMPTS = 3
 HTTP_BACKOFF_S = 2.0
+HTTP_RETRY_AFTER_CAP_S = 120.0
 HTTP_TIMEOUT_S = 60.0
 USER_AGENT = "RevenueChaser market-data builder"
 # A contact for the User-Agent (BLS refuses clients without one): from the environment, never written in the code.
@@ -742,6 +745,32 @@ def _log_http(ctx: RunContext, provider: str, method: str, url: str, result: str
                  ms=(time.monotonic() - started) * 1000)
 
 
+def _retry_after_s(headers) -> float:
+    """The server's requested wait on a 429: ``Retry-After`` (seconds or an HTTP date) or ``ratelimit-reset``
+    seconds; 0 when absent or unusable. The caller floors it at the ladder step and caps it."""
+    for name in ("Retry-After", "ratelimit-reset"):
+        raw = str(headers.get(name) or "").strip()
+        if not raw:
+            continue
+        value = None
+        try:
+            parsed = float(raw)
+        except ValueError:
+            try:
+                when = parsedate_to_datetime(raw)
+            except (TypeError, ValueError):
+                when = None
+            if when is not None:
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+                value = (when - datetime.now(timezone.utc)).total_seconds()
+        else:
+            value = parsed if math.isfinite(parsed) else None
+        if value is not None and value > 0:
+            return value
+    return 0.0
+
+
 def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = None,
              headers: dict | None = None, keyed: bool = False, accept: tuple[int, ...] = (),
              attempts: int | None = None, pacer: "Pacer | None" = None,
@@ -759,12 +788,14 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
     A raise spends a ``failures`` count only when ``counts_as_failure`` says the provider misbehaved (#1304).
     """
     last, status, transport = "", None, False
+    total = attempts or HTTP_ATTEMPTS
     redirects = {} if follow_redirects is None else {"follow_redirects": follow_redirects}
-    for attempt in range(1, (attempts or HTTP_ATTEMPTS) + 1):
+    for attempt in range(1, total + 1):
         ctx.check_cap(provider)
         ctx.count(provider, calls=1, logged=True)   # counted when sent: a request cut off by a kill was still made
         if pacer is not None:
             pacer.wait()
+        wait = HTTP_BACKOFF_S * 2 ** (attempt - 1)
         started = time.monotonic()
         try:
             r = ctx.http.get(url, params=params, headers=headers, **redirects)
@@ -775,6 +806,8 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
             _log_http(ctx, provider, "GET", url, f"HTTP {r.status_code}", started)
             if r.status_code == 429:
                 ctx.count(provider, http_429=1)
+                wait = max(wait, _retry_after_s(r.headers))
+                wait = min(wait, HTTP_RETRY_AFTER_CAP_S)
             if r.status_code < 400 or r.status_code in accept:
                 return r
             last, status, transport = f"HTTP {r.status_code}", r.status_code, False
@@ -782,8 +815,8 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
                 last += refusal_note(keyed)
             if not (r.status_code == 429 or r.status_code >= 500):
                 break
-        if attempt < (attempts or HTTP_ATTEMPTS):
-            ctx.sleep(HTTP_BACKOFF_S * 2 ** (attempt - 1))
+        if attempt < total:
+            ctx.sleep(wait)
     if counts_as_failure(status):
         ctx.count(provider, failures=1, logged=True)
     raise SourceError(f"{provider} {url}: {last}", status=status, transport=transport)
