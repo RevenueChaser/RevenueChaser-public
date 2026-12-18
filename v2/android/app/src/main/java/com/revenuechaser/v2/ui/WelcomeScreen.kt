@@ -162,12 +162,14 @@ private fun TileCard(tile: WTile, modifier: Modifier = Modifier) {
         Text(tile.label, color = c.muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(4.dp))
         Text(
-            tile.value, color = if (tile.tone == 0) c.bright else toneColor(c, tile.tone),
+            // A level (a yield, a share of names) is not good or bad: the colour goes on the change line under it.
+            tile.value, color = c.bright,
             fontSize = 20.sp, fontWeight = FontWeight.SemiBold, style = Tabular, maxLines = 1,
         )
         tile.sub?.let { sub ->
             Spacer(Modifier.height(2.dp))
-            Text(sub, color = c.muted, fontSize = 11.sp, style = Tabular, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = if (tile.tone == 0) c.muted else toneColor(c, tile.tone), fontSize = 11.sp, style = Tabular,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -188,7 +190,8 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
             }
             val weight = if (cols.size == 1) 1f else if (i == 0) 1.3f else 1f
             Cell(weight, place) {
-                val tone = row.tones[col.key] ?: 0
+                // As the web: only a change (a percent cell) takes pos/neg; a level such as P/S or a price stays plain.
+                val tone = if (col.kind == "percent") row.tones[col.key] ?: 0 else 0
                 val color = if (tone != 0) toneColor(c, tone) else if (i == 0) c.bright else c.fg
                 Text(
                     row.cells[col.key] ?: DASH, color = color, fontSize = 12.5.sp,

@@ -10,7 +10,11 @@ import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.repo.parseWatchBoard
+import com.revenuechaser.v2.ui.ALL_WIDGETS
 import com.revenuechaser.v2.ui.LocalRc
+import com.revenuechaser.v2.ui.PanelState
+import com.revenuechaser.v2.ui.WelcomeScreen
+import com.revenuechaser.v2.ui.parseWidget
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.parseWatchLists
@@ -47,12 +51,30 @@ class RealDataShotsTest {
     private fun bytes(name: String) = File(dir, name).readBytes()
     private val now get() = File(dir, "watchlists.json").lastModified()
 
-    private fun shot(screen: @Composable () -> Unit) {
+    private fun shot(name: String, screen: @Composable () -> Unit) {
         compose.setContent {
             RcTheme("light") { Box(Modifier.fillMaxSize().background(LocalRc.current.bg)) { screen() } }
         }
         compose.waitForIdle()
-        compose.onRoot().captureRoboImage()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/real-$name.png")
+    }
+
+    /** Welcome from the door's real parts, as saved: `welcome.<part>.json` for module_welcome, `<board>.<part>.json` else. */
+    @Test fun realWelcome() = welcome("welcome")
+
+    private fun welcome(name: String) {
+        val panels = ALL_WIDGETS.map { w ->
+            val f = File(dir, if (w.board == "module_welcome") "welcome.${w.part}.json" else "${w.board}.${w.part}.json")
+            val p = if (f.isFile) parseWidget(w.part, w.select, f.readBytes()) else null
+            w to PanelState(p?.body, Snapshot(if (f.isFile) f.readBytes() else null, now, checked = true), p?.asof, p?.runId)
+        }
+        shot(name) { WelcomeScreen(panels, now) }
+    }
+
+    /** The whole Welcome list in one picture for review: a tall window, so the lazy list composes every panel. */
+    @Test fun realWelcomeWhole() {
+        org.robolectric.RuntimeEnvironment.setQualifiers("+w411dp-h5200dp")
+        welcome("welcome-whole")
     }
 
     @Test fun realWatchLists() {
@@ -60,7 +82,7 @@ class RealDataShotsTest {
         val body = boardFile.readBytes()
         val board = parseWatchBoard(body)
         val lists = parseWatchLists(bytes("watchlists.json"))
-        shot {
+        shot("watchlists") {
             WatchListScreen(
                 Snapshot(body, now, checked = true), board, null, null, lists, now, false, board?.payload?.tab ?: "price",
                 {}, {}, {}, {}, { _, _, _, _ -> }, { _, _ -> }, { _, _ -> }, { _, _, _, _ -> }, { _, _ -> },
