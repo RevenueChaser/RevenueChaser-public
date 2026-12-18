@@ -11,6 +11,7 @@ would make a correct deployment look broken.
 """
 from __future__ import annotations
 
+import re
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -91,6 +92,16 @@ def run(probes=None, budget_s: float | None = None) -> dict:
     return {"status": "degraded" if bad else "ok", "failed": bad, "budget_s": budget, "checks": checks}
 
 
+_URL_PASSWORD = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/]*@")
+_URL_QUERY_SECRET = re.compile(r"(?i)((?:password|passwd|pwd|secret|token)[^=\s&]*=)[^&\s]*")
+
+
+def _redact(text: str) -> str:
+    """Mask a URL password (userinfo or query parameter) before a probe detail reaches /health."""
+    text = _URL_PASSWORD.sub(r"\1***@", text)
+    return _URL_QUERY_SECRET.sub(r"\1***", text)
+
+
 def _result(future, budget: float) -> dict:
     try:
         ok, detail = future.result(timeout=budget)
@@ -98,5 +109,5 @@ def _result(future, budget: float) -> dict:
         future.cancel()
         return {"ok": False, "detail": f"no answer in {budget:g}s"}
     except Exception as exc:                        # noqa: BLE001 - a probe's fault is a result, not a 500
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
-    return {"ok": ok, "detail": detail}
+        return {"ok": False, "detail": _redact(f"{type(exc).__name__}: {exc}")}
+    return {"ok": ok, "detail": _redact(str(detail))}
