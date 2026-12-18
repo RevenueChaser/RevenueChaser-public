@@ -461,6 +461,7 @@ def universe(nd: dict, applied: dict | None) -> dict:
     default = set_bits == every_set and inc_bits == every_group
     return {"sets": sets, "include": include, "size": size, "total": u.get("total"), "default": default,
             "filled": sum(n for k, n in sessions[newest].items() if k in on_keys) if newest else None,
+            "filled_session": str(newest) if newest else None,      # the count names its day (#2269 UXV2B-F5)
             "tickers": u.get("tickers") or {},
             "as_of": ((nd.get("identity") or {}).get("as_of")), "set_bits": set_bits, "include_bits": inc_bits,
             "fill_enabled": screen.fill_enabled()}

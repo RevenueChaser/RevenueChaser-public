@@ -42,9 +42,10 @@ export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'module_settings', name: 'Settings', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
 
-/** The screener boards the web draws (Android's `SCREENERS`). `?board=` goes into the door's paths, so anything else
- * falls back to Fundamentals instead of reaching a door path unchecked. */
-export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals', 'module_swing_potential', 'module_asymmetric_growth'];
+/** The screener boards the web draws. `?board=` goes into the door's paths, so anything else falls back to
+ * Fundamentals instead of reaching a door path unchecked. Swing and Asymmetric Growth come back here in the change that
+ * gives their envelopes a layout; until then their numbers stay in the Dashboard widgets (#2387). */
+export const SCREENER_BOARDS: readonly string[] = ['module_fundamentals'];
 export function boardFrom(search: string): string {
   const asked = new URLSearchParams(search).get('board');
   return asked !== null && SCREENER_BOARDS.includes(asked) ? asked : 'module_fundamentals';

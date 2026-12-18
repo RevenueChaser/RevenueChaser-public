@@ -265,7 +265,11 @@ export default function WatchlistsScreen() {
   );
   const sectionOf = (id: string) => data?.sections.find((sec) => sec.id === id);
   const groups = useMemo(() => (data?.sections ?? []).map((sec) => ({ key: sec.id, label: sec.name })), [data]);
-  const intoId = into !== null && data?.sections.some((sec) => sec.id === into) ? into : (data?.sections[0]?.id ?? null);
+  // The default is the first named section; the unnamed one (section "_") is labelled Unsorted (#2269 UXV2B-F3).
+  const intoId =
+    into !== null && data?.sections.some((sec) => sec.id === into)
+      ? into
+      : (data?.sections.find((sec) => sec.name)?.id ?? data?.sections[0]?.id ?? null);
 
   /** A press, then the board drawn again from the payload it answers with; a refusal is said above the table. */
   function press(path: string, body: unknown) {
@@ -477,7 +481,7 @@ export default function WatchlistsScreen() {
                       <select className="rc-input" value={intoId ?? ''} onChange={(e) => setInto(e.target.value)}>
                         {data.sections.map((sec) => (
                           <option key={sec.id} value={sec.id}>
-                            {sec.name}
+                            {sec.name || 'Unsorted'}
                           </option>
                         ))}
                       </select>

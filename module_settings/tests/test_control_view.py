@@ -115,6 +115,7 @@ def test_the_default_universe_is_a_and_b_and_asks_no_scope():
     assert u["size"] == 5655 + 558 + 1457 and u["default"] is True
     assert v["scope"] is None, "the default universe is the daily run: no scope, it takes them all"
     assert u["filled"] == 7380, "the picked sets' names only: C's bars and those off the spine are not the universe's"
+    assert u["filled_session"] == max(control_nd()["sessions"]), "#2269 UXV2B-F5: the count names its session"
 
 
 def test_a_narrowed_universe_asks_its_tiers_and_the_names_of_a_part_of_b():

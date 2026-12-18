@@ -244,10 +244,12 @@ export type SparklineProps = {
   width?: number;
   height?: number;
   label: string;
+  /** A rise is bad news (a yield, a credit spread): a rising line takes the neg tone (#2098). */
+  upIsBad?: boolean;
 };
 
 /** `sparkline`: an inline SVG line, drawn from the panel's own series and nothing else (contract §10). */
-export function Sparkline({ points, width = 72, height = 20, label }: SparklineProps) {
+export function Sparkline({ points, width = 72, height = 20, label, upIsBad = false }: SparklineProps) {
   if (points.length < 2) {
     return (
       <span className="rc-sparkline" data-rc="sparkline" data-empty="true" role="img" aria-label={`${label}: no series`}>
@@ -267,7 +269,7 @@ export function Sparkline({ points, width = 72, height = 20, label }: SparklineP
     <svg
       className="rc-sparkline"
       data-rc="sparkline"
-      data-tone={rising ? 'pos' : 'neg'}
+      data-tone={rising !== upIsBad ? 'pos' : 'neg'}
       viewBox={`0 0 ${width} ${height}`}
       width={width}
       height={height}

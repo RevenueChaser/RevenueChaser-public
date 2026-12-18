@@ -175,3 +175,10 @@ def test_every_repository_module_the_door_imports_is_copied_into_the_image():
             assert path in copied, f"{f.name} imports {path}, which the image does not copy"
             seen.add(path)
     assert "v2/live/ingest.py" in seen       # the quotes route's import; the scan would pass vacuously without it
+
+
+def test_the_web_page_names_its_icon_so_no_favicon_request_reaches_the_door():
+    """#2188: without an icon link every first load asked the door for /favicon.ico and logged its 404."""
+    from pathlib import Path
+    page = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    assert '<link rel="icon"' in page

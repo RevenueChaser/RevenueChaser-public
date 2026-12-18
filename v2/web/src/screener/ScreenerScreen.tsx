@@ -398,7 +398,7 @@ export default function ScreenerScreen() {
       }}
       appBar={
         <AppBar
-          command={<CommandBox boards={boards} onPickBoard={openBoard} onPickTicker={() => undefined} />}
+          command={<CommandBox boards={boards} onPickBoard={openBoard} />}
           freshness={{ tone: loaded.status === 'ready' ? 'pos' : loaded.status === 'down' ? 'neg' : 'amber', label: loaded.status }}
           nowMs={nowMs}
           account="avo"

@@ -13,6 +13,8 @@ export type Universe = {
   total: number | null;
   as_of: string | null;
   filled: number | null;
+  /** The session the filled count is read on (#2269 UXV2B-F5). */
+  filled_session?: string | null;
   funnel?: { stocks?: FunnelStep[]; etfs?: FunnelStep[]; added?: number | string | null } | null;
   tickers: Record<string, string[]>;
 };

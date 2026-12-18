@@ -181,6 +181,7 @@ function panelBody(
               delta={tile.delta}
               comparison={tile.comparison}
               sparkline={tile.sparkline}
+              upIsBad={tile.upIsBad}
             />
           ))}
         </div>

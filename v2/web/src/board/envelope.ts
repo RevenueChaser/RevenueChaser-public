@@ -75,6 +75,8 @@ export type TileSpec = {
   delta?: { value: number; label?: string };
   comparison?: string;
   sparkline?: number[];
+  /** A series whose rise is bad news (a yield, a credit spread): the line's tone is turned round (#2098). */
+  upIsBad?: boolean;
 };
 
 export type TileBody = { kind: 'tiles'; tiles: TileSpec[] };
