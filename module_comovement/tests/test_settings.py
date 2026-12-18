@@ -330,7 +330,12 @@ def test_default_settings_reproduce_the_pre_change_payload(rawstore_tmp_db):
     One case was rewritten for the Fable review of 28 Oct 2026, N2: ``mkt_nop`` (a store-only run with SPY applied)
     used to reuse the null and lagged test that ``two_p`` (a Fetch on other data with no SPY, so raw returns) had
     stored under the same hash. It now has its own hash and nothing stored to reuse: ``baseline_r``,
-    ``significant`` and ``persist`` are None and ``oos`` is empty. Nothing else in the file changed."""
+    ``significant`` and ``persist`` are None and ``oos`` is empty. Nothing else in the file changed.
+
+    #2302 (the held-out quarter read with the formation window's betas and winsor bounds, ``config.METHOD`` 7)
+    moved exactly four values, all in ``mkt_p``: both groups' ``persist/oos_r`` and ``persist/oos_base`` (by under
+    2e-4), taken from the CI diff and edited by hand. No ``held`` verdict, ``oos`` summary, member or other number
+    moved, and ``two_p`` (raw returns) did not move at all."""
     golden = json.loads(_GOLDEN.read_text(encoding="utf-8"))
     got = {}
     for name, ret in (("two", _two_group_returns(n=700)), ("mkt", _market_two_groups(n=700))):
