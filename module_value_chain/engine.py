@@ -563,6 +563,26 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
     return profiles, accessions
 
 
+def _pair_rank(e: dict) -> tuple:
+    share = e.get("share_pct")
+    has_share = isinstance(share, (int, float))
+    return (e.get("source") == "xbrl", bool(e.get("dst_ticker")), has_share, share if has_share else 0.0,
+            bool(e.get("snippet")))
+
+
+def _one_per_pair(edges: list[dict]) -> list[dict]:
+    """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
+    in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
+    first (``merge_profile``'s rule, #725), then a resolved name (a ticker is the stronger identity), then a stated
+    share, the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen."""
+    best: dict[tuple, dict] = {}
+    for e in edges:
+        k = (e.get("src"), aliases.counterparty(e), e.get("relation"))
+        if k not in best or _pair_rank(e) > _pair_rank(best[k]):
+            best[k] = e
+    return list(best.values())
+
+
 def build_edges(info: dict | None = None) -> list[dict]:
     """Recompute mentions from the cached corpus and persist them.
 
@@ -597,9 +617,9 @@ def build_edges(info: dict | None = None) -> list[dict]:
             if anon:
                 unnamed[t] = anon
             found = filing_edges(t, text, filed, customers.get(t), names)
-            edges.extend(merge_profile(found, profile_edges(t, profiles[t], filed, names, accessions.get(t),
-                                                            refused))
-                         if t in profiles else found)
+            edges.extend(_one_per_pair(merge_profile(found, profile_edges(t, profiles[t], filed, names,
+                                                                          accessions.get(t), refused))
+                                       if t in profiles else found))
     rawstore.ensure_table("chain_mentions")
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed)
@@ -621,25 +641,37 @@ def build_edges(info: dict | None = None) -> list[dict]:
     return edges + [r for r in rawstore.get_all("chain_mentions") if r["src"] not in covered]
 
 
-_MENTION_KEY = ("src", "dst_name", "relation")   # the MANIFEST key of chain_mentions
+_MENTION_KEY = ("src", "counterparty", "relation")   # the MANIFEST key of chain_mentions (#2371)
 
 
 def _sync_mentions(edges: list[dict], covered: set[str]) -> int:
     """Upsert ``edges`` by key and delete, in the same transaction, only the stored keys of the ``covered`` tickers
     this run no longer produces (plan 2026-11-08 §10: a board table is never written from scratch, #863). Returns
-    the number of keys retired."""
+    the number of rows retired.
+
+    A row stored before #2371 has no ``counterparty`` yet. A covered filer's such rows are replaced in the same
+    transaction, so the move to the new key is the normal sync, never a whole-table rewrite; a filer the run did not
+    cover keeps them (the board dedupes them when it serves, ``_one_per_pair``)."""
+    edges = [{**e, "counterparty": aliases.counterparty(e)} for e in edges]
     new = {tuple(e.get(k) for k in _MENTION_KEY) for e in edges}
 
     def _write(tx):
-        tx.ensure_table("chain_mentions")
-        gone = [k for k in tx.execute("SELECT src, dst_name, relation FROM chain_mentions").fetchall()
+        tx.ensure_table("chain_mentions")      # adds the counterparty column to an old file (ALTER)
+        gone = [k for k in tx.execute("SELECT src, counterparty, relation FROM chain_mentions "
+                                      "WHERE counterparty IS NOT NULL").fetchall()
                 if k[0] in covered and tuple(k) not in new]
+        srcs, unkeyed = sorted(covered), 0
+        for i in range(0, len(srcs), 500):
+            chunk = srcs[i:i + 500]
+            where = "counterparty IS NULL AND src IN (" + ", ".join("?" * len(chunk)) + ")"
+            unkeyed += tx.execute(f"SELECT count(*) FROM chain_mentions WHERE {where}", chunk).fetchone()[0]
+            tx.execute(f"DELETE FROM chain_mentions WHERE {where}", chunk)
         for i in range(0, len(gone), 500):
             chunk = gone[i:i + 500]
-            tx.execute("DELETE FROM chain_mentions WHERE (src, dst_name, relation) IN ("
+            tx.execute("DELETE FROM chain_mentions WHERE (src, counterparty, relation) IN ("
                        + ", ".join(["(?, ?, ?)"] * len(chunk)) + ")", [v for k in chunk for v in k])
         tx.write_rows("chain_mentions", edges)
-        return len(gone)
+        return len(gone) + unkeyed
 
     return rawstore.atomic(_write, db=_DB)
 
@@ -686,6 +718,9 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     profile_hidden = 0 if config.SERVE_PROFILE_EDGES else sum(1 for e in edges if e.get("source") == "profile")
     if profile_hidden:
         edges = [e for e in edges if e.get("source") != "profile"]
+    # Rows stored before #2371 can hold two spellings of one counterparty until a sync covers their filer; the board
+    # serves one.
+    edges = _one_per_pair(edges)
     # D (owner, 17 Nov 2026): a customer the filing does not name is no node on the graph; its company's row says
     # "also N unnamed customers". An unresolved supplier is hidden too, but only a customer is counted there
     # (#2261 F3). Only served, the stored rows stay.

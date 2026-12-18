@@ -122,15 +122,15 @@ def head_tiles(payload: dict) -> list[dict]:
     pending_d = "not in the SEC layer yet" if payload.get("corpus") == "layer" else "not yet fetched"
     # One filer can state the same counterparty in several filings or fields, so the served rows are more than
     # the pairs they make. The tile says both, because the Precision tile counts the pairs (#1159).
+    n_drawn = sum(1 for e in payload.get("edges") or [] if e.get("relation") in ("supplier", "customer"))
     n_pairs = (payload.get("precision") or {}).get("links")
-    pairs_d = f' · {n_pairs:,} distinct pairs' if n_pairs else ""
+    pairs_d = f' · {n_pairs:,} distinct pairs' if n_pairs and n_pairs != n_drawn else ""
     misses, no_cik = int(payload.get("misses") or 0), int(payload.get("no_cik") or 0)
     if misses:
         pending_d += f" · {misses} with no 10-K / 20-F"
     if no_cik:
         pending_d += f" · {no_cik} with no CIK"
     filings = payload.get("filings") or []
-    n_drawn = sum(1 for e in payload.get("edges") or [] if e.get("relation") in ("supplier", "customer"))
     tile = lambda value, label, detail: {"value": str(value), "label": label, "detail": detail, "warn": False}  # noqa: E731
     return [
         tile(len(filings), "Filings", "latest annual report"),

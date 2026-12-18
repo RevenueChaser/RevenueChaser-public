@@ -842,8 +842,8 @@ MANIFEST: dict[str, dict] = {
         "history_mode": "latest_cache",
         # src = filing issuer, dst_name = the mentioned company, relation in
         # supplier / customer / competitor / other. dst_ticker is empty when the
-        # name is private/unresolved.
-        "key": ["src", "dst_name", "relation"],
+        # name is private/unresolved. Keyed by counterparty, not by spelling (#2371).
+        "key": ["src", "counterparty", "relation"],
         "columns": [
             "src TEXT", "dst_name TEXT", "dst_ticker TEXT", "relation TEXT",
             "snippet TEXT", "filed TEXT",
@@ -859,6 +859,10 @@ MANIFEST: dict[str, dict] = {
             # Plan v31 step 1(d): the filing a ``profile`` edge was read from (its profile's accession); NULL on
             # another source and on an edge stored before the column. Added like ``share_pct``.
             "accession TEXT",
+            # #2371: who the edge names: the issuer ticker when resolved, the normalised name when not
+            # (``aliases.counterparty``); the store key with src and relation. NULL on a row stored before the key
+            # until a sync covers its filer. Added like ``share_pct``.
+            "counterparty TEXT",
         ],
         "kind": "tabular",
         "write": "replace",

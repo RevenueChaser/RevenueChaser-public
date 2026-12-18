@@ -29,3 +29,10 @@ def test_the_value_chain_tables_are_a_board_file_and_not_edgar_content():
 def test_the_board_file_is_backed_up_and_schema_stamped():
     # a board file gets the schema stamp and the ``boards`` backup step by being in BOARD_DBS
     assert "value_chain" in rawstore._SCHEMA_FILES
+
+
+def test_chain_mentions_is_keyed_by_counterparty():
+    """#2371: two spellings of one company are one row, so the key is the counterparty, not the name."""
+    spec = rawstore.MANIFEST["chain_mentions"]
+    assert spec["key"] == ["src", "counterparty", "relation"]
+    assert any(c.startswith("counterparty ") for c in spec["columns"])
