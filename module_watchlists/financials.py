@@ -20,7 +20,7 @@ Everything here is a pure function of rows handed in: the board does the reads, 
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from revenuechaser.core import trailing_year
 
@@ -77,6 +77,8 @@ def statements(annual: list[dict], quarterly: list[dict]) -> dict:
 
 
 def _day(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()                # a Timestamp is a datetime, and a datetime will not compare with a date
     if isinstance(value, date):
         return value
     try:
@@ -99,8 +101,8 @@ def dividends_per_share(actions: list[dict], today: date, *, splits_until: date 
     until = splits_until or today
     splits, seen = [], set()
     for a in actions:
-        if a.get("action") not in SHARE_ACTIONS:
-            continue
+        if a.get("action") not in SHARE_ACTIONS or a.get("applied") is False:
+            continue                       # an unapplied row is a second source's copy of a step the factors hold
         split_day, ratio = _day(a.get("ex_date")), _f(a.get("ratio"))
         if (split_day, ratio) in seen:
             continue
@@ -137,8 +139,8 @@ def eps_on_today(eps: float | None, basis: str | None, actions: list[dict], toda
     out = float(eps)
     seen = set()
     for a in actions:
-        if a.get("action") not in SHARE_ACTIONS:
-            continue
+        if a.get("action") not in SHARE_ACTIONS or a.get("applied") is False:
+            continue                       # an unapplied row is a second source's copy of a step the factors hold
         day, ratio = _day(a.get("ex_date")), _f(a.get("ratio"))
         if (day, ratio) in seen:
             continue

@@ -128,6 +128,13 @@ def test_eps_on_today_divides_by_splits_after_the_basis_day_only():
         {"security_id": "S1", "ex_date": TODAY + timedelta(days=5), "action": "split", "ratio": 3.0},
     ]
     assert financials.eps_on_today(10.0, basis.isoformat(), actions, TODAY) == pytest.approx(5.0)
+    # Compustat's step and Alpaca's copy of it two days later: only the applied row counts (corporate_action.applied).
+    copy = {"security_id": "S1", "ex_date": basis + timedelta(days=22), "action": "split", "ratio": 2.0,
+            "applied": False}
+    assert financials.eps_on_today(10.0, basis.isoformat(), actions + [copy], TODAY) == pytest.approx(5.0)
+    after_dividend = {**copy, "ex_date": TODAY - timedelta(days=10)}
+    assert financials.dividends_per_share([_div(TODAY - timedelta(days=30), 0.50), after_dividend],
+                                          TODAY) == pytest.approx(0.50)
     assert financials.eps_on_today(10.0, None, actions, TODAY) == 10.0
     assert financials.eps_on_today(None, basis.isoformat(), actions, TODAY) is None
 

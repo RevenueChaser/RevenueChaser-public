@@ -358,6 +358,7 @@ def test_the_history_read_covers_the_five_year_window_with_holidays():
 
 
 def test_a_split_after_the_filing_puts_eps_on_todays_share_basis_and_doubles_the_pe(monkeypatch):
+    import pandas as pd
     today = date.today()
     basis = today - timedelta(days=500)
     split_day = today - timedelta(days=400)
@@ -377,12 +378,13 @@ def test_a_split_after_the_filing_puts_eps_on_todays_share_basis_and_doubles_the
     def actions_all(security_ids, start=None, end=None):
         starts.append(start)
         return [{"security_id": s, "ex_date": later if s == "S-MU" else split_day, "action": "split", "ratio": 2.0}
-                for s in ("S-NVDA", "S-AMD", "S-MU")]
+                for s in ("S-NVDA", "S-AMD", "S-MU")] + [
+            {"security_id": "S-MU", "ex_date": today - timedelta(days=30), "action": "cash_dividend", "amount": 1.0}]
 
     monkeypatch.setattr(board.fundamentals_layer, "records_many", lambda tickers: {
         "NVDA": ([year], [], {}), "AMD": ([amd_year], [], {}), "MU": ([mu_year], [], {})})
     monkeypatch.setattr(board.read, "latest_market", lambda *a, **k: {
-        t: {"price": 100.0, "price_session": today - timedelta(days=2)} for t in ("NVDA", "AMD", "MU")})
+        t: {"price": 100.0, "price_session": pd.Timestamp(today - timedelta(days=2))} for t in ("NVDA", "AMD", "MU")})
     monkeypatch.setattr(board.read, "security_ids", lambda *a, **k: {t: f"S-{t}" for t in ("NVDA", "AMD", "MU")})
     monkeypatch.setattr(board.read, "actions", actions_all)
     monkeypatch.setattr(board, "_history", lambda *a, **k: {})
@@ -390,6 +392,7 @@ def test_a_split_after_the_filing_puts_eps_on_todays_share_basis_and_doubles_the
                              ["NVDA", "AMD", "MU"])
     assert rows["NASDAQ:AMD"]["eps"] == pytest.approx(4.0), "a split before the filing is in the filed EPS"
     assert rows["NASDAQ:MU"]["eps"] == pytest.approx(4.0), "a split after the stored close is not in the close"
+    assert rows["NASDAQ:MU"]["div"] == pytest.approx(1.0) and rows["NASDAQ:MU"]["yld"] == pytest.approx(1.0)
     row = rows["NASDAQ:NVDA"]
     assert row["eps"] == pytest.approx(2.0)
     assert row["pe"] == pytest.approx(50.0)
