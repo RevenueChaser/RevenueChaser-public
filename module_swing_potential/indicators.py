@@ -233,7 +233,7 @@ def compute_indicators(df: pd.DataFrame, spy_df: pd.DataFrame | None = None,
     if spy_df is not None:
         spy = normalize_ohlcv(spy_df)
         if not spy.empty:
-            joined = pd.concat([rclose.rename("r"), spy["Close"].rename("s")], axis=1, join="inner").dropna()
+            joined = pd.concat([rclose.rename("r"), spy["Close"].rename("s")], axis=1, join="inner").dropna().sort_index()
             if not joined.empty:
                 rc, sc = joined["r"], joined["s"]
                 r12 = _ret(rc, config.YEAR_SESSIONS)

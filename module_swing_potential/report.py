@@ -557,11 +557,11 @@ function start(){
                        + _html.escape("Scored before v4 (40/30/30 quality and the direction rule). "
                                       "Run a Fetch to rescore.") + '</div>')
     scanned_universe = (payload.get("summary") or {}).get("filtered_universe")
-    if scanned_universe is None:
-        scanned_universe = payload.get("universe_total") or 0
     universe_total = payload.get("universe_total")
-    scanned_note = (f"of {int(universe_total):,} stored · US-listed" if universe_total is not None
-                    else "US-listed · all caps")
+    if scanned_universe is None or not universe_total:       # an old or no-data payload: the old tile
+        scanned_universe, scanned_note = universe_total or 0, "US-listed · all caps"
+    else:
+        scanned_note = f"of {int(universe_total):,} stored · US-listed"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>

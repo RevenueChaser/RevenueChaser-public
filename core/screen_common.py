@@ -254,7 +254,8 @@ def load_bars(ticker: str, now=None) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 STALE_DROP_MAX_SHARE = 0.05      # at most this share of the scored names drops as ``stale_bars`` (S1, #434 review)
 STALE_HARD_SESSIONS = 5          # more than this many sessions behind the reference always drops (#2265 IN2-F5)
-STALE_HARD_MAX_SHARE = 0.5      # ... unless that is over half the names: an outage, and the board must not empty
+STALE_HARD_MAX_SHARE = STALE_DROP_MAX_SHARE   # ... unless more than that: an outage, none drops and the freeze refuses
+#   (measured 13 Dec 2026: 236 of 9230 names with a bar in the last year, 2.6 %, had none in the week before)
 
 
 def stale_names(tickers, reference: date | None) -> set[str]:
@@ -286,14 +287,14 @@ def stale_names(tickers, reference: date | None) -> set[str]:
         if lag is None:
             try:
                 lag = lag_sessions(date.fromisoformat(last_day), reference)
-            except (TypeError, ValueError):
+            except Exception:  # noqa: BLE001 - an unreadable day or calendar never fails the Fetch
                 lag = 0                     # an unreadable day is never proof of a long gap: soft at most
             lag_by_day[last_day] = lag
         if lag > STALE_HARD_SESSIONS:
             hard.add(t)
     if len(hard) > STALE_HARD_MAX_SHARE * len(names):
         logger.warning("%d of %d names are more than %d sessions behind %s: a Daily Bars outage, not dead names; "
-                       "none drops", len(hard), len(names), STALE_HARD_SESSIONS, reference)
+                       "none drops and the freeze refuses the day", len(hard), len(names), STALE_HARD_SESSIONS, reference)
         return set()
     soft = stale - hard
     if len(soft) > STALE_DROP_MAX_SHARE * len(names):
