@@ -76,6 +76,7 @@ def config_hash(window: int, linkage: str, cuts,
                 benchmark_applied: bool | None = None,
                 operating_only: bool | None = None,
                 bench_fallback: str | None = None,
+                bench_stale: bool | None = None,
                 view: str | None = None,
                 stock_filter: bool | None = None) -> str:
     """Identity of everything that changes a run's numbers.
@@ -94,7 +95,8 @@ def config_hash(window: int, linkage: str, cuts,
     and lagged test never stand in for a residual run's, nor the other way
     round (Co-movement review N2). ``None`` reads as applied. ``bench_fallback`` names the series that stood in for a
     benchmark the store lacks (#393, ``ohlc.benchmark_fallback``): its own hash too, so a run on the real ETF and one on
-    the stand-in never serve each other's null or lagged test.
+    the stand-in never serve each other's null or lagged test. ``bench_stale`` says the window was cut at a stale
+    benchmark's last bar: a run on that window never serves, or is served by, an up-to-date run's null or lagged test.
     """
     horizon, benchmark = _resolve(horizon, benchmark)
     view = config.DEFAULT_VIEW if view is None else str(view)
@@ -113,6 +115,8 @@ def config_hash(window: int, linkage: str, cuts,
         raw += "|returns=raw"
     if bench_fallback:
         raw += f"|fallback={bench_fallback}"
+    if bench_stale and benchmark_applied is not False:
+        raw += "|bench=stale"
     raw += f"|view={view}"
     if stock_filter:
         raw += "|sf=1"
@@ -345,13 +349,16 @@ def _funnel(counts: dict, no_prices, dropped, flat_prints, eligible: int,
             short_split: tuple[list, list] | None = None,
             window: int | None = None, min_obs: int | None = None,
             operating_only: bool | None = None,
-            view: str | None = None, out_of_view: int | None = None) -> dict:
+            view: str | None = None, out_of_view: int | None = None,
+            benchmark_removed: int | None = None) -> dict:
     """The universe line every board states (ADR-2): all caps → floor → drops.
 
     ``short_history`` stays the sum of ``listed_recently`` + ``missing_bars``
     (legacy readers), which are recorded when ``short_split`` is given.
     ``operating_only`` is the run's type filter (PR 2), recorded so its type rows read as drops or as the kept
     names' type mix; ``view`` and ``out_of_view`` record the view and its by-design drop.
+    ``benchmark_removed`` is the market benchmark itself when it was in the run's universe; recorded only when
+    non-zero.
     """
     out = {**counts,
            "no_prices": len(no_prices or []), "short_history": len(dropped or []),
@@ -362,6 +369,8 @@ def _funnel(counts: dict, no_prices, dropped, flat_prints, eligible: int,
         out["view"] = str(view)
     if out_of_view is not None:
         out["out_of_view"] = int(out_of_view)
+    if benchmark_removed:
+        out["benchmark"] = int(benchmark_removed)
     if short_split is not None:
         out["listed_recently"] = len(short_split[0])
         out["missing_bars"] = len(short_split[1])
@@ -454,6 +463,9 @@ def funnel_steps(f: dict) -> list[dict]:
                         f["below_floor"], "drop", by_design=True),
         funnel_mod.step("no_market_cap", "No market cap", f["no_market_cap"],
                         "drop", by_design=False, fix=caps),
+        *([funnel_mod.step("benchmark", "The market benchmark itself (removed, never clustered)",
+                           f["benchmark"], "drop", by_design=True)]
+          if f.get("benchmark") else []),
         *([funnel_mod.step("out_of_view", "Outside this view", f["out_of_view"],
                            "drop", by_design=True)]
           if f.get("out_of_view") is not None else []),
@@ -822,6 +834,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
 
     ret, dropped = returns_mod.log_returns(prices, window=eff.window,
                                            min_obs=eff.min_obs, horizon=horizon)
+    bench_removed = 1 if (bench_ticker and bench_ticker in tickers and bench_ticker in ret.columns) else 0
     bench_short = bool(bench_ticker) and (bench_ticker in dropped or bench_ticker in ret.columns)
     short = [t for t in dropped if t in tickers]
     # A stale name counts with the missing bars on both reads, wherever it listed (review v2, N3).
@@ -857,6 +870,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                             floor=eff.floor, benchmark_applied=benchmark_applied,
                             operating_only=False,
                             bench_fallback=bench_fallback if benchmark_applied else None,
+                            bench_stale=bool(bench_stale and benchmark_applied),
                             view=view, stock_filter=stock_filter)
         stored = _stored_run(chash, prices_through, set(universe_ret.columns),
                              price_tickers)
@@ -865,7 +879,8 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
             funnel = _funnel(counts, no_prices,
                              dropped, flat_prints, n, short_split=short_split,
                              window=eff.window, min_obs=eff.min_obs,
-                             operating_only=False, view=view, out_of_view=out_of_view)
+                             operating_only=False, view=view, out_of_view=out_of_view,
+                             benchmark_removed=bench_removed)
             return _serve_stored(stored, eff, tickers=tickers, fetch=fetch,
                                  dropped=dropped, no_prices=no_prices,
                                  flat_prints=flat_prints, window_end=window_end,
@@ -908,6 +923,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
                         floor=eff.floor, benchmark_applied=benchmark_applied,
                         operating_only=False,
                         bench_fallback=bench_fallback if benchmark_applied else None,
+                        bench_stale=bool(bench_stale and benchmark_applied),
                         view=view, stock_filter=stock_filter)
 
     # The significance null and the lagged persistence test are Fetch-only
@@ -986,7 +1002,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
     funnel = _funnel(counts, no_prices, dropped,
                      flat_prints, n, short_split=short_split, window=eff.window,
                      min_obs=eff.min_obs, operating_only=False, view=view,
-                     out_of_view=out_of_view)
+                     out_of_view=out_of_view, benchmark_removed=bench_removed)
     if persisting:
         _persist(as_of, chash, n, nodes, members, horizon, benchmark, eff.window,
                  benchmark_status=benchmark_status, prices_through=prices_through,
@@ -1103,7 +1119,8 @@ def load_payload(as_of: str | None = None, horizon: int | None = None,
         view = config.DEFAULT_VIEW if view is None else str(view)
         if view not in config.VIEWS:
             raise ValueError(f"unknown view {view!r}; expected one of {config.VIEWS}")
-        as_of = sr.latest_run_as_of(horizon, benchmark, view=view)
+        as_of = sr.latest_run_as_of(horizon, benchmark, view=view,
+                                    default_window=settings_mod.effective().default_window)
         if as_of is None:
             return _empty_payload([], {}, [], 0, (), horizon, benchmark, view=view)
     run = sr.run_row(as_of)
@@ -1166,9 +1183,10 @@ def load_payload(as_of: str | None = None, horizon: int | None = None,
         "oos": _loads_or_empty(rr.get("oos_json")),
         "neighbours": json.loads(rr["neighbours_json"]) if rr.get("neighbours_json") else None,
         "window_start": rr.get("window_start"), "oos_start": rr.get("oos_start"),
-        "funnel": {**persisted_funnel, **universe_mod.universe_counts(board="comovement")},
-        # steps come from the run's own persisted counts, so they add up exactly
-        # as they did when the run was made (the live universe may have moved on)
+        "funnel": persisted_funnel or universe_mod.universe_counts(board="comovement"),
+        # funnel and steps both come from the run's own persisted counts, so they
+        # add up exactly as they did when the run was made (the live universe may
+        # have moved on)
         "funnel_steps": funnel_steps(persisted_funnel),
         "verdicts_from": None, "source": _source(eff),
         **_settings_keys(eff),

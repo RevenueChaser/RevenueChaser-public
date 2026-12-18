@@ -78,8 +78,8 @@
       "held": false,
       "jaccard": 1.0,
       "new": false,
-      "oos_base": 0.995852704151563,
-      "oos_r": 0.995852704151563
+      "oos_base": 0.9957187263904898,
+      "oos_r": 0.9957187263904898
      },
      "significant": true
     },
@@ -99,8 +99,8 @@
       "held": false,
       "jaccard": 1.0,
       "new": false,
-      "oos_base": 0.995852704151563,
-      "oos_r": 0.992242306259747
+      "oos_base": 0.9957187263904898,
+      "oos_r": 0.9922767052829635
      },
      "significant": true
     }

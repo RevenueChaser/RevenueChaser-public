@@ -219,6 +219,14 @@ def test_a_null_view_row_serves_as_stock_and_loses_to_a_newer_stock_run(rawstore
     assert sr.default_run_as_of(1, "SPY", 180) == "2026-11-21T00:00:00"
 
 
+def test_latest_run_as_of_prefers_the_default_window_on_the_same_prices(rawstore_tmp_db):
+    rawstore.write_rows(sr.RUNS, [
+        _run("2026-11-19T00:00:00", prices_through="2026-11-20", window_days=252),
+        _run("2026-11-21T00:00:00", prices_through="2026-11-20", window_days=126)])
+    assert sr.latest_run_as_of(default_window=252) == "2026-11-19T00:00:00"
+    assert sr.latest_run_as_of(default_window=252) == sr.default_run_as_of(1, "SPY", 252)
+
+
 def test_the_run_header_reads_every_column_so_an_older_store_still_loads(rawstore_tmp_db):
     rawstore.write_rows(sr.RUNS, [_run("2026-11-21T00:00:00", prices_through="2026-11-20")])
     row = sr.run_row("2026-11-21T00:00:00")

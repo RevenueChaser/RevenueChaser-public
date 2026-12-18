@@ -130,6 +130,7 @@ def _hash(**over) -> str:
     ("window", 126), ("linkage", "average"), ("cuts", (10, 30, 80)), ("horizon", 5),
     ("benchmark", "qqq"), ("min_obs", 100), ("oos_holdout", 84), ("winsor_k", 6.0),
     ("min_periods", 40), ("bench_stale_sessions", 3), ("floor", 500_000_000.0),
+    ("bench_stale", True),
     ("operating_only", True),                                     # PR 2 review M1
     ("view", "etf"), ("view", "all"),
 ])
@@ -329,7 +330,12 @@ def test_default_settings_reproduce_the_pre_change_payload(rawstore_tmp_db):
     One case was rewritten for the Fable review of 28 Oct 2026, N2: ``mkt_nop`` (a store-only run with SPY applied)
     used to reuse the null and lagged test that ``two_p`` (a Fetch on other data with no SPY, so raw returns) had
     stored under the same hash. It now has its own hash and nothing stored to reuse: ``baseline_r``,
-    ``significant`` and ``persist`` are None and ``oos`` is empty. Nothing else in the file changed."""
+    ``significant`` and ``persist`` are None and ``oos`` is empty. Nothing else in the file changed.
+
+    #2302 (the held-out quarter read with the formation window's betas and winsor bounds, ``config.METHOD`` 7)
+    moved exactly four values, all in ``mkt_p``: both groups' ``persist/oos_r`` and ``persist/oos_base`` (by under
+    2e-4), taken from the CI diff and edited by hand. No ``held`` verdict, ``oos`` summary, member or other number
+    moved, and ``two_p`` (raw returns) did not move at all."""
     golden = json.loads(_GOLDEN.read_text(encoding="utf-8"))
     got = {}
     for name, ret in (("two", _two_group_returns(n=700)), ("mkt", _market_two_groups(n=700))):
@@ -360,7 +366,7 @@ def test_default_settings_reproduce_the_pre_change_payload(rawstore_tmp_db):
     for v in golden.values():
         v["funnel"] = {a: b for a, b in v["funnel"].items() if a not in new_funnel_keys}
     diffs = _diff(json.loads(json.dumps(got, default=str)), golden)
-    assert not diffs, diffs[:20]
+    assert not diffs, "\n".join(diffs)
 
 
 # ── the recompute job + the settings route ─────────────────────────────────
@@ -441,3 +447,42 @@ def test_a_name_listed_after_a_stale_benchmarks_last_bar_is_listed_recently(raws
     p = engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=persist)
     assert p["benchmark_status"] == "stale" and "NEW" in p["dropped"]
     assert p["funnel"]["listed_recently"] == 1 and p["funnel"]["missing_bars"] == 0
+
+
+def test_a_stale_benchmark_run_has_its_own_hash(rawstore_tmp_db):
+    """A window cut at a stale benchmark's last bar never serves, or is served by, an up-to-date run's verdicts."""
+    ret = _market_two_groups(n=300)
+    ret.loc[ret.index[-6:], "SPY"] = np.nan
+    tickers = [t for t in ret.columns if t != "SPY"]
+    _seed_universe(tickers)
+    _seed_prices(ret)
+    p = engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=False)
+    assert p["benchmark_status"] == "stale"
+    assert p["config_hash"] != engine.config_hash(252, config.LINKAGE, (2,), 1, "spy")
+    assert p["config_hash"] == engine.config_hash(
+        252, config.LINKAGE, (2,), 1, "spy", bench_stale=True)
+
+
+def test_load_payload_keeps_the_runs_own_funnel_counts(rawstore_tmp_db):
+    ret = _two_group_returns()
+    tickers = list(ret.columns)
+    _seed_universe(tickers)
+    _seed_ohlc(ret)
+    engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=True)
+    _seed_universe(tickers + ["NEWNAME"])
+    loaded = engine.load_payload()
+    assert loaded["funnel"]["scanned_total"] == loaded["funnel_steps"][0]["count"]
+
+
+def test_load_payload_with_no_as_of_serves_the_default_window(rawstore_tmp_db):
+    """#2253 M3: a Fetch also stores the precompute windows (#95); the newest of them must not displace the board's
+    default window when ``load_payload()`` picks a run."""
+    ret = _two_group_returns(n=700)
+    tickers = list(ret.columns)
+    _seed_universe(tickers)
+    _seed_ohlc(ret)
+    default = cs.effective().default_window
+    other = next(w for w in config.PRECOMPUTE_WINDOWS if w != default)
+    engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=True, window=default)
+    engine.run(no_fetch=True, tickers=tickers, cuts=(2,), persist=True, window=other)
+    assert engine.load_payload()["window"] == default

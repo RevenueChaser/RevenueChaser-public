@@ -41,6 +41,66 @@ def log_returns(prices: pd.DataFrame, window: int | None = None,
     return ret[keep], dropped
 
 
+def fit_beta(ret: pd.DataFrame, market: pd.Series,
+             winsor_k: float | None = None) -> dict[str, tuple[float, float]]:
+    """Fit each column's one-factor OLS ``r_i = a + b * r_m`` to the market.
+
+    Returns ``{column: (alpha, beta)}`` from the overlapping non-null rows; a
+    column with fewer than three overlapping rows is absent from the dict.
+    With ``winsor_k`` the fit reads the returns and the market clipped by
+    ``winsorize_mad`` first, the same rule ``residualize`` uses.
+    """
+    if ret is None or ret.empty:
+        return {}
+    m = market.reindex(ret.index) if isinstance(market, pd.Series) else \
+        pd.Series(market, index=ret.index)
+    mvals = m.to_numpy(dtype=float)
+    fit, mfit = ret, mvals
+    if winsor_k is not None:
+        fit = winsorize_mad(ret, winsor_k)
+        mfit = winsorize_mad(m.to_frame(), winsor_k).iloc[:, 0].to_numpy(dtype=float)
+    params: dict[str, tuple[float, float]] = {}
+    for col in ret.columns:
+        y = ret[col].to_numpy(dtype=float)
+        mask = np.isfinite(y) & np.isfinite(mvals)
+        if int(mask.sum()) < 3:
+            continue
+        x = np.column_stack([np.ones(int(mask.sum())), mfit[mask]])
+        beta, *_ = np.linalg.lstsq(x, fit[col].to_numpy(dtype=float)[mask], rcond=None)
+        params[col] = (float(beta[0]), float(beta[1]))
+    return params
+
+
+def apply_beta(ret: pd.DataFrame, market: pd.Series,
+               params: dict[str, tuple[float, float]]) -> pd.DataFrame:
+    """Apply fitted ``{column: (alpha, beta)}`` to ``ret`` and the market.
+
+    Returns ``e_i = r_i - (alpha + beta * r_m)``, NaN where either side is not
+    finite; a column without params becomes all-NaN. Same index/columns as
+    ``ret``.
+    """
+    if ret is None or ret.empty:
+        return pd.DataFrame() if ret is None else ret.copy()
+    m = market.reindex(ret.index) if isinstance(market, pd.Series) else \
+        pd.Series(market, index=ret.index)
+    mvals = m.to_numpy(dtype=float)
+    finite_m = np.isfinite(mvals)
+    # Collect the columns and build the frame once: inserting them one by one
+    # fragments the frame (pandas PerformanceWarning, #93) and slows the run.
+    data: dict = {}
+    for col in ret.columns:
+        p = params.get(col) if params else None
+        if p is None:
+            data[col] = np.full(len(ret.index), np.nan)
+            continue
+        alpha, beta = p
+        y = ret[col].to_numpy(dtype=float)
+        resid = y - (alpha + beta * mvals)
+        resid[~(np.isfinite(y) & finite_m)] = np.nan
+        data[col] = resid
+    return pd.DataFrame(data, index=ret.index)
+
+
 def residualize(ret: pd.DataFrame, market: pd.Series, winsor_k: float | None = None) -> pd.DataFrame:
     """Remove the market factor from each column by one-factor OLS.
 
@@ -54,28 +114,7 @@ def residualize(ret: pd.DataFrame, market: pd.Series, winsor_k: float | None = N
     """
     if ret is None or ret.empty:
         return pd.DataFrame() if ret is None else ret.copy()
-    m = market.reindex(ret.index) if isinstance(market, pd.Series) else \
-        pd.Series(market, index=ret.index)
-    mvals = m.to_numpy(dtype=float)
-    fit, mfit = ret, mvals
-    if winsor_k is not None:
-        fit = winsorize_mad(ret, winsor_k)
-        mfit = winsorize_mad(m.to_frame(), winsor_k).iloc[:, 0].to_numpy(dtype=float)
-    # Collect the columns and build the frame once: inserting them one by one
-    # fragments the frame (pandas PerformanceWarning, #93) and slows the run.
-    data: dict = {}
-    for col in ret.columns:
-        y = ret[col].to_numpy(dtype=float)
-        mask = np.isfinite(y) & np.isfinite(mvals)
-        if int(mask.sum()) < 3:
-            data[col] = np.full(len(ret.index), np.nan)
-            continue
-        x = np.column_stack([np.ones(int(mask.sum())), mfit[mask]])
-        beta, *_ = np.linalg.lstsq(x, fit[col].to_numpy(dtype=float)[mask], rcond=None)
-        resid = y - (beta[0] + beta[1] * mvals)
-        resid[~mask] = np.nan
-        data[col] = resid
-    return pd.DataFrame(data, index=ret.index)
+    return apply_beta(ret, market, fit_beta(ret, market, winsor_k))
 
 
 #: A pair's variance counts as no spread below this share of its mean square. ``sum(x^2)/n - mean^2``
@@ -230,18 +269,15 @@ def distance_matrix(corr: pd.DataFrame) -> np.ndarray:
     return d
 
 
-def winsorize_mad(ret: pd.DataFrame, k: float | None = None) -> pd.DataFrame:
-    """Clip each column to ``median ± k · 1.4826 · MAD``.
+def mad_bounds(ret: pd.DataFrame, k: float | None = None) -> tuple[pd.Series, pd.Series]:
+    """Per-column lower/upper winsor bounds ``median ± k · 1.4826 · MAD``.
 
-    Pearson on log returns is dominated by a handful of days — earnings gaps,
-    halts, SPAC prints — so one +80% print can make a name look like it never
-    moved with its own group (review §4b). The MAD is the robust spread, and
-    1.4826 scales it to a standard deviation for normal data. A column whose MAD
-    is 0 (flat, or one value) has no spread to clip against and is left alone.
+    A column whose MAD is not finite or is 0 has no spread to clip against:
+    its bounds are ``-inf`` and ``+inf`` so clipping leaves it alone.
     """
     k = settings_mod.effective().winsor_k if k is None else float(k)
-    if ret is None or getattr(ret, "empty", True):
-        return ret if ret is not None else pd.DataFrame()
+    if ret is None or getattr(ret, "empty", True) or ret.shape[1] == 0:
+        return pd.Series(dtype=float), pd.Series(dtype=float)
     # One pass over the frame, not one per name: the medians, the MAD and the clip are all
     # column-wise, and the loop this replaced cost 36.7 s of a 97 s Co-movement run on homesrv
     # (5 Nov 2026, ~5 100 names) -- most of it pandas overhead paid 5 100 times over.
@@ -255,8 +291,37 @@ def winsorize_mad(ret: pd.DataFrame, k: float | None = None) -> pd.DataFrame:
     # for. The ``isfinite`` half is belt and braces: a NaN MAD gives a NaN bound, which pandas
     # already treats as no bound, so no test can fail on it -- it is here to mirror the loop.
     spread = np.isfinite(mad) & (mad != 0.0)
-    return ret.clip(lower=(med - half).where(spread, -np.inf),
-                    upper=(med + half).where(spread, np.inf), axis=1)
+    return ((med - half).where(spread, -np.inf),
+            (med + half).where(spread, np.inf))
+
+
+def clip_bounds(ret: pd.DataFrame,
+                bounds: tuple[pd.Series, pd.Series]) -> pd.DataFrame:
+    """Clip each column of ``ret`` to the given ``(lower, upper)`` bounds.
+
+    A column missing from the bounds is left as is.
+    """
+    if ret is None or getattr(ret, "empty", True):
+        return ret if ret is not None else pd.DataFrame()
+    lower, upper = bounds
+    lower = lower.reindex(ret.columns).fillna(-np.inf)
+    upper = upper.reindex(ret.columns).fillna(np.inf)
+    return ret.clip(lower=lower, upper=upper, axis=1)
+
+
+def winsorize_mad(ret: pd.DataFrame, k: float | None = None) -> pd.DataFrame:
+    """Clip each column to ``median ± k · 1.4826 · MAD``.
+
+    Pearson on log returns is dominated by a handful of days — earnings gaps,
+    halts, SPAC prints — so one +80% print can make a name look like it never
+    moved with its own group (review §4b). The MAD is the robust spread, and
+    1.4826 scales it to a standard deviation for normal data. A column whose MAD
+    is 0 (flat, or one value) has no spread to clip against and is left alone.
+    """
+    k = settings_mod.effective().winsor_k if k is None else float(k)
+    if ret is None or getattr(ret, "empty", True):
+        return ret if ret is not None else pd.DataFrame()
+    return clip_bounds(ret, mad_bounds(ret, k))
 
 
 def flat_print_names(prices: pd.DataFrame, run: int = 5,

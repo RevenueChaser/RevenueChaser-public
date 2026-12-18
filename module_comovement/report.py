@@ -601,6 +601,16 @@ def _render(payload: dict, inline: bool) -> tuple[str, dict | None]:
     etf, blabel = BENCHMARK_ETFS[benchmark], BENCHMARK_LABELS[benchmark]
     fallback = _fallback(payload) if applied else ""
     used = fallback or etf                     # the series the market was removed with (#393)
+    # #583 lists only an exactly "applied" run; a stale or stand-in benchmark on the measured run says so (#2253 M2).
+    status = str(payload.get("benchmark_status") or "")
+    if (eff["window"] == config.NEIGHBOUR_WINDOW
+            and horizon == config.NEIGHBOUR_HORIZON
+            and benchmark == config.NEIGHBOUR_BENCHMARK
+            and (status == "stale" or status.startswith("fallback:"))):
+        co_none = ("Moves with: listed only when SPY's own prices are in the store and up to date "
+                   "(this run removed the market with a stale or stand-in series).")
+    else:
+        co_none = "Moves with: listed only for the 1y window, 1d horizon, S&amp;P 500 removed."
     # Warnings are state, not explanations: always visible (visibility of status).
     alerts = []
     if fallback:
@@ -1023,7 +1033,7 @@ function render(){
   renderOos();
 }
 function coHtml(t){
-  if(!CO) return '<div class="co">Moves with: listed only for the 1y window, 1d horizon, S&amp;P 500 removed.</div>';
+  if(!CO) return '<div class="co">' + __CO_NONE__ + '</div>';
   var l = CO[t];
   if(!l) return '<div class="co">Moves with: <b>No reliable co-movers</b> (fewer than __CO_MIN_N__ names at r ≥ __CO_MIN_R__).</div>';
   return '<div class="co">Moves with (r ≥ __CO_MIN_R__, up to __CO_TOP__): ' + l.map(function(x){
@@ -1137,6 +1147,7 @@ function rcBoot(){
                    "__OOS__": script_json(payload.get("oos") or {}),
                    "__META__": script_json(meta),
                    "__ETF__": script_json(used),
+                   "__CO_NONE__": script_json(co_none),
                    "__CO_MIN_R__": f"{config.NEIGHBOUR_MIN_R:.2f}",
                    "__CO_MIN_N__": str(config.NEIGHBOUR_MIN_N),
                    "__CO_TOP__": str(config.NEIGHBOUR_TOP)})

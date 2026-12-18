@@ -92,6 +92,12 @@ the fixture is stocks only), and ``funnel_steps`` gains the by-design "Outside t
 ``no_market_cap`` (count 0), and the three "Kept, of which" type notes leave the stock view (their counts are the
 whole universe's; only Hepsi shows them). The view toggle (step 3) adds the top-level ``view`` key (``"stock"``) to
 every payload, edited by hand. No other key moved.
+
+#2302 (the held-out quarter is residualised and winsorised with the formation window's betas and bounds) bumped
+``config.METHOD`` to 7: the four ``config_hash`` values move, and in ``w252_h1_persist`` only the ``persist/oos_r`` and
+``persist/oos_base`` values of the matched groups (34 of each, oos_r by under 0.03); no ``held`` verdict, ``oos``
+summary, member, label, cluster or other number moved, which shows the board's own run and the formation are
+unchanged. Taken from the CI diff (the assertion now prints every moved value) and edited by hand.
 """
 from __future__ import annotations
 
@@ -185,7 +191,7 @@ def test_recompute_reproduces_the_pre_change_payload(rawstore_tmp_db):
     got = payloads()
     assert list(got) == list(golden)
     diffs = [d for name in golden for d in _diff(got[name], golden[name], name)]
-    assert not diffs, diffs[:20]
+    assert not diffs, "\n".join(diffs)
 
 
 def test_residualize_does_not_fragment_a_wide_frame():
