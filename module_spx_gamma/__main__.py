@@ -92,8 +92,14 @@ def main(argv: list[str] | None = None) -> int:
     when.add_argument("--import-tree", action="store_true",
                       help="import the old file tree into boards/spx_gamma.duckdb (dry run without --apply); "
                            "run with the dashboard stopped, it writes the board file")
+    when.add_argument("--recompute-gex", action="store_true",
+                      help="#2342/#2156: repair UW-era GEX rows from the stored raw days (dry run without --apply); "
+                           "run with the dashboard stopped, it writes the board file")
     parser.add_argument("--apply", action="store_true",
-                        help="with --migrate-data-root: copy; with --import-tree: write (neither deletes)")
+                        help="with --migrate-data-root: copy; with --import-tree or --recompute-gex: write "
+                             "(none deletes)")
+    parser.add_argument("--day", action="append", default=[],
+                        help="with --recompute-gex: only this stored day (repeatable)")
     parser.add_argument("--legacy", help="with --import-tree: the old in-checkout tree, to list files only it has")
     parser.add_argument("--extra-gex", action="append", default=[],
                         help="with --import-tree: another GEX history JSON (e.g. a spx_gamma_versions copy)")
@@ -116,6 +122,12 @@ def main(argv: list[str] | None = None) -> int:
         out = import_tree(TREE_ROOT, apply=args.apply, legacy=args.legacy, extra_gex=args.extra_gex)
         print(json.dumps(out, indent=2, default=str))
         return 0 if out["status"] != "no_tree" else 1
+
+    if args.recompute_gex:
+        from .run import recompute_gex
+        out = recompute_gex(days=args.day or None, apply=args.apply, ticker=args.ticker)
+        print(json.dumps(out, indent=2, default=str))
+        return 0
 
     if args.nightly:
         if args.ticker != TICKER:

@@ -52,6 +52,8 @@ def gex_record(snapshot: dict, asof_date: str) -> dict:
         "is_friday_close": is_friday,
         "spot": snapshot.get("current_level"),
         "net_dex": snapshot.get("net_dex"),
+        # The UW greek-exposure sum (call_gex + put_gex), not dollars; the board's Net GEX and its deltas share
+        # this unit (#2259 F1, open).
         "net_gex_oi": snapshot.get("net_gamma_total"),
         "net_vanna": snapshot.get("net_vanna"),
         "live_charm": snapshot.get("live_charm"),
@@ -466,6 +468,71 @@ def _backfill_chain_history(ticker: str, days: int = HISTORY_LOOKBACK_DAYS) -> N
                                                mode="open_interest"), effective)
         except Exception as exc:  # noqa: BLE001 — best effort per day
             logger.warning("spx backfill %s skipped: %s", day, exc)
+
+
+#: The GEX fields that follow the day's spot; ``recompute_gex`` rewrites these and ``vix``, nothing else.
+SPOT_FIELDS = ("spot", "regime", "source_chip", "vanna_at_spot", "live_charm")
+
+
+def _rebuilt(day: str, ticker: str = TICKER) -> tuple[str, dict, dict]:
+    """``(effective date, snapshot, GEX record)`` of a stored raw day, rebuilt as a Fetch builds it (no network)."""
+    raw = load_raw_day(day)
+    effective = (raw.get("_meta") or {}).get("effective_date") or day
+    snap = normalize_snapshot(with_store_inputs(raw, effective), effective, ticker=ticker, mode="open_interest")
+    return effective, snap, gex_record(snap, effective)
+
+
+def _differs(a, b) -> bool:
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+        return abs(float(a) - float(b)) > 1e-6 * max(1.0, abs(float(a)), abs(float(b)))
+    return a != b
+
+
+def recompute_gex(days: list[str] | None = None, apply: bool = False, ticker: str = TICKER) -> dict:
+    """Repair stored GEX rows of UW-era days from their raw days (#2342 "B: kapanışa çek", #2156); dry run unless
+    ``apply``. No network.
+
+    A Fetch writes a day's row and a Refresh never does (F2); this is the one operator-run exception, at a deploy
+    after a backup. On a day whose stored close or VIX is its own: the spot fields (``SPOT_FIELDS``) follow the
+    close and ``vix`` the stored VIX. A stored raw day with no row gets a whole row, but only once its close is
+    stored. Chain days are reported, never written. Every other differing field is only reported (``drift``), and a
+    NULL never replaces a value. ``days`` limits the run to those days."""
+    stored = store.gex_days()
+    out: dict = {"status": "applied" if apply else "dry_run", "rows_before": len(stored), "changed": {},
+                 "added": [], "drift": {}, "skipped": {}, "chain_days": []}
+    for day in days or store.stored_days():
+        try:
+            effective, snap, new = _rebuilt(day, ticker)
+        except Exception as exc:  # noqa: BLE001 - one bad day must not stop the rest
+            out["skipped"][day] = f"rebuild failed: {exc}"
+            continue
+        old = stored.get(effective)
+        if new.get("source") == "chain":
+            out["chain_days"].append(effective)
+            continue
+        close_on_day = snap.get("last_session_date") == effective and new.get("spot") is not None
+        vix_on_day = ((snap.get("store_inputs") or {}).get("vix") or {}).get("obs_date") == effective
+        if old is None:
+            if not close_on_day:
+                out["skipped"][effective] = "no GEX row and no stored close of the day"
+                continue
+            row = {**new, "vix": new.get("vix") if vix_on_day else None}
+            out["added"].append(effective)
+        else:
+            fields = (SPOT_FIELDS if close_on_day else ()) + (("vix",) if vix_on_day else ())
+            replaced = {k: new.get(k) for k in fields if new.get(k) is not None and _differs(old.get(k), new.get(k))}
+            drift = {k: [old.get(k), new.get(k)] for k in store.GEX_FIELDS
+                     if k not in replaced and k != "source" and _differs(old.get(k), new.get(k))}
+            if drift:
+                out["drift"][effective] = drift
+            if not replaced:
+                continue
+            out["changed"][effective] = {k: [old.get(k), v] for k, v in replaced.items()}
+            row = {**old, **replaced}
+        if apply:
+            store.put_gex(effective, row)
+    out["rows_after"] = len(store.gex_days()) if apply else out["rows_before"] + len(out["added"])
+    return out
 
 
 def latest_stored_day(root: Path | None = None) -> str | None:
