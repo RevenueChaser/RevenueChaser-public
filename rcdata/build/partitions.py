@@ -21,10 +21,16 @@ from .. import serving
 from . import base
 
 
-def dirty_keys(ctx: Any, name: str) -> frozenset[str] | None:
-    """The keys a build on the live copy reloads for dataset ``name``; None for a whole build."""
+def _everything(ctx: Any, name: str) -> bool:
+    """Whether a build on the live copy reloads every key of dataset ``name`` (its dirty set is ALL)."""
     plan = getattr(ctx, "incremental", None)
-    return None if plan is None else plan.dirty[name].keys
+    return plan is not None and plan.dirty[name].all
+
+
+def dirty_keys(ctx: Any, name: str) -> frozenset[str] | None:
+    """The keys a build on the live copy reloads for dataset ``name``; None for a whole build or all of it."""
+    plan = getattr(ctx, "incremental", None)
+    return None if plan is None or _everything(ctx, name) else plan.dirty[name].keys
 
 
 def where_any(keys: frozenset[str], where_of: Callable[[str], str]) -> str:
@@ -36,9 +42,12 @@ def load(ctx: Any, con: duckdb.DuckDBPyConnection, name: str, table: str, schema
          key: Any, parts: dict[str, Path], where_of: Callable[[str], str]) -> dict[str, int]:
     """Build ``table`` from ``parts`` (``{key: partition}``): whole, or on the live copy its dirty keys only."""
     keys = dirty_keys(ctx, name)
-    if keys is None:
+    if keys is None and not _everything(ctx, name):
         cols = ", ".join(f'"{c}" {t}' for c, t in schema)
         con.execute(f"CREATE TABLE {table} ({cols}, PRIMARY KEY ({', '.join(key)}))")
+        files = [parts[k] for k in sorted(parts)]
+    elif keys is None:
+        con.execute(f"DELETE FROM {table}")
         files = [parts[k] for k in sorted(parts)]
     else:
         con.execute(f"DELETE FROM {table} WHERE {where_any(keys, where_of)}")
