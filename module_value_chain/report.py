@@ -387,9 +387,9 @@ function suspicious(l){
   return "";
 }
 // #387 D7: only a customer share is stated, as the share of the filer's (src's) sales its filing names for it.
-function hasShare(l){ return typeof l.share_pct === "number" && isFinite(l.share_pct); }
+function hasShare(l){ return l.relation === "customer" && typeof l.share_pct === "number" && isFinite(l.share_pct); }
 function shareText(l){
-  if(!hasShare(l) || l.relation !== "customer") return "";
+  if(!hasShare(l)) return "";
   return l.share_pct + "% of " + l.src + "'s sales";
 }
 // #1674: the registered funds' own mark of a private counterparty (engine.private_marks). It is the funds' value

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -405,7 +406,8 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
             "dst_name": hit["name"], "dst_ticker": hit["ticker"], "relation": "customer",
             "snippet": (f"Annual report XBRL: {c['customer']} {pct:g}% of revenue (period ending {c.get('period_end')}"
                         + (f", {c['form']} {c['accession']})" if c.get("accession") else f", {c.get('source')})")),
-            "filed": filed, "share_pct": pct, "source": "xbrl",
+            "filed": filed or str(c.get("document_date") or c.get("period_end") or ""),
+            "share_pct": pct, "source": "xbrl",
             "accession": c.get("accession") or None}
     return list(out.values())
 
@@ -488,8 +490,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
 def _party_relation(edge: dict) -> tuple[str, str]:
     """The key a ``chain_mentions`` row really has: the counterparty *and* the relation (#725).
 
-    ``(src, dst_name, relation)`` is the store's key (``core/rawstore.py``), so one company can be both a customer
-    and a competitor of the same filer. Keying the merge by the company alone made the profile's first edge swallow
+    ``(src, counterparty, relation)`` is the store's key (``core/rawstore.py``, #2371), so one company can be
+    both a customer and a competitor of the same filer. Keying the merge by the company alone made the profile's first edge swallow
     every other relation of that company: an XBRL customer edge with its share of revenue vanished whenever the
     profile named the same company as a competitor (measured 12 Nov 2026: 0 of 265 ``customer_share`` rows of 121
     profiled tickers survived), and a profile edge in a second relation could never pick up a stated share.
@@ -565,16 +567,18 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
 
 def _pair_rank(e: dict) -> tuple:
     share = e.get("share_pct")
-    has_share = isinstance(share, (int, float))
-    return (e.get("source") == "xbrl", bool(e.get("dst_ticker")), has_share, share if has_share else 0.0,
-            bool(e.get("snippet")))
+    # Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
+    has_share = (e.get("relation") == "customer" and isinstance(share, (int, float)) and not isinstance(share, bool)
+                 and math.isfinite(share))
+    return (e.get("source") == "xbrl", has_share, share if has_share else 0.0, bool(e.get("snippet")))
 
 
 def _one_per_pair(edges: list[dict]) -> list[dict]:
     """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
     in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
-    first (``merge_profile``'s rule, #725), then a resolved name (a ticker is the stronger identity), then a stated
-    share, the bigger first (what the board ranks by), then a quote (the evidence), then the first one seen."""
+    first (``merge_profile``'s rule, #725), then a stated customer share, the bigger first (what the board ranks by),
+    then a quote (the evidence), then the first one seen. A resolved and an unresolved name never share a pair
+    (``aliases.counterparty``)."""
     best: dict[tuple, dict] = {}
     for e in edges:
         k = (e.get("src"), aliases.counterparty(e), e.get("relation"))
@@ -652,7 +656,8 @@ def _sync_mentions(edges: list[dict], covered: set[str]) -> int:
     A row stored before #2371 has no ``counterparty`` yet. A covered filer's such rows are replaced in the same
     transaction, so the move to the new key is the normal sync, never a whole-table rewrite; a filer the run did not
     cover keeps them (the board dedupes them when it serves, ``_one_per_pair``)."""
-    edges = [{**e, "counterparty": aliases.counterparty(e)} for e in edges]
+    # One row per key: the "replace" write does not dedupe a batch and the table has no PRIMARY KEY.
+    edges = [{**e, "counterparty": aliases.counterparty(e)} for e in _one_per_pair(edges)]
     new = {tuple(e.get(k) for k in _MENTION_KEY) for e in edges}
 
     def _write(tx):

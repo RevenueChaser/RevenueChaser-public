@@ -19,20 +19,30 @@ def _edge(dst_name, dst_ticker="TSM", src="NVDA", relation="supplier", **kw):
 
 @pytest.mark.parametrize("loser, winner", [
     (_edge("TSMC"), _edge("Taiwan Semiconductor", source="xbrl")),                   # 1: the tagged line
-    (_edge("TSMC", share_pct=5.0), _edge("Taiwan Semiconductor", share_pct=12.0)),   # 3: the bigger share
-    (_edge("TSMC"), _edge("Taiwan Semiconductor", share_pct=1.0)),                   # 3: a share over none
-    (_edge("TSMC", snippet=""), _edge("Taiwan Semiconductor")),                      # 4: a quote over none
+    (_edge("TSMC", relation="customer", share_pct=5.0),
+     _edge("Taiwan Semiconductor", relation="customer", share_pct=12.0)),            # 2: the bigger share
+    (_edge("TSMC", relation="customer"),
+     _edge("Taiwan Semiconductor", relation="customer", share_pct=1.0)),             # 2: a share over none
+    (_edge("TSMC", snippet=""), _edge("Taiwan Semiconductor")),                      # 3: a quote over none
 ])
 def test_one_row_per_pair_and_the_winner_is_kept_whole(loser, winner):
     for edges in ([loser, winner], [winner, loser]):
         assert engine._one_per_pair(edges) == [winner]
 
 
-def test_a_resolved_name_wins_over_an_unresolved_one_with_the_same_key():
-    resolved = _edge("Acme Widgets Inc.", dst_ticker="")
-    resolved = {**resolved, "dst_ticker": aliases.counterparty(resolved)}       # a ticker equal to the name's key
-    unresolved = _edge("Acme Widgets", dst_ticker="", share_pct=9.0)
-    assert engine._one_per_pair([unresolved, resolved]) == [resolved]
+def test_a_resolved_and_an_unresolved_name_never_share_a_pair():
+    """An unresolved "Net Group" is not Cloudflare (NET), and "Rafael Technologies" is not "Rafael Holdings"."""
+    cloudflare, net = _edge("Cloudflare", dst_ticker="NET"), _edge("Net Group", dst_ticker="")
+    assert engine._one_per_pair([cloudflare, net]) == [cloudflare, net]
+    rafael = [_edge("Rafael Technologies", dst_ticker=""), _edge("Rafael Holdings", dst_ticker="")]
+    assert engine._one_per_pair(rafael) == rafael
+    spellings = [_edge("Acme Widgets", dst_ticker=""), _edge("Acme Widgets Inc.", dst_ticker="")]
+    assert engine._one_per_pair(spellings) == spellings[:1]
+
+
+def test_a_supplier_share_stored_before_b13_does_not_win_a_pair():
+    stale, clean = _edge("TSMC", share_pct=30.0), _edge("Taiwan Semiconductor", source="profile")
+    assert engine._one_per_pair([clean, stale]) == [clean]
 
 
 def test_ties_keep_the_first_and_other_pairs_stay():
@@ -76,3 +86,25 @@ def test_the_board_serves_one_edge_for_two_old_spellings(rawstore_tmp_db, monkey
     payload = engine._board_payload([], _rows(), "x", None)
     assert [e["dst_ticker"] for e in payload["edges"]] == ["TSM"]
     assert len(_rows()) == 2                                  # serving writes nothing
+
+
+def test_a_sync_never_retires_a_keyed_row_of_a_filer_it_did_not_cover(rawstore_tmp_db):
+    engine._sync_mentions([_edge("TSMC", src="AMD")], {"AMD"})
+    assert engine._sync_mentions([_edge("Intel", dst_ticker="INTC")], {"NVDA"}) == 0
+    (amd,) = _rows("AMD")
+    assert amd["counterparty"] == aliases.issuer("TSM")
+    engine._sync_mentions([], {"AMD"})                        # covered with nothing produced: its key retires
+    assert _rows("AMD") == []
+
+
+def test_a_sync_stores_one_row_for_two_spellings_in_its_batch(rawstore_tmp_db):
+    engine._sync_mentions([_edge("TSMC"), _edge("Taiwan Semiconductor", source="xbrl")], {"NVDA"})
+    assert [r["dst_name"] for r in _rows()] == ["Taiwan Semiconductor"]
+
+
+def test_a_sync_over_more_than_one_chunk_of_filers(rawstore_tmp_db):
+    srcs = [f"T{i:04d}" for i in range(1201)]
+    _old(*[_edge("TSMC", src=s) for s in srcs])
+    engine._sync_mentions([_edge("TSMC", src=s) for s in srcs[:700]], set(srcs))
+    rows = _rows()
+    assert len(rows) == 700 and all(r["counterparty"] for r in rows)

@@ -65,11 +65,8 @@ def _nightly() -> int:
 
 
 def _print_summary(report: dict) -> None:
-    """Print the counts and the edge totals only (a whole report could break a cp1252 pipe)."""
-    edges = report.get("edges") or {}
-    totals = {k: v for k, v in edges.items() if isinstance(v, int)}
-    print(json.dumps({"counts": report.get("counts"), "total": report.get("total"),
-                      "edges": totals}, ensure_ascii=False))
+    """Print the counts only (a whole report could break a cp1252 pipe); the dry run has no edge diff (#2261 F5)."""
+    print(json.dumps({"counts": report.get("counts"), "total": report.get("total")}, ensure_ascii=False))
 
 
 def _floor(value: str) -> float:

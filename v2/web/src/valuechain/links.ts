@@ -58,11 +58,12 @@ export function suspicious(l: Link): string {
 }
 
 export function hasShare(l: Link): boolean {
-  return typeof l.share_pct === 'number' && Number.isFinite(l.share_pct);
+  // Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
+  return l.relation === 'customer' && typeof l.share_pct === 'number' && Number.isFinite(l.share_pct);
 }
 
 export function shareText(l: Link): string {
-  if (!hasShare(l) || l.relation !== 'customer') return '';
+  if (!hasShare(l)) return '';
   return `${l.share_pct}% of ${l.src}'s sales`;
 }
 

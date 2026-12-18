@@ -105,7 +105,7 @@ def test_cli_reslice_dry_run_parses_and_calls(monkeypatch, capsys):
 
     def fake(edgar, docs, out, sample=20):
         seen.update(edgar=edgar, docs=docs, out=out)
-        return {"counts": {"improve": 1}, "total": 1, "edges": {}}
+        return {"counts": {"improve": 1}, "total": 1}
 
     monkeypatch.setattr(cli.reslice, "dry_run", fake)
     code = cli.main(["--reslice-dry-run", "--edgar", "e.duckdb", "--docs", "docs", "--out", "out"])
@@ -127,7 +127,7 @@ def test_the_dry_run_never_reads_the_selection(monkeypatch, capsys, tmp_path):
 
     monkeypatch.setattr(cli, "_selection", selection)
     monkeypatch.setattr(cli.reslice, "dry_run",
-                        lambda edgar, docs, out: {"counts": {"unchanged": 1}, "total": 1, "edges": {"added": 0}})
+                        lambda edgar, docs, out: {"counts": {"unchanged": 1}, "total": 1})
     assert cli.main(["--reslice-dry-run", "--edgar", str(tmp_path / "e.duckdb"), "--docs", str(tmp_path),
                      "--floor", "50"]) == 0
     assert '"unchanged": 1' in capsys.readouterr().out

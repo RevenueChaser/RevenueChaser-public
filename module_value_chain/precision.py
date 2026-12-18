@@ -76,10 +76,6 @@ def edges_per_ticker(edges: list[dict]) -> dict[str, int]:
     return dict(Counter(e["src"] for e in edges))
 
 
-def _key(e: dict) -> tuple:
-    return (e.get("src"), e.get("dst_ticker"), e.get("relation"))
-
-
 def _pair(e: dict) -> tuple:
     """``(src, counterparty, relation)``: an unresolved counterparty counts by its name, so the unresolved names of
     one filer are not one pair (#2409, #2261 F2/M2-w)."""
@@ -92,13 +88,13 @@ def served_links(served: list[dict]) -> set[tuple]:
 
 
 def served_labels(labels: list[dict], served: list[dict]) -> list[dict]:
-    """Labels whose ``(src, dst_ticker, relation)`` edge is still served.
+    """Labels whose ``(src, counterparty, relation)`` pair is still served.
 
     A label for an edge the current extractor no longer emits says nothing
     about what the board shows, so it is left out of the served precision.
     """
-    keys = {_key(e) for e in served}
-    return [l for l in labels if _key(l) in keys]
+    keys = {_pair(e) for e in served}
+    return [l for l in labels if _pair(l) in keys]
 
 
 def gate(edges: list[dict] | None = None, path: Path | None = None,
