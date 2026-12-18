@@ -378,9 +378,13 @@ def resolve(name: str, names: dict | None = None) -> dict | None:
     if not spine_candidate(name or ""):
         return None
     # The strict key is read when the normalised one is not on the spine at all -- it is the only key of a
-    # registrant ``spine_names`` keeps whole. A normalised key two issuers share stays ambiguous (#400 WP5).
+    # registrant ``spine_names`` keeps whole -- or when the normalised key is shared (stored as None) and the name
+    # carries one of its own name words, so "Orionx Technologies" picks its registrant while bare "Orionx" stays
+    # ambiguous (#2261 F7, #400 WP5).
+    key = _key(name or "")
     ticker = spine_ticker(name or "", names)
-    if ticker is None and _key(name or "") not in (names or {}):
+    if ticker is None and (key not in (names or {}) or (
+            (names or {}).get(key) is None and strict(name or "") != normalize(name or ""))):
         ticker = (names or {}).get("=" + _strict_key(name or ""))
     # A name that carries one of ``_NAME_WORDS`` itself must match the registrant's name with those words kept:
     # "Rafael Technologies" is not Rafael Holdings (RFL) and "STEMCELL Technologies" is not International Stem
@@ -414,7 +418,7 @@ def spine_candidate(name: str) -> bool:
 # 17 Nov 2026). The D2 measurement's rule, with a few more lead words.
 _UNNAMED = re.compile(
     r"^\s*(?:(?:one|a|an|our|the|its|largest|large|major|significant|single|big|key|another|other|second|third)\s+)*"
-    r"(?:customer|client|distributor|wholesaler|retailer|reseller|partner|payer|tenant|oem)s?"
+    r"(?:customer|client|distributor|wholesaler|retailer|reseller|partner|payer|tenant|oem|supplier|vendor)s?"
     r"(?:\s+(?:[A-Z]|[0-9]{1,2}|one|two|three|four|five|no\.?\s*[0-9]{1,2}|#\s*[0-9]{1,2}))?\s*$", re.I)
 
 
@@ -445,6 +449,19 @@ def resolve_rate(profiles: dict[str, dict], names: dict | None) -> dict:
 def issuer(ticker: str) -> str:
     t = (ticker or "").upper()
     return SAME_ISSUER.get(t, t)
+
+
+def counterparty(edge: dict) -> str:
+    """Who an edge names: the issuer of its ticker when resolved, else ``name:`` and its strict key (#2409, #2371).
+
+    The strict key drops only the legal form ("Acme Widgets" and "Acme Widgets Inc." are one company) and keeps the
+    name words ``normalize`` drops, because "Rafael Technologies" is not "Rafael Holdings" (#1142). The prefix keeps
+    an unresolved name out of the tickers' space: an unresolved "Net Group" is not Cloudflare (NET). The name's own
+    text stands in when the key is empty."""
+    if edge.get("dst_ticker"):
+        return issuer(edge["dst_ticker"])
+    name = edge.get("dst_name") or ""
+    return "name:" + (_strict_key(name) or name.strip().upper())
 
 
 def share_class_groups(rows: list[dict]) -> dict[str, list[str]]:

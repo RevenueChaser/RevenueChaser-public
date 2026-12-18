@@ -13,7 +13,9 @@ from revenuechaser.module_value_chain import aliases, config, engine, report
 @pytest.mark.parametrize("name, want", [
     ("Customer A", True), ("Customer 1", True), ("Customer One", True), ("One customer", True),
     ("big customer", True), ("Largest Customer", True), ("Distributor B", True), ("customers", True),
-    ("Apple Inc.", False), ("Customer Service Corp", False), ("McKesson Corporation", False), ("", False),
+    ("Supplier A", True), ("Vendor 1", True), ("a single supplier", True),
+    ("Apple Inc.", False), ("Customer Service Corp", False),
+    ("McKesson Corporation", False), ("", False),
 ])
 def test_unnamed(name, want):
     assert aliases.unnamed(name) is want
@@ -38,6 +40,19 @@ def test_the_board_hides_unnamed_customers_and_counts_them_on_the_row(rawstore_t
     html = report.render_value_chain_dashboard(payload)
     assert '"unnamed_customers": 3' in html
     assert "unnamed customers: the filing does not name them" in html
+
+
+def test_the_board_hides_unnamed_suppliers_without_counting_them_as_customers(rawstore_tmp_db, monkeypatch):
+    monkeypatch.setattr(config, "SERVE_PROFILE_EDGES", True)
+    rawstore.ensure_table("chain_meta")
+    edges = [{**_edge("Customer A", ""), "relation": "supplier"},
+             {**_edge("Supplier B", ""), "relation": "supplier"}]
+    filing = {"ticker": "MSFT", "form": "10-K", "filed": "2025-07-30", "quality": "ok", "primary_doc": "d"}
+    payload = engine._board_payload([filing], edges, "x", None)
+    assert payload["edges"] == []
+    (row,) = payload["filings"]
+    assert row["unnamed_customers"] == 0
+    assert not aliases.unnamed("Supplier Corp")      # a company's name that starts with the noun stays a name
 
 
 def test_a_sync_stores_the_unnamed_customers_for_a_refresh(rawstore_tmp_db, monkeypatch):

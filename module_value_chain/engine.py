@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -306,6 +307,8 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
     tickers = _default_tickers() if tickers is None else list(tickers)
     if _reads_layer():
         # The layer (rcdata sec/filings) is the corpus: nothing is downloaded into chain_filings (plan F2, F3).
+        if limit is not None:
+            tickers = tickers[:limit]
         have = {r["ticker"] for batch in _layer_filings(tickers) for r in batch}
         return {"requested": len(tickers), "cached": len(have), "pending": len(set(tickers) - have),
                 "fetched": 0, "failed": 0, "no_cik": 0, "misses": 0, "no_fetch": no_fetch, "corpus": "layer"}
@@ -371,7 +374,8 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
             "kept": kept, **counts, "misses": missed, "no_fetch": False}
 
 
-def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None = None) -> list[dict]:
+def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None = None,
+                         filed: str = "") -> list[dict]:
     """``customer`` edges from the annual report's inline XBRL (``customer_share`` rows of the filer, G6 build plan
     PR 20): a major customer the alias list names, with its share of revenue. An anonymised customer ("Customer A")
     names no company and gives none.
@@ -384,6 +388,10 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
     leisure") and a ``GEOREG`` row a geography ("Orange", meaning the county), each of which is also the name of
     a listed issuer, and a ``GOVDOM`` row a government. A row with no type is an annual report's own XBRL member
     (``source = 'sec/filings'``), which names a company by construction (#1145).
+
+    ``filed`` is the corpus filing's date, the same date a profile edge of that filing carries (#2410, #2261 F1):
+    a Compustat row has no document date, and its period end (2021 for TNK's Shell) is no filing date. The period
+    stays in the snippet.
     """
     me, out = aliases.issuer(ticker), {}
     for c in customers:
@@ -394,12 +402,13 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
         if hit is None or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out:
             continue
         pct = round(float(c["share"]) * 100, 2)
-        filed = str(c.get("document_date") or c.get("period_end") or "")
         out[hit["ticker"]] = {
             "dst_name": hit["name"], "dst_ticker": hit["ticker"], "relation": "customer",
             "snippet": (f"Annual report XBRL: {c['customer']} {pct:g}% of revenue (period ending {c.get('period_end')}"
                         + (f", {c['form']} {c['accession']})" if c.get("accession") else f", {c.get('source')})")),
-            "filed": filed, "share_pct": pct, "source": "xbrl"}
+            "filed": filed or str(c.get("document_date") or c.get("period_end") or ""),
+            "share_pct": pct, "source": "xbrl",
+            "accession": c.get("accession") or None}
     return list(out.values())
 
 
@@ -436,16 +445,13 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
     """
     return [{"src": ticker, "dst_name": c["dst_name"], "dst_ticker": c["dst_ticker"],
              "relation": c["relation"], "snippet": c["snippet"], "filed": c["filed"],
-             "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl"}
-            for c in _xbrl_customer_edges(ticker, customers or [], names)]
+             "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl",
+             "accession": c.get("accession")}
+            for c in _xbrl_customer_edges(ticker, customers or [], names, filed)]
 
 
 # A profile field and the relation its companies have to the filer (rcdata/sec_profile.py).
 _PROFILE_RELATIONS = (("customers", "customer"), ("suppliers", "supplier"), ("named_competitors", "competitor"))
-
-
-def _counterparty(edge: dict) -> str:
-    return aliases.issuer(edge["dst_ticker"]) if edge.get("dst_ticker") else aliases._key(edge.get("dst_name") or "")
 
 
 def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | None = None,
@@ -466,7 +472,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
             hit = aliases.resolve(name, names) if name else None
             if not name or (hit and aliases.issuer(hit["ticker"]) == me):
                 continue
-            share = p.get("share")
+            # Upstream builds suppliers without a share; a supplier share can never be printed as "sales" (#2261 M3-w).
+            share = p.get("share") if relation == "customer" else None
             edge = {"src": ticker, "dst_name": name, "dst_ticker": hit["ticker"] if hit else "",
                     "relation": relation, "snippet": p.get("quote") or "", "filed": filed,
                     "share_pct": round(float(share) * 100, 2) if isinstance(share, (int, float)) else None,
@@ -483,13 +490,13 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
 def _party_relation(edge: dict) -> tuple[str, str]:
     """The key a ``chain_mentions`` row really has: the counterparty *and* the relation (#725).
 
-    ``(src, dst_name, relation)`` is the store's key (``core/rawstore.py``), so one company can be both a customer
-    and a competitor of the same filer. Keying the merge by the company alone made the profile's first edge swallow
+    ``(src, counterparty, relation)`` is the store's key (``core/rawstore.py``, #2371), so one company can be
+    both a customer and a competitor of the same filer. Keying the merge by the company alone made the profile's first edge swallow
     every other relation of that company: an XBRL customer edge with its share of revenue vanished whenever the
     profile named the same company as a competitor (measured 12 Nov 2026: 0 of 265 ``customer_share`` rows of 121
     profiled tickers survived), and a profile edge in a second relation could never pick up a stated share.
     """
-    return _counterparty(edge), edge["relation"]
+    return aliases.counterparty(edge), edge["relation"]
 
 
 def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]:
@@ -505,9 +512,9 @@ def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]
     if not prof_edges:
         return regex_edges
     filed = {_party_relation(e) for e in regex_edges if e["relation"] != "other"}
-    parties = {_counterparty(e) for e in prof_edges}
+    parties = {aliases.counterparty(e) for e in prof_edges}
     return ([e for e in prof_edges if _party_relation(e) not in filed]
-            + [e for e in regex_edges if not (e["relation"] == "other" and _counterparty(e) in parties)])
+            + [e for e in regex_edges if not (e["relation"] == "other" and aliases.counterparty(e) in parties)])
 
 
 #: The SEC reading service's question this board reads (#894 step 4). Named here and not imported from
@@ -558,6 +565,28 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
     return profiles, accessions
 
 
+def _pair_rank(e: dict) -> tuple:
+    share = e.get("share_pct")
+    # Only a customer's share is stated (#2261 M3-w); a supplier row stored before it may still carry one.
+    has_share = (e.get("relation") == "customer" and isinstance(share, (int, float)) and not isinstance(share, bool)
+                 and math.isfinite(share))
+    return (e.get("source") == "xbrl", has_share, share if has_share else 0.0, bool(e.get("snippet")))
+
+
+def _one_per_pair(edges: list[dict]) -> list[dict]:
+    """One edge per ``(src, counterparty, relation)`` (#2371): two spellings of one company ("Apple", "Apple Inc.")
+    in one relation are one row. The winner is kept whole, never pieced from two rows: the filer's tagged XBRL line
+    first (``merge_profile``'s rule, #725), then a stated customer share, the bigger first (what the board ranks by),
+    then a quote (the evidence), then the first one seen. A resolved and an unresolved name never share a pair
+    (``aliases.counterparty``)."""
+    best: dict[tuple, dict] = {}
+    for e in edges:
+        k = (e.get("src"), aliases.counterparty(e), e.get("relation"))
+        if k not in best or _pair_rank(e) > _pair_rank(best[k]):
+            best[k] = e
+    return list(best.values())
+
+
 def build_edges(info: dict | None = None) -> list[dict]:
     """Recompute mentions from the cached corpus and persist them.
 
@@ -592,9 +621,9 @@ def build_edges(info: dict | None = None) -> list[dict]:
             if anon:
                 unnamed[t] = anon
             found = filing_edges(t, text, filed, customers.get(t), names)
-            edges.extend(merge_profile(found, profile_edges(t, profiles[t], filed, names, accessions.get(t),
-                                                            refused))
-                         if t in profiles else found)
+            edges.extend(_one_per_pair(merge_profile(found, profile_edges(t, profiles[t], filed, names,
+                                                                          accessions.get(t), refused))
+                                       if t in profiles else found))
     rawstore.ensure_table("chain_mentions")
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed)
@@ -616,25 +645,38 @@ def build_edges(info: dict | None = None) -> list[dict]:
     return edges + [r for r in rawstore.get_all("chain_mentions") if r["src"] not in covered]
 
 
-_MENTION_KEY = ("src", "dst_name", "relation")   # the MANIFEST key of chain_mentions
+_MENTION_KEY = ("src", "counterparty", "relation")   # the MANIFEST key of chain_mentions (#2371)
 
 
 def _sync_mentions(edges: list[dict], covered: set[str]) -> int:
     """Upsert ``edges`` by key and delete, in the same transaction, only the stored keys of the ``covered`` tickers
     this run no longer produces (plan 2026-11-08 §10: a board table is never written from scratch, #863). Returns
-    the number of keys retired."""
+    the number of rows retired.
+
+    A row stored before #2371 has no ``counterparty`` yet. A covered filer's such rows are replaced in the same
+    transaction, so the move to the new key is the normal sync, never a whole-table rewrite; a filer the run did not
+    cover keeps them (the board dedupes them when it serves, ``_one_per_pair``)."""
+    # One row per key: the "replace" write does not dedupe a batch and the table has no PRIMARY KEY.
+    edges = [{**e, "counterparty": aliases.counterparty(e)} for e in _one_per_pair(edges)]
     new = {tuple(e.get(k) for k in _MENTION_KEY) for e in edges}
 
     def _write(tx):
-        tx.ensure_table("chain_mentions")
-        gone = [k for k in tx.execute("SELECT src, dst_name, relation FROM chain_mentions").fetchall()
+        tx.ensure_table("chain_mentions")      # adds the counterparty column to an old file (ALTER)
+        gone = [k for k in tx.execute("SELECT src, counterparty, relation FROM chain_mentions "
+                                      "WHERE counterparty IS NOT NULL").fetchall()
                 if k[0] in covered and tuple(k) not in new]
+        srcs, unkeyed = sorted(covered), 0
+        for i in range(0, len(srcs), 500):
+            chunk = srcs[i:i + 500]
+            where = "counterparty IS NULL AND src IN (" + ", ".join("?" * len(chunk)) + ")"
+            unkeyed += tx.execute(f"SELECT count(*) FROM chain_mentions WHERE {where}", chunk).fetchone()[0]
+            tx.execute(f"DELETE FROM chain_mentions WHERE {where}", chunk)
         for i in range(0, len(gone), 500):
             chunk = gone[i:i + 500]
-            tx.execute("DELETE FROM chain_mentions WHERE (src, dst_name, relation) IN ("
+            tx.execute("DELETE FROM chain_mentions WHERE (src, counterparty, relation) IN ("
                        + ", ".join(["(?, ?, ?)"] * len(chunk)) + ")", [v for k in chunk for v in k])
         tx.write_rows("chain_mentions", edges)
-        return len(gone)
+        return len(gone) + unkeyed
 
     return rawstore.atomic(_write, db=_DB)
 
@@ -681,14 +723,19 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     profile_hidden = 0 if config.SERVE_PROFILE_EDGES else sum(1 for e in edges if e.get("source") == "profile")
     if profile_hidden:
         edges = [e for e in edges if e.get("source") != "profile"]
+    # Rows stored before #2371 can hold two spellings of one counterparty until a sync covers their filer; the board
+    # serves one.
+    edges = _one_per_pair(edges)
     # D (owner, 17 Nov 2026): a customer the filing does not name is no node on the graph; its company's row says
-    # "also N unnamed customers". Only served, the stored rows stay.
+    # "also N unnamed customers". An unresolved supplier is hidden too, but only a customer is counted there
+    # (#2261 F3). Only served, the stored rows stay.
     meta = _stored_meta()
     unnamed = {t: {aliases._key(n) for n in names} for t, names in _json_dict(meta.get("unnamed_customers")).items()}
     served = []
     for e in edges:
-        if e.get("relation") == "customer" and not e.get("dst_ticker") and aliases.unnamed(e.get("dst_name")):
-            unnamed.setdefault(e.get("src"), set()).add(aliases._key(e["dst_name"]))
+        if not e.get("dst_ticker") and aliases.unnamed(e.get("dst_name")):
+            if e.get("relation") == "customer":
+                unnamed.setdefault(e.get("src"), set()).add(aliases._key(e["dst_name"]))
         else:
             served.append(e)
     edges, private_review = private_marks(served)

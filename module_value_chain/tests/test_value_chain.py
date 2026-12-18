@@ -202,6 +202,21 @@ def test_report_has_readability_layer():
     assert '"name": "NVIDIA Corporation"' in html
 
 
+def test_the_report_promises_no_supplier_share_of_purchases():
+    from revenuechaser.module_value_chain import report
+
+    html = report.render_value_chain_dashboard({
+        "as_of": "2026-09-17T00:00:00+00:00",
+        "filings": [{"ticker": "NVDA", "name": "NVIDIA Corporation", "form": "10-K",
+                     "filed": "2026-02-01", "quality": "ok", "market_cap": 1e12}],
+        "edges": [{"src": "NVDA", "dst_name": "TSMC", "dst_ticker": "TSM",
+                   "relation": "supplier", "snippet": "we purchase wafers from TSMC",
+                   "filed": "2026-02-01"}],
+        "universe_total": 1, "pending": 0,
+    })
+    assert "purchases" not in html
+
+
 def test_report_labels_are_honest():
     """Review 2026-09-26 F6/F11/F16: counts what is drawn, no invented confidence,
     no promise of private names, relations worded as unverified."""

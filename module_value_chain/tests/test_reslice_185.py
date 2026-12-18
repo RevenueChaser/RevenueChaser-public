@@ -84,7 +84,19 @@ def _hash(path: Path) -> str:
 
 
 
-# ── edge diff ───────────────────────────────────────────────────────────────
+# ── no edge diff ────────────────────────────────────────────────────────────
+def test_dry_run_report_has_no_edge_diff(tmp_path, monkeypatch):
+    db = tmp_path / "value_chain.duckdb"
+    _edgar_db(db, [_row("AAA", "10", "acc-a", "short", "tiny old")])
+    docs = tmp_path / "docs"
+    monkeypatch.setattr(edgar_docs, "EDGAR_DOCS_DIR", docs)
+    edgar_docs.write_html("10", "acc-a", _doc(_BODY))
+    monkeypatch.setattr(reslice.edgar_text, "slice_document",
+                        lambda *a, **k: {"item_text": _slice_text(_doc(_BODY)), "quality": "ok"})
+    out = tmp_path / "out"
+    report = reslice.dry_run(db, docs, out)
+    assert "edges" not in report
+    assert "Edge diff" not in (out / "reslice_dry_run.md").read_text(encoding="utf-8")
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────
@@ -93,7 +105,7 @@ def test_cli_reslice_dry_run_parses_and_calls(monkeypatch, capsys):
 
     def fake(edgar, docs, out, sample=20):
         seen.update(edgar=edgar, docs=docs, out=out)
-        return {"counts": {"improve": 1}, "total": 1, "edges": {}}
+        return {"counts": {"improve": 1}, "total": 1}
 
     monkeypatch.setattr(cli.reslice, "dry_run", fake)
     code = cli.main(["--reslice-dry-run", "--edgar", "e.duckdb", "--docs", "docs", "--out", "out"])
@@ -115,7 +127,7 @@ def test_the_dry_run_never_reads_the_selection(monkeypatch, capsys, tmp_path):
 
     monkeypatch.setattr(cli, "_selection", selection)
     monkeypatch.setattr(cli.reslice, "dry_run",
-                        lambda edgar, docs, out: {"counts": {"unchanged": 1}, "total": 1, "edges": {"added": 0}})
+                        lambda edgar, docs, out: {"counts": {"unchanged": 1}, "total": 1})
     assert cli.main(["--reslice-dry-run", "--edgar", str(tmp_path / "e.duckdb"), "--docs", str(tmp_path),
                      "--floor", "50"]) == 0
     assert '"unchanged": 1' in capsys.readouterr().out

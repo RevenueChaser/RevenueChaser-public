@@ -88,6 +88,13 @@ def test_profile_edges_resolve_names_and_keep_unresolved_ones_as_text():
                    ("Taiwan Semiconductor", "TSM", "supplier", None), ("Intel", "INTC", "competitor", None)}
 
 
+def test_only_a_customer_share_is_kept():
+    profile = {"customers": [{"name": "Acme Widgets", "share": 0.2}],
+               "suppliers": [{"name": "Taiwan Semiconductor", "share": 0.2}]}
+    got = {e["relation"]: e["share_pct"] for e in engine.profile_edges("AMKR", profile, "2026-02-01")}
+    assert got == {"customer": 20.0, "supplier": None}
+
+
 def test_the_profile_wins_per_counterparty(rawstore_tmp_db, market_roots):  # noqa: F811
     _filing()
     _profile()

@@ -842,12 +842,12 @@ MANIFEST: dict[str, dict] = {
         "history_mode": "latest_cache",
         # src = filing issuer, dst_name = the mentioned company, relation in
         # supplier / customer / competitor / other. dst_ticker is empty when the
-        # name is private/unresolved.
-        "key": ["src", "dst_name", "relation"],
+        # name is private/unresolved. Keyed by counterparty, not by spelling (#2371).
+        "key": ["src", "counterparty", "relation"],
         "columns": [
             "src TEXT", "dst_name TEXT", "dst_ticker TEXT", "relation TEXT",
             "snippet TEXT", "filed TEXT",
-            # #387 D7 (DF57): the share of the filer's sales or purchases a concentration sentence states
+            # #387 D7 (DF57): the share of the filer's sales a concentration sentence states
             # ("Apple accounted for 29.8% of our net sales" -> 29.8); NULL on a keyword edge. Added to an
             # existing store, and to the value_chain_edges_history mirror, by ``_reconcile_table``
             # (ALTER TABLE ADD COLUMN) on the first store call.
@@ -856,9 +856,14 @@ MANIFEST: dict[str, dict] = {
             # competitors), ``xbrl`` (the annual report's major customers) or ``regex`` (sentences and keywords);
             # NULL on an edge stored before the column. Added like ``share_pct``.
             "source TEXT",
-            # Plan v31 step 1(d): the filing a ``profile`` edge was read from (its profile's accession); NULL on
-            # another source and on an edge stored before the column. Added like ``share_pct``.
+            # Plan v31 step 1(d): the filing a ``profile`` edge was read from (its profile's accession), and since
+            # #2261 F4 an ``xbrl`` edge's ``customer_share`` accession; NULL on an edge stored before the column.
+            # Added like ``share_pct``.
             "accession TEXT",
+            # #2371: who the edge names: the issuer ticker when resolved, ``name:`` and the strict key when not
+            # (``aliases.counterparty``); the store key with src and relation. NULL on a row stored before the key
+            # until a sync covers its filer. Added like ``share_pct``.
+            "counterparty TEXT",
         ],
         "kind": "tabular",
         "write": "replace",

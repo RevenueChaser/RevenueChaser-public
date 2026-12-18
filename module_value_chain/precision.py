@@ -29,6 +29,8 @@ import math
 from collections import Counter
 from pathlib import Path
 
+from . import aliases
+
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "labeled_80.json"
 MIN_PRECISION = 0.70
 _Z = 1.959963984540054          # the two-sided 95% normal quantile
@@ -74,23 +76,25 @@ def edges_per_ticker(edges: list[dict]) -> dict[str, int]:
     return dict(Counter(e["src"] for e in edges))
 
 
-def _key(e: dict) -> tuple:
-    return (e.get("src"), e.get("dst_ticker"), e.get("relation"))
+def _pair(e: dict) -> tuple:
+    """``(src, counterparty, relation)``: an unresolved counterparty counts by its name, so the unresolved names of
+    one filer are not one pair (#2409, #2261 F2/M2-w)."""
+    return (e.get("src"), aliases.counterparty(e), e.get("relation"))
 
 
 def served_links(served: list[dict]) -> set[tuple]:
-    """Distinct ``(src, dst_ticker, relation)`` supplier / customer keys the board serves."""
-    return {_key(e) for e in served if e.get("relation") in ("supplier", "customer")}
+    """Distinct ``(src, counterparty, relation)`` supplier / customer pairs the board serves."""
+    return {_pair(e) for e in served if e.get("relation") in ("supplier", "customer")}
 
 
 def served_labels(labels: list[dict], served: list[dict]) -> list[dict]:
-    """Labels whose ``(src, dst_ticker, relation)`` edge is still served.
+    """Labels whose ``(src, counterparty, relation)`` pair is still served.
 
     A label for an edge the current extractor no longer emits says nothing
     about what the board shows, so it is left out of the served precision.
     """
-    keys = {_key(e) for e in served}
-    return [l for l in labels if _key(l) in keys]
+    keys = {_pair(e) for e in served}
+    return [l for l in labels if _pair(l) in keys]
 
 
 def gate(edges: list[dict] | None = None, path: Path | None = None,
@@ -104,8 +108,8 @@ def gate(edges: list[dict] | None = None, path: Path | None = None,
     if links is not None:
         # How much of what the board draws the labels can speak for.
         rep["links"] = len(links)
-        rep["covered"] = len({_key(l) for l in labels
-                              if l.get("label") in (True, False) and _key(l) in links})
+        rep["covered"] = len({_pair(l) for l in labels
+                              if l.get("label") in (True, False) and _pair(l) in links})
     if edges is not None:
         rep["over_max_edges"] = {t: n for t, n in edges_per_ticker(edges).items()
                                  if n > MAX_EDGES_PER_TICKER}

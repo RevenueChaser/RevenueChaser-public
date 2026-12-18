@@ -99,7 +99,7 @@ def _precision_value(rep: dict | None) -> dict:
     cover = ""
     if rep.get("links") is not None:
         # "Links drawn" counts the served rows; this counts the distinct (filer, counterparty, relation) pairs
-        # they make, which is what a label can speak for. The words differ so the two tiles cannot be read as
+        # they make, which is what a label can speak for. An unresolved counterparty counts by its name (#2409). The words differ so the two tiles cannot be read as
         # one number (#1159).
         cover = f' · labels cover {rep.get("covered") or 0} of {rep["links"]:,} distinct pairs'
     if p is None:
@@ -122,15 +122,15 @@ def head_tiles(payload: dict) -> list[dict]:
     pending_d = "not in the SEC layer yet" if payload.get("corpus") == "layer" else "not yet fetched"
     # One filer can state the same counterparty in several filings or fields, so the served rows are more than
     # the pairs they make. The tile says both, because the Precision tile counts the pairs (#1159).
+    n_drawn = sum(1 for e in payload.get("edges") or [] if e.get("relation") in ("supplier", "customer"))
     n_pairs = (payload.get("precision") or {}).get("links")
-    pairs_d = f' · {n_pairs:,} distinct pairs' if n_pairs else ""
+    pairs_d = f' · {n_pairs:,} distinct pairs' if n_pairs and n_pairs != n_drawn else ""
     misses, no_cik = int(payload.get("misses") or 0), int(payload.get("no_cik") or 0)
     if misses:
         pending_d += f" · {misses} with no 10-K / 20-F"
     if no_cik:
         pending_d += f" · {no_cik} with no CIK"
     filings = payload.get("filings") or []
-    n_drawn = sum(1 for e in payload.get("edges") or [] if e.get("relation") in ("supplier", "customer"))
     tile = lambda value, label, detail: {"value": str(value), "label": label, "detail": detail, "warn": False}  # noqa: E731
     return [
         tile(len(filings), "Filings", "latest annual report"),
@@ -386,11 +386,11 @@ function suspicious(l){
   if(l.relation === "customer" && (s.indexOf("supplier") >= 0 || s.indexOf("purchase") >= 0)) return "may be a supplier list";
   return "";
 }
-// #387 D7: the share of the filer's (src's) sales (a customer) or purchases (a supplier) its filing states.
-function hasShare(l){ return typeof l.share_pct === "number" && isFinite(l.share_pct); }
+// #387 D7: only a customer share is stated, as the share of the filer's (src's) sales its filing names for it.
+function hasShare(l){ return l.relation === "customer" && typeof l.share_pct === "number" && isFinite(l.share_pct); }
 function shareText(l){
   if(!hasShare(l)) return "";
-  return l.share_pct + "% of " + l.src + "'s " + (l.relation === "supplier" ? "purchases" : "sales");
+  return l.share_pct + "% of " + l.src + "'s sales";
 }
 // #1674: the registered funds' own mark of a private counterparty (engine.private_marks). It is the funds' value
 // of their stake, never the size of the relationship, so the chip says whose number it is and the hover says
@@ -612,8 +612,8 @@ function init(){
         + "The arrow shows the direction: "
         "a <b>supplier</b> sells to the focal company, a <b>customer</b> buys from it. "
         "A <b>2-hop</b> edge is one step further out: a supplier or a customer of a first-hop company. "
-        "A <b>percentage</b> on an edge is the share of the filer's sales (a customer) or purchases (a supplier) "
-        "that the filing itself states; those edges are listed first, largest share first. "
+        "A <b>percentage</b> on an edge is the share of the filer's sales its filing states for that customer; "
+        "those edges are listed first, largest share first. A supplier link carries no share. "
         "A customer is linked only when its name resolves to a listed company; an unnamed one "
         "(\"Customer A\") gives no link, and the company's row says how many it has. "
         + fetch_help + "; <b>Refresh</b> redraws the board from the stored links with no network call.")
