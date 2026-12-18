@@ -87,15 +87,56 @@ def member_ranks(tickers, caps: dict | None = None) -> dict[str, int]:
     a test that wants its own.
     """
     if caps is None:
-        try:
-            from revenuechaser.core.universe import BOARD_OPERATING_ONLY, classification_universe_rows
-            caps = {r["ticker"]: r.get("market_cap") for r in classification_universe_rows(
-                operating_only=BOARD_OPERATING_ONLY["module_relatedness"], board="relatedness")}
-        except Exception as exc:  # noqa: BLE001 - a rank is the prompt's order, never the run's success
-            logger.warning("theme member ranks fall back to the ticker order: %s", exc)
-            caps = {}
+        caps = _universe_caps()
     order = sorted(tickers, key=lambda t: (caps.get(t) is None, -(caps.get(t) or 0), t))
     return {t: i for i, t in enumerate(order, 1)}
+
+
+def _universe_caps() -> dict:
+    """``{ticker: market_cap}`` of the classification universe :func:`member_ranks` ranks by; ``{}`` when it cannot
+    be read (the ranks then fall back to the ticker order)."""
+    try:
+        from revenuechaser.core.universe import BOARD_OPERATING_ONLY, classification_universe_rows
+        return {r["ticker"]: r.get("market_cap") for r in classification_universe_rows(
+            operating_only=BOARD_OPERATING_ONLY["module_relatedness"], board="relatedness")}
+    except Exception as exc:  # noqa: BLE001 - a rank is the prompt's order, never the run's success
+        logger.warning("theme member ranks fall back to the ticker order: %s", exc)
+        return {}
+
+
+# Below it the caps count as unreadable for a rank backfill (#2367); the live run had 4,672 of 5,110 (91 %) on
+# 18 Dec 2026, so a half-loaded prices file is refused rather than stored with an alphabetical tail.
+MIN_CAPPED_SHARE = 0.8
+
+
+def member_rank_rows(run_id: str) -> list[dict]:
+    """A run's member rows with ``rank`` filled (#2367), or ``[]`` when none is NULL or the caps cannot be read.
+
+    A run written before the column carries NULL for every member, so its naming examples fall back to the ticker
+    order (#2337: all 5,110 of the live run). Every member is re-ranked, the same rule as :func:`build_shadow`.
+    The universe returns a row with ``market_cap`` None when market data is missing, so "readable" means at least
+    :data:`MIN_CAPPED_SHARE` of the members carry a cap; below that nothing is written, so an alphabetical order is
+    never stored as if it were the cap order (a stored rank is never filled again).
+    """
+    members = run_rows(sr.THEME_MEMBERS, run_id)
+    if not any(m.get("rank") is None for m in members):
+        return []
+    caps = {t: c for t, c in _universe_caps().items() if c is not None}
+    if sum(1 for m in members if m["ticker"] in caps) < MIN_CAPPED_SHARE * len(members):
+        logger.warning("theme run %s: too few members with a market cap; ranks left NULL", run_id)
+        return []
+    ranks = member_ranks([m["ticker"] for m in members], caps)
+    return [{"ticker": m["ticker"], "theme_id": m["theme_id"], "weight": m.get("weight"), "rank": ranks[m["ticker"]]}
+            for m in members]
+
+
+def backfill_member_ranks(run_id: str) -> int:
+    """Fill the NULL member ranks of ``run_id`` in one write (#2367); how many rows were written."""
+    rows = member_rank_rows(run_id)
+    if rows:
+        with rawstore.transaction(db="relatedness") as tx:
+            tx.write_rows(sr.THEME_MEMBERS, rows)
+    return len(rows)
 
 
 def tag_matrix(profiles: dict[str, dict]):
@@ -613,6 +654,15 @@ def scrub_run_labels(run_id: str) -> int:
 
 LEVELS = ("fine", "medium", "coarse")
 COARSE_MODES = ("nmf", "sector")     # how finalize_run builds the coarse level (#108, card "Sektörden coarse")
+
+
+def unthemed_count(run_id: str) -> tuple[int, int]:
+    """``(unthemed, themed)`` over the universe's usable profiles: those the run leaves out and those it holds, so
+    the two add up to the profiled companies (a member that has left the board counts in neither). What
+    ``--cutover`` checks against ``MAX_UNTHEMED`` before a switch, as ``--rebuild-themes`` does (#2257 F1)."""
+    members = {r["ticker"] for r in sr.member_tickers_of_run(run_id)}
+    usable = {t for t, p in rel_store.load_profiles().items() if any(p.values())}
+    return len(usable - members), len(usable & members)
 
 
 def finalize_run(run_id: str, adopt_from: str | None = None, coarse: str = "nmf") -> dict:
@@ -1223,7 +1273,10 @@ def cutover_materialize(run_id: str) -> dict:
     if rawstore.get(sr.THEME_RUNS, run_id) is None:
         raise ValueError(f"unknown theme run: {run_id}")
     fetched_at = time.time()
+    ranked = member_rank_rows(run_id)          # a run without ranks gets them in the switch (#2367)
     with rawstore.transaction(db="relatedness") as tx:
+        if ranked:
+            tx.write_rows(sr.THEME_MEMBERS, ranked)
         tx.execute(f"DELETE FROM {sr.TICKER_THEMES} WHERE theme_run_id = ?", [run_id])
         # fine
         tx.execute(

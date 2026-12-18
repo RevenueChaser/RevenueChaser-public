@@ -48,12 +48,12 @@ def no_board(monkeypatch):
 def _profiles(monkeypatch, fetched_at):
     """One service answer at ``fetched_at``. The staleness gate reads ``store.profile_rows`` -> the service, not a
     board table, since #1520 retired the own-writer ones."""
-    svc.seed(monkeypatch, [svc.row("AAA", fetched_at=fetched_at)])
+    # Both names the payload serves, with a tag each: the reuse gate also compares the served set (#2365).
+    svc.seed(monkeypatch, [svc.row(t, {"products": ["x"]}, fetched_at=fetched_at) for t in ("AAA", "BBB")])
 
 
 def _fake_run(monkeypatch, calls: list):
-    def run(no_fetch, tickers, limit, usd_cap, run_id=None, provider="deepseek", max_calls=None, model=None,
-            write=None):
+    def run(no_fetch, tickers, limit, provider="deepseek", model=None, write=None):
         calls.append({"no_fetch": no_fetch, "tickers": tickers, "limit": limit, "write": write,
                       "provider": provider, "model": model})
         return dict(PAYLOAD)

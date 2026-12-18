@@ -1,4 +1,6 @@
-"""Off-peak CLI for the Relatedness board.
+"""CLI for the Relatedness board. The board itself calls no model since #1520: its profiles are the SEC reading
+service's answers. Only theme naming (``--name-themes``, ``--rebuild-themes --name``) calls one, through its own
+Settings pair (job ``relatedness.naming``).
 
     python -m revenuechaser.module_relatedness --run [--limit N] [--cap USD] [--floor M | --tickers A,B]
     python -m revenuechaser.module_relatedness --score [--force]
@@ -9,6 +11,7 @@
     python -m revenuechaser.module_relatedness --cutover --run-id ID
         [--adopt-medium-from ID] [--coarse {nmf,sector}]
     python -m revenuechaser.module_relatedness --compare-themes A,B
+    python -m revenuechaser.module_relatedness --backfill-member-ranks [--run-id ID]
 
 ``--method embedding`` (avo, 16 Nov 2026) builds the fine themes from the companies' stored vectors (k-means)
 instead of the tag NMF; everything after the fine cut is shared. ``--compare-themes A,B`` prints two runs side by
@@ -17,20 +20,23 @@ side (theme counts per level, adjusted Rand index over the companies both theme)
 an unchanged theme keeps its name). A run that leaves more than ``MAX_UNTHEMED`` of its companies unthemed is not
 cut over; the live run stays.
 
+``--backfill-member-ranks`` (#2367) fills the NULL ``relatedness_theme_members.rank`` of the current (or ``--run-id``)
+run from today's caps, the order the naming prompt takes its example companies in; store-only, no model call. A
+cutover fills them itself.
+
 ``--coarse sector`` (#108) builds the coarse level from the 11 Morningstar sectors instead of the agglomerative cut;
 once the live run is a sector run, every later --rebuild-themes / --cutover must pass it too (the default is nmf).
 
-``--score`` is the weekly scoring step (#884; avo, 16 Nov 2026: "A) Haftada bir, Pazar gecesi"). It scores every
+``--score`` is the weekly scoring step (#884; the RC-Relatedness-Score timer, Saturday 07:30), which rescores only when
+the SEC reading service answered something new since the saved payload (avo, 20 Nov 2026). It scores every
 pair of the **stored** profiles, so it calls no writer, downloads nothing and costs nothing, and it takes no
 selection, no ``--cap`` and no ``--limit``. Unlike a Refresh it writes: the company vectors it embeds are cached
 and the peers go to ``relatedness_scores``. A week whose profiles are all older than the saved payload is skipped
 and says so; ``--force`` scores anyway. It holds the board's job lock, so beside a Fetch it writes nothing and
 exits 3.
 
-The run is off-peak gated (``core.offpeak``): at peak it stops cleanly and reports
-the next off-peak time; completed profiles are durable and resume next run. Theme
-naming (``--name-themes``) stops the same way, keeping the names already written;
-its off-peak gate is its writer's, so EVREN's naming run is not gated at all. ``--cutover`` is store-only (no LLM) and takes a shadow
+Theme naming (``--name-themes``) is gated by its writer's off-peak window and stops cleanly at peak, keeping the
+names already written; EVREN's naming run is not gated at all. ``--cutover`` is store-only (no LLM) and takes a shadow
 run id: the current (live) run is refused, so build a new one with
 ``--rebuild-themes``. ``--rebuild-themes`` refuses the current run id too.
 
@@ -38,7 +44,7 @@ run id: the current (live) run is refused, so build a new one with
 universe ``--rebuild-themes`` fits. Without either, ``--run`` profiles the whole classification universe and the fit
 covers it, as before. They go with ``--run`` and ``--rebuild-themes`` only; ``--status``, ``--name-themes`` and
 ``--cutover`` refuse them. WARNING: ``--run`` with a selection is a full Fetch of exactly those names. It downloads
-their missing filings from SEC, calls the board's writer for every name without a current profile, and replaces the board:
+their missing filings from SEC, reads the SEC reading service's profiles, and replaces the board:
 all peer scores, ``relatedness_latest.json`` and a result-history run then cover only the selection until the next
 default run. Run it only with the user's typed words, never under the standing permission.
 ``--rebuild-themes --build-only`` writes the shadow run and stops: no cutover, no naming; name
@@ -51,12 +57,11 @@ realised fine count, which is the live default and what #57 asks to compare. The
 realised ``k_fine`` and ``k_medium``. A sweep is therefore three ``--rebuild-themes --build-only --k-medium N``
 runs, which make no provider call and no cutover.
 
-``--provider evren`` (no fee) has no off-peak gate; ``--limit N`` caps its **calls** (it never shortens the universe
-the board covers); without it there is no call cap (avo, 2 Nov 2026). ``--cap`` is USD and DeepSeek's only.
-
-Without ``--provider``, ``--run`` writes with the board's writer (#360, ``module_relatedness/settings.py``: EVREN by
-default, the ``--provider evren`` path; a missing ``LITELLM_RC_KEY`` stops before any request). The cap counts only
-when the board's writer is DeepSeek.
+``--provider``, ``--limit`` and ``--cap`` are still accepted with ``--run`` (the dashboard and RC-Relatedness-OffPeak
+pass them) but reach no model: the board's writer went with #1520 (#2257 F7). ``--provider`` still picks the ``--run``
+path, and on the DeepSeek path ``--limit N`` keeps only the first N names, so the payload then covers only them.
+The writer's key is the SEC reading service's concern, so ``--run`` no longer stops on a missing one (#2257 F6). ``--provider`` does not go with theme
+naming, which runs on its own Settings pair (#2257 F4).
 
 ``--run`` here is a writer process of its own, so it opens the board file: beside another RevenueChaser process it
 waits ~29 s (``core.rawstore.brief_wait``) and then raises ``StoreLockedError``. That is what ended the weekly
@@ -76,15 +81,6 @@ from revenuechaser.core.providers import deepseek, evren
 
 from . import engine
 from . import settings as rel_settings
-
-
-# Why a run stopped that the next (off-peak) run cannot fix on its own, so the task exits 1: a rejected
-# credential, repeated transient failures and a free run whose first replies were all unusable. Peak, the cost cap
-# and names still pending (no filing text yet) are the normal night-to-night state, so they exit 0 and the
-# scheduled task stays green (C-F1).
-# ``forms`` (#841): the SEC form reader cannot serve the business text; every run stops until ``sec/forms`` builds
-# with the awaited rule version, so a green task would hide a board that no longer refreshes.
-_FAILED_STOP_REASONS = frozenset({"auth", "transient", "unusable", "forms"})
 
 
 def _summary(**kwargs) -> str:
@@ -117,7 +113,7 @@ def _free_run(provider: str, chosen, limit: int | None, model: str | None = None
     if payload.get("error"):
         out["error"] = payload["error"]
     print(json.dumps(out, ensure_ascii=False))
-    return 1 if reason in _FAILED_STOP_REASONS else 0
+    return 0
 
 
 def _floor(value: str) -> float:
@@ -161,16 +157,20 @@ MAX_UNTHEMED = 0.10
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Relatedness board (off-peak LLM)")
+    p = argparse.ArgumentParser(description="Relatedness board: profiles are the SEC reading service's answers, so "
+                                            "this board calls no model; only theme naming does (its Settings pair)")
     p.add_argument("--run", action="store_true", help="run the profile job")
-    p.add_argument("--limit", type=int, default=None, help="cap tickers")
-    p.add_argument("--cap", type=float, default=None, help="USD hard-stop for this run")
+    p.add_argument("--limit", type=int, default=None,
+                   help="with --run: no model is called; on the DeepSeek path it keeps only the first N names "
+                        "(a partial payload)")
+    p.add_argument("--cap", type=float, default=None, help="accepted with --run; no effect, the board calls no model")
     p.add_argument("--score", action="store_true",
                    help="rescore every pair from the stored profiles and persist the scores, the vectors and the "
-                        "payload: no LLM call, no download, no cost (the weekly step of #884)")
+                        "payload: no LLM call, no download, no cost (the weekly step of #884, Saturday 07:30, only "
+                        "when the SEC reads brought something new)")
     p.add_argument("--force", action="store_true",
                    help="with --score: rescore although no profile is newer than the saved payload")
-    p.add_argument("--status", action="store_true", help="show last run + off-peak state")
+    p.add_argument("--status", action="store_true", help="show the saved payload (as_of, n, similarity)")
     p.add_argument("--name-themes", action="store_true",
                    help="LLM-name the current (or --run-id) theme run only")
     p.add_argument("--rebuild-themes", action="store_true",
@@ -191,11 +191,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="with --rebuild-themes: the fine cut, nmf (tags) or embedding (stored vectors, k-means)")
     p.add_argument("--compare-themes", default=None, metavar="A,B",
                    help="print two theme runs side by side; writes nothing")
+    p.add_argument("--backfill-member-ranks", action="store_true",
+                   help="fill the NULL member ranks of the current (or --run-id) theme run; store-only (#2367)")
     p.add_argument("--build-only", action="store_true",
                    help="with --rebuild-themes: write the shadow run only (no cutover, no naming)")
     pick = p.add_mutually_exclusive_group()
-    warn = (" With --run: a full Fetch of exactly these names (SEC filings, DeepSeek profiles) that replaces "
-            "every peer score and relatedness_latest.json until the next default run.")
+    warn = (" With --run: a full Fetch of exactly these names (SEC filings, the reading service's profiles) that "
+            "replaces every peer score and relatedness_latest.json until the next default run.")
     pick.add_argument("--floor", type=_floor, default=None, metavar="M",
                       help="operating names with a market cap >= M USD millions (default: no floor, every member)."
                            + warn)
@@ -209,11 +211,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--nmf-max-iter", type=_max_iter, default=None, metavar="N",
                    help=f"with --rebuild-themes: the NMF iterations (default {DEFAULT_FIT.max_iter})")
     p.add_argument("--provider", choices=tuple(writers.WRITERS), default=None,
-                   help="the LLM that writes profiles (--run) or theme names (--name-themes, --rebuild-themes "
-                        "--name). Without it --run uses the board's writer (Settings, #360; EVREN by default) and "
-                        "theme naming its own pair (Settings, #404; EVREN by default). deepseek is off-peak gated "
-                        "and capped by --cap USD; evren (no "
-                        "fee) has no off-peak gate and no call cap unless --limit N (avo, 2 Nov 2026)")
+                   help="the --run path (see --limit); no model is called either way (#1520). Theme naming runs on "
+                        "its own Settings pair (job relatedness.naming) and refuses --provider")
     args = p.parse_args(argv)
     explicit = args.provider
     # --run writes with the board's writer unless --provider names one (#360). ``--score`` and ``--status`` write
@@ -231,6 +230,9 @@ def main(argv: list[str] | None = None) -> int:
         run_writer, run_model = explicit or writers.DEFAULT, None
     if explicit == "evren" and not args.run:
         p.error(f"--provider {explicit} goes with --run only")
+    if explicit and (args.name_themes or args.name):
+        # Naming reads its own pair; a --provider here was printed in the banner and never called (#2257 F4).
+        p.error("--provider does not go with theme naming: it runs on its Settings pair (relatedness.naming)")
     if args.run and run_writer != "deepseek":
         if explicit and args.cap is not None:
             p.error(f"--cap is USD and DeepSeek's only; with --provider {explicit}, --limit N caps the calls")
@@ -266,6 +268,33 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--build-only writes the shadow run only: --name and --adopt-medium-from belong to "
                 "--name-themes / --cutover")
 
+    if args.backfill_member_ranks:
+        if any((args.run, args.score, args.status, args.name_themes, args.rebuild_themes, args.cutover,
+                args.compare_themes, args.provider, args.name, args.adopt_medium_from,
+                args.cap is not None, args.limit is not None, args.method != "nmf")):
+            p.error("--backfill-member-ranks runs on its own (with --run-id at most)")
+        from . import store_reads as sr, themes
+        try:
+            run_id = args.run_id or themes.current_run_id()
+        except Exception as exc:  # noqa: BLE001 - the strict read of the pinned run (#2433)
+            print(json.dumps({"error": f"cannot read the current theme run: {exc}"}, ensure_ascii=False))
+            return 1
+        if not run_id:
+            print(json.dumps({"error": "no run_id / no current theme run"}, ensure_ascii=False))
+            return 1
+        from revenuechaser.core import rawstore
+        if rawstore.get(sr.THEME_RUNS, run_id) is None:
+            print(json.dumps({"error": f"unknown theme run: {run_id!r}"}, ensure_ascii=False))
+            return 1
+        ranked = themes.backfill_member_ranks(run_id)
+        members = sr.run_rows(sr.THEME_MEMBERS, run_id)
+        caps = themes._universe_caps()
+        print(json.dumps({"run_id": run_id, "ranked": ranked, "members": len(members),
+                          "with_cap": sum(1 for m in members if caps.get(m["ticker"]) is not None),
+                          "unranked_after": sum(1 for m in members if m.get("rank") is None)}, ensure_ascii=False))
+        left = sum(1 for m in members if m.get("rank") is None)
+        return 1 if left else 0
+
     if args.score:
         t0 = time.monotonic()
         try:
@@ -291,6 +320,8 @@ def main(argv: list[str] | None = None) -> int:
             print("Peak override ON (set from the Hermes usage card) — DeepSeek calls "
                   "will run at the 2x peak rate until this window ends.")
     if args.status:
+        saved = engine.load_payload()
+        print(json.dumps({k: saved.get(k) for k in ("as_of", "n", "pending", "similarity")}, ensure_ascii=False))
         return 0
 
     if args.compare_themes:
@@ -302,27 +333,60 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.name_themes:
-        from . import naming
+        from . import naming, themes
         try:
-            named = naming.name_themes(args.run_id)
+            run_id = args.run_id or themes.current_run_id()
+        except Exception as exc:  # noqa: BLE001 - the strict read of the pinned run (#2433)
+            print(json.dumps({"error": f"cannot read the current theme run: {exc}"}, ensure_ascii=False))
+            return 1
+        try:
+            named = naming.name_themes(run_id)
         except deepseek.DeepSeekAuthError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 1
         print(_summary(**named))
         return 0
 
+    live = None
+    if args.cutover or (args.rebuild_themes and args.run_id) or args.adopt_medium_from == "current":
+        from . import themes
+        try:
+            live = themes.current_run_id()
+        except Exception as exc:  # noqa: BLE001 - a guard that cannot read the live run must not act (#2433)
+            print(json.dumps({"error": f"cannot read the current theme run: {exc}"}, ensure_ascii=False))
+            return 1
+    if args.adopt_medium_from == "current":
+        # Resolved before --cutover too: finalize_run got the literal "current" and adopted nothing (#2417).
+        args.adopt_medium_from = live
+
     if args.cutover:
         from . import themes
-        run_id = args.run_id or themes.current_run_id()
+        run_id = args.run_id or live
         if not run_id:
             print(json.dumps({"error": "no run_id / no current theme run"},
                              ensure_ascii=False))
             return 1
-        if run_id == themes.current_run_id():
+        if run_id == live:
             print(json.dumps({"error": f"theme run {run_id!r} is the current (live) run; "
                               "--cutover would rewrite it in place. Build a new run "
                               "with --rebuild-themes (or pass another --run-id)."},
                              ensure_ascii=False))
+            return 1
+        try:
+            unthemed, themed = themes.unthemed_count(run_id)
+        except Exception as exc:  # noqa: BLE001 - a check that cannot read the profiles must not let the switch by
+            print(json.dumps({"error": f"cannot count the unthemed companies: {exc}"}, ensure_ascii=False))
+            return 1
+        share = unthemed / max(1, themed + unthemed)
+        if share > MAX_UNTHEMED:
+            # The rebuild path's check, now on --cutover too (#2257 F1, #2264 BD-P8-F2).
+            from . import store_reads as sr
+            if not sr.member_count_of_run(run_id):   # a mistyped id reads as 100 % unthemed: say what it is
+                print(json.dumps({"error": f"theme run {run_id!r} has no members; cutover refused"},
+                                 ensure_ascii=False))
+                return 1
+            print(json.dumps({"error": f"run {run_id!r} leaves {share:.0%} of the profiled companies unthemed "
+                              f"(limit {MAX_UNTHEMED:.0%}); not cut over, the live run stays"}, ensure_ascii=False))
             return 1
         try:
             print(_summary(**themes.finalize_run(run_id, args.adopt_medium_from, coarse=args.coarse)))
@@ -331,13 +395,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
 
-    if args.adopt_medium_from == "current":
-        from . import themes
-        args.adopt_medium_from = themes.current_run_id()
-
     if args.rebuild_themes:
         from . import naming, themes
-        if args.run_id and args.run_id == themes.current_run_id():
+        if args.run_id and args.run_id == live:
             print(json.dumps({"error": f"theme run {args.run_id!r} is the current "
                               "(live) run; a rebuild would blank it in place. "
                               "Use a new --run-id."}, ensure_ascii=False))
@@ -389,12 +449,6 @@ def main(argv: list[str] | None = None) -> int:
               "--rebuild-themes or --cutover")
         return 0
 
-    absent = writers.missing_text(run_writer) if run_writer == "evren" else None
-    if absent:
-        # Nothing runs without the writer's key: no SEC request, no store write (#360). Not green.
-        print(json.dumps({"provider": run_writer, "model": run_model or evren.MODEL, "calls": 0, "cost_usd": 0.0,
-                          "stopped_reason": "missing", "error": absent}, ensure_ascii=False))
-        return 1
     if run_writer != "deepseek":
         return _free_run(run_writer, chosen, args.limit, run_model)
     return _deepseek_run(chosen, args.limit, args.cap, run_model)
@@ -416,9 +470,8 @@ def _deepseek_run(chosen, limit, cap, model: str | None = None) -> int:
     pending = payload.get("pending") or 0
     reason = payload.get("stopped_reason")
     if reason or pending > 0:
-        # Stopped (peak, cap) or work left: one JSON object naming what is done, what is pending and why.
-        # Exit 1 only for a stop the next run cannot fix on its own (a bad credential or repeated transient
-        # failures); peak, the cost cap and pending names exit 0 (C-F1) — they are the normal night-to-night state.
+        # Work left: one JSON object naming what is done, what is pending and why. Green: the board stops on no
+        # failure of its own since #1520, and the exits for one went with #2369 (C-F1: pending is the normal state).
         out = {"done": done, "pending": pending,
                "next_off_peak": payload.get("next_off_peak")}
         if reason:
@@ -426,7 +479,7 @@ def _deepseek_run(chosen, limit, cap, model: str | None = None) -> int:
         if payload.get("error"):
             out["error"] = payload["error"]
         print(json.dumps(out, ensure_ascii=False))
-        return 1 if reason in _FAILED_STOP_REASONS else 0
+        return 0
     print(json.dumps({"n": done, "pending": pending,
                       "next_off_peak": payload.get("next_off_peak")},
                      ensure_ascii=False))

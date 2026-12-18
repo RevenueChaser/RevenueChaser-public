@@ -5,7 +5,7 @@ C13/P5 the CLI's and the dashboard runner's messages, C24 one reader of the curr
 What this file held until #1520: the cost cap (C14/N4), the stop event (P6), the unparseable cached reply (P2),
 the prompt-version cache miss (C22) and the EVREN pool cap. Every one of them was a rule of the board's own
 profile writer, which is gone; the SEC reading service carries them and ``rcdata/tests/test_sec_reads.py`` tests
-them. The CLI's own handling of a ``stopped_reason`` stays, because the payload keys stay.
+them. The exits for an auth or transient stop went with #2369: the board has no stop of its own to exit on.
 """
 from __future__ import annotations
 
@@ -51,30 +51,6 @@ def test_cli_run_exits_zero_at_the_cost_cap_and_when_work_is_pending(rawstore_tm
     assert cli.main(["--run"]) == 0
     out = _json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert out["done"] == 4 and out["pending"] == 6
-
-
-def test_cli_run_exits_one_for_an_auth_stop(rawstore_tmp_db, monkeypatch, capsys):
-    import json as _json
-    from revenuechaser.module_relatedness import __main__ as cli
-
-    monkeypatch.setattr(engine, "run", lambda **k: {
-        "n": 0, "pending": 8, "next_off_peak": None,
-        "stopped_reason": "auth", "error": "DeepSeek rejected the API key (HTTP 401)"})
-    assert cli.main(["--run"]) == 1          # a bad credential the next run cannot fix (C-F1)
-    out = _json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert out["stopped_reason"] == "auth" and "401" in out["error"]
-
-
-def test_cli_run_exits_one_for_a_transient_stop(rawstore_tmp_db, monkeypatch, capsys):
-    import json as _json
-    from revenuechaser.module_relatedness import __main__ as cli
-
-    monkeypatch.setattr(engine, "run", lambda **k: {
-        "n": 3, "pending": 5, "next_off_peak": None,
-        "stopped_reason": "transient", "error": "DeepSeek HTTP 503"})
-    assert cli.main(["--run"]) == 1          # repeated transient failures stop the run (P6, C-F1)
-    out = _json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert out["stopped_reason"] == "transient"
 
 
 def test_cli_run_clean_exits_zero(rawstore_tmp_db, monkeypatch, capsys):

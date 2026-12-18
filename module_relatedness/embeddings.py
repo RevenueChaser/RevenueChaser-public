@@ -21,13 +21,17 @@ from . import config
 logger = logging.getLogger(__name__)
 
 HASH_BYTES = 16
+#: Above this the segment shares come from more than one breakdown (#2159); at or below it they stay as written.
+SHARE_SUM_MAX = 1.05
 _MODEL = None
 
 
 def pieces(pj: dict | None) -> list[tuple[str, float]]:
     """``[(text, weight)]`` for one v3 profile: the summary at weight 1, each segment line at its share.
 
-    Segments without a share split one weight equally. No summary and no segment: ``[]`` (no vector)."""
+    Segments without a share split one weight equally. Shares summing above ``SHARE_SUM_MAX`` (an answer that lists
+    several breakdowns, #2159: up to 4.07 measured) are scaled to sum to 1, so the segments never outweigh the summary.
+    No summary and no segment: ``[]`` (no vector)."""
     pj = pj or {}
     out = []
     summary = str(pj.get("summary") or "").strip()
@@ -49,7 +53,8 @@ def pieces(pj: dict | None) -> list[tuple[str, float]]:
     if segs:
         known = [w for _, w in segs if w is not None]
         if len(known) == len(segs):
-            out += segs
+            total = sum(known)
+            out += segs if total <= SHARE_SUM_MAX else [(line, w / total) for line, w in segs]
         else:
             out += [(line, 1.0 / len(segs)) for line, _ in segs]
     return out

@@ -68,12 +68,15 @@ def mode_stamp(writer: tuple[str, str] | None = None) -> dict:
 
 
 def profile_rows(tickers: list[str] | None = None) -> list[dict]:
-    """The board's profile rows of ``tickers``, every row when None or empty.
+    """The board's profile rows of ``tickers``: every row when None, none when empty.
 
     They are the SEC reading service's ``company.profile`` answers, read where they are, as Value Chain reads them
     (``engine.service_rows``, #894 step 3b); each also carries ``attributes``, the tag lists. The row has the shape
     the board's own ``relatedness_profiles`` had until #1520, so this module's readers did not change with it.
+    An empty list asks for nothing (#2257 F3): ``service_rows`` reads an empty ask as the whole board.
     """
+    if tickers is not None and not tickers:
+        return []
     from .engine import service_rows
     return service_rows(tickers)
 
