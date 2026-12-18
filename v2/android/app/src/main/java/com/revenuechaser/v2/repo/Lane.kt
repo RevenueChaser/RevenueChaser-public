@@ -19,8 +19,16 @@ class Lane<T>(private val parse: (ByteArray) -> T?) {
         try {
             repo.load(key, path).collect { s ->
                 if (s.body != null && s.body !== parsedFrom) {
-                    parsed.value = withContext(Dispatchers.Default) { parse(s.body) }
                     parsedFrom = s.body
+                    // A body that does not parse (the cached one, say) leaves the read going for the checked one (main 4c4bd196).
+                    try {
+                        parsed.value = withContext(Dispatchers.Default) { parse(s.body) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        snapshot.value = s.copy(problem = Problem.Unreadable, detail = e.javaClass.simpleName, checked = true)
+                        return@collect
+                    }
                 }
                 snapshot.value = s
             }
