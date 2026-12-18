@@ -31,7 +31,8 @@ def test_the_options_kind_is_served_at_version_7():
                                                      tables.THETADATA_OPTION_CHAIN_SOURCE)
     assert tables.TABLES["option_expiry"].sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE,
                                                      tables.THETADATA_OPTION_CHAIN_SOURCE)
-    assert tables.TABLES["option_daily"].sources == (tables.LIST_SOURCE, tables.THETADATA_OPTION_CHAIN_SOURCE)
+    assert tables.TABLES["option_daily"].sources == (tables.LIST_SOURCE, tables.THETADATA_OPTION_CHAIN_SOURCE,
+                                                       tables.THETADATA_IV_SOURCE)
     assert tables.TABLES["option_daily"].owner == ("thetadata", "uw")
     for name in ("option_eod", "option_strike", "option_expiry", "option_daily", "er_options"):
         assert tables.THETADATA_OPTION_CHAIN_SOURCE in tables.TABLES[name].sources, name

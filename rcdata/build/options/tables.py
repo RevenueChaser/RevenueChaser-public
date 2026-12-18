@@ -161,7 +161,8 @@ OPTION_DAILY = Table(
     [("session_date", "DATE"), ("ticker", "TEXT"), ("expiries", "INTEGER"), ("contracts", "INTEGER")]
     + _doubles(GEX_LEVEL_FIELDS) + _doubles(VOLUME_DOUBLES) + _counts(VOLUME_COUNTS)
     + [("iv_rank_1y", "DOUBLE"), ("iv_rank_volatility", "DOUBLE"), ("close", "DOUBLE")] + PROVENANCE,
-    ("session_date", "ticker"), (LIST_SOURCE, THETADATA_OPTION_CHAIN_SOURCE), owner=("thetadata", "uw"))
+    ("session_date", "ticker"), (LIST_SOURCE, THETADATA_OPTION_CHAIN_SOURCE, THETADATA_IV_SOURCE),
+    owner=("thetadata", "uw"))
 
 OPTION_PRINT = Table(
     "option_print",

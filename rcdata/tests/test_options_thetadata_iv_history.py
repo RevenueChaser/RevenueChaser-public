@@ -4,7 +4,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
-from datetime import date
+from datetime import date, timedelta
 
 import duckdb
 import httpx
@@ -126,3 +126,52 @@ def test_a_root_typed_before_first_moved_back_is_typed_again_once_its_months_are
     with _ctx(handler) as ctx:
         assert ih.DATASET.fetch(ctx, date(2026, 12, 11)) == [ih.answer_path("AAA", D.replace(day=1), "eod")]
     assert asked == [], "held months are not asked again"
+
+
+OI = "symbol,expiration,strike,right,timestamp,open_interest\n"
+
+
+def _daily(day: date) -> dict:
+    part = tables.partition_path(ih.SOURCE, "option_daily", day)
+    cols = [c for c, _ in tables.OPTION_DAILY.schema]
+    got = duckdb.sql(f"SELECT * FROM read_parquet('{part}')").fetchall()
+    assert len(got) == 1
+    return dict(zip(cols, got[0]))
+
+
+def test_typing_a_root_writes_its_option_daily_row_with_volume_and_the_held_open_interest():
+    base.write_raw(ih.answer_path("AAA", D.replace(day=1), "oi"),
+                   (OI + f'"AAA","2026-11-27",100.000,"CALL",{D}T06:30:00.000,70\n'
+                         f'"AAA","2026-11-27",100.000,"PUT",{D}T06:30:00.000,30\n'
+                         f'"AAA","2026-12-04",95.000,"PUT",{D}T06:30:00.000,5\n').encode())
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
+    row = _daily(D)
+    assert (row["ticker"], row["contracts"], row["expiries"]) == ("AAA", 18, 3)
+    assert (row["call_volume"], row["put_volume"]) == (45, 45)
+    assert (row["call_open_interest"], row["put_open_interest"]) == (70, 35)
+    assert row["close"] == 100.0 and row["source"] == "thetadata" and row["call_wall"] is None
+
+
+def test_without_an_oi_file_the_row_keeps_volume_and_no_open_interest():
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
+    row = _daily(D)
+    assert row["call_volume"] == 45 and row["call_open_interest"] is None and row["put_open_interest"] is None
+
+
+def test_no_option_daily_row_after_daily_to_and_a_root_typed_without_them_is_typed_again(monkeypatch):
+    monkeypatch.setattr(ih, "DAILY_TO", D - timedelta(days=1))
+    base.write_raw_json(ih.typed_path("AAA"), {"first": ih.FIRST.isoformat()})
+    assert not ih.typed("AAA"), "a root typed before option_daily is typed again"
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
+    assert not tables.partition_path(ih.SOURCE, "option_daily", D).exists()
+    assert ih.typed("AAA")
+
+
+def test_option_daily_reads_the_iv_history_folder():
+    assert ih.SOURCE in tables.OPTION_DAILY.sources

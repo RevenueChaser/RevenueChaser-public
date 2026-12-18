@@ -240,7 +240,8 @@ def test_option_eod_rows_and_sources_unchanged_and_board_falls_back_per_session(
     assert tables.OPTION_EOD.sources == (tables.LIST_SOURCE, tables.SCREENER_SOURCE,
                                          tables.THETADATA_OPTION_CHAIN_SOURCE)
     assert tables.OPTION_EOD.owner == ("thetadata", "uw")
-    assert tables.OPTION_DAILY.sources == (tables.LIST_SOURCE, tables.THETADATA_OPTION_CHAIN_SOURCE)
+    assert tables.OPTION_DAILY.sources == (tables.LIST_SOURCE, tables.THETADATA_OPTION_CHAIN_SOURCE,
+                                            tables.THETADATA_IV_SOURCE)
     assert read.DATASET_OF_TABLE["option_eod"] == "uw/option_list"
     assert read.DATASET_OF_TABLE["option_daily"] == "uw/option_list"
     assert len(read.option_chain("AAPL", UW_SESSION)) == 42
