@@ -24,18 +24,25 @@ import contextvars
 import gzip
 import json
 import logging
+import math
 import os
 import threading
 import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
 import duckdb
 import httpx
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - POSIX only
+    fcntl = None  # type: ignore[assignment]
 
 from ...core import calendar, config, job_lock, rawstore
 from .. import caps, ops, serving
@@ -46,6 +53,8 @@ logger = logging.getLogger(__name__)
 # Keyless sources: a small retry ladder of their own (429, 5xx and transport errors), every attempt counted.
 HTTP_ATTEMPTS = 3
 HTTP_BACKOFF_S = 2.0
+# A server's wait on a 429 (Retry-After / ratelimit-reset) is honoured up to this many seconds.
+HTTP_RETRY_AFTER_CAP_S = 60.0
 HTTP_TIMEOUT_S = 60.0
 USER_AGENT = "RevenueChaser market-data builder"
 # A contact for the User-Agent (BLS refuses clients without one): from the environment, never written in the code.
@@ -742,6 +751,34 @@ def _log_http(ctx: RunContext, provider: str, method: str, url: str, result: str
                  ms=(time.monotonic() - started) * 1000)
 
 
+def _retry_after_s(headers: Any, step: float) -> float:
+    """The wait a 429 answer asks for (``Retry-After`` seconds or HTTP date, else ``ratelimit-reset`` seconds),
+    never shorter than the ladder ``step`` and never longer than ``HTTP_RETRY_AFTER_CAP_S``."""
+    raw = str(headers.get("Retry-After") or "").strip()
+    value: float | None = None
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            try:
+                when = parsedate_to_datetime(raw)
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+                value = (when - datetime.now(timezone.utc)).total_seconds()
+            except (TypeError, ValueError, OverflowError):
+                value = None
+    if value is None:
+        reset = str(headers.get("ratelimit-reset") or "").strip()
+        if reset:
+            try:
+                value = float(reset)
+            except ValueError:
+                value = None
+    if value is None or not math.isfinite(value) or value < step:
+        return step
+    return min(value, HTTP_RETRY_AFTER_CAP_S)
+
+
 def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = None,
              headers: dict | None = None, keyed: bool = False, accept: tuple[int, ...] = (),
              attempts: int | None = None, pacer: "Pacer | None" = None,
@@ -756,11 +793,15 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
     ``pacer``, when given, waits immediately before each wire request (after ``check_cap`` and ``count``).
     ``follow_redirects=False`` answers a 30x as it is: a caller whose key rides in a header of its own passes it,
     because httpx drops only ``Authorization`` when a redirect leaves the host.
+    A 429 is retried after the server's ``Retry-After`` (seconds or HTTP date) or ``ratelimit-reset`` seconds when
+    usable, never shorter than the ladder step and never longer than ``HTTP_RETRY_AFTER_CAP_S`` (#2041).
     A raise spends a ``failures`` count only when ``counts_as_failure`` says the provider misbehaved (#1304).
     """
     last, status, transport = "", None, False
     redirects = {} if follow_redirects is None else {"follow_redirects": follow_redirects}
     for attempt in range(1, (attempts or HTTP_ATTEMPTS) + 1):
+        step = HTTP_BACKOFF_S * 2 ** (attempt - 1)
+        wait = step
         ctx.check_cap(provider)
         ctx.count(provider, calls=1, logged=True)   # counted when sent: a request cut off by a kill was still made
         if pacer is not None:
@@ -775,6 +816,7 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
             _log_http(ctx, provider, "GET", url, f"HTTP {r.status_code}", started)
             if r.status_code == 429:
                 ctx.count(provider, http_429=1)
+                wait = _retry_after_s(r.headers, step)
             if r.status_code < 400 or r.status_code in accept:
                 return r
             last, status, transport = f"HTTP {r.status_code}", r.status_code, False
@@ -783,7 +825,7 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
             if not (r.status_code == 429 or r.status_code >= 500):
                 break
         if attempt < (attempts or HTTP_ATTEMPTS):
-            ctx.sleep(HTTP_BACKOFF_S * 2 ** (attempt - 1))
+            ctx.sleep(wait)
     if counts_as_failure(status):
         ctx.count(provider, failures=1, logged=True)
     raise SourceError(f"{provider} {url}: {last}", status=status, transport=transport)
@@ -975,14 +1017,74 @@ def upsert_partition(rows: list[dict], schema: list[tuple[str, str]], key: list[
 
 class Pacer:
     """At most ``limit`` calls in any ``window_s`` window (60 s by default; ``caps.WINDOWS`` has the providers' own):
-    ``wait()`` before each call sleeps when the window is full."""
+    ``wait()`` before each call sleeps when the window is full.
+
+    With ``shared`` (a state-file path) the window is kept in that file under an ``fcntl`` lock, so every process
+    asking the provider shares it (#2041); it uses the wall clock, since separate processes share no monotonic one.
+    """
 
     def __init__(self, limit: int, window_s: float = 60.0, clock: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], Any] = time.sleep):
+                 sleep: Callable[[float], Any] = time.sleep, shared: Path | str | None = None):
         self.limit, self.window_s, self._clock, self._sleep = limit, window_s, clock, sleep
         self._sent: deque[float] = deque()
+        self._shared = Path(shared) if shared is not None else None
+        self._lock_path = self._shared.with_name(self._shared.name + ".lock") if self._shared else None
+
+    @contextlib.contextmanager
+    def _file_lock(self):
+        if fcntl is None:
+            raise SourceError(f"pacer {self._shared} requires fcntl (POSIX)")
+        self._lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self._lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    def _read_shared(self, now: float) -> list[float]:
+        try:
+            raw = self._shared.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return []
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return []
+        if not isinstance(data, list):
+            return []
+        out = []
+        for t in data:
+            if isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t):
+                continue
+            if now - self.window_s < t <= now + 1.0:
+                out.append(float(t))
+        return sorted(out)
+
+    def _write_shared(self, sent: list[float]) -> None:
+        tmp = self._shared.with_name(f"{self._shared.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(sent), encoding="utf-8")
+        os.replace(tmp, self._shared)
+
+    def _wait_shared(self) -> None:
+        while True:
+            with self._file_lock():
+                now = time.time()
+                sent = self._read_shared(now)
+                if len(sent) < self.limit:
+                    sent.append(now)
+                    self._write_shared(sent)
+                    return
+                delay = max(sent[0] + self.window_s - now, 0.001)
+            time.sleep(delay)
 
     def wait(self) -> None:
+        if self._shared is not None:
+            self._wait_shared()
+            return
         while True:
             now = self._clock()
             while self._sent and now - self._sent[0] >= self.window_s:
@@ -996,10 +1098,12 @@ class Pacer:
 
 def run_pacer(ctx: RunContext, provider: str) -> Pacer:
     """The run's one pacer of ``provider`` at its published window (``caps.WINDOWS``), shared by every dataset of the
-    run that asks that provider (``ctx.pending``)."""
+    run that asks that provider (``ctx.pending``) and, through its state file under ``config.MARKET_DIR``, by every
+    process asking that provider at the same time (#2041)."""
     key = f"_pacer_{provider}"
     if key not in ctx.pending:
-        ctx.pending[key] = Pacer(*caps.WINDOWS[provider], clock=ctx.clock, sleep=ctx.sleep)
+        shared = Path(config.MARKET_DIR) / "pace" / f"{provider}.json"
+        ctx.pending[key] = Pacer(*caps.WINDOWS[provider], clock=ctx.clock, sleep=ctx.sleep, shared=shared)
     return ctx.pending[key]
 
 
