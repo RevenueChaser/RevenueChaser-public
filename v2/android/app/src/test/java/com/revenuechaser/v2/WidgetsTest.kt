@@ -1,0 +1,117 @@
+package com.revenuechaser.v2
+
+import com.revenuechaser.v2.ui.BREADTH_WIDGET
+import com.revenuechaser.v2.ui.SERIES_WIDGET
+import com.revenuechaser.v2.ui.widgetsNow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import java.time.Instant
+
+/** The macro widgets over the Welcome job's real part shapes (`macro.fixture.json`, read 11 Dec 2026). */
+class WidgetsTest {
+    private val savedClock = widgetsNow
+
+    @Before fun pinClock() {
+        widgetsNow = { Instant.parse("2026-12-11T17:00:00Z").toEpochMilli() }
+    }
+
+    @After fun restoreClock() {
+        widgetsNow = savedClock
+    }
+
+    private fun part(json: String): JsonElement = Json.parseToJsonElement(json)
+
+    private val breadth = """
+        {"as_of":"2026-12-10","source":"prices store","universe":5325,"names":5299,
+         "advancers":798,"decliners":4381,"above_50d":1458,"above_50d_of":5257,
+         "pct_above_50d":27.7,"near_high":297,"near_high_of":4974,"pct_near_high":6.0,
+         "line":{"session_date":["2026-12-09","2026-12-10"],
+                 "pct_above_50d":[35.3,27.7],"ad_net":[799,-3583]}}
+    """.trimIndent()
+
+    private val series = """
+        {"as_of":"2026-12-10","source":"market store (FRED, Yahoo)","tiles":[
+         {"series":"DGS2","label":"US 2-year yield","unit":"%","value":4.78,"change":-0.04999999999999982,"as_of":"2026-12-09"},
+         {"series":"US10Y","label":"US 10-year yield","unit":"%","value":4.92,"change":-0.08999999999999986,"as_of":"2026-12-09"},
+         {"series":"DGS30","label":"US 30-year yield","unit":"%","value":5.31,"change":-0.07000000000000028,"as_of":"2026-12-09"},
+         {"series":"T10YIE","label":"10-year breakeven inflation","unit":"%","value":2.11,"change":-0.020000000000000018,"as_of":"2026-12-09"},
+         {"series":"BAMLH0A0HYM2","label":"High-yield OAS","unit":"%","value":3.65,"change":0.04999999999999982,"as_of":"2026-12-09"},
+         {"series":"BAMLC0A0CM","label":"Investment-grade OAS","unit":"%","value":0.95,"change":0.0,"as_of":"2026-12-09"},
+         {"series":"MORTGAGE30US","label":"30-year mortgage rate","unit":"%","value":7.23,"change":0.020000000000000462,"as_of":"2026-12-10"},
+         {"series":"WALCL","label":"Fed balance sheet","unit":"USD mn","value":6743107.0,"change":5334.0,"as_of":"2026-12-09"},
+         {"series":"RRPONTSYD","label":"Overnight reverse repo","unit":"USD bn","value":2.645,"change":2.364,"as_of":"2026-12-10"},
+         {"series":"DCOILWTICO","label":"WTI crude","unit":"USD","value":84.21,"change":0.6299999999999955,"as_of":"2026-12-08"},
+         {"series":"MOVE","label":"MOVE (bond volatility)","unit":"","value":86.0886001586914,"change":-2.651397705078125,"as_of":"2026-12-10"}
+        ]}
+    """.trimIndent()
+
+    @Test fun breadthDrawsFourTilesWithCountsBehindEachShareAndTheMoveInPoints() {
+        val body = BREADTH_WIDGET.select(part(breadth))
+        assertEquals(
+            listOf("% above 50-day average", "Advancers − decliners", "Within 5% of 52-week high", "Names with a bar"),
+            body.tiles.map { it.label },
+        )
+        val (above, ad, near, coverage) = body.tiles
+        assertEquals("27.7%", above.value)
+        // 35.3 on 9 Dec, 27.7 on 10 Dec: a fall of 7.6 points, said in points, not as a percent change.
+        assertEquals("1,458 of 5,257 names · −7.6 pp vs prior session", above.sub)
+        assertEquals(-1, above.tone)
+        assertEquals("−3,583", ad.value)
+        assertEquals("798 up · 4,381 down", ad.sub)
+        assertEquals("6.0%", near.value)
+        assertEquals("5,299 of 5,325", coverage.value)
+    }
+
+    @Test fun breadthKeepsTheFourTilesEachMissingBeforeThePartIsIn() {
+        val body = BREADTH_WIDGET.select(JsonNull)
+        assertEquals(listOf("—", "—", "—", "—"), body.tiles.map { it.value })
+        assertEquals(4, body.tiles.size)
+    }
+
+    @Test fun seriesDrawsElevenTilesInJobOrderEachInItsOwnUnitAndDay() {
+        val body = SERIES_WIDGET.select(part(series))
+        assertEquals(
+            listOf(
+                "US 2-year yield", "US 10-year yield", "US 30-year yield", "10-year breakeven inflation",
+                "High-yield OAS", "Investment-grade OAS", "30-year mortgage rate", "Fed balance sheet",
+                "Overnight reverse repo", "WTI crude", "MOVE (bond volatility)",
+            ),
+            body.tiles.map { it.label },
+        )
+        val by = body.tiles.associateBy { it.label }
+        assertEquals("4.78%", by.getValue("US 2-year yield").value)
+        assertEquals("−0.05 pp vs prior print · 9 Dec", by.getValue("US 2-year yield").sub)
+        assertEquals("$6.7T", by.getValue("Fed balance sheet").value)       // 6,743,107 USD mn
+        assertEquals("$2.6B", by.getValue("Overnight reverse repo").value) // 2.645 USD bn
+        assertEquals("$84.21", by.getValue("WTI crude").value)
+        assertEquals("+$0.63 vs prior print · 8 Dec", by.getValue("WTI crude").sub)
+        assertEquals("86.1", by.getValue("MOVE (bond volatility)").value)
+    }
+
+    @Test fun seriesKeepsATileThePartDoesNotCarryInItsPlace() {
+        val root = part(series).jsonObject
+        val kept = root.getValue("tiles").jsonArray.filter {
+            it.jsonObject.getValue("series").jsonPrimitive.content != "T10YIE"
+        }
+        val without = SERIES_WIDGET.select(JsonObject(root + ("tiles" to JsonArray(kept))))
+        assertEquals(11, without.tiles.size)
+        assertEquals("10-year breakeven inflation", without.tiles[3].label)
+        assertEquals("—", without.tiles[3].value)
+    }
+
+    @Test fun seriesKeepsAllElevenTilesMissingBeforeThePartIsIn() {
+        val tiles = SERIES_WIDGET.select(JsonNull).tiles
+        assertEquals(List(11) { "—" }, tiles.map { it.value })
+        assertEquals("Fed balance sheet", tiles[7].label)
+    }
+}

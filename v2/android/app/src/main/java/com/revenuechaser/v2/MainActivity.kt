@@ -40,6 +40,7 @@ import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.FileStore
 import com.revenuechaser.v2.repo.Lane
 import com.revenuechaser.v2.repo.Payload
+import com.revenuechaser.v2.repo.Problem
 import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Repository
@@ -64,13 +65,20 @@ import com.revenuechaser.v2.ui.RcScreenToolbar
 import com.revenuechaser.v2.ui.RcStatusLine
 import com.revenuechaser.v2.ui.RcTheme
 import com.revenuechaser.v2.ui.RcTopBar
+import com.revenuechaser.v2.ui.ALL_WIDGETS
+import com.revenuechaser.v2.ui.PanelState
 import com.revenuechaser.v2.ui.ScreenTab
 import com.revenuechaser.v2.ui.ThemePref
+import com.revenuechaser.v2.ui.WIDGETS
 import com.revenuechaser.v2.ui.WatchListScreen
+import com.revenuechaser.v2.ui.WelcomeScreen
+import com.revenuechaser.v2.ui.WidgetDef
+import com.revenuechaser.v2.ui.WidgetPayload
 import com.revenuechaser.v2.ui.age
 import com.revenuechaser.v2.ui.parsePart
 import com.revenuechaser.v2.ui.parseScreener
 import com.revenuechaser.v2.ui.parseWatchLists
+import com.revenuechaser.v2.ui.parseWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,10 +110,28 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     private val screeners = mutableMapOf<String, ScreenerState>()
     private val watchBoards = mutableMapOf<String, Lane<WatchBoard>>()
     private val watchTabs = mutableMapOf<String, Lane<Map<String, JsonObject>>>()
+    private val welcomeLanes = mutableMapOf<String, Lane<WidgetPayload>>()
     val watchTabsVersion = MutableStateFlow(0)
     val lists = Lane(::parseWatchLists)
 
     fun screener(key: String): ScreenerState = screeners.getOrPut(key) { ScreenerState() }
+
+    /** One lane per Welcome widget part (`welcome.<part>`); its parser is the widget's own slice function. */
+    fun welcomeLane(widget: WidgetDef): Lane<WidgetPayload> = welcomeLanes.getOrPut(widget.part) {
+        Lane { bytes -> parseWidget(widget.part, widget.select, bytes) }
+    }
+
+    /** The Welcome tab's parts, read one after another (small parts, one worker): a board slice falls back to the
+     * whole board on 404, as the web hub does while a board has not written its part yet. */
+    fun refreshWelcome() = viewModelScope.launch {
+        for (w in ALL_WIDGETS) {
+            val lane = welcomeLane(w)
+            lane.run(repo, "welcome.${w.part}", "api/v1/boards/${w.board}/part/${w.part}")
+            if (WIDGETS.any { it.id == w.id } && lane.snapshot.value?.problem == Problem.NoEnvelope) {
+                lane.run(repo, "welcome.${w.part}", "api/v1/boards/${w.board}")
+            }
+        }
+    }
 
     fun watchBoard(id: String): Lane<WatchBoard> = watchBoards.getOrPut(id) { Lane(::parseWatchBoard) }
 
@@ -283,6 +309,12 @@ fun App(vm: RcViewModel) {
     val boardSnap by screener.board.snapshot.collectAsState()
     val boardBusy by screener.board.refreshing.collectAsState()
     val refresh by screener.refresh.collectAsState()
+    val welcomePanels: List<Pair<WidgetDef, PanelState>> = ALL_WIDGETS.map { w ->
+        val lane = remember(w.part) { vm.welcomeLane(w) }
+        val snap by lane.snapshot.collectAsState()
+        val parsed by lane.parsed.collectAsState()
+        w to PanelState(parsed?.body, snap, parsed?.asof, parsed?.runId)
+    }
 
     // Back goes to the first destination (Welcome); back from it closes the app (contract §5.2).
     BackHandler(enabled = page != 0) { scope.launch { pager.animateScrollToPage(0) } }
@@ -292,6 +324,7 @@ fun App(vm: RcViewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 when (page) {
+                    0 -> vm.refreshWelcome().join()
                     1 -> vm.refreshLists().join()
                     2 -> if (screenerRef(DESTS[2], screenersKey).native) vm.refreshBoard(screenersKey).join()
                 }
@@ -336,13 +369,17 @@ fun App(vm: RcViewModel) {
             2 -> boardSnap
             else -> null
         }
+        val welcomeChecked = welcomePanels.mapNotNull { it.second.snapshot?.savedAtMs }.maxOrNull()
         val dot = when {
+            page == 0 && welcomePanels.any { it.second.snapshot?.problem != null } -> c.amber
+            page == 0 -> if (welcomeChecked != null) c.pos else c.muted
             currentSnap?.problem != null -> c.amber
             currentSnap?.checked == true -> c.pos
             else -> c.muted
         }
         val themeLabel = when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" }
         val statusText = when (page) {
+            0 -> welcomeChecked?.let { "Door · checked ${age(now - it)}" } ?: "—"
             1 -> watchSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
             2 -> if (screenerBoard.native) boardSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—" else "—"
             else -> "—"
@@ -359,6 +396,7 @@ fun App(vm: RcViewModel) {
             else -> null
         }
         val toolbarCount = when (page) {
+            0 -> welcomePanels.count { it.second.body != null }
             1 -> watchParsed?.payload?.symbols
             else -> null
         }
@@ -386,7 +424,7 @@ fun App(vm: RcViewModel) {
                 }
                 HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { p ->
                     when (p) {
-                        0 -> PlaceholderScreen("Welcome")
+                        0 -> WelcomeScreen(panels = welcomePanels, nowMs = now)
                         1 -> WatchListScreen(
                             snapshot = watchSnap,
                             board = watchParsed,
