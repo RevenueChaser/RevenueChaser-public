@@ -97,7 +97,7 @@ def render_html(data: dict, today: date | None = None) -> str:
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{TITLE}</title><script>{THEME_JS}</script><style>{THEME_CSS}{_CSS}{ai_debt.CSS}</style></head>
 <body><main class="cr">
-<header><h1>{TITLE}</h1><span class="sub">The weekly US credit report, as printed, each value checked against the
+<header><h1>{TITLE}</h1><span class="sub">The weekly US credit report, each value checked against the
 report's own page.</span>{_age_line(data["latest"], today)}</header>
 {_HELP}
 {sections}

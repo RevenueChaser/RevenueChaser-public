@@ -225,6 +225,7 @@ def test_the_fetch_reads_and_checks_in_one_pass(monkeypatch):
     [_map_reply(sections={"credit_spreads": [0, 2], "treasury_curve": ["2", "2"]})],   # no usable page range
     [_map_reply(), json.dumps({"cells": None})],                                # a section with no cells list
     [_map_reply(), _sections_reply(dict(CELL, item="Başka bir satır"))],        # every cell dropped: no cell left
+    [_map_reply(report_date=None), _sections_reply(CELL)],                      # a date the firewall refuses
 ])
 def test_a_reply_that_reads_nothing_writes_no_reading_and_the_report_waits(tmp_path, monkeypatch, replies):
     # review of PR #2478: an empty or broken reply must not become a reading that is never read again
@@ -261,3 +262,22 @@ def test_a_failing_reader_still_lets_the_fetch_check_the_hand_readings(monkeypat
     monkeypatch.setattr(runners.ledger, "add_note", notes.append)
     runners.run_credit_report()
     assert calls == [set()] and "the reader failed: no writer" in notes[0] and "ok 1" in notes[0]
+
+
+def test_the_layout_word_is_read_without_its_case(tmp_path, monkeypatch):
+    sha = _drop(tmp_path)
+    _use(monkeypatch, [_map_reply(layout=" Numbered"), _sections_reply(CELL)])
+    assert reader.run(folder=tmp_path, read_pages=_pages)["written"] == 1
+    assert json.loads((tmp_path / f"{sha}.extract.json").read_text(encoding="utf-8"))["report"]["layout"] == "numbered"
+
+
+def test_a_failure_of_the_box_stops_the_pass_and_counts_no_try(tmp_path, monkeypatch):
+    # second review of PR #2478: a missing pdftotext or a gateway outage must not park the reports for good
+    sha = _drop(tmp_path)
+    _use(monkeypatch, [])
+
+    def no_pdftotext(_pdf):
+        raise FileNotFoundError("pdftotext")
+
+    out = reader.run(folder=tmp_path, read_pages=no_pdftotext)
+    assert out["stopped"] and out["failed"] == 0 and not (tmp_path / f"{sha}.reader.json").exists()

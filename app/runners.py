@@ -1520,8 +1520,8 @@ def run_credit_report(uw=None) -> None:
         out = {"stopped": f"the reader failed: {exc}"}
     counts = ingest.ingest(fresh=set(out.get("written_files") or []))
     reading_said = (f"Credit report reading: {out.get('written', 0)} written by {out.get('provider', '')} "
-                    f"{out.get('model', '')}, {out.get('failed', 0)} failed, {out.get('waiting_left', 0)} still "
-                    "waiting")
+                    f"{out.get('model', '')}, {out.get('failed', 0)} failed, {out.get('left', 0)} left after "
+                    f"repeated failures (delete its .reader.json to retry), {out.get('waiting_left', 0)} still waiting")
     if out.get("stopped"):
         reading_said += f"; stopped: {out['stopped']}"
     said = ", ".join(f"{k} {v}" for k, v in counts.items() if v)

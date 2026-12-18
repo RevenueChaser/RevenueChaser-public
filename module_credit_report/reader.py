@@ -35,8 +35,8 @@ SECTION_TOKENS = 16000
 
 _SECTION_MEANINGS = {
     "credit_spreads": "credit spreads (section 1, Kredi Risk Primleri)",
-    "treasury_curve": "Treasury yields and the curve (sections 2 and 3, Hazine Getirileri ve Eğri and the curve "
-                      "dynamics)",
+    "treasury_curve": "Treasury yields and the curve (sections 2 and 3: the Treasury yields and curve section and the "
+                      "curve dynamics section)",
     "week_diff": "changes from last week (Geçen Haftadan Farklar)",
 }
 
@@ -44,7 +44,7 @@ MAP_SYSTEM = (
     "You read a weekly US credit market report (Turkish, from a PDF turned into page text) and return only one JSON "
     "object describing its structure. The page blocks are marked \"=== page N ===\". Answer with exactly these keys:\n"
     "- \"layout\": \"numbered\" if the report has the numbered sections \"1 Kredi Risk Primleri\", "
-    "\"2 Hazine Getirileri ve Eğri\", \"3 ...\" (a numbered yield-curve dynamics section); otherwise a short word "
+    "\"2 ...\" (Treasury yields and the curve), \"3 ...\" (a numbered yield-curve dynamics section); otherwise a short word "
     "such as \"other\".\n"
     "- \"report_date\": the report's date as YYYY-MM-DD.\n"
     "- \"date_page\": the page number (1-based) where the date is printed.\n"
@@ -52,7 +52,7 @@ MAP_SYSTEM = (
     "- \"run\": the issue label exactly as printed, e.g. \"X1\", or null when none is printed.\n"
     "- \"sections\": an object with three keys, each a [first_page, last_page] list of 1-based page numbers or null:\n"
     "  \"credit_spreads\": section 1 (Kredi Risk Primleri).\n"
-    "  \"treasury_curve\": sections 2 and 3 (Hazine Getirileri ve Eğri, and the curve dynamics section).\n"
+    "  \"treasury_curve\": sections 2 and 3 (the Treasury yields and curve section, and the curve dynamics section).\n"
     "  \"week_diff\": \"Geçen Haftadan Farklar\".\n"
     "A section not in the report is null. Copy dates and labels as printed; never invent a value, a date or a page: "
     "null is the answer over a guess."
@@ -122,6 +122,7 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
     layout = layout_map.get("layout")
     if not isinstance(layout, str) or not layout.strip():
         raise ValueError("the map names no layout")
+    layout = layout.strip().lower()
     if layout != extract.LAYOUT:
         return {"schema": extract.SCHEMA, "report": {"layout": str(layout)}, "cells": [],
                 "reader": _meta(model, calls, 0, time.time())}
@@ -161,13 +162,15 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
             cells.append(cell)
     if not cells:
         raise ValueError("the reading has no cells")
-    return {
+    result = {
         "schema": extract.SCHEMA,
-        "report": {key: layout_map.get(key) for key in
-                   ("report_date", "date_page", "date_printed", "layout", "run")},
+        "report": dict({key: layout_map.get(key) for key in ("report_date", "date_page", "date_printed", "run")},
+                       layout=layout),
         "cells": cells,
         "reader": _meta(model, calls, dropped, time.time()),
     }
+    extract.check(result, pages)   # a reading the firewall refuses whole (its date) is a failed try, never a file
+    return result
 
 
 def _waiting_left(folder: Path) -> int:
@@ -251,10 +254,12 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
             if reading.exists():          # a hand reading arrived during the calls: it wins
                 continue
             _write_reading(reading, result)
-        except (llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent) as exc:
+        except (llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent, llm_jobs.TransientError,
+                OSError, subprocess.SubprocessError) as exc:
+            # the writer or the box, not this report: no try is counted, the next pass reads it again
             out["stopped"] = str(exc)
             break
-        except (llm_jobs.Error, ValueError, OSError, subprocess.SubprocessError) as exc:
+        except (llm_jobs.Error, ValueError) as exc:
             out["failed"] += 1
             out["error"] = str(exc)
             try:

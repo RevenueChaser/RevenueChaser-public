@@ -143,7 +143,10 @@ def _tiles(p: dict) -> str:
     hy_note = f'{hy["date"]} · 1y {hy["low"]:.2f}–{hy["high"]:.2f}%' if hy else "not in the market store"
     tiles = [("Held by US funds", money(total), f"{q} q/q · {y} y/y"),
              ("Funds · borrowers", f'{snap.get("funds") or 0:,} · {len(snap["borrowers"])}', f'data set {snap["dataset"]}'),
-             ("Convertible", money(conv), f"{conv / base * 100:.1f}% of held" if base else "—"),
+             # no share known is a dash, not "<$1M"; a partial base says how many borrowers it covers (F8)
+             ("Convertible", money(conv) if known else "—",
+              (f"{conv / base * 100:.1f}% of held" + ("" if len(known) == len(snap["borrowers"]) else
+                                                     f" by the {len(known)} with a split")) if base else "—"),
              ("HY OAS · IG OAS", " · ".join(sp), hy_note)]
     return '<div class="ad-tiles">' + "".join(
         f'<div class="ad-tile"><div class="k">{esc(a)}</div><div class="ad-v">{esc(b)}</div><div class="k">{esc(c)}</div></div>'
