@@ -1559,8 +1559,11 @@ def _payload(quarters: list, entries: list, fields: dict | None = None) -> dict:
         if netflow_pct is not None:     # as % of shares outstanding (decision B); shares where there is no count
             cells.append(_cell(_f(netflow_pct, 2), netflow_pct, _sign_class(netflow_pct),
                                f"{of}; {netflow:+,.0f} shares" if of else f"{netflow:+,.0f} shares"))
-        else:
-            cells.append(_cell(_fmt_shares(netflow), netflow, _sign_class(netflow), of))
+        else:                           # a share count keeps its text but sorts as missing (#1794)
+            raw = (f"{netflow:+,.0f} shares; no shares-outstanding count, so it sorts as missing"
+                   if netflow is not None else None)
+            title = f"{of}; {raw}" if of and raw else (of or raw)
+            cells.append(_cell(_fmt_shares(netflow), None, _sign_class(netflow), title))
         cells.append(_cell(str(e["streak"]) if e["streak"] is not None else "—", e["streak"], "zero"))
         cells.append(_cell(_f(e["accel"], 1, "pp"), e["accel"], _sign_class(e["accel"])))
         cells.append(_cell(_f(e["price_delta"]), e["price_delta"], _sign_class(e["price_delta"])))
