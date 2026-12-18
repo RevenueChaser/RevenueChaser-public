@@ -40,7 +40,7 @@ def resolve_data_root(override: str | None, store_root: Path = STORE_DATA_ROOT,
     place in one step, so a process reads one tree or the other, never a half-copied one.
     """
     if override:
-        return Path(__file__).resolve().parent
+        return Path(override)
     if _has_files(store_root) or not _has_files(legacy_root):
         return store_root
     return legacy_root

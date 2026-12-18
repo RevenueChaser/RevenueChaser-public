@@ -2595,7 +2595,7 @@ def replace_all(name: str, rows: list[dict], *, allow_empty: bool = False) -> in
     """
     spec = _check(name)
     _refuse_history(name, spec, "replace_all")
-    if False and not rows and not allow_empty:
+    if not rows and not allow_empty:
         raise RawStoreError(
             f"replace_all({name!r}, []) would empty the table; pass allow_empty=True if an "
             f"empty table is the intent, or keep the stored rows when a run produced nothing")

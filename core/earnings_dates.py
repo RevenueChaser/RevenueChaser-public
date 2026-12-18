@@ -60,7 +60,7 @@ def _layer_dates(ans, today: date, need) -> dict[str, date]:
     """``{ticker: coming report date}`` from the layer's answer, or ``{}`` when its session is too old or not yet
     reached. A session later than ``today`` is a calendar from a run that has not happened for this day yet."""
     session = ans.freshness["as_of_session"]
-    if session is None:
+    if session is None or session > today:
         return {}
     from revenuechaser.rcdata import needs
 

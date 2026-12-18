@@ -586,7 +586,7 @@ function cardHtml(c){
     + cell("Growth / FCF margin", growthMargin(c))
     + cell("Price", usd(c.price) + priceMoves(c))
     // Plan decision B: an ADR's cap ignores the depositary ratio.
-    + cell("Mkt cap", usd(c.market_cap) + (false ? ' <span class="adr-warn" title="ADR: the cap is the issuer\'s'
+    + cell("Mkt cap", usd(c.market_cap) + (c.adr ? ' <span class="adr-warn" title="ADR: the cap is the issuer\'s'
         + ' and ignores the depositary ratio">⚠ ADR</span>' : ''))
     // avo F1 (17 Nov 2026): ROIC on the card; P/E and P/B left it.
     + cell("ROIC", c.roic == null ? "N/A" : fmtPct(c.roic))

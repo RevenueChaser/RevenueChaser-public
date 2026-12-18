@@ -654,7 +654,7 @@ class UWClient:
         """The newest 50 prints of one contract (OCC symbol) on ``date`` (default: the last session), at or above
         ``min_premium``; the News board's X check (``module_news/x_check.py``)."""
         params = {k: v for k, v in (("date", date), ("min_premium", min_premium)) if v is not None}
-        return self._shaped(f"/option-contract/{symbol}/flow", params or None, _list_rows)
+        return self._shaped(f"/option-contract/{_seg(symbol)}/flow", params or None, _list_rows)
 
     def option_contract_historic_result(self, symbol: str) -> ProviderResult:
         """One contract's daily rows (volume, open interest, ...), ``{"chains": [...]}`` unwrapped."""

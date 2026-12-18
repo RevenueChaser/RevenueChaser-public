@@ -148,7 +148,7 @@ def read_issuer_counts(tickers: Iterable[str], start: date) -> dict[str, dict]:
 def read_fund_flows(tickers: Iterable[str], groups: dict[str, str], today: Optional[date] = None) -> dict[str, dict]:
     """The board's read: equity map funds only (``groups`` gives each ticker's map section), the last ~400 days of
     nominal bars from rcdata. ``{}`` and a warning when the store cannot be read, never a failed board."""
-    wanted = [t for t in tickers if t not in EXCLUDED]
+    wanted = [t for t in tickers if groups.get(t) in GROUPS and t not in EXCLUDED]
     if not wanted:
         return {}
     try:

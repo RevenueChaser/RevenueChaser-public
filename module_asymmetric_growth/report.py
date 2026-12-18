@@ -721,7 +721,7 @@ function instTable(c) {{
     ? ((c.inst_shares_delta_pct >= 0 ? '+' : '') + (c.inst_shares_delta_pct * 100).toFixed(1) + '%')
     : 'N/A';
   return '<div class="inst">'
-    + '<div class="ih">Institutional' + (q13[1] ? ' (13F ' + rcEsc(q13[1]) + ')' : '')
+    + '<div class="ih">Institutional' + (q13[0] ? ' (13F ' + rcEsc(q13[0]) + ')' : '')
     + ' <span class="' + cls + '">' + dir + '</span></div>'
     + '<table>'
     + '<tr><td class="k">Held</td><td class="v">' + (c.inst_ownership_pct == null ? 'N/A'

@@ -1421,7 +1421,7 @@ def _action_basis(card) -> str:
     if "SHARES" in a:
         return f"dir {d:+.0f} ≥18 · R4 {v:.0f} <50"
     if a == "WATCH_LOW_COVERAGE":
-        return "coverage"
+        return f"coverage {c:.0f} <50"
     if a == "WATCH":
         return "|dir| < 12"
     if a == "DIRECTIONAL_WATCH":
@@ -1864,7 +1864,7 @@ def export_html(cards: list, calendar_events: list[dict] = None, nrc_results: di
             if not card: continue
             cal = cal_lookup.get(t, {})
             sect = esc((card.sector or "—")[:20])
-            name = card.name or t
+            name = card.name if card.name and card.name != t else "—"
             if len(name) > 18:
                 name = name[:17] + "\u2026"
             name = esc(name)

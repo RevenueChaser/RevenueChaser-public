@@ -871,7 +871,7 @@ class EtfHoldings:
             # (OMNIAB 12.5 EARNOUT). Keeping them would put identifiers in the table that are no CUSIP.
             con.execute(f"INSERT INTO {TABLE} SELECT {cols} FROM {src} WHERE ticker IS NOT NULL "
                         "ORDER BY as_of, etf, weight DESC NULLS LAST, ticker")
-            unmapped_note(con, src)
+            ctx.notes.append(unmapped_note(con, src))
         return {TABLE: stage.count(con, TABLE)}
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:

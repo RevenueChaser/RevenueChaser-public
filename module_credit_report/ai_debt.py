@@ -32,7 +32,7 @@ YEAR_DAYS = 366  # the spread's range window
 
 def _rows(today: date) -> list[dict]:
     from revenuechaser.rcdata import needs
-    return needs.ask("market.ai_debt", as_of=today - timedelta(days=1)).rows
+    return needs.ask("market.ai_debt", as_of=today).rows
 
 
 def sets_of(rows: list[dict]) -> dict[str, dict]:

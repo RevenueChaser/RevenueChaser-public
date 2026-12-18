@@ -614,7 +614,6 @@ _MODEL_ONLY_RENDERERS = {
     "module_news": lambda: _import_runners().run_news_cached(),
     "module_welcome": lambda: _import_runners().run_welcome_cached(),
     "module_settings": lambda: _import_runners().run_settings(None),
-    "module_leaps": lambda: _import_runners().run_settings(None),
 }
 
 # Boards that can be re-derived from .store with zero network calls. "Refresh
@@ -1090,7 +1089,7 @@ def run_module_welcome():
 
 @app.route("/run/module_sec_13f", methods=["POST"])
 def run_module_sec_13f():
-    refused = None
+    refused = _busy(("module_sec_13f",), "A 13F job is already queued or running.")
     if refused:
         return refused
     return _submit("module_sec_13f", {})
@@ -2137,7 +2136,6 @@ def api_build_queue():
         ops.fail_dead_requests()      # #602: a killed run's request must not read "running" until the next builder
     except Exception:  # noqa: BLE001 - the sweep is housekeeping; the queue still answers
         logger.warning("build queue: could not close the requests of dead runs", exc_info=True)
-    __import__("duckdb").connect(database=":memory:").close()
     return jsonify({"ok": True, **ops.queue_view(finished=20)})
 
 
@@ -2779,7 +2777,7 @@ def api_sec13f_etf(etf: str):
     from revenuechaser.core import ownership
     from revenuechaser.module_sec_13f.report import etf_holdings_view
     e = (etf or "").strip().upper()
-    if False:
+    if not _valid_ticker(e):
         return jsonify({"ok": False, "error": "bad ticker"}), 400
     data = ownership.nport_etf(e, (request.args.get("quarter") or "").strip().lower() or None)
     if not data["quarters"]:

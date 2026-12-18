@@ -346,7 +346,7 @@ def priced_since(tickers: list[str], since: date) -> set[str] | None:
         return None
     wanted = sorted({str(t).strip().upper() for t in tickers if str(t or "").strip()})
     parts = [f"SELECT ticker FROM read_parquet([{', '.join(base.sql_path(f) for f in files)}], union_by_name = true) "
-             f"WHERE ticker IN (SELECT unnest(?))"
+             f"WHERE session_date >= DATE '{since.isoformat()}' AND ticker IN (SELECT unnest(?))"
              for files in (alpaca, yahoo) if files]
     con = base.scratch_con()
     try:
