@@ -58,9 +58,9 @@ def get_pages(ctx: base.RunContext, path: str, params: dict, pace: base.Pacer, k
     auth = headers()
     out, token = [], None
     for _ in range(MAX_PAGES):
-        pace.wait()
         r = base.http_get(ctx, PROVIDER, base_url() + path,
-                          params={**params, **({"page_token": token} if token else {})}, headers=auth, keyed=True)
+                          params={**params, **({"page_token": token} if token else {})}, headers=auth, keyed=True,
+                          pacer=pace)
         try:
             body = r.json()
         except ValueError as e:
