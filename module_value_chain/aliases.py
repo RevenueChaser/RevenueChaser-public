@@ -451,6 +451,17 @@ def issuer(ticker: str) -> str:
     return SAME_ISSUER.get(t, t)
 
 
+def counterparty(edge: dict) -> str:
+    """Who an edge names: the issuer of its ticker when resolved, else its normalised name (#2409, #2371).
+
+    The name's own text stands in when normalising leaves nothing ("Technology Holdings"), so two such names never
+    read as one company."""
+    if edge.get("dst_ticker"):
+        return issuer(edge["dst_ticker"])
+    name = edge.get("dst_name") or ""
+    return _key(name) or name.strip().upper()
+
+
 def share_class_groups(rows: list[dict]) -> dict[str, list[str]]:
     """``{kept ticker: [its other share classes]}`` for every CIK with two or more tickers in ``rows`` (#408).
 

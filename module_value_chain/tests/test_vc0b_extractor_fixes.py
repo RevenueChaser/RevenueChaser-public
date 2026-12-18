@@ -85,3 +85,16 @@ def test_unmeasured_tile_shows_coverage_when_links_known():
 def test_tile_without_links_has_no_coverage_text():
     assert "labels cover" not in report._precision_tile(None)
     assert "labels cover" not in report._precision_tile({"n": 3, "precision": 0.9, "passes": True})
+
+
+def test_unresolved_counterparties_of_one_filer_are_separate_pairs(tmp_path):
+    """#2409, #2261 F2: keyed by ticker alone, every unresolved name of a filer was one pair."""
+    served = [{"src": "A", "dst_ticker": "", "dst_name": n, "relation": "customer"}
+              for n in ("Acme Widgets", "Acme Widgets Inc.", "Borealis Freight", "Cobalt Mining")]
+    rep = precision.gate(path=tmp_path / "missing.json", served=served)
+    assert rep["links"] == 3
+
+
+def test_a_name_normalising_to_nothing_still_names_a_counterparty():
+    assert aliases.counterparty({"dst_ticker": "", "dst_name": "Technology Holdings"})
+    assert aliases.counterparty({"dst_ticker": "GOOGL"}) == aliases.issuer("GOOGL")

@@ -14,7 +14,7 @@ from revenuechaser.module_value_chain import aliases, config, engine, report
     ("Customer A", True), ("Customer 1", True), ("Customer One", True), ("One customer", True),
     ("big customer", True), ("Largest Customer", True), ("Distributor B", True), ("customers", True),
     ("Supplier A", True), ("Vendor 1", True), ("a single supplier", True),
-    ("Supplier Corp", False), ("Apple Inc.", False), ("Customer Service Corp", False),
+    ("Apple Inc.", False), ("Customer Service Corp", False),
     ("McKesson Corporation", False), ("", False),
 ])
 def test_unnamed(name, want):
@@ -52,6 +52,7 @@ def test_the_board_hides_unnamed_suppliers_without_counting_them_as_customers(ra
     assert payload["edges"] == []
     (row,) = payload["filings"]
     assert row["unnamed_customers"] == 0
+    assert not aliases.unnamed("Supplier Corp")      # a company's name that starts with the noun stays a name
 
 
 def test_a_sync_stores_the_unnamed_customers_for_a_refresh(rawstore_tmp_db, monkeypatch):

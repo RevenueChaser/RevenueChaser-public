@@ -118,3 +118,13 @@ def test_a_sync_counts_the_customers_a_filing_does_not_name(layer):
     info: dict = {}
     engine.build_edges(info)
     assert info["unnamed"] == {"MSFT": ["Customer B"]}
+
+
+def test_an_xbrl_edge_carries_the_corpus_filing_date_not_a_period_end():
+    """#2410, #2261 F1: a Compustat row has no document date; its period end (2021) is no filing date."""
+    wrds = [{"customer": "Apple Inc", "share": 0.12, "period_end": "2021-12-31", "source": "wrds/segments"}]
+    (edge,) = engine.filing_edges("MSFT", "", "2026-03-13", wrds)
+    assert edge["filed"] == "2026-03-13" and "period ending 2021-12-31" in edge["snippet"]
+    tagged = [{**wrds[0], "document_date": "2026-02-12", "period_end": "2025-12-31"}]
+    (edge,) = engine.filing_edges("MSFT", "", "2026-03-01", tagged)
+    assert edge["filed"] == "2026-03-01"

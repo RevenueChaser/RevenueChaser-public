@@ -99,7 +99,7 @@ def _precision_value(rep: dict | None) -> dict:
     cover = ""
     if rep.get("links") is not None:
         # "Links drawn" counts the served rows; this counts the distinct (filer, counterparty, relation) pairs
-        # they make, which is what a label can speak for. The words differ so the two tiles cannot be read as
+        # they make, which is what a label can speak for. An unresolved counterparty counts by its name (#2409). The words differ so the two tiles cannot be read as
         # one number (#1159).
         cover = f' · labels cover {rep.get("covered") or 0} of {rep["links"]:,} distinct pairs'
     if p is None:

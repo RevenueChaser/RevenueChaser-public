@@ -373,7 +373,8 @@ def fetch_corpus(tickers: list[str] | None = None, no_fetch: bool = False,
             "kept": kept, **counts, "misses": missed, "no_fetch": False}
 
 
-def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None = None) -> list[dict]:
+def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None = None,
+                         filed: str = "") -> list[dict]:
     """``customer`` edges from the annual report's inline XBRL (``customer_share`` rows of the filer, G6 build plan
     PR 20): a major customer the alias list names, with its share of revenue. An anonymised customer ("Customer A")
     names no company and gives none.
@@ -386,6 +387,10 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
     leisure") and a ``GEOREG`` row a geography ("Orange", meaning the county), each of which is also the name of
     a listed issuer, and a ``GOVDOM`` row a government. A row with no type is an annual report's own XBRL member
     (``source = 'sec/filings'``), which names a company by construction (#1145).
+
+    ``filed`` is the corpus filing's date, the same date a profile edge of that filing carries (#2410, #2261 F1):
+    a Compustat row has no document date, and its period end (2021 for TNK's Shell) is no filing date. The period
+    stays in the snippet.
     """
     me, out = aliases.issuer(ticker), {}
     for c in customers:
@@ -396,7 +401,6 @@ def _xbrl_customer_edges(ticker: str, customers: list[dict], names: dict | None 
         if hit is None or aliases.issuer(hit["ticker"]) == me or hit["ticker"] in out:
             continue
         pct = round(float(c["share"]) * 100, 2)
-        filed = str(c.get("document_date") or c.get("period_end") or "")
         out[hit["ticker"]] = {
             "dst_name": hit["name"], "dst_ticker": hit["ticker"], "relation": "customer",
             "snippet": (f"Annual report XBRL: {c['customer']} {pct:g}% of revenue (period ending {c.get('period_end')}"
@@ -441,15 +445,11 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
              "relation": c["relation"], "snippet": c["snippet"], "filed": c["filed"],
              "share_pct": c.get("share_pct"), "source": c.get("source") or "xbrl",
              "accession": c.get("accession")}
-            for c in _xbrl_customer_edges(ticker, customers or [], names)]
+            for c in _xbrl_customer_edges(ticker, customers or [], names, filed)]
 
 
 # A profile field and the relation its companies have to the filer (rcdata/sec_profile.py).
 _PROFILE_RELATIONS = (("customers", "customer"), ("suppliers", "supplier"), ("named_competitors", "competitor"))
-
-
-def _counterparty(edge: dict) -> str:
-    return aliases.issuer(edge["dst_ticker"]) if edge.get("dst_ticker") else aliases._key(edge.get("dst_name") or "")
 
 
 def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | None = None,
@@ -494,7 +494,7 @@ def _party_relation(edge: dict) -> tuple[str, str]:
     profile named the same company as a competitor (measured 12 Nov 2026: 0 of 265 ``customer_share`` rows of 121
     profiled tickers survived), and a profile edge in a second relation could never pick up a stated share.
     """
-    return _counterparty(edge), edge["relation"]
+    return aliases.counterparty(edge), edge["relation"]
 
 
 def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]:
@@ -510,9 +510,9 @@ def merge_profile(regex_edges: list[dict], prof_edges: list[dict]) -> list[dict]
     if not prof_edges:
         return regex_edges
     filed = {_party_relation(e) for e in regex_edges if e["relation"] != "other"}
-    parties = {_counterparty(e) for e in prof_edges}
+    parties = {aliases.counterparty(e) for e in prof_edges}
     return ([e for e in prof_edges if _party_relation(e) not in filed]
-            + [e for e in regex_edges if not (e["relation"] == "other" and _counterparty(e) in parties)])
+            + [e for e in regex_edges if not (e["relation"] == "other" and aliases.counterparty(e) in parties)])
 
 
 #: The SEC reading service's question this board reads (#894 step 4). Named here and not imported from
