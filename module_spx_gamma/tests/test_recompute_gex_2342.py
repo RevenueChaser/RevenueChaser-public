@@ -91,6 +91,14 @@ def test_a_chain_day_is_never_written(day):
     assert store.gex_days()[DAY]["spot"] == 7700.0
 
 
+def test_a_chain_row_stored_before_the_source_column_is_never_written(day):
+    """A chain row written before 43e1c6bf has source NULL; only the raw day's chain spot marks it."""
+    day["raw"] = _raw(spot={"source": "thetadata/spx_chain", "value": 7700.0})
+    _put(spot=7700.0, vix=17.52, source=None)
+    out = run.recompute_gex(apply=True)
+    assert [c["day"] for c in out["chain_days"]] == [DAY] and store.gex_days()[DAY]["vix"] == 17.52
+
+
 def test_import_tree_derives_a_stored_raw_day_with_no_row(day, tmp_path, monkeypatch):
     """#2156: a raw day the tree's history and snapshots lack kept no GEX row for good."""
     monkeypatch.setattr(it, "rebuild_cache", lambda: [])
@@ -105,7 +113,11 @@ def test_the_cli_dry_run_prints_the_report(day, capsys):
     assert '"dry_run"' in capsys.readouterr().out and store.gex_days()[DAY]["spot"] == 7580.07
 
 
-def test_the_cli_applies_only_the_named_days(day, capsys):
+def test_the_cli_applies_only_the_named_days(day, capsys, monkeypatch):
+    store.put_raw_day("2026-08-13", {"asof_date": "2026-08-13"}, {"a.json": b"{}"})
+    read = []
+    monkeypatch.setattr(run, "load_raw_day", lambda d: read.append(d) or copy.deepcopy(day["raw"]))
     _put(spot=7580.07, source="uw")
-    assert main(["--recompute-gex", "--apply", "--day", DAY]) == 0
+    assert main(["--recompute-gex", "--apply", "--day", DAY, "--day", DAY]) == 0
     assert store.gex_days()[DAY]["spot"] == 7784.0
+    assert read == [DAY], "another stored day is not read, and a repeated --day runs once"

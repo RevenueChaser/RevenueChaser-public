@@ -501,20 +501,21 @@ def recompute_gex(days: list[str] | None = None, apply: bool = False, ticker: st
     stored = store.gex_days()
     out: dict = {"status": "applied" if apply else "dry_run", "rows_before": len(stored), "changed": {},
                  "added": [], "drift": {}, "skipped": {}, "chain_days": []}
-    for day in store.stored_days() if days is None else days:
+    for day in store.stored_days() if days is None else dict.fromkeys(days):
         try:
             effective, snap, new = _rebuilt(day, ticker)
         except Exception as exc:  # noqa: BLE001 - one bad day must not stop the rest
             out["skipped"][day] = f"rebuild failed: {exc}"
             continue
         old = stored.get(effective)
-        if new.get("source") == "chain" or (old or {}).get("source") == "chain":
-            out["chain_days"].append({"day": effective, "stored_spot": (old or {}).get("spot"),
-                                      "stored_source": (old or {}).get("source")})
-            continue
         own_close = next((c["close"] for c in snap.get("candles") or []
                           if c.get("date") == effective and c.get("close") is not None), None)
-        close_on_day = own_close is not None and new.get("spot") == own_close
+        if new.get("source") == "chain" or (old or {}).get("source") == "chain":
+            out["chain_days"].append({"day": effective, "stored_spot": (old or {}).get("spot"),
+                                      "stored_source": (old or {}).get("source"), "close": own_close})
+            continue
+        # One tolerance for every spot test (_differs), the same as F4's in normalize.
+        close_on_day = own_close is not None and not _differs(new.get("spot"), own_close)
         vix_on_day = ((snap.get("store_inputs") or {}).get("vix") or {}).get("obs_date") == effective
         if old is None:
             if not close_on_day:
@@ -525,7 +526,7 @@ def recompute_gex(days: list[str] | None = None, apply: bool = False, ticker: st
         else:
             # The spot fields move only with the spot itself; a field today's code computes differently on a day whose
             # spot was right stays as its Fetch wrote it (F2), and is reported as drift.
-            spot_moved = close_on_day and (old.get("spot") is None or abs(float(old["spot"]) - own_close) > 0.005)
+            spot_moved = close_on_day and (old.get("spot") is None or _differs(old["spot"], own_close))
             fields = (SPOT_FIELDS if spot_moved else ()) + (("vix",) if vix_on_day else ())
             replaced = {k: new.get(k) for k in fields if new.get(k) is not None and _differs(old.get(k), new.get(k))}
             drift = {k: [old.get(k), new.get(k)] for k in store.GEX_FIELDS
