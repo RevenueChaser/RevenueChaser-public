@@ -43,5 +43,6 @@ def show(value: float, unit: str, printed: str) -> str:
     places, prefix, suffix = SHOW[unit]
     m = _TOKEN.fullmatch(_SUFFIX.sub("", (printed or "").strip()))
     places = max(places, len(m["body"].partition(",")[2]) if m else 0)
-    sign = "−" if value < 0 else ("+" if m and "+" in m["sign"] + m["sign2"] else "")
+    printed_sign = (m["sign"] + m["sign2"]) if m else ""
+    sign = "−" if (printed_sign in ("-", "−") if m else value < 0) else ("+" if printed_sign == "+" else "")
     return f"{sign}{prefix}{abs(value):,.{places}f}{suffix}"

@@ -1514,7 +1514,10 @@ def run_credit_report(uw=None) -> None:
     board file. The page is rendered on each load, so this writes no artifact.
     """
     from revenuechaser.module_credit_report import ingest, reader
-    out = reader.run()
+    try:
+        out = reader.run()
+    except Exception as exc:  # noqa: BLE001 -- the reader never costs a hand reading its check
+        out = {"stopped": f"the reader failed: {exc}"}
     counts = ingest.ingest(fresh=set(out.get("written_files") or []))
     reading_said = (f"Credit report reading: {out.get('written', 0)} written by {out.get('provider', '')} "
                     f"{out.get('model', '')}, {out.get('failed', 0)} failed, {out.get('waiting_left', 0)} still "

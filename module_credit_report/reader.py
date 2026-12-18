@@ -8,8 +8,10 @@ and the firewall in ``extract.py`` alone decides what is shown (a cell must stan
 Call shape: one map call over the whole report names the date, layout and section page ranges (MAP_SYSTEM,
 MAP_TOKENS); then one call per section of ``extract.SECTIONS`` inside the map's range returns its cells
 (SECTION_SYSTEM, SECTION_TOKENS). A number cell whose item label is not in its snippet is dropped here
-(``extract.check_cell`` does not test the label). Limits: at most MAX_REPORTS reports a pass, MAX_ERRORS failed
-reports stop the pass, and a paid writer is refused outright.
+(``extract.check_cell`` does not test the label). A reply that names no layout, no section range, no cells list or
+no cell at all writes no reading, so the report waits for the next pass. Limits: at most MAX_REPORTS reports a pass,
+MAX_ERRORS failed reports stop the pass, a report that failed MAX_TRIES times under this PROMPT_VERSION is left
+(``<sha256>.reader.json`` counts them) so it cannot starve the others, and a paid writer is refused outright.
 """
 from __future__ import annotations
 
@@ -27,6 +29,7 @@ JOB = "credit_report.reading"
 PROMPT_VERSION = "credit-reading-v1"
 MAX_REPORTS = 4           # reports read a pass
 MAX_ERRORS = 2            # failed reports that stop the pass
+MAX_TRIES = 2             # failed readings of one report under one PROMPT_VERSION before it is left
 MAP_TOKENS = 4096
 SECTION_TOKENS = 16000
 
@@ -45,8 +48,8 @@ MAP_SYSTEM = (
     "such as \"other\".\n"
     "- \"report_date\": the report's date as YYYY-MM-DD.\n"
     "- \"date_page\": the page number (1-based) where the date is printed.\n"
-    "- \"date_printed\": the date exactly as printed on that page, e.g. \"21 Kasım 2026\".\n"
-    "- \"run\": the issue label exactly as printed, e.g. \"R33\", or null when none is printed.\n"
+    "- \"date_printed\": the date exactly as printed on that page, e.g. \"3 Ocak 2026\".\n"
+    "- \"run\": the issue label exactly as printed, e.g. \"X1\", or null when none is printed.\n"
     "- \"sections\": an object with three keys, each a [first_page, last_page] list of 1-based page numbers or null:\n"
     "  \"credit_spreads\": section 1 (Kredi Risk Primleri).\n"
     "  \"treasury_curve\": sections 2 and 3 (Hazine Getirileri ve Eğri, and the curve dynamics section).\n"
@@ -117,16 +120,20 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
     layout_map = _ask(client, model, MAP_SYSTEM, pages_text(pages), MAP_TOKENS)
     calls = 1
     layout = layout_map.get("layout")
+    if not isinstance(layout, str) or not layout.strip():
+        raise ValueError("the map names no layout")
     if layout != extract.LAYOUT:
         return {"schema": extract.SCHEMA, "report": {"layout": str(layout)}, "cells": [],
                 "reader": _meta(model, calls, 0, time.time())}
     sections = layout_map.get("sections")
     if not isinstance(sections, dict):
         sections = {}
+    spans = {key: _page_range(sections.get(key), len(pages)) for key in extract.SECTIONS}
+    if not any(spans.values()):
+        raise ValueError("the map names no section page range")
     cells: list[dict] = []
     dropped = 0
-    for key in extract.SECTIONS:
-        span = _page_range(sections.get(key), len(pages))
+    for key, span in spans.items():
         if span is None:
             continue
         first, last = span
@@ -138,7 +145,7 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
         calls += 1
         got = reply.get("cells")
         if not isinstance(got, list):
-            continue
+            raise ValueError(f"the {key} reply has no cells list")
         for cell in got:
             if not isinstance(cell, dict):
                 continue
@@ -152,6 +159,8 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
                     dropped += 1
                     continue
             cells.append(cell)
+    if not cells:
+        raise ValueError("the reading has no cells")
     return {
         "schema": extract.SCHEMA,
         "report": {key: layout_map.get(key) for key in
@@ -188,6 +197,16 @@ def _write_reading(path: Path, result: dict) -> None:
         raise
 
 
+def _tries(path: Path) -> int:
+    """Failed readings of this report under this PROMPT_VERSION."""
+    try:
+        got = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    ok = isinstance(got, dict) and got.get("prompt_version") == PROMPT_VERSION and isinstance(got.get("failures"), int)
+    return got["failures"] if ok else 0
+
+
 def run(folder: Path | None = None, read_pages=None, max_reports: int | None = None) -> dict:
     """Read the waiting weekly PDFs of ``folder`` and write their readings; never raises for a writer or file error."""
     folder = Path(folder) if folder is not None else ingest.inbox()
@@ -195,7 +214,7 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
     limit = MAX_REPORTS if max_reports is None else int(max_reports)
     provider, model = llm_jobs.pair(JOB)
     out = {"written": 0, "failed": 0, "waiting_left": 0, "stopped": None, "error": None,
-           "provider": provider, "model": model, "calls": 0, "dropped": 0, "written_files": []}
+           "provider": provider, "model": model, "calls": 0, "dropped": 0, "left": 0, "written_files": []}
     if llm_writers.get(provider).paid:
         out["stopped"] = "credit_report.reading runs on EVREN only"
         out["waiting_left"] = _waiting_left(folder)
@@ -220,11 +239,17 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
                 break
             continue
         reading = folder / f"{sha}.extract.json"
+        tries = folder / f"{sha}.reader.json"
         if reading.exists():
+            continue
+        if _tries(tries) >= MAX_TRIES:
+            out["left"] += 1
             continue
         attempts += 1
         try:
             result = read_report(pdf, pages_of(pdf), client, model)
+            if reading.exists():          # a hand reading arrived during the calls: it wins
+                continue
             _write_reading(reading, result)
         except (llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent) as exc:
             out["stopped"] = str(exc)
@@ -232,6 +257,11 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
         except (llm_jobs.Error, ValueError, OSError, subprocess.SubprocessError) as exc:
             out["failed"] += 1
             out["error"] = str(exc)
+            try:
+                _write_reading(tries, {"prompt_version": PROMPT_VERSION, "failures": _tries(tries) + 1,
+                                       "error": str(exc)[:300]})
+            except OSError:
+                pass
             if out["failed"] >= MAX_ERRORS:
                 out["stopped"] = f"{out['failed']} reports failed, the last: {exc}"
                 break

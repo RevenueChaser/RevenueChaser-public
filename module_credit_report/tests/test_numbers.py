@@ -47,6 +47,7 @@ def test_anything_else_is_refused_not_guessed(token):
     ("4.512", "index", "4,512"),
     ("0,85", "ratio", "0.85"),
     ("12", "count", "12"),
+    ("-%0,00", "pct", "\u22120.00%"),      # a printed minus stays on a zero
 ])
 def test_show_writes_the_value_in_its_units_rule(printed, unit, shown):
     # #2412

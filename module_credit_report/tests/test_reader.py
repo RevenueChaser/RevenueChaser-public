@@ -218,3 +218,46 @@ def test_the_fetch_reads_and_checks_in_one_pass(monkeypatch):
     runners.run_credit_report()
     assert calls == [{written}]
     assert "Credit report reading: 1 written by evren evren-x" in notes[0]
+
+
+@pytest.mark.parametrize("replies", [
+    ["{}"],                                                                     # no layout
+    [_map_reply(sections={"credit_spreads": [0, 2], "treasury_curve": ["2", "2"]})],   # no usable page range
+    [_map_reply(), json.dumps({"cells": None})],                                # a section with no cells list
+    [_map_reply(), _sections_reply(dict(CELL, item="Başka bir satır"))],        # every cell dropped: no cell left
+])
+def test_a_reply_that_reads_nothing_writes_no_reading_and_the_report_waits(tmp_path, monkeypatch, replies):
+    # review of PR #2478: an empty or broken reply must not become a reading that is never read again
+    sha = _drop(tmp_path)
+    _use(monkeypatch, replies)
+    out = reader.run(folder=tmp_path, read_pages=_pages)
+    assert out["failed"] == 1 and out["written"] == 0 and out["waiting_left"] == 1
+    assert not (tmp_path / f"{sha}.extract.json").exists()
+
+
+def test_a_report_that_keeps_failing_is_left_and_the_next_one_is_read(tmp_path, monkeypatch):
+    # review of PR #2478: two failing reports first in the folder must not starve the rest
+    bad = _drop(tmp_path, "R1.pdf", b"%PDF-1.4 invented report one")
+    good = _drop(tmp_path, "R2.pdf", b"%PDF-1.4 invented report two")
+    for _ in range(reader.MAX_TRIES):                   # one report a pass: R1 first by name, failing each time
+        _use(monkeypatch, ["not json"])
+        reader.run(folder=tmp_path, read_pages=_pages, max_reports=1)
+    _use(monkeypatch, [_map_reply(), _sections_reply(CELL)])
+    out = reader.run(folder=tmp_path, read_pages=_pages, max_reports=1)
+    assert out["left"] == 1 and out["written"] == 1
+    assert (tmp_path / f"{good}.extract.json").is_file() and not (tmp_path / f"{bad}.extract.json").exists()
+
+
+def test_a_failing_reader_still_lets_the_fetch_check_the_hand_readings(monkeypatch):
+    from revenuechaser.app import runners
+
+    def boom():
+        raise RuntimeError("no writer")
+
+    monkeypatch.setattr(reader, "run", boom)
+    calls = []
+    monkeypatch.setattr(ingest, "ingest", lambda *, fresh=frozenset(): calls.append(fresh) or {"ok": 1})
+    notes = []
+    monkeypatch.setattr(runners.ledger, "add_note", notes.append)
+    runners.run_credit_report()
+    assert calls == [set()] and "the reader failed: no writer" in notes[0] and "ok 1" in notes[0]
