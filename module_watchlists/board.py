@@ -8,9 +8,12 @@ What a row's numbers are, by the symbol's ``coverage`` (``module_watchlists/symb
 
 - ``us_equity`` — the prices store's split-basis bars (``prices.bars``): last close, the change against the close
   before it, that session's volume and the average over the last ``VOLUME_SESSIONS`` bars with a volume. The market
-  cap is the newest one of the class (``prices.latest``). The company name is the spine's (``identity.security``).
+  cap is the company's, the sum over its listed classes, as TradingView shows it (``prices.latest``
+  ``issuer_market_cap``; the class's own where that is missing, #2407). The company name is the spine's
+  (``identity.security``).
 - ``market_series`` — the series' own newest two observations (``market.series``): a level and its change, with no
-  volume and no cap. A yield carries ``%`` as its unit, so the column header's "$" does not read over it.
+  volume and no cap. A yield or a spread carries ``%`` as its unit and the reverse repo its scale ``B``
+  (``SERIES_UNITS``), so the column header's "$" does not read over it.
 - ``derived`` and ``unsupported`` — no number at all. The row stays, because the list is avo's and must come back
   out of an export whole; it says "No data source yet" and names issue #785.
 
@@ -59,6 +62,9 @@ NO_SOURCE_ISSUE = "#785"
 #: What an empty row says, by the reason it is empty.
 EMPTY_WHY = {"unsupported": "No source for this market", "derived": "Spread not computed",
              "us_equity": "No bar stored", "market_series": "No value stored"}
+#: A market series' own unit on its row (#2344, #2263 F5): percent for yields and spreads, billions of dollars for the
+#: reverse repo (FRED publishes RRPONTSYD in billions). Constants only: the page writes the unit unescaped.
+SERIES_UNITS = {"T10Y2Y": "%", "BAMLH0A0HYM2": "%", "RRPONTSYD": "B"}
 
 
 def _f(value) -> float | None:
@@ -84,19 +90,25 @@ def _equity_numbers(tickers: list[str]) -> dict[str, dict]:
     out: dict[str, dict] = {}
     if len(frame):
         for ticker, rows in frame.sort_values("session_date").groupby("ticker", sort=False):
-            closes = [_f(v) for v in rows["close"].tolist()]
-            volumes = [_f(v) for v in rows["volume"].tolist()]
-            window = [v for v in volumes[-VOLUME_SESSIONS:] if v is not None]
+            bars = []                      # the sessions that have a close: a close-less bar is no session here
+            for day, close, volume in zip(rows["session_date"], rows["close"], rows["volume"]):
+                value = _f(close)
+                if value is not None:
+                    bars.append((value, _f(volume), day))
+            if not bars:
+                continue
+            window = [b[1] for b in bars if b[1] is not None][-VOLUME_SESSIONS:]
             out[str(ticker)] = {
-                "last": closes[-1] if closes else None,
-                "prev": closes[-2] if len(closes) > 1 else None,
-                "vol": volumes[-1] if volumes else None,
+                "last": bars[-1][0],
+                "prev": bars[-2][0] if len(bars) > 1 else None,
+                "vol": bars[-1][1],
                 "avol": (sum(window) / len(window)) if window else None,
-                "session": rows["session_date"].iloc[-1].date().isoformat(),
+                "session": bars[-1][2].date().isoformat(),
             }
     for ticker, row in read.latest_market(tickers).items():
         out.setdefault(ticker, {}).setdefault("last", _f(row.get("price")))
-        out[ticker]["cap"] = _f(row.get("market_cap"))
+        cap = _f(row.get("issuer_market_cap"))       # the company's cap; one class of a dual-class name is not it
+        out[ticker]["cap"] = cap if cap is not None else _f(row.get("market_cap"))
     return out
 
 
@@ -133,7 +145,8 @@ def _row(item: dict, equities: dict[str, dict], series: dict[str, dict], names: 
     elif parsed.coverage == "market_series":
         found = series.get(parsed.series_id or "") or {}
         row["last"], prev = found.get("last"), found.get("prev")
-        row["unit"] = "%" if str(parsed.series_id or "").startswith(("DGS", "T10Y")) else None
+        sid = str(parsed.series_id or "")
+        row["unit"] = SERIES_UNITS.get(sid) or ("%" if sid.startswith(("DGS", "T10Y")) else None)
     else:
         prev = None
     if row["last"] is not None and prev not in (None, 0):
@@ -411,7 +424,8 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
     """``{symbol: Financials values}`` for the US listings of a list (``module_watchlists/financials.py``).
 
     Four reads for the whole list, whatever its length: the statements (two, inside ``records_many``), the newest
-    closes, a year of bars for the beta, and the dividends of the last year.
+    closes, a year of bars for the beta, and the corporate actions from the dividend window back to the oldest EPS
+    filing day.
     """
     statements = fundamentals_layer.records_many(wanted)
     prices = read.latest_market(wanted)
@@ -419,17 +433,29 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
     market = history.get(MARKET_TICKER) or {}
     ids = read.security_ids(wanted)
     today = date.today()
-    actions_of: dict[str, list[dict]] = {}
-    for a in read.actions(ids.values(), start=today - timedelta(days=financials.DIVIDEND_DAYS)):
-        actions_of.setdefault(str(a["security_id"]), []).append(a)
-    values: dict[str, dict] = {}
+    found_rows = []
     for symbol in parsed:
         if symbol.coverage != "us_equity":
             continue
         annual, quarterly, _meta = statements.get(symbol.ticker, ([], [], {}))
-        found = financials.statements(annual, quarterly)
-        price = _f((prices.get(symbol.ticker) or {}).get("price"))
-        dividend = financials.dividends_per_share(actions_of.get(ids.get(symbol.ticker, ""), []), today)
+        found_rows.append((symbol, financials.statements(annual, quarterly)))
+    actions_start = today - timedelta(days=financials.DIVIDEND_DAYS)
+    for _symbol, found in found_rows:
+        basis_day = financials._day(found.get("basis"))
+        if basis_day is not None and basis_day < actions_start:
+            actions_start = basis_day
+    actions_of: dict[str, list[dict]] = {}
+    for a in read.actions(ids.values(), start=actions_start):
+        actions_of.setdefault(str(a["security_id"]), []).append(a)
+    values: dict[str, dict] = {}
+    for symbol, found in found_rows:
+        actions = actions_of.get(ids.get(symbol.ticker, ""), [])
+        market_row = prices.get(symbol.ticker) or {}
+        price = _f(market_row.get("price"))
+        # The splits that count are those the close already shows: one dated after the stored close is not in it yet.
+        shown = financials._day(market_row.get("price_session")) or today
+        found["eps"] = financials.eps_on_today(found.get("eps"), found.get("basis"), actions, min(shown, today))
+        dividend = financials.dividends_per_share(actions, today, splits_until=min(shown, today))
         bars = history.get(symbol.ticker)
         beta = None
         if bars and bars["bars"]:

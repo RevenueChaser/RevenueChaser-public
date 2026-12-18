@@ -58,7 +58,8 @@ def test_a_part_key_is_the_ticker_in_lower_case_with_a_dot_as_a_dash():
 
 
 def test_only_avo_s_own_lists_are_read_not_the_job_lists(lists):
-    assert series.tickers() == ["AAPL", "BRK.B"]
+    # A stored BRK.B is asked for as the prices store's BRK-B (#2344 D14); its part key stays close-brk-b.
+    assert series.tickers() == ["AAPL", "BRK-B"]
 
 
 def test_the_columns_are_oldest_first_with_the_close_less_bar_left_out():
@@ -74,7 +75,7 @@ def test_a_close_keeps_six_significant_figures():
 
 def test_the_parts_are_one_split_basis_read_of_every_list_ticker(lists, aapl):
     parts = series.parts()
-    assert aapl == {"names": ["AAPL", "BRK.B"], "basis": "split"}
+    assert aapl == {"names": ["AAPL", "BRK-B"], "basis": "split"}
     assert parts == {"close-aapl": {"ticker": "AAPL", "t": [DEC2, DEC3, DEC4], "c": [350.95, 346.85, 345.87]}}
 
 

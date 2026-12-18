@@ -218,17 +218,22 @@ def williams_r(bars: Sequence[Bar], period: int = 14) -> float | None:
 
 
 def macd_histogram(values: Sequence[float]) -> float | None:
-    """The MACD line (EMA 12 - EMA 26) against its EMA 9 signal; the vote is on their difference."""
+    """The MACD line (EMA 12 - EMA 26, seeded with each period's first mean) against its EMA 9 signal; the vote is
+    on their difference over one running pass through the series."""
     if len(values) < 26 + 9:
         return None
+    k12, k26 = 2 / 13, 2 / 27
+    fast = sum(values[:12]) / 12
+    slow = sum(values[:26]) / 26
     line = []
-    for end in range(len(values) - 9 + 1, len(values) + 1):
-        fast, slow = ema(values[:end], 12), ema(values[:end], 26)
-        if fast is None or slow is None:
-            return None
-        line.append(fast - slow)
-    signal = ema(line, 9) if len(line) >= 9 else sum(line) / len(line)
-    return None if signal is None else line[-1] - signal
+    for index in range(12, len(values)):
+        fast = values[index] * k12 + fast * (1 - k12)
+        if index >= 26:
+            slow = values[index] * k26 + slow * (1 - k26)
+        if index >= 25:
+            line.append(fast - slow)
+    signal = ema(line, 9)
+    return line[-1] - signal
 
 
 def bull_bear_power(bars: Sequence[Bar], period: int = 13) -> float | None:

@@ -10,7 +10,8 @@ is worked out from what this repository already holds, through the read layer on
 - **EPS on the trailing year** is the trailing net income over the newest quarter's diluted share count. EPS is not
   additive (``rcdata/build/fundamentals/facts.py``), so a year to date of it cannot be differenced the way a
   revenue can. On the fiscal year it is the filer's own diluted EPS, or the same quotient when the filer tags none.
-- **P/E** is the newest close over that EPS. A loss gives no P/E ("—"), as TradingView shows it.
+- **P/E** is the newest close over that EPS, with the EPS put on today's share basis by the splits after its filing.
+  A loss gives no P/E ("—"), as TradingView shows it.
 - **Dividend** is the cash dividends per share with an ex-date in the last 365 days, specials left out, each put on
   today's share basis by the splits that came after it. **Yield** is that over the newest close.
 - **Beta** is the one-year beta against the S&P 500 ETF, the Risk tab's own measure (``indicators.beta``).
@@ -19,7 +20,7 @@ Everything here is a pure function of rows handed in: the board does the reads, 
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from revenuechaser.core import trailing_year
 
@@ -47,25 +48,37 @@ def _eps(net_income, shares) -> float | None:
 
 
 def statements(annual: list[dict], quarterly: list[dict]) -> dict:
-    """``{rev, eps, fb}`` of one company: the trailing year where the layer gives one, else its newest fiscal year.
+    """``{rev, eps, fb, basis}`` of one company: the trailing year where the layer gives one, else its newest fiscal
+    year. ``basis`` is the ISO day the EPS share count was filed, None when not known.
 
     ``annual`` and ``quarterly`` are ``core.fundamentals_layer.records_many``'s, oldest first. A company with no
     annual record gives no numbers at all, never a quarter's figure dressed as a year's.
     """
     if not annual:
-        return {"rev": None, "eps": None, "fb": None}
+        return {"rev": None, "eps": None, "fb": None, "basis": None}
     newest = annual[-1]
     ttm = trailing_year.trailing_year(annual, quarterly, len(annual) - 1, TTM_FLOWS, TTM_BALANCE)
     if ttm is not None:
+        quarter = next((q for q in quarterly if str(q.get("period"))[:10] == str(ttm["period"])[:10]), None)
+        filed = (quarter or {}).get("filed") or {}
+        basis = filed.get("diluted_shares") or filed.get("net_income")
         return {"rev": _f(ttm.get("revenue")), "eps": _eps(ttm.get("net_income"), ttm.get("diluted_shares")),
-                "fb": f"TTM to {ttm['period']}"}
+                "fb": f"TTM to {ttm['period']}", "basis": str(basis)[:10] if basis else None}
     eps = _f(newest.get("eps_diluted"))
-    if eps is None:
+    filed = newest.get("filed") or {}
+    if eps is not None:
+        # The layer keeps no filing day for EPS itself; it came in the same 10-K as the share count and net income.
+        basis = filed.get("eps_diluted") or filed.get("diluted_shares") or filed.get("net_income")
+    else:
         eps = _eps(newest.get("net_income"), newest.get("diluted_shares"))
-    return {"rev": _f(newest.get("revenue")), "eps": eps, "fb": f"FY{newest.get('fiscal_year')}"}
+        basis = filed.get("diluted_shares") or filed.get("net_income")
+    return {"rev": _f(newest.get("revenue")), "eps": eps, "fb": f"FY{newest.get('fiscal_year')}",
+            "basis": str(basis)[:10] if basis else None}
 
 
 def _day(value) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()                # a Timestamp is a datetime, and a datetime will not compare with a date
     if isinstance(value, date):
         return value
     try:
@@ -74,16 +87,27 @@ def _day(value) -> date | None:
         return None
 
 
-def dividends_per_share(actions: list[dict], today: date) -> float | None:
+def dividends_per_share(actions: list[dict], today: date, *, splits_until: date | None = None) -> float | None:
     """The cash paid per share over the last ``DIVIDEND_DAYS``, on today's share basis; None when none was paid.
 
     ``actions`` are one security's ``corporate_action`` rows. A special dividend is left out (it does not recur, and
-    a yield that counts it overstates what the name pays). A split after a dividend's ex-date divides that dividend
-    by the split's ratio (new shares over old), so a 2-for-1 halves what each of today's shares received. A
-    dividend in another currency is left out, because the price it is compared with is in dollars.
+    a yield that counts it overstates what the name pays). A split after a dividend's ex-date and not after today
+    divides that dividend by the split's ratio (new shares over old), so a 2-for-1 halves what each of today's shares
+    received; a split after ``splits_until`` (today, or the session of the close the yield divides by) is not
+    applied yet, and one recorded twice counts once. A dividend in another currency is left out, because the price
+    it is compared with is in dollars.
     """
     start = today - timedelta(days=DIVIDEND_DAYS)
-    splits = [(_day(a.get("ex_date")), _f(a.get("ratio"))) for a in actions if a.get("action") in SHARE_ACTIONS]
+    until = splits_until or today
+    splits, seen = [], set()
+    for a in actions:
+        if a.get("action") not in SHARE_ACTIONS or a.get("applied") is False:
+            continue                       # an unapplied row is a second source's copy of a step the factors hold
+        split_day, ratio = _day(a.get("ex_date")), _f(a.get("ratio"))
+        if (split_day, ratio) in seen:
+            continue
+        seen.add((split_day, ratio))
+        splits.append((split_day, ratio))
     total, paid = 0.0, False
     for a in actions:
         if a.get("action") != CASH_DIVIDEND or a.get("special"):
@@ -94,11 +118,36 @@ def dividends_per_share(actions: list[dict], today: date) -> float | None:
         if day is None or amount is None or not start < day <= today:
             continue
         for split_day, ratio in splits:
-            if split_day is not None and ratio and ratio > 0 and split_day > day:
+            if split_day is not None and ratio and ratio > 0 and day < split_day <= until:
                 amount /= ratio
         total += amount
         paid = True
     return total if paid else None
+
+
+def eps_on_today(eps: float | None, basis: str | None, actions: list[dict], today: date) -> float | None:
+    """Put ``eps`` on today's share basis: divide it by every split or stock dividend after ``basis`` and by today.
+
+    ``basis`` is the ISO day the EPS share count was filed (``statements``'s ``basis``). With no basis the EPS comes
+    back unchanged; each distinct split counts once.
+    """
+    if eps is None:
+        return None
+    basis_day = _day(basis)
+    if basis_day is None:
+        return eps
+    out = float(eps)
+    seen = set()
+    for a in actions:
+        if a.get("action") not in SHARE_ACTIONS or a.get("applied") is False:
+            continue                       # an unapplied row is a second source's copy of a step the factors hold
+        day, ratio = _day(a.get("ex_date")), _f(a.get("ratio"))
+        if (day, ratio) in seen:
+            continue
+        seen.add((day, ratio))
+        if day is not None and ratio is not None and ratio > 0 and basis_day < day <= today:
+            out /= ratio
+    return out
 
 
 def row(found: dict, price: float | None, dividend: float | None, beta: float | None) -> dict:

@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 
 from revenuechaser.core import v2_parts
-from revenuechaser.module_watchlists import store
+from revenuechaser.module_watchlists import store, symbols
 from revenuechaser.rcdata import read
 
 PREFIX = "close-"
@@ -38,8 +38,11 @@ def tickers() -> list[str]:
         if row.get("feeds"):
             continue                       # a job list, not one of avo's
         for item in store.items(row["list_id"]):
-            if item.get("coverage") == "us_equity" and item.get("ticker"):
-                out.add(str(item["ticker"]))
+            # Read from the spelling, as the board does: a stored BRK.B is the prices store's BRK-B (#2344 D14), and a
+            # row stored before the share-class fix still says "derived" for NYSE:BRK-B.
+            parsed = symbols.parse(item.get("symbol") or "")
+            if parsed.coverage == "us_equity" and parsed.ticker:
+                out.add(symbols.ticker_key(parsed.ticker))
     return sorted(out)
 
 
