@@ -432,15 +432,11 @@ class EtfFile:
     ext: str
 
     def url(self) -> str:
-        from .funds import provider_base
+        from .funds import ishares_url, provider_base, ssga_url
         if self.provider == "ssga":
-            return (provider_base("RC_SSGA_BASE", "https://www.ssga.com")
-                    + "/us/en/intermediary/library-content/products/fund-data/etfs/us/"
-                    + f"holdings-daily-us-en-{self.etf.lower()}.xlsx")
+            return ssga_url(self.etf)
         if self.provider == "ishares":
-            pid, slug, _typed = ISHARES_PRODUCTS[self.etf]
-            return (provider_base("RC_ISHARES_BASE", "https://www.ishares.com")
-                    + f"/us/products/{pid}/{slug}/latest-holdings.csv")
+            return ishares_url(ISHARES_PRODUCTS[self.etf])
         if self.provider == "ark":
             return (provider_base("RC_ARK_BASE", "https://assets.ark-funds.com")
                     + "/fund-documents/funds-etf-csv/" + ARK_FUNDS[self.etf])
