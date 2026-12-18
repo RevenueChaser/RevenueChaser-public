@@ -21,21 +21,28 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import email.utils
 import gzip
 import json
 import logging
+import math
 import os
 import threading
 import time
 import uuid
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
 import duckdb
 import httpx
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - POSIX only
+    fcntl = None  # type: ignore[assignment]
 
 from ...core import calendar, config, job_lock, rawstore
 from .. import caps, ops, serving
@@ -47,6 +54,9 @@ logger = logging.getLogger(__name__)
 HTTP_ATTEMPTS = 3
 HTTP_BACKOFF_S = 2.0
 HTTP_TIMEOUT_S = 60.0
+# A 429's own wait (``Retry-After`` or ``ratelimit-reset``) is honoured up to this many seconds (#2041): a provider's
+# minute window outlasts the 2 s + 4 s ladder, and a longer wait would hold the whole hourly pass.
+HTTP_RETRY_AFTER_CAP_S = 60.0
 USER_AGENT = "RevenueChaser market-data builder"
 # A contact for the User-Agent (BLS refuses clients without one): from the environment, never written in the code.
 CONTACT_ENV = "RC_HTTP_CONTACT"
@@ -742,6 +752,36 @@ def _log_http(ctx: RunContext, provider: str, method: str, url: str, result: str
                  ms=(time.monotonic() - started) * 1000)
 
 
+def server_wait(r: httpx.Response) -> float | None:
+    """Seconds a 429 asks the client to wait, capped at ``HTTP_RETRY_AFTER_CAP_S``; None when it names none usable.
+
+    ``Retry-After`` first, in seconds or as an HTTP date (RFC 9110), then ``ratelimit-reset`` in seconds. A value that
+    is not a finite, non-negative number of seconds, or a date already past, is no wait (#2041)."""
+    raw = str(r.headers.get("Retry-After") or "").strip()
+    secs: float | None = None
+    if raw:
+        try:
+            secs = float(raw)
+        except ValueError:
+            try:
+                when = email.utils.parsedate_to_datetime(raw)
+            except (TypeError, ValueError):
+                when = None
+            if when is not None:
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+                secs = (when - datetime.now(timezone.utc)).total_seconds()
+    if secs is None:
+        reset = str(r.headers.get("ratelimit-reset") or "").strip()
+        try:
+            secs = float(reset) if reset else None
+        except ValueError:
+            secs = None
+    if secs is None or not math.isfinite(secs) or secs <= 0:
+        return None
+    return min(secs, HTTP_RETRY_AFTER_CAP_S)
+
+
 def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = None,
              headers: dict | None = None, keyed: bool = False, accept: tuple[int, ...] = (),
              attempts: int | None = None, pacer: "Pacer | None" = None,
@@ -756,6 +796,8 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
     ``pacer``, when given, waits immediately before each wire request (after ``check_cap`` and ``count``).
     ``follow_redirects=False`` answers a 30x as it is: a caller whose key rides in a header of its own passes it,
     because httpx drops only ``Authorization`` when a redirect leaves the host.
+    A 429 waits what the answer asks (``server_wait``: ``Retry-After`` or ``ratelimit-reset``, capped) when that is
+    longer than the ladder's step (#2041).
     A raise spends a ``failures`` count only when ``counts_as_failure`` says the provider misbehaved (#1304).
     """
     last, status, transport = "", None, False
@@ -783,7 +825,10 @@ def http_get(ctx: RunContext, provider: str, url: str, params: dict | None = Non
             if not (r.status_code == 429 or r.status_code >= 500):
                 break
         if attempt < (attempts or HTTP_ATTEMPTS):
-            ctx.sleep(HTTP_BACKOFF_S * 2 ** (attempt - 1))
+            wait = HTTP_BACKOFF_S * 2 ** (attempt - 1)
+            if status == 429:
+                wait = max(wait, server_wait(r) or 0.0)
+            ctx.sleep(wait)
     if counts_as_failure(status):
         ctx.count(provider, failures=1, logged=True)
     raise SourceError(f"{provider} {url}: {last}", status=status, transport=transport)
@@ -975,14 +1020,21 @@ def upsert_partition(rows: list[dict], schema: list[tuple[str, str]], key: list[
 
 class Pacer:
     """At most ``limit`` calls in any ``window_s`` window (60 s by default; ``caps.WINDOWS`` has the providers' own):
-    ``wait()`` before each call sleeps when the window is full."""
+    ``wait()`` before each call sleeps when the window is full.
+
+    With ``shared_path`` the window is held in that file under an OS lock, so every process on the machine shares
+    one window (#2041)."""
 
     def __init__(self, limit: int, window_s: float = 60.0, clock: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], Any] = time.sleep):
+                 sleep: Callable[[float], Any] = time.sleep, *, shared_path: Path | None = None):
         self.limit, self.window_s, self._clock, self._sleep = limit, window_s, clock, sleep
         self._sent: deque[float] = deque()
+        self._shared_path = shared_path
 
     def wait(self) -> None:
+        if self._shared_path is not None:
+            self._shared_wait()
+            return
         while True:
             now = self._clock()
             while self._sent and now - self._sent[0] >= self.window_s:
@@ -993,13 +1045,50 @@ class Pacer:
             self._sleep(max(self.window_s - (now - self._sent[0]), 0.001))
         self._sent.append(now)
 
+    @contextlib.contextmanager
+    def _shared_lock(self):
+        path = self._shared_path.with_name(self._shared_path.name + ".lock")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if fcntl is None:
+            raise SourceError(f"pacer needs fcntl (POSIX) for {path}")
+        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o666)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+    def _shared_wait(self) -> None:
+        path = self._shared_path
+        while True:
+            with self._shared_lock():
+                now = self._clock()
+                try:
+                    sent = [float(t) for t in json.loads(path.read_text(encoding="utf-8"))]
+                except (OSError, ValueError, TypeError):
+                    sent = []
+                sent = [t for t in sent if math.isfinite(t) and now - t < self.window_s]
+                if len(sent) < self.limit:
+                    sent.append(now)
+                    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+                    tmp.write_text(json.dumps(sent), encoding="utf-8")
+                    os.replace(tmp, path)
+                    return
+                wait = max(self.window_s - (now - sent[0]), 0.001)
+            self._sleep(wait)
+
 
 def run_pacer(ctx: RunContext, provider: str) -> Pacer:
     """The run's one pacer of ``provider`` at its published window (``caps.WINDOWS``), shared by every dataset of the
-    run that asks that provider (``ctx.pending``)."""
+    run that asks that provider (``ctx.pending``) and, through a file under ``config.MARKET_DIR``, by every process on
+    the machine (#2041)."""
     key = f"_pacer_{provider}"
     if key not in ctx.pending:
-        ctx.pending[key] = Pacer(*caps.WINDOWS[provider], clock=ctx.clock, sleep=ctx.sleep)
+        path = Path(config.MARKET_DIR) / f"{provider}.pace.json"
+        ctx.pending[key] = Pacer(*caps.WINDOWS[provider], clock=time.time, sleep=ctx.sleep, shared_path=path)
     return ctx.pending[key]
 
 
