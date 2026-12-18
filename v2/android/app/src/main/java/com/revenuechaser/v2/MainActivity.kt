@@ -39,9 +39,18 @@ import androidx.lifecycle.viewModelScope
 import com.revenuechaser.v2.repo.Door
 import com.revenuechaser.v2.repo.FileStore
 import com.revenuechaser.v2.repo.Lane
+import com.revenuechaser.v2.repo.Payload
+import com.revenuechaser.v2.repo.QuoteHub
 import com.revenuechaser.v2.repo.RefreshState
 import com.revenuechaser.v2.repo.Repository
+import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.repo.WatchBoard
+import com.revenuechaser.v2.repo.encodedWatchPath
+import com.revenuechaser.v2.repo.parseTabValues
+import com.revenuechaser.v2.repo.parseWatchBoard
 import com.revenuechaser.v2.repo.runRefresh
+import com.revenuechaser.v2.repo.watchPost
+import com.revenuechaser.v2.repo.watchPostJson
 import com.revenuechaser.v2.ui.BoardRef
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.DESTS
@@ -67,6 +76,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 /** How often an open screen asks again: the door answers 304 while the bytes are the same (plan section 3.3). */
@@ -87,9 +100,93 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     })
     private val repo = Repository(FileStore(app.filesDir.resolve("door")), door)
     private val screeners = mutableMapOf<String, ScreenerState>()
+    private val watchBoards = mutableMapOf<String, Lane<WatchBoard>>()
+    private val watchTabs = mutableMapOf<String, Lane<Map<String, JsonObject>>>()
+    val watchTabsVersion = MutableStateFlow(0)
     val lists = Lane(::parseWatchLists)
 
     fun screener(key: String): ScreenerState = screeners.getOrPut(key) { ScreenerState() }
+
+    fun watchBoard(id: String): Lane<WatchBoard> = watchBoards.getOrPut(id) { Lane(::parseWatchBoard) }
+
+    fun watchTab(id: String, tab: String): Lane<Map<String, JsonObject>> =
+        watchTabs.getOrPut("$id.$tab") { Lane(::parseTabValues) }
+
+    fun refreshWatch(id: String) = viewModelScope.launch {
+        watchBoard(id).run(repo, "watch.$id", "api/v1/proxy/api/watchlists/${encodedWatchPath(id)}/board")
+    }
+
+    fun refreshWatchTab(id: String, tab: String) = viewModelScope.launch {
+        watchTab(id, tab).run(
+            repo, "watch.$id.$tab",
+            "api/v1/proxy/api/watchlists/${encodedWatchPath(id)}/columns/${encodedWatchPath(tab)}",
+        )
+    }
+
+    /** A watch-list press: the answer's payload replaces the lane's copy, so the board redraws from what was stored. */
+    fun watchPress(
+        laneKey: String,
+        listId: String,
+        path: String,
+        body: String,
+        done: (Result<Payload>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val target = if (path.isEmpty()) encodedWatchPath(listId) else "${encodedWatchPath(listId)}/$path"
+            val res = watchPost(door, target, body)
+            res.onSuccess { payload ->
+                val lane = watchBoard(laneKey)
+                val current = lane.parsed.value
+                lane.parsed.value = current?.copy(payload = payload) ?: WatchBoard(payload, emptyMap())
+                // The derived tabs were read against the old payload; the next view reads them again.
+                watchTabs.filterKeys { it.startsWith("${payload.listId}.") }.forEach { it.value.parsed.value = null }
+                watchTabsVersion.value += 1
+            }
+            done(res)
+        }
+    }
+
+    fun watchNew(name: String, done: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val body = JsonObject(mapOf("name" to JsonPrimitive(name))).toString()
+            val res = watchPostJson(door, "new", body)
+            done(res.mapCatching { o ->
+                (o["list_id"] as? JsonPrimitive)?.contentOrNull ?: error("no list id")
+            })
+        }
+    }
+
+    fun watchDelete(listId: String, done: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val res = watchPostJson(door, "${encodedWatchPath(listId)}/delete", "{}")
+            done(res.map { Unit })
+        }
+    }
+
+    fun watchTick(listId: String, ticker: String, on: Boolean, done: (Result<Boolean>) -> Unit) {
+        viewModelScope.launch {
+            val body = JsonObject(mapOf("on" to JsonPrimitive(on))).toString()
+            val res = watchPostJson(
+                door, "${encodedWatchPath(listId)}/tick/${encodedWatchPath(ticker)}", body, panel = "fundamentals",
+            )
+            done(res.mapCatching { o -> (o["on"] as? JsonPrimitive)?.booleanOrNull == true })
+        }
+    }
+
+    fun exportWatch(listId: String, done: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { door.getText("api/v1/proxy/api/watchlists/${encodedWatchPath(listId)}/export.txt") }
+            }.mapCatching { (code, text) ->
+                if (code in 200..299) text else error("HTTP $code")
+            }
+            done(res)
+        }
+    }
+
+    suspend fun pollQuotes(listId: String) {
+        QuoteHub.poll(door, list = listId, board = null, metered = { cm.isActiveNetworkMetered })
+    }
 
     /** The envelope, then its head part (`fund-head`: the footer's statements source). Countries already read are
      * read again too, so a new run's rail never shows the last run's countries (a 304 while they are unchanged). */
@@ -167,6 +264,22 @@ fun App(vm: RcViewModel) {
     val listsSnap by vm.lists.snapshot.collectAsState()
     val listsParsed by vm.lists.parsed.collectAsState()
     val listsBusy by vm.lists.refreshing.collectAsState()
+    val watchTabsVersion by vm.watchTabsVersion.collectAsState()
+    var watchList by rememberSaveable { mutableStateOf("first") }
+    var watchTab by rememberSaveable { mutableStateOf<String?>(null) }
+    val watchLane = remember(watchList) { vm.watchBoard(watchList) }
+    val watchSnap by watchLane.snapshot.collectAsState()
+    val watchParsed by watchLane.parsed.collectAsState()
+    val watchBusy by watchLane.refreshing.collectAsState()
+    val actualWatchId = watchParsed?.payload?.listId ?: ""
+    val watchShownTab = watchTab ?: watchParsed?.payload?.tab ?: "price"
+    val watchTabLane = remember(actualWatchId, watchShownTab) {
+        if (actualWatchId.isNotEmpty() && watchShownTab != "price") vm.watchTab(actualWatchId, watchShownTab) else null
+    }
+    val noSnap = remember { MutableStateFlow<Snapshot?>(null) }
+    val noValues = remember { MutableStateFlow<Map<String, JsonObject>?>(null) }
+    val watchTabSnap by (watchTabLane?.snapshot ?: noSnap).collectAsState()
+    val watchTabValues by (watchTabLane?.parsed ?: noValues).collectAsState()
     val boardSnap by screener.board.snapshot.collectAsState()
     val boardBusy by screener.board.refreshing.collectAsState()
     val refresh by screener.refresh.collectAsState()
@@ -188,12 +301,38 @@ fun App(vm: RcViewModel) {
         }
     }
 
+    // The shown watch list, its derived tab, and its live quotes: stopped on ON_STOP.
+    LaunchedEffect(page, watchList) {
+        if (page != 1) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshWatch(watchList).join()
+                vm.refreshLists().join()
+                delay(RECHECK_MS)
+            }
+        }
+    }
+
+    LaunchedEffect(page, actualWatchId, watchShownTab, watchTabLane, watchTabsVersion) {
+        if (page != 1 || watchTabLane == null || actualWatchId.isEmpty()) return@LaunchedEffect
+        if (watchTabLane.parsed.value == null && !watchTabLane.refreshing.value) {
+            vm.refreshWatchTab(actualWatchId, watchShownTab)
+        }
+    }
+
+    LaunchedEffect(page, actualWatchId) {
+        if (page != 1 || actualWatchId.isEmpty()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            vm.pollQuotes(actualWatchId)
+        }
+    }
+
     RcTheme(theme) {
         val c = LocalRc.current
         val screenerBoard = screenerRef(DESTS[2], screenersKey)
         val moreBoard = screenerRef(DESTS[3], moreKey)
         val currentSnap = when (page) {
-            1 -> listsSnap
+            1 -> watchSnap
             2 -> boardSnap
             else -> null
         }
@@ -204,7 +343,7 @@ fun App(vm: RcViewModel) {
         }
         val themeLabel = when (theme) { "light" -> "Light"; "auto" -> "Auto"; else -> "Dark" }
         val statusText = when (page) {
-            1 -> listsSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
+            1 -> watchSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—"
             2 -> if (screenerBoard.native) boardSnap?.savedAtMs?.let { "Door · checked ${age(now - it)}" } ?: "—" else "—"
             else -> "—"
         }
@@ -215,12 +354,12 @@ fun App(vm: RcViewModel) {
             else -> moreBoard.name
         }
         val toolbarState = when (page) {
-            1 -> if (listsBusy) "Refreshing" else null
+            1 -> if (watchBusy || listsBusy) "Refreshing" else null
             2 -> if (boardBusy) "Refreshing" else null
             else -> null
         }
         val toolbarCount = when (page) {
-            1 -> listsParsed?.size
+            1 -> watchParsed?.payload?.symbols
             else -> null
         }
         val canRefresh = page == 2 && screenerBoard.native
@@ -248,7 +387,25 @@ fun App(vm: RcViewModel) {
                 HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { p ->
                     when (p) {
                         0 -> PlaceholderScreen("Welcome")
-                        1 -> WatchListScreen(listsSnap, listsParsed, now, listsBusy) { vm.refreshLists() }
+                        1 -> WatchListScreen(
+                            snapshot = watchSnap,
+                            board = watchParsed,
+                            tabSnapshot = watchTabSnap,
+                            tabValues = watchTabValues,
+                            lists = listsParsed,
+                            nowMs = now,
+                            refreshing = watchBusy,
+                            shownTab = watchShownTab,
+                            onRefresh = { vm.refreshWatch(watchList) },
+                            onChoose = { id -> watchList = id.ifEmpty { "first" }; watchTab = null },
+                            onTab = { watchTab = it },
+                            onRefreshLists = { vm.refreshLists() },
+                            onPress = { listId, path, body, done -> vm.watchPress(watchList, listId, path, body, done) },
+                            onNewList = { name, done -> vm.watchNew(name, done) },
+                            onDeleteList = { id, done -> vm.watchDelete(id, done) },
+                            onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                            onExport = { id, done -> vm.exportWatch(id, done) },
+                        )
                         2 -> {
                             val s = remember(screenersKey) { vm.screener(screenersKey) }
                             val snap by s.board.snapshot.collectAsState()
