@@ -11,6 +11,7 @@ would make a correct deployment look broken.
 """
 from __future__ import annotations
 
+import re
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -98,5 +99,15 @@ def _result(future, budget: float) -> dict:
         future.cancel()
         return {"ok": False, "detail": f"no answer in {budget:g}s"}
     except Exception as exc:                        # noqa: BLE001 - a probe's fault is a result, not a 500
-        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
-    return {"ok": ok, "detail": detail}
+        return {"ok": False, "detail": _mask(f"{type(exc).__name__}: {exc}")}
+    return {"ok": ok, "detail": _mask(detail)}
+
+
+_URL_PASSWORD = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s]*@")
+_QUERY_PASSWORD = re.compile(r"(?i)(password=)[^&\s\"']+")
+
+
+def _mask(text: str) -> str:
+    """Hide credentials in a URL or query string before it reaches /health."""
+    text = _URL_PASSWORD.sub(r"\1***@", text)
+    return _QUERY_PASSWORD.sub(r"\1***", text)
