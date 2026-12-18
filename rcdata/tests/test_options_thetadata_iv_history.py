@@ -186,4 +186,5 @@ def test_an_oi_file_copied_in_after_typing_types_the_root_again_and_its_open_int
                        (OI + f'"AAA","2026-11-27",100.000,"CALL",{D}T06:30:00.000,70\n').encode())
         assert not ih.typed("AAA"), "a new oi file types the root again"
         ih.DATASET.to_parquet_all(ctx, ih.DATASET.fetch(ctx, date(2026, 12, 11)))
-    assert ih.typed("AAA") and _daily(D)["call_open_interest"] == 70
+    row = _daily(D)
+    assert ih.typed("AAA") and row["call_open_interest"] == 70 and row["fetched_at"] > 0, "the re-type's row wins"
