@@ -13,10 +13,9 @@ Everything here is pure: the caller passes the stored snapshot rows (``store.loa
 fetched. The measurement runs on **weekly** points: the A1 values only move when a week closes, so two stored
 sessions of the same ISO week carry the same point and the last session of each week stands for it.
 
-Known gap, not fixed here: the board reads the two prior *stored snapshots* (``report._previous_momentum``) while
-the score reads the two prior *weeks*. When snapshots are stored daily those are the same week's point three times,
-so the board's chip is easier to meet than the rule the score measures. The rule is #1021's; what the score says
-about it belongs in #597's follow-up, not in a second rule here.
+The board's chip (``report._early_turn_tickers``) reads the two prior *weeks* through ``weekly_points`` as the score
+does (#2403): it used to read the two prior stored snapshots, which are often the same week's point, so the chip was
+easier to meet than the rule the score measures.
 """
 from __future__ import annotations
 

@@ -25,11 +25,12 @@ class BackfillResult(int):
     stopped the rest: ``skipped`` days left unwritten. ``failed`` names tickers whose candles could not be read; since
     the backfill reads the prices store (M-ROT-2, PR 9) nothing is fetched, so it stays empty."""
 
-    def __new__(cls, written: int, failed=(), skipped: int = 0, left_out=()):
+    def __new__(cls, written: int, failed=(), skipped: int = 0, left_out=(), empty: int = 0):
         self = super().__new__(cls, written)
         self.failed = list(failed)
         self.skipped = int(skipped)
         self.left_out = list(left_out)
+        self.empty = int(empty)       # sessions with SPY but no rotation ETF to plot (#2138)
         return self
 
     def message(self) -> str:
@@ -42,6 +43,10 @@ class BackfillResult(int):
             else:
                 parts.append(f"{self.skipped} {noun} not written: the prices store holds no SPY bar of that "
                              f"session or fewer than {engine.MIN_WEEKS} weeks of SPY history before it.")
+        if self.empty:
+            noun = "day" if self.empty == 1 else "days"
+            parts.append(f"{self.empty} {noun} not written: SPY is there, but no rotation ETF could be computed "
+                         f"(no bar in its week, or under {engine.MIN_WEEKS} weeks of bars).")
         if self.left_out:
             # The sessions are still written (the store is what it is; a re-run gives the same cross-section), but a gap in
             # a trail or a z-score shift between sessions is explained (review 2026-10-16).
@@ -166,6 +171,25 @@ def _session_of(day: date, latest: date) -> date | None:
     return s if s <= latest else None
 
 
+# A1 (#1021) stores the axes as the value less 100; a session written before it keeps the pooled z (#2153).
+SCALE_TOLERANCE = 0.01
+
+
+def old_scale(rows: list[dict]) -> bool:
+    """True when a stored session carries a row on the pre-A1 scale (``rs_ratio_z`` is not ``rs_ratio - 100``, or the
+    same for momentum) for a map ETF: such a session is recomputed like a missing one, so the trail never mixes the two
+    scales. A macro series row (on the map before B1) is not judged, since the engine no longer computes one; the
+    table is written per session (``replace``), so a rewrite removes it (avo 18 Dec 2026, #2153 "A")."""
+    return any(r.get("ticker") not in MACRO_SERIES and _finite(r.get(v)) and _finite(r.get(z))
+               and abs(r[z] - (r[v] - 100)) > SCALE_TOLERANCE
+               for r in rows for v, z in (("rs_ratio", "rs_ratio_z"), ("rs_momentum", "rs_momentum_z")))
+
+
+def _needs_write(session: date) -> bool:
+    rows = (load_snapshot(session) or {}).get("etfs") or []
+    return not rows or old_scale(rows)
+
+
 def _write_days(days: list[date], force: bool) -> BackfillResult:
     """Read the prices store once for the window and write every requested session that can be computed whole.
 
@@ -178,14 +202,14 @@ def _write_days(days: list[date], force: bool) -> BackfillResult:
         logger.warning("rotation backfill: no latest session: %s", exc)
         return BackfillResult(0)
     sessions = sorted({s for d in days if (s := _session_of(d, latest))})
-    todo = [s for s in sessions if force or load_snapshot(s) is None]
+    todo = [s for s in sessions if force or _needs_write(s)]
     if not todo:
         return BackfillResult(0)
     tickers = engine.rrg_tickers()
     points = engine.bar_points(["SPY", *tickers], todo[0] - timedelta(weeks=engine.READ_WEEKS), todo[-1])
     spy_points = points.get("SPY") or []
     spy_days = {d for d, _ in spy_points}
-    written = skipped = 0
+    written = skipped = empty = 0
     left: set[str] = set()
     generated_at = datetime.now().isoformat()
     for as_of in todo:
@@ -196,6 +220,7 @@ def _write_days(days: list[date], force: bool) -> BackfillResult:
         closes = {t: engine.aligned_weekly_closes(points.get(t) or [], spy_points, as_of) for t in tickers}
         snaps = engine.cross_section(closes, spy, as_of)
         if not snaps:
+            empty += 1
             continue
         rows = []
         for snap in snaps:
@@ -209,7 +234,7 @@ def _write_days(days: list[date], force: bool) -> BackfillResult:
         left |= set(tickers) - {snap.ticker for snap in snaps}
     if skipped:
         logger.warning("rotation backfill: %d session(s) not written: the prices store lacks SPY for them", skipped)
-    return BackfillResult(written, skipped=skipped, left_out=[t for t in tickers if t in left])
+    return BackfillResult(written, skipped=skipped, left_out=[t for t in tickers if t in left], empty=empty)
 
 
 def _wednesdays(start: date, end: date) -> list[date]:
@@ -230,9 +255,12 @@ def backfill_weekly(uw, start_date: date, end_date: date = None,
 
     One prices-store read for the window (no provider call; ``uw`` is unused and kept for callers). Each Wednesday is written
     as its session (the trading day on or before it); one that is not complete yet is not written. Skips stored
-    sessions (idempotent). Sessions the store cannot cover (no SPY bar, SPY history short) are counted, not written."""
+    sessions (idempotent). Sessions the store cannot cover (no SPY bar, SPY history short) are counted, not written.
+    A stored session of any weekday in the window that is still on the pre-A1 scale (``old_scale``) is recomputed
+    too (#2153), so a one-day window rewrites exactly that session."""
     end_date = end_date or calendar.today_ny()
-    wednesdays = _wednesdays(start_date, end_date)
-    if not wednesdays:
+    stale = [date.fromisoformat(d) for d, rows in load_range(start_date, end_date).items() if old_scale(rows)]
+    days = _wednesdays(start_date, end_date) + stale
+    if not days:
         return BackfillResult(0)
-    return _write_days(wednesdays, force)
+    return _write_days(days, force)

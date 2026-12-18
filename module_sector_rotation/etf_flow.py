@@ -36,8 +36,9 @@ def _ok(x) -> bool:
 
 
 def daily_flows(rows: list[dict], calendar: list) -> list[tuple]:
-    """``(session D, flow in dollars or None, AUM at D or None)`` per session of one fund's bars (``session_date``,
-    ``shares_outstanding``, ``close``, ``split_factor``; nominal, oldest first), the newest session left out (its flow
+    """``(session D, flow in dollars or None, AUM at D or None)`` per calendar session of one fund's span, from its
+    bars (``session_date``, ``shares_outstanding``, ``close``, ``split_factor``; nominal, oldest first), the newest
+    session left out (its flow
     needs the next count). ``calendar`` is every session in order: a fund missing one gets None across the gap.
     None also on a split (the split factor differs), a null or zero count, a |Δln| > 0.3 jump within one session of
     a split, or one that reverses the next session; a big one-way day stays."""
@@ -55,14 +56,20 @@ def daily_flows(rows: list[dict], calendar: list) -> list[tuple]:
         so0, so1 = a.get("shares_outstanding"), b.get("shares_outstanding")
         steps[d] = math.log(so1 / so0) if _ok(so0) and _ok(so1) else None
     out = []
-    for i, d in enumerate(days):
+    # every session of the fund's own span (#2139): a session it lacks, or one whose next it lacks, is a None flow, so
+    # a window of N sessions covers N calendar sessions
+    span = [d for d in calendar if days and days[0] <= d < days[-1]]
+    for i, d in enumerate(span):
         if d not in steps:
+            r = by_day.get(d) or {}
+            close, so = r.get("close"), r.get("shares_outstanding")
+            out.append((d, None, so * close if _ok(so) and _ok(close) else None))
             continue
         r, n = by_day[d], nxt[d]
         step, close = steps[d], r.get("close")
         bad = step is None or split[d] or not _ok(close)
         if not bad and abs(step) > JUMP:
-            prev = days[i - 1] if i and nxt.get(days[i - 1]) == d else None
+            prev = span[i - 1] if i else None
             near_split = split.get(prev, False) or split.get(n, False)
 
             def trip(other):  # the jump and its neighbour cancel: both legs of a one-session round trip

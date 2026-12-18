@@ -477,6 +477,7 @@ def cross_section(closes: dict[str, list[float]], spy_closes: list[float], as_of
         ratio, mom = round(point[0], 3), round(point[1], 3)
         rz, mz = round(ratio - 100, 3), round(mom - 100, 3)
         quadrant = quadrant_path(path)[-1]
+        # close_price and every RS value are of the last completed week (week_cut), stored under the session date
         snaps.append(ETFRotationSnapshot(
             as_of_date=as_of, ticker=ticker, group_name=info.get("group", ""), close_price=series[-1],
             rs_1w=relative_strength_pct(series, spy_closes, LOOKBACKS["rs_1w"]),
@@ -625,7 +626,8 @@ def rotation_quadrant_map(uw: UWClient = None, compute: bool = True,
 
     Returns ``{ETF ticker: quadrant}`` for ``as_of`` (default: the latest complete session, #283). A stored
     snapshot for that session is reused — the Sector Rotation board or an earlier run already refreshed it. When none
-    exists and ``compute=True`` the engine runs once (stored closes, no call) and persists its snapshot under the
+    exists and ``compute=True`` the engine runs once (stored closes, no call; it computes the latest session only, so a
+    past ``as_of`` that is not stored gives ``{}``, never the newer session's map) and persists its snapshot under the
     session its closes end on, so Earnings Radar and the Sector Rotation board agree on the same read; a run that is
     not a complete session (intraday, or the store short of the session) never replaces a snapshot stored for that
     day.
@@ -644,6 +646,8 @@ def rotation_quadrant_map(uw: UWClient = None, compute: bool = True,
     if not snapshots:
         return {}
     day = getattr(snapshots[0], "as_of_date", None) or d
+    if day > d:
+        return {}       # the engine computes the latest session only; a past day not stored has no map (#2258 F6)
     stored = (rotation_store.load_snapshot(day) or {}).get("etfs") or [] if day != d else []
     if stored and (getattr(engine, "stale", None) or getattr(engine, "intraday", False)):
         return _quadrants(stored)

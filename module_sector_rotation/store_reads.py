@@ -21,8 +21,9 @@ table reads as no rows, which is also why a read of a *wrong* name fails silentl
 
 The two tables (``core/rawstore.py`` owns their columns, ``docs/data_architecture.md`` the contract):
 
-- ``rotation_snapshots`` one row per ``(as_of_date, ticker)``: an ETF's relative-strength numbers on that
-  session, its quadrant, the benchmark they were measured against, and whether the row came from a live Fetch or
+- ``rotation_snapshots`` one row per ``(as_of_date, ticker)``: an ETF's relative-strength numbers as of that
+  session, i.e. of the last completed week the session stands for (``engine.week_cut``: a Thursday's row carries the
+  Friday before), its close of that week, its quadrant, the benchmark they were measured against, and whether the row came from a live Fetch or
   a backfill (#374).
 - ``rotation_holdings`` one row per ETF, its holdings as a JSON payload with the session they were read for
   (``latest_cache``: only the newest read is kept).

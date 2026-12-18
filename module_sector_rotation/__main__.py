@@ -3,7 +3,6 @@ import logging
 import webbrowser
 from pathlib import Path
 
-from revenuechaser.core.providers.unusual_whales import UWClient
 from .engine import RotationEngine, fetch_all_holdings, sector_etf_trees
 from .report import export_rotation_dashboard
 
@@ -13,25 +12,21 @@ logger = logging.getLogger("RotationMap")
 
 def run_rotation_map():
     print("\n  ROTATION MAP — Sector & Theme RRG")
-    print("  Fetching ETF OHLC data vs SPY...\n")
+    print("  Reading stored ETF closes vs SPY...\n")
 
-    uw = UWClient()
-    if not uw.active:
-        print("  UW API key not set. Check .env file.")
-        return None
-
-    engine = RotationEngine(uw)
+    # The engine and the holdings read the prices store only, no provider call, so no UW key is needed (#2137).
+    engine = RotationEngine(None)
     snapshots = engine.process_all()
 
     if not snapshots:
-        print("  No rotation data fetched. Check API connectivity.")
+        print("  No rotation data: the prices store has no SPY bar or too few weekly closes.")
         return None
 
     print(f"  Processed {len(snapshots)} ETFs.")
 
     # Embed per-ticker holdings so the exported map is self-contained (no server needed).
-    print("  Fetching ETF holdings RS (theme ETFs)...")
-    holdings = fetch_all_holdings(uw, snapshots)
+    print("  Reading ETF holdings RS (theme ETFs)...")
+    holdings = fetch_all_holdings(None, snapshots)
     print(f"  Holdings ready for {len(holdings)} ETFs.")
 
     # Sector rows expand to the sector -> industry tree (cap-weighted, from the

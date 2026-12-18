@@ -27,7 +27,7 @@ def _snap(ticker="XLK", quadrant="LEADING", rz=1.0, mz=0.5):
 def _row(d, ticker="ITA", rz=-0.5, mz=0.4, quadrant="IMPROVING", name="A&D", group="theme"):
     return {"as_of_date": d, "ticker": ticker, "name": name, "group": group,
             "close_price": 100.0, "rs_1w": 1.0, "rs_1m": 2.0, "rs_3m": 3.0,
-            "rs_ratio": 1.0, "rs_momentum": 1.0, "rs_ratio_z": rz, "rs_momentum_z": mz,
+            "rs_ratio": 100 + rz, "rs_momentum": 100 + mz, "rs_ratio_z": rz, "rs_momentum_z": mz,
             "quadrant": quadrant}
 
 
@@ -83,6 +83,15 @@ class TestBackfill:
         assert len(rotation_store.list_snapshot_dates()) == 3
 
 
+    def test_a_session_with_no_etf_to_plot_is_counted(self, rawstore_tmp_db, monkeypatch):
+        # #2138: SPY has the session, no rotation ETF has bars: nothing is written, and the message says so
+        pin_clock(monkeypatch, ny(2026, 8, 14, 18))
+        seed("SPY", date(2026, 8, 14), closes=lambda i: 100.0 + i)
+        res = rotation_store.backfill_snapshots(_FakeUW(), days=2)
+        assert res == 0 and res.empty == 2 and res.skipped == 0
+        assert "2 days not written" in res.message() and "no rotation ETF" in res.message()
+
+
 class _FakeDate(date):
     @classmethod
     def today(cls):
@@ -90,21 +99,61 @@ class _FakeDate(date):
 
 
 class TestEarlyTurn:
-    def test_early_turn_two_consecutive(self, rawstore_tmp_db, monkeypatch):
+    """#2403: the chip reads the two completed weeks before the session's own, as the score does."""
+
+    def test_early_turn_two_consecutive(self, rawstore_tmp_db):  # two consecutive completed weeks
         from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
-        import revenuechaser.module_sector_rotation.report as rd
-        monkeypatch.setattr(rd, "OUTPUT_DIR", rawstore_tmp_db)
-        monkeypatch.setattr(rd, "OUTPUT_DIR", rawstore_tmp_db)
-        for d in ["2026-08-12", "2026-08-13"]:
+        for d in ["2026-08-05", "2026-08-12"]:                     # weeks ending 08-02 and 08-09
             _seed_snapshot(d, [_row(d, ticker="ITA", rz=-0.5, mz=0.4)])
         snaps = _rows_to_snapshots([_row("2026-08-14", ticker="ITA", rz=-0.3, mz=0.5)])
         assert _early_turn_tickers(date(2026, 8, 14), snaps) == {"ITA"}
 
-    def test_early_turn_requires_two_prior(self, rawstore_tmp_db, monkeypatch):
+    def test_two_sessions_of_one_week_are_not_two_priors(self, rawstore_tmp_db):
+        from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
+        for d in ["2026-08-12", "2026-08-13"]:                     # one completed week (ending 08-09)
+            _seed_snapshot(d, [_row(d, ticker="ITA", rz=-0.5, mz=0.4)])
+        snaps = _rows_to_snapshots([_row("2026-08-14", ticker="ITA", rz=-0.3, mz=0.5)])
+        assert _early_turn_tickers(date(2026, 8, 14), snaps) == set()
+
+    def test_the_chip_follows_prior_weeks_not_daily_snapshots(self, rawstore_tmp_db):
+        # the XLK case of #2403: the stored sessions just before carry the current week's point; the two weeks
+        # before it had momentum below 100, so no chip
+        from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
+        for d, mz in [("2026-07-29", -0.4), ("2026-08-05", -0.2), ("2026-08-11", 0.4), ("2026-08-12", 0.4)]:
+            _seed_snapshot(d, [_row(d, ticker="ITA", rz=-0.5, mz=mz)])
+        snaps = _rows_to_snapshots([_row("2026-08-13", ticker="ITA", rz=-0.3, mz=0.5)])
+        assert _early_turn_tickers(date(2026, 8, 13), snaps) == set()
+
+    def test_early_turn_requires_two_prior(self, rawstore_tmp_db):
         from revenuechaser.module_sector_rotation.report import _early_turn_tickers, _rows_to_snapshots
         _seed_snapshot("2026-08-13", [_row("2026-08-13", ticker="ITA", rz=-0.5, mz=0.4)])
         snaps = _rows_to_snapshots([_row("2026-08-14", ticker="ITA", rz=-0.3, mz=0.5)])
         assert _early_turn_tickers(date(2026, 8, 14), snaps) == set()
+
+
+class TestTrailPayload:
+    def test_a_friday_and_the_next_monday_are_one_week(self, rawstore_tmp_db):
+        # #2258 F2: both stand for the completed week ending Sunday 08-09
+        from revenuechaser.module_sector_rotation.report import _rrg_payload
+        for d in ("2026-08-07", "2026-08-10"):
+            _seed_snapshot(d, [_row(d, ticker="XLK", rz=-1.0, mz=0.2, quadrant="LAGGING", group="sector")])
+        payload = _rrg_payload([_snap("XLK", quadrant="IMPROVING", rz=-1.0, mz=0.6)], date(2026, 8, 14))
+        assert payload["weeks"] == ["2026-08-09", "2026-08-16"]
+
+    def test_weeks_in_quadrant_reads_the_stored_quadrant(self, rawstore_tmp_db):
+        # #2258 F3: the stored week says LAGGING; a walk over the trail alone starts unbanded and says IMPROVING
+        from revenuechaser.module_sector_rotation.report import _rrg_payload
+        _seed_snapshot("2026-08-07", [_row("2026-08-07", ticker="XLK", rz=-1.0, mz=0.2, quadrant="LAGGING",
+                                           group="sector")])
+        payload = _rrg_payload([_snap("XLK", quadrant="IMPROVING", rz=-1.0, mz=0.6)], date(2026, 8, 14))
+        assert payload["etfs"][0]["weeks_in_quadrant"] == 1
+
+    def test_a_week_with_no_stored_session_ends_the_run(self, rawstore_tmp_db):
+        from revenuechaser.module_sector_rotation.report import _rrg_payload
+        for d in ("2026-07-24", "2026-08-07"):                     # nothing stored for the week ending 08-02
+            _seed_snapshot(d, [_row(d, ticker="XLK", rz=0.5, mz=0.5, quadrant="LEADING", group="sector")])
+        payload = _rrg_payload([_snap("XLK", quadrant="LEADING", rz=0.5, mz=0.5)], date(2026, 8, 14))
+        assert payload["etfs"][0]["weeks_in_quadrant"] == 2
 
 
 class TestHeatStyle:
@@ -202,6 +251,39 @@ class TestBackfillWeekly:
         assert rotation_store.list_snapshot_dates() == ["2026-08-05", "2026-08-12"]
 
 
+    def test_a_stored_session_on_the_old_scale_is_recomputed(self, rawstore_tmp_db, monkeypatch):
+        # #2153: a session stored before A1 (z is not the value less 100) is rewritten by a one-day window,
+        # and no Wednesday outside the stored sessions is added
+        pin_clock(monkeypatch, ny(2026, 8, 14, 18))
+        old = _row("2026-08-10", ticker="XLK")
+        old["rs_ratio"] = 3.2                               # pooled z era: ratio not around 100
+        _seed_snapshot("2026-08-10", [old])
+        base = date(2026, 8, 14)
+        seed("SPY", base, closes=lambda i: 100.0 + i)
+        seed("XLK", base, closes=lambda i: 100.0 + i * 1.01)
+        written = rotation_store.backfill_weekly(_FakeUW(), date(2026, 8, 10), date(2026, 8, 10))
+        assert written == 1 and rotation_store.list_snapshot_dates() == ["2026-08-10"]
+        row = rotation_store.load_snapshot(date(2026, 8, 10))["etfs"][0]
+        assert row["source"] == "backfill" and not rotation_store.old_scale([row])
+
+    def test_the_rewrite_replaces_the_whole_session(self, rawstore_tmp_db, monkeypatch):
+        # #2153, avo 18 Dec 2026 "A": a macro row stored with an old session goes with the rewrite; a macro row alone
+        # does not make a session stale
+        pin_clock(monkeypatch, ny(2026, 8, 14, 18))
+        old = _row("2026-08-10", ticker="XLK")
+        old["rs_ratio"] = 3.2
+        macro = _row("2026-08-10", ticker="US10Y")
+        macro["rs_ratio"] = 0.4
+        _seed_snapshot("2026-08-10", [old, macro])
+        assert not rotation_store.old_scale([macro]) and rotation_store.old_scale([old, macro])
+        base = date(2026, 8, 14)
+        seed("SPY", base, closes=lambda i: 100.0 + i)
+        seed("XLK", base, closes=lambda i: 100.0 + i * 1.01)
+        assert rotation_store.backfill_weekly(_FakeUW(), date(2026, 8, 10), date(2026, 8, 10)) == 1
+        tickers = {r["ticker"] for r in rotation_store.load_snapshot(date(2026, 8, 10))["etfs"]}
+        assert tickers == {"XLK"}
+
+
 class TestUniverseShape:
     def test_the_module_docstring_states_the_real_counts(self):
         """#49: the docstring said 50 symbols and 39/41 ETFs while the code held 78 (67 ETFs + 11 macro)."""
@@ -265,6 +347,12 @@ class TestUiContract:
                                      rs_ratio_z=-0.5, rs_momentum_z=0.2, rrg_quadrant="IMPROVING")]
         p = rd.export_rotation_dashboard(snaps, filename="test_rot.html", uw=None)
         return p.read_text(encoding="utf-8")
+
+    def test_headers_say_what_the_numbers_are_of(self, tmp_path, monkeypatch):
+        # #2258 M1-r: SSGA only where its rows are stored; M2: the close is the completed week's, not the session's
+        html = self._render(tmp_path, monkeypatch)
+        assert "Select Sector SPDRs where it is stored" in html
+        assert "close of the last completed week the session stands for" in html
 
     def test_embedded_holdings_self_contained(self, tmp_path, monkeypatch):
         import revenuechaser.module_sector_rotation.report as rd

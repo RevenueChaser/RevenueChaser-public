@@ -21,7 +21,16 @@ def test_flow_of_d_is_next_count_minus_this_count_times_close_of_d():
 
 def test_missing_session_breaks_the_flow():
     rows = [r for r in _rows([100, 110, 120]) if r["session_date"] != DAYS[1]]
-    assert etf_flow.daily_flows(rows, DAYS[:3]) == []
+    assert etf_flow.daily_flows(rows, DAYS[:3]) == [(DAYS[0], None, 1000.0), (DAYS[1], None, None)]
+
+
+def test_missing_session_does_not_stretch_the_window():
+    # #2139: a fund lacking day 4 still gets a 5-session window over the last 5 calendar sessions (days 2-6)
+    rows = [r for r in _rows([1000 + i for i in range(8)]) if r["session_date"] != DAYS[4]]
+    flows = etf_flow.daily_flows(rows, DAYS[:8])
+    assert [d for d, _, _ in flows] == DAYS[:7]
+    w = etf_flow.window_pct(flows, 5)
+    assert (w["start"], w["end"], w["days"], w["of"]) == (DAYS[2], DAYS[6], 3, 5)
 
 
 def test_split_day_null_and_jump_next_to_split_null():
