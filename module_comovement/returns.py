@@ -276,6 +276,8 @@ def mad_bounds(ret: pd.DataFrame, k: float | None = None) -> tuple[pd.Series, pd
     its bounds are ``-inf`` and ``+inf`` so clipping leaves it alone.
     """
     k = settings_mod.effective().winsor_k if k is None else float(k)
+    if ret is None or getattr(ret, "empty", True) or ret.shape[1] == 0:
+        return pd.Series(dtype=float), pd.Series(dtype=float)
     # One pass over the frame, not one per name: the medians, the MAD and the clip are all
     # column-wise, and the loop this replaced cost 36.7 s of a 97 s Co-movement run on homesrv
     # (5 Nov 2026, ~5 100 names) -- most of it pandas overhead paid 5 100 times over.

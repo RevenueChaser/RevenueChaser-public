@@ -98,6 +98,8 @@ def lagged_test(prices: pd.DataFrame, cuts, horizon: int,
             resid = uni
     else:
         resid = lag_ret
+    if resid.shape[1] < 3:
+        return {}
     bounds = returns_mod.mad_bounds(resid, eff.winsor_k)
     lag = returns_mod.clip_bounds(resid, bounds)
     if lag.shape[1] < 3:
@@ -115,7 +117,8 @@ def lagged_test(prices: pd.DataFrame, cuts, horizon: int,
     else:
         test_market = None
         test_uni = test_ret
-    formation_cols = set(lag.columns)
+    # Only names the formation could fit: a name with no formation beta would read as all-NaN and count as r = 0.
+    formation_cols = set(params) if params is not None else set(lag.columns)
     if params is not None:
         if test_market is None or int(test_market.notna().sum()) < 3:
             test_resid = test_uni.iloc[:, :0]
