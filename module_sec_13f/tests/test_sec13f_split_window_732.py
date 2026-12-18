@@ -61,9 +61,11 @@ def test_the_cell_says_what_was_filed():
 
 def test_the_flows_of_the_snapshot_are_on_todays_basis():
     totals = {"AAA": {Q1: _cell(100.0), Q2: _cell(150.0, buy=60.0, sell=10.0)}}
-    inputs = {"AAA": {"split_factor": {Q1: 0.5, Q2: 0.5}}}           # a 2-for-1 split after both quarters
+    inputs = {"AAA": {"split_factor": {Q1: 0.5, Q2: 0.5},           # a 2-for-1 split after both quarters
+                      "shares_outstanding": 1000.0}}                 # Net flow sorts on % of it only (#1794)
     cells = _cells(report.board_payload(totals, META, inputs))
-    assert cells["netflow"][1] == pytest.approx(100.0)              # (60 − 10) ÷ 0.5
+    assert cells["netflow"][1] == pytest.approx(10.0)               # (60 − 10) ÷ 0.5 = 100 of 1,000
+    assert "+100 shares" in cells["netflow"][3]
     assert cells[f"ch_{Q2}"][1] == pytest.approx(50.0)              # the same factor on both sides: unchanged
 
 
