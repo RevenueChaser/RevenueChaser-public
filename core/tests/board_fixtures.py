@@ -6,8 +6,8 @@ synthetic payload in which every text field holds ``H(field)``. ``H`` fires
 inside an inline handler, or after a ``</script>`` breakout; it also carries a
 ``<!--<script>`` that would swallow the board's own ``</script>``.
 
-Used by ``core/tests/test_board_html_guard.py`` (static) and
-``module_testing/e2e/test_board_html_browser.py`` (headless Chrome). A new board
+Used by ``core/tests/test_board_html_guard.py`` (the browser half, ``test_board_html_browser.py``, is removed).
+A new board
 in ``TABS`` must add an entry here, or the completeness test fails. Not a test
 module (no ``test_`` prefix).
 """

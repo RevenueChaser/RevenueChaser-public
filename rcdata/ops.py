@@ -426,7 +426,8 @@ def _loads(value: Any) -> dict | None:
 
 @_routed
 def enqueue(dataset: str, params: dict | None = None, *, by: str) -> int:
-    """Queue one build of ``dataset``; returns the request id. The only write a page ever makes (F7 A)."""
+    """Queue one build of ``dataset``; returns the request id. The only build request a page makes (F7 A); a page also
+    writes its schedule, switch and setting rows."""
     with _open() as con:
         cur = con.execute("INSERT INTO build_requests (dataset, requested_at, requested_by, params, status) "
                           "VALUES (?, ?, ?, ?, 'queued')", (dataset, time.time(), by, _json(params)))

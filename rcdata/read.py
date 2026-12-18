@@ -601,8 +601,8 @@ def _holdings_day(marks: str) -> str:
 def etf_holdings(etfs: Iterable[str]) -> list[dict]:
     """Every line (``etf``, ``as_of``, ``provider``, ``source_layer``, ``ticker``, ``name``, ``weight``) of each of
     ``etfs`` (upper-cased) on the day :func:`_holdings_day` picks for that fund (its best source within a week of
-    its newest day, #1365 T4), by fund and weight (largest first). ``ticker`` is NULL for a line with
-    no US ticker (a foreign listing) and ``weight`` for a fund that publishes none: both are kept, a board decides.
+    its newest day, #1365 T4), by fund and weight (largest first). A line with no US ticker (a foreign
+    listing) is not served (the build keeps ``ticker IS NOT NULL``); ``weight`` is NULL for a fund that publishes none.
     No line, or no spine file at all, is no rows (#642 F9; Sector Rotation reads this).
 
     Every row also carries ``truncated``: True when the fund's day came from Unusual Whales and holds exactly

@@ -107,10 +107,10 @@ flowchart LR
     end
 
     subgraph stores["Stores (.store/, durable)"]
-        RAW[("raw.duckdb")]
-        EDGAR[("edgar.duckdb")]
+        RAW[("serving DuckDB per kind<br/>(spine · market · options · ownership)")]
+        EDGAR[("fundamentals.duckdb · sec_forms.duckdb<br/>(SEC facts and text)")]
         PRICES[("prices.duckdb")]
-        HIST[("history.duckdb")]
+        HIST[("boards/*.duckdb · ops<br/>(board history, ledger)")]
     end
 
     subgraph files["Files on disk (durable)"]

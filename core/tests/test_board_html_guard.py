@@ -1,7 +1,6 @@
 """Board HTML guard: every board renders a hostile fixture inertly (ADR-X1 §5, #144).
 
-Static half of the guard (the browser half is
-``module_testing/e2e/test_board_html_browser.py``). For each board in
+Static half of the guard (the browser half, ``test_board_html_browser.py``, is removed). For each board in
 ``core/tests/board_fixtures.py``:
 
 - (a) the payload's markup appears only escaped, never raw;

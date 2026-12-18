@@ -15,7 +15,8 @@ names only, 23:32: "A").
    - ``option/history/open_interest`` of D (stamped D 06:30: the close of the session before D, M47);
    - ``option/history/greeks/eod`` of D: the day's bar, the closing bid and ask, ThetaData's greeks and IV, and
      ``underlying_price`` (the underlying's last at about 16:04).
-3. **Every other root** asks nothing: it reads the whole-market ``eod`` and ``open_interest`` answers that
+3. **Every other root** asks one call, the underlying's ``stock/history/eod`` of D (its close, ``stock_close``), and
+   otherwise reads the whole-market ``eod`` and ``open_interest`` answers that
    ``thetadata/far_contracts`` fetched for D (every root with a far contract, every expiration; 1,913,949 contracts
    for 2026-12-10 in about 6 minutes), with the closing bid and ask of the ``eod`` row (avo 11 Dec 2026 08:26
    Amsterdam, "B", after the 500-root measurement: ``greeks/eod`` takes about two minutes a root, some 41 hours for

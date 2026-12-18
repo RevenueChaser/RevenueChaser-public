@@ -229,8 +229,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                      "waits. Until #1255 it opened the board file itself and a peer holding it ended the week's "
                      "run on StoreLockedError after ~29 s; now a busy store exits 3 and nothing is written, and "
                      "with the dashboard down it exits 1."),
-        tables_written=("relatedness_scores", "relatedness_embeddings",
-                        "llm_cache", "chain_filings", "chain_meta"),
+        # chain_filings and chain_meta are no longer this job's (RC-ValueChain-Sync writes chain_meta, #2423)
+        tables_written=("relatedness_scores", "relatedness_embeddings", "llm_cache"),
         offpeak_gated=True),
     AutomationEntry(
         name="RC-IBKR-Login-Check", label="IBKR Gateway login check",
@@ -344,8 +344,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         name="RC-Relatedness-Score", label="Relatedness scoring (weekly, when the SEC reads brought something new)",
         args=("-m", "revenuechaser.module_relatedness", "--score"), time="07:30", days=("Saturday",),
         after="RC-SEC-Read",
-        description=("Copies the SEC reading service's new company.profile answers into the board's profiles, then "
-                     "rescores every pair, caches the new company vectors and writes the payload the board renders. "
+        description=("Reads the SEC reading service's company.profile answers where they are (copied nowhere, "
+                     "#894 step 3b), then rescores every pair, caches the new company vectors and writes the payload the board renders. "
                      "No model call, no download and no cost, whatever the board's writer is. A run whose profiles "
                      "are all older than the saved payload is skipped and nothing is written, so a week the service "
                      "read nothing costs nothing. Scoring every pair is ~27 s of CPU for 5,111 profiles (measured "
@@ -502,8 +502,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "It asks nothing until the prices store holds SPY's complete bar of the last session (exit 3). "
                     "The Fetch runs in the dashboard (POST /run/earnings with no dates: the server's today, which "
                     "before the 15:30 Amsterdam open is the coming session): the task only queues it and waits; with "
-                    "the dashboard down it exits 1. The same Unusual Whales calls as one press of the board's Fetch "
-                    "button.",
+                    "the dashboard down it exits 1. Store-only, like one press of the board's Fetch button: no "
+                    "Unusual Whales call (#1860).",
         after="RC-Fetch-SectorRotation", chain_wait_minutes=EARNINGS_CHAIN_WAIT_MIN,
         settings=TaskSettings(time_limit_minutes=EARNINGS_LIMIT_MIN)),
 )
