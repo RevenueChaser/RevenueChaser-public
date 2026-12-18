@@ -55,4 +55,4 @@ def test_only_the_builder_calls_latest_check():
     callers = sorted(str(p.relative_to(root)).replace("\\", "/") for p in root.rglob("*.py")
                      if "tests" not in p.relative_to(root).parts and ".git" not in p.parts
                      and re.search(r"\bops\.latest_check\(", p.read_text(encoding="utf-8", errors="replace")))
-    assert callers == ["rcdata/build/base.py", "rcdata/build/due.py"], callers
+    assert callers == ["rcdata/build/due.py"], callers         # base.py takes its run's own check (#2267)

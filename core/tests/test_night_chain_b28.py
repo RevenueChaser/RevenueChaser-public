@@ -72,9 +72,8 @@ def test_an_order_only_step_waits_for_a_hand_started_predecessor_still_running()
     assert ok and c.now >= _ams(23, 20), line
     assert "has not run since" not in line
 
-
-def test_a_hand_started_run_past_the_predecessor_limit_does_not_hold_the_step():
-    _pred_log(_ams(20, 0))                     # no footer, 180 min before the step: past the 120 min limit, dead
+    # One started past the 120 min limit with no footer is dead: it does not hold the step.
+    _pred_log(_ams(20, 0))
     t0 = _ams(23, 0)
     c = Clock(t0)
     ok, line = A.wait_for_chain(ORDER, clock=c, sleep=c.sleep, tz=AMS)

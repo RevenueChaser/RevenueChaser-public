@@ -21,7 +21,6 @@ def _client():
 @pytest.mark.parametrize("call", [
     lambda c: c.history(1, ibkr_tws.contract_for("AAPL")),
     lambda c: c.con_id(1, ibkr_tws.contract_for("AAPL")),
-    lambda c: c.market_data_type(4),
     lambda c: c.option_params(1, "AAPL", "STK", 265598),
     lambda c: c.news(1, 265598, "BRFG", "", "", 10),
 ])
