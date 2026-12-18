@@ -18,7 +18,7 @@ import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.ui.AboutFold
 import com.revenuechaser.v2.ui.BoardScreen
 import com.revenuechaser.v2.ui.Choice
-import com.revenuechaser.v2.ui.DetailSheet
+import com.revenuechaser.v2.ui.RcDetailSheet
 import com.revenuechaser.v2.ui.FilterSheet
 import com.revenuechaser.v2.ui.FilterState
 import com.revenuechaser.v2.ui.Mc
@@ -97,7 +97,7 @@ class ScreenShotsTest {
         val row = board.tabs[0].rows[0]
         shot {
             Box(Modifier.fillMaxSize().background(LocalRc.current.card)) {
-                DetailSheet(row, countries?.obj("tickers")?.obj(row.id), now)
+                RcDetailSheet(row, countries?.obj("tickers")?.obj(row.id), now)
             }
         }
         capture()

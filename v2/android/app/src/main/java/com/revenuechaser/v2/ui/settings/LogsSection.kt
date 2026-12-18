@@ -37,7 +37,7 @@ import com.revenuechaser.v2.ui.DASH
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcNotice
 import com.revenuechaser.v2.ui.RcSkeletonRows
-import com.revenuechaser.v2.ui.Segmented
+import com.revenuechaser.v2.ui.RcSegmented
 import com.revenuechaser.v2.ui.Tabular
 import com.revenuechaser.v2.ui.jsString
 import kotlinx.coroutines.delay
@@ -77,13 +77,13 @@ fun LogsSection(vm: RcViewModel) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(8.dp)) {
             SettingHead("Logs", "Read-only tails of the server and output logs, and the job runs. Newest first.")
-            Segmented(listOf("server" to "Server", "output" to "Output"), src) { src = it }
+            RcSegmented(listOf("server" to "Server", "output" to "Output"), src) { src = it }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 RcChip("All", on = !onlyErrors, onClick = { onlyErrors = false })
                 RcChip("Errors", on = onlyErrors, tone = if (onlyErrors) "neg" else null, onClick = { onlyErrors = true })
                 Spacer(Modifier.weight(1f))
-                Segmented(listOf("current" to "Current", "prev" to "Previous"), run) { run = it }
+                RcSegmented(listOf("current" to "Current", "prev" to "Previous"), run) { run = it }
             }
         }
         LazyColumn(Modifier.weight(1f)) {

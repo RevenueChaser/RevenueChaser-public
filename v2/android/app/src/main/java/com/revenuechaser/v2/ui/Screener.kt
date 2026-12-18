@@ -57,6 +57,8 @@ data class ScreenRow(
     val lines: List<Line>,
     /** A Turnaround pool row: shown for reference, drawn muted (W16). */
     val muted: Boolean,
+    /** The payload row says the instrument is an ETF: the tile is a pill (contract §9.1). */
+    val etf: Boolean = false,
     /** The payload row, for the detail sheet (`fund.kt`). */
     val payload: JsonObject,
 )
@@ -256,6 +258,7 @@ fun rowsFor(columns: List<ScreenColumn>, data: JsonObject, from: String, nowMs: 
             commodity = c.truthy("commodity"),
             lines = lines,
             muted = pool,
+            etf = c.truthy("etf"),
             payload = c,
         )
     }

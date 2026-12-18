@@ -84,7 +84,14 @@ import com.revenuechaser.v2.ui.RcTopBar
 import com.revenuechaser.v2.ui.ALL_WIDGETS
 import com.revenuechaser.v2.ui.PanelState
 import com.revenuechaser.v2.ui.ScreenTab
+import com.revenuechaser.v2.ui.ScreenerUiState
 import com.revenuechaser.v2.ui.ThemePref
+import com.revenuechaser.v2.ui.ViewsUi
+import com.revenuechaser.v2.ui.applyScreenerView
+import com.revenuechaser.v2.ui.captureScreenerView
+import com.revenuechaser.v2.ui.rememberViewsUi
+import com.revenuechaser.v2.ui.sortFor
+import com.revenuechaser.v2.repo.SCAN_SETTINGS_URL
 import com.revenuechaser.v2.ui.WIDGETS
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.WelcomeScreen
@@ -310,6 +317,22 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A saved-views / scan-settings GET (same Door seam; done on the callback's own dispatcher). */
+    fun doorGet(path: String, done: (Result<Pair<Int, String>>) -> Unit) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { door.getText(path) } }
+            done(res)
+        }
+    }
+
+    /** A v2 panel JSON POST: saved views and scan settings both write as `X-RC-Panel: v2`. */
+    fun doorPost(path: String, body: String, done: (Result<Pair<Int, String>>) -> Unit) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) { runCatching { door.postJson(path, body, "v2") } }
+            done(res)
+        }
+    }
+
     /** One Settings press: JSON through `postJson`, or a bare panel POST for cancel / automations. Never retried. */
     fun settingsPress(
         path: String,
@@ -366,6 +389,35 @@ fun App(vm: RcViewModel) {
     val screenersKey = groupBoard["Screeners"] ?: (DESTS[2] as Dest.Group).boards.first().key
     val moreKey = groupBoard["More"] ?: (DESTS[3] as Dest.Group).boards.first().key
     val screener = remember(screenersKey) { vm.screener(screenersKey) }
+    val screenerParsed by screener.board.parsed.collectAsState()
+    val screenerUi = remember(screenersKey) { ScreenerUiState() }
+    val isFundamentals = screenersKey == "module_fundamentals"
+    val viewsUi: ViewsUi? = if (isFundamentals) rememberViewsUi(
+        screen = "module_fundamentals",
+        capture = {
+            val tabs = screenerParsed?.tabs.orEmpty()
+            val tab = tabs.firstOrNull { it.id == screenerUi.tabId } ?: tabs.firstOrNull()
+            captureScreenerView(
+                tabTitle = tab?.title ?: "",
+                sort = screenerUi.sort,
+                filters = screenerUi.filters,
+                query = screenerUi.query,
+                thresholds = screenerUi.thresholds,
+            )
+        },
+        apply = { state ->
+            val v = applyScreenerView(state)
+            val tabs = screenerParsed?.tabs.orEmpty()
+            val t = tabs.firstOrNull { it.title == v.tabTitle } ?: tabs.firstOrNull()
+            screenerUi.tabId = t?.id
+            screenerUi.sort = sortFor(v.sort, t?.columns.orEmpty())
+            screenerUi.filters = v.filters
+            screenerUi.query = v.query
+            screenerUi.thresholds = v.thresholds
+        },
+        get = { path, done -> vm.doorGet(path, done) },
+        post = { path, body, done -> vm.doorPost(path, body, done) },
+    ) else null
     val listsSnap by vm.lists.snapshot.collectAsState()
     val listsParsed by vm.lists.parsed.collectAsState()
     val listsBusy by vm.lists.refreshing.collectAsState()
@@ -514,7 +566,10 @@ fun App(vm: RcViewModel) {
                     onTheme = { theme = ThemePref.next(theme).also { ThemePref.set(context, it) } },
                     onAbout = { about = true },
                 )
-                RcScreenToolbar(toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh)
+                RcScreenToolbar(
+                    toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
+                    views = if (page == 2 && isFundamentals) viewsUi else null,
+                )
                 if (canRefresh) {
                     (refresh as? RefreshState.Failed)?.let { RcBanner(it.sentence, c.neg, c.negSoft) }
                 }
@@ -550,7 +605,18 @@ fun App(vm: RcViewModel) {
                             BoardScreen(
                                 screenersKey, snap, parsed, head, countries, now, busy,
                                 { vm.refreshBoard(screenersKey) },
-                            ) { vm.openRow(screenersKey, it) }
+                                onOpenRow = { vm.openRow(screenersKey, it) },
+                                ui = screenerUi,
+                                lists = listsParsed.orEmpty(),
+                                onTick = { id, ticker, on, done -> vm.watchTick(id, ticker, on, done) },
+                                onLoadScanSettings = if (screenersKey == "module_fundamentals") {
+                                    { done -> vm.doorGet(SCAN_SETTINGS_URL, done) }
+                                } else null,
+                                onScanPress = { path, body, done -> vm.doorPost(path, body, done) },
+                                viewsNote = if (screenersKey == "module_fundamentals") {
+                                    viewsUi?.down?.let { "Saved views are not reachable: $it" }
+                                } else null,
+                            )
                         }
                         else -> if (moreBoard.key == "module_settings") {
                             SettingsScreen(

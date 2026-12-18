@@ -139,7 +139,7 @@ fun FilterSheet(
         }
         SectionTitle(title("index"))
         val keys = listOf("all") + meta.indexes
-        Segmented(keys.map { it to if (it == "all") "All" else meta.indexLabels[it] ?: it }, state.index) { onChange(state.copy(index = it)) }
+        RcSegmented(keys.map { it to if (it == "all") "All" else meta.indexLabels[it] ?: it }, state.index) { onChange(state.copy(index = it)) }
         SectionTitle(title("mc"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             MC_BUCKETS.forEach { b ->
@@ -249,9 +249,10 @@ fun sortLabel(columns: List<ScreenColumn>, sort: Sort?): String {
     return "Sort: $label ${if (sort.desc) "↓" else "↑"}"
 }
 
-/** The SCAN panel (W2, W3): the regime chip in the header, v1's two tiles, then the problems or one "all good" line. */
+/** The SCAN panel (W2, W3): the regime chip in the header, v1's two tiles, then the problems or one "all good" line,
+ * and optionally the saved scan settings ([settings]) under them. */
 @Composable
-fun ScanPanel(head: JsonObject?) {
+fun ScanPanel(head: JsonObject?, settings: (@Composable () -> Unit)? = null) {
     val c = LocalRc.current
     val r = headRegime(head)
     val lines = problems(head)
@@ -280,6 +281,7 @@ fun ScanPanel(head: JsonObject?) {
             if (lines.isEmpty()) Text(ALL_GOOD_TEXT, color = c.fg, fontSize = 12.5.sp, modifier = Modifier.padding(12.dp, 0.dp, 12.dp, 12.dp))
             else Column(Modifier.padding(bottom = 8.dp)) { lines.forEach { RcBanner(it, c.amber, c.amberSoft) } }
         }
+        settings?.invoke()
     }
 }
 

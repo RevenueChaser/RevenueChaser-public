@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,7 +88,9 @@ fun RcTopBar(
     }
 }
 
-/** The 36 dp screen title strip under the top bar: name · state · count badge · spacer · refresh. */
+/** The 36 dp screen title strip under the top bar: name · state · count badge · spacer · actions.
+ *  Same action order as the contract (§6): LAYOUTS · REFRESH · SAVE · RESET; the tail folds into "⋯" on a narrow
+ *  screen, and a screen whose saved views cannot be read keeps the controls greyed with the reason below. */
 @Composable
 fun RcScreenToolbar(
     name: String,
@@ -95,30 +98,118 @@ fun RcScreenToolbar(
     count: Int?,
     refreshLabel: String?,
     onRefresh: (() -> Unit)?,
+    views: ViewsUi? = null,
 ) {
     val c = LocalRc.current
+    var layoutsOpen by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(c.bg)) {
-        Row(
-            Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(name, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            if (state != null) {
-                Spacer(Modifier.width(8.dp))
-                Text(state, color = c.muted, fontSize = 12.5.sp, maxLines = 1)
-            }
-            if (count != null) {
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                    Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val wide = maxWidth >= 420.dp
+            val off = views == null || views.down != null
+            Row(
+                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    name, color = c.bright, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                if (state != null) {
+                    Text(state, color = c.muted, fontSize = 12.5.sp, maxLines = 1)
+                }
+                if (count != null) {
+                    Box(Modifier.clip(RoundedCornerShape(999.dp)).background(c.accentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                        Text("$count", color = c.accent, fontSize = 11.sp, style = Tabular)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (views != null) {
+                    if (wide) {
+                        Box {
+                            RcButton("LAYOUTS", { layoutsOpen = true }, enabled = !off)
+                            if (layoutsOpen && !off) {
+                                DropdownMenu(expanded = true, onDismissRequest = { layoutsOpen = false }, containerColor = c.card) {
+                                    ViewsMenuItems(views) { layoutsOpen = false }
+                                }
+                            }
+                        }
+                    }
+                    if (refreshLabel != null) {
+                        RcButton(refreshLabel, onRefresh ?: {}, enabled = onRefresh != null)
+                    }
+                    if (wide) {
+                        RcButton("SAVE", { views.onSaveOpen() }, enabled = !off)
+                        RcButton("RESET", { views.onPick(com.revenuechaser.v2.repo.DEFAULT_VIEW) }, enabled = !off)
+                    } else {
+                        Box {
+                            RcButton("⋯", { moreOpen = true }, enabled = !off)
+                            if (moreOpen && !off) {
+                                DropdownMenu(expanded = true, onDismissRequest = { moreOpen = false }, containerColor = c.card) {
+                                    ViewsMenuItems(views) { moreOpen = false }
+                                    DropdownMenuItem(
+                                        text = { Text("SAVE", color = c.fg, fontSize = 13.sp) },
+                                        onClick = { moreOpen = false; views.onSaveOpen() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("RESET", color = c.fg, fontSize = 13.sp) },
+                                        onClick = { moreOpen = false; views.onPick(com.revenuechaser.v2.repo.DEFAULT_VIEW) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (refreshLabel != null) {
+                    RcButton(refreshLabel, onRefresh ?: {}, enabled = onRefresh != null)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            if (refreshLabel != null) {
-                RcButton(refreshLabel, onRefresh ?: {}, enabled = onRefresh != null)
+            if (views != null && views.down != null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp)) {
+                    Text(
+                        "Saved views are not reachable: ${views.down}",
+                        color = c.muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
         HorizontalDivider(color = c.border)
+    }
+    if (views != null) ViewsDialogs(views)
+}
+
+/** The LAYOUTS list: Default plus each saved view, active in accent, each saved one with a "×" delete ask. */
+@Composable
+private fun ViewsMenuItems(v: ViewsUi, onPicked: () -> Unit) {
+    val c = LocalRc.current
+    DropdownMenuItem(
+        text = { Text("Default", color = if (v.active == com.revenuechaser.v2.repo.DEFAULT_VIEW) c.accent else c.fg, fontSize = 13.sp) },
+        onClick = { onPicked(); v.onPick(com.revenuechaser.v2.repo.DEFAULT_VIEW) },
+    )
+    if (v.views.isEmpty()) {
+        DropdownMenuItem(
+            text = { Text("No saved views yet", color = c.muted, fontSize = 12.5.sp) },
+            onClick = {},
+            enabled = false,
+        )
+    }
+    v.views.keys.sorted().forEach { name ->
+        DropdownMenuItem(
+            text = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        color = if (v.active == name) c.accent else c.fg, fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "×", color = c.muted, fontSize = 16.sp,
+                        modifier = Modifier.clickable { onPicked(); v.onRemoveAsk(name) }.padding(horizontal = 6.dp),
+                    )
+                }
+            },
+            onClick = { onPicked(); v.onPick(name) },
+        )
     }
 }
 
@@ -189,7 +280,7 @@ fun RcCommandSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        SymbolTile(t)
+                        RcSymbolTile(t)
                         Text(t, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }

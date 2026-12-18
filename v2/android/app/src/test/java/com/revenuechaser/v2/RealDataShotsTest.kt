@@ -129,4 +129,18 @@ class RealDataShotsTest {
     @Test fun realSettingsDatabase() { tall(); val vm = settingsVm(); shot("settings-database") { DatabaseSection(vm, now) } }
     @Test fun realSettingsLogs() { val vm = settingsVm(); shot("settings-logs") { LogsSection(vm) } }
     @Test fun realSettingsLlm() { tall(); val vm = settingsVm(); shot("settings-llm") { LlmSection(vm) {} } }
+
+    /** Fundamentals on the real envelope and its `fund-head` part, with the watch lists for the on-list mark. */
+    @Test fun realFundamentals() {
+        val body = bytes("board.module_fundamentals.json")
+        val board = com.revenuechaser.v2.ui.parseScreener(body, now)
+        val head = com.revenuechaser.v2.ui.parsePart(bytes("board.module_fundamentals.fund-head.json"))
+        val lists = parseWatchLists(bytes("watchlists.json")).orEmpty()
+        shot("fundamentals") {
+            com.revenuechaser.v2.ui.BoardScreen(
+                "module_fundamentals", Snapshot(body, now, checked = true), board, head, null, now, false, {},
+                lists = lists,
+            )
+        }
+    }
 }

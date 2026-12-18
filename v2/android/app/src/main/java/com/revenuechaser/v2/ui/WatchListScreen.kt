@@ -438,7 +438,7 @@ fun WatchListScreen(
                                 }
                             }
                             if (p.tabs.isNotEmpty()) {
-                                Segmented(p.tabs, activeTab) { onTab(it) }
+                                RcSegmented(p.tabs, activeTab) { onTab(it) }
                             }
                             if (!p.isView) {
                                 Column(
@@ -750,7 +750,7 @@ private fun WatchRow(
             Modifier.fillMaxWidth().height(36.dp).clickable(onClick = onToggle),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.clickable(onClick = onOpenTile)) { SymbolTile(sym) }
+            Box(Modifier.clickable(onClick = onOpenTile)) { RcSymbolTile(sym) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 // Explicit line heights: two lines must fit the 36 dp row (contract §5.2) without clipping the name.

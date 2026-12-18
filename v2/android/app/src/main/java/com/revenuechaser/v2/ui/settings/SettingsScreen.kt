@@ -47,7 +47,7 @@ import com.revenuechaser.v2.repo.fmtNum
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcButton
 import com.revenuechaser.v2.ui.RcNotice
-import com.revenuechaser.v2.ui.Segmented
+import com.revenuechaser.v2.ui.RcSegmented
 import com.revenuechaser.v2.ui.Tabular
 import com.revenuechaser.v2.ui.priceText
 
@@ -260,7 +260,7 @@ private fun AppSection(theme: String?, onTheme: (String?) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp)) {
         SettingsCard {
             SettingHead("Theme", "Dark, light, or the same as this device. Kept on this phone.")
-            Segmented(
+            RcSegmented(
                 listOf("dark" to "Dark", "light" to "Light", "auto" to "Auto"),
                 theme ?: "dark",
             ) { onTheme(if (it == "dark") null else it) }
