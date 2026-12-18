@@ -335,10 +335,12 @@ def test_a_reading_just_written_skips_the_settle_wait(rawstore_tmp_db, monkeypat
 def test_a_unit_word_glued_to_the_token_is_left_out(tmp_path, monkeypatch):
     # deploy run of #2478: EVREN wrote "+5 bp" for the token "+5"
     sha = _drop(tmp_path)
-    _use(monkeypatch, [_map_reply(), _sections_reply(dict(CELL, printed="301 bp"))])
+    _use(monkeypatch, [_map_reply(), _sections_reply(dict(CELL, printed="301 bp "),
+                                                      dict(CELL, printed="+11 baz puanlık",
+                                                           snippet="Yüksek getirili risk primi 301 bp +11 bp"))])
     assert reader.run(folder=tmp_path, read_pages=_pages)["written"] == 1
     got = json.loads((tmp_path / f"{sha}.extract.json").read_text(encoding="utf-8"))
-    assert [c["printed"] for c in got["cells"]] == ["301"]
+    assert [c["printed"] for c in got["cells"]] == ["301", "+11"]
 
 
 def _v1_reading(folder, sha, reader_key=True):
@@ -363,3 +365,20 @@ def test_a_machine_reading_of_an_older_prompt_with_issues_is_read_again_and_a_ha
     assert out["written"] == 1 and len(fake.calls) == 2
     assert ingest.ingest(read_pages=_pages, fresh=set(out["written_files"]))["ok"] == 1
     assert _reports()[sha]["status"] == ingest.OK and _reports()[hand]["status"] == ingest.ISSUES
+
+
+def test_a_reading_of_ok_status_or_a_worse_re_read_keeps_the_old_file(rawstore_tmp_db, monkeypatch):
+    # review of the v2 PR: a stale re-read never replaces a reading with one that passes fewer cells
+    folder = ingest.inbox()
+    worse = _drop(folder)
+    fine = _drop(folder, "R2.pdf", b"%PDF-1.4 invented report two")
+    _v1_reading(folder, worse)
+    data = json.loads((folder / f"{worse}.extract.json").read_text(encoding="utf-8"))
+    (folder / f"{fine}.extract.json").write_text(json.dumps(dict(data, cells=[CELL])), encoding="utf-8")
+    assert ingest.ingest(read_pages=_pages)["issues"] == 1
+    before = (folder / f"{worse}.extract.json").read_bytes()
+    fake = _use(monkeypatch, [_map_reply(layout="other")])
+    out = reader.run(read_pages=_pages)
+    assert out["written"] == 0 and out["failed"] == 1 and len(fake.calls) == 1   # the ok one is not asked again
+    assert (folder / f"{worse}.extract.json").read_bytes() == before
+    assert json.loads((folder / f"{worse}.reader.json").read_text(encoding="utf-8"))["failures"] == 1

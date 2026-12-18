@@ -77,7 +77,8 @@ SECTION_SYSTEM = (
 )
 
 
-_UNIT_WORD = re.compile(r"\s*(?:bp|bps|baz puan)\.?$", re.IGNORECASE)
+# "+5 bp", "25 bp'lik", "25 baz puanlık": the unit word and its Turkish suffix after a token
+_UNIT_WORD = re.compile(r"\s*(?:bps?|baz\s+puan)\w*(?:['’]\w+)?\.?\s*$", re.IGNORECASE)
 
 
 def pages_text(pages: list[str], first: int = 1, last: int | None = None) -> str:
@@ -160,7 +161,7 @@ def read_report(pdf: Path, pages: list[str], client, model) -> dict:
                 continue
             cell = dict(cell, section=key)
             if isinstance(cell.get("printed"), str):   # "+5 bp" is the token "+5"; the firewall still finds it
-                cell["printed"] = _UNIT_WORD.sub("", cell["printed"]).strip()
+                cell["printed"] = _UNIT_WORD.sub("", cell["printed"].strip()).strip()
             if cell.get("printed") is not None:
                 item = cell.get("item")
                 snippet = cell.get("snippet")
@@ -232,6 +233,14 @@ def _stale(reading: Path, status: str | None) -> bool:
     return isinstance(meta, dict) and meta.get("job") == JOB and meta.get("prompt_version") != PROMPT_VERSION
 
 
+def _passed(reading: dict, pages: list[str]) -> int:
+    """Cells of a reading the firewall lets through; 0 for a reading it refuses whole or another layout."""
+    try:
+        return sum(r["status"] == extract.OK for r in extract.check(reading, pages)[1])
+    except ValueError:
+        return 0
+
+
 def run(folder: Path | None = None, read_pages=None, max_reports: int | None = None) -> dict:
     """Read the waiting weekly PDFs of ``folder`` and write their readings; never raises for a writer or file error."""
     folder = Path(folder) if folder is not None else ingest.inbox()
@@ -273,7 +282,8 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
         seen.add(sha)
         reading = folder / f"{sha}.extract.json"
         tries = folder / f"{sha}.reader.json"
-        stale = reading.exists() and _stale(reading, (known.get(sha) or {}).get("status"))
+        status = (known.get(sha) or {}).get("status")
+        stale = reading.exists() and _stale(reading, status)
         if reading.exists() and not stale:
             continue
         if _tries(tries) >= MAX_TRIES:
@@ -281,9 +291,12 @@ def run(folder: Path | None = None, read_pages=None, max_reports: int | None = N
             continue
         attempts += 1
         try:
-            result = read_report(pdf, pages_of(pdf), client, model)
-            if reading.exists() and not stale:   # a hand reading arrived during the calls: it wins
+            pages = pages_of(pdf)
+            result = read_report(pdf, pages, client, model)
+            if reading.exists() and not _stale(reading, status):   # a hand reading arrived during the calls: it wins
                 continue
+            if stale and _passed(result, pages) < _passed(json.loads(reading.read_text(encoding="utf-8")), pages):
+                raise ValueError("the new reading passes fewer cells than the one it would replace")
             _write_reading(reading, result)
         except (llm_jobs.AuthError, llm_jobs.PeakHours, llm_jobs.BudgetSpent, llm_jobs.TransientError,
                 OSError) as exc:
