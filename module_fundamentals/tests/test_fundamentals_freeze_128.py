@@ -81,8 +81,9 @@ def test_the_model_version_is_the_golden_version():
 
 @pytest.mark.parametrize("name", ["SMA_LONG", "YEAR_SESSIONS"])
 def test_a_swing_period_fundamentals_reads_moves_its_model_version(monkeypatch, name):
+    before = freeze.model_version()
     monkeypatch.setattr(swing_config, name, getattr(swing_config, name) + 1)
-    assert freeze.model_version() != GOLDEN_MODEL_VERSION
+    assert freeze.model_version() != before
 
 
 def test_a_swing_period_fundamentals_does_not_read_leaves_its_model_version(monkeypatch):

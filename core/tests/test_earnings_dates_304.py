@@ -91,16 +91,13 @@ def _seen_by_run_screen(monkeypatch, stored, served, tickers="AB"):
     return b, rows, seen
 
 
-def test_run_screen_scores_the_served_calendar_date_when_the_layer_has_none(monkeypatch):
-    """#2484: UW is off, the layer answers nothing; the served calendar's date is scored, Yahoo's elsewhere."""
-    _b, rows, seen = _seen_by_run_screen(monkeypatch, {}, {"A": date(2026, 10, 28)})
-    assert seen == {"A": ed.epoch(date(2026, 10, 28)), "B": YAHOO}
-    assert rows[0]["quote"]["earningsTimestampStart"] == YAHOO, "the universe row itself is never changed"
-
-
-def test_run_screen_keeps_the_layers_date_over_the_calendars(monkeypatch):
-    _b, _rows, seen = _seen_by_run_screen(monkeypatch, {"A": date(2026, 10, 28)}, {"A": date(2026, 11, 5)})
-    assert seen["A"] == ed.epoch(date(2026, 10, 28))
+def test_run_screen_scores_the_served_calendar_date_under_the_layers(monkeypatch):
+    """#2484: UW is off, the layer answers few names; the served calendar fills the rest, the layer's date wins where
+    both have one, and Yahoo's stays where neither has."""
+    _b, rows, seen = _seen_by_run_screen(monkeypatch, {"A": date(2026, 10, 28)},
+                                         {"A": date(2026, 11, 5), "B": date(2026, 11, 2)}, tickers="ABC")
+    assert seen == {"A": ed.epoch(date(2026, 10, 28)), "B": ed.epoch(date(2026, 11, 2)), "C": YAHOO}
+    assert rows[1]["quote"]["earningsTimestampStart"] == YAHOO, "the universe row itself is never changed"
 
 
 def test_run_screen_counts_the_calendar_names_in_earnings_stored(monkeypatch):
