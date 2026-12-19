@@ -157,6 +157,10 @@ SERVING_SCHEMA_VERSION["options"] = 6
 #            step 1: ThetaData's OI of D is D-1's close, M47; without the column the board cannot say so). NULL on the
 #            rows already written. Every other table is built as before.
 SERVING_SCHEMA_VERSION["options"] = 7
+# options 8: ``vix_chain_expiry_strike``, per session, expiry and strike of the evening VIX and VIXW chain from
+#            ThetaData (``build/options/thetadata_vix_chain.py``, avo 18 Dec 2026): ``spx_chain_expiry_strike``'s
+#            columns, for the v2 VIX board. Every other table is built as before.
+SERVING_SCHEMA_VERSION["options"] = 8
 # PR (#757): ``sec_forms.duckdb``, the sections and note blocks of the stored filings (``build/sec_forms/``). Its
 # first number, not a bump: there is no live file to checkpoint.
 SERVING_SCHEMA_VERSION["sec_forms"] = 1

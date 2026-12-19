@@ -22,8 +22,8 @@ names of this dataset: a seed copies its non-empty files in before the first ``b
 is missing.
 
 **Rows:** Parquet ``thetadata_vix_chain`` (one per contract) and ``vix_chain_expiry_strike`` (per session, expiry and
-strike; ``spx_chain_expiry_strike``'s columns). Neither is served yet: the served table is its own PR with the
-``options`` serving version 8 and a store checkpoint.
+strike; ``spx_chain_expiry_strike``'s columns). The second is served since ``options`` 8
+(``tables.VIX_CHAIN_EXPIRY_STRIKE``).
 
 Terms: individual use (F38); no ThetaData row in this public repository.
 """
@@ -51,8 +51,8 @@ ENDPOINTS = tuple(e for e in spx.ENDPOINTS if e[0] in spx.HISTORY_STEMS)    # oi
 HISTORY_FROM = spx.HISTORY_FROM
 
 THETADATA_VIX_CHAIN = tables.Table(CHAIN_TABLE, spx.THETADATA_SPX_CHAIN.schema, spx.THETADATA_SPX_CHAIN.key, (SOURCE,))
-VIX_CHAIN_EXPIRY_STRIKE = tables.Table(STRIKE_TABLE, tables.SPX_CHAIN_EXPIRY_STRIKE.schema,
-                                       tables.SPX_CHAIN_EXPIRY_STRIKE.key, (SOURCE,), owner=ROW_SOURCE)
+VIX_CHAIN_EXPIRY_STRIKE = tables.VIX_CHAIN_EXPIRY_STRIKE      # served since options 8
+OWNED = (STRIKE_TABLE,)
 
 
 def session_root(session: date) -> Path:
@@ -91,7 +91,7 @@ class ThetaDataVIXChain:
     name = NAME
     kind = KIND
     providers = (PROVIDER,)
-    tables = ()                       # Parquet only until the served table's own PR (options 8)
+    tables = OWNED                    # the contracts stay Parquet only; the per-strike rows are served (options 8)
     starts_by_hand = True
 
     def default_as_of(self) -> date:
@@ -195,7 +195,7 @@ class ThetaDataVIXChain:
         return tables.full_rebuild_reason(ctx)
 
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-        return {}
+        return tables.build_tables(con, OWNED, ctx)
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()

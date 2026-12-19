@@ -11,14 +11,19 @@ from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.options import tables
 
 
-def test_the_options_kind_is_served_at_version_7():
+def test_the_options_kind_is_served_at_version_8():
     """2: the calendar fields on ``option_screener_daily``, ``option_far_print`` and ``earnings_tape`` (#644).
     3: ``option_far_contract``, the far-dated contracts and their next-session open interest (#746).
     4: ``option_expiry_liquidity``, the nightly Alpaca chain's per-expiry sums (the Earnings Radar gate without UW).
     5: ``spx_chain_expiry_strike``, the evening SPX/SPXW chain from IBKR by expiry and strike (SPX Gamma without UW).
     6: ``option_quote``, the nightly Alpaca chain for the Option watch + earnings names (Implied Probability without UW, #2001).
-    7: ``spx_chain_expiry_strike.oi_date``, the close its open interest is of (ThetaData plan v3.2 step 1)."""
-    assert serving.SERVING_SCHEMA_VERSION["options"] == 7
+    7: ``spx_chain_expiry_strike.oi_date``, the close its open interest is of (ThetaData plan v3.2 step 1).
+    8: ``vix_chain_expiry_strike``, the evening VIX/VIXW chain by expiry and strike (the v2 VIX board)."""
+    assert serving.SERVING_SCHEMA_VERSION["options"] == 8
+    vix = tables.TABLES["vix_chain_expiry_strike"]
+    assert vix.schema == tables.TABLES["spx_chain_expiry_strike"].schema
+    assert vix.key == ("session_date", "expiry", "strike")
+    assert vix.sources == ("thetadata/vix_chain",) and vix.owner == "thetadata" and vix.window is None
     assert ("oi_date", "DATE") in tables.TABLES["spx_chain_expiry_strike"].schema
     assert tables.TABLES["option_quote"].key == ("session_date", "option_symbol")
     assert tables.TABLES["option_quote"].sources == ("alpaca/option_chain", "thetadata/option_chain")
