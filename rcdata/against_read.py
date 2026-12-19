@@ -74,7 +74,8 @@ SYSTEM = (
 _CHARGE = re.compile(r"\b(?:charges?|impairments?|write-?(?:downs?|offs?)|loss(?:es)?|expenses?|costs?)\b",
                      re.IGNORECASE)
 _GAIN = re.compile(r"\b(?:gains?|benefit\w*|refunds?|reversals?|recover\w*|credits?|favou?rabl\w*|savings?|"
-                   r"income|reduc\w*|lower\w*|negative|shift\w*|defer\w*|releas\w*|proceeds|offset\w*|rebates?)\b", re.IGNORECASE)
+                   r"income|reduc\w*|lower\w*|negative|shift\w*|defer\w*|releas\w*|proceeds|offset\w*|rebates?)\b",
+                   re.IGNORECASE)
 #: A reaffirmed or unchanged outlook (the -2 audit's HEI "not a cut" items).
 _REAFFIRM = re.compile(r"\b(?:reaffirm\w*|reiterat\w*|unchanged|maintain\w*)\b", re.IGNORECASE)
 #: A reported result that went down (#2359): with a comparison and no future marker it is a miss, never a risk.
