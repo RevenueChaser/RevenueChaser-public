@@ -1,20 +1,20 @@
 # Same versions as the LifeCycle app (the template, v2/README.md "What this step does not decide").
 [versions]
 agp = "8.13.2"
-kotlin = "2.3.20"
+kotlin = "2.5.0"
 composeBom = "2025.11.00"
 activityCompose = "1.11.0"
 coreKtx = "1.17.0"
 lifecycle = "2.9.4"
 okhttp = "4.12.0"
-serialization = "1.9.0"
-coroutines = "1.10.2"
+serialization = "1.13.0"
+coroutines = "1.11.0"
 junit = "4.13.2"
 # Vico 3 (Apache-2.0), the plan's first chart choice (#1768); the issue names Vico 2, 3.1.0 is the line LifeCycle ships.
 vico = "3.1.0"
 # Roborazzi screenshots under Robolectric (plan step 7, F11), the versions LifeCycle ships.
-roborazzi = "1.78.0"
-robolectric = "4.17"
+roborazzi = "1.82.0"
+robolectric = "4.18.1"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
