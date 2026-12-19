@@ -202,7 +202,7 @@ def recheck(question: str, apply: bool = False) -> dict:
         if new_text != json.dumps(old, sort_keys=True):
             changed[k] = new_text
     applied = False
-    if changed:  # MUTATION: a dry run writes
+    if apply and changed:
         with job_lock.acquire(asker.ASK_LOCK) as got:
             if not got:
                 raise SystemExit("another SEC read is asking; nothing applied")
