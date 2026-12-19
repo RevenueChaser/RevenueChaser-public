@@ -507,9 +507,10 @@ def _write_parent_parquet(rows, day="2026-12-03") -> None:
     con.close()
 
 
-def _parent_debt(sets, monkeypatch, holds, debt_ids, parents, run_id):
+def _parent_debt(sets, monkeypatch, holds, debt_ids, parents, run_id, wrap=None):
     """One fund's one report (31 Jul 2026) with ``holds`` and ``debt_ids``; three MSFT and three AAPL long-equity
-    lines give ``_np_lei`` the two LEIs, and ``parents`` is gleif's newest ``parent.parquet``."""
+    lines give ``_np_lei`` the two LEIs, and ``parents`` is gleif's newest ``parent.parquet``. ``wrap`` wraps the
+    build's connection (the plan check of #2448)."""
     seed = [(PARENT_ACC, f"M{i}", "Microsoft Corp", MSFT_LEI, "Microsoft Corp", "594918104", "1", "NS", "USD",
              "10", "0.1", "Long", "EC", "CORP", "US") for i in range(3)]
     seed += [(PARENT_ACC, f"A{i}", "Apple Inc", AAPL_LEI, "Apple Inc", "037833100", "1", "NS", "USD",
@@ -528,7 +529,7 @@ def _parent_debt(sets, monkeypatch, holds, debt_ids, parents, run_id):
     monkeypatch.setattr(nport, "_spine_etfs", lambda: [("VTI", "S000002848")])
     monkeypatch.setattr(common, "spine_cusips", lambda: {"594918104": "MSFT", "037833100": "AAPL"})
     con = duckdb.connect()
-    nport.DATASET.build(base.RunContext(run_id=run_id, dataset=nport.NAME), con)
+    nport.DATASET.build(base.RunContext(run_id=run_id, dataset=nport.NAME), wrap(con) if wrap else con)
     return con
 
 
@@ -618,6 +619,69 @@ def test_a_parent_relationship_starting_after_the_report_names_none(sets, monkey
          (child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2026, 8, 1))], "pa6")
     assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
         ("MSFT", 100.0, 100.0, "Control Note")]
+
+
+def test_a_cusip6_ticker_beats_a_ticker_bearing_parent(sets, monkeypatch):
+    """#2448: a note on Microsoft's own CUSIP-6 whose issuer LEI has AAPL as its ultimate parent stays MSFT, and its
+    $800 is not via a parent: the parent joins now run on every row (equality only), so the coalesce alone keeps the
+    CUSIP first."""
+    child = "C0000000000000000010"
+    con = _parent_debt(
+        sets, monkeypatch, [_ph("1", "Microsoft Note", "594918AA1", "800", child)], ["1"],
+        [(child, AAPL_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))], "pa8")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 800.0, 0.0)]
+
+
+def test_a_parent_relationship_with_no_start_date_names_none(sets, monkeypatch):
+    """#2448: an active control names MSFT; a child's ultimate relationship with a NULL start date cannot be dated
+    against the report and names nothing, so its $900 stays out (as before #2447 moved the date rule out of the ON)."""
+    control, child = "C0000000000000000011", "C0000000000000000012"
+    con = _parent_debt(
+        sets, monkeypatch,
+        [_ph("1", "Control Note", "88888A101", "100", control),
+         _ph("2", "Undated Note", "88888A102", "900", child)], ["1", "2"],
+        [(control, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1)),
+         (child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", None)], "pa9")
+    assert con.execute(f"SELECT ticker, value_usd, via_parent_usd, issuer_names FROM {nport.DEBT}").fetchall() == [
+        ("MSFT", 100.0, 100.0, "Control Note")]
+
+
+class _Explaining:
+    """The build's connection, which EXPLAINs every ``INSERT`` with a ``LEFT JOIN`` before it runs it (#2448)."""
+
+    def __init__(self, con):
+        self._con, self.plans = con, {}
+
+    def execute(self, sql, *args, **kwargs):
+        if isinstance(sql, str) and sql.lstrip().upper().startswith("INSERT INTO") and "LEFT JOIN" in sql.upper():
+            rows = self._con.execute("EXPLAIN " + sql, *args, **kwargs).fetchall()
+            self.plans.setdefault(sql.split()[2], []).append("\n".join(str(r[-1]) for r in rows))
+        return self._con.execute(sql, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._con, name)
+
+
+def test_no_n_port_left_join_is_planned_as_a_nested_loop(sets, monkeypatch):
+    """#2448: a condition on another table's column in a LEFT JOIN's ON (``c.ticker IS NULL AND ...``) makes DuckDB
+    plan a BLOCKWISE_NL_JOIN, which stalled the 17 Dec deploy build (#2447 fixed the debt query). Every N-PORT
+    insert with a LEFT JOIN is planned with no nested loop. Red on base: the ETF, mutual-fund and history
+    queries still carried the pattern (a BLOCKWISE_NL_JOIN even with an empty ``_np_isin``)."""
+    seen = []
+
+    def wrap(con):
+        seen.append(_Explaining(con))
+        return seen[-1]
+    child = "C0000000000000000013"
+    _parent_debt(sets, monkeypatch, [_ph("1", "Subsidiary Note", "11111A101", "100", child)], ["1"],
+                 [(child, MSFT_LEI, "IS_ULTIMATELY_CONSOLIDATED_BY", "ACTIVE", "ISSUED", date(2000, 1, 1))], "pa10",
+                 wrap)
+    plans = seen[0].plans
+    # the swap table is built only from a set with swaps (this fixture has none): its join is the same form
+    assert {nport.TABLE, nport.HISTORY, nport.MF, nport.DEBT} <= set(plans)
+    looped = sorted(t for t, ps in plans.items() if any("BLOCKWISE_NL_JOIN" in p for p in ps))
+    assert looped == []
 
 
 # ── #1679: the mutual funds' side of a stock (avo, 6 Dec 2026 "1678 ve 1679 başlasın") ───────────────────────────
@@ -857,6 +921,18 @@ def _build_with_isins(sets, monkeypatch, isin_rows, run_id):
     ctx = base.RunContext(run_id=run_id, dataset=nport.NAME)
     nport.DATASET.build(ctx, con)
     return con
+
+
+def test_overlapping_isin_periods_of_one_ticker_do_not_double_a_cusip_named_holding(sets, monkeypatch):
+    """#2448 (Fable plan read): ``spine_isin_history`` keeps two overlapping periods of the same ISIN and ticker. The
+    ISIN join of the history runs only where the CUSIP names nothing (the rule is in the join key), so a holding the
+    CUSIP names (MSFT, reported with US5949181045) is one line, not two. Red on a form that joins every row."""
+    con = _build_with_isins(sets, monkeypatch, [
+        {"isin": "US5949181045", "ticker": "MSFT", "valid_from": date(2019, 1, 1), "valid_to": date(9999, 12, 31)},
+        {"isin": "US5949181045", "ticker": "MSFT", "valid_from": date(2020, 1, 1), "valid_to": date(9999, 12, 31)}],
+        "b2448")
+    rows = con.execute(f"SELECT quarter, lines FROM {nport.HISTORY} WHERE ticker = 'MSFT' ORDER BY quarter").fetchall()
+    assert rows and all(lines == 1 for _, lines in rows)
 
 
 def test_a_holding_reported_with_no_cusip_is_named_by_its_compustat_isin(sets, monkeypatch):
