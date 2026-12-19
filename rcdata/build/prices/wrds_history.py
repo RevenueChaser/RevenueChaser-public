@@ -244,7 +244,8 @@ DIV_TOTAL = "coalesce({t}div, coalesce({t}divd, 0) + coalesce({t}divsp, 0))"
 # One row of 852,464 has ``divsp`` above ``div`` (RRX 2021-09-30: div 0.33 = divd, divsp 6.99, the real 6.99 a
 # few days later; ``trfd`` steps by 0.33): there the day is ``divd`` and the special row is left out (``DIV_SPECIAL``).
 # The same ``ELSE divd`` serves a row without ``div`` (no real row; the fixtures).
-DIV_REGULAR = "coalesce({t}divd, {t}div)"  # MUTATION: the old rule, must go red
+DIV_REGULAR = ("round(CASE WHEN {t}div >= coalesce({t}divsp, 0) THEN {t}div - coalesce({t}divsp, 0) "
+               "ELSE {t}divd END, 6)")
 DIV_SPECIAL = "{t}divsp > 0 AND NOT coalesce({t}divsp > {t}div, false)"
 SECD_DIV = DIV_TOTAL.format(t="")
 COMP_DIV = "div_day"
