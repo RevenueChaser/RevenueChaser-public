@@ -11,7 +11,7 @@ import time
 import pytest
 
 from revenuechaser.core import rawstore
-from revenuechaser.module_credit_report import ingest
+from revenuechaser.module_credit_report import extract, ingest
 
 PAGES = ["Kapak\nRapor tarihi 3 Ocak 2026\n", "Seri  2 Oca kesiti\nYüksek getirili risk primi   301 bp   +11 bp\n"]
 
@@ -193,3 +193,33 @@ def test_a_reading_with_no_cells_is_unreadable_not_read(rawstore_tmp_db):
     assert ingest.ingest(read_pages=_pages)["unreadable"] == 1
     got = _reports()[sha]
     assert got["status"] == ingest.UNREADABLE and "no cells" in got["reason"]
+
+
+def test_a_stored_reading_is_checked_again_once_after_a_firewall_change(rawstore_tmp_db, monkeypatch):
+    # #2520: a change in what the firewall passes re-checks the stored readings, though their bytes are the same
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _read(folder, sha, [_cell()])
+    assert ingest.ingest(read_pages=_pages)["ok"] == 1
+    assert _reports()[sha]["extract_sha256"] == f"{ingest._sha256(folder / f'{sha}.extract.json')}:fw{extract.FIREWALL}"
+    monkeypatch.setattr(extract, "FIREWALL", 99)
+    calls = []
+    assert ingest.ingest(read_pages=lambda pdf: calls.append(pdf) or PAGES)["ok"] == 1
+    assert ingest.ingest(read_pages=lambda pdf: calls.append(pdf) or PAGES)["unchanged"] == 1
+    assert len(calls) == 1 and _reports()[sha]["extract_sha256"].endswith(":fw99")
+
+
+def test_reports_stored_in_one_pass_get_run_at_in_pdf_mtime_order(rawstore_tmp_db):
+    # #2521: one pass stamped one time on every report, so two files of one report date tied
+    folder = ingest.inbox()
+    old, new = time.time() - 300, time.time() - 120
+    shas = {}
+    for name, mtime in (("A.pdf", new), ("Z.pdf", old)):
+        shas[name] = _drop(folder, name, f"%PDF-1.4 invented {name}".encode())
+        _read(folder, shas[name], [_cell()])
+        os.utime(folder / name, (mtime, mtime))
+    assert ingest.ingest(read_pages=_pages)["ok"] == 2
+    reports = _reports()
+    assert reports[shas["A.pdf"]]["run_at"] > reports[shas["Z.pdf"]]["run_at"]
+    for sha in shas.values():
+        assert {f["run_at"] for f in _fields(sha)} == {reports[sha]["run_at"]}

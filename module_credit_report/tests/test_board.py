@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from datetime import date
 
 import pytest
@@ -86,3 +88,20 @@ def test_a_number_cell_is_shown_from_its_value_and_keeps_the_printed_token_as_it
                day="2026-01-17", run="X3")
     page = board.render_html(board.payload(), today=date(2026, 1, 19))
     assert '<td title="as printed: -%0,25">−0.25%</td>' in page and "<th>Value</th>" in page
+
+
+def test_two_files_of_one_date_stored_in_one_pass_show_the_newer_pdf(rawstore_tmp_db):
+    # #2521: in one pass both got the same run_at and the file name chose, so Z.pdf won over a newer A.pdf
+    folder = ingest.inbox()
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, printed, age in (("A.pdf", "288", 120), ("Z.pdf", "301", 300)):
+        (folder / name).write_bytes(f"%PDF-1.4 invented {name}".encode())
+        sha = ingest._sha256(folder / name)
+        (folder / f"{sha}.extract.json").write_text(json.dumps(
+            {"schema": 1, "report": {"run": name[0], "report_date": "2026-01-03", "layout": "numbered",
+                                     "date_page": 1, "date_printed": "3 Ocak 2026"}, "cells": [_cell(printed)]}),
+            encoding="utf-8")
+        mtime = time.time() - age
+        os.utime(folder / name, (mtime, mtime))
+    ingest.ingest(read_pages=lambda _pdf: [PAGES["2026-01-03"][0], "Yüksek getirili risk primi 301 bp 288 bp\n"])
+    assert board.payload()["latest"]["file_name"] == "A.pdf"
