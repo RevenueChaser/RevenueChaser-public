@@ -47,8 +47,8 @@ LAYOUT = "numbered"   # the only layout Slice 1 reads
 # checked again once after the deploy (#2520). 2: column gaps (#2520).
 FIREWALL = 2
 
-# Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, no digit or percent sign one
-# single space back (a space thousands group "1 234"), and no sign one space or one column gap back (a spaced sign
+# Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, no digit one single space back
+# (a space thousands group "1 234"), and no sign or percent sign one space or one column gap back (a spaced sign
 # "- 11", a left-aligned sign "-     11"); after it: no digit, and no separator followed by a digit. So "11" is not
 # found in "+11" or "- 11", nor "0,25" in "%0,25", nor "30" in "301", nor "234" in "1 234".
 # The page is read with its column gaps marked (``_gaps``): a run of two or more spaces is a gap between two table
@@ -56,7 +56,7 @@ FIREWALL = 2
 # a real neighbouring number there is still rejected, the safe side (Brain, 6 Dec 2026).
 # A letter or underscore glued to either side makes the token part of a word ("12" in "HY12", "301" in "301bp"), so it
 # is not a token there either (#2254 BC-CRED-F4).
-_BEFORE = r"(?<![\w.,+\-\u2212\u2013%])(?<![+\-\u2212\u2013][ \t])(?<![\d%] )"
+_BEFORE = r"(?<![\w.,+\-\u2212\u2013%])(?<![+\-\u2212\u2013%][ \t])(?<!\d )"
 _AFTER = r"(?!\w|[.,]\d)"
 
 _MONTHS = {m: i for i, m in enumerate(("ocak", "şubat", "mart", "nisan", "mayis", "haziran", "temmuz", "ağustos",
