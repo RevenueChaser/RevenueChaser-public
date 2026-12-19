@@ -156,6 +156,27 @@ class TestAggregateFlowNoFallback:
         assert result["block"] == 0.0
 
 
+class TestAggregateFlowCanceled:
+    """#2272: a canceled print adds to no premium bucket; UW sends the flag as a bool or a string."""
+
+    @pytest.mark.parametrize("flag", [True, "true", "TRUE", "t", 1, "1"])
+    def test_canceled_print_is_skipped(self, flag):
+        uw = UWClient(key="test")
+        r = uw.aggregate_flow("X", [
+            {"premium": 100.0, "size": 20, "option_type": "call", "trade_type": "sweep", "canceled": flag},
+            {"premium": 30.0, "size": 5, "option_type": "put"},
+        ])
+        assert r["inst_call"] == 0.0
+        assert r["sweep"] == 0.0
+        assert r["retail_put"] == 30.0
+
+    @pytest.mark.parametrize("flag", [False, "false", None, "", 0])
+    def test_not_canceled_print_counts(self, flag):
+        uw = UWClient(key="test")
+        r = uw.aggregate_flow("X", [{"premium": 100.0, "size": 20, "option_type": "call", "canceled": flag}])
+        assert r["inst_call"] == 100.0
+
+
 class TestAggregateFlowUnknownClassification:
     """A missing size is not a small lot; an unknown type is not a put."""
 

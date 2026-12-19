@@ -675,7 +675,8 @@ class UWClient:
         calls + ask-side puts, ``inst_mid`` dropped, ``inst_no_side`` neither. A package print (multi-leg or
         stock-tied condition code) is left out of all four and summed in ``inst_package``. ``side_served`` is True
         when at least one institutional print outside a package carries a side, False when such prints exist and
-        none does (no lean), None when there is none to judge."""
+        none does (no lean), None when there is none to judge. A canceled print counts in no bucket (#2272), as the
+        R5 test plan drops it first."""
         if flow is None:
             flow = self.flow_recent(ticker)
         if not flow:
@@ -686,6 +687,8 @@ class UWClient:
         bull, bear = 0.0, 0.0
         lean = {"bull": 0.0, "bear": 0.0, "mid": 0.0, "none": 0.0, "package": 0.0}
         for t in flow:
+            if str(t.get("canceled", "")).strip().lower() in ("true", "t", "1", "yes"):
+                continue
             prem = _flow_num(t.get("premium")) or 0.0
             size = _flow_num(t.get("size"))
             ot = str(t.get("option_type", "") or "").strip().lower()
