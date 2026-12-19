@@ -43,7 +43,8 @@
   the symbol is a spine or ETF ticker today (an ETF without a CUSIP too), another gvkey's ``tic`` in the period (for
   a CUSIP no spine row holds: anywhere in the served span), or the period gives it to another security too:
   ``compustat/owner_dated``. Such a ticker has no spine row,
-  so the board shows it Unclassified and the biotech label leaves it out of its share (#2452); its flows take the split factor of the security the symbol named then
+  so the board shows it Unclassified and the biotech label leaves it out of its share (#2452); its flows take the
+  split factor of the security the symbol named then
   (#2273 item 18); (3) the spine's OpenFIGI map, when its ticker is a spine ticker:
   ``openfigi/map`` (the map asks the newest two quarters' 13F CUSIPs too, a CINS as ``ID_CINS``). A CUSIP is never
   named from an issuer name.

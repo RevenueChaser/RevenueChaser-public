@@ -463,8 +463,9 @@ def _tags_world(was_biotech: list[str]) -> duckdb.DuckDBPyConnection:
     con.executemany("INSERT INTO _sp_issuer VALUES (?, ?, ?, 'Health Care')",
                     [[str(9000 + i), t, serve.BIOTECH_SIC[0]] for i, t in enumerate(tickers)])
     con.execute(f"CREATE TABLE _was_{serve.FILER_TYPE_TABLE} (cik TEXT, tag TEXT, origin TEXT, as_of DATE)")
-    con.executemany(f"INSERT INTO _was_{serve.FILER_TYPE_TABLE} VALUES (?, 'biotech', ?, DATE '2026-12-01')",
-                    [[c, serve.ORIGIN_13F] for c in was_biotech])
+    if was_biotech:  # DuckDB's executemany refuses an empty list
+        con.executemany(f"INSERT INTO _was_{serve.FILER_TYPE_TABLE} VALUES (?, 'biotech', ?, DATE '2026-12-01')",
+                        [[c, serve.ORIGIN_13F] for c in was_biotech])
     return con
 
 
