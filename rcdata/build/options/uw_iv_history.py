@@ -85,7 +85,7 @@ def sessions(end: date) -> list[str]:
 
 
 def wanted_names(as_of: date) -> list[str]:
-    first = names.watch_earnings_names(as_of)
+    first = names.watch_earnings_names(as_of, after_days=0)
     path = os.environ.get(NAMES_ENV, "").strip()
     more = [ln.strip().upper() for ln in open(path)] if path and os.path.exists(path) else []
     seen = set(first)

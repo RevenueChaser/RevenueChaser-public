@@ -224,11 +224,13 @@ def test_names_reporting_in_the_next_28_days_join_the_iv_set(gateway, monkeypatc
         return [{"ticker": "orcl", "confirmed": False}, {"ticker": "SPX", "confirmed": False},
                 {"ticker": "ADBE", "confirmed": True}, {"ticker": None, "confirmed": False}]
     monkeypatch.setattr(read, "earnings_events", events)
-    assert names.watch_earnings_names(SESSION) == ["SPX", "ADBE", "ORCL"], "a row without a ticker is not"
-    assert seen["window"] == (SESSION - timedelta(days=names.AFTER_REPORT_DAYS),
-                              SESSION + timedelta(days=names.IV_REPORT_WINDOW))
+    # avo's A1 (18 Dec 2026): the IV pulls keep the set without the 30 days after a report
+    assert names.watch_earnings_names(SESSION, after_days=0) == ["SPX", "ORCL"], \
+        "a reported (confirmed) row and a row without a ticker are not"
+    assert seen["window"] == (SESSION, SESSION + timedelta(days=names.IV_REPORT_WINDOW))
     _run()
-    assert [r[3] for r in gateway.history_requests()] == ["SPX", "ADBE", "ORCL"]
+    assert [r[3] for r in gateway.history_requests()] == ["SPX", "ORCL"]
+    assert names.watch_earnings_names(SESSION) == ["SPX", "ADBE", "ORCL"], "the chain's set keeps ADBE 30 days"
 
 
 def test_a_reporter_stays_in_the_set_for_30_days_after_its_report_and_says_so(monkeypatch):
