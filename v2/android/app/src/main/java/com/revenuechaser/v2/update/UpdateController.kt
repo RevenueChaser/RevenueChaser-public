@@ -22,8 +22,10 @@ class UpdateController(private val checker: UpdateChecker) {
     val state: StateFlow<InstallState> = _state.asStateFlow()
     val offer: StateFlow<ReleaseInfo?> get() = checker.offer
 
-    suspend fun check(force: Boolean = false) {
+    /** True when the download page was read. */
+    suspend fun check(force: Boolean = false): Boolean {
         try { checker.check(force) } catch (e: CancellationException) { throw e } catch (_: Exception) { }   // #972
+        return checker.lastOk
     }
 
     /** Download, check the digest, hand to Android. Android's own screen asks avo to confirm. */

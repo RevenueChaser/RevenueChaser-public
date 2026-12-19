@@ -87,6 +87,18 @@ class ScreenShotsTest {
         compose.onRoot().captureRoboImage()
     }
 
+    @Test fun updateBanner() {
+        val info = com.revenuechaser.v2.update.ReleaseInfo(versionName = "0.1.0-17960a7", versionCode = 1, apk = "revenuechaser-0.1.0-17960a7.apk", sha256 = "0".repeat(64))
+        shot {
+            androidx.compose.foundation.layout.Column {
+                for (st in listOf(com.revenuechaser.v2.update.InstallState.Idle, com.revenuechaser.v2.update.InstallState.Downloading,
+                    com.revenuechaser.v2.update.InstallState.NeedsPermission, com.revenuechaser.v2.update.InstallState.Failed("the file's SHA-256 does not match version.json")))
+                    com.revenuechaser.v2.update.UpdateBanner(info, st, onInstall = {})
+            }
+        }
+        capture()
+    }
+
     @Test fun frameWatchLists() {
         shot { PreviewFrame() }
         capture()

@@ -841,8 +841,11 @@ fun App(vm: RcViewModel) {
                             checkingUpdate = true
                             checkNote = null
                             scope.launch {
-                                vm.updates.check(force = true)
-                                checkNote = vm.updates.offer.value?.let { "Update ready · ${it.versionName}" } ?: "Up to date"
+                                val read = vm.updates.check(force = true)
+                                checkNote = when {
+                                    !read -> "Could not reach the download page (Tailscale on?)"
+                                    else -> vm.updates.offer.value?.let { "Update ready · ${it.versionName}" } ?: "Up to date"
+                                }
                                 checkingUpdate = false
                             }
                         },

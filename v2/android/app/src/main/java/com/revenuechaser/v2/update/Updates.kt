@@ -49,6 +49,10 @@ class UpdateChecker(
     val offer: StateFlow<ReleaseInfo?> = _offer.asStateFlow()
     private var lastCheckMs = 0L
 
+    /** Whether the last check read the page; false means the About dialog says it could not check. */
+    var lastOk = false
+        private set
+
     /**
      * Asks the download page for a release, at most once an hour unless [force] (the About dialog's own check).
      * An unreadable page keeps the last offer.
@@ -56,7 +60,7 @@ class UpdateChecker(
     suspend fun check(force: Boolean = false): ReleaseInfo? {
         val t = now()
         if (!force && lastCheckMs != 0L && t - lastCheckMs < CHECK_INTERVAL_MS) return _offer.value
-        lastCheckMs = t
+        lastOk = false
         val info = try {
             fetchInfo()
         } catch (e: IOException) {
@@ -66,6 +70,8 @@ class UpdateChecker(
         } catch (e: IllegalArgumentException) {
             return _offer.value
         } ?: return _offer.value
+        lastCheckMs = t // only a page that was read starts the hour; a failed check (no Tailscale yet) retries on the next return
+        lastOk = true
         _offer.value = info.takeIf { isNewer(it, installedCode) }
         return _offer.value
     }

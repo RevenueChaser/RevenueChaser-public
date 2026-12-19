@@ -75,4 +75,28 @@ class UpdateTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun `a failed check does not start the hour`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(502))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"version_name":"1.2.3-abc","version_code":42,"apk":"revenuechaser-1.2.3-abc.apk","sha256":"${"a".repeat(64)}"}""",
+            ),
+        )
+        server.start()
+        try {
+            val checker = UpdateChecker(OkHttpClient(), server.url("/").toString(), installedCode = 1, now = { 1_000L })
+            assertTrue(checker.check() == null)
+            assertFalse(checker.lastOk)
+            assertTrue(checker.check()?.versionCode == 42L) // same minute, not throttled
+            assertTrue(checker.lastOk)
+            assertTrue(server.requestCount == 2)
+            checker.check() // now throttled: no third request
+            assertTrue(server.requestCount == 2)
+        } finally {
+            server.shutdown()
+        }
+    }
 }
