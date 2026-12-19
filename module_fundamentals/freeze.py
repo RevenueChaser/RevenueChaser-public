@@ -25,7 +25,8 @@ _HASHED = (
 )
 # Fundamentals review 17 Nov N7: thresholds that live outside config.py but move a score (the debt inference, the
 # debt note's date window, the stale-annual cut). ``ABOVE_200D`` left the hash: no rule reads it.
-# #2485: Fundamentals reads sma200 and the 52-week high through compute_indicators, so Swing's two period names move its version.
+# #2485: Fundamentals reads sma200 and the 52-week high through compute_indicators, so Swing's two period names
+# move its version.
 _HASHED_ELSEWHERE = ((_debt, "INTEREST_FLOOR_USD"), (_debt, "NOTE_DAYS"), (fiscal_year, "STALE_DAYS"),
                      (swing_config, "SMA_LONG"), (swing_config, "YEAR_SESSIONS"))
 

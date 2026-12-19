@@ -105,3 +105,13 @@ def test_a_compustat_row_is_left_alone():
                  _bars("CPIX", [("2026-07-22", 5.0), ("2026-07-23", 5.0),
                                 ("2026-07-31", 5.0), ("2026-08-03", 5.0)]))
     assert _redated(con) == set()
+
+
+def test_two_flat_twins_both_stay_applied():
+    """Review of PR #2540: when neither ex-date shows the fall, neither row is held back, so the distribution is never
+    applied zero times."""
+    con = _world([_div("FLAT", "2026-11-13", 13.9, 15.65, "2026-11-12", "flat-1"),
+                  _div("FLAT", "2026-11-20", 13.9, 15.60, "2026-11-19", "flat-2")],
+                 _bars("FLAT", [("2026-11-12", 15.65), ("2026-11-13", 15.72),
+                                ("2026-11-19", 15.60), ("2026-11-20", 15.55)]))
+    assert _redated(con) == set()

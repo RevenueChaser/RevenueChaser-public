@@ -499,7 +499,8 @@ def run_screen(*, board: str, refreshed_by: str, cfg: Any,
     pf = prefilter(rows)
     filtered = pf.kept                   # every kept name is scored: no shortlist cap (C12, card C)
     earnings_stored = sum(1 for r in filtered if str(r.get("ticker") or "").strip().upper() in stored_earnings)
-    logger.info("%s: %d of %d names score the stored earnings date (%d stored in all), the rest keep Yahoo's",
+    logger.info("%s: %d of %d names score the layer's or the served calendar's earnings date (%d in all), the rest "
+                "keep Yahoo's",
                 board, earnings_stored, len(filtered), len(stored_earnings))
 
     spy_df = load_spy()
