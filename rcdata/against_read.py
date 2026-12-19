@@ -70,7 +70,7 @@ SYSTEM = (
 #: A one-off that cost the quarter, and words that make one a gain (#2266 LA3-F5, #2328 LA3-D11: WOR's "onetime
 #: pretax purchase accounting charge" was kept as flattering in -1). A cost cut, made negative, shifted or deferred
 #: is a gain (ABNB, LOT, OXM in -1). A gain named without one of these words beside a charge is dropped too; the
-#: kind is not shown on a board (M2 on 17 Dec: -3 0 of 13).
+#: stored -3 answers lose none of theirs (measured 17 Dec: 0 of 13).
 _CHARGE = re.compile(r"\b(?:charges?|impairments?|write-?(?:downs?|offs?)|loss(?:es)?|expenses?|costs?)\b",
                      re.IGNORECASE)
 _GAIN = re.compile(r"\b(?:gains?|benefit\w*|refunds?|reversals?|recover\w*|credits?|favou?rabl\w*|savings?|"
