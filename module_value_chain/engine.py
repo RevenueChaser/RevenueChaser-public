@@ -463,7 +463,11 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
 
     A customer or supplier edge whose own quote states another relation is dropped (``edge_quotes.refuse``, #1142):
     the census of 20 Nov 2026 found 23 such edges in 195. ``refused`` is an optional counter the caller passes to
-    collect ``{reason: n}``; a competitor edge is not checked, because the board does not serve one."""
+    collect ``{reason: n}``; a competitor edge is not checked, because the board does not serve one.
+
+    A competitor edge's ``snippet`` is always empty (#2332): the profile keeps competitors as names only
+    (``rcdata/sec_profile.py`` ``named_competitors: [str]``), so there is no quote to store. The edge is kept for
+    Relatedness, never served here (``config.SERVED_RELATIONS``); a quote would need the profiles re-extracted."""
     me, out = aliases.issuer(ticker), []
     for field, relation in _PROFILE_RELATIONS:
         for p in profile.get(field) or []:
