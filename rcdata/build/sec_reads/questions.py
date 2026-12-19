@@ -114,6 +114,8 @@ class Question:
     max_calls: int | None = None
     fill: Callable[[str, Input], Input] | None = None
     check: Callable[[dict, str], dict | None] | None = None
+    #: The check reads nothing outside the hashed message, so a stored raw can be parsed and checked again offline.
+    recheck_ok: bool = False
 
     @property
     def writer_model(self) -> str:
