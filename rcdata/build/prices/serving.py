@@ -1090,13 +1090,7 @@ class PricesServing:
         # 0.20 ex 30 Nov 2026), so the flag is not in the key. Rows of one fetch are never merged: PNNT's two 0.04
         # dividends of one day are real (Compustat div 0.08 = divd 0.04 + divsp 0.04, review of #2440). A pair of
         # different amounts stays, as do the repeats on other days below.
-        same_day = con.execute(f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
-            AND {ACTION_KIND.format(a='a')} = 'cash_dividend'
-            AND EXISTS (SELECT 1 FROM _act b WHERE b.source = '{ALPACA_ACTIONS}' AND b.security_id = a.security_id
-                        AND b.ex_date = a.ex_date AND b.action_type = a.action_type
-                        AND abs(b.rate - a.rate) < 1e-9
-                        AND coalesce(upper(b.currency), 'USD') = coalesce(upper(a.currency), 'USD')
-                        AND coalesce(b.fetched_at, 0) > coalesce(a.fetched_at, 0))""").fetchone()[0]
+        same_day = con.execute(ALPACA_REREAD_SQL).fetchone()[0]
         if same_day:
             ctx.notes.append(f"{same_day} Alpaca cash dividend(s) left out: the same dividend fetched again under a "
                              "new action id (#2164)")
@@ -1611,6 +1605,15 @@ DIVIDEND_REDATED_SQL = f"""
                   AND b.close_before IS NOT NULL AND b.amount < b.close_before
                   AND date_diff('day', b.close_day, b.ex_date) <= {CLOSE_BEFORE_DAYS}
                   AND NOT EXISTS (SELECT 1 FROM flat g WHERE g.source = b.source AND g.action_id = b.action_id))"""
+
+# #2164: Alpaca's re-read of a cash dividend under a new action id, kept for the bare tests of the rule.
+ALPACA_REREAD_SQL = f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
+    AND {ACTION_KIND.format(a='a')} = 'cash_dividend'
+    AND EXISTS (SELECT 1 FROM _act b WHERE b.source = '{ALPACA_ACTIONS}' AND b.security_id = a.security_id
+                AND b.ex_date = a.ex_date AND b.action_type = a.action_type
+                AND abs(b.rate - a.rate) < 1e-9
+                AND coalesce(upper(b.currency), 'USD') = coalesce(upper(a.currency), 'USD')
+                AND coalesce(b.fetched_at, 0) > coalesce(a.fetched_at, 0))"""
 
 ADJ_SQL = f"""
     WITH ev AS (
