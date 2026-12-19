@@ -25,7 +25,8 @@ Four datasets, all daily and started by hand the first time:
   and SPXW chain from ThetaData with the 16:15 quote, OI with its date and our greeks; it owns
   ``spx_chain_expiry_strike``.
 - ``thetadata/vix_chain`` (``thetadata_vix_chain.py``, avo 18 Dec 2026): every evening the whole VIX and VIXW chain
-  from ThetaData with OI and ThetaData's greeks, and its history from 2016; Parquet only until options 8 serves it.
+  from ThetaData with OI and ThetaData's greeks, and its history from 2016;
+  ``vix_chain_expiry_strike`` served (options 8).
 - ``thetadata/far_contracts`` (``thetadata_far_contracts.py``, avo 10 Dec 2026): every evening the far-dated
   contracts of the whole market from ThetaData, typed as ``ibkr/far_contracts`` types its snapshot; first in
   ``option_far_contract``'s owner order.

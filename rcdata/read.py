@@ -2105,11 +2105,13 @@ DATASET_OF_TABLE.update({**{t: "uw/option_list" for t in ("option_eod", "option_
                          "option_far_contract": "ibkr/far_contracts",
                          "option_expiry_liquidity": "alpaca/option_chain",
                          "option_quote": "alpaca/option_chain",
-                         "spx_chain_expiry_strike": "thetadata/spx_chain"})
+                         "spx_chain_expiry_strike": "thetadata/spx_chain",
+                         "vix_chain_expiry_strike": "thetadata/vix_chain"})
 KIND_OF_TABLE.update({t: "options" for t in ("option_eod", "option_strike", "option_expiry", "option_daily",
                                              "option_print", "iv_daily", "option_screener_daily", "er_options",
                                              "option_far_print", "earnings_tape", "option_far_contract",
-                                             "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike")})
+                                             "option_expiry_liquidity", "option_quote", "spx_chain_expiry_strike",
+                                             "vix_chain_expiry_strike")})
 # Rows a table shares between datasets: the earnings set (``set_name`` earnings) is uw/option_screener's, the IBKR
 # year of ``iv_daily`` (``source`` ibkr) is ibkr/iv_history's, a row the ThetaData chain derived (``source`` thetadata,
 # #2017/#2019) is thetadata/option_chain's. Their ``status`` is that dataset's newest check; the last match wins.

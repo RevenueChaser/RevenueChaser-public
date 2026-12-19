@@ -33,6 +33,7 @@ IBKR_FAR_CONTRACT_SOURCE = "ibkr/far_contracts"   # #746 step 6: the same table 
 ALPACA_CHAIN_SOURCE = "alpaca/option_chain"        # the nightly Alpaca chain (alpaca_chain.py, F34)
 SPX_CHAIN_SOURCE = "ibkr/spx_chain"                # the evening SPX/SPXW chain (ibkr_spx_chain.py, A5/M35)
 THETADATA_SPX_CHAIN_SOURCE = "thetadata/spx_chain"  # the same table from ThetaData (thetadata_spx_chain.py, F36)
+THETADATA_VIX_CHAIN_SOURCE = "thetadata/vix_chain"  # the VIX/VIXW chain (thetadata_vix_chain.py, options 8)
 THETADATA_FAR_CONTRACT_SOURCE = "thetadata/far_contracts"  # thetadata_far_contracts.py
 THETADATA_OPTION_CHAIN_SOURCE = "thetadata/option_chain"  # thetadata_option_chain.py (plan v3.2 step 2)
 THETADATA_IV_SOURCE = "thetadata/iv_history"          # thetadata_iv_history.py: the year before the chain (#2019)
@@ -276,6 +277,12 @@ SPX_CHAIN_EXPIRY_STRIKE = Table(
     + PROVENANCE,
     ("session_date", "expiry", "strike"), (SPX_CHAIN_SOURCE, THETADATA_SPX_CHAIN_SOURCE), owner="thetadata")
 
+# The VIX board (options 8, avo 18 Dec 2026 "B"/"c"): ``spx_chain_expiry_strike``'s columns for the evening VIX and
+# VIXW chain (``thetadata_vix_chain.py``), both classes summed. ThetaData's greeks on the index level: the exposures
+# are indicative (a VIX option prices off its own future). Every session.
+VIX_CHAIN_EXPIRY_STRIKE = Table("vix_chain_expiry_strike", SPX_CHAIN_EXPIRY_STRIKE.schema, SPX_CHAIN_EXPIRY_STRIKE.key,
+                                (THETADATA_VIX_CHAIN_SOURCE,), owner="thetadata")
+
 # The Implied Probability board without UW (options 6, #2001): one row per session and contract of the Option watch + earnings names
 # (option watch list and names reporting within 28 days, minus SPX), projected from the nightly Alpaca chain and,
 # since plan v3.2 step 2, from the evening ThetaData chain (thetadata_option_chain.py).
@@ -296,7 +303,7 @@ OPTION_QUOTE = Table(
 TABLES: dict[str, Table] = {t.name: t for t in (OPTION_EOD, OPTION_STRIKE, OPTION_EXPIRY, OPTION_DAILY, OPTION_PRINT,
                                                 IV_DAILY, OPTION_SCREENER_DAILY, ER_OPTIONS, OPTION_FAR_PRINT,
                                                 EARNINGS_TAPE, OPTION_FAR_CONTRACT, OPTION_EXPIRY_LIQUIDITY,
-                                                SPX_CHAIN_EXPIRY_STRIKE, OPTION_QUOTE)}
+                                                SPX_CHAIN_EXPIRY_STRIKE, OPTION_QUOTE, VIX_CHAIN_EXPIRY_STRIKE)}
 
 # What makes a row "changed" in a check: its data, not when or by which run it was fetched.
 NOT_COMPARED = ("fetched_at", "run_id", "source_as_of")
