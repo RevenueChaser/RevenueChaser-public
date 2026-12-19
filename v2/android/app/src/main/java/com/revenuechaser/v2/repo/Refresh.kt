@@ -14,7 +14,8 @@ sealed interface RefreshState {
     data class Failed(val sentence: String) : RefreshState
 }
 
-const val RUN_PATH = "api/v1/proxy/run/module_fundamentals"
+/** The board's own job route (plan 4.6: never hard-coded to Fundamentals). */
+fun runPath(board: String) = "api/v1/proxy/run/$board"
 const val JOB_PATH = "api/v1/proxy/api/job/"
 private const val POLL_MS = 2_000L
 
@@ -23,10 +24,10 @@ private fun answer(body: String): JsonObject =
 
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-/** v1's job route through the door: `POST run/module_fundamentals` with `no_fetch=1` (model only, no network), then
+/** v1's job route through the door: `POST run/<board>` with `no_fetch=1` (model only, no network), then
  * `GET api/job/<id>` until it ends. Returns null when the job is done, else the dashboard's words for the notice. */
-suspend fun runRefresh(door: Door, pollMs: Long = POLL_MS): String? = try {
-    val (code, body) = door.send(RUN_PATH, mapOf("no_fetch" to "1"))
+suspend fun runRefresh(door: Door, board: String = "module_fundamentals", pollMs: Long = POLL_MS): String? = try {
+    val (code, body) = door.send(runPath(board), mapOf("no_fetch" to "1"))
     val started = answer(body)
     val id = started.text("job_id")
     if (code !in 200..299 || id == null) "Refresh refused: ${started.text("error") ?: "HTTP $code"}"

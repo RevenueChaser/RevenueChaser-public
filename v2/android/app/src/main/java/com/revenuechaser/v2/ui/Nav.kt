@@ -1,0 +1,89 @@
+package com.revenuechaser.v2.ui
+
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** One board the frame can show: its wire key, label, v1 nav icon path (24x24) and whether v2 draws it itself. */
+data class BoardRef(val key: String, val name: String, val icon: String, val native: Boolean)
+
+/** v1's nav icon paths (app/dashboard.py `NAV_ICONS`), plus the live sparkline the v1 nav has no entry for. */
+private const val ICON_WELCOME = "M3 11l9-8 9 8M5 10v10h14V10"
+private const val ICON_WATCHLISTS = "M6 4h12v16l-6-4-6 4zM9 9h6"
+private const val ICON_FUNDAMENTALS = "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"
+private const val ICON_SWING = "M3 14l4-6 4 8 4-10 4 6 2-2"
+private const val ICON_ASYMMETRIC = "M3 17l6-6 4 4 8-8M15 7h6v6"
+private const val ICON_VALUE_CHAIN = "M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0"
+private const val ICON_SETTINGS = "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"
+private const val ICON_LIVE = "M3 12h4l3-8 4 16 3-8h4"
+private const val ICON_MORE = "M5 12h.01M12 12h.01M19 12h.01"
+
+/** Stroke-only v1 icon on a 24x24 viewport; path nodes are remembered per path string. */
+@Composable
+fun V1Icon(path: String, tint: Color, size: Dp = 16.dp) {
+    val nodes = remember(path) { PathParser().parsePathString(path).toNodes() }
+    val vector = remember(path, tint, size) {
+        ImageVector.Builder(
+            name = "v1",
+            defaultWidth = size,
+            defaultHeight = size,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).addPath(
+            pathData = nodes,
+            fill = null,
+            stroke = SolidColor(tint),
+            strokeLineWidth = 1.6f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ).build()
+    }
+    Icon(vector, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+}
+
+/** A bottom bar destination: one board, or a group that opens a menu of boards. */
+sealed interface Dest {
+    val label: String
+    val icon: String
+
+    data class Single(val board: BoardRef) : Dest {
+        override val label: String get() = board.name
+        override val icon: String get() = board.icon
+    }
+
+    data class Group(override val label: String, override val icon: String, val boards: List<BoardRef>) : Dest
+}
+
+/** The frame's destinations (avo decision D2: grows as native screens land; Research is not shown yet). */
+val DESTS: List<Dest> = listOf(
+    Dest.Single(BoardRef("module_welcome", "Welcome", ICON_WELCOME, native = true)),
+    Dest.Single(BoardRef("module_watchlists", "Watch lists", ICON_WATCHLISTS, native = true)),
+    Dest.Group(
+        label = "Screeners",
+        icon = ICON_FUNDAMENTALS,
+        boards = listOf(
+            BoardRef("module_fundamentals", "Fundamentals", ICON_FUNDAMENTALS, native = true),
+            BoardRef("module_swing_potential", "Swing Potential", ICON_SWING, native = false),
+            BoardRef("module_asymmetric_growth", "Asymmetric Growth", ICON_ASYMMETRIC, native = false),
+        ),
+    ),
+    Dest.Group(
+        label = "More",
+        icon = ICON_MORE,
+        boards = listOf(
+            BoardRef("module_value_chain", "Value Chain", ICON_VALUE_CHAIN, native = true),
+            BoardRef("live", "Live", ICON_LIVE, native = true),
+            BoardRef("module_settings", "Settings", ICON_SETTINGS, native = true),
+        ),
+    ),
+)

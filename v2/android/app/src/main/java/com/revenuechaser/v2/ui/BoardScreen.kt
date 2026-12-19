@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revenuechaser.v2.BuildConfig
 import com.revenuechaser.v2.repo.Snapshot
+import com.revenuechaser.v2.repo.slidersFrom
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.delay
@@ -90,6 +91,12 @@ fun BoardScreen(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenRow: (ScreenTab) -> Unit = {},
+    ui: ScreenerUiState? = null,
+    lists: List<WatchList> = emptyList(),
+    onTick: (String, String, Boolean, (Result<Boolean>) -> Unit) -> Unit = { _, _, _, _ -> },
+    onLoadScanSettings: (((Result<Pair<Int, String>>) -> Unit) -> Unit)? = null,
+    onScanPress: (String, String, (Result<Pair<Int, String>>) -> Unit) -> Unit = { _, _, _ -> },
+    viewsNote: String? = null,
 ) {
     val c = LocalRc.current
     val context = LocalContext.current
@@ -99,7 +106,7 @@ fun BoardScreen(
             RcNotice(
                 "${SCREENERS.firstOrNull { it.first == board }?.second ?: board} is not drawn in the app yet.",
                 "Open on the web",
-            ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE))) }
+            ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE + "?view=board&board=" + board))) }
             return@Column
         }
         snapshot?.problem?.let { p ->
@@ -109,7 +116,7 @@ fun BoardScreen(
         if (snapshot?.problem != null && snapshot.body == null) return@Column
         if (snapshot?.body != null && parsed == null) {
             RcNotice("This board's envelope is a version the app does not read.", "Open on the web") {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE)))
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DOOR_BASE + "?view=board&board=" + board)))
             }
             return@Column
         }
@@ -117,23 +124,25 @@ fun BoardScreen(
             RcNotice(NO_LAYOUT_TEXT)
             return@Column
         }
-        var tabId by rememberSaveable { mutableStateOf<String?>(null) }
+        val state = ui ?: remember { ScreenerUiState() }
         var showPool by rememberSaveable { mutableStateOf(false) }
         var open by rememberSaveable { mutableStateOf<String?>(null) }
         var sheet by rememberSaveable { mutableStateOf<String?>(null) }   // "filters" or "sort"
-        var filters by remember { mutableStateOf(FilterState()) }
-        var query by rememberSaveable { mutableStateOf("") }
-        var sort by remember { mutableStateOf<Sort?>(null) }
+        var watchFor by remember { mutableStateOf<String?>(null) }
+        val filters = state.filters
+        val query = state.query
+        val sort = state.sort
         // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
-        LaunchedEffect(query) { delay(150); if (filters.q != query) filters = filters.copy(q = query) }
-        val tab = parsed?.tabs?.firstOrNull { it.id == tabId } ?: parsed?.tabs?.firstOrNull()
+        LaunchedEffect(query) { delay(150); if (state.filters.q != query) state.filters = state.filters.copy(q = query) }
+        val tab = parsed?.tabs?.firstOrNull { it.id == state.tabId } ?: parsed?.tabs?.firstOrNull()
         if (parsed != null && parsed.tabs.size > 1) {
-            Segmented(parsed.tabs.map { it.id to tabLabel(it) }, tab!!.id) { id ->
-                tabId = id
+            RcSegmented(parsed.tabs.map { it.id to tabLabel(it) }, tab!!.id) { id ->
+                state.tabId = id
                 open = null
-                sort = sortFor(sort, parsed.tabs.first { it.id == id }.columns)   // a column the tab lacks sorts nothing
+                state.sort = sortFor(state.sort, parsed.tabs.first { it.id == id }.columns)   // a column the tab lacks sorts nothing
             }
         }
+        val onListSet = remember(lists) { lists.flatMap { it.tickers }.toSet() }
         val turn = tab?.rowsFrom == "turnaround"
         val meta = remember(head) { filterMeta(head) }
         val now = remember(meta, nowMs) { meta.now ?: Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate() }
@@ -154,6 +163,7 @@ fun BoardScreen(
         val noData = noDataText(head)
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                if (viewsNote != null) item { RcNotice(viewsNote) }
                 if (preV6(head)) item { RcBanner(PRE_V6_TEXT, c.amber, c.amberSoft) }
                 if (turn) item { Text(TURN_NOTE, color = c.muted, fontSize = 11.sp, modifier = Modifier.padding(4.dp, 0.dp, 4.dp, 8.dp)) }
                 if (tab != null && shown != null && tab.rows.isNotEmpty()) item {
@@ -164,7 +174,7 @@ fun BoardScreen(
                         shown = shown.size,
                         onFilters = if (filtered) ({ sheet = "filters" }) else null,
                         onSort = { sheet = "sort" },
-                        onClear = { filters = FilterState(); query = "" },
+                        onClear = { state.filters = FilterState(); state.query = "" },
                     )
                 }
                 item {
@@ -184,7 +194,13 @@ fun BoardScreen(
                 } else if (!turn && shown.isEmpty()) {
                     item { CardText(NO_FILTER_MATCH_TEXT) }
                 } else {
-                    items(rows, key = { it.id + it.muted }) { r -> RowCardView(r) { open = r.id; onOpenRow(tab) } }
+                    items(rows, key = { it.id + it.muted }) { r ->
+                        RcRowCard(
+                            r,
+                            onList = r.ticker != null && r.ticker in onListSet,
+                            onWatch = r.ticker?.let { t -> { watchFor = t } },
+                        ) { open = r.id; onOpenRow(tab) }
+                    }
                 }
                 item {
                     Column(Modifier.clip(RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)).background(c.card)) {
@@ -197,16 +213,27 @@ fun BoardScreen(
                 }
                 // At phone width the SCAN panel follows the table, so rows start on the first screen (web F9).
                 if (parsed != null) {
-                    item { ScanPanel(head) }
+                    item {
+                        val scanStart = remember(head) { slidersFrom(head?.obj("thresholds")) }
+                        ScanPanel(head, settings = if (onLoadScanSettings != null) {{
+                            ScanSettingsPanel(
+                                at = state.thresholds ?: scanStart,
+                                scan = scanStart,
+                                onLoad = onLoadScanSettings,
+                                onPress = onScanPress,
+                                onResetThresholds = { state.thresholds = null },
+                            )
+                        }} else null)
+                    }
                     item { AboutFold(head) }
                 }
             }
         }
         if (sheet != null && tab != null) {
             ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = c.card) {
-                if (sheet == "sort") SortSheet(tab.columns, sort) { sort = it }
+                if (sheet == "sort") SortSheet(tab.columns, sort) { state.sort = it }
                 else FilterSheet(
-                    filters, { filters = it }, query, { query = it }, meta, now,
+                    filters, { state.filters = it }, query, { state.query = it }, meta, now,
                     sectors, themes, shown?.size ?: 0, rules = !preV6(head),
                 )
             }
@@ -214,7 +241,21 @@ fun BoardScreen(
         val row = tab?.let { t -> (t.rows + t.pool).firstOrNull { it.id == open } }
         if (row != null) {
             ModalBottomSheet(onDismissRequest = { open = null }, containerColor = c.card) {
-                DetailSheet(row, countries?.obj("tickers")?.obj(row.id), nowMs)
+                RcDetailSheet(
+                    row, countries?.obj("tickers")?.obj(row.id), nowMs,
+                    onList = row.ticker != null && row.ticker in onListSet,
+                    onWatch = row.ticker?.let { t -> { watchFor = t } },
+                )
+            }
+        }
+        if (watchFor != null) {
+            ModalBottomSheet(onDismissRequest = { watchFor = null }, containerColor = c.card) {
+                RcWatchListSheet(
+                    ticker = watchFor!!,
+                    lists = lists,
+                    onTick = onTick,
+                    onClose = { watchFor = null },
+                )
             }
         }
     }
@@ -235,11 +276,16 @@ private fun CardText(text: String) {
 /** The phone's unit of a table row (contract §9 `RcRowCard`, P3): line 1 tile · ticker · name, line 2 three figures,
  * each a 36 dp row. */
 @Composable
-fun RowCardView(r: ScreenRow, onClick: () -> Unit) {
+fun RcRowCard(
+    r: ScreenRow,
+    onList: Boolean = false,
+    onWatch: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val c = LocalRc.current
     Column(Modifier.background(c.card).clickable(onClick = onClick).alpha(if (r.muted) 0.55f else 1f)) {
         Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SymbolTile(r.ticker ?: "?")
+            RcSymbolTile(r.ticker ?: "?", etf = r.etf, onList = onList, onOpen = onWatch)
             Spacer(Modifier.width(8.dp))
             Text(r.ticker ?: r.id, color = c.bright, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Spacer(Modifier.width(8.dp))
@@ -284,12 +330,18 @@ private fun tone(l: Line): Color {
  * one order; an empty section shows "—" (W14). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DetailSheet(r: ScreenRow, countries: JsonObject?, nowMs: Long) {
+fun RcDetailSheet(
+    r: ScreenRow,
+    countries: JsonObject?,
+    nowMs: Long,
+    onList: Boolean = false,
+    onWatch: (() -> Unit)? = null,
+) {
     val c = LocalRc.current
     val rail = remember(r, countries) { railFor(r.payload, countries, nowMs) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
         Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
-            SymbolTile(r.ticker ?: "?")
+            RcSymbolTile(r.ticker ?: "?", etf = r.etf, onList = onList, onOpen = onWatch)
             Spacer(Modifier.width(8.dp))
             Text(r.ticker ?: r.id, color = c.bright, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(8.dp))
@@ -385,7 +437,7 @@ private fun Countries(v: CountriesView) {
 
 /** Exclusive choices, never a dropdown at five or fewer (contract §7). */
 @Composable
-fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+fun RcSegmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
     val c = LocalRc.current
     Row(Modifier.fillMaxWidth().padding(8.dp).height(28.dp).clip(RoundedCornerShape(6.dp)).background(c.card2),
         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -395,7 +447,11 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (
                 Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(6.dp))
                     .background(if (on) c.accentSoft else c.card2).clickable { onSelect(key) },
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (on) c.accent else c.fg, fontSize = 12.5.sp, maxLines = 1) }
+            ) {
+                // Five labels share 411 dp: the type steps down a size rather than cutting a word.
+                Text(label, color = if (on) c.accent else c.fg, fontSize = if (options.size > 4) 11.sp else 12.5.sp, maxLines = 1,
+                    softWrap = false)
+            }
         }
     }
 }

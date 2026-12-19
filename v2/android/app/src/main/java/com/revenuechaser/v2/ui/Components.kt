@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,33 +36,6 @@ enum class Place(val align: TextAlign, val box: Alignment) {
     Left(TextAlign.Start, Alignment.CenterStart),
     Middle(TextAlign.Center, Alignment.Center),
     Right(TextAlign.End, Alignment.CenterEnd),
-}
-
-/** The 48 dp top bar (contract §6): mark · freshness dot · the theme button. */
-@Composable
-fun RcTopBar(
-    fresh: Color,
-    themeLabel: String,
-    refreshLabel: String? = null,
-    onRefresh: (() -> Unit)? = null,
-    onTheme: () -> Unit,
-) {
-    val c = LocalRc.current
-    Row(
-        Modifier.fillMaxWidth().height(48.dp).background(c.sidebar).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("RevenueChaser", color = c.bright, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(8.dp).clip(CircleShape).background(fresh))
-        Spacer(Modifier.weight(1f))
-        // The screener's REFRESH (D7 = B): no [onRefresh] while its job runs, so the press is disabled.
-        if (refreshLabel != null) {
-            RcButton(refreshLabel, onRefresh ?: {}, enabled = onRefresh != null)
-            Spacer(Modifier.width(8.dp))
-        }
-        RcButton(themeLabel, onTheme)
-    }
 }
 
 /** A 28 dp control, the phone size everywhere (rules/ui-design.md "Phone first"). */
@@ -138,14 +112,27 @@ fun RcSkeletonRows(columns: List<Float>, rows: Int = 12) {
     }
 }
 
-/** The symbol tile's monogram (contract §9.1): letters from the ticker, the web's tint hash. */
+/** The symbol tile (contract §9.1): 26 dp monogram, square for a share and a pill for an ETF, a corner mark when
+ * the ticker is on any watch list, and — when [onOpen] is given — the watch-list control with a 36 dp hit area. */
 @Composable
-fun SymbolTile(ticker: String) {
+fun RcSymbolTile(ticker: String, etf: Boolean = false, onList: Boolean = false, onOpen: (() -> Unit)? = null) {
     val c = LocalRc.current
     val tints = listOf(c.data1, c.data2, c.sky, c.amber, c.pos, c.neg)   // MONOGRAM_TINTS, same order as the web
     val tint = tints[(hashTicker(ticker) % tints.size).toInt()]
-    Box(Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-        Text(monogramLetters(ticker), color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    val shape = RoundedCornerShape(if (etf) 13.dp else 6.dp)
+    Box(
+        Modifier.then(if (onOpen != null) Modifier.height(36.dp).clickable(enabled = true, onClick = onOpen) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(width = if (etf) 38.dp else 26.dp, height = 26.dp).clip(shape).background(tint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(monogramLetters(ticker), color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (onList) {
+            Box(Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp).size(6.dp).clip(CircleShape).background(c.accent))
+        }
     }
 }
 

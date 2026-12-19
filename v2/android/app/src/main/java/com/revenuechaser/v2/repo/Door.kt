@@ -2,8 +2,10 @@ package com.revenuechaser.v2.repo
 
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -14,6 +16,7 @@ enum class Problem(val sentence: String) {
     ServerDown("The door on homesrv did not answer. Showing the last copy."),
     NoEnvelope("The server has no envelope for this board yet."),
     Refused("The door refused the read."),
+    Unreadable("The server's answer could not be read. Showing the last copy."),
 }
 
 sealed interface Fetch {
@@ -34,6 +37,9 @@ class Door(
         .readTimeout(15, TimeUnit.SECONDS)
         .build(),
 ) {
+    /** Presses are not retried by OkHttp: a silently repeated POST would run the job twice (#2244). */
+    private val pressHttp = http.newBuilder().retryOnConnectionFailure(false).build()
+
     fun get(path: String, etag: String?): Fetch {
         val request = Request.Builder().url(base.resolve(path)!!).apply {
             if (etag != null) header("If-None-Match", etag)
@@ -64,6 +70,31 @@ class Door(
                 post(FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build())
             }
         }.build()
+        return (if (form != null) pressHttp else http).newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
+    }
+
+    /** A JSON press with the panel the dashboard records: no retry, or a removed name could be removed twice. */
+    fun postJson(path: String, body: String, panel: String): Pair<Int, String> {
+        val request = Request.Builder().url(base.resolve(path)!!)
+            .header("Content-Type", "application/json")
+            .header("X-RC-Panel", panel)
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .build()
+        return pressHttp.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
+    }
+
+    /** A bare POST with only the panel header (cancel / automation presses): no body, no retry. */
+    fun post(path: String, panel: String): Pair<Int, String> {
+        val request = Request.Builder().url(base.resolve(path)!!)
+            .header("X-RC-Panel", panel)
+            .post(ByteArray(0).toRequestBody(null))
+            .build()
+        return pressHttp.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
+    }
+
+    /** A plain GET with no ETag, for the quote stream's 204 answers. An IOException is the caller's. */
+    fun getText(path: String): Pair<Int, String> {
+        val request = Request.Builder().url(base.resolve(path)!!).build()
         return http.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
     }
 }

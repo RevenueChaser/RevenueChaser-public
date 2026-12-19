@@ -20,6 +20,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.ZoneOffset
 
 /** Fixture bytes under `src/test/resources/fixtures/` (invented tickers and figures). */
 fun fixture(name: String): ByteArray = requireNotNull(ScreenerTest::class.java.classLoader!!.getResource("fixtures/$name")) { name }.readBytes()
@@ -119,9 +120,18 @@ class ScreenerTest {
         val head = parsePart(fixture("fund-head.json"))
         assertEquals(
             "4 of 4 names · Fundamentals: SEC company facts (10-K + 10-Q), the fundamentals layer · as of 8 Dec · 2 days ago · build 01234567",
-            fundFooter(4, 4, head, board.asof, now, board.runId),
+            fundFooter(4, 4, head, board.asof, now, board.runId, ZoneOffset.UTC),
         )
-        assertEquals("0 of 0 names · Fundamentals: SEC EDGAR (10-K + 10-Q) · as of unknown · build 01234567", fundFooter(0, 0, null, null, now, board.runId))
+        assertEquals("0 of 0 names · Fundamentals: SEC EDGAR (10-K + 10-Q) · as of unknown · build 01234567", fundFooter(0, 0, null, null, now, board.runId, ZoneOffset.UTC))
+    }
+
+    /** #2243: the footer counts days on the phone's calendar, as the filters do. At 00:30 in Amsterdam on 10 Dec
+     * (23:30 UTC on 9 Dec) data of 8 Dec is 2 days old there, though only 1 day by the UTC calendar. */
+    @Test fun footerCountsDaysInThePhoneZone() {
+        val lateUtc = Instant.parse("2026-12-09T23:30:00Z").toEpochMilli()
+        val ams = java.time.ZoneId.of("Europe/Amsterdam")
+        assertTrue(fundFooter(1, 1, null, "2026-12-08", lateUtc, "r", ams).contains("as of 8 Dec · 2 days ago"))
+        assertTrue(fundFooter(1, 1, null, "2026-12-08", lateUtc, "r", ZoneOffset.UTC).contains("as of 8 Dec · 1 day ago"))
     }
 
     @Test fun railSections() {

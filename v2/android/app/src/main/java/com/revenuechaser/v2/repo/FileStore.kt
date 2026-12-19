@@ -25,8 +25,9 @@ class FileStore(private val dir: File) {
         dir.mkdirs()
         val tmp = File(dir, "$key.json.tmp")
         tmp.writeBytes(body)
-        tag(key).writeText(etag ?: "")
         check(tmp.renameTo(body(key))) { "could not replace ${body(key)}" }
+        // The tag only after the body is in place: a failed rename must not pair a new tag with the old body (#2241).
+        tag(key).writeText(etag ?: "")
     }
 
     fun touch(key: String) {
