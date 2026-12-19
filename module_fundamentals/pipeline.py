@@ -69,6 +69,15 @@ def _ret(close, n: int) -> float | None:
     return last / base - 1.0
 
 
+def _rs_vs_spy(own_close, spy_close, n: int = 126) -> float | None:
+    """``n``-session return vs SPY on their shared sessions (#2485), or None when either has too few."""
+    if own_close is None or spy_close is None:
+        return None
+    joined = own_close.to_frame("r").join(spy_close.rename("s"), how="inner").dropna()
+    own_ret, spy_ret = _ret(joined["r"], n), _ret(joined["s"], n)
+    return own_ret - spy_ret if own_ret is not None and spy_ret is not None else None
+
+
 # Consecutive fiscal quarters end ~91 days apart; a few days either way is calendar slack (#148 U3).
 _QUARTER_GAP_DAYS = (80, 102)
 
@@ -718,10 +727,9 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
 
     rs_6m = None
     if spy_df is not None and not spy_df.empty and not short:
-        # A return: the dividend-adjusted closes (D3), against SPY's adjusted ones.
-        own_6m, spy_6m = _ret(adjusted["Close"], 126), _ret(spy_df["Close"], 126)
-        # A series under 127 bars has no 126-bar return: no value, never a TypeError (#147 U5).
-        rs_6m = own_6m - spy_6m if own_6m is not None and spy_6m is not None else None
+        # A return: the dividend-adjusted closes (D3), against SPY's adjusted ones on the same sessions (#2485).
+        # A series under 127 shared bars has no 126-bar return: no value, never a TypeError (#147 U5).
+        rs_6m = _rs_vs_spy(adjusted["Close"], spy_df["Close"], 126)
 
     metrics = {
         "rev_growth_ttm": ttm["rev_growth_ttm"],

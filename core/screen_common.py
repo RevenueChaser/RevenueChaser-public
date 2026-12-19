@@ -492,12 +492,15 @@ def run_screen(*, board: str, refreshed_by: str, cfg: Any,
     all_rows = rows
     rows = [r for r in rows if r.get("ticker") not in excluded]
     spine = _universe.spine_gics()
-    stored_earnings = earnings_dates.stored_next_dates()    # #304: one read per run; Yahoo's date where the store has none
+    # #304: one read per run; Yahoo's date where neither has one. #2484: the served calendar (Finnhub, then AV) under
+    # the options layer's, the AG idiom, since UW is off (7 Dec 2026) and the layer answers nothing.
+    stored_earnings = {**earnings_dates.calendar_next_dates(), **earnings_dates.stored_next_dates()}
 
     pf = prefilter(rows)
     filtered = pf.kept                   # every kept name is scored: no shortlist cap (C12, card C)
     earnings_stored = sum(1 for r in filtered if str(r.get("ticker") or "").strip().upper() in stored_earnings)
-    logger.info("%s: %d of %d names score the stored earnings date (%d stored in all), the rest keep Yahoo's",
+    logger.info("%s: %d of %d names score the layer's or the served calendar's earnings date (%d in all), the rest "
+                "keep Yahoo's",
                 board, earnings_stored, len(filtered), len(stored_earnings))
 
     spy_df = load_spy()

@@ -53,6 +53,7 @@ def test_run_screen_scores_the_stored_date_and_leaves_the_other_rows_alone(monke
     rows = [{"ticker": "A", "quote": {"earningsTimestampStart": YAHOO}},
             {"ticker": "B", "quote": {"earningsTimestampStart": YAHOO}}]
     b = Board(monkeypatch, rows=rows)
+    monkeypatch.setattr(sc.earnings_dates, "calendar_next_dates", lambda: {})
     monkeypatch.setattr(sc.earnings_dates, "stored_next_dates", lambda: {"A": date(2026, 10, 28)})
     seen = {}
 
@@ -69,7 +70,37 @@ def test_run_screen_scores_the_stored_date_and_leaves_the_other_rows_alone(monke
 def test_run_screen_counts_the_names_that_score_the_stored_date(monkeypatch):
     rows = [{"ticker": t, "quote": {"earningsTimestampStart": YAHOO}} for t in "ABC"]
     b = Board(monkeypatch, rows=rows)
+    monkeypatch.setattr(sc.earnings_dates, "calendar_next_dates", lambda: {})
     monkeypatch.setattr(sc.earnings_dates, "stored_next_dates",
                         lambda: {"A": date(2026, 10, 28), "C": date(2026, 11, 2), "ZZZ": date(2026, 11, 3)})
     b.run()
+    assert b.stats["earnings_stored"] == 2
+
+
+def _seen_by_run_screen(monkeypatch, stored, served, tickers="AB"):
+    rows = [{"ticker": t, "quote": {"earningsTimestampStart": YAHOO}} for t in tickers]
+    b = Board(monkeypatch, rows=rows)
+    monkeypatch.setattr(sc.earnings_dates, "stored_next_dates", lambda: stored)
+    monkeypatch.setattr(sc.earnings_dates, "calendar_next_dates", lambda: served)
+    seen = {}
+
+    def compute_row(row, spy_df, no_fetch, spine, drops):
+        seen[row["ticker"]] = row["quote"]["earningsTimestampStart"]
+        return {"ticker": row["ticker"]}
+    b.run(compute_row=compute_row)
+    return b, rows, seen
+
+
+def test_run_screen_scores_the_served_calendar_date_under_the_layers(monkeypatch):
+    """#2484: UW is off, the layer answers few names; the served calendar fills the rest, the layer's date wins where
+    both have one, and Yahoo's stays where neither has."""
+    _b, rows, seen = _seen_by_run_screen(monkeypatch, {"A": date(2026, 10, 28)},
+                                         {"A": date(2026, 11, 5), "B": date(2026, 11, 2)}, tickers="ABC")
+    assert seen == {"A": ed.epoch(date(2026, 10, 28)), "B": ed.epoch(date(2026, 11, 2)), "C": YAHOO}
+    assert rows[1]["quote"]["earningsTimestampStart"] == YAHOO, "the universe row itself is never changed"
+
+
+def test_run_screen_counts_the_calendar_names_in_earnings_stored(monkeypatch):
+    b, _rows, _seen = _seen_by_run_screen(monkeypatch, {"A": date(2026, 10, 28)}, {"C": date(2026, 11, 2)},
+                                          tickers="ABC")
     assert b.stats["earnings_stored"] == 2

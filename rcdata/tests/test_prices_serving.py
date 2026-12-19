@@ -530,6 +530,33 @@ def test_compustats_dividend_alpaca_has_a_day_apart_is_applied_once():
     assert "1 Compustat cash dividend(s) left out" in row["note"]
 
 
+def test_a_dividend_dated_twice_is_stored_unapplied_and_named(http_mock):
+    # #2483, AVZO's shape: one Alpaca cash dividend of 60 on a 250-254 close, dated twice within 14 days. The first
+    # ex-date (21 Oct, a flat day 250 -> 251) shows no fall and is held back; the second (27 Oct, 254 -> 190) is
+    # applied once, named ``dividend_not_applied`` and counted in the build note.
+    googl_raw = RAW["GOOGL"][:5] + [190.0]
+    _bars_answer(http_mock, {**RAW, "GOOGL": googl_raw}, {**ALL, "GOOGL": googl_raw})
+    big = [{"id": "cd-big-1", "symbol": "GOOGL", "rate": 60.0, "special": False, "foreign": False,
+            "process_date": "2026-10-22", "ex_date": "2026-10-21", "currency": "USD"},
+           {"id": "cd-big-2", "symbol": "GOOGL", "rate": 60.0, "special": False, "foreign": False,
+            "process_date": "2026-10-28", "ex_date": "2026-10-27", "currency": "USD"}]
+    http_mock.routes.insert(0, ("/v1/corporate-actions", {"corporate_actions": {
+        **ACTIONS, "cash_dividends": ACTIONS["cash_dividends"] + big}, "next_page_token": None}, 200, {}))
+    _shares_and_floats({**RAW, "GOOGL": googl_raw})
+    base.run_request({"dataset": actions.NAME, "params": {"as_of": "2026-10-27"}})
+    row = base.run_request({"dataset": bars.NAME, "params": {"as_of": "2026-10-27"}})
+    first = _q("SELECT applied, not_applied_why FROM corporate_action WHERE source_id = 'cd-big-1'")[0]
+    assert first["applied"] is False
+    assert first["not_applied_why"] == (
+        "dated twice: the close does not show it on this ex-date and the same amount stands on another within 14 days "
+        "(#2483)")
+    factors = _q("SELECT valid_from, valid_to, tr_factor FROM adj_factor WHERE security_id = ?", ["160329:01"])
+    assert len(factors) == 1 and factors[0]["valid_to"] == date(2026, 10, 27)
+    assert factors[0]["tr_factor"] == pytest.approx(1 - 60.0 / 254.0)
+    assert "cd-big-1" in _issues()["dividend_not_applied"]
+    assert "1 Alpaca cash dividend(s) held back" in row["note"]
+
+
 def test_a_warrants_price_gap_is_its_own_issue_kind():
     # Prices plan 16 Nov 2026, P4 / decision C: of 1,503 gap days in a year, 589 were warrants' and units' (real
     # moves); they keep an issue of their own kind, so the gaps of shares stand alone and nothing is hidden.

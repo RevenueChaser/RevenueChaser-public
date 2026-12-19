@@ -1852,7 +1852,9 @@ more than half a cent on each of Alpaca's cent-rounded adjusted closes, the exac
 checked on every served bar Alpaca, the tester, has a bar for), `alpaca_close_differs` (the tester: a Compustat or CRSP
 close more than 1 bp and half a cent from Alpaca's close of the session; key security:session:source),
 `dividend_not_applied` (one that went ex on or before its security's first served bar adjusts no served bar:
-counted in the build note, not named; review D6 of #420), `action_not_applied` (a spin-off, unit split or
+counted in the build note, not named; review D6 of #420; or an Alpaca cash dividend dated twice whose close does not
+show it on this ex-date and the same amount stands on another within 14 days, #2483), `action_not_applied` (a
+spin-off, unit split or
 rights distribution), `cover_class_unmapped`,
 `cover_adr_ordinary` (an ADR's issuer's cover counts ordinary shares, not ADSs: kept under `class:`, no cap from it),
 `float_above_outstanding` (over 1.05 times), `float_sources_disagree` (TradingView and Yahoo more than 25% apart),

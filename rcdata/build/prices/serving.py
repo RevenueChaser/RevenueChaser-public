@@ -176,6 +176,14 @@ SPLIT_MOVE_FACTOR = 1.5
 NEAR_SPLIT_DAYS = GAP_DAYS + max(SPLIT_SAME_DAYS, SPLIT_SAME_RATIO_DAYS)
 # A dividend is applied with the close of the last bar before its ex-date, at most this many days before it.
 CLOSE_BEFORE_DAYS = 7
+# An Alpaca cash dividend dated twice (#2483): the share of the close before its ex-date from which the amount is
+# large enough that the close must show its fall (measured on the live file 19 Dec 2026: 327 of 332,769 applied cash
+# dividends, 12 of them Alpaca), the part of the amount the close must fall by, and how far the other ex-date of the
+# same amount may stand. With 0.75 the rule holds back 3 Alpaca rows: AVZO, FULC and HIHO (27 Nov, a 55 % fall on a
+# noisy name, its twin 97 %); every other large Alpaca dividend shows at least 87 % (second read, PR #2540).
+DIVIDEND_BIG_SHARE = 0.2
+DIVIDEND_SHOWN_SHARE = 0.75
+DIVIDEND_REDATED_DAYS = 14
 # The issuer cap of a session counts each listed class at its newest cap at most this many days old (a thin class
 # that did not trade that day still counts): the window ``rcdata.read.latest_market`` reads the newest cap in.
 ISSUER_WITHIN_DAYS = 14
@@ -1229,6 +1237,11 @@ class PricesServing:
             SELECT a.*, p.close AS close_before, p.session_date AS close_day
             FROM _act_typed a ASOF LEFT JOIN price_bar_daily p
                 ON p.security_id = a.security_id AND a.ex_date > p.session_date""")
+        con.execute(f"CREATE OR REPLACE TEMP TABLE _div_redated AS {DIVIDEND_REDATED_SQL}")
+        redated = con.execute("SELECT count(*) FROM _div_redated").fetchone()[0]
+        if redated:
+            ctx.notes.append(f"{redated} Alpaca cash dividend(s) held back: the close does not show it on this ex-date "
+                             f"and the same amount stands on another within {DIVIDEND_REDATED_DAYS} days (#2483)")
         # An action announced for a later day (the actions window reaches ahead) waits until its ex-date has a
         # session: applied now, it would turn today's bars into a basis that does not exist yet. What is wrong with
         # the action itself (no ratio, no amount) is named at once, so a malformed one gets the window's notice;
@@ -1257,6 +1270,9 @@ class PricesServing:
             WHEN action = 'cash_dividend' AND (close_before IS NULL
                  OR date_diff('day', close_day, ex_date) > {CLOSE_BEFORE_DAYS}) THEN 'no close before the ex-date'
             WHEN action = 'cash_dividend' AND NOT (amount < close_before) THEN 'the amount is not below the close'
+            WHEN EXISTS (SELECT 1 FROM _div_redated r WHERE r.source = a.source AND r.action_id = a.action_id)
+                THEN 'dated twice: the close does not show it on this ex-date and the same amount stands on another '
+                     || 'within {DIVIDEND_REDATED_DAYS} days (#2483)'
             WHEN action IN {NOT_APPLIED} THEN action || ': not applied by the factors'
             END"""
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _act_final AS
@@ -1560,6 +1576,41 @@ class PricesServing:
         sc = ctx.pending.get(NAME + ":scope")
         ops.sync_issues(NAME, ISSUE_KINDS, found, run_id=ctx.run_id, keep=sc.keep if sc is not None else None)
 
+
+# An Alpaca cash dividend dated twice (#2483): one distribution announced under two ex-dates, both applied, scales
+# every adjusted close before the earlier one twice (AVZO's 13.9 on 13 and 23 Nov 2026, FULC's 3.6082 on 10 and
+# 15 Dec). The price says which day it went ex: a dividend this large (DIVIDEND_BIG_SHARE of the close before) whose
+# close does not fall by DIVIDEND_SHOWN_SHARE of it on its ex-date, while the same amount stands on another ex-date
+# within DIVIDEND_REDATED_DAYS, is held back. Over ``_act_close``; returns ``(source, action_id)``.
+# shortcut: a dividend on a split day is never held back (no ratio math), upgrade when a phantom is measured on a
+# split day. The split-day check reads ``_act_close``, which on a live incremental build holds every Alpaca action but
+# only the rebuilt days' WRDS ones: a dividend on a day only a WRDS split marks could be held back there and not in a
+# whole build (0 such rows on 19 Dec 2026); upgrade with a read of the stored corporate_action splits when one shows.
+DIVIDEND_REDATED_SQL = f"""
+    WITH flat AS (
+        SELECT a.source, a.security_id, a.action_id, a.ex_date, a.amount
+        FROM _act_close a
+        ASOF LEFT JOIN price_bar_daily n
+            ON n.security_id = a.security_id AND a.ex_date <= n.session_date
+        WHERE a.source = '{ALPACA_ACTIONS}' AND a.action = 'cash_dividend'
+          AND a.close_before > 0 AND a.amount >= {DIVIDEND_BIG_SHARE} * a.close_before
+          AND a.close_day IS NOT NULL AND date_diff('day', a.close_day, a.ex_date) <= {CLOSE_BEFORE_DAYS}
+          AND n.session_date IS NOT NULL AND date_diff('day', a.ex_date, n.session_date) <= {CLOSE_BEFORE_DAYS}
+          AND a.close_before - n.close < {DIVIDEND_SHOWN_SHARE} * a.amount
+          AND NOT EXISTS (SELECT 1 FROM _act_close s WHERE s.security_id = a.security_id AND s.ex_date = a.ex_date
+                          AND s.action IN ('split', 'stock_dividend')))
+    -- Held back only beside a twin the close does show (or a split-day twin) and that the factors can apply (a close
+    -- before it, the amount below it): two flat twins, or a twin refused later, leave this row applied, so the
+    -- distribution is never applied zero times (reviews, PR #2540).
+    SELECT f.source, f.action_id
+    FROM flat f
+    WHERE EXISTS (SELECT 1 FROM _act_close b WHERE b.source = f.source AND b.security_id = f.security_id
+                  AND b.action = 'cash_dividend' AND b.action_id <> f.action_id
+                  AND abs(b.amount - f.amount) < 1e-9 AND b.ex_date <> f.ex_date
+                  AND abs(date_diff('day', f.ex_date, b.ex_date)) <= {DIVIDEND_REDATED_DAYS}
+                  AND b.close_before IS NOT NULL AND b.amount < b.close_before
+                  AND date_diff('day', b.close_day, b.ex_date) <= {CLOSE_BEFORE_DAYS}
+                  AND NOT EXISTS (SELECT 1 FROM flat g WHERE g.source = b.source AND g.action_id = b.action_id))"""
 
 ADJ_SQL = f"""
     WITH ev AS (

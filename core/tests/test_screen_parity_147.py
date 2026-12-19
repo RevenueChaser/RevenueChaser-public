@@ -79,6 +79,8 @@ Unknown-rules PR 5 moved it to 16 (no scenario filer switches its quarterly tag)
 Unknown-rules PR 3 moved it to 17 (no scenario filer tags a component, an IFRS line or a cost before D&A), by hand.
 RC-SWING (#2265, #2260) moved Swing's ``selection_version`` to 7 and stopped rounding ``entry`` (it echoes the price);
 CI showed those 13 values as the only difference, edited by hand.
+#2485 moved Fundamentals' ``selection_version`` to 21; CI showed it as the only difference (the scenario's names sit
+on SPY's sessions, so the date-aligned ``rs_6m`` did not move), edited by hand.
 """
 from __future__ import annotations
 

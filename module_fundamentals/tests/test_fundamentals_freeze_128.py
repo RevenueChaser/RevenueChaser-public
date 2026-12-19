@@ -9,6 +9,7 @@ from revenuechaser.core import calendar as cal
 from revenuechaser.core import ledger, rawstore
 from revenuechaser.core.tests.d01_seed import seed_d01
 from revenuechaser.module_fundamentals import config, freeze
+from revenuechaser.module_swing_potential import config as swing_config
 
 D = date(2026, 10, 2)
 POST_CLOSE = datetime(2026, 10, 2, 21, 0, tzinfo=timezone.utc)      # 17:00 ET
@@ -63,9 +64,10 @@ GOLDEN_CONFIG = {
     "DISTORTED_GROWTH": 2.0, "DISTORTED_REV_MIN": 10000000, "TAX_RATE": 0.21,
     "EXCLUDED_SECTORS": ["Financial Services", "Real Estate"], "RO40_BARRIER": 150.0,
     "INTEREST_FLOOR_USD": 100000.0, "NOTE_DAYS": 7, "STALE_DAYS": 470,
+    "SMA_LONG": 200, "YEAR_SESSIONS": 252,
 }
-GOLDEN_VERSION = "20"
-GOLDEN_MODEL_VERSION = "20+c998a7b2"
+GOLDEN_VERSION = "21"
+GOLDEN_MODEL_VERSION = "21+6865094a"
 
 
 def test_the_effective_config_is_the_golden_config():
@@ -74,6 +76,18 @@ def test_the_effective_config_is_the_golden_config():
 
 def test_the_model_version_is_the_golden_version():
     assert config.SELECTION_VERSION == GOLDEN_VERSION
+    assert freeze.model_version() == GOLDEN_MODEL_VERSION
+
+
+@pytest.mark.parametrize("name", ["SMA_LONG", "YEAR_SESSIONS"])
+def test_a_swing_period_fundamentals_reads_moves_its_model_version(monkeypatch, name):
+    before = freeze.model_version()
+    monkeypatch.setattr(swing_config, name, getattr(swing_config, name) + 1)
+    assert freeze.model_version() != before
+
+
+def test_a_swing_period_fundamentals_does_not_read_leaves_its_model_version(monkeypatch):
+    monkeypatch.setattr(swing_config, "SMA_SHORT", swing_config.SMA_SHORT + 1)
     assert freeze.model_version() == GOLDEN_MODEL_VERSION
 
 
