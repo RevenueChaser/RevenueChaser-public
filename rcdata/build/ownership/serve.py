@@ -43,7 +43,7 @@
   the symbol is a spine or ETF ticker today (an ETF without a CUSIP too), another gvkey's ``tic`` in the period (for
   a CUSIP no spine row holds: anywhere in the served span), or the period gives it to another security too:
   ``compustat/owner_dated``. Such a ticker has no spine row,
-  so the board shows it Unclassified; its flows take the split factor of the security the symbol named then
+  so the board shows it Unclassified and the biotech label leaves it out of its share (#2452); its flows take the split factor of the security the symbol named then
   (#2273 item 18); (3) the spine's OpenFIGI map, when its ticker is a spine ticker:
   ``openfigi/map`` (the map asks the newest two quarters' 13F CUSIPs too, a CINS as ``ID_CINS``). A CUSIP is never
   named from an issuer name.
@@ -233,7 +233,8 @@ ADV_TAGS = {"hedge": "hedge_fund", "private_equity": "private_equity", "venture"
 #: does not cut. Hedge only: the other ADV types stay as they are.
 HEDGE_PRIVATE_SHARE = 0.5
 BIOTECH_SIC = ("2834", "2835", "2836", "8731")
-BIOTECH_SHARE = 0.5                      # of the filer's mapped long equity in its newest quarter (P 0.13, R 0.94)
+BIOTECH_SHARE = 0.5                      # of the filer's mapped long equity in its newest quarter (P 0.13, R 0.94),
+#                                          a compustat/owner_dated name left out (#2452)
 BIOTECH_NAMES = 10
 PUBLIC_EXCLUDED = "Financial Services"   # a listed bank or insurer filing a 13F is an asset manager (P 0.52, R 0.96)
 D13_ISSUERS = 3                          # distinct issuers with a 13D (not 13G) since D13_SINCE: our "13d_filer"
@@ -1500,7 +1501,10 @@ class OwnershipServe:
                  book AS (SELECT h.cik, m.ticker, sum(h.value) AS value FROM _held h
                           JOIN last l ON l.cik = h.cik AND l.period = h.period
                           JOIN sec13f_cusip_map m ON m.cusip = h.cusip AND m.period = h.period
-                          WHERE m.ticker IS NOT NULL GROUP BY ALL HAVING sum(h.value) > 0),
+                          -- #2452: a delisted symbol named by Compustat's dated owner has no spine row, so no SIC:
+                          -- it would sit in the share's denominator only (v13 named 233,922 such rows, 6 labels went)
+                          WHERE m.ticker IS NOT NULL AND m.map_source IS DISTINCT FROM '{DATED}'
+                          GROUP BY ALL HAVING sum(h.value) > 0),
                  bio AS (SELECT b.cik, sum(b.value) FILTER (WHERE s.sic IN ({sics})) AS bio_value,
                                 count(DISTINCT b.ticker) FILTER (WHERE s.sic IN ({sics})) AS bio_names,
                                 sum(b.value) AS value
