@@ -88,6 +88,15 @@ def test_sec_divid_follows_the_same_rule():
     assert con.execute(f"SELECT div_day FROM ({wrds_history.SECD_LISTED})").fetchone()[0] == 1.5
 
 
+def test_a_special_only_day_in_secd_and_sec_divid_is_one_dividend():
+    # The real shape of the 12,465 special-only days: the secd row and the same sec_divid row.
+    con = _world([_row("178097", "01", "2026-07-23", 6.985, 1.5, None, 1.5)],
+                 divid=[{"gvkey": "178097", "iid": "01", "datadate": date(2026, 7, 23), "div": 1.5, "divd": None,
+                         "divsp": 1.5, "curcddv": "USD", "paydate": None, "recorddate": None,
+                         "source_as_of": date(2026, 10, 27), "fetched_at": 1.0, "run_id": "r"}])
+    assert _cash(con) == {("secddivsp", 1.5, True)}
+
+
 def test_the_day_return_adds_the_total_once():
     con = _world([_row("178097", "01", "2026-07-22", 7.115, None, None, None, trfd=None),
                   _row("178097", "01", "2026-07-23", 6.985, 1.5, None, 1.5, trfd=None)])

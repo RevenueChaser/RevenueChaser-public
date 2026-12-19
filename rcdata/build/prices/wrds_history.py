@@ -131,8 +131,8 @@ SECD = [("gvkey", "TEXT"), ("iid", "TEXT"), ("datadate", "DATE"), ("tic", "TEXT"
         ("cshtrd", "DOUBLE"), ("cshoc", "DOUBLE"), ("ajexdi", "DOUBLE"), ("trfd", "DOUBLE"), ("exchg", "INTEGER"),
         # The day's distributions, on the secd row itself (the coordinator's WRDS column list, master plan Part C): one
         # Compustat source for the dividends, ``comp.sec_divid`` only their fallback. divrc, cheqv and capgn are kept,
-        # not served on their own: ``div = divd + divsp + capgn`` (so capgn reaches the store inside ``div``), and ``divrc``
-        # repeats ``divsp``.
+        # not served on their own: ``div = divd + divsp + capgn`` (so capgn reaches the store inside ``div``), ``divrc``
+        # repeats ``divsp`` (10,721 of 10,755 rows), and ``cheqv`` is set mostly where ``div`` is NULL, so it is not served.
         ("curcddv", "TEXT"), ("div", "DOUBLE"), ("divd", "DOUBLE"), ("divsp", "DOUBLE"), ("divrc", "DOUBLE"),
         ("cheqv", "DOUBLE"), ("capgn", "DOUBLE")]
 # The secd columns a partition asked before them lacks: read as NULL until the year is asked again (``_current``).
@@ -243,6 +243,7 @@ COMP_ADJ = "prccd / ajexdi * trfd"
 DIV_TOTAL = "coalesce({t}div, coalesce({t}divd, 0) + coalesce({t}divsp, 0))"
 # One row of 852,464 has ``divsp`` above ``div`` (RRX 2021-09-30: div 0.33 = divd, divsp 6.99, the real 6.99 a
 # few days later; ``trfd`` steps by 0.33): there the day is ``divd`` and the special row is left out (``DIV_SPECIAL``).
+# The same ``ELSE divd`` serves a row without ``div`` (no real row; the fixtures).
 DIV_REGULAR = ("round(CASE WHEN {t}div >= coalesce({t}divsp, 0) THEN {t}div - coalesce({t}divsp, 0) "
                "ELSE {t}divd END, 6)")
 DIV_SPECIAL = "{t}divsp > 0 AND NOT coalesce({t}divsp > {t}div, false)"
@@ -914,7 +915,7 @@ _ACTIONS = f"""
            datadate, NULL, NULL, divsp, true, coalesce(curcddv, 'USD'), recorddate, paydate, '{NAME}', source_as_of,
            fetched_at, run_id
     FROM stg_wrds_divid v WHERE {DIV_SPECIAL.format(t="v.")} AND NOT EXISTS (SELECT 1 FROM stg_wrds_secd s
-        WHERE s.gvkey = v.gvkey AND s.iid = v.iid AND s.datadate = v.datadate AND s.divsp > 0)
+        WHERE s.gvkey = v.gvkey AND s.iid = v.iid AND s.datadate = v.datadate AND {DIV_SPECIAL.format(t="s.")})
     UNION ALL SELECT * FROM ({AJEXDI_SPLITS})"""
 # The actions served: a ``gvkey:iid`` that ``_gvkey_alias`` names is its security's (review S2 of #353).
 ACTIONS_SQL = f"""
