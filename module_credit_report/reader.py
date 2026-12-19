@@ -12,8 +12,9 @@ MAP_TOKENS); then one call per section of ``extract.SECTIONS`` inside the map's 
 no cell at all writes no reading, so the report waits for the next pass. Limits: at most MAX_REPORTS reports a pass,
 MAX_ERRORS failed reports stop the pass, a report that failed MAX_TRIES times under this PROMPT_VERSION is left
 (``<sha256>.reader.json`` counts them) so it cannot starve the others, and a paid writer is refused outright.
-A reading this job wrote under an older PROMPT_VERSION whose report is stored ``issues`` or ``unreadable`` is read
-again and replaced; a hand reading is never replaced.
+A reading this job wrote under an older PROMPT_VERSION whose report is stored ``issues``, ``unreadable`` or
+``other_layout`` is read again and replaced (#2521: a map that wrongly said "other" is asked again after a prompt
+bump); a hand reading is never replaced.
 """
 from __future__ import annotations
 
@@ -223,8 +224,9 @@ def _tries(path: Path) -> int:
 
 
 def _stale(reading: Path, status: str | None) -> bool:
-    """A machine reading of an older prompt whose report did not pass whole is read again; a hand reading never."""
-    if status not in (ingest.ISSUES, ingest.UNREADABLE):
+    """A machine reading of an older prompt whose report did not pass whole, or was read as another layout, is read
+    again; a hand reading never."""
+    if status not in (ingest.ISSUES, ingest.UNREADABLE, ingest.OTHER_LAYOUT):
         return False
     try:
         meta = json.loads(reading.read_text(encoding="utf-8")).get("reader")

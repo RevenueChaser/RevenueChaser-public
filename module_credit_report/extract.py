@@ -43,14 +43,20 @@ MAX_SNIPPET = 400
 
 OK, REJECTED = "ok", "rejected"
 LAYOUT = "numbered"   # the only layout Slice 1 reads
+# Bump when a check changes which cells pass: ingest stores it with each reading's hash, so every stored reading is
+# checked again once after the deploy (#2520). 2: column gaps (#2520).
+FIREWALL = 2
 
-# Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, and no digit or sign followed
-# by a space (a space thousands group "1 234", a spaced sign "- 11"); after it: no digit, and no separator followed by
-# a digit. So "11" is not found in "+11" or "- 11", nor "0,25" in "%0,25", nor "30" in "301", nor "234" in "1 234".
-# A real neighbouring number one space away is rejected too: a false "rejected" is the safe side (Brain, 6 Dec 2026).
+# Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, no digit one single space back
+# (a space thousands group "1 234"), and no sign or percent sign one space or one column gap back (a spaced sign
+# "- 11", a left-aligned sign "-     11"); after it: no digit, and no separator followed by a digit. So "11" is not
+# found in "+11" or "- 11", nor "0,25" in "%0,25", nor "30" in "301", nor "234" in "1 234".
+# The page is read with its column gaps marked (``_gaps``): a run of two or more spaces is a gap between two table
+# cells, so "%5,09" in "%5,00    %5,09" is a token (#2520). One space, a no-break space or a line break is not a gap:
+# a real neighbouring number there is still rejected, the safe side (Brain, 6 Dec 2026).
 # A letter or underscore glued to either side makes the token part of a word ("12" in "HY12", "301" in "301bp"), so it
 # is not a token there either (#2254 BC-CRED-F4).
-_BEFORE = r"(?<![\w.,+\-\u2212\u2013%])(?<![\d+\-\u2212\u2013%][ \u00a0])"
+_BEFORE = r"(?<![\w.,+\-\u2212\u2013%])(?<![+\-\u2212\u2013%][ \t])(?<!\d )"
 _AFTER = r"(?!\w|[.,]\d)"
 
 _MONTHS = {m: i for i, m in enumerate(("ocak", "şubat", "mart", "nisan", "mayis", "haziran", "temmuz", "ağustos",
@@ -67,13 +73,22 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _token_in(flat: str, snippet: str, token: str) -> bool:
-    """``token`` stands inside ``snippet`` as a whole token, its boundaries read on the page around the snippet."""
+def _gaps(text: str) -> str:
+    """``_squash``, but each column gap (a run of two or more ASCII spaces) becomes one tab, so the two line up index
+    for index once the tabs are spaces; every real tab is inside a whitespace run, so a tab here is a gap (#2520)."""
+    return re.sub(r"\s+", lambda m: "\t" if re.fullmatch(" {2,}", m[0]) else " ", text).strip()
+
+
+def _token_in(marked: str, snippet: str, token: str) -> bool:
+    """``token`` stands inside ``snippet`` as a whole token, its boundaries read on the page around the snippet.
+
+    ``marked`` is the page from ``_gaps``: the snippet is found on its squashed form, the boundaries on the marks."""
     whole = re.compile(_BEFORE + re.escape(token) + _AFTER)
+    flat = marked.replace("\t", " ")
     start = flat.find(snippet)
     while start != -1:
         for m in re.finditer(re.escape(token), snippet):
-            if whole.match(flat, start + m.start()):      # the lookbehind sees the page before the snippet
+            if whole.match(marked, start + m.start()):    # the lookbehind sees the page before the snippet
                 return True
         start = flat.find(snippet, start + 1)
     return False
@@ -143,7 +158,8 @@ def check_cell(cell: dict, pages: list[str]) -> dict:
     if not isinstance(page, int) or isinstance(page, bool) or not 1 <= page <= len(pages):
         return no(f"page {page!r} is not in the PDF ({len(pages)} pages)")
     row["page"] = page
-    flat = _squash(pages[page - 1])
+    marked = _gaps(pages[page - 1])
+    flat = marked.replace("\t", " ")
     snippet = _squash(cell.get("snippet") or "")
     if not snippet or len(snippet) > MAX_SNIPPET:
         return no("snippet missing or too long")
@@ -163,7 +179,7 @@ def check_cell(cell: dict, pages: list[str]) -> dict:
             return no("unit 'pct' needs a percent token")
         if unit in NO_DOT_GROUP and "." in token:
             return no(f"a dot group in a {unit} token is ambiguous")
-        if not token or not _token_in(flat, snippet, token):
+        if not token or not _token_in(marked, snippet, token):
             return no(f"token {token!r} not in its snippet")
         try:
             row["value"] = numbers.parse(token)

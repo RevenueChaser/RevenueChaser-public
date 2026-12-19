@@ -205,3 +205,36 @@ def test_a_token_glued_to_a_letter_is_not_a_token(printed, snippet):
     pages = [PAGE_1, PAGE_2 + snippet + "\n"]
     row = extract.check_cell(_cell(printed=printed, snippet=snippet), pages)
     assert row["status"] == extract.REJECTED and row["reason"] == f"token {printed!r} not in its snippet"
+
+
+# #2520: pdftotext -layout parts table cells with a run of spaces; a run of two or more is a column gap, not the
+# single space of a thousands group or a spaced sign. The row is invented.
+GAP_PAGES = [PAGE_1, "2  Hazine getirileri\n   Vade      2 Oca     Son rapor    Fark     FRED\n"
+                     "   10 yıl      %5,00    %5,09    -9    %4,96\n"
+                     "   Toplam 1\n   234 bps;  işaret -     11 bp; fark -\n11 bp\n   oran %   12 bp\n"]
+
+
+@pytest.mark.parametrize("printed, value", [("%5,09", 5.09), ("-9", -9.0), ("%4,96", 4.96)])
+def test_a_cell_a_column_gap_from_its_neighbour_is_read(printed, value):
+    unit = "pct" if "%" in printed else "bp"
+    row = extract.check_cell(_cell(item="10 yıl", printed=printed, unit=unit, page=2,
+                                   snippet="10 yıl %5,00 %5,09 -9 %4,96"), GAP_PAGES)
+    assert row["status"] == extract.OK and row["value"] == value
+
+
+@pytest.mark.parametrize("text", [
+    PAGE_2, GAP_PAGES[1], "  lead  and\ttrail  \n", "a b  c\n\n   d \t e", "",
+])
+def test_the_marked_page_lines_up_with_the_squashed_page(text):
+    assert extract._gaps(text).replace("\t", " ") == extract._squash(text)
+
+
+@pytest.mark.parametrize("printed, snippet", [
+    ("234", "Toplam 1 234 bps"),                # a line break between a number and its thousands group
+    ("11", "işaret - 11 bp"),                   # a sign a column gap before its number
+    ("11", "fark - 11 bp"),                     # a sign a line break before its number
+    ("12", "oran % 12 bp"),                     # a percent sign a column gap before its number
+])
+def test_a_line_break_or_a_sign_before_a_gap_is_still_rejected(printed, snippet):
+    row = extract.check_cell(_cell(printed=printed, snippet=snippet), GAP_PAGES)
+    assert row["status"] == extract.REJECTED and row["reason"] == f"token {printed!r} not in its snippet"

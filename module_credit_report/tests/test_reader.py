@@ -382,3 +382,49 @@ def test_a_reading_of_ok_status_or_a_worse_re_read_keeps_the_old_file(rawstore_t
     assert out["written"] == 0 and out["failed"] == 1 and len(fake.calls) == 1   # the ok one is not asked again
     assert (folder / f"{worse}.extract.json").read_bytes() == before
     assert json.loads((folder / f"{worse}.reader.json").read_text(encoding="utf-8"))["failures"] == 1
+
+
+def _other_reading(folder, sha, prompt_version="credit-reading-v1", reader_key=True):
+    data = {"schema": 1, "report": {"layout": "other"}, "cells": []}
+    if reader_key:
+        data["reader"] = {"job": reader.JOB, "prompt_version": prompt_version}
+    (folder / f"{sha}.extract.json").write_text(json.dumps(data), encoding="utf-8")
+
+
+def test_a_machine_other_layout_reading_of_an_older_prompt_is_read_again_and_a_hand_one_never(rawstore_tmp_db,
+                                                                                                  monkeypatch):
+    # #2521: a map that wrongly said "other" stayed unread for good, even after a prompt bump
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    hand = _drop(folder, "R2.pdf", b"%PDF-1.4 invented report two")
+    _other_reading(folder, sha)
+    _other_reading(folder, hand, reader_key=False)
+    assert ingest.ingest(read_pages=_pages)[ingest.OTHER_LAYOUT] == 2
+    fake = _use(monkeypatch, [_map_reply(), _sections_reply(CELL)])
+    out = reader.run(read_pages=_pages)
+    assert out["written"] == 1 and len(fake.calls) == 2
+    assert ingest.ingest(read_pages=_pages, fresh=set(out["written_files"]))["ok"] == 1
+    assert _reports()[sha]["status"] == ingest.OK and _reports()[hand]["status"] == ingest.OTHER_LAYOUT
+
+
+def test_an_other_layout_reading_read_again_as_other_is_rewritten_once(rawstore_tmp_db, monkeypatch):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _other_reading(folder, sha)
+    ingest.ingest(read_pages=_pages)
+    _use(monkeypatch, [_map_reply(layout="other", sections={})])
+    assert reader.run(read_pages=_pages)["written"] == 1
+    got = json.loads((folder / f"{sha}.extract.json").read_text(encoding="utf-8"))
+    assert got["reader"]["prompt_version"] == reader.PROMPT_VERSION
+    ingest.ingest(read_pages=_pages)
+    fake = _use(monkeypatch, [])
+    assert reader.run(read_pages=_pages)["written"] == 0 and fake.calls == []
+
+
+def test_an_other_layout_reading_of_the_current_prompt_is_not_read_again(rawstore_tmp_db, monkeypatch):
+    folder = ingest.inbox()
+    sha = _drop(folder)
+    _other_reading(folder, sha, prompt_version=reader.PROMPT_VERSION)
+    ingest.ingest(read_pages=_pages)
+    fake = _use(monkeypatch, [])
+    assert reader.run(read_pages=_pages)["written"] == 0 and fake.calls == []

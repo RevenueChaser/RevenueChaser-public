@@ -5,8 +5,11 @@ stored key because a PDF waiting for its reading has no date yet. The report's k
 ``extract.check`` reads from the PDF's own page, and the board orders reports by it. A PDF with no
 ``<sha256>.extract.json`` beside it is stored as ``waiting``; one with a reading is checked cell by cell
 (``extract.check``) and stored as ``ok`` (every cell passed) or ``issues``, or as ``other_layout`` or ``unreadable``
-with the reason. A reading is read again when its own bytes change (``extract_sha256``), and then its cells replace
-the report's earlier cells in one transaction; an ``unreadable`` report is read again on every pass. A file changed
+with the reason. A reading is read again when its own bytes change, or the firewall's checks do: ``extract_sha256``
+holds the reading's sha256 and ``extract.FIREWALL`` (``<sha256>:fw<n>``, #2520). Its cells then replace the report's
+earlier cells in one transaction; an ``unreadable`` report is read again on every pass. Within one pass the PDFs are
+taken oldest first by mtime and each stored report gets a later ``run_at``, so of two files of one report date the
+newer PDF is the one stored last (#2521). A file changed
 in the last ``SETTLE_SECONDS`` is left for the next pass, so a PDF still being copied in is never hashed half-way; a
 reading passed in ``fresh`` (just written by the reader) skips that wait.
 
@@ -66,7 +69,8 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
         return counts
     known = _known()
     run_id, now = rawstore.writer_run_id(), time.time()
-    for pdf in sorted(folder.glob("*.pdf")):
+    stored = 0
+    for pdf in sorted(folder.glob("*.pdf"), key=lambda p: (p.stat().st_mtime, p.name)):
         if now - pdf.stat().st_mtime < SETTLE_SECONDS:
             counts["settling"] += 1
             continue
@@ -76,18 +80,20 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
             counts["settling"] += 1
             continue
         before = known.get(sha) or {}
+        at = now + 0.001 * stored   # strictly later per stored report: the board breaks a date tie on it (#2521)
         report = {"sha256": sha, "file_name": pdf.name, "run": None, "report_date": None, "pages": None,
                   "status": WAITING, "cells": 0, "rejected": 0, "reason": None, "extract_sha256": None,
-                  "run_id": run_id, "run_at": now}
+                  "run_id": run_id, "run_at": at}
         if not reading.is_file():
             if before:
                 counts["unchanged"] += 1
             else:
                 rawstore.write_rows(REPORTS, [report])
                 known[sha] = report
+                stored += 1
                 counts[WAITING] += 1
             continue
-        report["extract_sha256"] = _sha256(reading)
+        report["extract_sha256"] = f"{_sha256(reading)}:fw{extract.FIREWALL}"
         # An unreadable report is read again on every pass: the cause (a missing pdftotext, a timeout) may be gone.
         if before.get("extract_sha256") == report["extract_sha256"] and before.get("status") != UNREADABLE:
             counts["unchanged"] += 1
@@ -105,7 +111,7 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
             report.update(status=OTHER_LAYOUT, reason=str(exc)[:500])
         except (ValueError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as exc:
             report.update(status=UNREADABLE, reason=f"{type(exc).__name__}: {exc}"[:500])
-        cells = [dict(r, sha256=sha, seq=i, run_id=run_id, run_at=now) for i, r in enumerate(rows)]
+        cells = [dict(r, sha256=sha, seq=i, run_id=run_id, run_at=at) for i, r in enumerate(rows)]
 
         def write(tx, report=report, cells=cells, sha=sha):
             tx.execute(f"DELETE FROM {FIELDS} WHERE sha256 = ?", [sha])
@@ -115,5 +121,6 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
 
         rawstore.atomic(write, db=DB)
         known[sha] = report   # the same bytes under a second name are this report, not a new one
+        stored += 1
         counts[report["status"]] += 1
     return counts
