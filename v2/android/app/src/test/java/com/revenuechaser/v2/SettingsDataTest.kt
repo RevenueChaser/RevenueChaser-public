@@ -1,5 +1,6 @@
 package com.revenuechaser.v2
 
+import com.revenuechaser.v2.repo.AUTO_BUTTONS
 import com.revenuechaser.v2.repo.LLM_CONFIRM_PREFIX
 import com.revenuechaser.v2.repo.LLM_RESET_PATH
 import com.revenuechaser.v2.repo.LLM_SAVE_PATH
@@ -193,5 +194,11 @@ class SettingsDataTest {
     @Test fun logsRouteCarriesSrcRunTail() {
         assertEquals("api/v1/proxy/api/logs?src=server&run=current&tail=200", SettingsRoutes.logs("server", "current", 200))
         assertEquals("api/v1/proxy/api/logs?src=output&run=prev&tail=50", SettingsRoutes.logs("output", "prev", 50))
+    }
+
+    @Test
+    fun `the phone offers no Remove for an automation`() {
+        assertFalse(AUTO_BUTTONS.values.flatten().any { it.first == "remove" })
+        assertEquals(listOf("disable", "run"), AUTO_BUTTONS["enabled"]!!.map { it.first })
     }
 }

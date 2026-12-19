@@ -892,10 +892,11 @@ val AUTO_STATE = mapOf(
 )
 val AUTO_BUTTONS: Map<String, List<Pair<String, String>>> = mapOf(
     "not_installed" to listOf("install" to "Install"),
-    "enabled" to listOf("disable" to "Disable", "run" to "Run now", "remove" to "Remove"),
-    "disabled" to listOf("enable" to "Enable", "remove" to "Remove"),
+    // No Remove on the phone (avo 19 Dec 2026, card 1A): it deletes the task; Disable is enough here, Remove stays on the web.
+    "enabled" to listOf("disable" to "Disable", "run" to "Run now"),
+    "disabled" to listOf("enable" to "Enable"),
 )
-val AUTO_CONFIRM = setOf("install", "remove", "run")
+val AUTO_CONFIRM = setOf("install", "run")
 
 /** The actions the phone offers for a row: none for a row the server timer manages or a state with no button. */
 fun autoActions(row: AutomationRow): List<Pair<String, String>> {
@@ -906,7 +907,6 @@ fun autoActions(row: AutomationRow): List<Pair<String, String>> {
 fun automationConfirmText(action: String, name: String): String? {
     val word = when (action) {
         "install" -> "Install"
-        "remove" -> "Remove"
         "run" -> "Run now"
         else -> return null
     }
