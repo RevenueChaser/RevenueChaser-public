@@ -52,12 +52,23 @@ def test_a_special_only_day_is_one_dividend():
     con = _world([_row("178097", "01", "2026-07-23", 6.985, 1.5, None, 1.5)])
     assert _cash(con) == {("secddivsp", 1.5, True)}
     assert con.execute(f"SELECT {wrds_history.SECD_DIV} FROM stg_wrds_secd").fetchone()[0] == 1.5
-
-
-def test_a_regular_and_a_special_of_one_day_stay_two_rows():
+    # Guards in the same red-first test (they pass on the base alone): PNNT's real pair of one day stays two rows,
+    # a plain dividend is unchanged, a row without the total keeps divd.
     con = _world([_row("177216", "01", "2026-10-15", 8.0, 0.08, 0.04, 0.04)])
     assert _cash(con) == {("secddiv", 0.04, False), ("secddivsp", 0.04, True)}
     assert con.execute(f"SELECT {wrds_history.SECD_DIV} FROM stg_wrds_secd").fetchone()[0] == 0.08
+    con = _world([_row("001690", "01", "2026-10-23", 199.9, 0.26, 0.26, None)])
+    assert _cash(con) == {("secddiv", 0.26, False)}
+    con = _world([_row("001690", "01", "2026-10-22", 200.0, None, 0.5, None)])
+    assert _cash(con) == {("secddiv", 0.5, False)}
+    assert con.execute(f"SELECT {wrds_history.SECD_DIV} FROM stg_wrds_secd").fetchone()[0] == 0.5
+
+
+def test_a_special_above_the_days_total_is_left_out():
+    # RRX 2021-09-30: div 0.33 = divd, divsp 6.99 (trfd steps by 0.33; the real 6.99 goes ex on 5 Oct).
+    con = _world([_row("009016", "01", "2021-09-30", 150.34, 0.33, 0.33, 6.99)])
+    assert _cash(con) == {("secddiv", 0.33, False)}
+    assert con.execute(f"SELECT {wrds_history.SECD_DIV} FROM stg_wrds_secd").fetchone()[0] == 0.33
 
 
 def test_capital_gains_are_in_the_non_special_row():
@@ -66,17 +77,6 @@ def test_capital_gains_are_in_the_non_special_row():
     con = _world([_row("001119", "01", "2020-11-20", 5.0, 0.88, None, 0.07)])
     assert _cash(con) == {("secddiv", 0.81, False), ("secddivsp", 0.07, True)}
     assert con.execute(f"SELECT {wrds_history.SECD_DIV} FROM stg_wrds_secd").fetchone()[0] == 0.88
-
-
-def test_a_plain_dividend_is_unchanged():
-    con = _world([_row("001690", "01", "2026-10-23", 199.9, 0.26, 0.26, None)])
-    assert _cash(con) == {("secddiv", 0.26, False)}
-
-
-def test_a_row_without_the_total_keeps_divd():
-    con = _world([_row("001690", "01", "2026-10-22", 200.0, None, 0.5, None)])
-    assert _cash(con) == {("secddiv", 0.5, False)}
-    assert con.execute(f"SELECT {wrds_history.SECD_DIV} FROM stg_wrds_secd").fetchone()[0] == 0.5
 
 
 def test_sec_divid_follows_the_same_rule():

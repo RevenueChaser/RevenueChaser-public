@@ -131,7 +131,8 @@ SECD = [("gvkey", "TEXT"), ("iid", "TEXT"), ("datadate", "DATE"), ("tic", "TEXT"
         ("cshtrd", "DOUBLE"), ("cshoc", "DOUBLE"), ("ajexdi", "DOUBLE"), ("trfd", "DOUBLE"), ("exchg", "INTEGER"),
         # The day's distributions, on the secd row itself (the coordinator's WRDS column list, master plan Part C): one
         # Compustat source for the dividends, ``comp.sec_divid`` only their fallback. divrc, cheqv and capgn are kept,
-        # not served: ``div = divd + divsp + capgn``, and ``divrc`` repeats ``divsp``.
+        # not served on their own: ``div = divd + divsp + capgn`` (so capgn reaches the store inside ``div``), and ``divrc``
+        # repeats ``divsp``.
         ("curcddv", "TEXT"), ("div", "DOUBLE"), ("divd", "DOUBLE"), ("divsp", "DOUBLE"), ("divrc", "DOUBLE"),
         ("cheqv", "DOUBLE"), ("capgn", "DOUBLE")]
 # The secd columns a partition asked before them lacks: read as NULL until the year is asked again (``_current``).
@@ -240,7 +241,11 @@ COMP_ADJ = "prccd / ajexdi * trfd"
 # ``div``, ``divd`` and ``divsp`` carry at most 4 decimals; ``DIV_REGULAR`` rounds to 6 because without it
 # 1,774 live amounts would move in their last bits (``0.3 - 0.1``).
 DIV_TOTAL = "coalesce({t}div, coalesce({t}divd, 0) + coalesce({t}divsp, 0))"
-DIV_REGULAR = "round(coalesce({t}div - coalesce({t}divsp, 0), {t}divd), 6)"
+# One row of 852,464 has ``divsp`` above ``div`` (RRX 2021-09-30: div 0.33 = divd, divsp 6.99, the real 6.99 a
+# few days later; ``trfd`` steps by 0.33): there the day is ``divd`` and the special row is left out (``DIV_SPECIAL``).
+DIV_REGULAR = ("round(CASE WHEN {t}div >= coalesce({t}divsp, 0) THEN {t}div - coalesce({t}divsp, 0) "
+               "ELSE {t}divd END, 6)")
+DIV_SPECIAL = "{t}divsp > 0 AND NOT coalesce({t}divsp > {t}div, false)"
 SECD_DIV = DIV_TOTAL.format(t="")
 COMP_DIV = "div_day"
 _TRFD_BOTH = "trfd IS NOT NULL AND lag(trfd) OVER w IS NOT NULL"
@@ -896,7 +901,7 @@ _ACTIONS = f"""
     SELECT gvkey || ':' || iid, 'wrds:secddivsp:' || gvkey || ':' || iid || ':' || CAST(datadate AS TEXT),
            'cash_dividend', datadate, datadate, NULL, NULL, divsp, true, coalesce(curcddv, 'USD'), NULL, NULL, '{NAME}',
            source_as_of, fetched_at, run_id
-    FROM stg_wrds_secd WHERE divsp > 0
+    FROM stg_wrds_secd WHERE {DIV_SPECIAL.format(t="")}
     -- comp.sec_divid only where the secd row of that security and day carries no distribution of the kind
     UNION ALL
     SELECT gvkey || ':' || iid, 'wrds:div:' || gvkey || ':' || iid || ':' || CAST(datadate AS TEXT), 'cash_dividend', datadate,
@@ -908,7 +913,7 @@ _ACTIONS = f"""
     SELECT gvkey || ':' || iid, 'wrds:divsp:' || gvkey || ':' || iid || ':' || CAST(datadate AS TEXT), 'cash_dividend', datadate,
            datadate, NULL, NULL, divsp, true, coalesce(curcddv, 'USD'), recorddate, paydate, '{NAME}', source_as_of,
            fetched_at, run_id
-    FROM stg_wrds_divid v WHERE divsp > 0 AND NOT EXISTS (SELECT 1 FROM stg_wrds_secd s
+    FROM stg_wrds_divid v WHERE {DIV_SPECIAL.format(t="v.")} AND NOT EXISTS (SELECT 1 FROM stg_wrds_secd s
         WHERE s.gvkey = v.gvkey AND s.iid = v.iid AND s.datadate = v.datadate AND s.divsp > 0)
     UNION ALL SELECT * FROM ({AJEXDI_SPLITS})"""
 # The actions served: a ``gvkey:iid`` that ``_gvkey_alias`` names is its security's (review S2 of #353).
