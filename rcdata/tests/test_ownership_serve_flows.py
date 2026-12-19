@@ -456,14 +456,16 @@ def _tags_world(was_biotech: list[str]) -> duckdb.DuckDBPyConnection:
     tickers = [f"BIO{i}" for i in range(serve.BIOTECH_NAMES)]
     con.execute("CREATE TEMP TABLE _held (cik TEXT, period DATE, cusip TEXT, value DOUBLE)")
     con.executemany("INSERT INTO _held VALUES ('2', DATE '2026-06-30', ?, 100.0)", [[t] for t in tickers])
-    con.execute("CREATE TABLE sec13f_cusip_map (cusip TEXT, period DATE, ticker TEXT)")
-    con.executemany("INSERT INTO sec13f_cusip_map VALUES (?, DATE '2026-06-30', ?)", [[t, t] for t in tickers])
+    con.execute("CREATE TABLE sec13f_cusip_map (cusip TEXT, period DATE, ticker TEXT, map_source TEXT)")
+    con.executemany("INSERT INTO sec13f_cusip_map VALUES (?, DATE '2026-06-30', ?, 'wrds/sec_idhist')",
+                    [[t, t] for t in tickers])
     con.execute("CREATE TEMP TABLE _sp_issuer (cik TEXT, ticker TEXT, sic TEXT, sector TEXT)")
     con.executemany("INSERT INTO _sp_issuer VALUES (?, ?, ?, 'Health Care')",
                     [[str(9000 + i), t, serve.BIOTECH_SIC[0]] for i, t in enumerate(tickers)])
     con.execute(f"CREATE TABLE _was_{serve.FILER_TYPE_TABLE} (cik TEXT, tag TEXT, origin TEXT, as_of DATE)")
-    con.executemany(f"INSERT INTO _was_{serve.FILER_TYPE_TABLE} VALUES (?, 'biotech', ?, DATE '2026-12-01')",
-                    [[c, serve.ORIGIN_13F] for c in was_biotech])
+    if was_biotech:  # DuckDB's executemany refuses an empty list
+        con.executemany(f"INSERT INTO _was_{serve.FILER_TYPE_TABLE} VALUES (?, 'biotech', ?, DATE '2026-12-01')",
+                        [[c, serve.ORIGIN_13F] for c in was_biotech])
     return con
 
 
@@ -479,5 +481,30 @@ def test_a_per_quarter_derive_keeps_the_biotech_label_of_a_filer_whose_newest_qu
         serve.OwnershipServe._tags(con, date(2026, 12, 17))
         assert con.execute(f"SELECT cik FROM {serve.FILER_TYPE_TABLE} WHERE tag = 'biotech' ORDER BY cik"
                            ).fetchall() == [("1",)]
+    finally:
+        con.close()
+
+
+def test_a_delisted_dated_ticker_stays_out_of_the_biotech_share(tmp_path, monkeypatch):
+    """#2452: serving 13 names a CUSIP no spine row holds by Compustat's dated owner (``compustat/owner_dated``,
+    CELG, ALXN ...). Such a symbol has no spine row, so no SIC: it entered the share's denominator only and six
+    filers fell under ``BIOTECH_SHARE``. Filer 3 holds ten biotech names ($1,000) and a dated symbol ($1,500): it
+    stays labelled (red on base: 0.40). Filer 4 holds the same ten and a ticker named from the spine with no
+    ``_sp_issuer`` row (an ETF, $1,500): that one still counts, so filer 4 is not labelled."""
+    from revenuechaser.rcdata.build.ownership import adv
+    monkeypatch.setattr(adv, "adviser_path", lambda: tmp_path / "no-adv.parquet")
+    con = _tags_world([])
+    try:
+        con.execute("INSERT INTO sec13f_filer_period VALUES ('3', DATE '2026-06-30'), ('4', DATE '2026-06-30')")
+        tickers = [f"BIO{i}" for i in range(serve.BIOTECH_NAMES)]
+        for cik in ("3", "4"):
+            con.executemany(f"INSERT INTO _held VALUES ('{cik}', DATE '2026-06-30', ?, 100.0)", [[t] for t in tickers])
+        con.execute("INSERT INTO _held VALUES ('3', DATE '2026-06-30', 'DEAD', 1500.0), "
+                    "('4', DATE '2026-06-30', 'FUND', 1500.0)")
+        con.execute(f"INSERT INTO sec13f_cusip_map VALUES ('DEAD', DATE '2026-06-30', 'CELG', '{serve.DATED}'), "
+                    "('FUND', DATE '2026-06-30', 'XBI', 'spine/security')")
+        serve.OwnershipServe._tags(con, date(2026, 12, 19))
+        assert con.execute(f"SELECT cik FROM {serve.FILER_TYPE_TABLE} WHERE tag = 'biotech' AND cik IN ('3', '4') "
+                           "ORDER BY cik").fetchall() == [("3",)]
     finally:
         con.close()

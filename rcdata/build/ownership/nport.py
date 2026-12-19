@@ -1146,7 +1146,9 @@ class Nport:
                                      AND s.etf_ticker = e.etf_ticker
                 LEFT JOIN _np_cusip c ON c.cusip = h.cusip
                 -- the ISIN wherever the CUSIP names no spine ticker, not only where it is absent (#1560)
-                LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = upper(trim(h.isin))
+                -- equality-only join (#2448): the rule sits in the key, and a NULL key matches nothing; the rule
+                -- in the ON made DuckDB loop over every pair (BLOCKWISE_NL_JOIN, #2447)
+                LEFT JOIN _np_isin i ON i.isin = CASE WHEN c.ticker IS NULL THEN upper(trim(h.isin)) END
                 WHERE {LONG_EQUITY})
             -- a report from before the ETF class was priced is the mutual funds' alone (share 0, #1891)
             SELECT * FROM x WHERE ticker IS NOT NULL AND coalesce(etf_class_share, 1.0) > 0
@@ -1231,7 +1233,7 @@ class Nport:
                    abs(s.notional) / nullif(f.net_assets, 0) AS share_of_net_assets
             FROM f JOIN read_parquet({swaps}) s ON s.accession = f.accession
             LEFT JOIN _np_cusip c ON c.cusip = s.ref_cusip
-            LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = s.ref_isin
+            LEFT JOIN _np_isin i ON i.isin = CASE WHEN c.ticker IS NULL THEN s.ref_isin END  -- key only (#2448)
             WHERE s.currency = 'USD' AND coalesce(c.ticker, i.ticker) IS NOT NULL
             ORDER BY ticker, abs(s.notional) DESC, f.series_id, s.holding_id""")
 
@@ -1396,7 +1398,7 @@ class Nport:
                    sum(h.pct_of_net_assets) AS pct_of_net_assets, CAST(count(*) AS INTEGER) AS lines, k.class_share
             FROM k JOIN read_parquet({holds}) h ON h.accession = k.accession
             LEFT JOIN _np_cusip c ON c.cusip = h.cusip
-            LEFT JOIN _np_isin i ON c.ticker IS NULL AND i.isin = upper(trim(h.isin))
+            LEFT JOIN _np_isin i ON i.isin = CASE WHEN c.ticker IS NULL THEN upper(trim(h.isin)) END  -- #2448
             WHERE {LONG_EQUITY} AND coalesce(c.ticker, i.ticker) IS NOT NULL
             GROUP BY k.quarter, k.series_id, k.series_name, k.cik, k.kind, k.report_date, k.accession,
                      coalesce(c.ticker, i.ticker), k.class_share
@@ -1442,7 +1444,8 @@ class Nport:
                    r.etf_class_share, sum(r.balance) AS series_balance
             FROM r LEFT JOIN _np_cusip_at c ON c.cusip = r.cusip AND c.valid_from <= r.report_date
                  AND r.report_date < coalesce(c.valid_to, DATE '9999-12-31')
-                 LEFT JOIN _np_isin_at i ON c.ticker IS NULL AND i.isin = r.holding_isin
+                 -- the rule in the key, not the ON (#2448): a NULL key matches nothing
+                 LEFT JOIN _np_isin_at i ON i.isin = CASE WHEN c.ticker IS NULL THEN r.holding_isin END
                  AND i.valid_from <= r.report_date AND r.report_date < i.valid_to
             GROUP BY r.etf_ticker, r.series_id, r.quarter, r.report_date, r.filed, r.accession, r.holding,
                      c.ticker, i.ticker, r.etf_class_share
