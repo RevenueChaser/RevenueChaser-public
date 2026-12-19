@@ -345,8 +345,16 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         settings.runs.run(repo, "settings.runs", SettingsRoutes.RUNS)
     }
 
-    fun refreshLogs(src: String, run: String) {
-        viewModelScope.launch { settings.logs.run(repo, "settings.logs", SettingsRoutes.logs(src, run, 200)) }
+    private var logsJob: kotlinx.coroutines.Job? = null
+    private var logsFrom: String? = null
+
+    /** One cache per source and run, and only the newest read may land: a slow answer for the old source never
+     * paints over the new one. */
+    fun refreshLogs(src: String, run: String): kotlinx.coroutines.Job {
+        val key = "settings.logs.$src.$run"
+        logsJob?.cancel()
+        if (logsFrom != key) { settings.logs.parsed.value = null; settings.logs.snapshot.value = null; logsFrom = key }
+        return viewModelScope.launch { settings.logs.run(repo, key, SettingsRoutes.logs(src, run, 200)) }.also { logsJob = it }
     }
 
     fun loadLookup(ticker: String) {
@@ -500,7 +508,6 @@ fun App(vm: RcViewModel) {
             while (true) {
                 when (page) {
                     0 -> vm.refreshWelcome().join()
-                    1 -> vm.refreshLists().join()
                     2 -> if (screenerRef(DESTS[2], screenersKey).native) vm.refreshBoard(screenersKey).join()
                 }
                 now = System.currentTimeMillis()

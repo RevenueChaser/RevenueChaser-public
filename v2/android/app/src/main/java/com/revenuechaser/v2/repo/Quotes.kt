@@ -138,7 +138,7 @@ object QuoteHub {
             try {
                 val (code, text) = withContext(Dispatchers.IO) { door.getText(url) }
                 if (code == 200) {
-                    applyFrame(text)
+                    withContext(Dispatchers.Default) { applyFrame(text) }
                     doorFeed = _feed.value
                 } else if (code == 204) {
                     doorFeed?.let { if (_feed.value !== it) _feed.value = it }

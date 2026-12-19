@@ -1,5 +1,6 @@
 package com.revenuechaser.v2.ui.settings
 
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,10 +68,13 @@ fun LogsSection(vm: RcViewModel) {
     val tail: LogTail? = logsUi.parsed
     val runs: List<RunRow> = runsUi.parsed.orEmpty().sortedByDescending { it.startedAt ?: 0.0 }
 
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(src, run) {
-        while (true) {
-            vm.refreshLogs(src, run)
-            delay(15_000L)
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                vm.refreshLogs(src, run).join()
+                delay(15_000L)
+            }
         }
     }
 

@@ -58,8 +58,14 @@ fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
     var unsavedAsk by remember { mutableStateOf(false) }
     var askLeave by remember { mutableStateOf(false) }
 
+    var seededFrom by remember { mutableStateOf<List<LlmJob>?>(null) }
+    // Re-seed from the server when nothing is pending, so a change made on the web is not shown as a phone edit.
     LaunchedEffect(jobs) {
-        if (picks == null && card != null) picks = picksOf(jobs)
+        if (card == null) return@LaunchedEffect
+        val p = picks
+        if (p == null || seededFrom == null || changesFor(seededFrom!!, p).isEmpty()) {
+            picks = picksOf(jobs); seededFrom = jobs
+        }
     }
     val effective = picks ?: picksOf(jobs)
     val changes = changesFor(jobs, effective)
