@@ -533,6 +533,8 @@ def _quality_metrics(annual: list[dict], quarterly: list[dict] | None = None, *,
 def _q_label(iso: str) -> str:
     try:
         d = _date.fromisoformat(iso[:10])
+        if d.day <= 7:      # #2176 L2: a 52/53-week end in a month's first week closes the month before
+            d -= timedelta(days=d.day)
         q = (d.month - 1) // 3 + 1
         return f"Q{q}/{d.year}"
     except (ValueError, TypeError):
