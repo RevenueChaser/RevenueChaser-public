@@ -110,36 +110,6 @@ def _day(value) -> date | None:
         return None
 
 
-SERVED_HORIZON_DAYS = 100     # the forward window the served calendars are read over (#2260 BC-SWING-F4)
-
-
-def served_next_dates(today: date | None = None) -> dict[str, date]:
-    """``{TICKER: earliest report date on or after today}`` from the served earnings calendars
-    (``fundamentals.earnings_event``, the same source ``module_welcome/build.py`` ``_calendar`` reads;
-    #2260 BC-SWING-F4). ``{}`` when the read fails; never an error."""
-    today = today or calendar.today_ny()
-    from revenuechaser.rcdata import needs
-
-    try:
-        ans = needs.ask("fundamentals.earnings_event", as_of=today, start=today,
-                        end=today + timedelta(days=SERVED_HORIZON_DAYS))
-        # A past row never claims a name, so Alpha Vantage's coming date still counts where Finnhub's is old.
-        rows = [r for r in ans.rows if (_day(r.get("report_date")) or today) >= today]
-        used, _ = calendar_rows(rows, today)
-        out: dict[str, date] = {}
-        for row, _ in used:
-            day = _day(row.get("report_date"))
-            ticker = str(row.get("ticker") or "").strip().upper()
-            if day is None or day < today or not ticker:
-                continue
-            if ticker not in out or day < out[ticker]:
-                out[ticker] = day
-        return out
-    except Exception as exc:  # noqa: BLE001 - a missing calendar leaves the quote's date
-        logger.warning("the served earnings calendar could not be read (%s)", exc)
-        return {}
-
-
 def calendar_rows(rows, today: date) -> tuple[list[tuple[dict, str]], date | None]:
     """``([(row, label), ...], newest snapshot day used)`` from ``earnings_event`` rows: every row of Finnhub's
     calendar, then Alpha Vantage's rows of the names Finnhub does not list. A source whose newest snapshot is older
