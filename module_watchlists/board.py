@@ -223,8 +223,8 @@ SET_VIEW_ID = "jobs.option-earnings"
 SET_VIEW = {
     "name": "Option watch + earnings · read only",
     "description": ("The names the options build saves quotes and IV for: SPX always, every name on the option "
-                    "list, every name reporting in the next 28 days, and every name that reported in the last 30. "
-                    "To add one, put it on the option list."),
+                    "list and every name reporting in the next 28 days; a name that reported in the last 30 days "
+                    "keeps its evening quotes. To add one, put it on the option list."),
 }
 
 
