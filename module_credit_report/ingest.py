@@ -93,7 +93,7 @@ def ingest(folder: Path | None = None, read_pages=page_texts, *,
                 stored += 1
                 counts[WAITING] += 1
             continue
-        report["extract_sha256"] = f"{_sha256(reading)}:fw{extract.FIREWALL}"
+        report["extract_sha256"] = _sha256(reading)   # MUTATION: no firewall version
         # An unreadable report is read again on every pass: the cause (a missing pdftotext, a timeout) may be gone.
         if before.get("extract_sha256") == report["extract_sha256"] and before.get("status") != UNREADABLE:
             counts["unchanged"] += 1
