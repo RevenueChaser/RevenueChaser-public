@@ -1269,6 +1269,9 @@ class PricesServing:
             WHEN action = 'cash_dividend' AND (close_before IS NULL
                  OR date_diff('day', close_day, ex_date) > {CLOSE_BEFORE_DAYS}) THEN 'no close before the ex-date'
             WHEN action = 'cash_dividend' AND NOT (amount < close_before) THEN 'the amount is not below the close'
+            WHEN EXISTS (SELECT 1 FROM _div_redated r WHERE r.source = a.source AND r.action_id = a.action_id)
+                THEN 'dated twice: the close does not show it on this ex-date and the same amount stands on another '
+                     || 'within {DIVIDEND_REDATED_DAYS} days (#2483)'
             WHEN action IN {NOT_APPLIED} THEN action || ': not applied by the factors'
             END"""
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _act_final AS
