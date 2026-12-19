@@ -68,6 +68,13 @@ SYSTEM = (
 )
 
 #: A reaffirmed or unchanged outlook (the -2 audit's HEI "not a cut" items).
+#: A one-off that cost the quarter, and words that make one a gain (#2266 LA3-F5, #2328 LA3-D11: WOR's "onetime
+#: pretax purchase accounting charge" was kept as flattering in -1). A cost cut, made negative, shifted or deferred
+#: is a gain (ABNB, LOT, OXM in -1). A prior period as the beneficiary (PLAY) stays unchecked.
+_CHARGE = re.compile(r"\b(?:charges?|impairments?|write-?(?:downs?|offs?)|loss(?:es)?|expenses?|costs?)\b",
+                     re.IGNORECASE)
+_GAIN = re.compile(r"\b(?:gains?|benefit\w*|refunds?|reversals?|recover\w*|credits?|favou?rabl\w*|savings?|"
+                   r"income|reduc\w*|lower\w*|negative|shift\w*|defer\w*)\b", re.IGNORECASE)
 _REAFFIRM = re.compile(r"\b(?:reaffirm\w*|reiterat\w*|unchanged|maintain\w*)\b", re.IGNORECASE)
 #: A reported result that went down (#2359): with a comparison and no future marker it is a miss, never a risk.
 _DECLINE = re.compile(r"\b(?:declin\w*|decreas\w*|down|fell|fall\w*|lower|drop\w*|shrank|contract(?:ed|ing|ion)|"
@@ -189,6 +196,8 @@ def _why_not(item: dict, src: dict[str, tuple[str, str]]) -> str:
     if item["kind"] in ("risk", "other") and _DECLINE.search(quote) and _PERIOD_COMPARED.search(quote) \
             and cr._COMPARED.search(quote) and not _FUTURE.search(quote):
         return "a compared decline is a miss"       # the prompt's rule, now checked (#2359, LA3-F1)
+    if item["kind"] == "flattering_one_off" and _CHARGE.search(quote) and not _GAIN.search(quote):
+        return "a charge is not a one-off gain"
     if item["kind"] == "guide_cut" and _REAFFIRM.search(item["quote"]):
         return "a reaffirmed outlook is not a cut"
     if not cr.numbers_written(cr.numbers_in(_PERIOD.sub(" ", item.get("point") or "")), item["quote"]):
