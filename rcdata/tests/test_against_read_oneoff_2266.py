@@ -21,12 +21,9 @@ def _why(quote: str) -> str:
     return out["dropped"][0]["why"] if out["dropped"] else ""
 
 
-def test_a_charge_labelled_flattering_is_dropped():
+def test_a_charge_labelled_flattering_is_dropped_and_a_gain_stays():
     assert _why("included a onetime pretax purchase accounting charge of $2.2 million") \
         == "a charge is not a one-off gain"
-
-
-def test_a_refund_or_a_tax_benefit_stays_flattering():
     assert _why("We also recorded a tariff refund of $4 million") == ""
     assert _why("The quarter had a nonrecurring tax benefit of $1.1 million") == ""
     assert _why("the shifting of certain marketing expenses to Q4") == ""      # ABNB: a cost moved out is a gain
