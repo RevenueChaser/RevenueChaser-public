@@ -335,3 +335,8 @@ def test_a_fiscal_year_whose_capex_starts_on_another_day_than_revenue_is_incompl
     a, q = _pieces_with()
     a[-1]["period_starts"]["capex"] = "2024-12-29"
     assert fp._ro40_point(q, a)[2] == "fy_incomplete"
+
+
+def test_a_52_53_week_quarter_end_is_labelled_by_the_month_it_closes_2176_l2():
+    assert [fp._q_label(e) for e in ("2026-10-03", "2027-01-02", "2026-09-30", "2026-03-28")] \
+        == ["Q3/2026", "Q4/2026", "Q3/2026", "Q1/2026"]      # the last two: a month end and a late-month end stay

@@ -43,7 +43,8 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import date, time as clock_time, timedelta
+from collections import Counter
+from datetime import date, datetime, time as clock_time, timedelta, timezone
 from pathlib import Path
 
 import duckdb
@@ -147,6 +148,77 @@ def held(question: str) -> dict[tuple, dict]:
         return {_key(r): r for r in (dict(zip(cols, t)) for t in cur.fetchall())}
     finally:
         con.close()
+
+
+def recheck(question: str, apply: bool = False) -> dict:
+    """Re-run a stored question's own check offline and report what it drops now; ``apply`` rewrites changed rows.
+
+    A recheck is safe only when the check reads nothing outside the hashed message, so a raw whose input moved is
+    left alone: its answer was paid for other bytes.
+    """
+    q = QUESTIONS.get(question)
+    # A ``fill`` question's input has no text until it is asked: its check would read an empty message.
+    if q is None or q.check is None or not q.recheck_ok or q.fill is not None:
+        raise SystemExit(f"{question}: no offline recheck (needs a registered question with a check and recheck_ok)")
+    have = held(q.id)
+    rows = {k: r for k, r in have.items()
+            if r["prompt_version"] == q.prompt_version and r["status"] == asker.OK and (r.get("raw") or "")}
+    ciks = sorted({common.norm_cik(r["cik"]) for r in rows.values()} - {None, ""}, key=int)
+    inputs, _whys = q.read_inputs(ciks) if ciks else ({}, {})
+    why_before: Counter = Counter()
+    why_after: Counter = Counter()
+    lost: list[str] = []
+    changed: dict[tuple, str] = {}
+    text_moved = unusable_now = 0
+    for k, row in rows.items():
+        inp = inputs.get(row["cik"])
+        if inp is None or not (inp.text or inp.hash) or q.input_hash(inp) != row["input_hash"]:
+            text_moved += 1
+            continue
+        messages = q.messages(inp)                 # what ``asker._ask_chunks`` sent
+        try:
+            raws = json.loads(row["raw"])
+        except (json.JSONDecodeError, TypeError):
+            unusable_now += 1
+            continue
+        if not isinstance(raws, list) or len(raws) != len(messages):
+            unusable_now += 1
+            continue
+        parsed = [asker._parse(q, raw, message) for raw, message in zip(raws, messages)]
+        if any(p is None for p in parsed):
+            unusable_now += 1
+            continue
+        new = q.merge([(p, len(message)) for p, message in zip(parsed, messages)])
+        old = json.loads(row["answer"]) if row.get("answer") else None
+        for answer, counter in ((old, why_before), (new, why_after)):
+            for item in (answer or {}).get("dropped") or []:
+                counter[str(item.get("why"))] += 1
+            if (answer or {}).get("unsupported"):       # debt.note names its one reason here
+                counter[str(answer["unsupported"])] += 1
+        if q.id == "debt.note" and (old or {}).get("total_usd") is not None \
+                and (new or {}).get("total_usd") is None:
+            lost.append(row["cik"])
+        new_text = json.dumps(new, sort_keys=True)
+        if new_text != json.dumps(old, sort_keys=True):
+            changed[k] = new_text
+    applied = False
+    if apply and changed:
+        with job_lock.acquire(asker.ASK_LOCK) as got:
+            if not got:
+                raise SystemExit("another SEC read is asking; nothing applied")
+            run_id = f"recheck-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+            now = time.time()
+            # Only the changed rows: ``upsert_partition`` merges by key and the newest ``fetched_at`` wins.
+            # DATE columns come back from DuckDB as ``date``; the raw is JSON, as ``row_of`` writes them.
+            out = [{**{c: v.isoformat() if isinstance(v, date) else v for c, v in have[k].items()},
+                    "answer": new_text, "fetched_at": now, "run_id": run_id} for k, new_text in changed.items()]
+            raw = base.write_raw_json(raw_path(f"{run_id}.{q.id}"), {"run_id": run_id, "rows": out})
+            DATASET.to_parquet_all(base.RunContext(run_id=run_id, dataset=NAME), [raw])
+            applied = True
+    return {"question": q.id, "prompt_version": q.prompt_version, "rows": len(rows), "changed": len(changed),
+            "text_moved": text_moved, "unusable_now": unusable_now, "why_before": why_before,
+            "why_after": why_after, "lost_total_usd": sorted(lost) if q.id == "debt.note" else [],
+            "applied": applied}
 
 
 def _share_started(started: float, now: float, limit: float, share: float) -> float:

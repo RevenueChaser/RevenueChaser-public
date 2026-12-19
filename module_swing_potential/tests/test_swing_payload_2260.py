@@ -1,11 +1,8 @@
-"""#2260: the Swing board's entry, quality wording, average quality, scanned-universe tile and served calendar fallback."""
+"""#2260: the Swing board's entry, quality wording, average quality, scanned-universe tile; #2542 no own calendar fallback."""
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
-from types import SimpleNamespace
 
-import pandas as pd
 import pytest
 
 from revenuechaser.core import earnings_dates
@@ -56,18 +53,11 @@ def test_report_universe_tile_shows_filtered_universe_and_the_stored_total():
     assert "of 9,000 stored · US-listed" in html
 
 
-def test_compute_row_falls_back_to_the_served_calendar(monkeypatch):
-    idx = pd.bdate_range("2026-01-02", periods=5)
-    frame = pd.DataFrame({"Open": [10.0] * 5, "High": [11.0] * 5, "Low": [9.0] * 5,
-                          "Close": [10.5] * 5, "Volume": [1000.0] * 5}, index=idx)
-    monkeypatch.setattr(pipeline.screen_common, "load_bars", lambda ticker, now=None: (frame, frame))
-    monkeypatch.setattr(pipeline, "ohlc_drop_reason", lambda df: None)
-    monkeypatch.setattr(pipeline._universe, "spine_gics", lambda tickers=None: {})
-    monkeypatch.setattr(pipeline._universe, "gics_of",
-                        lambda ticker, spine: SimpleNamespace(sector="Technology", industry="Software"))
-    monkeypatch.setattr(pipeline, "assign_themes", lambda ticker: [])
-    out = pipeline._compute_row({"ticker": "AAA", "quote": {}}, None, calendar={"AAA": date(2027, 1, 15)})
-    assert out["earnings_date"] == earnings_dates.epoch(date(2027, 1, 15))
+def test_swing_has_no_own_calendar_fallback_2542():
+    """#2542: run_screen overlays the served calendar for every board, so Swing's own fallback is gone."""
+    import inspect
+    assert "calendar" not in inspect.signature(pipeline._compute_row).parameters
+    assert not hasattr(earnings_dates, "served_next_dates")
 
 
 def test_config_comment_and_totals_name_seven_qullamaggie_rules():

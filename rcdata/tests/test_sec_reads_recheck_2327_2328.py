@@ -1,0 +1,99 @@
+"""The offline recheck of stored SEC reads answers (#2327, #2328)."""
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from revenuechaser.rcdata import against_read, sec_debt_note
+from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build.sec_reads import questions, reads
+from . import fund_fixture as fx
+
+
+@pytest.fixture(autouse=True)
+def env(monkeypatch):
+    monkeypatch.setattr(questions, "QUESTIONS", {})
+    monkeypatch.setattr(reads, "QUESTIONS", questions.QUESTIONS)
+
+
+def store(q: questions.Question, cik: str, inp: questions.Input, answer: dict, raws: list[str]) -> None:
+    row = {c: None for c, _ in reads.SCHEMA}
+    row.update({"question": q.id, "prompt_version": q.prompt_version, "cik": cik, "accession": inp.accession,
+                "document": inp.document, "filing_date": inp.filing_date.isoformat() if inp.filing_date else None,
+                "input_hash": q.input_hash(inp), "provider": q.provider, "model": q.writer_model, "status": "ok",
+                "attempts": 1, "answer": json.dumps(answer, sort_keys=True), "raw": json.dumps(raws),
+                "missing_chunks": "", "rules_version": inp.rules_version, "fetched_at": 1.0, "run_id": "run-1",
+                "form": inp.form, "input_kind": inp.kind, "calls": 1, "tokens_in": 0, "tokens_out": 0})
+    base.upsert_partition([row], reads.SCHEMA, reads.KEY, reads.partition_path(q.id))
+
+
+def test_a_stored_against_answer_is_rechecked_offline_and_rewritten_only_with_apply():
+    fx.parquet_root()
+    msg = "=== CALL ===\n[T0] (management) CEO: Revenue was low.\n"
+    q = questions.register(questions.Question(
+        id="earnings.against", owner="test", system="s", prompt_version="v1", scope=lambda: ["789019"],
+        inputs=lambda wanted: {"789019": questions.Input("acc", "d.htm", date(2026, 2, 1), msg, messages=(msg,))},
+        parse=against_read.parse, check=against_read.check, recheck_ok=True))
+    inp = q.inputs(["789019"])["789019"]
+    reply = json.dumps({"against": [{"kind": "miss", "point": "Revenue was low", "source": "T0",
+                                     "quote": "Revenue was low.", "value": None, "value_high": None, "unit": ""}]})
+    store(q, "789019", inp, against_read.parse(reply), [reply])
+    path = reads.partition_path(q.id)
+    before = path.read_bytes()
+
+    dry = reads.recheck("earnings.against")
+    assert dry["changed"] == 1 and dry["applied"] is False
+    assert dry["why_before"] == {} and dry["why_after"]["miss with no comparison in the quote"] == 1
+    assert path.read_bytes() == before
+
+    old_row = next(iter(reads.held(q.id).items()))
+    done = reads.recheck("earnings.against", apply=True)
+    assert done["changed"] == 1 and done["applied"] is True
+    got = reads.held(q.id)
+    assert len(got) == 1
+    key, row = next(iter(got.items()))
+    assert (key, row["status"], row["attempts"]) == (old_row[0], "ok", 1)
+    assert any(d["why"] == "miss with no comparison in the quote" for d in json.loads(row["answer"])["dropped"])
+    assert row["run_id"].startswith("recheck-")
+
+
+def test_a_row_whose_input_moved_is_left_alone_and_counted_text_moved():
+    fx.parquet_root()
+    q = questions.register(questions.Question(
+        id="test.moved", owner="test", system="s", prompt_version="v1", scope=lambda: ["789019"],
+        inputs=lambda wanted: {"789019": questions.Input("acc", "d.htm", date(2026, 2, 1), "new text")},
+        parse=lambda raw: json.loads(raw), check=lambda answer, message: answer, recheck_ok=True))
+    old = questions.Input("acc", "d.htm", date(2026, 2, 1), "old text")
+    store(q, "789019", old, {"x": 1}, ['{"x": 1}'])
+    path = reads.partition_path(q.id)
+    before = path.read_bytes()
+    result = reads.recheck("test.moved")
+    assert result["text_moved"] == 1 and result["changed"] == 0 and result["rows"] == 1
+    assert path.read_bytes() == before
+
+
+def test_a_question_without_recheck_ok_is_refused():
+    questions.register(questions.Question(
+        id="earnings.call", owner="test", system="s", prompt_version="v1", scope=lambda: [],
+        inputs=lambda wanted: {}, parse=lambda raw: json.loads(raw), check=lambda answer, message: answer))
+    with pytest.raises(SystemExit):
+        reads.recheck("earnings.call")
+
+
+def test_a_debt_note_total_not_in_its_quote_is_lost_and_reported():
+    fx.parquet_root()
+    msg = "Total borrowings: $100\n"
+    q = questions.register(questions.Question(
+        id="debt.note", owner="test", system="s", prompt_version="v1", scope=lambda: ["789019"],
+        inputs=lambda wanted: {"789019": questions.Input("acc", "d.htm", date(2026, 2, 1), msg, messages=(msg,))},
+        parse=sec_debt_note.parse, check=sec_debt_note.check, recheck_ok=True))
+    inp = q.inputs(["789019"])["789019"]
+    reply = json.dumps({"status": "stated", "balance_date": "2025-12-31", "currency": "USD", "scale": 1,
+                        "total_debt": 200, "long_term": None, "current": None, "finance_leases": None,
+                        "basis": "carrying", "quote": "Total borrowings: $100"})
+    store(q, "789019", inp, sec_debt_note.parse(reply), [reply])
+    result = reads.recheck("debt.note", apply=True)
+    assert result["lost_total_usd"] == ["789019"] and result["changed"] == 1
+    assert json.loads(next(iter(reads.held(q.id).values()))["answer"])["total_usd"] is None
