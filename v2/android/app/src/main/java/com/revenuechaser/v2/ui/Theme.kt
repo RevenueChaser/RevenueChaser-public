@@ -3,7 +3,6 @@ package com.revenuechaser.v2.ui
 import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -70,20 +69,16 @@ fun RcTheme(pref: String?, content: @Composable () -> Unit) {
             titleMedium = t.titleMedium.copy(fontFamily = Inter),
             titleSmall = t.titleSmall.copy(fontFamily = Inter),
             bodyLarge = t.bodyLarge.copy(fontFamily = Inter),
-            bodyMedium = t.bodyMedium.copy(fontFamily = Inter),
+            bodyMedium = t.bodyMedium.copy(fontFamily = Inter, fontSize = 14.sp),
             bodySmall = t.bodySmall.copy(fontFamily = Inter),
             labelLarge = t.labelLarge.copy(fontFamily = Inter),
             labelMedium = t.labelMedium.copy(fontFamily = Inter),
             labelSmall = t.labelSmall.copy(fontFamily = Inter),
         )
     }
+    // MaterialTheme's default text style (bodyLarge) now carries Inter, so a Text without a style gets it, at the size it had.
     // No global "tnum": with Inter it gives hyphens a figure width ("Quality - growth"); the web sets tabular-nums per element too.
-    val defaultText = typography.bodyMedium.copy(fontSize = 14.sp)
     CompositionLocalProvider(LocalRc provides c) {
-        MaterialTheme(colorScheme = scheme, typography = typography) {
-            ProvideTextStyle(defaultText) {
-                content()
-            }
-        }
+        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }

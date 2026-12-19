@@ -164,9 +164,9 @@ describe('the chart block (contract §10)', () => {
     const names = [...container.querySelectorAll('.rc-legend-name')].map((entry) => entry.textContent);
     expect(names).toEqual(['First series', 'Second series', 'Third series']);
     const swatches = [...container.querySelectorAll('.rc-legend-swatch')].map((swatch) => (swatch as HTMLElement).style.background);
-    expect(swatches[0]).toContain('--data-1');
-    expect(swatches[1]).toContain('--data-2');
-    expect(swatches[2]).toContain('--c1');
+    expect(swatches[0]).toContain('--c1');
+    expect(swatches[1]).toContain('--c2');
+    expect(swatches[2]).toContain('--c3');
   });
 
   it('refuses a chart of seven series in words, because the ramp stops at --c6', () => {
