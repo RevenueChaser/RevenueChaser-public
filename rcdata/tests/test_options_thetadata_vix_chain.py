@@ -140,5 +140,5 @@ def test_the_dataset_serves_its_strike_table_at_options_8():
     with _ctx(handler) as ctx:
         vc.DATASET.to_parquet_all(ctx, vc.DATASET.fetch(ctx, D))
         con = duckdb.connect()
-        assert vc.DATASET.build(ctx, con) == {"vix_chain_expiry_strike": 3}
+        assert vc.DATASET.build(ctx, con) == {"vix_chain_expiry_strike": 2}, "VIX and VIXW summed per strike"
     assert con.execute("SELECT count(DISTINCT expiry) FROM vix_chain_expiry_strike").fetchone()[0] == 2
