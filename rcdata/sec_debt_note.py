@@ -223,7 +223,8 @@ _SCALE_WORDS = {1_000: re.compile(r"thousand|\(\s*0{3}'?s?\s*\)|(?:\$|USD|£|€
                                   re.IGNORECASE),
                 1_000_000: re.compile(r"million|\bmn\b|\$\s*m{1,2}\b", re.IGNORECASE),
                 1_000_000_000: re.compile(r"billion|\bbn\b", re.IGNORECASE)}
-_SPACES = re.compile(r"\s+")
+#: Zero-width characters too: some filings put U+200B between cells, which ``\s`` does not match (#2327).
+_SPACES = re.compile(r"[\s\u200b\u200c\u200d\u2060\ufeff]+")
 #: An amount written in a sentence ("up to $2.0 million"): it names no table scale, so it is left out before the
 #: scale words are looked for.
 _PROSE_AMOUNT = re.compile(r"\d[\d.,]*\s*(?:thousand|million|billion|mn|bn)\b", re.IGNORECASE)

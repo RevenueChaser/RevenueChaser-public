@@ -123,3 +123,10 @@ def test_a_facility_limit_in_millions_does_not_contradict_a_whole_dollar_table()
     got = note.check(note.parse(reply(scale=1, total_debt=1_650_000, long_term=1_250_000, current=400_000,
                                       quote="Notes payable 1,250,000 Line of credit 400,000")), msg)
     assert "unsupported" not in got and got["total_usd"] == 1_650_000
+
+
+def test_a_quote_is_found_in_a_note_with_zero_width_spaces_2327():
+    zw = note.build_user("ACME", "10-K", [block(text=NOTE.replace("Total debt", "Total\u200b debt\u200b"))])
+    got = note.check(note.parse(reply(total_debt=5379.3, long_term=4687.6, current=691.7,
+                                      quote="Total debt 5,379.3 4,390.9")), zw)
+    assert got["total_usd"] == 5379.3 * 1e6 and "unsupported" not in got
