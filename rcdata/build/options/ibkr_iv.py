@@ -85,7 +85,7 @@ class IBKRIVHistory:
         return calendar.latest_complete_session()
 
     def fetch(self, ctx: base.RunContext, as_of: date) -> list[Path]:
-        wanted = names.watch_earnings_names(as_of)
+        wanted = names.watch_earnings_names(as_of, after_days=0)
         untyped = [raw_path(t) for t in wanted if raw_path(t).exists() and not partition(t).exists()]
         missing = [t for t in wanted if not raw_path(t).exists() or _behind(raw_path(t), as_of)]
         state = ctx.pending.setdefault(NAME, {"names": wanted, "stopped": None})
@@ -171,7 +171,7 @@ class IBKRIVHistory:
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         as_of = ctx.as_of or self.default_as_of()
         state = ctx.pending.get(NAME) or {}
-        wanted = state.get("names") or names.watch_earnings_names(as_of)
+        wanted = state.get("names") or names.watch_earnings_names(as_of, after_days=0)
         have = [t for t in wanted if partition(t).exists()]
         rows = int(con.execute("SELECT count(*) FROM iv_daily WHERE source = ?", [ROW_SOURCE]).fetchone()[0])
         live = 0

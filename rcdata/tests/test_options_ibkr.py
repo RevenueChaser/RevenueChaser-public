@@ -206,7 +206,7 @@ def test_a_run_stopped_by_its_budget_with_names_left_stays_due_the_same_session(
     assert row["calls"] == 1 and str(row["next_check_due"])[:10] > nxt.isoformat(), "every name read: not due again"
     # #2039 review: a stopped run that read nothing but refusals (10197, a competing live session) waits for the
     # next session, or it would spend the whole budget again every hour
-    monkeypatch.setattr(ibkr_iv.names, "watch_earnings_names", lambda as_of: ["BAD", "BAD2"])
+    monkeypatch.setattr(ibkr_iv.names, "watch_earnings_names", lambda *a, **k: ["BAD", "BAD2"])
     gateway.errors["BAD"] = gateway.errors["BAD2"] = (10197, "No market data during competing live session")
     asked, real = [], ibkr.TWSClient.history
     monkeypatch.setattr(ibkr.TWSClient, "history", lambda self, *a, **k: (asked.append(1), real(self, *a, **k))[1])
@@ -224,7 +224,25 @@ def test_names_reporting_in_the_next_28_days_join_the_iv_set(gateway, monkeypatc
         return [{"ticker": "orcl", "confirmed": False}, {"ticker": "SPX", "confirmed": False},
                 {"ticker": "ADBE", "confirmed": True}, {"ticker": None, "confirmed": False}]
     monkeypatch.setattr(read, "earnings_events", events)
-    assert names.watch_earnings_names(SESSION) == ["SPX", "ORCL"], "a reported (confirmed) row and a row without a ticker are not"
+    # avo's A1 (18 Dec 2026): the IV pulls keep the set without the 30 days after a report
+    assert names.watch_earnings_names(SESSION, after_days=0) == ["SPX", "ORCL"], \
+        "a reported (confirmed) row and a row without a ticker are not"
     assert seen["window"] == (SESSION, SESSION + timedelta(days=names.IV_REPORT_WINDOW))
     _run()
     assert [r[3] for r in gateway.history_requests()] == ["SPX", "ORCL"]
+    assert names.watch_earnings_names(SESSION) == ["SPX", "ADBE", "ORCL"], "the chain's set keeps ADBE 30 days"
+
+
+def test_a_reporter_stays_in_the_set_for_30_days_after_its_report_and_says_so(monkeypatch):
+    """avo 18 Dec 2026 ("A"): "Bilanço açıklandıktan sonra da listede kalsın", 30 days."""
+    from revenuechaser.rcdata import read
+    from revenuechaser.rcdata.build.options import names
+    day = SESSION - timedelta(days=10)
+    monkeypatch.setattr(read, "earnings_events", lambda **kw: [
+        {"ticker": "PAST", "confirmed": True, "report_date": day},
+        {"ticker": "CAL", "confirmed": False, "report_date": day},              # a calendar row never confirmed
+        {"ticker": "BOTH", "confirmed": True, "report_date": day},
+        {"ticker": "BOTH", "confirmed": False, "report_date": SESSION + timedelta(days=5)}])
+    why = {r["ticker"]: r["reasons"] for r in names.watch_earnings_rows(SESSION)}
+    assert why["PAST"] == why["CAL"] == [f"reported {day}"]
+    assert why["BOTH"] == [f"reports {SESSION + timedelta(days=5)}", f"reported {day}"]
