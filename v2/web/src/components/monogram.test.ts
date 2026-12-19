@@ -14,7 +14,7 @@ describe('the symbol tile fallback', () => {
     expect(MONOGRAM_TINTS).toContain(monogramTint('AAPL'));
   });
 
-  it('names only tokens the token file defines, because --c1 … --c6 are not there yet (contract §2.3)', () => {
+  it('keeps the categorical ramp --c1 … --c6 for charts, not monograms', () => {
     expect(MONOGRAM_TINTS.some((token) => /^--c[1-6]$/.test(token))).toBe(false);
   });
 

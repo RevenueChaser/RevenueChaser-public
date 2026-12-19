@@ -107,7 +107,7 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 
 ### 2.2 Colour tokens — "Gece" dark, "Mürekkep" light
 
-46 tokens, both schemes. CI compares this table against `v2/web/src/theme/tokens.css`
+52 tokens, both schemes. CI compares this table against `v2/web/src/theme/tokens.css`
 (`v2/tests/test_design_contract.py`), so the file and the contract cannot drift apart.
 
 | Token | Dark | Light |
@@ -157,6 +157,12 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
 | `--gex-neg-fg` | `#F6D3CE` | `#8A3128` |
 | `--data-1` | `#4F93D2` | `#2A6FB0` |
 | `--data-2` | `#D9773F` | `#C0602E` |
+| `--c1` | `#0C87CC` | `#0C87CC` |
+| `--c2` | `#C77C09` | `#C77C09` |
+| `--c3` | `#0A9E6E` | `#0A9E6E` |
+| `--c4` | `#8B5CF6` | `#8B5CF6` |
+| `--c5` | `#E8445F` | `#E8445F` |
+| `--c6` | `#2F9E8F` | `#2F9E8F` |
 | `--grid` | `rgba(213,219,227,.07)` | `rgba(40,36,30,.08)` |
 
 ### 2.3 Two notes on colour that a reader will otherwise trip over
@@ -166,14 +172,13 @@ stored (`v2/web/src/theme/theme.ts`). Android follows the same three values and 
   `#2E7652`. The drift that issue **#1247** reported was the **old dashboard's**: `core/reporting_common.py`
   `THEME_TOKENS` light `pos` was `#2F7A55` until PR #1696 (4 Dec 2026, avo's decision) moved it to `#2E7652`.
   Nothing in v2 changed for it. It is recorded here so that nobody "fixes" v2 toward the old value.
-- **The categorical series ramp `--c1 … --c6` is not in the token file yet.** `DESIGN.md` §4 decides it —
+- **The categorical series ramp `--c1 … --c6` is in `tokens.css` (19 Dec 2026).** `DESIGN.md` §4 decides it —
   `#0C87CC #C77C09 #0A9E6E #8B5CF6 #E8445F #2F9E8F`, in that order, validated for lightness band, chroma floor,
-  colour-blind separation of adjacent pairs and 3:1 against both surfaces — but `tokens.css` defines only
-  `--data-1` and `--data-2`. Because `v2/web/src/theme/tokens.test.ts` fails any `var(--name)` the token file
-  does not define, **a categorical chart in v2 is blocked until those six tokens are added to
-  `ref/design-system/tokens.css`** (one change, in claude-coordinator, where colour is owned). Until then: a
-  one- or two-series chart uses `--data-1` / `--data-2` and is not blocked. §10 states the rule; §14 carries the
-  dependency. The order is part of the decision — a reorder needs re-validation.
+  colour-blind separation of adjacent pairs and 3:1 against both surfaces — and both
+  `ref/design-system/tokens.css` and `v2/web/src/theme/tokens.css` now define it after `--data-2`, identically
+  in dark and light. A one- or two-series chart uses `--data-1` / `--data-2`; a categorical chart of three to
+  six series uses `--c1 … --c6` in order (§10). The order is part of the decision — a reorder needs
+  re-validation.
 
 ## 3. Type and numbers
 
@@ -415,9 +420,9 @@ both surfaces.
 - **A method line under the chart**, in a full sentence, naming the rule that produced the line. Every panel that
   carries a chart **ends in a plain sentence stating its own numbers**, so the chart and the text cannot be read
   two different ways.
-- **Series colour: a fixed order, never a cycle.** One or two series use `--data-1` then `--data-2`. Anything
-  categorical uses `--c1 … --c6` in that order — **once those tokens exist** (§2.3, §14); until then a
-  categorical chart is not built.
+- **Series colour: a fixed order, never a cycle.** One or two series use `--data-1` then `--data-2`. A
+  categorical chart of three to six series uses `--c1 … --c6` in that order (in `tokens.css` since
+  19 Dec 2026, §2.3); past six it folds to "Other" or becomes small multiples below.
 - **A seventh category is "Other", never a generated hue.** When every category matters, use **small multiples**:
   one panel per category on one shared scale, each labelled with its own number.
 - **A partial series is drawn as partial** (dashed, or stopped at the last complete point with its own note),
@@ -496,9 +501,9 @@ text colour reaches AA on bg, card and card-2 in both schemes), and the `web` ti
 
 ## 14. Open dependencies, and what this contract does not decide
 
-- **`--c1 … --c6` must be added to `ref/design-system/tokens.css`** (claude-coordinator) before any categorical
-  chart is built. The values and their order are decided (§2.3); only the token file lags. This is the one thing
-  step 8 can hit that this contract cannot answer by itself.
+- **`--c1 … --c6` is in `ref/design-system/tokens.css` and `v2/web/src/theme/tokens.css`** (19 Dec 2026). The
+  values and their order are decided (§2.3), and categorical charts of three to six series use the ramp in
+  order (§10); no categorical chart is blocked on tokens.
 - **Issue #1247** stays open against the **old dashboard**, where the drift actually is; v2 needs nothing.
 - **Not decided here:** which boards exist and in what order the board tab row shows them (that follows the board
   list v2 ends with, spec §11.3); the saved-layout behaviour beyond its buttons (not exercised in the walk, spec

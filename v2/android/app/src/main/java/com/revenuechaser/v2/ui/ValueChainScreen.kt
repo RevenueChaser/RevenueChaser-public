@@ -201,7 +201,7 @@ fun ValueChainScreen(
             pack(chart.links, focal, graph.positions) { text ->
                 measurer.measure(
                     AnnotatedString("$MARK_SUPPLIER $text"),
-                    TextStyle(fontSize = 12.5.sp),
+                    TextStyle(fontSize = 12.5.sp, fontFamily = Inter),
                 ).size.width / density.density
             }
         } else null
@@ -251,7 +251,7 @@ fun ValueChainScreen(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp),
+                        textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp, fontFamily = Inter),
                         cursorBrush = SolidColor(c.accent),
                         modifier = Modifier.fillMaxWidth(),
                         decorationBox = { inner ->
@@ -578,7 +578,7 @@ private fun VcGraph(packed: Packed, dual: Set<String>, modifier: Modifier = Modi
                 }
                 val layout = measurer.measure(
                     AnnotatedString(n.label),
-                    TextStyle(color = if (n.kind == "focal") c.bg else c.fg, fontSize = 12.5.sp),
+                    TextStyle(color = if (n.kind == "focal") c.bg else c.fg, fontSize = 12.5.sp, fontFamily = Inter),
                 )
                 drawText(
                     layout,

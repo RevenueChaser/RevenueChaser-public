@@ -131,7 +131,7 @@ private fun RcInput(value: String, placeholder: String, onChange: (String) -> Un
     val c = LocalRc.current
     BasicTextField(
         value, onChange, singleLine = true,
-        textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp),
+        textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp, fontFamily = Inter),
         cursorBrush = SolidColor(c.accent),
         modifier = modifier.height(28.dp),
         decorationBox = { inner ->

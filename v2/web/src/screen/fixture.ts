@@ -114,7 +114,7 @@ export const SAMPLE_LAYOUT: Layout = {
       title: 'Two series',
       tone: 'amber',
       description: 'A two-series line chart: one y-axis, a named legend, and the rule that produced it.',
-      honestScope: 'Sample series. A categorical chart is blocked until --c1 … --c6 reach the token file.',
+      honestScope: 'Sample series.',
       state: 'sample',
       body: {
         kind: 'chart',
@@ -220,7 +220,7 @@ export const SAMPLE_WIDGETS = [
     name: 'Two series',
     category: 'Charts',
     description: 'A two-series line chart on one y-axis, with a named legend.',
-    honestScope: 'Two series only — the categorical ramp is not in the token file yet.',
+    honestScope: 'Two series only.',
   },
   {
     id: 'verdict',

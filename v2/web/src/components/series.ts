@@ -1,30 +1,29 @@
-/** Contract §10: series colour is a fixed order, never a cycle — and the categorical ramp does not exist yet.
+/** Contract §10: series colour is a fixed order, never a cycle.
  *
- * `--c1 … --c6` are decided in the design system's `DESIGN.md` §4 but absent from `ref/design-system/tokens.css`,
- * and `src/theme/tokens.test.ts` fails any `var()` the token file does not define. So a **categorical** chart is
- * not drawn in v2 yet (contract §2.3, §14): this module refuses it in words rather than cycling a hue, and the
- * day those six tokens land, `CATEGORICAL_TOKENS` is filled and `seriesTokens` needs no other change.
+ * One or two series use `--data-1` then `--data-2`; three to six use the categorical ramp `--c1 … --c6`, which
+ * is in the token file since 19 Dec 2026 (contract §2.3). More than six series is refused in words rather than
+ * cycling a hue: the seventh category is "Other", or the chart becomes small multiples (contract §10).
  */
 import type { ChartBody } from '../board/envelope';
 
 /** One or two series: `--data-1` then `--data-2` (contract §10). */
 export const SERIES_TOKENS = ['--data-1', '--data-2'] as const;
 
-/** The categorical ramp, in the order `DESIGN.md` §4 validated. Empty until the tokens exist (contract §14). */
-export const CATEGORICAL_TOKENS: readonly string[] = [];
+/** The categorical ramp, in the order `DESIGN.md` §4 validated (in tokens.css since 19 Dec 2026, contract §2.3). */
+export const CATEGORICAL_TOKENS: readonly string[] = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6'];
 
 export class CategoricalChartBlocked extends Error {
   constructor(count: number) {
     super(
-      `A chart of ${count} series needs the categorical ramp --c1 … --c6, which ` +
-        'ref/design-system/tokens.css does not define yet (design contract §2.3 and §14). ' +
-        'Use one or two series, or small multiples with one series each, until those tokens land.',
+      `A chart of ${count} series has more series than the categorical ramp --c1 … --c6 can colour ` +
+        '(design contract §10). Use up to six series, fold the rest into "Other", or use small multiples ' +
+        'with one series each.',
     );
     this.name = 'CategoricalChartBlocked';
   }
 }
 
-/** The token per series, in order. Three or more series throws, because the ramp is not there to draw them. */
+/** The token per series, in order. Three to six use the categorical ramp; a seventh is refused, never cycled. */
 export function seriesTokens(count: number): string[] {
   if (count <= 0) return [];
   if (count <= SERIES_TOKENS.length) return SERIES_TOKENS.slice(0, count);

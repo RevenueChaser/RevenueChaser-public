@@ -51,6 +51,12 @@ data class RcColors(
     val gexNegFg: Color,
     val data1: Color,
     val data2: Color,
+    val c1: Color,
+    val c2: Color,
+    val c3: Color,
+    val c4: Color,
+    val c5: Color,
+    val c6: Color,
     val grid: Color,
 )
 
@@ -100,6 +106,12 @@ val RcDarkColors = RcColors(
     gexNegFg = Color(0xFFF6D3CE),  // #F6D3CE
     data1 = Color(0xFF4F93D2),  // #4F93D2
     data2 = Color(0xFFD9773F),  // #D9773F
+    c1 = Color(0xFF0C87CC),  // #0C87CC
+    c2 = Color(0xFFC77C09),  // #C77C09
+    c3 = Color(0xFF0A9E6E),  // #0A9E6E
+    c4 = Color(0xFF8B5CF6),  // #8B5CF6
+    c5 = Color(0xFFE8445F),  // #E8445F
+    c6 = Color(0xFF2F9E8F),  // #2F9E8F
     grid = Color(0x12D5DBE3),  // rgba(213,219,227,.07)
 )
 
@@ -149,5 +161,11 @@ val RcLightColors = RcColors(
     gexNegFg = Color(0xFF8A3128),  // #8A3128
     data1 = Color(0xFF2A6FB0),  // #2A6FB0
     data2 = Color(0xFFC0602E),  // #C0602E
+    c1 = Color(0xFF0C87CC),  // #0C87CC
+    c2 = Color(0xFFC77C09),  // #C77C09
+    c3 = Color(0xFF0A9E6E),  // #0A9E6E
+    c4 = Color(0xFF8B5CF6),  // #8B5CF6
+    c5 = Color(0xFFE8445F),  // #E8445F
+    c6 = Color(0xFF2F9E8F),  // #2F9E8F
     grid = Color(0x1428241E),  // rgba(40,36,30,.08)
 )

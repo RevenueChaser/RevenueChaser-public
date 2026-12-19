@@ -154,12 +154,30 @@ describe('the chart block (contract §10)', () => {
     expect(container.querySelector('[data-rc="chart-asof"]')?.textContent).toContain('23:36 Amsterdam');
   });
 
-  it('refuses a categorical chart in words, because --c1 … --c6 are not in the token file', () => {
+  it('draws a categorical chart of three to six series with the --c1 … --c6 ramp', () => {
     const body = {
       ...twoSeries,
       series: [...twoSeries.series, { name: 'Third series', points: [[0, 1]] as Array<[number, number | null]> }],
     };
     const { container } = render(<ChartBlock body={body} dataAsof={null} label="Three series" />);
+    expect(container.querySelector('[data-blocked="true"]')).toBeNull();
+    const names = [...container.querySelectorAll('.rc-legend-name')].map((entry) => entry.textContent);
+    expect(names).toEqual(['First series', 'Second series', 'Third series']);
+    const swatches = [...container.querySelectorAll('.rc-legend-swatch')].map((swatch) => (swatch as HTMLElement).style.background);
+    expect(swatches[0]).toContain('--c1');
+    expect(swatches[1]).toContain('--c2');
+    expect(swatches[2]).toContain('--c3');
+  });
+
+  it('refuses a chart of seven series in words, because the ramp stops at --c6', () => {
+    const body = {
+      ...twoSeries,
+      series: Array.from({ length: 7 }, (_, index) => ({
+        name: `Series ${index + 1}`,
+        points: [[0, index + 1]] as Array<[number, number | null]>,
+      })),
+    };
+    const { container } = render(<ChartBlock body={body} dataAsof={null} label="Seven series" />);
     expect(container.querySelector('[data-blocked="true"]')).toBeTruthy();
     expect(container.textContent).toContain('--c1 … --c6');
     expect(container.querySelector('.rc-legend')).toBeNull();
