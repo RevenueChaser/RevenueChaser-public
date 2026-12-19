@@ -131,3 +131,14 @@ def test_history_asks_nothing_for_a_seeded_session_and_types_a_done_one_again():
         tables.partition_path(vc.SOURCE, vc.STRIKE_TABLE, PAST).unlink()
         vc.DATASET.backfill(ctx, PAST, PAST)
     assert asked == [] and tables.partition_path(vc.SOURCE, vc.STRIKE_TABLE, PAST).exists()
+
+
+def test_the_dataset_serves_its_strike_table_at_options_8():
+    from revenuechaser.rcdata.build import DATASETS
+    assert DATASETS[vc.NAME].tables == ("vix_chain_expiry_strike",)
+    handler, _ = _handler()
+    with _ctx(handler) as ctx:
+        vc.DATASET.to_parquet_all(ctx, vc.DATASET.fetch(ctx, D))
+        con = duckdb.connect()
+        assert vc.DATASET.build(ctx, con) == {"vix_chain_expiry_strike": 3}
+    assert con.execute("SELECT count(DISTINCT expiry) FROM vix_chain_expiry_strike").fetchone()[0] == 2
