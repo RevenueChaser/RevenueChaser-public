@@ -157,7 +157,8 @@ def recheck(question: str, apply: bool = False) -> dict:
     left alone: its answer was paid for other bytes.
     """
     q = QUESTIONS.get(question)
-    if q is None or q.check is None or not q.recheck_ok:
+    # A ``fill`` question's input has no text until it is asked: its check would read an empty message.
+    if q is None or q.check is None or not q.recheck_ok or q.fill is not None:
         raise SystemExit(f"{question}: no offline recheck (needs a registered question with a check and recheck_ok)")
     have = held(q.id)
     rows = {k: r for k, r in have.items()
@@ -208,8 +209,9 @@ def recheck(question: str, apply: bool = False) -> dict:
             run_id = f"recheck-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
             now = time.time()
             # Only the changed rows: ``upsert_partition`` merges by key and the newest ``fetched_at`` wins.
-            out = [{**have[k], "answer": new_text, "fetched_at": now, "run_id": run_id}
-                   for k, new_text in changed.items()]
+            # DATE columns come back from DuckDB as ``date``; the raw is JSON, as ``row_of`` writes them.
+            out = [{**{c: v.isoformat() if isinstance(v, date) else v for c, v in have[k].items()},
+                    "answer": new_text, "fetched_at": now, "run_id": run_id} for k, new_text in changed.items()]
             raw = base.write_raw_json(raw_path(f"{run_id}.{q.id}"), {"run_id": run_id, "rows": out})
             DATASET.to_parquet_all(base.RunContext(run_id=run_id, dataset=NAME), [raw])
             applied = True
