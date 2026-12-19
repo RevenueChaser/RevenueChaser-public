@@ -85,7 +85,7 @@ fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
                 when (val a = parseLlmAnswerText(code, text, confirm)) {
                     is LlmAnswer.Saved -> {
                         vm.settings.llm.parsed.value = vm.settings.llm.parsed.value?.copy(jobs = a.jobs)
-                        picks = picksOf(a.jobs)
+                        picks = picksOf(a.jobs); seededFrom = a.jobs
                         note = "Saved: each job uses its pair the next time it starts."
                     }
                     is LlmAnswer.Confirm -> ask = a.paid
@@ -185,7 +185,7 @@ fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RcButton("Save", { if (pending > 0) go(false, false) }, enabled = !busy && pending > 0)
-                RcButton("Undo", { picks = picksOf(jobs) }, enabled = !busy && pending > 0)
+                RcButton("Undo", { picks = picksOf(jobs); seededFrom = jobs }, enabled = !busy && pending > 0)
                 RcButton("Reset to defaults", { resetAsk = true }, enabled = !busy)
             }
             note?.let { RcNotice(it) }
