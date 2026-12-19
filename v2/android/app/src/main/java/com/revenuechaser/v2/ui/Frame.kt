@@ -254,7 +254,7 @@ fun RcCommandSheet(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp),
+                    textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp, fontFamily = Inter),
                     cursorBrush = SolidColor(c.accent),
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner ->

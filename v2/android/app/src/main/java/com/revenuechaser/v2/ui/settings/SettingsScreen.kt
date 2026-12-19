@@ -44,6 +44,7 @@ import com.revenuechaser.v2.RcViewModel
 import com.revenuechaser.v2.repo.Lane
 import com.revenuechaser.v2.repo.Snapshot
 import com.revenuechaser.v2.repo.fmtNum
+import com.revenuechaser.v2.ui.Inter
 import com.revenuechaser.v2.ui.LocalRc
 import com.revenuechaser.v2.ui.RcButton
 import com.revenuechaser.v2.ui.RcNotice
@@ -86,7 +87,7 @@ fun RcInput(value: String, onValue: (String) -> Unit, placeholder: String = "", 
         if (value.isEmpty()) Text(placeholder, color = c.muted, fontSize = 12.5.sp, maxLines = 1)
         BasicTextField(
             value, onValue, singleLine = true,
-            textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp),
+            textStyle = TextStyle(color = c.fg, fontSize = 12.5.sp, fontFamily = Inter),
             cursorBrush = SolidColor(c.accent),
             modifier = Modifier.fillMaxWidth(),
         )
