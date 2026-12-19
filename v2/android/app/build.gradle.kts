@@ -19,6 +19,8 @@ android {
         versionName = (project.findProperty("rcVersionName") as String?) ?: "0.1.0-dev"
         // The only server the app talks to: the v2 door behind `tailscale serve --https=8100` (tailnet only).
         buildConfigField("String", "DOOR_BASE", "\"https://homesrv.rhinoceros-dominant.ts.net:8100/\"")
+        // The download page home-server's life-android-apk publishes (tailnet only, :8091); the in-app update reads it.
+        buildConfigField("String", "UPDATE_BASE", "\"https://homesrv.rhinoceros-dominant.ts.net:8091/\"")
     }
 
     buildTypes {

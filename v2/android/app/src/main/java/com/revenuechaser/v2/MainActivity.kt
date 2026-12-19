@@ -99,6 +99,9 @@ import com.revenuechaser.v2.repo.SCAN_SETTINGS_URL
 import com.revenuechaser.v2.ui.WIDGETS
 import com.revenuechaser.v2.ui.WatchListScreen
 import com.revenuechaser.v2.ui.WelcomeScreen
+import com.revenuechaser.v2.update.UpdateBanner
+import com.revenuechaser.v2.update.UpdateChecker
+import com.revenuechaser.v2.update.UpdateController
 import com.revenuechaser.v2.ui.WidgetDef
 import com.revenuechaser.v2.ui.WidgetPayload
 import com.revenuechaser.v2.ui.settings.SettingsScreen
@@ -119,6 +122,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 /** How often an open screen asks again: the door answers 304 while the bytes are the same (plan section 3.3). */
 private const val RECHECK_MS = 15_000L
@@ -164,6 +169,14 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
         cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
     })
     private val repo = Repository(FileStore(app.filesDir.resolve("door")), door)
+    /** The in-app update: version.json of the download page, read on start and when the app comes back. */
+    val updates = UpdateController(
+        UpdateChecker(
+            OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build(),
+            BuildConfig.UPDATE_BASE,
+            BuildConfig.VERSION_CODE.toLong(),
+        ),
+    )
     private val screeners = mutableMapOf<String, ScreenerState>()
     private val watchBoards = mutableMapOf<String, Lane<WatchBoard>>()
     private val watchTabs = mutableMapOf<String, Lane<Map<String, JsonObject>>>()
@@ -425,6 +438,10 @@ fun App(vm: RcViewModel) {
     }
     var search by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var checkNote by remember { mutableStateOf<String?>(null) }
+    val offer by vm.updates.offer.collectAsState()
+    val installState by vm.updates.state.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val page = pager.currentPage
     val dest = DESTS[page]
@@ -497,6 +514,11 @@ fun App(vm: RcViewModel) {
         val snap by lane.snapshot.collectAsState()
         val parsed by lane.parsed.collectAsState()
         w to PanelState(parsed?.body, snap, parsed?.asof, parsed?.runId)
+    }
+
+    // every time the app comes back, it asks the download page whether there is a newer version (at most hourly)
+    LaunchedEffect(Unit) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.updates.check() }
     }
 
     // Back goes to the first destination (Welcome); back from it closes the app (contract §5.2).
@@ -674,7 +696,7 @@ fun App(vm: RcViewModel) {
                     themeLabel = themeLabel,
                     onSearch = { search = true },
                     onTheme = { theme = ThemePref.next(theme).also { ThemePref.set(context, it) } },
-                    onAbout = { about = true },
+                    onAbout = { about = true; checkNote = null },
                 )
                 RcScreenToolbar(
                     toolbarName, toolbarState, toolbarCount, refreshLabel, onRefresh,
@@ -754,6 +776,9 @@ fun App(vm: RcViewModel) {
                         }
                     }
                 }
+                offer?.let { info ->
+                    UpdateBanner(info, installState, onInstall = { scope.launch { vm.updates.install(context, info) } })
+                }
                 RcStatusLine(statusText)
                 RcBottomBar(
                     DESTS, selected = page, current = currentGroups,
@@ -804,7 +829,24 @@ fun App(vm: RcViewModel) {
                 onDismissRequest = { about = false },
                 title = { Text("RevenueChaser v2") },
                 text = {
-                    Text("RevenueChaser v2 · version ${BuildConfig.VERSION_NAME} · door ${BuildConfig.DOOR_BASE}")
+                    Column {
+                        Text("Version ${BuildConfig.VERSION_NAME} · door ${BuildConfig.DOOR_BASE}")
+                        checkNote?.let { Text(it) }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !checkingUpdate,
+                        onClick = {
+                            checkingUpdate = true
+                            checkNote = null
+                            scope.launch {
+                                vm.updates.check(force = true)
+                                checkNote = vm.updates.offer.value?.let { "Update ready · ${it.versionName}" } ?: "Up to date"
+                                checkingUpdate = false
+                            }
+                        },
+                    ) { Text(if (checkingUpdate) "Checking…" else "Check for updates") }
                 },
                 confirmButton = { TextButton(onClick = { about = false }) { Text("OK") } },
             )
