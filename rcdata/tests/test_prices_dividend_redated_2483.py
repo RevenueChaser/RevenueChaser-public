@@ -115,3 +115,23 @@ def test_two_flat_twins_both_stay_applied():
                  _bars("FLAT", [("2026-11-12", 15.65), ("2026-11-13", 15.72),
                                 ("2026-11-19", 15.60), ("2026-11-20", 15.55)]))
     assert _redated(con) == set()
+
+
+def test_hihos_noisy_phantom_is_held_back():
+    """HIHO (second read of PR #2540): 0.43228 ex 27 Nov (1.39 -> 1.15, 55 % of the amount) and ex 1 Dec
+    (1.17 -> 0.7525, 97 %). The 27 Nov row is the phantom."""
+    con = _world([_div("064121:01", "2026-11-27", 0.43228, 1.39, "2026-11-26", "hiho-27"),
+                  _div("064121:01", "2026-12-01", 0.43228, 1.17, "2026-11-30", "hiho-01")],
+                 _bars("064121:01", [("2026-11-26", 1.39), ("2026-11-27", 1.15),
+                                     ("2026-11-30", 1.17), ("2026-12-01", 0.7525)]))
+    assert _redated(con) == {(ALPACA, "hiho-27")}
+
+
+def test_a_twin_the_factors_refuse_leaves_the_flat_row_applied():
+    """Second read of PR #2540: the twin's amount is not below its close, so the factors refuse it; holding the flat
+    row back too would apply the distribution zero times."""
+    con = _world([_div("BIG", "2026-11-13", 13.9, 15.65, "2026-11-12", "big-1"),
+                  _div("BIG", "2026-11-23", 13.9, 13.0, "2026-11-20", "big-2")],
+                 _bars("BIG", [("2026-11-12", 15.65), ("2026-11-13", 15.72),
+                               ("2026-11-20", 13.0), ("2026-11-23", 0.5)]))
+    assert _redated(con) == set()

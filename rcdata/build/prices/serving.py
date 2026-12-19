@@ -178,10 +178,11 @@ NEAR_SPLIT_DAYS = GAP_DAYS + max(SPLIT_SAME_DAYS, SPLIT_SAME_RATIO_DAYS)
 CLOSE_BEFORE_DAYS = 7
 # An Alpaca cash dividend dated twice (#2483): the share of the close before its ex-date from which the amount is
 # large enough that the close must show its fall (measured on the live file 19 Dec 2026: 327 of 332,769 applied cash
-# dividends, 12 of them Alpaca), the part of the amount the close must fall by (30 rows, 2 Alpaca), and how far the
-# other ex-date of the same amount may stand (10 rows and 4 securities; 2 Alpaca rows, AVZO and FULC).
+# dividends, 12 of them Alpaca), the part of the amount the close must fall by, and how far the other ex-date of the
+# same amount may stand. With 0.75 the rule holds back 3 Alpaca rows: AVZO, FULC and HIHO (27 Nov, a 55 % fall on a
+# noisy name, its twin 97 %); every other large Alpaca dividend shows at least 87 % (second read, PR #2540).
 DIVIDEND_BIG_SHARE = 0.2
-DIVIDEND_SHOWN_SHARE = 0.25
+DIVIDEND_SHOWN_SHARE = 0.75
 DIVIDEND_REDATED_DAYS = 14
 # The issuer cap of a session counts each listed class at its newest cap at most this many days old (a thin class
 # that did not trade that day still counts): the window ``rcdata.read.latest_market`` reads the newest cap in.
@@ -1598,14 +1599,17 @@ DIVIDEND_REDATED_SQL = f"""
           AND a.close_before - n.close < {DIVIDEND_SHOWN_SHARE} * a.amount
           AND NOT EXISTS (SELECT 1 FROM _act_close s WHERE s.security_id = a.security_id AND s.ex_date = a.ex_date
                           AND s.action IN ('split', 'stock_dividend')))
-    -- Held back only beside a twin the close does show (or a split-day twin): two flat twins stay applied, never
-    -- leaving the distribution applied zero times (review, PR #2540).
+    -- Held back only beside a twin the close does show (or a split-day twin) and that the factors can apply (a close
+    -- before it, the amount below it): two flat twins, or a twin refused later, leave this row applied, so the
+    -- distribution is never applied zero times (reviews, PR #2540).
     SELECT f.source, f.action_id
     FROM flat f
     WHERE EXISTS (SELECT 1 FROM _act_close b WHERE b.source = f.source AND b.security_id = f.security_id
                   AND b.action = 'cash_dividend' AND b.action_id <> f.action_id
                   AND abs(b.amount - f.amount) < 1e-9 AND b.ex_date <> f.ex_date
                   AND abs(date_diff('day', f.ex_date, b.ex_date)) <= {DIVIDEND_REDATED_DAYS}
+                  AND b.close_before IS NOT NULL AND b.amount < b.close_before
+                  AND date_diff('day', b.close_day, b.ex_date) <= {CLOSE_BEFORE_DAYS}
                   AND NOT EXISTS (SELECT 1 FROM flat g WHERE g.source = b.source AND g.action_id = b.action_id))"""
 
 ADJ_SQL = f"""
