@@ -134,5 +134,7 @@ TAX_RATE = 0.21
 #     #2175 M6, #2176 L11).
 # 20: EBIT derived from pretax income + interest expense when no operating subtotal is tagged (avo D1 of 11 Dec,
 #     RC-public #2063 T9); IFRS stays unknown; such a year reads the fiscal year.
-SELECTION_VERSION = "20"
+# 21: rs_6m compares the same 126 shared sessions with SPY by date, and the model version hashes Swing's SMA_LONG
+#     and YEAR_SESSIONS that Fundamentals reads through compute_indicators (#2485).
+SELECTION_VERSION = "21"
 
