@@ -530,6 +530,28 @@ def test_compustats_dividend_alpaca_has_a_day_apart_is_applied_once():
     assert "1 Compustat cash dividend(s) left out" in row["note"]
 
 
+def test_compustats_special_only_day_is_stored_and_applied_once():
+    # #2543, CPIX's shape: Compustat's ``div`` 1.5 with ``divd`` NULL and ``divsp`` 1.5 is one special dividend, not
+    # the total plus the special. On 22 Oct it is one row, and the tr_factor step across its ex-date is not squared.
+    from revenuechaser.rcdata.build.prices import stage
+    _shares_and_floats()
+    stage.write_rows([{"gvkey": "001690", "iid": "01", "datadate": date(2026, 10, 22), "div": 1.5, "divd": None,
+                       "divsp": 1.5, "curcddv": "USD", "paydate": None, "recorddate": None,
+                       "source_as_of": date(2026, 10, 27), "fetched_at": 1.0, "run_id": "seed"}],
+                     wrds_history.DIVID + wrds_history.PROVENANCE, wrds_history.partition_path("sec_divid", 2026))
+    base.run_request({"dataset": actions.NAME, "params": {"as_of": "2026-10-27"}})
+    base.run_request({"dataset": bars.NAME, "params": {"as_of": "2026-10-27"}})
+    divs = _q("SELECT source_id, special, applied, amount FROM corporate_action WHERE security_id = ? "
+              "AND action = 'cash_dividend' AND ex_date = ?", [AAPL, date(2026, 10, 22)])
+    assert divs == [{"source_id": "wrds:divsp:001690:01:2026-10-22", "special": True, "applied": True,
+                     "amount": 1.5}]
+    close_before = _q("SELECT close FROM price_bar_daily WHERE security_id = ? AND session_date = ?",
+                      [AAPL, date(2026, 10, 21)])[0]["close"]
+    factors = {r["valid_to"]: r["tr_factor"] for r in _q(
+        "SELECT valid_to, tr_factor FROM adj_factor WHERE security_id = ?", [AAPL])}
+    assert factors[date(2026, 10, 22)] / factors[date(2026, 10, 23)] == pytest.approx(1 - 1.5 / close_before)
+
+
 def test_a_dividend_dated_twice_is_stored_unapplied_and_named(http_mock):
     # #2483, AVZO's shape: one Alpaca cash dividend of 60 on a 250-254 close, dated twice within 14 days. The first
     # ex-date (21 Oct, a flat day 250 -> 251) shows no fall and is held back; the second (27 Oct, 254 -> 190) is
