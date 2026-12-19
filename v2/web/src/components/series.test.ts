@@ -12,8 +12,8 @@ import {
   seriesTokens,
 } from './series';
 
-/** Contract §10: series colour is a fixed order, never a cycle — and §2.3/§14: the categorical ramp is not in
- * `ref/design-system/tokens.css` yet, so a categorical chart is **not built**, not worked around. */
+/** Contract §10: series colour is a fixed order, never a cycle. Three to six series use the categorical ramp
+ * `--c1 … --c6`, in the token file since 19 Dec 2026 (§2.3); past six it refuses rather than cycling. */
 describe('the chart series colours', () => {
   it('uses --data-1 then --data-2, in that order', () => {
     expect(SERIES_TOKENS).toEqual(['--data-1', '--data-2']);
@@ -22,17 +22,23 @@ describe('the chart series colours', () => {
     expect(seriesTokens(0)).toEqual([]);
   });
 
-  it('refuses a third series in words, because the ramp does not exist yet', () => {
-    expect(CATEGORICAL_TOKENS).toEqual([]);
-    expect(() => seriesTokens(3)).toThrow(CategoricalChartBlocked);
-    expect(() => seriesTokens(6)).toThrow(/--c1 … --c6/);
-    expect(() => seriesTokens(3)).toThrow(/ref\/design-system\/tokens\.css/);
+  it('uses the categorical ramp --c1 … --c6, in order, for three to six series', () => {
+    expect(CATEGORICAL_TOKENS).toEqual(['--c1', '--c2', '--c3', '--c4', '--c5', '--c6']);
+    expect(seriesTokens(3)).toEqual(['--c1', '--c2', '--c3']);
+    expect(seriesTokens(4)).toEqual(['--c1', '--c2', '--c3', '--c4']);
+    expect(seriesTokens(6)).toEqual(['--c1', '--c2', '--c3', '--c4', '--c5', '--c6']);
   });
 
-  it('never invents a hue to fill the gap', () => {
+  it('refuses a seventh series in words, because the ramp stops at --c6', () => {
+    expect(() => seriesTokens(7)).toThrow(CategoricalChartBlocked);
+    expect(() => seriesTokens(7)).toThrow(/--c1 … --c6/);
+    expect(() => seriesTokens(7)).toThrow(/Other/);
+  });
+
+  it('never invents a hue past the ramp', () => {
     try {
-      seriesTokens(4);
-      expect.unreachable('a four-series chart must not be drawable');
+      seriesTokens(7);
+      expect.unreachable('a seven-series chart must not be drawable');
     } catch (error) {
       expect(error).toBeInstanceOf(CategoricalChartBlocked);
     }

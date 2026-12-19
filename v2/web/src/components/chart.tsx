@@ -4,8 +4,9 @@
  *   - **a second y-axis.** Contract §10: a price line behind value bars makes two unrelated scales look
  *     comparable. Two stacked panels on one x-axis is the shape instead, so this block draws one axis and the
  *     board asks for two blocks.
- *   - **a third series.** The categorical ramp `--c1 … --c6` is not in `ref/design-system/tokens.css` yet
- *     (contract §2.3, §14), so `seriesTokens` throws and this block says so in words rather than inventing a hue.
+ *   - **a seventh series.** The categorical ramp `--c1 … --c6` is in the token file (19 Dec 2026; contract §2.3,
+ *     §10) and fills three to six series in order; past six `seriesTokens` throws and this block says so in
+ *     words rather than inventing a hue ("Other" or small multiples is the shape instead).
  *
  * uPlot's own stylesheet is imported for its positioning; the colours come from our tokens, in `components.css`.
  */
