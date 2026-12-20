@@ -157,6 +157,11 @@ OPTIONS_BUILD_UNIT = "life-rc-build-options"
 STORE_BUILD_TIMES = {"spine": "05:05", "prices": "12:25", "fundamentals": "06:35", "ownership": "07:25",
                      "sec_forms": "08:05", "delisted": "08:35"}
 STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in STORE_BUILD_TIMES}
+# A kind with two heavy datasets builds one per process (``rcdata/build/__main__.py`` ``_run_queue``, #2273 item 20):
+# the second waits for this later slot of the same timer, the same night (avo, 20 Dec 2026: "ayrı saatlerde aynı
+# gece"). After the chain's last step (delisted 08:35) and before prices (12:25); market's 09:25 build is minutes long.
+# The server's timer carries the slot (home-server units/life-rc-build-<kind>.timer), as market's 00:25 one.
+STORE_BUILD_LATE_TIMES = {"fundamentals": "09:45", "ownership": "10:35"}
 # The night chain (avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin"). Each store keeps its own timer
 # and its own panel switch; the clock time is only the earliest start, and the order is the chain: spine ->
 # fundamentals -> ownership -> sec_forms -> delisted, each step waiting for the one before it to end
@@ -314,7 +319,10 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                        "The head of the night chain: it" if kind in NIGHT_BUILD_CHAIN else
                        "Outside the night chain (avo, 5 Dec 2026): it")
                     + " waits up to 60 minutes for the writer turn while a job lock is held or another builder runs, "
-                    f"and only then exits 3. Writes {kind}.duckdb and ops.sqlite, with its own job_runs2 row per run.",
+                    f"and only then exits 3. Writes {kind}.duckdb and ops.sqlite, with its own job_runs2 row per run."
+                    + (f" The server's timer carries a second slot at {STORE_BUILD_LATE_TIMES[kind]}: one heavy "
+                       "dataset per process (#2273 item 20), so the kind's second heavy dataset builds then, the same "
+                       "night." if kind in STORE_BUILD_LATE_TIMES else ""),
         after=_chained_after(kind), chain_order_only=_chained_after(kind) is not None,
         chain_wait_minutes=NIGHT_CHAIN_WAIT_MIN,
         # the chain wait (a chained step), the lock wait and the hourly builder's 2 h (longer belongs on ci-box)

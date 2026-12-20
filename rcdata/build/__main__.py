@@ -295,7 +295,9 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
     After a batch that ran a heavy dataset (``base.heavy``), the rest of this process leaves every heavy request
     in the queue and goes on with the others, so the next heavy one runs in the next pass with this process's
     gigabytes given back. A dataset named on the command line (``run --dataset X``, ``backfill``) is a person's own
-    run and keeps its turn, and the attended runner (``only=...``) is untouched: nothing attended is heavy.
+    run and keeps its turn. A kind's own timer (``only=`` the kind's datasets) keeps the rule too (#2273 item 20):
+    its second heavy dataset waits for the kind's later slot; the attended runner is untouched: nothing attended
+    is heavy.
 
     ``own_timer`` is a kind's own daily build (``--build-only --kind``): ``base.run_batch`` then lets a whole build
     of that kind run, which the hourly pass leaves for a person (#1413 P-A).
@@ -304,13 +306,17 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
     said = reasons if reasons is not None else []     # what the pass says it failed on (#1119)
     ran_heavy: list[str] = []                   # the heavy datasets this process has run (#812)
     while True:
-        # ``next_request`` takes skip or only, never both; the attended runner is the only caller with ``only``.
-        skip_now = tuple({*skip, *base.heavy_names()}) if ran_heavy and only is None and dataset is None else skip
+        # ``next_request`` takes skip or only, never both. A kind's own timer (``--kind``) claims with ``only``, so
+        # the heavy datasets leave that list instead (#2273 item 20): the second heavy dataset of the kind waits for
+        # the kind's later slot the same night, in a fresh process (avo, 20 Dec 2026). Nothing attended is heavy.
+        heavy_now = base.heavy_names() if ran_heavy and dataset is None else frozenset()
+        skip_now = tuple({*skip, *heavy_now}) if only is None else skip
+        only_now = None if only is None else [n for n in only if n not in heavy_now]
         if lock_fetch:
             # A dataset another fetch holds: its request waits for the next tick, queued (#1541).
             skip_now = tuple({*skip_now, *_fetching_now()})
         try:
-            req = ops.next_request(dataset, skip=skip_now, only=only, by=by, fetch_only=fetch_only, or_by=or_by)
+            req = ops.next_request(dataset, skip=skip_now, only=only_now, by=by, fetch_only=fetch_only, or_by=or_by)
         except ops.BUSY_ERRORS as e:
             # ops.sqlite held past busy_timeout (a long backup, a stuck writer), or Redis not answering: wait and ask
             # again, never die.
@@ -326,7 +332,7 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
                 return worst
             time.sleep(POLL_S)
             continue
-        batch = [req] if dataset is not None else _claim_kind(req, skip=skip_now, only=only, by=by,
+        batch = [req] if dataset is not None else _claim_kind(req, skip=skip_now, only=only_now, by=by,
                                                               fetch_only=fetch_only, or_by=or_by)
         from . import DATASETS as registry          # read here, so a test's registry is this loop's too
         mine = [r["dataset"] for r in batch if base.heavy(registry.get(r["dataset"]))]
