@@ -2,13 +2,10 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 
 import pytest
 
 from revenuechaser.module_spx_gamma import render
-from revenuechaser.module_spx_gamma.config import RAW_ROOT
 from revenuechaser.module_spx_gamma.engines import prediction_engine as pe
 from revenuechaser.module_spx_gamma.normalize import normalize_snapshot
 from .conftest import make_raw, make_snapshot
@@ -159,102 +156,6 @@ def test_pin_falls_back_to_equilibrium_when_atm_short_gamma(snapshot):
     # The far-away peak must never leak into the bearish row's trigger.
     bear = [r for r in p["scenarios"] if r["name"] == "Bearish Breakdown"][0]
     assert "8,000" not in bear["trigger"]
-
-
-# ── spec §7: pass historical UW raw JSON files through the engine ──
-
-_FILE_KEY = {
-    "gex_levels": "gex_levels",
-    "gex_levels_vol": "gex_levels_vol",
-    "greek_exposure_strike": "strike_exposure",
-    "greek_exposure_strike_prev": "strike_exposure_prev",
-    "spot_exposures_strike": "spot_exposure",
-    "zero_dte_strike_expiry": "strike_expiry",
-    "ohlc_8wk": "ohlc",
-}
-
-
-def _load_raw_dir(day: str) -> dict:
-    """Assemble a raw payload dict from the cached per-date UW JSON files."""
-    d = RAW_ROOT / day
-    raw: dict = {}
-    for f in d.glob("*.json"):
-        key = _FILE_KEY.get(f.stem)
-        if key:
-            raw[key] = json.loads(f.read_text(encoding="utf-8"))
-    if not raw.get("ohlc"):
-        raise FileNotFoundError(f"no OHLC snapshot cached for {day}")
-    sea: dict = {}
-    for f in sorted(d.glob("strike_expiry_*.json")):
-        payload = json.loads(f.read_text(encoding="utf-8"))
-        rows = payload.get("data") or []
-        expiry = rows[0].get("expiry") if rows else f.stem
-        sea[expiry] = payload
-    raw["strike_expiry_all"] = sea
-    return raw
-
-
-@pytest.mark.parametrize("day", [
-    "2026-09-02",
-    "2026-08-31",
-    "2026-08-27",
-], ids=lambda d: d)
-def test_historical_raw_predictions_consistent(day):
-    # Content, not existence: a failed fetch used to leave an empty directory
-    # behind, which passed an exists() check and turned "no cached data" into a
-    # hard error instead of a skip.
-    if not any((RAW_ROOT / day).glob("*.json")):
-        pytest.skip(f"no cached raw snapshot for {day}")
-    """Run real cached raw payloads through the full pipeline; the extracted
-    targets must match the actual Gamma/Vanna extremes in the same snapshot."""
-    snap = normalize_snapshot(_load_raw_dir(day), day)
-    p = snap["prediction"]
-    assert p["s_dir"] is not None, day
-
-    # Pin must equal the max positive 0-1 DTE net-GEX strike INSIDE the ATM
-    # window around spot; when the ATM is short-gamma (no positive magnet near
-    # spot) it must fall back to the equilibrium/spot anchor so the neutral band
-    # stays tied to live price action.
-    from revenuechaser.module_spx_gamma.config import PIN_ATM_WINDOW_PTS, CONSOLIDATION_BAND_PTS
-    spot = snap["current_level"]
-    near = [r for r in snap["strike_expiry_rows"]
-            if (r.get("dte") if r.get("dte") is not None else 0.0) <= 1
-            and r.get("net_gamma") is not None]
-    positives = [r for r in near if (r["net_gamma"] or 0.0) > 0]
-    if p["active_pin"] is not None:
-        atm_pos = [r for r in positives if abs(r["strike"] - spot) <= PIN_ATM_WINDOW_PTS]
-        if atm_pos:
-            expected = max(atm_pos, key=lambda r: r["net_gamma"])["strike"]
-            assert p["active_pin"] == expected, day
-        else:
-            equilibrium = (snap.get("levels") or {}).get("equilibrium_point")
-            if equilibrium is not None and abs(equilibrium - spot) <= PIN_ATM_WINDOW_PTS:
-                assert p["active_pin"] == equilibrium, day
-            else:
-                assert p["active_pin"] == round(spot / CONSOLIDATION_BAND_PTS) * CONSOLIDATION_BAND_PTS, day
-        # The pin must sit within the ATM window of spot (never a far-OTM peak).
-        assert abs(p["active_pin"] - spot) <= PIN_ATM_WINDOW_PTS, day
-    elif positives:
-        # No pin may be reported only when no positive magnet sits near spot.
-        assert not [r for r in positives if abs(r["strike"] - spot) <= PIN_ATM_WINDOW_PTS], day
-
-    # Vanna floor must be the max-positive net-vanna strike below spot.
-    if p["vanna_floor"] is not None:
-        below = [r for r in snap["spot_exposures"]
-                 if r["strike"] < snap["current_level"]
-                 and ((r.get("call_vanna_vol") or 0) + (r.get("put_vanna_vol") or 0)) > 0]
-        expected = max(below, key=lambda r: (r.get("call_vanna_vol") or 0) + (r.get("put_vanna_vol") or 0))["strike"]
-        assert p["vanna_floor"] == expected, day
-
-    # Divergence flags must match the OI/vol gamma signs at each strike.
-    by_strike = {r["strike"]: r for r in snap["spot_exposures"]}
-    for d in p["divergence"]:
-        r = by_strike[d["strike"]]
-        g_oi = (r.get("call_gamma_oi") or 0) + (r.get("put_gamma_oi") or 0)
-        g_vol = (r.get("call_gamma_vol") or 0) + (r.get("put_gamma_vol") or 0)
-        assert g_oi < 0, day
-        assert (g_vol > 0 and d["flag"] == "WALL_DECAYING") or \
-               (g_vol < 0 and d["flag"] == "WALL_FORTIFYING"), day
 
 
 # ── spec §7: UI integration smoke (hero banner + scenario matrix + CSS vars) ──

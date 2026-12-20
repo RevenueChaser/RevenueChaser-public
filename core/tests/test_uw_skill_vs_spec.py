@@ -1,70 +1,29 @@
-"""Drift guard: RevenueChaser's UW endpoints + the UW skill whitelist must stay
-truthful to the OpenAPI spec.
-
-Three files are the contract:
+"""Drift guard: every Unusual Whales endpoint RevenueChaser calls must exist in the OpenAPI spec.
 
 - ``docs/openapi.yaml``          — authoritative Unusual Whales API export (paths:).
 - ``core/providers/unusual_whales.py``,
   ``core/index_registry.py``,
   ``module_spx_gamma/snapshot.py`` — the code that actually calls the API.
-- ``.opencode/skills/unusual-whales-api/SKILL.md`` — the anti-hallucination
-  reference an agent consults before any UW call. It lives outside this repo
-  (``C:/projects/OpenCode`` since 2026-09-25); ``_find_skill`` locates it, and
-  ``RC_UW_SKILL`` overrides the path.
 
-Every endpoint RevenueChaser references must exist in the spec AND appear in the
-skill's whitelist; every whitelisted route must exist in the spec; and nothing
-on the skill's blacklist may exist in the spec. Pure file reads — no network, no
+The three checks against the agent's UW skill (``SKILL.md``, which lives outside this repo) were removed: CI never
+has that file, so they skipped on every run and guarded nothing (#2246 xs3-35-I3). Pure file reads — no network, no
 provider imports, so this runs anywhere the repo does.
 """
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
-import pytest
-
 _FILE = Path(__file__).resolve()
 RC_ROOT = _FILE.parents[2]          # revenuechaser/
-WORKSPACE_ROOT = _FILE.parents[3]   # parent of revenuechaser/ (C:/projects/Github)
 SPEC = RC_ROOT / "docs" / "openapi.yaml"
-_SKILL_REL = Path(".opencode") / "skills" / "unusual-whales-api" / "SKILL.md"
 
-
-def _find_skill() -> Path | None:
-    """Locate the UW skill; it lives outside this repo, so its home can move.
-
-    ``RC_UW_SKILL`` wins. Otherwise try the OpenCode workspace
-    (``<projects>/OpenCode``, where it has lived since the 2026-09-25 folder
-    move), the old ``<projects>/Github`` location, then OpenCode's global
-    skills dir. ``None`` when none exists — the skill tests then skip instead of
-    failing on a machine that has no OpenCode workspace.
-    """
-    override = (os.getenv("RC_UW_SKILL") or "").strip()
-    if override:
-        return Path(override).expanduser()
-    candidates = (
-        WORKSPACE_ROOT.parent / "OpenCode" / _SKILL_REL,   # C:/projects/OpenCode (current)
-        WORKSPACE_ROOT / _SKILL_REL,                        # C:/projects/Github (pre-move)
-        Path.home() / ".config" / "opencode" / "skills" / "unusual-whales-api" / "SKILL.md",
-    )
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    return None
-
-
-SKILL = _find_skill()
-_needs_skill = pytest.mark.skipif(
-    SKILL is None, reason="unusual-whales-api SKILL.md not found (set RC_UW_SKILL)")
 
 # Endpoint templates referenced by RevenueChaser source today, in canonical spec
 # form (/api prefix, {param} braces). Mirrors: the UW provider's call sites
 # (core/providers/unusual_whales.py), the index registry
 # (core/index_registry.py) and the SPX-gamma snapshot / client
-# (module_spx_gamma/snapshot.py). Adding a new UW call site here keeps the
-# skill honest; each entry is checked against both files below.
+# (module_spx_gamma/snapshot.py). Each entry is checked against the spec below.
 RC_ENDPOINTS = (
     # Calendar & earnings history (calendar_day_raw / earnings_data / earnings_history)
     "/api/earnings/premarket",
@@ -121,8 +80,6 @@ RC_ENDPOINTS = (
 )
 
 _SPEC_PATH_RE = re.compile(r"^  (/api/\S+):\s*$")
-_BULLET_ROUTE_RE = re.compile(r"^\s*-\s+[^`]*`(/api/[^`]+)`")
-_BLACKLIST_ROUTE_RE = re.compile(r"- ❌ `(/api/[^`]+)`")
 
 
 def _spec_paths() -> set[str]:
@@ -131,35 +88,6 @@ def _spec_paths() -> set[str]:
     for line in SPEC.read_text(encoding="utf-8").splitlines():
         m = _SPEC_PATH_RE.match(line)
         if m:
-            found.add(m.group(1))
-    return found
-
-
-def _skill_text() -> str:
-    assert SKILL is not None and SKILL.exists(), f"skill not found: {SKILL}"
-    return SKILL.read_text(encoding="utf-8")
-
-
-def _skill_reference_routes() -> set[str]:
-    """Routes under the 'Valid Endpoint Reference' section only — never the
-    blacklist or concept map, which legitimately name non-endpoint strings."""
-    text = _skill_text()
-    start = text.index("## Valid Endpoint Reference")
-    end = text.index("## Ground truth", start)
-    found = set()
-    for line in text[start:end].splitlines():
-        m = _BULLET_ROUTE_RE.match(line)
-        if m:
-            found.add(m.group(1))
-    return found
-
-
-def _skill_blacklist_routes() -> set[str]:
-    text = _skill_text()
-    found = set()
-    for line in text.splitlines():
-        m = _BLACKLIST_ROUTE_RE.search(line)
-        if m and not m.group(1).endswith("..."):
             found.add(m.group(1))
     return found
 
@@ -174,35 +102,3 @@ def test_rc_endpoints_all_exist_in_spec():
         + "\n  ".join(missing)
     )
 
-
-@_needs_skill
-def test_skill_whitelist_lists_all_rc_endpoints():
-    skill = _skill_reference_routes()
-    assert skill, "no routes parsed from the skill reference — extraction may be broken"
-    missing = [e for e in RC_ENDPOINTS if e not in skill]
-    assert not missing, (
-        "Endpoints RevenueChaser uses are missing from the skill whitelist:\n  "
-        + "\n  ".join(missing)
-    )
-
-
-@_needs_skill
-def test_skill_whitelist_routes_all_exist_in_spec():
-    spec = _spec_paths()
-    skill = _skill_reference_routes()
-    stale = sorted(skill - spec)
-    assert not stale, (
-        "Skill whitelist names routes that are not in docs/openapi.yaml "
-        "(stale or typo'd — remove or fix them):\n  "
-        + "\n  ".join(stale)
-    )
-
-
-@_needs_skill
-def test_skill_blacklist_routes_are_not_real():
-    spec = _spec_paths()
-    real = sorted(_skill_blacklist_routes() & spec)
-    assert not real, (
-        "Blacklisted routes now exist in the spec — the blacklist is stale:\n  "
-        + "\n  ".join(real)
-    )

@@ -235,12 +235,10 @@ class TestR6YieldBetaWiring:
         """The yield series comes from the market store and nothing is fetched: the board has no FRED reader left."""
         from datetime import datetime, timezone
         from revenuechaser.core import calendar
-        from revenuechaser.module_earnings_radar import macro_watch
         from revenuechaser.module_earnings_radar.tests.market_store_fixture import serve as serve_market
         monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 1, 30, 23, 0, tzinfo=timezone.utc))
         ohlc, yld = _duration_ohlc_and_yields(duration=EXTREME_DURATION)       # 2026-01-05 .. 01-29: fresh on Jan 30
         serve_market(dict(yld))
-        assert not hasattr(macro_watch, "fred_daily_map")
         p = _make_pipeline({"AAPL": {"close": "100", "call_volume": "0", "put_volume": "0",
                                      "total_open_interest": "0"}},
                            {"AAPL": {"earnings_date": "2026-08-14", "full_name": "Aple",

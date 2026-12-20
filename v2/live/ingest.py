@@ -28,13 +28,11 @@ Nothing is written to a store. Redis keeps latest values only, no history and no
 from __future__ import annotations
 
 import json
-import urllib.request
 from typing import Callable, Protocol
 
 MAX_LINES = 90               # of IBKR's 100 default lines; 10 stay for TWS (avo's answer Q1 = A)
 RELEASE_S = 60               # a symbol no read named for this long gives its line back
 SYMBOLS_EVERY_S = 2          # how often the wanted set is read (Redis keys; the HTTP reads are cached in wants)
-WATCHLISTS_URL = "http://127.0.0.1:8000/api/watchlists"
 STALE_S = 5                  # a heartbeat older than this means the ingest itself stopped (A8)
 BACKOFF_MAX_S = 60           # 1+2+4+...+60 keeps a reconnect well inside A14's 5 min once the Gateway is back
 QUOTE_TTL_S = 4 * 24 * 3600  # long enough to show Friday's last quote, marked closed, on Monday morning
@@ -51,18 +49,6 @@ class Source(Protocol):
     def subscribe(self, sym: str) -> None: ...
     def unsubscribe(self, sym: str) -> None: ...
     def poll(self) -> list[tuple]: ...
-
-
-def tickers_from(payload: dict) -> list[str]:
-    """The watch lists' tickers in the menu's order (avo's own lists first), each once."""
-    seen = dict.fromkeys(str(t).strip().upper() for row in payload.get("lists") or [] for t in row.get("tickers") or [])
-    return [t for t in seen if t]
-
-
-def dashboard_watchlists(url: str = WATCHLISTS_URL) -> list[str]:
-    """The ``symbols`` callable of the real ingest: one read-only GET of the dashboard on loopback."""
-    with urllib.request.urlopen(url, timeout=5) as resp:
-        return tickers_from(json.load(resp))
 
 
 def feed_status(feed: dict, now: float) -> str:

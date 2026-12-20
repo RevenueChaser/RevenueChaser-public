@@ -1558,18 +1558,6 @@ def _hard_block_icon(card) -> str:
     return f'<span class="excl-tag" title="{" · ".join(hard)}">⚠</span>'
 
 
-def _fmt_money(v: float) -> str:
-    a = abs(v)
-    if a < 1e-9:
-        return "$0"
-    sign = "+" if v > 0 else "-"
-    if a >= 1e6:
-        return f"{sign}${a/1e6:.2f}M"
-    if a >= 1e3:
-        return f"{sign}${a/1e3:.0f}K"
-    return f"{sign}${a:.0f}"
-
-
 def _inst_flow_window_text(card) -> str:
     n = getattr(card, "inst_flow_prints", 0) or 0
     span = getattr(card, "inst_flow_span_hours", None)

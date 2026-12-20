@@ -196,9 +196,3 @@ def test_a_symbol_off_the_lists_is_released_about_a_minute_after_the_read_that_d
     for t in range(ingest.SYMBOLS_EVERY_S + 1, ingest.SYMBOLS_EVERY_S + ingest.RELEASE_S + 1):
         ing.step(T0 + t)
     assert src.subscribed == {"A"} and c.smembers(f"{p}:symbols") == {"A"}
-
-
-def test_tickers_come_from_every_list_in_menu_order_once():
-    payload = {"ok": True, "lists": [{"id": "own1", "tickers": ["nvda", "AAPL"]},
-                                     {"id": "jobs.stock", "tickers": ["AAPL", "MSFT", ""]}]}
-    assert ingest.tickers_from(payload) == ["NVDA", "AAPL", "MSFT"]

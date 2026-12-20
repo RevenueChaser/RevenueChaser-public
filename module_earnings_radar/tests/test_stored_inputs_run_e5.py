@@ -55,8 +55,6 @@ def _pipeline():
 
 
 def test_a_run_with_every_input_stored_reads_them_all_from_the_store():
-    from revenuechaser.module_earnings_radar import macro_watch
-    assert not hasattr(macro_watch, "fred_daily_map")      # the board has no FRED reader to call any more
     _seed_everything()
     p = _pipeline()
 

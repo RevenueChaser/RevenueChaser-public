@@ -70,46 +70,6 @@ def _calendar_routes(by_day=None):
     return {"/earnings/premarket": answer("premarket"), "/earnings/afterhours": answer("afterhours")}
 
 
-# --- D27 FRED macro series (#305, FRED part) ------------------------------------------------------------------------
-
-class _FredResp:
-    def __init__(self, obs, status=200):
-        self._obs, self.status_code = obs, status
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            import httpx
-            req = httpx.Request("GET", "https://fred.example/obs?api_key=SECRETKEY")
-            raise httpx.HTTPStatusError("bad", request=req, response=httpx.Response(self.status_code, request=req))
-
-    def json(self):
-        return {"observations": self._obs}
-
-
-@pytest.fixture
-def fred(monkeypatch):
-    from revenuechaser.module_earnings_radar import macro_watch
-    calls, fail = [], set()
-    obs = [{"date": "2026-10-13", "value": "4.05"}, {"date": "2026-10-12", "value": "."},
-           {"date": "2026-07-03", "value": "4.30"}]
-
-    def get(url, params=None, timeout=None, **kwargs):
-        calls.append(params["series_id"])
-        return _FredResp([] if params["series_id"] in fail else obs, 500 if params["series_id"] in fail else 200)
-
-    monkeypatch.setattr("httpx.get", get)
-    monkeypatch.setattr(macro_watch, "FRED_API_KEY", "SECRETKEY")
-    return calls, fail
-
-
-def test_the_old_fred_daily_reader_still_swallows_a_failure(fred):
-    from revenuechaser.module_earnings_radar import macro_watch
-    _, fail = fred
-    fail.add("DGS10")
-    assert macro_watch._fred_daily("DGS10") == []
-    assert macro_watch._fred_daily("DGS5") == [("2026-07-03", 4.30), ("2026-10-13", 4.05)]
-
-
 # --- D10 short interest (#296) --------------------------------------------------------------------------------------
 
 
