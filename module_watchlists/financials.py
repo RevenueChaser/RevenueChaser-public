@@ -98,9 +98,9 @@ def dividends_per_share(actions: list[dict], today: date, *, splits_until: date 
     special was paid in the year before the window (avo, #2558). A one-off special is left out, because a yield that
     counts it overstates what the name pays; Compustat also flags recurring supplementals special (MAIN). A split
     after a dividend's ex-date and not after today divides that dividend by the split's ratio (new shares over old),
-    so a 2-for-1 halves what each of today's shares received; a split after ``splits_until`` (today, or the session of the close the yield divides by) is not
-    applied yet, and one recorded twice counts once. A dividend in another currency is left out, because the price
-    it is compared with is in dollars.
+    so a 2-for-1 halves what each of today's shares received; a split after ``splits_until`` (today, or the session
+    of the close the yield divides by) is not applied yet, and one recorded twice counts once. A dividend in another
+    currency is left out, because the price it is compared with is in dollars.
     """
     start = today - timedelta(days=DIVIDEND_DAYS)
     until = splits_until or today
