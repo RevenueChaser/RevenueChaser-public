@@ -106,6 +106,8 @@ def test_a_special_counts_only_when_it_recurs():
     assert financials.dividends_per_share(stale, TODAY) is None
     foreign = one_off + [_div(TODAY - timedelta(days=400), 1.0, special=True, currency="CAD")]
     assert financials.dividends_per_share(foreign, TODAY) is None
+    held_back = one_off + [_div(TODAY - timedelta(days=400), 3.65, special=True, applied=False)]
+    assert financials.dividends_per_share(held_back, TODAY) is None
     only_before = [_div(TODAY - timedelta(days=30), 0.25), _div(TODAY - timedelta(days=400), 2.0, special=True)]
     assert financials.dividends_per_share(only_before, TODAY) == pytest.approx(0.25)
 

@@ -114,7 +114,7 @@ def dividends_per_share(actions: list[dict], today: date, *, splits_until: date 
         seen.add((split_day, ratio))
         splits.append((split_day, ratio))
     prior_start = today - timedelta(days=SPECIAL_LOOKBACK_DAYS)
-    recurring = any(a.get("action") == CASH_DIVIDEND and a.get("special")
+    recurring = any(a.get("action") == CASH_DIVIDEND and a.get("special") and a.get("applied") is not False
                     and (a.get("currency") or "USD").upper() == "USD"
                     and (d := _day(a.get("ex_date"))) is not None and prior_start < d <= start
                     for a in actions)

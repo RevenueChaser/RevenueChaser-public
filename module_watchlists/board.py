@@ -425,8 +425,8 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
     """``{symbol: Financials values}`` for the US listings of a list (``module_watchlists/financials.py``).
 
     Four reads for the whole list, whatever its length: the statements (two, inside ``records_many``), the newest
-    closes, a year of bars for the beta, and the corporate actions from the dividend window back to the oldest EPS
-    filing day.
+    closes, a year of bars for the beta, and the corporate actions from two years back (a special counts when it
+    recurs, #2558) or from the oldest EPS filing day, whichever is older.
     """
     statements = fundamentals_layer.records_many(wanted)
     prices = read.latest_market(wanted)
