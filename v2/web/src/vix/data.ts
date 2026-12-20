@@ -73,7 +73,8 @@ export function expiryLabel(expiry: string, dteDays: number): string {
 
 /** Mirrored bars send the second series (puts) below the zero line. */
 export function negate(values: readonly number[]): number[] {
-  return values.map((value) => -value);
+  // 0 stays 0, not -0 (a strike with no puts is not a negative zero).
+  return values.map((value) => (value === 0 ? 0 : -value));
 }
 
 /** A strike axis paired with its values, for the row form of a chart series. */
