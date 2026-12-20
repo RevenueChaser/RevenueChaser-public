@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from datetime import date
 from itertools import combinations
 
@@ -258,11 +259,88 @@ def _same_day(a: str, b) -> bool:
         return False
 
 
+#: A label word (letters, digits glued to them: "B-2", "2L"), a footnote mark "(1)", a rate, a number, or an empty
+#: table cell (a dash standing alone), which reads as 0.
+_TOKEN = re.compile(r"\(\d{1,2}\)|[^\W_]*[^\W\d_][^\W_]*(?:-[^\W_]+)*|(?<![^\W_])[-\u2012-\u2015]+(?![^\W_])"
+                    r"|(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?:\s*%)?")
+#: A rate or a year ("5.25% notes due 2028") is part of a row's label, never one of its columns.
+_LABEL_NUMBER = re.compile(r"^(?:.*%|(?:19|20)\d{2})$")
+#: Read as a space: "$" glued to a dash ("$—") and the zero-width characters some filings put between cells (#2327).
+_GAP = re.compile(r"[$\u200b\u200c\u200d\u2060\ufeff]")
+#: The ways a quote joins two places of the note: "...", ". . .", "…", "[...]".
+_ELLIPSIS = re.compile(r"\s*\[?\s*(?:(?:\.\s*){2}\.|…)\s*\]?\s*")
+
+
+def _tokens(text: str) -> list:
+    """Words, marks, rates and years (as text, lower case) and numbers (floats) of ``text``, punctuation left out.
+    Lines are not kept: the note store writes one table cell per line (``sec_notes._BREAK_TAGS``)."""
+    out: list = []
+    for t in _TOKEN.findall(_GAP.sub(" ", unicodedata.normalize("NFKC", str(text or "")).lower())):
+        if t[0] not in ".0123456789":
+            out.append(0.0 if t[0] in "-\u2012\u2013\u2014\u2015" else t)
+        else:
+            out.append(t.replace(" ", "") if _LABEL_NUMBER.match(t) else float(t.replace(",", "")))
+    return out
+
+
+def _segment_end(quote: list, note: list, i: int) -> int:
+    """Where ``quote`` ends when it matches ``note`` from ``note[i]``, else -1. After a number is matched, the later
+    numbers of the same row (up to the next word: a prior-year column) may be skipped. The first number of a row is
+    never skipped, so a quote of the prior-year column alone does not match (#2571)."""
+    j, in_row = 0, False
+    while j < len(quote):
+        if i >= len(note):
+            return -1
+        a, b = quote[j], note[i]
+        if type(a) is type(b) and (a == b if isinstance(a, str) else abs(a - b) <= 1e-9 * max(a, 1.0)):
+            # A small whole number right after a word ("Tranche 2", a flattened footnote "1") may be the label's.
+            label = isinstance(a, float) and 0 < a < 100 and a == int(a) and j > 0 and isinstance(quote[j - 1], str)
+            i, j, in_row = i + 1, j + 1, isinstance(a, float) and not label
+        elif in_row and isinstance(b, float):
+            i += 1
+        else:
+            return -1
+    return i
+
+
+def _in_note_by_columns(quote: str, message: str) -> bool:
+    """Whether the quote is in the note once skipped columns are allowed: each "..." part, in order, is the note's
+    words and numbers with only later columns of a row left out (#2571: the model quotes the current year of a
+    two-column table). A part never starts at a later column of a row either."""
+    note, at = _tokens(message), 0
+    parts = [p for p in (_tokens(s) for s in _ELLIPSIS.split(quote)) if p]
+    for part in parts:
+        starts = (i for i in range(at, len(note)) if not (i and isinstance(note[i], float)
+                                                           and isinstance(note[i - 1], float)))
+        end = next((e for e in (_segment_end(part, note, i) for i in starts) if e >= 0), -1)
+        if end < 0:
+            return False
+        at = end
+    return bool(parts)
+
+
+#: A total written with its own scale word in the quote ("$200.0 million").
+_SCALED_AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|mn|bn)\b", re.IGNORECASE)
+_SCALE_OF = {"thousand": 1_000, "million": 1_000_000, "mn": 1_000_000, "billion": 1_000_000_000,
+             "bn": 1_000_000_000}
+
+
+def _scale_in_quote(answer: dict, quote: str) -> int | None:
+    """The scale the quote writes the total with, e.g. 1,000,000 for "$200.0 million" when the total is
+    200.0, else None (#2571, Teradyne): such a quote states its own scale, whatever the table caption says."""
+    total = answer.get("total_debt") or 0.0
+    for num, word in _SCALED_AMOUNT.findall(quote):
+        if total and abs(float(num.replace(",", "")) - total) <= 1e-9 * max(total, 1.0):
+            return _SCALE_OF[word.lower()]
+    return None
+
+
 def why_unsupported(answer: dict, message: str) -> str:
     """Why a ``stated`` answer is not supported by the message it answered, or "" when it is (#2356, LA2-F1)."""
     quote = str(answer.get("quote") or "")
     # Spacing aside: a model writes "$ 5,379.3" for the table's "$5,379.3".
-    if not quote or not quoted(_SPACES.sub("", quote), _SPACES.sub("", message)):
+    if not quote or not (quoted(_SPACES.sub("", quote), _SPACES.sub("", message))
+                         or _in_note_by_columns(quote, message.split("\n\n", 1)[-1])):
         return "quote not in the note"
     parts = [answer.get("long_term"), answer.get("current")]
     total = answer.get("total_debt")
@@ -275,7 +353,8 @@ def why_unsupported(answer: dict, message: str) -> str:
     stated = {s for s, pattern in _SCALE_WORDS.items() if pattern.search(words)}
     # A note that names no scale says nothing either way (its caption may sit outside the block, #2357); a note
     # that names others but not the answer's contradicts it, an unscaled answer included (IPGP).
-    if stated and scale not in stated:
+    in_quote = _scale_in_quote(answer, quote)
+    if (in_quote is not None and in_quote != scale) or (in_quote is None and stated and scale not in stated):
         return "the scale is not the note's"
     header = _HEADER_DATE.search(message)
     if header and not _same_day(header.group(1), answer.get("balance_date")):
