@@ -85,3 +85,14 @@ def test_a_429_is_asked_once_more_and_a_5xx_never(rawstore_tmp_db):
 def test_a_refused_key_is_the_auth_error_the_jobs_stop_on(rawstore_tmp_db):
     with pytest.raises(llm_jobs.AuthError):
         claude.complete("sys", "user", client=_Client(_Resp(401, {})))
+
+
+def test_a_429_waits_what_the_gate_asks_not_a_fixed_two_seconds(rawstore_tmp_db, monkeypatch):
+    """#2244 xs2-03-I1: the claude writer slept 2.0 s whatever Retry-After said; deepseek and evren honour it."""
+    waits = []
+    monkeypatch.setattr(claude, "_sleep", waits.append)
+    busy = _Resp(429, {})
+    busy.headers = {"Retry-After": "7"}
+    client = _Client(busy, _ok())
+    claude.complete("s", "u", client=client)
+    assert len(waits) == 1 and 7.0 <= waits[0] <= 7.0 * 1.25

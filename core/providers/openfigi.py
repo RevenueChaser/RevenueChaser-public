@@ -57,7 +57,7 @@ PRESENT, ABSENT = "present", "absent"
 # The two OpenFIGI id types a 9-character code can be asked as; ``id_type`` picks one per code.
 ID_CUSIP, ID_CINS = "ID_CUSIP", "ID_CINS"
 
-# OpenFIGI's suffix -> the app's; the inverse of the identity adapter's ``_SUFFIXES`` (units, warrants). Any other
+# OpenFIGI's suffix -> the app's, the one table (the identity adapter reads it the other way; units, warrants). Any other
 # class separator is a slash there and a dash here.
 _SUFFIXES = (("/U", "-UN"), ("/WS", "-WT"))
 
@@ -132,8 +132,9 @@ class MapResult:
 
 
 def _redact(message, key: str) -> str:
+    """The message without the key this run sent (maybe a caller's), then without every configured key (#2244)."""
     text = str(message)
-    return text.replace(key, "<redacted>") if key else text
+    return credentials.redact(text.replace(key, "<redacted>") if key else text)
 
 
 def _wait_seconds(resp) -> float:

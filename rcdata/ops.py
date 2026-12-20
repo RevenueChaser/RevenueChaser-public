@@ -1647,7 +1647,10 @@ def _setting_cells(v) -> tuple[float | None, str | None]:
 
 @_routed
 def setting_change(board: str, changes: dict, *, by: str) -> int:
-    """Append one change set for ``board`` (``{key: value or None}``, None = back to the default); its ``change_id``."""
+    """Append one change set for ``board`` (``{key: value or None}``, None = back to the default); its ``change_id``.
+    An empty ``changes`` is a ``ValueError`` on both backends: a change set with no row has no id (#2241 xs2-36-I5)."""
+    if not changes:
+        raise ValueError("a change set needs at least one key")
     now = time.time()
     with _open() as con, _tx(con):
         # A change set is named by its first row's id, the same rule as the Redis twin.

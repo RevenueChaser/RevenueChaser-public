@@ -15,6 +15,7 @@ callers can build an actionable error without importing a provider client.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from typing import Callable
 
@@ -119,6 +120,22 @@ def key_for(slug: str) -> str:
     after startup (or patched in a test) is picked up.
     """
     return (os.getenv(PROVIDERS[slug].env_var) or "").strip()
+
+
+_BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
+
+
+def redact(message) -> str:
+    """``message`` as text with every configured API key value (and bearer tokens) removed.
+
+    The one scrubber for error and log text (#2244 xs2-35-I4): the identity sources and the LLM and OpenFIGI clients
+    call it, each after taking out its own key (which may be one a caller passed in, not the environment's)."""
+    text = str(message)
+    for provider in PROVIDERS.values():
+        value = (os.getenv(provider.env_var) or "").strip()
+        if len(value) >= 6:        # a stub like "x" must not shred ordinary words
+            text = text.replace(value, "<redacted>")
+    return _BEARER.sub(r"\1<redacted>", text)
 
 
 def missing_message(slug: str) -> str:

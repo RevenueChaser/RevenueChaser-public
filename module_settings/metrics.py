@@ -30,6 +30,7 @@ import time
 from datetime import datetime, timezone
 from typing import Callable
 
+from revenuechaser.core.prometheus import label_value
 from revenuechaser.module_settings import control
 
 #: The result of a dataset's newest check, higher is worse (as homeops/metrics.py does for its jobs).
@@ -464,11 +465,6 @@ def collect(now: datetime | None = None, *, datasets: dict | None = None, timer:
     return out
 
 
-def _label_value(value) -> str:
-    """A Prometheus label value: backslash, newline and double quote escaped (exposition format, not HTML)."""
-    return str(value).replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
-
-
 def _number(value) -> str:
     if isinstance(value, bool):
         return "1" if value else "0"
@@ -486,7 +482,7 @@ def render(families: dict[str, list], build_seconds: float | None = None) -> str
         lines.append(f"# HELP {name} {words}")
         lines.append(f"# TYPE {name} {kind}")
         for labels, value in families.get(name) or []:
-            inner = ",".join(f'{k}="{_label_value(v)}"' for k, v in labels.items())
+            inner = ",".join(f'{k}="{label_value(v)}"' for k, v in labels.items())
             lines.append(f"{name}{{{inner}}} {_number(value)}" if inner else f"{name} {_number(value)}")
     return "\n".join(lines) + "\n"
 

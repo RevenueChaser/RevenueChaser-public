@@ -53,3 +53,15 @@ def test_openfigi_provider_is_registered(monkeypatch):
     assert "Identity refresh" in p.required_for and "optional" in p.required_for
     monkeypatch.setenv("OPENFIGI_API_KEY", "abc")
     assert credentials.key_for("openfigi") == "abc"
+
+
+def test_the_llm_and_openfigi_clients_scrub_every_key_not_only_their_own(monkeypatch):
+    """#2244 xs2-35-I4: each client took out its own key only; a gate echoing another key or a bearer kept it."""
+    from revenuechaser.core.providers import claude, deepseek, evren, openfigi
+    monkeypatch.setenv("LITELLM_RC_KEY", "gate-secret-789")
+    monkeypatch.setenv("UNUSUAL_WHALES_API_KEY", "uw-secret-456")
+    leak = "echo gate-secret-789 uw-secret-456 Authorization: Bearer abcdef123456"
+    for text in (claude._scrub(leak), deepseek._scrub(leak), evren._scrub(leak, "caller-key-1"),
+                 openfigi._redact(leak, "caller-key-1")):
+        assert "gate-secret-789" not in text and "uw-secret-456" not in text and "abcdef123456" not in text
+    assert "caller-key-1" not in evren._scrub("sent caller-key-1", "caller-key-1")
