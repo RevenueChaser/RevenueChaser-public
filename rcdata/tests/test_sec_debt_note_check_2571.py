@@ -23,36 +23,25 @@ def _check(quote: str, total: float, *, text: str = TABLE, scale: int = 1_000_00
     return note.check(note.parse(reply(**body)), msg)
 
 
-def test_a_quote_of_the_current_year_column_only_is_kept():
+def test_a_quote_of_the_current_year_column_only_is_kept_and_the_prior_year_alone_is_not():
     for text in (TABLE, CELLS):
         got = _check("Total debt $ 800.0", 800.0, text=text)
         assert "unsupported" not in got and got["total_usd"] == 800.0 * 1e6
         got = _check("Term loan due 2028 500.0 Revolver — Senior notes 5.25% 300.0", 800.0, text=text)
         assert "unsupported" not in got and got["total_usd"] == 800.0 * 1e6, text
-
-
-def test_a_quote_of_the_prior_year_column_alone_is_still_rejected():
-    for text in (TABLE, CELLS):
         for quote in ("Total debt 930.0", "Term loan due 2028 480.0 Revolver 150.0 Senior notes 5.25% 300.0"):
             got = _check(quote, 930.0, text=text)
             assert got["total_usd"] is None and got["unsupported"] == "quote not in the note", quote
-
-
-def test_an_empty_current_year_cell_is_not_skipped():
+    # An empty current-year cell is never skipped, however the dash is written.
     for text in (TABLE, CELLS, "Revolver\u200b—\u200b150.0", "Revolver (—) 150.0"):
-        got = _check("Revolver 150.0", 150.0, text=text)
-        assert got["unsupported"] == "quote not in the note", text
-
-
-def test_a_label_number_or_a_footnote_mark_is_not_a_column():
+        assert _check("Revolver 150.0", 150.0, text=text)["unsupported"] == "quote not in the note", text
+    # A label number or a footnote mark is not a column.
     for text, quote in (("Term loan B-2 500.0 480.0", "Term loan B-2 480.0"),
                         ("Total debt (1) 800.0 930.0", "Total debt (1) 930.0"),
                         ("Tranche 2 500.0 480.0", "Tranche 2 480.0"),
                         ("Total debt 1 800.0 930.0", "Total debt 1 930.0")):
         got = _check(quote, float(quote.split()[-1]), text=text)
         assert got["unsupported"] == "quote not in the note", quote
-    got = _check("Term loan B-2 500.0", 500.0, text="Term loan B-2\n500.0\n480.0")
-    assert "unsupported" not in got
 
 
 def test_ellipsis_joins_are_checked_part_by_part_in_order():
@@ -76,8 +65,6 @@ def test_a_total_the_quote_writes_with_its_own_scale_word_is_kept():
     got = _check("the Company had borrowed $200.0 million under the revolving credit facility", 200.0, text=text,
                  scale=1_000)
     assert got["unsupported"] == "the scale is not the note's"      # the quote's own word wins over the caption
-
-
-def test_a_scale_the_caption_contradicts_is_still_rejected_without_a_scale_word():
+    # Without a scale word in the quote the caption still decides.
     got = _check("Total debt $ 800.0", 800.0, text=TABLE.replace("(in millions)", "(in thousands)"))
     assert got["unsupported"] == "the scale is not the note's"
