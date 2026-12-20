@@ -511,3 +511,13 @@ def test_a_reread_that_names_questions_is_queued_as_their_list(monkeypatch):
     for argv, want in ((["--reread", "debt.note"], ["debt.note"]), (["--reread"], True), ([], None)):
         assert cli.main(["run", "--dataset", "sec/reads", "--once", *argv]) == 0
         assert seen[-1] == want
+
+
+def test_2572_run_dataset_without_once_ends_when_its_dataset_has_nothing_queued(monkeypatch):
+    """#2572: ``run --dataset X`` without --once stayed in the poll loop after its build, holding the builder lock
+    (40 minutes on homesrv, 20 Dec 2026, until killed by hand). A named dataset's run ends with its own requests."""
+    def polled(_seconds):
+        raise AssertionError("polled the queue again instead of ending")
+    monkeypatch.setattr(cli.time, "sleep", polled)
+    monkeypatch.setattr(ops, "next_request", lambda dataset=None, **kw: None)
+    assert cli._run_queue("market_series", once=False) == 0

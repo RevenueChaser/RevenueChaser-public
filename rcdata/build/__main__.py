@@ -9,7 +9,9 @@
                                         take queued requests in order (FIFO) and run each; without --dataset, every
                                         dataset that is due (``due.py``) is queued first (by "schedule", once);
                                         with --dataset, a dataset with nothing queued (or any, with --as-of) is
-                                        queued first (by "cli"); --once stops when the queue is empty.
+                                        queued first (by "cli"); --once stops when the queue is empty, and
+                                        so does a run with --dataset, --once or not: a person's run ends with
+                                        its own dataset's requests and gives the builder lock back (#2572).
                                         A pass runs at most ONE heavy dataset (``base.heavy``, #812): the others
                                         stay queued for the next pass, which starts with the memory back
     backfill <dataset> [<dataset> ...] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--allow-shrink]
@@ -318,7 +320,9 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
             time.sleep(POLL_S)
             continue
         if req is None:
-            if once:
+            # #2572: ``run --dataset X`` without --once stayed in this loop after its build, holding the builder
+            # lock and blocking every other build until it was killed; a named dataset ends here too.
+            if once or dataset is not None:
                 return worst
             time.sleep(POLL_S)
             continue
