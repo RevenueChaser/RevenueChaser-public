@@ -146,6 +146,22 @@ def test_a_new_split_snapshot_the_monthly_refresh_forces_a_whole_build(live):
     assert "built whole" in _note(row) and "monthly WRDS refresh" in _note(row), _note(row)
 
 
+def test_a_change_of_a_prices_datasets_own_build_code_forces_a_whole_build(live):
+    """#2555: a rule change must reach the old days too, which only a whole build revisits; the build after it is on
+    the live copy again (the whole build stored the new fingerprints)."""
+    import duckdb
+    con = duckdb.connect(str(serving.live_path("prices")))
+    try:
+        con.execute(f"UPDATE {dirty.RULES_TABLE} SET fingerprint = 'the code of a deploy ago' WHERE dataset = ?",
+                    [wrds_history.NAME])
+    finally:
+        con.close()
+    row = _serve()
+    assert "built whole" in _note(row) and f"build code of {wrds_history.NAME}" in _note(row), _note(row)
+    row = _serve()
+    assert "built on the live file" in _note(row), _note(row)
+
+
 def test_every_prices_dataset_declares_a_dirty_set():
     assert dirty.incremental(base.kind_datasets("prices"))
 

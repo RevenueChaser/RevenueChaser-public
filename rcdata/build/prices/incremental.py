@@ -132,6 +132,16 @@ def whole_reason(ctx: Any) -> str | None:
     splits = root / "wrds" / "prices" / "sec_split"
     if any(_under(p, splits) for p in changed):
         return "a new comp.sec_split snapshot (the monthly WRDS refresh)"
+    # A prices dataset's own build code changed (#2555): ``dirty.plan`` would mark it "recoded", but this build on the
+    # live copy rebuilds only its dirty days, so a rule change would wait for an unrelated whole build to reach the
+    # old ones. A live file without fingerprints is trusted once, as ``dirty.plan`` trusts it.
+    from .. import dirty
+    from . import KIND
+    held = dirty.live_rules(KIND)
+    if held:
+        recoded = [d.name for d in base.kind_datasets(KIND) if held.get(d.name) != dirty.dataset_fingerprint(d)]
+        if recoded:
+            return f"the build code of {', '.join(recoded)} changed since the live file was built"
     return None
 
 
