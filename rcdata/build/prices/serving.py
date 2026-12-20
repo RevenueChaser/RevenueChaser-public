@@ -1901,9 +1901,10 @@ class Chunked:
         con, w = self.con, wrds_history
         con.execute("CREATE OR REPLACE TEMP TABLE _bucket AS SELECT DISTINCT security_id FROM _universe "
                     f"WHERE security_id BETWEEN {_lit(lo)} AND {_lit(hi)}")
-        con.execute("""CREATE OR REPLACE TEMP TABLE _bgid AS
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _bgid AS
             SELECT security_id AS gid FROM _bucket WHERE security_id NOT IN (SELECT gid FROM _gvkey_alias)
-            UNION SELECT gid FROM _gvkey_alias WHERE security_id IN (SELECT security_id FROM _bucket)""")
+            UNION SELECT gid FROM _gvkey_alias WHERE security_id IN (SELECT security_id FROM _bucket)
+            UNION SELECT gid FROM {w.PREDECESSOR} WHERE security_id IN (SELECT security_id FROM _bucket)""")
         con.execute("""CREATE OR REPLACE TEMP TABLE _bpermno AS
             SELECT permno FROM _permno_link WHERE security_id IN (SELECT security_id FROM _bucket)
             UNION SELECT substr(security_id, 8) FROM _bucket WHERE security_id LIKE 'permno:%'""")

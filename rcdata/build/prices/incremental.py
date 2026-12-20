@@ -228,13 +228,14 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
         # its whole history, a series whose Compustat alias formed, moved or went is reloaded under both ids, and a
         # security whose PERMNO link changed has its CRSP cross-check (which splits count, ``LINKED_BY_ID``) found
         # again over its whole history.
-        con.execute(f"CREATE OR REPLACE TEMP TABLE _identity AS {IDENTITY_SQL}")
+        con.execute(f"CREATE OR REPLACE TEMP TABLE _identity AS {identity_sql()}")
         diff = ("SELECT what, key, security_id, how FROM ((SELECT * FROM _old_identity EXCEPT SELECT * FROM _identity) "
                 "UNION ALL (SELECT * FROM _identity EXCEPT SELECT * FROM _old_identity))")
         universe = con.execute(f"(SELECT DISTINCT security_id FROM ({diff}) WHERE what = 'universe') "
                                f"UNION (SELECT * FROM {served} EXCEPT SELECT security_id FROM _universe)").fetchall()
-        alias = con.execute(f"SELECT security_id FROM ({diff}) WHERE what = 'alias' "
-                            f"UNION SELECT key FROM ({diff}) WHERE what = 'alias'").fetchall()
+        # A predecessor link (``wrds_history.PREDECESSOR``) that formed or went reloads both ids, as an alias does.
+        alias = con.execute(f"SELECT security_id FROM ({diff}) WHERE what IN ('alias', 'predecessor') "
+                            f"UNION SELECT key FROM ({diff}) WHERE what IN ('alias', 'predecessor')").fetchall()
         link = con.execute(f"SELECT DISTINCT security_id FROM ({diff}) WHERE what = 'link'").fetchall()
     else:
         # A live file built before its identity was recorded: what it serves stands in for it, once. A name that
@@ -364,7 +365,8 @@ def restrict(con: duckdb.DuckDBPyConnection, sc: Scope) -> None:
     early = f"d.since - INTERVAL {max(sc.margin.values(), default=0) + 1} DAY < getvariable('rc_stage_cut')"
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _dirty_gid AS
         SELECT security_id AS gid FROM _dirty_sec d WHERE {early}
-        UNION SELECT a.gid FROM _gvkey_alias a JOIN _dirty_sec d USING (security_id) WHERE {early}""")
+        UNION SELECT a.gid FROM _gvkey_alias a JOIN _dirty_sec d USING (security_id) WHERE {early}
+        UNION SELECT p.gid FROM {w.PREDECESSOR} p JOIN _dirty_sec d USING (security_id) WHERE {early}""")
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _dirty_permno AS
         SELECT l.permno FROM _permno_link l JOIN _dirty_sec d USING (security_id) WHERE {early}""")
     for table, key, day, ids in (("secd", "gvkey, iid", "datadate", "gvkey || ':' || iid IN (SELECT gid FROM _dirty_gid)"),
@@ -385,7 +387,14 @@ def restrict(con: duckdb.DuckDBPyConnection, sc: Scope) -> None:
 IDENTITY_SQL = """
     SELECT 'universe' AS what, CAST(NULL AS TEXT) AS key, security_id, CAST(NULL AS TEXT) AS how FROM _universe
     UNION ALL SELECT 'link', CAST(permno AS TEXT), security_id, how FROM _permno_link
-    UNION ALL SELECT 'alias', gid, security_id, NULL FROM _gvkey_alias"""
+    UNION ALL SELECT 'alias', gid, security_id, NULL FROM _gvkey_alias
+    UNION ALL SELECT 'predecessor', gid, security_id, NULL FROM {predecessor}"""
+
+
+def identity_sql() -> str:
+    """``IDENTITY_SQL`` with the predecessor links filled in (imported here: ``wrds_history`` imports this module)."""
+    from .wrds_history import PREDECESSOR
+    return IDENTITY_SQL.format(predecessor=PREDECESSOR)
 
 
 def _old_identity(con: duckdb.DuckDBPyConnection) -> bool | None:
@@ -400,4 +409,4 @@ def _old_identity(con: duckdb.DuckDBPyConnection) -> bool | None:
 
 def record_identity(con: duckdb.DuckDBPyConnection) -> None:
     """Write the identity this build is made with into the build file, whole or on the live copy."""
-    con.execute(f"CREATE OR REPLACE TABLE main.{IDENTITY_TABLE} AS {IDENTITY_SQL}")
+    con.execute(f"CREATE OR REPLACE TABLE main.{IDENTITY_TABLE} AS {identity_sql()}")
