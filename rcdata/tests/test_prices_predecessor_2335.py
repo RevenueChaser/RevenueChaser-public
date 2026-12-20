@@ -15,6 +15,10 @@ from revenuechaser.rcdata.build.prices import incremental, wrds_history as w
 AZN, ADS = "028272:01", "028272:90"
 # gvkey, iid, datadate, tic, prcod, prchd, prcld, prccd, cshtrd, cshoc, ajexdi, trfd, exchg, div (the real rows)
 ROWS = [
+    # 2002-02-20: the same dividend on both lines; the share's own day has no price (OTC, not served).
+    ("028272", "01", "2002-02-20", "AZN", None, None, None, None, None, None, None, None, 11, 0.5222),
+    ("028272", "90", "2002-02-20", "AZN.2", None, 49.96, 49.25, 49.7, 403400.0, 1751465000.0, 2.0, 1.29348035, 14,
+     0.5222),
     ("028272", "90", "2014-06-02", "AZN.2", 72.74, 73.57, 72.65, 73.37, 3603710.0, 1262448000.0, 2.0, 2.09782686, 14, None),
     ("028272", "90", "2015-07-24", "AZN.2", 66.35, 66.63, 65.63, 65.76, 1970949.0, 1263642000.0, 2.0, 2.1851622, 14, None),
     ("028272", "90", "2015-07-27", "AZN.2", 32.68, 32.79, 32.6, 32.71, 1278319.0, 1263642000.0, 1.0, 2.1851622, 14, None),
@@ -56,7 +60,7 @@ def _bars(con) -> dict[tuple[str, date], tuple]:
 def test_the_ads_days_are_served_as_the_ordinary_shares_history_in_share_units():
     bars = _bars(_world())
     azn = {day: b for (sid, day), b in bars.items() if sid == AZN}
-    assert sorted(azn) == [date(2014, 6, 2), date(2015, 7, 24), date(2015, 7, 27), date(2025, 8, 8),
+    assert sorted(azn) == [date(2002, 2, 20), date(2014, 6, 2), date(2015, 7, 24), date(2015, 7, 27), date(2025, 8, 8),
                            date(2026, 1, 30), date(2026, 2, 2)], "every listed ADS day, then the share's own"
     # 2 ADS = 1 share on the last ADS day: price x 2, volume / 2; the ADS's own series and no symbol of its own.
     assert azn[date(2026, 1, 30)][:4] == (pytest.approx(185.54), pytest.approx(2777429.5), ADS, None)
@@ -68,7 +72,7 @@ def test_the_ads_days_are_served_as_the_ordinary_shares_history_in_share_units()
     assert azn[date(2026, 2, 2)][:3] == (188.41, 3228192.0, AZN)
     # The ADS keeps its own id and values; nothing moves away from it.
     assert bars[(ADS, date(2026, 1, 30))][:2] == (92.77, 5554859.0)
-    assert sum(1 for sid, _ in bars if sid == ADS) == 5
+    assert sum(1 for sid, _ in bars if sid == ADS) == 6
 
 
 def test_no_predecessor_day_after_its_last_day_and_none_outside_the_universe():
@@ -89,6 +93,23 @@ def test_the_ads_dividends_are_the_shares_and_its_ratio_changes_are_not_splits_o
     assert acts[(ADS, "wrds:secddiv:028272:90:2025-08-08")] == ("cash_dividend", 0.515, None)
     assert (ADS, "wrds:split:028272:90:2015-07-27") in acts
     assert not [k for k in acts if k[0] == AZN and acts[k][0] != "cash_dividend"], "no ADS split on the share"
+    # The share's own 2002 dividend is its unserved OTC line's; the ADS's of the same day stands for it, once.
+    azn_2002 = [k for k in acts if k[0] == AZN and k[1].endswith("2002-02-20")]
+    assert azn_2002 == [(AZN, "pred:wrds:secddiv:028272:90:2002-02-20")], azn_2002
+
+
+def test_the_old_lines_permno_links_to_the_predecessor_not_to_the_successor_by_ticker():
+    """CRSP's PERMNO 79363 is the ADS (ticker AZN, header CUSIP 04635310) to 2025-12-31. The ticker rule put it on
+    028272:01, whose spine ticker AZN is; its CUSIP finds the ADS's own Compustat line instead (rule 4)."""
+    con = _world()
+    con.execute("CREATE TABLE stg_wrds_dsf (permno TEXT, dlycaldt DATE, hdrcusip TEXT, cusip TEXT, ticker TEXT)")
+    con.execute("INSERT INTO stg_wrds_dsf VALUES ('79363', '2025-12-31', '04635310', '04635310', 'AZN')")
+    con.execute("UPDATE stg_wrds_secd SET cusip = CASE iid WHEN '90' THEN '046353108' ELSE 'G0593M107' END")
+    con.execute("INSERT INTO stg_wrds_secd (gvkey, iid, datadate, tic, cusip, curcdd, prccd, ajexdi, exchg, run_id) "
+                "VALUES ('028272', '01', '2025-12-31', 'AZN', 'G0593M107', 'USD', 150.0, 1.0, 11, 'r')")
+    con.execute("CREATE TABLE stg_spine (security_id TEXT, ticker TEXT, cusip TEXT, is_etf BOOLEAN, inception DATE)")
+    con.execute(f"INSERT INTO stg_spine VALUES ('{AZN}', 'AZN', NULL, false, NULL)")
+    assert con.execute(w.PERMNO_LINK).fetchall() == [("79363", ADS, "compustat")]
 
 
 def test_the_link_is_part_of_the_recorded_identity():
