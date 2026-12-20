@@ -362,8 +362,10 @@ jobs:
         # The ScreenShotsTest images are verified against the baselines committed in app/src/test/screenshots/
         # (#2246 xs3-32-I1, avo 20 Dec 2026 22:07: "karşılaştırsın"), so a changed pixel fails the job with a
         # *_compare.png in the artifact. A pull request that changes the look on purpose carries the label
-        # screenshots-changed: it records them again, and its author commits the recorded PNGs from the artifact,
-        # so the head the merge pins holds the new baselines. A new screenshot test has no baseline: record it the same way.
+        # screenshots-changed: it records them again, and its author commits the recorded PNGs from the artifact;
+        # that run stays red until the committed PNGs equal the recorded ones, so the head the merge pins holds the
+        # new baselines. A new screenshot test has no baseline: record it the same way. The label starts no run by
+        # itself (job plan skips a label other than full-ci): put it on before the push.
         # assembleRelease is unsigned and runs R8, so a missing keep rule fails here, not on the Dell (V2 APK plan 4.7, avo 2A).
         env:
           RECORD: ${{ contains(github.event.pull_request.labels.*.name, 'screenshots-changed') }}
@@ -372,6 +374,11 @@ jobs:
           if [ "$RECORD" = true ]; then task=recordRoborazziDebug; fi
           echo "Screenshots: $task"
           ./gradlew --no-daemon "$task" assembleDebug assembleRelease
+          if [ "$RECORD" = true ] && [ -n "$(git status --porcelain -- app/src/test/screenshots)" ]; then
+            git status --porcelain -- app/src/test/screenshots
+            echo "::error::The recorded screenshots differ from the committed baselines: commit app/src/test/screenshots/ from the android-screenshots artifact."
+            exit 1
+          fi
       - name: keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4

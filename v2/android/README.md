@@ -15,8 +15,8 @@ Native Kotlin/Compose, reading the same `/api/v1` envelopes as the web (plan
   `app/src/test/resources/fixtures/`. The baselines are committed in `app/src/test/screenshots/` and CI's Android
   job runs `verifyRoborazziDebug` against them (#2246 xs3-32-I1, avo 20 Dec 2026), so a changed pixel fails the job
   with a `*_compare.png` in the `android-screenshots` artifact. A change of look on purpose (or a new screenshot
-  test) carries the PR label `screenshots-changed`: CI then runs `recordRoborazziDebug`, and the PNGs from the
-  artifact are committed to `app/src/test/screenshots/` before the merge.
+  test) carries the PR label `screenshots-changed`, put on before the push: CI then runs `recordRoborazziDebug` and
+  stays red until the PNGs from the artifact are committed to `app/src/test/screenshots/`.
 - Not yet: the live quote poller (waits on the door's `/quotes`, #1764), the in-app update banner and the APK
   pipeline entry (after avo approves the emulator screenshots, `rules/android-apps.md` §3-4).
 
