@@ -976,7 +976,7 @@ ACTIONS_SQL = f"""
     -- a successor's own actions up to its predecessor's last day are its unserved line's (AZN's 2002 OTC dividends,
     -- the ADS's own the same days): the predecessor's stand in for them
     WHERE NOT EXISTS (SELECT 1 FROM {PREDECESSOR} p WHERE p.security_id = w.security_id
-                      AND w.ex_date <= p.last_day AND false)  -- MUTATION #2574
+                      AND w.ex_date <= p.last_day)
     UNION ALL BY NAME {_PRED_ACTIONS}"""
 
 # The revisions of the history bars, keyed on their security (a CRSP one through ``_permno_link``).
