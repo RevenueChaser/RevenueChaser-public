@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.revenuechaser.v2.repo.liveChgp
 import com.revenuechaser.v2.repo.Feed
 import com.revenuechaser.v2.repo.Payload
 import com.revenuechaser.v2.repo.QuoteHub
@@ -740,6 +741,7 @@ private fun WatchRow(
     val flow = remember(sym) { QuoteHub.quote(sym) }
     val quote by flow.collectAsState()
     val quoteOrBoard = quote?.last ?: merged.num("last")
+    val unit = row.str("unit")
     val figCols = columns.filter { it.key != "t" && it.kind != "sym" }.take(3)
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -759,11 +761,12 @@ private fun WatchRow(
             if (tab == "price") {
                 Column(Modifier.width(90.dp), horizontalAlignment = Alignment.End) {
                     Text(
-                        quoteOrBoard?.let { priceText(it, "$", 2) } ?: DASH,
+                        // A series row (a yield's %, billions) carries its own unit, as the web prints it: no dollar sign.
+                        quoteOrBoard?.let { if (unit != null) priceText(it, "", 2) + unit else priceText(it, "$", 2) } ?: DASH,
                         color = c.bright, fontSize = 12.5.sp, lineHeight = 15.sp, style = Tabular, maxLines = 1,
                     )
                     // The web's price tab has Last and Chg% (no 1W column on this board): the change sits under the price.
-                    val d1 = merged["chgp"]
+                    val d1 = liveChgp(merged.num("last"), merged.num("chgp"), quote?.last)?.let(::JsonPrimitive)
                     Text(
                         cellText("pct", d1),
                         color = when (toneOf("pct", d1)) { 1 -> c.pos; -1 -> c.neg; else -> c.muted },

@@ -138,8 +138,8 @@ object QuoteHub {
             try {
                 val (code, text) = withContext(Dispatchers.IO) { door.getText(url) }
                 if (code == 200) {
-                    withContext(Dispatchers.Default) { applyFrame(text) }
-                    doorFeed = _feed.value
+                    // Only a frame that was taken becomes the door's feed: a rejected 200 must not pin a "down" line.
+                    if (withContext(Dispatchers.Default) { applyFrame(text) }) doorFeed = _feed.value
                 } else if (code == 204) {
                     doorFeed?.let { if (_feed.value !== it) _feed.value = it }
                 } else applyFailure("door $code")

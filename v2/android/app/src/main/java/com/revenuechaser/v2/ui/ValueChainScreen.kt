@@ -140,6 +140,8 @@ fun ValueChainScreen(
     var graphs by remember { mutableStateOf<Map<String, GraphState>>(emptyMap()) }
     var seenReload by remember { mutableStateOf(-1) }
     var seenData by remember { mutableStateOf<VcData?>(null) }
+    // Bumped whenever the cache is cleared; a part GET started before that is answered into nothing.
+    val epoch = remember { intArrayOf(0) }
 
     LaunchedEffect(focal) {
         allEvidence = false
@@ -159,6 +161,7 @@ fun ValueChainScreen(
             return
         }
         graphs = graphs + (ticker to GraphState(loading = true))
+        val started = epoch[0]
         onPart("api/v1/boards/module_value_chain/part/$key", { code, text ->
             val part = when {
                 code == 404 -> null
@@ -167,6 +170,7 @@ fun ValueChainScreen(
             }
             part to graphIn(part, ticker)
         }) { res ->
+            if (started != epoch[0]) return@onPart
             res.onSuccess { (part, graph) ->
                 parts[key] = Result.success(part)
                 graphs = graphs + (ticker to GraphState(graph = graph))
@@ -182,6 +186,7 @@ fun ValueChainScreen(
             seenData = data
             parts.clear()
             graphs = emptyMap()
+            epoch[0]++
         }
         val ticker = focal ?: return@LaunchedEffect
         if (!graphs.containsKey(ticker)) loadGraph(ticker)

@@ -25,10 +25,11 @@ import com.revenuechaser.v2.ui.LocalRc
 @Composable
 fun UpdateBanner(info: ReleaseInfo, state: InstallState, onInstall: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalRc.current
-    val busy = state == InstallState.Downloading
+    val busy = state == InstallState.Downloading || state == InstallState.Confirming
     val failed = state is InstallState.Failed
     val (title, sub) = when (state) {
         InstallState.Downloading -> "Downloading ${info.versionName}…" to "Android asks you to confirm next."
+        InstallState.Confirming -> "Confirm on Android's screen" to "Install or cancel there; this waits for its answer."
         InstallState.NeedsPermission -> "Allow installs from RevenueChaser" to "Turn it on, come back and tap again."
         is InstallState.Failed -> "Update failed" to "${state.message}. Tap to try again."
         InstallState.Idle -> "Update ready · ${info.versionName}" to "Tap to install."

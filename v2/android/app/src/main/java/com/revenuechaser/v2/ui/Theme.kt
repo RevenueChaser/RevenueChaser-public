@@ -41,8 +41,8 @@ object ThemePref {
     fun next(value: String?): String? = when (value) { null -> "light"; "light" -> "auto"; else -> null }
 }
 
-/** Every number is tabular (contract §3). */
-val Tabular = TextStyle(fontFeatureSettings = "tnum")
+/** Every number is tabular (contract §3), in Inter: a Text's `style` replaces the theme's, so the family is set here. */
+val Tabular = TextStyle(fontFamily = Inter, fontFeatureSettings = "tnum")
 
 @Composable
 fun RcTheme(pref: String?, content: @Composable () -> Unit) {
