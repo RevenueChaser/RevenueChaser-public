@@ -642,6 +642,26 @@ class TestQuickTickerCacheState:
         rn.QUICK_STATE.write_text("{not json", encoding="utf-8")
         assert rn._last_quick_ticker() == "AAPL"
 
+    def test_a_report_with_no_state_file_is_not_served_as_aapl(self, tmp_path, monkeypatch):
+        """#2432 P-app-B5: the page is copied before the state is written, so a crash between the two left another
+        ticker's report that a Refresh for AAPL served, because a missing state read as AAPL."""
+        rn = self._patch_state(monkeypatch, tmp_path)
+        page = tmp_path / "financials" / "financials_latest.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("<html>MSFT</html>", encoding="utf-8")
+        monkeypatch.setattr(rn, "QUICK_LATEST", page)
+        assert rn.run_quick_cached(ticker="AAPL") is None
+        assert not page.exists()
+
+    def test_the_remembered_ticker_is_served_from_the_cache(self, tmp_path, monkeypatch):
+        rn = self._patch_state(monkeypatch, tmp_path)
+        page = tmp_path / "financials" / "financials_latest.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("<html>MSFT</html>", encoding="utf-8")
+        monkeypatch.setattr(rn, "QUICK_LATEST", page)
+        rn._remember_quick_ticker("msft")
+        assert rn.run_quick_cached(ticker="msft") == page
+
     def test_state_lives_in_cache_as_per_module_json(self):
         # .cache/financials/financials_latest.json — alongside the module's artifact
         p = runners.QUICK_STATE

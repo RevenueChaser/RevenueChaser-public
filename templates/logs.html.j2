@@ -109,15 +109,19 @@ var INITIAL = {{ initial_json }};
   }
 
   // poll: a timer or visibility tick; its answer is dropped when Pause was pressed while it was in flight.
+  // An answer for another tab or run than the one now selected is dropped, and the selection asked again (#2432).
+  function query() {
+    return new URLSearchParams({src: src, run: prev.checked ? "prev" : "current", tail: "1000"}).toString();
+  }
   function load(poll) {
     if (busy) return;
     busy = true;
-    var q = new URLSearchParams({src: src, run: prev.checked ? "prev" : "current", tail: "1000"});
+    var q = query();
     fetch("/api/logs?" + q, {cache: "no-store"})
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (d) { if (!(poll && paused)) show(d); })
-      .catch(function (e) { meta.textContent = "Could not read the log: " + e.message; })
-      .then(function () { busy = false; });
+      .then(function (d) { if (q === query() && !(poll && paused)) show(d); })
+      .catch(function (e) { if (q === query()) meta.textContent = "Could not read the log: " + e.message; })
+      .then(function () { busy = false; if (q !== query()) load(); });
   }
 
   function select(tab) {

@@ -884,7 +884,8 @@ def run_quick_cached(uw=None, ticker: str | None = None) -> Path | None:
     ``ticker_payload_cache``) and went with it (#860), so a Refresh serves the report the last Fetch wrote, or None
     (an empty state) when there is none or another ticker is asked for.
     """
-    if ticker is not None and ticker.upper() != _last_quick_ticker():
+    # No state file means no known ticker: the page on disk is nobody's, not AAPL's (#2432 P-app-B5).
+    if ticker is not None and ticker.upper() != _quick_state().get("ticker"):
         QUICK_LATEST.unlink(missing_ok=True)
         return None
     return QUICK_LATEST if QUICK_LATEST.exists() else None
