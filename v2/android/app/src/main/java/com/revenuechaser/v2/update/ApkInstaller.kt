@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 /**
@@ -27,6 +28,9 @@ object ApkInstaller {
         )
     }
 
+    /** Counts the installer's final answers (installed, cancelled, failed); the controller waits for the next one. */
+    val answers = MutableStateFlow(0)
+
     fun install(context: Context, apk: File) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -34,7 +38,9 @@ object ApkInstaller {
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
+        var committed = false
+        // A session that fails before commit is abandoned: closing it alone leaves it open until Android ages it out.
+        try { installer.openSession(id).use { session ->
             apk.inputStream().use { input ->
                 session.openWrite("revenuechaser.apk", 0, apk.length()).use { out ->
                     input.copyTo(out)
@@ -46,6 +52,9 @@ object ApkInstaller {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE, // the installer adds its extras
             )
             session.commit(status.intentSender)
+            committed = true
+        } } finally {
+            if (!committed) installer.abandonSession(id)
         }
     }
 }
@@ -60,10 +69,13 @@ class InstallResultReceiver : BroadcastReceiver() {
                     else intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let(context::startActivity)
             }
-            PackageInstaller.STATUS_SUCCESS -> File(context.cacheDir, UPDATE_DIR).deleteRecursively()
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Unit // avo tapped Cancel
-            else -> Toast.makeText(context, "Update not installed: " +
-                (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown reason"), Toast.LENGTH_LONG).show()
+            PackageInstaller.STATUS_SUCCESS -> { File(context.cacheDir, UPDATE_DIR).deleteRecursively(); ApkInstaller.answers.value++ }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> ApkInstaller.answers.value++ // avo tapped Cancel
+            else -> {
+                ApkInstaller.answers.value++
+                Toast.makeText(context, "Update not installed: " +
+                    (intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown reason"), Toast.LENGTH_LONG).show()
+            }
         }
     }
 }
