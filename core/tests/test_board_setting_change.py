@@ -105,3 +105,10 @@ def test_the_dashboard_routes_save_reset_and_refuse(client):
     assert raw.post(f"{url}/reset").status_code == 403
     assert client.post(f"{url}/reset").get_json()["change_id"]
     assert board_settings.values(BOARD)["overridden"] == []
+
+
+def test_an_empty_change_set_is_refused_the_same_way_on_both_backends(backend):
+    """#2241 xs2-36-I5: Redis read ``ids[0]`` of no ids (IndexError) while the file named a change set with no row."""
+    with pytest.raises(ValueError):
+        ops.setting_change(BOARD, {}, by="avo")
+    assert ops.setting_changes(BOARD) == []

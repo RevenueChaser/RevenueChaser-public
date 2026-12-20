@@ -80,6 +80,26 @@ def test_the_audit_never_fails_the_build_when_a_subjects_own_sql_cannot_run():
     assert audit.run(None, con, [broken], {}) == {}
 
 
+def test_a_recompute_that_raises_a_python_error_does_not_fail_the_build():
+    # #2432 P-rb-B5: only duckdb.Error was caught, so a recompute's own bug refused the whole build.
+    def boom(ctx, con, keys):
+        raise KeyError("a column the recompute expected")
+    con = _con()
+    broken = audit.Subject(dataset=NAME, table=TABLE, key="ticker", recompute=boom)
+    assert audit.run(None, con, [broken], {}) == {}
+
+
+def test_a_busy_ops_store_does_not_fail_the_build_and_the_key_stays_dirty(monkeypatch):
+    # #2432 P-rb-B5: record_issue sat outside any guard.
+    def busy(*a, **k):
+        raise ops.BUSY_ERRORS[0]("database is locked")
+    monkeypatch.setattr(ops, "record_issue", busy)
+    con = _con()
+    con.execute(f"UPDATE {TABLE} SET value = 99.0 WHERE ticker = 'MSFT'")
+    assert audit.run(None, con, [_subject()], {}, "run-1") == {TABLE: ["MSFT"]}
+    assert audit.dirty_keys(con, [TABLE]) == {"MSFT"}
+
+
 def test_a_kind_whose_datasets_declare_no_subject_is_not_audited():
     ds = type("Ds", (), {"name": NAME})()
     assert audit.subjects([ds], None) == []

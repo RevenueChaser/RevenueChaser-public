@@ -975,7 +975,7 @@ MANIFEST: dict[str, dict] = {
         "db": "relatedness",
         "history_mode": "event",
         # Structured cache key over (model, thinking, effort, prompt_version,
-        # ticker, input_hash). Response is the raw JSON. Durable (raw.duckdb).
+        # ticker, input_hash). Response is the raw JSON. Durable (boards/relatedness.duckdb).
         "key": ["cache_key"],
         "columns": [
             "cache_key TEXT PRIMARY KEY", "ticker TEXT", "cik TEXT", "model TEXT",

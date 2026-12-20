@@ -20,8 +20,8 @@ import time
 import httpx
 
 from .. import llm_spend
-from ..credentials import key_for
-from .deepseek import (BudgetSpentError, DeepSeekAuthError, DeepSeekError, DeepSeekTransientError,
+from ..credentials import key_for, redact
+from .deepseek import (BudgetSpentError, DeepSeekAuthError, DeepSeekError, DeepSeekTransientError, _retry_delay,
                        PeakHoursError)
 
 DEFAULT_BASE = "http://127.0.0.1:9720/v1"
@@ -38,7 +38,7 @@ def base_url() -> str:
 
 def _scrub(text: str) -> str:
     secret = key_for(SLUG)
-    return text.replace(secret, "[key]") if secret else text
+    return redact(text.replace(secret, "[key]") if secret else text)     # and every other key (#2244 xs2-35-I4)
 
 
 def complete(system: str, user: str, *, max_tokens: int = 1500, json_mode: bool = False,
@@ -67,13 +67,13 @@ def complete(system: str, user: str, *, max_tokens: int = 1500, json_mode: bool 
                 r = client.post(f"{base_url()}/chat/completions", json=body, headers=headers)
             except _PRE_SEND_ERRORS as exc:
                 if attempt < MAX_ATTEMPTS:
-                    _sleep(2.0)
+                    _sleep(_retry_delay(None, attempt))
                     continue
                 raise DeepSeekTransientError(f"Claude request failed: {_scrub(str(exc))}") from exc
             except httpx.HTTPError as exc:   # the request may have run: never replayed
                 raise DeepSeekTransientError(f"Claude request failed: {_scrub(str(exc))}") from exc
             if r.status_code == 429 and attempt < MAX_ATTEMPTS:
-                _sleep(2.0)
+                _sleep(_retry_delay(r, attempt))     # the gate's Retry-After, as deepseek and evren (#2244 xs2-03-I1)
                 continue
             if r.status_code in (401, 403):
                 raise DeepSeekAuthError(f"The gate refused the key for {model} (HTTP {r.status_code}).")

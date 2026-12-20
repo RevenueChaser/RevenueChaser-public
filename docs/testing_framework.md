@@ -169,9 +169,8 @@ an `f"${spot:.2f}"` raised `ValueError` and silently dropped every priced ticker
 
 **`tmp_path` for anything on disk.** Caches, snapshots, and the append-only
 forward-test logs all write into `tmp_path`; every test's DuckDB store is
-isolated via the `rawstore_tmp_db` fixture to `tmp_path/raw.duckdb` **and**
-`tmp_path/edgar.duckdb` (the two store files live side by side) — never the real
-`.store/`.
+isolated via the `rawstore_tmp_db` fixture to the board files under `tmp_path/boards/`
+(`boards/<board>.duckdb`; `raw.duckdb` and `edgar.duckdb` went with #860) — never the real `.store/`.
 
 **The store a test gets is a copy.** `rawstore_tmp_db` used to run `ensure_all_tables()` on every
 test's empty file, about 1 s each and over half of the unit tier's time. Now the session-scoped
@@ -183,10 +182,9 @@ still starts from its own fresh store. The apply runs on the test's own file ins
 - the test is marked `@pytest.mark.rawstore_schema_from_scratch` — use it for a test of the schema
   apply, the schema stamp or a migration (renames, rebuilds, change-capture sync, a fresh store's
   table layout), so it exercises the real apply and not a copy of its result;
-- a schema input (`MANIFEST`, `CHANGES`, `_RENAMES`, `_MERGES`, `_VIEWS`, `_KEY_REBUILDS`,
-  `_PRICE_MOVES`, `_EDGAR_TABLES`, `_SCHEMA_VERSION`) differs from the one the template was built from, e.g. a
-  fixture patched `MANIFEST` before the store was made;
-- a store file already exists in the test's directory, or `DB_PATH` is not named `raw.duckdb`.
+- a schema input (`_SCHEMA_VERSION`, `MANIFEST`: `conftest._SCHEMA_INPUTS`) differs from the one the template was
+  built from, e.g. a fixture patched `MANIFEST` before the store was made;
+- a store file already exists in the test's directory.
 
 The template is built by the apply itself, never from a copy of its DDL, so a schema change reaches
 it with the code. `core/tests/test_rawstore_template_fixture.py` pins that a change to any one schema input moves the
@@ -221,7 +219,7 @@ than behaviour.
 | `taxonomy.py` | The shared sector vocabulary — the `core/gics_map.py` SSoT (the 11 Morningstar names + Unclassified) — and the theme labels: the pinned NMF run's medium themes, loaded per ticker | The sector list is the eleven Morningstar names then `Unclassified`; a ticker's themes are the pinned run's or `[]` — never a keyword or sector guess (C21, #383), because every dashboard's labels come from here and drift desynchronizes all of them |
 | `index_registry.py` | The boards' `ticker -> index` reads: the spine's membership only (#642 PR 6) | Membership inversion is correct, lookups resolve, cards get stamped, the spine's members are read and the old store's are not; the module never imports `rawstore` |
 | `index_lists.py` | The old store's weekly Unusual Whales index lists (`refresh_lists`), cache-first | Floors, the sp600 first-fill gate, the change rows, and that `fetch_index` serves cache rather than refetching |
-| `ticker_store.py` | Shared per-ticker store (the `ticker_scores` table in raw.duckdb) — the Hunter writes, other boards read | Roundtrip, missing keys, and that a repeat write overwrites instead of duplicating |
+| `ticker_store.py` | Shared per-ticker store (the `ticker_scores` table in `boards/asymmetric_growth.duckdb`) — the Hunter writes, other boards read | Roundtrip, missing keys, and that a repeat write overwrites instead of duplicating |
 | `module_earnings_radar/models.py` | `TradeCard` / `RuleResult` | Every column the radar renders maps to a `TradeCard` field; `TradeCard()` always constructs (all fields defaulted); unavailable rules carry `score=None` |
 | `config.py`, `reporting_common.py` | Constants; shared dashboard filter HTML/JS | No dedicated tests — exercised incidentally |
 
@@ -333,14 +331,13 @@ levels are excluded from the chart, and the rendered report uses neutral wording
 
 ## `module_sec_13f` / `module_leaps` — institutional footprint
 
-**`module_sec_13f/`** is the authoritative institutional-ownership source. `engine.py` ingests SEC Form 13F
-bulk ZIPs into raw.duckdb and derives the per-ticker totals from them (`recompute_totals`, store only), so the
-board is always purely SEC-sourced (no third-party institutional feed is mixed in).
+**`module_sec_13f/`** shows the institutional ownership the builder derives from the SEC's Form 13F data sets
+(`rcdata/build/ownership`, into `ownership.duckdb`); `engine.py` reads the totals (`load_totals`), so the board is
+always purely SEC-sourced (no third-party institutional feed is mixed in). Its own zip ingest into `raw.duckdb`
+is gone (G9, #860).
 
-The tests encode the data-integrity rules: ingest is idempotent, a ZIP missing its infotable is skipped
-*without* being marked ingested, amendments supersede originals, notice filings are excluded, and an
-existing OpenFIGI mapping wins over name matching — so QoQ changes are always computed across genuinely
-comparable SEC periods.
+Those data-integrity rules (amendments supersede originals, notice filings are excluded, the CUSIP map) are
+tested with the builder in `rcdata/tests/test_ownership_*.py`; the board's own tests cover the read and the page.
 
 **`module_leaps/`** detects institutional accumulation via far-dated call OI, IV, and sweep footprints.
 The classifier tests are the ones to read: accumulation requires far-dated *call* dominance (raw OI

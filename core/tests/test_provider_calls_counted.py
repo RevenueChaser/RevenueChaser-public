@@ -135,7 +135,6 @@ def test_the_scan_sees_the_known_clients():
     for rel in ("core/providers/openfigi.py",              # a function-local ``import httpx``, ``httpx.post``
                 "core/identity/sources/openfigi.py",
                 "core/providers/fda_orphan.py",            # ``httpx.Client``
-                "module_earnings_radar/macro_watch.py",    # a function-local ``import httpx``, ``httpx.get``
                 "core/providers/evren.py",
                 "core/providers/ibkr_tws.py",              # ``socket.create_connection``
                 "core/providers/unusual_whales.py", "core/providers/sec_edgar.py", "core/providers/deepseek.py"):

@@ -30,7 +30,7 @@ from typing import Callable
 import httpx
 
 from .. import rawstore
-from ..credentials import key_for
+from ..credentials import key_for, redact
 from . import deepseek, spend
 
 logger = logging.getLogger(__name__)
@@ -151,7 +151,8 @@ def _cache_put(key: str, content: str, meta: dict) -> None:
 
 
 def _scrub(text: str, key: str) -> str:
-    return text.replace(key, "[key]") if key else text
+    """``text`` without the key this call sent (maybe a caller's), then without every configured key (#2244)."""
+    return redact(text.replace(key, "[key]") if key else text)
 
 
 def complete(system: str, user: str, *, thinking: bool = False,

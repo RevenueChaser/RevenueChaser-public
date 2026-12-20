@@ -187,8 +187,8 @@ def _record(con: duckdb.DuckDBPyConnection, subject: Subject, keys: tuple[str, .
 def run(ctx: Any, con: duckdb.DuckDBPyConnection, found: list[Subject], env, run_id: str | None = None) -> dict:
     """Audit every subject of this build: ``{table: [keys that differ]}``, empty when nothing differs.
 
-    Never raises on a subject's own SQL: an audit that cannot run is logged and the build goes on, because this
-    is evidence about the file, not a check of it.
+    Never raises on a subject's own SQL or recompute, nor on a busy ops store: an audit that cannot run is logged and
+    the build goes on, because this is evidence about the file, not a check of it.
     """
     n, now, out = wanted(env), time.time(), {}
     if not found or n <= 0:
@@ -202,7 +202,7 @@ def run(ctx: Any, con: duckdb.DuckDBPyConnection, found: list[Subject], env, run
             _put_keys(con, keys)
             differ = differences(con, subject, keys, subject.recompute(ctx, con, keys))
             _record(con, subject, keys, differ, now)
-        except duckdb.Error:
+        except Exception:      # a recompute's Python error too: evidence, never a reason to refuse the build (#2432)
             logger.exception("audit of %s could not run", subject.table)
             continue
         logger.info("audit %s: %d key(s), %d differ", subject.table, len(keys), len(differ))
@@ -210,9 +210,12 @@ def run(ctx: Any, con: duckdb.DuckDBPyConnection, found: list[Subject], env, run
             continue
         out[subject.table] = sorted(differ)
         for key, rows in sorted(differ.items()):
-            ops.record_issue(subject.dataset, ISSUE, key,
-                             f"{subject.table}: {rows} row(s) differ from a recompute of this key from Parquet; "
-                             "the key is dirty for the next build", run_id)
+            try:
+                ops.record_issue(subject.dataset, ISSUE, key,
+                                 f"{subject.table}: {rows} row(s) differ from a recompute of this key from Parquet; "
+                                 "the key is dirty for the next build", run_id)
+            except Exception:  # the ops store busy or down: the key is already marked dirty in the file (_record)
+                logger.exception("audit of %s could not record its issue for %s", subject.table, key)
     return out
 
 

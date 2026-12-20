@@ -4,7 +4,7 @@
 prove what each one books, in the builder's unit and under the builder's provider name, so both halves add up in
 one ``provider_calls_daily`` row:
 
-* OpenFIGI (both clients), FDA OOPD, FRED and EVREN: one call per HTTP request sent, one ``http_429`` per 429, one
+* OpenFIGI (both clients), FDA OOPD and EVREN: one call per HTTP request sent, one ``http_429`` per 429, one
   failure per request that fails for good (``rcdata/build/base.counts_as_failure``);
 * IBKR TWS: one call per request id sent, nothing for a cancel;
 * a builder job that books the same calls itself runs the client inside ``spend.owned_by_caller``, and nothing is
@@ -21,7 +21,6 @@ import pytest
 
 from revenuechaser.core.identity.sources import openfigi as figi_types
 from revenuechaser.core.providers import evren, fda_orphan, ibkr_tws, openfigi, spend
-from revenuechaser.module_earnings_radar import macro_watch
 
 
 @pytest.fixture(autouse=True)
@@ -148,23 +147,6 @@ def test_fda_counts_a_429_and_a_404_is_an_answer(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError):
         fda_orphan._do_request("get", "https://x.invalid/index.cfm", client, [0])
     assert spend.pending() == {"fda": [2, 0, 1]}
-
-
-# ── FRED (Earnings Radar's macro read) ────────────────────────────────────────────────────────────────────────
-
-def test_fred_counts_its_one_request(monkeypatch):
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Resp(200, {"observations": [{"date": "2026-12-01",
-                                                                                     "value": "4.1"}]}))
-    assert macro_watch.fred_daily_result("DGS10", api_key="k").status == "ok"
-    assert spend.pending() == {"fred": [1, 0, 0]}
-
-
-def test_fred_books_a_429_and_counts_nothing_without_a_key(monkeypatch):
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Resp(429))
-    macro_watch.fred_daily_result("DGS10", api_key="k")
-    assert spend.pending() == {"fred": [1, 1, 1]}
-    macro_watch.fred_daily_result("DGS10", api_key="")
-    assert spend.pending() == {"fred": [1, 1, 1]}, "no key: no request, nothing counted"
 
 
 # ── EVREN ─────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -74,6 +74,9 @@ def test_a_roll_partner_is_named_short_enough_for_a_chip():
     assert board.partner_label("NVDA271217C00100000") == "C100 Dec 2027"
     assert board.partner_label("SPXW290119P05012500") == "P5,012.5 Jan 2029"
     assert board.partner_label("not-an-occ") == "not-an-occ"
+    # #2244 xs2-29-I4: an impossible month is shown as filed, not as December or an IndexError
+    assert board.partner_label("NVDA271317C00100000") == "NVDA271317C00100000"
+    assert board.partner_label("NVDA270017C00100000") == "NVDA270017C00100000"
 
 
 def test_a_session_parameter_is_a_date_or_nothing():

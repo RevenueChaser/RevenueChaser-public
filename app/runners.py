@@ -871,6 +871,9 @@ def run_quick(uw, ticker: str) -> Path:
 
     # The dashboard keeps one report (financials_latest.html); per-ticker files are the CLI's (#173 D5).
     modules = ["dcf", "3stmt", "comps", "credit", "sensitivity"]
+    # The page is overwritten in place, so the old ticker's state goes first: a crash before the new state is
+    # written leaves no state, which a Refresh reads as nobody's page, never the old ticker's (#2432 P-app-B5).
+    QUICK_STATE.unlink(missing_ok=True)
     res = fm_run(ticker, modules=modules, output="html", report_path=QUICK_LATEST)
     if _copy_quick_artifact(res["paths"].get("html") or ""):
         _remember_quick_ticker(ticker)
@@ -884,7 +887,8 @@ def run_quick_cached(uw=None, ticker: str | None = None) -> Path | None:
     ``ticker_payload_cache``) and went with it (#860), so a Refresh serves the report the last Fetch wrote, or None
     (an empty state) when there is none or another ticker is asked for.
     """
-    if ticker is not None and ticker.upper() != _last_quick_ticker():
+    # No state file means no known ticker: the page on disk is nobody's, not AAPL's (#2432 P-app-B5).
+    if ticker is not None and ticker.upper() != _quick_state().get("ticker"):
         QUICK_LATEST.unlink(missing_ok=True)
         return None
     return QUICK_LATEST if QUICK_LATEST.exists() else None

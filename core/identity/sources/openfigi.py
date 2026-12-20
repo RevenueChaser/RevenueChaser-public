@@ -35,11 +35,14 @@ BATCH_KEYED = 100
 BATCH_KEYLESS = 10
 _GAP_KEYLESS = 2.5      # 25 requests / minute
 _MAX_ATTEMPTS = 8
-_LOW_REMAINING = 5
+# One copy of the 429 wait and the low-remaining rule, the provider client's (#2244 xs2-35-I2)
+_LOW_REMAINING = figi_client._LOW_REMAINING
+_wait_seconds = figi_client._wait_seconds
 
 
-# our suffix -> OpenFIGI's; only the two measured (the universe has no other unit/warrant form)
-_SUFFIXES = (("-UN", "/U"), ("-WT", "/WS"))
+# our suffix -> OpenFIGI's: the provider client's table read the other way (#2244 xs2-35-I6); only the two
+# measured (the universe has no other unit/warrant form)
+_SUFFIXES = tuple((ours, theirs) for theirs, ours in figi_client._SUFFIXES)
 
 
 def figi_symbol(ticker: str) -> str:
@@ -60,13 +63,6 @@ def _pick(ticker: str, resp: dict) -> dict | None:
         if d.get("ticker") == want and d.get("exchCode") == "US":
             return d
     return data[0]
-
-
-def _wait_seconds(resp) -> int:
-    try:
-        return int(float(resp.headers.get("ratelimit-reset", "10") or 10)) + 1
-    except (TypeError, ValueError):
-        return 11
 
 
 def security_types(tickers: Iterable[str], sleep: Callable[[float], None] = time.sleep) -> SourceResult:

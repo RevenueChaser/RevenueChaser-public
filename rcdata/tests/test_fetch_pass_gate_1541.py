@@ -134,6 +134,22 @@ def test_two_fetch_passes_of_one_dataset_do_not_run_at_once(fakes):
     assert _status(rid) == "queued", "and its request is left for the next tick"
 
 
+def test_a_busy_ops_store_when_a_lost_lock_is_written_off_does_not_kill_the_pass(fakes, monkeypatch):
+    """#2432 P-rb-B4: the claim races another fetch for the lock, and ops is busy at the moment the request is
+    written off. The run_batch path already swallowed that; this one let the pass die on it."""
+    reg, seen = fakes
+    ops.enqueue("m/plain", None, by="schedule")
+    monkeypatch.setattr(cli, "_fetching_now", lambda: ())          # the lock is taken between the read and the claim
+
+    def busy(*a, **kw):
+        raise ops.BUSY_ERRORS[0]("database is locked")
+    monkeypatch.setattr(ops, "finish_request", busy)
+    with job_lock.acquire(base.fetch_lock_name("m/plain"), wait=0) as got:
+        assert got
+        assert _fetch_pass() == 0
+    assert "m/plain" not in seen
+
+
 # ── avo's condition (25 Nov 2026, option A Q4): no build beside a heavy fetch ─────────────────────────────────
 def test_a_build_is_refused_while_the_hourly_pass_fetches_a_heavy_dataset(fakes):
     """``heavy_fetch_problem`` reads the dataset locks, so the condition only holds if the pass takes them."""

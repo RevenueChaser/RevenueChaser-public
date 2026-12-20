@@ -3,21 +3,7 @@ from __future__ import annotations
 
 from html import escape as _esc
 
-
-def _fmt_usd(v) -> str:
-    if v is None:
-        return "N/A"
-    a = abs(v)
-    sign = "-" if v < 0 else ""
-    if a >= 1e12:
-        return f"{sign}${a / 1e12:,.2f}T"
-    if a >= 1e9:
-        return f"{sign}${a / 1e9:,.2f}B"
-    if a >= 1e6:
-        return f"{sign}${a / 1e6:,.2f}M"
-    if a >= 1e3:
-        return f"{sign}${a / 1e3:,.1f}K"
-    return f"{sign}${a:,.0f}"
+from .html_builder import _fmt_usd  # one copy (#2241 xs2-28-I3); it also reads a non-number as N/A
 
 
 def _fmt_value(sub: dict) -> str:

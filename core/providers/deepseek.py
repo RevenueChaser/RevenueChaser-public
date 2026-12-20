@@ -35,7 +35,7 @@ from typing import Callable
 import httpx
 
 from .. import llm_spend, offpeak, rawstore
-from ..credentials import key_for
+from ..credentials import key_for, redact
 
 logger = logging.getLogger(__name__)
 
@@ -319,7 +319,7 @@ def _scrub(text: str) -> str:
     """``text`` without the gate key: an error text goes to the logs and to ``read_answer.error``, and a gate may
     echo the key it was sent (the EVREN client does the same, ``evren._scrub``)."""
     secret = key_for("deepseek")
-    return text.replace(secret, "[key]") if secret else text
+    return redact(text.replace(secret, "[key]") if secret else text)     # and every other key (#2244 xs2-35-I4)
 
 
 def _finish(r, key: str, use_cache: bool, validate, effort, thinking: bool, ticker, cik,

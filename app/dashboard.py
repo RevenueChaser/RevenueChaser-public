@@ -498,7 +498,7 @@ def view(mod: str):
     if f is None:
         return "Unknown module", 404
     # General rule: Refresh (?refresh=1) drops the cached html and recomputes the
-    # board FROM THE STORE (.store/raw.duckdb) — no network — for every board
+    # board FROM THE STORES (rcdata serving, boards/<board>.duckdb) — no network — for every board
     # backed by downloaded data. A plain load (no param) serves the existing
     # artifact, or self-heals from the store when it is missing.
     is_refresh = request.args.get("refresh") is not None
@@ -601,7 +601,7 @@ def _render_rotation_dashboard():
     return export_rotation_dashboard(snaps, filename="sector_rotation_latest.html", uw=None)
 
 
-# Module -> zero-network renderer (model-only run over raw.duckdb caches), used
+# Module -> zero-network renderer (model-only run over the stores), used
 # when the board's .cache artifact is missing. Each returns the written Path.
 _MODEL_ONLY_RENDERERS = {
     "module_swing_potential": lambda: _import_runners().run_swing(None, no_fetch=True),

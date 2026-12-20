@@ -253,7 +253,7 @@ def industry_map_etfs() -> tuple[str, ...]:
 # Per-symbol data resolution for RRG-mapped macro symbols: the market_series row, and the FRED id / yf proxy.
 MACRO_SERIES = {
     # ``series``: the ``market_series`` row (series id, source) the map reads since PR 9 (G3), at no Fetch-time call.
-    # ``fred`` / ``yf`` are the live ids Earnings Radar's ``macro_watch`` still uses.
+    # ``fred`` / ``yf`` name each series' FRED id and Yahoo proxy.
     "US02Y":       {"fred": "DGS2",  "yf": "2YY=F", "series": ("DGS2", "fred")},
     "US05Y":       {"fred": "DGS5",  "yf": "^FVX", "series": ("DGS5", "fred")},
     "US10Y":       {"fred": "DGS10", "yf": "^TNX", "series": ("DGS10", "fred")},

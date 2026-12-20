@@ -17,7 +17,6 @@ A row may carry its own ``status``; a row with ``status == "error"`` is never ca
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -67,17 +66,8 @@ def norm_ticker(raw) -> str:
     return str(raw or "").strip().upper().replace(".", "-").replace("$", "-P")
 
 
-_BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{6,}")
-
-
-def redact(message) -> str:
-    """``message`` as text with every configured API key value (and bearer tokens) removed."""
-    text = str(message)
-    for provider in credentials.PROVIDERS.values():
-        value = (os.getenv(provider.env_var) or "").strip()
-        if len(value) >= 6:        # a stub like "x" must not shred ordinary words
-            text = text.replace(value, "<redacted>")
-    return _BEARER.sub(r"\1<redacted>", text)
+# Every configured key and bearer token out of a text: one copy, in ``credentials`` (#2244 xs2-35-I4)
+redact = credentials.redact
 
 
 def fail(source: str, exc_or_msg) -> SourceResult:

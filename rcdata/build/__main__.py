@@ -342,7 +342,12 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
             for r in lost:
                 print(f"{r['dataset']}: another fetch holds {base.fetch_lock_name(r['dataset'])}; left for the "
                       "next tick", file=sys.stderr, flush=True)
-                ops.finish_request(r["id"], "skipped", note="another fetch holds this dataset's lock")
+                try:
+                    ops.finish_request(r["id"], "skipped", note="another fetch holds this dataset's lock")
+                except ops.BUSY_ERRORS as e:
+                    # still running in the file; the next builder start fails it (S2, #2432). Said, not silent.
+                    print(f"{r['dataset']}: ops store busy writing off the lost lock: {e}", file=sys.stderr, flush=True)
+                    said.append(f"{r['dataset']}: ops store busy writing off the lost lock: {e}")
             batch = [r for r in batch if r not in lost]
             if not batch:
                 continue

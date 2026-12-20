@@ -804,6 +804,8 @@ def setting_change(board: str, changes: dict, *, by: str) -> int:
     _ready()
     now = time.time()
     keys = sorted(changes)
+    if not keys:
+        raise ValueError("a change set needs at least one key")     # as ops.setting_change (#2241 xs2-36-I5)
     ids = _new_ids("board_setting_change", len(keys))
     cid = ids[0]                                         # a change set is named by its first row's id
     cells = {k: ops._setting_cells(changes[k]) for k in keys}   # a string to value_text, a number to value

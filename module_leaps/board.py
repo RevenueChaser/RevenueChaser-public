@@ -82,8 +82,12 @@ def partner_label(symbol) -> str:
     m = _OCC.match(str(symbol or ""))
     if not m:
         return str(symbol or "")
+    try:        # month 13 raised IndexError and month 00 read as Dec (#2244 xs2-29-I4); the date rule of core.options
+        expiry = date(2000 + int(m["y"]), int(m["m"]), int(m["d"]))
+    except ValueError:
+        return str(symbol)
     k = int(m["k"]) / 1000
-    return f"{m['cp']}{_strike_text(k)} {_MONTHS[int(m['m']) - 1]} 20{m['y']}"
+    return f"{m['cp']}{_strike_text(k)} {_MONTHS[expiry.month - 1]} {expiry.year}"
 
 
 def _num(v):
