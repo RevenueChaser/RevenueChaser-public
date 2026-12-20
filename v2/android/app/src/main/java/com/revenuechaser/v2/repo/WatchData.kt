@@ -242,3 +242,15 @@ suspend fun watchPost(
 }
 
 fun encodedWatchPath(s: String): String = enc(s)
+
+/**
+ * The session % beside a live last: measured from the previous close that the board's own last and % imply, so a live
+ * price never sits next to the stored move. Without a live last the board's % stands. shortcut: assumes a positive
+ * previous close (the board divides by its absolute value); a negative close gives no % until one exists.
+ */
+fun liveChgp(boardLast: Double?, chgp: Double?, live: Double?): Double? {
+    if (live == null) return chgp
+    if (boardLast == null || chgp == null || chgp <= -100.0) return null
+    val prev = boardLast / (1 + chgp / 100)
+    return if (prev > 0) (live - prev) / prev * 100 else null
+}

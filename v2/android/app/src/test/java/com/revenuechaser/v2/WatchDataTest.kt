@@ -10,8 +10,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.revenuechaser.v2.repo.liveChgp
 
 class WatchDataTest {
     private val body = """
@@ -87,5 +89,12 @@ class WatchDataTest {
         assertEquals(12L, QuoteHub.seq.value)
         assertEquals("live", QuoteHub.feed.value.state)
         assertEquals(190.5, QuoteHub.quote("AAA").value!!.last!!, 0.0)
+    }
+
+    @Test fun `a live last gets the session move from the implied previous close`() {
+        // Stored last 100 over a 90 close is +11.11 %; live 80 is −11.11 % from that same close.
+        assertEquals(-11.111, liveChgp(100.0, 100.0 / 90 * 100 - 100, 80.0)!!, 0.001)
+        assertEquals(5.0, liveChgp(100.0, 5.0, null)!!, 0.0)
+        assertNull(liveChgp(null, 5.0, 80.0))
     }
 }
