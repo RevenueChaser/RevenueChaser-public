@@ -116,6 +116,8 @@ export type ChartBody = {
    * expiries get bars of one width (a value axis sizes every bar to the narrowest gap). Markers use the same index
    * space; a marker between two categories takes a fractional index. */
   categories?: string[];
+  /** Decimals of the legend's last value on a line chart; 2 when absent (a count wants 0). */
+  decimals?: number;
 };
 
 export type JudgementBody = {

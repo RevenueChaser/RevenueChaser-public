@@ -100,6 +100,9 @@ describe('the bar form of a chart series', () => {
     expect(seriesSum([-5, -5])).toBe(10);
     expect(seriesSum([null, null])).toBeNull();
     expect(seriesSum([])).toBeNull();
+    // A change chart keeps the sign: the legend is the net, matching the sentence under the chart.
+    expect(seriesSum([120, -80, null, 30], false)).toBe(70);
+    expect(seriesSum([-5, -5], false)).toBe(-10);
   });
 
   it('labels mirrored ticks in absolute compact values (40k on both sides)', () => {

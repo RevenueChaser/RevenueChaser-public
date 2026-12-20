@@ -88,14 +88,15 @@ export function lastValue(column: ArrayLike<number | null>): number | null {
   return null;
 }
 
-/** A bar series' total in absolute value, for the legend: mirrored bars sum their magnitudes on both sides of zero. */
-export function seriesSum(column: ArrayLike<number | null>): number | null {
+/** A bar series' total for the legend. A mirrored chart sums magnitudes (its puts are sent negative only to draw them
+ * below the line); a chart of signed values (a change) keeps the sign, so the legend reads as the net. */
+export function seriesSum(column: ArrayLike<number | null>, absolute = true): number | null {
   let total = 0;
   let seen = false;
   for (let index = 0; index < column.length; index += 1) {
     const value = column[index];
     if (value !== null && value !== undefined) {
-      total += Math.abs(value);
+      total += absolute ? Math.abs(value) : value;
       seen = true;
     }
   }

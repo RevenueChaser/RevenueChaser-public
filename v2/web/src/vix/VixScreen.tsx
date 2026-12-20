@@ -100,6 +100,7 @@ function termBodies(
     kind: 'chart',
     xKind: 'value',
     yLabel: 'ATM IV (%)',
+    decimals: 1,
     method: 'IV at the strike nearest the VIX close; mean of call and put IV where both exist.',
     series: [
       {
@@ -127,7 +128,8 @@ function termBodies(
     kind: 'chart',
     xKind: 'time',
     yLabel: 'Contracts',
-    method: 'Front-month call open interest at the close of each session, last 1 year.',
+    method: 'Call open interest of the front monthly expiry at the close of each session, last 1 year (weeklies left out: their open interest restarts every week).',
+    decimals: 0,
     series: [
       {
         name: 'Front-month call OI',

@@ -219,11 +219,11 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
   const legend = body.series.map((series, index) => {
     const column = shape.data[index + 1] ?? [];
     if (isBars) {
-      const sum = seriesSum(column);
+      const sum = seriesSum(column, body.mirrored === true);
       return { name: series.name, token: tokens.names[index], value: sum === null ? undefined : num(sum, 0) };
     }
     const last = lastValue(column);
-    return { name: series.name, token: tokens.names[index], value: last === null ? undefined : num(last, 2) };
+    return { name: series.name, token: tokens.names[index], value: last === null ? undefined : num(last, body.decimals ?? 2) };
   });
 
   return (
