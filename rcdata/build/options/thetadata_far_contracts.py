@@ -178,7 +178,8 @@ class ThetaDataFarContracts:
         try:
             for stem in STEMS:
                 path, params = QUERY[stem]
-                tmp = answer_path(session, stem).with_suffix(".part")
+                # per run: a by-hand backfill and the evening pass may ask the same session at once (#2573)
+                tmp = answer_path(session, stem).with_suffix(f".{ctx.run_id}.part")
                 header: list[str] = []
 
                 def one(root: str) -> str | None:
