@@ -12,8 +12,10 @@ is worked out from what this repository already holds, through the read layer on
   revenue can. On the fiscal year it is the filer's own diluted EPS, or the same quotient when the filer tags none.
 - **P/E** is the newest close over that EPS, with the EPS put on today's share basis by the splits after its filing.
   A loss gives no P/E ("—"), as TradingView shows it.
-- **Dividend** is the cash dividends per share with an ex-date in the last 365 days, specials left out, each put on
-  today's share basis by the splits that came after it. **Yield** is that over the newest close.
+- **Dividend** is the cash dividends per share with an ex-date in the last 365 days, each put on today's share basis
+  by the splits that came after it. A special counts only when it recurs: the same security paid a special in the
+  365 days before that window too (MAIN's supplemental counts, a one-off special does not; #2558). **Yield** is
+  that over the newest close.
 - **Beta** is the one-year beta against the S&P 500 ETF, the Risk tab's own measure (``indicators.beta``).
 
 Everything here is a pure function of rows handed in: the board does the reads, so a test needs no store.
@@ -29,6 +31,8 @@ TTM_FLOWS = ("revenue", "net_income")
 TTM_BALANCE = ("diluted_shares",)
 #: How far back a dividend counts: one year of ex-dates.
 DIVIDEND_DAYS = 365
+#: How far back a special must have a predecessor to count as recurring: the year before the dividend window (#2558).
+SPECIAL_LOOKBACK_DAYS = 2 * DIVIDEND_DAYS
 #: The cash-dividend action as ``corporate_action`` names it, and the actions that change the share count.
 CASH_DIVIDEND = "cash_dividend"
 SHARE_ACTIONS = ("split", "stock_dividend")
@@ -90,10 +94,11 @@ def _day(value) -> date | None:
 def dividends_per_share(actions: list[dict], today: date, *, splits_until: date | None = None) -> float | None:
     """The cash paid per share over the last ``DIVIDEND_DAYS``, on today's share basis; None when none was paid.
 
-    ``actions`` are one security's ``corporate_action`` rows. A special dividend is left out (it does not recur, and
-    a yield that counts it overstates what the name pays). A split after a dividend's ex-date and not after today
-    divides that dividend by the split's ratio (new shares over old), so a 2-for-1 halves what each of today's shares
-    received; a split after ``splits_until`` (today, or the session of the close the yield divides by) is not
+    ``actions`` are one security's ``corporate_action`` rows. A special dividend counts only when it recurs: another
+    special was paid in the year before the window (avo, #2558). A one-off special is left out, because a yield that
+    counts it overstates what the name pays; Compustat also flags recurring supplementals special (MAIN). A split
+    after a dividend's ex-date and not after today divides that dividend by the split's ratio (new shares over old),
+    so a 2-for-1 halves what each of today's shares received; a split after ``splits_until`` (today, or the session of the close the yield divides by) is not
     applied yet, and one recorded twice counts once. A dividend in another currency is left out, because the price
     it is compared with is in dollars.
     """
@@ -108,9 +113,14 @@ def dividends_per_share(actions: list[dict], today: date, *, splits_until: date 
             continue
         seen.add((split_day, ratio))
         splits.append((split_day, ratio))
+    prior_start = today - timedelta(days=SPECIAL_LOOKBACK_DAYS)
+    recurring = any(a.get("action") == CASH_DIVIDEND and a.get("special")
+                    and (a.get("currency") or "USD").upper() == "USD"
+                    and (d := _day(a.get("ex_date"))) is not None and prior_start < d <= start
+                    for a in actions)
     total, paid = 0.0, False
     for a in actions:
-        if a.get("action") != CASH_DIVIDEND or a.get("special"):
+        if a.get("action") != CASH_DIVIDEND or (a.get("special") and not recurring):
             continue
         if (a.get("currency") or "USD").upper() != "USD":
             continue

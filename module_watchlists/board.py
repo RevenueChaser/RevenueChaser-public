@@ -440,7 +440,7 @@ def _financials(parsed: list, wanted: list[str]) -> dict[str, dict]:
             continue
         annual, quarterly, _meta = statements.get(symbol.ticker, ([], [], {}))
         found_rows.append((symbol, financials.statements(annual, quarterly)))
-    actions_start = today - timedelta(days=financials.DIVIDEND_DAYS)
+    actions_start = today - timedelta(days=financials.SPECIAL_LOOKBACK_DAYS)
     for _symbol, found in found_rows:
         basis_day = financials._day(found.get("basis"))
         if basis_day is not None and basis_day < actions_start:
@@ -598,7 +598,7 @@ HELP = help_html(
     "<p><b>Financials</b> reads the SEC statements the fundamentals layer holds: revenue and EPS over the trailing "
     "twelve months where a 10-Q follows the fiscal year, the fiscal year otherwise (hover a number to see which). "
     "P/E is the last close over that EPS, and a loss shows \u2014. Dividend is the cash paid per share over the "
-    "last year, specials left out, and Yield is that over the last close. Beta is the one-year one against SPY.</p>"
+    "last year, one-off specials left out, and Yield is that over the last close. Beta is the one-year one against SPY.</p>"
     "<p><b>Fetch</b> does nothing here and the board has no Fetch button: a watch list is yours, not downloaded, "
     "and the numbers beside it are whatever the price and spine datasets last stored. <b>Refresh</b> reloads the "
     "page, which reads the lists and those datasets again — there is no cached copy of this board to drop.</p>"
