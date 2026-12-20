@@ -2,13 +2,13 @@
 from the UW mock at the HTTP boundary and the fake IBKR gateway."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from revenuechaser.core import calendar
 from revenuechaser.core.providers import ibkr_tws, unusual_whales
-from revenuechaser.rcdata import ops, read
+from revenuechaser.rcdata import ops, read, serving
 from revenuechaser.rcdata.build import base
 from revenuechaser.rcdata.build.options import ibkr_iv, uw_list, uw_screener
 
@@ -132,3 +132,113 @@ def test_an_evening_older_than_the_need_allows_is_not_read(built):
     later = calendar.next_trading_day(calendar.next_trading_day(SESSION))
     rows, note = store_reads.earnings_options(["GOOD"], latest=later)
     assert rows == {} and note["stored"] is False
+
+
+# ── the VIX chain (options 8) ────────────────────────────────────────────────────────────────────────────────────
+
+VIX_SESSION = date(2026, 12, 18)
+VIX_PRIOR = date(2026, 12, 17)
+
+
+def _vix_row(session, expiry, strike, *, call_oi=0, put_oi=0, spot=18.5, dte_days=None):
+    from revenuechaser.rcdata.build.options import tables
+    return {
+        "session_date": session, "expiry": expiry, "strike": float(strike), "dte": (expiry - session).days,
+        "dte_days": (expiry - session).days if dte_days is None else dte_days, "spot": spot,
+        "call_oi": call_oi, "put_oi": put_oi,
+        "source": tables.THETADATA_VIX_CHAIN_SOURCE, "source_as_of": session, "fetched_at": 1.0,
+        "run_id": "r1", "observed": True,
+    }
+
+
+def _write_vix(rows):
+    from revenuechaser.rcdata.build.options import tables
+    by_day = {}
+    for row in rows:
+        by_day.setdefault(row["session_date"], []).append(row)
+    for day, day_rows in by_day.items():
+        base.upsert_partition(day_rows, tables.VIX_CHAIN_EXPIRY_STRIKE.schema,
+                              list(tables.VIX_CHAIN_EXPIRY_STRIKE.key),
+                              tables.partition_path(tables.THETADATA_VIX_CHAIN_SOURCE,
+                                                    "vix_chain_expiry_strike", day))
+
+
+def _build_vix():
+    from revenuechaser.rcdata.build.options import tables
+    with serving.build("options") as b:
+        counts = tables.build_tables(b.con, ["vix_chain_expiry_strike"])
+        b.swap(counts)
+    return counts
+
+
+def test_no_vix_table_yet_reads_as_no_rows():
+    assert read.vix_chain_expiry_strike(VIX_SESSION) == []
+    assert read.vix_sessions() == [] and read.vix_sessions(2) == []
+    assert read.vix_front_history(VIX_PRIOR) == []
+
+
+def test_vix_chain_filters_by_calendar_dte_and_orders_by_expiry_and_strike():
+    first = date(2027, 1, 20)
+    later = date(2027, 1, 25)
+    _write_vix([
+        _vix_row(VIX_SESSION, later, 25.0),
+        _vix_row(VIX_SESSION, first, 20.0),
+        _vix_row(VIX_SESSION, first, 15.0),
+        _vix_row(VIX_SESSION, VIX_SESSION, 18.0, dte_days=0),
+    ])
+    _build_vix()
+    rows = read.vix_chain_expiry_strike(VIX_SESSION, min_dte_days=1, max_dte_days=40)
+    assert [(r["expiry"], r["strike"]) for r in rows] == [(first, 15.0), (first, 20.0), (later, 25.0)]
+    assert "status" in rows[0]
+    narrower = read.vix_chain_expiry_strike(VIX_SESSION, min_dte_days=1, max_dte_days=35)
+    assert [(r["expiry"], r["strike"]) for r in narrower] == [(first, 15.0), (first, 20.0)]
+    only_zero = read.vix_chain_expiry_strike(VIX_SESSION, min_dte_days=0, max_dte_days=5)
+    assert [(r["expiry"], r["strike"]) for r in only_zero] == [(VIX_SESSION, 18.0)]
+    assert read.vix_chain_expiry_strike(VIX_PRIOR) == []
+
+
+def test_vix_sessions_lists_newest_first_and_honours_the_limit():
+    older = date(2026, 12, 16)
+    expiry = date(2027, 1, 20)
+    _write_vix([_vix_row(older, expiry, 15.0), _vix_row(VIX_PRIOR, expiry, 15.0),
+                _vix_row(VIX_SESSION, expiry, 15.0)])
+    _build_vix()
+    assert read.vix_sessions() == [VIX_SESSION, VIX_PRIOR, older]
+    assert read.vix_sessions(2) == [VIX_SESSION, VIX_PRIOR]
+    assert read.vix_sessions(0) == []
+
+
+def test_vix_front_history_takes_the_front_monthly_expiry_sums_and_session_spot():
+    start = date(2026, 12, 14)
+    weekly = date(2026, 12, 23)             # a Wednesday, but Jan 22 is not a third Friday: a weekly
+    monthly = date(2027, 1, 20)             # 30 days before Fri 19 Feb 2027, the third Friday: the front monthly
+    next_monthly = date(2027, 2, 17)        # 30 days before Fri 19 Mar 2027: a later monthly, not summed
+    _write_vix([
+        # The weekly is nearer and larger; the front monthly is still the one read.
+        _vix_row(VIX_PRIOR, weekly, 15.0, call_oi=900, put_oi=900, spot=17.0),
+        _vix_row(VIX_PRIOR, monthly, 15.0, call_oi=10, put_oi=2, spot=17.0),
+        _vix_row(VIX_PRIOR, monthly, 20.0, call_oi=5, put_oi=3, spot=17.0),
+        _vix_row(VIX_PRIOR, next_monthly, 15.0, call_oi=99, put_oi=99, spot=17.0),
+        _vix_row(VIX_SESSION, weekly, 15.0, call_oi=800, put_oi=800, spot=18.5),
+        _vix_row(VIX_SESSION, monthly, 15.0, call_oi=11, put_oi=4, spot=18.5),
+        _vix_row(VIX_SESSION, monthly, 20.0, call_oi=7, put_oi=6, spot=18.5),
+        _vix_row(VIX_SESSION, VIX_SESSION, 15.0, call_oi=1000, put_oi=1000, spot=18.5),
+    ])
+    _build_vix()
+    rows = read.vix_front_history(start)
+    assert [r["session_date"] for r in rows] == [VIX_PRIOR, VIX_SESSION]
+    assert (rows[0]["expiry"], rows[0]["call_oi"], rows[0]["put_oi"], rows[0]["spot"]) == (monthly, 15, 5, 17.0)
+    assert (rows[1]["expiry"], rows[1]["call_oi"], rows[1]["put_oi"], rows[1]["spot"]) == (monthly, 18, 10, 18.5)
+    assert [r["session_date"] for r in read.vix_front_history(VIX_SESSION)] == [VIX_SESSION]
+
+
+def test_vix_front_history_takes_a_holiday_moved_tuesday_monthly_and_skips_weekly_only_sessions():
+    tuesday = date(2027, 2, 16)             # +31 days is Fri 19 Mar 2027, the third Friday: a moved monthly
+    weekly_only = date(2026, 12, 16)
+    _write_vix([
+        _vix_row(VIX_SESSION, tuesday, 15.0, call_oi=3, put_oi=1, spot=18.5),
+        _vix_row(weekly_only, date(2026, 12, 23), 15.0, call_oi=50, put_oi=50, spot=16.0),
+    ])
+    _build_vix()
+    rows = read.vix_front_history(date(2026, 12, 1))
+    assert [(r["session_date"], r["expiry"], r["call_oi"]) for r in rows] == [(VIX_SESSION, tuesday, 3)]

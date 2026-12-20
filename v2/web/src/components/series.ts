@@ -87,3 +87,30 @@ export function lastValue(column: ArrayLike<number | null>): number | null {
   }
   return null;
 }
+
+/** A bar series' total in absolute value, for the legend: mirrored bars sum their magnitudes on both sides of zero. */
+export function seriesSum(column: ArrayLike<number | null>): number | null {
+  let total = 0;
+  let seen = false;
+  for (let index = 0; index < column.length; index += 1) {
+    const value = column[index];
+    if (value !== null && value !== undefined) {
+      total += Math.abs(value);
+      seen = true;
+    }
+  }
+  return seen ? total : null;
+}
+
+/** A y-axis tick in absolute value, in the compact style of a mirrored chart (`40k` on both sides). */
+export function absoluteTick(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  const abs = Math.abs(value);
+  const trim = (n: number): string => {
+    const rounded = Math.round(n * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  };
+  if (abs >= 1_000_000) return `${trim(abs / 1_000_000)}M`;
+  if (abs >= 1_000) return `${trim(abs / 1_000)}k`;
+  return trim(abs);
+}

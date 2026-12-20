@@ -61,6 +61,8 @@ BOARDS: dict[str, str] = {
     "module_value_chain": "value_chain_latest",         # #1796: company list; each graph is a board part (#1769)
     # Welcome (#1820): its envelope is a small index; the macro and market widgets read its parts.
     "module_welcome": "welcome_latest",
+    # VIX (#options 8): the v2 VIX board; its v1 HTML is only a signpost to the v2 door.
+    "module_vix": "vix_latest",
 }
 _BY_STEM = {stem: board for board, stem in BOARDS.items()}
 

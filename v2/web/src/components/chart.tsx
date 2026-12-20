@@ -18,7 +18,15 @@ import type { ChartBody } from '../board/envelope';
 import { amsterdamTime, asofText, DAY_ONLY, num, parseAsof } from '../format/format';
 import { Legend } from './panel';
 import { SegmentedControl } from './primitives';
-import { alignedData, CategoricalChartBlocked, lastValue, SeriesShapeError, seriesTokens } from './series';
+import {
+  absoluteTick,
+  alignedData,
+  CategoricalChartBlocked,
+  lastValue,
+  SeriesShapeError,
+  seriesSum,
+  seriesTokens,
+} from './series';
 
 /** The token's resolved value, because a canvas takes a colour string and not a `var()`. */
 function resolved(token: string, host: Element): string {
@@ -58,6 +66,11 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
   const blocked = tokens.blocked ?? shape.broken;
 
   const asofMs = parseAsof(dataAsof);
+  const isBars = body.mark === 'bars';
+  const markersKey = useMemo(
+    () => (body.markers ?? []).map((marker) => `${marker.x}:${marker.label}`).join('|'),
+    [body.markers],
+  );
 
   useEffect(() => {
     const element = host.current;
@@ -74,8 +87,18 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
 
     // The column form's arrays are handed over as they came (#1762); uPlot reads null as a gap.
     const data = shape.data as uPlot.AlignedData;
-    const range: uPlot.Scale['range'] =
+    const fixed: uPlot.Scale['range'] =
       axis === 'fixed' && body.fixedRange !== undefined ? [body.fixedRange[0], body.fixedRange[1]] : undefined;
+    // Bars grow from zero, so the scale always includes it; a mirrored chart already spans both signs.
+    const range: uPlot.Scale['range'] =
+      fixed ??
+      (isBars
+        ? (_self: uPlot, min: number, max: number): [number, number] => [Math.min(0, min), Math.max(0, max)]
+        : undefined);
+    const seriesCount = body.series.length;
+    const categories = body.categories;
+    const markerList = body.markers ?? [];
+    const ratio = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
 
     let chart: uPlot | null = null;
     try {
@@ -85,25 +108,84 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
           height,
           legend: { show: false },
           cursor: { drag: { x: false, y: false } },
-          scales: { x: { time: body.xKind === 'time' }, y: range === undefined ? {} : { range } },
+          scales: {
+            x:
+              categories === undefined
+                ? { time: body.xKind === 'time' }
+                : { time: false, range: (): [number, number] => [-0.5, categories.length - 0.5] },
+            y: range === undefined ? {} : { range },
+          },
           axes: [
-            { stroke: resolved('--muted', element), grid: { stroke: resolved('--grid', element), width: 1 } },
+            {
+              stroke: resolved('--muted', element),
+              grid: { stroke: resolved('--grid', element), width: 1 },
+              ...(categories === undefined
+                ? {}
+                : {
+                    // Whole indices only; uPlot thins them out when the labels would collide.
+                    incrs: [1, 2, 3, 4, 5, 10, 20, 50],
+                    values: (_self: uPlot, splits: number[]) =>
+                      splits.map((value) => (Number.isInteger(value) ? (categories[value] ?? '') : '')),
+                  }),
+            },
             {
               stroke: resolved('--muted', element),
               grid: { stroke: resolved('--grid', element), width: 1 },
               label: body.yLabel,
+              values: body.mirrored === true ? (_self, splits) => splits.map((value) => absoluteTick(value)) : undefined,
             },
           ],
           series: [
             {},
-            ...body.series.map((series, index) => ({
-              label: series.name,
-              stroke: resolved(tokens.names[index], element),
-              width: 1.6,
-              // A partial series is drawn as partial, never as a finished line (contract §10).
-              dash: series.partialFrom === undefined ? undefined : [6, 4],
-            })),
+            ...body.series.map((series, index) => {
+              const colour = resolved(tokens.names[index], element);
+              if (isBars) {
+                const align: -1 | 0 | 1 = seriesCount === 2 ? (index === 0 ? 1 : -1) : 0;
+                return {
+                  label: series.name,
+                  stroke: colour,
+                  fill: colour,
+                  width: 1,
+                  paths: uPlot.paths.bars!({
+                    size: [seriesCount === 2 ? 0.46 : 0.6, 100],
+                    align,
+                    radius: 0,
+                  }),
+                  points: { show: false },
+                };
+              }
+              return {
+                label: series.name,
+                stroke: colour,
+                width: 1.6,
+                // A partial series is drawn as partial, never as a finished line (contract §10).
+                dash: series.partialFrom === undefined ? undefined : [6, 4],
+              };
+            }),
           ],
+          hooks:
+            markerList.length === 0
+              ? undefined
+              : {
+                  draw: [
+                    (u: uPlot) => {
+                      const ctx = u.ctx;
+                      const { top, height: plotHeight } = u.bbox;
+                      ctx.save();
+                      ctx.strokeStyle = resolved('--muted', element);
+                      ctx.lineWidth = ratio;
+                      ctx.setLineDash([4 * ratio, 4 * ratio]);
+                      for (const marker of markerList) {
+                        const x = u.valToPos(marker.x, 'x', true);
+                        ctx.beginPath();
+                        ctx.moveTo(x, top);
+                        ctx.lineTo(x, top + plotHeight);
+                        ctx.stroke();
+                      }
+                      ctx.restore();
+                    },
+                  ],
+                },
         },
         data,
         element,
@@ -124,7 +206,7 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
       window.removeEventListener('resize', resize);
       chart?.destroy();
     };
-  }, [axis, blocked, body, height, shape, tokens]);
+  }, [axis, blocked, body, height, isBars, markersKey, shape, tokens]);
 
   if (blocked !== null) {
     return (
@@ -135,7 +217,12 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
   }
 
   const legend = body.series.map((series, index) => {
-    const last = lastValue(shape.data[index + 1] ?? []);
+    const column = shape.data[index + 1] ?? [];
+    if (isBars) {
+      const sum = seriesSum(column);
+      return { name: series.name, token: tokens.names[index], value: sum === null ? undefined : num(sum, 0) };
+    }
+    const last = lastValue(column);
     return { name: series.name, token: tokens.names[index], value: last === null ? undefined : num(last, 2) };
   });
 
@@ -152,6 +239,16 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
         </div>
       )}
       <div className="rc-chart-canvas" ref={host} style={{ minHeight: height }} />
+      {body.markers !== undefined && body.markers.length > 0 && (
+        <ul className="rc-chart-markers" data-rc="chart-markers">
+          {body.markers.map((marker) => (
+            <li className="rc-chart-marker" data-rc="chart-marker" key={`${marker.x}:${marker.label}`}>
+              <span className="rc-chart-marker-rule" aria-hidden="true" />
+              {marker.label}
+            </li>
+          ))}
+        </ul>
+      )}
       <Legend entries={legend} />
       {body.xKind === 'time' && asofMs !== null && (
         <p className="rc-chart-asof" data-rc="chart-asof">

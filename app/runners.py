@@ -200,6 +200,7 @@ RELATEDNESS_PEERS_DIR = OUTPUT_DIR / "relatedness" / "peers"   # <TICKER>.json, 
 OIPD_LATEST = OUTPUT_DIR / "oipd_latest.html"
 OIPD_JSON = OUTPUT_DIR / "oipd" / "oipd_latest.json"
 SETTINGS_LATEST = OUTPUT_DIR / "settings_latest.html"
+VIX_LATEST = OUTPUT_DIR / "vix_latest.html"
 
 def _load_watchlist() -> set:
     """avo's picks (``rcdata.read.picked``: his own watch lists and the stock list): Earnings' and Welcome's watched

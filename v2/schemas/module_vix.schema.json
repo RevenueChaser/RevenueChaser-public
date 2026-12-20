@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://revenuechaser.local/v2/schemas/module_vix.schema.json",
+  "title": "VIX (v2 envelope)",
+  "description": "The v2 VIX board's payload (module_vix/report.board_payload): session positioning by expiry and strike, term structure, and front-expiry history.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "board",
+    "run_id",
+    "data_asof",
+    "built_at",
+    "private",
+    "renderer",
+    "layout",
+    "data"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "the envelope's own version, not the store's _SCHEMA_VERSION"
+    },
+    "board": {
+      "const": "module_vix",
+      "description": "the dashboard's module key for this board"
+    },
+    "run_id": {
+      "type": "string",
+      "description": "the dashboard job that wrote it (rawstore.writer_run_id)"
+    },
+    "data_asof": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "the newest VIX chain session; null on an empty table"
+    },
+    "built_at": {
+      "type": "string",
+      "description": "when this file was written, UTC ISO"
+    },
+    "private": {
+      "type": "boolean",
+      "description": "true: never to the AI chat, a mock, a fixture or a log"
+    },
+    "renderer": {
+      "enum": [
+        "generic",
+        "bespoke"
+      ]
+    },
+    "layout": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "the generic renderers' description; null until step 8"
+    },
+    "data": {
+      "type": "object",
+      "description": "the board's payload, exactly as /view/module_vix/payload.json serves it",
+      "additionalProperties": false,
+      "required": [
+        "session",
+        "prior_session",
+        "spot",
+        "greeks_note",
+        "positioning",
+        "term",
+        "history"
+      ],
+      "properties": {
+        "session": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "newest session, YYYY-MM-DD; null when the table is empty"
+        },
+        "prior_session": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the session before it, YYYY-MM-DD; null when there is no earlier session"
+        },
+        "spot": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "the session's VIX spot"
+        },
+        "greeks_note": {
+          "const": "Greeks are indicative: ThetaData computes VIX option greeks on the VIX spot, not on each expiry's VIX future.",
+          "description": "the board's standing note on ThetaData's greeks"
+        },
+        "positioning": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expiries"
+          ],
+          "properties": {
+            "expiries": {
+              "type": "array",
+              "description": "up to three nearest expiries after the session, with per-strike open interest and change",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expiry",
+                  "dte_days",
+                  "call_oi_total",
+                  "put_oi_total",
+                  "strikes",
+                  "call_oi",
+                  "put_oi",
+                  "call_oi_change",
+                  "put_oi_change"
+                ],
+                "properties": {
+                  "expiry": {
+                    "type": "string"
+                  },
+                  "dte_days": {
+                    "type": "integer"
+                  },
+                  "call_oi_total": {
+                    "type": "integer"
+                  },
+                  "put_oi_total": {
+                    "type": "integer"
+                  },
+                  "strikes": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "call_oi": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "put_oi": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "call_oi_change": {
+                    "type": "array",
+                    "description": "session minus prior open interest, null for every strike of a new expiry"
+                  },
+                  "put_oi_change": {
+                    "type": "array",
+                    "description": "session minus prior open interest, null for every strike of a new expiry"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "term": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expiries"
+          ],
+          "properties": {
+            "expiries": {
+              "type": "array",
+              "description": "every expiry after the session with totals and at-the-money implied volatility",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "expiry",
+                  "dte_days",
+                  "atm_strike",
+                  "atm_iv",
+                  "call_oi",
+                  "put_oi"
+                ],
+                "properties": {
+                  "expiry": {
+                    "type": "string"
+                  },
+                  "dte_days": {
+                    "type": "integer"
+                  },
+                  "atm_strike": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "atm_iv": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "description": "at-the-money implied volatility as a fraction"
+                  },
+                  "call_oi": {
+                    "type": "integer"
+                  },
+                  "put_oi": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "history": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sessions",
+            "front_call_oi",
+            "vix_close"
+          ],
+          "properties": {
+            "sessions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "front_call_oi": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            "vix_close": {
+              "type": "array",
+              "description": "session VIX spot, one per session (null when missing)"
+            }
+          }
+        }
+      }
+    }
+  }
+}

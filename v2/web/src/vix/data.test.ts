@@ -1,0 +1,129 @@
+/** The VIX board's pure helpers: labels, the mirrored series, the change series and the empty state. */
+import { describe, expect, it } from 'vitest';
+
+import {
+  atmPercent,
+  categoryIndex,
+  changeSeries,
+  expiryLabel,
+  indices,
+  isEmptyVix,
+  negate,
+  sessionSeconds,
+  shortExpiry,
+  signedCount,
+  strikeLabel,
+  strikePairs,
+  vixTab,
+  type VixData,
+  type VixPositioningExpiry,
+} from './data';
+
+const expiry: VixPositioningExpiry = {
+  expiry: '2026-12-23',
+  dte_days: 5,
+  call_oi_total: 134716,
+  put_oi_total: 114460,
+  strikes: [16, 17, 18],
+  call_oi: [1000, 3000, 2000],
+  put_oi: [1500, 2500, 1200],
+  call_oi_change: [120, -40, 300],
+  put_oi_change: [-80, 210, null],
+};
+
+const empty: VixData = {
+  session: null,
+  prior_session: null,
+  spot: null,
+  greeks_note: 'Greeks are indicative.',
+  positioning: { expiries: [] },
+  term: { expiries: [] },
+  history: { sessions: [], front_call_oi: [], vix_close: [] },
+};
+
+describe('VIX board data', () => {
+  it('labels an expiry with its short day and days to expiry', () => {
+    expect(shortExpiry('2026-12-23')).toBe('Dec 23');
+    expect(expiryLabel('2026-12-23', 5)).toBe('Dec 23 · 5d');
+    expect(expiryLabel('2027-01-06', 19)).toBe('Jan 6 · 19d');
+    // An unreadable day is kept as it came rather than guessed.
+    expect(shortExpiry('unknown')).toBe('unknown');
+  });
+
+  it('sends puts below the zero line and pairs each strike with its value', () => {
+    expect(negate([10, 0, 25])).toEqual([-10, 0, -25]);
+    expect(strikePairs(expiry.strikes, negate(expiry.put_oi))).toEqual([
+      [16, -1500],
+      [17, -2500],
+      [18, -1200],
+    ]);
+    expect(strikePairs([16, 17], [null, 5])).toEqual([[16, null], [17, 5]]);
+  });
+
+  it('builds both change series, and a new expiry has no comparison', () => {
+    expect(changeSeries(expiry)).toEqual({
+      calls: [[16, 120], [17, -40], [18, 300]],
+      puts: [[16, -80], [17, 210], [18, null]],
+    });
+    const fresh = {
+      ...expiry,
+      call_oi_change: [null, null, null],
+      put_oi_change: [null, null, null],
+    };
+    expect(changeSeries(fresh)).toBeNull();
+  });
+
+  it('prints the fraction as a percent and keeps a missing IV as a gap', () => {
+    expect(atmPercent(0.812)).toBeCloseTo(81.2);
+    expect(atmPercent(0)).toBe(0);
+    expect(atmPercent(null)).toBeNull();
+    expect(atmPercent(Number.NaN)).toBeNull();
+  });
+
+  it('reads the session dates as unix seconds in UTC', () => {
+    expect(sessionSeconds(['2026-12-17', '2026-12-18'])).toEqual([
+      Math.floor(Date.UTC(2026, 11, 17) / 1000),
+      Math.floor(Date.UTC(2026, 11, 18) / 1000),
+    ]);
+  });
+
+  it('reads the tab from the address and sends anything else to Positioning', () => {
+    expect(vixTab('?view=board&board=module_vix&tab=term')).toBe('term');
+    expect(vixTab('?view=board&board=module_vix&tab=positioning')).toBe('positioning');
+    expect(vixTab('?view=board&board=module_vix')).toBe('positioning');
+    expect(vixTab('?tab=bogus')).toBe('positioning');
+  });
+
+  it('calls a payload with a null session empty', () => {
+    expect(isEmptyVix(empty)).toBe(true);
+    expect(isEmptyVix({ ...empty, session: '2026-12-18' })).toBe(false);
+    expect(isEmptyVix(null)).toBe(true);
+  });
+
+  it('keeps the plus sign on a positive whole count', () => {
+    expect(signedCount(1200)).toBe('+1,200');
+    expect(signedCount(-340)).toBe('-340');
+    expect(signedCount(0)).toBe('0');
+    expect(signedCount(null)).toBe('—');
+  });
+});
+
+describe('category axis', () => {
+  const strikes = [15, 16, 17, 17.5, 20, 25];
+  it('puts an exact strike on its index and interpolates between two', () => {
+    expect(categoryIndex(strikes, 17)).toBe(2);
+    expect(categoryIndex(strikes, 17.39)).toBeCloseTo(2.78, 2);
+    expect(categoryIndex(strikes, 22.5)).toBeCloseTo(4.5, 5);
+  });
+  it('draws no marker off the axis', () => {
+    expect(categoryIndex(strikes, 14)).toBeNull();
+    expect(categoryIndex(strikes, 30)).toBeNull();
+    expect(categoryIndex([], 17)).toBeNull();
+  });
+  it('labels strikes and counts the x indices', () => {
+    expect(strikeLabel(17)).toBe('17');
+    expect(strikeLabel(17.5)).toBe('17.5');
+    expect(indices(3)).toEqual([0, 1, 2]);
+    expect(indices(0)).toEqual([]);
+  });
+});

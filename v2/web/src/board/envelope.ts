@@ -106,6 +106,16 @@ export type ChartBody = {
   /** A fixed-axis line chart offers `Fixed | Fit` (contract §10). */
   axis?: 'fixed' | 'fit';
   fixedRange?: [number, number];
+  /** Absent means a line (contract §10). `'bars'` draws each series as bars on one axis. */
+  mark?: 'line' | 'bars';
+  /** A mirror chart sends the second series negative (below the line) and labels the y-axis in absolute values. */
+  mirrored?: boolean;
+  /** Vertical reference rules, each with its label (a spot marker on a strike chart). */
+  markers?: Array<{ x: number; label: string }>;
+  /** Category bars: x is the index 0..n-1 of this list and the axis prints its labels, so unevenly spaced strikes or
+   * expiries get bars of one width (a value axis sizes every bar to the narrowest gap). Markers use the same index
+   * space; a marker between two categories takes a fractional index. */
+  categories?: string[];
 };
 
 export type JudgementBody = {

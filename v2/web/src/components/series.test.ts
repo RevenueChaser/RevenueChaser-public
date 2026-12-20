@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  absoluteTick,
   alignedData,
   CATEGORICAL_TOKENS,
   CategoricalChartBlocked,
@@ -9,6 +10,7 @@ import {
   OTHER_LABEL,
   SERIES_TOKENS,
   SeriesShapeError,
+  seriesSum,
   seriesTokens,
 } from './series';
 
@@ -89,5 +91,22 @@ describe('the column form of a chart series', () => {
     expect(lastValue([1, 2, null])).toBe(2);
     expect(lastValue([null, null])).toBeNull();
     expect(lastValue([])).toBeNull();
+  });
+});
+
+describe('the bar form of a chart series', () => {
+  it('totals a bar series in absolute value, so mirrored bars sum both sides', () => {
+    expect(seriesSum([120, -80, null, 30])).toBe(230);
+    expect(seriesSum([-5, -5])).toBe(10);
+    expect(seriesSum([null, null])).toBeNull();
+    expect(seriesSum([])).toBeNull();
+  });
+
+  it('labels mirrored ticks in absolute compact values (40k on both sides)', () => {
+    expect(absoluteTick(-40_000)).toBe('40k');
+    expect(absoluteTick(40_000)).toBe('40k');
+    expect(absoluteTick(2_500)).toBe('2.5k');
+    expect(absoluteTick(-1_500_000)).toBe('1.5M');
+    expect(absoluteTick(0)).toBe('0');
   });
 });

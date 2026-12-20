@@ -638,6 +638,9 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-chart .u-legend { display: none; }
 .rc-chart .u-title, .rc-chart .u-label { color: var(--muted); font-size: var(--fs-xs); }
 .rc-chart .u-cursor-pt { background: var(--accent); }
+.rc-chart-markers { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-xs); }
+.rc-chart-marker { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.rc-chart-marker-rule { display: inline-block; width: 14px; height: 0; border-top: 1px dashed var(--muted); }
 
 /* ---- catalogue, settings rail, format preview --------------------------------------------------------- */
 

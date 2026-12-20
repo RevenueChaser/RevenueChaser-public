@@ -538,6 +538,20 @@ def _rotation_trail(tmp_path, monkeypatch):
     return rd._trail_html(date(2026, 8, 3), date(2026, 8, 14), ["2026-08-07", "2026-08-14"], series)
 
 
+def _vix(tmp_path, monkeypatch):
+    """The v2 VIX board's v1 page is only a signpost to the v2 door; one hostile note goes through the shared
+    escaper so the guard sees a payload reach the page inertly."""
+    from revenuechaser.core.html_safe import esc
+    return ("<!doctype html>\n"
+            '<html lang="en">\n'
+            "<head><meta charset=\"utf-8\"><title>VIX</title></head>\n"
+            "<body>\n"
+            "<p>The VIX board is a v2 board: open it on the v2 door.</p>\n"
+            f"<p>{esc(H('vix_note'))}</p>\n"
+            "</body>\n"
+            "</html>\n")
+
+
 def _logs(tmp_path, monkeypatch):
     from revenuechaser.app import logview
     from revenuechaser.core import config
@@ -617,6 +631,7 @@ BOARDS: dict[str, Board] = {
     # Not a tab: the same board with an openable drawer.
     "module_earnings_radar_detail": Board(_earnings_detail),
     "module_spx_gamma": Board(_spx_gamma),
+    "module_vix": Board(_vix),
     "module_oipd": Board(_oipd),
     "module_financials": Board(_financials),
     "module_comovement": Board(_comovement),

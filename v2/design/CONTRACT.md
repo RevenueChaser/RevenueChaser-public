@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 7
+    contract_version: 8
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -54,6 +54,10 @@ controls are 28 px high, everywhere"), at least 6 px apart. Rows and column head
 the default on every screen; column headers keep 44 px (§5.1 row (3)). §6's toolbar presses keep one meaning on every
 screen, and one that cannot work yet stays in its place, greyed, with its reason as its title. LAYOUTS / SAVE / RESET
 are the screen's saved views, kept on the server. No colour, state or component row changed.
+`contract_version 8` (20 Dec 2026, the VIX board): §10 gained a bar mode shared by both surfaces — `mark: 'bars'`
+draws bars on one axis, a mirrored chart sends its second series negative and labels the axis in absolute values,
+and reference markers are vertical rules with a label. The chart-block row in §9 keeps its statuses; its note
+gains that the bar mode is shared. No token, state or component row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -429,6 +433,7 @@ both surfaces.
   never as a finished line.
 - **Grid lines use `--grid`.** A chart scales to its container on both surfaces.
 - A line chart with a fixed axis offers a **`Fixed | Fit`** choice (avo, Energy canvas, 21 Nov 2026).
+- **Bars.** `mark: 'bars'` draws each series as bars on one axis; a mirrored chart (`mirrored: true`) sends the second series negative (puts below the line) and labels the axis in absolute values; reference markers (`markers`) are vertical rules with their label. Android: `RcChartBlock` draws the same input in its bar mode (planned with the chart block, §9).
 
 ## 11. Tables, cells and order
 
