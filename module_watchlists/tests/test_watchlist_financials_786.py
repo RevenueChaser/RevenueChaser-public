@@ -93,28 +93,21 @@ def test_the_dividend_is_a_years_cash_with_specials_and_older_ones_left_out():
     assert financials.dividends_per_share(actions, TODAY) == pytest.approx(1.00)
 
 
-def test_a_special_that_recurs_counts_like_mains_supplemental():
-    """#2558: Compustat flags MAIN's quarterly supplemental special; it recurs, so the yield keeps it."""
+def test_a_special_counts_only_when_it_recurs():
+    """#2558: Compustat flags MAIN's quarterly supplemental special; it recurs, so the yield keeps it. A special with
+    no USD special in the year before the window is a one-off (TASK's 3.65) and stays out; one only in that earlier
+    year adds nothing itself, and one older than two years or in another currency does not make a new one recur."""
     actions = [_div(TODAY - timedelta(days=d), 0.25) for d in (30, 120, 200, 300)]
     actions += [_div(TODAY - timedelta(days=d), 0.30, special=True) for d in (35, 125, 205, 305, 395, 485)]
     assert financials.dividends_per_share(actions, TODAY) == pytest.approx(1.00 + 1.20)
-
-
-def test_a_one_off_special_stays_out_and_an_old_one_alone_counts_nothing():
-    """A special with no special in the year before the window is a one-off (TASK's 3.65); one only in that
-    earlier year adds nothing itself, and one older than two years does not make a new one recur."""
     one_off = [_div(TODAY - timedelta(days=60), 3.65, special=True)]
     assert financials.dividends_per_share(one_off, TODAY) is None
     stale = one_off + [_div(TODAY - timedelta(days=800), 3.65, special=True)]
     assert financials.dividends_per_share(stale, TODAY) is None
+    foreign = one_off + [_div(TODAY - timedelta(days=400), 1.0, special=True, currency="CAD")]
+    assert financials.dividends_per_share(foreign, TODAY) is None
     only_before = [_div(TODAY - timedelta(days=30), 0.25), _div(TODAY - timedelta(days=400), 2.0, special=True)]
     assert financials.dividends_per_share(only_before, TODAY) == pytest.approx(0.25)
-
-
-def test_a_foreign_currency_special_does_not_make_a_dollar_special_recur():
-    actions = [_div(TODAY - timedelta(days=60), 1.0, special=True),
-               _div(TODAY - timedelta(days=400), 1.0, special=True, currency="CAD")]
-    assert financials.dividends_per_share(actions, TODAY) is None
 
 
 def test_a_split_after_a_dividend_puts_that_dividend_on_todays_shares():
