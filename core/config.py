@@ -197,7 +197,7 @@ GEX_ATM_WINDOW_PCT = 0.15
 CHARM_PIN_NEAR_PCT = 0.05
 CHARM_PIN_DOMINANCE_RATIO = 1.50
 
-# ── Shared raw cache (per-ticker payloads in .store/raw.duckdb) ──
+# ── Per-ticker payload cache age (the old .store/raw.duckdb went with #860) ──
 CACHE_TTL_DAYS = 1
 
 # ── Rule tunables (single source of truth) ──

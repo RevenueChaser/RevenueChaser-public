@@ -98,7 +98,7 @@ Reference (informational; DST shifts these):
   `validate=` hook can also keep an answer out of the cache. The key is read from
   the environment only; no key file in the tree is read, and none belongs in the
   repository.
-- **`llm_cache`** (`raw.duckdb`) — `cache_key` (a hash of model, thinking mode,
+- **`llm_cache`** (`boards/relatedness.duckdb`) — `cache_key` (a hash of model, thinking mode,
   effort, system and user text), `ticker`, `cik`, `model`, `thinking`, `effort`,
   `prompt_version`, `input_hash`, `response` (`{content, usage}`), `fetched_at`,
   `status`. Turns re-runs into 0-cost hits (and is the bigger saving than off-peak

@@ -48,7 +48,7 @@ what reached `.store` survives.
 `core/config.py` reads two environment variables **at import**:
 
 ```
-RC_STORE_DIR   ->  DATA_DIR   (.store: raw.duckdb + edgar.duckdb)
+RC_STORE_DIR   ->  DATA_DIR   (.store: boards/<board>.duckdb only; raw and edgar went with #860)
 RC_CACHE_DIR   ->  OUTPUT_DIR (.cache, rendered artifacts)
 ```
 
