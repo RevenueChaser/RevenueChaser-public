@@ -70,9 +70,10 @@ CYCLE_DAYS = {"weekly": 7, "monthly": 30, "quarterly": 91}
 #: Under 60 so a pass that starts a few minutes early (timer jitter, a long pass before it) still finds it due.
 HOURLY_MIN = 55
 REQUESTED_BY = "schedule"
-#: The night chain's kinds (core/automations.py NIGHT_BUILD_CHAIN), each with a build timer of its own that waits for
-#: the kind before it. The hourly build pass leaves them to that timer, so a chained kind never builds ahead of its
-#: predecessor (fundamentals at 02:16 before the 05:05 spine, #2267 NC2-F2 NC1-M2); a press still runs from the queue.
+#: The kinds with a build timer of their own: the night chain's (core/automations.py NIGHT_BUILD_CHAIN), each waiting for
+#: the kind before it, and options, which waits for the evening ThetaData chain (#2333). The hourly build pass leaves
+#: them to that timer, so a chained kind never builds ahead of its predecessor (fundamentals at 02:16 before the 05:05
+#: spine, #2267 NC2-F2 NC1-M2); a press still runs from the queue.
 CHAINED_KINDS = ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
 #: A start time is an Amsterdam clock (avo's), for these cadences only; a weekly one names its day too.
 AMS = ZoneInfo("Europe/Amsterdam")

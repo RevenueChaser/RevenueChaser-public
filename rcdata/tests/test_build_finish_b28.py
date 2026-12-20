@@ -20,7 +20,7 @@ def test_the_hourly_build_pass_leaves_the_night_chain_kinds_to_their_timers(monk
     # A kind's own timer (``--kind``) still takes its kind.
     own = {name: why for name, why, _, _ in due.enqueue_due(datasets, stage="build", kinds=("fundamentals",))}
     assert "night chain" not in own["x/fund"]
-    assert set(due.CHAINED_KINDS) == set(automations.NIGHT_BUILD_CHAIN)
+    assert set(due.CHAINED_KINDS) == {*automations.NIGHT_BUILD_CHAIN, "options"}  # options: own timer (#2333)
 
 
 class _Ctx:

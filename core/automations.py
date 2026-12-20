@@ -158,17 +158,17 @@ STORE_BUILD_TIMES = {"spine": "05:05", "prices": "12:25", "fundamentals": "06:35
                      "sec_forms": "08:05", "delisted": "08:35"}
 STORE_BUILD_UNITS = {kind: f"life-rc-build-{kind.replace('_', '-')}" for kind in STORE_BUILD_TIMES}
 # The night chain (avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin"). Each store keeps its own timer
-# and its own panel switch; the clock time is only the earliest start, and the order is the chain: options -> spine ->
+# and its own panel switch; the clock time is only the earliest start, and the order is the chain: spine ->
 # fundamentals -> ownership -> sec_forms -> delisted, each step waiting for the one before it to end
-# (``chain_order_only``: any exit, or no run tonight, releases it). Options heads it: it is the night's first build
-# after the US session and the late storage fetches, and its build reads no other store. Spine comes next because the
-# later kinds take their universe from spine.duckdb (``rcdata.read.universe``, ownership's
+# (``chain_order_only``: any exit, or no run tonight, releases it). Options left it (avo, 20 Dec 2026, #2333: "Tek build
+# olsun zincir bitince"): it builds once, after the evening ThetaData chain is done (``wait_for_option_chain``). Spine
+# heads the chain because the later kinds take their universe from spine.duckdb (``rcdata.read.universe``, ownership's
 # ``serving.open_read(common.SPINE)``). Market stays outside: it runs twice a day (00:25 and 09:25) and a chain step has
 # one daily time, so it only waits for the lock. Prices stays outside too (avo, 5 Dec 2026, option A of the prices
 # thread's card): wrds/prices is not due before 05:00 New York (``due.EARLIEST_NY_HOUR``, 11:00 Amsterdam), so a night
 # build could never hold the last session; it builds alone at 12:25 (after the 11:45 storage fetch's ~18 min WRDS pull) with the lock wait, and the board Fetches that need
 # the new bar chain on RC-Build-Prices. Fundamentals does not need prices (its universe comes from spine).
-NIGHT_BUILD_CHAIN = ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
+NIGHT_BUILD_CHAIN = ("spine", "fundamentals", "ownership", "sec_forms", "delisted")
 # How long a night build waits for the store's writer turn (another builder, a job lock, the SEC reads) before it
 # exits 3 (``rcdata.build --wait``). It was 0, so a busy store cost that night's build (avo, 5 Dec 2026: ~60 min).
 BUILD_LOCK_WAIT_S = 3600
@@ -177,6 +177,8 @@ MARKET_LOCK_WAIT_S = 1800   # market, the short twice-a-day build, waits half an
 NIGHT_CHAIN_WAIT_MIN = 120
 # A step's limit: the chain wait, the lock wait and the build's own two hours (166 builder runs peaked at 107 min).
 NIGHT_BUILD_LIMIT_MIN = NIGHT_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 120
+# The options build's wait for the evening chain's done.json.gz (#2333): it was done 06:42, 07:14, 06:46 (16-18 Dec 2026).
+OPTION_CHAIN_WAIT_MIN = 120
 # The board Fetches wait for the day's prices build (avo, 5 Dec 2026, card "A: Prices 11:50, Fetch ardindan"): each
 # needs the prices store to hold SPY's bar of the latest complete session, which WRDS has only from 05:00 New York
 # (rcdata/build/due.py EARLIEST_NY_HOUR), so the build runs at 12:25 and a Fetch's timer is only its earliest start.
@@ -283,16 +285,17 @@ REGISTRY: tuple[AutomationEntry, ...] = (
     AutomationEntry(
         name="RC-Build-Options", label="Options build (nightly)",
         args=_build_args("options"),
-        time="01:30", unit_name=OPTIONS_BUILD_UNIT,
-        description="options.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): at 01:30, "
-                    "after the US session and the 22:45 to 00:45 storage fetches, the options sources those fetches staged "
-                    "as Parquet during the day are built and the file swapped in, then the queued options requests run; "
-                    "no other kind is touched. During the day the staged Parquet is the newest copy. It heads the night "
-                    "chain (spine waits for it to end). While a job lock is held or another builder runs (the SEC "
-                    "reads, the market build) it waits up to 60 minutes for the writer turn (avo, 5 Dec 2026), then "
-                    "exits 3. Writes options.duckdb and ops.sqlite, with its own job_runs2 row per run.",
-        # 60 min waiting for the turn at most, then the build's own hour
-        settings=TaskSettings(time_limit_minutes=BUILD_LOCK_WAIT_S // 60 + 60)),
+        time="06:30", unit_name=OPTIONS_BUILD_UNIT,
+        description="options.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): not before "
+                    "06:30, and once the evening ThetaData chain (thetadata/option_chain) has written its done file for "
+                    "the latest complete session (avo, 20 Dec 2026, #2333: \"Tek build olsun zincir bitince\"; the chain "
+                    "ends about 06:45), the options sources staged as Parquet are built and the file swapped in, then "
+                    "the queued options requests run; no other kind is touched. It waits up to 2 hours for the chain, "
+                    "then builds anyway. Outside the night chain. While a job lock is held or another builder runs it "
+                    "waits up to 60 minutes for the writer turn (avo, 5 Dec 2026), then exits 3. Writes options.duckdb "
+                    "and ops.sqlite, with its own job_runs2 row per run.",
+        # the chain wait, 60 min waiting for the turn at most, then the build's own hour
+        settings=TaskSettings(time_limit_minutes=OPTION_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 60)),
     *(AutomationEntry(
         name=f"RC-Build-{kind.replace('_', '-').title()}", label=f"{kind} build (nightly)",
         args=_build_args(kind),
@@ -1424,6 +1427,23 @@ def wait_for_chain(e: AutomationEntry, *, clock: Callable[[], datetime] | None =
         sleep(CHAIN_POLL_SECONDS)
 
 
+def wait_for_option_chain(*, clock: Callable[[], datetime] | None = None,
+                          sleep: Callable[[float], None] | None = None) -> str:
+    """The options build's wait (#2333): until ``thetadata/option_chain`` wrote ``done.json.gz`` for the latest
+    complete session, at most ``OPTION_CHAIN_WAIT_MIN``; never blocks, so a chain that does not finish costs only the
+    wait. A day without a new session finds the file at once."""
+    from revenuechaser.core import calendar
+    from revenuechaser.rcdata.build.options import thetadata_option_chain as chain
+    clock = clock or (lambda: datetime.now(timezone.utc))
+    sleep = sleep or _time.sleep
+    started = clock()
+    session = calendar.latest_complete_session(started)
+    while not chain.done_path(session).exists():
+        if clock() - started >= timedelta(minutes=OPTION_CHAIN_WAIT_MIN):
+            return f"option chain: {session} not done after {OPTION_CHAIN_WAIT_MIN} min; building anyway"
+        sleep(CHAIN_POLL_SECONDS)
+    return f"option chain: {session} done"
+
 # --- the command a task runs ----------------------------------------------------
 #
 # A task's command runs as a subprocess, so the dashboard's job registry (app/jobs.py) never sees it. Its records
@@ -1593,6 +1613,11 @@ def run_task(name: str, python: str | None = None, cwd: Path | str | None = None
                 fh.write(f"=== {stamp()} exit {CHAIN_BLOCKED}\n")
                 return CHAIN_BLOCKED
             fh.write(f"chain: {line}\n")
+            fh.flush()
+        if e.name == "RC-Build-Options":
+            fh.write(f"chain: waiting for thetadata/option_chain (up to {OPTION_CHAIN_WAIT_MIN} min)\n")
+            fh.flush()
+            fh.write(wait_for_option_chain(clock=clock, sleep=sleep) + "\n")
             fh.flush()
         # Every command gets the chain id, whether or not it writes tables: it is what ties this run's row to the
         # rows of the runs it causes (a builder pass's dataset runs), and the step that writes no table has

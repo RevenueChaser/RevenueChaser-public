@@ -6,7 +6,7 @@ Nothing here touches a real scheduler: the tests go through ``FakeScheduler`` an
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -150,14 +150,14 @@ def test_the_storage_build_runs_every_hour_at_05_and_the_storage_fetch_at_45():
     m = A.entry("RC-Build-Market")
     assert m.args[-5:-2] == ("--build-only", "--kind", "market") and m.unit_name == A.MARKET_BUILD_UNIT
     assert m.time == "09:25" and not m.hourly
-    o = A.entry("RC-Build-Options")  # avo, 4 Dec 2026: options.duckdb once a night, its own unit
+    o = A.entry("RC-Build-Options")  # avo, 4 Dec 2026: options.duckdb once a day, its own unit
     assert o.args[-5:-2] == ("--build-only", "--kind", "options") and o.unit_name == A.OPTIONS_BUILD_UNIT
-    assert o.time == "01:30" and not o.hourly and A.OPTIONS_BUILD_UNIT == "life-rc-build-options"
+    assert o.time == "06:30" and not o.hourly and A.OPTIONS_BUILD_UNIT == "life-rc-build-options"
     s = A.entry("RC-Build-Sec-Forms")  # avo, 4 Dec 2026: every store its own nightly build unit
     assert s.args[-5:-2] == ("--build-only", "--kind", "sec_forms") and s.unit_name == "life-rc-build-sec-forms"
     assert {A.entry(f"RC-Build-{k.replace('_', '-').title()}").args[-3] for k in A.STORE_BUILD_TIMES} \
         == {"spine", "prices", "fundamentals", "ownership", "sec_forms", "delisted"}
-    times = sorted([*A.STORE_BUILD_TIMES.values(), "01:30", "00:25", "09:25"])
+    times = sorted([*A.STORE_BUILD_TIMES.values(), "06:30", "00:25", "09:25"])
     assert len(set(times)) == len(times), "two builds at the same minute would meet on the build lock"
     assert e.settings.time_limit_minutes == 120
     assert e.tables_written == (), "it writes the market store, never the old one: no job_runs row (job_runs2 instead)"
@@ -171,7 +171,7 @@ def _kind_row(kind: str):
 
 def test_every_store_build_waits_for_the_writer_turn_instead_of_exiting_3_at_once():
     """avo, 5 Dec 2026: a busy build lock cost the night's build (exit 3, no --wait); each build now waits for it."""
-    for kind in (*A.NIGHT_BUILD_CHAIN, "prices"):
+    for kind in (*A.NIGHT_BUILD_CHAIN, "prices", "options"):
         e = _kind_row(kind)
         assert e.args[-2:] == ("--wait", "3600"), kind
         assert e.settings.limit_minutes > 60 + (e.chain_wait_minutes if e.after else 0), kind
@@ -179,10 +179,12 @@ def test_every_store_build_waits_for_the_writer_turn_instead_of_exiting_3_at_onc
     assert m.args[-2:] == ("--wait", "1800") and m.settings.limit_minutes == 60
 
 
-def test_the_night_builds_are_one_order_only_chain_from_options_to_delisted():
-    """avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin": own timer and switch, order by the chain."""
-    assert A.NIGHT_BUILD_CHAIN == ("options", "spine", "fundamentals", "ownership", "sec_forms", "delisted")
-    head = _kind_row("options")
+def test_the_night_builds_are_one_order_only_chain_from_spine_to_delisted():
+    """avo, 5 Dec 2026: "ayrı kontrol edilsin ama birbirlerini beklesin": own timer and switch, order by the chain.
+    Options left it on 20 Dec 2026 (#2333): it builds after the evening ThetaData chain instead."""
+    assert A.NIGHT_BUILD_CHAIN == ("spine", "fundamentals", "ownership", "sec_forms", "delisted")
+    assert _kind_row("options").after is None and not _kind_row("options").chain_order_only
+    head = _kind_row("spine")
     assert head.after is None and not head.chain_order_only
     for before, kind in zip(A.NIGHT_BUILD_CHAIN, A.NIGHT_BUILD_CHAIN[1:]):
         e = _kind_row(kind)
@@ -392,3 +394,28 @@ def test_a_rotated_log_is_gzipped_and_only_the_newest_are_kept(tmp_path):
     kept = sorted(tmp_path.glob("RC-Build.log.*.gz"))
     assert len(kept) == 3 and not log.exists()
     assert [gzip.open(p, "rt").read() for p in kept] == ["pass 1\n", "pass 2\n", "pass 3\n"]
+
+
+def test_the_options_build_waits_for_the_evening_chain_then_builds_anyway(tmp_path, monkeypatch):
+    """#2333 (avo, 20 Dec 2026: "Tek build olsun zincir bitince"): one options build, once the chain's done file is
+    there; a chain that never finishes costs the wait, never the build."""
+    from revenuechaser.rcdata.build.options import thetadata_option_chain as chain
+    done = tmp_path / "done.json.gz"
+    seen = []
+    monkeypatch.setattr(chain, "done_path", lambda session: seen.append(session) or done)
+    now = [datetime(2026, 12, 22, 5, 30, tzinfo=timezone.utc)]          # Tue 06:30 Amsterdam: Monday's session
+
+    def sleep(_s):
+        now[0] += timedelta(seconds=A.CHAIN_POLL_SECONDS)
+        if now[0] >= datetime(2026, 12, 22, 5, 45, tzinfo=timezone.utc):
+            done.write_bytes(b"")                                          # the chain ends 06:45
+    line = A.wait_for_option_chain(clock=lambda: now[0], sleep=sleep)
+    assert line == "option chain: 2026-12-21 done" and seen[0] == date(2026, 12, 21)
+    assert now[0] == datetime(2026, 12, 22, 5, 45, tzinfo=timezone.utc), "it waited for the chain, no longer"
+    done.unlink()
+    now[0] = datetime(2026, 12, 23, 5, 30, tzinfo=timezone.utc)
+    def tick(_s):
+        now[0] += timedelta(minutes=1)
+    line = A.wait_for_option_chain(clock=lambda: now[0], sleep=tick)
+    assert line.endswith("not done after 120 min; building anyway")
+    assert now[0] - datetime(2026, 12, 23, 5, 30, tzinfo=timezone.utc) == timedelta(minutes=A.OPTION_CHAIN_WAIT_MIN)
