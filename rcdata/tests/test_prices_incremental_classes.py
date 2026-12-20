@@ -318,3 +318,20 @@ def test_a_yahoo_file_moves_to_an_id_the_live_file_already_serves(live, monkeypa
     assert _q("SELECT 1 FROM corporate_action WHERE security_id = ? AND ex_date = '2026-10-22' AND applied "
               "AND source_id LIKE 'yahoo:div:%'", [f"figi:{FNDF}"]), "FNDA's dividend is not made under figi:F"
     _same_as_whole(monkeypatch, row)
+
+
+def test_a_compustat_dividend_on_a_split_day_is_applied_on_both_builds(live, monkeypatch):
+    """#2556 item 1 through the build: AAPL goes 1-for-10 on a day that also carries a 500.0 special (JBIO's shape).
+    Against the raw close before (about 200) it was "the amount is not below the close"; on the new basis (about
+    2,000) it is applied, and the build on the live copy makes the same factors (its own ``_act_final``)."""
+    from .prices_incremental_world import AAPL
+    day = date(2026, 10, 28)
+    last = [r for r in _secd_rows(2026) if r["gvkey"] == "001690"][-1]
+    _write_secd(2026, _secd_rows(2026) + [_aapl_day(day, 1500.0, ajexdi=(last["ajexdi"] or 1.0) * 10, div=500.0,
+                                                    divd=None, divsp=500.0)])
+    _clock(day)
+    row = _serve()
+    got = _q("SELECT amount, applied FROM corporate_action WHERE security_id = ? AND ex_date = ? "
+             "AND action = 'cash_dividend'", [AAPL, day])
+    assert got == [{"amount": 500.0, "applied": True}], (got, _note(row))
+    _same_as_whole(monkeypatch, row)

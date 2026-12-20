@@ -248,6 +248,30 @@ DIV_REGULAR = ("round(CASE WHEN {t}div >= coalesce({t}divsp, 0) THEN {t}div - co
                "ELSE {t}divd END, 6)")
 DIV_SPECIAL = "{t}divsp > 0 AND NOT coalesce({t}divsp > {t}div, false)"
 SECD_DIV = DIV_TOTAL.format(t="")
+# One Compustat dividend on two datadates (#2556; CPIX 178097:01: 1.5 on 23 Jul and on 3 Aug 2026, one record date
+# in comp.sec_divid; JBIO 038987:01: 2.4 on 25 Apr 2025 before its 1-for-35 and 84.0 on 29 Apr after it, one record
+# date): two secd rows of one security and kind whose sec_divid rows share the record date, at most DIV_COPY_DAYS
+# apart, the same amount on one share basis (amount / ajexdi), are one distribution, and the later row is kept.
+# Measured on the Dell, 20 Dec 2026 (#2556 comments M1, M1b): 35 such pairs, none of three rows; where exactly one
+# day's close shows a dividend of 0.5 or more, the later row is that day in 9 of 10 (061392:01, 2010, is the miss).
+# A dedupe by record date, not a test of what the close did (avo 20 Dec 2026 12:19: no close rule). The sec_divid-only
+# rows are left as they are (none applied). On a build on the live copy a pair across the staged window's start stays
+# until the next whole build, as the Alpaca twins do.
+DIV_COPY_DAYS = 14
+
+
+def _div_copy(amount: str, kind: str) -> str:
+    """Whether secd row ``d`` is the earlier copy of one distribution (above); ``amount`` and ``kind`` over ``{t}``."""
+    mine, other = amount.format(t="d."), amount.format(t="o.")
+    return f"""EXISTS (SELECT 1 FROM stg_wrds_divid v
+        JOIN stg_wrds_divid v2 ON v2.gvkey = v.gvkey AND v2.iid = v.iid AND v2.recorddate = v.recorddate
+             AND v2.datadate > v.datadate AND date_diff('day', v.datadate, v2.datadate) <= {DIV_COPY_DAYS}
+        JOIN stg_wrds_secd o ON o.gvkey = v2.gvkey AND o.iid = v2.iid AND o.datadate = v2.datadate
+        WHERE v.gvkey = d.gvkey AND v.iid = d.iid AND v.datadate = d.datadate AND {kind.format(t="o.")}
+          AND d.ajexdi > 0 AND o.ajexdi > 0
+          AND abs({mine} / d.ajexdi - {other} / o.ajexdi) <= 1e-3 * ({mine} / d.ajexdi))"""
+
+
 COMP_DIV = "div_day"
 _TRFD_BOTH = "trfd IS NOT NULL AND lag(trfd) OVER w IS NOT NULL"
 COMP_RETURN = (f"CASE WHEN lag(run_id) OVER w = run_id THEN CASE WHEN {_TRFD_BOTH} "
@@ -935,12 +959,13 @@ _ACTIONS = f"""
     SELECT gvkey || ':' || iid, 'wrds:secddiv:' || gvkey || ':' || iid || ':' || CAST(datadate AS TEXT), 'cash_dividend',
            datadate, datadate, NULL, NULL, {DIV_REGULAR.format(t="")}, false, coalesce(curcddv, 'USD'), NULL, NULL, '{NAME}',
            source_as_of, fetched_at, run_id
-    FROM stg_wrds_secd WHERE {DIV_REGULAR.format(t="")} > 0
+    FROM stg_wrds_secd d WHERE {DIV_REGULAR.format(t="d.")} > 0
+      AND NOT {_div_copy(DIV_REGULAR, DIV_REGULAR + " > 0")}
     UNION ALL
     SELECT gvkey || ':' || iid, 'wrds:secddivsp:' || gvkey || ':' || iid || ':' || CAST(datadate AS TEXT),
            'cash_dividend', datadate, datadate, NULL, NULL, divsp, true, coalesce(curcddv, 'USD'), NULL, NULL, '{NAME}',
            source_as_of, fetched_at, run_id
-    FROM stg_wrds_secd WHERE {DIV_SPECIAL.format(t="")}
+    FROM stg_wrds_secd d WHERE {DIV_SPECIAL.format(t="d.")} AND NOT {_div_copy("{t}divsp", DIV_SPECIAL)}
     -- comp.sec_divid only where the secd row of that security and day carries no distribution of the kind
     UNION ALL
     SELECT gvkey || ':' || iid, 'wrds:div:' || gvkey || ':' || iid || ':' || CAST(datadate AS TEXT), 'cash_dividend', datadate,
