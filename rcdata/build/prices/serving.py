@@ -754,6 +754,11 @@ CREATE OR REPLACE TEMP TABLE _alp AS
     WHERE {in_universe_alp}
     QUALIFY row_number() OVER (PARTITION BY coalesce(s.security_id, b.security_id), b.session_date
                                ORDER BY b.fetched_at DESC) = 1;
+-- Alpaca keys a reused ticker's old line to the successor (AZN's ADS bars, #2335): those sessions, and the first after
+-- the predecessor's last day (its return spans the two lines), are never compared with the share-unit history.
+DELETE FROM _alp WHERE EXISTS (SELECT 1 FROM {pred} p WHERE p.security_id = _alp.security_id
+    AND _alp.session_date <= (SELECT coalesce(min(x.session_date), p.last_day) FROM _alp x
+                              WHERE x.security_id = p.security_id AND x.session_date > p.last_day));
 CREATE OR REPLACE TEMP TABLE _symsec AS
     SELECT alpaca_symbol, security_id, min(session_date) AS lo, max(session_date) AS hi FROM _alp GROUP BY ALL;
 CREATE OR REPLACE TEMP TABLE _act AS
@@ -890,7 +895,7 @@ class PricesServing:
         con.execute(BUILD_SQL.format(in_universe_alp=universe.IN_UNIVERSE.format(
                                          sid="coalesce(s.security_id, b.security_id)"),
                                      bars=ALPACA_BARS, actions=ALPACA_ACTIONS, link=wrds_history.PERMNO_LINK,
-                                     alias=wrds_history.GVKEY_ALIAS))
+                                     alias=wrds_history.GVKEY_ALIAS, pred=wrds_history.PREDECESSOR))
         self._link_note(ctx, con, found)
         counts = {}
         # A build on the live copy (#446): what it rebuilds is worked out over the whole identity just built, and
@@ -1718,8 +1723,10 @@ MARKET_CAP_SQL = f"""
          -- otherwise joined to every 2026 session of its siblings, carried through the ASOF join and only then
          -- dropped by ``i``'s filter. Dropping it before the join is the same answer by construction, because the
          -- ASOF join finds nothing before ``lo`` and ``i`` keeps nothing after ``hi`` + the window.
+         -- A predecessor's class (AZN's ADS, #2335) is not a class of its own: its cap is its successor's now.
          k AS (SELECT iss, security_id AS cls, min(session_date) AS lo, max(session_date) AS hi
-               FROM c WHERE market_cap IS NOT NULL GROUP BY ALL),
+               FROM c WHERE market_cap IS NOT NULL
+                 AND security_id NOT IN (SELECT gid FROM {wrds_history.PREDECESSOR}) GROUP BY ALL),
          g AS (SELECT c.security_id, c.session_date, k.cls FROM c JOIN k USING (iss)
                WHERE c.session_date >= k.lo
                  AND c.session_date <= k.hi + INTERVAL {{within}} DAY),
@@ -1901,9 +1908,10 @@ class Chunked:
         con, w = self.con, wrds_history
         con.execute("CREATE OR REPLACE TEMP TABLE _bucket AS SELECT DISTINCT security_id FROM _universe "
                     f"WHERE security_id BETWEEN {_lit(lo)} AND {_lit(hi)}")
-        con.execute("""CREATE OR REPLACE TEMP TABLE _bgid AS
+        con.execute(f"""CREATE OR REPLACE TEMP TABLE _bgid AS
             SELECT security_id AS gid FROM _bucket WHERE security_id NOT IN (SELECT gid FROM _gvkey_alias)
-            UNION SELECT gid FROM _gvkey_alias WHERE security_id IN (SELECT security_id FROM _bucket)""")
+            UNION SELECT gid FROM _gvkey_alias WHERE security_id IN (SELECT security_id FROM _bucket)
+            UNION SELECT gid FROM {w.PREDECESSOR} WHERE security_id IN (SELECT security_id FROM _bucket)""")
         con.execute("""CREATE OR REPLACE TEMP TABLE _bpermno AS
             SELECT permno FROM _permno_link WHERE security_id IN (SELECT security_id FROM _bucket)
             UNION SELECT substr(security_id, 8) FROM _bucket WHERE security_id LIKE 'permno:%'""")

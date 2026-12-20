@@ -703,6 +703,26 @@ class WrdsPrices:
 
 # ── The served history (read by ``prices/serving``, over the staging tables above) ───────────────────────────
 
+# A security's Compustat predecessor (IN1-D3 of #2335, avo 20 Dec 2026, option "A"): another ``gvkey:iid`` whose
+# listed days up to ``last_day`` are served as the security's own, so a name that changed its listed line keeps its
+# history. ``ratio`` is the predecessor's units per security unit on ``last_day``; a day before it takes
+# ``ratio * ajexdi(last_day) / ajexdi(day)`` (``_PRED_UNITS``), because the predecessor's own ``ajexdi`` steps are
+# changes of that ratio, not splits of the security: prices are multiplied by it, volume divided, cash dividends
+# multiplied, and its splits are not carried over. Shares outstanding (``cshoc``) is the company's count on both lines.
+# The predecessor stays served under its own id as well; nothing is moved or deleted.
+#   AstraZeneca: the Nasdaq ADS 028272:90 (2 ADS = 1 ordinary share, AstraZeneca's release of 20 Jan 2026) traded
+#   to 2026-01-30; the ordinary share 028272:01 is listed on the NYSE from 2026-02-02 (OTC, not served, before).
+#   Measured on homesrv 20 Dec 2026 (raw secd Parquet): ADS 92.77 x 2 = 185.54 on 30 Jan against 188.41 on 2 Feb;
+#   ajexdi 2 before 2015-07-27 (the ADS ratio change, sec_split 2.0), ADS 73.37 against the share's 73.75 on
+#   2014-06-02, so 1 ADS = 1 share then, as the rule gives.
+PREDECESSORS = (("028272:01", "028272:90", date(2026, 1, 30), 2.0),)
+PREDECESSOR = ("(SELECT * FROM (VALUES "
+               + ", ".join(f"('{sid}', '{gid}', DATE '{last.isoformat()}', CAST({ratio} AS DOUBLE))"
+                           for sid, gid, last, ratio in PREDECESSORS)
+               + ") v(security_id, gid, last_day, ratio))")
+# The predecessor's units per security unit on a ``comp.secd`` row's day (over a row of the predecessor, ``p`` joined).
+_PRED_UNITS = "(p.ratio * arg_max(ajexdi, datadate) OVER (PARTITION BY gvkey, iid) / ajexdi)"
+
 # The security of each CRSP PERMNO, without CCM (``serving`` makes it the temp table ``_permno_link``, over
 # ``stg_wrds_dsf``, the spine's ``stg_spine`` and ``stg_wrds_secd``). A PERMNO is one security for its whole life,
 # so the whole PERMNO links to one security, by the first rule that matches:
@@ -725,7 +745,7 @@ class WrdsPrices:
 # 3,543 since delisted have a Compustat CUSIP on a US exchange.
 # shortcut: one security per PERMNO and the reverse; a security that changed PERMNO keeps only its newest one's
 # history, measure ``permno:`` rows with a spine ticker once the full history is built.
-PERMNO_LINK = """
+PERMNO_LINK = f"""
     WITH p AS (SELECT permno, max(dlycaldt) AS last, arg_max_null(ticker, dlycaldt) AS ticker,
                       left(arg_max_null(hdrcusip, dlycaldt), 8) AS hdrcusip FROM stg_wrds_dsf GROUP BY permno),
     c AS (SELECT DISTINCT permno, left(cusip, 8) AS cusip FROM stg_wrds_dsf WHERE cusip IS NOT NULL),
@@ -743,6 +763,9 @@ PERMNO_LINK = """
                   WHERE (s.c8 IS NULL OR EXISTS (SELECT 1 FROM stg_wrds_secd d WHERE d.datadate = n.last
                                                  AND d.gvkey || ':' || d.iid = s.security_id))
                     AND (NOT s.is_etf OR coalesce(s.inception <= n.last, false))   -- no inception day: no link
+                    -- a security with a predecessor took over its ticker (AZN, #2335): the old line's PERMNO is the
+                    -- predecessor's, found by its CUSIP (rule 4), never the successor's by ticker
+                    AND s.security_id NOT IN (SELECT security_id FROM {PREDECESSOR})
         UNION ALL SELECT c.permno, m.security_id, 4, 'compustat' FROM c JOIN comp m ON m.c8 = c.cusip),
     best AS (SELECT cand.*, p.last FROM cand JOIN p USING (permno)
              QUALIFY row_number() OVER (PARTITION BY permno ORDER BY rule, security_id) = 1)
@@ -832,6 +855,21 @@ COMP_BARS = f"""
       AND datadate <= coalesce(getvariable('rc_build_date'), DATE '9999-12-31')
       AND {_COMP_BAR_ID} IN (SELECT security_id FROM _universe)
     WINDOW w AS (PARTITION BY gvkey, iid ORDER BY datadate)"""
+# The predecessor's listed bars as its security's (``PREDECESSOR``): no symbol (the security's own is its symbol), the
+# series still the predecessor's. Its own day return is unchanged by the units, which cancel in it.
+_PRED_BARS = f"""
+    SELECT p.security_id, datadate AS session_date, CAST(NULL AS TEXT) AS symbol, CAST(NULL AS TEXT) AS cik,
+           prcod * {_PRED_UNITS} AS open, prchd * {_PRED_UNITS} AS high, prcld * {_PRED_UNITS} AS low,
+           prccd * {_PRED_UNITS} AS close, cshtrd / {_PRED_UNITS} AS volume, CAST(NULL AS DOUBLE) AS vwap,
+           CAST(NULL AS BIGINT) AS trade_count, cshoc AS shares_outstanding, '{COMPUSTAT}' AS source, source_as_of,
+           fetched_at, run_id, {COMP_RETURN} AS own_return, {COMP_RETURN_BASIS} AS return_basis, 1 AS priority,
+           gvkey || ':' || iid AS series
+    FROM _secd_listed JOIN {PREDECESSOR} p ON p.gid = gvkey || ':' || iid
+    WHERE listed AND {secd.PRICED_USD} AND ajexdi > 0 AND datadate <= p.last_day
+      AND datadate <= coalesce(getvariable('rc_build_date'), DATE '9999-12-31')
+      AND p.security_id IN (SELECT security_id FROM _universe)
+    WINDOW w AS (PARTITION BY gvkey, iid ORDER BY datadate)"""
+COMP_BARS = f"SELECT * FROM ({COMP_BARS}) UNION ALL BY NAME SELECT * FROM ({_PRED_BARS})"
 
 # Each ``comp.secd`` row with ``listed``: whether the security was on one of ``SERVED_EXCHG`` that day
 # (``serving`` makes it the temp table ``_secd_listed``; ``COMP_BARS`` serves the listed rows). homesrv, 3 Nov 2026:
@@ -917,10 +955,29 @@ _ACTIONS = f"""
     FROM stg_wrds_divid v WHERE {DIV_SPECIAL.format(t="v.")} AND NOT EXISTS (SELECT 1 FROM stg_wrds_secd s
         WHERE s.gvkey = v.gvkey AND s.iid = v.iid AND s.datadate = v.datadate AND {DIV_SPECIAL.format(t="s.")})
     UNION ALL SELECT * FROM ({AJEXDI_SPLITS})"""
-# The actions served: a ``gvkey:iid`` that ``_gvkey_alias`` names is its security's (review S2 of #353).
+# The predecessor's cash dividends as its security's (``PREDECESSOR``), in the security's units on the ex-day; its
+# splits are ratio changes and are not carried. The id is the predecessor's own one prefixed ``pred:``, so the two
+# rows of one dividend never share a ``(source, action_id)``.
+# shortcut: a ``comp.sec_divid`` dividend on a day with no ``comp.secd`` row of the predecessor has no ``ajexdi`` and
+# is left out; add an ASOF join if a predecessor ever shows one.
+_PRED_ACTIONS = f"""
+    SELECT p.security_id, 'pred:' || w.action_id AS action_id, w.* EXCLUDE (security_id, action_id, rate),
+           w.rate * p.ratio * (SELECT arg_max(s.ajexdi, s.datadate) FROM stg_wrds_secd s
+                               WHERE s.gvkey || ':' || s.iid = p.gid AND s.datadate <= p.last_day AND s.ajexdi > 0)
+               / d.ajexdi AS rate
+    FROM ({_ACTIONS}) w JOIN {PREDECESSOR} p ON p.gid = w.security_id
+    JOIN stg_wrds_secd d ON d.gvkey || ':' || d.iid = w.security_id AND d.datadate = w.ex_date AND d.ajexdi > 0
+    WHERE w.action_type = 'cash_dividend' AND w.ex_date <= p.last_day"""
+# The actions served: a ``gvkey:iid`` that ``_gvkey_alias`` names is its security's (review S2 of #353), and a
+# predecessor's dividends are its successor's (``_PRED_ACTIONS``).
 ACTIONS_SQL = f"""
     SELECT coalesce(a.security_id, w.security_id) AS security_id, w.* EXCLUDE (security_id)
-    FROM ({_ACTIONS}) w LEFT JOIN _gvkey_alias a ON a.gid = w.security_id"""
+    FROM ({_ACTIONS}) w LEFT JOIN _gvkey_alias a ON a.gid = w.security_id
+    -- a successor's own actions up to its predecessor's last day are its unserved line's (AZN's 2002 OTC dividends,
+    -- the ADS's own the same days): the predecessor's stand in for them
+    WHERE NOT EXISTS (SELECT 1 FROM {PREDECESSOR} p WHERE p.security_id = w.security_id
+                      AND w.ex_date <= p.last_day)
+    UNION ALL BY NAME {_PRED_ACTIONS}"""
 
 # The revisions of the history bars, keyed on their security (a CRSP one through ``_permno_link``).
 REVISIONS_SQL = f"""
