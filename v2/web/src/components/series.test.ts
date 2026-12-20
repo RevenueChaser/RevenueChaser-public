@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  absoluteTick,
+  compactTick,
   alignedData,
   CATEGORICAL_TOKENS,
   CategoricalChartBlocked,
@@ -9,6 +11,7 @@ import {
   OTHER_LABEL,
   SERIES_TOKENS,
   SeriesShapeError,
+  seriesSum,
   seriesTokens,
 } from './series';
 
@@ -89,5 +92,36 @@ describe('the column form of a chart series', () => {
     expect(lastValue([1, 2, null])).toBe(2);
     expect(lastValue([null, null])).toBeNull();
     expect(lastValue([])).toBeNull();
+  });
+});
+
+describe('the bar form of a chart series', () => {
+  it('totals a bar series in absolute value, so mirrored bars sum both sides', () => {
+    expect(seriesSum([120, -80, null, 30])).toBe(230);
+    expect(seriesSum([-5, -5])).toBe(10);
+    expect(seriesSum([null, null])).toBeNull();
+    expect(seriesSum([])).toBeNull();
+    // A change chart keeps the sign: the legend is the net, matching the sentence under the chart.
+    expect(seriesSum([120, -80, null, 30], false)).toBe(70);
+    expect(seriesSum([-5, -5], false)).toBe(-10);
+  });
+
+  it('labels mirrored ticks in absolute compact values (40k on both sides)', () => {
+    expect(absoluteTick(-40_000)).toBe('40k');
+    expect(absoluteTick(40_000)).toBe('40k');
+    expect(absoluteTick(2_500)).toBe('2.5k');
+    expect(absoluteTick(-1_500_000)).toBe('1.5M');
+    expect(absoluteTick(0)).toBe('0');
+  });
+});
+
+describe('compact axis ticks', () => {
+  it('keeps the sign and shortens thousands and millions', () => {
+    expect(compactTick(2_500_000)).toBe('2.5M');
+    expect(compactTick(-2_000)).toBe('-2k');
+    expect(compactTick(0)).toBe('0');
+    expect(compactTick(17.39)).toBe('17.4');
+    expect(compactTick(Number.NaN)).toBe('');
+    expect(compactTick(999_950)).toBe('1M');
   });
 });

@@ -2422,6 +2422,59 @@ def spx_chain_expiry_strike(session_date, min_dte: int = 0, max_dte: int = 3_650
                  missing_table_ok=True)
 
 
+def vix_chain_expiry_strike(session_date, min_dte_days: int = 0, max_dte_days: int = 3_650) -> list[dict]:
+    """``vix_chain_expiry_strike`` (options 8): the evening VIX and VIXW chain (``thetadata_vix_chain.py``) by
+    expiry and strike for one session, ``min_dte_days <= dte_days <= max_dte_days`` calendar days to expiry. Both
+    option classes are summed in one row per session, expiry and strike; the greeks are ThetaData's on the VIX
+    spot, which the board labels indicative (a VIX option prices off its own future). A file built before options 8
+    has no such table: that reads as no rows, not an error."""
+    sql = ("SELECT * FROM vix_chain_expiry_strike WHERE session_date = ? AND dte_days BETWEEN ? AND ? "
+           "ORDER BY expiry, strike")
+    return _rows("vix_chain_expiry_strike", sql, [_day(session_date), int(min_dte_days), int(max_dte_days)],
+                 missing_table_ok=True)
+
+
+def vix_sessions(limit: int | None = None) -> list[date]:
+    """The sessions ``vix_chain_expiry_strike`` holds, newest first; ``limit`` takes only the newest that many
+    (``vix_sessions(2)`` is the latest session and its prior one). A file built before options 8 has no such
+    table: that reads as no sessions, not an error."""
+    sql = "SELECT DISTINCT session_date FROM vix_chain_expiry_strike ORDER BY session_date DESC"
+    params: list = []
+    if limit is not None:
+        sql += " LIMIT ?"
+        params.append(int(limit))
+    rows = _rows("vix_chain_expiry_strike", sql, params, missing_table_ok=True)
+    return [r["session_date"] if isinstance(r["session_date"], date)
+            else date.fromisoformat(str(r["session_date"])) for r in rows]
+
+
+def vix_front_history(start) -> list[dict]:
+    """One row per session from ``start`` on for the front MONTHLY expiry of ``vix_chain_expiry_strike``: the
+    smallest standard (monthly) expiry strictly after ``session_date``, with that expiry's summed call and put open
+    interest (``call_oi``, ``put_oi``) and the session's VIX spot (``spot``, the index close). Ordered oldest first.
+
+    Monthly, not the nearest weekly: the table sums VIX and VIXW, and the nearest expiry is a weekly whose open
+    interest restarts at every weekly roll, so a "front-month" line drawn from it saw-tooths every week.
+    A standard VIX expiry is the Wednesday 30 days before the third Friday of the next month; when that Friday or
+    Wednesday is a holiday the expiry moves one business day earlier, which this test meets as ``expiry + 31`` days
+    being the third Friday (a Tuesday expiry). shortcut: a holiday-moved WEEKLY Tuesday whose +31 days lands on a
+    third Friday would also pass; none is known in the data, upgrade to the exchange's expiry list if one appears.
+    A session with no unexpired monthly expiry has no row. A file built before options 8 has no such table: that
+    reads as no rows, not an error."""
+    third_friday = ("(dayofweek(expiry + INTERVAL {d} DAY) = 5 "
+                    "AND day(expiry + INTERVAL {d} DAY) BETWEEN 15 AND 21)")
+    monthly = f"({third_friday.format(d=30)} OR {third_friday.format(d=31)})"
+    sql = ("WITH front AS ("
+           "SELECT session_date, min(expiry) AS expiry FROM vix_chain_expiry_strike "
+           f"WHERE session_date >= ? AND expiry > session_date AND {monthly} GROUP BY session_date) "
+           "SELECT t.session_date AS session_date, f.expiry AS expiry, "
+           "sum(t.call_oi) AS call_oi, sum(t.put_oi) AS put_oi, max(t.spot) AS spot "
+           "FROM vix_chain_expiry_strike t "
+           "JOIN front f ON t.session_date = f.session_date AND t.expiry = f.expiry "
+           "GROUP BY t.session_date, f.expiry ORDER BY t.session_date")
+    return _rows("vix_chain_expiry_strike", sql, [_day(start)], missing_table_ok=True)
+
+
 def earnings_tape(tickers: Iterable[str] | None = None, *, session_date=None) -> list[dict]:
     """``earnings_tape``: one row per report of the ``/earnings/{ticker}`` answer, as the earnings set's evening
     fetch stored it (#644).

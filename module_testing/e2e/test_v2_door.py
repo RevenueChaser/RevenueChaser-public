@@ -41,6 +41,14 @@ HOST = "127.0.0.1"
 SERVED = {
     "module_relatedness": {"as_of": "2026-11-20", "rows": [{"ticker": "AAPL", "score": 1.5}]},
     "module_swing_potential": {"data_as_of": "2026-11-19", "rows": [{"ticker": "MSFT", "score": -0.5}]},
+    "module_vix": {
+        "session": "2026-11-20", "prior_session": "2026-11-19", "oi_date": "2026-11-19",
+        "prior_oi_date": "2026-11-18", "spot": 18.5,
+        "greeks_note": ("Greeks are indicative: ThetaData computes VIX option greeks on the VIX spot, not on each "
+                        "expiry's VIX future."),
+        "positioning": {"expiries": []}, "term": {"expiries": []},
+        "history": {"sessions": [], "front_call_oi": [], "vix_close": []},
+    },
 }
 
 

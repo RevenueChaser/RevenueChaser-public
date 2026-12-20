@@ -192,6 +192,34 @@ data class ValueChainEnvelope(
     @SerialName("data") val data: ValueChainData,
 )
 
+/** VIX (v2 envelope): `data` of module_vix.schema.json. */
+@Serializable
+data class VixData(
+    @SerialName("session") val session: String? = null,
+    @SerialName("prior_session") val priorSession: String? = null,
+    @SerialName("oi_date") val oiDate: String? = null,
+    @SerialName("prior_oi_date") val priorOiDate: String? = null,
+    @SerialName("spot") val spot: Double? = null,
+    @SerialName("greeks_note") val greeksNote: String,
+    @SerialName("positioning") val positioning: JsonObject,
+    @SerialName("term") val term: JsonObject,
+    @SerialName("history") val history: JsonObject,
+)
+
+/** The v2 VIX board's payload (module_vix/report.board_payload): session positioning by expiry and strike, term structure, and front-expiry history. */
+@Serializable
+data class VixEnvelope(
+    @SerialName("schema_version") val schemaVersion: Int,
+    @SerialName("board") val board: String,
+    @SerialName("run_id") val runId: String,
+    @SerialName("data_asof") val dataAsof: String? = null,
+    @SerialName("built_at") val builtAt: String,
+    @SerialName("private") val isPrivate: Boolean,
+    @SerialName("renderer") val renderer: String,
+    @SerialName("layout") val layout: JsonObject? = null,
+    @SerialName("data") val data: VixData,
+)
+
 /** Welcome (v2 envelope): `data` of module_welcome.schema.json. */
 @Serializable
 data class WelcomeData(
@@ -214,4 +242,4 @@ data class WelcomeEnvelope(
 )
 
 /** Every board key a schema exists for, in file order. */
-val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_value_chain", "module_welcome")
+val SCHEMA_BOARDS: List<String> = listOf("module_asymmetric_growth", "module_comovement", "module_fundamentals", "module_relatedness", "module_sec_13f", "module_swing_potential", "module_value_chain", "module_vix", "module_welcome")

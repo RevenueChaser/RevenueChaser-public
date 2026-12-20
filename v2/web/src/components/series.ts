@@ -87,3 +87,38 @@ export function lastValue(column: ArrayLike<number | null>): number | null {
   }
   return null;
 }
+
+/** A bar series' total for the legend. A mirrored chart sums magnitudes (its puts are sent negative only to draw them
+ * below the line); a chart of signed values (a change) keeps the sign, so the legend reads as the net. */
+export function seriesSum(column: ArrayLike<number | null>, absolute = true): number | null {
+  let total = 0;
+  let seen = false;
+  for (let index = 0; index < column.length; index += 1) {
+    const value = column[index];
+    if (value !== null && value !== undefined) {
+      total += absolute ? Math.abs(value) : value;
+      seen = true;
+    }
+  }
+  return seen ? total : null;
+}
+
+/** A y-axis tick in absolute value, in the compact style of a mirrored chart (`40k` on both sides). */
+export function absoluteTick(value: number): string {
+  return compactTick(Math.abs(value));
+}
+
+/** A y-axis tick in compact style with its sign (`-2k`, `2.5M`), so a count in the millions fits the axis gutter. */
+export function compactTick(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  const trim = (n: number): string => {
+    const rounded = Math.round(n * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  };
+  // Rounded first, so 999,950 reads 1M and not 1000k.
+  if (Math.round(abs / 100) * 100 >= 1_000_000) return `${sign}${trim(abs / 1_000_000)}M`;
+  if (Math.round(abs) >= 1_000) return `${sign}${trim(abs / 1_000)}k`;
+  return `${sign}${trim(abs)}`;
+}

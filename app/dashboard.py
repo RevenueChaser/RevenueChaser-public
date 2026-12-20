@@ -390,6 +390,7 @@ def _module_file(mod: str) -> Path:
         "module_news": runners.NEWS_LATEST,
         "module_welcome": runners.WELCOME_LATEST,
         "module_settings": runners.SETTINGS_LATEST,
+        "module_vix": runners.VIX_LATEST,
     }.get(mod)
 
 

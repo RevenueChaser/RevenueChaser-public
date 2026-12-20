@@ -215,6 +215,27 @@ describe('the chart block (contract §10)', () => {
     expect(fixed.container.querySelector('.rc-chart-axis')).toBeTruthy();
     expect(fixed.getByRole('button', { name: 'Fixed' })).toBeTruthy();
   });
+
+  it('draws bars with the series sum in the legend, a mirrored axis and marker labels', () => {
+    const bars = {
+      kind: 'chart' as const,
+      xKind: 'value' as const,
+      yLabel: 'Contracts',
+      method: 'Open interest per strike; calls above the line, puts below.',
+      mark: 'bars' as const,
+      mirrored: true,
+      markers: [{ x: 17.39, label: 'VIX 17.39' }],
+      series: [
+        { name: 'Calls', points: [[15, 100], [17, 50], [19, null]] as Array<[number, number | null]> },
+        { name: 'Puts', points: [[15, -70], [17, -30], [19, -5]] as Array<[number, number | null]> },
+      ],
+    };
+    const { container } = render(<ChartBlock body={bars} dataAsof={null} label="Open interest by strike" />);
+    const values = [...container.querySelectorAll('.rc-legend-value')].map((entry) => entry.textContent);
+    expect(values).toEqual(['150', '105']);
+    expect(container.querySelector('[data-rc="chart-method"]')?.textContent).toContain('puts below');
+    expect([...container.querySelectorAll('[data-rc="chart-marker"]')].map((entry) => entry.textContent)).toEqual(['VIX 17.39']);
+  });
 });
 
 describe('the symbol tile is the watch-list control (contract §9.1)', () => {

@@ -33,11 +33,13 @@ const FUNDAMENTALS = 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3';
 const SETTINGS =
   'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2';
 const VALUE_CHAIN = 'M10 14l4-4M8 17l-2 2a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0M16 7l2-2a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0';
+const VIX = 'M3 12c3-6 6-6 9 0s6 6 9 0';
 
 export const V2_BOARDS: readonly (BoardRef & { href: string })[] = [
   { key: 'dashboard', name: 'Welcome', href: '?view=dashboard', icon: <V1Icon d={WELCOME} /> },
   { key: 'module_fundamentals', name: 'Fundamentals', href: '?view=board&board=module_fundamentals', icon: <V1Icon d={FUNDAMENTALS} /> },
   { key: 'module_value_chain', name: 'Value Chain', href: '?view=board&board=module_value_chain', icon: <V1Icon d={VALUE_CHAIN} /> },
+  { key: 'module_vix', name: 'VIX', href: '?view=board&board=module_vix', icon: <V1Icon d={VIX} /> },
   { key: 'module_watchlists', name: 'Watch lists', href: '?view=watchlists', icon: <WatchIcon /> },
   { key: 'module_settings', name: 'Settings', href: '?view=settings', icon: <V1Icon d={SETTINGS} /> },
 ];
@@ -61,6 +63,7 @@ export function shownBoard(search: string): string {
   if (view === 'dashboard') return 'dashboard';
   if (view === 'watchlists') return 'module_watchlists';
   if (view === 'board' && q.get('board') === 'module_value_chain') return 'module_value_chain';
+  if (view === 'board' && q.get('board') === 'module_vix') return 'module_vix';
   return view === null || view === 'board' ? boardFrom(search) : '';
 }
 

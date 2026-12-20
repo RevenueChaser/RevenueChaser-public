@@ -54,6 +54,8 @@ const LiveScreen = lazy(() => import('./live/LiveScreen'));
 const ScreenerScreen = lazy(() => import('./screener/ScreenerScreen'));
 // The Value Chain board draws a graph, not a table (#1796); its screen arrives only with it.
 const ValueChainScreen = lazy(() => import('./valuechain/ValueChainScreen'));
+// The VIX board (v2, part 2 of 2) arrives with its own view.
+const VixScreen = lazy(() => import('./vix/VixScreen'));
 // The Watch lists board (avo 12 Dec 2026) arrives with its view.
 const WatchlistsScreen = lazy(() => import('./watchlists/WatchlistsScreen'));
 
@@ -119,6 +121,13 @@ export function App() {
     return (
       <Suspense fallback={<p className="rc-loading" role="status">Loading the Value Chain board…</p>}>
         <ValueChainScreen />
+      </Suspense>
+    );
+  }
+  if (view === 'board' && screenFor(search) === 'vix') {
+    return (
+      <Suspense fallback={<p className="rc-loading" role="status">Loading the VIX board…</p>}>
+        <VixScreen />
       </Suspense>
     );
   }
