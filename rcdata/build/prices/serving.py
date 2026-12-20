@@ -613,13 +613,15 @@ REKEYED_SQL = """
 # own id (``SPINE_ID``), so a name whose spine row has no ``gvkey`` keeps its FIGI id and nothing moves.
 # A source can still key the FIGI id after the spine moved it (#2213: a Yahoo file fetched under an old CIK):
 # ``yahoo_bars.FIGI_MOVED_SQL`` keys such a file to the spine's id, so the FIGI id is rebuilt empty and moves here.
+# Both rules count every spine id of the FIGI, its own ``figi:`` row and unserved ones included (#2557): a FIGI the
+# spine holds on two ids is ambiguous to both, so the bars and the Yahoo file never part.
 FIGI_REKEYED_SQL = """
     SELECT l.security_id AS old_id, any_value(s.security_id) AS new_id
     FROM (SELECT unnest(?) AS security_id) l
     JOIN stg_spine s ON s.composite_figi = substr(l.security_id, 6)
-    WHERE s.security_id <> l.security_id
-      AND s.security_id IN (SELECT DISTINCT security_id FROM price_bar_daily)
-    GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1"""
+    WHERE s.security_id IS NOT NULL
+    GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1 AND any_value(s.security_id) <> l.security_id
+       AND any_value(s.security_id) IN (SELECT DISTINCT security_id FROM price_bar_daily)"""
 
 
 # A live id the Yahoo fetch saw (``sym:T``, ``figi:X``, ``cik:C:T``) whose Yahoo rows this build serves under another

@@ -279,3 +279,42 @@ def test_a_crsp_split_in_the_margin_before_the_staging_cut_is_staged(december_sp
     stage.write_rows([div], actions.SCHEMA, actions.partition_path(2025))
     row = _serve()
     _same_as_whole(monkeypatch, row)
+
+
+FNDF = "BBG0FNDTEST1"
+
+
+def test_a_yahoo_file_moves_to_an_id_the_live_file_already_serves(live, monkeypatch):
+    """#2557 item 2 (the line the review of #2440 added, ``incremental.scope``: the id a Yahoo file moves **to** is
+    rebuilt whole, "it may be served already"). FNDA and FNDB are two ticker files of one fund with no CIK and no spine
+    ``security`` row. FNDB's ``etf`` row has the FIGI from the start, so it is served as ``figi:F``; FNDA's gets it
+    later, so its file now keys ``figi:F`` too and ``sym:FNDA``'s bars move there. Their sessions do not overlap (no
+    shrink), no FIGI or CIK rule and no changed file adds ``figi:F``: only that line does, and FNDA's Yahoo dividend
+    is made under ``figi:F`` only if it is rebuilt."""
+    from revenuechaser.rcdata.build.prices import yahoo_bars
+
+    from .test_prices_incremental import _spine_etf_with_figi
+
+    def bar(day, dividend=0.0):
+        return {"date": day, "open": 9.0, "high": 9.0, "low": 9.0, "close": 9.0, "volume": 500.0, "split": 0,
+                "dividend": dividend}
+
+    answers = {"FNDA": [bar("2026-10-21"), bar("2026-10-22", 0.5), bar("2026-10-23")],
+               "FNDB": [bar("2026-10-26"), bar("2026-10-27")]}
+    monkeypatch.setattr(yahoo_bars, "_lookup", lambda t: [dict(r) for r in answers[t]])
+    _spine_etf_with_figi([("FNDA", 5e9, None), ("FNDB", 5e9, FNDF)])
+    row = base.run_request({"dataset": yahoo_bars.NAME,
+                            "params": {"as_of": "2026-10-27", "names": ["FNDA", "FNDB"]}})
+    assert row["result"] != "failed", row
+    row = _serve()
+    assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = 'sym:FNDA'")) == 3, _note(row)
+    assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [f"figi:{FNDF}"])) == 2, _note(row)
+    _respine(SPINE)                                         # drops the etf table; still no security row for the fund
+    _spine_etf_with_figi([("FNDA", 5e9, FNDF), ("FNDB", 5e9, FNDF)])
+    row = _serve()
+    assert not _q("SELECT 1 FROM price_bar_daily WHERE security_id = 'sym:FNDA'"), "the sym: id is still served"
+    assert len(_q("SELECT 1 FROM price_bar_daily WHERE security_id = ?", [f"figi:{FNDF}"])) == 5
+    assert f"sym:FNDA -> figi:{FNDF}" in _note(row), _note(row)
+    assert _q("SELECT 1 FROM corporate_action WHERE security_id = ? AND ex_date = '2026-10-22' AND applied "
+              "AND source_id LIKE 'yahoo:div:%'", [f"figi:{FNDF}"]), "FNDA's dividend is not made under figi:F"
+    _same_as_whole(monkeypatch, row)
