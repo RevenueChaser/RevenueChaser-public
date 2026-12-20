@@ -94,7 +94,12 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
     const range: uPlot.Scale['range'] =
       fixed ??
       (isBars
-        ? (_self: uPlot, min: number, max: number): [number, number] => [Math.min(0, min), Math.max(0, max)]
+        ? (_self: uPlot, min: number, max: number): [number, number] => {
+            // An all-zero series (no change at any strike) still gets a scale, not [0, 0].
+            const low = Math.min(0, min);
+            const high = Math.max(0, max);
+            return low === high ? [-1, 1] : [low, high];
+          }
         : undefined);
     const seriesCount = body.series.length;
     const categories = body.categories;

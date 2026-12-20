@@ -117,7 +117,8 @@ export function compactTick(value: number): string {
     const rounded = Math.round(n * 10) / 10;
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   };
-  if (abs >= 1_000_000) return `${sign}${trim(abs / 1_000_000)}M`;
-  if (abs >= 1_000) return `${sign}${trim(abs / 1_000)}k`;
+  // Rounded first, so 999,950 reads 1M and not 1000k.
+  if (Math.round(abs / 100) * 100 >= 1_000_000) return `${sign}${trim(abs / 1_000_000)}M`;
+  if (Math.round(abs) >= 1_000) return `${sign}${trim(abs / 1_000)}k`;
   return `${sign}${trim(abs)}`;
 }

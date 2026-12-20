@@ -31,6 +31,9 @@ export type VixHistory = {
 export type VixData = {
   session: string | null;
   prior_session: string | null;
+  /** The trading day whose close the session's open interest is: ThetaData reports it one day late. */
+  oi_date: string | null;
+  prior_oi_date: string | null;
   spot: number | null;
   greeks_note: string;
   positioning: { expiries: VixPositioningExpiry[] };

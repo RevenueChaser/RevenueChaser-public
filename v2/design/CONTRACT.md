@@ -349,7 +349,7 @@ counterpart names **what it becomes** — that is a stated difference, not a gap
 | `sparkline` | `Sparkline` | `RcSparkline` | native Canvas on the phone |
 | `range-bar` | `RangeBar` | `RcRangeBar` | in-row graphic |
 | `heat-cell` | `HeatCell` | `RcHeatCell` | the colour rule is printed on the screen, not left to a legend |
-| `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared |
+| `chart-block` | `ChartBlock` | `RcChartBlock` | uPlot on the web, native on the phone; §10 is shared; bar mode (mark, mirrored, markers) shared |
 | `legend` | `Legend` | `RcLegend` | names every series; §10 |
 | `filter-bar` | `FilterBar` | `RcFilterSheet` | a context strip says in words whether a filter is on |
 | `chip` | `Chip` | `RcChip` | pill radius; each chip its own fixed column in a row |

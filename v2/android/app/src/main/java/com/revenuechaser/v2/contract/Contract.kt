@@ -197,6 +197,8 @@ data class ValueChainEnvelope(
 data class VixData(
     @SerialName("session") val session: String? = null,
     @SerialName("prior_session") val priorSession: String? = null,
+    @SerialName("oi_date") val oiDate: String? = null,
+    @SerialName("prior_oi_date") val priorOiDate: String? = null,
     @SerialName("spot") val spot: Double? = null,
     @SerialName("greeks_note") val greeksNote: String,
     @SerialName("positioning") val positioning: JsonObject,

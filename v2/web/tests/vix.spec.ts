@@ -2,12 +2,13 @@
  * door. The fixture is invented plausible data in the payload's shape (three positioning expiries, one of them new
  * with null changes, 8-12 strikes each).
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import sample from './fixtures/vix-sample.json';
+// Read, not imported: the package is ESM and Node 22 refuses a JSON import without its attribute (screener.spec.ts does the same).
+const sample = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'vix-sample.json'), 'utf8'));
 
 /** `v2/door/app.py` `_csp()` with no Grafana origin. */
 const CSP = [
@@ -33,6 +34,8 @@ function emptyEnvelope() {
       ...sample.data,
       session: null,
       prior_session: null,
+      oi_date: null,
+      prior_oi_date: null,
       spot: null,
       positioning: { expiries: [] },
       term: { expiries: [] },
@@ -78,7 +81,7 @@ for (const theme of ['light', 'dark'] as const) {
     await open(page, theme);
 
     await expect(page.locator('[data-rc="vix-headline"]')).toHaveText(
-      'VIX 17.39 · session 2026-12-18 · prior 2026-12-17',
+      'VIX 17.39 · session 2026-12-18 · open interest at the close of 2026-12-17',
     );
     await expect(page.locator('[data-rc="vix-expiry"] .rc-segment')).toHaveCount(3);
     await expect(page.locator('[data-rc="vix-expiry"] .rc-segment').first()).toHaveText('Dec 23 · 5d');

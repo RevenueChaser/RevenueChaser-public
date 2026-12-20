@@ -97,6 +97,14 @@ def _session_of(rows: Iterable[dict], sessions: Iterable[Any] | None = None) -> 
     return (_iso(session), _iso(prior))
 
 
+def _oi_date_of(rows: Iterable[dict]) -> str | None:
+    """The session whose close the open interest is: ThetaData reports a session's open interest as of the trading day
+    before it (``thetadata_spx_chain.oi_date_of``, M47), so the board dates its open interest by this, not by the
+    session."""
+    days = [d for d in (_as_day(r.get("oi_date")) for r in rows) if d is not None]
+    return max(days).isoformat() if days else None
+
+
 def _spot_of(rows: Iterable[dict]) -> float | None:
     """The session's VIX spot from the chain rows, as a finite float; ``None`` when no row carries one."""
     for row in rows:
@@ -209,10 +217,13 @@ def term_expiries(session_rows: Iterable[dict], session: Any, spot: Any) -> list
         atm_strike: float | None = None
         atm_iv: float | None = None
         if spot_value is not None:
+            # Only strikes that carry an IV: a listed strike with no open interest has none, and taking it would leave
+            # a gap where the next strike has the number (review of #2562).
             candidates = []
             for row in rows:
                 strike = _to_float(row.get("strike"))
-                if strike is not None:
+                if strike is not None and (_to_float(row.get("call_iv")) is not None
+                                           or _to_float(row.get("put_iv")) is not None):
                     candidates.append((strike, row))
             if candidates:
                 strike, row = min(candidates, key=lambda pair: (abs(pair[0] - spot_value), pair[0]))
@@ -274,6 +285,8 @@ def board_payload(session_rows: Iterable[dict], prior_rows: Iterable[dict],
     return {
         "session": session,
         "prior_session": prior_session,
+        "oi_date": _oi_date_of(session_rows),
+        "prior_oi_date": _oi_date_of(prior_rows),
         "spot": spot,
         "greeks_note": GREEKS_NOTE,
         "positioning": {"expiries": positioning_expiries(session_rows, prior_rows, session)},

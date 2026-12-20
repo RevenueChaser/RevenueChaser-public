@@ -100,6 +100,7 @@ E2E_BY_BOARD: dict[str, tuple[str, ...]] = {
     "module_spx_gamma": ("test_spx_gamma_phone.py", "test_spx_gamma_rcdata.py"),
     "module_swing_potential": ("test_board_swing.py",),
     "module_value_chain": ("test_board_value_chain.py",),
+    "module_vix": (),   # v2 only: the door's own e2e (test_v2_door.py) carries its payload
     "module_watchlists": ("test_watchlist_pair.py", "test_board_watchlists_drag.py"),
     "module_welcome": (),
 }

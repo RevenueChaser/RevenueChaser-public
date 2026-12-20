@@ -64,6 +64,8 @@
       "required": [
         "session",
         "prior_session",
+        "oi_date",
+        "prior_oi_date",
         "spot",
         "greeks_note",
         "positioning",
@@ -84,6 +86,20 @@
             "null"
           ],
           "description": "the session before it, YYYY-MM-DD; null when there is no earlier session"
+        },
+        "oi_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the trading day whose close the session's open interest is (ThetaData reports it one day late), YYYY-MM-DD"
+        },
+        "prior_oi_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the same for the prior session"
         },
         "spot": {
           "type": [
@@ -153,11 +169,23 @@
                   },
                   "call_oi_change": {
                     "type": "array",
-                    "description": "session minus prior open interest, null for every strike of a new expiry"
+                    "description": "session minus prior open interest, null for every strike of a new expiry",
+                    "items": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
                   },
                   "put_oi_change": {
                     "type": "array",
-                    "description": "session minus prior open interest, null for every strike of a new expiry"
+                    "description": "session minus prior open interest, null for every strike of a new expiry",
+                    "items": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
                   }
                 }
               }
@@ -239,7 +267,13 @@
             },
             "vix_close": {
               "type": "array",
-              "description": "session VIX spot, one per session (null when missing)"
+              "description": "session VIX spot, one per session (null when missing)",
+              "items": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
             }
           }
         }

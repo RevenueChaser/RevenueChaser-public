@@ -40,9 +40,9 @@ def test_positioning_keeps_the_three_nearest_expiries_and_positive_strikes_only(
         _row(SESSION - timedelta(days=1), 15, call_oi=100, put_oi=0), # already expired
     ]
     prior_rows = [
-        _row(PRIOR, expiries[0], 15, call_oi=7, put_oi=2, session=PRIOR),
-        _row(PRIOR, expiries[0], 12.5, call_oi=0, put_oi=0, session=PRIOR),   # zero prior: not kept
-        _row(PRIOR, expiries[0], 22, call_oi=3, put_oi=0, session=PRIOR),     # prior-only positive strike
+        _row(expiries[0], 15, call_oi=7, put_oi=2, session=PRIOR),
+        _row(expiries[0], 12.5, call_oi=0, put_oi=0, session=PRIOR),   # zero prior: not kept
+        _row(expiries[0], 22, call_oi=3, put_oi=0, session=PRIOR),     # prior-only positive strike
     ]
     out = report.positioning_expiries(session_rows, prior_rows, SESSION)
     assert [e["expiry"] for e in out] == [e.isoformat() for e in expiries[:3]]
@@ -68,7 +68,7 @@ def test_positioning_change_is_null_for_every_strike_of_a_new_expiry():
     new_expiry = SESSION + timedelta(days=30)
     out = report.positioning_expiries(
         [_row(new_expiry, 15, call_oi=9, put_oi=4), _row(new_expiry, 20, call_oi=1, put_oi=2)],
-        [_row(PRIOR, SESSION + timedelta(days=7), 15, call_oi=5, put_oi=5, session=PRIOR)],
+        [_row(SESSION + timedelta(days=7), 15, call_oi=5, put_oi=5, session=PRIOR)],
         SESSION,
     )
     assert [e["expiry"] for e in out] == [new_expiry.isoformat()]
@@ -103,8 +103,14 @@ def test_term_uses_the_strike_nearest_spot_and_combines_call_and_put_iv():
     assert out[0]["call_oi"] == 7 and out[0]["put_oi"] == 6
     assert out[1]["atm_strike"] == 18.0 and out[1]["atm_iv"] == 0.35     # only the put IV exists
     assert out[2]["atm_strike"] == 19.0 and out[2]["atm_iv"] == 0.25     # only the call IV exists
-    assert out[3]["atm_strike"] == 21.0 and out[3]["atm_iv"] is None
+    assert out[3]["atm_strike"] is None and out[3]["atm_iv"] is None   # no strike of the expiry carries an IV
     assert all(isinstance(e["call_oi"], int) and isinstance(e["put_oi"], int) for e in out)
+
+    # A nearer strike listed with no IV (no open interest) does not take the at-the-money place from one with an IV.
+    gap = SESSION + timedelta(days=35)
+    nearer_empty = [_row(gap, 17.5, call_oi=0, put_oi=0), _row(gap, 17, call_oi=5, put_oi=5, call_iv=0.8, put_iv=0.9)]
+    picked = report.term_expiries(nearer_empty, SESSION, 17.39)[0]
+    assert picked["atm_strike"] == 17.0 and abs(picked["atm_iv"] - 0.85) < 1e-12
 
     without_spot = report.term_expiries(rows, SESSION, None)
     assert all(e["atm_strike"] is None and e["atm_iv"] is None for e in without_spot)
@@ -136,6 +142,8 @@ def test_an_empty_table_is_an_empty_payload_with_null_sessions():
     assert payload == {
         "session": None,
         "prior_session": None,
+        "oi_date": None,
+        "prior_oi_date": None,
         "spot": None,
         "greeks_note": report.GREEKS_NOTE,
         "positioning": {"expiries": []},
@@ -152,7 +160,7 @@ def test_board_payload_is_plain_json_with_sessions_spot_and_history():
         _row(expiry, 15, call_oi=10, put_oi=2, call_iv=0.3, put_iv=0.4, dte_days=30),
         _row(expiry, 20, call_oi=1, put_oi=1, call_iv=float("nan"), put_iv=0.35, dte_days=30),
     ]
-    prior_rows = [_row(PRIOR, expiry, 15, call_oi=6, put_oi=1, session=PRIOR, dte_days=31)]
+    prior_rows = [_row(expiry, 15, call_oi=6, put_oi=1, session=PRIOR, dte_days=31)]
     history_rows = [
         {"session_date": PRIOR, "call_oi": 7, "spot": 17.9},
         {"session_date": SESSION, "call_oi": 11, "spot": float("nan")},
@@ -175,3 +183,14 @@ def test_board_payload_is_plain_json_with_sessions_spot_and_history():
     # One session only: no prior session.
     single = report.board_payload(session_rows, [], [], [SESSION])
     assert single["session"] == SESSION.isoformat() and single["prior_session"] is None
+
+
+def test_open_interest_is_dated_by_its_own_close_not_by_the_session():
+    """ThetaData reports a session's open interest as of the trading day before (M47): the payload carries that day."""
+    expiry = SESSION + timedelta(days=30)
+    today = [dict(_row(expiry, 15, call_oi=3), oi_date=PRIOR)]
+    before = [dict(_row(expiry, 15, call_oi=2, session=PRIOR), oi_date=PRIOR - timedelta(days=1))]
+    payload = report.board_payload(today, before, [], [SESSION, PRIOR])
+    assert payload["oi_date"] == PRIOR.isoformat()
+    assert payload["prior_oi_date"] == (PRIOR - timedelta(days=1)).isoformat()
+    assert report.board_payload(today, [], [], [SESSION])["prior_oi_date"] is None

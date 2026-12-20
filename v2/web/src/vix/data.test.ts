@@ -34,6 +34,8 @@ const expiry: VixPositioningExpiry = {
 const empty: VixData = {
   session: null,
   prior_session: null,
+  oi_date: null,
+  prior_oi_date: null,
   spot: null,
   greeks_note: 'Greeks are indicative.',
   positioning: { expiries: [] },
