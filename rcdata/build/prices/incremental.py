@@ -139,7 +139,7 @@ def whole_reason(ctx: Any) -> str | None:
     from . import KIND
     held = dirty.live_rules(KIND)
     if held:
-        recoded = []  # MUTATION (#2555): the comparison dropped, must go red
+        recoded = [d.name for d in base.kind_datasets(KIND) if held.get(d.name) != dirty.dataset_fingerprint(d)]
         if recoded:
             return f"the build code of {', '.join(recoded)} changed since the live file was built"
     return None
