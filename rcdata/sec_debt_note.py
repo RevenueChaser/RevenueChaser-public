@@ -259,40 +259,38 @@ def _same_day(a: str, b) -> bool:
         return False
 
 
-#: A word, a rate, a number, or an empty table cell (a dash standing alone), which reads as 0.
-_TOKEN = re.compile(r"(?<!\S)[-\u2012-\u2015]+(?!\S)|(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?:\s*%)?|[^\W\d_]+")
+#: A label word (letters, digits glued to them: "B-2", "2L"), a footnote mark "(1)", a rate, a number, or an empty
+#: table cell (a dash standing alone), which reads as 0.
+_TOKEN = re.compile(r"\(\d{1,2}\)|[^\W_]*[^\W\d_][^\W_]*(?:-[^\W_]+)*|(?<!\S)[-\u2012-\u2015]+(?!\S)"
+                    r"|(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?:\s*%)?")
 #: A rate or a year ("5.25% notes due 2028") is part of a row's label, never one of its columns.
 _LABEL_NUMBER = re.compile(r"^(?:.*%|(?:19|20)\d{2})$")
-#: The ways a quote joins two places of the note: "...", ". . .", "…", "[...]".
-_ELLIPSIS = re.compile(r"\s*\[?\s*(?:(?:\.\s*){2}\.|…)\s*\]?\s*")
+#: Read as a space: "$" glued to a dash ("$—") and the zero-width characters some filings put between cells (#2327).
+_GAP = re.compile(r"[$\u200b\u200c\u200d\u2060\ufeff]")
 
 
 def _tokens(text: str) -> list:
-    """Words (lower case), rates and years (as words) and numbers (floats) of ``text``, punctuation and "$" left out;
-    ``None`` ends a line."""
+    """Words, marks, rates and years (as text, lower case) and numbers (floats) of ``text``, punctuation left out.
+    Lines are not kept: the note store writes one table cell per line (``sec_notes._BREAK_TAGS``)."""
     out: list = []
-    for line in unicodedata.normalize("NFKC", str(text or "")).lower().split("\n"):
-        for t in _TOKEN.findall(line):
-            if t[0] not in ".0123456789":
-                out.append(t if t[0].isalpha() else 0.0)
-            else:
-                out.append(t.replace(" ", "") if _LABEL_NUMBER.match(t) else float(t.replace(",", "")))
-        out.append(None)
+    for t in _TOKEN.findall(_GAP.sub(" ", unicodedata.normalize("NFKC", str(text or "")).lower())):
+        if t[0] not in ".0123456789":
+            out.append(0.0 if t[0] in "-\u2012\u2013\u2014\u2015" else t)
+        else:
+            out.append(t.replace(" ", "") if _LABEL_NUMBER.match(t) else float(t.replace(",", "")))
     return out
 
 
 def _segment_end(quote: list, note: list, i: int) -> int:
-    """Where ``quote`` ends when it matches ``note`` from ``note[i]``, else -1. A line end of the note is passed
-    freely; after a number is matched, the later numbers of the same row (a prior-year column) may be skipped. The
-    first number of a row is never skipped, so a quote of the prior-year column alone does not match (#2571)."""
+    """Where ``quote`` ends when it matches ``note`` from ``note[i]``, else -1. After a number is matched, the later
+    numbers of the same row (up to the next word: a prior-year column) may be skipped. The first number of a row is
+    never skipped, so a quote of the prior-year column alone does not match (#2571)."""
     j, in_row = 0, False
     while j < len(quote):
         if i >= len(note):
             return -1
         a, b = quote[j], note[i]
-        if b is None:
-            i, in_row = i + 1, False
-        elif type(a) is type(b) and (a == b if isinstance(a, str) else abs(a - b) <= 1e-9 * max(a, 1.0)):
+        if type(a) is type(b) and (a == b if isinstance(a, str) else abs(a - b) <= 1e-9 * max(a, 1.0)):
             i, j, in_row = i + 1, j + 1, isinstance(a, float)
         elif in_row and isinstance(b, float):
             i += 1
@@ -306,9 +304,8 @@ def _in_note_by_columns(quote: str, message: str) -> bool:
     words and numbers with only later columns of a row left out (#2571: the model quotes the current year of a
     two-column table). A part never starts at a later column of a row either."""
     note, at = _tokens(message), 0
-    parts = [p for p in (_tokens(s) for s in _ELLIPSIS.split(quote)) if any(t is not None for t in p)]
+    parts = [p for p in (_tokens(s) for s in _ELLIPSIS.split(quote)) if p]
     for part in parts:
-        part = [t for t in part if t is not None]
         starts = (i for i in range(at, len(note)) if not (i and isinstance(note[i], float)
                                                            and isinstance(note[i - 1], float)))
         end = next((e for e in (_segment_end(part, note, i) for i in starts) if e >= 0), -1)
@@ -325,11 +322,11 @@ _SCALE_OF = {"thousand": 1_000, "million": 1_000_000, "mn": 1_000_000, "billion"
 
 
 def _scale_in_quote(answer: dict, quote: str) -> int | None:
-    """The scale the quote writes the total (or a part) with, e.g. 1,000,000 for "$200.0 million" when the total is
+    """The scale the quote writes the total with, e.g. 1,000,000 for "$200.0 million" when the total is
     200.0, else None (#2571, Teradyne): such a quote states its own scale, whatever the table caption says."""
-    values = [v for v in (answer.get("total_debt"), answer.get("long_term"), answer.get("current")) if v]
+    total = answer.get("total_debt") or 0.0
     for num, word in _SCALED_AMOUNT.findall(quote):
-        if any(abs(float(num.replace(",", "")) - v) <= 1e-9 * max(v, 1.0) for v in values):
+        if total and abs(float(num.replace(",", "")) - total) <= 1e-9 * max(total, 1.0):
             return _SCALE_OF[word.lower()]
     return None
 
