@@ -390,6 +390,40 @@ jobs:
           path: revenuechaser/v2/android/app/build/reports/tests/
           retention-days: 14
 
+  edgartools:
+    # #2246 xs3-41-I3: the section cutter's tests run against a hand-copied stub of edgartools' Section, so a field
+    # the pinned release renamed would come back null in every answer row with CI green. This installs the pin
+    # (requirements-edgartools.txt, the cutter's own venv, not the builder's) and fails when a name in
+    # cutter_worker.SECTION_FIELDS is neither a field nor an attribute of the real Section. Part of every FULL run.
+    needs: plan
+    if: needs.plan.outputs.mode == 'FULL'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: revenuechaser
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: revenuechaser
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: the pinned edgartools carries every field the cutter stores
+        run: |
+          python -m venv ~/edgar-venv && ~/edgar-venv/bin/pip install -q -r requirements-edgartools.txt
+          ~/edgar-venv/bin/python - <<'PY'
+          import ast, dataclasses
+          from edgar.documents.document import Section
+          src = open("rcdata/build/sec_forms/cutter_worker.py", encoding="utf-8").read()
+          [names] = [ast.literal_eval(n.value) for n in ast.parse(src).body
+                     if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "SECTION_FIELDS" for t in n.targets)]
+          fields = {f.name for f in dataclasses.fields(Section)}
+          missing = [n for n in names if n not in fields and not hasattr(Section, n)]
+          assert not missing, f"edgartools Section has no {missing}: update cutter_worker.SECTION_FIELDS"
+          print(f"edgartools Section carries all {len(names)} SECTION_FIELDS")
+          PY
+
   red-on-base:
     # A test the PR adds that already passes on the merge-base proves nothing about the change
     # (scripts/red_on_base.py; plan home-server/2026-11-08_review-llm-coder-llm-plan.md step 3). It reports, it does
@@ -469,7 +503,7 @@ jobs:
     # A label other than full-ci starts a run that tests nothing: its gate repeats the latest completed merge-gate
     # on the same head (job earlier-gate), so a triage label after a green FULL run does not turn the head red;
     # with no earlier gate it is skipped.
-    needs: [plan, unit, e2e, web, android, earlier-gate]
+    needs: [plan, unit, e2e, web, android, edgartools, earlier-gate]
     if: always() && (needs.earlier-gate.result == 'skipped' || needs.earlier-gate.outputs.last != '')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -484,6 +518,7 @@ jobs:
           E2E: ${{ needs.e2e.result }}
           WEB: ${{ needs.web.result }}
           ANDROID: ${{ needs.android.result }}
+          EDGARTOOLS: ${{ needs.edgartools.result }}
           TREE: ${{ needs.plan.outputs.tree }}
           DFSS: ${{ needs.plan.outputs.dfss }}
           DFSS_NOTE: ${{ needs.plan.outputs.dfss_note }}
@@ -505,5 +540,6 @@ jobs:
           # The web job is skipped only when the selector said so; a FULL run always runs it.
           [ "$UNIT" = success ] && [ "$E2E" = success ] || { echo "::error::FULL run: unit=$UNIT, e2e=$E2E"; exit 1; }
           [ "$WEB" = success ] || [ "$WEB" = skipped ] || { echo "::error::FULL run: web=$WEB"; exit 1; }
+          [ "$EDGARTOOLS" = success ] || { echo "::error::FULL run: edgartools=$EDGARTOOLS"; exit 1; }
           # Read by job plan on the push to main that merges this tree (mode SKIP). Keep the text as it is.
           echo "::notice title=tested-tree::tested-tree $TREE"
