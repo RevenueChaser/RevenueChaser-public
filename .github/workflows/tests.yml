@@ -359,15 +359,27 @@ jobs:
           packages: 'platforms;android-36 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
       - name: unit tests, Roborazzi screenshots, a debug build and an unsigned release build
-        # recordRoborazziDebug runs every unit test and writes the ScreenShotsTest images (plan Fundamentals step 7).
+        # The ScreenShotsTest images are verified against the baselines committed in app/src/test/screenshots/
+        # (#2246 xs3-32-I1, avo 20 Dec 2026 22:07: "karşılaştırsın"), so a changed pixel fails the job with a
+        # *_compare.png in the artifact. A pull request that changes the look on purpose carries the label
+        # screenshots-changed: it records them again, and its author commits the recorded PNGs from the artifact,
+        # so the head the merge pins holds the new baselines. A new screenshot test has no baseline: record it the same way.
         # assembleRelease is unsigned and runs R8, so a missing keep rule fails here, not on the Dell (V2 APK plan 4.7, avo 2A).
-        run: ./gradlew --no-daemon recordRoborazziDebug assembleDebug assembleRelease
+        env:
+          RECORD: ${{ contains(github.event.pull_request.labels.*.name, 'screenshots-changed') }}
+        run: |
+          task=verifyRoborazziDebug
+          if [ "$RECORD" = true ]; then task=recordRoborazziDebug; fi
+          echo "Screenshots: $task"
+          ./gradlew --no-daemon "$task" assembleDebug assembleRelease
       - name: keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-screenshots
-          path: revenuechaser/v2/android/app/build/outputs/roborazzi/
+          path: |
+            revenuechaser/v2/android/app/src/test/screenshots/
+            revenuechaser/v2/android/app/build/outputs/roborazzi/
           if-no-files-found: ignore
           retention-days: 14
       - name: keep the test report when something fails

@@ -53,7 +53,8 @@ import java.util.TimeZone
 
 /**
  * The Fundamentals screener at avo's phone width (411 x 806 dp, contract §5.2), light theme only, on the invented
- * fixtures in `fixtures/` (plan step 7, F11). CI records them as the `android-screenshots` artifact: the list, the
+ * fixtures in `fixtures/` (plan step 7, F11). CI verifies them against the baselines in `src/test/screenshots/`
+ * (#2246 xs3-32-I1; the label `screenshots-changed` records them again): the list, the
  * detail sheet, the Turnaround tab with its pool, the states, the filter sheet with filters on, the sort sheet, the
  * SCAN panel with its problem banners and the open "About these figures" fold. A sheet is drawn as its content, as the
  * detail sheet is: a modal sheet is a window of its own, outside the root this rule captures.
