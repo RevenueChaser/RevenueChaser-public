@@ -20,6 +20,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,13 +46,19 @@ import com.revenuechaser.v2.ui.RcSkeletonRows
 import com.revenuechaser.v2.ui.Tabular
 import com.revenuechaser.v2.ui.age
 
+/** The picks as a flat [job, provider, model, ...] list, so unsaved choices survive a rotation. */
+internal val PicksSaver = Saver<Map<String, Pick>?, ArrayList<String>>(
+    save = { m -> m?.flatMapTo(ArrayList()) { (job, p) -> listOf(job, p.provider, p.model) } },
+    restore = { l -> l.chunked(3).associate { (job, provider, model) -> job to Pick(provider, model) } },
+)
+
 @Composable
 fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
     val c = LocalRc.current
     val ui = laneUi(vm.settings.llm)
     val card = ui.parsed
     val jobs = card?.jobs.orEmpty()
-    var picks by remember { mutableStateOf<Map<String, Pick>?>(null) }
+    var picks by rememberSaveable(stateSaver = PicksSaver) { mutableStateOf<Map<String, Pick>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<String?>(null) }
@@ -63,8 +71,12 @@ fun LlmSection(vm: RcViewModel, onLeave: () -> Unit) {
     LaunchedEffect(jobs) {
         if (card == null) return@LaunchedEffect
         val p = picks
-        if (p == null || seededFrom == null || changesFor(seededFrom!!, p).isEmpty()) {
+        // After a rotation the picks come back but the seed does not: the jobs held by the view model are that seed.
+        val seed = seededFrom ?: jobs
+        if (p == null || changesFor(seed, p).isEmpty()) {
             picks = picksOf(jobs); seededFrom = jobs
+        } else {
+            seededFrom = seed
         }
     }
     val effective = picks ?: picksOf(jobs)

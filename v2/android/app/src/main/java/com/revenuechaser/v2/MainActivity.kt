@@ -377,9 +377,12 @@ class RcViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A saved-views / scan-settings GET (same Door seam; done on the callback's own dispatcher). */
-    fun doorGet(path: String, done: (Result<Pair<Int, String>>) -> Unit) {
+    fun doorGet(path: String, done: (Result<Pair<Int, String>>) -> Unit) = doorGet(path, { code, text -> code to text }, done)
+
+    /** A GET whose answer is parsed off Main as well; `done` gets the parsed value (or the failure) on Main. */
+    fun <T> doorGet(path: String, parse: (Int, String) -> T, done: (Result<T>) -> Unit) {
         viewModelScope.launch {
-            val res = withContext(Dispatchers.IO) { runCatching { door.getText(path) } }
+            val res = withContext(Dispatchers.IO) { runCatching { door.getText(path).let { (code, text) -> parse(code, text) } } }
             done(res)
         }
     }
@@ -764,7 +767,7 @@ fun App(vm: RcViewModel) {
                                 head = vcHead,
                                 nowMs = now,
                                 reload = vcReload,
-                                onPart = { path, done -> vm.doorGet(path, done) },
+                                onPart = { path, parse, done -> vm.doorGet(path, parse, done) },
                             )
                             "live" -> LiveScreen(
                                 lists = listsParsed,

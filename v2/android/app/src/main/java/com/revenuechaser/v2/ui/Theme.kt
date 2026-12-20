@@ -57,6 +57,8 @@ fun RcTheme(pref: String?, content: @Composable () -> Unit) {
             onSurface = c.fg, surfaceVariant = c.card2, onSurfaceVariant = c.muted, outline = c.inputBorder,
             surfaceContainer = c.sidebar, secondaryContainer = c.accentSoft, onSecondaryContainer = c.bright)
     }
+    // The *Emphasized styles stay M3's own: in material3 1.4.0 the constructor that sets them is internal and no
+    // component reads them (checked in the 1.4.0 classes). shortcut: set them to Inter once a bump makes them public.
     val typography = MaterialTheme.typography.let { t ->
         t.copy(
             displayLarge = t.displayLarge.copy(fontFamily = Inter),

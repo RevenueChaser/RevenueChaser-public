@@ -108,7 +108,8 @@ fun ValueChainScreen(
     head: VcHead?,
     nowMs: Long,
     reload: Int = 0,
-    onPart: (String, (Result<Pair<Int, String>>) -> Unit) -> Unit = { _, _ -> },
+    // path, parse (run off Main by the caller: the part body and the focal company's graph), done (on Main).
+    onPart: (String, (Int, String) -> Pair<JsonObject?, Graph>, (Result<Pair<JsonObject?, Graph>>) -> Unit) -> Unit = { _, _, _ -> },
 ) {
     val c = LocalRc.current
 
@@ -158,18 +159,18 @@ fun ValueChainScreen(
             return
         }
         graphs = graphs + (ticker to GraphState(loading = true))
-        onPart("api/v1/boards/module_value_chain/part/$key") { result ->
-            val res = result.mapCatching { (code, text) ->
-                when {
-                    code == 404 -> null
-                    code in 200..299 -> parseGraphPart(text) ?: error("bad graph part")
-                    else -> error("HTTP $code")
-                }
+        onPart("api/v1/boards/module_value_chain/part/$key", { code, text ->
+            val part = when {
+                code == 404 -> null
+                code in 200..299 -> parseGraphPart(text) ?: error("bad graph part")
+                else -> error("HTTP $code")
             }
-            if (res.isSuccess) {
-                parts[key] = res
-                graphs = graphs + (ticker to GraphState(graph = graphIn(res.getOrNull(), ticker)))
-            } else {
+            part to graphIn(part, ticker)
+        }) { res ->
+            res.onSuccess { (part, graph) ->
+                parts[key] = Result.success(part)
+                graphs = graphs + (ticker to GraphState(graph = graph))
+            }.onFailure {
                 graphs = graphs + (ticker to GraphState(failed = true))
             }
         }

@@ -1,10 +1,12 @@
 package com.revenuechaser.v2
 
+import androidx.compose.runtime.saveable.SaverScope
 import com.revenuechaser.v2.repo.AUTO_BUTTONS
 import com.revenuechaser.v2.repo.LLM_CONFIRM_PREFIX
 import com.revenuechaser.v2.repo.LLM_RESET_PATH
 import com.revenuechaser.v2.repo.LLM_SAVE_PATH
 import com.revenuechaser.v2.repo.LlmAnswer
+import com.revenuechaser.v2.repo.Pick
 import com.revenuechaser.v2.repo.SETTINGS_PRESSES
 import com.revenuechaser.v2.repo.SettingsRoutes
 import com.revenuechaser.v2.repo.activeJobsFirst
@@ -17,6 +19,7 @@ import com.revenuechaser.v2.repo.parseLogs
 import com.revenuechaser.v2.repo.parseQueue
 import com.revenuechaser.v2.repo.picksOf
 import com.revenuechaser.v2.repo.queueState
+import com.revenuechaser.v2.ui.settings.PicksSaver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -200,5 +203,13 @@ class SettingsDataTest {
     fun `the phone offers no Remove for an automation`() {
         assertFalse(AUTO_BUTTONS.values.flatten().any { it.first == "remove" })
         assertEquals(listOf("disable", "run"), AUTO_BUTTONS["enabled"]!!.map { it.first })
+    }
+
+    @Test
+    fun `unsaved LLM picks survive a rotation`() {
+        val picks = mapOf("news" to Pick("grok", "grok-4.7"), "vc" to Pick("deepseek", "v4-flash"))
+        val saved = with(PicksSaver) { SaverScope { true }.save(picks) }!!
+        assertEquals(picks, PicksSaver.restore(saved))
+        assertNull(with(PicksSaver) { SaverScope { true }.save(null) })
     }
 }

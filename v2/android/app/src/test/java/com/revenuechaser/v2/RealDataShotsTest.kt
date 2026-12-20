@@ -151,9 +151,9 @@ class RealDataShotsTest {
         val data = parseVcData(body)
         val head = parseVcHead(bytes("vc.boards_module_value_chain_part_vc-head.json"))
         shot("valuechain") {
-            com.revenuechaser.v2.ui.ValueChainScreen(Snapshot(body, now, checked = true), data, head, now) { path, done ->
+            com.revenuechaser.v2.ui.ValueChainScreen(Snapshot(body, now, checked = true), data, head, now) { path, parse, done ->
                 val f = File(dir, "vc.part_" + path.substringAfterLast('/') + ".json")
-                done(if (f.isFile) Result.success(200 to f.readText()) else Result.success(404 to ""))
+                done(runCatching { if (f.isFile) parse(200, f.readText()) else parse(404, "") })
             }
         }
     }
