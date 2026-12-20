@@ -15,12 +15,12 @@ def test_the_hourly_build_pass_leaves_the_night_chain_kinds_to_their_timers(monk
     datasets = {"x/fund": SimpleNamespace(name="x/fund", kind="fundamentals"),
                 "x/reads": SimpleNamespace(name="x/reads", kind="sec_reads")}
     rows = {name: (why, rid) for name, why, rid, _ in due.enqueue_due(datasets, stage="build")}
-    assert rows["x/fund"][1] is None and "own night chain timer" in rows["x/fund"][0]
+    assert rows["x/fund"][1] is None and "has its own timer" in rows["x/fund"][0]
     assert "night chain" not in rows["x/reads"][0]                      # not a chained kind: the ordinary rules
     # A kind's own timer (``--kind``) still takes its kind.
     own = {name: why for name, why, _, _ in due.enqueue_due(datasets, stage="build", kinds=("fundamentals",))}
     assert "night chain" not in own["x/fund"]
-    assert set(due.CHAINED_KINDS) == set(automations.NIGHT_BUILD_CHAIN)
+    assert set(due.CHAINED_KINDS) == {*automations.NIGHT_BUILD_CHAIN, "options"}  # options: own timer (#2333)
 
 
 class _Ctx:
