@@ -536,7 +536,7 @@ def enqueue_due(datasets: dict | None = None, stage: str | None = None,
         if kinds and datasets[name].kind not in kinds:
             continue
         if stage == "build" and not kinds and datasets[name].kind in CHAINED_KINDS:
-            out.append((name, f"not due (the {datasets[name].kind} build has its own night chain timer)", None, False))
+            out.append((name, f"not due (the {datasets[name].kind} build has its own timer)", None, False))
             continue
         try:
             # avo, 10 Nov 2026 ("burada yaptigim her ayarin uygulanabilir oldugundan emin ol"): a dataset the fetch

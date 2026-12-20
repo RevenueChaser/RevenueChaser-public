@@ -171,10 +171,12 @@ def _kind_row(kind: str):
 
 def test_every_store_build_waits_for_the_writer_turn_instead_of_exiting_3_at_once():
     """avo, 5 Dec 2026: a busy build lock cost the night's build (exit 3, no --wait); each build now waits for it."""
-    for kind in (*A.NIGHT_BUILD_CHAIN, "prices", "options"):
+    for kind in (*A.NIGHT_BUILD_CHAIN, "prices"):
         e = _kind_row(kind)
         assert e.args[-2:] == ("--wait", "3600"), kind
         assert e.settings.limit_minutes > 60 + (e.chain_wait_minutes if e.after else 0), kind
+    o = _kind_row("options")   # #2333: it meets the night chain's builds on the lock, so it waits 3 h
+    assert o.args[-2:] == ("--wait", "10800") and o.settings.limit_minutes == 120 + 180 + 60
     m = A.entry("RC-Build-Market")
     assert m.args[-2:] == ("--wait", "1800") and m.settings.limit_minutes == 60
 
@@ -400,9 +402,9 @@ def test_the_options_build_waits_for_the_evening_chain_then_builds_anyway(tmp_pa
     """#2333 (avo, 20 Dec 2026: "Tek build olsun zincir bitince"): one options build, once the chain's done file is
     there; a chain that never finishes costs the wait, never the build."""
     from revenuechaser.rcdata.build.options import thetadata_option_chain as chain
-    done = tmp_path / "done.json.gz"
+    done = tmp_path / "typed.json.gz"
     seen = []
-    monkeypatch.setattr(chain, "done_path", lambda session: seen.append(session) or done)
+    monkeypatch.setattr(chain, "typed_path", lambda session: seen.append(session) or done)
     now = [datetime(2026, 12, 22, 5, 30, tzinfo=timezone.utc)]          # Tue 06:30 Amsterdam: Monday's session
 
     def sleep(_s):

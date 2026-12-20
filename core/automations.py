@@ -177,8 +177,12 @@ MARKET_LOCK_WAIT_S = 1800   # market, the short twice-a-day build, waits half an
 NIGHT_CHAIN_WAIT_MIN = 120
 # A step's limit: the chain wait, the lock wait and the build's own two hours (166 builder runs peaked at 107 min).
 NIGHT_BUILD_LIMIT_MIN = NIGHT_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 120
-# The options build's wait for the evening chain's done.json.gz (#2333): it was done 06:42, 07:14, 06:46 (16-18 Dec 2026).
+# The options build's wait for the evening chain's typed session (#2333): its done file came 06:42, 07:14, 06:46
+# (16-18 Dec 2026), typing follows it. Then the writer turn: up to 3 h, because the build now meets the chain's
+# fundamentals (06:35), ownership (07:25) and sec_forms (08:05) builds on the one build lock (an exit 3 is neutral,
+# so a shorter wait could lose the day's only options build without a red row).
 OPTION_CHAIN_WAIT_MIN = 120
+OPTION_LOCK_WAIT_S = 3 * 3600
 # The board Fetches wait for the day's prices build (avo, 5 Dec 2026, card "A: Prices 11:50, Fetch ardindan"): each
 # needs the prices store to hold SPY's bar of the latest complete session, which WRDS has only from 05:00 New York
 # (rcdata/build/due.py EARLIEST_NY_HOUR), so the build runs at 12:25 and a Fetch's timer is only its earliest start.
@@ -283,8 +287,8 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         # 30 min waiting for the turn at most, then the build (about 2 minutes, 24 Nov 2026)
         settings=TaskSettings(time_limit_minutes=60)),
     AutomationEntry(
-        name="RC-Build-Options", label="Options build (nightly)",
-        args=_build_args("options"),
+        name="RC-Build-Options", label="Options build (daily, after the chain)",
+        args=_build_args("options", OPTION_LOCK_WAIT_S),
         time="06:30", unit_name=OPTIONS_BUILD_UNIT,
         description="options.duckdb's own build (avo, 4 Dec 2026: one build a day, each store its own timer): not before "
                     "06:30, and once the evening ThetaData chain (thetadata/option_chain) has written its done file for "
@@ -292,10 +296,10 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     "ends about 06:45), the options sources staged as Parquet are built and the file swapped in, then "
                     "the queued options requests run; no other kind is touched. It waits up to 2 hours for the chain, "
                     "then builds anyway. Outside the night chain. While a job lock is held or another builder runs it "
-                    "waits up to 60 minutes for the writer turn (avo, 5 Dec 2026), then exits 3. Writes options.duckdb "
-                    "and ops.sqlite, with its own job_runs2 row per run.",
-        # the chain wait, 60 min waiting for the turn at most, then the build's own hour
-        settings=TaskSettings(time_limit_minutes=OPTION_CHAIN_WAIT_MIN + BUILD_LOCK_WAIT_S // 60 + 60)),
+                    "waits up to 3 hours for the writer turn (the night chain's builds run beside it), then exits 3. "
+                    "Writes options.duckdb and ops.sqlite, with its own job_runs2 row per run.",
+        # the chain wait, 3 h waiting for the turn at most, then the build's own hour
+        settings=TaskSettings(time_limit_minutes=OPTION_CHAIN_WAIT_MIN + OPTION_LOCK_WAIT_S // 60 + 60)),
     *(AutomationEntry(
         name=f"RC-Build-{kind.replace('_', '-').title()}", label=f"{kind} build (nightly)",
         args=_build_args(kind),
@@ -307,6 +311,7 @@ REGISTRY: tuple[AutomationEntry, ...] = (
                     + (f"A step of the night chain (avo, 5 Dec 2026): it first waits for {_chained_after(kind)}'s run "
                        "of tonight to end, whatever its exit (order only, never blocked), then"
                        if _chained_after(kind) else
+                       "The head of the night chain: it" if kind in NIGHT_BUILD_CHAIN else
                        "Outside the night chain (avo, 5 Dec 2026): it")
                     + " waits up to 60 minutes for the writer turn while a job lock is held or another builder runs, "
                     f"and only then exits 3. Writes {kind}.duckdb and ops.sqlite, with its own job_runs2 row per run.",
@@ -1429,16 +1434,17 @@ def wait_for_chain(e: AutomationEntry, *, clock: Callable[[], datetime] | None =
 
 def wait_for_option_chain(*, clock: Callable[[], datetime] | None = None,
                           sleep: Callable[[float], None] | None = None) -> str:
-    """The options build's wait (#2333): until ``thetadata/option_chain`` wrote ``done.json.gz`` for the latest
-    complete session, at most ``OPTION_CHAIN_WAIT_MIN``; never blocks, so a chain that does not finish costs only the
-    wait. A day without a new session finds the file at once."""
+    """The options build's wait (#2333): until ``thetadata/option_chain`` typed the latest complete session
+    (``typed.json.gz``, written after ``done.json.gz`` and the session's Parquet), at most ``OPTION_CHAIN_WAIT_MIN``;
+    never blocks, so a chain that does not finish costs only the wait. A day without a new session finds the file at
+    once."""
     from revenuechaser.core import calendar
     from revenuechaser.rcdata.build.options import thetadata_option_chain as chain
     clock = clock or (lambda: datetime.now(timezone.utc))
     sleep = sleep or _time.sleep
     started = clock()
     session = calendar.latest_complete_session(started)
-    while not chain.done_path(session).exists():
+    while not chain.typed_path(session).exists():
         if clock() - started >= timedelta(minutes=OPTION_CHAIN_WAIT_MIN):
             return f"option chain: {session} not done after {OPTION_CHAIN_WAIT_MIN} min; building anyway"
         sleep(CHAIN_POLL_SECONDS)
@@ -1617,7 +1623,10 @@ def run_task(name: str, python: str | None = None, cwd: Path | str | None = None
         if e.name == "RC-Build-Options":
             fh.write(f"chain: waiting for thetadata/option_chain (up to {OPTION_CHAIN_WAIT_MIN} min)\n")
             fh.flush()
-            fh.write(wait_for_option_chain(clock=clock, sleep=sleep) + "\n")
+            try:
+                fh.write(wait_for_option_chain(clock=clock, sleep=sleep) + "\n")
+            except Exception as exc:  # noqa: BLE001 — the wait orders the build, never stops it
+                fh.write(f"option chain: wait failed ({exc!r}); building anyway\n")
             fh.flush()
         # Every command gets the chain id, whether or not it writes tables: it is what ties this run's row to the
         # rows of the runs it causes (a builder pass's dataset runs), and the step that writes no table has
