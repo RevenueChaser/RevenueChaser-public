@@ -39,15 +39,17 @@ def test_a_quote_of_the_prior_year_column_alone_is_still_rejected():
 
 
 def test_an_empty_current_year_cell_is_not_skipped():
-    for text in (TABLE, CELLS, "Revolver\u200b—\u200b150.0"):
+    for text in (TABLE, CELLS, "Revolver\u200b—\u200b150.0", "Revolver (—) 150.0"):
         got = _check("Revolver 150.0", 150.0, text=text)
         assert got["unsupported"] == "quote not in the note", text
 
 
 def test_a_label_number_or_a_footnote_mark_is_not_a_column():
     for text, quote in (("Term loan B-2 500.0 480.0", "Term loan B-2 480.0"),
-                        ("Total debt (1) 800.0 930.0", "Total debt (1) 930.0")):
-        got = _check(quote, 480.0 if "B-2" in quote else 930.0, text=text)
+                        ("Total debt (1) 800.0 930.0", "Total debt (1) 930.0"),
+                        ("Tranche 2 500.0 480.0", "Tranche 2 480.0"),
+                        ("Total debt 1 800.0 930.0", "Total debt 1 930.0")):
+        got = _check(quote, float(quote.split()[-1]), text=text)
         assert got["unsupported"] == "quote not in the note", quote
     got = _check("Term loan B-2 500.0", 500.0, text="Term loan B-2\n500.0\n480.0")
     assert "unsupported" not in got

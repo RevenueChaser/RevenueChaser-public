@@ -261,12 +261,14 @@ def _same_day(a: str, b) -> bool:
 
 #: A label word (letters, digits glued to them: "B-2", "2L"), a footnote mark "(1)", a rate, a number, or an empty
 #: table cell (a dash standing alone), which reads as 0.
-_TOKEN = re.compile(r"\(\d{1,2}\)|[^\W_]*[^\W\d_][^\W_]*(?:-[^\W_]+)*|(?<!\S)[-\u2012-\u2015]+(?!\S)"
+_TOKEN = re.compile(r"\(\d{1,2}\)|[^\W_]*[^\W\d_][^\W_]*(?:-[^\W_]+)*|(?<![^\W_])[-\u2012-\u2015]+(?![^\W_])"
                     r"|(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)(?:\s*%)?")
 #: A rate or a year ("5.25% notes due 2028") is part of a row's label, never one of its columns.
 _LABEL_NUMBER = re.compile(r"^(?:.*%|(?:19|20)\d{2})$")
 #: Read as a space: "$" glued to a dash ("$—") and the zero-width characters some filings put between cells (#2327).
 _GAP = re.compile(r"[$\u200b\u200c\u200d\u2060\ufeff]")
+#: The ways a quote joins two places of the note: "...", ". . .", "…", "[...]".
+_ELLIPSIS = re.compile(r"\s*\[?\s*(?:(?:\.\s*){2}\.|…)\s*\]?\s*")
 
 
 def _tokens(text: str) -> list:
@@ -291,7 +293,9 @@ def _segment_end(quote: list, note: list, i: int) -> int:
             return -1
         a, b = quote[j], note[i]
         if type(a) is type(b) and (a == b if isinstance(a, str) else abs(a - b) <= 1e-9 * max(a, 1.0)):
-            i, j, in_row = i + 1, j + 1, isinstance(a, float)
+            # A small whole number right after a word ("Tranche 2", a flattened footnote "1") may be the label's.
+            label = isinstance(a, float) and 0 < a < 100 and a == int(a) and j > 0 and isinstance(quote[j - 1], str)
+            i, j, in_row = i + 1, j + 1, isinstance(a, float) and not label
         elif in_row and isinstance(b, float):
             i += 1
         else:
