@@ -195,7 +195,7 @@ private fun TableRowView(row: WRow, cols: List<Col>, withSparkline: Boolean) {
                 val color = if (tone != 0) toneColor(c, tone) else if (i == 0) c.bright else c.fg
                 Text(
                     row.cells[col.key] ?: DASH, color = color, fontSize = 12.5.sp,
-                    style = if (col.kind == "text") TextStyle.Default else Tabular,
+                    style = if (col.kind == "text") TextStyle(fontFamily = Inter) else Tabular,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
