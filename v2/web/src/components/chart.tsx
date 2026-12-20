@@ -20,6 +20,7 @@ import { Legend } from './panel';
 import { SegmentedControl } from './primitives';
 import {
   absoluteTick,
+  compactTick,
   alignedData,
   CategoricalChartBlocked,
   lastValue,
@@ -132,7 +133,12 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
               stroke: resolved('--muted', element),
               grid: { stroke: resolved('--grid', element), width: 1 },
               label: body.yLabel,
-              values: body.mirrored === true ? (_self, splits) => splits.map((value) => absoluteTick(value)) : undefined,
+              values:
+                body.mirrored === true
+                  ? (_self, splits) => splits.map((value) => absoluteTick(value))
+                  : body.compactTicks === true
+                    ? (_self, splits) => splits.map((value) => compactTick(value))
+                    : undefined,
             },
           ],
           series: [
@@ -140,7 +146,8 @@ export function ChartBlock({ body, dataAsof, height = 220, label }: ChartBlockPr
             ...body.series.map((series, index) => {
               const colour = resolved(tokens.names[index], element);
               if (isBars) {
-                const align: -1 | 0 | 1 = seriesCount === 2 ? (index === 0 ? 1 : -1) : 0;
+                // The first series (calls) stands left of the second in its slot, the order the legend reads.
+                const align: -1 | 0 | 1 = seriesCount === 2 ? (index === 0 ? -1 : 1) : 0;
                 return {
                   label: series.name,
                   stroke: colour,

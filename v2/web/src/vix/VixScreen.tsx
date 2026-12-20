@@ -82,6 +82,7 @@ function positioningBodies(
       yLabel: 'Contracts',
       method: `Change in open interest per strike for the ${name} expiry, ${session ?? MISSING} against ${priorSession ?? MISSING}; a bar above the line is contracts added, below the line contracts closed. VIX and VIXW summed.`,
       mark: 'bars',
+      compactTicks: true,
       markers,
       ...axis,
       series: [
@@ -101,7 +102,7 @@ function termBodies(
     xKind: 'value',
     yLabel: 'ATM IV (%)',
     decimals: 1,
-    method: 'IV at the strike nearest the VIX close; mean of call and put IV where both exist.',
+    method: 'IV at the strike nearest the VIX close, against calendar days to expiry; mean of call and put IV where both exist.',
     series: [
       {
         name: 'ATM IV',
@@ -130,6 +131,7 @@ function termBodies(
     yLabel: 'Contracts',
     method: 'Call open interest of the front monthly expiry at the close of each session, last 1 year (weeklies left out: their open interest restarts every week).',
     decimals: 0,
+    compactTicks: true,
     series: [
       {
         name: 'Front-month call OI',

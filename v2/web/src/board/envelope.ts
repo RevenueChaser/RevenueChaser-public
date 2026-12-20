@@ -118,6 +118,8 @@ export type ChartBody = {
   categories?: string[];
   /** Decimals of the legend's last value on a line chart; 2 when absent (a count wants 0). */
   decimals?: number;
+  /** Compact y ticks with their sign (`2.5M`, `-2k`) for counts too long for the axis gutter. */
+  compactTicks?: boolean;
 };
 
 export type JudgementBody = {

@@ -105,13 +105,19 @@ export function seriesSum(column: ArrayLike<number | null>, absolute = true): nu
 
 /** A y-axis tick in absolute value, in the compact style of a mirrored chart (`40k` on both sides). */
 export function absoluteTick(value: number): string {
+  return compactTick(Math.abs(value));
+}
+
+/** A y-axis tick in compact style with its sign (`-2k`, `2.5M`), so a count in the millions fits the axis gutter. */
+export function compactTick(value: number): string {
   if (!Number.isFinite(value)) return '';
+  const sign = value < 0 ? '-' : '';
   const abs = Math.abs(value);
   const trim = (n: number): string => {
     const rounded = Math.round(n * 10) / 10;
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
   };
-  if (abs >= 1_000_000) return `${trim(abs / 1_000_000)}M`;
-  if (abs >= 1_000) return `${trim(abs / 1_000)}k`;
-  return trim(abs);
+  if (abs >= 1_000_000) return `${sign}${trim(abs / 1_000_000)}M`;
+  if (abs >= 1_000) return `${sign}${trim(abs / 1_000)}k`;
+  return `${sign}${trim(abs)}`;
 }

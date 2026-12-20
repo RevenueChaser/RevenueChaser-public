@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   absoluteTick,
+  compactTick,
   alignedData,
   CATEGORICAL_TOKENS,
   CategoricalChartBlocked,
@@ -111,5 +112,15 @@ describe('the bar form of a chart series', () => {
     expect(absoluteTick(2_500)).toBe('2.5k');
     expect(absoluteTick(-1_500_000)).toBe('1.5M');
     expect(absoluteTick(0)).toBe('0');
+  });
+});
+
+describe('compact axis ticks', () => {
+  it('keeps the sign and shortens thousands and millions', () => {
+    expect(compactTick(2_500_000)).toBe('2.5M');
+    expect(compactTick(-2_000)).toBe('-2k');
+    expect(compactTick(0)).toBe('0');
+    expect(compactTick(17.39)).toBe('17.4');
+    expect(compactTick(Number.NaN)).toBe('');
   });
 });
