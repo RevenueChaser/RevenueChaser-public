@@ -328,6 +328,19 @@ def test_a_by_hand_backfill_asks_a_past_session_and_the_daily_pass_resumes_it(mo
     assert oc.done_path(D).exists() and {r["ticker"] for r in _quotes(D)} == {"AAA", "EEE"}
 
 
+def test_a_backfill_also_fills_far_contracts_so_the_session_closes_in_one_command(monkeypatch):
+    """#2573 (measured 20 Dec 2026, #2550): sessions held every answer but stayed open, waiting for far_contracts."""
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 12, 14, 0, tzinfo=calendar.NY))
+    monkeypatch.setattr(far, "MIN_DTE", 1)            # the invented list's expiry counts as far
+    for p in (far.done_path(D), far.answer_path(D, "eod"), far.answer_path(D, "oi")):
+        p.unlink()
+    handler, asked = _handler()
+    with _ctx(handler) as ctx:
+        oc.DATASET.backfill(ctx, D, D)
+    assert far.done_path(D).exists(), "the backfill asked far_contracts of the session"
+    assert oc.done_path(D).exists(), "and the session closed in the same command"
+
+
 def test_a_backfill_leaves_an_evening_not_over_to_its_evening():
     handler, asked = _handler()
     with _ctx(handler) as ctx:

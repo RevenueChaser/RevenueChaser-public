@@ -147,3 +147,26 @@ def test_a_session_is_served_from_thetadata_then_ibkr_then_uw():
     got = {(d.isoformat(), s)
            for d, s in con.execute("SELECT session_date, source FROM option_far_contract").fetchall()}
     assert got == {("2026-12-08", "uw"), ("2026-12-09", "ibkr"), ("2026-12-10", "thetadata")}
+
+
+def test_a_backfill_asks_each_past_session_not_done_and_types_it(monkeypatch):
+    """#2573: a Fetch with a date range fills the past sessions (an option_chain backfill waits for them)."""
+    _evening(monkeypatch, date(2026, 12, 12), hour=14)
+    handler, asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.backfill(ctx, D, D)
+    assert fc.done_path(D).exists() and {s for p, s in asked if s} == {"AAA", "CCC"}
+    assert tables.partition_path(fc.SOURCE, "option_far_contract", D).exists(), "the filled session is typed"
+    handler, asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.backfill(ctx, D, D)
+    assert asked == [], "a done session is not asked again"
+
+
+def test_a_backfill_leaves_an_evening_not_over_to_its_evening(monkeypatch):
+    _evening(monkeypatch, D)
+    handler, asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.backfill(ctx, D, D)
+        assert any("not over" in n for n in ctx.notes)
+    assert asked == [] and not fc.done_path(D).exists()

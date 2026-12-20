@@ -18,7 +18,8 @@ end-of-day row traded (sums 109,799 against 1,632,066).
 
 Every answer is appended to one gzip file per endpoint under ``raw/thetadata/far_contracts/<D>/`` (``list``, ``oi``,
 ``eod``); ``done.json.gz`` is written only when the list and every root answered (200, or 472 for a root with no
-data). A pass that stops before that leaves the session open and the next pass asks the whole evening again.
+data). A pass that stops before that leaves the session open and the next pass asks the whole evening again. A Fetch with a date range (``backfill``) asks each past session of it that is
+not done the same way (#2573).
 
 **The rows of D** are ``ibkr_far_contracts.contract_rows`` over D's end-of-day rows with volume and an expiry at least
 ``MIN_DTE`` days after D: ``open_interest`` from D's file, ``oi_next`` from the next session's, the same statuses,
@@ -255,7 +256,23 @@ class ThetaDataFarContracts:
         return self.to_parquet_all(ctx, [raw])
 
     def backfill(self, ctx: base.RunContext, start: date | None, end: date) -> None:
-        ctx.notes.append("no backfill yet: the year before is the LEAPS6 history pull (staging, plan v3.2 step 3)")
+        """A Fetch with a date range asks each past session of it that is not done, as its evening would (#2573:
+        an ``thetadata/option_chain`` backfill waits for these sessions to close). An evening not over is left to
+        its evening. The year before the first evening is the LEAPS6 history pull (staging, plan v3.2 step 3)."""
+        state = ctx.pending.setdefault(NAME, {"stopped": None, "written": set(), "calls": 0, "roots": 0})
+        day = start or end
+        while day <= end:
+            if calendar.is_trading_day(day) and not done_path(day).exists():
+                if not evening_over(day):
+                    ctx.notes.append(f"{NAME} {day}: its evening is not over; the evening pass asks it")
+                else:
+                    state["stopped"] = None
+                    self._evening(ctx, day, state)
+                    if state["stopped"]:
+                        ctx.notes.append(f"{NAME} {day}: {state['stopped']}")
+            day += timedelta(days=1)
+        if state["written"]:
+            self.to_parquet_all(ctx, self._raws(state))
 
     # ── build and check ──
     def dirty(self, ctx: base.RunContext):
