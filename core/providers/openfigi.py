@@ -30,6 +30,7 @@ can redirect it. The client does no store I/O; :mod:`core.identity_cusip` writes
 """
 from __future__ import annotations
 
+import math
 import os
 import time
 from dataclasses import dataclass, field
@@ -138,10 +139,13 @@ def _redact(message, key: str) -> str:
 
 
 def _wait_seconds(resp) -> float:
+    """``ratelimit-reset`` plus one second; 11 s when the header is missing, not a number, or not finite (a ``nan``
+    would raise in ``time.sleep``; the identity adapter shares this since #2244)."""
     try:
-        return float(resp.headers.get("ratelimit-reset", "10") or 10) + 1
+        wait = float(resp.headers.get("ratelimit-reset", "10") or 10) + 1
     except (TypeError, ValueError):
         return 11.0
+    return wait if math.isfinite(wait) and wait >= 1 else 11.0
 
 
 def _answer(entry: dict, fetched_at: float) -> dict | None:

@@ -336,10 +336,8 @@ levels are excluded from the chart, and the rendered report uses neutral wording
 always purely SEC-sourced (no third-party institutional feed is mixed in). Its own zip ingest into `raw.duckdb`
 is gone (G9, #860).
 
-The tests encode the data-integrity rules: ingest is idempotent, a ZIP missing its infotable is skipped
-*without* being marked ingested, amendments supersede originals, notice filings are excluded, and an
-existing OpenFIGI mapping wins over name matching — so QoQ changes are always computed across genuinely
-comparable SEC periods.
+Those data-integrity rules (amendments supersede originals, notice filings are excluded, the CUSIP map) are
+tested with the builder in `rcdata/tests/test_ownership_*.py`; the board's own tests cover the read and the page.
 
 **`module_leaps/`** detects institutional accumulation via far-dated call OI, IV, and sweep footprints.
 The classifier tests are the ones to read: accumulation requires far-dated *call* dominance (raw OI

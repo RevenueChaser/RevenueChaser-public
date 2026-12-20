@@ -65,3 +65,11 @@ def test_the_llm_and_openfigi_clients_scrub_every_key_not_only_their_own(monkeyp
                  openfigi._redact(leak, "caller-key-1")):
         assert "gate-secret-789" not in text and "uw-secret-456" not in text and "abcdef123456" not in text
     assert "caller-key-1" not in evren._scrub("sent caller-key-1", "caller-key-1")
+
+
+def test_a_rate_limit_reset_that_is_not_a_finite_number_waits_the_default():
+    """Second read of #2563: the shared wait had no int(), so ``nan`` reached time.sleep and raised."""
+    from types import SimpleNamespace
+    from revenuechaser.core.identity.sources import openfigi as adapter
+    for raw, want in (("nan", 11.0), ("inf", 11.0), ("-5", 11.0), ("x", 11.0), ("4", 5.0)):
+        assert adapter._wait_seconds(SimpleNamespace(headers={"ratelimit-reset": raw})) == want
