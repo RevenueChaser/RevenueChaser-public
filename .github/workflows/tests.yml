@@ -358,9 +358,10 @@ jobs:
         with:
           packages: 'platforms;android-36 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: unit tests, Roborazzi screenshots and a debug build
+      - name: unit tests, Roborazzi screenshots, a debug build and an unsigned release build
         # recordRoborazziDebug runs every unit test and writes the ScreenShotsTest images (plan Fundamentals step 7).
-        run: ./gradlew --no-daemon recordRoborazziDebug assembleDebug
+        # assembleRelease is unsigned and runs R8, so a missing keep rule fails here, not on the Dell (V2 APK plan 4.7, avo 2A).
+        run: ./gradlew --no-daemon recordRoborazziDebug assembleDebug assembleRelease
       - name: keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
