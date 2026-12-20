@@ -268,7 +268,11 @@ fun WatchListScreen(
     var into by remember { mutableStateOf<String?>(null) }
 
     val p = board?.payload
+    // The open row survives a rotation: reset only when the list really changes, not when the effect reruns on recreation.
+    var seenList by rememberSaveable { mutableStateOf(p?.listId) }
     LaunchedEffect(p?.listId) {
+        if (p?.listId == seenList) return@LaunchedEffect
+        seenList = p?.listId
         into = null
         addText = ""
         expanded = null
