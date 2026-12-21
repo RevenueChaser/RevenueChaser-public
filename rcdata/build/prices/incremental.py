@@ -285,7 +285,7 @@ def scope(ctx: Any, con: duckdb.DuckDBPyConnection, rebuild_shares) -> Scope:
     # The id they move to is rebuilt whole too (review of #2440): it may be served already, and the old id's Yahoo
     # actions and the caps of its carried sessions are then made under it, as a whole build makes them.
     add(con.execute(f"""
-        SELECT DISTINCT y.security_id FROM {yahoo_bars.STAGING} y {yahoo_bars.JOIN}
+        SELECT DISTINCT unnest([y.security_id, {yahoo_bars.ID}]) FROM {yahoo_bars.STAGING} y {yahoo_bars.JOIN}
         WHERE y.security_id <> {yahoo_bars.ID} AND y.security_id IN {served}""").fetchall())
     # A ``figi:`` id the spine now keys to a stronger id (#1601): the live file holds it in ``_universe`` as every
     # served id, so nothing above rebuilds it; rebuilt, it comes out empty and ``serving._move_rekeyed`` moves its

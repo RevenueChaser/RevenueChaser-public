@@ -619,7 +619,7 @@ FIGI_REKEYED_SQL = """
     SELECT l.security_id AS old_id, any_value(s.security_id) AS new_id
     FROM (SELECT unnest(?) AS security_id) l
     JOIN stg_spine s ON s.composite_figi = substr(l.security_id, 6)
-    WHERE s.security_id IS NOT NULL AND s.security_id <> l.security_id
+    WHERE s.security_id IS NOT NULL
     GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1 AND any_value(s.security_id) <> l.security_id
        AND any_value(s.security_id) IN (SELECT DISTINCT security_id FROM price_bar_daily)"""
 
@@ -947,7 +947,7 @@ class PricesServing:
             con.execute(CLOSE_CARRIED_SQL.format(
                 t="_act_final", id="source_id",
                 splits="SELECT security_id, ex_date, ratio FROM corporate_action WHERE applied "
-                       f"AND action IN ('split', 'stock_dividend') AND ratio > 0 AND source <> '{wrds_history.CRSP}' AND false"))
+                       f"AND action IN ('split', 'stock_dividend') AND ratio > 0 AND source <> '{wrds_history.CRSP}'"))
         counts["adj_factor"] = _create(con, "adj_factor", ADJ_SQL, live)
         if not live:
             counts["shares_class"] = self._shares(con, found)
@@ -1636,7 +1636,7 @@ DIVIDEND_REDATED_SQL = f"""
 CLOSE_CARRIED_SQL = f"""UPDATE {{t}} a SET close_before = a.close_before / x.ratio
     FROM (SELECT d.{{id}} AS id, product(s.ratio) AS ratio
           FROM {{t}} d JOIN ({{splits}}) s ON s.security_id = d.security_id
-               AND s.ex_date > d.close_day
+               AND s.ex_date > d.close_day AND s.ex_date <= d.ex_date
           WHERE d.source = '{wrds_history.NAME}' AND d.action = 'cash_dividend' GROUP BY ALL) x
     WHERE a.source = '{wrds_history.NAME}' AND a.action = 'cash_dividend' AND a.{{id}} = x.id"""
 # #2164: Alpaca's re-read of a cash dividend under a new action id, kept for the bare tests of the rule.

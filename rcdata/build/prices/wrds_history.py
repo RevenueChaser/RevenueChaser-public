@@ -264,12 +264,12 @@ def _div_copy(amount: str, kind: str) -> str:
     """Whether secd row ``d`` is the earlier copy of one distribution (above); ``amount`` and ``kind`` over ``{t}``."""
     mine, other = amount.format(t="d."), amount.format(t="o.")
     return f"""EXISTS (SELECT 1 FROM stg_wrds_divid v
-        JOIN stg_wrds_divid v2 ON v2.gvkey = v.gvkey AND v2.iid = v.iid
+        JOIN stg_wrds_divid v2 ON v2.gvkey = v.gvkey AND v2.iid = v.iid AND v2.recorddate = v.recorddate
              AND v2.datadate > v.datadate AND date_diff('day', v.datadate, v2.datadate) <= {DIV_COPY_DAYS}
         JOIN stg_wrds_secd o ON o.gvkey = v2.gvkey AND o.iid = v2.iid AND o.datadate = v2.datadate
         WHERE v.gvkey = d.gvkey AND v.iid = d.iid AND v.datadate = d.datadate AND {kind.format(t="o.")}
           AND d.ajexdi > 0 AND o.ajexdi > 0
-          AND abs({mine} - {other}) <= 1e-3 * ({mine} / d.ajexdi))"""
+          AND abs({mine} / d.ajexdi - {other} / o.ajexdi) <= 1e-3 * ({mine} / d.ajexdi))"""
 
 
 COMP_DIV = "div_day"
