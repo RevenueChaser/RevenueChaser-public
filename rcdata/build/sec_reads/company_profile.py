@@ -316,7 +316,7 @@ class _Profile:
         _ready()
         return list(companies())
 
-    def inputs(self, ciks: list[str]) -> dict[str, Input]:
+    def inputs(self, ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
         _ready()
         self.companies = companies()
         whys: dict[str, str] = {}

@@ -340,6 +340,9 @@ def _finish(r, key: str, use_cache: bool, validate, effort, thinking: bool, tick
             usage.update(data["usage"])  # the caller's own count (the SEC reader tool stores tokens per answer)
         usage["finish_reason"] = first.get("finish_reason") if isinstance(first, dict) else None
     if not content:
+        if isinstance(first, dict) and first.get("finish_reason") == "length":
+            raise DeepSeekError("DeepSeek cut the reply at max_tokens (finish_reason length) before any content: "
+                                f"{_scrub(str(data.get('usage'))[:200])}")
         raise DeepSeekError(f"DeepSeek returned no content: {_scrub(str(data)[:300])}")
     # The money record (#166): one write per paid answer, with the tokens the gate reported. After the content
     # check above, so an answer that is not an answer is not billed to the ledger -- it is billed by the provider,

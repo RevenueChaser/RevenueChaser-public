@@ -230,3 +230,11 @@ def test_an_empty_reply_for_another_reason_keeps_its_old_words():
     empty = _Resp(200, {"choices": [{"message": {"content": ""}, "finish_reason": "stop"}]})
     with pytest.raises(evren.EvrenError, match="returned no content"):
         evren.complete("s", "u", client=_Client(empty), use_cache=False)
+
+
+def test_a_reply_that_is_not_an_object_is_an_evren_error_when_usage_is_asked():
+    """Review of PR 2587 (M1): the usage copy runs before the content check, so a JSON body that is not an object must
+    still end as an EvrenError (one empty attempt), never an AttributeError that stops the run."""
+    for body in ([1], "text"):          # _Resp turns a falsy payload into {}
+        with pytest.raises(evren.EvrenError, match="no content"):
+            evren.complete("s", "u", client=_Client(_Resp(200, body)), use_cache=False, usage={})

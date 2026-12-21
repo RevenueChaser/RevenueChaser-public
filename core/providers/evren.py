@@ -277,7 +277,7 @@ def _finish(r, key: str, use_cache: bool, validate, ticker, cik, prompt_version,
     message = first.get("message") if isinstance(first, dict) else None
     content = message.get("content") if isinstance(message, dict) else None
     if usage is not None:            # before the content check: a cut reply spent its tokens too (#2273 item 15)
-        if isinstance(data.get("usage"), dict):
+        if isinstance(data, dict) and isinstance(data.get("usage"), dict):
             usage.update(data["usage"])  # the caller's own count (the SEC reader tool stores tokens per answer)
         usage["finish_reason"] = first.get("finish_reason") if isinstance(first, dict) else None
     if not content:
