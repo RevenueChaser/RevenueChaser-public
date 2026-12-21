@@ -344,9 +344,9 @@ _NEEDS = (
     # The SEC publishes fails to deliver in half-month files about 15 days after each half: the 1st-15th half at the
     # month's end, the rest about the 15th of the next month (measured 21 Dec 2026, Last-Modified of cnsfails
     # 2026-06a to 2026-11b), so the newest settlement is routinely up to 33 calendar days old just before a release
-    # (15 Jul to 17 Aug 2026). In sessions (10 until #2334 NC2-D6) the store read stale with nothing missed; 35 days
-    # as for FINRA's twice-monthly file above, and one missed release still reads late.
-    Need("ownership.ftd", "fails_to_deliver", "sec_ftd", "settlement_date", "ticker", 35,
+    # (15 Jul to 17 Aug 2026). In sessions (10 until #2334 NC2-D6) the store read stale with nothing missed; 40 days
+    # lets a release a week late through, and one missed release (about 48 days) still reads late.
+    Need("ownership.ftd", "fails_to_deliver", "sec_ftd", "settlement_date", "ticker", 40,
          max_lag_unit=DAYS, ask_param="tickers", normalize=TICKER, providers=("sec",)),
     Need("ownership.insider", "insider_transactions", "insider_transactions", "filed", "ticker", 1,
          ask_param="tickers", normalize=TICKER, providers=("sec",)),

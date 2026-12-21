@@ -20,7 +20,8 @@ Every answer is appended to one gzip file per endpoint under ``raw/thetadata/far
 ``eod``); ``done.json.gz`` is written only when the list and every root answered (200, or 472 for a root with no
 data), and each endpoint gave at least one row: every root answering 472 is an evening ThetaData has not written yet,
 not a market with no far contract (#2273 item 25). A pass that stops before that leaves the session open and the next
-pass asks the whole evening again.
+pass asks the whole evening again; once the evening is over, nothing asks the session again but a Fetch with a date
+range, and ``thetadata/option_chain`` keeps it open until then.
 
 **The rows of D** are ``ibkr_far_contracts.contract_rows`` over D's end-of-day rows with volume and an expiry at least
 ``MIN_DTE`` days after D: ``open_interest`` from D's file, ``oi_next`` from the next session's, the same statuses,
