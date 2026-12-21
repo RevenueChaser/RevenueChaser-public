@@ -9,6 +9,7 @@ this every 60 s, so it reads only what is cheap:
   this route);
 - the live spine file for one count (Tier A rows of type ``unknown``), opened read-only once per spine build and
   served from that reading until the file is swapped (``_SpineCount``);
+- the live market file for the newest story of each news window, read the same way (``_NewsWindow``, #2600);
 - the backup manifests (small JSON), the IBKR login check's own record (no socket), ``/proc`` for running jobs;
 - the builder timer (``systemctl show``, up to 10 s), which is read in the background at most once a minute and
   served from the last reading, so a scrape never waits on systemd.
@@ -48,7 +49,7 @@ _FEED_NAME = re.compile(r"[A-Za-z0-9_.-]{1,16}")
 _NEED_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 #: The parts ``collect`` reads one by one; each starts its error counter at 0 so a first failure is an increase.
 PARTS = ("queue", "providers", "needs", "datasets", "builder", "timer", "backups", "switches", "ibkr", "news",
-         "news_lanes", "spine", "revisions")
+         "news_lanes", "news_window", "spine", "revisions")
 TIMER_EVERY_S = 60.0
 
 HELP = {
@@ -98,6 +99,9 @@ HELP = {
     "rc_news_lane_late_after_seconds": ("gauge", "How long a News lane may go without a clean fetch before it is "
                                         "late, by lane, from the lane's own cadence. The alert rule reads this "
                                         "instead of a limit of its own."),
+    "rc_news_window_newest_timestamp_seconds": ("gauge", "The newest story of a served news window (market_news, "
+                                                "company_news) in the live market file, epoch seconds, by table; 0 "
+                                                "when the window is empty (absent: no market file or no table)."),
     "rc_threshold": ("gauge", "The thresholds the Data/Health page alarms at, from module_settings/control.py."),
     "rc_metrics_read_errors_total": ("counter", "Readers that failed since the dashboard started, by part."),
     "rc_metrics_build_seconds": ("gauge", "How long building this answer took."),
@@ -213,6 +217,34 @@ class _PriceRevisions:
 PRICE_REVISIONS = _PriceRevisions()
 
 
+class _NewsWindow:
+    """``{table: newest published_at}`` of the live market file's news windows (#2600), read once per market file:
+    the rows change only when a build is swapped in. An empty window reads 0, so the alert on its age fires."""
+
+    def __init__(self):
+        self._mark, self._value = None, None
+
+    def get(self) -> dict[str, float] | None:
+        from revenuechaser.rcdata import serving
+        mark = serving._file_mark(serving.live_path("market"))
+        if mark is None:
+            return None                                     # no market file yet: no line, and no error
+        if mark != self._mark:
+            def newest(con) -> dict[str, float]:
+                have = {r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall()}
+                return {t: float(con.execute(f'SELECT coalesce(max(published_at), 0) FROM "{t}"').fetchone()[0])
+                        for t in serving.EMPTIES_BY_CHOICE if t in have}
+            try:
+                got = serving.read_live("market", newest)
+            except serving.ServingFileMissing:
+                return None
+            self._mark, self._value = mark, got
+        return self._value
+
+
+NEWS_WINDOW = _NewsWindow()
+
+
 def _who(words: str) -> str:
     if words.startswith("systemd"):
         return "systemd"
@@ -269,7 +301,8 @@ def collect(now: datetime | None = None, *, datasets: dict | None = None, timer:
             news: Callable[[], dict | None] | None = None,
             lanes: Callable[[], dict | None] | None = None,
             spine: Callable[[], int | None] | None = None,
-            revisions: Callable[[], dict | None] | None = None) -> dict[str, list]:
+            revisions: Callable[[], dict | None] | None = None,
+            window: Callable[[], dict | None] | None = None) -> dict[str, list]:
     """``{family: [(labels, value), ...]}``. Each part is read on its own; a part that fails is left empty and
     counted, and a dataset that fails is left out of the dataset families and counted under ``datasets``.
     ``timer`` is the builder timer's reading (default: ``TIMER.get()``)."""
@@ -434,6 +467,11 @@ def collect(now: datetime | None = None, *, datasets: dict | None = None, timer:
                 if at is not None:
                     out[family].append(({"lane": str(name)}, float(at)))
 
+    def news_window() -> None:
+        got = window() if window is not None else NEWS_WINDOW.get()
+        for table, at in sorted((got or {}).items()):
+            out["rc_news_window_newest_timestamp_seconds"].append(({"table": table}, float(at)))
+
     def spine_count() -> None:
         got = spine() if spine is not None else SPINE_COUNT.get()
         if got is not None:
@@ -447,7 +485,7 @@ def collect(now: datetime | None = None, *, datasets: dict | None = None, timer:
 
     parts = {"queue": queue, "providers": providers, "needs": needs, "datasets": dataset_states, "builder": builder,
              "timer": timer_part, "backups": backups, "switches": switches, "ibkr": gateway, "news": news_feeds,
-             "news_lanes": news_lanes, "spine": spine_count, "revisions": price_revisions}
+             "news_lanes": news_lanes, "news_window": news_window, "spine": spine_count, "revisions": price_revisions}
     for name in PARTS:
         part(name, parts[name])
     for key, value in (("run_alert_share", control.RUN_ALERT), ("cap_alert_share", control.CAP_ALERT),
@@ -456,7 +494,8 @@ def collect(now: datetime | None = None, *, datasets: dict | None = None, timer:
                        ("claude_session_limit_seconds", control.CLAUDE_SESSION_LIMIT_S),
                        ("spine_coverage_min", newdata.COVERAGE_TARGET.get("spine/security")),
                        ("spine_tier_a_unknown_max", control.SPINE_UNKNOWN_ALERT),
-                       ("spine_issues_rise_share", control.SPINE_ISSUES_RISE_ALERT)):
+                       ("spine_issues_rise_share", control.SPINE_ISSUES_RISE_ALERT),
+                       ("news_window_alert_days", control.NEWS_WINDOW_ALERT_DAYS)):
         if value is None:                               # a target the screen dropped is no line, never a 0
             continue
         out["rc_threshold"].append(({"name": key}, value))

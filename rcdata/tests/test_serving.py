@@ -486,8 +486,8 @@ def test_n4_a_shorter_window_goes_in_when_the_request_asks_for_it():
 def test_a_table_that_shrinks_by_choice_may_shrink_without_allow_shrink_but_may_not_empty():
     """``SHRINKS_BY_CHOICE``: the source or avo chooses the row count, so a smaller one is not a partial build.
     A request-wide ``allow_shrink`` is not needed for it (it would relax every other table of the kind with it),
-    and the "empties" guard still holds."""
-    for table in serving.SHRINKS_BY_CHOICE:
+    and the "empties" guard still holds (the news windows of ``EMPTIES_BY_CHOICE`` aside: the next test)."""
+    for table in set(serving.SHRINKS_BY_CHOICE) - set(serving.EMPTIES_BY_CHOICE):
         with serving.build("market") as b:
             b.con.execute(f'CREATE TABLE "{table}" AS SELECT range AS i FROM range(100)')
             b.swap({table: 100})
@@ -501,6 +501,32 @@ def test_a_table_that_shrinks_by_choice_may_shrink_without_allow_shrink_but_may_
                 b.con.execute(f'CREATE TABLE "{table}" (i INTEGER)')
                 b.swap({table: 0})
         serving.live_path("market").unlink()
+
+
+def test_a_news_window_may_empty_and_the_rest_of_market_still_swaps_in():
+    """#2600 (avo, 21 Dec 2026, "ikisi birden"): a Finnhub fetch stopped for 7 days emptied ``market_news`` and
+    ``company_news``, and the refused swap kept every ``market`` table at 18 Dec from 19 to 21 Dec (#2569). A news
+    window may empty now; any other table of the kind still may not."""
+    assert set(serving.EMPTIES_BY_CHOICE) == {"market_news", "company_news"}
+    assert set(serving.EMPTIES_BY_CHOICE) <= set(serving.SHRINKS_BY_CHOICE)
+    with serving.build("market") as b:
+        for t in ("market_news", "company_news", "economic_event"):
+            b.con.execute(f'CREATE TABLE "{t}" AS SELECT range AS i FROM range(100)')
+        b.swap({"market_news": 100, "company_news": 100, "economic_event": 100})
+    with serving.build("market") as b:
+        b.con.execute('CREATE TABLE market_news (i INTEGER)')
+        b.con.execute('CREATE TABLE company_news (i INTEGER)')
+        b.con.execute('CREATE TABLE economic_event AS SELECT range AS i FROM range(101)')
+        b.swap({"market_news": 0, "company_news": 0, "economic_event": 101})
+    with serving.open_read("market") as con:
+        assert [con.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]
+                for t in ("market_news", "company_news", "economic_event")] == [0, 0, 101]
+    with pytest.raises(serving.SwapRefused, match="economic_event empties"):
+        with serving.build("market") as b:
+            b.con.execute('CREATE TABLE market_news (i INTEGER)')
+            b.con.execute('CREATE TABLE company_news (i INTEGER)')
+            b.con.execute('CREATE TABLE economic_event (i INTEGER)')
+            b.swap({"market_news": 0, "company_news": 0, "economic_event": 0})
 
 
 def test_the_economic_calendar_shrinks_by_choice_because_its_window_rolls():

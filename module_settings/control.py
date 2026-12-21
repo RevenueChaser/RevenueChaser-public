@@ -697,6 +697,9 @@ RUN_ALERT = 0.8
 SPINE_UNKNOWN_ALERT = 30
 #: ... and the open spine/security build issues rising by more than this share within a day.
 SPINE_ISSUES_RISE_ALERT = 0.2
+#: A served news window (``market_news``, ``company_news``: 7 days) whose newest story is older than this many days
+#: is running dry: exported as ``rc_threshold`` for home-server's alert, which fires days before it empties (#2600).
+NEWS_WINDOW_ALERT_DAYS = 4
 
 
 def _read_runs_now() -> list[dict]:

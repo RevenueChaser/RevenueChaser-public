@@ -42,7 +42,7 @@ from ..core import config
 
 # The serving schema of each kind lives in ``serving_versions.py``, not here: this file is in every kind's rules
 # fingerprint (``build/dirty.py``), so a number kept here made one kind's bump a whole build of all six (#649).
-from .serving_versions import SERVING_SCHEMA_VERSION, SHRINKS_BY_CHOICE
+from .serving_versions import EMPTIES_BY_CHOICE, SERVING_SCHEMA_VERSION, SHRINKS_BY_CHOICE
 
 logger = logging.getLogger(__name__)
 
@@ -725,7 +725,8 @@ def _verify_against_live(kind: str, path: Path, relax: frozenset[str] = frozense
     """Refuse a build missing a live table, or (outside ``relax``) emptying or shrinking one by over MAX_SHRINK;
     return the ``(table, before, after)`` of each table that shrank by less, so the swap can say so (#292 N-3).
 
-    A table of :data:`SHRINKS_BY_CHOICE` may shrink by any amount; it may still not empty. A table of
+    A table of :data:`SHRINKS_BY_CHOICE` may shrink by any amount; it may still not empty, unless it is also in
+    :data:`EMPTIES_BY_CHOICE` (a window of one feed's last days, #2600). A table of
     :data:`RETIRED_TABLES` may be missing from the build: the code no longer builds it.
 
     A **windowed** table (``declare_window``) is compared on the rows inside the build's window, because a session
@@ -756,7 +757,7 @@ def _verify_against_live(kind: str, path: Path, relax: frozenset[str] = frozense
             column = windows[table][0]
             raise ValueError(f"{table} holds {kept[table]} {column} value(s) in its window, {held[table]} live "
                              f"(the build's window was read from the partitions it found)")
-        if before > 0 and after == 0:
+        if before > 0 and after == 0 and table not in EMPTIES_BY_CHOICE:
             raise ValueError(f"{table} empties: {before} rows live, 0 in the build")
         if table in SHRINKS_BY_CHOICE:
             continue
