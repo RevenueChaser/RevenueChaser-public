@@ -52,6 +52,7 @@ already has a request queued or running gets no second one, whoever queued the f
 """
 from __future__ import annotations
 
+import inspect
 import re
 import sys
 from dataclasses import dataclass
@@ -226,9 +227,12 @@ def stage_overdue(check: dict | None) -> float | None:
 
 def _day_raw_held(ds) -> bool:
     """True when ``ds`` already holds its raw file for ``default_as_of()``: a rerun reuses it at no call, so a failed
-    build or swap may retry on the next hourly pass (review S6a of #349). A dataset with no ``raw_path`` holds none."""
+    build or swap may retry on the next hourly pass (review S6a of #349). A dataset with no ``raw_path`` holds none,
+    and neither does one that keeps a file per company (``raw_path(ticker, quarter)``): no file stands for its day."""
     raw_path = getattr(sys.modules[type(ds).__module__], "raw_path", None)
-    return bool(raw_path and raw_path(ds.default_as_of()).exists())
+    if raw_path is None or len(inspect.signature(raw_path).parameters) != 1:
+        return False
+    return raw_path(ds.default_as_of()).exists()
 
 
 def _dated(ds, check: dict | None) -> tuple[bool, str]:

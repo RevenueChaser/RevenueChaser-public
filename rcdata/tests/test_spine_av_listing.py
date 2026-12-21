@@ -225,6 +225,22 @@ def test_the_earnings_calendar_shares_the_hold_and_its_raw_file_lifts_it(monkeyp
     assert due.is_due(DATASETS[earnings.NAME])[0] is True
 
 
+@pytest.mark.parametrize("name", ["alphavantage/earnings_transcripts", "alphavantage/earnings"])
+def test_a_failed_run_of_a_per_company_dataset_is_held_and_does_not_break_the_due_check(monkeypatch, name):
+    """21 Dec 2026: ``raw_path(ticker, quarter)`` was called with the day alone, so one failed run made every
+    ``life-rc-store-fetch`` pass exit 1 on a TypeError until the next New York day."""
+    from datetime import datetime, timezone
+    from revenuechaser.core import calendar
+    from revenuechaser.rcdata.build import DATASETS, due
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 11, 20, 15, 0, tzinfo=timezone.utc))
+    ops.record_check(name, "changed", source_as_of="2026-11-19", checked_on="2026-11-19")
+    ops.record_check(name, "failed", note="x", checked_on="2026-11-20")
+    due_now, why = due.is_due(DATASETS[name])
+    assert not due_now and "next New York day" in why
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 11, 21, 15, 0, tzinfo=timezone.utc))
+    assert due.is_due(DATASETS[name])[0] is True
+
+
 def test_the_key_is_in_no_parquet_and_no_log_record_of_ours(env, caplog):
     """S7. httpx's own request log carries the query; the builder silences it (``rcdata/build/__main__.py``), so
     only our loggers are read here."""
