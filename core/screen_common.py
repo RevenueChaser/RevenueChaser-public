@@ -365,6 +365,7 @@ def _drop_steps(cfg: Any, floors: Any = None) -> tuple[tuple[str, str, bool], ..
     floors = floors or cfg
     sectors = ", ".join(getattr(cfg, "EXCLUDED_SECTORS", None) or ())
     barrier = getattr(cfg, "RO40_BARRIER", None)
+    span = getattr(cfg, "BAR_SPAN_MAX_DAYS", None)
     return (
         # #116 D: the three are a LIQUIDITY prefilter and the printed text says so, distinct from the hygiene
         # drops under them. The keys are stored in payloads and never change.
@@ -379,6 +380,9 @@ def _drop_steps(cfg: Any, floors: Any = None) -> tuple[tuple[str, str, bool], ..
         ("no_bars", "No stored daily price bars (D01)", False),
         ("stale_bars", "No D01 bar of the latest stored session (a halt or a Daily Bars gap)", False),
         ("short_bars", "Fewer than 252 stored daily bars", True),
+        # #2431 BD-P10-D9: a data gap (a halt, or a de-SPAC joined under one id), beside the other bar-count reasons.
+        ("bar_gap", (f"The newest 253 daily bars span more than {span:g} days (a gap in the series)" if span
+                     else "A long gap inside the newest year of daily bars"), False),
         ("no_price", "No usable price", False),
         ("sector_excluded", f"Excluded sector ({sectors})" if sectors else "Excluded sector", True),
         ("edgar_fetch_failed", "EDGAR request failed", False),

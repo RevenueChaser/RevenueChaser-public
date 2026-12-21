@@ -88,3 +88,15 @@ def test_the_drop_is_a_named_data_gap_in_the_funnel_and_the_summary():
     assert p["summary"]["health_drops"]["annual_not_in_sec_data"] == 2
     assert p["summary"]["data_short"] == 0                               # named on its own line, not "data<252d"
     assert "annual report filed, figures not in SEC data 2" in render_fundamental_dashboard(p)
+
+
+def test_a_bar_gap_drop_is_its_own_funnel_step_beside_the_short_bars_2431():
+    """#2431 BD-P10-D9 review: the 400-day gate's drop reads its threshold and stands with the bar-count reasons."""
+    steps = sc.funnel_steps(universe=10, excluded_types=0, prefiltered=sc.Prefiltered([], {}),
+                            dropped={"bar_gap": ["HQ"], "short_bars": ["NEW"], "compute_error": ["ERR"]}, scored=7,
+                            passed=0, shown=0, cfg=fconfig)
+    keys = [s["key"] for s in steps]
+    step = steps[keys.index("bar_gap")]
+    assert step["by_design"] is False and step["tickers"] == ["HQ"]
+    assert step["label"] == "The newest 253 daily bars span more than 400 days (a gap in the series)"
+    assert keys.index("short_bars") < keys.index("bar_gap") < keys.index("compute_error")
