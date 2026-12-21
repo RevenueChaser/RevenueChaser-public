@@ -116,6 +116,14 @@ def test_a_full_page_after_a_gap_is_an_issue_and_the_stories_are_kept(http_mock)
     assert len([r for r in read.market_news() if r["category"] == "general"]) == news.PAGE + 1
 
 
+def test_a_full_first_page_is_an_issue_too(http_mock):
+    """#2273 item 19: a category's first answer of a full page leaves the window's older stories unserved."""
+    _market(http_mock, [story(1000 + n) for n in range(news.PAGE)], [story(5)])
+    _run(news.MARKET)
+    assert _issues(news.MARKET) == [("window_lost", "general")]
+    assert len([r for r in read.market_news() if r["category"] == "general"]) == news.PAGE
+
+
 def test_an_item_without_an_id_a_time_or_a_headline_is_left_out_and_counted(http_mock):
     _market(http_mock, [story(7), story(8, headline="   "), {**story(9), "datetime": None}, {"headline": "no id"},
                         "not a story"])
