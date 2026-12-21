@@ -54,4 +54,4 @@ uvicorn>=0.54.0
 twifork==2.5.0
 # Second opinion on core/calendar.py's hand-typed NYSE closure table (core/tests/test_calendar_vs_exchange_calendars.py).
 # Test-only: no module imports it, and it is never a source of truth -- its calendars are user-contributed.
-exchange_calendars>=4.13.0
+exchange_calendars>=4.13.4
