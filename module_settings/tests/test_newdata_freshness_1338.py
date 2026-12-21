@@ -40,11 +40,14 @@ def test_only_the_twice_monthly_releases_are_judged_by_a_publication_window():
 
 
 def test_a_twice_monthly_source_that_has_not_published_is_within_its_cycle():
-    """27 calendar days for FINRA (max_lag 35) and 6 sessions for the SEC's file (max_lag 10): neither is late."""
+    """27 calendar days for FINRA (max_lag 35) and 26 for the SEC's file (max_lag 35 days since #2334 NC2-D6, the
+    newest settlement before a release is routinely 30 to 33 days old): neither is late."""
     assert catalog.NEEDS["ownership.short_interest"].max_lag == 35
-    assert catalog.NEEDS["ownership.ftd"].max_lag == 10
+    assert catalog.NEEDS["ownership.ftd"].max_lag == 35
+    assert catalog.NEEDS["ownership.ftd"].max_lag_unit == catalog.DAYS
     assert _status("finra/short_interest", "2026-10-01")[0] == "unchanged"
     assert _status("sec/ftd", "2026-10-20")[0] == "unchanged"
+    assert _status("sec/ftd", "2026-10-02")[0] == "unchanged"     # 18 sessions, 26 days: within the release cycle
     assert _status("finra/short_interest", "2026-10-01", result="changed")[0] == "fresh"
 
 
@@ -53,4 +56,5 @@ def test_a_window_that_passes_is_late_and_twice_the_window_is_stale():
     status, reason = _status("finra/short_interest", "2026-09-15")      # 43 days, over the 35 the need allows
     assert status == "late" and "publication window" in reason
     assert _status("finra/short_interest", "2026-08-01")[0] == "stale"  # 88 days, over twice the window
-    assert _status("sec/ftd", "2026-10-02")[0] == "late"                # 18 sessions, over the 10 the need allows
+    assert _status("sec/ftd", "2026-09-15")[0] == "late"                # 43 days, over the 35 the need allows
+    assert _status("sec/ftd", "2026-08-01")[0] == "stale"               # 88 days, over twice the window
