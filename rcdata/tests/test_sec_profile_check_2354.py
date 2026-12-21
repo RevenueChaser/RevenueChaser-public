@@ -86,3 +86,14 @@ def test_a_source_error_for_many_companies_stops_the_run(http_mock):
         parse=parse, fill=fill))
     check = run()
     assert check["result"] == "failed" and reads.held("test.gone.all") == {}
+
+
+def test_a_long_quote_is_cut_on_a_whole_word_and_the_check_keeps_it():
+    """#2414 SC057-T1-I2-p1: a quote over ``MAX_QUOTE`` ended mid-word; it now ends on the last whole word."""
+    long_quote = "Walmart accounted for " + "a large part of our net sales in every region " * 8
+    assert len(long_quote) > sec_profile.MAX_QUOTE
+    prof = _profile(customers=[{"name": "Walmart", "share": 0.25, "quote": long_quote}])
+    quote = prof["customers"][0]["quote"]
+    assert len(quote) <= sec_profile.MAX_QUOTE and long_quote.startswith(quote)
+    assert long_quote[len(quote)] == " "                   # the next character is a space: no word was cut
+    assert sec_profile.check(prof, "Company: ACME\n" + long_quote)["customers"][0]["quote"] == quote
