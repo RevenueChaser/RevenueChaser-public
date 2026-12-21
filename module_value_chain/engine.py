@@ -458,9 +458,9 @@ def _prior_year_share(share_year, period_end: str) -> bool:
     """True when a customer's ``share_year`` (prompt v3e) is surely before the fiscal year of the filing that ends on
     ``period_end`` (#2273 item 21: MU's 17% was FY2025's, served off the 2026 filing as current).
 
-    A filer whose year ends in January to May may name it after the calendar year before ("fiscal 2024" ending
-    1 Feb 2025) or the one it ends in ("fiscal 2025" ending 31 Jan 2025), so both are current there; elsewhere only
-    the year it ends in is. No year, or no period end (a v3d answer, an off-layer corpus row): never prior.
+    A filer whose year ends in January or February may name it after the calendar year before ("fiscal 2024"
+    ending 1 Feb 2025) or the one it ends in ("fiscal 2025" ending 31 Jan 2025), so both are current there;
+    elsewhere only the year it ends in is. No year, or no period end (a v3d answer, an off-layer corpus row): never prior.
 
     ``period_end`` is the corpus filing's, the one the board shows, not the answer's own: an answer read off an
     older filing than the one on the board states an older year, and that share is not the current one either."""
@@ -470,7 +470,7 @@ def _prior_year_share(share_year, period_end: str) -> bool:
         end = date.fromisoformat(str(period_end or "")[:10])
     except ValueError:
         return False
-    return share_year < (end.year if end.month >= 6 else end.year - 1)
+    return share_year < (end.year if end.month >= 3 else end.year - 1)
 
 
 def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | None = None,
@@ -658,7 +658,7 @@ def build_edges(info: dict | None = None) -> list[dict]:
                                        if t in profiles else found))
     rawstore.ensure_table("chain_mentions")
     if info is not None:
-        info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=len(no_profile))
+        info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
     if not edges:
         # No filing yielded an edge (every row missing or text-less, an empty corpus): a degraded run retires
         # nothing. Keep the stored edges and return what the store holds, so the board, ``n_mentions`` and a
@@ -675,8 +675,11 @@ def build_edges(info: dict | None = None) -> list[dict]:
                 len(edges), retired, sum(refused.values()), dict(sorted(refused.items())) or "-")
     # A ticker this run did not scan keeps its stored edges, and they stay on the board; so do the stored profile
     # edges of a scanned filer this run read no profile for (#2273 item 5).
-    return edges + [r for r in rawstore.get_all("chain_mentions")
-                    if r["src"] not in covered or (r["src"] in no_profile and r.get("source") == "profile")]
+    kept = [r for r in rawstore.get_all("chain_mentions")
+            if r["src"] in no_profile and r.get("source") == "profile"]
+    if info is not None:
+        info["no_profile"] = len({r["src"] for r in kept})      # filers whose earlier profile links stay
+    return edges + [r for r in rawstore.get_all("chain_mentions") if r["src"] not in covered] + kept
 
 
 _MENTION_KEY = ("src", "counterparty", "relation")   # the MANIFEST key of chain_mentions (#2371)
@@ -752,11 +755,12 @@ def _board_filings(filings: list[dict]) -> list[dict]:
 def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
                    fetch: dict | None) -> dict:
     """The board's payload. Filings and edges of an excluded security type (Identity
-    R4, #87: funds, SPACs, preferreds, ...) are left out of it; the stored rows stay.
+    R4, #87: funds, SPACs, preferreds, ...) are left out of it; the stored rows stay. So are the edges of a filer
+    outside the board's universe (#2431 BD-P9-D10).
 
     Only the filing's own ticker and an edge's ``src`` are filtered — a counterparty
-    (``dst``) is a name in a filing's text, whatever type it is. Below-floor names
-    that were synced earlier are not filtered here (out of scope: type only).
+    (``dst``) is a name in a filing's text, whatever type it is. A filer synced earlier that has left the
+    universe since is not served (#2431).
     """
     from revenuechaser.core.universe import (BOARD_OPERATING_ONLY, classification_universe, excluded_tickers,
                                              theme_catalog)
@@ -914,11 +918,13 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         {"key": "n_mentions", "value": str(len(edges)), "fetched_at": fetched_at},
         {"key": "edges_kept", "value": "1" if info.get("kept") else "0", "fetched_at": fetched_at},
         {"key": "unnamed_customers", "value": json.dumps(info.get("unnamed") or {}), "fetched_at": fetched_at},
-        # #2334 NC2-D8: what the sync read, beside ``last_sync``, so a fresh sync of old filings is on record.
-        {"key": "input_state", "value": json.dumps(inp), "fetched_at": fetched_at},
     ])
+    if inp is not None:
+        # #2334 NC2-D8: what the sync read, beside ``last_sync``, so a fresh sync of old filings is on record.
+        rawstore.write_rows("chain_meta", [{"key": "input_state", "value": json.dumps(inp), "fetched_at": fetched_at}])
     payload = _board_payload(filings, edges, as_of, fetch)
-    payload["input"] = inp
+    if _reads_layer():
+        payload["input"] = inp          # None: the input's age could not be read
     payload["no_profile"] = info.get("no_profile", 0)
     # The banner the board already renders, and the run's recorded health (#299). A Refresh leaves the field
     # out, so re-rendering never replaces a Fetch's banner with zeros.

@@ -78,3 +78,13 @@ def test_a_sync_records_its_input_in_chain_meta(rawstore_tmp_db, monkeypatch):
     assert payload["input"]["newest"] == "2026-12-04"
     meta = {r["key"]: r["value"] for r in rawstore.get_all("chain_meta")}
     assert json.loads(meta["input_state"])["newest"] == "2026-12-04"
+
+
+def test_an_input_age_that_could_not_be_read_is_said(monkeypatch, tmp_path):
+    payload = {"fetch": {"fetched": 0, "cached": 10, "corpus": "layer"}, "edges": [], "input": None}
+    monkeypatch.setattr(engine, "run", lambda no_fetch=False, **kw: payload)
+    monkeypatch.setattr(report, "render_value_chain_dashboard", lambda p: "<html></html>")
+    monkeypatch.setattr(runners, "_write_output", lambda *a, **k: tmp_path / "x")
+    with pytest.raises(JobMessage) as exc:
+        runners.run_value_chain(None, no_fetch=False)
+    assert exc.value.message.endswith(" The age of the SEC business sections it read could not be read.")

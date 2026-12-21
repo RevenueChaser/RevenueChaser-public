@@ -28,6 +28,8 @@ def test_a_year_ending_early_in_the_calendar_may_carry_either_name():
     assert _share(2024, "2025-02-01") == 17.0
     assert _share(2025, "2025-02-01") == 17.0
     assert _share(2023, "2025-02-01") is None
+    # From March on only the year the period ends in is current (NVDA's FY2026 ends 25 Jan 2026; ORCL's in May).
+    assert _share(2024, "2025-05-31") is None
 
 
 def test_no_year_or_no_period_end_keeps_the_share():

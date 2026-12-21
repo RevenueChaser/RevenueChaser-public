@@ -1135,6 +1135,8 @@ def _value_chain_layer_message(payload: dict) -> str:
     msg += "."
     # #2334 NC2-D8: the sync names how new the filings it read are, so a sync of old filings does not read as fresh.
     inp = payload.get("input") or {}
+    if "input" in payload and not inp:
+        msg += " The age of the SEC business sections it read could not be read."
     if inp:
         msg += f" Newest filing read: {inp.get('newest') or 'none'}"
         if inp.get("lag_days") is not None:

@@ -57,7 +57,7 @@ def pieces(pj: dict | None) -> list[tuple[str, float]]:
         scale = 1.0 / total if total > SHARE_SUM_MAX else 1.0
         n_unknown = sum(1 for _, w in segs if w is None)
         rest = max(0.0, 1.0 - total * scale) / n_unknown if n_unknown else 0.0
-        out += [(line, w) for line, w in ((line, rest if w is None else w * scale) for line, w in segs) if w > 0]
+        out += [(line, w) for line, w in ((line, rest if w is None else w * scale) for line, w in segs) if w > 1e-9]
     return out
 
 
