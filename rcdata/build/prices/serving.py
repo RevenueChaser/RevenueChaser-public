@@ -1404,7 +1404,7 @@ class PricesServing:
         # Of a security's open symbols the spine's wins (#2273 item 9): ``SYMBOL_SQL`` adds it exactly when the
         # bars' newest symbol is another (LAB's bars read TRLN), and boards ask by the spine's ticker.
         con.execute("CREATE OR REPLACE VIEW security_symbol_now AS SELECT security_id, symbol FROM security_symbol "
-                    "QUALIFY row_number() OVER (PARTITION BY security_id ORDER BY "
+                    "QUALIFY row_number() OVER (PARTITION BY security_id ORDER BY valid_to IS NULL DESC, "
                     f"source = '{SPINE_SYMBOL}' DESC NULLS LAST, valid_from DESC NULLS LAST) = 1")
         con.execute(f"""CREATE OR REPLACE VIEW price_bars_daily AS
             SELECT n.symbol AS ticker, b.session_date, b.open * coalesce(a.split_factor, 1) AS open,
