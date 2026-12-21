@@ -1133,12 +1133,20 @@ def _value_chain_layer_message(payload: dict) -> str:
     if pending:
         msg += f"; {pending:,} companies not in the SEC layer yet"
     msg += "."
-    # #2334 NC2-D8: a sync from a stopped SEC form fetch says so, instead of reading as a fresh one.
+    # #2334 NC2-D8: the sync names how new the filings it read are, so a sync of old filings does not read as fresh.
     inp = payload.get("input") or {}
-    if inp.get("state") in ("stale", "missing"):
-        msg += (f" The SEC business sections it read are {inp['state']}: newest filing {inp.get('newest') or 'none'}"
-                + (f", {inp['lag_days']} days old (bound {inp.get('max_lag_days')})"
-                   if inp.get("lag_days") is not None else "") + ".")
+    if inp:
+        msg += f" Newest filing read: {inp.get('newest') or 'none'}"
+        if inp.get("lag_days") is not None:
+            msg += f", {inp['lag_days']} days old"
+        if inp.get("state") in ("stale", "missing"):
+            msg += f"; the SEC business sections are {inp['state']} (bound {inp.get('max_lag_days')} days)"
+        msg += "."
+    # #2273 item 5: profile links kept from an earlier read because this run read no profile for the filer.
+    if payload.get("no_profile"):
+        msg += f" {payload['no_profile']:,} companies had no profile this run; their stored profile links stay."
+    if payload.get("outside_universe"):
+        msg += f" {payload['outside_universe']:,} stored links of companies outside the universe are not shown."
     return msg
 
 

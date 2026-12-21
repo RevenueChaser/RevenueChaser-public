@@ -460,7 +460,10 @@ def _prior_year_share(share_year, period_end: str) -> bool:
 
     A filer whose year ends in January to May may name it after the calendar year before ("fiscal 2024" ending
     1 Feb 2025) or the one it ends in ("fiscal 2025" ending 31 Jan 2025), so both are current there; elsewhere only
-    the year it ends in is. No year, or no period end (a v3d answer, an off-layer corpus row): never prior."""
+    the year it ends in is. No year, or no period end (a v3d answer, an off-layer corpus row): never prior.
+
+    ``period_end`` is the corpus filing's, the one the board shows, not the answer's own: an answer read off an
+    older filing than the one on the board states an older year, and that share is not the current one either."""
     if isinstance(share_year, bool) or not isinstance(share_year, int):
         return False
     try:
@@ -900,6 +903,7 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
     edges = build_edges(info)
     filings = _board_filings_rows()
     as_of = _now()
+    inp = _input_state() if _reads_layer() else None
     rawstore.ensure_table("chain_meta")
     # write_rows, not replace_all: chain_meta is a "replace" table keyed by
     # ``key``, so only these keys are rewritten and the ``miss:`` keys survive.
@@ -910,10 +914,12 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         {"key": "n_mentions", "value": str(len(edges)), "fetched_at": fetched_at},
         {"key": "edges_kept", "value": "1" if info.get("kept") else "0", "fetched_at": fetched_at},
         {"key": "unnamed_customers", "value": json.dumps(info.get("unnamed") or {}), "fetched_at": fetched_at},
+        # #2334 NC2-D8: what the sync read, beside ``last_sync``, so a fresh sync of old filings is on record.
+        {"key": "input_state", "value": json.dumps(inp), "fetched_at": fetched_at},
     ])
     payload = _board_payload(filings, edges, as_of, fetch)
-    if _reads_layer():
-        payload["input"] = _input_state()
+    payload["input"] = inp
+    payload["no_profile"] = info.get("no_profile", 0)
     # The banner the board already renders, and the run's recorded health (#299). A Refresh leaves the field
     # out, so re-rendering never replaces a Fetch's banner with zeros.
     payload["provider_health"] = health_mod.EDGAR.health()

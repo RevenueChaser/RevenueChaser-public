@@ -34,13 +34,15 @@ def test_an_unreadable_summary_never_fails_the_sync(monkeypatch):
     assert engine._input_state() is None
 
 
-@pytest.mark.parametrize("state, tail", [
-    ("stale", " The SEC business sections it read are stale: newest filing 2026-12-04, 17 days old (bound 14)."),
-    ("fresh", ""),
+@pytest.mark.parametrize("state, lag, tail", [
+    ("stale", 17, " Newest filing read: 2026-12-04, 17 days old; the SEC business sections are stale (bound 14 "
+                  "days)."),
+    # The issue's own case: 8 days is inside the whole table's 14-day bound, and the date is still said.
+    ("fresh", 8, " Newest filing read: 2026-12-04, 8 days old."),
 ])
-def test_the_job_message_names_a_stale_input(monkeypatch, tmp_path, state, tail):
+def test_the_job_message_names_the_newest_filing_read(monkeypatch, tmp_path, state, lag, tail):
     payload = {"fetch": {"fetched": 0, "cached": 4812, "corpus": "layer"}, "edges": [{}] * 9,
-               "input": {"need": "sec.business", "state": state, "newest": "2026-12-04", "lag_days": 17,
+               "input": {"need": "sec.business", "state": state, "newest": "2026-12-04", "lag_days": lag,
                          "max_lag_days": 14}}
     monkeypatch.setattr(engine, "run", lambda no_fetch=False, **kw: payload)
     monkeypatch.setattr(report, "render_value_chain_dashboard", lambda p: "<html></html>")
@@ -49,3 +51,30 @@ def test_the_job_message_names_a_stale_input(monkeypatch, tmp_path, state, tail)
         runners.run_value_chain(None, no_fetch=False)
     assert exc.value.message == ("Read 4,812 filings from the SEC layer; 9 supplier / customer links on the board."
                                  + tail)
+
+
+def test_the_job_message_counts_kept_and_hidden_links(monkeypatch, tmp_path):
+    payload = {"fetch": {"fetched": 0, "cached": 10, "corpus": "layer"}, "edges": [], "no_profile": 3,
+               "outside_universe": 338}
+    monkeypatch.setattr(engine, "run", lambda no_fetch=False, **kw: payload)
+    monkeypatch.setattr(report, "render_value_chain_dashboard", lambda p: "<html></html>")
+    monkeypatch.setattr(runners, "_write_output", lambda *a, **k: tmp_path / "x")
+    with pytest.raises(JobMessage) as exc:
+        runners.run_value_chain(None, no_fetch=False)
+    assert exc.value.message.endswith(" 3 companies had no profile this run; their stored profile links stay. "
+                                      "338 stored links of companies outside the universe are not shown.")
+
+
+def test_a_sync_records_its_input_in_chain_meta(rawstore_tmp_db, monkeypatch):
+    import json
+
+    from revenuechaser.core import rawstore
+    monkeypatch.setattr(engine, "_reads_layer", lambda: True)
+    monkeypatch.setattr(engine, "fetch_corpus", lambda **k: {"corpus": "layer", "fetched": 0, "cached": 0})
+    monkeypatch.setattr(engine, "build_edges", lambda info=None: [])
+    monkeypatch.setattr(engine, "_board_filings_rows", lambda: [])
+    monkeypatch.setattr(serve, "summary", lambda need, **kw: _summary("fresh", "2026-12-04", 8))
+    payload = engine.run()
+    assert payload["input"]["newest"] == "2026-12-04"
+    meta = {r["key"]: r["value"] for r in rawstore.get_all("chain_meta")}
+    assert json.loads(meta["input_state"])["newest"] == "2026-12-04"
