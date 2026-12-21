@@ -105,7 +105,7 @@ def _read_funds(path: Path) -> tuple[dict[str, dict], bool]:
                     continue
                 if isinstance(rec, dict) and rec.get("ticker"):
                     out[rec["ticker"]] = rec
-    except (EOFError, OSError, zlib.error):
+    except (EOFError, gzip.BadGzipFile, zlib.error):     # not every OSError: a disk error must not shrink the file
         cut = True
     return out, cut
 
