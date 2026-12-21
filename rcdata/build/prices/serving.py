@@ -947,7 +947,7 @@ class PricesServing:
             con.execute(CLOSE_CARRIED_SQL.format(
                 t="_act_final", id="source_id",
                 splits="SELECT security_id, ex_date, ratio FROM corporate_action WHERE applied "
-                       f"AND action IN ('split', 'stock_dividend') AND ratio > 0 AND source <> '{wrds_history.CRSP}'"))
+                       "AND action IN ('split', 'stock_dividend') AND ratio > 0"))
         counts["adj_factor"] = _create(con, "adj_factor", ADJ_SQL, live)
         if not live:
             counts["shares_class"] = self._shares(con, found)
@@ -1284,7 +1284,7 @@ class PricesServing:
         con.execute(CLOSE_CARRIED_SQL.format(
             t="_act_close", id="action_id",
             splits=f"SELECT security_id, ex_date, ratio FROM _act_close a WHERE action IN ('split', 'stock_dividend') "
-                   f"AND ratio > 0 AND source <> '{wrds_history.CRSP}' AND ({why}) IS NULL"))
+                   f"AND ratio > 0 AND ({why}) IS NULL"))
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _act_final AS
             SELECT security_id, ex_date, action, action_type, ratio, amount, currency, special,
                    CASE WHEN action IN {APPLIED} OR action IN {NOT_APPLIED} THEN ({why}) IS NULL END AS applied,
