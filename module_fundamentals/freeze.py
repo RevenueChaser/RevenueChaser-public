@@ -22,6 +22,7 @@ _HASHED = (
     "RO40_MIN", "GROWTH_MIN", "ROIC_MIN", "ROIC_IC_MIN_SHARE", "GM_MIN", "ND_EBITDA_MAX",
     "DIST_52W_MAX", "RS_6M_MIN", "DISTORTED_GROWTH", "DISTORTED_REV_MIN", "TAX_RATE",
     "EXCLUDED_SECTORS", "RO40_BARRIER",     # #386 F1 data-health gates
+    "BAR_SPAN_MAX_DAYS",                    # #2431 BD-P10-D9
 )
 # Fundamentals review 17 Nov N7: thresholds that live outside config.py but move a score (the debt inference, the
 # debt note's date window, the stale-annual cut). ``ABOVE_200D`` left the hash: no rule reads it.
