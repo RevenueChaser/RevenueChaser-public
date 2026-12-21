@@ -943,9 +943,9 @@ def test_an_ifrs_noncurrent_reading_survives_the_conversion_of_a_euro_sheet():
 
 def test_a_us_gaap_whole_long_term_line_never_takes_the_ifrs_reading():
     # A us-gaap LongTermDebt holds its current portion by definition: DebtCurrent beside it is never added, even
-    # when the filer's DebtAndCapitalLeaseObligations is larger than both.
+    # when the filer's DebtAndCapitalLeaseObligations equals both, which would make an IFRS line noncurrent.
     by = _by_key(facts.fact_rows(_balance_sheet(LongTermDebt=1_000, DebtCurrent=150,
-                                                DebtAndCapitalLeaseObligations=1_500), "1")[0])
+                                                DebtAndCapitalLeaseObligations=1_150), "1")[0])
     assert by[("total_debt", "annual", date(2025, 12, 31))]["value"] == 1_000
 
 
