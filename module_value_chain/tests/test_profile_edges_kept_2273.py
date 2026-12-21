@@ -44,6 +44,11 @@ def test_a_missing_answer_keeps_the_stored_profile_edges(rawstore_tmp_db, market
     assert info["no_profile"] == 1
     # The board serves them too, not only the store.
     assert ("Apple Inc.", "customer") in {(e["dst_name"], e["relation"]) for e in served if e["src"] == "AMKR"}
+    # The guard is for "no answer" only: a profile read again that no longer names a company retires it.
+    smaller = {"customers": [{"name": "Apple Inc.", "share": None, "quote": "Apple is our largest"}]}
+    serve_answers([answer_row("1", smaller), answer_row("2", PROFILE)], replace=True)
+    engine.build_edges()
+    assert _stored_profile_rows() == {("Apple Inc.", "customer")}
 
 
 def test_a_read_that_fails_keeps_the_stored_profile_edges(rawstore_tmp_db, market_roots,
@@ -61,15 +66,6 @@ def test_a_read_that_fails_keeps_the_stored_profile_edges(rawstore_tmp_db, marke
     engine.build_edges()
     assert _stored_profile_rows() == before
     assert _stored_profile_rows("NVTS")                            # NVTS too: no profile was read for it either
-
-
-def test_a_new_profile_still_retires_a_name_it_no_longer_states(rawstore_tmp_db, market_roots):  # noqa: F811
-    """The guard is for "no answer" only: a profile that was read and no longer names a company retires it."""
-    _two_filers()
-    smaller = {"customers": [{"name": "Apple Inc.", "share": None, "quote": "Apple is our largest"}]}
-    serve_answers([answer_row("1", smaller), answer_row("2", PROFILE)], replace=True)
-    engine.build_edges()
-    assert _stored_profile_rows() == {("Apple Inc.", "customer")}
 
 
 def _edge(dst_name, dst_ticker, source, src="NVDA"):

@@ -25,9 +25,7 @@ def test_a_customer_share_keeps_its_fiscal_year():
                      {"name": "Core", "share": 0.2, "share_year": "FY2024", "quote": "q"})
     assert [(c["name"], c["share"], c.get("share_year")) for c in got] == [
         ("Acme", 0.17, 2025), ("Bolt", 0.12, 2026), ("Core", 0.2, 2024)]
-
-
-def test_no_year_or_no_share_leaves_no_share_year():
+    # No year, or no share: no share_year.
     got = _customers({"name": "Acme", "share": 0.17, "share_year": None},
                      {"name": "Bolt", "share": None, "share_year": 2025},
                      {"name": "Core", "share": 0.2, "share_year": "recent"},
