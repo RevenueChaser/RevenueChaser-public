@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import os
 import queue
+import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import date
@@ -149,6 +150,10 @@ def targets(cik: str) -> list[tuple[dict, Path, str]]:
     return out
 
 
+#: What every Annual Information Form says of itself; the 87 genuine by-number exhibits of the 13 Dec copy all do.
+_AIF_TITLE = re.compile(r"annual\s+information\s+form", re.I)
+
+
 def _quality(text: str) -> str:
     """A whole document's or an exhibit's quality: its length is the filer's, so only "is there text" is judged."""
     if not text:
@@ -204,6 +209,12 @@ def sections_of(html: str, form: str, *, exhibit: bool = False, by_name: object 
     if release:
         return [(RELEASE, text, _quality(text), UNCUT, None, None)]
     if exhibit:
+        if by_name is False and not _AIF_TITLE.search(text):
+            # #2273 item 16 (MR01 P6-F3): an exhibit chosen by its number that never names an Annual Information
+            # Form is not one. 2 of 89 such rows on the 13 Dec copy, both officer certifications (Galiano, TELUS),
+            # and one company profile was read from one. An empty row with the cutter's label, as for a cut that
+            # found nothing (#843): the profile then reads the 40-F itself.
+            return [(BUSINESS, "", "missing", AIF, None, None)]
         # Chosen by its number alone, which is one filer's layout: say so on the row rather than letting a guess
         # read like a real Annual Information Form (``sec/filings`` carries the same flag).
         quality = "by_number" if by_name is False else _quality(text)

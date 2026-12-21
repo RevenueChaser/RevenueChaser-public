@@ -531,7 +531,9 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 #    #2172 K1, avo 14 Dec 2026), so Net Debt / EBITDA before and after the build rest on two bases.
 # 6: a fact filed before its period starts (a future schedule) is not read (facts._drop_projections, #2158), and the IFRS bank top line and lease liabilities (#2210).
 # 7: a converted fact's USD copy (``_in_usd``, same filing as its own unit) gives the span its USD value (#2434).
-EXTRACT_VERSION = 7
+# 8: an IFRS filer's ``LongtermBorrowings`` is its noncurrent line when its ``Borrowings`` holds it plus the current
+#    borrowings, which are then added to total_debt (facts._ifrs_long_term_is_noncurrent, #2273 item 2).
+EXTRACT_VERSION = 8
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool

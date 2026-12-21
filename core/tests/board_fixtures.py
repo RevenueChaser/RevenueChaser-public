@@ -162,7 +162,7 @@ def _fundamentals(tmp_path, monkeypatch):
         {"source": countries.OURS, "member": "country:US", "segment": "US", "value": 10.0, "period_end": "2025-12-31",
          "unit": "USD"},
         {"source": countries.OURS, "member": "agco:EMEMember", "segment": "EME", "value": 5.0,
-         "period_end": "2025-12-31", "unit": "XYZ"},
+         "period_end": "2025-12-31", "unit": "USD"},      # a non-USD report gets no block (#2273 item 13)
         {"source": countries.COMPUSTAT, "member": "country:US", "value": 10.0, "period_end": "2025-12-31"}])
     p["candidates"][0]["countries"] = block
     p["country_summary"] = countries.board_summary({"AAA": block})

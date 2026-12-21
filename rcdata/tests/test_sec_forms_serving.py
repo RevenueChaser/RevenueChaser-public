@@ -347,6 +347,21 @@ def test_the_aif_business_row_of_a_long_40_f_is_not_flagged_suspect():
     assert business[2] == "ok", business[2]
 
 
+def test_an_exhibit_chosen_by_number_that_is_no_annual_information_form_is_an_empty_row_2273():
+    """#2273 item 16 (MR01 P6-F3, 13 Dec copy): 2 of the 89 exhibits chosen by their number alone were officer
+    certifications (Galiano, TELUS) stored whole as the business section, and a company profile was read from one.
+    Such an exhibit gives an empty ``missing`` row; a genuine one keeps its ``by_number`` flag and its text."""
+    cert = "<html><body><p>CERTIFICATION REQUIRED BY RULE 13a-14(a)</p><p>I, A. Officer, certify that:</p>" \
+           + "<p>I have reviewed this annual report on Form 40-F.</p>" * 40 + "</body></html>"
+    aif = "<html><body><h1>ANNUAL INFORMATION FORM</h1>" + "<p>We mine copper in Chile.</p>" * 200 + "</body></html>"
+    assert forms.sections_of(cert, "40-F", exhibit=True, by_name=False) == [
+        (forms.BUSINESS, "", "missing", forms.AIF, None, None)]
+    section, text, quality, *_ = forms.sections_of(aif, "40-F", exhibit=True, by_name=False)[0]
+    assert (section, quality) == (forms.BUSINESS, "by_number") and "We mine copper" in text
+    # Named an AIF by its file name: kept as before, whatever its text says.
+    assert forms.sections_of(cert, "40-F", exhibit=True, by_name=True)[0][1] != ""
+
+
 # ── the cutter version this layer stores with (#845) ─────────────────────────────────────────────────────────────
 
 def test_the_layer_stores_its_sections_at_ours_2(sec):
