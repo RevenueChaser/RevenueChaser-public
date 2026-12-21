@@ -6,6 +6,8 @@ not be counted from the store. A cut still counts as an attempt (the parking rul
 """
 from __future__ import annotations
 
+import json
+
 from revenuechaser.rcdata.build.sec_reads import asker
 
 from .test_sec_reads import chat, env, question, rows, run  # noqa: F401 - env is the autouse fixture
@@ -26,15 +28,12 @@ def test_an_empty_cut_reply_is_stored_with_its_tokens_and_the_cause(http_mock):
 
 
 def test_a_truncated_reply_is_named_as_cut_not_only_unusable(http_mock):
-    http_mock.add("/chat/completions", _cut('{"products": ["Az'))
-    question(ciks=("789019",))
-    run()
-    (status, error), = rows("SELECT status, error FROM read_answer")
-    assert status == asker.EMPTY and error == "unusable reply, cut at max_tokens"
+    def reply(request):         # Microsoft's reply is cut; Apple's is unusable for another reason and keeps its words
+        body = _cut('{"products": ["Az') if b"Microsoft" in request.content else chat('{"products": []}')
+        return 200, json.dumps(body).encode(), {}
 
-
-def test_a_plain_unusable_reply_keeps_its_old_words(http_mock):
-    http_mock.add("/chat/completions", chat("not json"))
-    question(ciks=("789019",))
+    http_mock.add("/chat/completions", reply)
+    question(ciks=("789019", "320193"))
     run()
-    assert rows("SELECT error FROM read_answer") == [("unusable reply",)]
+    assert rows("SELECT cik, status, error FROM read_answer ORDER BY cik") == [
+        ("320193", asker.EMPTY, "unusable reply"), ("789019", asker.EMPTY, "unusable reply, cut at max_tokens")]
