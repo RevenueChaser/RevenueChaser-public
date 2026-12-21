@@ -66,8 +66,6 @@ def test_the_job_message_counts_kept_and_hidden_links(monkeypatch, tmp_path):
 
 
 def test_a_sync_records_its_input_in_chain_meta(rawstore_tmp_db, monkeypatch):
-    import json
-
     from revenuechaser.core import rawstore
     monkeypatch.setattr(engine, "_reads_layer", lambda: True)
     monkeypatch.setattr(engine, "fetch_corpus", lambda **k: {"corpus": "layer", "fetched": 0, "cached": 0})
@@ -77,7 +75,7 @@ def test_a_sync_records_its_input_in_chain_meta(rawstore_tmp_db, monkeypatch):
     payload = engine.run()
     assert payload["input"]["newest"] == "2026-12-04"
     meta = {r["key"]: r["value"] for r in rawstore.get_all("chain_meta")}
-    assert json.loads(meta["input_state"])["newest"] == "2026-12-04"
+    assert engine._json_dict(meta["input_state"])["newest"] == "2026-12-04"   # the store may hand it back parsed
 
 
 def test_an_input_age_that_could_not_be_read_is_said(monkeypatch, tmp_path):

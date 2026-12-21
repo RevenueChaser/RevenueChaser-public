@@ -37,7 +37,8 @@ def _two_filers() -> set[tuple]:
 
 def test_a_missing_answer_keeps_the_stored_profile_edges(rawstore_tmp_db, market_roots):  # noqa: F811
     before = _two_filers()
-    serve_answers([answer_row("2", PROFILE)], replace=True)      # the service holds no answer for AMKR any more
+    # AMKR's answer is there but holds no profile (a no_text or failed read): the serving file never shrinks.
+    serve_answers([answer_row("1", None), answer_row("2", PROFILE)], replace=True)
     info: dict = {}
     served = engine.build_edges(info)
     assert _stored_profile_rows() == before
