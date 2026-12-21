@@ -3,7 +3,7 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  // JSX is compiled by Vite's own esbuild transform; @vitejs/plugin-react is Fast Refresh only (ADR decision 4).
+  // JSX is compiled by Vite's own transform (Oxc since Vite 8); @vitejs/plugin-react is Fast Refresh only (ADR decision 4).
   base: './',
   build: { outDir: 'dist', emptyOutDir: true, sourcemap: false },
 });
