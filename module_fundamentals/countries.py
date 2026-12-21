@@ -24,7 +24,8 @@ What a row says (``kind``):
 - ``no_peer``: the filer's own member (``eeft:OtherCountriesMember``): no Compustat row can ever match it.
 
 **Display only.** Nothing here is scored, ranked, bucketed or frozen. Read-only store reads, no network call; a
-company the store cannot answer for gets no ``countries`` key.
+company the store cannot answer for gets no ``countries`` key, nor does one whose report is not in USD (#2273 item
+13: Compustat's figures are USD).
 """
 from __future__ import annotations
 
@@ -112,6 +113,11 @@ def company(rows: list[dict]) -> dict | None:
         return None
     end = max(_day(r["period_end"]) for r in ours)
     ours = [r for r in ours if _day(r["period_end"]) == end]
+    if any((r.get("unit") or "USD") != "USD" for r in ours):
+        # #2273 item 13: Compustat's figures are USD and ours are the filing's currency (EUR, JPY, CNY...), so every
+        # row would "differ" by the exchange rate (49 companies on the 13 Dec copy). No comparison is shown rather
+        # than a wrong one. shortcut: no block at all; serve the rows in USD at build (MR01 P4-I2) to compare them.
+        return None
     theirs: dict[str, float] = {}
     whole = 0.0                                   # Compustat's geographic total of the year, every segment
     for r in rows:

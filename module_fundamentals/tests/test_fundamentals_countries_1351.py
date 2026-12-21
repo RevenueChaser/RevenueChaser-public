@@ -56,6 +56,15 @@ def test_no_annual_report_row_is_no_block():
     assert countries.country_revenue(["AAA"], rows=[_cs("country:US", 100.0)], cik_of={"AAA": "1"}) == {}
 
 
+def test_a_report_not_in_usd_is_not_compared_with_compustats_usd_2273():
+    # #2273 item 13 (13 Dec copy): 1070304 files its areas in JPY, Compustat's are USD; every row read "differ".
+    rows = [_ours("country:JP", 9_190_903_000_000.0, unit="JPY"), _cs("country:JP", 20_948_429_000.0)]
+    assert countries.company(rows) is None
+    assert countries.country_revenue(["AAA"], rows=rows, cik_of={"AAA": "1"}) == {}
+    assert countries.company([_ours("country:US", 100.0, unit=None), _cs("country:US", 100.0)])["rows"][0][
+        "kind"] == "agree"                                                  # no unit stated reads as USD, as before
+
+
 def test_country_revenue_by_ticker_and_the_one_summary_row():
     rows = [_ours("country:US", 100.0), _cs("country:US", 100.0), {**_ours("country:GB", 9.0), "cik": "2"}]
     got = countries.country_revenue(["AAA", "BBB", "CCC"], rows=rows, cik_of={"AAA": "1", "BBB": "2"})
