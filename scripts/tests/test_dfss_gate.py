@@ -223,7 +223,8 @@ def test_the_merge_gate_reads_the_verdict_before_any_mode_lets_the_run_through()
 def _run_gate(mode: str, dfss: str) -> subprocess.CompletedProcess:
     full = mode in ("FULL", "SELECTIVE")
     env = {**os.environ, "PLAN": "success", "MODE": mode, "UNIT": "success" if full else "skipped",
-           "E2E": "success" if full else "skipped", "WEB": "skipped", "ANDROID": "skipped", "DFSS": dfss,
+           "E2E": "success" if full else "skipped", "WEB": "skipped", "ANDROID": "skipped",
+           "EDGARTOOLS": "success" if full else "skipped", "DFSS": dfss,
            "DFSS_NOTE": "new design (dataset: rcdata/build/x.py) with no DFSS acceptance table."}
     return subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True, text=True)
 

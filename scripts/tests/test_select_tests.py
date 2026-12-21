@@ -215,7 +215,7 @@ def test_the_merge_gate_check_is_green_only_for_a_full_run_that_passed():
     """Review of #383: without it every check of an unlabelled PR is green and reads like the gate."""
     wf = (_REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     gate = wf.split("\n  merge-gate:\n", 1)[1]
-    assert "needs: [plan, unit, e2e, web, android, earlier-gate]" in gate
+    assert "needs: [plan, unit, e2e, web, android, edgartools, earlier-gate]" in gate
     # Delta review of #383: a skipped check counts as passed, so the gate runs (and fails) when plan did not succeed.
     # Only a label run with no earlier gate on the head skips it (review 9 Nov 2026, F7).
     assert "\n    if: always() && (needs.earlier-gate.result == 'skipped' || needs.earlier-gate.outputs.last != '')\n" in gate
@@ -236,7 +236,8 @@ def test_the_merge_gate_check_is_green_only_for_a_full_run_that_passed():
         # A docs-only PR: nothing to test, the gate is green so the pinned merge can take it.
         ("success", "DOCS", "skipped", "skipped", "skipped"): 0,
     }.items():
-        env = {**os.environ, "PLAN": plan, "MODE": mode, "UNIT": unit, "E2E": e2e, "WEB": web, "ANDROID": "skipped"}
+        env = {**os.environ, "PLAN": plan, "MODE": mode, "UNIT": unit, "E2E": e2e, "WEB": web, "ANDROID": "skipped",
+               "EDGARTOOLS": "success" if mode == "FULL" else "skipped"}
         assert subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True).returncode == code, plan
 
 
@@ -247,7 +248,8 @@ def test_the_merge_gate_check_is_green_only_for_a_full_run_that_passed():
 ])
 def test_the_merge_gate_holds_a_red_android_job(mode, android, code):
     env = {**os.environ, "PLAN": "success", "MODE": mode, "UNIT": "success" if mode == "FULL" else "skipped",
-           "E2E": "success" if mode == "FULL" else "skipped", "WEB": "skipped", "ANDROID": android}
+           "E2E": "success" if mode == "FULL" else "skipped", "WEB": "skipped", "ANDROID": android,
+           "EDGARTOOLS": "success" if mode == "FULL" else "skipped"}
     assert subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True).returncode == code
 
 
@@ -271,8 +273,16 @@ def test_a_label_other_than_full_ci_keeps_the_heads_earlier_gate_result(earlier,
     assert "if: github.event.action == 'labeled' && github.event.label.name != 'full-ci'" in lookup
     env = {**os.environ, "OTHER_LABEL": "true", "last": earlier,
            "PLAN": "skipped", "MODE": "", "UNIT": "skipped", "E2E": "skipped", "WEB": "skipped",
-           "ANDROID": "skipped"}
+           "ANDROID": "skipped", "EDGARTOOLS": "skipped"}
     assert subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True).returncode == code
+
+
+@pytest.mark.parametrize("edgartools", ["failure", "cancelled", "skipped"])
+def test_a_full_run_needs_the_edgartools_job_green(edgartools):
+    """#2246 xs3-41-I3: the pinned edgartools Section check is part of every FULL run's gate."""
+    env = {**os.environ, "PLAN": "success", "MODE": "FULL", "UNIT": "success", "E2E": "success", "WEB": "skipped",
+           "ANDROID": "skipped", "EDGARTOOLS": edgartools}
+    assert subprocess.run(["bash", "-e", "-c", _gate_script()], env=env, capture_output=True).returncode == 1
 
 
 def test_every_test_file_lands_in_exactly_one_unit_shard():

@@ -9,7 +9,9 @@
                                         take queued requests in order (FIFO) and run each; without --dataset, every
                                         dataset that is due (``due.py``) is queued first (by "schedule", once);
                                         with --dataset, a dataset with nothing queued (or any, with --as-of) is
-                                        queued first (by "cli"); --once stops when the queue is empty.
+                                        queued first (by "cli"); --once stops when the queue is empty, and
+                                        so does a run with --dataset, --once or not: a person's run ends with
+                                        its own dataset's requests and gives the builder lock back (#2572).
                                         A pass runs at most ONE heavy dataset (``base.heavy``, #812): the others
                                         stay queued for the next pass, which starts with the memory back
     backfill <dataset> [<dataset> ...] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--allow-shrink]
@@ -293,7 +295,9 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
     After a batch that ran a heavy dataset (``base.heavy``), the rest of this process leaves every heavy request
     in the queue and goes on with the others, so the next heavy one runs in the next pass with this process's
     gigabytes given back. A dataset named on the command line (``run --dataset X``, ``backfill``) is a person's own
-    run and keeps its turn, and the attended runner (``only=...``) is untouched: nothing attended is heavy.
+    run and keeps its turn. A kind's own timer (``only=`` the kind's datasets) keeps the rule too (#2273 item 20):
+    its second heavy dataset waits for the kind's later slot; the attended runner is untouched: nothing attended
+    is heavy.
 
     ``own_timer`` is a kind's own daily build (``--build-only --kind``): ``base.run_batch`` then lets a whole build
     of that kind run, which the hourly pass leaves for a person (#1413 P-A).
@@ -302,13 +306,17 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
     said = reasons if reasons is not None else []     # what the pass says it failed on (#1119)
     ran_heavy: list[str] = []                   # the heavy datasets this process has run (#812)
     while True:
-        # ``next_request`` takes skip or only, never both; the attended runner is the only caller with ``only``.
-        skip_now = tuple({*skip, *base.heavy_names()}) if ran_heavy and only is None and dataset is None else skip
+        # ``next_request`` takes skip or only, never both. A kind's own timer (``--kind``) claims with ``only``, so
+        # the heavy datasets leave that list instead (#2273 item 20): the second heavy dataset of the kind waits for
+        # the kind's later slot the same night, in a fresh process (avo, 20 Dec 2026). Nothing attended is heavy.
+        heavy_now = base.heavy_names() if ran_heavy and dataset is None else frozenset()
+        skip_now = tuple({*skip, *heavy_now}) if only is None else skip
+        only_now = None if only is None else [n for n in only if n not in heavy_now]
         if lock_fetch:
             # A dataset another fetch holds: its request waits for the next tick, queued (#1541).
             skip_now = tuple({*skip_now, *_fetching_now()})
         try:
-            req = ops.next_request(dataset, skip=skip_now, only=only, by=by, fetch_only=fetch_only, or_by=or_by)
+            req = ops.next_request(dataset, skip=skip_now, only=only_now, by=by, fetch_only=fetch_only, or_by=or_by)
         except ops.BUSY_ERRORS as e:
             # ops.sqlite held past busy_timeout (a long backup, a stuck writer), or Redis not answering: wait and ask
             # again, never die.
@@ -318,11 +326,13 @@ def _run_queue(dataset: str | None, once: bool, *, skip=(), only=None, by=None,
             time.sleep(POLL_S)
             continue
         if req is None:
-            if once:
+            # #2572: ``run --dataset X`` without --once stayed in this loop after its build, holding the builder
+            # lock and blocking every other build until it was killed; a named dataset ends here too.
+            if once or dataset is not None:
                 return worst
             time.sleep(POLL_S)
             continue
-        batch = [req] if dataset is not None else _claim_kind(req, skip=skip_now, only=only, by=by,
+        batch = [req] if dataset is not None else _claim_kind(req, skip=skip_now, only=only_now, by=by,
                                                               fetch_only=fetch_only, or_by=or_by)
         from . import DATASETS as registry          # read here, so a test's registry is this loop's too
         mine = [r["dataset"] for r in batch if base.heavy(registry.get(r["dataset"]))]

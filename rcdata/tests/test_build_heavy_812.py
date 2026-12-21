@@ -148,3 +148,20 @@ def test_the_attended_runner_is_not_held_off_by_the_heavy_rule(fakes):
     rid = ops.enqueue("m/light1", None, by="test")
     assert cli._run_queue(None, once=True, only={"m/light1"}, attended_ok=True) == 0
     assert _status(rid) == "done"
+
+
+def test_a_kinds_own_timer_leaves_its_second_heavy_dataset_for_the_later_slot(fakes):
+    """#2273 item 20: ``--build-only --kind`` claims with ``only``, which the heavy skip never reached, so the kind's
+    second heavy dataset ran in the same process (OOM risk). avo 20 Dec 2026: it waits for the kind's later slot the
+    same night, in a fresh process."""
+    reg, log, builds = fakes
+    first = ops.enqueue("m/heavy1", None, by="test")
+    second = ops.enqueue("m/heavy2", None, by="test")
+    light = ops.enqueue("m/light1", None, by="test")
+    kind = ["m/heavy1", "m/light1", "m/heavy2"]
+    assert cli._run_queue(None, once=True, only=kind, own_timer=True) == 0
+    assert log == ["m/heavy1", "m/light1"]
+    assert _status(first) == "done" and _status(light) == "done"
+    assert _status(second) == "queued"                    # left for the kind's later slot
+    assert cli._run_queue(None, once=True, only=kind, own_timer=True) == 0     # that slot: a new process
+    assert _status(second) == "done"

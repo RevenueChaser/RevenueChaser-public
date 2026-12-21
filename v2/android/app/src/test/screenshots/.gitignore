@@ -1,0 +1,3 @@
+# Roborazzi writes a failed verify's diff images beside the baselines; only the baselines are committed.
+*_compare.png
+*_actual.png

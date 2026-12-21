@@ -47,6 +47,10 @@ android {
 
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
+// The committed baselines (#2246 xs3-32-I1, avo 20 Dec 2026 22:07): CI verifies ScreenShotsTest against these PNGs; a
+// pull request labelled `screenshots-changed` records them again instead (.github/workflows/tests.yml, job android).
+roborazzi { outputDir.set(file("src/test/screenshots")) }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
