@@ -135,3 +135,16 @@ def test_a_uw_quarter_on_a_day_a_newer_source_dates_is_not_a_second_quarter(con)
     tables._earnings_reported(con)
     assert _served(con) == [(ORCL, "ORCL", date(2017, 9, 30), 0.62, uw_frozen.NAME),
                             (ORCL, "ORCL", date(2018, 1, 31), 0.70, yf_earnings.NAME)]
+
+
+def test_a_yahoo_row_on_alpha_vantages_report_day_is_not_a_second_quarter(con):
+    """#2273 item 12 (MR01, 13 Dec 2026 copy): 75 report days served twice, AV and Yahoo, for 5 January-year-end
+    retailers (ZUMZ 36, TLYS 33, BBW 4). BBW 2018-02-15: AV dates it 2018-01-31, Yahoo's report day matched the
+    2017-12-31 quarter, 31 days off, so the quarter-end test alone kept both. One release is one row: AV's."""
+    con.execute("INSERT INTO earnings_report_history (cik, period_end, report_date, source) VALUES "
+                f"('{ORCL}', DATE '2017-12-31', DATE '2018-02-15', 'wrds/fundq')")
+    con.execute(f"INSERT INTO {yf_earnings.STAGING} (cik, ticker, report_date, eps_reported, source_as_of, "
+                f"fetched_at, run_id) VALUES ('{ORCL}', 'ORCL', DATE '2018-02-15', 0.43, DATE '2026-12-01', 1.0, 'y')")
+    _quarter(con, av_earnings.STAGING, ORCL, "2018-01-31", "2018-02-15", 0.43, av_earnings.NAME)
+    tables._earnings_reported(con)
+    assert _served(con) == [(ORCL, "ORCL", date(2018, 1, 31), 0.43, av_earnings.NAME)]

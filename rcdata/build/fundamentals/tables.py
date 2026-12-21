@@ -467,7 +467,10 @@ def _earnings_reported(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
                                                   y.report_date) = 1),
         y1 AS (SELECT * FROM y   -- one Yahoo release dates one quarter: the latest that ended before it
                QUALIFY row_number() OVER (PARTITION BY cik, report_date ORDER BY period_end DESC) = 1),
-        y2 AS (SELECT * FROM y1 x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND {near})),
+        -- one release is one row (#2273 item 12): a Yahoo row on Alpha Vantage's report day is that release, even
+        -- when the two date it to quarter ends more than PERIOD_DAYS apart (ZUMZ, TLYS, BBW: a January year end)
+        y2 AS (SELECT * FROM y1 x WHERE NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik
+                                                    AND ({near} OR h.report_date = x.report_date))),
         u AS (SELECT {cols} FROM {uw_frozen.STAGING} x WHERE {sane} AND {after}
               AND NOT EXISTS (SELECT 1 FROM a h WHERE h.cik = x.cik AND ({near} OR h.report_date = x.report_date))
               AND NOT EXISTS (SELECT 1 FROM y2 h WHERE h.cik = x.cik AND ({near} OR h.report_date = x.report_date))),
