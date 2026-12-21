@@ -613,13 +613,15 @@ REKEYED_SQL = """
 # own id (``SPINE_ID``), so a name whose spine row has no ``gvkey`` keeps its FIGI id and nothing moves.
 # A source can still key the FIGI id after the spine moved it (#2213: a Yahoo file fetched under an old CIK):
 # ``yahoo_bars.FIGI_MOVED_SQL`` keys such a file to the spine's id, so the FIGI id is rebuilt empty and moves here.
+# Both rules count every spine id of the FIGI, its own ``figi:`` row and unserved ones included (#2557): a FIGI the
+# spine holds on two ids is ambiguous to both, so the bars and the Yahoo file never part.
 FIGI_REKEYED_SQL = """
     SELECT l.security_id AS old_id, any_value(s.security_id) AS new_id
     FROM (SELECT unnest(?) AS security_id) l
     JOIN stg_spine s ON s.composite_figi = substr(l.security_id, 6)
-    WHERE s.security_id <> l.security_id
-      AND s.security_id IN (SELECT DISTINCT security_id FROM price_bar_daily)
-    GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1"""
+    WHERE s.security_id IS NOT NULL
+    GROUP BY 1 HAVING count(DISTINCT s.security_id) = 1 AND any_value(s.security_id) <> l.security_id
+       AND any_value(s.security_id) IN (SELECT DISTINCT security_id FROM price_bar_daily)"""
 
 
 # A live id the Yahoo fetch saw (``sym:T``, ``figi:X``, ``cik:C:T``) whose Yahoo rows this build serves under another
@@ -937,10 +939,15 @@ class PricesServing:
         counts["corporate_action"] = self._actions(ctx, con, found, live, wrds=chunked is None)
         if live:
             # The factors are made from every action the file now holds, with the close before each from its bars:
-            # ``_act_final``'s ``close_before``, by the same ASOF join.
+            # ``_act_final``'s ``close_before``, by the same ASOF join, carried across a split the same way (#2556).
             con.execute("""CREATE OR REPLACE TEMP TABLE _act_final AS
-                SELECT c.*, p.close AS close_before FROM corporate_action c ASOF LEFT JOIN price_bar_daily p
+                SELECT c.*, p.close AS close_before, p.session_date AS close_day
+                FROM corporate_action c ASOF LEFT JOIN price_bar_daily p
                     ON p.security_id = c.security_id AND c.ex_date > p.session_date""")
+            con.execute(CLOSE_CARRIED_SQL.format(
+                t="_act_final", id="source_id",
+                splits="SELECT security_id, ex_date, ratio FROM corporate_action WHERE applied "
+                       f"AND action IN ('split', 'stock_dividend') AND ratio > 0 AND source <> '{wrds_history.CRSP}'"))
         counts["adj_factor"] = _create(con, "adj_factor", ADJ_SQL, live)
         if not live:
             counts["shares_class"] = self._shares(con, found)
@@ -1274,6 +1281,10 @@ class PricesServing:
                      || 'within {DIVIDEND_REDATED_DAYS} days (#2483)'
             WHEN action IN {NOT_APPLIED} THEN action || ': not applied by the factors'
             END"""
+        con.execute(CLOSE_CARRIED_SQL.format(
+            t="_act_close", id="action_id",
+            splits=f"SELECT security_id, ex_date, ratio FROM _act_close a WHERE action IN ('split', 'stock_dividend') "
+                   f"AND ratio > 0 AND source <> '{wrds_history.CRSP}' AND ({why}) IS NULL"))
         con.execute(f"""CREATE OR REPLACE TEMP TABLE _act_final AS
             SELECT security_id, ex_date, action, action_type, ratio, amount, currency, special,
                    CASE WHEN action IN {APPLIED} OR action IN {NOT_APPLIED} THEN ({why}) IS NULL END AS applied,
@@ -1613,6 +1624,21 @@ DIVIDEND_REDATED_SQL = f"""
                   AND date_diff('day', b.close_day, b.ex_date) <= {CLOSE_BEFORE_DAYS}
                   AND NOT EXISTS (SELECT 1 FROM flat g WHERE g.source = b.source AND g.action_id = b.action_id))"""
 
+# A Compustat cash dividend is on its own day's share basis (JBIO 038987:01: 84.0 on 29 Apr 2025 = 2.4 / ajexdi
+# 0.028571), the close before it on the basis before: the close is carried across the applied splits after
+# ``close_day`` up to the ex-date (ratio = new over old shares), so JBIO's 2.68 reads 93.80 and 84.0 is below it
+# (#2556). Measured on the Dell, 20 Dec 2026 (#2556 comment M3): of 511 Compustat dividends on a split day with a
+# ``trfd`` step, 501 agree with ``div / prccd`` of the day within 2 %.
+# A CRSP split is not crossed: it is applied only where Compustat lacks the split (#661), so ``ajexdi`` is flat and the
+# Compustat dividend is on the old basis (008214:01 1986: 81.625 - 52 then / 2.46 is the 12.125 close; #2580).
+# shortcut: Compustat rows only; Alpaca's basis on a split day is not measured (#2483 covers its twins), revisit
+# when it is.
+CLOSE_CARRIED_SQL = f"""UPDATE {{t}} a SET close_before = a.close_before / x.ratio
+    FROM (SELECT d.{{id}} AS id, product(s.ratio) AS ratio
+          FROM {{t}} d JOIN ({{splits}}) s ON s.security_id = d.security_id
+               AND s.ex_date > d.close_day AND s.ex_date <= d.ex_date
+          WHERE d.source = '{wrds_history.NAME}' AND d.action = 'cash_dividend' GROUP BY ALL) x
+    WHERE a.source = '{wrds_history.NAME}' AND a.action = 'cash_dividend' AND a.{{id}} = x.id"""
 # #2164: Alpaca's re-read of a cash dividend under a new action id, kept for the bare tests of the rule.
 ALPACA_REREAD_SQL = f"""DELETE FROM _act a WHERE a.source = '{ALPACA_ACTIONS}'
     AND {ACTION_KIND.format(a='a')} = 'cash_dividend'

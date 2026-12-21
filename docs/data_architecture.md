@@ -1664,7 +1664,8 @@ exchange), from 1983-12-30 (its earliest priced day,
 `wrds_history.COMPUSTAT_START`), with its splits from `comp.sec_split` and, where that has none, from a change of
 `ajexdi` within one answer (`AJEXDI_SPLITS`), and its dividends from the secd row itself (`div`, `divd`, `divsp`;
 `div` is the day's total, the special row part of it, the regular row `div - divsp`; `comp.sec_divid` only where
-the row has none). Its return (`COMP_RETURN`, flagged by `COMP_RETURN_BASIS` and counted
+the row has none; one dividend dated on two days of one `comp.sec_divid` record date is the later row, and a dividend
+on a split day is measured against the close on its own share basis, #2556). Its return (`COMP_RETURN`, flagged by `COMP_RETURN_BASIS` and counted
 in the build note) is `prccd / ajexdi * trfd` over the previous session's (homesrv: p95 0.000055 % from CRSP's
 `dlyret` on dividend days, against 1.5 % for the price alone), and on a day without `trfd` the price plus that day's
 cash distribution: an empty `trfd` means no distribution (homesrv, 3 Nov 2026: `trfd` empty on 26.88 % of the priced
