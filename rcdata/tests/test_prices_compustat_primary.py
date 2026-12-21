@@ -351,6 +351,33 @@ def test_a_split_only_crsp_records_and_the_served_close_jumps_across_is_applied_
     assert "PERMNO 14593" in issues["split_applied_crsp"] and "applied from CRSP" in issues["split_applied_crsp"]
 
 
+def test_a_crsp_only_split_and_a_compustat_special_of_one_day_are_both_applied_on_the_old_basis(monkeypatch):
+    """#2580: one distribution CRSP books as a split factor and Compustat as a special cash dividend, on one day
+    (008214:01 6 Nov 1986: CRSP 2.459537, Compustat 52.0; close 81.625 -> 12.125). The two are not one event counted
+    twice: they are two parts of it, and only both explain the close, (81.625 - 52) / 2.459537 = 12.05 (the split
+    alone leaves -63 % on the day, the dividend alone -59 %). So both stay applied, and the dividend is measured
+    against the close before on the old basis: ``ajexdi`` is flat, so Compustat's amount is per old share, and the
+    close is not carried across a CRSP split (``CLOSE_CARRIED_SQL``'s callers, review of #2556). The double that
+    #2580 saw was Compustat's regular copy of the special (``div - divsp`` = 0), gone with #2543."""
+    data = _split_unknown_to_compustat(_data())                # CRSP's dlycumfacpr: 2.0 -> 1.0 on 4 Jun
+    for r in data["comp.secd"]:
+        if r["gvkey"] == "001690" and r["datadate"] == JUNE[2]:
+            r["div"], r["divsp"], r["curcddv"] = 50.0, 50.0, "USD"
+    _serve(monkeypatch, data)
+    day = _q("SELECT action, ratio, amount, special, applied, source FROM corporate_action WHERE security_id = ? "
+             "AND ex_date = ? ORDER BY action", [AAPL, JUNE[2]])
+    assert [(a["action"], a["applied"], a["source"]) for a in day] == [
+        ("cash_dividend", True, wrds_history.NAME), ("split", True, wrds_history.CRSP)], day
+    assert day[0]["amount"] == 50.0 and day[0]["special"] is True and day[1]["ratio"] == 2.0, day
+    rows = _q("SELECT valid_to, split_factor, tr_factor FROM adj_factor WHERE security_id = ? ORDER BY valid_to",
+              [AAPL])
+    at = [i for i, r in enumerate(rows) if str(r["valid_to"]) == JUNE[2]][0]
+    step = {k: rows[at][k] / (rows[at + 1][k] if at + 1 < len(rows) else 1.0) for k in ("split_factor", "tr_factor")}
+    assert step["split_factor"] == pytest.approx(0.5), rows
+    # 202.0 is the raw close before (3 Jun); carried across CRSP's split it would read 101.0 and give 1 - 50/101.
+    assert step["tr_factor"] == pytest.approx((1 - 50.0 / 202.0) / 2.0), rows
+
+
 def _split_compustat_dates_apart(data, day: str, ratio: float = 2.0):
     """Compustat records AAPL's 2-for-1, but on ``day`` instead of CRSP's 4 Jun ex-date, and ``ajexdi`` is flat so
     that one row is its only split. The served closes still halve across 4 Jun, as NVDA's do across 17 Sep 2001."""
