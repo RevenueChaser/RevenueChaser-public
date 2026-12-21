@@ -22,7 +22,7 @@
   single-class issuer, every past cover's count from its company facts (``sec/companyfacts``, the history the covers
   lack), ``float`` from Yahoo and from Unusual Whales;
 - ``security_symbol``: the symbols each security traded under and when (from its bars; the spine's ticker for a Tier
-  A name with none yet);
+  A name with none yet, or whose bars' newest symbol is another: that row is its ``security_symbol_now``);
 - ``market_cap_daily``: close times shares per security and session, the shares being the bar's own (a history
   source's), else a WRDS source's of that session, else the newest cover on or before the session, moved over the
   splits between the two; and the issuer's sum over its listed classes, each at its newest cap at most
@@ -1401,9 +1401,11 @@ class PricesServing:
     @staticmethod
     def _views(con: duckdb.DuckDBPyConnection) -> None:
         built = "(SELECT max(built_at) FROM serving_schema_version)"
+        # Of a security's open symbols the spine's wins (#2273 item 9): ``SYMBOL_SQL`` adds it exactly when the
+        # bars' newest symbol is another (LAB's bars read TRLN), and boards ask by the spine's ticker.
         con.execute("CREATE OR REPLACE VIEW security_symbol_now AS SELECT security_id, symbol FROM security_symbol "
                     "QUALIFY row_number() OVER (PARTITION BY security_id ORDER BY valid_to IS NULL DESC, "
-                    "valid_from DESC NULLS LAST) = 1")
+                    f"source = '{SPINE_SYMBOL}' DESC NULLS LAST, valid_from DESC NULLS LAST) = 1")
         con.execute(f"""CREATE OR REPLACE VIEW price_bars_daily AS
             SELECT n.symbol AS ticker, b.session_date, b.open * coalesce(a.split_factor, 1) AS open,
                    b.high * coalesce(a.split_factor, 1) AS high, b.low * coalesce(a.split_factor, 1) AS low,
@@ -1641,7 +1643,10 @@ ADJ_SQL = f"""
 # symbol (a delisted PERMNO's ticker can be another listing's today), so a Compustat-only name whose sessions CRSP all
 # wins keeps Compustat's ``tic``. Not on a session Alpaca won: Compustat writes the current ``tic`` on every past day,
 # which would pull a new ticker's start back in time (review of #364).
-SYMBOL_SQL = """
+#: The ``security_symbol`` source of a Tier A row that carries the spine's ticker.
+SPINE_SYMBOL = "spine/security"
+
+SYMBOL_SQL = f"""
     WITH b AS (SELECT security_id, symbol, cik, session_date, source FROM price_bar_daily
                UNION ALL SELECT h.security_id, h.symbol, h.cik, h.session_date, h.source FROM _hist_all h
                WHERE NOT EXISTS (SELECT 1 FROM price_bar_daily w WHERE w.security_id = h.security_id
@@ -1652,7 +1657,7 @@ SYMBOL_SQL = """
     SELECT security_id, symbol, cik, lo AS valid_from,
            lead(lo) OVER (PARTITION BY security_id ORDER BY lo) AS valid_to, source FROM p
     UNION ALL
-    SELECT security_id, ticker, cik, NULL, NULL, 'spine/security' FROM stg_spine s
+    SELECT security_id, ticker, cik, NULL, NULL, '{SPINE_SYMBOL}' FROM stg_spine s
     WHERE tier = 'A' AND (security_id NOT IN (SELECT security_id FROM p)
                           -- the spine's ticker is not the id's newest symbol: Compustat restates a renamed
                           -- series' ``tic`` over whole refreshed years (EBMT's bars read OBMT from 2025-01-02 on),
