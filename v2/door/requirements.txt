@@ -10,8 +10,8 @@
 # Licences, all inside the `v2/README.md` decision 1 allowlist and recorded in THIRD-PARTY-NOTICES.md:
 #   fastapi MIT, pydantic MIT (fastapi's own dependency), starlette BSD-3-Clause, uvicorn BSD-3-Clause,
 #   python-dotenv BSD-3-Clause, redis MIT.
-fastapi==0.168.1
-uvicorn==0.57.0
+fastapi==0.168.3
+uvicorn==0.58.0
 # core/config.py reads .env through it at import, and the door imports core.config for RC_CACHE_DIR (the one place
 # that variable is read). Pinned at the version requirements.txt's floor allows.
 python-dotenv==1.2.4
