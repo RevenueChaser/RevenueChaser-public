@@ -1,4 +1,4 @@
-"""#2094: the ``vc-head`` part (plan claude-coordinator board_value_chain/plans/2026-12-13_0950_claude-b_vc-head-part-plan.md
+"""#2094: the ``vc-head`` part (plan claude-coordinator board_value_chain/plans/archived/2026-12-13_0950_claude-b_vc-head-part-plan.md
 v2, H1-H3 and H8). The tiles, notes and help sentences of v1's page and of v2's part come from one function each, so
 the two cannot drift; the part is an allowlist, so ``private_review`` never reaches a page."""
 from __future__ import annotations

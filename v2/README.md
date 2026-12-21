@@ -31,7 +31,7 @@ The present dashboard (`app/dashboard.py`, Flask, port 8000) is **not touched** 
    origin (step 5).
 3. **Language: TypeScript, strict.** `tsc --noEmit` is a CI step. A payload type is generated from the JSON Schema
    of step 3, so the web app and the Android app cannot drift from each other silently.
-4. **Framework: React 19 + Vite 7, no meta-framework.** Reasons, in order: the table, chart, grid and virtual-list
+4. **Framework: React 19 + Vite 8 (Vite 7 until 21 Dec 2026), no meta-framework.** Reasons, in order: the table, chart, grid and virtual-list
    libraries we need all have maintained MIT releases in this ecosystem; the door is read-only JSON, so there is
    nothing for a server-rendering framework to do; and a plain `index.html` + `assets/` bundle is what a FastAPI
    static mount serves best. Rejected: Preact (`preact/compat` aliasing hides library bugs for a 30 kB saving we do
@@ -75,7 +75,7 @@ licence in the same PR. **Installed at step 8 (#1316):** `uplot` and `@fontsourc
 | Inter, self-hosted | @fontsource-variable/inter — **installed, step 8** | OFL-1.1 | design contract §3: the family `--font-sans` names, served from the app, never from a font host |
 | One bespoke chart uPlot cannot draw | Apache ECharts, per board, lazily loaded | Apache-2.0 | only where a board needs it; never the default |
 | Value Chain graph | none: plain SVG (`components/graph.tsx`), drawn in v1's Sankey look (#1796; avo 11 Dec 2026). Cytoscape.js was tried in #2093 and dropped: the look avo asked for is ribbons, which SVG draws in ~150 lines with no CSP workaround and 143 kB gzip less | — | the one board that is a graph, not a table. Fixed positions from `pack()`, never a force layout (#1769) |
-| Widget grid (step 14) | **react-grid-layout 2.3.0** — **installed, Dashboard prototype (#1792)**, loaded only with the Dashboard screen | MIT | avo chose free drag and resize on 6 Dec 2026 11:57 (answer B), so the "drag library only if the grid needs one" condition is met. Compared with gridstack.js 14.1.1 (MIT, no dependencies): gridstack alone is 27.1 kB gzip + 3.0 kB CSS and owns the DOM it moves, so React would hand it nodes and re-sync after every move; react-grid-layout is React-native (layout is props, `onLayoutChange` gives it back) and its whole Dashboard chunk — library, its five MIT dependencies and our screen — is 27.9 kB gzip + 0.7 kB CSS in the Vite build report. Both MIT; the smaller wiring decided it. 2.3.0, not 2.4.0: 2.4.0 was five days old |
+| Widget grid (step 14) | **react-grid-layout 3.1.0** (2.3.0 at the choice; 3.x since 21 Dec 2026, no legacy API or WidthProvider used) — **installed, Dashboard prototype (#1792)**, loaded only with the Dashboard screen | MIT | avo chose free drag and resize on 6 Dec 2026 11:57 (answer B), so the "drag library only if the grid needs one" condition is met. Compared with gridstack.js 14.1.1 (MIT, no dependencies): gridstack alone is 27.1 kB gzip + 3.0 kB CSS and owns the DOM it moves, so React would hand it nodes and re-sync after every move; react-grid-layout is React-native (layout is props, `onLayoutChange` gives it back) and its whole Dashboard chunk — library, its five MIT dependencies and our screen — is 27.9 kB gzip + 0.7 kB CSS in the Vite build report. Both MIT; the smaller wiring decided it. 2.3.0, not 2.4.0: 2.4.0 was five days old |
 | Icons | Tabler Icons (already in this repository) | MIT | same set as the present Settings board |
 
 Rejected outright: Highcharts and AG Grid Enterprise (commercial), anything AGPL or GPL, and any library loaded

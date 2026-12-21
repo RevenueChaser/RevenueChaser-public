@@ -8,7 +8,7 @@ pytest>=8.0.0
 pytest-xdist>=3.6.0
 # Test oracle only (#2379): the Swing indicator tests compare against talipp; no runtime code imports it.
 talipp==2.7.0
-flask>=3.0.0
+flask>=3.1.3
 # Single-file raw data store (all caches / derived data). Pin >=1.0: on-disk
 # format only became stable at 1.0. Capped below 2.0: the block layout
 # ``scripts/tests/duckdb_damage.py`` damages and the statement classification the
@@ -36,7 +36,7 @@ python-dateutil>=2.8.2
 # FinancialModelEngine (3-statement .xlsx export)
 openpyxl>=3.1.0
 # PWA app icon generation (RevenueChaser brand icon)
-pillow>=10.0.0
+pillow>=13.0.0
 # IANA time zones: core/calendar.py needs America/New_York (Windows has no system tz database)
 tzdata>=2024.1
 # The ops state's store when RC_REDIS_URL is set (rcdata/ops_redis.py, master plan Order 3). Pinned: the WATCH/MULTI
@@ -54,4 +54,4 @@ uvicorn>=0.54.0
 twifork==2.5.0
 # Second opinion on core/calendar.py's hand-typed NYSE closure table (core/tests/test_calendar_vs_exchange_calendars.py).
 # Test-only: no module imports it, and it is never a source of truth -- its calendars are user-contributed.
-exchange_calendars>=4.13.0
+exchange_calendars>=4.13.4
