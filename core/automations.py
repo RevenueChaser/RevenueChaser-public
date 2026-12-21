@@ -372,7 +372,9 @@ REGISTRY: tuple[AutomationEntry, ...] = (
         # It reads the SEC service's answers where they are and copies none (#894 step 3b).
         tables_written=("relatedness_embeddings", "relatedness_scores"),
         chain_wait_minutes=60,
-        settings=TaskSettings(time_limit_minutes=90)),
+        # 4 h (#2599): a full rescore took 2,471 s on 21 Nov 2026 (5,046 profiles) and passed 90 min on 19 Dec
+        # (killed at 5,400 s, 5,724 CPU-s). The unit's TimeoutStartSec (home-server) matches.
+        settings=TaskSettings(time_limit_minutes=240)),
     AutomationEntry(
         name="RC-Backup-Weekly", label="Weekly backup",
         args=("-m", "revenuechaser.rcdata", "backup"),
