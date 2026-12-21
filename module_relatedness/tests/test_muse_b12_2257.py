@@ -96,3 +96,13 @@ def test_2257_m1_m3_2264_f4_banner_and_help_say_what_the_numbers_are():
     assert "55 shell companies" in page
     assert "pairs that share a tag" in page
     assert "business model, channel, stage, sector" in page
+
+
+def test_2273_item6_one_segment_without_a_share_keeps_the_stated_shares():
+    """MR01 item 6 (#2273): one segment without a share set every segment to an equal weight (517 CIKs). The stated
+    shares stay as written and the unstated ones split what is left of 1."""
+    got = embeddings.pieces({"summary": "S.", "segments": [{"name": "A", "share": 0.8}, {"name": "B"},
+                                                           {"name": "C"}]})
+    assert got == [("S.", 1.0), ("A", 0.8), ("B", pytest.approx(0.1)), ("C", pytest.approx(0.1))]
+    # Stated shares that already cover the whole leave nothing: the unstated segment adds no line.
+    assert embeddings.pieces({"segments": [{"name": "A", "share": 1.0}, {"name": "B"}]}) == [("A", 1.0)]

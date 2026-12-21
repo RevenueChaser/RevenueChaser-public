@@ -29,8 +29,10 @@ _MODEL = None
 def pieces(pj: dict | None) -> list[tuple[str, float]]:
     """``[(text, weight)]`` for one v3 profile: the summary at weight 1, each segment line at its share.
 
-    Segments without a share split one weight equally. Shares summing above ``SHARE_SUM_MAX`` (an answer that lists
-    several breakdowns, #2159: up to 4.07 measured) are scaled to sum to 1, so the segments never outweigh the summary.
+    Shares summing above ``SHARE_SUM_MAX`` (an answer that lists several breakdowns, #2159: up to 4.07 measured) are
+    scaled to sum to 1, so the segments never outweigh the summary. Segments without a share split what the stated
+    shares leave of 1 equally (all of it when none is stated); one segment without a share no longer sets every
+    segment to an equal weight (#2273 item 6: 517 CIKs). A segment left no weight adds no line.
     No summary and no segment: ``[]`` (no vector)."""
     pj = pj or {}
     out = []
@@ -51,12 +53,11 @@ def pieces(pj: dict | None) -> list[tuple[str, float]]:
             share = s.get("share")
             segs.append((line, float(share) if isinstance(share, (int, float)) and share > 0 else None))
     if segs:
-        known = [w for _, w in segs if w is not None]
-        if len(known) == len(segs):
-            total = sum(known)
-            out += segs if total <= SHARE_SUM_MAX else [(line, w / total) for line, w in segs]
-        else:
-            out += [(line, 1.0 / len(segs)) for line, _ in segs]
+        total = sum(w for _, w in segs if w is not None)
+        scale = 1.0 / total if total > SHARE_SUM_MAX else 1.0
+        n_unknown = sum(1 for _, w in segs if w is None)
+        rest = max(0.0, 1.0 - total * scale) / n_unknown if n_unknown else 0.0
+        out += [(line, w) for line, w in ((line, rest if w is None else w * scale) for line, w in segs) if w > 0]
     return out
 
 
