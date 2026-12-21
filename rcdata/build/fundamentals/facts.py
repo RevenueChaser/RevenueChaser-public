@@ -144,6 +144,9 @@ IFRS_ADD_ONLY = {
 # #2210: IFRS 16 has one lease liability; served as ``finance_lease_total``, collected only (in no debt ladder).
 # Kept out of ``IFRS_AS_GAAP`` so ``reads_ifrs`` does not count it and no filer's taxonomy flips.
 IFRS_COLLECT = {"LeaseLiabilities": "FinanceLeaseLiability"}
+# #2273 item 2: how close an IFRS filer's Borrowings (less its leases, or not) must be to its long-term line plus its
+# current borrowings for the long-term line to read as noncurrent (``_ifrs_long_term_is_noncurrent``).
+IFRS_BORROWINGS_BAND = 0.005
 
 
 # A rate counts for a day when one is held at most this many days before it (weekends, holidays, a late fetch).
@@ -738,14 +741,21 @@ def _ifrs_long_term_is_noncurrent(index: _Index, end: str | None, long_term: dic
     The ifrs-full definition makes ``LongtermBorrowings`` long-term by original maturity, current portion included,
     which is why it maps to the whole ``LongTermDebt``. Many filers tag their balance sheet's noncurrent line with
     it instead: AZN 31 Dec 2025 ``LongtermBorrowings`` 24,715 m, ``CurrentBorrowingsAndCurrentPortionOf
-    NoncurrentBorrowings`` 3,104 m, ``Borrowings`` 29,622 m (= both plus 1,803 m of lease liabilities; SEC
-    companyfacts read 21 Dec 2026). The filer's own whole line tells the two apart: when its ``Borrowings`` on the
-    same sheet holds the long-term line plus every current line, the long-term line cannot hold the current part.
-    Without ``Borrowings`` the line stays whole, as before. Measured on the 13 Dec copies (MR01 verify, G3 T3): 80
-    20-F/40-F filers had total_debt = lt_debt_total beside a positive debt_current, 62 of them with a
-    ``Borrowings`` at least that sum (this test); the other 18 keep today's total."""
+    NoncurrentBorrowings`` 3,104 m, ``Borrowings`` 29,622 m = both plus its ``LeaseLiabilities`` of 1,803 m (SEC
+    companyfacts read 21 Dec 2026). The filer's own whole line tells the two apart: its ``Borrowings`` on the same
+    sheet, with or without its lease liabilities, IS the long-term line plus every current line (within
+    :data:`IFRS_BORROWINGS_BAND`: the values are converted at a rate, so an exact test would turn on rounding).
+    "At least the sum" is not enough: leases inside ``Borrowings`` can lift a whole long-term line's sum past it.
+    Without ``Borrowings`` the line stays whole, as before. On the 13 Dec copies (MR01 verify, G3 T3) 80 20-F/40-F
+    filers had total_debt = lt_debt_total beside a positive debt_current, 62 with ``Borrowings`` at least that sum;
+    how many of the 62 meet this narrower test is counted on the Dell after the build."""
     whole = _tagged(index, "DebtAndCapitalLeaseObligations", end)
-    return whole is not None and whole["value"] >= long_term["value"] + sum(r["value"] for r in current)
+    if whole is None:
+        return False
+    target = long_term["value"] + sum(r["value"] for r in current)
+    leases = _tagged(index, IFRS_COLLECT["LeaseLiabilities"], end)
+    return any(abs(b - target) <= IFRS_BORROWINGS_BAND * max(abs(b), abs(target))
+               for b in (whole["value"], whole["value"] - (leases["value"] if leases else 0.0)))
 
 
 def _tagged(index: _Index, concept: str, end: str | None) -> dict | None:

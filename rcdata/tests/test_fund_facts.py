@@ -909,14 +909,20 @@ def test_ifrs_borrowings_alone_is_a_fallback_whole_line():
 
 
 @pytest.mark.parametrize("tags, total, why", [
-    # AZN 31 Dec 2025 (m): its Borrowings holds LongtermBorrowings plus the current line (and 1,803 of leases), so
+    # AZN 31 Dec 2025 (m): its Borrowings is LongtermBorrowings plus the current line plus its 1,803 of leases, so
     # LongtermBorrowings is the noncurrent line and the current borrowings are added (#2273 item 2).
     ({"LongtermBorrowings": 24_715, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 3_104,
-      "Borrowings": 29_622}, 27_819, "noncurrent: current added"),
+      "LeaseLiabilities": 1_803, "Borrowings": 29_622}, 27_819, "noncurrent: current added"),
     # Its Borrowings is the long-term line plus short-term borrowings only: the long-term line holds the current
     # portion, as the ifrs-full definition says, and nothing is added twice.
     ({"LongtermBorrowings": 1_000, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 150,
       "ShorttermBorrowings": 50, "Borrowings": 1_050}, 1_050, "whole: Borrowings below the sum"),
+    # The same, with leases inside Borrowings that lift it past the sum: still whole, nothing added twice.
+    ({"LongtermBorrowings": 1_000, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 150,
+      "ShorttermBorrowings": 50, "LeaseLiabilities": 200, "Borrowings": 1_250}, 1_050, "whole: leases lift it"),
+    # Borrowings without leases equal to the sum: noncurrent.
+    ({"LongtermBorrowings": 1_000, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 150,
+      "Borrowings": 1_150}, 1_150, "noncurrent: Borrowings is the sum"),
     # No Borrowings on the sheet: nothing tells the two apart, so today's whole reading stays.
     ({"LongtermBorrowings": 1_000, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 150}, 1_000,
      "whole: no Borrowings"),
@@ -924,6 +930,15 @@ def test_ifrs_borrowings_alone_is_a_fallback_whole_line():
 def test_an_ifrs_long_term_line_is_noncurrent_only_when_its_borrowings_holds_the_current_part(tags, total, why):
     by = _by_key(facts.fact_rows(_ifrs_with(**tags), "2")[0])
     assert by[("total_debt", "annual", date(2025, 12, 31))]["value"] == total, why
+
+
+def test_an_ifrs_noncurrent_reading_survives_the_conversion_of_a_euro_sheet():
+    # Converted at a rate, Borrowings and the sum of its parts differ by rounding; the band absorbs it.
+    filer = _ifrs_with("EUR", LongtermBorrowings=1_000.1, Borrowings=1_150.3,
+                       CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings=150.2)
+    rates = fx_rates.index_rates([("EUR", "2025-01-01", 1.1), ("EUR", "2025-12-31", 1.1)])
+    by = _by_key(facts.fact_rows(filer, "2", rates)[0])
+    assert by[("total_debt", "annual", date(2025, 12, 31))]["value"] == pytest.approx(1_150.3 * 1.1)
 
 
 def test_a_us_gaap_whole_long_term_line_never_takes_the_ifrs_reading():
