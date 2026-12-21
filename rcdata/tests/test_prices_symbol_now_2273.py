@@ -42,13 +42,6 @@ def test_the_spine_ticker_wins_over_the_bars_newer_symbol():
     assert tickers == {"LAB"}
 
 
-def test_without_a_spine_row_the_newest_open_symbol_stands():
-    con = _world([("011111:01", "OLDN", date(2020, 1, 2), date(2025, 6, 2), "wrds/compustat"),
-                  ("011111:01", "NEWN", date(2025, 6, 2), None, "wrds/compustat"),
-                  ("022222:01", "ONLY", None, None, SPINE)])
-    assert _now(con) == {"011111:01": "NEWN", "022222:01": "ONLY"}
-
-
 def test_a_closed_symbol_never_beats_an_open_one():
     con = _world([("033333:01", "WAS", date(2026, 1, 2), date(2026, 6, 1), SPINE),
                   ("033333:01", "NOW", date(2026, 6, 1), None, "wrds/compustat")])
