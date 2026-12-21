@@ -1132,7 +1132,14 @@ def _value_chain_layer_message(payload: dict) -> str:
     pending = payload.get("pending")
     if pending:
         msg += f"; {pending:,} companies not in the SEC layer yet"
-    return msg + "."
+    msg += "."
+    # #2334 NC2-D8: a sync from a stopped SEC form fetch says so, instead of reading as a fresh one.
+    inp = payload.get("input") or {}
+    if inp.get("state") in ("stale", "missing"):
+        msg += (f" The SEC business sections it read are {inp['state']}: newest filing {inp.get('newest') or 'none'}"
+                + (f", {inp['lag_days']} days old (bound {inp.get('max_lag_days')})"
+                   if inp.get("lag_days") is not None else "") + ".")
+    return msg
 
 
 def _write_relatedness_peers(peers: dict) -> None:

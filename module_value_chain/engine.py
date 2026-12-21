@@ -20,7 +20,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from revenuechaser.core import rawstore
@@ -454,8 +454,25 @@ def filing_edges(ticker: str, text: str, filed: str = "", customers: list[dict] 
 _PROFILE_RELATIONS = (("customers", "customer"), ("suppliers", "supplier"), ("named_competitors", "competitor"))
 
 
+def _prior_year_share(share_year, period_end: str) -> bool:
+    """True when a customer's ``share_year`` (prompt v3e) is surely before the fiscal year of the filing that ends on
+    ``period_end`` (#2273 item 21: MU's 17% was FY2025's, served off the 2026 filing as current).
+
+    A filer whose year ends in January to May may name it after the calendar year before ("fiscal 2024" ending
+    1 Feb 2025) or the one it ends in ("fiscal 2025" ending 31 Jan 2025), so both are current there; elsewhere only
+    the year it ends in is. No year, or no period end (a v3d answer, an off-layer corpus row): never prior."""
+    if isinstance(share_year, bool) or not isinstance(share_year, int):
+        return False
+    try:
+        end = date.fromisoformat(str(period_end or "")[:10])
+    except ValueError:
+        return False
+    return share_year < (end.year if end.month >= 6 else end.year - 1)
+
+
 def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | None = None,
-                  accession: str | None = None, refused: dict[str, int] | None = None) -> list[dict]:
+                  accession: str | None = None, refused: dict[str, int] | None = None,
+                  period_end: str = "") -> list[dict]:
     """``chain_mentions`` rows of one Relatedness profile (#410): each named customer, supplier and competitor, with
     its quote and stated share, resolved to a ticker through ``aliases.resolve``; a name it cannot resolve stays as
     text with an empty ``dst_ticker``. The filer itself is no edge. ``accession`` is the filing the profile was
@@ -478,6 +495,8 @@ def profile_edges(ticker: str, profile: dict, filed: str = "", names: dict | Non
                 continue
             # Upstream builds suppliers without a share; a supplier share can never be printed as "sales" (#2261 M3-w).
             share = p.get("share") if relation == "customer" else None
+            if _prior_year_share(p.get("share_year"), period_end):
+                share = None        # a prior year's share is not served as the current one (#2273 item 21)
             edge = {"src": ticker, "dst_name": name, "dst_ticker": hit["ticker"] if hit else "",
                     "relation": relation, "snippet": p.get("quote") or "", "filed": filed,
                     "share_pct": round(float(share) * 100, 2) if isinstance(share, (int, float)) else None,
@@ -599,6 +618,9 @@ def build_edges(info: dict | None = None) -> list[dict]:
     edges: list[dict] = []
     covered: set[str] = set()   # the tickers this run scanned: only their stored keys can be retired
     n_filings, names = 0, None
+    # #2273 item 5: a scanned filer this run read no profile for (the read failed, or the service holds no answer
+    # for its CIK) keeps its stored profile edges: "no answer" is not "the profile names nobody".
+    no_profile: set[str] = set()
     refused: dict[str, int] = {}          # #1142: quotes that state another relation, by reason
     unnamed: dict[str, list[str]] = {}   # D: the customers each filing tags without a name ("Customer A")
     for rows in _corpus_batches():
@@ -621,16 +643,19 @@ def build_edges(info: dict | None = None) -> list[dict]:
             if not text and t not in customers and t not in profiles:
                 continue
             covered.add(t)
+            if t not in profiles:
+                no_profile.add(t)
             anon = [str(c["customer"]) for c in customers.get(t) or [] if aliases.unnamed(c.get("customer"))]
             if anon:
                 unnamed[t] = anon
             found = filing_edges(t, text, filed, customers.get(t), names)
             edges.extend(_one_per_pair(merge_profile(found, profile_edges(t, profiles[t], filed, names,
-                                                                          accessions.get(t), refused))
+                                                                          accessions.get(t), refused,
+                                                                          f.get("period_end") or ""))
                                        if t in profiles else found))
     rawstore.ensure_table("chain_mentions")
     if info is not None:
-        info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed)
+        info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=len(no_profile))
     if not edges:
         # No filing yielded an edge (every row missing or text-less, an empty corpus): a degraded run retires
         # nothing. Keep the stored edges and return what the store holds, so the board, ``n_mentions`` and a
@@ -639,23 +664,29 @@ def build_edges(info: dict | None = None) -> list[dict]:
         logger.warning("value_chain: no edges came out of %d filings; kept the %d stored chain_mentions",
                        n_filings, len(kept))
         return kept
-    retired = _sync_mentions(edges, covered)
+    retired = _sync_mentions(edges, covered, no_profile)
     if info is not None:
         info["retired"] = retired
         info["quote_refused"] = dict(sorted(refused.items()))
     logger.info("value_chain: %d chain_mentions written, %d retired, %d profile edges refused by their quote (%s)",
                 len(edges), retired, sum(refused.values()), dict(sorted(refused.items())) or "-")
-    # A ticker this run did not scan keeps its stored edges, and they stay on the board.
-    return edges + [r for r in rawstore.get_all("chain_mentions") if r["src"] not in covered]
+    # A ticker this run did not scan keeps its stored edges, and they stay on the board; so do the stored profile
+    # edges of a scanned filer this run read no profile for (#2273 item 5).
+    return edges + [r for r in rawstore.get_all("chain_mentions")
+                    if r["src"] not in covered or (r["src"] in no_profile and r.get("source") == "profile")]
 
 
 _MENTION_KEY = ("src", "counterparty", "relation")   # the MANIFEST key of chain_mentions (#2371)
 
 
-def _sync_mentions(edges: list[dict], covered: set[str]) -> int:
+def _sync_mentions(edges: list[dict], covered: set[str], no_profile: set[str] = frozenset()) -> int:
     """Upsert ``edges`` by key and delete, in the same transaction, only the stored keys of the ``covered`` tickers
     this run no longer produces (plan 2026-11-08 §10: a board table is never written from scratch, #863). Returns
     the number of rows retired.
+
+    A ``no_profile`` filer (scanned, but this run read no profile for it) keeps its stored ``source = 'profile'``
+    rows: a failed or missing SEC read must not retire what the last good read stated (#2273 item 5). Its other
+    rows sync as usual, and a new edge on the same key replaces the stored profile row.
 
     A row stored before #2371 has no ``counterparty`` yet. A covered filer's such rows are replaced in the same
     transaction, so the move to the new key is the normal sync, never a whole-table rewrite; a filer the run did not
@@ -666,15 +697,21 @@ def _sync_mentions(edges: list[dict], covered: set[str]) -> int:
 
     def _write(tx):
         tx.ensure_table("chain_mentions")      # adds the counterparty column to an old file (ALTER)
-        gone = [k for k in tx.execute("SELECT src, counterparty, relation FROM chain_mentions "
-                                      "WHERE counterparty IS NOT NULL").fetchall()
-                if k[0] in covered and tuple(k) not in new]
+        gone = [(src, cp, rel) for src, cp, rel, source in tx.execute(
+                    "SELECT src, counterparty, relation, source FROM chain_mentions "
+                    "WHERE counterparty IS NOT NULL").fetchall()
+                if src in covered and (src, cp, rel) not in new
+                and not (src in no_profile and source == "profile")]
         srcs, unkeyed = sorted(covered), 0
         for i in range(0, len(srcs), 500):
             chunk = srcs[i:i + 500]
+            keep = [t for t in chunk if t in no_profile]
             where = "counterparty IS NULL AND src IN (" + ", ".join("?" * len(chunk)) + ")"
-            unkeyed += tx.execute(f"SELECT count(*) FROM chain_mentions WHERE {where}", chunk).fetchone()[0]
-            tx.execute(f"DELETE FROM chain_mentions WHERE {where}", chunk)
+            if keep:
+                where += (" AND NOT (source IS NOT DISTINCT FROM 'profile' AND src IN ("
+                          + ", ".join("?" * len(keep)) + "))")
+            unkeyed += tx.execute(f"SELECT count(*) FROM chain_mentions WHERE {where}", chunk + keep).fetchone()[0]
+            tx.execute(f"DELETE FROM chain_mentions WHERE {where}", chunk + keep)
         for i in range(0, len(gone), 500):
             chunk = gone[i:i + 500]
             tx.execute("DELETE FROM chain_mentions WHERE (src, counterparty, relation) IN ("
@@ -723,6 +760,15 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
     excluded = excluded_tickers()
     filings = [f for f in filings if f["ticker"] not in excluded]
     edges = [e for e in edges if e.get("src") not in excluded and e.get("relation") in config.SERVED_RELATIONS]
+    universe = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_value_chain"],
+                                       board="value_chain")
+    # #2431 BD-P9-D10: a filer that left the board's universe keeps its stored rows (the store may hold wider than
+    # the universe, rules.md section 4), but the board serves the universe's filers only: 338 edges of 39 such
+    # sources were served (Muse, 13 Dec 2026 copy). An empty universe (no spine yet) filters nothing.
+    members = set(universe)
+    outside = sum(1 for e in edges if e.get("src") not in members) if members else 0
+    if outside:
+        edges = [e for e in edges if e.get("src") in members]
     # Plan v31 step 1(f): a profile edge waits for the census; the count says what the switch holds back.
     profile_hidden = 0 if config.SERVE_PROFILE_EDGES else sum(1 for e in edges if e.get("source") == "profile")
     if profile_hidden:
@@ -743,8 +789,6 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
         else:
             served.append(e)
     edges, private_review = private_marks(served)
-    universe = classification_universe(operating_only=BOARD_OPERATING_ONLY["module_value_chain"],
-                                       board="value_chain")
     universe_total = len(universe)
     # Universe tickers with no filing row that are known not to be fetchable:
     # a recorded miss, or no CIK in the stored map (reads only).
@@ -775,6 +819,8 @@ def _board_payload(filings: list[dict], edges: list[dict], as_of: str,
         "no_cik": len(no_cik),
         "corpus": "layer" if layer else _TABLE,
         "profile_hidden": profile_hidden,
+        # #2431 BD-P9-D10: stored links of filers outside the universe, not served.
+        "outside_universe": outside,
         # G-F (#284): the last sync found no edge and kept the stored ones; the board says so.
         "kept": meta.get("edges_kept") == "1",
         # Hand-labelled fixture precision (file read only: no store, no network).
@@ -866,10 +912,40 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
         {"key": "unnamed_customers", "value": json.dumps(info.get("unnamed") or {}), "fetched_at": fetched_at},
     ])
     payload = _board_payload(filings, edges, as_of, fetch)
+    if _reads_layer():
+        payload["input"] = _input_state()
     # The banner the board already renders, and the run's recorded health (#299). A Refresh leaves the field
     # out, so re-rendering never replaces a Fetch's banner with zeros.
     payload["provider_health"] = health_mod.EDGAR.health()
     return payload
+
+
+#: The need the sync's corpus is read through (``rcdata/needs/boards.py`` PLANNED_READS for this board).
+_INPUT_NEED = "sec.business"
+
+
+def _input_state() -> dict | None:
+    """How new the business sections this sync read are, as the needs API judges the whole table (#2334 NC2-D8).
+
+    A sync on its nightly cadence rebuilt the links from a ``sec/forms`` input that had stopped at 4 Dec 2026, and
+    nothing said so: ``last_sync`` read fresh. ``sec.business`` is judged by its newest filing day against
+    ``catalog.TABLE_MAX_LAG_DAYS`` (#2377), so a stopped fetch reads ``stale`` here and the job message says it.
+    ``None`` when the summary cannot be read; the sync itself never fails on it."""
+    try:
+        from revenuechaser.rcdata.needs import serve
+        s = serve.summary(_INPUT_NEED, count=False)
+    except Exception:  # noqa: BLE001 - a health note, never a reason to fail the sync
+        logger.exception("value_chain: could not judge how new the %s input is", _INPUT_NEED)
+        return None
+    f = s.get("freshness") or {}
+    state = {"need": _INPUT_NEED, "state": s.get("state"),
+             "newest": str(f["as_of_session"]) if f.get("as_of_session") is not None else None,
+             "lag_days": f.get("lag_sessions"), "max_lag_days": f.get("max_lag")}
+    if state["state"] != "fresh":
+        logger.warning("value_chain: the %s input is %s (newest filing %s, %s days, bound %s); the links are rebuilt "
+                       "from it as it is", _INPUT_NEED, state["state"], state["newest"], state["lag_days"],
+                       state["max_lag_days"])
+    return state
 
 
 def _stored_meta() -> dict[str, str]:
