@@ -114,6 +114,25 @@ def test_a_root_that_fails_leaves_the_session_open(monkeypatch):
     assert not fc.done_path(D).exists() and not fc.answer_path(D, "oi").exists()
 
 
+def test_an_evening_where_every_root_answered_no_data_stays_open(monkeypatch):
+    """#2273 item 25: the list names far roots, so a whole-market endpoint with no row is an evening ThetaData has
+    not written yet; marking it done would lose the session for good."""
+    _evening(monkeypatch, D)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("list/contracts/quote"):
+            return httpx.Response(200, text=_list())
+        if request.url.path.endswith("open_interest") and request.url.params.get("symbol") == "AAA":
+            return httpx.Response(200, text=OI)           # a header and no row is no data too
+        return httpx.Response(472, text="")
+
+    with _ctx(handler) as ctx:
+        fc.DATASET.fetch(ctx, D)
+        assert ctx.next_check_due == D.isoformat()
+        assert "no oi row" in ctx.pending[fc.NAME]["stopped"]
+    assert not fc.done_path(D).exists() and not fc.answer_path(D, "oi").exists()
+
+
 def test_the_next_evening_matches_the_open_interest(monkeypatch):
     for day in (D, NXT):
         _evening(monkeypatch, day)
@@ -147,3 +166,26 @@ def test_a_session_is_served_from_thetadata_then_ibkr_then_uw():
     got = {(d.isoformat(), s)
            for d, s in con.execute("SELECT session_date, source FROM option_far_contract").fetchall()}
     assert got == {("2026-12-08", "uw"), ("2026-12-09", "ibkr"), ("2026-12-10", "thetadata")}
+
+
+def test_a_backfill_asks_each_past_session_not_done_and_types_it(monkeypatch):
+    """#2573: a Fetch with a date range fills the past sessions (an option_chain backfill waits for them)."""
+    _evening(monkeypatch, date(2026, 12, 12), hour=14)
+    handler, asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.backfill(ctx, D, D)
+    assert fc.done_path(D).exists() and {s for p, s in asked if s} == {"AAA", "CCC"}
+    assert tables.partition_path(fc.SOURCE, "option_far_contract", D).exists(), "the filled session is typed"
+    handler, asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.backfill(ctx, D, D)
+    assert asked == [], "a done session is not asked again"
+
+
+def test_a_backfill_leaves_an_evening_not_over_to_its_evening(monkeypatch):
+    _evening(monkeypatch, D)
+    handler, asked = _handler(D)
+    with _ctx(handler) as ctx:
+        fc.DATASET.backfill(ctx, D, D)
+        assert any("not over" in n for n in ctx.notes)
+    assert asked == [] and not fc.done_path(D).exists()

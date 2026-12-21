@@ -36,6 +36,7 @@ import gzip
 import hashlib
 import json
 import time
+import zlib
 from datetime import date
 from pathlib import Path
 
@@ -85,18 +86,28 @@ def read_kept() -> dict:
 
 def read_funds(path: Path) -> dict[str, dict]:
     """The day's fund lines by ticker; a line cut off by a kill is skipped, so its fund is asked again."""
-    out = {}
+    return _read_funds(path)[0]
+
+
+def _read_funds(path: Path) -> tuple[dict[str, dict], bool]:
+    """``(the whole fund lines by ticker, whether the file is cut)``. A kill while a line is appended leaves a gzip
+    member without its end: reading stops there, with the lines before it (#2273 item 24)."""
+    out, cut = {}, False
     if not path.exists():
-        return out
-    with gzip.open(path, "rt", encoding="utf-8") as f:
-        for line in f:
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(rec, dict) and rec.get("ticker"):
-                out[rec["ticker"]] = rec
-    return out
+        return out, cut
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    cut = True
+                    continue
+                if isinstance(rec, dict) and rec.get("ticker"):
+                    out[rec["ticker"]] = rec
+    except (EOFError, gzip.BadGzipFile, zlib.error):     # not every OSError: a disk error must not shrink the file
+        cut = True
+    return out, cut
 
 
 def family_hashes(manifest: bytes) -> dict[str, str]:
@@ -157,7 +168,12 @@ class TickerInsideArchive:
                 if (day / raw_name).exists() and want:
                     kept["family"][family] = want
             funds = day / FUNDS_RAW
-            held = read_funds(funds)
+            held, cut = _read_funds(funds)
+            if cut:
+                # A line appended after the cut would never be read: keep the whole lines and append after them.
+                base.write_raw(funds, "".join(json.dumps(r) + "\n" for r in held.values()).encode("utf-8"))
+                ctx.issue("raw_unreadable", f"{as_of}/{FUNDS_RAW}", f"cut by a kill: {len(held)} whole fund lines "
+                          "kept, the rest asked again")
             kept["fund"].update({t: r["sha256"] for t, r in held.items()})
             todo = sorted(t for t, sha in hashes.items() if kept["fund"].get(t) != sha)
             funds.parent.mkdir(parents=True, exist_ok=True)

@@ -3,8 +3,9 @@
 ``finnhub/market_news`` (hourly) asks ``/news`` once a category of :data:`CATEGORIES` with that category's own
 ``minId``: the largest story id already in its raw files, read from their names, so there is no stored cursor and it
 moves only when a file was written. The source answers the newest :data:`PAGE` stories above ``minId`` and nothing
-older (measured 10 Dec 2026), so a full page after a gap means stories between were never served: issue
-``window_lost``, and the run goes on. Served as ``market_news``; the News pass copies it into its Market lane.
+older (measured 10 Dec 2026), so a full page, after a gap or as a category's first answer, means older stories were
+never served: issue ``window_lost``, and the run goes on. Served as ``market_news``; the News pass copies it into its
+Market lane.
 
 ``finnhub/company_news`` (daily) asks ``/company-news`` once a name of the watch lists the News board reads, from the
 day of the name's last stored answer (at most :data:`BACK_DAYS` back) to the run's day. The source cuts an answer at
@@ -223,9 +224,10 @@ class MarketNews(_News):
                      and not isinstance(it.get("id"), bool) and it["id"] > after]
             if not fresh:
                 continue
-            if after and len(items) >= PAGE:
-                ctx.issue("window_lost", category, f"a full page of {len(items)} stories after id {after}: the "
-                          f"source serves only its newest {PAGE}, the stories between were not served")
+            if len(items) >= PAGE:              # a category's first answer too (#2273 item 19)
+                where = f"after id {after}" if after else "as the first answer"
+                ctx.issue("window_lost", category, f"a full page of {len(items)} stories {where}: the source serves "
+                          f"only its newest {PAGE}, the older stories were not served")
             top = max(it["id"] for it in fresh)
             base.write_raw_json(_raw(MARKET) / as_of.isoformat() / f"{category}-{top}.json.gz",
                                 {"category": category, "as_of": as_of.isoformat(), "fetched_at": time.time(),

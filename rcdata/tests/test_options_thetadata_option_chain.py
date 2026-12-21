@@ -328,6 +328,29 @@ def test_a_by_hand_backfill_asks_a_past_session_and_the_daily_pass_resumes_it(mo
     assert oc.done_path(D).exists() and {r["ticker"] for r in _quotes(D)} == {"AAA", "EEE"}
 
 
+def test_a_backfill_also_fills_far_contracts_so_the_session_closes_in_one_command(monkeypatch):
+    """#2573 (measured 20 Dec 2026, #2550): sessions held every answer but stayed open, waiting for far_contracts."""
+    monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, 12, 14, 0, tzinfo=calendar.NY))
+    monkeypatch.setattr(far, "MIN_DTE", 1)            # the invented list's expiry counts as far
+    for p in (far.done_path(D), far.answer_path(D, "eod"), far.answer_path(D, "oi")):
+        p.unlink()
+    chain, asked = _handler()
+    s = D.isoformat()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # far_contracts' end-of-day answer: an evening with no row anywhere stays open (#2273 item 25)
+        if request.url.path.endswith("option/history/eod"):
+            sym = request.url.params.get("symbol")
+            return httpx.Response(200, text=EOD + f'"{sym}","{EXP}",100.000,"CALL",{s}T17:20:00.375,'
+                                                  f'{s}T00:00:00.000,2,3,2,2.5,15,4,3,22,2.40,50,4,22,2.60,50\n')
+        return chain(request)
+
+    with _ctx(handler) as ctx:
+        oc.DATASET.backfill(ctx, D, D)
+    assert far.done_path(D).exists(), "the backfill asked far_contracts of the session"
+    assert oc.done_path(D).exists(), "and the session closed in the same command"
+
+
 def test_a_backfill_leaves_an_evening_not_over_to_its_evening():
     handler, asked = _handler()
     with _ctx(handler) as ctx:

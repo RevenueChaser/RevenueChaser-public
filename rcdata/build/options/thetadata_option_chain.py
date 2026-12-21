@@ -669,8 +669,13 @@ class ThetaDataOptionChain:
         21:17 Amsterdam, "Evet": the Friday session the evening missed). Measured 12 Dec 20:57: the Terminal still
         answered 11 Dec's at_time/quote, greeks/eod and open_interest (200). A session marked so is resumed by the
         later daily passes (``by_hand``) until it is done; a served root's empty answer is asked again as on its
-        evening, except a greeks/eod that answered 472, which the same pass keeps as no data (``_close``)."""
+        evening, except a greeks/eod that answered 472, which the same pass keeps as no data (``_close``). The range's
+        ``thetadata/far_contracts`` sessions that are not done are asked first (#2573), about 10,000 calls each; a
+        provider stop there ends the run before any session of this one is asked."""
         state = ctx.pending.setdefault(NAME, {"stopped": None, "written": False, "calls": 0, "roots": 0})
+        # A session closes only once far_contracts of it is done: ask its past sessions first, so one command
+        # closes the range (#2573).
+        far.DATASET.backfill(ctx, start, end)
         day, asked = start or end, []
         while day <= end:
             if calendar.is_trading_day(day) and not done_path(day).exists():
