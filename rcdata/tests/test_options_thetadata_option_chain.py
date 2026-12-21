@@ -334,7 +334,17 @@ def test_a_backfill_also_fills_far_contracts_so_the_session_closes_in_one_comman
     monkeypatch.setattr(far, "MIN_DTE", 1)            # the invented list's expiry counts as far
     for p in (far.done_path(D), far.answer_path(D, "eod"), far.answer_path(D, "oi")):
         p.unlink()
-    handler, asked = _handler()
+    chain, asked = _handler()
+    s = D.isoformat()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # far_contracts' end-of-day answer: an evening with no row anywhere stays open (#2273 item 25)
+        if request.url.path.endswith("option/history/eod"):
+            sym = request.url.params.get("symbol")
+            return httpx.Response(200, text=EOD + f'"{sym}","{EXP}",100.000,"CALL",{s}T17:20:00.375,'
+                                                  f'{s}T00:00:00.000,2,3,2,2.5,15,4,3,22,2.40,50,4,22,2.60,50\n')
+        return chain(request)
+
     with _ctx(handler) as ctx:
         oc.DATASET.backfill(ctx, D, D)
     assert far.done_path(D).exists(), "the backfill asked far_contracts of the session"

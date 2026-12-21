@@ -114,6 +114,25 @@ def test_a_root_that_fails_leaves_the_session_open(monkeypatch):
     assert not fc.done_path(D).exists() and not fc.answer_path(D, "oi").exists()
 
 
+def test_an_evening_where_every_root_answered_no_data_stays_open(monkeypatch):
+    """#2273 item 25: the list names far roots, so a whole-market endpoint with no row is an evening ThetaData has
+    not written yet; marking it done would lose the session for good."""
+    _evening(monkeypatch, D)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("list/contracts/quote"):
+            return httpx.Response(200, text=_list())
+        if request.url.path.endswith("open_interest") and request.url.params.get("symbol") == "AAA":
+            return httpx.Response(200, text=OI)           # a header and no row is no data too
+        return httpx.Response(472, text="")
+
+    with _ctx(handler) as ctx:
+        fc.DATASET.fetch(ctx, D)
+        assert ctx.next_check_due == D.isoformat()
+        assert "no oi row" in ctx.pending[fc.NAME]["stopped"]
+    assert not fc.done_path(D).exists() and not fc.answer_path(D, "oi").exists()
+
+
 def test_the_next_evening_matches_the_open_interest(monkeypatch):
     for day in (D, NXT):
         _evening(monkeypatch, day)

@@ -18,8 +18,10 @@ end-of-day row traded (sums 109,799 against 1,632,066).
 
 Every answer is appended to one gzip file per endpoint under ``raw/thetadata/far_contracts/<D>/`` (``list``, ``oi``,
 ``eod``); ``done.json.gz`` is written only when the list and every root answered (200, or 472 for a root with no
-data). A pass that stops before that leaves the session open and the next pass asks the whole evening again. A Fetch with a date range (``backfill``) asks each past session of it that is
-not done the same way (#2573).
+data), and each endpoint gave at least one row: every root answering 472 is an evening ThetaData has not written yet,
+not a market with no far contract (#2273 item 25). A pass that stops before that leaves the session open and the next
+pass asks the whole evening again; once the evening is over, only a Fetch with a date range (``backfill``) asks a past
+session that is not done, the same way (#2573), and ``thetadata/option_chain`` keeps the session open until then.
 
 **The rows of D** are ``ibkr_far_contracts.contract_rows`` over D's end-of-day rows with volume and an expiry at least
 ``MIN_DTE`` days after D: ``open_interest`` from D's file, ``oi_next`` from the next session's, the same statuses,
@@ -181,6 +183,7 @@ class ThetaDataFarContracts:
                 # per run: a by-hand backfill and the evening pass may ask the same session at once (#2573)
                 tmp = answer_path(session, stem).with_suffix(f".{ctx.run_id}.part")
                 header: list[str] = []
+                wrote: list[int] = []
 
                 def one(root: str) -> str | None:
                     try:
@@ -205,6 +208,7 @@ class ThetaDataFarContracts:
                                 return f"{root}: header changed"
                             if body:
                                 f.write("\n".join(body) + "\n")
+                                wrote.append(len(body))
                     return None
 
                 tmp.unlink(missing_ok=True)       # a stopped pass's part file is asked again whole
@@ -215,8 +219,11 @@ class ThetaDataFarContracts:
                     state["stopped"] = f"{len(failed)} roots of {stem} did not answer (first: {failed[0]})"
                     ctx.next_check_due = session.isoformat()
                     return
-                if not tmp.exists():                # every root answered 472: an empty answer file
-                    gzip.open(tmp, "wt").close()
+                if not wrote:                       # every root answered 472 or a header alone (#2273 item 25)
+                    tmp.unlink(missing_ok=True)
+                    state["stopped"] = f"no {stem} row from any of {len(roots)} roots for {session} yet"
+                    ctx.next_check_due = session.isoformat()
+                    return
                 tmp.replace(answer_path(session, stem))
         finally:
             ctx.count = count
