@@ -212,3 +212,21 @@ def test_an_echoed_key_never_reaches_an_error_message():
         with pytest.raises(evren.EvrenError) as exc:
             evren.complete("s", "u", client=_Client(resp), use_cache=False)
         assert KEY not in str(exc.value)
+
+
+def test_a_reply_cut_at_max_tokens_names_the_cut_and_still_counts_its_tokens():
+    """#2273 item 15: an empty reply that stopped at ``max_tokens`` is named as a cut, not a bare 'no content', and the
+    caller's ``usage`` holds the tokens it spent (the stored row said 0 for a call that used the whole budget)."""
+    cut = _Resp(200, {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                      "usage": {"prompt_tokens": 900, "completion_tokens": 6000}})
+    usage: dict = {}
+    with pytest.raises(evren.EvrenError, match="max_tokens") as exc:
+        evren.complete("s", "u", client=_Client(cut), use_cache=False, usage=usage)
+    assert "no content" not in str(exc.value)
+    assert usage["completion_tokens"] == 6000 and usage["finish_reason"] == "length"
+
+
+def test_an_empty_reply_for_another_reason_keeps_its_old_words():
+    empty = _Resp(200, {"choices": [{"message": {"content": ""}, "finish_reason": "stop"}]})
+    with pytest.raises(evren.EvrenError, match="returned no content"):
+        evren.complete("s", "u", client=_Client(empty), use_cache=False)

@@ -267,7 +267,9 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock) -> Reply:
         with lock:
             ctx.count(q.provider, calls=1, failures=failed, logged=True)
             if not failed:
-                log(i, OK if parsed is not None else "unusable reply", t0)
+                log(i, OK if parsed is not None else
+                    "unusable reply, cut at max_tokens" if usage.get("finish_reason") == "length" else
+                    "unusable reply", t0)
         if parsed is None:
             missing.append(i)
         else:

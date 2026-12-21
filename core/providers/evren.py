@@ -276,10 +276,15 @@ def _finish(r, key: str, use_cache: bool, validate, ticker, cik, prompt_version,
     first = choices[0] if isinstance(choices, list) and choices else {}
     message = first.get("message") if isinstance(first, dict) else None
     content = message.get("content") if isinstance(message, dict) else None
+    if usage is not None:            # before the content check: a cut reply spent its tokens too (#2273 item 15)
+        if isinstance(data.get("usage"), dict):
+            usage.update(data["usage"])  # the caller's own count (the SEC reader tool stores tokens per answer)
+        usage["finish_reason"] = first.get("finish_reason") if isinstance(first, dict) else None
     if not content:
+        if isinstance(first, dict) and first.get("finish_reason") == "length":
+            raise EvrenError("EVREN cut the reply at max_tokens (finish_reason length) before any content: "
+                             f"{_scrub(str(data.get('usage'))[:200], api_key)}")
         raise EvrenError(f"EVREN returned no content: {_scrub(str(data)[:300], api_key)}")
-    if usage is not None and isinstance(data.get("usage"), dict):
-        usage.update(data["usage"])      # the caller's own count (the SEC reader tool stores tokens per answer)
     cacheable = use_cache
     if cacheable and validate is not None:
         try:
