@@ -8,7 +8,7 @@ pytest>=8.0.0
 pytest-xdist>=3.6.0
 # Test oracle only (#2379): the Swing indicator tests compare against talipp; no runtime code imports it.
 talipp==2.7.0
-flask>=3.0.0
+flask>=3.1.3
 # Single-file raw data store (all caches / derived data). Pin >=1.0: on-disk
 # format only became stable at 1.0. Capped below 2.0: the block layout
 # ``scripts/tests/duckdb_damage.py`` damages and the statement classification the
