@@ -1,7 +1,7 @@
 """The questions ``business.locate`` and ``company.profile`` (#894; plan 2026-11-15_1722 §12.3 step 2).
 
 ``company.profile`` is the structured profile of a company, read from the business section of its newest annual
-report (``rcdata/sec_profile.py``, prompt ``v3d``); the Relatedness and Value Chain boards read its answer.
+report (``rcdata/sec_profile.py``, prompt ``v3e``); the Relatedness and Value Chain boards read its answer.
 ``business.locate`` asks where that section is, from the document's heading list, for a filing whose rule cut is
 suspect (``rcdata/sec_locator.py``); only ``company.profile`` reads its answer.
 

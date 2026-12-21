@@ -25,7 +25,8 @@ PROFILE = {"customers": [{"name": "Apple Inc.", "type": "company", "share": None
 # Written here and not under ``rcdata/tests/`` on purpose: ``scripts/red_on_base.py`` copies the PR's test files
 # onto the merge-base and nothing else, so a helper in a module of its own would make every new test red for a
 # missing import instead of for the behaviour it is about.
-#: Every ``read_answer`` column but ``cik`` and ``answer``; the live prompt version of ``company.profile``.
+#: Every ``read_answer`` column but ``cik`` and ``answer``; a ``company.profile`` answer of the v3d prompt, which the board
+#: still reads until it is asked again under v3e (#2273 item 21).
 ANSWER = {"question": "company.profile", "prompt_version": "v3d", "accession": "a", "document": "d",
           "filing_date": "2026-02-01", "input_hash": "h", "provider": "evren", "model": "m", "status": "ok",
           "attempts": 1, "raw": None, "missing_chunks": None, "rules_version": "ours-2", "fetched_at": 1.0,

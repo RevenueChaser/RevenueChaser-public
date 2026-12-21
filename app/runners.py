@@ -1132,7 +1132,24 @@ def _value_chain_layer_message(payload: dict) -> str:
     pending = payload.get("pending")
     if pending:
         msg += f"; {pending:,} companies not in the SEC layer yet"
-    return msg + "."
+    msg += "."
+    # #2334 NC2-D8: the sync names how new the filings it read are, so a sync of old filings does not read as fresh.
+    inp = payload.get("input") or {}
+    if "input" in payload and not inp:
+        msg += " The age of the SEC business sections it read could not be read."
+    if inp:
+        msg += f" Newest filing read: {inp.get('newest') or 'none'}"
+        if inp.get("lag_days") is not None:
+            msg += f", {inp['lag_days']} days old"
+        if inp.get("state") in ("stale", "missing"):
+            msg += f"; the SEC business sections are {inp['state']} (bound {inp.get('max_lag_days')} days)"
+        msg += "."
+    # #2273 item 5: profile links kept from an earlier read because this run read no profile for the filer.
+    if payload.get("no_profile"):
+        msg += f" {payload['no_profile']:,} companies had no profile this run; their stored profile links stay."
+    if payload.get("outside_universe"):
+        msg += f" {payload['outside_universe']:,} stored links of companies outside the universe are not shown."
+    return msg
 
 
 def _write_relatedness_peers(peers: dict) -> None:

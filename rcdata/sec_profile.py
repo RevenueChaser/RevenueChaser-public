@@ -9,8 +9,8 @@ the SIC, sector and industry, and returns one JSON object. It is given no candid
 supplied them scored 31 of 80 on its own labelled fixture and is gone (#748).
 
 ``summary`` (one or two sentences), ``segments`` (``name``, ``share``, ``source``, ``products``, ``end_markets``),
-``customers`` (``name``, ``type``, ``share``, ``quote``, ``parent``, ``public``), ``suppliers`` (the same without
-``share``), ``named_competitors``, ``business_model``, ``channel``, ``geography``, ``stage`` and ``keywords``
+``customers`` (``name``, ``type``, ``share``, ``share_year``, ``quote``, ``parent``, ``public``), ``suppliers`` (the
+same without ``share`` and ``share_year``), ``named_competitors``, ``business_model``, ``channel``, ``geography``, ``stage`` and ``keywords``
 (at most 15).
 
 ``quote`` (the sentence a customer or supplier is named in) is read by Value Chain (#410): one extraction for both
@@ -27,9 +27,13 @@ Every function here is pure: no store, no network.
 from __future__ import annotations
 
 import json
+import math
 import re
 
-PROMPT_VERSION = "v3d"
+# v3e (#2273 item 21, avo's card B of 21 Dec 2026 01:18 Amsterdam): a customer's share carries the fiscal year it is
+# for, so Value Chain stops serving a prior year's share as the current one (MU: 17% was FY2025's, read off the 2026
+# filing). Every v3d answer reads stale and is asked again on a request with reread.
+PROMPT_VERSION = "v3e"
 MAX_KEYWORDS = 15
 MAX_LIST = 30
 # A customer's or supplier's quote: one sentence, kept short so a reply of 30 parties fits ``token_budget``.
@@ -52,7 +56,8 @@ SYSTEM = (
     "{\"summary\": \"one or two plain sentences\",\n"
     " \"segments\": [{\"name\": str, \"share\": number or null, \"source\": \"table\" | \"text\", "
     "\"products\": [tag], \"end_markets\": [tag]}],\n"
-    " \"customers\": [{\"name\": str, \"type\": tag, \"share\": number or null, \"quote\": str, "
+    " \"customers\": [{\"name\": str, \"type\": tag, \"share\": number or null, \"share_year\": int or null, "
+    "\"quote\": str, "
     "\"parent\": str or null, \"public\": true | false | null}],\n"
     " \"suppliers\": [{\"name\": str, \"type\": tag, \"quote\": str, \"parent\": str or null, "
     "\"public\": true | false | null}],\n"
@@ -65,7 +70,9 @@ SYSTEM = (
     "Rules: a segment's share is its fraction of revenue (0 to 1) when the text or a table states it, else null; "
     "source is \"table\" only when the share comes from a segment table or note. A customer's or supplier's name is "
     "a named company, never a category; its type says what it is (\"distributor\", \"oem\", \"government\"); its "
-    "share is the stated fraction of sales or purchases, else null; quote is the one sentence that names it, "
+    "share is the stated fraction of sales or purchases, else null; share_year is the fiscal year that share is for, "
+    "as the text states it (2025 for \"fiscal 2025\"), else null; when the text gives a customer's share for several "
+    "years, share and share_year are the newest year's; quote is the one sentence that names it, "
     f"copied as written (at most {MAX_QUOTE} characters). parent is the larger company the text says this party "
     "belongs to (\"Amazon Web Services, a subsidiary of Amazon.com\" -> \"Amazon.com\"), null when the text says "
     "nothing; public is true only when the text presents the party as a publicly traded company, false when it "
@@ -169,6 +176,18 @@ def _share(value) -> float | None:
     return None if x is None else round(x, 4)
 
 
+def _year(value) -> int | None:
+    """A share's fiscal year (v3e): a four-digit year 1990-2100 as a number or inside text ("FY2025"), else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        y = int(value) if math.isfinite(value) else None
+    else:
+        m = re.search(r"(?<!\d)(19|20|21)\d\d(?!\d)", str(value or ""))
+        y = int(m.group(0)) if m else None
+    return y if y is not None and 1990 <= y <= 2100 else None
+
+
 def _label(value) -> str:
     return _tag(value) if isinstance(value, str) else ""      # a number or a list is no enum value
 
@@ -205,6 +224,9 @@ def _parties(values, with_share: bool) -> list[dict]:
                "parent": _name(p.get("parent")), "public": _flag(p.get("public"))}
         if with_share:
             row["share"] = _share(p.get("share"))
+            year = _year(p.get("share_year"))
+            if year is not None and row["share"] is not None:     # a year without a share says nothing (v3e)
+                row["share_year"] = year
         out.append(row)
     return out[:MAX_LIST]
 
@@ -411,7 +433,13 @@ def _union_parties(profs, key: str, with_share: bool) -> list[dict]:
             if row["public"] is None:           # False is an answer; only None means no chunk said anything
                 row["public"] = c.get("public") if isinstance(c.get("public"), bool) else None
             if with_share and c.get("share") is not None:
-                row["share"] = c["share"] if row["share"] is None else max(row["share"], c["share"])
+                # The newest year's share first (v3e), then the larger; a share with no year ranks below a dated one.
+                new, old = (c.get("share_year") or 0, c["share"]), (row.get("share_year") or 0, row["share"] or 0.0)
+                if row["share"] is None or new > old:
+                    row["share"] = c["share"]
+                    row.pop("share_year", None)
+                    if c.get("share_year"):
+                        row["share_year"] = c["share_year"]
     return list(by.values())[:MAX_LIST]
 
 
