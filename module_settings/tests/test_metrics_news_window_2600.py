@@ -42,7 +42,8 @@ def _market_file(market: list[float], company: list[float]) -> None:
     con = duckdb.connect(str(new))
     for table, stamps in (("market_news", market), ("company_news", company)):
         con.execute(f"CREATE TABLE {table} (news_id BIGINT, published_at DOUBLE)")
-        con.executemany(f"INSERT INTO {table} VALUES (?, ?)", list(enumerate(stamps)))
+        if stamps:                                    # duckdb's executemany refuses an empty list
+            con.executemany(f"INSERT INTO {table} VALUES (?, ?)", list(enumerate(stamps)))
     con.close()
     os.replace(new, serving.live_path("market"))
 
