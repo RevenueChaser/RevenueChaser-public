@@ -335,10 +335,15 @@ def _finish(r, key: str, use_cache: bool, validate, effort, thinking: bool, tick
     first = choices[0] if isinstance(choices, list) and choices else {}
     message = first.get("message") if isinstance(first, dict) else None
     content = message.get("content") if isinstance(message, dict) else None
+    if usage is not None:            # before the content check: a cut reply spent its tokens too (#2273 item 15)
+        if isinstance(data.get("usage"), dict):
+            usage.update(data["usage"])  # the caller's own count (the SEC reader tool stores tokens per answer)
+        usage["finish_reason"] = first.get("finish_reason") if isinstance(first, dict) else None
     if not content:
+        if isinstance(first, dict) and first.get("finish_reason") == "length":
+            raise DeepSeekError("DeepSeek cut the reply at max_tokens (finish_reason length) before any content: "
+                                f"{_scrub(str(data.get('usage'))[:200])}")
         raise DeepSeekError(f"DeepSeek returned no content: {_scrub(str(data)[:300])}")
-    if usage is not None and isinstance(data.get("usage"), dict):
-        usage.update(data["usage"])      # the caller's own count (the SEC reader tool stores tokens per answer)
     # The money record (#166): one write per paid answer, with the tokens the gate reported. After the content
     # check above, so an answer that is not an answer is not billed to the ledger -- it is billed by the provider,
     # but a row the day cap reads should hold what was actually bought.

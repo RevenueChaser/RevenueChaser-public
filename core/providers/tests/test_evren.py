@@ -212,3 +212,21 @@ def test_an_echoed_key_never_reaches_an_error_message():
         with pytest.raises(evren.EvrenError) as exc:
             evren.complete("s", "u", client=_Client(resp), use_cache=False)
         assert KEY not in str(exc.value)
+
+
+def test_a_reply_cut_at_max_tokens_names_the_cut_and_still_counts_its_tokens():
+    """#2273 item 15: an empty reply that stopped at ``max_tokens`` is named as a cut, not a bare 'no content', and the
+    caller's ``usage`` holds the tokens it spent (the stored row said 0 for a call that used the whole budget)."""
+    cut = _Resp(200, {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                      "usage": {"prompt_tokens": 900, "completion_tokens": 6000}})
+    usage: dict = {}
+    with pytest.raises(evren.EvrenError, match="max_tokens") as exc:
+        evren.complete("s", "u", client=_Client(cut), use_cache=False, usage=usage)
+    assert "no content" not in str(exc.value)
+    assert usage["completion_tokens"] == 6000 and usage["finish_reason"] == "length"
+    # Guards: an empty reply for another reason keeps its old words, and a JSON body that is not an object stays an
+    # EvrenError (one empty attempt), never an AttributeError that stops the run (review of PR 2587, M1).
+    empty = _Resp(200, {"choices": [{"message": {"content": ""}, "finish_reason": "stop"}]})
+    for resp in (empty, _Resp(200, [1]), _Resp(200, "text")):  # _Resp turns a falsy payload into {}
+        with pytest.raises(evren.EvrenError, match="returned no content"):
+            evren.complete("s", "u", client=_Client(resp), use_cache=False, usage={})

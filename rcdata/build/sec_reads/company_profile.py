@@ -53,6 +53,8 @@ NOTE_BLOCKS = (("segment_block", "SegmentReportingDisclosureTextBlock"),
 MAX_SEGMENT_LINES = 15
 #: Companies whose business sections one read holds at once (each is up to ~50 KB of prose).
 BATCH = 200
+#: Business rows cut off the pin that :func:`survey` skips one by one; more is a pin move in progress and stops the run.
+OFF_PIN_STOP = 100
 #: Which board's universe filter the scope follows (``core.universe.BOARD_OPERATING_ONLY``).
 UNIVERSE_OF = "module_relatedness"
 
@@ -267,27 +269,35 @@ def _hash(hash_text: str) -> str:
     return PROFILE.input_hash(Input("", "", None, "", hash_text=hash_text))
 
 
-def survey(ciks: list[str], comp: dict[str, dict], *, located: bool = True):
+def survey(ciks: list[str], comp: dict[str, dict], *, located: bool = True, skipped: dict | None = None):
     """``(cik, got)`` for every company of ``ciks`` with something to send, its business sections read ``BATCH`` at a
     time. ``got`` is :func:`_texts`' answer, with the locator's section in place when ``located``.
 
-    Stops the run (asking nothing) when a business row is cut with another rule version than
-    :data:`FORMS_RULES_VERSION`: the check runs over every company before the first is yielded.
+    A company whose business row is cut with another rule version than :data:`FORMS_RULES_VERSION` is skipped and
+    named in ``skipped`` (``{cik: why}``), not the run (#2273 item 8: one off-pin row stopped every question of the
+    night). More than :data:`OFF_PIN_STOP` such rows is a pin move half done, and that still stops the run, asking
+    nothing: the check runs over every company before the first is yielded.
     """
     wanted = [c for c in ciks if c in comp]
     off: list[tuple[str, str]] = []
     for i in range(0, len(wanted), BATCH):
         for d in read.form_business(wanted[i:i + BATCH], text=False):
             if str(d.get("rules_version")) != FORMS_RULES_VERSION:
-                off.append((str(d.get("cik")), str(d.get("rules_version"))))
-    if off:
+                off.append((common.norm_cik(d.get("cik")), str(d.get("rules_version"))))
+    if len(off) > OFF_PIN_STOP:
         raise base.SourceError(
             f"{PROFILE_ID}: {len(off)} sec/forms business sections are cut with "
             f"{', '.join(sorted({v for _c, v in off}))}, not {FORMS_RULES_VERSION} (first CIKs: "
             f"{', '.join(sorted(c for c, _v in off)[:5])}); nothing is asked")
+    off_pin = dict(off)
+    if off_pin:
+        logger.warning("%s: %d business sections cut off the pin %s are skipped: %s", PROFILE_ID, len(off_pin),
+                       FORMS_RULES_VERSION, ", ".join(sorted(off_pin)[:5]))
+        if skipped is not None:
+            skipped.update({c: f"business section cut with {v}, not {FORMS_RULES_VERSION}" for c, v in off_pin.items()})
     answers = _locate_answers() if located else {}
     for i in range(0, len(wanted), BATCH):
-        batch = wanted[i:i + BATCH]
+        batch = [c for c in wanted[i:i + BATCH] if c not in off_pin]
         docs = {common.norm_cik(d["cik"]): d for d in read.form_business(batch)}
         for cik in batch:
             got = _texts(docs.get(cik), lambda cik=cik: _whole(cik))
@@ -306,11 +316,13 @@ class _Profile:
         _ready()
         return list(companies())
 
-    def inputs(self, ciks: list[str]) -> dict[str, Input]:
+    def inputs(self, ciks: list[str]) -> tuple[dict[str, Input], dict[str, str]]:
         _ready()
         self.companies = companies()
-        return {cik: _doc_input(got["doc"], text="", kind=got["kind"], hash=_hash(got["hash_text"]))
-                for cik, got in survey(ciks, self.companies)}
+        whys: dict[str, str] = {}
+        inputs = {cik: _doc_input(got["doc"], text="", kind=got["kind"], hash=_hash(got["hash_text"]))
+                  for cik, got in survey(ciks, self.companies, skipped=whys)}
+        return inputs, whys
 
     def fill(self, cik: str, inp: Input) -> Input:
         company = self.companies.get(cik) or companies()[cik]

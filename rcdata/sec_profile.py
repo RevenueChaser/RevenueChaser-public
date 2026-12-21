@@ -140,6 +140,15 @@ def _text(value, cap: int = 1000) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:cap]
 
 
+def _quote(value) -> str:
+    """A party's quote, cut at :data:`MAX_QUOTE` on a word boundary (#2414 SC057-T1-I2-p1: it ended mid-word)."""
+    text = _text(value, MAX_QUOTE + 1)
+    if len(text) <= MAX_QUOTE:
+        return text
+    cut = text[:MAX_QUOTE]
+    return cut if text[MAX_QUOTE] == " " or " " not in cut else cut.rsplit(" ", 1)[0]
+
+
 def _flag(value) -> bool | None:
     """A party's ``public`` (v3c): the reply's boolean, or None for anything else, "unknown" included."""
     return value if isinstance(value, bool) else None
@@ -192,7 +201,7 @@ def _parties(values, with_share: bool) -> list[dict]:
         if not key or key in seen:
             continue
         seen.add(key)
-        row = {"name": name, "type": _tag(p.get("type")), "quote": _text(p.get("quote"), MAX_QUOTE),
+        row = {"name": name, "type": _tag(p.get("type")), "quote": _quote(p.get("quote")),
                "parent": _name(p.get("parent")), "public": _flag(p.get("public"))}
         if with_share:
             row["share"] = _share(p.get("share"))

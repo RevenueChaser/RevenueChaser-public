@@ -107,6 +107,16 @@ def test_the_board_holds_two_text_settings_for_every_job():
         assert "evren-deepseek-v4.1-flash" in specs[job.model_key]["choices"]
 
 
+def test_evren_offers_its_thinking_off_twin_as_a_choice_never_a_default(monkeypatch):
+    """#2273 item 15, #2329 LA4-D3, #2330 LA5-D3: the gate's ``-nothink`` name can be saved for a SEC job; the default
+    stays the thinking model, so nothing moves until the owner picks it on Settings."""
+    monkeypatch.setenv(KEY, "sentinel-404-key")
+    job = llm_jobs.JOBS["sec_reads.earnings.call"]
+    assert board_settings.validate(llm_jobs.BOARD, {job.writer_key: "evren",
+                                                    job.model_key: "evren-deepseek-v4.1-flash-nothink"}) == []
+    assert llm_writers.get("evren").models[0] == "evren-deepseek-v4.1-flash"
+
+
 def test_a_model_of_another_provider_is_refused(monkeypatch):
     monkeypatch.setenv(KEY, "sentinel-404-key")
     job = llm_jobs.JOBS["relatedness.naming"]
