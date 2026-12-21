@@ -13,6 +13,7 @@ import duckdb
 import pytest
 
 from revenuechaser.core import calendar
+from revenuechaser.rcdata import ops
 from revenuechaser.rcdata.build import DATASETS, base, tickerinside_archive as arc
 
 pytestmark = pytest.mark.usefixtures("kinds_full")
@@ -90,6 +91,24 @@ def test_a_fund_file_of_another_shape_is_not_kept_and_is_asked_again(http_mock, 
     http_mock.requests.clear()
     _run()
     assert any("/fund/bbb" in r.url.path for r in http_mock.requests)
+
+
+def test_a_funds_file_cut_by_a_kill_keeps_its_whole_lines_and_the_next_run_asks_the_rest(http_mock):
+    """#2273 item 24: a kill while a line is appended leaves a gzip member without its end. Reading keeps the lines
+    before it instead of raising, and the next run rewrites the file so the lines it appends are read too."""
+    site(http_mock, {"AAA": fund("AAA", {"ZZZ": 60.0}), "BBB": fund("BBB", {"ZZZ": 100.0})})
+    _run()
+    funds = arc.day_dir(calendar.today_ny()) / arc.FUNDS_RAW
+    funds.write_bytes(funds.read_bytes()[:-20])           # BBB's line was being written when the run was killed
+    arc.kept_path().unlink()                              # a killed run never wrote its kept list
+    assert set(arc.read_funds(funds)) == {"AAA"}
+    http_mock.requests.clear()
+    assert _run()["result"] == "changed"
+    asked = [r.url.path for r in http_mock.requests]
+    assert any("/fund/bbb" in p for p in asked) and not any("/fund/aaa" in p for p in asked)
+    assert set(arc.read_funds(funds)) == {"AAA", "BBB"}
+    assert _parquet() == [("AAA", "ZZZ", "ZZZ", 60.0), ("BBB", "ZZZ", "ZZZ", 100.0)]
+    assert [r["kind"] for r in ops.rows("build_issues") if r["dataset"] == arc.NAME] == ["raw_unreadable"]
 
 
 def test_a_sum_list_the_manifest_does_not_name_fails_the_run_and_keeps_nothing(http_mock):
