@@ -136,5 +136,11 @@ TAX_RATE = 0.21
 #     RC-public #2063 T9); IFRS stays unknown; such a year reads the fiscal year.
 # 21: rs_6m compares the same 126 shared sessions with SPY by date, and the model version hashes Swing's SMA_LONG
 #     and YEAR_SESSIONS that Fundamentals reads through compute_indicators (#2485).
-SELECTION_VERSION = "21"
+# 22: a name whose newest 253 price bars span more than BAR_SPAN_MAX_DAYS drops as ``bar_gap`` (avo A, 21 Dec 2026,
+#     RC-public #2431 BD-P10-D9).
+SELECTION_VERSION = "22"
+
+# The newest YEAR_SESSIONS + 1 bars (Swing's, the 12-1 window compute_indicators reads) must fit in this many calendar
+# days, else the name drops as ``bar_gap``.
+BAR_SPAN_MAX_DAYS = 400
 

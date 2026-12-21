@@ -19,6 +19,7 @@ DROP_LABELS = {
     "stale_bars": "no daily bar of the latest stored session",
     "refetch_failed": "price refetch failed and no cache",
     "short_bars": "fewer than 252 price bars",
+    "bar_gap": "a long gap inside the newest year of price bars",
     "no_price": "no usable price",
     "compute_error": "unexpected error while scoring",
 }

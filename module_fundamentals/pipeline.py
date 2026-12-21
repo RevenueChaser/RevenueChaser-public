@@ -27,6 +27,7 @@ from revenuechaser.core.providers import sec_edgar
 from revenuechaser.core.providers.result import ProviderHealth
 from revenuechaser.core.reporting_common import write_artifact
 from revenuechaser.core import funnel
+from revenuechaser.module_swing_potential import config as swing_config
 from revenuechaser.module_swing_potential.indicators import compute_indicators
 from revenuechaser.core import fiscal_year, trailing_year
 from revenuechaser.core import screen_common
@@ -659,6 +660,12 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     short = reason == "short_bars"
     if reason and not short:
         return _drop(reason)
+    # avo A (21 Dec 2026, #2431 BD-P10-D9): Momentum reads the newest bars by position, so a long gap inside them
+    # makes its "year" span more than a year. When the first of the newest 253 bars is more than BAR_SPAN_MAX_DAYS
+    # before the newest, the name drops as a data gap instead of being judged on it.
+    year = swing_config.YEAR_SESSIONS
+    if len(df) > year and (df.index[-1] - df.index[-(year + 1)]).days > config.BAR_SPAN_MAX_DAYS:
+        return _drop("bar_gap")
 
     # #386 F1: the spine sector, read before EDGAR so an excluded name costs no EDGAR read (card 4 (b), Common C17).
     gics = _universe.gics_of(ticker, _universe.spine_gics([ticker]) if spine is None else spine)
