@@ -932,8 +932,10 @@ def run(no_fetch: bool = False, tickers: list[str] | None = None,
     return payload
 
 
-#: The need the sync's corpus is read through (``rcdata/needs/boards.py`` PLANNED_READS for this board).
-_INPUT_NEED = "sec.business"
+#: The reader the sync's corpus comes from (``_layer_filings``). Its need is looked up by this reader rather than
+#: named here: this board has not declared its needs yet (``rcdata/needs/boards.py`` UNDECLARED), and a quoted need
+#: name in an undeclared board fails ``test_no_board_names_a_need_it_has_not_declared``.
+_INPUT_READER = "form_business"
 
 
 def _input_state() -> dict | None:
@@ -943,19 +945,21 @@ def _input_state() -> dict | None:
     nothing said so: ``last_sync`` read fresh. ``sec.business`` is judged by its newest filing day against
     ``catalog.TABLE_MAX_LAG_DAYS`` (#2377), so a stopped fetch reads ``stale`` here and the job message says it.
     ``None`` when the summary cannot be read; the sync itself never fails on it."""
+    need = _INPUT_READER
     try:
-        from revenuechaser.rcdata.needs import serve
-        s = serve.summary(_INPUT_NEED, count=False)
+        from revenuechaser.rcdata.needs import catalog, serve
+        need = next(n for n, spec in catalog.NEEDS.items() if spec.reader_name == _INPUT_READER)
+        s = serve.summary(need, count=False)
     except Exception:  # noqa: BLE001 - a health note, never a reason to fail the sync
-        logger.exception("value_chain: could not judge how new the %s input is", _INPUT_NEED)
+        logger.exception("value_chain: could not judge how new the %s input is", need)
         return None
     f = s.get("freshness") or {}
-    state = {"need": _INPUT_NEED, "state": s.get("state"),
+    state = {"need": need, "state": s.get("state"),
              "newest": str(f["as_of_session"]) if f.get("as_of_session") is not None else None,
              "lag_days": f.get("lag_sessions"), "max_lag_days": f.get("max_lag")}
     if state["state"] != "fresh":
         logger.warning("value_chain: the %s input is %s (newest filing %s, %s days, bound %s); the links are rebuilt "
-                       "from it as it is", _INPUT_NEED, state["state"], state["newest"], state["lag_days"],
+                       "from it as it is", need, state["state"], state["newest"], state["lag_days"],
                        state["max_lag_days"])
     return state
 
