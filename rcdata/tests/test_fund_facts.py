@@ -908,6 +908,32 @@ def test_ifrs_borrowings_alone_is_a_fallback_whole_line():
     assert by[("total_debt", "annual", date(2025, 12, 31))]["value"] == 700
 
 
+@pytest.mark.parametrize("tags, total, why", [
+    # AZN 31 Dec 2025 (m): its Borrowings holds LongtermBorrowings plus the current line (and 1,803 of leases), so
+    # LongtermBorrowings is the noncurrent line and the current borrowings are added (#2273 item 2).
+    ({"LongtermBorrowings": 24_715, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 3_104,
+      "Borrowings": 29_622}, 27_819, "noncurrent: current added"),
+    # Its Borrowings is the long-term line plus short-term borrowings only: the long-term line holds the current
+    # portion, as the ifrs-full definition says, and nothing is added twice.
+    ({"LongtermBorrowings": 1_000, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 150,
+      "ShorttermBorrowings": 50, "Borrowings": 1_050}, 1_050, "whole: Borrowings below the sum"),
+    # No Borrowings on the sheet: nothing tells the two apart, so today's whole reading stays.
+    ({"LongtermBorrowings": 1_000, "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings": 150}, 1_000,
+     "whole: no Borrowings"),
+])
+def test_an_ifrs_long_term_line_is_noncurrent_only_when_its_borrowings_holds_the_current_part(tags, total, why):
+    by = _by_key(facts.fact_rows(_ifrs_with(**tags), "2")[0])
+    assert by[("total_debt", "annual", date(2025, 12, 31))]["value"] == total, why
+
+
+def test_a_us_gaap_whole_long_term_line_never_takes_the_ifrs_reading():
+    # A us-gaap LongTermDebt holds its current portion by definition: DebtCurrent beside it is never added, even
+    # when the filer's DebtAndCapitalLeaseObligations is larger than both.
+    by = _by_key(facts.fact_rows(_balance_sheet(LongTermDebt=1_000, DebtCurrent=150,
+                                                DebtAndCapitalLeaseObligations=1_500), "1")[0])
+    assert by[("total_debt", "annual", date(2025, 12, 31))]["value"] == 1_000
+
+
 def test_finance_costs_is_an_interest_presence_signal_not_the_interest_expense():
     by = _by_key(facts.fact_rows(_ifrs_with(FinanceCosts=40), "2")[0])
     y = date(2025, 12, 31)

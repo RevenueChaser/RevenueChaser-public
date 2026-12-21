@@ -463,8 +463,9 @@ def _newer(a: tuple[str, str] | None, b: tuple[str, str] | None) -> tuple[str, s
     return max(x for x in (a, b) if x) if (a or b) else None
 
 
-def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: dict) -> list[dict]:
-    """The fact rows of one extracted record (an annual year or a quarter)."""
+def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: dict,
+             ifrs: bool = False) -> list[dict]:
+    """The fact rows of one extracted record (an annual year or a quarter); ``ifrs``: read from ifrs-full."""
     quarterly = period_type == QUARTERLY
     ends = {} if quarterly else (rec.get("period_ends") or {})
     starts = rec.get("period_starts") or {}
@@ -504,7 +505,7 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
     if da:
         out["depreciation"] = da
     balance_end = rec["period"] if quarterly else ends.get("total_assets")
-    terms = _debt_lines(out, index, balance_end)
+    terms = _debt_lines(out, index, balance_end, ifrs)
     if terms:
         newest = max(terms, key=lambda r: (r["filed"], r["accn"]))
         out["total_debt"] = {"field": "total_debt", "period_type": period_type, "fiscal_year": fiscal_year,
@@ -624,7 +625,7 @@ def _widen_year_da(rows: list[dict], index: _Index) -> None:
         year.update(value=value, accn=p[1], filed=_day(p[0]), form=index.form.get(p[1]), derived=False, **first)
 
 
-def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None) -> list[dict]:
+def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None, ifrs: bool = False) -> list[dict]:
     """The rows total debt sums (module docstring): each debt line of the balance sheet once, or none when no
     long-term line is tagged (a current line alone is not the whole, so the total stays unknown).
 
@@ -641,10 +642,11 @@ def _debt_lines(out: dict[str, dict], index: _Index, balance_end: str | None) ->
     carry no total, and 104 of them carry one of these balances. The rule that a current line alone is not the
     whole is **kept** in both passes, so a year whose only fallback line is a current one still has no total.
     """
-    first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False)
+    first = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES, fallback=False, ifrs=ifrs)
     if first:
         return first
-    second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True)
+    second = _lines_on_one_sheet(out, index, balance_end, DEBT_LINES + FALLBACK_DEBT_LINES, fallback=True,
+                                 ifrs=ifrs)
     # A second-pass total of 0 would say "debt-free", which these tags cannot support: no line of the first pass
     # was tagged, so a zero here is the absence of a reading, not a filer's own zero. The total stays unknown.
     return second if sum(r["value"] for r in second) > 0 else []
@@ -688,7 +690,7 @@ def _zero_long_term(lines: dict[str, dict], current: list[dict]) -> dict | None:
 
 
 def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | None, fields: tuple[str, ...],
-                        fallback: bool) -> list[dict]:
+                        fallback: bool, ifrs: bool = False) -> list[dict]:
     """One pass of ``_debt_lines`` over ``fields``; ``fallback`` adds the #737 ladders to each of the three slots."""
     lines = {f: r for f, r in out.items() if f in fields}
     if balance_end is None and lines:
@@ -707,6 +709,9 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
                else ([current_line] if current_line else []) + short)
     long_term = next((lines[f] for f in LONG_TERM_DEBT if f in lines), None)
     whole = lines.get("lt_debt_total") or _tagged(index, WHOLE_LONG_TERM_DEBT, balance_end)
+    if ifrs and long_term is None and whole is not None and current and _ifrs_long_term_is_noncurrent(
+            index, balance_end, whole, current):
+        long_term, whole = whole, None
     if fallback and long_term is None and whole is None:
         # The fallback asks for a WHOLE line before a noncurrent one, the other way round from the lines above.
         # There, the current portion has its own standard tag (``DebtCurrent``, ``LongTermDebtCurrent``) and a
@@ -724,6 +729,23 @@ def _lines_on_one_sheet(out: dict[str, dict], index: _Index, balance_end: str | 
     # year; one that is (NVIDIA's LongTermDebt of 31 Jan 2016 as restated: 0, beside 1.41 billion of them) leaves
     # them out, and they are added (#264).
     return [whole] + ([convertible] if convertible and whole["value"] < convertible["value"] else []) + short
+
+
+def _ifrs_long_term_is_noncurrent(index: _Index, end: str | None, long_term: dict, current: list[dict]) -> bool:
+    """True when an IFRS filer's ``LongtermBorrowings`` (served as ``lt_debt_total``) is its NONCURRENT line, so the
+    current borrowings beside it are added (#2273 item 2, MR01 G3 D1).
+
+    The ifrs-full definition makes ``LongtermBorrowings`` long-term by original maturity, current portion included,
+    which is why it maps to the whole ``LongTermDebt``. Many filers tag their balance sheet's noncurrent line with
+    it instead: AZN 31 Dec 2025 ``LongtermBorrowings`` 24,715 m, ``CurrentBorrowingsAndCurrentPortionOf
+    NoncurrentBorrowings`` 3,104 m, ``Borrowings`` 29,622 m (= both plus 1,803 m of lease liabilities; SEC
+    companyfacts read 21 Dec 2026). The filer's own whole line tells the two apart: when its ``Borrowings`` on the
+    same sheet holds the long-term line plus every current line, the long-term line cannot hold the current part.
+    Without ``Borrowings`` the line stays whole, as before. Measured on the 13 Dec copies (MR01 verify, G3 T3): 80
+    20-F/40-F filers had total_debt = lt_debt_total beside a positive debt_current, 62 of them with a
+    ``Borrowings`` at least that sum (this test); the other 18 keep today's total."""
+    whole = _tagged(index, "DebtAndCapitalLeaseObligations", end)
+    return whole is not None and whole["value"] >= long_term["value"] + sum(r["value"] for r in current)
 
 
 def _tagged(index: _Index, concept: str, end: str | None) -> dict | None:
@@ -776,7 +798,8 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     # 60 IFRS filers got ``is_us`` NULL off the forms of 17 concepts). ``us_gaap`` False: the statements are read
     # from ifrs-full (no us-gaap facts, or a mover), so the board does not infer debt from absent tags (#737, #946).
     is_us = sec_edgar._is_us_filer(facts)
-    us_gaap = bool(sec_edgar._gaap(facts)) and not reads_ifrs(facts)
+    ifrs = reads_ifrs(facts)
+    us_gaap = bool(sec_edgar._gaap(facts)) and not ifrs
     facts = as_gaap(facts, fx)
     # #105 (21 Nov 2026): a 20-F/40-F filer that reports in CAD or JPY under us-gaap is not an IFRS filer, so
     # ``as_gaap`` leaves it alone and the extraction's ``USD`` unit found nothing. Its reporting currency is
@@ -789,9 +812,9 @@ def fact_rows(facts: dict, cik: str, fx: dict | None = None) -> tuple[list[dict]
     quarterly = sec_edgar.extract_quarterly(facts, non_usd)
     rows: list[dict] = []
     for rec in annual:
-        rows += _rows_of(facts, rec, ANNUAL, index, counts)
+        rows += _rows_of(facts, rec, ANNUAL, index, counts, ifrs)
     for rec in quarterly:
-        rows += _rows_of(facts, rec, QUARTERLY, index, counts)
+        rows += _rows_of(facts, rec, QUARTERLY, index, counts, ifrs)
     _widen_year_da(rows, index)
     rows += _ytd_rows(quarterly, index, counts)
     rows += _eps_rows(facts, index)
