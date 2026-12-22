@@ -1,4 +1,4 @@
-"""#485: the ticker box's names come from the spine's ``security`` (need ``identity.universe``) through
+"""#485: the ticker box's names come from the spine's ``my_universe`` (need ``identity.my_universe``) through
 ``rcdata.read``, never from ``equity_universe``; an empty or failed read is one line in the box's place."""
 from __future__ import annotations
 
@@ -10,24 +10,31 @@ from revenuechaser.rcdata import read as rcread, serving
 from revenuechaser.rcdata.tests.conftest import market_roots  # noqa: F401 - market roots per test
 
 
-def _spine(rows):
+def _spine(rows, outside=()):
+    """``my_universe`` holds ``rows``; ``security`` also holds ``outside``, Tier A names we do not keep."""
     path = serving.live_path("spine")
     path.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(path))
     try:
         con.execute("CREATE TABLE security (ticker TEXT, name TEXT, tier TEXT, source_as_of DATE)")
-        for ticker, name, tier in rows:
-            con.execute("INSERT INTO security VALUES (?, ?, ?, DATE '2026-10-28')", [ticker, name, tier])
+        con.execute("CREATE TABLE my_universe (ticker TEXT, name TEXT, kind TEXT, source_as_of DATE)")
+        for ticker, name in [r[:2] for r in rows] + list(outside):
+            con.execute("INSERT INTO security VALUES (?, ?, 'A', DATE '2026-10-28')", [ticker, name])
+        for ticker, name, kind in rows:
+            con.execute("INSERT INTO my_universe VALUES (?, ?, ?, DATE '2026-10-28')", [ticker, name, kind])
     finally:
         con.close()
 
 
-def test_the_names_come_from_the_spine(market_roots):
-    _spine([("MU", "Micron Technology", "A"), ("AAPL", "Apple Inc.", "A"), ("ZZZ", None, "A")])
+def test_the_names_are_the_ones_we_keep_funds_included(market_roots):
+    _spine([("MU", "Micron Technology", "stock"), ("AAPL", "Apple Inc.", "stock"), ("ZZZ", None, "stock"),
+            ("SPY", "SPDR S&P 500 ETF Trust", "trust"), ("QQQM", "Invesco NASDAQ 100 ETF", "etf")],
+           outside=[("GONE", "Not Kept Co")])
     names, error = inventory._universe_tickers()
     assert error is None
     assert names == [{"ticker": "AAPL", "name": "Apple Inc."}, {"ticker": "MU", "name": "Micron Technology"},
-                     {"ticker": "ZZZ", "name": "ZZZ"}]
+                     {"ticker": "QQQM", "name": "Invesco NASDAQ 100 ETF"},
+                     {"ticker": "SPY", "name": "SPDR S&P 500 ETF Trust"}, {"ticker": "ZZZ", "name": "ZZZ"}]
 
 
 def test_no_spine_reads_as_no_names(market_roots):
@@ -37,7 +44,7 @@ def test_no_spine_reads_as_no_names(market_roots):
 def test_a_failed_read_carries_its_reason(monkeypatch):
     def boom(*a, **k):
         raise OSError("disk gone")
-    monkeypatch.setattr(rcread, "universe", boom)
+    monkeypatch.setattr(rcread, "my_universe", boom)
     names, error = inventory._universe_tickers()
     assert names == [] and "disk gone" in error
 
