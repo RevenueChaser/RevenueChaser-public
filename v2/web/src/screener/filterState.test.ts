@@ -49,6 +49,23 @@ describe('the filters are kept', () => {
     expect(use('module_a').current.filters).toEqual(defaults());
   });
 
+  it("the board's own old address gives way to a newer kept filter (back button, reload)", () => {
+    const one = use('module_a');
+    act(() => one.current.change({ ...defaults(), index: 'S&P 500' }));
+    window.localStorage.setItem(SHARED_KEY, JSON.stringify({ index: 'Dow Jones' }));
+    expect(use('module_a').current.filters.index).toBe('Dow Jones');
+    window.localStorage.clear(); // nothing kept: the address still opens the board as it was
+    expect(use('module_a').current.filters.index).toBe('S&P 500');
+  });
+
+  it('a link pasted into the open board is applied, and keeps the search', () => {
+    const one = use('module_a');
+    act(() => one.current.change({ ...defaults(), index: 'Dow Jones', q: 'nv' }));
+    visit(`#f=${encodeURIComponent(JSON.stringify({ v: 1, index: 'S&P 500' }))}`);
+    act(() => void window.dispatchEvent(new HashChangeEvent('hashchange')));
+    expect([one.current.filters.index, one.current.filters.q]).toEqual(['S&P 500', 'nv']);
+  });
+
   it('follows another tab while the filters are shared', () => {
     const one = use('module_a');
     const send = (index: string) => act(() => void window.dispatchEvent(new StorageEvent('storage', { key: SHARED_KEY, newValue: JSON.stringify({ index }) })));
@@ -81,5 +98,13 @@ describe('what of a kept filter fits this board', () => {
     visit();
     const { theme, index } = use('module_b').current.filters;
     expect([theme?.key, index]).toEqual(['t1', 'S&P 500']);
+  });
+
+  it('"Reset all" clears a kept theme too while the theme list is still on its way', () => {
+    window.localStorage.setItem(SHARED_KEY, JSON.stringify({ theme: { key: 't1', label: 'Chips', level: 1 } }));
+    const hook = renderHook(({ themes }: { themes?: typeof THEMES }) => useBoardFilters('module_a', null, SECTORS, themes), { initialProps: {} });
+    act(() => hook.result.current.change(defaults(), true));
+    hook.rerender({ themes: THEMES });
+    expect(hook.result.current.filters.theme).toBeNull();
   });
 });

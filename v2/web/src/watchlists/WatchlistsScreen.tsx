@@ -279,6 +279,7 @@ export default function WatchlistsScreen() {
     const g = gen.current;
     post(path ? `${encodeURIComponent(listId)}/${path}` : encodeURIComponent(listId), body)
       .then((payload) => {
+        void watch.reload(); // the tile's menu counts the same lists
         if (g !== gen.current) return;      // another list opened meanwhile: its board stays
         gen.current += 1;
         setLoaded({ status: 'ready', board: { ...board, payload } });

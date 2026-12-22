@@ -276,7 +276,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
 
   function applySort(next: { key: string; direction: SortDirection } | null) {
     setSort(next);
-    window.history.replaceState(null, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}${window.location.hash}`);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}${window.location.hash}`);
   }
 
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
@@ -295,7 +295,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
           : null,
       );
       const q = typeof s.query === 'string' ? s.query : '';
-      change({ ...filtersFrom(s.filters, kit.rules), q });
+      change({ ...filtersFrom(s.filters, kit.rules), q }, true);
       setQuery(q);
       tuning?.restore(s.thresholds);
     },
@@ -410,7 +410,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
             onLinked={setLinked}
             notes={notes}
             onClear={() => {
-              change(defaults(kit.rules));
+              change(defaults(kit.rules), true);
               setQuery('');
               setEditing(null);
             }}

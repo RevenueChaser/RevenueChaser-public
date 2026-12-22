@@ -77,7 +77,8 @@ export type WatchListMenuProps = {
   ticker: string;
   lists: readonly WatchList[];
   onToggle: (id: string) => void;
-  onNewList: (name: string) => void;
+  /** `false`: the list was not made, so the typed name stays in its box. */
+  onNewList: (name: string) => void | Promise<boolean>;
   onClose: () => void;
   /** What stands where the lists would: they are being read, could not be read, or there are none. */
   empty?: string;
@@ -94,10 +95,19 @@ export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, emp
   const sheet = useRef<HTMLDivElement>(null);
   const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
   const [naming, setNaming] = useState(false);
+  const newRow = useRef<HTMLButtonElement>(null);
+  const made = useRef(false);
+  const sending = useRef(false);
   const read = lists.length > 0;
   useEffect(() => {
     sheet.current?.querySelector<HTMLElement>('.rc-sheet-row')?.focus();
   }, [read]);
+  // The name box goes once the list is made: the focus stays in the menu.
+  useEffect(() => {
+    if (naming || !made.current) return;
+    made.current = false;
+    newRow.current?.focus();
+  }, [naming]);
   useEffect(() => {
     const outside = (e: MouseEvent) => {
       const at = e.target as Element;
@@ -172,9 +182,13 @@ export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, emp
           onSubmit={(e) => {
             e.preventDefault();
             const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
-            if (name === '') return;
-            setNaming(false);
-            onNewList(name);
+            if (name === '' || sending.current) return;
+            sending.current = true;
+            void Promise.resolve(onNewList(name)).then((ok) => {
+              sending.current = false;
+              made.current = ok !== false;
+              if (ok !== false) setNaming(false);
+            });
           }}
         >
           <input className="rc-input" name="name" aria-label="New list name" placeholder="New list name" autoFocus />
@@ -183,7 +197,7 @@ export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, emp
           </button>
         </form>
       ) : (
-        <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" onClick={() => setNaming(true)}>
+        <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" ref={newRow} onClick={() => setNaming(true)}>
           <span className="rc-sheet-tick" aria-hidden="true">
             +
           </span>

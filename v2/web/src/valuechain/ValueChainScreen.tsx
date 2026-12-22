@@ -431,7 +431,7 @@ export default function ValueChainScreen() {
           onLinked={setLinked}
           notes={notes}
           onClear={() => {
-            change(defaults());
+            change(defaults(), true);
             setQuery('');
             setEditing(null);
           }}

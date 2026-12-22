@@ -235,6 +235,15 @@ describe('the words on the bar', () => {
     expect(on.filter((f) => f.on).map((f) => f.value)).toEqual(['Rule of 40 + Quality', 'Nasdaq-listed', 'Mega + $50M–∞']);
   });
 
+  it('explains each filter in its (i) text, as v1', () => {
+    const about = Object.fromEntries(barFilters(defaults(), { floor_mc: 3e8, earnings_mode: 'mark' }, NOW).map((f) => [f.id, f.about ?? '']));
+    expect(about.index).toContain("read from the index funds' daily holdings files");
+    expect(about.mc).toContain('This board only covers names of $300M and up');
+    expect(about.gics).toContain('sector → industry group → industry → sub-industry');
+    expect(about.theme).toContain("from each company's 10-K business description");
+    expect(about.earnings).toContain('On this board it marks matching names');
+  });
+
   it('a payload scored before v6 has no Rules control, only its notice (v1 `rules_row`)', () => {
     expect(barFilters(defaults(), {}, NOW, null).map((f) => f.id)).toEqual(['index', 'mc', 'gics', 'theme', 'earnings', 'search']);
   });

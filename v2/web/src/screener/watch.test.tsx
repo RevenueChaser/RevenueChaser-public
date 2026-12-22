@@ -133,6 +133,29 @@ describe('the watch-list tile (W11)', () => {
     await waitFor(() => expect(tile(container, 'MSFT').getAttribute('aria-pressed')).toBe('true'));
   });
 
+  it('keeps a refused name in its box; a list made without the name on it says so, and the focus stays in the menu', async () => {
+    let taken = true;
+    const refuse = (error: string) => Promise.resolve({ ok: false, status: 409, json: () => Promise.resolve({ ok: false, error }) } as Response);
+    const fetchFn = vi.fn((url: string) => {
+      if (url.endsWith('/new')) return taken ? refuse('the name is taken') : answer({ ok: true, list_id: 'fresh' });
+      return url.includes('/tick/') ? refuse('the list is full') : answer(LISTS);
+    }) as unknown as typeof fetch;
+    const { container, getByRole } = render(<Harness fetchFn={fetchFn} onRow={() => undefined} />);
+    await waitFor(() => expect(tile(container, 'AAPL').getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(tile(container, 'MSFT'));
+    fireEvent.click(getByRole('menuitem', { name: 'New list' }));
+    const box = getByRole('textbox', { name: 'New list name' }) as HTMLInputElement;
+    const said = () => container.querySelector('[data-rc="watch-refused"]')?.textContent;
+    fireEvent.change(box, { target: { value: 'Fresh' } });
+    await act(async () => fireEvent.click(getByRole('button', { name: 'Create' })));
+    await waitFor(() => expect(said()).toBe('Not made: the name is taken'));
+    expect(box.isConnected && box.value).toBe('Fresh');
+    taken = false;
+    await act(async () => fireEvent.click(getByRole('button', { name: 'Create' })));
+    await waitFor(() => expect(said()).toBe('“Fresh” was made, but MSFT could not be put on it: the list is full'));
+    await waitFor(() => expect(document.activeElement).toBe(getByRole('menuitem', { name: 'New list' })));
+  });
+
   it("keeps v1's keys: opens on the first list, arrows walk, Escape closes and gives the focus back, a click outside closes", async () => {
     const fetchFn = vi.fn(() => answer(LISTS)) as unknown as typeof fetch;
     const { container } = render(<Harness fetchFn={fetchFn} onRow={() => undefined} />);
