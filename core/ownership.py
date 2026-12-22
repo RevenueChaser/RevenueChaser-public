@@ -8,6 +8,7 @@ writers went with the old store (#860).
 from __future__ import annotations
 
 import logging
+import math
 from datetime import date
 
 logger = logging.getLogger(__name__)
@@ -392,7 +393,10 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
     rule of their own.
 
     - ``source`` ``cover``: the newest SEC cover count of the ticker's own class (``shares_class``), unless it is
-      over ``SHARES_MAX_AGE_DAYS`` old or differs over ``SHARES_DISAGREE`` x from market cap ÷ price.
+      over ``SHARES_MAX_AGE_DAYS`` old or differs over ``SHARES_DISAGREE`` x from market cap ÷ price. A split after
+      its day is applied, so the count is on today's share basis (#2399); a count already closer to market cap ÷
+      price as filed stays as filed (a name that split and then sold new stock, RUBI 22 Dec 2026). A split with no
+      market cap ÷ price to check it against gives no shares.
     - ``source`` ``estimate``: no usable count, and the ticker is one-class common or a REIT: the newest market cap
       ÷ the newest close. The board marks it ``≈``.
     - ``shares`` None: neither; ``note`` says why, so the cell can say it rather than show a bare dash.
@@ -420,6 +424,11 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
     except Exception as exc:  # noqa: BLE001 - no store is "no shares", never a failed board
         logger.warning("shares outstanding unread, %% Out stays empty: %s: %s", type(exc).__name__, exc)
         return out
+    try:
+        periods = read._split_factors(set(covers))
+    except Exception as exc:  # noqa: BLE001 - no factors is "counts as filed", never a failed board
+        logger.warning("shares outstanding split factors unread, counts as filed: %s: %s", type(exc).__name__, exc)
+        periods = {}
     for t in wanted:
         m = market.get(t) or {}
         cap, price = m.get("market_cap"), m.get("price")
@@ -430,6 +439,12 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
             if as_of is not None and as_of < today - timedelta(days=SHARES_MAX_AGE_DAYS):
                 out[t]["note"] = f"shares count of {as_of} is over a year old: check"
                 continue
+            carried = read._adjust(n, as_of, periods.get(ids[t], [])) if as_of is not None else None
+            if carried and not math.isclose(carried, n):         # a split after the count's day (#2399)
+                if est is None:
+                    out[t]["note"] = f"shares count of {as_of} is from before a split and has no price check: check"
+                    continue
+                n = min(carried, n, key=lambda count: abs(math.log(count / est)))
             if est is not None and max(n / est, est / n) > SHARES_DISAGREE:
                 out[t]["note"] = (f"shares count {n:,.0f} and market cap ÷ price {est:,.0f} differ over "
                                   f"{SHARES_DISAGREE:g}x: check")
@@ -516,9 +531,9 @@ def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
     two days showed BLNK (1-for-30, 11 Dec 2026) at 333 % of its float. A ticker whose factors the prices store
     cannot give keeps the plain ratio; an unreadable store is a warning, never a failed board.
 
-    Only a count newer than the settlement is converted. An older one is a cover ``shares_outstanding`` found close to
-    today's cap ÷ price, or could not check: a name that split and then sold new stock has such a count, and carrying
-    it over the splits made RUBI 1,621,952 % (22 Dec 2026)."""
+    Only a count newer than the settlement is converted. An older one is a raw cover: a name that split and then sold
+    new stock has such a count, and carrying it over the splits made RUBI 1,621,952 % (22 Dec 2026). A
+    ``shares_outstanding`` count is on today's basis already, so its caller passes today as ``as_of`` (#2399)."""
     from revenuechaser.rcdata import read
     ids, periods = {}, {}
     try:

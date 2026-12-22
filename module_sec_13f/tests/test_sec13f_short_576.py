@@ -47,8 +47,8 @@ def test_load_inputs_puts_short_over_the_shares_outstanding(monkeypatch):
 
 
 def test_a_reverse_split_does_not_inflate_short_pct(monkeypatch):
-    """FINRA's pre-split 300 shares over a post-split count of 100: 10 %, not 300 % (1-for-30 on 11 Nov 2026). An older
-    count is not carried over the splits: a 1-for-30 on 1 Jun 2026 made 10 % read 300 % (22 Dec 2026)."""
+    """FINRA's pre-split 300 shares over a post-split count of 100: 10 %, not 300 % (1-for-30 on 11 Nov 2026). The
+    count is on today's basis whatever its own day (#2399), so an old one still divides a short put on today's."""
     from revenuechaser.module_sec_13f import store
     from revenuechaser.rcdata import read
     monkeypatch.setattr(read, "security_ids", lambda tickers: {t: "sec:1" for t in tickers})
@@ -60,7 +60,7 @@ def test_a_reverse_split_does_not_inflate_short_pct(monkeypatch):
         "OLD": {"shares": 100.0, "as_of": date(2026, 3, 1), "source": "cover", "note": None}})
     monkeypatch.setattr(enrich, "_short_interest", lambda tickers: {
         "AAA": {"current_short": 300.0, "settlement_date": date(2026, 10, 31)},
-        "OLD": {"current_short": 10.0, "settlement_date": date(2026, 10, 31)}})
+        "OLD": {"current_short": 300.0, "settlement_date": date(2026, 10, 31)}})
     monkeypatch.setattr(enrich, "quarter_end_closes", lambda tickers, quarters: {})
     monkeypatch.setattr(ownership, "split_factors_13f", lambda wanted: {})
     monkeypatch.setattr(store, "read_breaks", lambda tickers: {})
