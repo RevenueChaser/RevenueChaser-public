@@ -61,6 +61,20 @@ describe('the arrangement after a drag', () => {
     expect(places(rearranged(three, next, three[2], next[1]))).toEqual({ top: [0, 0], off: [0, 4], a: [6, 9], b: [0, 9] });
   });
 
+  it.each([
+    ['the first made shorter', { p1: [0, 4], p2: [4, 8], p3: [12, 8] }, 'p1', ['p1', 'off', 'p2', 'p3']],
+    ['the first dragged to the foot', { p2: [0, 8], p3: [8, 8], p1: [16, 8] }, 'p1', ['off', 'p2', 'p3', 'p1']],
+    ['the last dragged to the top', { p3: [0, 8], p1: [8, 8], p2: [16, 8] }, 'p3', ['p3', 'p1', 'off', 'p2']],
+    ['the one under it made taller', { p1: [0, 8], p2: [8, 12], p3: [20, 8] }, 'p2', ['p1', 'off', 'p2', 'p3']],
+  ])('reads the neighbours after the drag: %s', (_, rows, moved, order) => {
+    const column = ['p1', 'off', 'p2', 'p3'].map((i, at) => ({ i, x: 0, y: at * 8, w: 12, h: 8 }));
+    const next = Object.entries(rows).map(([i, [y, h]]) => ({ i, x: 0, y, w: 12, h }));
+    const packed = { p1: 0, p2: 8, p3: 16 }[moved];
+    const was = { i: moved, x: 0, y: packed!, w: 12, h: 8 };
+    const kept = rearranged(column, next, was, next.find((item) => item.i === moved)!);
+    expect([...kept].sort((a, b) => a.y - b.y).map((item) => item.i)).toEqual(order);
+  });
+
   it('keeps everything when nothing moved', () => {
     expect(rearranged(whole, closed, closed[0], { ...closed[0] })).toBe(whole);
   });

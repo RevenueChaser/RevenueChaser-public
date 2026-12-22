@@ -7,19 +7,22 @@ export const NARROW_PX = 720;
 
 /** The arrangement to keep after a drag or resize (#2198). The grid's answer (`next`) names only the panels on screen,
  * with the gaps of the hidden ones closed. So each hidden panel's rows are opened again above the first panel that
- * stood under it before the drag: it comes back between the same neighbours, and never over another panel.
+ * stood under it, or below the last one over it when none did: it comes back between the same neighbours, and never
+ * over another panel. The panel he dragged away is no neighbour any more; a resized one still is.
  * Opening rows across the whole width keeps the order of `next`, so what he dropped stays where he dropped it.
  * A stop that moved nothing (a click on a header) keeps all. */
 export function rearranged(whole: Layout, next: Layout, was: LayoutItem | null, now: LayoutItem | null): Layout {
   if (was !== null && now !== null && was.x === now.x && was.y === now.y && was.w === now.w && was.h === now.h) return whole;
   const onScreen = (item: LayoutItem) => next.some((placed) => placed.i === item.i);
-  const closed = verticalCompactor.compact(whole.filter(onScreen), 12);
-  const foot = Math.max(0, ...next.map((item) => item.y + item.h));
+  const dragged = was !== null && now !== null && (was.x !== now.x || was.y !== now.y) ? now.i : null;
   const gaps = whole
     .filter((item) => !onScreen(item))
     .map((item) => {
-      const under = whole.filter((o) => onScreen(o) && o.y >= item.y + item.h && o.x < item.x + item.w && item.x < o.x + o.w);
-      return { item, at: Math.min(foot, ...under.map((o) => closed.find((c) => c.i === o.i)!.y)) };
+      const near = whole.filter((o) => o.i !== dragged && o.x < item.x + item.w && item.x < o.x + o.w);
+      const placed = (side: Layout) => next.filter((o) => side.some((n) => n.i === o.i));
+      const under = placed(near.filter((o) => o.y >= item.y + item.h));
+      const over = placed(near.filter((o) => o.y + o.h <= item.y));
+      return { item, at: under.length > 0 ? Math.min(...under.map((o) => o.y)) : Math.max(0, ...over.map((o) => o.y + o.h)) };
     })
     .sort((a, b) => a.at - b.at || a.item.y - b.item.y);
   const opened = (list: typeof gaps) => list.reduce((rows, gap) => rows + gap.item.h, 0);
