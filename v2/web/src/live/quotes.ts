@@ -183,31 +183,40 @@ export function startPolling(
 /** The door sends a frame at least every 10 s, so a longer silence is a dead stream, not a quiet market. */
 export const SILENCE_MS = 15_000;
 
-/** Listen until `stop()`; a refused (503) or silent stream hands over to the poll. The browser reconnects a dropped
- * one by itself, with the last frame's id. */
+/** How long the poll stands in before the stream is asked for again. */
+export const STREAM_RETRY_MS = 30_000;
+
+/** Listen until `stop()`. The door ends each stream after 300 s and the browser reconnects by itself, with the last
+ * frame's id. A refused (503) or silent stream hands over to the poll, and is asked for again every `STREAM_RETRY_MS`. */
 export function startStream(store: QuoteStore, need: Need, poll: typeof startPolling = startPolling): () => void {
   if (typeof EventSource === 'undefined') return poll(store, () => need);
-  const source = new EventSource(quotesUrl(store.seq, need, '/api/v1/quotes/stream'));
+  let source: EventSource;
   let stopPoll: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout>;
   const fallBack = () => {
-    if (stopPoll !== undefined) return;
     clearTimeout(timer);
     source.close();
-    stopPoll = poll(store, () => need);
+    stopPoll ??= poll(store, () => need);
+    timer = setTimeout(listen, STREAM_RETRY_MS);
   };
   const wait = () => {
     clearTimeout(timer);
     timer = setTimeout(fallBack, SILENCE_MS);
   };
-  source.onmessage = (event: MessageEvent<string>) => {
+  const listen = () => {
+    const mine = (source = new EventSource(quotesUrl(store.seq, need, '/api/v1/quotes/stream')));
+    mine.onmessage = (event: MessageEvent<string>) => {
+      wait();
+      stopPoll?.(); // the stream speaks, so the poll stands down; not before, or a refusal would leave a gap
+      stopPoll = undefined;
+      store.push(JSON.parse(event.data) as Frame);
+    };
+    mine.onerror = () => {
+      if (mine.readyState === EventSource.CLOSED) fallBack();
+    };
     wait();
-    store.push(JSON.parse(event.data) as Frame);
   };
-  source.onerror = () => {
-    if (source.readyState === EventSource.CLOSED) fallBack();
-  };
-  wait();
+  listen();
   return () => {
     clearTimeout(timer);
     source.close();

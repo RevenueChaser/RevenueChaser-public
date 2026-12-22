@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { feedLine, marketOpen } from './LiveScreen';
 import { lastIsForming, startBars, type Bars } from './bars';
-import { QuoteStore, quotesUrl, SILENCE_MS, startPolling, startStream, type Feed, type Frame } from './quotes';
+import { QuoteStore, quotesUrl, SILENCE_MS, startPolling, startStream, STREAM_RETRY_MS, type Feed, type Frame } from './quotes';
 
 const LIVE: Feed = { state: 'live', since: '1', lines_used: '3', last_error: '', not_live: {} };
 
@@ -123,6 +123,7 @@ describe('feedLine', () => {
     expect(feedLine({ ...LIVE, state: 'stale' }, true, true, null).text).toMatch(/stale/);
     expect(feedLine(LIVE, true, false, null).text).toBe('Market closed');
     expect(feedLine(LIVE, true, true, null).text).toBe('Live · 3 lines');
+    expect(feedLine({ ...LIVE, not_live: { A: 'over the 5-line cap', B: 'refused' } }, true, false, null).text).toBe('Market closed · at most 5 lines now');
   });
 });
 
@@ -195,6 +196,20 @@ describe('startStream', () => {
     vi.advanceTimersByTime(1);
     expect(poll).toHaveBeenCalledTimes(1);
     expect(FakeEvents.last.close).toHaveBeenCalled();
+    stop();
+  });
+
+  it('asks for the stream again after a refusal, and ends the poll at its first frame', () => {
+    const stop = startStream(manual().store, { sym: 'A' }, poll);
+    const refused = FakeEvents.last;
+    refused.readyState = FakeEvents.CLOSED;
+    refused.onerror?.();
+    vi.advanceTimersByTime(STREAM_RETRY_MS);
+    expect(FakeEvents.last).not.toBe(refused);
+    expect(stopPoll).not.toHaveBeenCalled();
+    FakeEvents.last.onmessage?.({ data: JSON.stringify({ seq: 1, feed: LIVE, quotes: {} }) });
+    expect(stopPoll).toHaveBeenCalledTimes(1);
+    expect(poll).toHaveBeenCalledTimes(1);
     stop();
   });
 });
