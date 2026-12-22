@@ -6,8 +6,8 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 * **Audited prompts only.** An answer is shown only when its prompt version passed the audit (more than 5 % wrong
   numbers and no board shows it). A newer read under a prompt still waiting for its audit shows a short note instead.
 * **Every item carries its source** (``R3`` a release paragraph, ``T12`` a call turn) and its quote, behind a tap.
-* **A range stays whole.** A guide with one number whose quote holds a range (``range_in_quote``, or an answer older
-  than that mark) shows the quote's words, never the one end.
+* **A range stays whole.** A guide with one number whose quote holds a range (``call_read.a_range``, read here
+  and not stored) shows the quote's words, never the one end.
 * **A KPI direction needs its comparison.** ``beat`` or ``up`` is shown only when the quote says what it is compared
   with (``compared``); otherwise the value stands alone.
 * **The case against is its own read** (``earnings.against``, #1932): the same call's evidence against the quarter,
@@ -15,6 +15,8 @@ model. What it shows follows the first audit (7 Dec 2026, 30 calls, seed 1915) a
 * **Peers are a note, never a score:** the guide direction of other names of the same industry, read the same way.
 """
 from __future__ import annotations
+
+from revenuechaser.rcdata import call_read
 
 QUESTION = "earnings.call"
 #: Prompt versions whose audit passed (wrong numbers at most 5 %). ``-2``: 1.6 % wrong numbers (7 Dec 2026).
@@ -65,7 +67,7 @@ def guide_value(g: dict) -> tuple[str, bool]:
     if g.get("words") and low is None and high is None:
         return g["words"], True
     point = low is not None and high in (None, low) or high is not None and low is None
-    if point and not g.get("spread") and g.get("range_in_quote") is not False:
+    if point and not g.get("spread") and call_read.a_range(g.get("quote") or ""):
         return g.get("quote") or "", True
     text = _amount(low if low is not None else high, g.get("unit") or "", high)
     if g.get("spread"):

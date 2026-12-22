@@ -89,11 +89,12 @@ def test_stored_text_reaches_the_page_as_plain_text(store):
 
 @pytest.mark.parametrize("item, shown, worded", [
     ({"low": 4.1, "high": 4.3, "unit": "USD billion"}, "4.1–4.3 USD billion", False),
-    ({"low": 5, "high": 5, "unit": "%", "range_in_quote": False}, "5 %", False),
+    ({"low": 5, "high": 5, "unit": "%", "quote": "about 5%"}, "5 %", False),
     # one end of a range kept as the whole: the quote's words, never the one number (the audit's wrong numbers)
-    ({"low": 5, "high": 5, "unit": "%", "range_in_quote": True, "quote": "5% to 7%"}, "5% to 7%", True),
-    # an answer older than the mark cannot say, so a one-number guide shows its quote
-    ({"low": 5, "high": 5, "unit": "%", "quote": "about 5%"}, "about 5%", True),
+    ({"low": 5, "high": 5, "unit": "%", "quote": "5% to 7%"}, "5% to 7%", True),
+    # a mark stored before #2363 is not read: the quote decides, so an old answer follows today's rule
+    ({"low": 18, "high": 18, "unit": "USD billion", "range_in_quote": True, "quote": "grow 77% to $18 billion"},
+     "18 USD billion", False),
     ({"low": 1, "high": 1, "unit": "USD billion", "spread": 5, "spread_unit": "%"}, "1 USD billion ± 5 %", False),
     ({"low": None, "high": None, "words": "mid- to high-6%", "quote": "mid- to high-6% growth"},
      "mid- to high-6%", True),

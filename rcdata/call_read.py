@@ -130,9 +130,8 @@ _SOURCE = re.compile(r"^[RT]\d{1,4}$")
 _LINE = re.compile(r"^\[([RTPF]\d{1,4})\] (?:\(([a-z]+)\) )?(.*)$")
 _NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?|\.\d+")
 _SPACE = re.compile(r"\s+")
-#: A range written in the quote: two numbers joined by to / - / and / or, "plus or minus", or a worded band. An item
-#: that keeps one point of such a quote is marked ``range_in_quote`` (the audit's six wrong numbers), and a page shows
-#: the quote, not the point.
+#: A range written in the quote: two numbers joined by to / - / and / or, "plus or minus", or a worded band. A page
+#: that has one point of such a quote shows the quote, not the point (the audit's six wrong numbers, :func:`a_range`).
 _RANGE = re.compile(r"\d[\d.,]*\s*(?:%|percent|million|billion|bp)?\s*(?:to|-|\u2013|and|or)\s*\$?\d"
                     r"|\$\d[\d.,]*\s*,\s*\$\d|plus or minus|\u00b1|\b(?:low|mid|high)-(?:\s*to\s*(?:low|mid|high)-)?\s*\d", re.IGNORECASE)
 #: The one shape of :data:`_RANGE` that is never a range: a change and the level it led to, "77% to $18 billion".
@@ -464,9 +463,10 @@ def _why_not(field: str, item: dict, src: dict[str, tuple[str, str]], prepared_s
     return ""
 
 
-def _a_range(quote: str) -> bool:
+def a_range(quote: str) -> bool:
     """Whether ``quote`` gives a range (:data:`_RANGE`), a percent change to a dollar level aside (#2266 LA4-F3).
-    ``against_read._a_range`` leaves out more shapes; here a doubtful one stays marked, so a page shows the quote."""
+    Read when an item is shown, not stored, so every held answer follows the rule of today (#2363).
+    ``against_read._a_range`` leaves out more shapes; here a doubtful one stays a range, so a page shows the quote."""
     at = 0
     while m := _RANGE.search(quote, at):
         if not _PCT_TO_LEVEL.fullmatch(m.group(0)):
@@ -519,11 +519,6 @@ def check(answer: dict | None, message: str) -> dict | None:
                 kept.append({**item, "from": "release" if item.get("source", "").startswith("R") else "call"})
         out[field] = kept
     _mark_guide(out["guide"], src)
-    for field, lo, hi in (("guide", "low", "high"), ("segment_kpis", "value", "value_high"),
-                          ("analyst_figures", "value", "value_high")):
-        for it in out[field]:
-            one = it.get(lo) is not None and it.get(hi) in (None, it.get(lo)) and not it.get("spread")
-            it["range_in_quote"] = one and _a_range(it.get("quote") or "")
     for it in out["segment_kpis"]:
         quote = it.get("quote") or ""
         it["compared"] = bool(_COMPARED.search(quote))
