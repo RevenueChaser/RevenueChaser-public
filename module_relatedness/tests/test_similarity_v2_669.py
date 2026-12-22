@@ -82,7 +82,7 @@ def test_a_company_that_names_the_other_earns_no_party_bonus():
     """#2396: AMKR names Nvidia as a customer. A customer is no peer: the bonus needs a third company both name."""
     profiles = {t: _prof(products=["x"]) for t in ("AMKR", "NVDA", "ZZZ")}
     pjs = {"AMKR": _pj("", customers=[{"name": "Nvidia Corporation"}, {"name": "TSMC"}], business_model="a", stage="b"),
-           "NVDA": _pj("", business_model="c", stage="d"),
+           "NVDA": _pj("", customers=[{"name": "NVIDIA"}], business_model="c", stage="d"),    # its own name in its list
            "ZZZ": _pj("", customers=[{"name": "Taiwan Semiconductor"}], business_model="e", stage="f")}
     v = {t: np.asarray(x, "float32") for t, x in
          {"AMKR": [1, 0, 0], "NVDA": [0, 1, 0], "ZZZ": [0, 0, 1]}.items()}

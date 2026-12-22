@@ -215,7 +215,8 @@ class Blend:
                 self._E[i] = vectors[t]
         chains = [chain_sets(pjs.get(t), names) for t in self.tickers]
         self._T = _binary([c[0] for c in chains])
-        self._N = _binary([c[1] for c in chains])
+        # A profile that lists its own company or unit would turn every company naming it into a shared party.
+        self._N = _binary([c[1] - {aliases.issuer(t)} for t, c in zip(self.tickers, chains)])
         self._t_size = np.asarray(self._T.sum(axis=1)).ravel()
         self._codes = []
         for f in STRUCT_FIELDS:
