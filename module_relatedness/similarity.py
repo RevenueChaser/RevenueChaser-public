@@ -197,8 +197,8 @@ class Blend:
     ``blended_peer_lists`` (every row) and the incremental Refresh (only the rows a changed profile touches) read
     the same matrix through it, so the two paths cannot drift apart.
 
-    Each ticker's parties hold its own issuer too, so the shared-party bonus also goes to a direct edge (A names B),
-    not only to two companies that name the same third one (#2396). ``names`` is ``aliases.spine_names``.
+    The shared-party bonus goes to two companies that name the same third one. A direct edge (A names B) earns
+    nothing (#2396): a customer is no peer, and Value Chain shows that link. ``names`` is ``aliases.spine_names``.
     """
 
     def __init__(self, profiles: dict[str, dict], pjs: dict[str, dict], vectors: dict,
@@ -215,7 +215,7 @@ class Blend:
                 self._E[i] = vectors[t]
         chains = [chain_sets(pjs.get(t), names) for t in self.tickers]
         self._T = _binary([c[0] for c in chains])
-        self._N = _binary([c[1] | {aliases.issuer(t)} for t, c in zip(self.tickers, chains)])
+        self._N = _binary([c[1] for c in chains])
         self._t_size = np.asarray(self._T.sum(axis=1)).ravel()
         self._codes = []
         for f in STRUCT_FIELDS:
@@ -281,7 +281,7 @@ def blended_peer_lists(profiles: dict[str, dict], pjs: dict[str, dict], vectors:
 
     ``s_do`` is the cosine of the company vectors (``embeddings.company_vectors``; a ticker without one scores 0 on
     it). ``s_chain`` = ``W_CHAIN_TYPES`` x Jaccard of the customer/supplier types + ``W_CHAIN_NAMES`` when the two
-    name a customer or supplier in common or one names the other. ``s_struct`` is the share of ``STRUCT_FIELDS``
+    name a customer or supplier in common. ``s_struct`` is the share of ``STRUCT_FIELDS``
     both fill with the same value. ``scores`` is the upper triangle (i < j) as one float32 array, for the percentile. The pairs
     are scored in row chunks, so memory stays ``chunk x n``, never ``n x n``. Each peer keeps the shared tags as evidence.
     ``names`` (``aliases.spine_names``) resolves the parties to tickers; without it only the hand-kept aliases do.

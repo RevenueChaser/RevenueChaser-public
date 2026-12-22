@@ -78,19 +78,19 @@ def test_two_spellings_of_one_party_are_one_company():
     assert parties("Retailers", "distributors") == set()        # a kind of customer is no shared company
 
 
-def test_a_company_that_names_the_other_earns_the_party_bonus():
-    """#2396: AMKR names Nvidia as a customer; NVDA names nobody. The direct edge scores, both ways round."""
+def test_a_company_that_names_the_other_earns_no_party_bonus():
+    """#2396: AMKR names Nvidia as a customer. A customer is no peer: the bonus needs a third company both name."""
     profiles = {t: _prof(products=["x"]) for t in ("AMKR", "NVDA", "ZZZ")}
-    pjs = {"AMKR": _pj("", customers=[{"name": "Nvidia Corporation"}], business_model="a", stage="b"),
-           "NVDA": _pj("", business_model="c", stage="d"), "ZZZ": _pj("", business_model="e", stage="f")}
+    pjs = {"AMKR": _pj("", customers=[{"name": "Nvidia Corporation"}, {"name": "TSMC"}], business_model="a", stage="b"),
+           "NVDA": _pj("", business_model="c", stage="d"),
+           "ZZZ": _pj("", customers=[{"name": "Taiwan Semiconductor"}], business_model="e", stage="f")}
     v = {t: np.asarray(x, "float32") for t, x in
          {"AMKR": [1, 0, 0], "NVDA": [0, 1, 0], "ZZZ": [0, 0, 1]}.items()}
     blend = similarity.Blend(profiles, pjs, v)
     channel = config.W_STRUCT / 4                            # every profile's channel is "direct"
     bonus = config.W_CHAIN * config.W_CHAIN_NAMES
-    assert blend.row("AMKR")[blend.index["NVDA"]] == pytest.approx(channel + bonus, abs=1e-5)
-    assert blend.row("NVDA")[blend.index["AMKR"]] == pytest.approx(channel + bonus, abs=1e-5)
-    assert blend.row("ZZZ")[blend.index["NVDA"]] == pytest.approx(channel, abs=1e-5)
+    assert blend.row("AMKR")[blend.index["NVDA"]] == pytest.approx(channel, abs=1e-5)
+    assert blend.row("AMKR")[blend.index["ZZZ"]] == pytest.approx(channel + bonus, abs=1e-5)
 
 
 def test_the_score_is_the_weighted_sum_of_the_three_signals():
