@@ -102,9 +102,9 @@ def test_a_report_in_its_own_currency_is_compared_in_that_currency(build, monkey
     fiscal year (its last day's rate is 0.15), is 281,000 USD."""
     rates = fx_rates.index_rates([("CNY", "2024-07-01", 0.25), ("CNY", "2025-06-30", 0.15)])
     monkeypatch.setattr(tables.fx_rates, "held_rates", lambda: rates)
-    # The report's year starts a week late: the rate is still that of the revenue's own span.
-    report = _report("CNY", Pumps="1,000,000", Valves="405,000").replace("2024-07-01", "2024-07-08")
-    assert build(report) == {
+    # The report's year starts a week late and ends two days early: the rate is still that of the revenue's own span.
+    report = _report("CNY", Pumps="1,000,000", Valves="405,000")
+    assert build(report.replace("2024-07-01", "2024-07-08").replace("2025-06-30", "2025-06-28")) == {
         "Pumps": "part", "Valves": "part", "US": None}
 
 
