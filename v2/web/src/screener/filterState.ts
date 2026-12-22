@@ -2,8 +2,8 @@
  *
  * Index, market cap, sector, theme and earnings are kept in this browser: under one key for every board while "Same
  * filters on every board" is on (v1's default), under the board's own key when it is off. They are also in the address
- * (`#f=…`), which wins on load, so a copied link opens the same names. A board's own rule chips and the search stay out,
- * as in v1.
+ * (`#f=…`): a link opened or pasted here wins, so it opens the same names, while an address this board wrote itself (back
+ * button, reload) gives way to the newer kept filters. A board's own rule chips and the search stay out, as in v1.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -46,13 +46,26 @@ function fromAddress(): string | null {
   }
 }
 
+/** Writes the filters in the address and marks the history entry as this board's own. */
+function toAddress(text: string): void {
+  const state = { ...(window.history.state as object | null), ownFilters: true };
+  window.history.replaceState(state, '', `${window.location.pathname}${window.location.search}#f=${encodeURIComponent(text)}`);
+}
+const ownAddress = () => (window.history.state as { ownFilters?: boolean } | null)?.ownFilters === true;
+
+/** A link, then what this browser kept, then this board's own address (storage may be blocked). */
+function load(board: string, linked: boolean, rules: RuleChips | null): FilterState | null {
+  const address = parse(fromAddress(), rules);
+  return (ownAddress() ? null : address) ?? parse(read(keyOf(board, linked)), rules) ?? address;
+}
+
 const keyOf = (board: string, linked: boolean) => (linked ? SHARED_KEY : `${SHARED_KEY}.${board}`);
 
 function save(board: string, linked: boolean, { index, mc, gics, theme, earn, earnFilter }: FilterState): void {
   const text = JSON.stringify({ v: 1, index, mc, gics, theme, earn, earnFilter });
   write(LINKED_KEY, linked ? '1' : '0');
   write(keyOf(board, linked), text);
-  window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}#f=${encodeURIComponent(text)}`);
+  toAddress(text);
 }
 
 /** What of a kept state makes sense on this board (v1 `sanitize`), and in words what was dropped. A tree that is not
@@ -74,7 +87,7 @@ export function fit(F: FilterState, sectors: Tree | undefined, themes: Tree | un
 export function useBoardFilters(board: string, rules: RuleChips | null, sectors: Tree | undefined, themes: Tree | undefined) {
   const [linked, setLinkedState] = useState(() => read(LINKED_KEY) !== '0');
   const [kept, setKept] = useState<FilterState>(
-    () => parse(fromAddress(), rules) ?? parse(read(keyOf(board, linked)), rules) ?? defaults(rules),
+    () => load(board, linked, rules) ?? defaults(rules),
   );
   const { state: filters, notes } = useMemo(() => fit(kept, sectors, themes), [kept, sectors, themes]);
 
@@ -83,15 +96,28 @@ export function useBoardFilters(board: string, rules: RuleChips | null, sectors:
     if (!linked) return;
     const follow = (e: StorageEvent) => {
       const next = e.key === SHARED_KEY ? parse(e.newValue, rules) : null;
-      if (next !== null) setKept((now) => ({ ...next, rules: now.rules, q: now.q }));
+      if (next === null) return;
+      setKept((now) => ({ ...next, rules: now.rules, q: now.q }));
+      toAddress(e.newValue ?? '');
     };
     window.addEventListener('storage', follow);
     return () => window.removeEventListener('storage', follow);
   }, [linked, rules]);
 
-  /** A press: shown at once and kept. A theme the board cannot show yet stays kept for the other boards. */
-  function change(next: FilterState) {
-    const whole = themes === undefined && next.theme === null ? { ...next, theme: kept.theme } : next;
+  // A link pasted into the open board changes only the hash, so the page does not load again.
+  useEffect(() => {
+    const follow = () => {
+      const next = load(board, linked, rules);
+      if (next !== null) setKept((now) => ({ ...next, rules: now.rules, q: now.q }));
+    };
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  }, [board, linked, rules]);
+
+  /** A press: shown at once and kept. A theme the board cannot show yet stays kept for the other boards, unless the
+   * press sets every filter (`all`: Reset all, a saved view). */
+  function change(next: FilterState, all = false) {
+    const whole = !all && themes === undefined && next.theme === null ? { ...next, theme: kept.theme } : next;
     setKept(whole);
     save(board, linked, whole);
   }

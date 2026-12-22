@@ -72,6 +72,8 @@ describe('the Watch lists screen', () => {
     fireEvent.keyDown(screen.getByRole('combobox', { name: 'Add a symbol' }), { key: 'Enter' });
     await waitFor(() => expect(screen.getByText('NYSE:TSM')).toBeTruthy());
 
+    // The tile menu's lists are read again, so its counts follow the press.
+    await waitFor(() => expect(calls.filter(([u]) => u === '/api/v1/proxy/api/watchlists')).toHaveLength(2));
     const [url, init] = calls.find(([u]) => u.includes('/symbol/add'))!;
     expect(url).toContain('/api/v1/proxy/api/watchlists/core/symbol/add');
     expect(init?.method).toBe('POST');

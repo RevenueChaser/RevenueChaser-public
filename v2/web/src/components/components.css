@@ -543,7 +543,9 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-tr-sizer { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; height: 0; overflow: hidden; visibility: hidden; }
 /* A chip in a cell is read, not pressed (the row is the control), so it drops the 44 px touch floor and fits a
    fixed-height row instead of being clipped by it. */
-.rc-td .rc-chip { min-height: 0; }
+/* A figure with no room says so with "…": "+17" for +17.7% reads as another number. */
+.rc-td .rc-chip { min-height: 0; max-width: 100%; min-width: 0; }
+.rc-td .rc-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
 .rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
@@ -611,9 +613,9 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* The price cell: `1D` left of the centre line, `1W` right of it, the line down the price's own middle. */
 .rc-price { max-width: 100%; display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; }
 .rc-price-value { color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-.rc-price-changes { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; font-size: var(--fs-xs); }
+.rc-price-changes { display: grid; grid-template-columns: minmax(auto, 1fr) auto minmax(0, 1fr); align-items: center; font-size: var(--fs-xs); }
 .rc-price-d1 { text-align: right; }
-.rc-price-w1 { text-align: left; }
+.rc-price-w1 { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-price-split { padding: 0 var(--sp-1); color: var(--muted); }
 .rc-price-d1[data-tone='pos'], .rc-price-w1[data-tone='pos'] { color: var(--pos); }
 .rc-price-d1[data-tone='neg'], .rc-price-w1[data-tone='neg'] { color: var(--neg); }

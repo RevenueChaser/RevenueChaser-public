@@ -31,7 +31,8 @@ export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
   // Presses answered while a read was on its way are newer than what it brings.
   const touched = useRef(new Map<string, boolean>());
 
-  const load = useCallback(() => {
+  /** Reads the lists; false when they could not be read. */
+  const load = useCallback((): Promise<boolean> => {
     setStatus('reading');
     touched.current.clear();
     return fetchFn(PROXY, { cache: 'no-store' })
@@ -50,8 +51,12 @@ export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
           }),
         );
         setStatus('ready');
+        return true;
       })
-      .catch(() => setStatus('failed'));
+      .catch(() => {
+        setStatus('failed');
+        return false;
+      });
   }, [fetchFn]);
   useEffect(() => void load(), [load]);
 
@@ -73,9 +78,10 @@ export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
       return answer;
     });
   }
-  const refused = (e: unknown) => setMessage(`Not changed: ${e instanceof Error ? e.message : String(e)}`);
+  const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-  async function toggle(id: string, ticker: string, want = !lists.find((l) => l.id === id)?.tickers.includes(ticker)) {
+  /** One press on one list; answers with the refusal's words, or null. */
+  async function toggle(id: string, ticker: string, want = !lists.find((l) => l.id === id)?.tickers.includes(ticker)): Promise<string | null> {
     const key = pressKey(id, ticker);
     setBusy((now) => new Set(now).add(key));
     setFailed((now) => new Set([...now].filter((k) => k !== key)));
@@ -91,24 +97,34 @@ export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
             : { ...l, count: Math.max(0, l.count - 1), tickers: l.tickers.filter((t) => t !== ticker) };
         }),
       );
+      return null;
     } catch (e) {
       setFailed((now) => new Set(now).add(key));
-      refused(e);
+      setMessage(`Not changed: ${reason(e)}`);
+      return reason(e);
     } finally {
       setBusy((now) => new Set([...now].filter((k) => k !== key)));
     }
   }
 
-  /** A new list with the open name on it. */
-  async function create(name: string, ticker: string) {
+  /** A new list with the open name on it; false when the list was not made. */
+  async function create(name: string, ticker: string): Promise<boolean> {
     setMessage(undefined);
+    let id: string | undefined;
     try {
-      const { list_id: id } = await press('new', { name });
-      await load();
-      if (id !== undefined) await toggle(id, ticker, true);
+      id = (await press('new', { name })).list_id;
     } catch (e) {
-      refused(e);
+      setMessage(`Not made: ${reason(e)}`);
+      return false;
     }
+    const read = await load();
+    const off = id === undefined ? 'the dashboard did not name the new list' : await toggle(id, ticker, true);
+    const said = [
+      ...(off === null ? [] : [`${ticker} could not be put on it: ${off}`]),
+      ...(read ? [] : ['the lists could not be read again; close and open this menu']),
+    ];
+    if (said.length > 0) setMessage(`“${name}” was made, but ${said.join('; ')}`);
+    return true;
   }
 
   /** The menu opens clean, and reads the lists again when the last read failed (v1 #2130). */
@@ -131,7 +147,7 @@ export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
     }));
   }
 
-  return { status, count, rows, toggle, create, opened, message };
+  return { status, count, rows, toggle, create, opened, message, reload: load };
 }
 
 export type WatchSheetProps = { ticker: string; watch: ReturnType<typeof useWatchLists>; onClose: () => void };
@@ -155,7 +171,7 @@ export function WatchSheet({ ticker, watch, onClose }: WatchSheetProps) {
         empty={lists.length === 0 ? EMPTY[watch.status] : undefined}
         message={watch.message}
         onToggle={(id) => void watch.toggle(id, ticker)}
-        onNewList={(name) => void watch.create(name, ticker)}
+        onNewList={(name) => watch.create(name, ticker)}
         onClose={onClose}
       />
     </div>
