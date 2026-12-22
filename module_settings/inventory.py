@@ -26,10 +26,11 @@ def _ibkr_login_url() -> str:
 
 
 def _universe_tickers() -> tuple[list[dict], str | None]:
-    """``([{ticker, name}], error)`` for the ticker combobox, from the spine through ``rcdata.read`` (#485)."""
+    """``([{ticker, name}], error)`` for the ticker combobox, from the names we keep (``my_universe``,
+    funds included; avo 22 Dec 2026, #2432 SL1-R1-F9b) through ``rcdata.read`` (#485)."""
     from revenuechaser.rcdata import read as rcread
     try:
-        rows = rcread.universe()
+        rows = rcread.my_universe()
     except Exception as exc:  # noqa: BLE001 - said on the page in the box's place, never an empty box
         return [], f"{type(exc).__name__}: {exc}"[:300]
     return [{"ticker": r["ticker"], "name": r.get("name") or r["ticker"]}
