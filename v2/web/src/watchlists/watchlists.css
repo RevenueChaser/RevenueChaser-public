@@ -55,6 +55,8 @@
 .rc-wl-help p { max-width: 75ch; }
 /* A map list's short name, written by hand: the pencil and the name read as text, a click edits it (v1's ✎ line). */
 .rc-wl-note { all: unset; cursor: pointer; color: var(--fg); font-weight: 600; }
+/* The holdings label under it wraps: this is a note column (ui-design.md "Tables and cells": only note columns wrap). */
+.rc-td:has(.rc-wl-note) .rc-td-detail { white-space: normal; }
 .rc-wl-note:hover { color: var(--accent); }
 .rc-wl-note:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .rc-wl-question { margin: 0; color: var(--fg); }

@@ -24,7 +24,7 @@ const PAYLOAD = {
   asked: null,
 };
 
-async function open(page: Page, theme: 'light' | 'dark') {
+async function open(page: Page, theme: 'light' | 'dark', payload: unknown = PAYLOAD, groups = 2) {
   const presses: { url: string; body: unknown }[] = [];
   await page.context().route(/\/api\//, (r) => {
     const request = r.request();
@@ -33,13 +33,13 @@ async function open(page: Page, theme: 'light' | 'dark') {
     return r.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(list ? { ok: true, payload: PAYLOAD, columns: { price: PRICE } } : { ok: true, lists: [], views: {} }),
+      body: JSON.stringify(list ? { ok: true, payload, columns: { price: PRICE } } : { ok: true, lists: [], views: {} }),
     });
   });
   await page.addInitScript((t) => window.localStorage.setItem('rc-theme', t), theme);
   await page.setViewportSize({ width: 1187, height: 800 });
   await page.goto('/?view=watchlists&now=2026-12-22T12:00:00Z');
-  await expect(page.locator('[data-rc="table-group"]')).toHaveCount(2);
+  await expect(page.locator('[data-rc="table-group"]')).toHaveCount(groups);
   return presses;
 }
 
@@ -92,4 +92,15 @@ test('a row dragged by its grip to the lower half of another goes after it (WL13
   await expect(page.locator('.rc-tr[data-drop="below"]')).toContainText('GAMX');
   await page.mouse.up();
   await expect.poll(() => presses.map((p) => p.body)).toEqual([{ symbol: 'NASDAQ:ALFA', section_id: 's1', order: ['NASDAQ:BETX', 'NASDAQ:GAMX', 'NASDAQ:ALFA'] }]);
+});
+
+test('a map list shows the whole holdings label under the short name', async ({ page }) => {
+  const lab = 'industry group · Pharmaceuticals, Biotechnology & Life Sciences';
+  const fund = { ...row('ALFA', 180.5), nm: 'Alfa Select Sector Fund With A Long Name', note: 'Biotech', lab };
+  await open(page, 'light', { ...PAYLOAD, list: { ...PAYLOAD.list, map: true }, sections: [{ id: 's1', name: 'Funds', rows: [fund] }] }, 1);
+  const cut = await page.getByText(`from holdings: ${lab}`).evaluate((el) => {
+    const cell = el.closest('.rc-td')!;
+    return [el.scrollWidth - el.clientWidth, cell.scrollHeight - cell.clientHeight, getComputedStyle(el).whiteSpace];
+  });
+  expect(cut).toEqual([0, 0, 'normal']);
 });
