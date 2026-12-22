@@ -81,7 +81,7 @@
     "module_welcome": {
       "compared_at": "",
       "shell": {
-        "SH6l": "", "SH11": "", "VD1": ""
+        "SH6l": "", "SH9a": "", "SH9b": "", "SH11": "", "VD1": ""
       },
       "ids": {
         "WE1": {"item": "Header: Today, date, weekday, page built at", "state": "pending", "note": "", "proof": ""},
@@ -110,11 +110,11 @@
     "module_watchlists": {
       "compared_at": "",
       "shell": {
-        "SH11": "", "VD1": "", "VD5": ""
+        "SH9a": "", "SH9c": "", "SH9e": "", "SH11": "", "VD1": "", "VD5": ""
       },
       "ids": {
         "WL1": {"item": "List picker, ?list=, unknown-list notice, price stamp, export, list menu (rename, describe, new, delete)", "state": "pending", "note": "", "proof": ""},
-        "WL2": {"item": "Tabs Price, Financials, Performance, Risk, Technicals, plus Options on the set view; all columns", "state": "pending", "note": "", "proof": ""},
+        "WL2": {"item": "Tabs Price, Financials, Performance, Risk, Technicals, plus Options on the set view; all columns", "state": "pending", "note": "", "proof": "", "cell": true},
         "WL3": {"item": "Unit on Last: % or B for yields, spreads, reverse repo", "state": "pending", "note": "", "proof": "", "cell": true},
         "WL4": {"item": "Revenue / EPS basis tooltip (TTM to ..., FY...)", "state": "pending", "note": "", "proof": ""},
         "WL5": {"item": "Technical score tooltip", "state": "pending", "note": "", "proof": ""},
@@ -141,8 +141,8 @@
     "module_news": {
       "compared_at": "",
       "shell": {
-        "SH6k": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH16": ""
+        "SH6k": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH16": ""
       },
       "ids": {
         "NE1": {"item": "Pages Calendar, Headlines, X; week strip that filters", "state": "pending", "note": "", "proof": ""},
@@ -163,9 +163,9 @@
     "module_earnings_radar": {
       "compared_at": "",
       "shell": {
-        "SH6m": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "",
-        "SH14e": "", "SH15": ""
+        "SH6m": "", "SH9a": "", "SH9b": "", "SH9c": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "",
+        "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
       },
       "ids": {
         "ER1": {"item": "Header counts, banners, help, formulas, methodology", "state": "pending", "note": "", "proof": ""},
@@ -217,7 +217,7 @@
     "module_spx_gamma": {
       "compared_at": "",
       "shell": {
-        "SH6c": "", "SH10": "", "SH11": ""
+        "SH6c": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": ""
       },
       "ids": {
         "SP1": {"item": "Date picker coloured by gamma sign; Fetch for a date", "state": "pending", "note": "", "proof": ""},
@@ -259,9 +259,9 @@
     "module_oipd": {
       "compared_at": "",
       "shell": {
-        "SH6j": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
-        "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
+        "SH6j": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
       },
       "ids": {
         "IP1": {"item": "Bar, help, filters, ticker picker with \"no fittable expiry\" group", "state": "pending", "note": "", "proof": ""},
@@ -279,16 +279,16 @@
     "module_financials": {
       "compared_at": "",
       "shell": {
-        "SH6d": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
-        "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
+        "SH6d": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
       },
       "ids": {
         "FI1": {"item": "Header: price, cap, EV, source, last sync; picker; filters", "state": "pending", "note": "", "proof": ""},
         "FI2": {"item": "Quick Remarks: score of 9, tags, three signal cards", "state": "pending", "note": "", "proof": ""},
         "FI3": {"item": "Warnings panel; bank note", "state": "pending", "note": "", "proof": ""},
         "FI4": {"item": "DCF: WACC parts, base year, projection, terminal value and result", "state": "pending", "note": "", "proof": ""},
-        "FI5": {"item": "Three-statement model with balance check", "state": "pending", "note": "", "proof": ""},
+        "FI5": {"item": "Three-statement model with balance check", "state": "pending", "note": "", "proof": "", "cell": true},
         "FI6": {"item": "Comps: peers, percentiles, implied value", "state": "pending", "note": "", "proof": ""},
         "FI7": {"item": "Credit capacity", "state": "pending", "note": "", "proof": ""},
         "FI8": {"item": "Sensitivity WACC x growth", "state": "pending", "note": "", "proof": ""},
@@ -298,14 +298,14 @@
     "module_credit_report": {
       "compared_at": "",
       "shell": {
-        "SH11": ""
+        "SH9a": "", "SH11": ""
       },
       "ids": {
         "CR1": {"item": "Header, age line with overdue warning, help", "state": "pending", "note": "", "proof": ""},
         "CR2": {"item": "Three sections: Item, Column, Value, As of, Page; rejected values with reason", "state": "pending", "note": "", "proof": "", "cell": true},
         "CR3": {"item": "Report files and their reading state", "state": "pending", "note": "", "proof": ""},
         "CR4": {"item": "AI debt: tiles, stacked bars, kind cards, borrower table", "state": "pending", "note": "", "proof": ""},
-        "CR5": {"item": "Fund-held debt of listed companies: tiles, table", "state": "pending", "note": "", "proof": ""},
+        "CR5": {"item": "Fund-held debt of listed companies: tiles, table", "state": "pending", "note": "", "proof": "", "cell": true},
         "CR6": {"item": "Source note with the TickerInside link and CC BY 4.0 (licence duty)", "state": "pending", "note": "", "proof": ""},
         "CR7": {"item": "Note under the fund-held table; \"and N more companies\"", "state": "pending", "note": "", "proof": ""},
         "CR8": {"item": "HY and IG spread tile", "state": "pending", "note": "", "proof": ""}
@@ -314,9 +314,9 @@
     "module_comovement": {
       "compared_at": "",
       "shell": {
-        "SH6h": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
-        "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
+        "SH6h": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
       },
       "ids": {
         "CO1": {"item": "Header with prices-through, funnel line, \"About this data\", alerts", "state": "pending", "note": "", "proof": ""},
@@ -339,9 +339,9 @@
     "module_value_chain": {
       "compared_at": "",
       "shell": {
-        "SH6i": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
-        "SH14d": "", "SH14e": "", "SH15": "", "SH16": "", "VD1": "", "VD5": ""
+        "SH6i": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "SH16": "", "VD1": "", "VD5": ""
       },
       "ids": {
         "VC1": {"item": "Header subtitle, sync date", "state": "pending", "note": "", "proof": ""},
@@ -360,16 +360,16 @@
     "module_relatedness": {
       "compared_at": "",
       "shell": {
-        "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "",
-        "SH13b": "", "SH13c": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "",
-        "SH15": "", "SH16": ""
+        "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "",
+        "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
+        "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
       },
       "ids": {
         "RE1": {"item": "Header, last sync, health banner, help", "state": "pending", "note": "", "proof": ""},
         "RE2": {"item": "Tiles Profiled, Pending (with reasons), Universe, Peer pairs", "state": "pending", "note": "", "proof": ""},
         "RE3": {"item": "Search, count, four filters (no Theme), ticker combobox", "state": "pending", "note": "", "proof": ""},
         "RE4": {"item": "Focal: title, sector, industry, other classes, stale and writer badges", "state": "pending", "note": "", "proof": ""},
-        "RE5": {"item": "Peer row: name, score, percentile, shared tags, 1/3/5/10-day move, beyond SPY", "state": "pending", "note": "", "proof": ""},
+        "RE5": {"item": "Peer row: name, score, percentile, shared tags, 1/3/5/10-day move, beyond SPY", "state": "pending", "note": "", "proof": "", "cell": true},
         "RE6": {"item": "\"Show all N related companies\" fold; watch button on focal and peers", "state": "pending", "note": "", "proof": ""},
         "RE7": {"item": "Loading, error, no peers, no match, no profiles", "state": "pending", "note": "", "proof": ""},
         "RE8": {"item": "Stale and writer badges on each peer row", "state": "pending", "note": "", "proof": ""}
@@ -378,7 +378,8 @@
     "module_sector_rotation": {
       "compared_at": "",
       "shell": {
-        "SH6b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": ""
+        "SH6b": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": ""
       },
       "ids": {
         "SR1": {"item": "Header, help, two explanation notes", "state": "pending", "note": "", "proof": ""},
@@ -426,9 +427,9 @@
     "module_asymmetric_growth": {
       "compared_at": "",
       "shell": {
-        "SH6e": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
-        "SH14d": "", "SH14e": "", "SH15": ""
+        "SH6e": "", "SH9a": "", "SH9b": "", "SH9d": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "",
+        "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "",
+        "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
       },
       "ids": {
         "AG1": {"item": "Title, universe line, \"could not be scored\" count, prices session, banners", "state": "pending", "note": "", "proof": ""},
@@ -447,9 +448,9 @@
     "module_swing_potential": {
       "compared_at": "",
       "shell": {
-        "SH6f": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
-        "SH14d": "", "SH14e": "", "SH15": ""
+        "SH6f": "", "SH9a": "", "SH9b": "", "SH9d": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "",
+        "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "",
+        "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
       },
       "ids": {
         "SW1": {"item": "Regime summary, warnings", "state": "pending", "note": "", "proof": ""},
@@ -469,9 +470,9 @@
     "module_fundamentals": {
       "compared_at": "",
       "shell": {
-        "SH6g": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
-        "SH14d": "", "SH14e": "", "SH15": "", "VD1": "", "VD5": ""
+        "SH6g": "", "SH9a": "", "SH9b": "", "SH9d": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "",
+        "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "",
+        "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "VD1": "", "VD5": ""
       },
       "ids": {
         "FU1": {"item": "Title, tiles, tabs Quality-growth / Turnaround, funnel, rule boxes, search and count, empty and loading states, disclaimer", "state": "pending", "note": "", "proof": ""},
@@ -482,7 +483,7 @@
         "FU6": {"item": "Market cap ADR warning text", "state": "pending", "note": "", "proof": ""},
         "FU7": {"item": "Rule window: label, threshold, actual, pass / fail / unknown", "state": "pending", "note": "", "proof": ""},
         "FU8": {"item": "Countries: indicator on the card, table, weak mark, tooltips", "state": "pending", "note": "", "proof": ""},
-        "FU9": {"item": "Turnaround table with pool toggle", "state": "pending", "note": "", "proof": ""},
+        "FU9": {"item": "Turnaround table with pool toggle", "state": "pending", "note": "", "proof": "", "cell": true},
         "FU10": {"item": "Period age \"ended N mo ago\"", "state": "pending", "note": "", "proof": ""},
         "FU11": {"item": "Fetch: the button is the dead \"Fetch Universe\"; the route exists", "state": "pending", "note": "", "proof": ""},
         "FU12": {"item": "Card metrics: price with 1D and 1W, growth and FCF margin, ROIC; \"N/A\" where a value is missing", "state": "pending", "note": "", "proof": "", "cell": true},
@@ -499,9 +500,9 @@
     "module_sec_13f": {
       "compared_at": "",
       "shell": {
-        "SH6a": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": "",
-        "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "",
-        "SH14e": "", "SH15": ""
+        "SH6a": "", "SH9a": "", "SH9c": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH14a": "", "SH14b": "",
+        "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
       },
       "ids": {
         "OF1a": {"item": "Quarter status pills", "state": "pending", "note": "", "proof": ""},
@@ -525,14 +526,14 @@
         "OF8c": {"item": "Investors: KPIs", "state": "pending", "note": "", "proof": ""},
         "OF8d": {"item": "Investors: top holdings over time", "state": "pending", "note": "", "proof": ""},
         "OF8e": {"item": "Investors: style profile", "state": "pending", "note": "", "proof": ""},
-        "OF8f": {"item": "Investors: holdings table", "state": "pending", "note": "", "proof": ""},
+        "OF8f": {"item": "Investors: holdings table", "state": "pending", "note": "", "proof": "", "cell": true},
         "OF9a": {"item": "Investors: group type select", "state": "pending", "note": "", "proof": ""},
         "OF9b": {"item": "Investors: stacked chart", "state": "pending", "note": "", "proof": ""},
         "OF9c": {"item": "Investors: sector charts", "state": "pending", "note": "", "proof": ""},
         "OF9d": {"item": "Investors: bought and sold", "state": "pending", "note": "", "proof": ""},
         "OF9e": {"item": "Investors: reported by another manager", "state": "pending", "note": "", "proof": ""},
         "OF9f": {"item": "Investors: late reveals", "state": "pending", "note": "", "proof": ""},
-        "OF10": {"item": "ETFs tab: picker, quarter, KPIs, holdings, sold out", "state": "pending", "note": "", "proof": ""},
+        "OF10": {"item": "ETFs tab: picker, quarter, KPIs, holdings, sold out", "state": "pending", "note": "", "proof": "", "cell": true},
         "OF11": {"item": "Four filters (no Earnings), search, count", "state": "pending", "note": "", "proof": ""},
         "OF12": {"item": "Fetch", "state": "pending", "note": "", "proof": ""},
         "OF13": {"item": "Last filer, ETF and investor type are remembered; #investors and #etfs open their tab; insider-off notice", "state": "pending", "note": "", "proof": ""},
@@ -543,11 +544,11 @@
     "module_leaps": {
       "compared_at": "",
       "shell": {
-        "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": ""
+        "SH9a": "", "SH9c": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": ""
       },
       "ids": {
         "LE1": {"item": "Header, collecting bar, session select", "state": "pending", "note": "", "proof": ""},
-        "LE2": {"item": "Views Contracts, Names, Prints with their columns", "state": "pending", "note": "", "proof": ""},
+        "LE2": {"item": "Views Contracts, Names, Prints with their columns", "state": "pending", "note": "", "proof": "", "cell": true},
         "LE3": {"item": "Product, Side, Sort, My lists, Min premium, Leveraged, search", "state": "pending", "note": "", "proof": ""},
         "LE4": {"item": "Row states (pending, stale, missing) and flags (Beyond 1, possible roll)", "state": "pending", "note": "", "proof": ""},
         "LE5": {"item": "Empty states, Show more, index products, help", "state": "pending", "note": "", "proof": ""},
@@ -558,7 +559,7 @@
     "module_settings": {
       "compared_at": "",
       "shell": {
-        "SH10": "", "SH11": "", "SH16": "", "VD1": ""
+        "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH16": "", "VD1": ""
       },
       "ids": {
         "SE1a": {"item": "Ticker lookup", "state": "pending", "note": "", "proof": ""},

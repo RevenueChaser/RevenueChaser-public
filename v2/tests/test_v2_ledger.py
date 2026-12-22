@@ -20,9 +20,9 @@ on one board says nothing about the next one. Ids starting with K are what only 
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
-from collections import defaultdict
 from pathlib import Path
 
 import pytest
@@ -30,7 +30,6 @@ import pytest
 from revenuechaser.app import dashboard
 
 REPO = Path(__file__).resolve().parents[2]
-ID = re.compile(r"([A-Z]{2,3})([1-9]\d*)([a-z]?)")
 STATES = {"pending", "same", "changed", "left_out", "dead_in_v1"}
 DEFECT_STATES = {"pending", "fixed", "not a defect"}
 NO_PROOF = {"left_out", "not a defect"}
@@ -49,16 +48,34 @@ def _read() -> dict:
     return json.loads((REPO / "v2" / "ledger.json").read_text(encoding="utf-8"), object_pairs_hook=_once)
 
 
+def _runs(marks) -> bool:
+    return not any(word in ast.unparse(mark) for mark in marks for word in ("skip", "xfail"))
+
+
+def _python_case(text: str, name: str) -> bool:
+    """A test function of that name, with no skip or xfail on it, on its class or on its module."""
+    tree = ast.parse(text)
+    module_marks = [node for node in tree.body if isinstance(node, ast.Assign) and "pytestmark" in ast.unparse(node)]
+    scopes = [(tree.body, module_marks)] + [(node.body, module_marks + node.decorator_list) for node in tree.body
+                                            if isinstance(node, ast.ClassDef)]
+    return name.startswith("test_") and any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+        and _runs(marks + node.decorator_list) for body, marks in scopes for node in body)
+
+
+def _web_case(text: str, name: str) -> bool:
+    """The title as the first argument of a call; a skipped case, a describe block or a comment proves nothing."""
+    call = rf"(?<!skip)(?<!fixme)(?<!todo)(?<!fail)(?<!fails)(?<!describe)\(\s*(['\"`]){re.escape(name)}\1\s*,"
+    return any(not re.search(r"//|/\*|^\s*\*", text[text.rfind("\n", 0, hit.start()) + 1:hit.start()])
+               for hit in re.finditer(call, text))
+
+
 def _case_exists(proof: str) -> bool:
     path, _, name = proof.partition("::")
     file = REPO / path
     if not name or ".." in path or not TEST_FILE.fullmatch(path) or not file.is_file():
         return False
-    text = file.read_text(encoding="utf-8")
-    if path.endswith(".py"):
-        return re.search(rf"^\s*(?:async )?def {re.escape(name)}\(", text, re.M) is not None and name.startswith("test_")
-    # The title is the first argument of the call; a skipped case and a describe block prove nothing.
-    return re.search(rf"(?<!skip)(?<!fixme)(?<!todo)(?<!describe)\(\s*(['\"`]){re.escape(name)}\1\s*,", text) is not None
+    return (_python_case if path.endswith(".py") else _web_case)(file.read_text(encoding="utf-8"), name)
 
 
 def _proof_problem(entry: dict, proof: str) -> str | None:
@@ -130,18 +147,23 @@ def test_every_v1_tab_has_a_part_in_the_ledger():
     assert set(_read()["boards"]) == tabs | {"shell", "module_vix"}
 
 
-def test_an_id_is_in_one_place_and_none_is_dropped():
-    """The numbers of a prefix run from 1 without a hole, and so do the letters of a split id."""
-    ids = [id_ for part in _read()["boards"].values() for id_ in part["ids"]]
-    assert len(ids) == len(set(ids))
-    split = defaultdict(lambda: defaultdict(list))
-    for id_ in ids:
-        prefix, number, letter = ID.fullmatch(id_).groups()
-        split[prefix][int(number)].append(letter)
-    for prefix, numbers in split.items():
-        assert sorted(numbers) == list(range(1, len(numbers) + 1)), prefix
-        for number, letters in numbers.items():
-            assert letters == [""] or sorted(letters) == [chr(97 + n) for n in range(len(letters))], (prefix, number)
+# The last number of every prefix, and the last letter of every id that is split. An id is added, split or taken away
+# only together with its line here, so none drops out of the ledger unseen.
+LAST = {"SH": 24, "WE": 10, "WL": 20, "NE": 10, "ER": 12, "SP": 12, "IP": 10, "FI": 9, "CR": 8, "CO": 11, "VC": 7,
+        "RE": 8, "SR": 17, "AG": 11, "SW": 12, "FU": 12, "OF": 15, "LE": 7, "SE": 16, "VD": 11,
+        "KWE": 8, "KWL": 2, "KVC": 3, "KFU": 6, "KSE": 3, "KVX": 1}
+SPLIT = {"SH3": "d", "SH6": "m", "SH8": "e", "SH9": "e", "SH12": "e", "SH13": "e", "SH14": "e", "SH17": "e",
+         "SH18": "f", "NE2": "d", "ER3": "f", "ER6": "y", "ER10": "d", "SP2": "c", "SP8": "h", "SP10": "e",
+         "SP11": "j", "CO2": "e", "SR4": "f", "SR5": "m", "SR7": "g", "OF1": "c", "OF2": "h", "OF8": "f",
+         "OF9": "f", "SE1": "h"}
+
+
+def test_every_id_is_there_once_and_none_is_dropped():
+    wanted = []
+    for prefix, last in LAST.items():
+        for id_ in (f"{prefix}{number}" for number in range(1, last + 1)):
+            wanted += [id_ + chr(n) for n in range(ord("a"), ord(SPLIT[id_]) + 1)] if id_ in SPLIT else [id_]
+    assert sorted(id_ for part in _read()["boards"].values() for id_ in part["ids"]) == sorted(wanted)
 
 
 CASE = "v2/tests/test_v2_ledger.py::test_the_ledger_has_no_problem"
@@ -202,6 +224,31 @@ def test_a_complete_board_needs_its_commit_and_its_shared_pieces(change, said):
     ledger["boards"]["b"].update(change)
     found = problems(ledger)
     assert len(found) == 1 and said in found[0], found
+
+
+@pytest.mark.parametrize("source, there", [
+    ("def test_x():\n    pass\n", True),
+    ("class TestA:\n    def test_x(self):\n        pass\n", True),
+    ("@pytest.mark.skipif(True, reason='')\ndef test_x():\n    pass\n", False),
+    ("@pytest.mark.xfail\ndef test_x():\n    pass\n", False),
+    ("pytestmark = pytest.mark.skip\ndef test_x():\n    pass\n", False),
+    ("# def test_x():\n", False),
+])
+def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
+    assert _python_case(source, "test_x") is there
+
+
+@pytest.mark.parametrize("source, there", [
+    ("test('a b', async () => {", True),
+    ("  it.each([1])('a b', () => {", True),
+    ("test.skip('a b', async () => {", False),
+    ("test.fail('a b', async () => {", False),
+    ("describe('a b', () => {", False),
+    ("// test('a b', async () => {", False),
+    (" * test('a b', async () => {", False),
+])
+def test_a_skipped_or_commented_web_case_proves_nothing(source, there):
+    assert _web_case(source, "a b") is there
 
 
 def test_an_open_board_may_hold_pending_ids_but_no_empty_mark():
