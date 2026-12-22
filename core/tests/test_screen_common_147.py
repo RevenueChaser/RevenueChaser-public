@@ -341,3 +341,24 @@ def test_top_n_reaches_the_payload(rawstore_tmp_db, monkeypatch, mod):
     everything = mod.run_scan()["candidates"]
     assert len(everything) >= 2
     assert len(mod.run_scan(top_n=1)["candidates"]) == 1
+
+
+def test_a_scan_that_runs_past_the_close_reads_every_chunk_at_the_session_it_started_on(monkeypatch):
+    """#2176 L10: each chunk asked the clock itself, so the names after 16:30 New York were scored a session later."""
+    from datetime import date, datetime
+
+    from revenuechaser.core import calendar as cal
+
+    sessions: list[date] = []
+
+    def bars(tickers, now=None):
+        sessions.append(cal.latest_complete_session(now))
+        return {}
+
+    b = Board(monkeypatch)
+    monkeypatch.setattr(sc, "BARS_CHUNK", 2)
+    monkeypatch.setattr(sc, "load_bars_many", bars)
+    # Friday 18 Dec 2026: before the close until the first chunk is read, after it from then on.
+    monkeypatch.setattr(cal, "_now", lambda: datetime(2026, 12, 18, 17 if sessions else 15, 0, tzinfo=cal.NY))
+    b.run()
+    assert sessions == [date(2026, 12, 17)] * 3

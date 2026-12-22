@@ -507,6 +507,7 @@ def run_screen(*, board: str, refreshed_by: str, cfg: Any,
                 "keep Yahoo's",
                 board, earnings_stored, len(filtered), len(stored_earnings))
 
+    now = calendar.now_ny()              # #2176 L10: one session for every chunk, also when a scan runs past the close
     spy_df = load_spy()
     spy = spy_summary(spy_df)
 
@@ -523,7 +524,7 @@ def run_screen(*, board: str, refreshed_by: str, cfg: Any,
             if job_control.stop_requested():
                 job_control.stop_pool([])
             try:
-                preloaded = load_bars_many([r.get("ticker") for r in chunk])
+                preloaded = load_bars_many([r.get("ticker") for r in chunk], now)
             except Exception as exc:  # noqa: BLE001 - each name then reads its own bars (``load_bars``)
                 logger.warning("%s: the D01 bars of %d names could not be read in one go (%s); reading per name",
                                board, len(chunk), exc)
