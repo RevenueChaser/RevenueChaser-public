@@ -38,6 +38,14 @@ describe('QuoteStore', () => {
     run();
     expect(store.quote('A')?.last).toBe(12);
   });
+
+  it('takes a lower number with a later time: Redis was emptied and counts from the start', () => {
+    const { store, run } = manual();
+    store.push({ seq: 500, feed: LIVE, quotes: { A: { last: 12, ts: 105, seq: 500 } } });
+    store.push({ seq: 2, feed: LIVE, quotes: { A: { last: 9, ts: 200, seq: 2 } } });
+    run();
+    expect(store.quote('A')?.last).toBe(9);
+  });
 });
 
 describe('quotesUrl', () => {

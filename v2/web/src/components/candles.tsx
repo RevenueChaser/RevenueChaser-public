@@ -12,6 +12,7 @@ import { lastIsForming, type Bars } from '../live/bars';
 import { Legend } from './panel';
 
 const DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' });
+const BAR_PX = 4; // a candle's body and wick are apart from here on; the minutes before it are a drag away
 const when = (t: number) => `${DAY.format(t * 1000)} ${amsterdamTime(t * 1000)}`;
 
 type Drawn = { chart: IChartApi; candles: ISeriesApi<'Candlestick'>; volume: ISeriesApi<'Histogram'> };
@@ -77,6 +78,7 @@ export function CandleChart({ bars, label, height = 320 }: CandleChartProps) {
       if (gone) return;
       const chart = createChart(element, {
         autoSize: true,
+        layout: { attributionLogo: false }, // here already: switching it off later has the style element written first
         localization: { timeFormatter: (t: unknown) => when(Number(t)) },
         timeScale: {
           timeVisible: true,
@@ -92,7 +94,13 @@ export function CandleChart({ bars, label, height = 320 }: CandleChartProps) {
       chart.panes()[1].setStretchFactor(1);
       drawn.current = { chart, candles, volume };
       repaint();
-      chart.timeScale().fitContent();
+      const time = chart.timeScale();
+      const newest = (width: number) => {
+        const n = latest.current.t.length;
+        if (n > 0) time.setVisibleLogicalRange({ from: Math.max(n - Math.floor(width / BAR_PX), 0), to: n + 4 });
+      };
+      newest(time.width());
+      time.subscribeSizeChange(newest);
       theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
       scheme.addEventListener('change', repaint);
     });
@@ -127,7 +135,7 @@ export function CandleChart({ bars, label, height = 320 }: CandleChartProps) {
         </p>
       )}
       <p className="rc-chart-method" data-rc="chart-method">
-        One-minute trades in regular hours, two days, Amsterdam time; volume below. A finished minute can still differ
+        One-minute trades in regular hours, two days (drag for the earlier ones), Amsterdam time; volume below. A finished minute can still differ
         from IBKR&apos;s settled figure until the chart is opened again.
       </p>
       <p className="rc-chart-method" data-rc="chart-notice">

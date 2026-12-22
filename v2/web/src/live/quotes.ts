@@ -74,7 +74,8 @@ export class QuoteStore {
       this.feed = frame.feed;
       for (const [sym, q] of Object.entries(frame.quotes)) {
         const old = this.quotes.get(sym);
-        if (old !== undefined && old.seq >= q.seq) continue; // never step a cell back to an older quote
+        // Never step a cell back to an older quote. A lower number with a later time is new: Redis was emptied and counts again.
+        if (old !== undefined && old.seq >= q.seq && old.ts >= q.ts) continue;
         this.quotes.set(sym, q);
         moved.add(sym);
       }
