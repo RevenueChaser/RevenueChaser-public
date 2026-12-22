@@ -308,6 +308,13 @@ _ADD_ONLY_CONCEPTS = frozenset({"RevenueFromContractWithCustomerIncludingAssesse
 _QUARTERLY_LAST_RESORT = frozenset({"RegulatedAndUnregulatedOperatingRevenue",
                                     *_CAPEX_ADD_ONLY, *_OCF_ADD_ONLY, *_EQUITY_ADD_ONLY})
 
+# #2063 T13: 242 filers at year end 2025 (CRNC, GUER, CDNL, DSP's 10-Ks; SEC frames, 22 Dec 2026) tag their cash only
+# under these two. ``_fill_cash`` reads them for a period the mapped tags leave empty. The first is the restricted-cash
+# total ``cash`` already reads, plus disposal groups (equal for 399 of 447 filers); ``Cash`` leaves out cash
+# equivalents, so it can only understate and comes last.
+_CASH_ADD_ONLY = ("CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
+                  "Cash")
+
 
 CONCEPTS = {
     "revenue": (["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
@@ -342,7 +349,8 @@ CONCEPTS = {
     "total_assets": (["Assets"], "USD"),
     "total_equity": (["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
                       *_EQUITY_ADD_ONLY], "USD"),
-    "cash": (["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"], "USD"),
+    "cash": (["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+              *_CASH_ADD_ONLY], "USD"),
     "short_term_investments": (_STI_TOTAL_TAGS + _STI_AFS_TAGS + _STI_HTM_TAGS, "USD"),
     "marketable_securities_noncurrent": (["MarketableSecuritiesNoncurrent",
                                           "AvailableForSaleSecuritiesDebtSecuritiesNoncurrent"], "USD"),
@@ -533,7 +541,8 @@ _OMIT_END = _OMIT_WHEN_ABSENT - {"cost_of_revenue_ex_da"}
 # 7: a converted fact's USD copy (``_in_usd``, same filing as its own unit) gives the span its USD value (#2434).
 # 8: an IFRS filer's ``LongtermBorrowings`` is its noncurrent line when its ``Borrowings`` holds it plus the current
 #    borrowings, which are then added to total_debt (facts._ifrs_long_term_is_noncurrent, #2273 item 2).
-EXTRACT_VERSION = 8
+# 9: two more cash tags where the mapped ones report nothing (``_fill_cash``, #2063 T13).
+EXTRACT_VERSION = 9
 
 
 _CIK_MAP_CACHE: list[dict] = []          # one slot; get_fundamentals asks per ticker, on a thread pool
@@ -1076,6 +1085,25 @@ def _short_term_investments(facts_fn, facts: dict, cash_ends: dict[str, str],
     return values, basis, suspect
 
 
+def _fill_cash(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> None:
+    """Fill ``cash`` from ``_CASH_ADD_ONLY``, in that order, where the mapped tags hold no value (#2063 T13).
+
+    Period by period, never as a new series: cash is a balance, so no reader sums it over quarters, and a value a
+    mapped tag gave stays. A fact counts only when a field that makes a record (not ``_NEVER_A_RECORD``) ends the
+    period on the same day: filers tag ``Cash`` on the day of an offering or a loan too, and such a fact must neither
+    open a period nor stand for its end.
+    """
+    statement = [e for f, e in ends.items() if f != "cash" and f not in _NEVER_A_RECORD]
+    for concept in _CASH_ADD_ONLY:
+        for period, fact in facts_fn(facts, [concept], "USD").items():
+            value, end = fact
+            if period in series["cash"] or not any(e.get(period) == end for e in statement):
+                continue
+            series["cash"][period], ends["cash"][period] = value, end
+            if info := getattr(fact, "info", None):
+                infos["cash"][period] = info
+
+
 def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
     """Per field, ``{period: value}`` and ``{period: end date of the fact the value came from}``.
 
@@ -1091,6 +1119,7 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
     for field, (concepts, unit) in CONCEPTS.items():
         if field == "short_term_investments":
             continue  # needs the cash ends: resolved below
+        concepts = [c for c in concepts if c not in _CASH_ADD_ONLY]      # ``_fill_cash`` below
         if field in _PRIORITY_FIELDS:
             picked = _series_by_priority(facts_fn, facts, concepts, unit, non_usd)
         else:
@@ -1103,6 +1132,7 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
         series[field] = {p: v for p, (v, _end) in picked.items()}
         ends[field] = {p: e for p, (_v, e) in picked.items()}
         infos[field] = {p: info for p, fact in picked.items() if (info := getattr(fact, "info", None))}
+    _fill_cash(facts_fn, facts, series, ends, infos)
     sti, basis, suspect = _short_term_investments(facts_fn, facts, ends["cash"], non_usd)
     series["short_term_investments"] = sti
     ends["short_term_investments"] = {p: ends["cash"][p] for p in sti}

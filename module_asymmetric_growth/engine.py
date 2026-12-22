@@ -1218,7 +1218,8 @@ RULES = {
 # 11: quarters under an older tag fill the quarterly pick (sec_edgar._backfill_quarters, Fundamentals unknown-rules F).
 # 12: capex components, IFRS lines and partnership equity fill missing years (Fundamentals unknown-rules E4).
 # 13: C18 lane (RC-AG): accelerating unknown on suspicious growth (#2400), trailing year only when the quarters add up to the year (#2252 F1), zero FCF has no runway (F6), non-positive assets give no net-debt share (F7), ADRs leave as foreign (M1), 13F share above 100 % unknown and the QoQ change on one split basis (#2399), the unused market-cap range leaves the model identity (#2307).
-SELECTION_VERSION = "13"
+# 14: cash read from two more SEC tags where the mapped ones report nothing (sec_edgar._fill_cash, #2063 T13).
+SELECTION_VERSION = "14"
 # A run where more than this share of the tickers it attempted failed to score is not frozen:
 # the board is missing too much to stand for the day (#202 counts the errors).
 FREEZE_MAX_SCORE_ERROR_RATE = 0.01

@@ -89,8 +89,8 @@ GOLDEN_CONFIG = {
               "momentum_windows": {"high_52w": 252, "high_52w_min": 63,   # #380 S4, D1 (#1001)
                                    "sma50": 50, "vol_3m": 63, "vol_10d": 10}},
 }
-GOLDEN_VERSION = "13"
-GOLDEN_MODEL_VERSION = "13+19d99b12"
+GOLDEN_VERSION = "14"
+GOLDEN_MODEL_VERSION = "14+19d99b12"
 
 
 def test_the_effective_config_is_the_golden_config():
