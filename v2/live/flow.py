@@ -176,7 +176,7 @@ class OptionFlow:
         Nothing while the feed is down (``live``): its ``ts`` then says how old the figures are."""
         if not self.swept:                 # an earlier process's figures would stay "open" for days
             self.swept = True
-            for key in list(r.scan_iter(f"{prefix}:flow:*")):
+            for key in list(r.scan_iter(f"{prefix}:flow:*", count=5000)):
                 r.delete(key)
         if self.shown not in (None, self.sym):
             r.delete(f"{prefix}:flow:{self.shown}")

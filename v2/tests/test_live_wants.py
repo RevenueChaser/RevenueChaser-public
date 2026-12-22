@@ -100,6 +100,26 @@ def test_a_want_lapses_without_a_poll_and_the_http_reads_are_cached(r):
     assert w() == []
 
 
+def _no_scan(real):
+    def execute(self, *args, **kw):
+        assert args[0] not in ("SCAN", "KEYS"), "that walks the ops state's 200,000 keys at every step"
+        return real(self, *args, **kw)
+    return execute
+
+
+@needs_redis
+def test_the_needs_are_read_without_scanning_redis_and_a_lapsed_one_is_forgotten(r, monkeypatch):
+    import redis
+    client, p, w, calls, _ = make(r)
+    wants.mark(client, "list", "small", prefix=p)
+    wants.mark(client, "sym", "TSLA", prefix=p)
+    with monkeypatch.context() as m:
+        m.setattr(redis.Redis, "execute_command", _no_scan(redis.Redis.execute_command))
+        assert w() == ["TSLA", "NVDA", "AAPL"]
+    client.delete(f"{p}:want:sym:TSLA")
+    assert w() == ["NVDA", "AAPL"] and client.smembers(f"{p}:wants") == {"list:small"}
+
+
 @needs_redis
 def test_the_opened_ticker_comes_before_the_lists_and_is_the_one_charted(r):
     client, p, w, calls, _ = make(r)
