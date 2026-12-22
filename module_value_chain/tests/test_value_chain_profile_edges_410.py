@@ -1,4 +1,4 @@
-"""#410 part 2: the company profile's customers, suppliers and competitors are Value Chain edges.
+"""#410 part 2: the company profile's customers and suppliers are Value Chain edges; its competitors are none (#2370).
 
 Since #894 step 4 the profile is the SEC reading service's ``company.profile`` answer, read by CIK, and not the
 Relatedness board's own table.
@@ -86,7 +86,7 @@ def test_profile_edges_resolve_names_and_keep_unresolved_ones_as_text():
     got = {(e["dst_name"], e["dst_ticker"], e["relation"], e["share_pct"])
            for e in engine.profile_edges("AMKR", PROFILE, "2026-02-01", names)}
     assert got == {("Apple Inc.", "AAPL", "customer", None), ("Acme Widgets", "", "customer", 12.0),
-                   ("Taiwan Semiconductor", "TSM", "supplier", None), ("Intel", "INTC", "competitor", None)}
+                   ("Taiwan Semiconductor", "TSM", "supplier", None)}
 
 
 def test_only_a_customer_share_is_kept():
@@ -103,7 +103,7 @@ def test_the_profile_wins_per_counterparty(rawstore_tmp_db, market_roots):  # no
     apple = [e for e in edges if e["dst_ticker"] == "AAPL"]
     assert [(e["source"], e["relation"], e["share_pct"], e["snippet"]) for e in apple] == [
         ("profile", "customer", None, "Apple is our largest")]   # no sentence share since #748
-    assert {e["source"] for e in edges} == {"profile"}          # Intel too: the profile names it
+    assert {e["source"] for e in edges} == {"profile"}
     assert all(e["source"] == "profile" for e in rawstore.get_all("chain_mentions") if e["src"] == "AMKR")
 
 

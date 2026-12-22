@@ -112,6 +112,16 @@ def test_a_poll_ends_by_the_clock_when_the_socket_is_never_quiet(lane):
     assert src.poll() and sock.now - start <= ibkr.POLL_WINDOW_S + 0.02
 
 
+def test_a_farm_reported_broken_during_connect_is_in_the_first_poll(monkeypatch):
+    text = "Market data farm connection is broken:usfarm"
+    sock = Socket(opening=frame(4, 2, -1, 2103, text, "") + frame(9, 1, 1))
+    monkeypatch.setattr(ibkr_tws, "CONNECT", sock.connect)
+    src = ibkr.IbkrSource("127.0.0.1", 4001, clock=lambda: sock.now)
+    src.connect()
+    assert src.poll() == [("error", None, 2103, text)]
+    assert src.poll() == []
+
+
 def test_90_lines_at_once_never_send_more_than_40_messages_in_a_second(lane):
     src, sock = lane
     for i in range(90):

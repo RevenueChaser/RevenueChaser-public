@@ -282,11 +282,18 @@ def build_shadow(candidates=(60, 90, 120, 150), k_medium: int | None = None,
     matrix; ``embedding`` clusters the companies' stored bge-small vectors with k-means. Both share the k search,
     the medium/coarse merge, the tag rows the namer reads and the tables, so naming and cutover take either run.
     A company with no vector is unthemed under ``embedding``.
+
+    With the stored profiles the fit counts each issuer once (#2366): two share classes of one CIK carry one profile,
+    so only the class ``aliases.share_class_groups`` keeps is fitted (Relatedness' and Value Chain's rule, #408).
+    ``n`` and the theme sizes count issuers; every class still gets its member row, in the kept class' theme.
+    shortcut: ``finalize_run``'s own coarse and adopted-medium sizes still count tickers; change them if a size is
+    ever shown.
     """
     if method not in METHODS:
         raise ValueError(f"theme method must be one of {METHODS}, not {method!r}")
     assign = kmeans_assign if method == "embedding" else nmf_assign   # looked up per call: tests patch them
-    if profiles is None:
+    stored = profiles is None
+    if stored:
         profiles = rel_store.load_profiles()
         if universe is None:
             from revenuechaser.core.universe import BOARD_OPERATING_ONLY, classification_universe
@@ -299,6 +306,13 @@ def build_shadow(candidates=(60, 90, 120, 150), k_medium: int | None = None,
         scoped = {t: p for t, p in profiles.items() if t.upper() in allowed}
         out_of_universe = len(profiles) - len(scoped)
         profiles = scoped
+    classes: dict[str, list[str]] = {}
+    if stored:
+        from revenuechaser.module_value_chain import aliases
+        classes = aliases.share_class_groups([{"ticker": t, "cik": m["cik"]}
+                                              for t, m in rel_store.profile_meta(list(profiles)).items()])
+        twins = {t for others in classes.values() for t in others}
+        profiles = {t: p for t, p in profiles.items() if t not in twins}
     if len(profiles) < MIN_PROFILES:
         return {"n": len(profiles), "error": "not enough profiles", "out_of_universe": out_of_universe}
 
@@ -375,9 +389,10 @@ def build_shadow(candidates=(60, 90, 120, 150), k_medium: int | None = None,
     for c in sorted(coarse_size):
         theme_rows.append({"theme_id": f"{run_id}:c{c}", "level": "coarse",
                            "parent_id": "", "label": "", "size": coarse_size[c]})
-    ranks = member_ranks(tickers)
-    for t, label in zip(tickers, fine):
-        member_rows.append({"ticker": t, "theme_id": f"{run_id}:f{int(label)}",
+    label_of = {c: int(label) for t, label in zip(tickers, fine) for c in (t, *classes.get(t, ()))}
+    ranks = member_ranks(label_of)
+    for t, label in label_of.items():
+        member_rows.append({"ticker": t, "theme_id": f"{run_id}:f{label}",
                             "weight": 1.0, "rank": ranks.get(t)})
 
     run_row = {

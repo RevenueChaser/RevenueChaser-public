@@ -17,7 +17,7 @@ import pytest
 
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import ops, serving
-from revenuechaser.rcdata.build import base
+from revenuechaser.rcdata.build import base, dirty
 from revenuechaser.rcdata.build.fundamentals import common, filings
 from revenuechaser.rcdata.build.sec_forms import forms
 from revenuechaser.rcdata.needs import serve
@@ -279,6 +279,35 @@ def test_a_company_whose_rows_hold_another_cutter_version_is_cut_again(sec):
     check = _cut()
     assert "1 of" in (check.get("note") or ""), check.get("note")
     assert q("SELECT DISTINCT rules_version FROM filing_section") == [(forms.SECTIONS_VERSION,)]
+
+
+def test_a_request_that_names_a_company_cuts_it_again_whatever_it_holds_2273(sec):
+    """#2273 item 16: a rule fix reaches two companies' stored rows only on a targeted re-cut. Before this, the one way
+    was to move their ``sections.parquet`` aside by hand. A request's ``names`` now cut those companies again; a name
+    the universe does not hold is a skipped row, not a whole cut."""
+    _stored(sec)
+    _cut()
+    assert "0 of" in (_cut().get("note") or ""), "nothing changed, so a plain request cuts nothing"
+    check = _cut(names=["MSFT"])
+    assert check["result"] != "failed", check.get("note")
+    assert "1 of 1 companies to cut" in (check.get("note") or ""), check.get("note")
+    assert q("SELECT DISTINCT rules_version FROM filing_section") == [(forms.SECTIONS_VERSION,)]
+    assert _cut(names=["NOPE"])["result"] == "skipped"
+
+
+def test_a_build_after_this_files_own_code_changed_reloads_the_live_copy_whole(sec):
+    """A deploy that changes ``forms.py`` makes the next build a recode on the live copy (``dirty.ALL``, #2173). That
+    build used to CREATE the section table over the one the live copy holds and fail, so no fix reached the board."""
+    _stored(sec)
+    _cut()
+    before = q("SELECT count(*) FROM filing_section")
+    with duckdb.connect(str(serving.live_path("sec_forms"))) as con:
+        con.execute(f"UPDATE {dirty.RULES_TABLE} SET fingerprint = 'the code of a deploy ago' WHERE dataset = ?",
+                    (forms.NAME,))
+    check = _cut()
+    assert check["result"] != "failed", check.get("note")
+    assert "restated for new build code" in (check.get("note") or ""), check.get("note")
+    assert q("SELECT count(*) FROM filing_section") == before
 
 
 # ── the swap's own checks ───────────────────────────────────────────────────────────────────────────────────────

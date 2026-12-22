@@ -71,8 +71,8 @@ GOLDEN_CONFIG = {
     "EMA_FAST": 10, "EMA_SLOW": 20, "EMA_PREV_SESSIONS": 5, "SMA_SHORT": 50, "SMA_MID": 150,
     "SMA_LONG": 200, "MA_PREV_SESSIONS": 21, "YEAR_SESSIONS": 252,
 }
-GOLDEN_VERSION = "7"                # 7: #2265 periods from config, RS aligned
-GOLDEN_MODEL_VERSION = "7+a1203056"
+GOLDEN_VERSION = "8"                # 8: #2381 returns on SPY's sessions, #2401 rank population
+GOLDEN_MODEL_VERSION = "8+a1203056"
 
 
 def test_the_effective_config_is_the_golden_config():

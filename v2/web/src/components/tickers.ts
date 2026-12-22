@@ -49,7 +49,7 @@ export function matchTickers(rows: readonly TickerName[], typed: string, limit =
 
 let names: Promise<TickerName[]> | null = null;
 
-/** v1's names, read once a page (about 5,400 rows) and only when a box is first used; a failed read is tried again. */
+/** v1's names, read once a page (about 8,200 rows) and only when a box is first used; a failed read is tried again. */
 export function loadTickerNames(get: typeof fetch = fetch): Promise<TickerName[]> {
   names ??= get('/api/v1/proxy/api/settings/tickers', { cache: 'no-store' })
     .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))

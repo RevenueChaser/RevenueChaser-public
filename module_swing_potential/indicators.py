@@ -46,14 +46,37 @@ def _to_float(v) -> float | None:
         return None
 
 
-def _ret(close: pd.Series, n: int) -> float | None:
+def _ret(close: pd.Series, n: int, skip: int = 0) -> float | None:
+    """The return from ``n`` bars ago to ``skip`` bars ago; None when either close is missing."""
     if len(close) < n + 1 or n <= 0:
         return None
     base = _to_float(close.iloc[-1 - n])
-    last = _to_float(close.iloc[-1])
+    last = _to_float(close.iloc[-1 - skip])
     if not base or not last:
         return None
     return last / base - 1.0
+
+
+def return_measures(rclose: pd.Series, spy_close: pd.Series | None = None) -> dict:
+    """``ret_3m``, ``mom_12_1``, ``rs_vs_spy_12m`` and ``rs_vs_spy_3m`` of one ticker's closes on the returns basis.
+
+    With SPY the windows count SPY's sessions back from the newest session both have, so the ticker and SPY start on
+    the same day; a ticker with no bar of a base day has no such return (#2381), never one over a longer window.
+    Without a shared session the ticker's own bars are counted and RS is unknown."""
+    year = config.YEAR_SESSIONS
+    out = {"rs_vs_spy_12m": None, "rs_vs_spy_3m": None}
+    spy_close = spy_close.dropna() if spy_close is not None else None
+    shared = rclose.index.intersection(spy_close.index) if spy_close is not None else ()
+    if len(shared):
+        sessions = spy_close.loc[:shared.max()]
+        rclose = rclose.reindex(sessions.index)          # a session the ticker has no bar of is NaN
+        for key, n in (("rs_vs_spy_12m", year), ("rs_vs_spy_3m", 63)):
+            own, spy = _ret(rclose, n), _ret(sessions, n)
+            out[key] = own - spy if own is not None and spy is not None else None
+    out["ret_3m"] = _ret(rclose, 63)
+    # Jegadeesh-Titman 12-1: the return from 12 months ago to 1 month ago (skip the latest month).
+    out["mom_12_1"] = _ret(rclose, year, 21)
+    return out
 
 
 def _strict_mean(series: pd.Series) -> float | None:
@@ -182,7 +205,6 @@ def compute_indicators(df: pd.DataFrame, spy_df: pd.DataFrame | None = None,
     ind["change_pct"] = (rlast / rprev - 1.0) if (rlast and rprev) else None
     ind["change_1w"] = _ret(rclose, 5)
     ind["change_1m"] = _ret(rclose, 21)
-    ind["ret_3m"] = _ret(rclose, 63)      # 3-month return on the RETURNS series (#384 SW-S1, D3)
 
     ind["ema10"] = _ema(close, config.EMA_FAST)
     ind["ema20"] = _ema(close, config.EMA_SLOW)
@@ -223,25 +245,9 @@ def compute_indicators(df: pd.DataFrame, spy_df: pd.DataFrame | None = None,
     ind["vol_ratio"] = _breakout_volume(vol, close)
 
     ind["move_max_1_3m"] = _max_move_1_3m(rclose)
-    mom_12 = _ret(rclose, config.YEAR_SESSIONS)
-    mom_1 = _ret(rclose, 21)
-    # Jegadeesh-Titman 12-1: the return from 12 months ago to 1 month ago
-    # (skip the latest month), i.e. (1 + r12) / (1 + r1) - 1, not r12 - r1.
-    ind["mom_12_1"] = ((1.0 + mom_12) / (1.0 + mom_1) - 1.0) if (mom_12 is not None and mom_1 is not None) else None
+    spy = normalize_ohlcv(spy_df)
+    ind.update(return_measures(rclose, spy["Close"] if not spy.empty else None))     # on the RETURNS series (D3)
     ind["consistency_6m"] = _consistency(df, config.CONSISTENCY_LOOKBACK)
-
-    if spy_df is not None:
-        spy = normalize_ohlcv(spy_df)
-        if not spy.empty:
-            joined = pd.concat([rclose.rename("r"), spy["Close"].rename("s")], axis=1, join="inner").dropna().sort_index()
-            if not joined.empty:
-                rc, sc = joined["r"], joined["s"]
-                r12 = _ret(rc, config.YEAR_SESSIONS)
-                s12 = _ret(sc, config.YEAR_SESSIONS)
-                r3 = _ret(rc, 63)
-                s3 = _ret(sc, 63)
-                ind["rs_vs_spy_12m"] = (r12 - s12) if (r12 is not None and s12 is not None) else None
-                ind["rs_vs_spy_3m"] = (r3 - s3) if (r3 is not None and s3 is not None) else None
 
     ind["atr14"] = _atr(df, config.ATR_PERIOD)
     return ind

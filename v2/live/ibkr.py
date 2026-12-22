@@ -72,7 +72,8 @@ class IbkrSource:
         self._cancel("bars", sym)
 
     def poll(self) -> list[tuple]:
-        out: list[tuple] = []
+        opening, self.client.opening = self.client.opening, []     # a farm may be reported broken during connect
+        out = [event for fields in opening if (event := self._event(fields)) is not None]
         end = self.clock() + POLL_WINDOW_S
         try:
             while (left := end - self.clock()) > 0:
