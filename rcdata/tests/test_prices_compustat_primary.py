@@ -128,20 +128,22 @@ def test_a_day_compustat_prices_without_trfd_is_compustats_bar_with_a_flagged_pr
 
 
 def _div_con(rows):
-    """``stg_wrds_secd`` rows ``(day, prccd, ajexdi, trfd, divd, divsp)`` of one security, one answer."""
+    """``stg_wrds_secd`` rows ``(day, prccd, ajexdi, trfd, div, divd, divsp)`` of one security, one answer."""
     con = duckdb.connect()
     con.execute("CREATE TABLE stg_wrds_secd (gvkey TEXT, iid TEXT, datadate DATE, prccd DOUBLE, ajexdi DOUBLE, "
                 "trfd DOUBLE, div DOUBLE, divd DOUBLE, divsp DOUBLE, run_id TEXT)")
-    con.executemany("INSERT INTO stg_wrds_secd VALUES ('001690', '01', ?, ?, ?, ?, NULL, ?, ?, 'r')", rows)
+    con.executemany("INSERT INTO stg_wrds_secd VALUES ('001690', '01', ?, ?, ?, ?, ?, ?, ?, 'r')", rows)
     return con.execute(f"SELECT {wrds_history.COMP_RETURN}, {wrds_history.COMP_RETURN_BASIS} FROM (SELECT *, "
                        f"{wrds_history.SECD_DIV} AS div_day FROM stg_wrds_secd) "
                        "WINDOW w AS (PARTITION BY gvkey, iid ORDER BY datadate) ORDER BY datadate").fetchall()
 
 
 def test_the_return_rule_trfd_else_price_plus_the_days_cash_distribution():
-    got = _div_con([("2025-06-02", 100.0, 1.0, 1.0, None, None), ("2025-06-03", 101.0, 1.0, 1.01, None, None),
-                    ("2025-06-04", 100.0, 1.0, None, None, None), ("2025-06-05", 99.0, 1.0, None, 0.5, None),
-                    ("2025-06-06", 49.0, 0.5, None, None, 0.25)])
+    got = _div_con([("2025-06-02", 100.0, 1.0, 1.0, None, None, None),
+                    ("2025-06-03", 101.0, 1.0, 1.01, None, None, None),
+                    ("2025-06-04", 100.0, 1.0, None, None, None, None),
+                    ("2025-06-05", 99.0, 1.0, None, 0.5, 0.5, None),
+                    ("2025-06-06", 49.0, 0.5, None, 0.25, None, 0.25)])
     assert got[0] == (None, None)                            # no return, no basis
     assert got[1][0] == pytest.approx(101.0 * 1.01 / 100.0 - 1) and got[1][1] == "trfd"
     assert got[2][0] == pytest.approx(100.0 / 101.0 - 1) and got[2][1] == "price_only"
@@ -159,8 +161,9 @@ def test_compustats_secd_dividend_is_the_action_and_sec_divid_only_its_fallback(
     data = _data()
     for r in data["comp.secd"]:
         if r["gvkey"] == "001690" and r["datadate"] == JUNE[3]:
-            r["divd"], r["curcddv"] = 1.0, "USD"              # secd carries the 5 Jun dividend; sec_divid does too
-    data["comp.sec_divid"] += [{"gvkey": "001690", "iid": "01", "datadate": JUNE[1], "divd": 0.5, "curcddv": "USD"}]
+            r["div"], r["divd"], r["curcddv"] = 1.0, 1.0, "USD"  # secd carries the 5 Jun dividend; sec_divid does too
+    data["comp.sec_divid"] += [{"gvkey": "001690", "iid": "01", "datadate": JUNE[1], "div": 0.5, "divd": 0.5,
+                                "curcddv": "USD"}]
     _serve(monkeypatch, data)
     divs = _q("SELECT ex_date, amount, source_id FROM corporate_action WHERE security_id = ? "
               "AND action = 'cash_dividend' ORDER BY ex_date", [AAPL])
@@ -611,7 +614,8 @@ def test_a_dividend_before_the_first_served_bar_is_counted_and_one_inside_the_hi
     from revenuechaser.rcdata import ops
     from revenuechaser.rcdata.build.prices import serving as prices_serving
     data = _data()
-    data["comp.sec_divid"] += [{"gvkey": "001690", "iid": "01", "datadate": d, "divd": 0.5, "curcddv": "USD"}
+    data["comp.sec_divid"] += [{"gvkey": "001690", "iid": "01", "datadate": d, "div": 0.5, "divd": 0.5,
+                                "curcddv": "USD"}
                                for d in ("2025-05-15", "2025-07-01")]   # before AAPL's first bar; a gap of 25 days
     note = _serve_note(monkeypatch, data)
     named = {i["key"]: i["detail"] for i in ops.open_issues(prices_serving.NAME, limit=500)[1]
@@ -729,7 +733,8 @@ def test_the_dry_run_prints_the_queries_and_expected_rows_and_asks_nothing(fake,
 
 def test_a_trfd_day_after_a_day_without_trfd_is_read_without_trfd():
     """trfd on one side only is no ratio of two factors: the day is read as price (plus its distribution)."""
-    got = _div_con([("2025-06-02", 100.0, 1.0, None, None, None), ("2025-06-03", 101.0, 1.0, 1.5, None, None)])
+    got = _div_con([("2025-06-02", 100.0, 1.0, None, None, None, None),
+                    ("2025-06-03", 101.0, 1.0, 1.5, None, None, None)])
     assert got[1][0] == pytest.approx(101.0 / 100.0 - 1) and got[1][1] == "price_only"
 
 
@@ -877,7 +882,7 @@ def test_a_stock_dividend_alpaca_knows_and_compustats_ajexdi_step_the_same_day_a
 
 def _listed_returns(secd, divid):
     """COMP_RETURN and COMP_RETURN_BASIS over ``SECD_LISTED`` (the build's ``_secd_listed``): ``secd`` rows
-    ``(day, prccd, trfd)`` of one security and answer, ``divid`` its comp.sec_divid rows ``(day, divd)``."""
+    ``(day, prccd, trfd)`` of one security and answer, ``divid`` its comp.sec_divid rows ``(day, dividend)``."""
     con = duckdb.connect()
     con.execute("CREATE TABLE stg_wrds_secd (gvkey TEXT, iid TEXT, datadate DATE, prccd DOUBLE, ajexdi DOUBLE, "
                 "trfd DOUBLE, div DOUBLE, divd DOUBLE, divsp DOUBLE, exchg INTEGER, run_id TEXT)")
@@ -885,7 +890,8 @@ def _listed_returns(secd, divid):
     con.execute("CREATE TABLE stg_wrds_exchg (gvkey TEXT, iid TEXT, exchg INTEGER, efffrom DATE, effthru DATE)")
     con.execute("CREATE TABLE stg_wrds_divid (gvkey TEXT, iid TEXT, datadate DATE, div DOUBLE, divd DOUBLE, "
                 "divsp DOUBLE)")
-    con.executemany("INSERT INTO stg_wrds_divid VALUES ('001690', '01', ?, NULL, ?, NULL)", divid)
+    con.executemany("INSERT INTO stg_wrds_divid VALUES ('001690', '01', ?, ?, ?, NULL)",
+                    [(day, amount, amount) for day, amount in divid])
     return con.execute(f"SELECT {wrds_history.COMP_RETURN}, {wrds_history.COMP_RETURN_BASIS} "
                        f"FROM ({wrds_history.SECD_LISTED}) WINDOW w AS (PARTITION BY gvkey, iid ORDER BY datadate) "
                        "ORDER BY datadate").fetchall()
