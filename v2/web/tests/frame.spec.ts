@@ -239,4 +239,10 @@ test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put
   for (const name of ['Boards at a glance', 'Market breadth']) await toggle(name);
   await expect(page.locator('[data-widget]')).toHaveCount(14);
   await expect.poll(tops, { timeout: 5_000 }).toEqual(before);
+  // Every panel off is a card with the way back, not an empty page; the status line counts what is on screen.
+  for (const item of await add.getByRole('menuitemcheckbox').all()) await item.click();
+  await expect(page.locator('[data-widget]')).toHaveCount(0);
+  await expect(page.locator('[data-rc="status-bar"]')).toContainText('0 of 0 panels');
+  await page.locator('[data-rc="next-step-card"] button').click();
+  await expect.poll(tops, { timeout: 5_000 }).toEqual(before);
 });

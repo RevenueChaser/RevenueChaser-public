@@ -133,6 +133,30 @@ describe('the screen', () => {
     window.localStorage.clear();
   });
 
+  it('SAVE carries the hidden columns the board has, and RESET and a picked view set them (#2198)', async () => {
+    window.localStorage.setItem('rc-hidden.module_fundamentals', '["roic","gone column"]');
+    const saved: unknown[] = [];
+    const View = { v: 1, screen: { hidden: ['period', 'ro40'] } };
+    fetchFn.mockImplementation(((url: string, init?: RequestInit) => {
+      if (!url.includes('/settings/views/')) return door(url);
+      if (init?.body) saved.push(JSON.parse(String(init.body)));
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, views: { Two: View } }) } as Response);
+    }) as typeof door);
+    const { container, findByText, getByText, getByRole } = render(<ScreenerScreen />);
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    const off = () => [...container.querySelectorAll('[data-rc="add-menu"] [aria-checked="false"]')].map((el) => el.textContent);
+    await waitFor(() => expect(off()).toEqual(['ROIC']));
+    await act(async () => fireEvent.click(getByText('SAVE')));
+    fireEvent.change(getByRole('textbox', { name: 'Name' }), { target: { value: 'One' } });
+    await act(async () => fireEvent.click(getByText('Save')));
+    expect((saved[0] as { view: { screen: { hidden: string[] } } }).view.screen.hidden).toEqual(['roic']);
+    await act(async () => fireEvent.click(await findByText('Two')));
+    expect(off()).toEqual(['Period', 'Ro40']);
+    await act(async () => fireEvent.click(getByText('RESET')));
+    expect(off()).toEqual([]);
+    window.localStorage.clear();
+  });
+
   it('REFRESH runs the job, reads running and is greyed with its reason meanwhile, then reloads the envelope (D7 = B)', async () => {
     let finish: () => void = () => undefined;
     const done = new Promise<void>((resolve) => (finish = resolve));

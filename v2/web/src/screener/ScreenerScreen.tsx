@@ -50,7 +50,7 @@ import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, Thresho
 import { clean, DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
 import { AddMenu, hiddenFrom, useHidden } from '../components/add';
 import { useScreenViews, type ScreenState } from '../components/views';
-import { columnsAt, funnelAt, type FundMatrix, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
+import { columnsAt, funnelAt, SECTOR_COLUMN, type FundMatrix, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
@@ -318,6 +318,7 @@ export default function ScreenerScreen() {
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
   const allColumns = useMemo(() => (body === undefined ? [] : columnsAt(body.columns, wide)), [body, wide]);
   // The first column names the row: it is not in ADD's list and always shows (#2198).
+  // One list for the board's tabs: a column taken off is off on every tab that has it.
   const [hidden, setHidden] = useHidden(board);
   const columns = useMemo(() => allColumns.filter((c, index) => index === 0 || !hidden.includes(c.key)), [allColumns, hidden]);
   const tableRows = useMemo(() => (showPool ? [...shown, ...pool] : shown), [showPool, shown, pool]);
@@ -327,10 +328,13 @@ export default function ScreenerScreen() {
     window.history.replaceState(null, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}`);
   }
 
+  // A column the board no longer has is not saved: the server would refuse a bad id, and with it the whole view.
+  const known = (key: string) => [SECTOR_COLUMN, ...tables.flatMap((panel) => (panel.body as TableBody).columns)].some((c) => c.key === key);
+
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
   const views = useScreenViews(
     board,
-    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: picked, hidden: [...hidden] }),
+    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: picked, hidden: hidden.filter(known) }),
     (state: ScreenState | null) => {
       const s = state ?? {};
       const at = tables.findIndex((panel) => panel.title === s.tab);
@@ -424,7 +428,7 @@ export default function ScreenerScreen() {
           count={shown.length}
           scope={view?.scope ?? ''}
           off={{
-            ...(allColumns.length === 0 || section === 'rules' ? { ADD: 'No table is on screen to add a column to' } : {}),
+            ...(noData !== null || rows.length + pool.length === 0 || section === 'rules' ? { ADD: 'No table is on screen to add a column to' } : {}),
             ...views.off,
             ...(refreshing ? { REFRESH: 'A refresh is running' } : {}),
           }}

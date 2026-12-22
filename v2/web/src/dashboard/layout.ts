@@ -7,7 +7,8 @@ export const NARROW_PX = 720;
 
 /** The arrangement to keep after a drag or resize (#2198): the grid's answer names only the panels on screen, and a
  * hidden one keeps its place for the day it comes back. A stop that moved nothing (a click on a header) keeps all:
- * the grid's answer has the gaps of the hidden panels closed, and storing it would lose where they stood. */
+ * the grid's answer has the gaps of the hidden panels closed, and storing it would lose where they stood.
+ * After a real drag the others stand higher than before, so a panel that comes back can land a row or more lower. */
 export function rearranged(whole: Layout, next: Layout, was: LayoutItem | null, now: LayoutItem | null): Layout {
   if (was !== null && now !== null && was.x === now.x && was.y === now.y && was.w === now.w && was.h === now.h) return whole;
   return [...next, ...whole.filter((item) => !next.some((placed) => placed.i === item.i))];

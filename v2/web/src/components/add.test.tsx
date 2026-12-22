@@ -38,7 +38,7 @@ describe('the ADD menu', () => {
     expect(again.getByRole('menuitemcheckbox', { name: 'Alpha', hidden: true }).getAttribute('aria-checked')).toBe('false');
   });
 
-  it('closes when the focus leaves it, not while it moves inside', () => {
+  it('closes on Escape and when the focus leaves it, not while it moves inside', () => {
     const { container, getByText } = render(<Harness />);
     const menu = container.querySelector<HTMLDetailsElement>('[data-rc="add-menu"]')!;
     act(() => void (menu.open = true));
@@ -47,6 +47,10 @@ describe('the ADD menu', () => {
     expect(menu.open).toBe(true);
     fireEvent.blur(two, { relatedTarget: getByText('SAVE') });
     expect(menu.open).toBe(false);
+    act(() => void (menu.open = true));
+    fireEvent.keyDown(one, { key: 'Escape' });
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(menu.querySelector('summary'));
   });
 
   it('reads any other stored value as nothing hidden', () => {

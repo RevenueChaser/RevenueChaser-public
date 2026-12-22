@@ -43,7 +43,7 @@ export type AddMenuProps = {
   onToggle: (id: string, show: boolean) => void;
 };
 
-/** `add-menu`: LAYOUTS' menu shape; it stays open while items are ticked and closes when the focus leaves it. */
+/** `add-menu`: LAYOUTS' menu shape; it stays open while items are ticked and closes on Escape or when the focus leaves it. */
 export function AddMenu({ label, items, hidden, onToggle }: AddMenuProps) {
   return (
     <details
@@ -52,6 +52,11 @@ export function AddMenu({ label, items, hidden, onToggle }: AddMenuProps) {
       data-rc="add-menu"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !event.currentTarget.open) return;
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector('summary')?.focus();
       }}
     >
       <summary className="rc-button">ADD</summary>

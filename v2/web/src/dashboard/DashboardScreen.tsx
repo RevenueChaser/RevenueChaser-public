@@ -159,7 +159,7 @@ export default function DashboardScreen() {
   const rowHeight = useDensity() === 'wide' ? 52 : 44;
   const views = useScreenViews(
     'dashboard',
-    () => ({ layout: layout.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })), hidden }),
+    () => ({ layout: layout.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })), hidden: hidden.filter((id) => PANELS.some((panel) => panel.id === id)) }),
     (state: ScreenState | null) => {
       const next = state === null ? DEFAULT_LAYOUT : layoutFrom(state.layout);
       setLayout(next);
@@ -183,6 +183,7 @@ export default function DashboardScreen() {
   // shortcut: the hub still reads a hidden panel's board, so a tick shows it at once; skip it there if the reads cost.
   const widgets = ALL_WIDGETS.filter((widget) => !hidden.includes(widget.id));
   const visible = layout.filter((item) => !hidden.includes(item.i));
+  const ready = widgets.filter((widget) => hub.widget(widget.id).status === 'ready').length;
   const rows = widgets.reduce((total, widget) => {
     const state = hub.widget(widget.id);
     return total + (state.status === 'ready' && state.body.kind === 'table' ? state.body.rows.length : 0);
@@ -205,7 +206,7 @@ export default function DashboardScreen() {
       appBar={
         <AppBar
           command={<CommandBox boards={V2_BOARDS} onPickBoard={openBoard} />}
-          freshness={{ tone: stats.ready === stats.total ? 'pos' : 'amber', label: `${stats.ready} of ${stats.total} panels` }}
+          freshness={{ tone: ready === widgets.length ? 'pos' : 'amber', label: `${ready} of ${widgets.length} panels` }}
           nowMs={nowMs}
           account="avo"
         />
@@ -240,7 +241,7 @@ export default function DashboardScreen() {
       statusBar={
         <StatusLine
           rows={rows}
-          build={`${stats.ready} of ${stats.total} panels`}
+          build={`${ready} of ${widgets.length} panels`}
           asof={oldest === null ? 'unknown' : `${age(oldest, nowMs)} (oldest panel)`}
           cost={[
             { label: 'requests', value: String(stats.requests) },
