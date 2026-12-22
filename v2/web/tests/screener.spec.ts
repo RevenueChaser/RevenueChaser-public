@@ -190,3 +190,14 @@ test('the symbol tile opens the watch lists and wears the mark for a listed name
   // The tap is the tile's own: the row's detail rail does not open behind it.
   await expect(page.locator('[data-rc="detail-rail"]')).toHaveCount(0);
 });
+
+test('the toolbar buttons stand on one line and no column header is cut (VD1, VD7)', async ({ page }) => {
+  await openScreener(page, 1187, 900);
+  const middles = await page.locator('.rc-toolbar button, .rc-toolbar summary').evaluateAll((all) =>
+    all.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0).map((r) => r.top + r.height / 2));
+  expect(middles.length).toBeGreaterThan(3);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(0.5);
+  const cut = await page.locator('.rc-tr-head .rc-th-label').evaluateAll((all) =>
+    all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+  expect(cut).toEqual([]);
+});
