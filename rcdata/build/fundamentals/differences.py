@@ -5,9 +5,9 @@ never a guess, so a row with no reason is a mismatch nobody has explained yet. T
 (``wrds_fund.agreement``: period ends within ``PERIOD_DAYS``, money ``MONEY_TOLERANCE``, EPS ``EPS_TOLERANCE``,
 ``funda`` against the first-reported value, IFRS filers left out of all and financials out of revenue).
 
-Measured 22 Dec 2026, over half of the differences: Compustat's debt holds the lease liabilities (48 % of the quarterly
-debt differences close within 0.5 % when they are added), and a feed's EPS is the company's adjusted one (a second feed
-gives the same number in 56,013 of Alpha Vantage's 62,268).
+Measured 22 Dec 2026 on the live store's backup: 213,788 differences, 149,616 with a reason. Most are not errors: a
+feed's EPS is the company's adjusted one (68,039, a second feed gives the same number) and Compustat's debt holds the
+lease liabilities (44,259, to the twentieth of a percent). Over half of the unexplained rows are debt.
 """
 from __future__ import annotations
 
@@ -33,14 +33,14 @@ CHECK = f"CHECK (reason IN {tuple(REASONS)})"
 
 #: How far a ratio may stand from a rate (Compustat converts at its own rate) or from its repeat (EPS are in cents).
 RATIO_TOLERANCE = 0.05
-#: Slow items (debt) move less than ``MONEY_TOLERANCE`` between two quarters, so a neighbour must match closer. An EPS
-#: is a small round number that meets its neighbour by chance: there a shift shows on the net income's own row.
-SHIFT_TOLERANCE = 0.001
+#: A neighbouring period or a sum of debt lines must match closer than ``MONEY_TOLERANCE``: debt moves less than that
+#: between two quarters, and several sums are tried. An EPS is a small round number that meets its neighbour by chance:
+#: there a shift shows on the net income's own row.
+EXACT = 0.001
 #: A ratio closer to 1 than this is not a split.
 SPLIT_RATIO = 1.4
 FEED_SPLIT_PERIODS = 3
-DEBT_LINES = ("total_debt", "debt_and_lease_total", "lt_debt_total", "debt_current", "short_term_borrowings",
-              "debt_combined_total", "notes_and_loans_payable")
+DEBT_LINES = ("total_debt", "debt_and_lease_total", "lt_debt_total", "debt_combined_total")
 _LEASES = {"op": "operating_lease", "fin": "finance_lease"}
 _FIELDS = ("revenue", "net_income", "eps_diluted", "total_debt")
 
@@ -118,7 +118,7 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _debt AS
         SELECT cik, period_type, period_end, {lines}, {leases} FROM fundamental_fact WHERE NOT preliminary
         GROUP BY cik, period_type, period_end""")
-    debt = " OR ".join(_same("d.value", f"b.{line} + {extra}", "'total_debt'")
+    debt = " OR ".join(f"coalesce(abs(d.value - (b.{line} + {extra})) <= {EXACT} * abs(d.value), false)"
                        for line in DEBT_LINES for extra in ("0", "b.op", "b.fin", "b.op + b.fin"))
     repeats = (f"(SELECT count(*) FROM _diff o WHERE o.cik = d.cik AND o.source = d.source AND o.field = d.field "
                f"AND abs(o.ratio / d.ratio - 1) <= {RATIO_TOLERANCE})")
@@ -133,7 +133,7 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
             WHEN {_same('d.value', 'd.newest', 'd.field')} OR {_same('d.value', 'd.first', 'd.field')}
                 THEN 'restatement'
             WHEN d.field <> 'eps_diluted' AND least(abs(d.value - d.before), abs(d.value - d.after))
-                                              <= {SHIFT_TOLERANCE} * abs(d.value) THEN 'fiscal_shift'
+                                              <= {EXACT} * abs(d.value) THEN 'fiscal_shift'
             WHEN d.field = 'total_debt' AND ({debt}) THEN 'leases'
             WHEN {split} AND n.cik IS NOT NULL AND x.cik IS NULL AND {repeats} >= 2 THEN 'split'
             WHEN {split} AND n.cik IS NULL AND {whole} AND {repeats} >= {FEED_SPLIT_PERIODS} THEN 'split'

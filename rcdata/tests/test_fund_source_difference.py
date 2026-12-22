@@ -115,7 +115,10 @@ def test_debt_with_the_lease_liabilities_is_leases(con):
     _compustat(con, dlttq=110.0, dlcq=15.0)
     _sec(con, "total_debt", 100e6, Q[2])
     _compustat(con, Q[2], dlttq=110.0, dlcq=15.0)      # no lease tagged that quarter: nothing proves it
-    assert _reasons(con) == [(None,), ("leases",)]
+    _sec(con, "total_debt", 100e6, Q[1])
+    _sec(con, "operating_lease_total", 25e6, Q[1])
+    _compustat(con, Q[1], dlttq=110.0, dlcq=15.5)      # 0.4 % off the sum: near, not the same
+    assert _reasons(con) == [(None,), (None,), ("leases",)]
 
 
 def test_eps_with_an_agreeing_net_income_is_a_split_when_the_ratio_repeats_else_per_share(con):
