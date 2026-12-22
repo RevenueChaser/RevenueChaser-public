@@ -96,3 +96,32 @@ def test_a_second_ask_that_fails_leaves_the_first_reply_standing(http_mock):
     run()
     assert rows("SELECT status, attempts, calls, raw, error FROM read_answer") == [
         (asker.EMPTY, 1, 2, json.dumps(['{"products": ["Az']), "unusable reply, cut at max_tokens")]
+
+
+def test_second_asks_that_keep_failing_end_the_run(http_mock):
+    """The first company answers whole, so the five-unusable stop is not what ends the run."""
+    ciks = [str(n) for n in range(1, 10)]
+
+    def reply(request):
+        if b"company 1." in request.content:
+            return 200, json.dumps(chat('{"products": ["x"]}')).encode(), {}
+        if json.loads(request.content)["max_tokens"] > 8_000:
+            return 500, b"down", {}
+        return 200, json.dumps(_cut('{"products": ["Az')).encode(), {}
+
+    http_mock.add("/chat/completions", reply)
+    question(ciks=ciks, text={c: f"company {c}." for c in ciks})
+    note = run()["note"]
+    assert len(http_mock.requests) == 1 + 2 * asker.TRANSIENT_STOP
+    assert "5 calls failed in this run" in note
+
+
+def test_a_whole_unusable_second_reply_is_not_stored_as_a_cut(http_mock):
+    def reply(request):
+        cut = json.loads(request.content)["max_tokens"] <= 8_000
+        return 200, json.dumps(_cut('{"products": ["Az') if cut else chat('{"products": []}')).encode(), {}
+
+    http_mock.add("/chat/completions", reply)
+    question(ciks=("789019",))
+    run()
+    assert rows("SELECT raw, error FROM read_answer") == [(json.dumps(['{"products": []}']), "unusable reply")]

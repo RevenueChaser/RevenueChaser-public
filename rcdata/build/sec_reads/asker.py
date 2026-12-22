@@ -300,9 +300,17 @@ def _ask_chunks(ctx: base.RunContext, job: Job, lock: threading.Lock, run: dict)
                 # The floor is what EVREN is really sent for a small budget, so the second call is always a larger one.
                 again, parsed, _ = send(i, chunk, CUT_RETRY_TIMES * max(q.max_tokens, evren.MIN_OUTPUT_TOKENS))
                 reply = again or reply
-            except (base.Paused, base.CapReached, *_STOP):
-                pass                            # the first reply stands; the next call meets the same stop
-            sent["error"] = before if parsed is not None else first
+                if parsed is not None:
+                    sent["error"] = before
+            except (base.Paused, base.CapReached, *_STOP) as e:
+                sent["error"] = first           # the first reply stands; the next call meets the same stop
+                if isinstance(e, deepseek.DeepSeekTransientError):
+                    with lock:                  # counted like a first call's, so a writer that is down ends the run
+                        run["transient"] += 1
+                        if run["transient"] >= TRANSIENT_STOP and not run["halt"]:
+                            run["halt"] = True
+                            ctx.notes.append(f"{q.id}: {run['transient']} calls failed in this run (last: "
+                                             f"{_why(e)}); the rest waits for the next run")
         raws.append(reply)
         if parsed is None:
             missing.append(i)
