@@ -157,6 +157,22 @@ def test_a_prose_cell_must_stand_on_its_page():
     assert extract.check_cell(bad, PAGES)["reason"] == "text not on page 2"
 
 
+def test_a_text_cell_whose_snippet_is_elsewhere_on_the_page_is_rejected():
+    """#2432 P-mc-B2: the text stood anywhere on the page, so a reading could pair it with another line's snippet."""
+    bad = _cell(section="week_diff", printed=None, unit=None, text="geriledi ve", snippet="Toplam ihraç 1 234 bps")
+    assert extract.check_cell(bad, PAGES)["reason"] == "text not at its snippet"
+
+
+@pytest.mark.parametrize("text, snippet", [
+    ("geriledi ve", "%1,75'e geriledi ve 123,456 milyar"),          # the text inside its snippet
+    ("%1,75'e geriledi ve 123,456 milyar", "geriledi ve"),          # a sentence quoted in part
+    ("%1,75'e geriledi ve", "geriledi ve 123,456 milyar"),          # the two overlap
+])
+def test_a_text_cell_that_overlaps_its_snippet_is_accepted(text, snippet):
+    cell = _cell(section="week_diff", printed=None, unit=None, text=text, snippet=snippet)
+    assert extract.check_cell(cell, PAGES)["status"] == extract.OK
+
+
 def test_the_file_states_its_report_and_every_cell_becomes_a_row():
     report, rows = extract.check({"schema": 1, "report": REPORT,
                                   "cells": [_cell(), _cell(printed="302"), "not a cell"]}, PAGES)
