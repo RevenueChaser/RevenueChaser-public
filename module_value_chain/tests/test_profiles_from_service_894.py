@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from revenuechaser.core import rawstore
 from revenuechaser.module_value_chain import engine
-from revenuechaser.module_value_chain.tests.test_value_chain_profile_edges_410 import _filing, _profile
+from revenuechaser.module_value_chain.tests.test_value_chain_profile_edges_410 import PROFILE, _filing, _profile
 from revenuechaser.rcdata import read
 from revenuechaser.rcdata.tests.conftest import market_roots  # noqa: F401  (fixture)
 
@@ -98,3 +98,11 @@ def test_the_question_id_is_the_registered_ones():
     from revenuechaser.rcdata.build.sec_reads import company_profile
 
     assert engine.PROFILE_QUESTION == company_profile.PROFILE_ID
+
+
+def test_a_shell_answer_is_a_profile_that_names_nobody(rawstore_tmp_db, market_roots):  # noqa: F811
+    """#2250 SC063-P8i-I1-p2: a blank check company has no business, so its profile gives no link."""
+    _filing()
+    _profile(profile={**PROFILE, "stage": "shell"})
+    assert engine._service_profiles([{"ticker": "AMKR", "cik": "1"}]) == ({"AMKR": {}}, {"AMKR": "a"})
+    assert _apple(engine.build_edges()) == []

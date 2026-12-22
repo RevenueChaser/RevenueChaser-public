@@ -94,3 +94,13 @@ def test_the_sync_keeps_keyed_and_unkeyed_profile_rows_of_a_no_profile_filer(raw
     engine._sync_mentions([_edge("Micron", "MU", "xbrl", src="TXN")], {"TXN"}, {"TXN"})
     txn = {(r["dst_name"], r["source"]) for r in rawstore.get_all("chain_mentions") if r["src"] == "TXN"}
     assert txn == {("Legacy Part Co", "profile"), ("Micron", "xbrl")}
+
+
+def test_a_shell_filers_stored_profile_edges_retire(rawstore_tmp_db, market_roots):  # noqa: F811
+    """#2250 SC063-P8i-I1-p2: a shell's answer was read and names nobody, which is not "no answer"."""
+    _two_filers()
+    serve_answers([answer_row("1", {**PROFILE, "stage": "shell"}), answer_row("2", PROFILE)], replace=True)
+    info: dict = {}
+    served = engine.build_edges(info)
+    assert _stored_profile_rows() == set() and _stored_profile_rows("NVTS")
+    assert info["no_profile"] == 0 and not [e for e in served if e["src"] == "AMKR"]

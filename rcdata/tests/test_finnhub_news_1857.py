@@ -143,6 +143,15 @@ def test_a_story_older_than_the_window_leaves_the_served_table_and_stays_in_parq
     assert (base.parquet_root() / news.MARKET / f"date={DAY.isoformat()}" / "part-0.parquet").exists()
 
 
+def test_a_story_after_utc_midnight_on_the_edge_is_served_from_the_new_york_day_before(http_mock):
+    """#2250 SC007-P3-K6: the window opens at 3 March 00:00 UTC, which is still 2 March in New York."""
+    _market(http_mock, [story(1, hours_ago=186), story(2, hours_ago=183)])     # 2 March 23:00 and 3 March 02:00 UTC
+    _run(news.MARKET, DAY - timedelta(days=8))
+    _market(http_mock, [story(3)])
+    _run(news.MARKET)
+    assert {r["news_id"] for r in read.market_news()} == {2, 3}
+
+
 def test_an_answer_that_is_not_a_list_fails_the_run_and_stores_nothing(http_mock):
     http_mock.routes.clear()
     http_mock.add("/news", json.dumps({"error": "invented"}))

@@ -268,6 +268,24 @@ def test_the_served_rows_carry_session_dates_from_the_calendar(sources):
     assert r["frequency"] == "daily" and r["run_id"]
 
 
+def test_an_in_range_row_typed_without_a_session_gets_one_at_build(sources, monkeypatch):
+    """#2250 SC007-P3-K1: a Parquet row written before its year was in the calendar's table keeps an empty session
+    date on disk; the served row gets it, and a day the table still does not cover stays empty."""
+    to_parquet_all = ms.MarketSeries.to_parquet_all
+
+    def typed_without_a_calendar(self, ctx, raws):
+        with monkeypatch.context() as m:
+            m.setattr(base, "session_date_of", lambda d: None)
+            return to_parquet_all(self, ctx, raws)
+
+    monkeypatch.setattr(ms.MarketSeries, "to_parquet_all", typed_without_a_calendar)
+    assert _run()["result"] == "changed"
+    rows = {(r["series_id"], r["obs_date"]): r["session_date"] for r in read.market_series(["VIX", "FOMC_DECISION"])}
+    assert rows[("VIX", date(2026, 10, 27))] == date(2026, 10, 27)
+    assert rows[("FOMC_DECISION", date(2026, 11, 1))] == date(2026, 10, 30)   # a Sunday
+    assert rows[("VIX", date(1990, 1, 2))] is None                            # before the calendar's table
+
+
 def test_the_fred_key_is_sent_but_never_stored_in_the_raw_metadata(sources):
     _run()
     fred_calls = sources.calls("fred.test")

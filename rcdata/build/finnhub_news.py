@@ -171,9 +171,10 @@ class _News:
             con.execute(f"DELETE FROM {self.table}")
         as_of = ctx.as_of or self.default_as_of()
         since = datetime.combine(as_of - timedelta(days=SERVED_DAYS), datetime.min.time(), timezone.utc).timestamp()
-        # A story published in the window was fetched on or after its day, so older fetch days cannot hold one.
+        # A fetch day is a New York day and ``since`` is a UTC midnight, so the window's first hours were fetched on
+        # the New York day before it (#2250 SC007-P3-K6); no older fetch day can hold a story of the window.
         files = [p for p in sorted(_parquet(self.name).glob("date=*/part-0.parquet"))
-                 if p.parent.name.split("=", 1)[1] >= (as_of - timedelta(days=SERVED_DAYS)).isoformat()]
+                 if p.parent.name.split("=", 1)[1] >= (as_of - timedelta(days=SERVED_DAYS + 1)).isoformat()]
         if files:
             names = ", ".join(f'"{c}"' for c, _ in self.schema)
             listed = ", ".join(base.sql_path(p) for p in files)

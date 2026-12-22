@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import math
 
+from revenuechaser.module_value_chain import aliases
+
 from . import config
 
 
@@ -153,7 +155,10 @@ def party_name(name) -> str:
 
 
 def chain_sets(pj: dict | None) -> tuple[set[str], set[str]]:
-    """``(types, names)`` of a v3 profile's customers (``c:``) and suppliers (``s:``)."""
+    """``(types, names)`` of a v3 profile's customers (``c:``) and suppliers (``s:``).
+
+    A party the filing does not name ("Customer A", "undisclosed customer") keeps its type and gives no name: two
+    companies that both withhold a name share no counterparty (#2273 item 17)."""
     types, names = set(), set()
     for side, key in (("c", "customers"), ("s", "suppliers")):
         for p in (pj or {}).get(key) or []:
@@ -163,7 +168,7 @@ def chain_sets(pj: dict | None) -> tuple[set[str], set[str]]:
             if t:
                 types.add(f"{side}:{t}")
             n = party_name(p.get("name"))
-            if n:
+            if n and not aliases.unnamed(str(p.get("name"))):
                 names.add(n)
     return types, names
 

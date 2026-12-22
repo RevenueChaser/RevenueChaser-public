@@ -104,9 +104,9 @@ def test_scoring_in_chunks_gives_the_same_peers_as_one_chunk():
 TICKERS = ["GPU1", "GPU2", "BRD1"]
 
 
-
-
-
-
-
-
+def test_an_unnamed_customer_is_no_shared_name():
+    """#2273 item 17: two companies that withhold a customer's name do not share that customer; the type stays."""
+    pj = _pj("Chips.", customers=[{"name": "Customer A", "type": "company"},
+                                  {"name": "Undisclosed customer", "type": "distributor"},
+                                  {"name": "Unaffiliated Computer Services", "type": "company"}])
+    assert similarity.chain_sets(pj) == ({"c:company", "c:distributor"}, {"unaffiliated computer services"})

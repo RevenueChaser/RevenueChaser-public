@@ -27,6 +27,7 @@ from revenuechaser.core import rawstore
 from revenuechaser.core.providers import sec_edgar
 from revenuechaser.rcdata import opens  # #566: pooled reads count for this run
 from revenuechaser.rcdata import sec_forms_label
+from revenuechaser.rcdata import sec_profile
 
 from . import aliases
 from . import config
@@ -563,6 +564,9 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
     dropping them would lose edges the board serves today. An answer with no accession simply carries none, as a
     stored profile without one did (plan v31 step 1(d)).
 
+    A shell company's answer (``sec_profile.is_shell``) is a profile that names nobody: the empty map, not a missing
+    one, so the links an earlier read stored for it retire (#2250 SC063-P8i-I1-p2).
+
     A read that fails reads as "no profiles", so the filings' own XBRL edges stand, exactly as the stored-table
     read did.
     """
@@ -585,7 +589,7 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
         if not isinstance(v3, dict):
             continue
         for t in by_cik.get(read._cik(a["cik"]), []):
-            profiles[t] = v3
+            profiles[t] = {} if sec_profile.is_shell(v3) else v3
             if a.get("accession"):
                 accessions[t] = str(a["accession"])
     return profiles, accessions

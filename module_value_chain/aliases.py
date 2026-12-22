@@ -8,6 +8,7 @@ hand-maintained list on purpose — a general resolver is a different product.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 # The legal form of a company, which a filer writes or leaves out at will ("Pfizer", "Pfizer Inc.").
 _FORMS = re.compile(
@@ -37,9 +38,14 @@ _SUFFIXES = re.compile(
     r"international|nv|sa|ag|gmbh|kk|oyj|pty)\b", re.I)
 
 
+def _fold(name: str | None) -> str:
+    """The name with each accented letter as its ASCII letter ("Schrödinger" is the registrant "Schrodinger")."""
+    return "".join(c for c in unicodedata.normalize("NFD", name or "") if not unicodedata.combining(c))
+
+
 def _clean(name: str) -> str:
     """The name upper-cased, with punctuation and the words of ``_NOISE`` gone: what both comparisons start from."""
-    s = re.sub(r"[^A-Z0-9 ]+", " ", (name or "").upper())
+    s = re.sub(r"[^A-Z0-9 ]+", " ", _fold(name).upper())
     return " ".join(_COS.sub("COMPANIES", _NOISE.sub(" ", s)).split())
 
 
@@ -409,15 +415,17 @@ def spine_candidate(name: str) -> bool:
     """
     if not (name or "").strip():
         return False
-    if not any(w[:1].isupper() for w in re.findall(r"[A-Za-z][A-Za-z0-9&.]*", name)):
+    if not any(w[:1].isupper() for w in re.findall(r"[A-Za-z][A-Za-z0-9&.]*", _fold(name))):
         return False
     return not all(w in GENERIC_PARTIES for w in normalize(name).split())
 
 
 # A customer a filing withholds the name of: "Customer A", "Customer 1", "One customer", "big customer" (D, owner
-# 17 Nov 2026). The D2 measurement's rule, with a few more lead words.
+# 17 Nov 2026). The D2 measurement's rule, with a few more lead words; the ones that say
+# the party is withheld or unrelated name nobody either ("Undisclosed customer", "Two Customers"; #2273 item 17).
 _UNNAMED = re.compile(
-    r"^\s*(?:(?:one|a|an|our|the|its|largest|large|major|significant|single|big|key|another|other|second|third)\s+)*"
+    r"^\s*(?:(?:one|a|an|our|the|its|largest|large|major|significant|single|big|key|another|other|second|third|"
+    r"undisclosed|unaffiliated|non[- ]?affiliated|two|three|four|five)\s+)*"
     r"(?:customer|client|distributor|wholesaler|retailer|reseller|partner|payer|tenant|oem|supplier|vendor)s?"
     r"(?:\s+(?:[A-Z]|[0-9]{1,2}|one|two|three|four|five|no\.?\s*[0-9]{1,2}|#\s*[0-9]{1,2}))?\s*$", re.I)
 

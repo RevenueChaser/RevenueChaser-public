@@ -13,7 +13,8 @@ A source that fails is a build issue and the others go on; its earlier Parquet s
 served. All sources failing is a failed run.
 
 ``session_date`` is the New York session on or before ``obs_date`` from ``core/calendar.py``, and empty outside its
-1993-2028 table (the calendar's rule C).
+1993-2028 table (the calendar's rule C). A row typed before a year joined that table has none in its Parquet, so the
+build sets it on the served row (#2250 SC007-P3-K1).
 """
 from __future__ import annotations
 
@@ -151,7 +152,9 @@ class MarketSeries:
     def build(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         parts = {f"{src.SOURCE}/{p.parent.name.split('=', 1)[1]}": p
                  for src in SOURCES for p in _source_dir(src).glob("year=*/part-0.parquet")}
-        return partitions.load(ctx, con, NAME, TABLE, SCHEMA, KEY, parts, _where)
+        counts = partitions.load(ctx, con, NAME, TABLE, SCHEMA, KEY, parts, _where)
+        _fill_session_dates(con)
+        return counts
 
     def check(self, ctx: base.RunContext, con: duckdb.DuckDBPyConnection) -> dict:
         added, removed = partitions.compare(ctx, con, self.kind, NAME, TABLE, COMPARE, _where)
@@ -167,6 +170,16 @@ class MarketSeries:
             # shortcut: due again every hourly pass while Cboe lacks the close; no limit if Cboe stops publishing.
             out.update(next_check_due=as_of.isoformat(), note=f"Cboe SPX to {spx}, not {as_of}: the same session again")
         return out
+
+
+def _fill_session_dates(con: duckdb.DuckDBPyConnection) -> None:
+    """Set the session date of each served row that was typed without one and whose day the calendar covers now."""
+    days = [d for d, in con.execute(f"SELECT DISTINCT obs_date FROM {TABLE} WHERE session_date IS NULL").fetchall()]
+    found = [(d, s) for d in days if (s := base.session_date_of(d))]
+    if found:
+        con.execute(f"UPDATE {TABLE} SET session_date = m.session FROM (SELECT unnest(?::DATE[]) AS day, "
+                    f"unnest(?::DATE[]) AS session) m WHERE {TABLE}.session_date IS NULL AND {TABLE}.obs_date = m.day",
+                    [[d for d, _ in found], [s for _, s in found]])
 
 
 def _source_dir(src) -> Path:
