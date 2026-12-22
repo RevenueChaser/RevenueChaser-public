@@ -54,6 +54,8 @@ def test_one_isin_with_a_cusip_in_one_quarter_only_keeps_its_share_change():
     before = [_h("AAAA", "Acme Holding Ltd", 10, 800.0, isin="KYG000000011", quarter=Q2)]
     assert _view(now, before) == ([2], [], 0, 0)
     assert _view(now, [before[0] | {"ticker": "OLDT"}]) == ([2], [], 0, 0)       # the ticker changed, not the security
+    # the old ISIN kept under a new CUSIP (a reverse split): the same holding, no share change
+    assert _view(now, [before[0] | {"cusip": "000000010"}]) == (["changed"], [], 0, 0)
 
 
 def test_a_new_cusip_and_a_new_name_of_one_ticker_is_the_same_holding():
@@ -63,12 +65,10 @@ def test_a_new_cusip_and_a_new_name_of_one_ticker_is_the_same_holding():
     assert _view(now, before) == (["changed"], [], 0, 0)
     now[0]["ticker"] = "BBBB"
     assert _view(now, before) == (["new"], ["Acme Corp"], 1, 1)
-
-
-def test_two_holdings_of_one_ticker_are_not_paired():
-    now = [_h("AAAA", "Acme Corp Ltd", 12, 900.0, cusip="G00000001"), _h("AAAA", "Acme Unit", 1, 90.0, cusip="G00000002")]
-    before = [_h("AAAA", "Acme Corp", 10, 800.0, cusip="000000010", quarter=Q2)]
-    assert _view(now, before) == (["new", "new"], ["Acme Corp"], 2, 1)
+    # two holdings of the ticker, one of them paired by its name: the unit is not the right that is gone
+    now = [_h("AAAA", "Acme Corp", 12, 900.0, cusip="G00000001"), _h("AAAA", "Acme Unit", 1, 90.0, cusip="G00000002")]
+    before += [_h("AAAA", "Acme Right", 1, 80.0, cusip="000000011", quarter=Q2)]
+    assert _view(now, before) == (["changed", "new"], ["Acme Right"], 1, 1)
 
 
 def test_the_first_quarter_held_has_no_change_and_nothing_sold_out():

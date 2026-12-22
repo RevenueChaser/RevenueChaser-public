@@ -20,6 +20,7 @@ from revenuechaser.core.reporting_common import (FILTERS_CSS, FILTERS_JS, PAYLOA
                                                  filters_meta, help_html, notice_html, provider_health_html,
                                                  watchlist_html, write_board)
 import math
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -1035,7 +1036,7 @@ def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top
     """The ETFs view's quarter (#1441): ``holdings`` largest first, each with ``ticker`` (None for a foreign or
     private holding, shown by ``name``, ``isin`` and ``country``), ``weight`` (% of net assets), ``value``,
     ``shares`` and ``change`` (shares against the quarter before: ``"new"`` for a holding that quarter lacked,
-    ``"changed"`` for one whose CUSIP and ISIN changed (``_renamed``), None when there is no quarter before);
+    ``"changed"`` for one under a new CUSIP (``_renamed``), None when there is no quarter before);
     ``exited``, the largest holdings of the quarter before that are gone; and the counts ``positions``, ``value``,
     ``no_ticker``, ``new`` and ``exits`` (None without a quarter before).
 
@@ -1044,8 +1045,7 @@ def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top
     spin-off moves the count without a trade (DuPont 12.97M to 4.34M shares)."""
     prev = None if prev_rows is None else {_holding_key(r): r for r in prev_rows}
     keys = {_holding_key(r) for r in rows}
-    renamed = {} if prev is None else _renamed([r for r in rows if _holding_key(r) not in prev],
-                                               [r for k, r in prev.items() if k not in keys])
+    renamed = {} if prev is None else _renamed(rows, prev_rows)
     holdings = []
     for r in sorted(rows, key=lambda r: -(r.get("value") or 0)):
         p = None if prev is None else prev.get(_holding_key(r))
@@ -1078,25 +1078,29 @@ def _name_key(r: dict) -> str:
 
 
 def _same_isin(r: dict, was: dict | None) -> bool:
-    return bool(was and r.get("isin") and r["isin"] == was.get("isin"))
+    """One ISIN, and a CUSIP that one quarter lacks: the share counts compare. Two CUSIPs under one ISIN do not (a
+    filer that kept the old ISIN after a reverse split)."""
+    return bool(was and r.get("isin") and r["isin"] == was.get("isin") and not (r.get("cusip") and was.get("cusip")))
 
 
-def _renamed(new: list[dict], gone: list[dict]) -> dict[str, str]:
+def _renamed(rows: list[dict], prev_rows: list[dict]) -> dict[str, str]:
     """``{new key: old key}`` of the holdings that are one security under two keys (#1749): the same ISIN (a filer gave
     the CUSIP in one quarter only), else the same issuer name, else the same ticker (a new CUSIP and a new name:
     Carnival's move in VOO, 2026q3). Not by GLEIF's LEI: after these it pairs 0 to 4 holdings a quarter, half of them
     another share class (measured 22 Dec 2026)."""
+    keys, prev = {_holding_key(r) for r in rows}, {_holding_key(r) for r in prev_rows}
+    new = [r for r in rows if _holding_key(r) not in prev]
+    gone = [r for r in prev_rows if _holding_key(r) not in keys]
     out: dict[str, str] = {}
 
     def pair(field: str) -> None:
-        """One holding with one holding: two that share the value on either side are left as they are."""
-        was: dict = {}
-        now: dict = {}
-        for side, rows, done in ((was, gone, set(out.values())), (now, new, set(out))):
-            for r in rows:
-                if r.get(field) and _holding_key(r) not in done:
-                    side.setdefault(r[field], []).append(_holding_key(r))
-        out.update({now[v][0]: was[v][0] for v in now.keys() & was.keys() if len(now[v]) == len(was[v]) == 1})
+        """One holding with one holding: a value that two holdings of either quarter share pairs nothing."""
+        was_n, now_n = (Counter(r.get(field) for r in side) for side in (prev_rows, rows))
+        was = {r[field]: _holding_key(r) for r in gone if r.get(field) and was_n[r[field]] == 1}
+        for r in new:
+            was_key = was.get(r.get(field))
+            if was_key and now_n[r[field]] == 1 and _holding_key(r) not in out and was_key not in out.values():
+                out[_holding_key(r)] = was_key
 
     pair("isin")
     by_name = {_name_key(r): _holding_key(r) for r in gone if _name_key(r) and _holding_key(r) not in out.values()}
