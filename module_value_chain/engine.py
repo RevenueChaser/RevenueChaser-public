@@ -589,9 +589,7 @@ def _service_profiles(rows: list[dict]) -> tuple[dict[str, dict], dict[str, str]
         if not isinstance(v3, dict):
             continue
         for t in by_cik.get(read._cik(a["cik"]), []):
-            if sec_profile.is_shell(v3):
-                continue
-            profiles[t] = v3
+            profiles[t] = {} if sec_profile.is_shell(v3) else v3
             if a.get("accession"):
                 accessions[t] = str(a["accession"])
     return profiles, accessions

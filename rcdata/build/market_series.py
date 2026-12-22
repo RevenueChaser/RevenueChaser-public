@@ -175,7 +175,7 @@ class MarketSeries:
 def _fill_session_dates(con: duckdb.DuckDBPyConnection) -> None:
     """Set the session date of each served row that was typed without one and whose day the calendar covers now."""
     days = [d for d, in con.execute(f"SELECT DISTINCT obs_date FROM {TABLE} WHERE session_date IS NULL").fetchall()]
-    found = [(d, d) for d in days if base.session_date_of(d)]
+    found = [(d, s) for d in days if (s := base.session_date_of(d))]
     if found:
         con.execute(f"UPDATE {TABLE} SET session_date = m.session FROM (SELECT unnest(?::DATE[]) AS day, "
                     f"unnest(?::DATE[]) AS session) m WHERE {TABLE}.session_date IS NULL AND {TABLE}.obs_date = m.day",
