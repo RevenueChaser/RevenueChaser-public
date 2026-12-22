@@ -239,7 +239,7 @@ def test_one_unreadable_pdf_does_not_stop_the_pass(rawstore_tmp_db, monkeypatch)
         return real(path)
     monkeypatch.setattr(ingest, "_sha256", refused)
     counts = ingest.ingest(read_pages=_pages)
-    assert (counts["settling"], counts["waiting"]) == (1, 1)
+    assert (counts["could_not_read"], counts["waiting"]) == (1, 1)
     assert list(_reports()) == [good]
 
 
@@ -248,5 +248,5 @@ def test_a_pdf_that_vanished_is_skipped(rawstore_tmp_db):
     good = _drop(folder)
     (folder / "gone.pdf").symlink_to(folder / "no such file")                        # listed, but nothing to stat
     counts = ingest.ingest(read_pages=_pages)
-    assert (counts["settling"], counts["waiting"]) == (1, 1)
+    assert (counts["could_not_read"], counts["waiting"]) == (1, 1)
     assert list(_reports()) == [good]
