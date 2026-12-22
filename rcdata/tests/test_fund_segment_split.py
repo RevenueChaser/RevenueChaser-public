@@ -98,8 +98,9 @@ def test_the_served_product_rows_are_labelled_and_no_other_axis_is(build):
 
 
 def test_a_report_in_its_own_currency_is_compared_in_that_currency(build, monkeypatch):
-    """The revenue is served in USD and the rows stay as the report has them: 1,405,000 CNY at 0.2 is 281,000 USD."""
-    rates = fx_rates.index_rates([("CNY", "2024-07-01", 0.2), ("CNY", "2025-06-30", 0.2)])
+    """The revenue is served in USD and the rows stay as the report has them: 1,405,000 CNY at 0.2, the mean of the
+    fiscal year (its last day's rate is 0.15), is 281,000 USD."""
+    rates = fx_rates.index_rates([("CNY", "2024-07-01", 0.25), ("CNY", "2025-06-30", 0.15)])
     monkeypatch.setattr(tables.fx_rates, "held_rates", lambda: rates)
     assert build(_report("CNY", Pumps="1,000,000", Valves="405,000")) == {
         "Pumps": "part", "Valves": "part", "US": None}

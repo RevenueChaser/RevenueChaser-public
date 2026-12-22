@@ -15,7 +15,7 @@ from . import fund_fixture as fx
 FUND = [n for n, d in DATASETS.items() if d.kind == KIND]
 
 
-def test_the_fundamentals_kind_is_served_at_version_8():
+def test_the_fundamentals_kind_is_served_at_its_version():
     """2 since ``earnings_reported`` (``uw/earnings``, avo's decision of 5 Nov 2026); 3 since the freeze of #645;
     4 since ``report_tables`` (#1048); 5 since ``earnings_report_history`` (#1181);
     6 since ``audit_flag`` (#1181 step C); 7 since ``earnings_transcript`` and the fiscal columns of

@@ -9,8 +9,10 @@ Measured 22 Dec 2026 on 2,359 company-years with a revenue: 1,997 have a set tha
 beside a revenue served in USD, so the two are compared in the segments' currency.
 
 shortcut: a list that adds up is taken whole, so a parent and its child whose sum happens to be the revenue are both
-``part``; and one parent at most is taken out by arithmetic, so a list with several (22 company-years) stays ``over``.
-Upgrade both by keeping the linkbase's parent of each member, which needs every stored report typed again.
+``part`` (a child under 2 % of the revenue too, so the ``part`` rows can sum to 2 % above it); and one parent at most is
+taken out by arithmetic, so a list with several (22 company-years) stays ``over``, and a real product that equals an
+untagged elimination is taken for the parent. Upgrade all by keeping the linkbase's parent of each member, which needs
+every stored report typed again.
 """
 from __future__ import annotations
 
