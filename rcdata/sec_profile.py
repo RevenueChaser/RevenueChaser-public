@@ -452,6 +452,7 @@ def _union_segments(profs) -> list[dict]:
     weight: dict[str, float] = {}
     length: dict[str, int] = {}
     for _i, p, n in profs:
+        seen: set[str] = set()              # two rows of one chunk under one name add up, over one chunk length
         for s in p.get("segments") or []:
             k = resolve_key(s.get("name")) or s.get("name", "").lower()
             row = by.setdefault(k, {"name": s["name"], "share": None, "source": "text", "products": [],
@@ -460,7 +461,8 @@ def _union_segments(profs) -> list[dict]:
                 row[f] += [v for v in s.get(f) or [] if v not in row[f]]
             if s.get("share") is not None:
                 weight[k] = weight.get(k, 0.0) + float(s["share"]) * n
-                length[k] = length.get(k, 0) + n
+                length[k] = length.get(k, 0) + (0 if k in seen else n)
+                seen.add(k)
     # A share is of the company's revenue, so shares that cover only part of it stay as the report gives them (avo
     # 22 Dec 2026; #2266 LA1-M1-r). Above 1 the chunks hold several breakdowns: scaled to 1, a longer chunk more.
     share = {k: w / length[k] for k, w in weight.items() if length[k]}

@@ -26,16 +26,19 @@ def _mark(field: str, value: float, quote: str) -> bool:
     ("guide", 18, "We expect revenue to grow 77% to $18 billion"),
     ("segment_kpis", 18, "We expect revenue to grow 77% to $18 billion"),
     ("segment_kpis", 24.3, "OCC net sales were up 22% to $24.3 million"),
-    ("segment_kpis", 17.7, "Operating income increased by $7 million to $17.7 million"),
+    ("guide", 18, "We expect revenue to grow 7.5 percent to $18 billion"),
 ])
 def test_a_move_to_a_level_is_not_a_range(field, value, quote):
     assert _mark(field, value, quote) is False
 
 
 @pytest.mark.parametrize("field,value,quote", [
-    ("guide", 7, "Revenue from $7 billion to $8 billion"),                       # a guide is ahead without a word for it
+    ("guide", 7, "Revenue from $7 billion to $8 billion"),                       # no word for the future: still a range
     ("guide", 17, "We expect revenue to grow 77% to $17 billion to $19 billion"),
     ("guide", 5, "Margin of 5% to 7%"),
+    ("guide", 0.95, "We expect EPS of $.95 to $1.05"),
+    ("guide", 6, "We expect revenue to grow high-6% to $18 billion"),
+    ("segment_kpis", 5, "Revenue grew 5 to 7% to $18 billion"),
     ("segment_kpis", 20, "Cloud revenue of $20 million to $25 million"),
 ])
 def test_one_end_of_a_range_is_still_marked(field, value, quote):
