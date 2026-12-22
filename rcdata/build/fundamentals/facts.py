@@ -481,6 +481,8 @@ def _rows_of(facts: dict, rec: dict, period_type: str, index: _Index, counts: di
     order = sorted(sec_edgar.CONCEPTS, key=lambda f: f == "gross_profit")
     for field in order:
         concepts, unit = sec_edgar.CONCEPTS[field]
+        if field == "cash":      # one tag group per period (#2063 T13), or a mapped value's first report moves to ``Cash``
+            concepts = [c for c in concepts if (c in sec_edgar._CASH_ADD_ONLY) == bool(rec.get("cash_add_only"))]
         value = rec.get(field)
         if value is None:
             continue

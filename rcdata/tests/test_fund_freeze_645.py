@@ -78,6 +78,23 @@ def test_a_restated_value_keeps_the_value_first_reported_beside_it():
     assert (newest["first_value"], newest["first_accn"]) == (1_100, K25)          # never restated: the same value
 
 
+def test_a_cash_value_is_first_reported_under_the_tag_group_it_came_from():
+    """#2063 T13: ``Cash`` fills 2023, where the mapped tag has nothing; 2024 is the mapped tag's, whose newest filing
+    is a later 10-Q, so the lookup by filing alone would answer with ``Cash`` of the same 10-K (CIK 1000753)."""
+    def fy(val, year):
+        return fx._fact(val, f"{year}-12-31", K24, "2025-02-01", "10-K", "FY", year)
+
+    rows = _by_key(facts.fact_rows(_facts({
+        "Assets": _flow(fy(9_000, 2023), fy(9_500, 2024)),
+        "Cash": _flow(fy(25, 2023), fy(27, 2024)),
+        "CashAndCashEquivalentsAtCarryingValue": _flow(
+            fy(1_039, 2024), fx._fact(1_039, "2024-12-31", "0000000001-25-000002", "2025-05-01", "10-Q", "Q1", 2025)),
+    }), "1")[0])
+    filled, mapped = (rows[("cash", "annual", date(y, 12, 31))] for y in (2023, 2024))
+    assert (filled["value"], filled["first_value"], filled["first_accn"]) == (25, 25, K24)
+    assert (mapped["value"], mapped["first_value"], mapped["first_accn"]) == (1_039, 1_039, K24)
+
+
 def test_a_derived_value_has_no_first_reported_value():
     rows = _by_key(facts.fact_rows(fx.msft_facts(), "789019")[0])
     debt = rows[("total_debt", "annual", date(2025, 6, 30))]
