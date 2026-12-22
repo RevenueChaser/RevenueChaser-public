@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -154,6 +154,17 @@ describe('the watch-list tile (W11)', () => {
     await act(async () => fireEvent.click(getByRole('button', { name: 'Create' })));
     await waitFor(() => expect(said()).toBe('“Fresh” was made, but MSFT could not be put on it: the list is full'));
     await waitFor(() => expect(document.activeElement).toBe(getByRole('menuitem', { name: 'New list' })));
+  });
+
+  it('drops the answer of an older read that arrives after a newer one', async () => {
+    const waiting: ((r: Response) => void)[] = [];
+    const fetchFn = (() => new Promise<Response>((done) => waiting.push(done))) as unknown as typeof fetch;
+    const { result } = renderHook(() => useWatchLists('fundamentals', fetchFn));
+    act(() => void result.current.reload());
+    const send = (at: number, lists: unknown[]) => act(async () => waiting[at](await answer({ lists })));
+    await send(1, LISTS.lists);
+    await send(0, []);
+    expect(result.current.count('AAPL')).toBe(1);
   });
 
   it("keeps v1's keys: opens on the first list, arrows walk, Escape closes and gives the focus back, a click outside closes", async () => {

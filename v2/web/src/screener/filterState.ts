@@ -59,6 +59,12 @@ function load(board: string, linked: boolean, rules: RuleChips | null): FilterSt
   return (ownAddress() ? null : address) ?? parse(read(keyOf(board, linked)), rules) ?? address;
 }
 
+/** This board's own old address (back button) takes the kept filters, so a copied link shares what is on screen. */
+function freshenAddress(board: string, linked: boolean): void {
+  const text = read(keyOf(board, linked));
+  if (ownAddress() && parse(text, null) !== null) toAddress(text ?? '');
+}
+
 const keyOf = (board: string, linked: boolean) => (linked ? SHARED_KEY : `${SHARED_KEY}.${board}`);
 
 function save(board: string, linked: boolean, { index, mc, gics, theme, earn, earnFilter }: FilterState): void {
@@ -104,10 +110,12 @@ export function useBoardFilters(board: string, rules: RuleChips | null, sectors:
     return () => window.removeEventListener('storage', follow);
   }, [linked, rules]);
 
+  useEffect(() => freshenAddress(board, linked), [board, linked]);
   // A link pasted into the open board changes only the hash, so the page does not load again.
   useEffect(() => {
     const follow = () => {
       const next = load(board, linked, rules);
+      freshenAddress(board, linked);
       if (next !== null) setKept((now) => ({ ...next, rules: now.rules, q: now.q }));
     };
     window.addEventListener('hashchange', follow);
