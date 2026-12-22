@@ -43,6 +43,34 @@ def test_a_new_cusip_under_the_same_name_is_the_same_holding_not_a_sale():
     assert v["exited"] == [] and (v["new"], v["exits"]) == (0, 0)
 
 
+def _view(now, before):
+    v = report.etf_holdings_view(now, before)
+    return [h["change"] for h in v["holdings"]], [e["name"] for e in v["exited"]], v["new"], v["exits"]
+
+
+def test_one_isin_with_a_cusip_in_one_quarter_only_keeps_its_share_change():
+    """#1749: a foreign holding reported by ISIN alone, then with its CINS too, read as sold and bought."""
+    now = [_h("AAAA", "Acme Holding Limited", 12, 900.0, cusip="G00000001", isin="KYG000000011")]
+    before = [_h("AAAA", "Acme Holding Ltd", 10, 800.0, isin="KYG000000011", quarter=Q2)]
+    assert _view(now, before) == ([2], [], 0, 0)
+    assert _view(now, [before[0] | {"ticker": "OLDT"}]) == ([2], [], 0, 0)       # the ticker changed, not the security
+    # the old ISIN kept under a new CUSIP (a reverse split): the same holding, no share change
+    assert _view(now, [before[0] | {"cusip": "000000010"}]) == (["changed"], [], 0, 0)
+
+
+def test_a_new_cusip_and_a_new_name_of_one_ticker_is_the_same_holding():
+    """#1749: a company that moved home (Carnival in VOO) took a new CUSIP and a new name, and read as sold and bought."""
+    now = [_h("AAAA", "Acme Corp Ltd", 12, 900.0, cusip="G00000001", isin="BMG000000019")]
+    before = [_h("AAAA", "Acme Corp", 10, 800.0, cusip="000000010", isin="US0000000100", quarter=Q2)]
+    assert _view(now, before) == (["changed"], [], 0, 0)
+    now[0]["ticker"] = "BBBB"
+    assert _view(now, before) == (["new"], ["Acme Corp"], 1, 1)
+    # two holdings of the ticker, one of them paired by its name: the unit is not the right that is gone
+    now = [_h("AAAA", "Acme Corp", 12, 900.0, cusip="G00000001"), _h("AAAA", "Acme Unit", 1, 90.0, cusip="G00000002")]
+    before += [_h("AAAA", "Acme Right", 1, 80.0, cusip="000000011", quarter=Q2)]
+    assert _view(now, before) == (["changed", "new"], ["Acme Right"], 1, 1)
+
+
 def test_the_first_quarter_held_has_no_change_and_nothing_sold_out():
     v = report.etf_holdings_view(NOW, None)
     assert {h["change"] for h in v["holdings"]} == {None}

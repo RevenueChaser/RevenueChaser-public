@@ -5,7 +5,7 @@ import sample from './fundamentals.sample.json';
 import {
   barFilters,
   childrenOf,
-  defaults,
+  defaults as blank,
   earnKey,
   gicsKeys,
   gicsNodes,
@@ -24,14 +24,16 @@ import {
   type FilterRow,
   type FilterState,
 } from './filters';
-import { factOf, selectScreener } from './select';
+import { factOf, FUND_DATA, FUND_RULES } from './fundSelect';
+import { selectScreener } from './select';
 
 /** Fundamentals plan step 4: v1's filter semantics (`core/static/rc_filters.js` `makeCore`, and the v1 page's rule
  * chips and search in `module_fundamentals/report.py`), one case table per filter and one for their AND. */
-const VIEW = selectScreener(sample as unknown as Envelope, Date.parse('2026-12-10T12:00:00Z'))!;
+const VIEW = selectScreener(sample as unknown as Envelope, Date.parse('2026-12-10T12:00:00Z'), FUND_DATA)!;
 const FACTS = Object.values(VIEW.facts['quality-growth']);
 const NOW = new Date(2026, 11, 10, 12); // a Thursday; its week starts Monday 7 Dec
 
+const defaults = () => blank(FUND_RULES);
 function state(patch: Partial<FilterState>): FilterState {
   return { ...defaults(), ...patch };
 }
@@ -218,18 +220,19 @@ describe('the words on the bar', () => {
   });
 
   it('names each filter in v1 order, none on at open', () => {
-    const bar = barFilters(defaults(), {}, NOW);
+    const bar = barFilters(defaults(), {}, NOW, FUND_RULES);
     expect(bar.map((f) => f.label)).toEqual(['Rules', 'Index', 'Market cap', 'Sector', 'Theme (10-K)', 'Earnings', 'Search']);
     expect(bar.filter((f) => f.on)).toEqual([]);
     const on = barFilters(
       state({ rules: { rule_of_40: true, quality: true, momentum: false }, index: 'Nasdaq Composite', mc: { b: ['mega'], min: 50e6, max: null } }),
       { index_labels: { 'Nasdaq Composite': 'Nasdaq-listed' } },
       NOW,
+      FUND_RULES,
     );
     expect(on.filter((f) => f.on).map((f) => f.value)).toEqual(['Rule of 40 + Quality', 'Nasdaq-listed', 'Mega + $50M–∞']);
   });
 
   it('a payload scored before v6 has no Rules control, only its notice (v1 `rules_row`)', () => {
-    expect(barFilters(defaults(), {}, NOW, false).map((f) => f.id)).toEqual(['index', 'mc', 'gics', 'theme', 'earnings', 'search']);
+    expect(barFilters(defaults(), {}, NOW, null).map((f) => f.id)).toEqual(['index', 'mc', 'gics', 'theme', 'earnings', 'search']);
   });
 });

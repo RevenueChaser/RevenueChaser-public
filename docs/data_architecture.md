@@ -1026,7 +1026,10 @@ UW's **calendar**-day count, while `spx_gamma_expiry_strike.dte` counts NYSE ses
 different measures of different endpoints and are never substituted) and `market_series` (key series id, observation date,
 source; `value`, OHLC for the index files, `frequency`, `session_date`, provenance; since #1908 also SSGA's daily
 shares outstanding of the 11 Select Sector SPDRs, `<TICKER>.shares_outstanding` from `navhist-us-en-<ticker>.xlsx`,
-which the Sector Rotation board's Net creations reads for those funds), `economic_event` (the economic
+which the Sector Rotation board's Net creations reads for those funds; since #1866 also `LCA_H1B.<TICKER>`, the
+certified H-1B applications (LCA) of the largest companies a fiscal quarter, on its last day, 0 included, from the
+Department of Labor's workbooks by the employer numbers in `rcdata/build/dol_employers.py`: applications, not
+hires), `economic_event` (the economic
 calendar, hourly: key snapshot day, event time as epoch seconds, event, type and, since market 6 (#1433), `source`;
 `forecast`, `prev` and `reported_period` as text; each day is the newest fetch of that New York day, so a same-day
 revision is kept; the keyless `public/economic_calendar` builds it (TradingView and the Fed in one run,
@@ -2119,7 +2122,7 @@ cache; since #642 PR 6 the boards never read that cache: no layer reads as no ro
 | (frozen) `uw/earnings` | never | **Removed 5 Dec 2026** (avo: "UW hic kullanilmasin. kodu da kaldir"): no dataset asks UW for fundamentals any more. The rows it fetched up to 30 Nov 2026 stay served ("kalsın", option A): `fundamentals/tables` stages `parquet/uw/earnings/` itself through `uw_frozen.stage`, never written again; last source of `earnings_reported` and of `earnings_report_history` | `stg_uw_earnings` |
 | `alphavantage/earnings` | daily | Alpha Vantage `EARNINGS`, one request per company that reported within the last 10 days (an `earnings_event` row) and has no answer since; the free key's 25 a day, shared with the transcripts and the spine (`ALPHAVANTAGE_API_KEY`). Each quarter's `fiscalDateEnding`, reported EPS, estimate and surprise as served; first source of `earnings_reported` (#1643) | `stg_av_earnings` |
 | `yfinance/earnings` | weekly | yfinance `get_earnings_dates`, one request per company whose answer is 30 days old or missing: report day, Yahoo's reported EPS, estimate and surprise. No period end: `fundamentals/tables` takes the quarter of `earnings_report_history` whose report day is within 3 days; second source of `earnings_reported` (#1643) | `stg_yf_earnings` |
-| `yfinance/estimates` | weekly | Yahoo's `earningsTrend` per company, its shortest ticker, when its newest answer is 7 days old; 5 failures in a row stop the run | `stg_yf_estimates` |
+| `yfinance/estimates` | daily | Yahoo's `earningsTrend` per company, its shortest ticker, when its newest answer is 7 days old; 5 failures in a row stop the run and the next session's run asks the rest (#2636) | `stg_yf_estimates` |
 | `finnhub/recommendation` | daily | Finnhub `/stock/recommendation`, one request per company whose newest answer is 30 days old or missing (its shortest ticker in Finnhub's spelling), through the shared Finnhub pacer; a run stops asking after 20 minutes and the next day's run goes on, so a whole sweep takes about five days; a name the source refuses is asked again after 7 days; 5 outages in a row stop the run | `stg_fh_recommendation` (every snapshot) -> `recommendation_trend` |
 | `yfinance/fx` | daily | Yahoo's daily close of `<CUR>USD=X` per currency in `fx_rates.CURRENCIES` (USD per unit), the whole history the first time, then from 7 days before the newest stored day. Since #1181 it fills the days `wrds/exrt` does not hold | `stg_yf_fx` |
 | `sec/fsds` | monthly | The SEC's quarterly Financial Statement Data Sets zip, the newest quarter published | `stg_sec_fsds` |

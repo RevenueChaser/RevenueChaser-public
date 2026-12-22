@@ -1,6 +1,8 @@
 """#1764: the quotes frame, fed end to end by the ingest on the fake source and a real Redis (CI runs one)."""
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import uuid
 
@@ -52,6 +54,28 @@ def test_only_quotes_that_moved_since_seq_are_sent(lane):
     src.push(("quote", "B", {"last": 2.5}))
     ing.step(T0 + 2)
     assert set(quotes.frame(r, seq, T0 + 2, prefix=p)["quotes"]) == {"B"}
+
+
+def test_a_number_taken_before_its_quote_is_written_is_not_skipped(lane):
+    r, p, src, ing, lists = lane
+    lists[:] = ["A"]
+    ing.step(T0)
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0 + 1)
+    r.incr(f"{p}:quote:seq")                          # the ingest is between its two writes
+    seq = quotes.frame(r, 0, T0 + 1, prefix=p)["seq"]
+    r.hset(f"{p}:quote:A", mapping={"last": 2.0, "seq": seq + 1})
+    r.zadd(f"{p}:quote:changed", {"A": seq + 1})
+    assert quotes.frame(r, seq, T0 + 1, prefix=p)["quotes"]["A"]["last"] == 2.0
+
+
+def test_a_client_from_before_redis_was_emptied_starts_again(lane):
+    r, p, src, ing, lists = lane
+    lists[:] = ["A"]
+    ing.step(T0)
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0 + 1)
+    assert quotes.frame(r, 999_999, T0 + 1, prefix=p)["quotes"]["A"]["last"] == 1.0
 
 
 def test_a_released_symbols_old_quote_is_not_served(lane):
@@ -142,3 +166,87 @@ def test_the_route_marks_the_open_list_and_board_and_refuses_an_unknown_one(door
     assert c.get("/api/v1/quotes", params={"board": "module_nope"}).status_code == 404
     assert c.get("/api/v1/quotes", params={"list": "../x"}).status_code == 422
     assert not list(r.scan_iter(f"{p}:want:board:module_nope"))
+
+
+def test_an_opened_ticker_is_marked_in_upper_case(door):
+    c, (r, p, src, ing, lists) = door
+    assert c.get("/api/v1/quotes", params={"sym": "brk.b"}).status_code == 200
+    assert r.exists(f"{p}:want:sym:BRK.B") and not r.exists(f"{p}:want:sym:brk.b")
+
+
+def test_bars_answer_200_then_204_and_404_without_any(door, monkeypatch):
+    c, (r, p, src, ing, lists) = door
+    assert c.get("/api/v1/bars/NVDA").status_code == 404
+    lists[:] = ["NVDA"]
+    ing.charts = lambda: ["NVDA"]
+    ing.step(T0)
+    src.push(("bars", "NVDA", [(60, 1.0, 2.0, 0.5, 1.5, 10.0)]))
+    ing.step(T0 + 1)
+    got = c.get("/api/v1/bars/nvda")
+    assert got.status_code == 200 and got.headers["cache-control"] == "no-store"
+    assert got.json()["t"] == [60] and got.json()["c"] == [1.5]
+    assert c.get("/api/v1/bars/NVDA", params={"since": got.json()["ts"]}).status_code == 204
+    monkeypatch.delenv("RC_REDIS_URL")
+    assert c.get("/api/v1/bars/NVDA").status_code == 503
+
+
+def sent(body: str) -> list[dict]:
+    """The frames of a stream's body, each checked against its event id."""
+    out = []
+    for block in body.strip().split("\n\n"):
+        event_id, data = block.split("\n")
+        out.append(json.loads(data.removeprefix("data: ")))
+        assert event_id == f"id: {out[-1]['seq']}"
+    return out
+
+
+def test_the_stream_sends_a_first_frame_marks_the_need_and_ends_at_its_cap(door, monkeypatch):
+    c, (r, p, src, ing, lists) = door
+    monkeypatch.setattr(quotes, "STREAM_MAX_S", 0.2)
+    monkeypatch.setattr(quotes, "STREAM_EVERY_S", 0.05)
+    monkeypatch.setattr(quotes, "now", lambda: T0 + 1.2)
+    lists[:] = ["AAPL"]
+    ing.step(T0)
+    src.push(("quote", "AAPL", {"last": 101.5}))
+    ing.step(T0 + 1)
+    got = c.get("/api/v1/quotes/stream", params={"sym": "AAPL"})
+    assert got.status_code == 200 and got.headers["content-type"].startswith("text/event-stream")
+    assert got.headers["x-accel-buffering"] == "no" and "Content-Security-Policy" in got.headers
+    frames = sent(got.text)
+    assert len(frames) == 1 and frames[0]["quotes"]["AAPL"]["last"] == 101.5      # a quiet feed repeats nothing
+    assert r.exists(f"{p}:want:sym:AAPL") and quotes._STREAMS == {}
+    again = c.get("/api/v1/quotes/stream", headers={"Last-Event-ID": str(frames[0]["seq"])})
+    assert [f["quotes"] for f in sent(again.text)] == [{}]                          # resumed: nothing is sent twice
+
+
+def test_a_stream_carries_a_later_move_and_ends_when_the_reader_leaves(lane, monkeypatch):
+    r, p, src, ing, lists = lane
+    monkeypatch.setattr(quotes, "PREFIX", p)
+    monkeypatch.setattr(quotes, "STREAM_EVERY_S", 0)
+    monkeypatch.setattr(quotes, "now", lambda: T0 + 1)
+    lists[:] = ["AAPL"]
+    ing.step(T0)
+    looks = {"n": 0}
+
+    async def gone():
+        looks["n"] += 1
+        if looks["n"] == 3:
+            src.push(("quote", "AAPL", {"last": 5.0}))
+            ing.step(T0 + 1)
+        return looks["n"] > 5
+
+    async def read():
+        return [chunk async for chunk in quotes.events(gone, r, 0, [])]
+    frames = sent("".join(asyncio.run(read())))
+    assert [f["quotes"].get("AAPL", {}).get("last") for f in frames] == [None, 5.0] and looks["n"] == 6
+
+
+def test_the_stream_after_the_last_free_one_is_refused(door, monkeypatch):
+    import time
+    c, _ = door
+    monkeypatch.setattr(quotes, "_STREAMS", {i: time.monotonic() for i in range(quotes.MAX_STREAMS)})
+    got = c.get("/api/v1/quotes/stream")
+    assert got.status_code == 503 and "streams" in got.json()["detail"]
+    monkeypatch.setattr(quotes, "STREAM_MAX_S", 0)
+    quotes._STREAMS[0] = float("-inf")                                    # one that never said it ended
+    assert c.get("/api/v1/quotes/stream").status_code == 200

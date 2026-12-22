@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ColumnSpec, Envelope, PanelSpec } from '../board/envelope';
 import type { FromWorker } from '../hub/messages';
 import { LOADING_TEXT, NO_LIVE_FUNNEL_TEXT } from './fund';
+import { FUND_DATA } from './fundSelect';
 import sample from './fundamentals.sample.json';
 import { boardFrom } from '../components/boards';
 import ScreenerScreen, { filtersApply, sortFor } from './ScreenerScreen';
@@ -54,7 +55,7 @@ function ready(): FromWorker {
   const envelope = sample as unknown as Envelope;
   return {
     kind: 'ready', board: 'module_fundamentals', runId: 'sample0000', asof: '2026-12-08',
-    views: { screener: selectScreener(envelope, NOW) }, fetchMs: 1, parseMs: 1, selectMs: 1, doorMs: 1, wireBytes: 1, jsonBytes: 1,
+    views: { screener: selectScreener(envelope, NOW, FUND_DATA) }, fetchMs: 1, parseMs: 1, selectMs: 1, doorMs: 1, wireBytes: 1, jsonBytes: 1,
   };
 }
 

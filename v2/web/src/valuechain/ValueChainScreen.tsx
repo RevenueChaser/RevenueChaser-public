@@ -125,7 +125,7 @@ export default function ValueChainScreen() {
   function refresh() {
     setRefreshing(true);
     setRefreshNote(null);
-    void runRefresh(fetch, undefined, 'module_value_chain/refresh').then((note) => {
+    void runRefresh('module_value_chain/refresh').then((note) => {
       setRefreshing(false);
       setRefreshNote(note);
       if (note === null) {
@@ -407,7 +407,7 @@ export default function ValueChainScreen() {
           <span><span className="rc-vc-dual" aria-hidden="true" /> <b>Both</b> — named as supplier and customer</span>
         </div>
         <FilterBar
-          filters={barFilters(filters, meta, now, false).filter((f) => (f.id !== 'theme' || head !== null) && (f.id !== 'search' || f.on))}
+          filters={barFilters(filters, meta, now).filter((f) => (f.id !== 'theme' || head !== null) && (f.id !== 'search' || f.on))}
           scope={`${visible.length.toLocaleString('en-US')} names`}
           onClear={() => {
             setFilters(defaults());

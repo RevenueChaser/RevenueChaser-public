@@ -81,8 +81,9 @@ EMBED_CACHE = OUTPUT_DIR / "fastembed"
 W_DO, W_CHAIN, W_STRUCT = 0.6, 0.25, 0.15
 W_CHAIN_TYPES, W_CHAIN_NAMES = 0.6, 0.4
 # What the saved scores mean. Bump it when the blend changes for unchanged profiles, so an incremental Refresh never
-# mixes two rules. "parties-1" (#2396): parties are resolved to tickers and a direct edge earns the shared-party bonus.
-SCORE_RULE = "parties-1"
+# mixes two rules. "parties-2" (#2396): parties are resolved to tickers; "parties-1" also gave a direct edge (A names B)
+# the shared-party bonus, which put customers and suppliers before the rivals.
+SCORE_RULE = "parties-2"
 TOP_PEERS = 25
 # How many of those peers the board shows before the "Show all" button (#1568; avo, 26 Nov 2026 16:47
 # Amsterdam, card option B). Display only: the payload still carries TOP_PEERS rows.

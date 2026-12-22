@@ -57,6 +57,7 @@ def test_the_reader_applies_the_cover_age_crosscheck_and_estimate_rules(store):
 @pytest.mark.parametrize("count, cap, price, want", [
     (1_000.0, 20_000.0, 10.0, 2_000.0),     # 2-for-1 after the count: carried to today's basis
     (1_900.0, 20_000.0, 10.0, 1_900.0),     # already near cap ÷ price: new stock was sold after the split
+    (3_800.0, 24_000.0, 10.0, 2_400.0),     # neither basis fits, as filed is nearer: cap ÷ price stands in (OPTT)
     (1_000.0, None, None, None),            # no price to check the split against
     (1_000.0, 90_000.0, 10.0, None),        # neither basis is within 3x of cap ÷ price
 ])

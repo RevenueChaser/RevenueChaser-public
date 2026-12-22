@@ -8,17 +8,31 @@ nothing moved and the feed is live; a feed that is not live always answers 200, 
 banner reaches every client (A8, A14).
 
 The symbol set is the ingest's (Brain, 6 Dec 2026 18:56 Amsterdam): it reads the watch lists and writes the symbols
-on a line to ``<p>:symbols``. The door reads Redis only: no ``?symbols=``, no call to the dashboard, no write.
+on a line to ``<p>:symbols``. The door reads Redis only: no ``?symbols=``, no call to the dashboard, and no write but
+the marks of what a screen needs live.
+
+``GET /api/v1/quotes/stream`` sends the same frames as server-sent events, so a move reaches the screen without a poll.
+``GET /api/v1/bars/<sym>`` is the 1-minute chart of a ticker a screen opened with ``sym=`` (#1684).
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+
+from fastapi import Depends, Header, Path, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from ..live.wants import KEY as WANT_KEY, mark as mark_want
 from ..live.ingest import feed_status
 
 FEED_FIELDS = ("since", "lines_used", "last_error")
+STREAM_EVERY_S = 0.5         # how often a stream looks for moved quotes
+STREAM_BEAT_S = 10           # a frame at least this often, so a dead connection is noticed on both ends
+STREAM_MARK_S = 5            # renews the marks inside wants.WANT_TTL_S
+STREAM_MAX_S = 300           # then the browser's EventSource reconnects with Last-Event-ID and misses nothing
+MAX_STREAMS = 8              # one reader with a few tabs; each open stream asks Redis twice a second
 PREFIX = "rc"                # the ingest's key prefix; tests point it at their own
 
 
@@ -26,18 +40,23 @@ def _numbers(q: dict) -> dict:
     return {k: int(v) if k == "seq" else float(v) for k, v in q.items()}
 
 
-def frame(r, since: int, now: float, *, prefix: str = "rc") -> dict | None:
+def frame(r, since: int, now: float, *, prefix: str = "rc", beat: bool = False) -> dict | None:
     syms = r.smembers(f"{prefix}:symbols")
     raw = r.hgetall(f"{prefix}:feed")
     feed = {"state": feed_status(raw, now), **{k: raw.get(k, "") for k in FEED_FIELDS},
             "not_live": json.loads(raw.get("not_live") or "{}")}
     seq = int(r.get(f"{prefix}:quote:seq") or 0)
-    moved = [s for s in r.zrangebyscore(f"{prefix}:quote:changed", f"({since}", "+inf") if s in syms]
+    if since > seq:              # Redis was emptied: the client's number means nothing any more
+        since = 0
+    news = r.zrangebyscore(f"{prefix}:quote:changed", f"({since}", "+inf", withscores=True)
+    # The newest number seen here, not the counter: the ingest raises that before the quote itself is written.
+    seq = max((int(score) for _, score in news), default=since)
+    moved = [s for s, _ in news if s in syms]
     pipe = r.pipeline()
     for s in moved:
         pipe.hgetall(f"{prefix}:quote:{s}")
     quotes = {s: _numbers(q) for s, q in zip(moved, pipe.execute()) if q}   # an expired quote is simply not there
-    if not quotes and feed["state"] == "live" and since:
+    if not quotes and feed["state"] == "live" and since and not beat:
         return None
     return {"seq": seq, "feed": feed, "quotes": quotes}
 
@@ -58,35 +77,105 @@ def now() -> float:
     return time.time()
 
 
-def register(app, api: str) -> None:
-    """``GET {api}/quotes?since=<seq>&list=<id>&board=<key>``: 200 with a frame, 204 when nothing moved, 503 when there is no live lane."""
-    from fastapi import Query, Response
-    from fastapi.responses import JSONResponse
+_STREAMS: dict[object, float] = {}       # open stream -> when it started; an entry past the cap no longer counts
 
+
+async def events(gone, r, since: int, needs: list[tuple[str, str]], *, slot: object = None):
+    """The stream's body: a frame when a quote moved or the feed's state changed, else one every ``STREAM_BEAT_S``."""
+    def look(mark: bool, beat: bool) -> dict | None:
+        if mark:
+            for kind, key in needs:
+                mark_want(r, kind, key, prefix=PREFIX)
+        return frame(r, since, now(), prefix=PREFIX, beat=beat)
+
+    started = marked = sent = time.monotonic()
+    state = None
+    try:
+        while (t := time.monotonic()) - started < STREAM_MAX_S and not await gone():
+            mark, beat = t - marked >= STREAM_MARK_S, state is None or t - sent >= STREAM_BEAT_S
+            try:
+                got = await run_in_threadpool(look, mark, beat)
+            except Exception:       # Redis away: end here, and the reconnect gets the route's 503
+                return
+            marked = t if mark else marked
+            if got and (got["quotes"] or got["feed"]["state"] != state or beat):
+                since, state, sent = got["seq"], got["feed"]["state"], t
+                yield f"id: {since}\ndata: {json.dumps(got)}\n\n"
+            await asyncio.sleep(STREAM_EVERY_S)
+    finally:
+        _STREAMS.pop(slot, None)
+
+
+def register(app, api: str) -> None:
+    """The live lane's three reads. Each answers 503 when there is no live lane, and nothing is ever cached."""
     from . import config
 
     from revenuechaser.core import v2_envelope
 
-    @app.get(f"{api}/quotes")
-    def get_quotes(since: int = Query(0, ge=0),
-                   list_id: str | None = Query(None, alias="list", pattern=WANT_KEY.pattern),
-                   board: str | None = Query(None, pattern=WANT_KEY.pattern)) -> Response:
-        """``list`` and ``board`` mark what this screen needs live (Brain 19:15): the door's one Redis write."""
-        headers = {"Cache-Control": "no-store"}
-        if board is not None and board not in v2_envelope.BOARDS:
-            return JSONResponse({"detail": f"unknown board: {board}"}, status_code=404, headers=headers)
+    headers = {"Cache-Control": "no-store"}
+
+    def refuse(status: int, detail: str) -> JSONResponse:
+        return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+
+    def lane(read, needs=()):
+        """``read(redis)`` after marking ``needs``, or the refusal that says why there is no answer."""
+        for kind, key in needs:
+            if kind == "board" and key not in v2_envelope.BOARDS:
+                return refuse(404, f"unknown board: {key}")
         url = config.redis_url()
         if not url:
-            return JSONResponse({"detail": "no live lane: RC_REDIS_URL is not set"}, status_code=503, headers=headers)
+            return refuse(503, "no live lane: RC_REDIS_URL is not set")
         try:
             r = _redis(url)
-            for kind, key in (("list", list_id), ("board", board)):
-                if key is not None:
-                    mark_want(r, kind, key, prefix=PREFIX)
-            got = frame(r, since, now(), prefix=PREFIX)
+            for kind, key in needs:
+                mark_want(r, kind, key, prefix=PREFIX)
+            return read(r)
         except Exception as e:  # Redis away is the feed being down for the client, not a door crash
-            return JSONResponse({"detail": f"live lane unreachable: {type(e).__name__}"}, status_code=503,
-                                headers=headers)
-        if got is None:
-            return Response(status_code=204, headers=headers)
-        return JSONResponse(got, headers=headers)
+            return refuse(503, f"live lane unreachable: {type(e).__name__}")
+
+    def wanted(list_id: str | None = Query(None, alias="list", pattern=WANT_KEY.pattern),
+               board: str | None = Query(None, pattern=WANT_KEY.pattern),
+               sym: str | None = Query(None, pattern=WANT_KEY.pattern)) -> list[tuple[str, str]]:
+        """What this screen needs live (Brain 19:15): the open list, the board, the ticker opened on its own."""
+        named = (("list", list_id), ("board", board), ("sym", sym and sym.upper()))
+        return [(kind, key) for kind, key in named if key is not None]
+
+    @app.get(f"{api}/quotes")
+    def get_quotes(since: int = Query(0, ge=0), needs: list = Depends(wanted)) -> Response:
+        """200 with a frame, 204 when nothing moved."""
+        def read(r):
+            got = frame(r, since, now(), prefix=PREFIX)
+            return Response(status_code=204, headers=headers) if got is None else JSONResponse(got, headers=headers)
+        return lane(read, needs)
+
+    @app.get(f"{api}/quotes/stream")
+    def stream_quotes(request: Request, since: int = Query(0, ge=0), needs: list = Depends(wanted),
+                      last_event_id: str | None = Header(None)) -> Response:
+        """The same frames as server-sent events. A reconnecting ``EventSource`` names the last one it got."""
+        start = int(last_event_id) if (last_event_id or "").isdecimal() else since
+
+        def read(r):
+            r.ping()
+            t = time.monotonic()
+            for old in [s for s, began in list(_STREAMS.items()) if t - began > STREAM_MAX_S + STREAM_BEAT_S]:
+                _STREAMS.pop(old, None)
+            if len(_STREAMS) >= MAX_STREAMS:
+                return refuse(503, f"{MAX_STREAMS} live streams are open already")
+            slot = object()
+            _STREAMS[slot] = t
+            return StreamingResponse(events(request.is_disconnected, r, start, needs, slot=slot),
+                                     media_type="text/event-stream", headers={**headers, "X-Accel-Buffering": "no"})
+        return lane(read, needs)
+
+    @app.get(f"{api}/bars/{{sym}}")
+    def get_bars(sym: str = Path(pattern=WANT_KEY.pattern), since: float = Query(0, ge=0)) -> Response:
+        """200 with the 1-minute bars, 204 when they did not change after ``since`` (a frame's ``ts``), 404 when the
+        ingest has none: the ticker was not opened, or its first answer is still on its way."""
+        def read(r):
+            raw = r.get(f"{PREFIX}:bars:{sym.upper()}")
+            if raw is None:
+                return refuse(404, f"no bars for {sym.upper()}")
+            if json.loads(raw)["ts"] <= since:
+                return Response(status_code=204, headers=headers)
+            return Response(raw, media_type="application/json", headers=headers)
+        return lane(read)
