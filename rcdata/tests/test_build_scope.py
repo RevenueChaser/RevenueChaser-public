@@ -144,7 +144,6 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
         "sec/filings": "the Tier A companies' own filing lists",
         "sec/form4": "the SEC daily index's Form 4 filers",
         "sec/fsds": "the SEC's quarterly financial-statement data sets",
-        "sec/forms": "cuts the documents already on disk, for every company of the universe at once",
         "delisted/serving": "the whole delisted history, from wrds/prices' Parquet; no scope (#1219)",
         "sec/reads": "each registered question names its own companies",
         "sec/ftd": "one fails-to-deliver file for the whole market",
@@ -184,7 +183,7 @@ def test_every_dataset_either_honours_the_scope_or_is_named_here():
     }
     honours = {n for n, d in DATASETS.items() if getattr(d, "honours_scope", False)}
     assert honours == {"alpaca/bars", "yfinance/float", "yfinance/bars", "tradingview/float", "funds/etf_holdings",
-                       "alphavantage/earnings_transcripts"}, honours
+                       "alphavantage/earnings_transcripts", "sec/forms"}, honours
     unnamed = sorted(set(DATASETS) - honours - set(ignores))
     assert not unnamed, (f"these datasets neither honour a scope nor are named as ignoring it: {unnamed}. "
                          "Declare honours_scope = True, or name it here with the reason.")

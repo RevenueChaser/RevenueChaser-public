@@ -441,6 +441,7 @@ class Forms:
     backfill_needs_from = False
     starts_by_hand = True
     dirty_keyed = True
+    honours_scope = True              # a request's ``names``: those companies are cut again, whatever they hold
 
     def default_as_of(self) -> date:
         from ....core import calendar
@@ -453,6 +454,17 @@ class Forms:
         if not companies:
             ctx.notes.append("no companies yet (no spine file)")
             return []
+        forced: set[str] = set()
+        scope = getattr(ctx, "scope", None)
+        if scope and scope.names:
+            # A request that names tickers cuts those companies again even when their Parquet looks current
+            # (#2273 item 16): a targeted re-cut after a rule fix, with no file moved by hand. Tiers narrow nothing.
+            asked = set(scope.names)
+            rows = [r for r in rows if str(r.get("ticker") or "").upper() in asked]
+            companies = common.ciks(rows)
+            if not companies:
+                raise base.NothingInScope(f"{scope.text()} names no company of the universe")
+            forced = set(companies)
         companies = common.with_predecessors(ctx, rows, companies)
         docs, old = held()
         out: list[Path] = []
@@ -462,7 +474,8 @@ class Forms:
             found = targets(cik)
             if not found:
                 continue
-            if {(f["accession"], p.name) for f, p, _ in found} == docs.get(cik, set()) and cik not in old:
+            if ({(f["accession"], p.name) for f, p, _ in found} == docs.get(cik, set()) and cik not in old
+                    and cik not in forced):
                 continue
             out += [p for _, p, _ in found]
             stale += 1

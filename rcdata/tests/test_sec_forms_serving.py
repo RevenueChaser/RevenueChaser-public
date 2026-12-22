@@ -281,6 +281,20 @@ def test_a_company_whose_rows_hold_another_cutter_version_is_cut_again(sec):
     assert q("SELECT DISTINCT rules_version FROM filing_section") == [(forms.SECTIONS_VERSION,)]
 
 
+
+def test_a_request_that_names_a_company_cuts_it_again_whatever_it_holds_2273(sec):
+    """#2273 item 16: a rule fix reaches two companies' stored rows only on a targeted re-cut. Before this, the one way
+    was to move their ``sections.parquet`` aside by hand. A request's ``names`` now cut those companies again; a name
+    the universe does not hold is a skipped row, not a whole cut."""
+    _stored(sec)
+    _cut()
+    assert "0 of" in (_cut().get("note") or ""), "nothing changed, so a plain request cuts nothing"
+    check = _cut(names=["MSFT"])
+    assert check["result"] != "failed", check.get("note")
+    assert "1 of 1 companies to cut" in (check.get("note") or ""), check.get("note")
+    assert q("SELECT DISTINCT rules_version FROM filing_section") == [(forms.SECTIONS_VERSION,)]
+    assert _cut(names=["NOPE"])["result"] == "skipped"
+
 # ── the swap's own checks ───────────────────────────────────────────────────────────────────────────────────────
 
 def test_a_gone_partition_is_cut_again_rather_than_shrinking_the_file(sec):
