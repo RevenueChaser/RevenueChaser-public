@@ -3,14 +3,15 @@
 newest snapshot served as ``estimate_latest`` and the old ``estimate_snapshots`` shape."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import duckdb
 import pytest
 
+from revenuechaser.core import calendar
 from revenuechaser.core.providers import spend
 from revenuechaser.rcdata import ops
-from revenuechaser.rcdata.build import ticker_history
+from revenuechaser.rcdata.build import due, ticker_history
 from revenuechaser.rcdata.build.fundamentals import estimates, tables
 
 from . import fund_fixture as fx
@@ -145,6 +146,31 @@ def test_failures_in_a_row_stop_the_run(yf, monkeypatch):
     check = fx.run(estimates.NAME, "2026-10-29")
     assert check["result"] == "changed" and "1 failed" in check["note"]
     assert fx.q("SELECT DISTINCT ticker FROM estimate_latest ORDER BY 1") == [("HEI",), ("ORCL",), ("TM",)]
+
+
+def test_the_companies_a_stopped_run_left_are_asked_the_next_day(yf, monkeypatch):
+    """#2636: 12 Dec 2026 stopped with 1,296 companies not asked, and they waited for the next weekly run."""
+    asked, answers = yf
+    monkeypatch.setattr(estimates, "FAIL_STREAK", 1)
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 28, 15, 0, tzinfo=timezone.utc))
+    answers["MSFT"] = RuntimeError("429 Too Many Requests")
+    check = fx.run(estimates.NAME, "2026-10-28")
+    assert "2 not asked" in check["note"] and asked == ["HEI", "MSFT"]
+    assert due.is_due(estimates.DATASET)[0] is False              # not again on the day of the stop
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 10, 29, 15, 0, tzinfo=timezone.utc))
+    assert due.is_due(estimates.DATASET)[0] is True
+    answers.clear()
+    fx.run(estimates.NAME, "2026-10-29")
+    assert asked[2:] == ["MSFT", "ORCL", "TM"]                    # the rest only, HEI is a day old
+
+
+def test_a_days_few_leftovers_that_all_fail_do_not_fail_the_run(yf):
+    asked, answers = yf
+    answers["MSFT"] = RuntimeError("404 Not Found")
+    fx.run(estimates.NAME, "2026-10-28")
+    check = fx.run(estimates.NAME, "2026-10-29")                  # only MSFT is due
+    assert asked[4:] == ["MSFT"]
+    assert check["result"] != "failed" and "1 failed" in check["note"]
 
 
 def test_no_estimate_request_waits_on_a_pacer(yf, monkeypatch):

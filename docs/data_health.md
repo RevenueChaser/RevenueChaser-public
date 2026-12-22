@@ -291,7 +291,7 @@ the four WRDS checks of the fundamentals layer below.
 
 **The fundamentals layer (PR 12).** Eleven more dataset cards, one per fundamentals dataset
 (`docs/data_architecture.md`, "Fundamentals"), each with its own cadence (the SEC facts and filings, the Alpha Vantage
-calendar, UW's preliminary quarters and `fundamentals/tables` daily, the yfinance estimates weekly, the SEC's FSDS and
+calendar, UW's preliminary quarters, the yfinance estimates and `fundamentals/tables` daily, the SEC's FSDS and
 the WRDS checks monthly). The WRDS cards `wrds/fundq`, `wrds/funda`, `wrds/segments`, `wrds/exrt` and `wrds/audit`
 run on their cadence since #1361; their whole build is still by hand (`python -m revenuechaser.rcdata.build backfill
 wrds/fundq wrds/funda wrds/segments wrds/exrt wrds/audit`), and their WRDS difference slot is the monthly difference report: the note of the
