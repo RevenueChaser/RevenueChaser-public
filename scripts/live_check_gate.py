@@ -32,17 +32,18 @@ import sys
 
 # Shared calculations in core/ whose result a board shows.
 CORE = {f"core/{name}.py" for name in (
-    "gex", "gex_profile", "liquidity", "option_prints", "options", "ownership", "price_hygiene", "reaction_anchor",
-    "risk_free", "screen_common", "trailing_year", "vol_metrics")}
-# Board folders that compute no company number, and files of the other boards that only draw, store or start things. Every
-# other file of a board counts, so a new calculation file is in scope from its first day.
+    "gex", "gex_profile", "liquidity", "option_prints", "options", "ownership", "price_hygiene", "prices",
+    "reaction_anchor", "risk_free", "screen_common", "trailing_year", "vol_metrics")}
+# Board folders that compute no company number, and files of the other boards that only store, lay out or start things. Every
+# other file of a board counts, so a new calculation file is in scope from its first day. ``report`` and ``render`` count: they
+# compute too (``module_sec_13f/report.py`` "% Out").
 NO_NUMBERS = {"module_testing", "module_settings", "module_news"}
-NOT_A_CALCULATION = {"__init__", "__main__", "cli", "freeze", "graph_layout", "head", "importer", "layout", "render",
-                     "report", "run", "settings", "store", "v2_layout", "v2_split"}
+NOT_A_CALCULATION = {"__init__", "__main__", "cli", "freeze", "graph_layout", "head", "importer", "layout",
+                     "run", "settings", "store", "v2_layout", "v2_split"}
 
 LINE = re.compile(r"^\s*(?:[-*]\s*)?\**Live check\**\s*:\**\s*(.+?)\s*$", re.I | re.M)
 READ = re.compile(r"^`?([0-9a-f]{7,40})`?\s*,\s*\d[\d,.]*\s+names? changed\s*,\s*\d[\d,.]*\s+above\b", re.I)
-NA = re.compile(r"^n/?a\s*[-:–—]\s*\S", re.I)
+NA = re.compile(r"^n/?a\s*[-:–—]\s*[^\s<]", re.I)       # "<reason>" copied from the help is no reason
 
 
 def calculates(path: str) -> bool:

@@ -17,7 +17,9 @@ _REPO = Path(__file__).resolve().parents[2]
     ("module_earnings_radar/store_reads.py", True),     # PR 2612
     ("module_earnings_radar/rules/rule5_positioning.py", True),
     ("module_welcome/brand_new.py", True),              # a new file counts until it is named as no calculation
-    ("module_sec_13f/report.py", False),
+    ("module_sec_13f/report.py", True),                 # its "% Out" is computed there
+    ("core/prices.py", True),
+    ("module_sec_13f/store.py", False),
     ("module_sec_13f/tests/test_enrich.py", False),
     ("module_testing/e2e/harness/seed.py", False),
     ("module_sec_13f/README.md", False),
@@ -89,6 +91,7 @@ def test_an_unknown_commit_fails(pr):
     ("- **Live check**: n/a - a comment only", "pass"),
     ("**Live check:** n/a - a comment only", "pass"),
     ("Live check: n/a", "fail"),
+    ("Live check: n/a - <reason>", "fail"),
     ("Live check: done", "fail"),
     ("", "fail"),
 ])
@@ -98,7 +101,7 @@ def test_the_escape_needs_a_reason(pr, body, live):
 
 def test_a_pull_request_with_no_calculation_is_skipped(pr):
     subprocess.run(["git", "branch", "-f", "base"], check=True)
-    pr("module_sec_13f/report.py", "y = 1\n")
+    pr("module_sec_13f/store.py", "y = 1\n")
     assert _live("")["live"] == "skipped"
 
 
