@@ -2061,8 +2061,8 @@ CONGRESS_HTML = ('<div id="pane-congress" hidden><section class="inv-card"><h2>T
                  '<p class="inv-cap" style="margin-top:var(--sp-3)">From the Periodic Transaction Reports of the House '
                  'Clerk and the Senate eFD. A report is due within 45 days of the trade, and many are late. Amounts are '
                  'the bands on the report, not exact figures. Sometimes the owner is a spouse or a child, or an adviser '
-                 'made the trade. A corrected report is listed beside the one it corrects. The Senate site may refuse a link opened outside the US. The law forbids commercial '
-                 'use of these reports (5 U.S.C. § 13107(c)).</p></section></div>')
+                 'made the trade. A corrected trade is listed under both reports. The Senate site may refuse a link '
+                 'opened outside the US. The law forbids commercial use of these reports (5 U.S.C. § 13107(c)).</p></section></div>')
 CONGRESS_JS = r"""<script>
 (function(){
   var LOADED = false, ALL = [], HITS = [], SHOWN = 0, STEP = 50, CAP = '';
@@ -2101,7 +2101,7 @@ CONGRESS_JS = r"""<script>
     var q = text.trim().toLowerCase();
     HITS = !q ? ALL : ALL.filter(function(t){ return [t.ticker, t.asset, t.member].some(function(s){ return (s || '').toLowerCase().indexOf(q) >= 0; }); });
     $('cg-table').querySelector('tbody').innerHTML = ''; SHOWN = 0; more();
-    $('cg-cap').textContent = !ALL.length ? 'No Congress trades stored yet.' : !HITS.length ? 'No trade matches.' : (q ? HITS.length.toLocaleString('en-US') + ' of ' : '') + CAP;
+    $('cg-cap').textContent = !ALL.length ? 'No trade to list.' : !HITS.length ? 'No trade matches.' : (q ? HITS.length.toLocaleString('en-US') + ' of ' : '') + CAP;
   }
   function load(){
     $('cg-cap').textContent = 'Loading…';
@@ -2109,7 +2109,7 @@ CONGRESS_JS = r"""<script>
       if(!d.ok){ throw new Error(d.error); }
       function n(v){ return v.toLocaleString('en-US'); }
       ALL = d.rows;
-      CAP = n(ALL.length) + ' trades reported in the last ' + d.days + ' days, newest report first.'
+      CAP = n(ALL.length) + ' trades reported in the last ' + d.days + ' days, newest report first' + (ALL.length ? ' (' + day(ALL[0].filed) + ')' : '') + '.'
         + (d.no_ticker ? ' Not listed: ' + n(d.no_ticker) + ' whose asset we could not match to a US ticker (such as municipal and Treasury bonds).' : '')
         + (d.repeats ? ' ' + n(d.repeats) + ' repeated on a later report, shown once.' : '');
       var box = $('cg-paper'), ul = box.querySelector('ul'); ul.innerHTML = '';
