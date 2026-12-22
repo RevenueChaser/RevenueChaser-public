@@ -3,7 +3,7 @@
  *
  * avo, 8 Dec 2026: every search bar in v2 searches as you type, no button.
  */
-import { useId, useState, type InputHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes } from 'react';
 
 export type Suggestion = { id: string; label: string; detail?: string };
 
@@ -15,6 +15,8 @@ export type SuggestBoxProps = {
   /** Enter with nothing suggested: the typed text as it is. Left out, Enter then does nothing. */
   onEnterFree?: (text: string) => void;
   onFirstUse?: () => void;
+  /** Lines under the suggestions: what the list leaves out, or why it is empty. */
+  foot?: readonly string[];
   label: string;
   placeholder?: string;
   inputClassName?: string;
@@ -22,13 +24,19 @@ export type SuggestBoxProps = {
 };
 
 export function SuggestBox({
-  value, onChange, suggestions, onPick, onEnterFree, onFirstUse, label, placeholder, inputClassName = 'rc-input', inputProps,
+  value, onChange, suggestions, onPick, onEnterFree, onFirstUse, foot = [], label, placeholder, inputClassName = 'rc-input', inputProps,
 }: SuggestBoxProps) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const shown = open && suggestions.length > 0;
+  const listed = open && (suggestions.length > 0 || foot.length > 0);
   const at = Math.min(active, suggestions.length - 1);
+
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [at]);
 
   function pick(item: Suggestion | undefined) {
     setOpen(false);
@@ -43,7 +51,7 @@ export function SuggestBox({
         type="search"
         role="combobox"
         aria-label={label}
-        aria-expanded={shown}
+        aria-expanded={listed}
         aria-controls={listId}
         aria-autocomplete="list"
         aria-activedescendant={shown ? `${listId}-${at}` : undefined}
@@ -70,14 +78,14 @@ export function SuggestBox({
             if (shown) pick(suggestions[at]);
             else if (suggestions.length > 0 && value.trim() !== '') pick(suggestions[0]);
             else if (value.trim() !== '') onEnterFree?.(value.trim());
-          } else if (event.key === 'Escape' && shown) {
+          } else if (event.key === 'Escape' && listed) {
             event.preventDefault();
             setOpen(false);
           }
         }}
       />
-      {shown && (
-        <ul className="rc-command-list" id={listId} role="listbox" aria-label={`${label} suggestions`}>
+      {listed && (
+        <ul className="rc-command-list" ref={list} id={listId} role="listbox" aria-label={`${label} suggestions`}>
           {suggestions.map((item, i) => (
             <li key={item.id}>
               <button
@@ -96,6 +104,11 @@ export function SuggestBox({
                 <span>{item.label}</span>
                 {item.detail !== undefined && <span className="rc-command-group">{item.detail}</span>}
               </button>
+            </li>
+          ))}
+          {foot.map((line) => (
+            <li key={line} className="rc-command-foot" role="presentation">
+              {line}
             </li>
           ))}
         </ul>

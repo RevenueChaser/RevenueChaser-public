@@ -25,11 +25,13 @@ import {
   Tile,
 } from '../components';
 import { SuggestBox } from '../components/suggest';
+import { matchTickers, pickerFoot } from '../components/tickers';
 import { FilterEditor } from '../screener/editors';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
-import { barFilters, defaults, filtersFrom, gicsNodes, passAll, themeNodes, type FilterState } from '../screener/filters';
+import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, themeNodes, without } from '../screener/filters';
+import { useBoardFilters } from '../screener/filterState';
 import { runRefresh } from '../screener/refresh';
-import { useWatchLists, WatchSheet } from '../screener/watch';
+import { panelName, useWatchLists, WatchSheet } from '../screener/watch';
 import { filingLine, firstFocal, graphIn, headOf, metaOf, partKey, rowsOf, unnamedNote, type Graph, type VcData, type VcHead } from './data';
 import {
   evidencePage,
@@ -77,6 +79,8 @@ type Envelope = { run_id: string; data_asof: string | null; data: VcData };
 type Loaded = { status: 'loading' } | { status: 'down'; detail: string } | { status: 'ready'; env: Envelope };
 type GraphState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; graph: Graph };
 
+/** v1's combobox lists this many names. */
+const PICKS = 100;
 /** Width the evidence panel needs beside the graph, and the gap between the two (plan G2). */
 const EVIDENCE_MIN = 360;
 const PANEL_GAP = 16;
@@ -100,7 +104,6 @@ export default function ValueChainScreen() {
   const now = useMemo(() => new Date(nowMs), [nowMs]);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [head, setHead] = useState<VcHead | null>(null);
-  const [filters, setFilters] = useState<FilterState>(defaults);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const searchBox = useRef<HTMLInputElement>(null);
@@ -115,7 +118,7 @@ export default function ValueChainScreen() {
   const [fontsReady, setFontsReady] = useState(false);
   const [areaWidth, setAreaWidth] = useState(0);
   const area = useRef<HTMLDivElement>(null);
-  const watch = useWatchLists();
+  const watch = useWatchLists(panelName(BOARD));
   const [watchOpen, setWatchOpen] = useState(false);
   // REFRESH (#2187, as Fundamentals' D7 = B): v1's model-only run, then the envelope, head and parts reload.
   const [refreshing, setRefreshing] = useState(false);
@@ -143,7 +146,7 @@ export default function ValueChainScreen() {
     (state: ScreenState | null) => {
       const s = state ?? {};
       const q = typeof s.query === 'string' ? s.query : '';
-      setFilters({ ...filtersFrom(s.filters), q });
+      change({ ...filtersFrom(s.filters), q });
       setQuery(q);
       if (typeof s.focal === 'string') setFocal(s.focal.toUpperCase());
       else if (state === null) setFocal(null);
@@ -187,19 +190,25 @@ export default function ValueChainScreen() {
     return () => ro.disconnect();
   }, [loaded.status]);
 
-  // v1: typing waits for a 150 ms pause before the list narrows (`renderSoon`).
-  useEffect(() => {
-    const t = setTimeout(() => setFilters((f) => (f.q === query ? f : { ...f, q: query })), 150);
-    return () => clearTimeout(t);
-  }, [query]);
-
   const data = loaded.status === 'ready' ? loaded.env.data : null;
   const rows = useMemo(() => (data ? rowsOf(data) : []), [data]);
   // Indexes from the rows (as before); only the theme catalogue comes from the head.
   const meta = useMemo(() => ({ ...(data ? metaOf(data) : {}), ...(head ? { themes: head.filters.themes } : {}) }), [data, head]);
-  const themes = useMemo(() => themeNodes(head?.filters.themes), [head]);
-  const sectors = useMemo(() => gicsNodes(rows), [rows]);
+  const themes = useMemo(() => (head === null ? undefined : themeNodes(head.filters.themes)), [head]);
+  const sectors = useMemo(() => (data === null ? undefined : gicsNodes(rows)), [data, rows]);
+  const { filters, change, search: searchFor, linked, setLinked, notes } = useBoardFilters(BOARD, null, sectors, themes);
+  // v1: typing waits for a 150 ms pause before the list narrows (`renderSoon`).
+  useEffect(() => {
+    const t = setTimeout(() => searchFor(query), 150);
+    return () => clearTimeout(t);
+  }, [query, searchFor]);
   const visible = useMemo(() => rows.filter((r) => passAll(r, filters, now)), [rows, filters, now]);
+  // Each choice in an open menu with its count, its own filter left out (v1 `base`).
+  const counts = useMemo(() => {
+    if (editing === null) return undefined;
+    const base = without(filters, editing);
+    return facetCounts(editing, rows.filter((r) => passAll(r, base, now)), meta, now);
+  }, [editing, rows, filters, meta, now]);
   const byTicker = useMemo(() => new Map(rows.map((r) => [r.ticker, r.company])), [rows]);
 
   // v1 `rebuildOptions`: a focal company filtered out gives way to the first visible one.
@@ -312,11 +321,16 @@ export default function ValueChainScreen() {
   };
   const focalCompany = focal ? byTicker.get(focal) : undefined;
   const filing = filingLine(focalCompany);
-  const suggestions = useMemo(() => {
-    const t = pickText.trim().toLowerCase();
-    const pool = t && !pickText.includes(' — ') ? visible.filter((r) => r.ticker.toLowerCase().includes(t) || r.name.toLowerCase().includes(t)) : visible;
-    return pool.slice(0, 50).map((r) => ({ id: r.ticker, label: r.ticker, detail: r.name }));
-  }, [pickText, visible]);
+  // v1's picker: the ranked names among the filtered ones, 100 at most, and in words what the list leaves out.
+  const { suggestions, foot } = useMemo(() => {
+    const typed = pickText.includes(' — ') ? '' : pickText.trim();
+    const found = typed === '' ? visible : matchTickers(visible, typed, Infinity);
+    const every = typed === '' ? 0 : matchTickers(rows, typed, Infinity).length;
+    return {
+      suggestions: found.slice(0, PICKS).map((r) => ({ id: r.ticker, label: r.ticker, detail: r.name })),
+      foot: pickerFoot(found.length, Math.max(0, every - found.length), PICKS),
+    };
+  }, [pickText, visible, rows]);
   const missing = selected === null ? null : missingReason(ranked[selected], ranked, drawn);
 
   const graphBody = (() => {
@@ -409,8 +423,15 @@ export default function ValueChainScreen() {
         <FilterBar
           filters={barFilters(filters, meta, now).filter((f) => (f.id !== 'theme' || head !== null) && (f.id !== 'search' || f.on))}
           scope={`${visible.length.toLocaleString('en-US')} names`}
+          onRemove={(id) => {
+            if (id === 'search') setQuery('');
+            change(without(filters, id));
+          }}
+          linked={linked}
+          onLinked={setLinked}
+          notes={notes}
           onClear={() => {
-            setFilters(defaults());
+            change(defaults());
             setQuery('');
             setEditing(null);
           }}
@@ -432,7 +453,7 @@ export default function ValueChainScreen() {
           }
         >
           {editing !== null && (
-            <FilterEditor id={editing} state={filters} onChange={setFilters} meta={meta} now={now} sectors={sectors} themes={themes} onDone={() => setEditing(null)} />
+            <FilterEditor id={editing} state={filters} onChange={change} meta={meta} now={now} sectors={sectors ?? {}} themes={themes ?? {}} counts={counts} onDone={() => setEditing(null)} />
           )}
         </FilterBar>
         <div className="rc-vc-pick" data-rc="vc-pick">
@@ -442,18 +463,19 @@ export default function ValueChainScreen() {
             onChange={setPickText}
             suggestions={suggestions}
             onPick={(s) => setFocal(s.id)}
+            foot={foot}
             label="Focal company: ticker or name"
             placeholder="Search ticker or name"
           />
           {focal !== null && (
             <span className="rc-vc-focal" data-rc="vc-focal">
-              <SymbolTile ticker={focal} onAList={watch.held.has(focal)} onOpen={() => setWatchOpen(true)} />
+              <SymbolTile ticker={focal} lists={watch.count(focal)} onOpen={() => setWatchOpen((open) => !open)} />
               <span>{filing.text}</span>
               {filing.warn !== null && <span className="rc-vc-chip" data-tone="amber">{filing.warn}</span>}
             </span>
           )}
           {watchOpen && focal !== null && (
-            <WatchSheet ticker={focal} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchOpen(false)} />
+            <WatchSheet key={focal} ticker={focal} watch={watch} onClose={() => setWatchOpen(false)} />
           )}
         </div>
         <div className="rc-vc-panels" data-side={side ? 'true' : 'false'} data-rc="vc-panels">

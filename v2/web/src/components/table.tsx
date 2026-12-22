@@ -128,8 +128,8 @@ export type DataTableProps = {
   onSortChange?: (sort: { key: string; direction: SortDirection }) => void;
   /** The ticker whose watch-list sheet is open, so the row can draw the tile pressed. */
   onOpenWatchLists?: (ticker: string) => void;
-  /** True when the ticker is on any watch list: its tile wears the on-a-list mark (contract §9.1). */
-  onList?: (ticker: string) => boolean;
+  /** On how many watch lists the ticker is: its tile wears the number (contract §9.1). */
+  listCount?: (ticker: string) => number;
   onRowClick?: (rowId: string) => void;
   caption: string;
   /** A board's own number forms (the screener prints v1's); `cellText` otherwise. */
@@ -160,7 +160,7 @@ export function DataTable({
   sort = null,
   onSortChange,
   onOpenWatchLists,
-  onList,
+  listCount,
   onRowClick,
   caption,
   formatCell = cellText,
@@ -237,7 +237,7 @@ export function DataTable({
                 columns={columns}
                 row={row}
                 onOpenWatchLists={onOpenWatchLists}
-                onList={onList}
+                listCount={listCount}
                 formatCell={formatCell}
                 renderCell={renderCell}
               />
@@ -358,7 +358,7 @@ export function DataTable({
               <SymbolTile
                 ticker={row.symbol}
                 etf={row.etf}
-                onAList={onList?.(row.symbol) ?? false}
+                lists={listCount?.(row.symbol) ?? 0}
                 onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
               />
             )}
@@ -456,13 +456,13 @@ export type RowCardProps = {
   row: Row;
   /** The phone's unit of a table row; the web draws it in a detail rail and in narrow panes (contract §9). */
   onOpenWatchLists?: (ticker: string) => void;
-  onList?: (ticker: string) => boolean;
+  listCount?: (ticker: string) => number;
   formatCell?: (column: ColumnSpec, value: Value | PriceCell) => string;
   renderCell?: RenderCell;
 };
 
 /** `row-card`: one table row as a card — the shape a table takes instead of scrolling sideways (contract §5.2). */
-export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = cellText, renderCell }: RowCardProps) {
+export function RowCard({ columns, row, onOpenWatchLists, listCount, formatCell = cellText, renderCell }: RowCardProps) {
   const [head, ...rest] = columns;
   // A cell's muted second line (`figure · detail`, contract §11), as the table draws it under the figure.
   const detailOf = (column: ColumnSpec | undefined) => {
@@ -476,7 +476,7 @@ export function RowCard({ columns, row, onOpenWatchLists, onList, formatCell = c
           <SymbolTile
             ticker={row.symbol}
             etf={row.etf}
-            onAList={onList?.(row.symbol) ?? false}
+            lists={listCount?.(row.symbol) ?? 0}
             onOpen={onOpenWatchLists === undefined ? undefined : () => onOpenWatchLists(row.symbol as string)}
           />
         )}

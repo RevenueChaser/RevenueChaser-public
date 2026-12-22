@@ -1,5 +1,5 @@
 {
-  "contract_version": 8,
+  "contract_version": 9,
   "contract": "v2/design/CONTRACT.md",
   "seeded": "2026-11-21",
   "why": "Seeded from section 9 of the design contract, not from finished web screens (avo, 21 Nov 2026 16:56, card answer A). A component with no Android counterpart is a contract gap, visible before the APK is written. Step 18 fails on any web-only row; `web` and `android` are the component names each surface builds, and `status` is `planned` until that surface has it.",
@@ -176,7 +176,7 @@
       "id": "filter-bar",
       "web": "FilterBar",
       "android": "RcFilterSheet",
-      "note": "a context strip says in words whether a filter is on",
+      "note": "a context strip says in words whether a filter is on, and each one that is has its own \u00d7",
       "web_status": "built",
       "android_status": "planned"
     },
@@ -216,7 +216,7 @@
       "id": "watchlist-sheet",
       "web": "WatchListMenu",
       "android": "RcWatchListSheet",
-      "note": "the lists the tile opens, with ticks and a `+ New list` row",
+      "note": "the lists the tile opens, with ticks, counts and a `+ New list` row",
       "web_status": "built",
       "android_status": "planned"
     },

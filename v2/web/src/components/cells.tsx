@@ -2,10 +2,11 @@
  *
  * Contract §9.1 (the tile is the watch-list control), §11 (the cell grid and the sort rules).
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import type { PriceCell, SortDirection, Tone, Value } from '../board/envelope';
 import { caretFor, isMissing, pct, price as priceText, signTone } from '../format/format';
+import { openBoard } from './boards';
 import { monogramLetters, monogramTint, TILE_PX } from './monogram';
 
 export type SymbolTileProps = {
@@ -14,14 +15,14 @@ export type SymbolTileProps = {
   etf?: boolean;
   /** The company's own mark, served by us — never hot-linked (contract §9.1). Absent means the monogram. */
   markUrl?: string;
-  /** A name already on a list wears a small mark on the corner of its tile (contract §9.1). */
-  onAList?: boolean;
+  /** On how many watch lists the name is: the number stands beside its tile (contract §9.1), none at 0. */
+  lists?: number;
   /** Tapping the tile opens the watch-list sheet; the hit area is at least the row's height. */
   onOpen?: () => void;
 };
 
 /** `symbol-tile`: 26 px at every row height, and it **is** the watch-list control (contract §9.1). */
-export function SymbolTile({ ticker, etf = false, markUrl, onAList = false, onOpen }: SymbolTileProps) {
+export function SymbolTile({ ticker, etf = false, markUrl, lists = 0, onOpen }: SymbolTileProps) {
   const [markFailed, setMarkFailed] = useState(false);
   const showMark = markUrl !== undefined && !markFailed;
   return (
@@ -30,7 +31,8 @@ export function SymbolTile({ ticker, etf = false, markUrl, onAList = false, onOp
       className="rc-symbol-hit"
       data-rc="symbol-tile"
       aria-label={`${ticker} — watch lists`}
-      aria-pressed={onAList}
+      aria-pressed={lists > 0}
+      title={lists > 0 ? `${ticker} is on ${lists} watch list${lists === 1 ? '' : 's'}` : `Add ${ticker} to a watch list`}
       // The tile is its own control: a tap opens the lists, never the row's detail behind it.
       onClick={onOpen === undefined ? undefined : (event) => {
         event.stopPropagation();
@@ -40,7 +42,7 @@ export function SymbolTile({ ticker, etf = false, markUrl, onAList = false, onOp
       <span
         className="rc-symbol-tile"
         data-etf={etf}
-        data-on-list={onAList}
+        data-on-list={lists > 0}
         style={{ width: TILE_PX, height: TILE_PX, color: `var(${monogramTint(ticker)})` }}
       >
         {showMark ? (
@@ -49,48 +51,152 @@ export function SymbolTile({ ticker, etf = false, markUrl, onAList = false, onOp
           <span className="rc-symbol-letters">{monogramLetters(ticker)}</span>
         )}
       </span>
-      {onAList && <span className="rc-symbol-flag" aria-hidden="true" />}
+      {lists > 0 && (
+        <span className="rc-symbol-count" aria-hidden="true">
+          {lists}
+        </span>
+      )}
     </button>
   );
 }
 
-export type WatchList = { id: string; name: string; holds: boolean };
+export type WatchList = {
+  id: string;
+  name: string;
+  holds: boolean;
+  /** v1's two captions: `Your lists` and `Read by the jobs`. */
+  group?: string;
+  count?: number;
+  /** The last press on this row was refused. */
+  failed?: boolean;
+  /** A press is on its way. */
+  busy?: boolean;
+};
 
 export type WatchListMenuProps = {
   ticker: string;
   lists: readonly WatchList[];
   onToggle: (id: string) => void;
-  onNewList: () => void;
+  onNewList: (name: string) => void;
   onClose: () => void;
+  /** What stands where the lists would: they are being read, could not be read, or there are none. */
+  empty?: string;
+  /** Why the last press changed nothing. */
+  message?: string;
 };
 
-/** `watchlist-sheet`: the lists avo owns, a tick where the name is on one, and a `+ New list` row (§9.1). */
-export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose }: WatchListMenuProps) {
+/** `watchlist-sheet`: the lists avo owns, a tick where the name is on one, and a `+ New list` row (§9.1).
+ *
+ * v1's menu keys (`core/reporting_common.py` `WATCHLIST_JS`): it opens on its first row, the arrows, Home and End walk
+ * the rows, Escape closes it and gives the focus back, Tab and a click outside close it. A tile is not "outside": its
+ * own press closes the menu or moves it to that name. */
+export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, empty, message }: WatchListMenuProps) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const opener = useRef(typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null));
+  const [naming, setNaming] = useState(false);
+  const read = lists.length > 0;
+  useEffect(() => {
+    sheet.current?.querySelector<HTMLElement>('.rc-sheet-row')?.focus();
+  }, [read]);
+  useEffect(() => {
+    const outside = (e: MouseEvent) => {
+      const at = e.target as Element;
+      if (!sheet.current?.contains(at) && at.closest?.('[data-rc="symbol-tile"]') == null) onClose();
+    };
+    document.addEventListener('mousedown', outside);
+    return () => document.removeEventListener('mousedown', outside);
+  }, [onClose]);
+
+  function close() {
+    onClose();
+    opener.current?.focus();
+  }
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === 'Escape') close();
+    else if (e.key === 'Tab' && !naming) return onClose();
+    else if (!naming && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+      const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('.rc-sheet-row')];
+      const at = rows.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : at + (e.key === 'ArrowDown' ? 1 : -1);
+      rows[(next + rows.length) % rows.length]?.focus();
+    } else return;
+    e.preventDefault();
+  }
+
+  const groups = [...new Set(lists.map((list) => list.group ?? ''))];
   return (
-    <div className="rc-sheet" data-rc="watchlist-sheet" role="menu" aria-label={`Watch lists for ${ticker}`}>
-      <p className="rc-sheet-title">{ticker}</p>
-      {lists.map((list) => (
-        <button
-          type="button"
-          key={list.id}
-          className="rc-sheet-row"
-          role="menuitemcheckbox"
-          aria-checked={list.holds}
-          onClick={() => onToggle(list.id)}
-        >
-          <span className="rc-sheet-tick" aria-hidden="true">
-            {list.holds ? '✓' : ''}
-          </span>
-          {list.name}
-        </button>
+    <div className="rc-sheet" data-rc="watchlist-sheet" role="menu" aria-label={`Watch lists for ${ticker}`} ref={sheet} onKeyDown={onKeyDown}>
+      <p className="rc-sheet-title">{ticker} · Watch lists</p>
+      {empty !== undefined && <p className="rc-sheet-empty">{empty}</p>}
+      {groups.map((group) => (
+        <div key={group} role="group" aria-label={group || undefined}>
+          {group !== '' && (
+            <p className="rc-sheet-group" aria-hidden="true">
+              {group}
+            </p>
+          )}
+          {lists
+            .filter((list) => (list.group ?? '') === group)
+            .map((list) => (
+              <button
+                type="button"
+                key={list.id}
+                className="rc-sheet-row"
+                role="menuitemcheckbox"
+                aria-checked={list.holds}
+                aria-disabled={list.busy || undefined}
+                title={`${list.holds ? `Take ${ticker} off` : `Put ${ticker} on`} ${list.name}`}
+                onClick={() => !list.busy && onToggle(list.id)}
+              >
+                <span className="rc-sheet-tick" aria-hidden="true">
+                  {list.holds ? '✓' : ''}
+                </span>
+                <span className="rc-sheet-name">{list.name}</span>
+                {(list.failed || list.count !== undefined) && (
+                  <span className="rc-sheet-count" data-failed={list.failed === true}>
+                    {list.failed ? 'not changed' : list.count}
+                  </span>
+                )}
+              </button>
+            ))}
+        </div>
       ))}
-      <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" onClick={onNewList}>
+      {message !== undefined && (
+        <p className="rc-sheet-note" role="status" data-rc="watch-refused">
+          {message}
+        </p>
+      )}
+      {naming ? (
+        <form
+          className="rc-sheet-new"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
+            if (name === '') return;
+            setNaming(false);
+            onNewList(name);
+          }}
+        >
+          <input className="rc-input" name="name" aria-label="New list name" placeholder="New list name" autoFocus />
+          <button type="submit" className="rc-button">
+            Create
+          </button>
+        </form>
+      ) : (
+        <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" onClick={() => setNaming(true)}>
+          <span className="rc-sheet-tick" aria-hidden="true">
+            +
+          </span>
+          New list
+        </button>
+      )}
+      <button type="button" className="rc-sheet-row" data-new="true" role="menuitem" onClick={() => openBoard('module_watchlists')}>
         <span className="rc-sheet-tick" aria-hidden="true">
-          +
+          →
         </span>
-        New list
+        Open Watch lists
       </button>
-      <button type="button" className="rc-sheet-close" onClick={onClose}>
+      <button type="button" className="rc-sheet-close" onClick={close}>
         Close
       </button>
     </div>

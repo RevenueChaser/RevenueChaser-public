@@ -7,6 +7,8 @@ import {
   childrenOf,
   defaults as blank,
   earnKey,
+  facetCounts,
+  filtersFrom,
   gicsKeys,
   gicsNodes,
   passAll,
@@ -20,6 +22,7 @@ import {
   pathTo,
   scopeSentence,
   themeNodes,
+  without,
   type EarnKey,
   type FilterRow,
   type FilterState,
@@ -235,4 +238,48 @@ describe('the words on the bar', () => {
   it('a payload scored before v6 has no Rules control, only its notice (v1 `rules_row`)', () => {
     expect(barFilters(defaults(), {}, NOW, null).map((f) => f.id)).toEqual(['index', 'mc', 'gics', 'theme', 'earnings', 'search']);
   });
+});
+
+describe('one filter taken off', () => {
+  const F = state({ index: 'S&P 500', gics: { key: 'Technology', label: 'Technology', level: 1 }, mc: { b: ['mega'], min: 1, max: 2 }, earn: '0', q: 'nv' });
+  it.each([
+    ['index', { index: 'all' }],
+    ['gics', { gics: null }],
+    ['mc', { mc: { b: [], min: null, max: null } }],
+    ['earnings', { earn: 'any' }],
+    ['search', { q: '' }],
+  ])('%s, and the others stay', (id, expected) => {
+    expect(without(F, id)).toEqual({ ...F, ...expected });
+  });
+
+  it('rules: none ticked', () => {
+    expect(without(state({ rules: { rule_of_40: true, quality: true, momentum: false } }), 'rules').rules).toEqual({ rule_of_40: false, quality: false, momentum: false });
+  });
+});
+
+describe("the counts beside each choice: this board's names that pass the other filters", () => {
+  const counts = (id: string, patch: Partial<FilterState> = {}, meta = {}) => {
+    const base = without(state(patch), id);
+    return facetCounts(id, FACTS.filter((r) => passAll(r, base, NOW)), meta, NOW);
+  };
+
+  it('an index, its family counted once per name, its own pick left out', () => {
+    const got = counts('index', { index: 'S&P 500' });
+    expect([got.all, got['S&P 500'], got['family:S&P']]).toEqual([10, 8, 8]);
+  });
+
+  it('a size, a sector at every level, a theme and Unthemed, a week', () => {
+    expect(counts('mc')).toMatchObject({ mega: 7, large: 3 });
+    expect(counts('gics')).toMatchObject({ Technology: 7, 'Technology›Software & Services': 2, Healthcare: 1 });
+    expect(counts('theme')).toMatchObject({ t1: 2, t2: 3, __none__: 3 });
+    expect(counts('earnings')).toMatchObject({ '0': 2, '1': 2, unknown: 1 });
+  });
+
+  it('the other filters narrow them', () => {
+    expect(counts('mc', { gics: { key: 'Technology', label: 'Technology', level: 1 } })).toMatchObject({ all: 7, mega: 4, large: 3 });
+  });
+});
+
+it('a kept size that is no size here is dropped, not a filter that hides every row', () => {
+  expect(filtersFrom({ mc: { b: ['huge', 'mega'], min: null, max: null } }).mc.b).toEqual(['mega']);
 });

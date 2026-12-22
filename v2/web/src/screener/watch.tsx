@@ -1,101 +1,163 @@
-/** The watch list on the screener (Fundamentals plan step 5b, W11): the symbol tile is the control (contract §9.1).
+/** The watch lists on a board's tickers (Fundamentals plan step 5b, W11): the symbol tile is the control (contract §9.1).
  *
- * The lists come from the dashboard's `/api/watchlists` through the door's proxy, as the Live screen reads them;
- * a tile wears the on-a-list mark when its ticker is on any list, and a tap opens `WatchListMenu` with a tick on
- * each list that holds the name. A tick is written with v1's own press, `POST /api/watchlists/<id>/tick/<ticker>`,
- * and the menu changes only when the dashboard answers: a refused press leaves the ticks as they were and says so
- * in the menu (contract §8: a refusal shows its reason, never a silent no-op). The door does not forward the tick
- * today, on purpose (`v2/door/proxy.py`: a tick can remove a name, and a removal is a guarded press).
+ * The lists come from the dashboard's `/api/watchlists` through the door's proxy. A tile wears the number of lists its
+ * ticker is on, and a tap opens `WatchListMenu` with a tick on each list that holds the name. A tick is v1's own press,
+ * `POST /api/watchlists/<id>/tick/<ticker>`, and the menu changes only when the dashboard answers: a refused press
+ * leaves the ticks as they were and says why (contract §8: a refusal shows its reason, never a silent no-op).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { WatchListMenu } from '../components';
 import type { WatchList } from '../components/cells';
 
-export type OwnList = { id: string; name: string; tickers: string[] };
+export type OwnList = { id: string; name: string; group: string; count: number; tickers: string[] };
 
 const PROXY = '/api/v1/proxy/api/watchlists';
 
-/** The menu's words when a press is refused, or for `+ New list`, which the door does not carry either. */
-export const LISTS_IN_V1 = 'Lists are edited in v1 for now.';
+/** What the dashboard writes down as the board a press came from (v1's `X-RC-Panel`), from the board's key. */
+export const panelName = (board: string) => board.replace('module_', '');
 
-/** The menu's rows for one ticker: every list, ticked where it holds the name. */
-export function menuFor(lists: readonly OwnList[], ticker: string): WatchList[] {
-  return lists.map((list) => ({ id: list.id, name: list.name, holds: list.tickers.includes(ticker) }));
-}
+const pressKey = (id: string, ticker: string) => `${id}|${ticker}`;
 
-export function useWatchLists(fetchFn: typeof fetch = fetch) {
+type Answer = { ok?: boolean; on?: boolean; error?: string; detail?: string; list_id?: string };
+
+export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
   const [lists, setLists] = useState<OwnList[]>([]);
-  const [refused, setRefused] = useState(false);
+  const [status, setStatus] = useState<'reading' | 'failed' | 'ready'>('reading');
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  /** The refused presses of the open menu, and the last one's reason. */
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const [message, setMessage] = useState<string | undefined>(undefined);
+  // Presses answered while a read was on its way are newer than what it brings.
+  const touched = useRef(new Map<string, boolean>());
 
-  useEffect(() => {
-    let live = true;
-    fetchFn(PROXY, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : { lists: [] }))
-      .then((d: { lists?: OwnList[] }) => {
-        if (live) setLists((d.lists ?? []).map((l) => ({ id: l.id, name: l.name, tickers: l.tickers ?? [] })));
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [fetchFn]);
-
-  const held = useMemo(() => new Set(lists.flatMap((l) => l.tickers)), [lists]);
-
-  function toggle(id: string, ticker: string) {
-    const on = !lists.find((l) => l.id === id)?.tickers.includes(ticker);
-    fetchFn(`${PROXY}/${encodeURIComponent(id)}/tick/${encodeURIComponent(ticker)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-RC-Panel': 'fundamentals' },
-      body: JSON.stringify({ on }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((answer: { on?: boolean } | null) => {
-        if (typeof answer?.on !== 'boolean') {
-          setRefused(true);
-          return;
-        }
-        const now = answer.on;
-        setLists((current) =>
-          current.map((l) =>
-            l.id !== id ? l : { ...l, tickers: now ? [...l.tickers.filter((t) => t !== ticker), ticker] : l.tickers.filter((t) => t !== ticker) },
-          ),
+  const load = useCallback(() => {
+    setStatus('reading');
+    touched.current.clear();
+    return fetchFn(PROXY, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((d: { lists?: Array<Partial<OwnList> & { id: string; name: string }> }) => {
+        setLists(
+          (d.lists ?? []).map((l) => {
+            const has = new Set(l.tickers ?? []);
+            for (const [key, on] of touched.current) {
+              const at = key.lastIndexOf('|');
+              if (key.slice(0, at) !== l.id) continue;
+              if (on) has.add(key.slice(at + 1));
+              else has.delete(key.slice(at + 1));
+            }
+            return { id: l.id, name: l.name, group: l.group ?? '', count: l.count ?? has.size, tickers: [...has] };
+          }),
         );
+        setStatus('ready');
       })
-      .catch(() => setRefused(true));
+      .catch(() => setStatus('failed'));
+  }, [fetchFn]);
+  useEffect(() => void load(), [load]);
+
+  const on = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const l of lists) for (const t of l.tickers) n.set(t, (n.get(t) ?? 0) + 1);
+    return n;
+  }, [lists]);
+  const count = useCallback((ticker: string) => on.get(ticker) ?? 0, [on]);
+
+  function press(path: string, body: unknown): Promise<Answer> {
+    return fetchFn(`${PROXY}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-RC-Panel': panel },
+      body: JSON.stringify(body),
+    }).then(async (r) => {
+      const answer = (await r.json().catch(() => ({}))) as Answer;
+      if (!r.ok || answer.ok !== true) throw new Error(answer.error ?? answer.detail ?? `HTTP ${r.status}`);
+      return answer;
+    });
+  }
+  const refused = (e: unknown) => setMessage(`Not changed: ${e instanceof Error ? e.message : String(e)}`);
+
+  async function toggle(id: string, ticker: string, want = !lists.find((l) => l.id === id)?.tickers.includes(ticker)) {
+    const key = pressKey(id, ticker);
+    setBusy((now) => new Set(now).add(key));
+    setFailed((now) => new Set([...now].filter((k) => k !== key)));
+    setMessage(undefined);
+    try {
+      const now = (await press(`${encodeURIComponent(id)}/tick/${encodeURIComponent(ticker)}`, { on: want })).on === true;
+      touched.current.set(key, now);
+      setLists((current) =>
+        current.map((l) => {
+          if (l.id !== id || l.tickers.includes(ticker) === now) return l;
+          return now
+            ? { ...l, count: l.count + 1, tickers: [...l.tickers, ticker] }
+            : { ...l, count: Math.max(0, l.count - 1), tickers: l.tickers.filter((t) => t !== ticker) };
+        }),
+      );
+    } catch (e) {
+      setFailed((now) => new Set(now).add(key));
+      refused(e);
+    } finally {
+      setBusy((now) => new Set([...now].filter((k) => k !== key)));
+    }
   }
 
-  return { lists, held, toggle, refused };
+  /** A new list with the open name on it. */
+  async function create(name: string, ticker: string) {
+    setMessage(undefined);
+    try {
+      const { list_id: id } = await press('new', { name });
+      await load();
+      if (id !== undefined) await toggle(id, ticker, true);
+    } catch (e) {
+      refused(e);
+    }
+  }
+
+  /** The menu opens clean, and reads the lists again when the last read failed (v1 #2130). */
+  function opened() {
+    setFailed(new Set());
+    setMessage(undefined);
+    if (status === 'failed') void load();
+  }
+
+  /** The menu's rows for one ticker: every list, ticked where it holds the name. */
+  function rows(ticker: string): WatchList[] {
+    return lists.map((l) => ({
+      id: l.id,
+      name: l.name,
+      group: l.group,
+      count: l.count,
+      holds: l.tickers.includes(ticker),
+      failed: failed.has(pressKey(l.id, ticker)),
+      busy: busy.has(pressKey(l.id, ticker)),
+    }));
+  }
+
+  return { status, count, rows, toggle, create, opened, message };
 }
 
-export type WatchSheetProps = {
-  ticker: string;
-  lists: readonly OwnList[];
-  onToggle: (id: string, ticker: string) => void;
-  onClose: () => void;
-  /** True once a tick press was refused: the menu says where lists are edited. */
-  refused?: boolean;
+export type WatchSheetProps = { ticker: string; watch: ReturnType<typeof useWatchLists>; onClose: () => void };
+
+const EMPTY = {
+  reading: 'Reading the lists…',
+  failed: 'The lists could not be read. Close and open this menu to try again.',
+  ready: 'No watch lists yet.',
 };
 
-/** The sheet over the page, bottom right. shortcut: `+ New list` and a refused tick say "edited in v1", because the
- * door's route table carries neither `/api/watchlists/new` nor the tick press; wire both when it does. */
-export function WatchSheet({ ticker, lists, onToggle, onClose, refused = false }: WatchSheetProps) {
-  const [asked, setAsked] = useState(false);
+/** The sheet over the page, bottom right. Mount it with `key={ticker}`: another name is another menu. */
+export function WatchSheet({ ticker, watch, onClose }: WatchSheetProps) {
+  const { opened } = watch;
+  useEffect(opened, []); // once, when the menu opens
+  const lists = watch.rows(ticker);
   return (
     <div className="rc-sheet-anchor" style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 40 }}>
       <WatchListMenu
         ticker={ticker}
-        lists={menuFor(lists, ticker)}
-        onToggle={(id) => onToggle(id, ticker)}
-        onNewList={() => setAsked(true)}
+        lists={lists}
+        empty={lists.length === 0 ? EMPTY[watch.status] : undefined}
+        message={watch.message}
+        onToggle={(id) => void watch.toggle(id, ticker)}
+        onNewList={(name) => void watch.create(name, ticker)}
         onClose={onClose}
       />
-      {(refused || asked) && (
-        <p className="rc-sheet-note" role="status" data-rc="watch-refused">
-          {LISTS_IN_V1}
-        </p>
-      )}
     </div>
   );
 }

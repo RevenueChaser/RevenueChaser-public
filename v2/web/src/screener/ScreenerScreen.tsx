@@ -31,13 +31,14 @@ import type { FromWorker } from '../hub/messages';
 import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { runRefresh } from './refresh';
-import { barFilters, defaults, filtersFrom, gicsNodes, indexFamilies, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
+import { barFilters, defaults, facetCounts, filtersFrom, gicsNodes, passAll, scopeSentence, themeNodes, toDate, without, type FilterMeta, type FilterRow, type FilterState } from './filters';
+import { useBoardFilters } from './filterState';
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import type { ScreenKit } from './kit';
 import { SCREEN_KITS } from './kits';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
 import { columnsAt, type ScreenerView } from './select';
-import { useWatchLists, WatchSheet } from './watch';
+import { panelName, useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
 
@@ -118,7 +119,6 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const [sort, setSort] = useState(() => sortFromSearch(search));
   const [selected, setSelected] = useState<string | null>(null);
   const nowMs = useMemo(() => Date.now(), []);
-  const [filters, setFilters] = useState(() => defaults(kit.rules));
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [headData, setHeadData] = useState<Obj | null>(null);
@@ -127,9 +127,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const detailsAsked = useRef(false);
   const [showPool, setShowPool] = useState(false);
   const searchBox = useRef<HTMLInputElement>(null);
-  const watch = useWatchLists();
+  const watch = useWatchLists(panelName(board));
   const [watchFor, setWatchFor] = useState<string | null>(null);
-  const onList = (ticker: string) => watch.held.has(ticker);
+  const toggleWatch = (ticker: string) => setWatchFor((now) => (now === ticker ? null : ticker));
   // Every request this screen sends the door: the envelope, the watch lists, then the head and detail parts.
   const requests = useRef(2);
   const wide = useWide();
@@ -148,12 +148,6 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       if (note === null) setReload((n) => n + 1);
     });
   }
-
-  // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
-  useEffect(() => {
-    const timer = setTimeout(() => setFilters((f) => (f.q === query ? f : { ...f, q: query })), 150);
-    return () => clearTimeout(timer);
-  }, [query]);
 
   useEffect(() => {
     const worker = new Worker(new URL('../hub/worker.ts', import.meta.url), { type: 'module' });
@@ -205,6 +199,16 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const body = open?.body as TableBody | undefined;
   const rows = body?.rows ?? [];
   const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
+  // The menus list the main list's names and the run's themes; undefined until they are in (`useBoardFilters`).
+  const mainFacts = tables[0] && view?.facts[tables[0].id];
+  const sectors = useMemo(() => (mainFacts === undefined ? undefined : gicsNodes(Object.values(mainFacts))), [mainFacts]);
+  const themes = useMemo(() => (headData === null ? undefined : themeNodes(head.meta.themes)), [headData, head.meta.themes]);
+  const { filters, change, search: searchFor, linked, setLinked, notes } = useBoardFilters(board, kit.rules, sectors, themes);
+  // v1: typing waits for a 150 ms pause before the rows are filtered again (`renderSoon`).
+  useEffect(() => {
+    const timer = setTimeout(() => searchFor(query), 150);
+    return () => clearTimeout(timer);
+  }, [query, searchFor]);
   const now = useMemo(() => toDate(head.meta.now) ?? new Date(nowMs), [head.meta.now, nowMs]);
   const mode = head.meta.earnings_mode === 'mark' ? 'mark' : 'filter';
   // v1 filters only the main list; a side list (no gates, index or theme) shows every row, as v1 does.
@@ -212,9 +216,9 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
   const cardRails = (open && view?.rails[open.id]) || undefined;
   const cards = tuning?.cards ?? null;
-  // One rule for the list and for the Index menu's counts: the menu counts with the index filter left out (v1 `base("index")`).
+  // One rule for the list and for the menus' counts: a menu counts with its own filter left out (v1 `base`).
   const keeps = useCallback(
-    (item: (typeof rows)[number], F: typeof filters) => {
+    (item: (typeof rows)[number], F: FilterState) => {
       if (!filtered) return true;
       const fact = facts[item.id];
       if (cards !== null && cardRails?.[item.id] !== undefined && !cards.has(item.id)) return false;
@@ -223,23 +227,13 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
     [filtered, facts, now, mode, cardRails, cards],
   );
   const shown = useMemo(() => rows.filter((item) => keeps(item, filters)), [rows, keeps, filters]);
-  // avo 12 Dec 2026 ("ekle"): each index in the menu with its count, as v1 shows it.
-  const indexCounts = useMemo(() => {
-    if (editing !== 'index') return undefined;
-    const counts: Record<string, number> = { all: 0 };
-    const label = (k: string) => head.meta.index_labels?.[k] ?? k;
-    for (const item of rows) {
-      if (!keeps(item, { ...filters, index: 'all' })) continue;
-      counts.all += 1;
-      const mine = facts[item.id]?.index ?? [];
-      for (const k of mine) counts[k] = (counts[k] ?? 0) + 1;
-      // A folder counts a name once, however many of the family's indexes carry it.
-      for (const f of indexFamilies(mine, label)) counts[`family:${f.family}`] = (counts[`family:${f.family}`] ?? 0) + 1;
-    }
-    return counts;
-  }, [editing, rows, keeps, filters, facts, head.meta.index_labels]);
-  const sectors = useMemo(() => gicsNodes(Object.values(facts)), [facts]);
-  const themes = useMemo(() => themeNodes(head.meta.themes), [head.meta.themes]);
+  // avo 12 Dec 2026 ("ekle"): each choice in an open menu with its count, as v1 shows it.
+  const counts = useMemo(() => {
+    if (editing === null) return undefined;
+    const base = without(filters, editing);
+    return facetCounts(editing, rows.filter((item) => keeps(item, base)).flatMap((item) => facts[item.id] ?? []), head.meta, now);
+    // `head.meta` is rebuilt every render; its data is `headData`.
+  }, [editing, rows, keeps, filters, facts, headData, now]);
   const pool = (open && view?.pools[open.id]) || [];
   const row = selected === null ? undefined : [...rows, ...pool].find((item) => item.id === selected);
   const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
@@ -273,7 +267,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
 
   function applySort(next: { key: string; direction: SortDirection } | null) {
     setSort(next);
-    window.history.replaceState(null, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}`);
+    window.history.replaceState(null, '', `${window.location.pathname}${searchWithSort(window.location.search, next)}${window.location.hash}`);
   }
 
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
@@ -291,9 +285,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
           ? { key: sorted.key, direction: sorted.direction }
           : null,
       );
-      const next = filtersFrom(s.filters, kit.rules);
       const q = typeof s.query === 'string' ? s.query : '';
-      setFilters({ ...next, q });
+      change({ ...filtersFrom(s.filters, kit.rules), q });
       setQuery(q);
       tuning?.restore(s.thresholds);
     },
@@ -374,7 +367,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       detail={
         row === undefined || body === undefined ? undefined : (
           <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
-            <RowCard columns={body.columns} row={row} formatCell={kit.cellText} renderCell={kit.renderCell} onList={onList} onOpenWatchLists={setWatchFor} />
+            <RowCard columns={body.columns} row={row} formatCell={kit.cellText} renderCell={kit.renderCell} listCount={watch.count} onOpenWatchLists={toggleWatch} />
             {kit.rail(rail, details?.[row.id] ?? null, nowMs, headData)}
           </DetailRail>
         )
@@ -400,8 +393,15 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
             // The search box is on the row, so an empty search needs no chip (Dell measure, 10 Dec 2026: Search "").
             filters={barFilters(filters, head.meta, now, outdated === null ? kit.rules : null).filter((f) => f.id !== 'search' || f.on)}
             scope={scopeSentence(rows.length, head.universe)}
+            onRemove={(id) => {
+              if (id === 'search') setQuery('');
+              change(without(filters, id));
+            }}
+            linked={linked}
+            onLinked={setLinked}
+            notes={notes}
             onClear={() => {
-              setFilters(defaults(kit.rules));
+              change(defaults(kit.rules));
               setQuery('');
               setEditing(null);
             }}
@@ -427,13 +427,13 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               <FilterEditor
                 id={editing}
                 state={filters}
-                onChange={setFilters}
+                onChange={change}
                 meta={head.meta}
                 now={now}
-                sectors={sectors}
-                themes={themes}
+                sectors={sectors ?? {}}
+                themes={themes ?? {}}
                 rules={kit.rules}
-                indexCounts={indexCounts}
+                counts={counts}
                 onDone={() => setEditing(null)}
               />
             )}
@@ -457,8 +457,8 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
               sort={sort}
               onSortChange={applySort}
               onRowClick={openRow}
-              onList={onList}
-              onOpenWatchLists={setWatchFor}
+              listCount={watch.count}
+              onOpenWatchLists={toggleWatch}
               caption={open.title}
               formatCell={kit.cellText}
               renderCell={kit.renderCell}
@@ -470,7 +470,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
           </button>
         )}
         {watchFor !== null && (
-          <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchFor(null)} />
+          <WatchSheet key={watchFor} ticker={watchFor} watch={watch} onClose={() => setWatchFor(null)} />
         )}
         {view !== null && kit.about(headData)}
         {loaded.status === 'ready' && body !== undefined && (

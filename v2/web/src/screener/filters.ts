@@ -93,7 +93,7 @@ export function filtersFrom(raw: unknown, known: RuleChips | null = null): Filte
   const mc = r.mc as Record<string, unknown> | undefined;
   const bound = (v: unknown) => (v === null ? null : typeof v === 'number' && Number.isFinite(v) ? v : undefined);
   if (mc !== null && typeof mc === 'object' && Array.isArray(mc.b) && bound(mc.min) !== undefined && bound(mc.max) !== undefined)
-    out.mc = { b: mc.b.filter((b): b is string => typeof b === 'string'), min: bound(mc.min) ?? null, max: bound(mc.max) ?? null };
+    out.mc = { b: mc.b.filter((b): b is string => MC_BUCKETS.some((known) => known.key === b)), min: bound(mc.min) ?? null, max: bound(mc.max) ?? null };
   const choice = (v: unknown): Choice | null => {
     const c = v as Record<string, unknown> | null;
     return c !== null && typeof c === 'object' && typeof c.key === 'string' && typeof c.label === 'string' && typeof c.level === 'number'
@@ -271,6 +271,54 @@ export function passAll(r: FilterRow, F: FilterState, now: Date, mode = 'filter'
     passEarnings(r, F, now, mode) &&
     passSearch(r, F.q)
   );
+}
+
+/** The state with one filter of the bar taken off: what its own menu counts with (v1 `base(skip)`), and what the × on
+ * its chip leaves. */
+export function without(F: FilterState, id: string): FilterState {
+  switch (id) {
+    case 'rules':
+      return { ...F, rules: Object.fromEntries(Object.keys(F.rules).map((k) => [k, false])) };
+    case 'index':
+      return { ...F, index: 'all' };
+    case 'mc':
+      return { ...F, mc: { b: [], min: null, max: null } };
+    case 'gics':
+    case 'theme':
+      return { ...F, [id]: null };
+    case 'earnings':
+      return { ...F, earn: 'any' };
+    case 'search':
+      return { ...F, q: '' };
+    default:
+      return F;
+  }
+}
+
+/** Names per choice of one menu, by the menu's own keys plus `all` (v1's count beside every option). `rows` are the
+ * rows that pass every other filter, one per ticker. */
+export function facetCounts(id: string, rows: readonly FilterRow[], meta: FilterMeta, now: Date): Record<string, number> {
+  const counts: Record<string, number> = { all: rows.length };
+  const label = (k: string) => meta.index_labels?.[k] ?? k;
+  const keysOf = (r: FilterRow): string[] => {
+    switch (id) {
+      case 'index':
+        // A folder counts a name once, however many of the family's indexes carry it.
+        return [...r.index, ...indexFamilies(r.index, label).map((f) => `family:${f.family}`)];
+      case 'mc':
+        return MC_BUCKETS.filter((b) => r.market_cap !== null && r.market_cap >= b.min && r.market_cap < b.max).map((b) => b.key);
+      case 'gics':
+        return gicsKeys(r);
+      case 'theme':
+        return r.theme_ids.length ? r.theme_ids : [UNTHEMED];
+      case 'earnings':
+        return [earnKey(r, now)];
+      default:
+        return [];
+    }
+  };
+  for (const r of rows) for (const k of new Set(keysOf(r))) counts[k] = (counts[k] ?? 0) + 1;
+  return counts;
 }
 
 /* ── the words on the bar (v1 trigger texts) ─────────────────────────────── */

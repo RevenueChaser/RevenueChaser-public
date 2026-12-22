@@ -148,7 +148,7 @@ export default function WatchlistsScreen() {
   const [tab, setTab] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Record<string, TabState>>({});
   const [watchFor, setWatchFor] = useState<string | null>(null);
-  const watch = useWatchLists();
+  const watch = useWatchLists('watchlists');
   const [ask, setAsk] = useState<Ask | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -514,8 +514,8 @@ export default function WatchlistsScreen() {
                   groups={groups}
                   formatCell={formatCell}
                   renderCell={renderCell}
-                  onList={(t) => watch.held.has(t)}
-                  onOpenWatchLists={setWatchFor}
+                  listCount={watch.count}
+                  onOpenWatchLists={(t) => setWatchFor((now) => (now === t ? null : t))}
                   onMove={jobList ? undefined : moveRow}
                   onMoveGroup={jobList ? undefined : moveSection}
                   groupActions={
@@ -571,7 +571,7 @@ export default function WatchlistsScreen() {
         )}
         {ask !== null && <AskText ask={ask} onClose={() => setAsk(null)} />}
         {watchFor !== null && (
-          <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchFor(null)} />
+          <WatchSheet key={watchFor} ticker={watchFor} watch={watch} onClose={() => setWatchFor(null)} />
         )}
       </div>
     </Shell>
