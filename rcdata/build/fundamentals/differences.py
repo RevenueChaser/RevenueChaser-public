@@ -36,11 +36,11 @@ RATIO_TOLERANCE = 0.05
 #: A neighbouring period or a sum of debt lines must match closer than ``MONEY_TOLERANCE``: debt moves less than that
 #: between two quarters, and several sums are tried. An EPS is a small round number that meets its neighbour by chance:
 #: there a shift shows on the net income's own row.
-EXACT = 0.001
+EXACT = 0.005
 #: A ratio closer to 1 than this is not a split.
 SPLIT_RATIO = 1.4
 #: A currency this near the dollar (EUR, CHF, GBP at times) proves nothing: its rate looks like any small gap.
-NEAR_PARITY = 1.25
+NEAR_PARITY = 1.0
 FEED_SPLIT_PERIODS = 3
 DEBT_LINES = ("total_debt", "debt_and_lease_total", "lt_debt_total", "debt_combined_total")
 _LEASES = {"op": "operating_lease", "fin": "finance_lease"}
@@ -138,7 +138,7 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
             WHEN d.field <> 'eps_diluted' AND d.value <> 0 AND least(abs(d.value - d.before), abs(d.value - d.after))
                                               <= {EXACT} * abs(d.value) THEN 'fiscal_shift'
             WHEN d.field = 'total_debt' AND d.value <> 0 AND ({debt}) THEN 'leases'
-            WHEN {split} AND n.cik IS NOT NULL AND x.cik IS NULL AND {repeats} >= 2 THEN 'split'
+            WHEN {split} AND n.cik IS NOT NULL AND x.cik IS NULL AND {repeats} >= 1 THEN 'split'
             WHEN {split} AND n.cik IS NULL AND {whole} AND {repeats} >= {FEED_SPLIT_PERIODS} THEN 'split'
             WHEN d.field = 'eps_diluted' AND n.cik IS NOT NULL AND x.cik IS NULL THEN 'per_share'
             WHEN d.field = 'eps_diluted' AND abs(d.value - d.sec_value * x.ratio)
@@ -152,7 +152,7 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
                                UNION ALL SELECT r.cik, r.period_end, y.eps_reported, '{yf_earnings.NAME}'
                                FROM {yf_earnings.STAGING} y JOIN earnings_reported r ON r.cik = y.cik
                                 AND abs(date_diff('day', r.report_date, y.report_date)) <= {yf_earnings.MATCH_DAYS}) f
-                WHERE f.cik = d.cik AND f.source <> d.source
+                WHERE f.cik = d.cik
                   AND abs(date_diff('day', f.period_end, d.period_end)) <= {days}
                   AND {wrds_fund.eps_gap('f.eps_reported', 'd.value')} <= {wrds_fund.EPS_TOLERANCE}) THEN 'adjusted_eps'
             END
