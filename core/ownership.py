@@ -444,7 +444,7 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
                 if est is None:
                     out[t]["note"] = f"shares count of {as_of} is from before a split and has no price check: check"
                     continue
-                n = min(carried, n, key=lambda count: abs(math.log(count / est)))
+                n = carried
             if est is not None and max(n / est, est / n) > SHARES_DISAGREE:
                 out[t]["note"] = (f"shares count {n:,.0f} and market cap ÷ price {est:,.0f} differ over "
                                   f"{SHARES_DISAGREE:g}x: check")
