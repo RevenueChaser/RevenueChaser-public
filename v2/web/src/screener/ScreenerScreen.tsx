@@ -329,7 +329,8 @@ export default function ScreenerScreen() {
   }
 
   // A column the board no longer has is not saved: the server would refuse a bad id, and with it the whole view.
-  const known = (key: string) => [SECTOR_COLUMN, ...tables.flatMap((panel) => (panel.body as TableBody).columns)].some((c) => c.key === key);
+  // Before the board is here nothing is known yet, so the list is saved as it is.
+  const known = (key: string) => tables.length === 0 || [SECTOR_COLUMN, ...tables.flatMap((panel) => (panel.body as TableBody).columns)].some((c) => c.key === key);
 
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
   const views = useScreenViews(

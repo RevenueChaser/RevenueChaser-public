@@ -188,7 +188,12 @@ export default function DashboardScreen() {
     const state = hub.widget(widget.id);
     return total + (state.status === 'ready' && state.body.kind === 'table' ? state.body.rows.length : 0);
   }, 0);
-  const oldest = parseAsof(stats.oldestAsof);
+  const asofs = widgets.flatMap((widget) => {
+    const state = hub.widget(widget.id);
+    const asof = state.status === 'ready' ? parseAsof(state.asof) : null;
+    return asof === null ? [] : [asof];
+  });
+  const oldest = asofs.length === 0 ? null : asofs.reduce((a, b) => (a <= b ? a : b));
   const narrow = width < NARROW_PX;
 
   function keep(next: Layout, was: LayoutItem | null, now: LayoutItem | null) {

@@ -246,3 +246,34 @@ test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put
   await page.locator('[data-rc="next-step-card"] button').click();
   await expect.poll(tops, { timeout: 5_000 }).toEqual(before);
 });
+
+test('a panel that was off during a drag comes back in its own place, and the drag is kept (#2198)', async ({ page }) => {
+  await openAt(page, 'light', 1187, '&view=dashboard');
+  await expect(page.locator('[data-widget]')).toHaveCount(14);
+  const box = async (id: string) => {
+    const at = (await page.locator(`[data-widget="${id}"]`).boundingBox())!;
+    return [Math.round(at.x), Math.round(at.y)];
+  };
+  await page.waitForTimeout(400);
+  const [breadth, curve] = [await box('macro-breadth'), await box('macro-curve')];
+  const add = page.locator('[data-rc="add-menu"]');
+  const toggle = async () => {
+    await add.locator('summary').click();
+    await add.getByRole('menuitemcheckbox', { name: 'Market breadth' }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  };
+  await toggle();
+  const title = (await page.locator('[data-widget="macro-vix"] .rc-panel-title').boundingBox())!;
+  await page.mouse.move(title.x + 5, title.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 300, title.y + 30, { steps: 8 });
+  await page.mouse.move(title.x + 600, title.y + 30, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  await toggle();
+  expect(await box('macro-breadth')).toEqual(breadth);
+  expect(await box('macro-vix')).toEqual(curve);
+  // The panel he dropped onto went under it, as the grid does without a hidden panel.
+  expect((await box('macro-curve'))[1]).toBeGreaterThan(curve[1]);
+});
