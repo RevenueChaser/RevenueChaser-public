@@ -9,8 +9,9 @@ beyond the Plotly CDN already used by the other boards.
 from __future__ import annotations
 
 import html as _html
+import math
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 from revenuechaser.core.config import PLOTLY_CDN_URL
 from revenuechaser.core.html_safe import script_json
@@ -27,6 +28,8 @@ from revenuechaser.core.reporting_common import (
     watch_buttons_html,
     watchlist_html,
 )
+
+from . import config
 
 CSS = """
 :root{--panel:var(--card);--panel2:var(--card-2);--text:var(--fg);--green:var(--pos);--neon:var(--pos);
@@ -80,6 +83,21 @@ body.loading:after{content:"Refreshing…";position:fixed;inset:0;display:flex;a
 table.mini{border-collapse:collapse;width:100%;font-size:12px}
 table.mini th,table.mini td{padding:5px 8px;border-bottom:1px solid var(--border);text-align:right}
 table.mini th:first-child,table.mini td:first-child{text-align:left;color:var(--muted)}
+button.tab{background:none;border:0;border-right:1px solid var(--border);font-family:inherit}
+button.tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.xhead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}
+.xnote{color:var(--muted);font-size:12.5px;margin:8px 0 0}
+.xnote.low{color:var(--amber)}
+table.xmap{table-layout:fixed;font-variant-numeric:tabular-nums}
+table.xmap th,table.xmap td{padding:5px 4px;text-align:center;white-space:nowrap}
+table.xmap th:first-child,table.xmap td:first-child{width:72px}
+table.xmap th:last-child,table.xmap td:last-child{text-align:right}
+table.xmap th small{display:block;color:var(--muted);font-weight:400}
+table.xmap .lead{font-weight:800}
+table.xmap .spot td{color:var(--amber);text-align:left;padding:2px 4px}
+table.xmap tfoot td{font-weight:700;border-top:2px solid var(--border)}
+.xp1{background:color-mix(in srgb,var(--pos) 10%,transparent)}.xp2{background:color-mix(in srgb,var(--pos) 20%,transparent)}.xp3{background:color-mix(in srgb,var(--pos) 30%,transparent)}.xp4{background:color-mix(in srgb,var(--pos) 40%,transparent)}
+.xn1{background:color-mix(in srgb,var(--neg) 10%,transparent)}.xn2{background:color-mix(in srgb,var(--neg) 20%,transparent)}.xn3{background:color-mix(in srgb,var(--neg) 30%,transparent)}.xn4{background:color-mix(in srgb,var(--neg) 40%,transparent)}
 .empty{color:var(--muted);font-size:13px;padding:20px;text-align:center}
 .disclaimer{color:var(--muted);font-size:11.5px;margin-top:8px;line-height:1.6}
 """
@@ -87,7 +105,7 @@ table.mini th:first-child,table.mini td:first-child{text-align:left;color:var(--
 JS = r"""
 var PLOTCFG={responsive:true,displayModeBar:false};
 // Re-fit every chart to its box once the page has laid out (a phone otherwise keeps Plotly's first width).
-window.addEventListener('load',function(){ document.querySelectorAll('.chart').forEach(function(d){ if(d.data){ Plotly.Plots.resize(d); } }); });
+window.addEventListener('load',function(){ document.querySelectorAll('.chart').forEach(function(d){ if(d.data && d.offsetParent){ Plotly.Plots.resize(d); } }); });
 function cv(n){ return getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim(); }  // theme token
 function cva(n,a){  // a hex theme token as rgba: Plotly fills take no trace opacity
   var h=cv(n).replace('#',''); if(h.length===3){ h=h.replace(/./g,'$&$&'); }
@@ -251,6 +269,28 @@ function onPick(ticker){
   document.body.classList.add("loading");
   location.search = "?refresh=1&ticker=" + encodeURIComponent(ticker);
 }
+// The expiry map (#1842) is drawn on the server; the page only switches views and measures.
+function press(group,key){
+  document.querySelectorAll('[data-'+group+']').forEach(function(b){ b.setAttribute('aria-pressed',b.dataset[group]===key); b.classList.toggle('on',b.dataset[group]===key); });
+}
+function showMeasure(key){
+  press('measure',key);
+  document.querySelectorAll('.xmeasure').forEach(function(d){ d.hidden=d.id!=='x-'+key; });
+}
+function showView(view){
+  press('view',view);
+  document.getElementById('body').hidden=view!=='prob';
+  document.getElementById('xmap').hidden=view!=='map';
+  try{ localStorage.setItem('rc-oipd-view',view); }catch(e){}
+  if(view==='prob'){ document.querySelectorAll('.chart').forEach(function(d){ if(d.data){ Plotly.Plots.resize(d); } }); }
+}
+function initMap(){
+  document.querySelectorAll('[data-measure]').forEach(function(b){ b.onclick=function(){ showMeasure(b.dataset.measure); }; });
+  var views=document.querySelectorAll('[data-view]');
+  views.forEach(function(b){ b.onclick=function(){ showView(b.dataset.view); }; });
+  var kept=null; try{ kept=localStorage.getItem('rc-oipd-view'); }catch(e){}   // a ticker pick reloads the page
+  if(views.length && kept==='map'){ showView('map'); }
+}
 function init(){
   RCF = RCFilters.mount({root: "#rc-filters", rows: DATA, meta: META, onChange: function(){ render(); }});
   RCInfo.wire();
@@ -262,6 +302,7 @@ function init(){
   render();
   window.OIPD_TICKER = FOCAL || "";
   document.body.dataset.ticker = window.OIPD_TICKER;
+  initMap();
   if(PAYLOAD.error){
     document.getElementById('err').style.display='block';
     document.getElementById('err').textContent=PAYLOAD.error;
@@ -293,6 +334,99 @@ def _share_price(spot) -> str:
         return f"${float(spot):,.2f}"
     except (TypeError, ValueError):
         return "—"
+
+
+def _money(v: float) -> str:
+    """A signed compact figure for a cell: ``+944K``, ``-1.24B``. The ``$`` is said once, in the unit line."""
+    a = abs(v)
+    for size, unit in ((1e9, "B"), (1e6, "M"), (1e3, "K"), (1, "")):
+        if a >= size * 0.9995:
+            a /= size
+            break
+    if a < 0.5 and not unit:
+        return "0"
+    digits = 0 if a >= 99.95 or not unit else 1 if a >= 9.995 else 2
+    return f"{'+' if v > 0 else '-'}{a:.{digits}f}{unit}"
+
+
+def _day(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d:%b}" + (f" '{d:%y}" if d.year != date.today().year else "")
+
+
+def _measure_html(m: dict, xm: dict, first: bool) -> str:
+    """One measure's leaders, table and coverage line."""
+    spot, days = xm["spot"], [_day(e["date"]) for e in xm["expiries"]]
+    peak = max((abs(v) for r in m["rows"] for v in r["cells"] if v), default=0)
+    leaders = sorted(((k, v, day) for ld, day in zip(m["leaders"], days) if ld for k, v in [ld]),
+                     key=lambda x: -abs(x[1]))
+
+    def tile(label: str, side: list) -> str:
+        """The nearest leading strike, and the next one, each with its largest expiry."""
+        best = list({k: (k, v, day) for k, v, day in reversed(side)}.values())
+        near = sorted(best, key=lambda x: abs(x[0] - spot))[:2]
+        lines = [f"{day}, {_money(v)}" for _, v, day in near]
+        if len(near) > 1:
+            lines[1] = f"next ${near[1][0]:,g}: {lines[1]}"
+        return (f'<div class="kpi"><div class="v">{f"${near[0][0]:,g}" if near else "—"}</div><div class="l">{label}</div>'
+                f'<div class="l">{" · ".join(lines) or "no expiry leads on this side"}</div></div>')
+
+    def cell(v: float | None, lead: bool = False) -> str:
+        if v is None:
+            return "<td>—</td>"
+        share = abs(v) / peak if peak else 0
+        step = math.ceil(4 * share) if share >= 0.01 else 0     # under 1% of the peak stays untinted
+        cls = (f"x{'p' if v > 0 else 'n'}{step}" if step else "") + (" lead" if lead else "")
+        return f'<td class="{cls}">{"★ " if lead else ""}{_money(v)}</td>'
+
+    body, marked = [], False
+    divider = f'<tr class="spot"><td colspan="{len(days) + 1}">Share price ${spot:,.2f}</td></tr>'
+    for r in m["rows"]:
+        if not marked and r["strike"] <= spot:
+            body.append(divider)
+            marked = True
+        body.append(f'<tr><td>{r["strike"]:,g}</td>' + "".join(
+            cell(v, bool(ld) and ld[0] == r["strike"]) for v, ld in zip(r["cells"], m["leaders"])) + "</tr>")
+    if not marked:
+        body.append(divider)
+    head = "".join(f'<th scope="col">{day}<small>{e["dte"]}d</small></th>' for day, e in zip(days, xm["expiries"]))
+    foot = "".join(f'<td>{"—" if v is None else _money(v)}</td>' for v in m["totals"])
+    pct = lambda x: "—" if x is None else f"{x:.0%}"  # noqa: E731
+    lost = m["oi_unused_share"]
+    gaps = [f'{m["contracts_used"]:,} of {xm["contracts"]:,} contracts used',
+            f'{"—" if lost is None else format(lost, ".1%")} of open interest has no '
+            f'{"gamma" if m["needs"] == "gamma" else "implied volatility"}']
+    if xm["no_oi"]:
+        gaps.append(f'no open interest figure on {xm["no_oi"]:,}')
+    if xm["roots_dropped"]:
+        gaps.append("left out separate contracts " + _html.escape(", ".join(xm["roots_dropped"])))
+    low = " low" if lost is not None and lost > config.MAP_LOW_COVERAGE else ""
+    return f"""<div class="xmeasure" id="x-{m['key']}"{'' if first else ' hidden'}>
+      <div class="kpis">{tile("Largest leader", leaders[:1])}{tile("Nearest leader above the share price", [x for x in leaders if x[0] > spot])}{tile("Nearest leader below the share price", [x for x in leaders if x[0] < spot])}</div>
+      <table class="mini xmap"><caption class="xnote">Net {m['label'].lower()}, {m['unit']}</caption>
+        <thead><tr><th scope="col">Strike $</th>{head}</tr></thead><tbody>{''.join(body)}</tbody>
+        <tfoot><tr><td>All strikes</td>{foot}</tr></tfoot></table>
+      <p class="xnote">{len(m['rows'])} of {m['strikes_total']} strikes shown, {pct(m['gross_share'])} of the exposure · {len(days)} of {xm['expiries_total']} expiries, {pct(xm['oi_share'])} of open interest</p>
+      <p class="xnote{low}">{' · '.join(gaps)}</p>
+    </div>"""
+
+
+def _map_html(payload: dict, hidden: bool) -> str:
+    """The expiry map panel (#1842), or "" when the chain gives none."""
+    xm = payload.get("expiry_map")
+    if not xm:
+        return ""
+    buttons = "".join(f'<button type="button" class="tab{" on" if i == 0 else ""}" data-measure="{m["key"]}" '
+                      f'aria-pressed="{"true" if i == 0 else "false"}">{m["label"]}</button>'
+                      for i, m in enumerate(xm["measures"]))
+    asof = _html.escape(str(payload.get("asof") or "—"))
+    oi = f" (open interest as of {_html.escape(str(payload['oi_date']))})" if payload.get("oi_date") else ""
+    return f"""<div class="panel" id="xmap"{' hidden' if hidden else ''}>
+    <div class="xhead"><h2 style="margin:0">Expiry map</h2><div class="tabs">{buttons}</div></div>
+    <p class="xnote" style="margin:0 0 12px">Each column is one expiry. ★ marks the strike with the largest net exposure in that expiry.
+      Green is net positive, red is net negative, stronger colour is larger. Measured from the {asof} close{oi}; it changes with the next update.</p>
+    {''.join(_measure_html(m, xm, i == 0) for i, m in enumerate(xm['measures']))}
+  </div>"""
 
 
 def _rate_line(payload: dict) -> str:
@@ -367,8 +501,12 @@ def render_oipd_dashboard(payload: dict) -> str:
 
     if error:
         body = (f'<div class="err" id="err" style="display:block">{_html.escape(error)}</div>'
-                '<div class="empty">Nothing to show yet.</div>')
+                + (_map_html(payload, hidden=False) or '<div class="empty">Nothing to show yet.</div>'))
     else:
+        xmap = _map_html(payload, hidden=True)
+        switch = ("" if not xmap else '<div class="controls"><div class="frow"><div class="tabs">'
+                  '<button type="button" class="tab on" data-view="prob" aria-pressed="true">Probability</button>'
+                  '<button type="button" class="tab" data-view="map" aria-pressed="false">Expiry map</button></div></div></div>')
         close_label = "16:00 close" if _is_alpaca(payload) else "last close"
         body = f"""
   <div class="warn" id="warn"></div>
@@ -382,6 +520,8 @@ def render_oipd_dashboard(payload: dict) -> str:
     <div class="stat"><div class="v">{_html.escape(str(payload.get('horizon_days') or '—'))}</div><div class="l">Horizon (days)</div>
       <div class="d">{_html.escape(_rate_line(payload))}</div></div>
   </div>
+  {switch}
+  {xmap}
   <div id="body">
     <div class="panel">
       <h2>Probability fan</h2>
@@ -431,7 +571,10 @@ def render_oipd_dashboard(payload: dict) -> str:
         "The <b>fan</b> shows the 5–95% and 25–75% price bands across maturities; the <b>median</b> "
         "is the 50th percentile. Use the expiry tabs to inspect one distribution's PDF/CDF, its "
         "fitted smile, and tail probabilities. All figures are <b>risk-neutral</b> — a pricing "
-        f"convention, not a real-world forecast. The chains come from the nightly options build ({source_help}): "
+        "convention, not a real-world forecast. The <b>Expiry map</b> sums open interest times gamma, vega or vanna by "
+        "strike and expiry. Its signs are a convention, not known positions: calls count positive and puts negative, "
+        "as if dealers were long calls and short puts, and every contract counts as 100 shares. A level on it is not "
+        f"a price forecast. The chains come from the nightly options build ({source_help}): "
         "the option watch list, names reporting within 28 days and names that reported in the last 30 (SPY for the "
         "S&P 500). Add a name to the option "
         "list on the Watch lists board: its quotes are saved from the next stored session, and its older history "

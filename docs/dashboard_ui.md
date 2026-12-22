@@ -371,6 +371,9 @@ nested grouping). Count is `{n} names`.
 - Default focal: a name that is actually in the filtered universe (not a hard-coded `SPY` if filters exclude it).
 - Refresh and Fetch both fit the nightly options build's chain (`engine.build`); the board makes no UW call and
   keeps no store of its own (#1059, #1422).
+- **Expiry map** (#1842): a view switch beside Probability. Net gamma, vega and vanna by strike x expiry for the same
+  expiries as the tabs (`module_oipd/expiry_map.py`, one `MEASURES` entry per measure). It does not need a fit, so it
+  also shows under the error box. Leaders, totals and coverage use every strike; the table draws the top 20.
 
 ---
 

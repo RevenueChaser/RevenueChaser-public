@@ -48,6 +48,10 @@ PENALTY_WEIGHT = 25.0
 # chains is 0.06 to 0.17 per name (live check L2, 18 Nov 2026), so the cap drops only the wide wings.
 MAX_REL_SPREAD = 0.5
 
+# ── Expiry map (#1842): display only, so not part of ``fit_config`` ──────────────
+MAP_STRIKES = 20           # strike rows drawn: the largest gross exposure, plus every expiry's leading strike
+MAP_LOW_COVERAGE = 0.10    # the coverage line turns amber when more open interest than this has no greek
+
 # ── Density grid (review N13) ───────────────────────────────────────────────
 # The log-moneyness grid ProbCurve integrates on: half-width = clamp(SD_MULT * sd, MIN_HALF_WIDTH, HALF_CAP).
 GRID = {"min_half_width": 2.5, "sd_mult": 8.0, "half_cap": 6.0, "grid_n": 801}
