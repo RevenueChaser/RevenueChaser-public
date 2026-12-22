@@ -1,10 +1,11 @@
 """What the screens want live (Brain, 6 Dec 2026 19:15 Amsterdam; avo's Q1 = A: the open watch list and the board on
 screen, at most 90 lines).
 
-The door marks a need and nothing else: a client's ``GET /api/v1/quotes?list=<id>&board=<key>`` sets
-``<p>:want:list:<id>`` and ``<p>:want:board:<key>`` with a short TTL, and every poll renews it. The ingest is the only
-one that turns needs into symbols and lines: :class:`Wants` is its ``symbols`` callable. Lists come first, each in its
-own order, then boards; the ingest cuts the result at 90, so an over-long list keeps its first 90 and names the rest
+The door marks a need and nothing else: a client's ``GET /api/v1/quotes?list=<id>&board=<key>&sym=<ticker>`` sets
+``<p>:want:list:<id>``, ``<p>:want:board:<key>`` and ``<p>:want:sym:<ticker>`` with a short TTL, and every poll renews
+it. The ingest is the only one that turns needs into symbols and lines: :class:`Wants` is its ``symbols`` callable. The
+ticker opened on its own (#1684: any ticker goes live when avo opens it) comes first and also gets a chart
+(``Wants.opened``), then the lists, each in its own order, then boards; the ingest cuts the result at 90, so an over-long list keeps its first 90 and names the rest
 "over the cap" in ``feed.not_live`` (never dropped silently). No screen open means no key, an empty set and no line.
 A need that stops being renewed lapses after ``WANT_TTL_S``; the ingest then frees its lines ``RELEASE_S`` later.
 
@@ -19,7 +20,7 @@ import urllib.request
 from typing import Callable
 
 WANT_TTL_S = 10           # a 1 s poll renews it; a closed screen lapses within 10 s, then RELEASE_S frees the lines
-KINDS = ("list", "board")  # the order the set is built in: the open list first, then the board on screen
+KINDS = ("sym", "list", "board")  # the order the set is built in: the opened ticker, the open list, the board
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")  # anchored: the door also hands it to FastAPI
 LISTS_EVERY_S = 60         # how often the watch lists are read from the dashboard
 BOARD_EVERY_S = 300        # how often a board's tickers are read from its envelope (a board run is hours apart)
@@ -74,7 +75,7 @@ def door_board(key: str, url: str = BOARD_URL) -> list[str]:
 
 
 class Wants:
-    """The ingest's ``symbols`` callable: the tickers of every live need, lists first, each in its own order."""
+    """The ingest's ``symbols`` callable: the tickers of every live need, the opened ticker first, then lists, each in its own order."""
 
     def __init__(self, r, *, prefix: str = "rc", lists: Callable[[], dict] = dashboard_lists,
                  board: Callable[[str], list] = door_board, clock: Callable[[], float] = time.monotonic):
@@ -82,6 +83,7 @@ class Wants:
         self._lists: dict[str, list[str]] = {}
         self._lists_at = float("-inf")
         self._boards: dict[str, tuple[float, list[str]]] = {}
+        self.opened: list[str] = []      # the tickers opened on their own at the last read, newest mark first
 
     def needs(self) -> list[tuple[str, str]]:
         found = []
@@ -89,16 +91,21 @@ class Wants:
             k = k.decode() if isinstance(k, bytes) else k
             kind, _, key = k[len(self.p) + len(":want:"):].partition(":")
             if kind in KINDS and key:
-                found.append((KINDS.index(kind), key, kind))
-        return [(kind, key) for _, key, kind in sorted(found)]
+                # A ticker the reader left stops being renewed, so its TTL is the shorter one: newest first.
+                age = -self.r.pttl(k) if kind == "sym" else 0
+                found.append((KINDS.index(kind), age, key, kind))
+        return [(kind, key) for _, _, key, kind in sorted(found)]
 
     def __call__(self) -> list[str]:
         now, out = self.clock(), {}
         needs = self.needs()
+        self.opened = [key.upper() for kind, key in needs if kind == "sym"]
         if any(kind == "list" for kind, _ in needs) and now - self._lists_at >= LISTS_EVERY_S:
             self._lists, self._lists_at = self.lists(), now
         for kind, key in needs:
-            if kind == "list":
+            if kind == "sym":
+                tickers = [key.upper()]
+            elif kind == "list":
                 tickers = self._lists.get(key, [])
             else:
                 at, tickers = self._boards.get(key, (float("-inf"), []))

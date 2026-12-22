@@ -196,3 +196,170 @@ def test_a_symbol_off_the_lists_is_released_about_a_minute_after_the_read_that_d
     for t in range(ingest.SYMBOLS_EVERY_S + 1, ingest.SYMBOLS_EVERY_S + ingest.RELEASE_S + 1):
         ing.step(T0 + t)
     assert src.subscribed == {"A"} and c.smembers(f"{p}:symbols") == {"A"}
+
+
+COMPETING = "No market data during competing live session"
+
+
+def test_a_competing_session_pauses_the_feed_keeps_the_lines_and_asks_again_each_minute(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("error", "A", 10197, COMPETING), ("error", "B", 10197, COMPETING))
+    ing.step(T0 + 1)
+    f = feed(c, p)
+    assert f["state"] == "down" and "another session" in f["last_error"] and json.loads(f["not_live"]) == {}
+    assert src.subscribed == {"A", "B"} and src.subscribe_calls == 2
+    for t in range(2, 61):
+        ing.step(T0 + t)
+    assert src.subscribe_calls == 2                                      # not once a second
+    ing.step(T0 + 61)
+    assert src.subscribe_calls == 4 and feed(c, p)["state"] == "down"
+    src.push(("error", "A", 10197, COMPETING))                           # still his session: down, the next try waits
+    ing.step(T0 + 62)
+    for t in range(63, 121):
+        ing.step(T0 + t)
+    assert src.subscribe_calls == 4
+    ing.step(T0 + 121)
+    assert src.subscribe_calls == 6
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0 + 122)
+    assert feed(c, p)["state"] == "up"
+
+
+def test_a_tick_already_on_its_way_does_not_end_a_pause(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("error", "A", 10197, COMPETING), ("quote", "B", {"last": 1.0}))
+    ing.step(T0 + 1)
+    assert feed(c, p)["state"] == "down"
+
+
+def test_one_farm_coming_back_does_not_end_the_fault_of_another(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("error", None, 2103, "Market data farm connection is broken:usfarm"),
+             ("error", None, 2104, "Market data farm connection is OK:cashfarm"))
+    ing.step(T0 + 1)
+    assert feed(c, p)["state"] == "down"
+    src.push(("error", None, 2104, "Market data farm connection is OK:usfarm"))
+    ing.step(T0 + 2)
+    assert feed(c, p)["state"] == "up"
+
+
+def test_a_new_session_asks_a_refused_symbol_once_more(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("error", "A", 354, "Requested market data is not subscribed"))
+    ing.step(T0 + 1)
+    assert "354" in json.loads(feed(c, p)["not_live"])["A"]
+    src.drop("gateway restart")
+    for t in range(2, 10):
+        ing.step(T0 + t)
+    assert src.connects == 2 and src.subscribed == {"A"} and src.subscribe_calls == 2
+
+
+def test_a_warning_on_one_request_is_not_a_refusal(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("error", "A", 2176, "Warning: fractional share size rules"))
+    ing.step(T0 + 1)
+    assert src.subscribed == {"A"} and json.loads(feed(c, p)["not_live"]) == {}
+
+
+def test_a_reopened_symbol_sends_its_unchanged_quote_again(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0 + 1)
+    first = int(c.hget(f"{p}:quote:A", "seq"))
+    want(c, p, T0)
+    for t in range(2, ingest.RELEASE_S + 2 * ingest.SYMBOLS_EVERY_S + 2):
+        ing.step(T0 + t)
+    assert src.subscribed == set()
+    want(c, p, T0, "A")
+    ing.step(T0 + 100)
+    src.push(("quote", "A", {"last": 1.0}))                              # after hours: the same price
+    ing.step(T0 + 101)
+    assert int(c.hget(f"{p}:quote:A", "seq")) > first
+
+
+# ── charts (#1684) ──
+def chart(r, *syms, **kw):
+    src, ing, c, p = make(r, **kw)
+    opened = list(syms)
+    ing.charts = lambda: list(opened)
+    return src, ing, c, p, opened
+
+
+def bars(c, p, sym):
+    raw = c.get(f"{p}:bars:{sym}")
+    return raw and json.loads(raw)
+
+
+def test_an_opened_ticker_gets_its_bars_and_an_update_replaces_the_forming_one(r):
+    src, ing, c, p, opened = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    assert src.charts == {"A"} and feed(c, p)["lines_used"] == "2"       # the quote and the chart are a line each
+    src.push(("bars", "A", [(60, 1.0, 2.0, 0.5, 1.5, 10.0), (120, 1.5, 1.6, 1.4, 1.5, 5.0)]))
+    ing.step(T0 + 1)
+    src.push(("bars", "A", [(120, 1.5, 1.9, 1.4, 1.8, 9.0)]))
+    ing.step(T0 + 2)
+    assert bars(c, p, "A") == {"t": [60, 120], "o": [1.0, 1.5], "h": [2.0, 1.9], "l": [0.5, 1.4], "c": [1.5, 1.8],
+                               "v": [10.0, 9.0], "ts": T0 + 2}
+    assert 0 < c.ttl(f"{p}:bars:A") <= ingest.QUOTE_TTL_S
+    opened.clear()
+    ing.step(T0 + 4)
+    assert src.charts == set() and src.subscribed == {"A"}
+
+
+def test_a_refused_chart_says_why_and_leaves_the_quote_alone(r):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bar_error", "A", 162, "Historical Market Data Service error message:No market data permissions"))
+    for t in range(1, 10):
+        ing.step(T0 + t)
+    assert src.charts == set() and "162" in bars(c, p, "A")["error"]
+    assert src.subscribed == {"A"} and json.loads(feed(c, p)["not_live"]) == {} and feed(c, p)["state"] == "up"
+
+
+def test_charts_are_capped_and_take_their_lines_from_the_same_90(r):
+    syms = [f"S{i:03d}" for i in range(95)]
+    src, ing, c, p, _ = chart(r, *syms[:6])
+    want(c, p, T0, *syms)
+    ing.step(T0)
+    assert src.charts == set(syms[:ingest.MAX_CHARTS])
+    assert len(src.subscribed) == ingest.MAX_LINES - ingest.MAX_CHARTS
+    assert feed(c, p)["lines_used"] == str(ingest.MAX_LINES)
+
+
+def test_a_ticker_opened_over_a_full_list_gets_a_line_at_once(r):
+    syms = [f"S{i:03d}" for i in range(ingest.MAX_LINES)]
+    src, ing, c, p = make(r)
+    want(c, p, T0, *syms)
+    ing.step(T0)
+    want(c, p, T0, "NVDA", *syms)
+    ing.step(T0 + ingest.SYMBOLS_EVERY_S)
+    assert "NVDA" in src.subscribed and len(src.subscribed) == ingest.MAX_LINES
+    assert set(json.loads(feed(c, p)["not_live"])) == {syms[-1]}
+
+
+def test_lost_data_and_a_new_session_bring_the_charts_back(r):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.charts.clear()
+    src.push(("error", None, ingest.DATA_LOST, "Connectivity restored - data lost"))
+    ing.step(T0 + 1)
+    assert src.charts == {"A"}
+    src.drop("gateway restart")
+    for t in range(2, 10):
+        ing.step(T0 + t)
+    assert src.connects == 2 and src.charts == {"A"}
