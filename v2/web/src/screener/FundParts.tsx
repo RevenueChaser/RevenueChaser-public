@@ -4,17 +4,21 @@ import { useEffect, useState, type ReactNode } from 'react';
 
 import type { ColumnSpec, PriceCell, Row } from '../board/envelope';
 import { Banner, Chip, PriceStack } from '../components';
+import { isMissing, MISSING } from '../format/format';
 import {
   ALL_GOOD_TEXT,
   AUDIT_TITLE,
   COUNTRIES_NOTE,
   DISCLAIMER,
+  EVENT_TITLE,
+  FILING_NOTES_TEXT,
   PRICE_LINE,
   RAIL_SECTIONS,
   RULE_LINES,
   SUB_LINE,
   WEAK_TITLE,
   auditLines,
+  compustatTip,
   countriesSub,
   countrySummary,
   eventLine,
@@ -511,6 +515,7 @@ export function AboutFold({ head }: { head: Obj | null }) {
         </ul>
       )}
       <p>{helpText(head)}</p>
+      <p>{FILING_NOTES_TEXT}</p>
       <p>{PRICE_LINE}</p>
       <p>{DISCLAIMER}</p>
     </details>
@@ -567,7 +572,7 @@ function Countries({ g }: { g: Obj }) {
               <tr key={i}>
                 <td title={String(r.member ?? '')}>{String(r.label ?? '')}</td>
                 <td>{money(unit, r.value)}</td>
-                <td>{r.compustat === null || r.compustat === undefined ? '—' : money(unit, r.compustat)}</td>
+                <td title={compustatTip(r)}>{r.compustat === null || r.compustat === undefined ? '—' : money(unit, r.compustat)}</td>
                 <td data-kind={mark.kind} title={geoTip(r)}>
                   {mark.text}
                   {r.weak ? <span title={WEAK_TITLE}> weak</span> : null}
@@ -607,7 +612,7 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
     'Events and audit':
       event || audit.badges.length ? (
         <>
-          {event && <p>{event}</p>}
+          {event && <p title={EVENT_TITLE}>{event}</p>}
           {audit.badges.map((b) => (
             <Chip key={b} label={b} tone="amber" title={AUDIT_TITLE} />
           ))}
@@ -634,8 +639,11 @@ export function RailSections({ row, countries, nowMs }: { row: Obj | null; count
  * and its negative FY0 EBIT margin; undefined leaves the text. The same rules as Android's `RowCardView`. */
 export function screenerCell(column: ColumnSpec, row: Row, text: string): ReactNode | undefined {
   const raw = row.cells[column.key];
-  if (column.kind === 'price' && typeof raw === 'object' && raw !== null)
+  if (column.kind === 'price' && typeof raw === 'object' && raw !== null) {
+    const p = raw as PriceCell;
+    if (isMissing(p.price) && isMissing(p.d1) && isMissing(p.w1)) return MISSING;
     return <PriceStack cell={raw as PriceCell} symbol={column.symbol ?? ''} precision={column.precision} move={move} />;
+  }
   const chip = gateChip(column, row);
   if (chip !== null) return <Chip label={chip.label} tone={chip.tone} />;
   if (column.key === 'sector' && row.cells.commodity === COMMODITY)

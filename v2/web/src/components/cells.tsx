@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import type { PriceCell, SortDirection, Tone, Value } from '../board/envelope';
-import { caretFor, isMissing, pct, price as priceText, signTone } from '../format/format';
+import { caretFor, isMissing, MISSING, pct, price as priceText, signTone } from '../format/format';
 import { openBoard } from './boards';
 import { monogramLetters, monogramTint, TILE_PX } from './monogram';
 
@@ -267,8 +267,8 @@ export function SortableHeader({
 }
 
 /** The price cell: the price, then `1D` and `1W` under it, split by the column's own centre line (contract §3).
- * A missing value leaves its place empty (contract §11): no price, no `1D` and no `1W` is an empty cell, and with
- * neither horizon the second line is left out. `precision` is the column's, as the table's other cells use it. */
+ * No price, no `1D` and no `1W` is an empty cell; with one of them, a missing one shows "—" in its place
+ * (contract §11), and with neither horizon the second line is left out. `precision` is the column's, as the table's other cells use it. */
 export function PriceStack({
   cell,
   symbol = '',
@@ -285,7 +285,7 @@ export function PriceStack({
   if (isMissing(cell.price) && !moves) return null;
   return (
     <span className="rc-price" data-rc="price-cell">
-      <span className="rc-price-value">{isMissing(cell.price) ? '' : priceText(cell.price, symbol, precision)}</span>
+      <span className="rc-price-value">{isMissing(cell.price) ? MISSING : priceText(cell.price, symbol, precision)}</span>
       {moves && (
         <span className="rc-price-changes">
           <span className="rc-price-d1" data-tone={signTone(cell.d1)}>

@@ -110,6 +110,24 @@ describe('the screen', () => {
     expect(container.querySelectorAll('.rc-tr[data-clickable="true"]').length).toBe(total);
   });
 
+  it('FU9: the pool stays under the selected rows whatever the sort', async () => {
+    const { container, getByRole, getByText } = render(<ScreenerScreen />);
+    const answer = ready() as Extract<FromWorker, { kind: 'ready' }>;
+    const envelope = sample as unknown as Envelope;
+    const data = {
+      rows: [],
+      turnaround: [{ ticker: 'LOW', ebit_margin_fy0: 0.01 }, { ticker: 'MID', ebit_margin_fy0: 0.2 }],
+      turnaround_pool: [{ ticker: 'TOP', ebit_margin_fy0: 0.9 }],
+    };
+    answer.views = { screener: selectScreener({ layout: envelope.layout, data }, NOW, FUND_DATA) };
+    act(() => FakeWorker.last?.onmessage?.({ data: answer } as MessageEvent<FromWorker>));
+    fireEvent.click(await waitFor(() => getByText('Turnaround 2')));
+    fireEvent.click(getByText('Show the pool (1)'));
+    fireEvent.click(getByRole('button', { name: /FY0 EBIT margin/ }));
+    const rows = [...container.querySelectorAll('.rc-tr[data-clickable="true"]')].map((r) => r.querySelector('.rc-td-figure')?.textContent);
+    expect(rows).toEqual(['MID', 'LOW', 'TOP']);
+  });
+
   it('REFRESH runs the job, reads running and is greyed with its reason meanwhile, then reloads the envelope (D7 = B)', async () => {
     let finish: () => void = () => undefined;
     const done = new Promise<void>((resolve) => (finish = resolve));

@@ -89,6 +89,8 @@ export function sortFor(sort: Sort | null, columns: readonly ColumnSpec[]): Sort
   return columns.some((c) => c.key === head) ? sort : null;
 }
 
+const POOL_GROUPS = [{ key: '', label: '' }, { key: 'pool', label: '' }];
+
 /** W8: the 1884 px laptop has room for the Sector column. */
 const WIDE = '(min-width: 1884px)';
 function useWide(): boolean {
@@ -262,8 +264,10 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
       .catch(() => (detailsAsked.current = false));
   }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
-  const columns = useMemo(() => (body === undefined ? [] : columnsAt(body.columns, wide, kit.wide)), [body, wide, kit]);
-  const tableRows = useMemo(() => (showPool ? [...shown, ...pool] : shown), [showPool, shown, pool]);
+  const columns = useMemo(() => (body === undefined ? [] : [...columnsAt(body.columns, wide, kit.wide), ...(kit.added?.[body.rowsFrom ?? ''] ?? [])]), [body, wide, kit]);
+  // The pool stays under the list whatever the sort (v1): two groups with no header, each sorted within itself.
+  const withPool = showPool && pool.length > 0;
+  const tableRows = useMemo(() => (withPool ? [...shown, ...pool.map((item) => ({ ...item, group: 'pool' }))] : shown), [withPool, shown, pool]);
 
   function applySort(next: { key: string; direction: SortDirection } | null) {
     setSort(next);
@@ -454,6 +458,7 @@ export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
             <DataTable
               columns={columns}
               rows={tableRows}
+              groups={withPool ? POOL_GROUPS : undefined}
               sort={sort}
               onSortChange={applySort}
               onRowClick={openRow}

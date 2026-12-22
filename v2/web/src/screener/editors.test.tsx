@@ -116,6 +116,6 @@ describe('the Market cap and Earnings menus', () => {
 
   it('counts each earnings week', () => {
     const { container } = render(<FilterEditor {...props} id="earnings" meta={{}} counts={{ all: 9, '0': 2, unknown: 1 }} />);
-    expect(labels(container).map((l) => l?.replace(/ · .*\)/, ' '))).toEqual(['Any date9', 'This week 2', 'In 1 wk 0', 'In 2 wk 0', 'In 3 wk 0', 'In 4+ weeks 0', 'Date unknown1']);
+    expect(labels(container).map((l) => l?.replace(/ · .*\)/, ' ').trim())).toEqual(['Any date9', 'This week 2', 'In 1 wk 0', 'In 2 wk 0', 'In 3 wk 0', 'In 4+ weeks 0', 'Date unknown1']);
   });
 });

@@ -50,6 +50,8 @@ export type ScreenKit = {
   rules: RuleChips | null;
   /** The columns that follow the first one at 1884 px (W8), each only where the layout lacks it. */
   wide: readonly ColumnSpec[];
+  /** By `rowsFrom`, columns the web's table adds after the layout's; the detail rail does not repeat them. */
+  added?: Readonly<Record<string, readonly ColumnSpec[]>>;
   loading: string;
   noMatch: string;
   noFilterMatch: string;

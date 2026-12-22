@@ -428,18 +428,24 @@ export function DataTable({
         ) : (
           <>
             {/* A cut cell keeps its whole text as the title, so a cut name can still be read (#1851). */}
-            <span className="rc-td-figure" title={shown === text ? undefined : text}>
+            <span className="rc-td-figure" title={titleOf(row, column.key) ?? (shown === text ? undefined : text)}>
               {renderCell?.(column, row, shown) ?? shown}
               {code !== undefined && !isMissing(code) && <span className="rc-td-code"> {String(code)}</span>}
             </span>
             {detail !== undefined && !isMissing(detail) && (
-              <span className="rc-td-detail" title={String(detail)}>{String(detail)}</span>
+              <span className="rc-td-detail" title={titleOf(row, column.detailKey as string) ?? String(detail)}>{String(detail)}</span>
             )}
           </>
         )}
       </div>
     );
   }
+}
+
+/** Why a cell is marked, from the row's own `title.<cell key>`; undefined where the row says nothing. */
+function titleOf(row: Row, key: string): string | undefined {
+  const title = row.cells[`title.${key}`];
+  return typeof title === 'string' ? title : undefined;
 }
 
 /** A sorted key may point inside a stacked price cell: `price.d1` is its own sort target (contract §11). */
@@ -467,7 +473,7 @@ export function RowCard({ columns, row, onOpenWatchLists, listCount, formatCell 
   // A cell's muted second line (`figure · detail`, contract §11), as the table draws it under the figure.
   const detailOf = (column: ColumnSpec | undefined) => {
     const detail = column?.detailKey === undefined ? undefined : row.cells[column.detailKey];
-    return detail === undefined || isMissing(detail) ? null : <span className="rc-td-detail">{String(detail)}</span>;
+    return detail === undefined || isMissing(detail) ? null : <span className="rc-td-detail" title={titleOf(row, column?.detailKey as string)}>{String(detail)}</span>;
   };
   return (
     <div className="rc-row-card" data-rc="row-card" data-muted={row.muted === true}>

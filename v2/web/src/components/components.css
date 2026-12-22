@@ -72,6 +72,8 @@
 .rc-chip[data-on='true'] { background: var(--accent-soft); border-color: var(--accent); color: var(--bright); }
 .rc-chip-label { color: var(--muted); }
 .rc-chip-value { color: var(--bright); }
+/* A toned chip's words carry its tone, so pass and fail are told apart at a glance (VD7). */
+.rc-chip:is([data-tone='pos'], [data-tone='neg'], [data-tone='amber'], [data-tone='sky']) > .rc-chip-label { color: inherit; }
 .rc-chip[data-tone='pos'] { background: var(--pos-soft); color: var(--pos); }
 .rc-chip[data-tone='neg'] { background: var(--neg-soft); color: var(--neg); }
 .rc-chip[data-tone='amber'] { background: var(--amber-soft); color: var(--amber); }
@@ -560,7 +562,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* A header that does not sort (Period) reads like the sortable ones beside it (avo 10 Dec 2026). */
 .rc-th[data-rc='header-cell'] > .rc-th-label { color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.06em; text-transform: uppercase; }
 .rc-th-button:hover, .rc-th-sub:hover { color: var(--bright); }
-.rc-th-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A header with no room for its words on one line takes two (VD7: "FCF MARG…"); one long word still ends in …. */
+.rc-th-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; line-height: 1.2; }
 /* A header never runs into the next column's (contract §11; seen at 411 px, #1812): the cell clips, the label ends in … */
 .rc-th-cell, .rc-th { overflow: hidden; }
 .rc-th-button { max-width: 100%; min-width: 0; }
@@ -591,6 +594,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-td-code { color: var(--muted); }
 /* W16: a figure a board tones by its own value (the screener's negative FY0 EBIT margin). */
 .rc-td-tone[data-tone='neg'] { color: var(--neg); }
+.rc-td-tone[data-tone='pos'] { color: var(--pos); }
+.rc-td-tone[data-tone='amber'] { color: var(--amber); }
 /* One line, cut with … and the whole text as its title: a wrapped detail grew the row and ran into the next one at
    1187 px (ETON, ARQT; avo 10 Dec 2026). ui-design.md "Same order, same place": a value fits one line. */
 .rc-td-detail { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; text-overflow: ellipsis; }

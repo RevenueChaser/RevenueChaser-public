@@ -61,8 +61,10 @@ gains that the bar mode is shared. No token, state or component row changed.
 `contract_version 9` (22 Dec 2026, v1's Fundamentals carried over whole): on the web the symbol tile wears the
 **number** of lists the name is on, as v1's button did, in place of the corner mark (§9.1); `watchlist-sheet` has v1's
 two captions, a count per list and the reason of a refused press; `filter-bar` shows each filter that is on as a chip
-that takes it off, `Reset all`, and the switch `Same filters on every board`. The phone keeps its corner mark. No token
-or state changed.
+that takes it off, `Reset all`, and the switch `Same filters on every board`. The phone keeps its corner mark. On the web a
+missing value shows "—" in its place (§11; v1 printed "N/A"), where the screener left the cell empty; the phone's
+screener still leaves it empty. A long column header takes two lines instead of ending in "…". Fundamentals' footer
+line ends with v1's disclaimer. No token or state changed.
 
 ## 1. Where every value in this file comes from
 
@@ -453,8 +455,8 @@ These are the rules a dense board breaks first. They hold on both surfaces.
 - **A box is a grid of cells.** Every cell of one column has the width of the widest element in that column; a row
   never sizes its own cells (one grid on the parent with `subgrid` rows, or fixed tracks — never a flex row per
   item). Alignment follows the cell's place: leftmost left, middle centred, rightmost right — and this holds for
-  **every box that has text in it**, not only a grid's cells. A missing value leaves its cell **empty**; the
-  others do not move.
+  **every box that has text in it**, not only a grid's cells. A missing value's cell shows "—" in its
+  place; the others do not move (contract_version 9; before it, the cell was empty).
 - **Same order, same place.** Sibling boxes and lists show the same items in the same order at the same
   coordinates: the same rows in the same sequence and height in every box of a row of boxes, the same columns in
   every table of one kind, a box's action pinned to its bottom. A row with no value **stays in its place and

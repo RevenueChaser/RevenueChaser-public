@@ -5,7 +5,7 @@ import { compareValues } from '../format/format';
 import { sortValue } from '../components/table';
 import sample from './fundamentals.sample.json';
 import real from '../../tests/fixtures/fundamentals-real.json';
-import { cellTone, COMMODITY, covers, FUND_DATA, fundText, fyReasonLine, gateChip, gateVerdict, keepsAt, latestQuarterLine, newerQuarter, periodAge, periodShort, rulesCoverage, ruleState, SLIDER_START, SLIDERS } from './fundSelect';
+import { cellTone, COMMODITY, covers, FLAGS_COLUMN, FUND_DATA, fundText, fyReasonLine, gateChip, gateVerdict, keepsAt, latestQuarterLine, newerQuarter, periodAge, periodShort, rulesCoverage, ruleState, SLIDER_START, SLIDERS } from './fundSelect';
 import { columnsAt, fmtPct, rowsFor, selectScreener, usd, versionProblem } from './select';
 
 /** Fundamentals plan step 3: the screener prints v1's number forms and keeps v1's two gate rules
@@ -109,13 +109,13 @@ describe('rows from the layout and data', () => {
     expect(row(MAIN, 'MSFT').cells._adr).toBeNull();
   });
 
-  it('leaves a missing value empty', () => {
+  it('shows — in the place of a missing value (FU12)', () => {
     const snow = row(MAIN, 'SNOW');
     expect(snow.cells.roic).toBeNull();
     expect(snow.cells.fcf_margin).toBeNull();
     expect(snow.cells.price).toEqual({ price: null, d1: null, w1: null });
-    expect(text(MAIN, 'SNOW', 'roic')).toBe('');
-    expect(text(MAIN, 'SNOW', 'ro40')).toBe('');
+    expect(text(MAIN, 'SNOW', 'roic')).toBe('—');
+    expect(text(MAIN, 'SNOW', 'ro40')).toBe('—');
   });
 
   it('prints the Turnaround cells as v1 does', () => {
@@ -125,8 +125,8 @@ describe('rows from the layout and data', () => {
     expect(text(TURN, 'INTC', 'ro40_change')).toBe('+12.3');
     expect(text(TURN, 'BA', 'ro40_change')).toBe('-3.0');
     expect(text(TURN, 'INTC', 'fy0')).toBe('FY2025');
-    expect(text(TURN, 'BA', 'fy0')).toBe('');
-    expect(text(TURN, 'BA', 'ebit_margin_fy0')).toBe('');
+    expect(text(TURN, 'BA', 'fy0')).toBe('—');
+    expect(text(TURN, 'BA', 'ebit_margin_fy0')).toBe('—');
     expect(text(TURN, 'INTC', 'status')).toBe('Selected');
   });
 
@@ -213,6 +213,41 @@ describe('W10 gate chips and W16 Turnaround marks (as Android draws them)', () =
     expect(cellTone(col(TURN, 'ebit_margin_fy0'), row(TURN, 'INTC'))).toBe('neg');
     expect(cellTone(col(TURN, 'ebit_margin_fy0'), row(TURN, 'BA'))).toBeNull();
     expect(cellTone(col(TURN, 'ro40_change'), row(TURN, 'INTC'))).toBeNull();
+  });
+
+  it("FU9: a Turnaround signal's ✓ and Selected are green, Pool amber, a missed signal plain", () => {
+    expect(cellTone(col(TURN, 'fcf_turn'), row(TURN, 'INTC'))).toBe('pos');
+    expect(cellTone(col(TURN, 'ro40_up10'), row(TURN, 'INTC'))).toBeNull();
+    expect(cellTone(col(TURN, 'status'), row(TURN, 'INTC'))).toBe('pos');
+    expect(cellTone(col(TURN, 'status'), { id: 'x', cells: { status: 'Pool' } })).toBe('amber');
+  });
+});
+
+describe('the Flags column (FU5): v1 card badges in one cell', () => {
+  const cells = (c: Record<string, unknown>) => rowsFor(MAIN, { rows: [{ ticker: 'X', ...c }] }, NOW, FUND_DATA)[0].cells;
+  const event = { items: ['4.01', '5.02'], last_filing_date: '2026-11-02' };
+  const audit = [{ kind: 'restatement', date: '2026-03-10' }, { kind: 'restatement', date: '2025-01-10' }, { kind: 'officer_change', date: '2026-02-01' }];
+
+  it('puts the first badge on the cell and the rest under it, each in full in the title', () => {
+    const x = cells({ distorted: true, corporate_event: event, audit });
+    expect([x.flags, x._flags]).toEqual(['DISTORTED', '8-K 4.01, 5.02 · Restatement · 2026-03 · CEO/CFO change · 2026-02']);
+    expect(String(x['title.flags']).split('\n')).toHaveLength(3);
+    expect(x['title.flags']).toContain('8-K items 4.01 · 5.02 2026-11-02');
+    expect(cellTone(FLAGS_COLUMN, { id: 'X', cells: x })).toBe('amber');
+  });
+
+  it('a badge alone fills both lines; no badge is a missing value', () => {
+    expect([cells({ audit: audit.slice(2) }).flags, cells({ audit: audit.slice(2) })._flags]).toEqual(['CEO/CFO change', '2026-02']);
+    const late = cells({ anchor_period_end: '2025-12-31', latest_quarter_end: '2026-09-30' });
+    expect([late.flags, late._flags, late._age]).toEqual(['newer 10-Q', 'Q3/2026', 'ended 11 mo ago']);
+    expect(cells({}).flags).toBeNull();
+  });
+
+  it('FU5, FU6: a marked cell says why', () => {
+    const x = cells({ old_period: true, distorted: true, adr: true, anchor_period_end: '2018-12-31' });
+    expect(x['title.period']).toBe('OLD YEAR: the period the rules read ended 2018-12-31: its rules are unknown');
+    expect(x['title.rev_growth_ttm']).toContain('manual look');
+    expect(x['title._adr']).toBe("ADR: the cap is the issuer's and ignores the depositary ratio");
   });
 });
 

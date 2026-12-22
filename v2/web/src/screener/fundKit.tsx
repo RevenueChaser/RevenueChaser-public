@@ -17,7 +17,7 @@ import {
   preV6,
 } from './fund';
 import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
-import { FUND_RULES, funnelAt, type FundMatrix, fundText, matrixChecked, movedSliders, slidersFrom } from './fundSelect';
+import { FLAGS_COLUMN, FUND_RULES, funnelAt, type FundMatrix, fundText, matrixChecked, movedSliders, slidersFrom } from './fundSelect';
 import type { Payload, ScreenKit, Tuning } from './kit';
 import { clean, DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
 import { SECTOR_COLUMN } from './select';
@@ -109,6 +109,7 @@ export const FUND_SCREEN: ScreenKit = {
   refresh: 'module_fundamentals',
   rules: FUND_RULES,
   wide: [SECTOR_COLUMN],
+  added: { rows: [FLAGS_COLUMN] },
   loading: LOADING_TEXT,
   noMatch: NO_MATCH_TEXT,
   noFilterMatch: NO_FILTER_MATCH_TEXT,
