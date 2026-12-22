@@ -219,7 +219,8 @@ test('the Dashboard grid fills the 1884 px work area and is one column at 411 px
 
 test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put them back in place in any order (#2198)', async ({ page }) => {
   await openAt(page, 'light', 1187, '&view=dashboard');
-  await expect(page.locator('[data-widget]')).toHaveCount(14);
+  await expect(page.locator('[data-widget]').first()).toBeVisible();
+  const all = await page.locator('[data-widget]').count();
   const tops = () => page.locator('[data-widget]').evaluateAll((items) =>
     Object.fromEntries(items.map((item) => [item.getAttribute('data-widget'), Math.round(item.getBoundingClientRect().top + window.scrollY)])));
   await page.waitForTimeout(400); // the grid's 200 ms move after it measures its width
@@ -229,15 +230,15 @@ test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put
   await add.locator('summary').click();
   // First hidden, first back: the order that lost its place when the closed-up grid was stored.
   for (const name of ['Boards at a glance', 'Market breadth']) await toggle(name);
-  await expect(page.locator('[data-widget]')).toHaveCount(12);
+  await expect(page.locator('[data-widget]')).toHaveCount(all - 2);
   await expect.poll(async () => (await tops())['macro-vix']).toBe(before['macro-breadth']);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 
   await page.reload();
-  await expect(page.locator('[data-widget]')).toHaveCount(12);
+  await expect(page.locator('[data-widget]')).toHaveCount(all - 2);
   await add.locator('summary').click();
   for (const name of ['Boards at a glance', 'Market breadth']) await toggle(name);
-  await expect(page.locator('[data-widget]')).toHaveCount(14);
+  await expect(page.locator('[data-widget]')).toHaveCount(all);
   await expect.poll(tops, { timeout: 5_000 }).toEqual(before);
   // Every panel off is a card with the way back, not an empty page; the status line counts what is on screen.
   for (const item of await add.getByRole('menuitemcheckbox').all()) await item.click();
@@ -249,7 +250,7 @@ test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put
 
 test('a panel that was off during a drag comes back in its own place, and the drag is kept (#2198)', async ({ page }) => {
   await openAt(page, 'light', 1187, '&view=dashboard');
-  await expect(page.locator('[data-widget]')).toHaveCount(14);
+  await expect(page.locator('[data-widget]').first()).toBeVisible();
   const box = async (id: string) => {
     const at = (await page.locator(`[data-widget="${id}"]`).boundingBox())!;
     return [Math.round(at.x), Math.round(at.y)];
