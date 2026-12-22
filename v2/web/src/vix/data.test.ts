@@ -14,6 +14,7 @@ import {
   signedCount,
   strikeLabel,
   strikePairs,
+  termSentences,
   vixTab,
   type VixData,
   type VixPositioningExpiry,
@@ -22,6 +23,7 @@ import {
 const expiry: VixPositioningExpiry = {
   expiry: '2026-12-23',
   dte_days: 5,
+  new_expiry: false,
   call_oi_total: 134716,
   put_oi_total: 114460,
   strikes: [16, 17, 18],
@@ -69,10 +71,38 @@ describe('VIX board data', () => {
     });
     const fresh = {
       ...expiry,
+      new_expiry: true,
       call_oi_change: [null, null, null],
       put_oi_change: [null, null, null],
     };
     expect(changeSeries(fresh)).toBeNull();
+  });
+
+  it('does not call an expiry new because it has no open interest on either session', () => {
+    const none = { ...expiry, strikes: [], call_oi: [], put_oi: [], call_oi_change: [], put_oi_change: [] };
+    expect(changeSeries(none)).toEqual({ calls: [], puts: [] });
+  });
+
+  it('states each term chart in its own numbers, with the last close that was stored', () => {
+    const term = {
+      expiries: [
+        { expiry: '2026-12-23', dte_days: 5, atm_strike: 17.5, atm_iv: 0.812, call_oi: 84000, put_oi: 100100 },
+        { expiry: '2026-12-30', dte_days: 12, atm_strike: 17.5, atm_iv: 0.764, call_oi: 47300, put_oi: 55200 },
+      ],
+    };
+    const history = {
+      sessions: ['2026-12-17', '2026-12-18'],
+      front_call_oi: [111421, 114011],
+      vix_close: [15.55, null],
+    };
+    expect(termSentences({ term, history })).toEqual({
+      atm: 'Front expiry Dec 23: ATM IV 81.2%.',
+      oi: 'All expiries: Calls 131,300 · Puts 155,300 contracts.',
+      front: 'Session 2026-12-18: front-month Calls 114,011 contracts.',
+      close: 'Last close: VIX 15.55 on 2026-12-17.',
+    });
+    expect(termSentences(empty).atm).toBe('Front expiry —: ATM IV —.');
+    expect(termSentences(empty).close).toBe('Last close: VIX — on —.');
   });
 
   it('prints the fraction as a percent and keeps a missing IV as a gap', () => {

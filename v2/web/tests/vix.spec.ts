@@ -44,8 +44,8 @@ function emptyEnvelope() {
   };
 }
 
-async function open(page: Page, theme: 'light' | 'dark', options: { tab?: 'term'; empty?: boolean } = {}) {
-  const envelope = options.empty === true ? emptyEnvelope() : sample;
+async function open(page: Page, theme: 'light' | 'dark', options: { tab?: 'term'; empty?: boolean; envelope?: unknown } = {}) {
+  const envelope = options.envelope ?? (options.empty === true ? emptyEnvelope() : sample);
   await page.context().route(/\/api\/v1\/boards\/module_vix$/, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(envelope) }),
   );
@@ -107,6 +107,17 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.locator('[data-rc="vix-positioning"]')).toHaveCount(0);
     expect(page.url()).toContain('tab=term');
     await expect(page.locator('[data-rc="vix-term"] [data-rc="chart-block"] canvas')).toHaveCount(4);
+    // Every chart panel ends in a sentence of its own numbers (contract §10, #2567).
+    await expect(page.locator('[data-rc="vix-term-atm-sentence"]')).toHaveText('Front expiry Dec 23: ATM IV 81.2%.');
+    await expect(page.locator('[data-rc="vix-term-oi-sentence"]')).toHaveText(
+      'All expiries: Calls 242,700 · Puts 268,100 contracts.',
+    );
+    await expect(page.locator('[data-rc="vix-term-front-sentence"]')).toHaveText(
+      'Session 2026-12-18: front-month Calls 114,011 contracts.',
+    );
+    await expect(page.locator('[data-rc="vix-term-close-sentence"]')).toHaveText(
+      'Last close: VIX 15.53 on 2026-12-18.',
+    );
     const termCanvas = page.locator('[data-rc="vix-term"] [data-rc="chart-block"] canvas').first();
     const termBox = await termCanvas.boundingBox();
     expect(termBox!.width).toBeGreaterThan(200);
@@ -130,6 +141,26 @@ test('the new expiry says there is no prior session to compare against', async (
     'New expiry: no prior session to compare.',
   );
   await expect(page.locator('[data-rc="vix-positioning"] [data-rc="chart-block"] canvas')).toHaveCount(1);
+});
+
+test('an expiry with no open interest on either session is not called new', async ({ page }) => {
+  const [first, ...rest] = sample.data.positioning.expiries;
+  const none = {
+    ...first,
+    call_oi_total: 0,
+    put_oi_total: 0,
+    strikes: [],
+    call_oi: [],
+    put_oi: [],
+    call_oi_change: [],
+    put_oi_change: [],
+  };
+  const envelope = { ...sample, data: { ...sample.data, positioning: { expiries: [none, ...rest] } } };
+  await open(page, 'light', { envelope });
+  const board = page.locator('[data-rc="vix-positioning"]');
+  await expect(board).toContainText('No open interest on either session: nothing to compare.');
+  await expect(board).not.toContainText('New expiry');
+  await expect(board.locator('canvas')).toHaveCount(0);
 });
 
 test('an empty payload shows the no-session notice instead of empty axes', async ({ page }) => {
