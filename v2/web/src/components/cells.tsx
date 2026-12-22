@@ -97,7 +97,7 @@ export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, emp
   const [naming, setNaming] = useState(false);
   const newRow = useRef<HTMLButtonElement>(null);
   const made = useRef(false);
-  const sending = useRef(false);
+  const [sending, setSending] = useState(false);
   const read = lists.length > 0;
   useEffect(() => {
     sheet.current?.querySelector<HTMLElement>('.rc-sheet-row')?.focus();
@@ -182,10 +182,10 @@ export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, emp
           onSubmit={(e) => {
             e.preventDefault();
             const name = String(new FormData(e.currentTarget).get('name') ?? '').trim();
-            if (name === '' || sending.current) return;
-            sending.current = true;
+            if (name === '' || sending) return;
+            setSending(true);
             void Promise.resolve(onNewList(name)).then((ok) => {
-              sending.current = false;
+              setSending(false);
               made.current = ok !== false;
               if (ok !== false) setNaming(false);
             });
@@ -193,7 +193,7 @@ export function WatchListMenu({ ticker, lists, onToggle, onNewList, onClose, emp
         >
           <input className="rc-input" name="name" aria-label="New list name" placeholder="New list name" autoFocus />
           <button type="submit" className="rc-button">
-            Create
+            {sending ? 'Creating…' : 'Create'}
           </button>
         </form>
       ) : (

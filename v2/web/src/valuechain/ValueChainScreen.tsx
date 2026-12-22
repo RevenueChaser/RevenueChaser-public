@@ -146,7 +146,7 @@ export default function ValueChainScreen() {
     (state: ScreenState | null) => {
       const s = state ?? {};
       const q = typeof s.query === 'string' ? s.query : '';
-      change({ ...filtersFrom(s.filters), q });
+      change({ ...filtersFrom(s.filters), q }, true);
       setQuery(q);
       if (typeof s.focal === 'string') setFocal(s.focal.toUpperCase());
       else if (state === null) setFocal(null);

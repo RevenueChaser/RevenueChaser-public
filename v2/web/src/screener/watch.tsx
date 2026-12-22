@@ -31,13 +31,17 @@ export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
   // Presses answered while a read was on its way are newer than what it brings.
   const touched = useRef(new Map<string, boolean>());
 
-  /** Reads the lists; false when they could not be read. */
+  const reads = useRef(0);
+
+  /** Reads the lists; false when they could not be read. An answer older than the last read's start is dropped. */
   const load = useCallback((): Promise<boolean> => {
+    const mine = ++reads.current;
     setStatus('reading');
     touched.current.clear();
     return fetchFn(PROXY, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((d: { lists?: Array<Partial<OwnList> & { id: string; name: string }> }) => {
+        if (mine !== reads.current) return true;
         setLists(
           (d.lists ?? []).map((l) => {
             const has = new Set(l.tickers ?? []);
@@ -54,6 +58,7 @@ export function useWatchLists(panel: string, fetchFn: typeof fetch = fetch) {
         return true;
       })
       .catch(() => {
+        if (mine !== reads.current) return true;
         setStatus('failed');
         return false;
       });

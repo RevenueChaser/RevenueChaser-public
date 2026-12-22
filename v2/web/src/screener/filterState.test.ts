@@ -54,8 +54,9 @@ describe('the filters are kept', () => {
     act(() => one.current.change({ ...defaults(), index: 'S&P 500' }));
     window.localStorage.setItem(SHARED_KEY, JSON.stringify({ index: 'Dow Jones' }));
     expect(use('module_a').current.filters.index).toBe('Dow Jones');
+    expect(decodeURIComponent(window.location.hash)).toContain('"index":"Dow Jones"'); // a copied link shares what is on screen
     window.localStorage.clear(); // nothing kept: the address still opens the board as it was
-    expect(use('module_a').current.filters.index).toBe('S&P 500');
+    expect(use('module_a').current.filters.index).toBe('Dow Jones');
   });
 
   it('a link pasted into the open board is applied, and keeps the search', () => {

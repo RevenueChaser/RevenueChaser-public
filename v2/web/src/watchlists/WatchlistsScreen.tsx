@@ -359,7 +359,10 @@ export default function WatchlistsScreen() {
         question: `Delete "${data.list.name}" and its ${data.counts.symbols} symbols?`,
         done: () =>
           void post(`${encodeURIComponent(listId)}/delete`, {})
-            .then(() => openList(''))
+            .then(() => {
+              void watch.reload();
+              openList('');
+            })
             .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
       });
     if (what === 'new')
@@ -368,7 +371,10 @@ export default function WatchlistsScreen() {
         value: '',
         done: (name) =>
           void post('new', { name })
-            .then((made) => openList(made.list.id))
+            .then((made) => {
+              void watch.reload();
+              openList(made.list.id);
+            })
             .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
       });
   }
