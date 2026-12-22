@@ -5,6 +5,7 @@
  * without its row lists), one payload row, or its `fund-countries` entry. Nothing is recomputed.
  */
 import { dayText } from '../format/format';
+import { usd } from './select';
 
 type Obj = Record<string, unknown>;
 
@@ -325,11 +326,7 @@ const CUR: Record<string, string> = { USD: '$', EUR: '€', GBP: '£', JPY: '¥'
 /** v1 `money(unit, v)`: each row's own currency symbol, or the code and a space. */
 export function money(unit: string, v: unknown): string {
   if (v === null || v === undefined) return '—';
-  const n0 = Number(v);
-  const a = Math.abs(n0);
-  const s = n0 < 0 ? '-' : '';
-  const n = a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(1)}K` : String(Math.round(a));
-  return `${s}${CUR[unit] ?? `${unit} `}${n}`;
+  return usd(Number(v), CUR[unit] ?? `${unit} `);
 }
 const GEO_WHY: Record<string, string> = { no_compustat: 'no row', region: 'region', state: 'US state', no_peer: 'no peer' };
 // v1 `GEO_TIP`: why a row was not compared, as the Difference cell's tooltip.

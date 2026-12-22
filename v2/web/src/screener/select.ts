@@ -14,14 +14,15 @@ import type { FilterRow } from './filters';
 type Payload = Record<string, unknown>;
 type Gate = { name?: unknown; passed?: boolean; score?: unknown; rules?: Array<{ label?: unknown; threshold?: unknown; passed?: boolean | null }> };
 
-/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. */
-export function usd(v: number): string {
+/** v1 `usd`: `$` and `B` with two decimals, `M` / `K` with one, whole dollars below; no `T`. `symbol` is another
+ * currency's (the Countries table's `money`). */
+export function usd(v: number, symbol = '$'): string {
   const a = Math.abs(v);
-  const s = v < 0 ? '-' : '';
-  if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(2)}B`;
-  if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(1)}M`;
-  if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(1)}K`;
-  return `${s}$${Math.round(a)}`;
+  const s = `${v < 0 ? '-' : ''}${symbol}`;
+  if (a >= 1e9) return `${s}${(a / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `${s}${(a / 1e6).toFixed(1)}M`;
+  if (a >= 1e3) return `${s}${(a / 1e3).toFixed(1)}K`;
+  return `${s}${Math.round(a)}`;
 }
 
 /** v1 `fmtPct`: a fraction as a percentage with one decimal, no sign. */

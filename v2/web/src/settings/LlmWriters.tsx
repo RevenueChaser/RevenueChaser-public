@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 
 import type { ColumnSpec, Row } from '../board/envelope';
 import { Chip, Dialog, Notice, SkeletonRows } from '../components';
+import { readPart } from './more';
 
 export type Writer = { provider: string; label: string; models: string[]; paid: boolean; available: boolean; missing: string | null; selectable?: boolean };
 export type LlmJob = {
@@ -33,15 +34,8 @@ export const WRITERS_URL = '/api/v1/proxy/api/settings/llm-writers';
 const CONFIRM = 'confirm the paid writer first';
 
 export async function readWriters(get: typeof fetch = fetch): Promise<WritersState> {
-  try {
-    const response = await get(WRITERS_URL, { cache: 'no-store' });
-    if (response.status === 504) return { status: 'down' };
-    const body = (await response.json()) as { jobs?: LlmJob[]; error?: string };
-    if (!response.ok || body.jobs === undefined) return { status: 'failed', detail: body.error ?? `HTTP ${response.status}` };
-    return { status: 'ready', jobs: body.jobs };
-  } catch {
-    return { status: 'down' };
-  }
+  const read = await readPart(WRITERS_URL, (body) => body.jobs as LlmJob[] | undefined, get);
+  return read.status === 'ready' ? { status: 'ready', jobs: read.data } : read;
 }
 
 export const WRITER_COLUMNS: readonly ColumnSpec[] = [
