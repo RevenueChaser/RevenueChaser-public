@@ -33,7 +33,8 @@ from revenuechaser.module_relatedness import engine
 NOW = datetime(2026, 11, 20, 4, 20, 9, tzinfo=timezone.utc)
 PEERS = {"AAA": [{"peer": "BBB", "score": 0.42}], "BBB": [{"peer": "AAA", "score": 0.42}]}
 PAYLOAD = {"as_of": NOW.isoformat(), "n": 2, "companies": [{"ticker": "AAA"}, {"ticker": "BBB"}],
-           "peers": PEERS, "n_pairs": 1, "n_scored": 1, "similarity": "embedding"}
+           "peers": PEERS, "n_pairs": 1, "n_scored": 1, "similarity": "embedding",
+           "score_rule": "parties-1"}
 BOARD = ["AAA", "BBB"]
 
 
