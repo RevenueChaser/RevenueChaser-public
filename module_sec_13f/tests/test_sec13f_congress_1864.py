@@ -53,6 +53,11 @@ def test_assets_with_no_ticker_are_counted_and_an_option_is_tagged():
         "AAPL": ("option", "House · CA-11"), "MSFT": (None, "Senate")}
 
 
+def test_a_repeated_trade_with_no_ticker_counts_as_no_ticker_and_not_as_shown_once():
+    view = report.congress_view([_t(None, report_id="a"), _t(None, report_id="b")])
+    assert (view["rows"], view["no_ticker"], view["repeats"]) == ([], 2, 0)
+
+
 def test_a_link_to_another_host_is_dropped():
     rows = [_t("A", url="javascript:alert(1)"), _t("B", url="https://disclosures-clerk.house.gov.example.com/x")]
     assert {r["url"] for r in report.congress_view(rows)["rows"]} == {None}

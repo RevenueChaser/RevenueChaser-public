@@ -1270,13 +1270,13 @@ def congress_view(rows: list[dict]) -> dict:
     out, no_ticker, repeats = [], 0, 0
     trades = [r for r in rows if r["report_status"] == "ok"]
     for r in sorted(trades, key=lambda r: (r["filing_date"], str(r["report_id"]), r["line"] or 0)):
+        if not r.get("ticker"):
+            no_ticker += 1
+            continue
         key = tuple(r.get(k) for k in ("chamber", "filer_name", "owner", "ticker", "asset_name", "txn_type",
                                        "transaction_date", "amount_range"))
         if first.setdefault(key, r["report_id"]) != r["report_id"]:
             repeats += 1
-            continue
-        if not r.get("ticker"):
-            no_ticker += 1
             continue
         traded, filed = r.get("transaction_date"), r["filing_date"]
         bad = traded is not None and traded > filed
@@ -2061,7 +2061,7 @@ CONGRESS_HTML = ('<div id="pane-congress" hidden><section class="inv-card"><h2>T
                  '<p class="inv-cap" style="margin-top:var(--sp-3)">From the Periodic Transaction Reports of the House '
                  'Clerk and the Senate eFD. A report is due within 45 days of the trade, and many are late. Amounts are '
                  'the bands on the report, not exact figures. Sometimes the owner is a spouse or a child, or an adviser '
-                 'made the trade. The Senate site may refuse a link opened outside the US. The law forbids commercial '
+                 'made the trade. A corrected report is listed beside the one it corrects. The Senate site may refuse a link opened outside the US. The law forbids commercial '
                  'use of these reports (5 U.S.C. § 13107(c)).</p></section></div>')
 CONGRESS_JS = r"""<script>
 (function(){
@@ -2076,6 +2076,7 @@ CONGRESS_JS = r"""<script>
     s.appendChild(node('span', cls || '', main)); if(sub){ s.appendChild(node('span', 'nm', sub)); } td.appendChild(s); return td; }
   function row(t){
     var tr = node('tr'), td = node('td'), tk = node('div', 'tk'), name = node('div'), type = TYPES[t.type] || [t.type_raw || '—', 'zero'];
+    if(t.tag === 'option'){ type = [type[0], 'zero']; }          // a bought put is no bet on a rise
     tk.insertAdjacentHTML('beforeend', rcWatchButtons(t.ticker)); name.appendChild(node('b', '', t.ticker));
     if(t.tag){ name.appendChild(node('span', 'etf-tag', t.tag)); }
     name.appendChild(node('span', 'nm', t.asset || '')); tk.appendChild(name); td.appendChild(tk); tr.appendChild(td);
@@ -2109,12 +2110,12 @@ CONGRESS_JS = r"""<script>
       function n(v){ return v.toLocaleString('en-US'); }
       ALL = d.rows;
       CAP = n(ALL.length) + ' trades reported in the last ' + d.days + ' days, newest report first.'
-        + (d.no_ticker ? ' Not listed: ' + n(d.no_ticker) + ' in assets with no US ticker (municipal and Treasury bonds, private firms).' : '')
+        + (d.no_ticker ? ' Not listed: ' + n(d.no_ticker) + ' whose asset we could not match to a US ticker (such as municipal and Treasury bonds).' : '')
         + (d.repeats ? ' ' + n(d.repeats) + ' repeated on a later report, shown once.' : '');
       var box = $('cg-paper'), ul = box.querySelector('ul'); ul.innerHTML = '';
       box.hidden = !d.paper.length;
       box.querySelector('summary').textContent = 'Paper reports, not read (' + d.paper.length + ')';
-      d.paper.forEach(function(p){ var li = node('li', '', p.member + ' (' + p.office + '), '); li.appendChild(link(p.url, 'filed ' + day(p.filed))); ul.appendChild(li); });
+      d.paper.forEach(function(p){ var li = node('li', '', (p.member || 'Unnamed') + ' (' + p.office + '), '); li.appendChild(link(p.url, 'filed ' + day(p.filed))); ul.appendChild(li); });
       find($('cg-q').value);
     }).catch(function(){ LOADED = false; $('cg-cap').textContent = 'The Congress trades could not be read. Open the tab again to retry.'; });
   }
