@@ -340,7 +340,7 @@ def sec13f_open_periods() -> set[str]:
 
 SPLIT_CHECK_DAYS = 365      # a split this recent is checked against the closes; an older one stands as recorded
 SPLIT_CHECK_RATIO = 2.5     # ... when it moves the price at least this much; a smaller one is lost in a bad day
-SPLIT_SLIP_DAYS = 30        # the price may move up to this many days after the recorded ex-date (IMTE: 12)
+SPLIT_SLIP_DAYS = 30        # the price may move this many days after the ex-date (IMTE: 12) or before it (INLF: 27)
 
 
 def misdated_splits(periods: dict[str, list[dict]], today: date | None = None) -> dict[str, list[tuple]]:
@@ -348,15 +348,24 @@ def misdated_splits(periods: dict[str, list[dict]], today: date | None = None) -
     closes did not show on their ex-date. ``day`` is the session they did, or None: postponed, not yet effective, or
     never done (BOLD 1-for-30, POLA 1-for-15 and IMTE 1-for-6 on 22 Dec 2026).
 
-    A split traded on the session whose move, from ``SPLIT_LOOKBACK_DAYS`` before the ex-date to ``SPLIT_SLIP_DAYS``
-    after it, is nearest to its ratio and nearer to it than to no move; one move shows one split, the record nearest
-    to it. A name with no close since the ex-date is left out, and closes that cannot be read give ``{}`` and a
-    warning: the record then stands."""
+    A split traded on the session whose move, within ``SPLIT_SLIP_DAYS`` of the ex-date, is nearest to its ratio and
+    nearer to it than to no move; one move shows one split, the record nearest to it. A move over a gap in the closes
+    that holds the ex-date confirms the record (PMI: no close for weeks, then 58x at a 1-for-50). A name without a
+    close on both sides of the ex-date, or with such a gap and no matching move, is left out, and closes that cannot
+    be read give ``{}`` and a warning: the record then stands."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
     since = (today or date.today()) - timedelta(days=SPLIT_CHECK_DAYS)
-    before, after = timedelta(days=SPLIT_LOOKBACK_DAYS), timedelta(days=SPLIT_SLIP_DAYS)
+    slip = timedelta(days=SPLIT_SLIP_DAYS)
+
+    def closes_of(ids: set[str], start: date, end: date) -> dict[str, list[tuple[date, float]]]:
+        got: dict[str, list[tuple[date, float]]] = {}
+        for b in read.bars(ids, start=start, end=end):
+            if b.get("close") and b["close"] > 0 and not (b.get("open") is None and b.get("volume") is None):
+                got.setdefault(b["security_id"], []).append((read._day(b["session_date"]), float(b["close"])))
+        return got
+
     check: list[tuple[str, date, float]] = []
     for sid, rows in periods.items():
         starts = {read._day(p.get("valid_from")): p.get("split_factor") for p in rows}
@@ -365,33 +374,40 @@ def misdated_splits(periods: dict[str, list[dict]], today: date | None = None) -
             ratio = float(p.get("split_factor") or 1.0) / float(starts.get(ex) or 1.0)
             if ex and ex >= since and abs(math.log(ratio)) >= math.log(SPLIT_CHECK_RATIO):
                 check.append((sid, ex, ratio))
-    shown: list[tuple] = []             # (days between record and move, security, ex-date, ratio, session or None)
+    shown: list[tuple] = []             # (days off the record, security, ex-date, ratio, day, the session of the move)
     try:
         for month in sorted({(ex.year, ex.month) for _, ex, _ in check}):      # a narrow read a month, not a year
             due = [c for c in check if (c[1].year, c[1].month) == month]
-            closes: dict[str, list[tuple[date, float]]] = {}
-            for b in read.bars({sid for sid, _, _ in due}, start=min(ex for _, ex, _ in due) - before,
-                               end=max(ex for _, ex, _ in due) + after):
-                if b.get("close") and b["close"] > 0 and not (b.get("open") is None and b.get("volume") is None):
-                    closes.setdefault(b["security_id"], []).append((read._day(b["session_date"]), float(b["close"])))
+            first, last = min(ex for _, ex, _ in due) - slip, max(ex for _, ex, _ in due) + slip
+            closes = closes_of({sid for sid, _, _ in due}, first, last)
+            halted = {sid for sid, ex, _ in due if not any(ex - slip <= d < ex for d, _ in closes.get(sid, []))}
+            if halted:
+                closes.update(closes_of(halted, first - timedelta(days=365), last))
             for sid, ex, ratio in due:
-                near = [c for c in closes.get(sid, []) if ex - before <= c[0] <= ex + after]
-                if not near or near[-1][0] < ex:
+                known = closes.get(sid, [])
+                near = [c for c in known if ex - slip <= c[0] <= ex + slip]
+                gap = not near or near[0][0] >= ex
+                if gap:
+                    near = [c for c in known if c[0] < ex - slip][-1:] + near
+                if not near or not near[0][0] < ex <= near[-1][0]:
                     continue
                 want = math.log(ratio)
-                moves = [(abs(math.log(c / p) - want), day) for (_, p), (day, c) in zip(near, near[1:])
+                moves = [(abs(math.log(c / p) - want), day, was) for (was, p), (day, c) in zip(near, near[1:])
                          if abs(math.log(c / p) - want) < abs(math.log(c / p))]
-                day = min(moves)[1] if moves else None
-                shown.append((abs((day - ex).days) if day else 0, sid, ex, ratio, day))
+                if gap and not moves:
+                    continue
+                _, move, was = min(moves) if moves else (0, None, None)
+                day = ex if move and was < ex <= move else move
+                shown.append((abs((day - ex).days) if day else 0, sid, ex, ratio, day, move))
     except Exception as exc:  # noqa: BLE001 - no closes is "splits as recorded", never a failed board
         logger.warning("recorded splits not checked against the closes: %s: %s", type(exc).__name__, exc)
         return {}
     out: dict[str, list[tuple]] = {}
     taken: set[tuple] = set()
-    for _, sid, ex, ratio, day in sorted(shown, key=lambda r: r[:3]):
-        if day and (sid, day) in taken:
+    for _, sid, ex, ratio, day, move in sorted(shown, key=lambda r: r[:3]):
+        if move and (sid, move) in taken:
             day = None
-        taken.add((sid, day))
+        taken.add((sid, move))
         if day != ex:
             out.setdefault(sid, []).append((ex, ratio, day))
     if out:

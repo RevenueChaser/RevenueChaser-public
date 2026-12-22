@@ -120,6 +120,26 @@ def test_one_price_move_shows_one_split(monkeypatch):
     assert got == {"s": [(date(2026, 12, 1), 30.0, None)]}
 
 
+@pytest.mark.parametrize("closes, want", [
+    ([(-90, 1.0), (4, 58.0), (5, 57.0)], {}),                          # the gap holds the jump (PMI)
+    ([(-90, 1.0), (4, 1.1), (5, 1.0)], {}),                            # a long gap without it proves nothing
+    ([(4, 58.0), (5, 57.0)], {}),                                      # no close before: the record stands
+    ([(-28, 1.0), (-27, 50.0), (-1, 50.0), (0, 50.0)], {"s": -27}),    # it traded weeks before the record (INLF)
+    ([(-2, 1.0), (-1, 1.0), (0, 1.0), (1, 1.0)], {"s": None}),         # closes on both sides, no jump
+])
+def test_a_split_is_judged_only_on_closes_from_both_sides(monkeypatch, closes, want):
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    ex = date(2026, 10, 15)
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
+        for d, c in closes if start <= ex + timedelta(days=d) <= end])
+    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": 50.0}]},
+                                    today=date(2026, 12, 22))
+    assert got == {s: [(ex, 50.0, d and ex + timedelta(days=d))] for s, d in want.items()}
+
+
 @pytest.mark.parametrize("enr, text, note", [
     ({"short_pct": 5.0, "short_pct_as_of": "2026-10-31", "shares_outstanding": 1000.0, "shares_source": "cover"},
      "5.0%", "settlement 2026-10-31"),
