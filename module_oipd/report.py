@@ -396,7 +396,7 @@ def _measure_html(m: dict, xm: dict, asof: str, first: bool) -> str:
     lost = m["oi_unused_share"]
     gaps = [f'{m["contracts_used"]:,} of {xm["contracts"]:,} contracts used',
             f'{"—" if lost is None else format(lost, ".1%")} of open interest has no '
-            f'{"gamma" if m["needs"] == "gamma" else "implied volatility"}']
+            f'{"gamma" if m["needs"] == "gamma" else "implied volatility"} from the close']
     if xm["no_oi"]:
         gaps.append(f'no open interest figure on {xm["no_oi"]:,}')
     if xm["roots_dropped"]:

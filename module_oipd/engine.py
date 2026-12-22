@@ -380,6 +380,10 @@ def build(ticker: str | None = None, session: str | None = None) -> dict:
         warnings.append(rate_warning)
     picked = pick_expiries(contracts, asof)
     payload = _fit_payload(ticker, picked, meta, warnings)
-    payload["expiry_map"] = expiry_map.build(contracts, picked, spot, asof)
+    in_map = picked
+    if src.get("chain_source") in QUOTE_SOURCES:    # the fit's session rule; the open interest still counts as unused
+        kept = {id(c) for c in uw_chain.filter_session_quotes(picked, asof)}
+        in_map = [c if id(c) in kept else {**c, "gamma": None, "iv": None} for c in picked]
+    payload["expiry_map"] = expiry_map.build(contracts, in_map, spot, asof)
     payload.update(source=src["source"], names=names, names_thin=thin_names())
     return payload

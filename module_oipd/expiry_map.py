@@ -93,7 +93,8 @@ def build(contracts: list[dict], picked: list[dict], spot: float | None, asof: s
     for expiry in sorted(by_expiry):
         chain, roots = uw_chain.one_root(by_expiry[expiry])
         dropped.update(roots)
-        held = [c for c in chain if c.get("open_interest") is not None and c["strike"] > 0]
+        chain = [c for c in chain if c["strike"] > 0]
+        held = [c for c in chain if c.get("open_interest") is not None]
         no_oi += len(chain) - len(held)
         dte = uw_chain.dte(asof, expiry)
         expiries.append({"date": expiry, "dte": dte})

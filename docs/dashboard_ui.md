@@ -373,7 +373,8 @@ nested grouping). Count is `{n} names`.
   keeps no store of its own (#1059, #1422).
 - **Expiry map** (#1842): a view switch beside Probability. Net gamma, vega and vanna by strike x expiry for the
   expiries the fit is tried on (`engine.pick_expiries`; `module_oipd/expiry_map.py`, one `MEASURES` entry per measure). It does not need a fit, so it
-  also shows under the error box. Leaders, totals and coverage use every strike; the table draws the top 20.
+  also shows under the error box. Leaders, totals and coverage use every strike; the table draws the top 20 and
+  each expiry's leader. A quote from outside the session counts as missing, as in the fit.
 
 ---
 

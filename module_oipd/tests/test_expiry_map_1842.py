@@ -52,6 +52,31 @@ def test_vega_and_vanna_match_the_price_model(side):
     assert expiry_map.vanna(c, s, t) == pytest.approx((vega(s + .01) - vega(s - .01)) / .02 * s, rel=1e-3)
 
 
+def test_the_map_counts_calendar_days_over_365():
+    c = _c(108)     # NEAR is 30 days after ASOF
+    d1 = (math.log(100 / 108) + config.RISK_FREE_RATE * 30 / 365) / (0.3 * math.sqrt(30 / 365)) + 0.15 * math.sqrt(30 / 365)
+    pdf = math.exp(-d1 * d1 / 2) / math.sqrt(2 * math.pi)
+    xm = _map([c])
+    assert _measure(xm, "vega")["totals"] == [pytest.approx(10 * 100 * pdf * math.sqrt(30 / 365))]
+    assert _measure(xm, "vanna")["totals"] == [
+        pytest.approx(-10 * 100 * pdf * (d1 - 0.3 * math.sqrt(30 / 365)) / 0.3)]
+
+
+def test_a_quote_from_outside_the_session_is_left_out_but_its_open_interest_counts(monkeypatch):
+    """The fit drops these quotes (``filter_session_quotes``); the map says it is measured from the close too."""
+    rows = [{**_c(100, oi=60), "quote_at": "2026-12-01T20:59:00Z"}, {**_c(105, oi=40), "quote_at": "2026-12-01T21:10:00Z"}]
+    rows = [{**r, "quote_cutoff": "2026-12-01T21:00:00Z", "quote_source": "thetadata", "mid": None, "bid": None,
+             "ask": None, "last_price": None} for r in rows]
+    monkeypatch.setattr(engine, "list_names", lambda: ["TST"])
+    monkeypatch.setattr(engine, "thin_names", lambda: [])
+    monkeypatch.setattr(engine, "stored_chain", lambda t, s=None: (ASOF, rows, 100.0, None))
+    monkeypatch.setattr(engine, "session_risk_free", lambda s: (0.04, "default", None, None))
+    for m in engine.build("TST")["expiry_map"]["measures"]:
+        assert [r["strike"] for r in m["rows"]] == [100.0], m["key"]
+        assert m["oi_unused_share"] == pytest.approx(0.4), m["key"]
+    assert rows[1]["gamma"] == 0.02, "the stored rows are not changed"
+
+
 def test_leaders_and_totals_use_every_strike(monkeypatch):
     monkeypatch.setattr(config, "MAP_STRIKES", 1)
     m = _measure(_map([_c(90, "P", 30), _c(100, "C", 5), _c(105, "C", 1), _c(110, "C", 9, expiry=FAR)]))
