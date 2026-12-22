@@ -282,8 +282,8 @@ def blended_peer_lists(profiles: dict[str, dict], pjs: dict[str, dict], vectors:
     ``s_do`` is the cosine of the company vectors (``embeddings.company_vectors``; a ticker without one scores 0 on
     it). ``s_chain`` = ``W_CHAIN_TYPES`` x Jaccard of the customer/supplier types + ``W_CHAIN_NAMES`` when the two
     name a customer or supplier in common or one names the other. ``s_struct`` is the share of ``STRUCT_FIELDS``
-    both fill with the same value. ``scores`` is the upper triangle (i < j) as one float32 array, for the percentile. The pairs are scored in
-    row chunks, so memory stays ``chunk x n``, never ``n x n``. Each peer keeps the shared tags as evidence.
+    both fill with the same value. ``scores`` is the upper triangle (i < j) as one float32 array, for the percentile. The pairs
+    are scored in row chunks, so memory stays ``chunk x n``, never ``n x n``. Each peer keeps the shared tags as evidence.
     ``names`` (``aliases.spine_names``) resolves the parties to tickers; without it only the hand-kept aliases do.
     """
     import numpy as np
