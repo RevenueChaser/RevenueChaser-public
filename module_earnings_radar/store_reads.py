@@ -239,25 +239,40 @@ def _short_status() -> str:
     return _status(SHORT_DATASET)
 
 
+#: Two counts within this share of each other are the same count, not restated for a split between their days.
+SAME_COUNT = 0.10
+
+
 def _floats(names: list[str]) -> dict[str, tuple[float, str, date]]:
-    """``{ticker: (shares, "float" | "outstanding", as of)}``: TradingView's newest float of each name, Yahoo's when
+    """``{ticker: (shares, "float" | "outstanding", since)}``: TradingView's newest float of each name, Yahoo's when
     TradingView has none (#1413: Yahoo gave WATR 5,776 shares beside TradingView's 17.9 million), else its newest
     shares outstanding (the SEC cover).
+
+    ``since`` is the first day of the source's unbroken run of that same count (``SAME_COUNT``), so the day whose split
+    basis it is on: a float's ``as_of`` is only its fetch day, and TradingView kept serving FULC's old float after the
+    split day (22 Dec 2026).
 
     shortcut: no age limit on either count (both move slowly); add one if R5 ever reads a count that is years old.
     """
     ids = read.security_ids(names)
-    newest: dict[tuple[str, str], tuple] = {}
-    for r in read.shares(ids.values()):
+    series: dict[tuple[str, str], dict[bool, list]] = {}
+    for r in read.shares(ids.values()):                       # by day, then source
         key, day, value = (r.get("security_id"), r.get("measure")), _day(r.get("as_of")), r.get("value")
-        rank = (r.get("source") == MAIN_FLOAT, day)
-        if value and value > 0 and day is not None and (key not in newest or rank >= newest[key][0]):
-            newest[key] = (rank, float(value))
+        if value and value > 0 and day is not None:
+            series.setdefault(key, {}).setdefault(r.get("source") == MAIN_FLOAT, []).append((day, float(value)))
     out = {}
     for t, sid in ids.items():
         for measure in ("float", "outstanding"):
-            if (sid, measure) in newest:
-                out[t] = (newest[sid, measure][1], measure, newest[sid, measure][0][1])
+            by_main = series.get((sid, measure))
+            if by_main:
+                counts = by_main.get(True) or by_main[False]
+                newest = counts[-1][1]
+                since = counts[-1][0]
+                for day, value in reversed(counts):
+                    if abs(value - newest) > SAME_COUNT * newest:
+                        break
+                    since = day
+                out[t] = (newest, measure, since)
                 break
     return out
 
