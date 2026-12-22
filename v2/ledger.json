@@ -1,7 +1,8 @@
 {
   "why": "Every item a v1 board shows, and every v2-only feature that must stay, with its state in v2. A board enters complete only when none of its ids is pending. The rules are the docstring of v2/tests/test_v2_ledger.py, which checks them.",
   "inventory": "claude-coordinator repos/revenuechaser/_V2plan/reviews/2026-12-22_2151_claude-b_v1-to-v2-inventory.md",
-  "complete": [],
+  "complete": [
+  ],
   "boards": {
     "shell": {
       "compared_at": "",
@@ -114,7 +115,7 @@
       },
       "ids": {
         "WL1": {"item": "List picker, ?list=, unknown-list notice, price stamp, export, list menu (rename, describe, new, delete)", "state": "pending", "note": "", "proof": ""},
-        "WL2": {"item": "Tabs Price, Financials, Performance, Risk, Technicals, plus Options on the set view; all columns", "state": "pending", "note": "", "proof": "", "cell": true},
+        "WL2": {"item": "Tabs Price, Financials, Performance, Risk, Technicals, plus Options on the set view; all columns", "state": "pending", "note": "", "proof": ""},
         "WL3": {"item": "Unit on Last: % or B for yields, spreads, reverse repo", "state": "pending", "note": "", "proof": "", "cell": true},
         "WL4": {"item": "Revenue / EPS basis tooltip (TTM to ..., FY...)", "state": "pending", "note": "", "proof": ""},
         "WL5": {"item": "Technical score tooltip", "state": "pending", "note": "", "proof": ""},
@@ -202,7 +203,7 @@
         "ER6v": {"item": "Table: Score (0-9), cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
         "ER6w": {"item": "Table: Acceleration, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
         "ER6x": {"item": "Table: Owners (AG), cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
-        "ER6y": {"item": "Table: sort", "state": "pending", "note": "", "proof": ""},
+        "ER6y": {"item": "Table: sort, and the headers of its six column groups", "state": "pending", "note": "", "proof": ""},
         "ER7": {"item": "Drawer: decision, confidence, rules, radar, market structure", "state": "pending", "note": "", "proof": ""},
         "ER8": {"item": "Drawer charts: implied vs actual move, EPS, revenue; 4Q / 8Q", "state": "pending", "note": "", "proof": ""},
         "ER9": {"item": "Load Earnings Today; by Day calendar with several days", "state": "pending", "note": "", "proof": ""},
@@ -305,7 +306,7 @@
         "CR2": {"item": "Three sections: Item, Column, Value, As of, Page; rejected values with reason", "state": "pending", "note": "", "proof": "", "cell": true},
         "CR3": {"item": "Report files and their reading state", "state": "pending", "note": "", "proof": ""},
         "CR4": {"item": "AI debt: tiles, stacked bars, kind cards, borrower table", "state": "pending", "note": "", "proof": ""},
-        "CR5": {"item": "Fund-held debt of listed companies: tiles, table", "state": "pending", "note": "", "proof": "", "cell": true},
+        "CR5": {"item": "Fund-held debt of listed companies: tiles, table", "state": "pending", "note": "", "proof": ""},
         "CR6": {"item": "Source note with the TickerInside link and CC BY 4.0 (licence duty)", "state": "pending", "note": "", "proof": ""},
         "CR7": {"item": "Note under the fund-held table; \"and N more companies\"", "state": "pending", "note": "", "proof": ""},
         "CR8": {"item": "HY and IG spread tile", "state": "pending", "note": "", "proof": ""}
@@ -412,7 +413,7 @@
         "SR7e": {"item": "Stock heatmap: List", "state": "pending", "note": "", "proof": ""},
         "SR7f": {"item": "Stock heatmap: drill into a sector", "state": "pending", "note": "", "proof": ""},
         "SR7g": {"item": "Stock heatmap: pick bar", "state": "pending", "note": "", "proof": ""},
-        "SR8": {"item": "Macro backdrop: Series, Last, 1w, 4w, 13w, 1y pct, 65-day line", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR8": {"item": "Macro backdrop: Series, Last, 1w, 4w, 13w, 1y pct, 65-day line", "state": "pending", "note": "", "proof": ""},
         "SR9": {"item": "Up-volume share, top and bottom", "state": "pending", "note": "", "proof": ""},
         "SR10": {"item": "Trail page: groups, theme, ticker picker, zoom, week span", "state": "pending", "note": "", "proof": ""},
         "SR11": {"item": "Fetch today; Fetch range with a week calendar; Show trail", "state": "pending", "note": "", "proof": ""},
@@ -483,7 +484,7 @@
         "FU6": {"item": "Market cap ADR warning text", "state": "pending", "note": "", "proof": ""},
         "FU7": {"item": "Rule window: label, threshold, actual, pass / fail / unknown", "state": "pending", "note": "", "proof": ""},
         "FU8": {"item": "Countries: indicator on the card, table, weak mark, tooltips", "state": "pending", "note": "", "proof": ""},
-        "FU9": {"item": "Turnaround table with pool toggle", "state": "pending", "note": "", "proof": "", "cell": true},
+        "FU9": {"item": "Turnaround table with pool toggle", "state": "pending", "note": "", "proof": ""},
         "FU10": {"item": "Period age \"ended N mo ago\"", "state": "pending", "note": "", "proof": ""},
         "FU11": {"item": "Fetch: the button is the dead \"Fetch Universe\"; the route exists", "state": "pending", "note": "", "proof": ""},
         "FU12": {"item": "Card metrics: price with 1D and 1W, growth and FCF margin, ROIC; \"N/A\" where a value is missing", "state": "pending", "note": "", "proof": "", "cell": true},
@@ -505,7 +506,7 @@
         "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
       },
       "ids": {
-        "OF1a": {"item": "Quarter status pills", "state": "pending", "note": "", "proof": ""},
+        "OF1a": {"item": "Header and quarter status pills", "state": "pending", "note": "", "proof": ""},
         "OF1b": {"item": "Banners", "state": "pending", "note": "", "proof": ""},
         "OF1c": {"item": "Legend", "state": "pending", "note": "", "proof": ""},
         "OF2a": {"item": "Tickers table: ticker and sector", "state": "pending", "note": "", "proof": "", "cell": true},
@@ -548,7 +549,7 @@
       },
       "ids": {
         "LE1": {"item": "Header, collecting bar, session select", "state": "pending", "note": "", "proof": ""},
-        "LE2": {"item": "Views Contracts, Names, Prints with their columns", "state": "pending", "note": "", "proof": "", "cell": true},
+        "LE2": {"item": "Views Contracts, Names, Prints with their columns", "state": "pending", "note": "", "proof": ""},
         "LE3": {"item": "Product, Side, Sort, My lists, Min premium, Leveraged, search", "state": "pending", "note": "", "proof": ""},
         "LE4": {"item": "Row states (pending, stale, missing) and flags (Beyond 1, possible roll)", "state": "pending", "note": "", "proof": ""},
         "LE5": {"item": "Empty states, Show more, index products, help", "state": "pending", "note": "", "proof": ""},

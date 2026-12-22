@@ -16,7 +16,10 @@ it needs a case. ``left_out`` and ``not a defect`` need no proof: there is nothi
 
 A board in ``complete`` has no pending id, names in ``compared_at`` the v1 commit it was compared at, and gives for each
 shared piece it uses (``shell``: banner, help, watch menu, filters) the proof on that board, because a piece that works
-on one board says nothing about the next one. Ids starting with K are what only v2 has and a port must not drop.
+on one board says nothing about the next one. VIX has no v1 page, so it names no commit. ``shell`` enters ``complete``
+like a board, and has to be there once every board is. Ids starting with K are what only v2 has and a port must not drop.
+
+The test sees whether a mark has its form. Whether the case named really shows the item is for the review of the port.
 """
 from __future__ import annotations
 
@@ -33,7 +36,7 @@ REPO = Path(__file__).resolve().parents[2]
 STATES = {"pending", "same", "changed", "left_out", "dead_in_v1"}
 DEFECT_STATES = {"pending", "fixed", "not a defect"}
 NO_PROOF = {"left_out", "not a defect"}
-FILE_LINE = re.compile(r"[\w/.-]+\.\w+:\d+")
+FILE_LINE = re.compile(r"[\w/.-]+\.[a-z]\w*:\d+")
 AVO_DATE = re.compile(r"\bavo,? \d{1,2} [A-Z][a-z]{2} 20\d\d\b")
 TEST_FILE = re.compile(r"(?:.*/)?(?:test_\w+\.py|[\w.-]+\.(?:test|spec)\.tsx?)")
 
@@ -48,32 +51,42 @@ def _read() -> dict:
     return json.loads((REPO / "v2" / "ledger.json").read_text(encoding="utf-8"), object_pairs_hook=_once)
 
 
-def _runs(marks) -> bool:
-    return not any(word in ast.unparse(mark) for mark in marks for word in ("skip", "xfail"))
-
-
 def _python_case(text: str, name: str) -> bool:
-    """A test function of that name, with no skip or xfail on it, on its class or on its module."""
+    """A test function of that name that CI runs: no skip, xfail or live on it, on its class, on its module or in it."""
     tree = ast.parse(text)
-    module_marks = [node for node in tree.body if isinstance(node, ast.Assign) and "pytestmark" in ast.unparse(node)]
-    scopes = [(tree.body, module_marks)] + [(node.body, module_marks + node.decorator_list) for node in tree.body
-                                            if isinstance(node, ast.ClassDef)]
+    held = ["skip", "xfail", "mark.live"]
+    scopes = [(tree.body, [])]
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            scopes.append((node.body, node.decorator_list))
+        elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            source = ast.unparse(node)
+            if "importorskip" in source or ("pytestmark" in source and any(word in source for word in held)):
+                return False
+            if isinstance(node, ast.Assign) and "pytest.mark." in source and any(word in source for word in held):
+                held += [target.id for target in node.targets if isinstance(target, ast.Name)]    # a mark by a name
+
+    def runs(node, marks) -> bool:
+        body = "\n".join(ast.unparse(line) for line in node.body)
+        return (not any(word in ast.unparse(mark) for mark in [*marks, *node.decorator_list] for word in held)
+                and not any(call in body for call in ("pytest.skip(", "pytest.xfail(", "importorskip(")))
+
     return name.startswith("test_") and any(
-        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
-        and _runs(marks + node.decorator_list) for body, marks in scopes for node in body)
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name and runs(node, marks)
+        for body, marks in scopes for node in body)
 
 
 def _web_case(text: str, name: str) -> bool:
-    """The title as the first argument of a call; a skipped case, a describe block or a comment proves nothing."""
-    call = rf"(?<!skip)(?<!fixme)(?<!todo)(?<!fail)(?<!fails)(?<!describe)\(\s*(['\"`]){re.escape(name)}\1\s*,"
-    return any(not re.search(r"//|/\*|^\s*\*", text[text.rfind("\n", 0, hit.start()) + 1:hit.start()])
-               for hit in re.finditer(call, text))
+    """The title of a ``test(`` or ``it(`` call, plain or with ``.each``; not one in a comment."""
+    text = re.sub(r"^\s*/\*.*?\*/", "", text, flags=re.M | re.S)
+    call = rf"^[^\n]*?(?<![\w.$])(?:test|it)(?:\.each\([^)]*\))?\(\s*(['\"`]){re.escape(name)}\1\s*,"
+    return any("//" not in hit[0][:hit[0].index(name)] for hit in re.finditer(call, text, re.M))
 
 
 def _case_exists(proof: str) -> bool:
     path, _, name = proof.partition("::")
     file = REPO / path
-    if not name or ".." in path or not TEST_FILE.fullmatch(path) or not file.is_file():
+    if not name or path.startswith("/") or ".." in path or not TEST_FILE.fullmatch(path) or not file.is_file():
         return False
     return (_python_case if path.endswith(".py") else _web_case)(file.read_text(encoding="utf-8"), name)
 
@@ -83,7 +96,7 @@ def _proof_problem(entry: dict, proof: str) -> str | None:
     if "diff" in parts and not entry.get("cell"):
         return "diff proves only a table cell"
     cases = [part for part in parts if part != "diff"]
-    if "tooltip" in entry["item"] and not cases:
+    if "tooltip" in entry["item"].lower() and not cases:
         return "a tooltip needs a case"
     missing = [part for part in cases if not _case_exists(part)]
     return f"no such CI case: {missing}" if missing else None
@@ -109,6 +122,15 @@ def _entry_problem(id_: str, entry: dict) -> str | None:
 def problems(ledger: dict) -> list[str]:
     """What is wrong with the ledger, one line each; empty when nothing is."""
     boards, out = ledger["boards"], []
+    for board, part in boards.items():        # a misspelt key would hide what stands under it
+        if set(part) != {"compared_at", "ids"} | ({"shell"} if board != "shell" else set()):
+            out.append(f"{board} has the keys {sorted(part)}")
+        out += [f"{board} {id_} has the keys {sorted(entry)}" for id_, entry in part["ids"].items()
+                if set(entry) - {"cell"} != {"item", "state", "note", "proof"}]
+    if out:
+        return out
+    if set(boards) - set(ledger["complete"]) == {"shell"}:
+        out.append("every board is complete and shell is not")
     shared = boards["shell"]["ids"]
     for board, part in boards.items():
         for id_, entry in part["ids"].items():
@@ -124,7 +146,7 @@ def problems(ledger: dict) -> list[str]:
         part = boards[board]
         out += [f"{board} is complete with {id_} pending" for id_, entry in part["ids"].items()
                 if entry["state"] == "pending"]
-        if not re.fullmatch(r"[0-9a-f]{40}", part["compared_at"]):
+        if board != "module_vix" and not re.fullmatch(r"[0-9a-f]{40}", part["compared_at"]):
             out.append(f"{board} is complete without the v1 commit it was compared at")
         for id_, proof in part.get("shell", {}).items():
             entry = shared.get(id_)
@@ -147,23 +169,99 @@ def test_every_v1_tab_has_a_part_in_the_ledger():
     assert set(_read()["boards"]) == tabs | {"shell", "module_vix"}
 
 
-# The last number of every prefix, and the last letter of every id that is split. An id is added, split or taken away
-# only together with its line here, so none drops out of the ledger unseen.
-LAST = {"SH": 24, "WE": 10, "WL": 20, "NE": 10, "ER": 12, "SP": 12, "IP": 10, "FI": 9, "CR": 8, "CO": 11, "VC": 7,
-        "RE": 8, "SR": 17, "AG": 11, "SW": 12, "FU": 12, "OF": 15, "LE": 7, "SE": 16, "VD": 11,
-        "KWE": 8, "KWL": 2, "KVC": 3, "KFU": 6, "KSE": 3, "KVX": 1}
-SPLIT = {"SH3": "d", "SH6": "m", "SH8": "e", "SH9": "e", "SH12": "e", "SH13": "e", "SH14": "e", "SH17": "e",
-         "SH18": "f", "NE2": "d", "ER3": "f", "ER6": "y", "ER10": "d", "SP2": "c", "SP8": "h", "SP10": "e",
-         "SP11": "j", "CO2": "e", "SR4": "f", "SR5": "m", "SR7": "g", "OF1": "c", "OF2": "h", "OF8": "f",
-         "OF9": "f", "SE1": "h"}
+# Which ids stand on which board, and how many shared pieces it uses. An id is added, moved, split or taken away only
+# together with its line here, so none leaves a board unseen. One entry a line: every port edits its own.
+IDS = {
+    "shell": "SH1-24 VD1 VD5",
+    "module_welcome": "WE1-10 VD2-4 KWE1-8",
+    "module_watchlists": "WL1-20 VD6 KWL1-2",
+    "module_news": "NE1-10",
+    "module_earnings_radar": "ER1-12",
+    "module_spx_gamma": "SP1-12",
+    "module_oipd": "IP1-10",
+    "module_financials": "FI1-9",
+    "module_credit_report": "CR1-8",
+    "module_comovement": "CO1-11",
+    "module_value_chain": "VC1-7 VD9 KVC1-3",
+    "module_relatedness": "RE1-8",
+    "module_sector_rotation": "SR1-17",
+    "module_asymmetric_growth": "AG1-11",
+    "module_swing_potential": "SW1-12",
+    "module_fundamentals": "FU1-12 VD7-8 KFU1-6",
+    "module_sec_13f": "OF1-15",
+    "module_leaps": "LE1-7",
+    "module_settings": "SE1-16 VD11 KSE1-3",
+    "module_vix": "VD10 KVX1",
+}
+USES = {
+    "module_welcome": 5,
+    "module_watchlists": 6,
+    "module_news": 11,
+    "module_earnings_radar": 21,
+    "module_spx_gamma": 5,
+    "module_oipd": 22,
+    "module_financials": 22,
+    "module_credit_report": 2,
+    "module_comovement": 22,
+    "module_value_chain": 24,
+    "module_relatedness": 20,
+    "module_sector_rotation": 10,
+    "module_asymmetric_growth": 22,
+    "module_swing_potential": 22,
+    "module_fundamentals": 24,
+    "module_sec_13f": 20,
+    "module_leaps": 8,
+    "module_settings": 6,
+    "module_vix": 1,
+}
+# The last letter of every id that is split.
+SPLIT = {
+    "SH3": "d",
+    "SH6": "m",
+    "SH8": "e",
+    "SH9": "e",
+    "SH12": "e",
+    "SH13": "e",
+    "SH14": "e",
+    "SH17": "e",
+    "SH18": "f",
+    "NE2": "d",
+    "ER3": "f",
+    "ER6": "y",
+    "ER10": "d",
+    "SP2": "c",
+    "SP8": "h",
+    "SP10": "e",
+    "SP11": "j",
+    "CO2": "e",
+    "SR4": "f",
+    "SR5": "m",
+    "SR7": "g",
+    "OF1": "c",
+    "OF2": "h",
+    "OF8": "f",
+    "OF9": "f",
+    "SE1": "h",
+}
 
 
-def test_every_id_is_there_once_and_none_is_dropped():
-    wanted = []
-    for prefix, last in LAST.items():
-        for id_ in (f"{prefix}{number}" for number in range(1, last + 1)):
-            wanted += [id_ + chr(n) for n in range(ord("a"), ord(SPLIT[id_]) + 1)] if id_ in SPLIT else [id_]
-    assert sorted(id_ for part in _read()["boards"].values() for id_ in part["ids"]) == sorted(wanted)
+def _wanted(spans: str) -> list[str]:
+    out = []
+    for span in spans.split():
+        prefix, first, last = re.fullmatch(r"([A-Z]+)(\d+)(?:-(\d+))?", span).groups()
+        for id_ in (f"{prefix}{number}" for number in range(int(first), int(last or first) + 1)):
+            out += [id_ + chr(n) for n in range(ord("a"), ord(SPLIT[id_]) + 1)] if id_ in SPLIT else [id_]
+    return sorted(out)
+
+
+def test_every_board_holds_its_own_ids_and_none_is_dropped():
+    boards = _read()["boards"]
+    assert {board: sorted(part["ids"]) for board, part in boards.items()} == {
+        board: _wanted(spans) for board, spans in IDS.items()}
+
+
+def test_no_board_lost_a_shared_piece():
+    assert {board: len(part["shell"]) for board, part in _read()["boards"].items() if board != "shell"} == USES
 
 
 CASE = "v2/tests/test_v2_ledger.py::test_the_ledger_has_no_problem"
@@ -183,7 +281,8 @@ def _small() -> dict:
             "AA4": entry("dead_in_v1", "app/dashboard.py:9", CASE),
             "VD1": entry("fixed", "label centred", CASE),
             "VD2": entry("not a defect", "only the full-page shot"),
-        }}}}
+        }},
+        "open": {"compared_at": "", "shell": {}, "ids": {"AA5": entry("pending", "")}}}}
 
 
 def test_a_complete_board_with_every_mark_in_place_passes():
@@ -205,6 +304,8 @@ def test_a_complete_board_with_every_mark_in_place_passes():
     ("AA3", {"note": "not needed"}, "left_out needs avo's words"),
     ("AA4", {"note": "it is dead"}, "dead_in_v1 names no evidence"),
     ("VD1", {"proof": "v2/tests/test_v2_ledger.py::_small"}, "no such CI case"),
+    ("VD1", {"proof": f"{REPO}/{CASE}"}, "no such CI case"),
+    ("AA4", {"note": "seen at 12.30:45"}, "dead_in_v1 names no evidence"),
 ])
 def test_one_bad_mark_is_named(id_, change, said):
     ledger = _small()
@@ -233,6 +334,10 @@ def test_a_complete_board_needs_its_commit_and_its_shared_pieces(change, said):
     ("@pytest.mark.xfail\ndef test_x():\n    pass\n", False),
     ("pytestmark = pytest.mark.skip\ndef test_x():\n    pass\n", False),
     ("# def test_x():\n", False),
+    ("needs = pytest.mark.skipif(True, reason='')\n@needs\ndef test_x():\n    pass\n", False),
+    ("def test_x():\n    pytest.skip('later')\n", False),
+    ("redis = pytest.importorskip('redis')\ndef test_x():\n    pass\n", False),
+    ("@pytest.mark.live\ndef test_x():\n    pass\n", False),
 ])
 def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
     assert _python_case(source, "test_x") is there
@@ -246,9 +351,27 @@ def test_a_skipped_or_commented_python_case_proves_nothing(source, there):
     ("describe('a b', () => {", False),
     ("// test('a b', async () => {", False),
     (" * test('a b', async () => {", False),
+    ("/* old\n test('a b', async () => {\n*/", False),
+    ("localStorage.setItem('a b', 1)", False),
+    ("describe.only('a b', () => {", False),
+    ("xit('a b', () => {", False),
+    ("it.skip.each([1])('a b', () => {", False),
+    ("test(\n  'a b',\n  async () => {", True),
 ])
 def test_a_skipped_or_commented_web_case_proves_nothing(source, there):
     assert _web_case(source, "a b") is there
+
+
+@pytest.mark.parametrize("change, said", [
+    (lambda b: b["b"].update(shel=b["b"].pop("shell")), "b has the keys"),
+    (lambda b: b["b"]["ids"]["AA1"].update(sell=True), "b AA1 has the keys"),
+    (lambda b: b.pop("open"), "every board is complete and shell is not"),
+])
+def test_nothing_hides_under_a_wrong_key_or_in_the_shell(change, said):
+    ledger = _small()
+    change(ledger["boards"])
+    found = problems(ledger)
+    assert len(found) == 1 and said in found[0], found
 
 
 def test_an_open_board_may_hold_pending_ids_but_no_empty_mark():
