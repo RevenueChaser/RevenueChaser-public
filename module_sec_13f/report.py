@@ -1248,8 +1248,8 @@ def _band(lo: float | None, hi: float | None, raw: str | None) -> str:
         return f"{v / 1e3:.0f}K" if v >= 1e3 else f"{v:,.0f}"
     if lo is None:
         return raw or "—"
-    if hi is None:
-        return f"over ${short(lo)}"
+    if hi is None:                          # an open band; a band cut off in the PDF stays as it was read
+        return f"over ${short(lo)}" if raw and (raw.startswith("Over") or raw.endswith("+")) else raw or "—"
     return f"${lo:,.0f}" if lo == hi else f"${short(lo)}–{short(hi)}"
 
 
@@ -1268,7 +1268,7 @@ def congress_view(rows: list[dict]) -> dict:
 
     first: dict[tuple, str] = {}
     out, no_ticker, repeats = [], 0, 0
-    trades = [r for r in rows if r["status"] == "ok"]
+    trades = [r for r in rows if r["report_status"] == "ok"]
     for r in sorted(trades, key=lambda r: (r["filing_date"], str(r["report_id"]), r["line"] or 0)):
         key = tuple(r.get(k) for k in ("chamber", "filer_name", "owner", "ticker", "asset_name", "txn_type",
                                        "transaction_date", "amount_range"))
@@ -1295,7 +1295,7 @@ def congress_view(rows: list[dict]) -> dict:
     out.sort(key=lambda t: (t["member"] or "", t["ticker"]))
     out.sort(key=lambda t: (t["filed"], t["traded"] or ""), reverse=True)
     paper = sorted(({"member": r.get("filer_name"), "office": office(r), "filed": r["filing_date"], "url": link(r)}
-                    for r in rows if r["status"] == "paper"), key=lambda p: p["filed"], reverse=True)
+                    for r in rows if r["report_status"] == "paper"), key=lambda p: p["filed"], reverse=True)
     return {"rows": out, "no_ticker": no_ticker, "repeats": repeats, "paper": paper}
 
 
@@ -2111,7 +2111,7 @@ CONGRESS_JS = r"""<script>
       CAP = n(ALL.length) + ' trades reported in the last ' + d.days + ' days, newest report first.'
         + (d.no_ticker ? ' Not listed: ' + n(d.no_ticker) + ' in assets with no US ticker (municipal and Treasury bonds, private firms).' : '')
         + (d.repeats ? ' ' + n(d.repeats) + ' repeated on a later report, shown once.' : '');
-      var box = $('cg-paper'), ul = box.querySelector('ul');
+      var box = $('cg-paper'), ul = box.querySelector('ul'); ul.innerHTML = '';
       box.hidden = !d.paper.length;
       box.querySelector('summary').textContent = 'Paper reports, not read (' + d.paper.length + ')';
       d.paper.forEach(function(p){ var li = node('li', '', p.member + ' (' + p.office + '), '); li.appendChild(link(p.url, 'filed ' + day(p.filed))); ul.appendChild(li); });

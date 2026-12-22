@@ -119,7 +119,7 @@ def test_the_reader_gives_the_trades_and_the_paper_reports_filed_since_a_day(src
     from revenuechaser.rcdata import read
     _run("2026-11-20")
     got = read.congress_reports(date(2026, 1, 1))
-    assert {(r["chamber"], r["report_id"], r["office"], r["status"]) for r in got} == {
+    assert {(r["chamber"], r["report_id"], r["office"], r["report_status"]) for r in got} == {
         ("House", "20035757", "IL01", "ok"), ("House", "9115001", "CA01", "paper")}
     assert {r["report_id"] for r in read.congress_reports(date(2026, 11, 13))} == {"20035757"}
 

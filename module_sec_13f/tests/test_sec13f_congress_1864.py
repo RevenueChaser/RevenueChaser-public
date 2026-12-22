@@ -14,7 +14,7 @@ HOUSE_URL = "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/1.pdf
 
 def _t(ticker="NVDA", report_id="1", filed="2026-12-18", traded="2026-12-01", line=1, **kw):
     return {"chamber": "House", "report_id": report_id, "office": "CA11", "filer_name": "Ann Example",
-            "filing_date": filed, "status": "ok", "line": line, "owner": "spouse", "asset_name": "NVIDIA Corp",
+            "filing_date": filed, "report_status": "ok", "line": line, "owner": "spouse", "asset_name": "NVIDIA Corp",
             "asset_type": "ST", "ticker": ticker, "txn_type": "buy", "txn_type_raw": "P", "transaction_date": traded,
             "amount_range": "$15,001 - $50,000", "amount_min": 15001.0, "amount_max": 50000.0, "url": HOUSE_URL, **kw}
 
@@ -59,7 +59,7 @@ def test_a_link_to_another_host_is_dropped():
 
 
 def test_the_paper_reports_are_listed_apart():
-    paper = {**_t(None), "status": "paper", "line": None, "transaction_date": None}
+    paper = {**_t(None), "report_status": "paper", "line": None, "transaction_date": None}
     view = report.congress_view([paper])
     assert view["rows"] == [] and view["no_ticker"] == 0
     assert view["paper"] == [{"member": "Ann Example", "office": "House · CA-11", "filed": "2026-12-18",
@@ -68,7 +68,7 @@ def test_the_paper_reports_are_listed_apart():
 
 @pytest.mark.parametrize("lo, hi, raw, want", [
     (1001.0, 15000.0, "$1,001 - $15,000", "$1K–15K"), (500001.0, 1000000.0, "", "$500K–1M"),
-    (50000001.0, None, "Over $50,000,000", "over $50M"), (224.0, 224.0, "$224.00", "$224"),
+    (50000001.0, None, "Over $50,000,000", "over $50M"), (1001.0, None, "$1,001 -", "$1,001 -"), (224.0, 224.0, "$224.00", "$224"),
     (None, None, None, "—")])
 def test_the_amount_bands_in_short(lo, hi, raw, want):
     assert report._band(lo, hi, raw) == want
