@@ -260,7 +260,8 @@ def test_a_float_not_restated_for_the_split_stays_on_finras_basis(store):
 def test_a_float_is_converted_only_by_the_splits_its_own_history_shows(store):
     """The shapes of 22 Dec 2026, a 1-for-20 split. MOVED: the float changed, but not by the split's ratio, so it is
     still pre-split like FINRA's count (KAPA). SETTLED: FINRA's count is already post-split, the float is not (CHAI).
-    BOTH: the float was restated days after the split."""
+    BOTH: the float was restated days after the split, and an older 1-for-3 split has its period last, as
+    ``read._split_factors`` gives the one with no start (BLNK read as empty)."""
     split = date(2026, 10, 26)
 
     def factor(day):
@@ -269,7 +270,9 @@ def test_a_float_is_converted_only_by_the_splits_its_own_history_shows(store):
     store["finra"] = [_finra("MOVED", SETTLED, 1_000_000, 4.5), _finra("SETTLED", SETTLED, 50_000, 4.5),
                       _finra("BOTH", SETTLED, 1_000_000, 4.5)]
     store["ids"] = {"MOVED": "sec:1", "SETTLED": "sec:2", "BOTH": "sec:3"}
-    store["splits"] = {"sec:1": factor(split), "sec:2": factor(SETTLED), "sec:3": factor(split)}
+    store["splits"] = {"sec:1": factor(split), "sec:2": factor(SETTLED), "sec:3": [
+        {"security_id": "x", "valid_from": date(2020, 1, 2), "valid_to": split, "split_factor": 20.0},
+        {"security_id": "x", "valid_from": None, "valid_to": date(2020, 1, 2), "split_factor": 60.0}]}
     store["floats"] = [{"security_id": i, "measure": "float", "as_of": day, "value": v, "source": "tradingview/float"}
                        for i, day, v in (("sec:1", date(2026, 10, 12), 4e6), ("sec:1", date(2026, 11, 6), 10e6),
                                          ("sec:2", date(2026, 10, 12), 10e6), ("sec:2", date(2026, 11, 6), 10e6),
@@ -289,14 +292,14 @@ def test_a_float_with_more_than_all_of_it_short_is_not_used(store):
     store["ids"] = {"GEF-B": "sec:1", "IMCC": "sec:2"}
     store["floats"] = [{"security_id": "sec:1", "measure": "float", "as_of": date(2026, 11, 6), "value": 214_024.0,
                         "source": "tradingview/float"},
-                       {"security_id": "sec:1", "measure": "float", "as_of": date(2026, 11, 6), "value": 24.6e6,
+                       {"security_id": "sec:1", "measure": "float", "as_of": date(2026, 11, 6), "value": 26.7e6,
                         "source": "yfinance/float"},
                        {"security_id": "sec:2", "measure": "float", "as_of": date(2026, 11, 6), "value": 100_000.0,
                         "source": "yfinance/float"}]
 
     rows, _ = store_reads.short_interest(["GEF-B", "IMCC"], today=TODAY)
 
-    assert (rows["GEF-B"]["si_pct"], rows["GEF-B"]["si_basis"]) == (pytest.approx(2.0), "float")
+    assert (rows["GEF-B"]["si_pct"], rows["GEF-B"]["si_basis"]) == (pytest.approx(1.84, abs=0.01), "float")
     assert (rows["IMCC"]["si_pct"], rows["IMCC"]["si_basis"], rows["IMCC"]["days_to_cover"]) == (None, None, 1.0)
 
 

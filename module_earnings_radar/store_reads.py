@@ -250,6 +250,7 @@ def _float_factor(counts: list[tuple[date, float]], periods: list[dict]) -> floa
     shortcut: a history that starts after a split is taken as restated for it (nothing older to compare with).
     """
     first = counts[0][0]
+    periods = sorted(periods, key=lambda p: _day(p.get("valid_to")) or date.max)   # the oldest came last
     factor = 1 / (read._adjust(1.0, first, periods) or 1.0)
     due = []                                                  # the ratio of each split after the first count
     for p, after in zip(periods, [*[q.get("split_factor") for q in periods[1:]], 1.0]):
@@ -333,8 +334,8 @@ def short_interest(tickers, today: date | None = None) -> tuple[dict[str, dict],
     of the float, or of the shares outstanding when the prices store has no float (``si_basis`` says which; both None
     when it has neither, or only floats that read over 100 %), FINRA's days to cover, IBKR's borrow fee (None when
     its snapshot is older than ``ownership.shortable`` allows) and the settlement day the figure is as of. A name
-    whose newest settlement is more than ``MAX_AGE_DAYS["short_interest"]`` calendar days before ``today`` (default New York's
-    today) is absent, and so is one FINRA does not list: R5 then reads flow only. Never a provider call.
+    whose newest settlement is more than ``MAX_AGE_DAYS["short_interest"]`` calendar days before ``today`` (default
+    New York's today) is absent, and so is one FINRA does not list: R5 then reads flow only. Never a provider call.
     """
     try:
         today = _day(today) or calendar.today_ny()
