@@ -30,19 +30,21 @@ def _finite(value) -> float | None:
     return float(value)
 
 
-def net_delta_trend(history: dict | None, asof=None, weeks: int = TREND_WEEKS) -> dict:
+def net_delta_trend(history: dict | None, asof=None, weeks: int = TREND_WEEKS, source: str | None = None) -> dict:
     """The last ``weeks`` Friday closes of ``net_dex``, oldest first, with what is missing stated.
 
     Only days before ``asof`` count, as the positioning deltas do, so a day's own row never appears in its own
     trend. ``have`` is how many of ``weeks`` the history could supply: the board keeps one row per rendered day
     and UW does not serve old days, so the table fills forward one Friday a week rather than being backfillable.
+    ``source`` keeps only that source's days (a row without one is UW's), as the positioning deltas do (#2404): UW's
+    and the chain's net DEX are on different scales, so a trend over both would show the switch as a move.
     """
     rows = []
     for day in sorted((history or {}).keys()):
         if asof is not None and str(day) >= str(asof):
             continue
         record = history[day] or {}
-        if not record.get("is_friday_close"):
+        if not record.get("is_friday_close") or (source and (record.get("source") or "uw") != source):
             continue
         value = _finite(record.get("net_dex"))
         if value is not None:
