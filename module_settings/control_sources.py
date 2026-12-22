@@ -50,7 +50,7 @@ _WORDS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("alphavantage",), "av"),
     (("nasdaq", "nyse", "cboe"), "exch"),
     (("ssga", "ishares", "vanguard", "invesco", "proshares", "ark", "funds"), "issuer"),
-    (("fred", "bls", "cftc", "treasury", "fed"), "macro"),
+    (("fred", "bls", "cftc", "treasury", "fed", "dol"), "macro"),
     (("rule",), "rule"),
 )
 
