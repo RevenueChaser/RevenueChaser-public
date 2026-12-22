@@ -1085,14 +1085,15 @@ def _short_term_investments(facts_fn, facts: dict, cash_ends: dict[str, str],
     return values, basis, suspect
 
 
-def _fill_cash(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> None:
+def _fill_cash(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> set[str]:
     """Fill ``cash`` from ``_CASH_ADD_ONLY``, in that order, where the mapped tags hold no value (#2063 T13).
 
     Period by period, never as a new series: cash is a balance, so no reader sums it over quarters, and a value a
     mapped tag gave stays. A fact counts only when a field that makes a record (not ``_NEVER_A_RECORD``) ends the
     period on the same day: filers tag ``Cash`` on the day of an offering or a loan too, and such a fact must neither
-    open a period nor stand for its end.
+    open a period nor stand for its end. Returns the filled periods.
     """
+    filled: set[str] = set()
     statement = [e for f, e in ends.items() if f != "cash" and f not in _NEVER_A_RECORD]
     for concept in _CASH_ADD_ONLY:
         for period, fact in facts_fn(facts, [concept], "USD").items():
@@ -1100,8 +1101,10 @@ def _fill_cash(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> 
             if period in series["cash"] or not any(e.get(period) == end for e in statement):
                 continue
             series["cash"][period], ends["cash"][period] = value, end
+            filled.add(period)
             if info := getattr(fact, "info", None):
                 infos["cash"][period] = info
+    return filled
 
 
 def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
@@ -1132,12 +1135,12 @@ def _field_series(facts_fn, facts: dict, non_usd: set[str] | None = None):
         series[field] = {p: v for p, (v, _end) in picked.items()}
         ends[field] = {p: e for p, (_v, e) in picked.items()}
         infos[field] = {p: info for p, fact in picked.items() if (info := getattr(fact, "info", None))}
-    _fill_cash(facts_fn, facts, series, ends, infos)
+    cash_filled = _fill_cash(facts_fn, facts, series, ends, infos)
     sti, basis, suspect = _short_term_investments(facts_fn, facts, ends["cash"], non_usd)
     series["short_term_investments"] = sti
     ends["short_term_investments"] = {p: ends["cash"][p] for p in sti}
     flags = {"short_term_investments_basis": basis, "short_term_investments_suspect": suspect,
-             "negative_derived": negative}
+             "negative_derived": negative, "cash_add_only": cash_filled}
     return series, ends, flags, infos
 
 
@@ -1163,6 +1166,8 @@ def _apply_flags(rec: dict, period: str, flags: dict) -> None:
         rec["short_term_investments_basis"] = flags["short_term_investments_basis"][period]
     if period in flags["short_term_investments_suspect"]:
         rec["short_term_investments_suspect"] = True
+    if period in flags["cash_add_only"]:
+        rec["cash_add_only"] = True      # its provenance is looked up under ``_CASH_ADD_ONLY`` (``facts._rows_of``)
     for field, periods in flags["negative_derived"].items():
         if period in periods:
             rec[f"{field}_suspect"] = True
