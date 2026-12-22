@@ -124,3 +124,11 @@ def test_the_customer_edge_takes_the_newly_resolved_name():
              "accession": "0000875320-26-000010", "document_date": "2026-02-12"}]
     names = aliases.spine_names([_sec("HD", "Home Depot, Inc.", cik="354950"), *PREFERRED])
     assert {e["dst_ticker"] for e in engine._xbrl_customer_edges("SWK", rows, names)} == {"HD", "BAC"}
+
+
+def test_an_accented_name_folds_to_its_ascii_spelling():
+    """#2250 SC060-T2-I2: the accent was cut out as punctuation, so "Schrödinger" became the two words SCHR DINGER."""
+    assert aliases.normalize("Schrödinger, Inc.") == "SCHRODINGER"
+    names = aliases.spine_names([_sec("SDGR", "Schrodinger, Inc.", cik="1490978")])
+    assert (aliases.resolve("Schrödinger", names) or {}).get("ticker") == "SDGR"
+    assert aliases.normalize("Foo™ Inc.") == "FOO"           # a sign is still punctuation, not the letters TM

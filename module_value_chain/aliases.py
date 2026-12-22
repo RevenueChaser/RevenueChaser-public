@@ -8,6 +8,7 @@ hand-maintained list on purpose — a general resolver is a different product.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 # The legal form of a company, which a filer writes or leaves out at will ("Pfizer", "Pfizer Inc.").
 _FORMS = re.compile(
@@ -38,8 +39,11 @@ _SUFFIXES = re.compile(
 
 
 def _clean(name: str) -> str:
-    """The name upper-cased, with punctuation and the words of ``_NOISE`` gone: what both comparisons start from."""
-    s = re.sub(r"[^A-Z0-9 ]+", " ", (name or "").upper())
+    """The name upper-cased, with punctuation and the words of ``_NOISE`` gone: what both comparisons start from.
+
+    An accented letter is its ASCII letter ("Schrödinger" is the registrant "Schrodinger", #2250 SC060-T2-I2)."""
+    s = "".join(c for c in unicodedata.normalize("NFD", name or "") if not unicodedata.combining(c))
+    s = re.sub(r"[^A-Z0-9 ]+", " ", s.upper())
     return " ".join(_COS.sub("COMPANIES", _NOISE.sub(" ", s)).split())
 
 
