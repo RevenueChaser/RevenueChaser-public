@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from revenuechaser.rcdata import call_read as cr
 
 
@@ -22,17 +20,13 @@ def _mark(field: str, value: float, quote: str) -> bool:
     return out[field][0]["range_in_quote"]
 
 
-@pytest.mark.parametrize("field,value,quote", [
+MOVES = [
     ("guide", 18, "We expect revenue to grow 77% to $18 billion"),
     ("segment_kpis", 18, "We expect revenue to grow 77% to $18 billion"),
     ("segment_kpis", 24.3, "OCC net sales were up 22% to $24.3 million"),
     ("guide", 18, "We expect revenue to grow 7.5 percent to $18 billion"),
-])
-def test_a_move_to_a_level_is_not_a_range(field, value, quote):
-    assert _mark(field, value, quote) is False
-
-
-@pytest.mark.parametrize("field,value,quote", [
+]
+RANGES = [
     ("guide", 7, "Revenue from $7 billion to $8 billion"),                       # no word for the future: still a range
     ("guide", 17, "We expect revenue to grow 77% to $17 billion to $19 billion"),
     ("guide", 5, "Margin of 5% to 7%"),
@@ -40,6 +34,10 @@ def test_a_move_to_a_level_is_not_a_range(field, value, quote):
     ("guide", 6, "We expect revenue to grow high-6% to $18 billion"),
     ("segment_kpis", 5, "Revenue grew 5 to 7% to $18 billion"),
     ("segment_kpis", 20, "Cloud revenue of $20 million to $25 million"),
-])
-def test_one_end_of_a_range_is_still_marked(field, value, quote):
-    assert _mark(field, value, quote) is True
+]
+
+
+def test_only_a_quote_that_gives_a_range_is_marked():
+    """One table: the ranges alone pass on the old code, and a check that marked nothing would pass on the moves."""
+    marked = [case for case in MOVES + RANGES if _mark(*case)]
+    assert marked == RANGES
