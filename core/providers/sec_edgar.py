@@ -1097,6 +1097,8 @@ def _fill_cash(facts_fn, facts: dict, series: dict, ends: dict, infos: dict) -> 
     for concept in _CASH_ADD_ONLY:
         for period, fact in facts_fn(facts, [concept], "USD").items():
             value, end = fact
+            if period in series["cash"] or not any(e.get(period) == end for e in statement):
+                continue
             series["cash"][period], ends["cash"][period] = value, end
             if info := getattr(fact, "info", None):
                 infos["cash"][period] = info
