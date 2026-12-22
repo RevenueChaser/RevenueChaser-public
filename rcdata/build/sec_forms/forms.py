@@ -117,6 +117,15 @@ SCHEMAS = {SECTION_TABLE: SECTION, NOTE_TABLE: NOTE}
 PRIMARY, AIF_DOC, RELEASE_DOC = "", "aif", "release"
 
 
+def _documents(cik: str, f: dict) -> list[tuple[dict, Path, str]]:
+    """One annual or proxy filing's stored documents: its primary one, and a 40-F's stored exhibits."""
+    primary = filings._doc_path(cik, f["accession"])
+    out = [(f, primary, PRIMARY)] if primary.exists() else []
+    if f["form"] == "40-F":
+        out += [(f, p, AIF_DOC) for p in filings.stored_exhibits(cik, f["accession"], f.get("primary_document"))]
+    return out
+
+
 def targets(cik: str) -> list[tuple[dict, Path, str]]:
     """``(filing, document, kind)`` for every stored document of ``cik`` this layer cuts (:data:`PRIMARY`,
     :data:`AIF_DOC`, :data:`RELEASE_DOC`).
@@ -126,6 +135,9 @@ def targets(cik: str) -> list[tuple[dict, Path, str]]:
     the newest stored submissions list. The dates come from that list and
     not from a document's ``.meta.json``, which carries only ``cik``, ``accession``, ``form``, ``as_of``, ``url``
     and the run stamps -- no ``filing_date`` and no ``report_date``.
+
+    When nothing of the newest annual report (or proxy) is on disk yet, the newest one that is stands in for it: a
+    company is cut whole, so leaving it out would drop the rows it already serves (#2431 SC050-P6i-I2).
     """
     raws = filings._subs_raws(cik)
     if not raws:
@@ -136,12 +148,11 @@ def targets(cik: str) -> list[tuple[dict, Path, str]]:
         f = filings.pick(rows, forms)
         if f is None:
             continue
-        primary = filings._doc_path(cik, f["accession"])
-        if primary.exists():
-            out.append((f, primary, PRIMARY))
-        if f["form"] == "40-F":
-            out += [(f, p, AIF_DOC)
-                    for p in filings.stored_exhibits(cik, f["accession"], f.get("primary_document"))]
+        found = _documents(cik, f)
+        if not found:
+            f = filings.pick([r for r in rows if r["form"] in forms and _documents(cik, r)], forms)
+            found = _documents(cik, f) if f is not None else []
+        out += found
     release = filings.pick_release(rows)
     if release is not None:
         path = filings.stored_release(cik, release["accession"])

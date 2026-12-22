@@ -10,7 +10,7 @@ import pytest
 from revenuechaser.core import calendar
 from revenuechaser.rcdata import serving
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.options import names, uw, uw_iv_history as uwiv
+from revenuechaser.rcdata.build.options import names, tables, uw, uw_iv_history as uwiv
 
 AFTER_CLOSE = datetime(2026, 10, 30, 21, 0, tzinfo=timezone.utc)      # Fri 30 Oct 2026 is the session
 START = date(2026, 10, 26)                                             # Mon: five sessions, 26 to 30 Oct
@@ -100,3 +100,25 @@ def test_a_raw_file_without_its_partition_is_typed_at_no_call(uw_calls):
     uw_calls.clear()
     _run()
     assert uw_calls == [] and uwiv.partition("AAPL").exists(), "typed again from the raw file, nothing asked"
+
+
+def test_a_volatility_of_zero_or_less_is_not_served(uw_calls, monkeypatch):
+    """#2432 rb-r1-lead: UW sends such rows, and an IV rank would take one as its low."""
+    def get(ctx, ep, params, part, errors):
+        body = _body(params["date"])
+        body["data"][0]["volatility"], body["data"][1]["volatility"] = "-0.1", "0"
+        return body
+    monkeypatch.setattr(uw, "get", get)
+    assert _run()["result"] != "failed"
+    assert _query("SELECT DISTINCT days, volatility FROM iv_daily WHERE source = 'uw'") == [(365, 0.3)]
+
+
+def test_an_older_volatility_does_not_stand_in_for_a_newer_zero(uw_calls):
+    def row(volatility, fetched_at):
+        return {"session_date": START, "ticker": "AAPL", "days": 30, "volatility": volatility, "source": "uw",
+                "fetched_at": fetched_at}
+    t = tables.TABLES["iv_daily"]
+    tables.upsert(tables.LIST_SOURCE, t, [row(0.31, 1.0)])
+    base.upsert_partition([row(0.0, 2.0)], t.schema, list(t.key), uwiv.partition("AAPL"))
+    with serving.connect_scratch() as con:
+        assert tables.build_tables(con, ["iv_daily"]) == {"iv_daily": 0}

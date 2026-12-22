@@ -24,7 +24,8 @@ the PDF here, never from the file. A cell is ``rejected`` (stored, with no value
 wrong type, its page is not in the PDF, its snippet is not on that page, its number token is not inside its snippet as
 a whole token there (a sign or a percent sign the page prints before it is part of the token, so a dropped sign is
 not a match), its unit does not fit the token (``pct`` if and only if the token has a percent sign; a dot group in a
-``pct`` or ``ratio`` token is refused as ambiguous), or its token is not a number (``numbers.parse``). Whitespace is
+``pct`` or ``ratio`` token is refused as ambiguous), its token is not a number (``numbers.parse``), or its prose does
+not stand where its snippet does (the two overlap on the page). Whitespace is
 compared collapsed, because ``pdftotext -layout`` wraps a table cell over several lines (step 0b, finding 4).
 """
 from __future__ import annotations
@@ -44,8 +45,8 @@ MAX_SNIPPET = 400
 OK, REJECTED = "ok", "rejected"
 LAYOUT = "numbered"   # the only layout Slice 1 reads
 # Bump when a check changes which cells pass: ingest stores it with each reading's hash, so every stored reading is
-# checked again once after the deploy (#2520). 2: column gaps (#2520).
-FIREWALL = 2
+# checked again once after the deploy (#2520). 2: column gaps (#2520). 3: a text cell stands at its snippet (#2432).
+FIREWALL = 3
 
 # Before a token: no digit, separator, sign (ASCII, U+2212, en dash) or percent sign, no digit one single space back
 # (a space thousands group "1 234"), and no sign or percent sign one space or one column gap back (a spaced sign
@@ -77,6 +78,10 @@ def _gaps(text: str) -> str:
     """``_squash``, but each column gap (a run of two or more ASCII spaces) becomes one tab, so the two line up index
     for index once the tabs are spaces; every real tab is inside a whitespace run, so a tab here is a gap (#2520)."""
     return re.sub(r"\s+", lambda m: "\t" if re.fullmatch(" {2,}", m[0]) else " ", text).strip()
+
+
+def _starts(flat: str, part: str) -> list[int]:
+    return [m.start() for m in re.finditer(f"(?={re.escape(part)})", flat)]
 
 
 def _token_in(marked: str, snippet: str, token: str) -> bool:
@@ -191,6 +196,10 @@ def check_cell(cell: dict, pages: list[str]) -> dict:
             return no("text is empty")
         if text not in flat:
             return no(f"text not on page {page}")
+        # Overlap, not containment: a sentence longer than MAX_SNIPPET can only be quoted in part (#2432 P-mc-B2).
+        if not any(i < j + len(snippet) and j < i + len(text)
+                   for i in _starts(flat, text) for j in _starts(flat, snippet)):
+            return no("text not at its snippet")
     else:
         return no("cell has neither printed nor text")
     row["status"] = OK

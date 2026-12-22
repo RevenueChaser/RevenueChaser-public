@@ -22,6 +22,7 @@ never written again, so the UW check of a post an earlier pass already stored su
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import html
 import json
 import os
@@ -130,7 +131,8 @@ def read(fetch, newest: int, pause=None, max_pages: int = MAX_PAGES) -> list[dic
 
 
 def login(auth_token: str, ct0: str):
-    """A ``fetch()`` over the Following timeline, logged in with the two browser cookies."""
+    """A ``fetch()`` over the Following timeline, logged in with the two browser cookies; ``fetch.close()`` ends its
+    HTTP client and event loop."""
     try:
         from twikit import Client
     except ImportError as exc:
@@ -147,6 +149,14 @@ def login(auth_token: str, ct0: str):
         state["page"] = page
         return [tw._data for tw in page]
 
+    def close():
+        try:
+            with contextlib.suppress(Exception):          # a failed close must not hide the pass's own result
+                loop.run_until_complete(client.http.aclose())
+        finally:
+            loop.close()
+
+    fetch.close = close
     return fetch
 
 
@@ -157,13 +167,18 @@ def run(now: float | None = None, fetch=None, run_id: str | None = None, pause=N
     state = _state()
     if not due(now, state.get("last_run")):
         return {"skipped": True, "read": 0, "stored": 0}
+    own = None
     if fetch is None:
         auth_token, ct0 = (os.getenv(n) or "" for n in COOKIES)
         if not (auth_token and ct0):
             raise ReadFailed(f"{' and '.join(COOKIES)} are not set in the dashboard's environment")
-        fetch = login(auth_token, ct0)
+        fetch = own = login(auth_token, ct0)
     newest = int(state.get("newest") or 0)
-    posts = read(fetch, newest, pause)
+    try:
+        posts = read(fetch, newest, pause)
+    finally:
+        if own is not None:
+            own.close()
     rows = [row(p, now, run_id) for p in posts]
     stored = store_reads.stored_headline_ids(r["headline_id"] for r in rows)
     fresh = [r for r in rows if r["headline_id"] not in stored]

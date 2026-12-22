@@ -223,3 +223,30 @@ def test_reports_stored_in_one_pass_get_run_at_in_pdf_mtime_order(rawstore_tmp_d
     assert reports[shas["A.pdf"]]["run_at"] > reports[shas["Z.pdf"]]["run_at"]
     for sha in shas.values():
         assert {f["run_at"] for f in _fields(sha)} == {reports[sha]["run_at"]}
+
+
+def test_one_unreadable_pdf_does_not_stop_the_pass(rawstore_tmp_db, monkeypatch):
+    """#2352 F11: a PDF whose bytes cannot be read is left for the next pass, and the others are still stored."""
+    folder = ingest.inbox()
+    _drop(folder, name="A.pdf", data=b"%PDF-1.4 invented report one")
+    good = _drop(folder, name="B.pdf", data=b"%PDF-1.4 invented report two")
+    os.utime(folder / "A.pdf", (1_700_000_000, 1_700_000_000))                       # the older file is taken first
+    real = ingest._sha256
+
+    def refused(path):
+        if path.name == "A.pdf":
+            raise PermissionError(13, "Permission denied")
+        return real(path)
+    monkeypatch.setattr(ingest, "_sha256", refused)
+    counts = ingest.ingest(read_pages=_pages)
+    assert (counts["could_not_read"], counts["waiting"]) == (1, 1)
+    assert list(_reports()) == [good]
+
+
+def test_a_pdf_that_vanished_is_skipped(rawstore_tmp_db):
+    folder = ingest.inbox()
+    good = _drop(folder)
+    (folder / "gone.pdf").symlink_to(folder / "no such file")                        # listed, but nothing to stat
+    counts = ingest.ingest(read_pages=_pages)
+    assert (counts["could_not_read"], counts["waiting"]) == (1, 1)
+    assert list(_reports()) == [good]

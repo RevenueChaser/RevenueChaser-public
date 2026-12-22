@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import os
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
+from revenuechaser.core import calendar
 from revenuechaser.module_credit_report import board, ingest
 
 PAGES = {"2026-01-03": ["Kapak\nRapor tarihi 3 Ocak 2026\n", "Yüksek getirili risk primi   301 bp\n"],
@@ -105,3 +106,10 @@ def test_two_files_of_one_date_stored_in_one_pass_show_the_newer_pdf(rawstore_tm
         os.utime(folder / name, (mtime, mtime))
     ingest.ingest(read_pages=lambda _pdf: [PAGES["2026-01-03"][0], "Yüksek getirili risk primi 301 bp 288 bp\n"])
     assert board.payload()["latest"]["file_name"] == "A.pdf"
+
+
+def test_the_report_age_counts_from_new_york_today(rawstore_tmp_db, monkeypatch):
+    """#2432 map-mc-H2: 03:00 UTC on 11 January is still 10 January in New York."""
+    monkeypatch.setattr(calendar, "_now", lambda: datetime(2026, 1, 11, 3, 0, tzinfo=timezone.utc))
+    _store_one([_cell("301")])
+    assert "Last report: 2026-01-03 (X1), 7 days ago" in board.render_html(board.payload())
