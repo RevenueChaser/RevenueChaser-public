@@ -3,7 +3,7 @@
  * one in use comes back on the next visit.
  * shortcut: kept in this browser only (`localStorage`, as the dashboard layout); move to the settings store with the
  * Save route of the live-funnel plan (claude-coordinator board_fundamentals plan 2026-12-11_0010, PR 3). */
-import { SLIDER_START, SLIDERS } from './select';
+import { SLIDER_START, SLIDERS } from './fundSelect';
 
 export const DEFAULT_PROFILE = 'Default';
 const PROFILES_KEY = 'rc.fund.threshold-profiles.v1';

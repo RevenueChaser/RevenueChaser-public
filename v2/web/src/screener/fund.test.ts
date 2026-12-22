@@ -20,6 +20,7 @@ import {
   scanTiles,
   summaryProse,
 } from './fund';
+import { FUND_DATA } from './fundSelect';
 import { selectScreener } from './select';
 
 /** Fundamentals plan step 5: v1's texts (`module_fundamentals/report.py`, `core/reporting_common.py`,
@@ -162,7 +163,7 @@ describe('select: Turnaround pool (W16) and DISTORTED / OLD YEAR marks (W17)', (
       turnaround_pool: [{ ticker: 'PPP', reasons: ['oneoff', 'base'] }],
     },
   };
-  const view = selectScreener(env, NOW)!;
+  const view = selectScreener(env, NOW, FUND_DATA)!;
   const main = view.panels[0].body as TableBody;
 
   it('marks the cell and stars the header', () => {

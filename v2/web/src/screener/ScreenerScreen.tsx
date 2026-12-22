@@ -1,11 +1,12 @@
-/** The generic screener (Fundamentals plan step 3), at `?view=board&board=<key>`: a board's `layout` + `data`.
+/** The generic screener (Fundamentals plan step 3), at `?view=board&board=<key>`: a board's `layout` + `data`. What is one
+ * board's own (texts, parts, sliders, refresh route) comes from its kit (`kit.ts`, `kits.ts`), never from an import here.
  *
  * The envelope is fetched and its rows are built in the hub's worker (rule R6, `select.ts`); this screen draws the
  * tabs as one segmented control (W5), the open tab's table with the sort in the URL (W20), and a row click opens
  * the detail rail. The filter bar (step 4, W6) narrows the open tab's rows with v1's filters (`filters.ts`); its meta
  * and the scanned universe's size come from the layout's head part. Step 5 adds the SCAN panel and problems (W2, W3),
  * the "About these figures" fold (W4), the rail's fixed sections (W14, W15), v1's state texts (W18), the Turnaround
- * pool (W16) and the footer line (W19, `FundParts.tsx`, `fund.ts`). Step 5b: the symbol tile opens the watch-list
+ * pool (W16) and the footer line (W19), all from the kit. Step 5b: the symbol tile opens the watch-list
  * sheet, on the main table, the Turnaround rows and the rail's card (W11, `watch.tsx`). Step 6: the status bar
  * carries the screen's cost (R10), and a list over 200 rows is windowed by `DataTable` (R4).
  */
@@ -31,25 +32,11 @@ import { searchWithSort, sortFromSearch, type Sort } from '../state/url';
 import { FilterEditor } from './editors';
 import { runRefresh } from './refresh';
 import { barFilters, defaults, filtersFrom, gicsNodes, indexFamilies, passAll, scopeSentence, themeNodes, toDate, type FilterMeta, type FilterRow } from './filters';
-import {
-  LOADING_TEXT,
-  NO_FILTER_MATCH_TEXT,
-  NO_LIVE_FUNNEL_TEXT,
-  NO_MATCH_TEXT,
-  NO_TURN_TEXT,
-  PRE_V6_TEXT,
-  TURN_NOTE,
-  didNotLoadText,
-  fundFooter,
-  noDataText,
-  poolButton,
-  preV6,
-} from './fund';
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
-import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
-import { clean, DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
+import type { ScreenKit } from './kit';
+import { SCREEN_KITS } from './kits';
 import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
-import { columnsAt, funnelAt, type FundMatrix, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
+import { columnsAt, type ScreenerView } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
 type Obj = Record<string, unknown>;
@@ -88,7 +75,7 @@ export function tabLabel(title: string, rows: number): string {
   return `${title} ${rows}`;
 }
 
-/** v1 filters only its main list, the first table panel (Fundamentals' Quality-growth); another tab shows every row
+/** v1 filters only its main list, the first table panel (Quality-growth); another tab shows every row
  * and draws no filter bar, so a bar is never on screen with its filters ignored. */
 export function filtersApply(tables: readonly PanelSpec[], open: PanelSpec | undefined): boolean {
   return open !== undefined && open === tables[0];
@@ -119,30 +106,31 @@ function useWide(): boolean {
 const SKELETON_WIDTHS = ['4%', '14%', '12%', '8%', '8%', '10%', '10%', '7%', '9%', '6%', '6%'];
 
 export default function ScreenerScreen() {
+  const board = boardFrom(window.location.search);
+  const kit = SCREEN_KITS[board];
+  return kit === undefined ? <Notice>This board is not drawn in v2 yet.</Notice> : <Screener key={board} board={board} kit={kit} />;
+}
+
+export function Screener({ board, kit }: { board: string; kit: ScreenKit }) {
   const search = window.location.search;
-  const board = boardFrom(search);
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [tab, setTab] = useState(0);
   const [sort, setSort] = useState(() => sortFromSearch(search));
   const [selected, setSelected] = useState<string | null>(null);
   const nowMs = useMemo(() => Date.now(), []);
-  const [filters, setFilters] = useState(defaults);
+  const [filters, setFilters] = useState(() => defaults(kit.rules));
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [headData, setHeadData] = useState<Obj | null>(null);
-  // The live funnel's input (`fund-matrix`): asked for once the thresholds open or move; null until it loads and checks.
-  const [matrixPart, setMatrix] = useState<unknown>(null);
-  // The matrix was asked for and its answer is in, or failed: until then a moved slider is only waiting (#2176 L19).
-  const [matrixAnswered, setMatrixAnswered] = useState(false);
-  const [wantMatrix, setWantMatrix] = useState(false);
-  const [countries, setCountries] = useState<Record<string, Obj> | null>(null);
-  const countriesAsked = useRef(false);
+  // The rows' entries in the layout's detail part, by ticker.
+  const [details, setDetails] = useState<Record<string, Obj> | null>(null);
+  const detailsAsked = useRef(false);
   const [showPool, setShowPool] = useState(false);
   const searchBox = useRef<HTMLInputElement>(null);
   const watch = useWatchLists();
   const [watchFor, setWatchFor] = useState<string | null>(null);
   const onList = (ticker: string) => watch.held.has(ticker);
-  // Every request this screen sends the door: the envelope, the watch lists, then the head and countries parts.
+  // Every request this screen sends the door: the envelope, the watch lists, then the head and detail parts.
   const requests = useRef(2);
   const wide = useWide();
   // REFRESH (D7 = B): while the job runs the toolbar reads `running`; when it is done the envelope and head reload.
@@ -151,18 +139,10 @@ export default function ScreenerScreen() {
   const [reload, setReload] = useState(0);
   // The board's sub-sections on the top strip (avo 10 Dec 2026): the screener, then Rules.
   const [section, setSection] = useState<'screener' | 'rules'>('screener');
-  // The profile in use last time comes back (avo 11 Dec 2026); Default is the scan's own thresholds.
-  // null is Default: the thresholds the last scan ran with, known once the head loads.
-  const [picked, setThresholds] = useState<Record<string, number> | null>(() => {
-    const profiles = loadProfiles();
-    const active = loadActive(profiles);
-    return active === DEFAULT_PROFILE ? null : thresholdsOf(active, profiles);
-  });
-
   function refresh() {
     setRefreshing(true);
     setRefreshNote(null);
-    void runRefresh().then((note) => {
+    void runRefresh(kit.refresh).then((note) => {
       setRefreshing(false);
       setRefreshNote(note);
       if (note === null) setReload((n) => n + 1);
@@ -196,7 +176,7 @@ export default function ScreenerScreen() {
   const view = loaded.status === 'ready' ? loaded.view : null;
   const headKey = view?.head;
 
-  // The head part (`fund-head`): the filter meta and `universe_total`. Missing, the filters still work on the rows
+  // The head part: the filter meta and `universe_total`. Missing, the filters still work on the rows
   // and the sentence leaves the universe out.
   useEffect(() => {
     if (headKey === undefined) return;
@@ -213,32 +193,7 @@ export default function ScreenerScreen() {
     };
   }, [board, headKey, reload]);
 
-  // The scan's own thresholds (`fund-head.thresholds`, a saved setting or config): the sliders' Default.
-  const start = useMemo(() => slidersFrom(headData?.thresholds), [headData]);
-  const thresholds = picked ?? start;
-  const moved = movedSliders(thresholds, start).length > 0;
-  const askMatrix = wantMatrix || moved;
-  useEffect(() => {
-    if (headKey !== 'fund-head' || !askMatrix) return;
-    let live = true;
-    requests.current += 1;
-    fetch(new URL(`/api/v1/boards/${board}/part/fund-matrix`, window.location.href).href)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((part: { data?: unknown } | null) => {
-        if (live) setMatrix(part?.data ?? null);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (live) setMatrixAnswered(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [board, headKey, reload, askMatrix]);
-  // Checked against the scan's own thresholds, so a scan that ran at saved settings still loads.
-  const matrix = useMemo<FundMatrix | null>(() => (matrixPart === null ? null : matrixChecked(matrixPart, start)), [matrixPart, start]);
-  const scanFunnel = useMemo(() => (matrix === null ? null : funnelAt(matrix, start)), [matrix, start]);
-  const nowFunnel = useMemo(() => (matrix === null ? null : moved ? funnelAt(matrix, thresholds) : scanFunnel), [matrix, moved, thresholds, scanFunnel]);
+  const tuning = kit.useTuning?.({ board, headKey, head: headData, reload, onRequest: () => (requests.current += 1) });
 
   const universe = headData?.universe_total;
   const head = {
@@ -252,23 +207,20 @@ export default function ScreenerScreen() {
   const facts: Record<string, FilterRow> = (open && view?.facts[open.id]) || {};
   const now = useMemo(() => toDate(head.meta.now) ?? new Date(nowMs), [head.meta.now, nowMs]);
   const mode = head.meta.earnings_mode === 'mark' ? 'mark' : 'filter';
-  // v1 filters only the main list; the Turnaround tab (no gates, index or theme) shows every row, as v1 does.
+  // v1 filters only the main list; a side list (no gates, index or theme) shows every row, as v1 does.
   const filtered = filtersApply(tables, open);
   // Memoised: a keystroke in the search box renders before its 150 ms pause, and must not filter and sort again.
   const cardRails = (open && view?.rails[open.id]) || undefined;
+  const cards = tuning?.cards ?? null;
   // One rule for the list and for the Index menu's counts: the menu counts with the index filter left out (v1 `base("index")`).
   const keeps = useCallback(
     (item: (typeof rows)[number], F: typeof filters) => {
       if (!filtered) return true;
       const fact = facts[item.id];
-      // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
-      // With the matrix, the list is what the scan would keep at these thresholds (decision F1). Without it the list
-      // stays as scanned (#2176 L6: any other rule would not be the scan's) and a line over it says so (L19).
-      const card = cardRails?.[item.id];
-      if (nowFunnel !== null && moved && card !== undefined && !nowFunnel.cards.has(item.id)) return false;
+      if (cards !== null && cardRails?.[item.id] !== undefined && !cards.has(item.id)) return false;
       return fact === undefined || passAll(fact, F, now, mode);
     },
-    [filtered, facts, now, mode, cardRails, nowFunnel, moved],
+    [filtered, facts, now, mode, cardRails, cards],
   );
   const shown = useMemo(() => rows.filter((item) => keeps(item, filters)), [rows, keeps, filters]);
   // avo 12 Dec 2026 ("ekle"): each index in the menu with its count, as v1 shows it.
@@ -291,31 +243,32 @@ export default function ScreenerScreen() {
   const pool = (open && view?.pools[open.id]) || [];
   const row = selected === null ? undefined : [...rows, ...pool].find((item) => item.id === selected);
   const rail = (open && selected !== null && view?.rails[open.id]?.[selected]) || null;
-  const noData = noDataText(headData);
-  const isTurn = body?.rowsFrom === 'turnaround';
+  const noData = kit.noData(headData);
+  const outdated = kit.outdated(headData);
+  const side = kit.sideLists[body?.rowsFrom ?? ''];
   const barOn = body !== undefined && rows.length > 0 && filtered;
 
-  // The countries part (`fund-countries`), fetched once, on the first row click (plan step 2b).
+  // The layout's detail part, fetched once, on the first row click (plan step 2b).
   function openRow(id: string) {
     setSelected(id);
     const part = body?.detail?.part;
-    if (part === undefined || countriesAsked.current) return;
-    countriesAsked.current = true;
+    if (part === undefined || detailsAsked.current) return;
+    detailsAsked.current = true;
     requests.current += 1;
-    // A refused or failed answer is asked again on the next row click, never kept as "no countries".
+    // A refused or failed answer is asked again on the next row click, never kept as "no detail".
     fetch(new URL(`/api/v1/boards/${board}/part/${part}`, window.location.href).href)
       .then((response) => {
         if (response.ok) return response.json();
-        countriesAsked.current = false;
+        detailsAsked.current = false;
         return null;
       })
       .then((p: { data?: { tickers?: Record<string, Obj> } } | null) => {
-        if (p !== null) setCountries(p?.data?.tickers ?? {});
+        if (p !== null) setDetails(p?.data?.tickers ?? {});
       })
-      .catch(() => (countriesAsked.current = false));
+      .catch(() => (detailsAsked.current = false));
   }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
-  const columns = useMemo(() => (body === undefined ? [] : columnsAt(body.columns, wide)), [body, wide]);
+  const columns = useMemo(() => (body === undefined ? [] : columnsAt(body.columns, wide, kit.wide)), [body, wide, kit]);
   const tableRows = useMemo(() => (showPool ? [...shown, ...pool] : shown), [showPool, shown, pool]);
 
   function applySort(next: { key: string; direction: SortDirection } | null) {
@@ -326,7 +279,7 @@ export default function ScreenerScreen() {
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
   const views = useScreenViews(
     board,
-    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: picked }),
+    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: tuning?.saved ?? null }),
     (state: ScreenState | null) => {
       const s = state ?? {};
       const at = tables.findIndex((panel) => panel.title === s.tab);
@@ -338,11 +291,11 @@ export default function ScreenerScreen() {
           ? { key: sorted.key, direction: sorted.direction }
           : null,
       );
-      const next = filtersFrom(s.filters);
+      const next = filtersFrom(s.filters, kit.rules);
       const q = typeof s.query === 'string' ? s.query : '';
       setFilters({ ...next, q });
       setQuery(q);
-      setThresholds(s.thresholds !== null && typeof s.thresholds === 'object' ? clean(s.thresholds) : null);
+      tuning?.restore(s.thresholds);
     },
   );
 
@@ -364,31 +317,7 @@ export default function ScreenerScreen() {
 
   // A screener board not in the v2 list (Swing, Asymmetric Growth) still shows itself in the rail.
   const boards = V2_BOARDS.some((item) => item.key === board) ? V2_BOARDS : [...V2_BOARDS, { key: board, name: view?.title ?? board }];
-  // The threshold sliders, on the list and on the Rules tab alike: one state, so a move on either shows on both.
-  // On the Rules tab (`rules`) the sliders count cards, as the table under them does: no universe funnel there.
-  const slidersFor = (rails: Record<string, Obj>, rules = false) => (
-    <ThresholdSliders
-      open={rules}
-      cards={Object.values(rails)}
-      at={thresholds}
-      start={start}
-      overrides={(headData?.setting_overrides ?? undefined) as Record<string, number> | undefined}
-      onChange={setThresholds}
-      shown={filtered ? shown.length : null}
-      onOpen={rules ? undefined : () => setWantMatrix(true)}
-      live={
-        !rules && matrix && scanFunnel && nowFunnel
-          ? {
-              scan: scanFunnel,
-              now: nowFunnel,
-              n: matrix.n,
-              universe: head.universe,
-              entering: matrix.tickers.filter((t, i) => matrix.exit[i] !== 'k' && nowFunnel.cards.has(t)),
-            }
-          : null
-      }
-    />
-  );
+  const listed = filtered ? shown.length : null;
   const mainRails = (tables[0] && view?.rails[tables[0].id]) || {};
   return (
     <Shell
@@ -398,7 +327,7 @@ export default function ScreenerScreen() {
       sections={{
         items: [
           { key: 'screener', name: view?.title ?? board },
-          { key: 'rules', name: 'Rules' },
+          ...(tuning === undefined ? [] : [{ key: 'rules', name: 'Rules' }]),
         ],
         active: section,
         onSelect: (key) => setSection(key === 'rules' ? 'rules' : 'screener'),
@@ -436,7 +365,7 @@ export default function ScreenerScreen() {
       statusBar={
         <StatusLine
           rows={shown.length}
-          running={loaded.status === 'loading' ? LOADING_TEXT : undefined}
+          running={loaded.status === 'loading' ? kit.loading : undefined}
           build={loaded.status === 'ready' ? `build ${loaded.runId.slice(0, 8)}` : 'build —'}
           asof={loaded.status === 'ready' ? loaded.asof ?? 'unknown' : 'unknown'}
           cost={costItems(loaded.status === 'ready' ? loaded.cost : null, requests.current, heapMb())}
@@ -445,40 +374,34 @@ export default function ScreenerScreen() {
       detail={
         row === undefined || body === undefined ? undefined : (
           <DetailRail title={String(row.cells.name ?? row.id)} onClose={() => setSelected(null)}>
-            <RowCard columns={body.columns} row={row} formatCell={screenerText} renderCell={screenerCell} onList={onList} onOpenWatchLists={setWatchFor} />
-            <RailSections row={rail} countries={countries?.[row.id] ?? null} nowMs={nowMs} />
+            <RowCard columns={body.columns} row={row} formatCell={kit.cellText} renderCell={kit.renderCell} onList={onList} onOpenWatchLists={setWatchFor} />
+            {kit.rail(rail, details?.[row.id] ?? null, nowMs, headData)}
           </DetailRail>
         )
       }
     >
-      {section === 'rules' ? (
+      {section === 'rules' && tuning !== undefined ? (
         <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
-          <RulesSection
-            rails={mainRails}
-            head={headData}
-            at={thresholds}
-            start={start}
-            sliders={view !== null && Object.keys(mainRails).length > 0 ? slidersFor(mainRails, true) : undefined}
-          />
+          {tuning.rules(mainRails, listed)}
         </div>
       ) : (
       <div style={{ gridColumn: '1 / -1', minWidth: 0 }} data-rc="screener">
-        {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={LOADING_TEXT} />}
+        {loaded.status === 'loading' && <SkeletonRows widths={SKELETON_WIDTHS} rows={12} running={kit.loading} />}
         {refreshNote !== null && <Notice tone="neg">{refreshNote}</Notice>}
         {views.note !== null && <Notice tone="neg">{views.note}</Notice>}
-        {loaded.status === 'down' && <Notice tone="neg">{didNotLoadText(loaded.detail)}</Notice>}
+        {loaded.status === 'down' && <Notice tone="neg">{kit.didNotLoad(loaded.detail)}</Notice>}
         {loaded.status === 'ready' && view === null && <Notice>This board has no layout yet.</Notice>}
-        {view !== null && <ScanPanel head={headData} />}
-        {preV6(headData) && <Notice tone="amber">{PRE_V6_TEXT}</Notice>}
+        {view !== null && kit.scan(headData)}
+        {outdated !== null && <Notice tone="amber">{outdated}</Notice>}
         {labels.length > 1 && !barOn && tabs}
-        {isTurn && <p data-rc="turn-note">{TURN_NOTE}</p>}
+        {side !== undefined && <p data-rc="turn-note">{side.note}</p>}
         {barOn && (
           <FilterBar
             // The search box is on the row, so an empty search needs no chip (Dell measure, 10 Dec 2026: Search "").
-            filters={barFilters(filters, head.meta, now, !preV6(headData)).filter((f) => f.id !== 'search' || f.on)}
+            filters={barFilters(filters, head.meta, now, outdated === null ? kit.rules : null).filter((f) => f.id !== 'search' || f.on)}
             scope={scopeSentence(rows.length, head.universe)}
             onClear={() => {
-              setFilters(defaults());
+              setFilters(defaults(kit.rules));
               setQuery('');
               setEditing(null);
             }}
@@ -509,23 +432,24 @@ export default function ScreenerScreen() {
                 now={now}
                 sectors={sectors}
                 themes={themes}
+                rules={kit.rules}
                 indexCounts={indexCounts}
                 onDone={() => setEditing(null)}
               />
             )}
           </FilterBar>
         )}
-        {view !== null && !isTurn && filtered && cardRails && slidersFor(cardRails)}
-        {filtered && moved && matrixAnswered && matrix === null && <Notice tone="amber">{NO_LIVE_FUNNEL_TEXT}</Notice>}
+        {view !== null && side === undefined && filtered && cardRails && tuning?.sliders(cardRails, listed)}
+        {filtered && tuning !== undefined && tuning.note !== null && <Notice tone="amber">{tuning.note}</Notice>}
         {body !== undefined &&
           (noData !== null ? (
             <Notice>{noData}</Notice>
-          ) : isTurn && rows.length === 0 && pool.length === 0 ? (
-            <Notice>{NO_TURN_TEXT}</Notice>
-          ) : rows.length === 0 && !isTurn ? (
-            <Notice>{NO_MATCH_TEXT}</Notice>
-          ) : shown.length === 0 && !isTurn ? (
-            <Notice>{NO_FILTER_MATCH_TEXT}</Notice>
+          ) : side !== undefined && rows.length === 0 && pool.length === 0 ? (
+            <Notice>{side.empty}</Notice>
+          ) : rows.length === 0 && side === undefined ? (
+            <Notice>{kit.noMatch}</Notice>
+          ) : shown.length === 0 && side === undefined ? (
+            <Notice>{kit.noFilterMatch}</Notice>
           ) : (
             <DataTable
               columns={columns}
@@ -536,22 +460,22 @@ export default function ScreenerScreen() {
               onList={onList}
               onOpenWatchLists={setWatchFor}
               caption={open.title}
-              formatCell={screenerText}
-              renderCell={screenerCell}
+              formatCell={kit.cellText}
+              renderCell={kit.renderCell}
             />
           ))}
-        {isTurn && pool.length > 0 && (
+        {side !== undefined && pool.length > 0 && (
           <button type="button" className="rc-button" onClick={() => setShowPool(!showPool)}>
-            {poolButton(showPool, pool.length)}
+            {kit.poolButton(showPool, pool.length)}
           </button>
         )}
         {watchFor !== null && (
           <WatchSheet ticker={watchFor} lists={watch.lists} onToggle={watch.toggle} refused={watch.refused} onClose={() => setWatchFor(null)} />
         )}
-        {view !== null && <AboutFold head={headData} />}
+        {view !== null && kit.about(headData)}
         {loaded.status === 'ready' && body !== undefined && (
           <p className="rc-panel-footer" data-rc="panel-footer">
-            {fundFooter({ shown: shown.length, total: rows.length, head: headData, asof: loaded.asof, nowMs, runId: loaded.runId })}
+            {kit.footer({ shown: shown.length, total: rows.length, head: headData, asof: loaded.asof, nowMs, runId: loaded.runId })}
           </p>
         )}
       </div>

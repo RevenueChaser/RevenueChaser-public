@@ -1,10 +1,10 @@
-/** The toolbar's REFRESH press (owner decision D7 = B, 10 Dec 2026): Fundamentals, and Value Chain since #2187.
+/** The toolbar's REFRESH press (owner decision D7 = B, 10 Dec 2026), for the board whose route the caller names.
  *
  * v1's own job route through the door's proxy: `POST /run/<module>` with `no_fetch=1` (model only, no
  * network, as v1's "Refresh Tab"), then `GET /api/job/<id>` until the job ends. A refusal or a failed job comes back
  * as the dashboard's own words, so the screen can say why (contract §8: never a silent no-op).
  */
-export const RUN_URL = '/api/v1/proxy/run/module_fundamentals';
+export const RUN_URL = '/api/v1/proxy/run/';
 export const JOB_URL = '/api/v1/proxy/api/job/';
 const POLL_MS = 2000;
 const ENDED = ['done', 'error', 'cancelled'];
@@ -23,14 +23,14 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 /** Runs the press to its end: `null` when the job is done, otherwise the sentence for the notice. */
 export async function runRefresh(
+  /** The dashboard's run route after `/run/`: a screener's is in its kit; Value Chain's is its model-only `/refresh`
+   * (avo "5A": the door forwards only that one; its plain run Fetches and stays Guarded). */
+  route: string,
   fetchFn: typeof fetch = fetch,
   pause: (ms: number) => Promise<void> = wait,
-  /** The dashboard's run route after `/run/`: Fundamentals' own, or Value Chain's model-only `module_value_chain/refresh`
-   * (avo "5A": the door forwards only that one; `/run/module_value_chain` Fetches and stays Guarded). */
-  route = 'module_fundamentals',
 ): Promise<string | null> {
   try {
-    const response = await fetchFn(RUN_URL.replace('module_fundamentals', route), {
+    const response = await fetchFn(RUN_URL + route, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-RC-Panel': 'v2' },
       body: 'no_fetch=1',
