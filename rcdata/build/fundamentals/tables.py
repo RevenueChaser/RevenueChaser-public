@@ -692,9 +692,9 @@ def _split_products(con: duckdb.DuckDBPyConnection, ciks=None) -> None:
     """``segment_revenue.revenue_split`` of the annual reports' product rows (#2208), the dirty companies' on a live
     copy. The served revenue is in USD (``facts._in_usd``) and a row in its filing's currency, so the revenue is turned
     back with the rate of its own span; a currency with no rate stays unlabelled. The rates are today's and the revenue
-    was converted when it was typed: after a late rate a list can lose its ``part`` until the company is typed again
-    (shortcut: keep the reported value on the fact if a measurement ever shows labels moving). A filing tagged in two
-    currencies is two lists, each against the whole revenue (none on 22 Dec 2026)."""
+    was converted when it was typed. shortcut: after a late rate a list can lose its ``part`` until its company is typed
+    again (no drift in 138 companies on 22 Dec 2026); keep the reported value on the fact if labels ever move. A filing
+    tagged in two currencies is two lists, each against the whole revenue (none on 22 Dec 2026)."""
     rows = con.execute(f"""
         SELECT s.cik, s.period_end, s.accession, s.member, s.value, s.report_tables, s.unit,
                coalesce(r.period_start, s.period_start), r.period_end,
