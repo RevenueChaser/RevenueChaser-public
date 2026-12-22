@@ -108,5 +108,5 @@ def test_an_unnamed_customer_is_no_shared_name():
     """#2273 item 17: two companies that withhold a customer's name do not share that customer; the type stays."""
     pj = _pj("Chips.", customers=[{"name": "Customer A", "type": "company"},
                                   {"name": "Undisclosed customer", "type": "distributor"},
-                                  {"name": "Apple Inc.", "type": "company"}])
-    assert similarity.chain_sets(pj) == ({"c:company", "c:distributor"}, {"apple"})
+                                  {"name": "Unaffiliated Computer Services", "type": "company"}])
+    assert similarity.chain_sets(pj) == ({"c:company", "c:distributor"}, {"unaffiliated computer services"})

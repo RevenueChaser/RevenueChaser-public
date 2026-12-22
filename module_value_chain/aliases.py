@@ -38,12 +38,14 @@ _SUFFIXES = re.compile(
     r"international|nv|sa|ag|gmbh|kk|oyj|pty)\b", re.I)
 
 
-def _clean(name: str) -> str:
-    """The name upper-cased, with punctuation and the words of ``_NOISE`` gone: what both comparisons start from.
+def _fold(name: str | None) -> str:
+    """The name with each accented letter as its ASCII letter ("Schrödinger" is the registrant "Schrodinger")."""
+    return "".join(c for c in unicodedata.normalize("NFD", name or "") if not unicodedata.combining(c))
 
-    An accented letter is its ASCII letter ("Schrödinger" is the registrant "Schrodinger", #2250 SC060-T2-I2)."""
-    s = "".join(c for c in unicodedata.normalize("NFD", name or "") if not unicodedata.combining(c))
-    s = re.sub(r"[^A-Z0-9 ]+", " ", s.upper())
+
+def _clean(name: str) -> str:
+    """The name upper-cased, with punctuation and the words of ``_NOISE`` gone: what both comparisons start from."""
+    s = re.sub(r"[^A-Z0-9 ]+", " ", _fold(name).upper())
     return " ".join(_COS.sub("COMPANIES", _NOISE.sub(" ", s)).split())
 
 
@@ -413,7 +415,7 @@ def spine_candidate(name: str) -> bool:
     """
     if not (name or "").strip():
         return False
-    if not any(w[:1].isupper() for w in re.findall(r"[A-Za-z][A-Za-z0-9&.]*", name)):
+    if not any(w[:1].isupper() for w in re.findall(r"[A-Za-z][A-Za-z0-9&.]*", _fold(name))):
         return False
     return not all(w in GENERIC_PARTIES for w in normalize(name).split())
 

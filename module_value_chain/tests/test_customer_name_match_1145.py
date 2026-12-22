@@ -131,4 +131,5 @@ def test_an_accented_name_folds_to_its_ascii_spelling():
     assert aliases.normalize("Schrödinger, Inc.") == "SCHRODINGER"
     names = aliases.spine_names([_sec("SDGR", "Schrodinger, Inc.", cik="1490978")])
     assert (aliases.resolve("Schrödinger", names) or {}).get("ticker") == "SDGR"
+    assert aliases.spine_candidate("Škoda")                  # its only capital carries the accent
     assert aliases.normalize("Foo™ Inc.") == "FOO"           # a sign is still punctuation, not the letters TM

@@ -15,7 +15,7 @@ from revenuechaser.module_value_chain import aliases, config, engine, report
     ("big customer", True), ("Largest Customer", True), ("Distributor B", True), ("customers", True),
     ("Supplier A", True), ("Vendor 1", True), ("a single supplier", True),
     ("Undisclosed customer", True), ("unaffiliated customers", True), ("Non-affiliated distributor", True),
-    ("Two Customers", True), ("Unaffiliated Computer Services", False),
+    ("Two Customers", True),
     ("Apple Inc.", False), ("Customer Service Corp", False),
     ("McKesson Corporation", False), ("", False),
 ])

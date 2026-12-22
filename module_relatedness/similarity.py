@@ -168,7 +168,7 @@ def chain_sets(pj: dict | None) -> tuple[set[str], set[str]]:
             if t:
                 types.add(f"{side}:{t}")
             n = party_name(p.get("name"))
-            if n and not aliases.unnamed(p.get("name")):
+            if n and not aliases.unnamed(str(p.get("name"))):
                 names.add(n)
     return types, names
 
