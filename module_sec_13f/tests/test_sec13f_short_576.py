@@ -109,11 +109,13 @@ def test_a_split_no_close_shows_divides_neither_the_count_nor_the_short(monkeypa
 
 def test_one_price_move_shows_one_split(monkeypatch):
     """A postponed split stored under both dates divides once."""
+    from datetime import timedelta
+
     from revenuechaser.rcdata import read
     day = date(2026, 12, 15)
     monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
-        {"security_id": "s", "session_date": date(2026, 12, d), "close": c, "volume": 1.0}
-        for d, c in [(1, 1.0), (2, 1.0), (14, 1.0), (15, 30.0)]])
+        {"security_id": "s", "session_date": day + timedelta(days=d), "close": c, "volume": 1.0}
+        for d, c in [(-15, 1.0), (-14, 1.0), (-1, 1.0), (0, 30.0)]])
     got = ownership.misdated_splits({"s": [
         {"valid_from": None, "valid_to": date(2026, 12, 1), "split_factor": 900.0},
         {"valid_from": date(2026, 12, 1), "valid_to": day, "split_factor": 30.0}]}, today=date(2026, 12, 22))
@@ -126,6 +128,8 @@ def test_one_price_move_shows_one_split(monkeypatch):
     ([(4, 58.0), (5, 57.0)], {}),                                      # no close before: the record stands
     ([(-28, 1.0), (-27, 50.0), (-1, 50.0), (0, 50.0)], {"s": -27}),    # it traded weeks before the record (INLF)
     ([(-2, 1.0), (-1, 1.0), (0, 1.0), (1, 1.0)], {"s": None}),         # closes on both sides, no jump
+    ([(-1, 1.0), (0, 30.0), (5, 0.6), (6, 30.0)], {}),                 # the recorded day fits, a later jump is nearer
+    ([(-1, 1.0), (0, 1.0), (5, 1.0), (6, 12.0)], {"s": None}),         # a news jump, too far off the ratio (SVRE)
 ])
 def test_a_split_is_judged_only_on_closes_from_both_sides(monkeypatch, closes, want):
     from datetime import timedelta
@@ -154,3 +158,24 @@ def test_the_short_cell_names_its_settlement(enr, text, note):
     assert cell[0] == text
     if note:
         assert note in cell[3]
+
+
+def test_a_split_recorded_twice_divides_the_count_once(monkeypatch):
+    """GFAI, 24 Nov 2026: 1-for-40 on the 17th and the 24th, one jump; Short% read 0.07 for about 2.7."""
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    today, ex = date.today(), date.today() - timedelta(days=10)
+    first = ex - timedelta(days=7)
+    monkeypatch.setattr(read, "security_ids", lambda tickers: {t: "s" for t in tickers})
+    monkeypatch.setattr(read, "_split_factors", lambda ids: {"s": [
+        {"valid_from": None, "valid_to": first, "split_factor": 1600.0},
+        {"valid_from": first, "valid_to": ex, "split_factor": 40.0}]})
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
+        for d, c in [(-8, 0.13), (-7, 0.12), (-1, 0.085), (0, 2.9)]])
+    monkeypatch.setattr(read, "shares", lambda ids, measure=None: [
+        {"security_id": "s", "value": 24_350_000.0, "as_of": ex - timedelta(days=200)}])
+    monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "GFAI", "security_type": "common"}])
+    monkeypatch.setattr(read, "latest_market", lambda tickers: {"GFAI": {"market_cap": 799_000.0, "price": 1.0}})
+    assert ownership.shares_outstanding(["GFAI"], today)["GFAI"]["shares"] == pytest.approx(24_350_000 / 40)
