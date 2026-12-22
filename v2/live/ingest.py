@@ -25,7 +25,7 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    TTL, ``seq`` from ``<p>:quote:seq``, and ``<p>:quote:changed`` (symbol -> seq) so the door can answer
    ``?since=<seq>`` with the changed quotes only. ``ts`` is the ingest's receipt time (IBKR gives no exchange time for
    a snapshot; A6 measures from it).
-5. **Charts** (#1684). A ticker opened on its own (``charts``, newest first, at most ``MAX_CHARTS`` and half the cap)
+5. **Charts** (#1684). A ticker opened on its own (``charts``, newest first, at most ``MAX_CHARTS``)
    also has a stream of 1-minute bars, counted inside the same 90 lines. ``<p>:bars:<sym>`` = ``{t, o, h, l, c, v,
    ts}`` (column arrays, ``t`` in epoch seconds) with the quote's TTL; a refused stream writes ``error`` there, leaves
    the quote alone and is asked again after ``CHART_RETRY_S``. The key goes when the ticker has been closed for
@@ -89,9 +89,8 @@ def feed_status(feed: dict, now: float) -> str:
 
 class Ingest:
     def __init__(self, source: Source, r, symbols: Callable[[], list[str]], *, prefix: str = "rc",
-                 charts: Callable[[], list[str]] = list, cap: Callable[[], int] = lambda: MAX_LINES,
-                 flow=None):
-        self.source, self.r, self.p, self.symbols, self.charts, self.cap = source, r, prefix, symbols, charts, cap
+                 charts: Callable[[], list[str]] = list, flow=None):
+        self.source, self.r, self.p, self.symbols, self.charts = source, r, prefix, symbols, charts
         self.flow = flow                       # a flow.OptionFlow; not imported here, because the door loads this file
         self.options: dict[int, object] = {}   # contract id -> the contract on a line
         self.seen: dict[str, float] = {}       # symbol -> the last read that named it
@@ -231,8 +230,7 @@ class Ingest:
         if COMPETING_KEY in self.faults and now >= self.competing_retry:
             self.competing_retry = now + COMPETING_RETRY_S
             self._ask_again()
-        cap = self.cap()
-        opened = self.opened[:min(MAX_CHARTS, cap // 2)]     # each opened ticker needs a line for its price too
+        opened = self.opened[:MAX_CHARTS]
         self.no_chart = {s: until for s, until in self.no_chart.items() if s in opened and now < until}
         charts = {s for s in opened if s not in self.no_chart}
         for sym in sorted(self.charting - charts):
@@ -247,7 +245,7 @@ class Ingest:
         options = self.flow.choose(now, self.last) if self.flow is not None else {}
         for con_id in sorted(self.options.keys() - options):
             self.source.unsubscribe_option(con_id)
-        room = max(cap - len(charts) - len(options), 0)
+        room = MAX_LINES - len(charts) - len(options)
         keep, self.over_cap = asked[:room], asked[room:]
         for sym in sorted(self.subscribed.difference(keep)):
             self.source.unsubscribe(sym)
@@ -384,7 +382,7 @@ class Ingest:
                    ex=QUOTE_TTL_S)
 
     def _write_feed(self, now: float) -> None:
-        full = "options flow holds the lines" if self.options else f"over the {self.cap()}-line cap"
+        full = "options flow holds the lines" if self.options else f"over the {MAX_LINES}-line cap"
         not_live = {**self.refused, **dict.fromkeys(self.over_cap, full)}
         self.r.hset(f"{self.p}:feed", mapping={
             "state": self.state, "since": self.since if self.since is not None else "",

@@ -268,12 +268,12 @@ def test_without_a_price_or_an_expiry_it_says_what_is_missing(lane):
     assert "no expiry left" in lane.doc()["error"] and lane.src.options == set()
 
 
-def test_option_hours_end_when_the_evening_jobs_need_the_lines(monkeypatch):
+def test_option_hours(monkeypatch):
     from datetime import datetime
 
     from revenuechaser.core import calendar
     from revenuechaser.v2.live import __main__ as unit
-    for at, is_open, lines in (((22, 9, 29), False, 90), ((22, 9, 30), True, 90), ((22, 16, 13), True, 90),
-                               ((22, 16, 14), False, 5), ((25, 12, 0), False, 90), ((26, 12, 0), False, 90)):
+    for at, is_open in (((22, 9, 29), False), ((22, 9, 30), True), ((22, 16, 14), True), ((22, 16, 15), False),
+                        ((25, 12, 0), False), ((26, 12, 0), False)):
         monkeypatch.setattr(calendar, "now_ny", lambda: datetime(2026, 12, *at, tzinfo=calendar.NY))
-        assert (unit.options_open(), unit.lines()) == (is_open, lines), at
+        assert unit.options_open() is is_open, at
