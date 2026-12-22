@@ -7,20 +7,32 @@ from __future__ import annotations
 
 import os
 import time
+from datetime import time as dtime
 
 import redis
 
-from revenuechaser.core import ibkr_login
+from revenuechaser.core import calendar, ibkr_login
 from revenuechaser.v2.live.ibkr import POLL_WINDOW_S, IbkrSource
-from revenuechaser.v2.live.ingest import Ingest
+from revenuechaser.v2.live.ingest import MAX_LINES, Ingest
 from revenuechaser.v2.live.wants import Wants
+
+
+EVENING_FROM, EVENING_LINES = dtime(16, 14), 10
+
+
+def lines() -> int:
+    """90, and 10 on a trading day's evening in New York: the nightly option jobs take up to 90 of IBKR's 100 lines
+    from 16:15 (``rcdata/build/options/ibkr_far_contracts.py``, ``ibkr_spx_chain.py``), and a refused batch stops the
+    SPX run, whose evening cannot be read again."""
+    now = calendar.now_ny()
+    return EVENING_LINES if calendar.is_trading_day(now.date()) and now.time() >= EVENING_FROM else MAX_LINES
 
 
 def main() -> None:
     r = redis.Redis.from_url(os.environ["RC_REDIS_URL"], decode_responses=True, socket_timeout=5.0,
                              socket_connect_timeout=5.0)
     wants = Wants(r)
-    ingest = Ingest(IbkrSource(*ibkr_login.target()), r, wants, charts=lambda: wants.opened)
+    ingest = Ingest(IbkrSource(*ibkr_login.target()), r, wants, charts=lambda: wants.opened, cap=lines)
     said = None
     while True:
         started = time.monotonic()

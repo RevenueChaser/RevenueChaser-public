@@ -76,8 +76,8 @@ def feed_status(feed: dict, now: float) -> str:
 
 class Ingest:
     def __init__(self, source: Source, r, symbols: Callable[[], list[str]], *, prefix: str = "rc",
-                 charts: Callable[[], list[str]] = list):
-        self.source, self.r, self.p, self.symbols, self.charts = source, r, prefix, symbols, charts
+                 charts: Callable[[], list[str]] = list, cap: Callable[[], int] = lambda: MAX_LINES):
+        self.source, self.r, self.p, self.symbols, self.charts, self.cap = source, r, prefix, symbols, charts, cap
         self.seen: dict[str, float] = {}       # symbol -> the last read that named it
         self.order: list[str] = []
         self.next_read = 0.0
@@ -175,6 +175,7 @@ class Ingest:
         if COMPETING_KEY in self.faults and now >= self.competing_retry:
             self.competing_retry = now + COMPETING_RETRY_S
             self._ask_again()
+        cap = self.cap()
         opened = self.opened[:MAX_CHARTS]
         self.no_chart = {s: until for s, until in self.no_chart.items() if s in opened and now < until}
         charts = {s for s in opened if s not in self.no_chart}
@@ -185,7 +186,7 @@ class Ingest:
         self.refused = {s: why for s, why in self.refused.items() if s in order}
         # The first of the order hold the lines, so a ticker opened now gets one from the end of a full list.
         asked = [s for s in order if s not in self.refused]
-        room = MAX_LINES - len(charts)
+        room = cap - len(charts)
         keep, self.over_cap = asked[:room], asked[room:]
         for sym in sorted(self.subscribed.difference(keep)):
             self.source.unsubscribe(sym)
@@ -293,7 +294,7 @@ class Ingest:
                    ex=QUOTE_TTL_S)
 
     def _write_feed(self, now: float) -> None:
-        not_live = {**self.refused, **{s: f"over the {MAX_LINES}-line cap" for s in self.over_cap}}
+        not_live = {**self.refused, **{s: f"over the {self.cap()}-line cap" for s in self.over_cap}}
         self.r.hset(f"{self.p}:feed", mapping={
             "state": self.state, "since": self.since if self.since is not None else "",
             "lines_used": len(self.subscribed) + len(self.charting), "last_error": self.last_error,

@@ -372,6 +372,27 @@ def test_charts_are_capped_and_take_their_lines_from_the_same_90(r):
     assert feed(c, p)["lines_used"] == str(ingest.MAX_LINES)
 
 
+def test_the_evening_leaves_the_lines_to_the_option_jobs_and_keeps_the_opened_ticker(r, monkeypatch):
+    from datetime import datetime
+
+    from revenuechaser.core import calendar
+    from revenuechaser.v2.live import __main__ as unit
+    clock = {"now": datetime(2026, 12, 22, 16, 13, tzinfo=calendar.NY)}
+    monkeypatch.setattr(calendar, "now_ny", lambda: clock["now"])
+    syms = [f"S{i:03d}" for i in range(95)]
+    src, ing, c, p, _ = chart(r, syms[0])
+    ing.cap = unit.lines
+    want(c, p, T0, *syms)
+    ing.step(T0)
+    assert len(src.subscribed) + len(src.charts) == ingest.MAX_LINES
+    clock["now"] = datetime(2026, 12, 22, 16, 14, tzinfo=calendar.NY)
+    ing.step(T0 + 1)
+    assert src.charts == {"S000"} and src.subscribed == set(syms[:unit.EVENING_LINES - 1])
+    clock["now"] = datetime(2026, 12, 26, 18, 0, tzinfo=calendar.NY)            # a Saturday: no job runs
+    ing.step(T0 + 2)
+    assert len(src.subscribed) + len(src.charts) == ingest.MAX_LINES
+
+
 def test_a_ticker_opened_over_a_full_list_gets_a_line_at_once(r):
     syms = [f"S{i:03d}" for i in range(ingest.MAX_LINES)]
     src, ing, c, p = make(r)
