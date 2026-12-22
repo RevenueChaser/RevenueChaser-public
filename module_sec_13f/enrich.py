@@ -148,8 +148,9 @@ def load_inputs(totals: dict) -> dict[str, dict]:
                        "shares_as_of": so["as_of"], "shares_note": so["note"]}
     shorts = {t: r for t, r in _short_interest(tickers).items()
               if r.get("current_short") is not None and out.get(t, {}).get("shares_outstanding")}
+    # The count is on today's share basis whatever its day (``shares_outstanding``, #2399), so its basis day is today.
     for ticker, pct in ownership.short_pct({t: (r["current_short"], r["settlement_date"], out[t]["shares_outstanding"],
-                                                out[t]["shares_as_of"]) for t, r in shorts.items()}).items():
+                                                date.today()) for t, r in shorts.items()}).items():
         out[ticker].update(short_pct=pct, short_pct_as_of=shorts[ticker]["settlement_date"].isoformat())
     closes = quarter_end_closes(tickers, quarters)
     for ticker, px in closes.items():

@@ -181,6 +181,26 @@ def test_persist_writes_the_four_new_columns(rawstore_tmp_db):
     assert row["price"] == 12.5 and row["market_cap"] == 2.0e9
 
 
+@pytest.mark.parametrize("builds, want", [
+    (["b1"], "b1"),                      # one build live for the whole scan
+    (["b1", "b2"], "b1 > b2"),           # a new one went live while it ran
+])
+def test_a_scan_stamps_the_facts_build_it_read(rawstore_tmp_db, monkeypatch, builds, want):
+    """#2372: a recompute on another build must be told from a wrong number."""
+    from revenuechaser.core.tests import screen_parity as scn
+    from revenuechaser.module_fundamentals import config, pipeline
+    from revenuechaser.rcdata import serving
+    scn.seed()
+    scn.patch(monkeypatch)
+    left = list(builds)
+    monkeypatch.setattr(serving, "live_stamp",
+                        lambda kind: {"build_id": left.pop(0) if len(left) > 1 else left[0]})
+    payload = pipeline.run_scan()
+    rows = rawstore.query("SELECT * FROM fundamentals_scores", db="fundamentals")
+    assert rows and {r["facts_build"] for r in rows} == {want} == {payload["facts_build"]}
+    assert {r["selection_version"] for r in rows} == {config.SELECTION_VERSION} and all(r["scored_at"] for r in rows)
+
+
 # ── F2: Quality on the anchor and the EBITDA fallback ─────────────────────────
 
 def test_quality_reads_the_anchor_not_the_newest_record():

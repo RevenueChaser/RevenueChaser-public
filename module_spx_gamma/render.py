@@ -652,7 +652,7 @@ def build_context(snapshot: dict, prev_snapshot: dict | None = None, data_root=N
         "flip_methods": _flip_methods(snapshot),
         # The report's §2 and §15: both derived from this snapshot and the history already read above.
         "regime_conditions": change_conditions(snapshot, _hist, snapshot.get("asof_date")),
-        "net_delta_trend": net_delta_trend(_hist, snapshot.get("asof_date")),
+        "net_delta_trend": net_delta_trend(_hist, snapshot.get("asof_date"), source=_src),
     }
 
 

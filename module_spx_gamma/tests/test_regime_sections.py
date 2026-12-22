@@ -99,6 +99,16 @@ def test_only_the_last_weeks_fridays_are_kept():
     assert got["rows"][0]["date"] == "2026-01-09", "the oldest of six is dropped"
 
 
+def test_the_trend_never_mixes_two_sources():
+    """#2404: a UW Friday (a row without a source is UW's) and a chain Friday are on different scales."""
+    history = {**HISTORY, "2026-11-06": {"net_dex": 5.0, "is_friday_close": True, "source": "chain"},
+               "2026-11-13": {"net_dex": 4.0, "is_friday_close": True, "source": "chain"}}
+    chain = regime.net_delta_trend(history, asof="2026-11-18", source="chain")
+    assert [r["net_delta"] for r in chain["rows"]] == [5.0, 4.0] and chain["direction"] == "down"
+    uw = regime.net_delta_trend(history, asof="2026-11-18", source="uw")
+    assert [r["date"] for r in uw["rows"]] == ["2026-10-23", "2026-10-30"]
+
+
 def test_no_history_is_an_empty_trend_not_an_error():
     for empty in ({}, None):
         got = regime.net_delta_trend(empty)
