@@ -207,6 +207,8 @@ export type ScreenToolbarProps = {
   onRefused?: (reason: string) => void;
   /** LAYOUTS opens this menu in place of a press, when the screen keeps saved views (#2187, `views.tsx`). */
   layouts?: ReactNode;
+  /** ADD opens this menu in place of a press, when the screen has panels or columns to add (#2198, `add.tsx`). */
+  add?: ReactNode;
 };
 
 /** `density-slider`: three steps, Wide / Normal / Tight (avo "1A", "6A"), per browser; the label box is sized for
@@ -234,7 +236,7 @@ export function DensitySlider() {
 }
 
 /** `screen-toolbar`. */
-export function ScreenToolbar({ name, state, count, scope, onAction, off = {}, onRefused, layouts }: ScreenToolbarProps) {
+export function ScreenToolbar({ name, state, count, scope, onAction, off = {}, onRefused, layouts, add }: ScreenToolbarProps) {
   return (
     <div className="rc-toolbar" data-rc="screen-toolbar">
       <span className="rc-toolbar-name">{name}</span>
@@ -247,7 +249,8 @@ export function ScreenToolbar({ name, state, count, scope, onAction, off = {}, o
       {TOOLBAR_ACTIONS.map((action) => {
         if (action === 'COMPACT') return <DensitySlider key={action} />;
         const reason = off[action];
-        if (action === 'LAYOUTS' && reason === undefined && layouts !== undefined) return <Fragment key={action}>{layouts}</Fragment>;
+        const menu = action === 'LAYOUTS' ? layouts : action === 'ADD' ? add : undefined;
+        if (reason === undefined && menu !== undefined) return <Fragment key={action}>{menu}</Fragment>;
         return (
           <button
             type="button"

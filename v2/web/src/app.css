@@ -254,7 +254,7 @@ body {
 .rc-toolbar .rc-button[aria-disabled='true']:hover { background: none; }
 /* LAYOUTS: the screen's saved views (#2187), the board overflow menu's shape; Default first, then A-Z. */
 .rc-views { position: relative; }
-.rc-views > summary { list-style: none; }
+.rc-views > summary { display: inline-flex; align-items: center; list-style: none; }
 .rc-views > summary::-webkit-details-marker { display: none; }
 .rc-views-list {
   position: absolute;
@@ -269,6 +269,8 @@ body {
   box-shadow: var(--elev-2);
   list-style: none;
 }
+/* ADD's list (#2198) can hold every panel of the Dashboard: it scrolls inside, never past the window. */
+.rc-add-list { max-height: 70vh; overflow-y: auto; }
 .rc-views-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .rc-views-pick {
   display: flex;

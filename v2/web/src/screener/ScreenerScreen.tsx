@@ -48,7 +48,8 @@ import {
 import { V2_BOARDS, boardFrom, openBoard } from '../components/boards';
 import { AboutFold, RailSections, RulesSection, ScanPanel, screenerCell, ThresholdSliders } from './FundParts';
 import { clean, DEFAULT_PROFILE, loadActive, loadProfiles, thresholdsOf } from './profiles';
-import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { AddMenu, hiddenFrom, useHidden } from '../components/add';
+import { useScreenViews, type ScreenState } from '../components/views';
 import { columnsAt, funnelAt, type FundMatrix, matrixChecked, movedSliders, screenerText, type ScreenerView, slidersFrom } from './select';
 import { useWatchLists, WatchSheet } from './watch';
 
@@ -315,7 +316,10 @@ export default function ScreenerScreen() {
       .catch(() => (countriesAsked.current = false));
   }
   const labels = tables.map((panel) => tabLabel(panel.title, (panel.body as TableBody).rows.length));
-  const columns = useMemo(() => (body === undefined ? [] : columnsAt(body.columns, wide)), [body, wide]);
+  const allColumns = useMemo(() => (body === undefined ? [] : columnsAt(body.columns, wide)), [body, wide]);
+  // The first column names the row: it is not in ADD's list and always shows (#2198).
+  const [hidden, setHidden] = useHidden(board);
+  const columns = useMemo(() => allColumns.filter((c, index) => index === 0 || !hidden.includes(c.key)), [allColumns, hidden]);
   const tableRows = useMemo(() => (showPool ? [...shown, ...pool] : shown), [showPool, shown, pool]);
 
   function applySort(next: { key: string; direction: SortDirection } | null) {
@@ -326,7 +330,7 @@ export default function ScreenerScreen() {
   // Saved views (#2187, avo "4B", "7A"): tab, sort, filters, search and the threshold sliders.
   const views = useScreenViews(
     board,
-    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: picked }),
+    () => ({ tab: open?.title ?? '', sort, filters, query, thresholds: picked, hidden: [...hidden] }),
     (state: ScreenState | null) => {
       const s = state ?? {};
       const at = tables.findIndex((panel) => panel.title === s.tab);
@@ -343,6 +347,7 @@ export default function ScreenerScreen() {
       setFilters({ ...next, q });
       setQuery(q);
       setThresholds(s.thresholds !== null && typeof s.thresholds === 'object' ? clean(s.thresholds) : null);
+      setHidden(hiddenFrom(s.hidden));
     },
   );
 
@@ -419,11 +424,19 @@ export default function ScreenerScreen() {
           count={shown.length}
           scope={view?.scope ?? ''}
           off={{
-            ADD: ADD_LATER,
+            ...(allColumns.length === 0 || section === 'rules' ? { ADD: 'No table is on screen to add a column to' } : {}),
             ...views.off,
             ...(refreshing ? { REFRESH: 'A refresh is running' } : {}),
           }}
           layouts={views.layouts}
+          add={
+            <AddMenu
+              label="Columns"
+              items={allColumns.slice(1).map((c) => ({ id: c.key, label: c.label }))}
+              hidden={hidden}
+              onToggle={(id, show) => setHidden(show ? hidden.filter((key) => key !== id) : [...hidden, id])}
+            />
+          }
           onRefused={setRefreshNote}
           onAction={(action) => {
             if (action === 'REFRESH') refresh();
@@ -530,7 +543,8 @@ export default function ScreenerScreen() {
             <DataTable
               columns={columns}
               rows={tableRows}
-              sort={sort}
+              // A sort by a column that is not on screen would order the rows with nothing to show why.
+              sort={sortFor(sort, columns)}
               onSortChange={applySort}
               onRowClick={openRow}
               onList={onList}

@@ -10,19 +10,20 @@
  */
 import { V2_BOARDS, openBoard } from '../components/boards';
 import { useEffect, useMemo, useState } from 'react';
-import { GridLayout, useContainerWidth, type Layout } from 'react-grid-layout';
+import { GridLayout, useContainerWidth, type Layout, type LayoutItem } from 'react-grid-layout';
 // The library's own sheet places items and handles; every colour in it is overridden by `dashboard.css`.
 import 'react-grid-layout/css/styles.css';
 
 import type { FooterSpec, PanelSpec } from '../board/envelope';
-import { AppBar, CommandBox, ScreenToolbar, Shell, StatusLine } from '../components';
+import { AppBar, CommandBox, NextStepCard, ScreenToolbar, Shell, StatusLine } from '../components';
 import { age, num, parseAsof } from '../format/format';
 import { hub, useHubStats, useWidget } from '../hub/hub';
 import { ALL_WIDGETS, MACRO_WIDGETS, STRESS_WIDGET, WIDGETS, type ChartWidget, type PartWidget, type Widget } from '../hub/widgets';
 import { PanelFromSpec } from '../screen/BoardScreen';
-import { ADD_LATER, useScreenViews, type ScreenState } from '../components/views';
+import { AddMenu, hiddenFrom, useHidden } from '../components/add';
+import { useScreenViews, type ScreenState } from '../components/views';
 import { useDensity } from '../theme/density';
-import { NARROW_PX, stacked } from './layout';
+import { NARROW_PX, rearranged, stacked } from './layout';
 import './dashboard.css';
 
 const LAYOUT_KEY = 'rc-dashboard-layout';
@@ -66,6 +67,9 @@ export const DEFAULT_LAYOUT: Layout = [
   // 220 px chart, legend and method line with no empty band below (measured on the 1187 px screen).
   { i: 'price-history', x: 0, y: MACRO_TOP + SERIES_H + CALENDAR_H, w: 12, h: 8, minW: 4, minH: 6 },
 ];
+
+/** ADD's list: every panel, in the order the default screen reads. */
+const PANELS = stacked(DEFAULT_LAYOUT).map((item) => ({ id: item.i, label: ALL_WIDGETS.find((widget) => widget.id === item.i)?.title ?? item.i }));
 
 /** Plan section 3 budgets the status bar compares against (R10). */
 const BUDGET = { doorP95Ms: 50, heapMb: 300 };
@@ -144,6 +148,7 @@ function WidgetPanel({ widget, nowMs }: { widget: Widget | ChartWidget | PartWid
 
 export default function DashboardScreen() {
   const [layout, setLayout] = useState<Layout>(savedLayout);
+  const [hidden, setHidden] = useHidden('dashboard');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [heap, setHeap] = useState<number | null>(heapMb);
   const stats = useHubStats();
@@ -154,11 +159,12 @@ export default function DashboardScreen() {
   const rowHeight = useDensity() === 'wide' ? 52 : 44;
   const views = useScreenViews(
     'dashboard',
-    () => ({ layout: layout.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })) }),
+    () => ({ layout: layout.map(({ i, x, y, w, h }) => ({ i, x, y, w, h })), hidden }),
     (state: ScreenState | null) => {
       const next = state === null ? DEFAULT_LAYOUT : layoutFrom(state.layout);
       setLayout(next);
       saveLayout(next);
+      setHidden(hiddenFrom(state?.hidden));
     },
   );
 
@@ -174,12 +180,22 @@ export default function DashboardScreen() {
     };
   }, []);
 
-  const rows = ALL_WIDGETS.reduce((total, widget) => {
+  // shortcut: the hub still reads a hidden panel's board, so a tick shows it at once; skip it there if the reads cost.
+  const widgets = ALL_WIDGETS.filter((widget) => !hidden.includes(widget.id));
+  const visible = layout.filter((item) => !hidden.includes(item.i));
+  const rows = widgets.reduce((total, widget) => {
     const state = hub.widget(widget.id);
     return total + (state.status === 'ready' && state.body.kind === 'table' ? state.body.rows.length : 0);
   }, 0);
   const oldest = parseAsof(stats.oldestAsof);
   const narrow = width < NARROW_PX;
+
+  function keep(next: Layout, was: LayoutItem | null, now: LayoutItem | null) {
+    if (narrow) return; // the one-column view is drawn from the saved layout, never saved over it
+    const whole = rearranged(layout, next, was, now);
+    setLayout(whole);
+    saveLayout(whole);
+  }
 
   return (
     <Shell
@@ -199,10 +215,18 @@ export default function DashboardScreen() {
           <ScreenToolbar
             name="Dashboard"
             state="prototype"
-            count={ALL_WIDGETS.length}
+            count={widgets.length}
             scope="SEVEN BOARDS"
-            off={{ ADD: ADD_LATER, ...views.off }}
+            off={views.off}
             layouts={views.layouts}
+            add={
+              <AddMenu
+                label="Panels"
+                items={PANELS}
+                hidden={hidden}
+                onToggle={(id, show) => setHidden(show ? hidden.filter((item) => item !== id) : [...hidden, id])}
+              />
+            }
             onRefused={views.setNote}
             onAction={(action) => {
               if (action === 'REFRESH') hub.refreshAll();
@@ -236,19 +260,25 @@ export default function DashboardScreen() {
       }
     >
       <div className="rc-dashboard" data-rc="dashboard" ref={containerRef}>
-        {mounted && (
+        {widgets.length === 0 && (
+          <NextStepCard
+            title="No panels"
+            what="Every panel is off. ADD brings one back."
+            action="Show all"
+            onAction={() => setHidden([])}
+          />
+        )}
+        {mounted && widgets.length > 0 && (
           <GridLayout
             width={width}
-            layout={narrow ? stacked(layout) : layout}
+            layout={narrow ? stacked(visible) : visible}
             gridConfig={{ cols: 12, rowHeight, margin: [12, 12], containerPadding: [0, 0] }}
             dragConfig={{ handle: '.rc-panel-head', cancel: 'button, summary, input, a' }}
-            onLayoutChange={(next) => {
-              if (narrow) return; // the one-column view is drawn from the saved layout, never saved over it
-              setLayout(next);
-              saveLayout(next);
-            }}
+            // Only his own drag or resize is kept, never the grid closing up after a panel was hidden.
+            onDragStop={keep}
+            onResizeStop={keep}
           >
-            {ALL_WIDGETS.map((widget) => (
+            {widgets.map((widget) => (
               <div key={widget.id} className="rc-dashboard-item" data-widget={widget.id}>
                 <WidgetPanel widget={widget} nowMs={nowMs} />
               </div>

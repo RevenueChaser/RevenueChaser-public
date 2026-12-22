@@ -216,3 +216,27 @@ test('the Dashboard grid fills the 1884 px work area and is one column at 411 px
   for (let i = 1; i < byTop.length; i++) expect(byTop[i].top).toBeGreaterThanOrEqual(byTop[i - 1].bottom - 1);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 });
+
+test('ADD takes panels off the Dashboard, a reload keeps them off, and ticks put them back in place in any order (#2198)', async ({ page }) => {
+  await openAt(page, 'light', 1187, '&view=dashboard');
+  await expect(page.locator('[data-widget]')).toHaveCount(14);
+  const tops = () => page.locator('[data-widget]').evaluateAll((items) =>
+    Object.fromEntries(items.map((item) => [item.getAttribute('data-widget'), Math.round(item.getBoundingClientRect().top + window.scrollY)])));
+  await page.waitForTimeout(400); // the grid's 200 ms move after it measures its width
+  const before = await tops();
+  const add = page.locator('[data-rc="add-menu"]');
+  const toggle = (name: string) => add.getByRole('menuitemcheckbox', { name }).click();
+  await add.locator('summary').click();
+  // First hidden, first back: the order that lost its place when the closed-up grid was stored.
+  for (const name of ['Boards at a glance', 'Market breadth']) await toggle(name);
+  await expect(page.locator('[data-widget]')).toHaveCount(12);
+  await expect.poll(async () => (await tops())['macro-vix']).toBe(before['macro-breadth']);
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+
+  await page.reload();
+  await expect(page.locator('[data-widget]')).toHaveCount(12);
+  await add.locator('summary').click();
+  for (const name of ['Boards at a glance', 'Market breadth']) await toggle(name);
+  await expect(page.locator('[data-widget]')).toHaveCount(14);
+  await expect.poll(tops, { timeout: 5_000 }).toEqual(before);
+});
