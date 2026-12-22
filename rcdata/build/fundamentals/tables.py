@@ -6,6 +6,7 @@ one builds; it is registered last. A source not in the registry (a test's) gets 
 """
 from __future__ import annotations
 
+import itertools
 from datetime import date
 
 import duckdb
@@ -17,7 +18,7 @@ from .. import dirty as dirty_set
 from .. import ticker_history
 from ..spine import iso3166
 from . import (KIND, av_earnings, common, companyfacts, earnings, estimates, facts, filings, finnhub_earnings, fsds,
-               recommendation,
+               fx_rates, recommendation, segment_split,
                transcripts, uw_frozen, wrds_fund, yf_earnings)
 
 NAME = "fundamentals/tables"
@@ -122,12 +123,16 @@ REVISION = [("cik", "TEXT"), ("gvkey", "TEXT NOT NULL"), ("source", "TEXT NOT NU
 # Compustat's segments (``wrds/segments``). ``document_date`` is the date of the document a value came from (the
 # SEC filing date; Compustat's ``srcdate``). ``report_tables`` (fundamentals 4): the tables of the filing, as role ids
 # of its definition linkbase, in which the row's member stands on the row's axis (``linkbase.py``); NULL for
-# Compustat's rows and for a filing with no linkbase stored.
+# Compustat's rows and for a filing with no linkbase stored. ``revenue_split`` (fundamentals 10, #2208): on the annual
+# report's product rows, whether the row is a ``part`` of the set that adds up to the company's revenue, an ``overlap``
+# with it, or stands in a list that adds up to more (``over``) or less (``under``); NULL on every other row, and where
+# there is no revenue of that period to compare with (``segment_split.py``).
 SEGMENT_REVENUE = [("cik", "TEXT NOT NULL"), ("period_end", "DATE NOT NULL"), ("period_start", "DATE"),
                    ("axis", "TEXT NOT NULL"), ("segment", "TEXT"), ("member", "TEXT"), ("concept", "TEXT"),
                    ("value", "DOUBLE NOT NULL"), ("unit", "TEXT"), ("accession", "TEXT"), ("form", "TEXT"),
                    ("document_date", "DATE"), ("source", "TEXT NOT NULL"), ("source_as_of", "DATE"),
-                   ("fetched_at", "DOUBLE"), ("run_id", "TEXT"), ("report_tables", "VARCHAR[]")]
+                   ("fetched_at", "DOUBLE"), ("run_id", "TEXT"), ("report_tables", "VARCHAR[]"),
+                   ("revenue_split", "TEXT")]
 # A major customer's share: the annual report's ConcentrationRiskPercentage1, or Compustat's customer sales over the
 # SEC's revenue of that year (``share`` NULL when there is none to divide by, or the ratio is above 1).
 CUSTOMER_SHARE = [("cik", "TEXT NOT NULL"), ("period_end", "DATE NOT NULL"), ("customer", "TEXT"),
@@ -180,7 +185,8 @@ TABLE_CHECKS: dict[str, list[str]] = {
     # that refused ``ok`` at the Value Chain board's cap went with the cut. The ``kind`` column stays, because the
     # readers filter on it and a served table keeps its shape. The text is ``filing_section`` (``sec/forms``).
     "filing_item": ["CHECK (kind = 'item')"],
-    "segment_revenue": ["CHECK (axis IN ('business', 'product', 'geographic'))"],
+    "segment_revenue": ["CHECK (axis IN ('business', 'product', 'geographic'))",
+                        "CHECK (revenue_split IN ('part', 'overlap', 'over', 'under'))"],
     "audit_flag": [f"CHECK (kind IN {wrds_fund.AUDIT.KINDS})"],
     "customer_share": ["CHECK (share IS NULL OR (share >= 0 AND share <= 1))"],
 }
@@ -667,18 +673,56 @@ def _segments(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
     con.execute(f"""
         INSERT INTO segment_revenue
         SELECT cik, period_end, period_start, axis, segment, member, concept, value, unit, accession, form,
-               filing_date, '{filings.NAME}', source_as_of, fetched_at, run_id, report_tables
+               filing_date, '{filings.NAME}', source_as_of, fetched_at, run_id, report_tables, NULL
         FROM {filings.STAGING['segments']} WHERE period_end IS NOT NULL AND value IS NOT NULL
         UNION ALL
         SELECT c.cik, w.datadate, NULL, CASE w.stype {axis} END, w.snms,
                coalesce(CASE WHEN w.stype = 'GEOSEG' THEN a.member END, w.stype || ' ' || w.sid), 'sales',
                w.sales * {wrds_fund.MILLION}, 'USD', NULL, NULL, w.srcdate, '{seg.name}', w.source_as_of,
-               w.fetched_at, w.run_id, NULL
+               w.fetched_at, w.run_id, NULL, NULL
         FROM {seg.STAGING['wrds_segmerged']} w JOIN {_links()} c ON c.gvkey = w.gvkey
         LEFT JOIN {geo} a ON a.gvkey = w.gvkey AND a.datadate = w.datadate AND a.sid = w.sid
         WHERE w.datadate IS NOT NULL AND w.sales IS NOT NULL AND w.stype IN
               ({", ".join(f"'{t}'" for t in sorted(wrds_fund.SEGMENT_TYPES))})""")
+    _split_products(con, ciks)
     return common.count(con, "segment_revenue")
+
+
+def _split_products(con: duckdb.DuckDBPyConnection, ciks=None) -> None:
+    """``segment_revenue.revenue_split`` of the annual reports' product rows (#2208), the dirty companies' on a live
+    copy. The served revenue is in USD (``facts._in_usd``) and a row in its filing's currency, so the revenue is turned
+    back with the rate of the row's own period; a currency with no rate stays unlabelled."""
+    rows = con.execute(f"""
+        SELECT s.cik, s.period_end, s.accession, s.member, s.segment, s.value, s.report_tables, s.unit, s.period_start,
+               r.value AS revenue, r.unit AS revenue_unit
+        FROM segment_revenue s JOIN fundamental_fact r
+          ON r.cik = s.cik AND r.field = 'revenue' AND r.period_type = '{facts.ANNUAL}' AND NOT r.preliminary
+             AND abs(date_diff('day', r.period_end, s.period_end)) <= {wrds_fund.PERIOD_DAYS}
+        WHERE s.source = '{filings.NAME}' AND s.axis = 'product' {"" if ciks is None else f"AND s.cik IN {DIRTY}"}
+        QUALIFY row_number() OVER (PARTITION BY s.cik, s.period_end, s.accession, s.member
+                                   ORDER BY abs(date_diff('day', r.period_end, s.period_end)), r.period_end) = 1
+        ORDER BY s.cik, s.period_end, s.accession, s.unit, s.member""").fetchall()
+    fx = fx_rates.held_rates() if any(r[7] != r[10] for r in rows) else {}
+    found = []
+    for (cik, end, accession, unit), group in itertools.groupby(rows, key=lambda r: (*r[:3], r[7])):
+        group = list(group)
+        start, revenue, revenue_unit = group[0][8:]
+        rate = 1.0 if unit == revenue_unit else None
+        if rate is None and revenue_unit == fx_rates.USD and unit in fx:
+            rate = facts._rate(fx, unit, start and str(start), str(end))
+        labels = segment_split.split([{"axis": "product", "segment": r[4], "value": r[5], "report_tables": r[6]}
+                                      for r in group], revenue / rate if rate else None)
+        found += [(cik, end, accession, r[3], label) for r, label in zip(group, labels) if label]
+    if found:
+        con.execute("CREATE OR REPLACE TEMP TABLE _split (cik TEXT, period_end DATE, accession TEXT, member TEXT, "
+                    "label TEXT)")
+        con.execute("INSERT INTO _split SELECT unnest(?), unnest(?), unnest(?), unnest(?), unnest(?)",
+                    [list(column) for column in zip(*found)])
+        con.execute(f"""
+            UPDATE segment_revenue s SET revenue_split = x.label FROM _split x
+            WHERE s.source = '{filings.NAME}' AND s.axis = 'product' AND s.cik = x.cik
+              AND s.period_end = x.period_end AND s.accession = x.accession AND s.member = x.member""")
+        con.execute("DROP TABLE _split")
 
 
 def _customers(con: duckdb.DuckDBPyConnection, ciks=None) -> int:
