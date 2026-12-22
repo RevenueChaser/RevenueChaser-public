@@ -222,6 +222,11 @@ _ANOTHER_SITE = frozenset({"cross-site", "same-site"})
 #: sign of a caller the table was not written for, so it is refused rather than streamed.
 MAX_BODY_BYTES = 64 * 1024
 
+#: A route whose one body is fixed (#2176 L5). On ``/run/module_fundamentals`` the dashboard reads any other body as a
+#: Fetch (no ``no_fetch``) or a universe refresh, and v2 presses Refresh only.
+ONLY_BODY = {"/run/module_fundamentals": b"no_fetch=1"}
+FORM = "application/x-www-form-urlencoded"
+
 
 class UnsafeUpstream(RuntimeError):
     """``RC_DOOR_UPSTREAM`` names something that is not the dashboard on loopback."""
@@ -295,7 +300,7 @@ def decide(method: str, path: str, headers) -> Decision:
     The order matters and is the order a reader would ask the questions in: is this route one we proxy at all; is
     it one we never press; is the method one it answers; and then, for a write only, is the caller who they must
     be. Nothing here reads a body or a query string: a rule that depended on either would be a rule the dashboard
-    should be making.
+    should be making. The one exception, a route that takes a single fixed body, is :func:`body_allowed`.
     """
     got = _lower(headers)
     route = classify(path)
@@ -324,6 +329,18 @@ def decide(method: str, path: str, headers) -> Decision:
     if not (got.get(PANEL_HEADER.lower()) or "").strip():
         return Decision(False, 403, RouteClass.WRITE, f"panel header required: no {PANEL_HEADER}")
     return Decision(True, 200, RouteClass.WRITE, "write", _upstream_path(route, path))
+
+
+def body_allowed(upstream_path: str, headers, body: bytes) -> bool:
+    """Whether this press carries the one body its route takes; a route without one takes any body.
+
+    The content type counts too: the dashboard reads ``no_fetch=1`` sent as plain text as an empty form.
+    """
+    only = ONLY_BODY.get(upstream_path)
+    if only is None:
+        return True
+    media = (_lower(headers).get("content-type") or "").partition(";")[0].strip().lower()
+    return body == only and media == FORM
 
 
 def _lower(headers) -> dict[str, str]:
