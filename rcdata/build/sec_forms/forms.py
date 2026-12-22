@@ -463,9 +463,12 @@ class Forms:
             rows = [r for r in rows if str(r.get("ticker") or "").upper() in asked]
             companies = common.ciks(rows)
             if not companies:
-                raise base.NothingInScope(f"{scope.text()} names no company of the universe")
-            forced = set(companies)
+                raise base.NothingInScope(f"no company of the universe for {scope.text()}")
+            if missing := asked - {str(r.get("ticker") or "").upper() for r in rows}:
+                ctx.notes.append(f"not in the universe: {', '.join(sorted(missing))}")
         companies = common.with_predecessors(ctx, rows, companies)
+        if scope and scope.names:
+            forced = set(companies)       # a named successor's predecessors too, whose cut it serves (#749)
         docs, old = held()
         out: list[Path] = []
         stale = 0
@@ -605,6 +608,9 @@ class Forms:
                                          (NOTE_TABLE, NOTE, NOTES_PARQUET)):
             cols = ", ".join(f'"{c}"' for c, _ in schema)
             if ciks is None:
+                # None is a fresh file **or** a recode on the live copy (``dirty.ALL``, this file's own code changed):
+                # the live copy already holds the table, so it is reloaded whole rather than CREATEd over (#2173).
+                con.execute(f"DROP TABLE IF EXISTS {table}")
                 con.execute("CREATE TABLE {} ({})".format(
                     table, ", ".join(f'"{c}" {t}' for c, t in schema)))
             elif ciks:
