@@ -170,7 +170,7 @@ class FiltersTest {
     }
 
     @Test fun theWordsOnTheBar() {
-        assertEquals("4 candidates of the 5,123-name scanned universe", scopeSentence(4, 5123))
+        assertEquals("4 candidates of the 5,123-name universe", scopeSentence(4, 5123))
         assertEquals("1,204 candidates", scopeSentence(1204, null))
         val off = barFilters(FilterState(), meta, now)
         assertEquals(listOf("Rules", "Index", "Market cap", "Sector", "Theme (10-K)", "Earnings", "Search"), off.map { it.label })

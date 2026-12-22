@@ -96,7 +96,7 @@ class FundTextTest {
                 "passing": {"rule_of_40": 300}, "top_n": 555, "distorted_count": 3}}""")),
         )
         assertTrue(summaryProse(head).endsWith(
-            " SPY 3mo +4.2%. Eliminated: out-of-universe 1,200 · data<252d 85 · Financial Services / Real Estate 310. [DISTORTED] 1.",
+            " SPY 3mo +4.2%. Eliminated: out-of-universe 1,200 · no or stale bars 85 · Financial Services / Real Estate 310. [DISTORTED] 1.",
         ))
         assertTrue(summaryProse(null).startsWith("Regime — — momentum unknown (no SPY trend). 0 stocks"))   // no head: the bare sentence
     }

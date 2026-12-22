@@ -769,7 +769,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-scan-settings { border-bottom: 1px solid var(--border); margin-bottom: var(--sp-2); font-size: var(--fs-sm); }
 .rc-scan-settings .rc-check { display: inline-flex; white-space: nowrap; align-items: center; gap: var(--sp-1); color: var(--muted); }
 .rc-scan-settings .rc-check .rc-input { flex: 0 1 120px; min-width: 90px; }
-.rc-scan-settings-note { color: var(--muted); }
+.rc-scan-settings-note { color: var(--muted); font-size: var(--fs-sm); }
 /* The price and dollar-volume floors as sliders (avo 12 Dec 2026): name and value on one line, the track under them. */
 .rc-scan-slider { display: inline-grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; width: 250px; color: var(--muted); }
 .rc-scan-slider .rc-slider-value { color: var(--bright); }
@@ -783,7 +783,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* One slider: a 28 px line (label, value, count); a click opens the track under it (avo: "click to expand"). */
 .rc-slider > summary { list-style: none; }
 .rc-slider > summary::-webkit-details-marker { display: none; }
-.rc-slider-head { display: grid; grid-template-columns: minmax(0, 1fr) 3em 4.5em; column-gap: var(--sp-2); align-items: center; min-height: 28px; cursor: pointer; }
+.rc-slider-head { display: grid; grid-template-columns: minmax(0, 1fr) 3em 5.8em; column-gap: var(--sp-2); align-items: center; min-height: 28px; cursor: pointer; }
 .rc-slider-head:hover { background: var(--hover-faint); }
 .rc-slider[open] .rc-slider-label { color: var(--bright); }
 .rc-slider-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

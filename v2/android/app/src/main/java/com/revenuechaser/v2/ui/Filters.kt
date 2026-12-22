@@ -310,10 +310,10 @@ private fun barAll(f: FilterState, meta: FilterMeta, now: LocalDate): List<BarFi
     )
 }
 
-/** W6's opening words: `C candidates of the U-name scanned universe`; without U, `C candidates`. */
+/** W6's opening words: `C candidates of the U-name universe`; without U, `C candidates`. */
 fun scopeSentence(c: Int, universe: Int?): String {
     val head = "${"%,d".format(Locale.US, c)} candidates"
-    return if (universe == null) head else "$head of the ${"%,d".format(Locale.US, universe)}-name scanned universe"
+    return if (universe == null) head else "$head of the ${"%,d".format(Locale.US, universe)}-name universe"
 }
 
 /** The web `FilterBar`'s context line: the scope, then which filters are on. */

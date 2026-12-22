@@ -39,6 +39,12 @@ describe('saved scan settings', () => {
     expect(saveState(2, saved(), SLIDER_START)).toBe('moved');
     expect(saveState(0, saved({ RO40_MIN: 50 }), SLIDER_START)).toBe('next');
     expect(saveState(0, saved({ RO40_MIN: 50 }), { ...SLIDER_START, ro40: 50 })).toBe('same');
+    // #2176 L16: a floor or a sector cut saved after the scan is not what the scan used.
+    const floor: Saved = { settings: [{ ...row('MIN_PRICE', 10, true), default: 5 }, { ...row('CUT_FINANCIALS', 1), default: 1 }], history: [] };
+    expect(saveState(0, floor, SLIDER_START, {})).toBe('next');
+    expect(saveState(0, floor, SLIDER_START, { MIN_PRICE: 10 })).toBe('same');
+    expect(saveState(0, floor, SLIDER_START, { MIN_PRICE: 10, CUT_FINANCIALS: 0 })).toBe('next');
+    expect(saveState(0, floor, SLIDER_START)).toBe('same');
   });
 
   it('presses Save and Defaults through the door with the panel header, and says why a refusal failed', async () => {
