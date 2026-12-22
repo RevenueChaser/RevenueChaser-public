@@ -163,7 +163,8 @@ EARNINGS_CALL = Question(
     id=ID, owner=OWNER, system=call_read.system_prompt(), prompt_version=call_read.PROMPT_VERSION, scope=scope,
     inputs=inputs, parse=call_read.parse, check=call_read.check, provider=writer_for(ID)[0], model=writer_for(ID)[1],
     max_calls=MAX_CALLS if writer_for(ID)[0] == "deepseek" else None, chunk_chars=call_read.MAX_CHARS,
-    max_tokens=6_000)
+    # #2364: at 6,000 three of five calls were cut on 22 Dec 2026; finished at more room, the longest took 7,614.
+    max_tokens=8_000)
 
 
 def register_all() -> None:
