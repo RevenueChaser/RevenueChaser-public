@@ -1,0 +1,606 @@
+{
+  "why": "Every item a v1 board shows, and every v2-only feature that must stay, with its state in v2. A board enters complete only when none of its ids is pending. The rules are the docstring of v2/tests/test_v2_ledger.py, which checks them.",
+  "inventory": "claude-coordinator repos/revenuechaser/_V2plan/reviews/2026-12-22_2151_claude-b_v1-to-v2-inventory.md",
+  "complete": [
+  ],
+  "boards": {
+    "shell": {
+      "compared_at": "",
+      "ids": {
+        "SH1": {"item": "Theme Dark / Light / Auto button in the bar", "state": "pending", "note": "", "proof": ""},
+        "SH2": {"item": "Sidebar groups (Home, Research, Classification, Screeners, Ownership, Ops), collapse remembered, 64 px rail", "state": "pending", "note": "", "proof": ""},
+        "SH3a": {"item": "Job badge on the tab: running", "state": "pending", "note": "", "proof": ""},
+        "SH3b": {"item": "Job badge: queued", "state": "pending", "note": "", "proof": ""},
+        "SH3c": {"item": "Job badge: stopping", "state": "pending", "note": "", "proof": ""},
+        "SH3d": {"item": "Job badge: cancel, with a confirm", "state": "pending", "note": "", "proof": ""},
+        "SH4": {"item": "Run overlay with phase and elapsed time, \"Run failed\" message", "state": "pending", "note": "", "proof": ""},
+        "SH5": {"item": "Refresh Tab (re-render from store)", "state": "pending", "note": "", "proof": ""},
+        "SH6a": {"item": "Fetch button: SEC 13F", "state": "pending", "note": "", "proof": ""},
+        "SH6b": {"item": "Fetch button: Sector Rotation", "state": "pending", "note": "", "proof": ""},
+        "SH6c": {"item": "Fetch button: SPX Gamma", "state": "pending", "note": "", "proof": ""},
+        "SH6d": {"item": "Fetch button: Financials", "state": "pending", "note": "", "proof": ""},
+        "SH6e": {"item": "Fetch button: Asymmetric Growth", "state": "pending", "note": "", "proof": ""},
+        "SH6f": {"item": "Fetch button: Swing Potential", "state": "pending", "note": "", "proof": ""},
+        "SH6g": {"item": "Fetch button: Fundamentals", "state": "pending", "note": "", "proof": ""},
+        "SH6h": {"item": "Fetch button: Co-movement", "state": "pending", "note": "", "proof": ""},
+        "SH6i": {"item": "Fetch button: Value Chain (no button in v1)", "state": "pending", "note": "", "proof": ""},
+        "SH6j": {"item": "Fetch button: Implied Probability", "state": "pending", "note": "", "proof": ""},
+        "SH6k": {"item": "Fetch button: News", "state": "pending", "note": "", "proof": ""},
+        "SH6l": {"item": "Fetch button: Welcome", "state": "pending", "note": "", "proof": ""},
+        "SH6m": {"item": "Fetch button: Earnings Radar", "state": "pending", "note": "", "proof": ""},
+        "SH7": {"item": "Quick ticker box used by Fetch and Refresh", "state": "pending", "note": "", "proof": ""},
+        "SH8a": {"item": "Status strip: Regime", "state": "pending", "note": "", "proof": ""},
+        "SH8b": {"item": "Status strip: SPX pin state", "state": "pending", "note": "", "proof": ""},
+        "SH8c": {"item": "Status strip: Universe", "state": "pending", "note": "", "proof": ""},
+        "SH8d": {"item": "Status strip: Data date with tooltip", "state": "pending", "note": "", "proof": ""},
+        "SH8e": {"item": "Status strip: Last run", "state": "pending", "note": "", "proof": ""},
+        "SH9a": {"item": "Page state: store locked", "state": "pending", "note": "", "proof": ""},
+        "SH9b": {"item": "Page state: no data yet", "state": "pending", "note": "", "proof": ""},
+        "SH9c": {"item": "Page state: empty board with hint", "state": "pending", "note": "", "proof": ""},
+        "SH9d": {"item": "Page state: loading universe", "state": "pending", "note": "", "proof": ""},
+        "SH9e": {"item": "Page state: option list unreadable", "state": "pending", "note": "", "proof": ""},
+        "SH10": {"item": "\"Data incomplete.\" provider banner; universe provenance line", "state": "pending", "note": "", "proof": ""},
+        "SH11": {"item": "\"What am I looking at?\" help on every board", "state": "pending", "note": "", "proof": ""},
+        "SH12a": {"item": "Watch-list button: count", "state": "pending", "note": "", "proof": ""},
+        "SH12b": {"item": "Watch-list menu: two groups with sizes", "state": "pending", "note": "", "proof": ""},
+        "SH12c": {"item": "Watch-list menu: refusal reason", "state": "pending", "note": "", "proof": ""},
+        "SH12d": {"item": "Watch-list menu: \"Open Watch lists\" link", "state": "pending", "note": "", "proof": ""},
+        "SH12e": {"item": "Watch-list menu: keyboard", "state": "pending", "note": "", "proof": ""},
+        "SH13a": {"item": "Filter bar: Index (counts, disabled zeros, help text)", "state": "pending", "note": "", "proof": ""},
+        "SH13b": {"item": "Filter bar: Market cap (counts, disabled zeros, help text)", "state": "pending", "note": "", "proof": ""},
+        "SH13c": {"item": "Filter bar: Sector tree with search (counts, disabled zeros, help text)", "state": "pending", "note": "", "proof": ""},
+        "SH13d": {"item": "Filter bar: Theme (10-K) tree with search (counts, disabled zeros, help text)", "state": "pending", "note": "", "proof": ""},
+        "SH13e": {"item": "Filter bar: Earnings week (counts, disabled zeros, help text)", "state": "pending", "note": "", "proof": ""},
+        "SH14a": {"item": "Filter state: shared across boards", "state": "pending", "note": "", "proof": ""},
+        "SH14b": {"item": "Filter state: in the URL", "state": "pending", "note": "", "proof": ""},
+        "SH14c": {"item": "Filter state: live sync between tabs", "state": "pending", "note": "", "proof": ""},
+        "SH14d": {"item": "Filter state: note when a saved value is cleared", "state": "pending", "note": "", "proof": ""},
+        "SH14e": {"item": "Filter state: the switch \"Same filters on every board\"", "state": "pending", "note": "", "proof": ""},
+        "SH15": {"item": "Active chips with a remove cross each, Reset all", "state": "pending", "note": "", "proof": ""},
+        "SH16": {"item": "Ticker combobox: ranked match, \"Showing 100 of N\", \"N more hidden by your filters\"", "state": "pending", "note": "", "proof": ""},
+        "SH17a": {"item": "Logs: sources (server and job output)", "state": "pending", "note": "", "proof": ""},
+        "SH17b": {"item": "Logs: previous run", "state": "pending", "note": "", "proof": ""},
+        "SH17c": {"item": "Logs: problems only", "state": "pending", "note": "", "proof": ""},
+        "SH17d": {"item": "Logs: follow and pause", "state": "pending", "note": "", "proof": ""},
+        "SH17e": {"item": "Logs: its four empty and error texts", "state": "pending", "note": "", "proof": ""},
+        "SH18a": {"item": "Runs: Started, Job, Trigger, Status, Took, Steps, Note, Counts, Params", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SH18b": {"item": "Runs: day tiles", "state": "pending", "note": "", "proof": ""},
+        "SH18c": {"item": "Runs: problems only", "state": "pending", "note": "", "proof": ""},
+        "SH18d": {"item": "Runs: group by chain", "state": "pending", "note": "", "proof": ""},
+        "SH18e": {"item": "Runs: job filter", "state": "pending", "note": "", "proof": ""},
+        "SH18f": {"item": "Runs: show newest N", "state": "pending", "note": "", "proof": ""},
+        "SH19": {"item": "\"US-listed only\" badge", "state": "pending", "note": "", "proof": ""},
+        "SH20": {"item": "Job ends: the board reloads itself; a job with a message shows it; \"Cannot cancel\"", "state": "pending", "note": "", "proof": ""},
+        "SH21": {"item": "Overlay \"Queued behind another job\" and \"+N more\"; \"running\" without a cancel for a job that cannot stop", "state": "pending", "note": "", "proof": ""},
+        "SH22": {"item": "The address opens its board; the theme follows another open window", "state": "pending", "note": "", "proof": ""},
+        "SH23": {"item": "Runs: Pause; the note that explains the columns", "state": "pending", "note": "", "proof": ""},
+        "SH24": {"item": "Logs: the name of the file shown", "state": "pending", "note": "", "proof": ""},
+        "VD1": {"item": "all: LAYOUTS label stands higher than its neighbours in the toolbar", "state": "pending", "note": "", "proof": ""},
+        "VD5": {"item": "Watch lists, Fundamentals, Value Chain: List dot covers a corner of the ticker badge", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_welcome": {
+      "compared_at": "",
+      "shell": {
+        "SH6l": "", "SH9a": "", "SH9b": "", "SH11": "", "VD1": ""
+      },
+      "ids": {
+        "WE1": {"item": "Header: Today, date, weekday, page built at", "state": "pending", "note": "", "proof": ""},
+        "WE2": {"item": "US session pill: open / pre-market / closed, time to the next change", "state": "pending", "note": "", "proof": ""},
+        "WE3": {"item": "Today's economic calendar: highlight, Next up 2, IPO line, links", "state": "pending", "note": "", "proof": ""},
+        "WE4": {"item": "3 headlines of 24 h, 60 s poll", "state": "pending", "note": "", "proof": ""},
+        "WE5": {"item": "Earnings for two days, watch-list names first, expected move, session, \"and N more\"", "state": "pending", "note": "", "proof": ""},
+        "WE6": {"item": "Market tiles with 20-point line: S&P 500, VIX, US 10-year, MOVE", "state": "pending", "note": "", "proof": ""},
+        "WE7": {"item": "Builder files: problem, error age, ok", "state": "pending", "note": "", "proof": ""},
+        "WE8": {"item": "Footer, help", "state": "pending", "note": "", "proof": ""},
+        "WE9": {"item": "Fetch", "state": "pending", "note": "", "proof": ""},
+        "WE10": {"item": "\"Open\" links that switch to another board", "state": "pending", "note": "", "proof": ""},
+        "VD2": {"item": "Welcome: Names and headers cut while the card has free width (Relatedness themes, Co-movement groups, Asymmetric Growth headers)", "state": "pending", "note": "", "proof": ""},
+        "VD3": {"item": "Welcome: \"Earnings Radar cards\" shows only a dash, without a reason", "state": "pending", "note": "", "proof": ""},
+        "VD4": {"item": "Welcome: Calendar title cut, with the full name again under it; yield curve points crowd at the short end; price history flat on a linear axis", "state": "pending", "note": "", "proof": ""},
+        "KWE1": {"item": "Breadth", "state": "pending", "note": "", "proof": ""},
+        "KWE2": {"item": "Yield curve", "state": "pending", "note": "", "proof": ""},
+        "KWE3": {"item": "VIX term structure", "state": "pending", "note": "", "proof": ""},
+        "KWE4": {"item": "Macro tiles", "state": "pending", "note": "", "proof": ""},
+        "KWE5": {"item": "7-day calendar", "state": "pending", "note": "", "proof": ""},
+        "KWE6": {"item": "Top-12 tables", "state": "pending", "note": "", "proof": ""},
+        "KWE7": {"item": "Stress panel", "state": "pending", "note": "", "proof": ""},
+        "KWE8": {"item": "Saved layouts", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_watchlists": {
+      "compared_at": "",
+      "shell": {
+        "SH9a": "", "SH9c": "", "SH9e": "", "SH11": "", "VD1": "", "VD5": ""
+      },
+      "ids": {
+        "WL1": {"item": "List picker, ?list=, unknown-list notice, price stamp, export, list menu (rename, describe, new, delete)", "state": "pending", "note": "", "proof": ""},
+        "WL2": {"item": "Tabs Price, Financials, Performance, Risk, Technicals, plus Options on the set view; all columns", "state": "pending", "note": "", "proof": ""},
+        "WL3": {"item": "Unit on Last: % or B for yields, spreads, reverse repo", "state": "pending", "note": "", "proof": "", "cell": true},
+        "WL4": {"item": "Revenue / EPS basis tooltip (TTM to ..., FY...)", "state": "pending", "note": "", "proof": ""},
+        "WL5": {"item": "Technical score tooltip", "state": "pending", "note": "", "proof": ""},
+        "WL6": {"item": "Options view: pending, old date underlined with its reason", "state": "pending", "note": "", "proof": ""},
+        "WL7": {"item": "Bare ticker with the name under it", "state": "pending", "note": "", "proof": "", "cell": true},
+        "WL8": {"item": "Reason a row has no numbers", "state": "pending", "note": "", "proof": ""},
+        "WL9": {"item": "Sort: third click restores own order; shift-click second column; Symbol by ticker ascending", "state": "pending", "note": "", "proof": ""},
+        "WL10": {"item": "Section header \"no numbers\" note; Unsorted header", "state": "pending", "note": "", "proof": ""},
+        "WL11": {"item": "\"N without numbers\" in the description line", "state": "pending", "note": "", "proof": ""},
+        "WL12": {"item": "Add box with suggestions, remove, section add / rename / delete", "state": "pending", "note": "", "proof": ""},
+        "WL13": {"item": "Drag by grip, drop above or below, move a section last", "state": "pending", "note": "", "proof": ""},
+        "WL14": {"item": "Map short name under the row", "state": "pending", "note": "", "proof": ""},
+        "WL15": {"item": "Tab load error retries on a second click", "state": "pending", "note": "", "proof": ""},
+        "WL16": {"item": "Empty list keeps its headings; no-list and store-down pages with a hint", "state": "pending", "note": "", "proof": ""},
+        "WL17": {"item": "Help", "state": "pending", "note": "", "proof": ""},
+        "WL18": {"item": "RESET opens the first list without the \"No watch list \"first\"\" notice", "state": "pending", "note": "", "proof": ""},
+        "WL19": {"item": "Row density Compact / Cozy / Wide", "state": "pending", "note": "", "proof": ""},
+        "WL20": {"item": "Each section folds", "state": "pending", "note": "", "proof": ""},
+        "VD6": {"item": "Watch lists: Section actions and the row remove mark are too faint, worst in dark; the table ends before the card does", "state": "pending", "note": "", "proof": ""},
+        "KWL1": {"item": "Saved views", "state": "pending", "note": "", "proof": ""},
+        "KWL2": {"item": "Per-section add", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_news": {
+      "compared_at": "",
+      "shell": {
+        "SH6k": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH16": ""
+      },
+      "ids": {
+        "NE1": {"item": "Pages Calendar, Headlines, X; week strip that filters", "state": "pending", "note": "", "proof": ""},
+        "NE2a": {"item": "Economic cards with countdown", "state": "pending", "note": "", "proof": ""},
+        "NE2b": {"item": "FDA cards with countdown", "state": "pending", "note": "", "proof": ""},
+        "NE2c": {"item": "Earnings cards with countdown", "state": "pending", "note": "", "proof": ""},
+        "NE2d": {"item": "IPO cards with countdown", "state": "pending", "note": "", "proof": ""},
+        "NE3": {"item": "Highlight of the day", "state": "pending", "note": "", "proof": ""},
+        "NE4": {"item": "Headlines: Market and Stocks, sentiment dot, kind, ticker chips, 2 s poll", "state": "pending", "note": "", "proof": ""},
+        "NE5": {"item": "X posts per ticker with check badges, price chart, trade chart", "state": "pending", "note": "", "proof": ""},
+        "NE6": {"item": "News for one stock: combobox, Get headlines (asks IBKR), sources, days, states", "state": "pending", "note": "", "proof": ""},
+        "NE7": {"item": "Earnings call card with quotes per item", "state": "pending", "note": "", "proof": ""},
+        "NE8": {"item": "Footer, legend, help, Fetch", "state": "pending", "note": "", "proof": ""},
+        "NE9": {"item": "Page tab is remembered; freshness line per lane", "state": "pending", "note": "", "proof": ""},
+        "NE10": {"item": "\"Later, no day yet\"; IPO groups Expected, Priced, Filed with a fold; \"This week / Next week\" with its note", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_earnings_radar": {
+      "compared_at": "",
+      "shell": {
+        "SH6m": "", "SH9a": "", "SH9b": "", "SH9c": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "",
+        "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
+      },
+      "ids": {
+        "ER1": {"item": "Header counts, banners, help, formulas, methodology", "state": "pending", "note": "", "proof": ""},
+        "ER2": {"item": "Filter Gates box: scored, filtered, not scored with reasons", "state": "pending", "note": "", "proof": ""},
+        "ER3a": {"item": "View: Scan", "state": "pending", "note": "", "proof": ""},
+        "ER3b": {"item": "View: Earnings", "state": "pending", "note": "", "proof": ""},
+        "ER3c": {"item": "View: GEX", "state": "pending", "note": "", "proof": ""},
+        "ER3d": {"item": "View: Full", "state": "pending", "note": "", "proof": ""},
+        "ER3e": {"item": "Row density", "state": "pending", "note": "", "proof": ""},
+        "ER3f": {"item": "Column picker", "state": "pending", "note": "", "proof": ""},
+        "ER4": {"item": "Chips Score 6+, Accelerating, Bullish lean, Liquid, Watchlist; four filters; search", "state": "pending", "note": "", "proof": ""},
+        "ER5": {"item": "Tier sections A, B, C, Ignore, split AM / PM", "state": "pending", "note": "", "proof": ""},
+        "ER6a": {"item": "Table: Date/Time, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6b": {"item": "Table: Trade By, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6c": {"item": "Table: Ticker, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6d": {"item": "Table: Name, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6e": {"item": "Table: Sector, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6f": {"item": "Table: Rotation, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6g": {"item": "Table: Cov, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6h": {"item": "Table: Bias, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6i": {"item": "Table: Action, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6j": {"item": "Table: Exp. Move, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6k": {"item": "Table: Edge, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6l": {"item": "Table: Return since print, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6m": {"item": "Table: Beat/miss 8Q, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6n": {"item": "Table: Since ER, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6o": {"item": "Table: Price, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6p": {"item": "Table: GEX profile, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6q": {"item": "Table: Liquidity, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6r": {"item": "Table: MCap, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6s": {"item": "Table: Stk Vol, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6t": {"item": "Table: Opt Vol, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6u": {"item": "Table: OI, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6v": {"item": "Table: Score (0-9), cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6w": {"item": "Table: Acceleration, cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6x": {"item": "Table: Owners (AG), cell form and tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "ER6y": {"item": "Table: sort, and the headers of its six column groups", "state": "pending", "note": "", "proof": ""},
+        "ER7": {"item": "Drawer: decision, confidence, rules, radar, market structure", "state": "pending", "note": "", "proof": ""},
+        "ER8": {"item": "Drawer charts: implied vs actual move, EPS, revenue; 4Q / 8Q", "state": "pending", "note": "", "proof": ""},
+        "ER9": {"item": "Load Earnings Today; by Day calendar with several days", "state": "pending", "note": "", "proof": ""},
+        "ER10a": {"item": "Empty state: no events", "state": "pending", "note": "", "proof": ""},
+        "ER10b": {"item": "Empty state: no cards", "state": "pending", "note": "", "proof": ""},
+        "ER10c": {"item": "Empty state: no artifact", "state": "pending", "note": "", "proof": ""},
+        "ER10d": {"item": "Keys j / k / Enter / Esc / 1-4 / slash", "state": "pending", "note": "", "proof": ""},
+        "ER11": {"item": "\"Excluded by Filters\" section; the \"Other\" timing group", "state": "pending", "note": "", "proof": ""},
+        "ER12": {"item": "Watch buttons in the drawer; \"as of\" clock; Last sync", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_spx_gamma": {
+      "compared_at": "",
+      "shell": {
+        "SH6c": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": ""
+      },
+      "ids": {
+        "SP1": {"item": "Date picker coloured by gamma sign; Fetch for a date", "state": "pending", "note": "", "proof": ""},
+        "SP2a": {"item": "Data-quality banners", "state": "pending", "note": "", "proof": ""},
+        "SP2b": {"item": "Header chips", "state": "pending", "note": "", "proof": ""},
+        "SP2c": {"item": "Help", "state": "pending", "note": "", "proof": ""},
+        "SP3": {"item": "Close check; hero and 8 cells; glance rows; what would change the regime", "state": "pending", "note": "", "proof": ""},
+        "SP4": {"item": "Three scenarios with state; Brier record", "state": "pending", "note": "", "proof": ""},
+        "SP5": {"item": "Week gamma map (own chart) with zones", "state": "pending", "note": "", "proof": ""},
+        "SP6": {"item": "Trade structures; iron butterfly with leg quotes", "state": "pending", "note": "", "proof": ""},
+        "SP7": {"item": "Position map chart; gamma tornado chart; liquidity layer", "state": "pending", "note": "", "proof": ""},
+        "SP8a": {"item": "DTE band walls", "state": "pending", "note": "", "proof": ""},
+        "SP8b": {"item": "Greek card: Delta", "state": "pending", "note": "", "proof": ""},
+        "SP8c": {"item": "Greek card: Gamma", "state": "pending", "note": "", "proof": ""},
+        "SP8d": {"item": "Greek card: Vanna", "state": "pending", "note": "", "proof": ""},
+        "SP8e": {"item": "Greek card: Charm", "state": "pending", "note": "", "proof": ""},
+        "SP8f": {"item": "Dealer book", "state": "pending", "note": "", "proof": ""},
+        "SP8g": {"item": "Flip methods", "state": "pending", "note": "", "proof": ""},
+        "SP8h": {"item": "Greek relations", "state": "pending", "note": "", "proof": ""},
+        "SP9": {"item": "Volatility table; tails; term structure", "state": "pending", "note": "", "proof": ""},
+        "SP10a": {"item": "Session hedge flow", "state": "pending", "note": "", "proof": ""},
+        "SP10b": {"item": "Flow confluence", "state": "pending", "note": "", "proof": ""},
+        "SP10c": {"item": "Volume and put/call", "state": "pending", "note": "", "proof": ""},
+        "SP10d": {"item": "Cross-signal", "state": "pending", "note": "", "proof": ""},
+        "SP10e": {"item": "Prediction", "state": "pending", "note": "", "proof": ""},
+        "SP11a": {"item": "Front share", "state": "pending", "note": "", "proof": ""},
+        "SP11b": {"item": "Max pain", "state": "pending", "note": "", "proof": ""},
+        "SP11c": {"item": "Expiry distribution", "state": "pending", "note": "", "proof": ""},
+        "SP11d": {"item": "CFTC", "state": "pending", "note": "", "proof": ""},
+        "SP11e": {"item": "Weekly delta", "state": "pending", "note": "", "proof": ""},
+        "SP11f": {"item": "Level migration", "state": "pending", "note": "", "proof": ""},
+        "SP11g": {"item": "Top strikes", "state": "pending", "note": "", "proof": ""},
+        "SP11h": {"item": "Calendar", "state": "pending", "note": "", "proof": ""},
+        "SP11i": {"item": "Details", "state": "pending", "note": "", "proof": ""},
+        "SP11j": {"item": "Reading guide and walkthrough", "state": "pending", "note": "", "proof": ""},
+        "SP12": {"item": "Store-source line; \"How the bands are built\" and the hourly note; which groups start closed; printing opens all", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_oipd": {
+      "compared_at": "",
+      "shell": {
+        "SH6j": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
+      },
+      "ids": {
+        "IP1": {"item": "Bar, help, filters, ticker picker with \"no fittable expiry\" group", "state": "pending", "note": "", "proof": ""},
+        "IP2": {"item": "Banner: ticker, price, expiries fitted, horizon, rate", "state": "pending", "note": "", "proof": ""},
+        "IP3": {"item": "Probability fan", "state": "pending", "note": "", "proof": ""},
+        "IP4": {"item": "Expiry tabs with 8 KPIs", "state": "pending", "note": "", "proof": ""},
+        "IP5": {"item": "Distribution chart; smile chart", "state": "pending", "note": "", "proof": ""},
+        "IP6": {"item": "P(S < X) calculator", "state": "pending", "note": "", "proof": ""},
+        "IP7": {"item": "Quantiles; ATM Greeks", "state": "pending", "note": "", "proof": ""},
+        "IP8": {"item": "Error, none fitted, warnings", "state": "pending", "note": "", "proof": ""},
+        "IP9": {"item": "Gamma and vega expiry map (v1 first)", "state": "pending", "note": "", "proof": ""},
+        "IP10": {"item": "\"Risk-neutral, not a forecast\" with its explanation", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_financials": {
+      "compared_at": "",
+      "shell": {
+        "SH6d": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
+      },
+      "ids": {
+        "FI1": {"item": "Header: price, cap, EV, source, last sync; picker; filters", "state": "pending", "note": "", "proof": ""},
+        "FI2": {"item": "Quick Remarks: score of 9, tags, three signal cards", "state": "pending", "note": "", "proof": ""},
+        "FI3": {"item": "Warnings panel; bank note", "state": "pending", "note": "", "proof": ""},
+        "FI4": {"item": "DCF: WACC parts, base year, projection, terminal value and result", "state": "pending", "note": "", "proof": ""},
+        "FI5": {"item": "Three-statement model with balance check", "state": "pending", "note": "", "proof": "", "cell": true},
+        "FI6": {"item": "Comps: peers, percentiles, implied value", "state": "pending", "note": "", "proof": ""},
+        "FI7": {"item": "Credit capacity", "state": "pending", "note": "", "proof": ""},
+        "FI8": {"item": "Sensitivity WACC x growth", "state": "pending", "note": "", "proof": ""},
+        "FI9": {"item": "Fetch a ticker (another ticker replaces the stored report)", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_credit_report": {
+      "compared_at": "",
+      "shell": {
+        "SH9a": "", "SH11": ""
+      },
+      "ids": {
+        "CR1": {"item": "Header, age line with overdue warning, help", "state": "pending", "note": "", "proof": ""},
+        "CR2": {"item": "Three sections: Item, Column, Value, As of, Page; rejected values with reason", "state": "pending", "note": "", "proof": "", "cell": true},
+        "CR3": {"item": "Report files and their reading state", "state": "pending", "note": "", "proof": ""},
+        "CR4": {"item": "AI debt: tiles, stacked bars, kind cards, borrower table", "state": "pending", "note": "", "proof": ""},
+        "CR5": {"item": "Fund-held debt of listed companies: tiles, table", "state": "pending", "note": "", "proof": ""},
+        "CR6": {"item": "Source note with the TickerInside link and CC BY 4.0 (licence duty)", "state": "pending", "note": "", "proof": ""},
+        "CR7": {"item": "Note under the fund-held table; \"and N more companies\"", "state": "pending", "note": "", "proof": ""},
+        "CR8": {"item": "HY and IG spread tile", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_comovement": {
+      "compared_at": "",
+      "shell": {
+        "SH6h": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
+      },
+      "ids": {
+        "CO1": {"item": "Header with prices-through, funnel line, \"About this data\", alerts", "state": "pending", "note": "", "proof": ""},
+        "CO2a": {"item": "Control: Universe", "state": "pending", "note": "", "proof": ""},
+        "CO2b": {"item": "Control: Remove market", "state": "pending", "note": "", "proof": ""},
+        "CO2c": {"item": "Control: Horizon with its lock", "state": "pending", "note": "", "proof": ""},
+        "CO2d": {"item": "Control: Window", "state": "pending", "note": "", "proof": ""},
+        "CO2e": {"item": "Control: Detail with group counts", "state": "pending", "note": "", "proof": ""},
+        "CO3": {"item": "Find: type-ahead, scroll and flash, \"X is in group\", \"Moves with\" list", "state": "pending", "note": "", "proof": ""},
+        "CO4": {"item": "Only matching names, five filters", "state": "pending", "note": "", "proof": ""},
+        "CO5": {"item": "Out-of-sample line, one-group-over-40% warning", "state": "pending", "note": "", "proof": ""},
+        "CO6": {"item": "Group card: label and why, tightness, catch-all, stability, last-days move", "state": "pending", "note": "", "proof": ""},
+        "CO7": {"item": "Composition bar with names by industry and \"Filter to this industry\"", "state": "pending", "note": "", "proof": ""},
+        "CO8": {"item": "Member chips with tooltip, joined / filtered / earnings / found marks", "state": "pending", "note": "", "proof": ""},
+        "CO9": {"item": "\"No shared move\" card; states", "state": "pending", "note": "", "proof": ""},
+        "CO10": {"item": "Fetch with precompute", "state": "pending", "note": "", "proof": ""},
+        "CO11": {"item": "\"why N?\" beside the funnel; \"show all N names\"; the text on dashed chips; banner when the verdicts are from an older Fetch", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_value_chain": {
+      "compared_at": "",
+      "shell": {
+        "SH6i": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "", "SH14a": "",
+        "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "SH16": "", "VD1": "", "VD5": ""
+      },
+      "ids": {
+        "VC1": {"item": "Header subtitle, sync date", "state": "pending", "note": "", "proof": ""},
+        "VC2": {"item": "Health banner", "state": "pending", "note": "", "proof": ""},
+        "VC3": {"item": "Tiles, status notes, legend, focal line, evidence rows, unnamed customers, states", "state": "pending", "note": "", "proof": ""},
+        "VC4": {"item": "Filters and combobox", "state": "pending", "note": "", "proof": ""},
+        "VC5": {"item": "Chart: draggable nodes, private-company mark on hover", "state": "pending", "note": "", "proof": ""},
+        "VC6": {"item": "Evidence order: first 25 by rank", "state": "pending", "note": "", "proof": ""},
+        "VC7": {"item": "Fetch: v1 has no button for it", "state": "pending", "note": "", "proof": ""},
+        "VD9": {"item": "Value Chain: Lines run through the focal name; dashed outlines cover the ticker beside them", "state": "pending", "note": "", "proof": ""},
+        "KVC1": {"item": "Saved views", "state": "pending", "note": "", "proof": ""},
+        "KVC2": {"item": "Dual-role outline", "state": "pending", "note": "", "proof": ""},
+        "KVC3": {"item": "A link click selects its row", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_relatedness": {
+      "compared_at": "",
+      "shell": {
+        "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "",
+        "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13e": "", "SH14a": "", "SH14b": "", "SH14c": "",
+        "SH14d": "", "SH14e": "", "SH15": "", "SH16": ""
+      },
+      "ids": {
+        "RE1": {"item": "Header, last sync, health banner, help", "state": "pending", "note": "", "proof": ""},
+        "RE2": {"item": "Tiles Profiled, Pending (with reasons), Universe, Peer pairs", "state": "pending", "note": "", "proof": ""},
+        "RE3": {"item": "Search, count, four filters (no Theme), ticker combobox", "state": "pending", "note": "", "proof": ""},
+        "RE4": {"item": "Focal: title, sector, industry, other classes, stale and writer badges", "state": "pending", "note": "", "proof": ""},
+        "RE5": {"item": "Peer row: name, score, percentile, shared tags, 1/3/5/10-day move, beyond SPY", "state": "pending", "note": "", "proof": "", "cell": true},
+        "RE6": {"item": "\"Show all N related companies\" fold; watch button on focal and peers", "state": "pending", "note": "", "proof": ""},
+        "RE7": {"item": "Loading, error, no peers, no match, no profiles", "state": "pending", "note": "", "proof": ""},
+        "RE8": {"item": "Stale and writer badges on each peer row", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_sector_rotation": {
+      "compared_at": "",
+      "shell": {
+        "SH6b": "", "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": ""
+      },
+      "ids": {
+        "SR1": {"item": "Header, help, two explanation notes", "state": "pending", "note": "", "proof": ""},
+        "SR2": {"item": "Cards: Sector Counts, Early Turn, Breakdown, Strongest 4, Weakest 4", "state": "pending", "note": "", "proof": ""},
+        "SR3": {"item": "Group and Theme filters", "state": "pending", "note": "", "proof": ""},
+        "SR4a": {"item": "Rotation map: trail length", "state": "pending", "note": "", "proof": ""},
+        "SR4b": {"item": "Rotation map: zoom and reset", "state": "pending", "note": "", "proof": ""},
+        "SR4c": {"item": "Rotation map: drag", "state": "pending", "note": "", "proof": ""},
+        "SR4d": {"item": "Rotation map: focus", "state": "pending", "note": "", "proof": ""},
+        "SR4e": {"item": "Rotation map: tooltip", "state": "pending", "note": "", "proof": ""},
+        "SR4f": {"item": "Rotation map: quadrants and band ring", "state": "pending", "note": "", "proof": ""},
+        "SR5a": {"item": "Fund table: Ticker, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5b": {"item": "Fund table: Name, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5c": {"item": "Fund table: Quadrant, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5d": {"item": "Fund table: RS 1W, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5e": {"item": "Fund table: RS 1M, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5f": {"item": "Fund table: RS 3M, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5g": {"item": "Fund table: RS-Ratio, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5h": {"item": "Fund table: RS-Mom, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5i": {"item": "Fund table: Price, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5j": {"item": "Fund table: 1W, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5k": {"item": "Fund table: 4W, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5l": {"item": "Fund table: Holders, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR5m": {"item": "Fund table: $ held, with its tooltip", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SR6": {"item": "Holdings under a fund: theme fund and sector fund versions", "state": "pending", "note": "", "proof": ""},
+        "SR7a": {"item": "Stock heatmap: Universe", "state": "pending", "note": "", "proof": ""},
+        "SR7b": {"item": "Stock heatmap: Period", "state": "pending", "note": "", "proof": ""},
+        "SR7c": {"item": "Stock heatmap: Colour", "state": "pending", "note": "", "proof": ""},
+        "SR7d": {"item": "Stock heatmap: Map", "state": "pending", "note": "", "proof": ""},
+        "SR7e": {"item": "Stock heatmap: List", "state": "pending", "note": "", "proof": ""},
+        "SR7f": {"item": "Stock heatmap: drill into a sector", "state": "pending", "note": "", "proof": ""},
+        "SR7g": {"item": "Stock heatmap: pick bar", "state": "pending", "note": "", "proof": ""},
+        "SR8": {"item": "Macro backdrop: Series, Last, 1w, 4w, 13w, 1y pct, 65-day line", "state": "pending", "note": "", "proof": ""},
+        "SR9": {"item": "Up-volume share, top and bottom", "state": "pending", "note": "", "proof": ""},
+        "SR10": {"item": "Trail page: groups, theme, ticker picker, zoom, week span", "state": "pending", "note": "", "proof": ""},
+        "SR11": {"item": "Fetch today; Fetch range with a week calendar; Show trail", "state": "pending", "note": "", "proof": ""},
+        "SR12": {"item": "Watch button on every fund and holding row", "state": "pending", "note": "", "proof": ""},
+        "SR13": {"item": "Health banner", "state": "pending", "note": "", "proof": ""},
+        "SR14": {"item": "Holdings source line; the TickerInside link with CC BY 4.0 (licence duty); the \"cut at 250 lines\" note", "state": "pending", "note": "", "proof": ""},
+        "SR15": {"item": "\"sparse\" flow cell with tooltips; early-turn mark on rows; \"+N more\" card drawer; holdings label under the name", "state": "pending", "note": "", "proof": ""},
+        "SR16": {"item": "\"Today\" button; the second click on a range switches Show trail on", "state": "pending", "note": "", "proof": ""},
+        "SR17": {"item": "Footer: source and time", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_asymmetric_growth": {
+      "compared_at": "",
+      "shell": {
+        "SH6e": "", "SH9a": "", "SH9b": "", "SH9d": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "",
+        "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "",
+        "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
+      },
+      "ids": {
+        "AG1": {"item": "Title, universe line, \"could not be scored\" count, prices session, banners", "state": "pending", "note": "", "proof": ""},
+        "AG2": {"item": "Tiles Balanced, Strong, 8-7, 6-5, under 5, Themed, Breakthrough (live counts); Scored / Scanned; funnel", "state": "pending", "note": "", "proof": ""},
+        "AG3": {"item": "Thresholds: 8 sliders with number boxes, 3 toggles, Reset; recount in the page", "state": "pending", "note": "", "proof": ""},
+        "AG4": {"item": "Methodology table", "state": "pending", "note": "", "proof": ""},
+        "AG5": {"item": "Tier tabs and Points tabs", "state": "pending", "note": "", "proof": ""},
+        "AG6": {"item": "Search, count, five filters", "state": "pending", "note": "", "proof": ""},
+        "AG7": {"item": "Card: points, tier, \"Not comparable\", identity, six metrics, provenance line, signals, flags", "state": "pending", "note": "", "proof": ""},
+        "AG8": {"item": "Institutional table per card", "state": "pending", "note": "", "proof": "", "cell": true},
+        "AG9": {"item": "States", "state": "pending", "note": "", "proof": ""},
+        "AG10": {"item": "Fetch: the button posts to a route that does not exist", "state": "pending", "note": "", "proof": ""},
+        "AG11": {"item": "Last sync; industry path; earnings date; \"Data checks\" line; high-dilution warning; Technological Breakthrough badge", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_swing_potential": {
+      "compared_at": "",
+      "shell": {
+        "SH6f": "", "SH9a": "", "SH9b": "", "SH9d": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "",
+        "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "",
+        "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
+      },
+      "ids": {
+        "SW1": {"item": "Regime summary, warnings", "state": "pending", "note": "", "proof": ""},
+        "SW2": {"item": "Scan line, funnel (Step, Names), five tiles, methodology table", "state": "pending", "note": "", "proof": ""},
+        "SW3": {"item": "Method toggles Minervini / Weinstein / Qullamaggie (AND)", "state": "pending", "note": "", "proof": ""},
+        "SW4": {"item": "Search, count, five filters", "state": "pending", "note": "", "proof": ""},
+        "SW5": {"item": "Card: badges, quality score, price with 1W / 1M, cap, ETF 13F line, theme and method chips, Direction, price flags", "state": "pending", "note": "", "proof": ""},
+        "SW6": {"item": "R:R bar with Stop, Entry, Target and a 1-5 slider that recomputes the target", "state": "pending", "note": "", "proof": ""},
+        "SW7": {"item": "M / W / Q buttons and rule window", "state": "pending", "note": "", "proof": ""},
+        "SW8": {"item": "Loading, no data, none passed, none match, load failed, old version notice", "state": "pending", "note": "", "proof": ""},
+        "SW9": {"item": "12 scan thresholds, shown on v1 Settings", "state": "pending", "note": "", "proof": ""},
+        "SW10": {"item": "Fetch: /run/swing exists; the button posts to a route that does not exist", "state": "pending", "note": "", "proof": ""},
+        "SW11": {"item": "Footer: sources, \"options flow is not read\", \"Flow not scanned\"", "state": "pending", "note": "", "proof": ""},
+        "SW12": {"item": "Line under the bar: R:R, RS rank, ATR %, stop %", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_fundamentals": {
+      "compared_at": "",
+      "shell": {
+        "SH6g": "", "SH9a": "", "SH9b": "", "SH9d": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "",
+        "SH12c": "", "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH13e": "",
+        "SH14a": "", "SH14b": "", "SH14c": "", "SH14d": "", "SH14e": "", "SH15": "", "VD1": "", "VD5": ""
+      },
+      "ids": {
+        "FU1": {"item": "Title, tiles, tabs Quality-growth / Turnaround, funnel, rule boxes, search and count, empty and loading states, disclaimer", "state": "pending", "note": "", "proof": ""},
+        "FU2": {"item": "Universe provenance, health banner, help, summary", "state": "pending", "note": "", "proof": ""},
+        "FU3": {"item": "Filters", "state": "pending", "note": "", "proof": ""},
+        "FU4": {"item": "Card grid", "state": "pending", "note": "", "proof": ""},
+        "FU5": {"item": "Sector, index and audit badges, 8-K and SEC lines, DISTORTED / OLD YEAR tooltip on the face", "state": "pending", "note": "", "proof": ""},
+        "FU6": {"item": "Market cap ADR warning text", "state": "pending", "note": "", "proof": ""},
+        "FU7": {"item": "Rule window: label, threshold, actual, pass / fail / unknown", "state": "pending", "note": "", "proof": ""},
+        "FU8": {"item": "Countries: indicator on the card, table, weak mark, tooltips", "state": "pending", "note": "", "proof": ""},
+        "FU9": {"item": "Turnaround table with pool toggle", "state": "pending", "note": "", "proof": ""},
+        "FU10": {"item": "Period age \"ended N mo ago\"", "state": "pending", "note": "", "proof": ""},
+        "FU11": {"item": "Fetch: the button is the dead \"Fetch Universe\"; the route exists", "state": "pending", "note": "", "proof": ""},
+        "FU12": {"item": "Card metrics: price with 1D and 1W, growth and FCF margin, ROIC; \"N/A\" where a value is missing", "state": "pending", "note": "", "proof": "", "cell": true},
+        "VD7": {"item": "Fundamentals: header \"FCF MARG...\" cut; pass / fail colour not visible on the rule pills", "state": "pending", "note": "", "proof": ""},
+        "VD8": {"item": "Fundamentals: rows after about the 22nd are empty on the full-page shot (check by scrolling)", "state": "pending", "note": "", "proof": ""},
+        "KFU1": {"item": "Threshold sliders", "state": "pending", "note": "", "proof": ""},
+        "KFU2": {"item": "Profiles", "state": "pending", "note": "", "proof": ""},
+        "KFU3": {"item": "Live funnel", "state": "pending", "note": "", "proof": ""},
+        "KFU4": {"item": "Saved scan settings", "state": "pending", "note": "", "proof": ""},
+        "KFU5": {"item": "Column sort", "state": "pending", "note": "", "proof": ""},
+        "KFU6": {"item": "Detail rail", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_sec_13f": {
+      "compared_at": "",
+      "shell": {
+        "SH6a": "", "SH9a": "", "SH9c": "", "SH10": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "",
+        "SH12d": "", "SH12e": "", "SH13a": "", "SH13b": "", "SH13c": "", "SH13d": "", "SH14a": "", "SH14b": "",
+        "SH14c": "", "SH14d": "", "SH14e": "", "SH15": ""
+      },
+      "ids": {
+        "OF1a": {"item": "Header and quarter status pills", "state": "pending", "note": "", "proof": ""},
+        "OF1b": {"item": "Banners", "state": "pending", "note": "", "proof": ""},
+        "OF1c": {"item": "Legend", "state": "pending", "note": "", "proof": ""},
+        "OF2a": {"item": "Tickers table: ticker and sector", "state": "pending", "note": "", "proof": "", "cell": true},
+        "OF2b": {"item": "Tickers table: settled quarters with change", "state": "pending", "note": "", "proof": "", "cell": true},
+        "OF2c": {"item": "Tickers table: arriving quarters with change and mark", "state": "pending", "note": "", "proof": "", "cell": true},
+        "OF2d": {"item": "Tickers table: Value", "state": "pending", "note": "", "proof": "", "cell": true},
+        "OF2e": {"item": "Tickers table: % Out with its marks", "state": "pending", "note": "", "proof": "", "cell": true},
+        "OF2f": {"item": "Tickers table: Net flow", "state": "pending", "note": "", "proof": "", "cell": true},
+        "OF2g": {"item": "Tickers table: Streak", "state": "pending", "note": "", "proof": "", "cell": true},
+        "OF2h": {"item": "Tickers table: tooltips", "state": "pending", "note": "", "proof": ""},
+        "OF3": {"item": "Sort by shares or by change; 100 per page; empty rows toggle; states", "state": "pending", "note": "", "proof": ""},
+        "OF4": {"item": "Warning mark and dialog: filers that started or stopped reporting", "state": "pending", "note": "", "proof": ""},
+        "OF5": {"item": "Row detail: Holders, New/Exit, Breadth, Top10%, HHI, Accel, Price change, Short%, Insider buys", "state": "pending", "note": "", "proof": "", "cell": true},
+        "OF6": {"item": "Two small charts and the full stacked chart window", "state": "pending", "note": "", "proof": ""},
+        "OF7": {"item": "Extras: 5% owners, short pressure, fund swaps, options (funds / market makers), convertible notes", "state": "pending", "note": "", "proof": ""},
+        "OF8a": {"item": "Investors: filer and group picker", "state": "pending", "note": "", "proof": ""},
+        "OF8b": {"item": "Investors: window", "state": "pending", "note": "", "proof": ""},
+        "OF8c": {"item": "Investors: KPIs", "state": "pending", "note": "", "proof": ""},
+        "OF8d": {"item": "Investors: top holdings over time", "state": "pending", "note": "", "proof": ""},
+        "OF8e": {"item": "Investors: style profile", "state": "pending", "note": "", "proof": ""},
+        "OF8f": {"item": "Investors: holdings table", "state": "pending", "note": "", "proof": ""},
+        "OF9a": {"item": "Investors: group type select", "state": "pending", "note": "", "proof": ""},
+        "OF9b": {"item": "Investors: stacked chart", "state": "pending", "note": "", "proof": ""},
+        "OF9c": {"item": "Investors: sector charts", "state": "pending", "note": "", "proof": ""},
+        "OF9d": {"item": "Investors: bought and sold", "state": "pending", "note": "", "proof": ""},
+        "OF9e": {"item": "Investors: reported by another manager", "state": "pending", "note": "", "proof": ""},
+        "OF9f": {"item": "Investors: late reveals", "state": "pending", "note": "", "proof": ""},
+        "OF10": {"item": "ETFs tab: picker, quarter, KPIs, holdings, sold out", "state": "pending", "note": "", "proof": ""},
+        "OF11": {"item": "Four filters (no Earnings), search, count", "state": "pending", "note": "", "proof": ""},
+        "OF12": {"item": "Fetch", "state": "pending", "note": "", "proof": ""},
+        "OF13": {"item": "Last filer, ETF and investor type are remembered; #investors and #etfs open their tab; insider-off notice", "state": "pending", "note": "", "proof": ""},
+        "OF14": {"item": "ETFs tab: the N-PORT note; Investors: the tags box", "state": "pending", "note": "", "proof": ""},
+        "OF15": {"item": "Footer: source and build time, all three tabs", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_leaps": {
+      "compared_at": "",
+      "shell": {
+        "SH9a": "", "SH9c": "", "SH11": "", "SH12a": "", "SH12b": "", "SH12c": "", "SH12d": "", "SH12e": ""
+      },
+      "ids": {
+        "LE1": {"item": "Header, collecting bar, session select", "state": "pending", "note": "", "proof": ""},
+        "LE2": {"item": "Views Contracts, Names, Prints with their columns", "state": "pending", "note": "", "proof": ""},
+        "LE3": {"item": "Product, Side, Sort, My lists, Min premium, Leveraged, search", "state": "pending", "note": "", "proof": ""},
+        "LE4": {"item": "Row states (pending, stale, missing) and flags (Beyond 1, possible roll)", "state": "pending", "note": "", "proof": ""},
+        "LE5": {"item": "Empty states, Show more, index products, help", "state": "pending", "note": "", "proof": ""},
+        "LE6": {"item": "A name's button opens its contracts", "state": "pending", "note": "", "proof": ""},
+        "LE7": {"item": "Count strip: contracts, names, matched, waiting for open interest, stale or missing; source", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_settings": {
+      "compared_at": "",
+      "shell": {
+        "SH9a": "", "SH9b": "", "SH10": "", "SH11": "", "SH16": "", "VD1": ""
+      },
+      "ids": {
+        "SE1a": {"item": "Ticker lookup", "state": "pending", "note": "", "proof": ""},
+        "SE1b": {"item": "Data flow diagram", "state": "pending", "note": "", "proof": ""},
+        "SE1c": {"item": "Phone flow", "state": "pending", "note": "", "proof": ""},
+        "SE1d": {"item": "Need catalog", "state": "pending", "note": "", "proof": ""},
+        "SE1e": {"item": "Universe box", "state": "pending", "note": "", "proof": ""},
+        "SE1f": {"item": "Fill cells", "state": "pending", "note": "", "proof": ""},
+        "SE1g": {"item": "Backfill calendar", "state": "pending", "note": "", "proof": ""},
+        "SE1h": {"item": "Fetch/Health frame", "state": "pending", "note": "", "proof": ""},
+        "SE2": {"item": "Serving builds: File, Mode, Last build, Parquet, Last audit round, Keys owed", "state": "pending", "note": "", "proof": "", "cell": true},
+        "SE3": {"item": "Served-file journey, data structure and example rows", "state": "pending", "note": "", "proof": ""},
+        "SE4": {"item": "Board files block: columns, path, \"Also read by\"", "state": "pending", "note": "", "proof": ""},
+        "SE5": {"item": "Query errors list", "state": "pending", "note": "", "proof": ""},
+        "SE6": {"item": "Routes with a Try link", "state": "pending", "note": "", "proof": ""},
+        "SE7": {"item": "Board inputs: coverage bar, funnel links, fix button", "state": "pending", "note": "", "proof": ""},
+        "SE8": {"item": "Automations: state, schedule, last / next run, log tail; install, disable, run now, remove", "state": "pending", "note": "", "proof": ""},
+        "SE9": {"item": "IBKR gateway state and log-in link", "state": "pending", "note": "", "proof": ""},
+        "SE10": {"item": "Stock filter switches per board, \"hides N today\"", "state": "pending", "note": "", "proof": ""},
+        "SE11": {"item": "Coverage, open problems, last runs", "state": "pending", "note": "", "proof": ""},
+        "SE12": {"item": "Recount folders", "state": "pending", "note": "", "proof": ""},
+        "SE13": {"item": "Help, health banner, stale strip", "state": "pending", "note": "", "proof": ""},
+        "SE14": {"item": "\"Refresh the example rows\"", "state": "pending", "note": "", "proof": ""},
+        "SE15": {"item": "LLM writers table, read only: job, provider, model, fee", "state": "pending", "note": "", "proof": ""},
+        "SE16": {"item": "Sub-tabs; colour legend of the data flow; \"Tabler Icons (MIT)\" credit (licence duty)", "state": "pending", "note": "", "proof": ""},
+        "VD11": {"item": "Settings: tier chips cut and wrapped; the Grafana frame did not load in the headless browser", "state": "pending", "note": "", "proof": ""},
+        "KSE1": {"item": "Board DuckDB flow", "state": "pending", "note": "", "proof": ""},
+        "KSE2": {"item": "LLM writer editing", "state": "pending", "note": "", "proof": ""},
+        "KSE3": {"item": "Appearance page", "state": "pending", "note": "", "proof": ""}
+      }
+    },
+    "module_vix": {
+      "compared_at": "",
+      "shell": {
+        "VD1": ""
+      },
+      "ids": {
+        "VD10": {"item": "VIX: put side of the axis has no minus sign; bars touch the plot edge; status bar says \"0 rows\"", "state": "pending", "note": "", "proof": ""},
+        "KVX1": {"item": "The whole board", "state": "pending", "note": "", "proof": ""}
+      }
+    }
+  }
+}
