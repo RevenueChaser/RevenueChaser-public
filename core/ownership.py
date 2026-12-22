@@ -510,6 +510,26 @@ def insider_buys(tickers, today: date | None = None, days: int = INSIDER_BUY_DAY
     return out
 
 
+def short_pct(rows: dict[str, tuple]) -> dict[str, float]:
+    """``{ticker: shares short as a percent of a share count}`` for ``{ticker: (short, settlement, count, as_of)}``,
+    both counts put on one split basis first: FINRA's count is of its settlement day, so a reverse split between the
+    two days showed BLNK (1-for-30, 11 Dec 2026) at 333 % of its float. A ticker whose factors the prices store
+    cannot give keeps the plain ratio; an unreadable store is a warning, never a failed board."""
+    from revenuechaser.rcdata import read
+    ids, periods = {}, {}
+    try:
+        ids = read.security_ids(rows)
+        periods = read._split_factors(set(ids.values()))
+    except Exception as exc:  # noqa: BLE001 - no prices store is "no factor", never a failed board
+        logger.warning("short interest split factors unread, counts as filed: %s: %s", type(exc).__name__, exc)
+    out = {}
+    for t, (short, settled, count, as_of) in rows.items():
+        known = periods.get(ids.get(t), [])
+        a, b = (read._adjust(1.0, day, known) if day else None for day in (settled, as_of))
+        out[t] = 100.0 * float(short) / float(count) * (a / b if a and b else 1.0)
+    return out
+
+
 def finra_short_recent(tickers, today: date | None = None) -> dict[str, dict]:
     """``finra_short`` over the age the ``ownership.short_interest`` need allows (calendar days) up to ``today``."""
     from datetime import timedelta
