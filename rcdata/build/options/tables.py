@@ -125,6 +125,8 @@ class Table:
     #: session are not served, so two sources never mix in one session (#1778 review note 2). A tuple is an order:
     #: a session is served from the first of them it holds rows of.
     owner: str | tuple[str, ...] | None = None
+    #: The rows served, as SQL; the Parquet keeps the source's answer whole.
+    keep: str | None = None
 
     @property
     def columns(self) -> list[str]:
@@ -183,7 +185,9 @@ IV_DAILY = Table(
     [("session_date", "DATE"), ("ticker", "TEXT"), ("days", "INTEGER"), ("volatility", "DOUBLE"),
      ("implied_move_perc", "DOUBLE"), ("percentile", "DOUBLE")] + PROVENANCE,
     ("session_date", "ticker", "source", "days"), (LIST_SOURCE, IBKR_SOURCE, UW_IV_SOURCE, THETADATA_OPTION_CHAIN_SOURCE,
-                                            THETADATA_IV_SOURCE))
+                                            THETADATA_IV_SOURCE),
+    # UW sends zero and negative volatility (3,253 rows on 22 Dec 2026), which an IV rank would take as its low.
+    keep="(volatility > 0 OR volatility IS NULL)")
 
 OPTION_SCREENER_DAILY = Table(
     "option_screener_daily",
@@ -405,7 +409,10 @@ def _load(con: duckdb.DuckDBPyConnection, t: Table, parts: list[Path], sessions:
     files = ", ".join(base.sql_path(p) for p in parts)
     names_sql = ", ".join(f'"{c}"' for c in t.columns)
     keys = ", ".join(f'"{k}"' for k in t.key)
-    where = "WHERE session_date IN (SELECT unnest(?::DATE[])) " if sessions is not None else ""
+    rules = ["session_date IN (SELECT unnest(?::DATE[]))"] if sessions is not None else []
+    if t.keep is not None:
+        rules.append(t.keep)
+    where = f"WHERE {' AND '.join(rules)} " if rules else ""
     # A column no partition holds yet (added after the Parquet was written) is read as NULL.
     src = base.with_all(con, t.schema, f"read_parquet([{files}], union_by_name = true)")
     if t.owner is not None:

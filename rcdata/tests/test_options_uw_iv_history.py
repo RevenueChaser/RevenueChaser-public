@@ -100,3 +100,14 @@ def test_a_raw_file_without_its_partition_is_typed_at_no_call(uw_calls):
     uw_calls.clear()
     _run()
     assert uw_calls == [] and uwiv.partition("AAPL").exists(), "typed again from the raw file, nothing asked"
+
+
+def test_a_volatility_of_zero_or_less_is_not_served(uw_calls, monkeypatch):
+    """#2432 rb-r1-lead: UW sends such rows, and an IV rank would take one as its low."""
+    def get(ctx, ep, params, part, errors):
+        body = _body(params["date"])
+        body["data"][0]["volatility"], body["data"][1]["volatility"] = "-0.1", "0"
+        return body
+    monkeypatch.setattr(uw, "get", get)
+    assert _run()["result"] != "failed"
+    assert _query("SELECT DISTINCT days, volatility FROM iv_daily WHERE source = 'uw'") == [(365, 0.3)]
