@@ -23,7 +23,8 @@ Per 13F ticker (``load_inputs``), in the shape ``report.board_entries`` reads:
 
 - ``short_pct``, ``short_pct_as_of``: FINRA's newest settlement short interest (``core.ownership.finra_short``, the
   Earnings board's reader too; #576, decision A) over ``shares_outstanding``, in %, both on one split
-  basis (``core.ownership.short_pct``), and its settlement day. A settlement older than the ``ownership.short_interest`` need allows is not read.
+  basis (``core.ownership.short_pct``), and its settlement day. A settlement older than the
+  ``ownership.short_interest`` need allows is not read.
 
 - ``etf_13f``: an ETF's newest settled holders and $ held with their quarter change (``core.ownership.etf_13f``,
   #1436); an ETF gets no ``shares_outstanding``, so no % Out, Short% or flow %, because its units change every day.
