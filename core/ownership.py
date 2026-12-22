@@ -351,14 +351,22 @@ def misdated_splits(periods: dict[str, list[dict]], today: date | None = None) -
     The record stands when the move into the ex-date, over a gap in the closes too (PMI: none for weeks, then 58x at
     a 1-for-50), is nearer to the ratio than to no move. Else the split traded on the session within
     ``SPLIT_SLIP_DAYS`` whose move is nearest to the ratio, off it by under a quarter of its log: a wider match is
-    news (SVRE 2.1x, CHGA 1.9x for a recorded 3). One move shows one split, the record nearest to it. A name without
-    a close on both sides of the ex-date, or with a gap there and no matching move, is left out, and closes that
-    cannot be read give ``{}`` and a warning: the record then stands."""
+    news (SVRE 2.1x, CHGA 1.9x for a recorded 3). Else the closes say "never", but only when the ex-date's move is
+    under a quarter of the way: more can be the split on a bad day. A cash dividend comes off the close before it
+    first (FULC paid 3.61 of 3.87 on its split day). One move shows one split, the record nearest to it. A name
+    without a close on both sides of the ex-date, or with a gap there and no matching move, is left out, and closes
+    that cannot be read give ``{}`` and a warning: the record then stands."""
     from datetime import timedelta
 
     from revenuechaser.rcdata import read
     since = (today or date.today()) - timedelta(days=SPLIT_CHECK_DAYS)
     slip = timedelta(days=SPLIT_SLIP_DAYS)
+
+    def less_cash(close: float, was: date, day: date, ratio: float, cash: list[tuple[date, float]]) -> float:
+        amount = max((a for d, a in cash if was < d <= day), default=0.0)
+        if amount >= close:
+            amount /= ratio                   # over the whole close: it is per share after the split
+        return close - amount if amount < close else close
 
     def closes_of(ids: set[str], start: date, end: date) -> dict[str, list[tuple[date, float]]]:
         got: dict[str, list[tuple[date, float]]] = {}
@@ -367,16 +375,20 @@ def misdated_splits(periods: dict[str, list[dict]], today: date | None = None) -
                 got.setdefault(b["security_id"], []).append((read._day(b["session_date"]), float(b["close"])))
         return got
 
-    check: list[tuple[str, date, float]] = []
-    for sid, rows in periods.items():
-        starts = {read._day(p.get("valid_from")): p.get("split_factor") for p in rows}
-        for p in rows:
-            ex = read._day(p.get("valid_to"))
-            ratio = float(p.get("split_factor") or 1.0) / float(starts.get(ex) or 1.0)
-            if ex and ex >= since and abs(math.log(ratio)) >= math.log(SPLIT_CHECK_RATIO):
-                check.append((sid, ex, ratio))
     shown: list[tuple] = []             # (days off the record, security, ex-date, ratio, day, the session of the move)
     try:
+        check: list[tuple[str, date, float]] = []
+        for sid, rows in periods.items():
+            starts = {read._day(p.get("valid_from")): p.get("split_factor") for p in rows}
+            for p in rows:
+                ex = read._day(p.get("valid_to"))
+                ratio = float(p.get("split_factor") or 1.0) / float(starts.get(ex) or 1.0)
+                if ex and ex >= since and abs(math.log(ratio)) >= math.log(SPLIT_CHECK_RATIO):
+                    check.append((sid, ex, ratio))
+        paid: dict[str, list[tuple[date, float]]] = {}
+        for act in read.actions({sid for sid, _, _ in check}, start=since - timedelta(days=365)) if check else []:
+            if act.get("action") == "cash_dividend" and act.get("amount"):     # one not applied too (NVRI: 45 of 20.75)
+                paid.setdefault(act["security_id"], []).append((read._day(act["ex_date"]), float(act["amount"])))
         for month in sorted({(ex.year, ex.month) for _, ex, _ in check}):      # a narrow read a month, not a year
             due = [c for c in check if (c[1].year, c[1].month) == month]
             first, last = min(ex for _, ex, _ in due) - slip, max(ex for _, ex, _ in due) + slip
@@ -393,12 +405,14 @@ def misdated_splits(periods: dict[str, list[dict]], today: date | None = None) -
                 if not near or not near[0][0] < ex <= near[-1][0]:
                     continue
                 want = math.log(ratio)
-                moves = [(was, day, math.log(c / p)) for (was, p), (day, c) in zip(near, near[1:])]
+                cash = paid.get(sid, [])
+                moves = [(was, day, math.log(c / less_cash(p, was, day, ratio, cash)))
+                         for (was, p), (day, c) in zip(near, near[1:])]
                 move, size = next((day, m) for was, day, m in moves if was < ex <= day)     # into the ex-date
                 day = ex
                 if abs(size - want) >= abs(size):
                     other = [(abs(m - want), d) for _, d, m in moves if abs(m - want) < abs(want) / 4]
-                    if gap and not other:
+                    if not other and (gap or size / want >= 0.25):
                         continue
                     day = move = min(other)[1] if other else None
                 shown.append((abs((day - ex).days) if day else 0, sid, ex, ratio, day, move))
@@ -536,6 +550,9 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
         m = market.get(t) or {}
         cap, price = m.get("market_cap"), m.get("price")
         est = cap / price if cap and price and cap > 0 and price > 0 else None
+        issuer = m.get("issuer_market_cap")
+        one_class = not issuer or not cap or abs(issuer - cap) <= 0.01 * cap      # the issuer's cap is the class's own
+        estimable = est is not None and types.get(t) in ESTIMATE_TYPES and one_class
         cover = covers.get(ids.get(t, ""))
         if cover is not None:
             n, as_of = float(cover["value"]), read._day(cover.get("as_of"))
@@ -548,14 +565,15 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
                 carried /= _split_correction(as_of, splits)
                 if est is not None and min(max(c / est, est / c) for c in (n, carried)) > SHARES_DISAGREE:
                     # The store may have built the cap from this count over a split that did not trade: undo that.
-                    est *= math.prod(ratio for _, ratio, day in splits if day is None)
+                    est *= math.prod(ratio for ex, ratio, day in splits if day is None and as_of < ex)
             usable = True
             if carried and not math.isclose(carried, n):         # a split after the count's day (#2399)
                 if est is None:
                     out[t]["note"] = f"shares count of {as_of} is from before a split and has no price check: check"
                     continue
                 filed, n = n, min(carried, n, key=lambda count: abs(math.log(count / est)))
-                usable = n != filed or not SHARES_FILED_FIT < max(n / est, est / n) <= SHARES_DISAGREE
+                usable = (n != filed or not estimable
+                          or not SHARES_FILED_FIT < max(n / est, est / n) <= SHARES_DISAGREE)
             if usable:
                 if est is not None and max(n / est, est / n) > SHARES_DISAGREE:
                     out[t]["note"] = (f"shares count {n:,.0f} and market cap ÷ price {est:,.0f} differ over "
@@ -565,9 +583,7 @@ def shares_outstanding(tickers, today: date | None = None) -> dict[str, dict]:
                 continue
         if est is None:
             continue
-        issuer = m.get("issuer_market_cap")
-        one_class = not issuer or abs(issuer - cap) <= 0.01 * cap      # the issuer's cap is this class's own
-        if types.get(t) in ESTIMATE_TYPES and one_class:
+        if estimable:
             out[t] = {"shares": est, "as_of": read._day(m.get("cap_session")), "source": "estimate", "note": None}
         elif types.get(t) not in ESTIMATE_TYPES:
             out[t]["note"] = f"no shares count; market cap ÷ price is not used for this type ({types.get(t) or 'untyped'})"

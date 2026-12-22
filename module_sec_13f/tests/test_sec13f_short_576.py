@@ -179,3 +179,26 @@ def test_a_split_recorded_twice_divides_the_count_once(monkeypatch):
     monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "GFAI", "security_type": "common"}])
     monkeypatch.setattr(read, "latest_market", lambda tickers: {"GFAI": {"market_cap": 799_000.0, "price": 1.0}})
     assert ownership.shares_outstanding(["GFAI"], today)["GFAI"]["shares"] == pytest.approx(24_350_000 / 40)
+
+
+@pytest.mark.parametrize("factor, before, after, cash, want", [
+    (30.0, 3.87, 10.40, 3.6082, "stands"),     # split and special dividend on one day (FULC, 15 Dec 2026)
+    (3.0, 20.75, 19.20, 45.0, "stands"),       # a dividend over the whole close, per new share (NVRI, 2 Jun 2026)
+    (30.0, 2.66, 0.43, 2.25, None),            # the dividend came off, the split did not trade (BOLD)
+    (3.0, 1.00, 1.70, None, "stands"),         # a real split on a day the stock fell 43 %
+    (0.1, 100.0, 10.2, None, "stands"),        # a 10-for-1 split that traded
+    (0.1, 100.0, 99.0, None, None),            # ... and one that did not
+])
+def test_a_dividend_or_a_bad_day_does_not_hide_a_split(monkeypatch, factor, before, after, cash, want):
+    from datetime import timedelta
+
+    from revenuechaser.rcdata import read
+    ex = date(2026, 12, 15)
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": "s", "session_date": ex + timedelta(days=d), "close": c, "volume": 1.0}
+        for d, c in [(-1, before), (0, after)]])
+    monkeypatch.setattr(read, "actions", lambda ids, start=None, end=None: [
+        {"security_id": "s", "ex_date": ex, "action": "cash_dividend", "amount": cash, "applied": False}])
+    got = ownership.misdated_splits({"s": [{"valid_from": None, "valid_to": ex, "split_factor": factor}]},
+                                    today=date(2026, 12, 22))
+    assert got == ({} if want else {"s": [(ex, factor, None)]})
