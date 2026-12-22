@@ -200,6 +200,7 @@ class TWSClient:
         self.close()
 
     def open(self) -> None:
+        refused = ""
         try:
             self._sock = CONNECT((self.host, self.port), timeout=CONNECT_TIMEOUT_S)
             self._sock.settimeout(self.timeout)
@@ -207,12 +208,13 @@ class TWSClient:
             reply = self._read()
             self.server_version = int(reply[0])
             self._sock.sendall(encode(START_API, 2, self.client_id, ""))
-            while self._read()[0] != NEXT_VALID_ID:   # the account list and farm notices go by unread
-                pass
-        except (OSError, ValueError, IndexError) as e:
+            while (got := self._read())[0] != NEXT_VALID_ID:   # the account list and farm notices go by unread
+                if got[0] == ERR_MSG and len(got) >= 5 and int(got[3]) not in NOTICE_CODES:
+                    refused = f"IBKR error {got[3]}: {got[4]}; "    # 326 (client id in use) comes before the close
+        except (OSError, ValueError, IndexError, TWSError) as e:
             self.close()
             where = f"{self.host}:{self.port}"
-            raise TWSError(f"no API session with the gateway at {where}: {type(e).__name__}: {e}") from e
+            raise TWSError(f"no API session with the gateway at {where}: {refused}{type(e).__name__}: {e}") from e
 
     def close(self) -> None:
         if self._sock is not None:
