@@ -72,6 +72,15 @@ def rows_of(body) -> list:
     return items if isinstance(items, list) else []
 
 
+def _page_rows(body, ep: str, n: int) -> list:
+    """Page ``n``'s rows. Only a ``data`` list (or a bare list) is a page: a 200 carrying ``{}`` read as an empty page
+    would store the part as empty, or end it early and keep its first pages as the whole of it (#2432 P-rb-B3)."""
+    items = body.get("data") if isinstance(body, dict) else body
+    if not isinstance(items, list):
+        raise NameFailed(f"UW {ep} page {n}: no list of rows in the answer")
+    return items
+
+
 def paged(ctx: base.RunContext, ep: str, params: dict, part: str, errors: dict, key,
           limit: int = PAGE_LIMIT) -> dict | None:
     """Every page of a paged UW answer: ``{"data": rows, "pages": [rows per page]}``, or None for a part stored
@@ -82,19 +91,14 @@ def paged(ctx: base.RunContext, ep: str, params: dict, part: str, errors: dict, 
     body = get(ctx, ep, params, part, errors)
     if body is None:
         return None
-    pages = [rows_of(body)]
+    pages = [_page_rows(body, ep, 0)]
     while len(pages[-1]) >= limit:
         if len(pages) >= MAX_PAGES:
             raise NameFailed(f"UW {ep}: {MAX_PAGES} full pages of {limit} rows reach the page ceiling")
         more = get(ctx, ep, dict(params, page=len(pages)), part, errors)
         if more is None:
             raise NameFailed(f"UW {ep} page {len(pages)}: {errors.pop(part)}")
-        # Only a ``data`` list (or a bare list) is a page: a 200 carrying ``{}`` read as an empty page would end the
-        # part early and keep its first pages as the whole of it.
-        items = more.get("data") if isinstance(more, dict) else more
-        if not isinstance(items, list):
-            raise NameFailed(f"UW {ep} page {len(pages)}: no list of rows in the answer")
-        pages.append(items)
+        pages.append(_page_rows(more, ep, len(pages)))
     seen: set = set()
     for page in pages:
         keys = set()

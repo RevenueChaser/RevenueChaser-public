@@ -10,7 +10,7 @@ from revenuechaser.core.option_prints import is_block, is_sweep
 from revenuechaser.core.providers import unusual_whales
 from revenuechaser.rcdata import ops, serving
 from revenuechaser.rcdata.build import base
-from revenuechaser.rcdata.build.options import rows as option_rows, tables, uw_list
+from revenuechaser.rcdata.build.options import rows as option_rows, tables, uw, uw_list
 from revenuechaser.module_watchlists import store as wl_store
 
 from .options_fixture import SESSION, UWOptions
@@ -263,3 +263,18 @@ def test_the_dataset_starts_by_hand_and_has_no_backfill(uw_opts):
     assert due.is_due(uw_list.DATASET) == (False, due.BY_HAND_WHY)
     row = base.run_request({"dataset": uw_list.NAME, "params": {"mode": "backfill", "from": "2026-10-01"}})
     assert row["calls"] == 0 and "no backfill" in row["note"]
+
+
+@pytest.mark.parametrize("body", [{}, {"message": "try later"}, {"data": None}])
+def test_a_first_page_without_a_list_of_rows_fails_the_name(monkeypatch, body):
+    """#2432 P-rb-B3: a 200 with no ``data`` list was stored as an empty part; a later page already failed."""
+    monkeypatch.setattr(uw, "get", lambda *a: body)
+    with pytest.raises(uw.NameFailed, match="page 0: no list of rows"):
+        uw.paged(None, "/stock/AAA/option-contracts", {}, "chain", {}, key=lambda r: r["option_symbol"])
+
+
+@pytest.mark.parametrize("body", [{"data": []}, []])
+def test_a_first_page_with_an_empty_list_is_an_empty_part(monkeypatch, body):
+    monkeypatch.setattr(uw, "get", lambda *a: body)
+    got = uw.paged(None, "/stock/AAA/option-contracts", {}, "chain", {}, key=lambda r: r["option_symbol"])
+    assert got == {"data": [], "pages": [0]}
