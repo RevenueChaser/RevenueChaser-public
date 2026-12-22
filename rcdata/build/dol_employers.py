@@ -158,7 +158,7 @@ EMPLOYERS: tuple[tuple[tuple[str, ...], dict[str, str]], ...] = (
         "770472961": "CYBERSOURCE CORPORATION",
     }),
     (("XOM",), {
-        "414104094": "Exxon Mobil Corporation",
+        "414104094": "ExxonMobil Holdings Corporation",
         "221456594": "EXXONMOBIL TECHNOLOGY AND ENGINEERING COMPANY",
         "752347769": "XTO ENERGY INC.",
         "135409005": "EXXON MOBIL CORPORATION",

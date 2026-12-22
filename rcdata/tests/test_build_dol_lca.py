@@ -1,7 +1,9 @@
 """The Department of Labor's H-1B applications (#1866): the ``dol`` source of ``market_series``."""
 from __future__ import annotations
 
+import io
 import re
+import zipfile
 from datetime import date
 
 import pytest
@@ -53,7 +55,7 @@ def test_a_workbook_without_the_columns_is_refused(tmp_path):
         dol.count_cases(path)
 
 
-def test_the_employer_list_names_each_number_once_and_spells_tickers_as_the_spine():
+def test_the_employer_list_names_each_number_once_and_writes_a_share_class_with_a_dash():
     numbers = [e for _, eins in EMPLOYERS for e in eins]
     tickers = [t for ts, _ in EMPLOYERS for t in ts]
     assert len(set(numbers)) == len(numbers) and all(re.fullmatch(r"\d{9}", e) for e in numbers)
@@ -104,6 +106,26 @@ def test_one_bad_workbook_is_an_issue_and_the_other_quarter_is_served(sources): 
     sources.routes.pop(0)
     _run()                                                                         # not kept, so asked for again
     assert set(_served("WMT")) == {date(2026, 6, 30), date(2026, 9, 30)}
+
+
+def test_a_workbook_damaged_in_the_middle_costs_its_own_quarter_only(sources):  # noqa: F811
+    whole = dol_fixture.workbook()
+    with zipfile.ZipFile(io.BytesIO(whole)) as z:
+        sheet = z.getinfo("xl/worksheets/sheet1.xml")
+    at = sheet.header_offset + 30 + len(sheet.filename) + sheet.compress_size // 2
+    sources.routes.insert(0, ("FY2026_Q4.xlsx", whole[:at] + bytes(8) + whole[at + 8:], 200, {}))
+    _run()
+    assert set(_served("WMT")) == {date(2026, 6, 30)}
+    assert [r["key"] for r in ops.rows("build_issues") if r["kind"] == "fetch_failed"] == ["dol:FY2026_Q4"]
+
+
+def test_the_newest_eight_quarters_are_kept_and_a_gap_is_named(sources):  # noqa: F811
+    quarters = [(y, q) for y in (2024, 2025, 2026) for q in (1, 2, 3, 4) if (y, q) != (2025, 3)]
+    sources.routes.insert(0, ("foreign-labor/performance", dol_fixture.page(quarters), 200, {}))
+    _run()
+    assert min(_served("WMT")) == date(2024, 9, 30) and len(_served("WMT")) == 8 == len(sources.calls("/LCA_"))
+    assert [r["detail"] for r in ops.rows("build_issues") if r["kind"] == "missing_quarter"] == [
+        "the page links no workbook for the quarter before FY2025_Q4"]
 
 
 def test_a_page_without_a_workbook_is_not_kept(sources):  # noqa: F811

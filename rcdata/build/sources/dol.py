@@ -16,9 +16,11 @@ The links are read from the Department's page, once a week: the folder of a file
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
+import zipfile
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
@@ -60,32 +62,50 @@ def links(page: str) -> dict[tuple[int, int], str]:
 
 
 def count_cases(path: Path) -> dict[str, int]:
-    """``{employer number: certified H-1B cases}`` of one workbook. The columns are found by name: they move."""
+    """``{employer number: certified H-1B cases}`` of one workbook. A ``SourceError`` for any file that cannot be read
+    to its end, so one damaged file costs its own quarter only."""
+    try:
+        counts = _count(path)
+    except base.SourceError:
+        raise
+    except Exception as e:  # noqa: BLE001 - a zip, zlib or xml error, on opening or in the middle of the rows
+        raise base.SourceError(f"{path.name} cannot be read as a workbook: {type(e).__name__}") from None
+    if not counts:
+        raise base.SourceError(f"{path.name} holds no certified H-1B case")
+    return dict(sorted(counts.items()))
+
+
+def _count(path: Path) -> Counter[str]:
     import openpyxl
+    counts: Counter[str] = Counter()
+    book = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
-        book = openpyxl.load_workbook(path, read_only=True, data_only=True)
-    except Exception:  # noqa: BLE001 - a zip/xml error of a damaged file
-        raise base.SourceError(f"{path.name} cannot be read as an xlsx workbook") from None
-    try:
-        rows = book.active.iter_rows(values_only=True)
+        sheet = book.active
+        sheet.reset_dimensions()                        # the size written in the file is not trusted
+        rows = sheet.iter_rows(values_only=True)
         heads = [str(c or "").strip().upper() for c in next(rows, ())]
-        missing = [c for c in COLUMNS if c not in heads]
+        missing = [c for c in COLUMNS if c not in heads]        # found by name: the columns move
         if missing:
             raise base.SourceError(f"{path.name} has no column {', '.join(missing)}")
         status, visa, fein = (heads.index(c) for c in COLUMNS)
-        counts: Counter[str] = Counter()
         for r in rows:
             if len(r) <= max(status, visa, fein) or str(r[status]).strip().lower() != "certified" \
                     or str(r[visa]).strip().upper() != "H-1B":
                 continue
-            ein = re.sub(r"\D", "", str(r[fein] or ""))
+            ein = re.sub(r"\D", "", str(r[fein] or ""))         # text in the files: "77-0493581"
             if len(ein) == 9:
                 counts[ein] += 1
     finally:
         book.close()
-    if not counts:
-        raise base.SourceError(f"{path.name} holds no certified H-1B case")
-    return dict(sorted(counts.items()))
+    return counts
+
+
+def _is_workbook(content: bytes) -> bool:
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as z:
+            return "xl/workbook.xml" in z.namelist()
+    except zipfile.BadZipFile:
+        return False
 
 
 def employers_mark() -> str:
@@ -124,18 +144,23 @@ def _counts(ctx, as_of: date, key: tuple[int, int], url: str) -> Path:
     else:
         if not book.exists():
             content = base.http_get(ctx, SOURCE, url, headers={"Accept": "*/*"}).content
-            if not content.startswith(b"PK"):           # a web page in the workbook's place: not kept, asked again
+            if not _is_workbook(content):               # a web page in the workbook's place: not kept, asked again
                 raise base.SourceError(f"{book.name}: the answer is not an xlsx workbook")
             save_raw(ctx, book, content, as_of, url)
         body = json.dumps(count_cases(book)).encode()
     end = quarter_end(*key)
+    base.write_raw(path, body)      # before its sidecar: cut off in between, the old sidecar has it done again
     return save_raw(ctx, path, body, as_of, url, quarter_end=end.isoformat(), **want)
 
 
 def fetch(ctx, as_of: date) -> list[Path]:
     found = links(_page(ctx, as_of))
+    newest = sorted(found)[-QUARTERS:]
+    gaps = [f"FY{y}_Q{q}" for y, q in newest[1:] if ((y, q - 1) if q > 1 else (y - 1, 4)) not in found]
+    if gaps:
+        ctx.issue("missing_quarter", SOURCE, f"the page links no workbook for the quarter before {', '.join(gaps)}")
     out, failed = [], 0
-    for key in sorted(found)[-QUARTERS:]:
+    for key in newest:
         try:
             out.append(_counts(ctx, as_of, key, found[key]))
         except base.CapReached:
