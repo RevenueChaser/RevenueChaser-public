@@ -1,0 +1,95 @@
+/** The browser tier for the Watch lists screen: 1187 x 800, light and dark, against a mocked door. Every symbol here is
+ * invented. What only a laid-out page shows is read here (VD6, WL13); the rest is in `src/watchlists/*.test.*`.
+ */
+import { expect, test, type Page } from '@playwright/test';
+
+const PRICE = [
+  ['t', 'Symbol', null, 'sym'],
+  ['last', 'Last', '$', 'num'],
+  ['chgp', 'Chg%', null, 'pct'],
+  ['cap', 'Mkt cap', '$', 'big'],
+];
+const row = (t: string, last: number) => ({ sym: `NASDAQ:${t}`, t, cov: 'us_equity', nm: `${t} Holdings`, why: null, last, chgp: 1.5, cap: last * 1e9 });
+const PAYLOAD = {
+  lists: [{ id: 'core', name: 'Core', symbols: 4, job: false, fed: '' }],
+  list: { id: 'core', name: 'Core', description: 'Invented names', job: '', served: null },
+  sections: [
+    { id: 's1', name: 'Chips', rows: [row('ALFA', 180.5), row('BETX', 42.1), row('GAMX', 1240.33)] },
+    { id: 's2', name: 'Later', rows: [row('DELX', 9.75)] },
+  ],
+  counts: { symbols: 4, sections: 2, unsupported: 0 },
+  session: '2026-12-21',
+  tabs: [{ key: 'price', label: 'Price' }],
+  tab: 'price',
+  asked: null,
+};
+
+async function open(page: Page, theme: 'light' | 'dark') {
+  const presses: { url: string; body: unknown }[] = [];
+  await page.context().route(/\/api\//, (r) => {
+    const request = r.request();
+    if (request.method() === 'POST') presses.push({ url: request.url(), body: request.postDataJSON() });
+    const list = /\/api\/watchlists\/[^/]+\//.test(request.url());
+    return r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(list ? { ok: true, payload: PAYLOAD, columns: { price: PRICE } } : { ok: true, lists: [], views: {} }),
+    });
+  });
+  await page.addInitScript((t) => window.localStorage.setItem('rc-theme', t), theme);
+  await page.setViewportSize({ width: 1187, height: 800 });
+  await page.goto('/?view=watchlists&now=2026-12-22T12:00:00Z');
+  await expect(page.locator('[data-rc="table-group"]')).toHaveCount(2);
+  return presses;
+}
+
+/** WCAG contrast of an element's text on the first painted background behind it. */
+const contrast = (page: Page, selector: string) =>
+  page.locator(selector).first().evaluate((el) => {
+    const lum = (css: string) => {
+      const [r, g, b] = (css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map((v) => {
+        const s = Number(v) / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    let behind: Element | null = el;
+    while (behind !== null && getComputedStyle(behind).backgroundColor === 'rgba(0, 0, 0, 0)') behind = behind.parentElement;
+    const [hi, lo] = [lum(getComputedStyle(el).color), lum(getComputedStyle(behind ?? document.body).backgroundColor)].sort((a, b) => b - a);
+    return (hi + 0.05) / (lo + 0.05);
+  });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`the table fills its card and its actions are read and pressed easily (VD6), ${theme}`, async ({ page }) => {
+    await open(page, theme);
+    const table = (await page.locator('[data-rc="table"]').boundingBox())!;
+    const remove = page.getByRole('button', { name: 'Remove NASDAQ:ALFA' });
+    const box = (await remove.boundingBox())!;
+    expect(table.x + table.width - (box.x + box.width)).toBeLessThanOrEqual(12); // the last column ends where the card does
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+    for (const selector of ['.rc-wl-x', '.rc-wl-sec-edit', '.rc-group-cap']) expect(await contrast(page, selector), selector).toBeGreaterThanOrEqual(7);
+    for (const button of [remove, page.getByRole('button', { name: 'Rename Chips' })]) {
+      const size = (await button.boundingBox())!;
+      expect([Math.round(size.width), Math.round(size.height)]).toEqual([28, 28]);
+    }
+    // The name stands beside its tile, not across the free width.
+    const tile = (await page.locator('[data-rc="symbol-tile"]').first().boundingBox())!;
+    const name = (await page.getByText('ALFA', { exact: true }).boundingBox())!;
+    expect(name.x - (tile.x + tile.width)).toBeLessThanOrEqual(24);
+  });
+}
+
+test('a row dragged by its grip to the lower half of another goes after it (WL13)', async ({ page }) => {
+  const presses = await open(page, 'light');
+  const at = async (text: string) => (await page.locator('.rc-tr', { hasText: text }).first().boundingBox())!;
+  const grip = (await page.locator('.rc-tr', { hasText: 'ALFA Holdings' }).locator('.rc-grip').boundingBox())!;
+  const target = await at('GAMX Holdings');
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 300, target.y + target.height * 0.7, { steps: 5 });
+  await page.mouse.move(target.x + 302, target.y + target.height * 0.8);
+  await expect(page.locator('.rc-tr[data-drop="below"]')).toContainText('GAMX');
+  await page.mouse.up();
+  await expect.poll(() => presses.map((p) => p.body)).toEqual([{ symbol: 'NASDAQ:ALFA', section_id: 's1', order: ['NASDAQ:BETX', 'NASDAQ:GAMX', 'NASDAQ:ALFA'] }]);
+});

@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import WatchlistsScreen from './WatchlistsScreen';
@@ -29,7 +29,27 @@ function answer(body: unknown, status = 200) {
   return Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) } as Response);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
+});
+
+/** The screen over a door that answers by the end of the address; anything else is an empty answer. */
+function open(address: string, routes: Record<string, () => Promise<Response>>) {
+  window.history.replaceState(null, '', address);
+  const calls: { url: string; body: unknown }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body === undefined ? null : JSON.parse(String(init.body)) });
+      const path = Object.keys(routes).find((end) => url.endsWith(end));
+      return path === undefined ? answer({ ok: true, lists: [], views: {} }) : routes[path]();
+    }),
+  );
+  render(<WatchlistsScreen />);
+  return calls;
+}
+const boardOf = (data: object, columns: object = COLUMNS) => () => answer({ ok: true, payload: data, columns });
 
 describe('the Watch lists screen', () => {
   it('draws the list in its sections, then adds a typed symbol into the chosen section and redraws from the answer', async () => {
@@ -93,7 +113,7 @@ describe('the Watch lists screen', () => {
     );
     render(<WatchlistsScreen />);
     await waitFor(() => expect(screen.getByText('NASDAQ:NVDA')).toBeTruthy());
-    expect(screen.getByText('Semiconductors')).toBeTruthy();
+    expect(screen.getByText('from holdings: Semiconductors')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add into Later' }));
     expect((screen.getByRole('combobox', { name: /into/ }) as HTMLSelectElement).value).toBe('s2');
@@ -135,5 +155,140 @@ describe('the Watch lists screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     await waitFor(() => expect(calls.some(([u]) => u.includes('/section/delete'))).toBe(true));
     expect(JSON.parse(String(calls.find(([u]) => u.includes('/section/delete'))![1]?.body))).toEqual({ section_id: 's2' });
+  });
+
+  it('writes the unit of a yield beside its last value, and none beside a price', async () => {
+    const data = payload(['NASDAQ:NVDA', 'TVC:US10Y']);
+    Object.assign(data.sections[0].rows[1], { cov: 'market_series', last: 4.12, unit: '%' });
+    open('/?view=watchlists', { '/first/board': boardOf(data) });
+    await waitFor(() => expect(screen.getByText('US10Y')).toBeTruthy());
+    const cells = screen.getAllByRole('cell').map((cell) => cell.textContent);
+    expect(cells).toContain('4.12%');
+    expect(cells).toContain('1.00');
+  });
+
+  it('asks again for a tab that could not be read when the tab is pressed again', async () => {
+    let asked = 0;
+    const data = { ...payload(['NASDAQ:NVDA']), tabs: [{ key: 'price', label: 'Price' }, { key: 'risk', label: 'Risk' }] };
+    open('/?view=watchlists', {
+      '/first/board': boardOf(data, { ...COLUMNS, risk: [['t', 'Symbol', null, 'sym'], ['b1Y', 'Beta 1Y', null, 'num']] }),
+      '/columns/risk': () => (++asked === 1 ? answer({ ok: false, error: 'held' }, 503) : answer({ ok: true, values: { 'NASDAQ:NVDA': { b1Y: 1.7 } } })),
+    });
+    await waitFor(() => expect(screen.getByText('NVDA')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Risk' }));
+    await waitFor(() => expect(screen.getByText('held. The numbers could not be read. Press the tab to try again.')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Risk' }));
+    await waitFor(() => expect(screen.getByText('1.70')).toBeTruthy());
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(asked).toBe(2);
+  });
+
+  it('keeps the headings of an empty list, and says how to fill one without headings', async () => {
+    const { unmount } = (() => {
+      window.history.replaceState(null, '', '/?view=watchlists');
+      vi.stubGlobal('fetch', vi.fn((url: string) => (url.endsWith('/first/board') ? boardOf(payload([]))() : answer({ ok: true, lists: [] }))));
+      return render(<WatchlistsScreen />);
+    })();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rename Chips' })).toBeTruthy());
+    unmount();
+
+    const bare = payload([]);
+    bare.sections = [{ id: '_', name: '', rows: [] }];
+    open('/?view=watchlists', { '/first/board': boardOf(bare) });
+    await waitFor(() => expect(screen.getByText('This list is empty. Type a ticker above to add one.')).toBeTruthy());
+  });
+
+  it('no list yet: says how to get one and offers a new list', async () => {
+    open('/?view=watchlists', { '/first/board': () => answer({ ok: false, error: 'no watch list yet' }, 404) });
+    await waitFor(() => expect(screen.getByText('No watch list yet.')).toBeTruthy());
+    expect(screen.getByText(/Import your TradingView exports with/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New list' })).toBeTruthy();
+  });
+
+  it('a locked store: says who holds it, what to do, and that the lists are kept', async () => {
+    const locked = { ok: false, error: 'store_locked', message: 'The database is currently locked by another process: python.', remedy: 'Stop that process.' };
+    open('/?view=watchlists', { '/first/board': () => answer(locked, 503) });
+    await waitFor(() =>
+      expect(screen.getByText('The watch list could not be read: The database is currently locked by another process: python. Stop that process')).toBeTruthy(),
+    );
+    expect(screen.getByText('Your lists are kept. Press REFRESH to try again.')).toBeTruthy();
+  });
+
+  it('an unreadable option list: says so on its view and leads back to the other lists', async () => {
+    open('/?view=watchlists&list=jobs.option-earnings', {
+      '/jobs.option-earnings/board': () => answer({ ok: false, error: 'watch list option: no file' }, 503),
+      '/first/board': boardOf(payload(['NASDAQ:NVDA'])),
+    });
+    await waitFor(() => expect(screen.getByText('The option list could not be read right now.')).toBeTruthy());
+    expect(screen.getByText('watch list option: no file. Press REFRESH to try again; the other lists open as usual.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the first list' }));
+    await waitFor(() => expect(screen.getByText('NVDA')).toBeTruthy());
+  });
+
+  it('names an unknown list, and RESET opens the first one without that notice', async () => {
+    const calls = open('/?view=watchlists&list=gone', {
+      '/gone/board': boardOf({ ...payload(['NASDAQ:NVDA']), asked: 'gone' }),
+      '/first/board': boardOf({ ...payload(['NASDAQ:NVDA']), asked: 'first' }),
+    });
+    await waitFor(() => expect(screen.getByText('No watch list "gone": showing Core.')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'RESET' }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/first/board'))).toBe(true));
+    await waitFor(() => expect(screen.getByText('NVDA')).toBeTruthy());
+    expect(screen.queryByText(/No watch list/)).toBeNull();
+    expect(window.location.search).toBe('?view=watchlists');
+  });
+
+  it("carries the list's picker, stamp, export and menu, and v1's help", async () => {
+    const calls = open('/?view=watchlists', { '/first/board': boardOf(payload(['NASDAQ:NVDA'])), '/watchlists/core': () => answer({ ok: true, payload: payload(['NASDAQ:NVDA']) }) });
+    await waitFor(() => expect(screen.getByText('Mine · 1 symbol · 2 sections')).toBeTruthy());
+    expect(screen.getByText('Read by the jobs')).toBeTruthy();
+    expect(screen.getByText('Prices as of 2026-12-11')).toBeTruthy();
+    expect(screen.getByText('Export').getAttribute('href')).toBe('/api/v1/proxy/api/watchlists/core/export.txt');
+    for (const name of ['Rename list', 'Edit description', 'New list', 'Delete list']) expect(screen.getByText(name)).toBeTruthy();
+    expect(screen.getByText('What am I looking at?')).toBeTruthy();
+    expect(screen.getByText(/fifteen moving averages and eleven oscillators vote/)).toBeTruthy();
+
+    fireEvent.click(screen.getByText('Rename list'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'List name' }), { target: { value: 'Core names' } });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(calls.find((c) => c.url.endsWith('/watchlists/core'))?.body).toEqual({ name: 'Core names' }));
+  });
+
+  it('sends a dragged row by its stored symbol, and a section dropped last as the last one', async () => {
+    const same = () => answer({ ok: true, payload: payload(['NASDAQ:NVDA', 'NYSE:TSM']) });
+    const calls = open('/?view=watchlists', {
+      '/first/board': boardOf(payload(['NASDAQ:NVDA', 'NYSE:TSM'])),
+      '/symbol/move': same,
+      '/sections/order': same,
+    });
+    await waitFor(() => expect(screen.getByText('TSM')).toBeTruthy());
+    const drop = (grip: HTMLElement, on: string, clientY: number) => {
+      const dataTransfer = { setData: () => undefined, effectAllowed: '' };
+      const target = screen.getAllByRole('row').find((r) => r.textContent?.includes(on))!;
+      fireEvent.dragStart(grip, { dataTransfer });
+      const event = createEvent.drop(target, { dataTransfer });
+      Object.defineProperty(event, 'clientY', { value: clientY });
+      fireEvent(target, event);
+    };
+    drop(screen.getAllByRole('button', { name: 'Move this row' })[1], 'NVDA', 0);
+    await waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
+    drop(screen.getByRole('button', { name: 'Move Chips' }), 'Later', 1);
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/sections/order'))).toBe(true));
+    expect(calls.find((c) => c.url.endsWith('/symbol/move'))?.body).toEqual({ symbol: 'NYSE:TSM', section_id: 's1', order: ['NYSE:TSM', 'NASDAQ:NVDA'] });
+    expect(calls.find((c) => c.url.endsWith('/sections/order'))?.body).toEqual({ order: ['s2', 's1'] });
+  });
+
+  it('opens the list and the column set of a saved view', async () => {
+    const data = { ...payload(['NASDAQ:NVDA']), tabs: [{ key: 'price', label: 'Price' }, { key: 'risk', label: 'Risk' }] };
+    const calls = open('/?view=watchlists', {
+      '/first/board': boardOf(data),
+      '/other/board': boardOf({ ...data, list: { ...data.list, id: 'other', name: 'Other' } }),
+      '/views/module_watchlists': () => answer({ ok: true, views: { Mine: { v: 1, screen: { list: 'other', tab: 'risk' } } } }),
+    });
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Mine', hidden: true })).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('NVDA')).toBeTruthy());
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Mine', hidden: true }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/other/columns/risk'))).toBe(true));
+    expect(window.location.search).toBe('?view=watchlists&list=other');
   });
 });
