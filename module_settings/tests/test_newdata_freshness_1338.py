@@ -55,6 +55,7 @@ def test_a_twice_monthly_source_that_has_not_published_is_within_its_cycle():
 def test_the_estimates_quiet_days_between_two_weekly_rounds_are_not_late():
     """#2636: the dataset is checked daily but a company is asked weekly, so most days ask nothing."""
     assert _status("yfinance/estimates", "2026-10-21", result="changed")[0] == "fresh"    # 7 days
+    assert _status("yfinance/estimates", "2026-10-14")[0] == "unchanged"                  # 14 days, still inside
     assert _status("yfinance/estimates", "2026-10-13")[0] == "late"                       # 15 days, over the 14
     assert _status("yfinance/estimates", "2026-09-29")[0] == "stale"                      # 29 days, over twice
 

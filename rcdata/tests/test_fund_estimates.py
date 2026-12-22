@@ -182,6 +182,7 @@ def test_a_days_few_leftovers_that_all_fail_do_not_fail_the_run(yf):
     check = fx.run(estimates.NAME, "2026-10-29")                  # only MSFT is due
     assert asked[4:] == ["MSFT"]
     assert check["result"] != "failed" and "1 failed" in check["note"]
+    assert check["source_as_of"] == "2026-10-28"                  # no answer: the card's age does not start again
 
 
 def test_no_estimate_request_waits_on_a_pacer(yf, monkeypatch):
