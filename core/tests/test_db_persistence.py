@@ -206,13 +206,10 @@ POPULATION: dict[str, str] = {
 #: (the options screener, and the builder's run ledger in ops), and emptied this set; a table that loses its writer
 #: goes in here with the issue that will give it one.
 #:
-#: ``welcome_meta`` was in ``POPULATION`` instead, pointed at Welcome's **snapshot** test, which does not touch it:
-#: nothing has ever written the table (``module_welcome/build``'s own docstring says why, and its dead ``_meta`` /
-#: ``_set_meta`` helpers went with #643). The gate was therefore satisfied by an entry that could not be true, so
-#: the table is named here, where the claim is the honest one. The five forecast tables whose writers left in
-#: RC-ER0 joined it: their rows are kept for rollback, and nothing writes them now.
+#: The five forecast tables whose writers left in RC-ER0 are here: their rows are kept for rollback, and nothing
+#: writes them now.
 UNWRITTEN: frozenset[str] = frozenset({
-    "welcome_meta", "forecast_outcomes", "forecast_baselines", "earnings_rule_record",
+    "forecast_outcomes", "forecast_baselines", "earnings_rule_record",
     "earnings_report_move", "earnings_wide_record",
 })
 
