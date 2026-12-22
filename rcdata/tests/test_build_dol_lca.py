@@ -108,15 +108,37 @@ def test_one_bad_workbook_is_an_issue_and_the_other_quarter_is_served(sources): 
     assert set(_served("WMT")) == {date(2026, 6, 30), date(2026, 9, 30)}
 
 
-def test_a_workbook_damaged_in_the_middle_costs_its_own_quarter_only(sources):  # noqa: F811
-    whole = dol_fixture.workbook()
+def _damaged() -> bytes:
+    """A whole zip whose sheet breaks some way into its rows; the sheet is long enough to open first."""
+    whole = dol_fixture.workbook(dol_fixture.CASES * 40)
     with zipfile.ZipFile(io.BytesIO(whole)) as z:
         sheet = z.getinfo("xl/worksheets/sheet1.xml")
     at = sheet.header_offset + 30 + len(sheet.filename) + sheet.compress_size // 2
-    sources.routes.insert(0, ("FY2026_Q4.xlsx", whole[:at] + bytes(8) + whole[at + 8:], 200, {}))
+    return whole[:at] + bytes(8) + whole[at + 8:]
+
+
+def test_an_error_in_the_middle_of_the_rows_is_a_source_error(tmp_path):
+    path = tmp_path / "FY2026_Q4.xlsx"
+    path.write_bytes(_damaged())
+    with pytest.raises(base.SourceError, match="cannot be read"):
+        dol.count_cases(path)
+
+
+def test_a_damaged_download_is_not_kept_and_costs_its_own_quarter_only(sources):  # noqa: F811
+    sources.routes.insert(0, ("FY2026_Q4.xlsx", _damaged(), 200, {}))
     _run()
     assert set(_served("WMT")) == {date(2026, 6, 30)}
-    assert [r["key"] for r in ops.rows("build_issues") if r["kind"] == "fetch_failed"] == ["dol:FY2026_Q4"]
+    sources.routes.pop(0)
+    _run()
+    assert set(_served("WMT")) == {date(2026, 6, 30), date(2026, 9, 30)}
+
+
+def test_counts_cut_off_before_their_sidecar_are_made_again(sources):  # noqa: F811
+    _run()
+    counts = base.raw_root() / "dol" / "lca" / "FY2026_Q4.counts.json"
+    ms.meta_path(counts).unlink()
+    _run()
+    assert ms.meta_path(counts).exists() and len(_served("WMT")) == 2
 
 
 def test_the_newest_eight_quarters_are_kept_and_a_gap_is_named(sources):  # noqa: F811

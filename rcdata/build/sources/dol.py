@@ -21,6 +21,7 @@ import json
 import os
 import re
 import zipfile
+import zlib
 from collections import Counter
 from datetime import date, timedelta
 from pathlib import Path
@@ -66,7 +67,7 @@ def count_cases(path: Path) -> dict[str, int]:
     to its end, so one damaged file costs its own quarter only."""
     try:
         counts = _count(path)
-    except base.SourceError:
+    except (base.SourceError, MemoryError):
         raise
     except Exception as e:  # noqa: BLE001 - a zip, zlib or xml error, on opening or in the middle of the rows
         raise base.SourceError(f"{path.name} cannot be read as a workbook: {type(e).__name__}") from None
@@ -103,8 +104,8 @@ def _count(path: Path) -> Counter[str]:
 def _is_workbook(content: bytes) -> bool:
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as z:
-            return "xl/workbook.xml" in z.namelist()
-    except zipfile.BadZipFile:
+            return "xl/workbook.xml" in z.namelist() and z.testzip() is None
+    except (zipfile.BadZipFile, zlib.error):
         return False
 
 
@@ -124,8 +125,13 @@ def _page(ctx, as_of: date) -> str:
     if not path.exists():
         url = BASE + PATH
         content = base.http_get(ctx, SOURCE, url).content
-        if not links(content.decode("utf-8", errors="replace")):
+        found = links(content.decode("utf-8", errors="replace"))
+        if not found:
             raise base.SourceError("the page links to no LCA workbook")     # not kept, so the next run asks again
+        gaps = [f"FY{y}_Q{q}" for y, q in sorted(found)[-QUARTERS:][1:]
+                if ((y, q - 1) if q > 1 else (y - 1, 4)) not in found]
+        if gaps:                                                            # once a week, with the page
+            ctx.issue("missing_quarter", SOURCE, f"the page links no workbook for the quarter before {', '.join(gaps)}")
         save_raw(ctx, path, content, as_of, url)
     return base.read_raw(path).decode("utf-8", errors="replace")
 
@@ -136,7 +142,7 @@ def _counts(ctx, as_of: date, key: tuple[int, int], url: str) -> Path:
     book = _folder() / f"FY{key[0]}_Q{key[1]}.xlsx"
     path = book.with_suffix(".counts.json")
     want = {"rule": RULE, "employers": employers_mark()}
-    held = base.read_raw_json(meta_path(path)) if path.exists() else {}
+    held = base.read_raw_json(meta_path(path)) if path.exists() and meta_path(path).exists() else {}
     if all(held.get(k) == v for k, v in want.items()):
         return path
     if held.get("rule") == RULE:
@@ -155,12 +161,8 @@ def _counts(ctx, as_of: date, key: tuple[int, int], url: str) -> Path:
 
 def fetch(ctx, as_of: date) -> list[Path]:
     found = links(_page(ctx, as_of))
-    newest = sorted(found)[-QUARTERS:]
-    gaps = [f"FY{y}_Q{q}" for y, q in newest[1:] if ((y, q - 1) if q > 1 else (y - 1, 4)) not in found]
-    if gaps:
-        ctx.issue("missing_quarter", SOURCE, f"the page links no workbook for the quarter before {', '.join(gaps)}")
     out, failed = [], 0
-    for key in newest:
+    for key in sorted(found)[-QUARTERS:]:
         try:
             out.append(_counts(ctx, as_of, key, found[key]))
         except base.CapReached:
