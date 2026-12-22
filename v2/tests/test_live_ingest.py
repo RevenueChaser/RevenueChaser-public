@@ -292,12 +292,36 @@ def test_a_line_that_was_quiet_before_the_fault_does_not_hold_the_feed_down(r):
     assert feed(c, p)["state"] == "up"
 
 
+def test_a_fault_after_a_quiet_minute_is_not_ended_by_one_line(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A", "B")
+    ing.step(T0)
+    src.push(("quote", "A", {"last": 1.0}), ("quote", "B", {"last": 1.0}))
+    ing.step(T0 + 1)
+    src.push(BROKEN)
+    ing.step(T0 + 121)
+    src.push(("quote", "A", {"last": 2.0}))
+    ing.step(T0 + 130)
+    assert feed(c, p)["state"] == "down"
+    src.push(("quote", "B", {"last": 2.0}))
+    ing.step(T0 + 131)
+    assert feed(c, p)["state"] == "up"
+
+
+def test_a_farm_that_carries_no_stocks_leaves_the_feed_up(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A", "B")
+    src.push(("error", None, 2103, "Market data farm connection is broken:cashfarm"))
+    ing.step(T0)
+    assert feed(c, p)["state"] == "up"
+
+
 def test_one_farm_coming_back_does_not_end_the_fault_of_another(r):
     src, ing, c, p = make(r)
     want(c, p, T0, "A")
     ing.step(T0)
     src.push(("error", None, 2103, "Market data farm connection is broken:usfarm"),
-             ("error", None, 2104, "Market data farm connection is OK:cashfarm"))
+             ("error", None, 2104, "Market data farm connection is OK:usfarm.nj"))
     ing.step(T0 + 1)
     assert feed(c, p)["state"] == "down"
     src.push(("error", None, 2104, "Market data farm connection is OK:usfarm"))

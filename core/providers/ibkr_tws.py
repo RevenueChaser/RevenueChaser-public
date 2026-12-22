@@ -189,6 +189,7 @@ class TWSClient:
         self.host, self.port, self.client_id, self.timeout = host, port, client_id, timeout
         self.server_version: int | None = None
         self.hmds_broken: str | None = None     # the text of the last 2105 notice, cleared by a 2106
+        self.opening: list[list[str]] = []      # the errors and farm notices that came before the session was open
         self._sock = None
         self._buf = b""
 
@@ -208,8 +209,11 @@ class TWSClient:
             reply = self._read()
             self.server_version = int(reply[0])
             self._sock.sendall(encode(START_API, 2, self.client_id, ""))
-            while (got := self._read())[0] != NEXT_VALID_ID:   # the account list and farm notices go by unread
-                if got[0] == ERR_MSG and len(got) >= 5 and int(got[3]) not in NOTICE_CODES:
+            while (got := self._read())[0] != NEXT_VALID_ID:   # the account list goes by unread
+                if got[0] != ERR_MSG or len(got) < 5:
+                    continue
+                self.opening.append(got)
+                if int(got[3]) not in NOTICE_CODES:
                     refused = f"IBKR error {got[3]}: {got[4]}; "    # 326 (client id in use) comes before the close
         except (OSError, ValueError, IndexError, TWSError) as e:
             self.close()

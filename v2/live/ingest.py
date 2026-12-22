@@ -19,7 +19,8 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    farm, 10197 (avo is logged in to IBKR himself) by the first quote after the whole set was asked for again, which
    happens every ``COMPETING_RETRY_S``. A notice that never comes does not hold the feed down: ``SETTLE_S`` after the
    last fault any quote ends 1100, and a farm's fault ends once every line it may have frozen has quoted again. Those
-   are the lines that quoted in the ``ACTIVE_S`` before it or never yet; a quote of another line proves nothing.
+   are the lines that quoted in the ``ACTIVE_S`` before it or never yet, or every line when there are none; a quote of
+   another line proves nothing. Only the farms of US stocks count (``STOCK_FARMS``).
 4. **Quotes.** Only a value that moved is written: ``<p>:quote:<sym>`` = ``{last, bid, ask, vol, ts, seq}`` with a
    TTL, ``seq`` from ``<p>:quote:seq``, and ``<p>:quote:changed`` (symbol -> seq) so the door can answer
    ``?since=<seq>`` with the changed quotes only. ``ts`` is the ingest's receipt time (IBKR gives no exchange time for
@@ -52,6 +53,8 @@ QUOTE_FIELDS = ("last", "bid", "ask", "vol")
 LINK_LOST, DATA_LOST, LINK_BACK = 1100, 1101, 1102   # IBKR unreachable; back, subscriptions forgotten; back, kept
 NOTICE_CODES = range(2100, 2200)
 FARM_BROKEN, FARM_OK = 2103, 2104                    # one market-data farm; its name ends the text
+# shortcut: that US stocks come from these farms alone is not measured; the notices are printed to check it live.
+STOCK_FARMS = "usfarm"       # usfarm, usfarm.nj ...; cashfarm and the rest carry none of our lines
 COMPETING = 10197            # no market data during a competing live session: avo is logged in himself
 COMPETING_RETRY_S = 60
 COMPETING_KEY, LINK_KEY = "session", "link"
@@ -272,12 +275,17 @@ class Ingest:
                     self._write_bars(sym, now, error=f"{code} {text}")
 
     def _error(self, sym: str | None, code: int, text: str, now: float) -> None:
-        farm = "farm:" + text.rpartition(":")[2].strip()
+        farm = text.rpartition(":")[2].strip()
+        if code in (FARM_BROKEN, FARM_OK):
+            print(f"live ingest: {code} {text}", flush=True)
+            if not farm.startswith(STOCK_FARMS):
+                return
         if code == LINK_LOST:
             self._fault(now, LINK_KEY, f"{code} {text}")
         elif code == FARM_BROKEN:
             if farm not in self.faults:      # told twice, the lines it froze are no longer the recent ones
-                self.frozen[farm] = {s for s in self.subscribed if now - self.quoted.get(s, now) <= ACTIVE_S}
+                recent = {s for s in self.subscribed if now - self.quoted.get(s, now) <= ACTIVE_S}
+                self.frozen[farm] = recent or set(self.subscribed)
             self._fault(now, farm, f"{code} {text}")
         elif code == COMPETING:
             if COMPETING_KEY not in self.faults:
