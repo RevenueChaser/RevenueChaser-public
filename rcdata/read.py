@@ -1997,7 +1997,8 @@ def source_differences(cik=None, unexplained: bool = False) -> list[dict]:
         params.append(_cik(cik))
     if unexplained:
         sql += " AND reason IS NULL"
-    return _rows("source_difference", sql + " ORDER BY cik, period_end DESC, period_type, field, source", params)
+    return _rows("source_difference", sql + " ORDER BY cik, period_end DESC, period_type, field, source", params,
+                 missing_table_ok=True)       # a file built before version 11 has none
 
 
 def price_source_diff(comparison: str | None = None) -> list[dict]:

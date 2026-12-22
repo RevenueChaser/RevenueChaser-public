@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import duckdb
 
-from . import av_earnings, facts, filings, fx_rates, uw_frozen, wrds_fund
+from . import av_earnings, facts, filings, fx_rates, uw_frozen, wrds_fund, yf_earnings
 
 #: Reason -> what proves it, in the order they are tried.
 REASONS = {
@@ -23,7 +23,7 @@ REASONS = {
     "leases": "debt: the value is a debt line of the filing with its lease liabilities, or another of its debt lines",
     "split": "EPS: one ratio repeats over the company's periods (and against Compustat the net income agrees)",
     "per_share": "EPS: the net income agrees, so the gap is the share count or what is taken off before it",
-    "net_income": "EPS: the net income of the period differs too, and has a row of its own",
+    "net_income": "EPS: it is off by the ratio the period's net income is off by, which has a row of its own",
     "adjusted_eps": "a feed's EPS that a second feed gives as well: the company's adjusted figure, not GAAP",
 }
 SCHEMA = [("cik", "TEXT NOT NULL"), ("source", "TEXT NOT NULL"), ("field", "TEXT NOT NULL"),
@@ -39,6 +39,8 @@ RATIO_TOLERANCE = 0.05
 EXACT = 0.001
 #: A ratio closer to 1 than this is not a split.
 SPLIT_RATIO = 1.4
+#: A currency this near the dollar (EUR, CHF, GBP at times) proves nothing: its rate looks like any small gap.
+NEAR_PARITY = 1.25
 FEED_SPLIT_PERIODS = 3
 DEBT_LINES = ("total_debt", "debt_and_lease_total", "lt_debt_total", "debt_combined_total")
 _LEASES = {"op": "operating_lease", "fin": "finance_lease"}
@@ -47,7 +49,8 @@ _FIELDS = ("revenue", "net_income", "eps_diluted", "total_debt")
 
 def _same(a: str, b: str, field: str = "field") -> str:
     """SQL: ``a`` is ``b``, by the tolerance of ``field`` (a column, or a quoted name)."""
-    return (f"coalesce(CASE WHEN {field} = 'eps_diluted' THEN abs({a} - ({b})) <= {wrds_fund.EPS_TOLERANCE} ELSE "
+    return (f"coalesce(CASE WHEN {field} = 'eps_diluted' "
+            f"THEN {wrds_fund.eps_gap(a, b)} <= {wrds_fund.EPS_TOLERANCE} ELSE "
             f"abs({a} - ({b})) <= {wrds_fund.MONEY_TOLERANCE} * greatest(abs({a}), abs({b})) END, false)")
 
 
@@ -106,13 +109,13 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
         if currency in held:
             con.execute("INSERT INTO _rate SELECT ?, unnest(?)::DATE, unnest(?)",
                         [currency, held[currency][0], held[currency][1]])
-    # The rate of the period's end. A ratio nearer to 1 than to the rate is another kind of gap (EUR, CHF).
+    # The rate of the period's end.
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _converted AS
         SELECT DISTINCT d.cik, d.source, d.field, d.period_type, d.period_end
         FROM _diff d JOIN _currency c ON c.cik = d.cik
         ASOF JOIN _rate r ON r.currency = c.currency AND r.day <= d.period_end
-        WHERE d.ratio > 0 AND least(abs(d.ratio * r.rate - 1), abs(d.ratio / r.rate - 1))
-                              <= least({RATIO_TOLERANCE}, abs(d.ratio - 1))""")
+        WHERE d.ratio > 0 AND greatest(r.rate, 1 / r.rate) >= {NEAR_PARITY}
+              AND least(abs(d.ratio * r.rate - 1), abs(d.ratio / r.rate - 1)) <= {RATIO_TOLERANCE}""")
     lines = ", ".join(f"max(value) FILTER (WHERE field = '{f}') AS {f}" for f in DEBT_LINES)
     leases = ", ".join(f"{_lease(prefix)} AS {name}" for name, prefix in _LEASES.items())
     con.execute(f"""CREATE OR REPLACE TEMP TABLE _debt AS
@@ -132,21 +135,26 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
             WHEN v.cik IS NOT NULL THEN 'currency'
             WHEN {_same('d.value', 'd.newest', 'd.field')} OR {_same('d.value', 'd.first', 'd.field')}
                 THEN 'restatement'
-            WHEN d.field <> 'eps_diluted' AND least(abs(d.value - d.before), abs(d.value - d.after))
+            WHEN d.field <> 'eps_diluted' AND d.value <> 0 AND least(abs(d.value - d.before), abs(d.value - d.after))
                                               <= {EXACT} * abs(d.value) THEN 'fiscal_shift'
-            WHEN d.field = 'total_debt' AND ({debt}) THEN 'leases'
+            WHEN d.field = 'total_debt' AND d.value <> 0 AND ({debt}) THEN 'leases'
             WHEN {split} AND n.cik IS NOT NULL AND x.cik IS NULL AND {repeats} >= 2 THEN 'split'
             WHEN {split} AND n.cik IS NULL AND {whole} AND {repeats} >= {FEED_SPLIT_PERIODS} THEN 'split'
-            WHEN d.field = 'eps_diluted' AND n.cik IS NOT NULL THEN
-                CASE WHEN x.cik IS NULL THEN 'per_share' ELSE 'net_income' END
+            WHEN d.field = 'eps_diluted' AND n.cik IS NOT NULL AND x.cik IS NULL THEN 'per_share'
+            WHEN d.field = 'eps_diluted' AND abs(d.value - d.sec_value * x.ratio)
+                                             <= greatest({wrds_fund.EPS_TOLERANCE}, {RATIO_TOLERANCE} * abs(d.value))
+                THEN 'net_income'
             WHEN d.source NOT IN ('{wrds_fund.FUNDQ.name}', '{wrds_fund.FUNDA.name}') AND EXISTS (
                 SELECT 1 FROM (SELECT cik, period_end, eps_reported, '{av_earnings.NAME}' AS source
                                FROM {av_earnings.STAGING}
                                UNION ALL SELECT cik, period_end, eps_reported, '{uw_frozen.NAME}'
-                               FROM {uw_frozen.STAGING}) f
+                               FROM {uw_frozen.STAGING}
+                               UNION ALL SELECT r.cik, r.period_end, y.eps_reported, '{yf_earnings.NAME}'
+                               FROM {yf_earnings.STAGING} y JOIN earnings_reported r ON r.cik = y.cik
+                                AND abs(date_diff('day', r.report_date, y.report_date)) <= {yf_earnings.MATCH_DAYS}) f
                 WHERE f.cik = d.cik AND f.source <> d.source
                   AND abs(date_diff('day', f.period_end, d.period_end)) <= {days}
-                  AND abs(f.eps_reported - d.value) <= {wrds_fund.EPS_TOLERANCE}) THEN 'adjusted_eps'
+                  AND {wrds_fund.eps_gap('f.eps_reported', 'd.value')} <= {wrds_fund.EPS_TOLERANCE}) THEN 'adjusted_eps'
             END
         FROM _diff d
         LEFT JOIN _converted v ON v.cik = d.cik AND v.source = d.source AND v.field = d.field

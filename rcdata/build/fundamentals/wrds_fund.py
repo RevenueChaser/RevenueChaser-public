@@ -358,6 +358,11 @@ def _links() -> str:
     return "(SELECT DISTINCT gvkey, cik FROM fundamental_company WHERE gvkey IS NOT NULL)"
 
 
+def eps_gap(a: str, b: str) -> str:
+    """SQL: how far two EPS stand apart, without the float noise that makes 1.21 less 1.20 more than a cent."""
+    return f"round(abs({a} - ({b})), 6)"
+
+
 def left_out(financials: bool = True) -> str:
     """The ``SELECT cik`` of the filers this check leaves out (#277). Always a filer whose statements are not read
     from us-gaap (``us_gaap`` False, an IFRS filer): our value is another taxonomy's total. ``financials`` False
@@ -390,7 +395,7 @@ def agreement(con: duckdb.DuckDBPyConnection, staging: str, item: str | tuple[st
         ok = (f"abs(f.value - w.v * {MILLION}) <= {MONEY_TOLERANCE} * "
               f"greatest(abs(f.value), abs(w.v * {MILLION}))")
     else:
-        ok = f"abs(f.value - w.v) <= {eps_tolerance}"
+        ok = f"{eps_gap('f.value', 'w.v')} <= {eps_tolerance}"
     n, agree = con.execute(f"""
         WITH w AS (SELECT c.cik, s.datadate, {v} AS v FROM {staging} s JOIN {_links()} c ON c.gvkey = s.gvkey
                    WHERE {v} IS NOT NULL{skip}),

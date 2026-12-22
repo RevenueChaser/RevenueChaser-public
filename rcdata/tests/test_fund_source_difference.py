@@ -7,9 +7,10 @@ from datetime import date
 import duckdb
 import pytest
 
+from revenuechaser.rcdata import serving_versions
 from revenuechaser.rcdata.build import ticker_history
 from revenuechaser.rcdata.build.fundamentals import (av_earnings, differences, filings, fx_rates, tables, uw_frozen,
-                                                     wrds_fund)
+                                                     wrds_fund, yf_earnings)
 
 CIK, GVKEY = "1", "g1"
 Q = [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 31)]
@@ -19,7 +20,7 @@ Q = [date(2024, 3, 31), date(2024, 6, 30), date(2024, 9, 30), date(2024, 12, 31)
 def con(monkeypatch):
     monkeypatch.setattr(ticker_history, "periods", lambda *a, **k: [])
     monkeypatch.setattr(fx_rates, "held_rates", lambda: fx_rates.index_rates(
-        [("XAU", d.isoformat(), 0.5) for d in Q]))
+        [(cur, d.isoformat(), rate) for cur, rate in (("XAU", 0.5), ("XPT", 1.08)) for d in Q]))
     c = duckdb.connect()
     for table in ("fundamental_company", "fundamental_fact", "earnings_reported", "segment_revenue"):
         tables.create(c, table)
@@ -93,13 +94,24 @@ def test_a_neighbouring_period_is_a_fiscal_shift_only_to_the_thousandth(con):
     assert _reasons(con) == [("fiscal_shift",), (None,)]
 
 
+def _reports_in(c, currency):
+    c.execute("INSERT INTO segment_revenue (cik, period_end, axis, segment, member, concept, value, unit, source) "
+              f"VALUES ('1', DATE '2024-12-31', 'product', 'P', 'P', 'R', 1, ?, '{filings.NAME}')", [currency])
+
+
 def test_a_ratio_that_is_the_filers_own_rate_is_currency(con):
-    con.execute("INSERT INTO segment_revenue (cik, period_end, axis, segment, member, concept, value, unit, source) "
-                f"VALUES ('1', DATE '2024-12-31', 'product', 'P', 'P', 'R', 1, 'XAU', '{filings.NAME}')")
+    _reports_in(con, "XAU")
     _sec(con, "revenue", 50e6)
     _sec(con, "net_income", 5e6)
     _compustat(con, revtq=101.0, niq=6.0)              # 101 / 50 is the rate of 0.5; 6 / 5 is not
     assert _reasons(con) == [(None,), ("currency",)]
+
+
+def test_a_currency_near_the_dollar_proves_nothing(con):
+    _reports_in(con, "XPT")                            # at 1.08 any gap of some percent would look like the rate
+    _sec(con, "revenue", 100e6)
+    _compustat(con, revtq=108.0)
+    assert _reasons(con) == [(None,)]
 
 
 def test_a_company_that_reports_in_dollars_is_never_currency(con):
@@ -121,6 +133,14 @@ def test_debt_with_the_lease_liabilities_is_leases(con):
     assert _reasons(con) == [(None,), (None,), ("leases",)]
 
 
+def test_a_debt_of_zero_matches_no_other_zero(con):
+    _sec(con, "total_debt", 100e6)
+    _sec(con, "total_debt", 0.0, Q[2])
+    _sec(con, "lt_debt_total", 0.0)
+    _compustat(con, dlttq=0.0, dlcq=0.0)
+    assert _reasons(con) == [(None,)]
+
+
 def test_eps_with_an_agreeing_net_income_is_a_split_when_the_ratio_repeats_else_per_share(con):
     for day, sec, compustat in ((Q[0], 0.50, 1.00), (Q[1], 0.60, 1.20), (Q[2], 0.70, 0.75),
                                 (Q[3], 0.50, 2.50)):
@@ -134,7 +154,10 @@ def test_eps_whose_net_income_differs_too_names_it(con):
     _sec(con, "net_income", 10e6)
     _sec(con, "eps_diluted", 0.50)
     _compustat(con, niq=14.0, epsfxq=0.70)
-    assert _reasons(con, "eps_diluted") == [("net_income",)]
+    _sec(con, "net_income", 10e6, Q[2])
+    _sec(con, "eps_diluted", 0.50, Q[2])
+    _compustat(con, Q[2], niq=10.1, epsfxq=2.00)       # one percent of net income does not make EPS four times
+    assert _reasons(con, "eps_diluted") == [(None,), ("net_income",)]
 
 
 def test_a_feeds_eps_is_adjusted_only_when_a_second_feed_gives_it_too(con):
@@ -146,6 +169,16 @@ def test_a_feeds_eps_is_adjusted_only_when_a_second_feed_gives_it_too(con):
     _feed(con, 1.55, Q[2], uw_frozen.NAME, served=False)
     _feed(con, 1.21, Q[3])                             # a cent is rounding, not a difference
     assert _reasons(con) == [("adjusted_eps",), (None,)]
+
+
+def test_yahoo_is_a_second_feed_by_its_report_day(con):
+    for day in (Q[2], Q[3]):
+        _sec(con, "eps_diluted", 1.00, day)
+        _feed(con, 1.15, day)
+    con.execute("UPDATE earnings_reported SET report_date = period_end + 30")
+    con.execute(f"INSERT INTO {yf_earnings.STAGING} (cik, report_date, eps_reported) VALUES ('1', ?, 1.15)",
+                [date(2025, 2, 1)])                    # two days from the report of Q4 only
+    assert _reasons(con) == [(None,), ("adjusted_eps",)]
 
 
 def test_a_feeds_whole_factor_in_three_quarters_is_a_split(con):
@@ -161,3 +194,4 @@ def test_a_build_on_the_live_copy_makes_the_table_again(con):
     assert tables._differences(con) == 1
     con.execute("UPDATE fundamental_fact SET value = 150e6")
     assert tables._differences(con, ciks=[CIK]) == 0
+    assert "source_difference" in serving_versions.SHRINKS_BY_CHOICE       # a fixed difference must not stop a build

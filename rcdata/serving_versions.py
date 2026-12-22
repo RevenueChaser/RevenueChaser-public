@@ -208,11 +208,12 @@ SERVING_SCHEMA_VERSION["delisted"] = 2
 #     borrower it moves out of the list is gone from every set it was in, by the source's choice (#1753).
 #   ``market_news``, ``company_news``: the stories published in the last 7 days (``build/finnhub_news.py``,
 #     #1857); a quiet week holds fewer than a busy one.
+#   ``source_difference``: one row per difference from the SEC, so it shrinks when a difference is fixed (#2207).
 #   ``etf_class``: one row per ETF of ``my_universe`` (``build/spine/etf_class.py``, #1031), so it shrinks with it.
 # Kept here and not in ``serving.py`` since #1031: that file is in every kind's rules fingerprint, so a table added
 # to this list there was a whole build of all six kinds (the second reviewer's finding, 17 Nov 2026).
 SHRINKS_BY_CHOICE = ("my_universe", "economic_event", "fda_event", "ai_debt", "ipo_event", "market_news",
-                     "company_news", "etf_class")
+                     "company_news", "etf_class", "source_difference")
 # The tables of ``SHRINKS_BY_CHOICE`` that may also **empty**: a window of the last days of one feed, so a feed
 # stopped for the whole window leaves it with no row, and that one table must not hold back the rest of its kind.
 # From 19 to 21 Dec 2026 a stopped Finnhub fetch emptied the 7-day news windows and the refused swap kept every
