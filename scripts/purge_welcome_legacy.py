@@ -1,14 +1,14 @@
 """One-off #2395 purge: the Welcome board's dead rows in ``boards/welcome.duckdb``.
 
-Two leftovers no code writes or shows: the retired ``welcome_meta`` table (2 marks of a writer removed in #643) and the
+Two leftovers no code writes or shows: the retired ``welcome_meta`` table (2 old marks, #643) and the
 ``welcome_freshness`` rows whose ``job`` is no builder file (17 dashboard jobs from before #643 PR 6; the card skips
 them).
 
     python -m revenuechaser.scripts.purge_welcome_legacy            # counts only, deletes nothing
     python -m revenuechaser.scripts.purge_welcome_legacy --apply    # deletes, ONLY after avo's typed "sil"
 
-Nothing schedules or imports this script. ``--apply`` needs a verified copy of ``boards/welcome.duckdb`` first; that copy
-put back is the rollback. It refuses unless the counts are exactly the ones above, and does everything in one
+Nothing schedules or imports this script. Run it with the dashboard stopped: its Fetch writes the same file. ``--apply`` needs
+a verified copy of ``boards/welcome.duckdb`` first; that copy put back is the rollback. It refuses unless the counts are exactly the ones above, and does everything in one
 transaction, undone when any other row moved.
 """
 from __future__ import annotations
