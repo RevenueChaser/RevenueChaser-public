@@ -40,7 +40,7 @@ _SUFFIXES = re.compile(
 
 def _fold(name: str | None) -> str:
     """The name with each accented letter as its ASCII letter ("Schrödinger" is the registrant "Schrodinger")."""
-    return "".join(c for c in unicodedata.normalize("NFD", name or "") if not unicodedata.combining(c))
+    return "".join(c for c in unicodedata.normalize("NFKD", name or "") if not unicodedata.combining(c))
 
 
 def _clean(name: str) -> str:
