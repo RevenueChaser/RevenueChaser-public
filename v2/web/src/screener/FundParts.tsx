@@ -193,7 +193,7 @@ function sliderText(s: Slider, t: number): string {
 
 /** Each threshold as a slider over the cards (avo 10 Dec 2026), with how many cards clear it beside it. A what-if on
  * the cards the scan kept: the scan itself still runs at its own thresholds, and the funnel's cuts are not here. */
-export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, start, open = false }: {
+export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, start, overrides, open = false }: {
   cards: Obj[];
   at: Record<string, number>;
   onChange: (at: Record<string, number>) => void;
@@ -201,6 +201,8 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
   shown: number | null;
   /** The thresholds the last scan ran with (`fund-head.thresholds`): Default, and where "moved" is measured from. */
   start: Record<string, number>;
+  /** The saved values the last scan ran with (`fund-head.setting_overrides`). */
+  overrides?: Record<string, number>;
   /** The live funnel over every scanned name (`fund-matrix`), once loaded and checked; null keeps the card counts. */
   live?: LiveFunnel | null;
   onOpen?: () => void;
@@ -241,7 +243,7 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
         <h2 className="rc-panel-title">
           Screen · {active}
           {unsaved ? ' (changed)' : ''}
-          {shown === null ? '' : ` · list ${shown} of ${cards.length}`}
+          {shown === null ? '' : ` · list ${shown} of ${cards.length} cards`}
         </h2>
       </summary>
       <div className="rc-panel-body">
@@ -271,7 +273,13 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
             </button>
           )}
         </div>
-        <ScanSettings at={at} scan={start} />
+        <ScanSettings at={at} scan={start} overrides={overrides} />
+        {/* #2176 L8: the counts on the slider lines say what they are out of. */}
+        <p className="rc-scan-settings-note" data-rc="slider-denominator">
+          {live
+            ? `Counts: names that clear the rule / names judged, of ${live.n.toLocaleString('en-US')} scanned names`
+            : `Counts: cards that clear the rule / cards judged, of ${cards.length.toLocaleString('en-US')} cards`}
+        </p>
         {/* avo 11 Dec 2026: three columns, one per rule, its sliders stacked under its name. */}
         <div className="rc-sliders" data-rc="sliders">
           {[...new Set(SLIDERS.map((s) => s.rule))].map((rule) => (
@@ -285,7 +293,7 @@ export function ThresholdSliders({ cards, at, onChange, shown, live, onOpen, sta
                   ? { pass: row.pass, data: row.pass + row.fail }
                   : covers(cards, s, t, pair === null ? undefined : { slider: byId[pair], t: at[pair] });
                 const fixed = row
-                  ? ` of all scanned names; ${row.none} have no input and ${row.aside} were set aside by the scan`
+                  ? ` of ${live!.n.toLocaleString('en-US')} scanned names; ${row.none} have no input and ${row.aside} were set aside by the scan`
                   : 'fixed' in c && c.fixed > 0 ? `; ${c.fixed} have no number (Net cash or Net debt) and keep the scan's verdict` : '';
                 return (
                   // avo 11 Dec 2026 ("click to expand"): one line per slider; a click opens its track.
@@ -349,7 +357,7 @@ function ScanSlider({ id, row, value, onChange }: { id: string; row: SettingRow;
 /** Save for the scan (live-funnel plan 3.3, avo J1): the sliders and the board's own filters become the next scan's
  * settings; Defaults puts every one back; a short history says who changed what. The line beside Save is one of three
  * states: not saved, saved for the next scan, or what the scan used. */
-function ScanSettings({ at, scan }: { at: Record<string, number>; scan: Record<string, number> }) {
+function ScanSettings({ at, scan, overrides }: { at: Record<string, number>; scan: Record<string, number>; overrides?: Record<string, number> }) {
   const [saved, setSaved] = useState<Saved | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -373,7 +381,7 @@ function ScanSettings({ at, scan }: { at: Record<string, number>; scan: Record<s
   if (saved === null) return note === null ? null : <p className="rc-scan-settings-note" data-rc="save-note">{note}</p>;
   const changes = changesFor(at, filters, saved, scan);
   const pending = Object.keys(changes).length;
-  const state = saveState(pending, saved, scan);
+  const state = saveState(pending, saved, scan, overrides);
   const overridden = saved.settings.some((r) => r.overridden);
   const go = (c: Record<string, number> | null) => {
     setBusy(true);

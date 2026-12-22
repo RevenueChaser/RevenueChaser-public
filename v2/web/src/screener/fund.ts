@@ -24,6 +24,8 @@ function fmtInt(v: unknown): string {
 export const LOADING_TEXT = 'Loading the scan…';
 export const NO_MATCH_TEXT = 'No names matched the rules.';
 export const NO_FILTER_MATCH_TEXT = 'No names match the current filters.';
+/** Over the list when a slider moved and `fund-matrix` is missing or refused (#2176 L19). */
+export const NO_LIVE_FUNNEL_TEXT = 'Live funnel did not load: the list stays as scanned';
 export const NO_TURN_TEXT = 'No turnaround list yet: run a Fetch.';
 export const PRE_V6_TEXT = 'Scored before v6 (data-health gates and the rule toggles). Run a Fetch to rescore.';
 /** v1's did-not-load line without its "Press Refresh." (W18: v2 has no Refresh press). */

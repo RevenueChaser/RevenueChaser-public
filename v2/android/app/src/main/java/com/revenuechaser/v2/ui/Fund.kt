@@ -169,7 +169,7 @@ fun summaryProse(head: JsonObject?): String {
     val m3 = s.num("spy_3m_return")?.let { " SPY 3mo ${if (it >= 0) "+" else ""}${fixed(it * 100, 1)}%." } ?: ""
     val elim = mutableListOf<String>()
     if (present(s["out_of_universe"])) elim += "out-of-universe ${fmtInt(s["out_of_universe"])}"
-    if (present(s["data_short"])) elim += "data<252d ${fmtInt(s["data_short"])}"
+    if (present(s["data_short"])) elim += "no or stale bars ${fmtInt(s["data_short"])}"
     if (s.truthy("no_edgar")) elim += "no EDGAR ${fmtInt(s["no_edgar"])}"
     val drops = s.o("health_drops")
     for ((k, text) in HEALTH_DROPS) if (drops.truthy(k)) elim += "$text ${fmtInt(drops[k])}"

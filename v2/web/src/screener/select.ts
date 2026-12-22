@@ -166,9 +166,12 @@ export function newerQuarter(c: Payload): string | null {
   return `newer 10-Q ${quarterOf(q)}`;
 }
 
-/** `Q3/2026` for a period end (`pipeline._q_label`). */
+/** `Q3/2026` for a period end, as `pipeline._q_label`: a 52/53-week end in a month's first 7 days closes the month
+ * before (#2176 L2), so `2026-10-03` is `Q3/2026` and `2026-01-02` is `Q4/2025`. */
 function quarterOf(iso: string): string {
-  return `Q${Math.floor((Number(iso.slice(5, 7)) - 1) / 3) + 1}/${iso.slice(0, 4)}`;
+  const back = Number(iso.slice(8, 10) || 31) <= 7 ? 1 : 0;
+  const months = Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1 - back;
+  return `Q${Math.floor((months % 12) / 3) + 1}/${Math.floor(months / 12)}`;
 }
 
 /** Why a card reads the fiscal year while a newer quarter is filed (#2171, C16; the scan's `fy_reason`, present only
@@ -198,7 +201,7 @@ export function fyReasonLine(c: Payload): string | null {
   const why = c.fy_reason;
   if (typeof why !== 'string' || why === '') return null;
   const [code, field] = why.split(':', 2);
-  const text = field !== undefined && FY_PART[code] !== undefined ? `${FY_PART[code]} ${field.replace(/_/g, ' ')}` : FY_WHY[why] ?? why;
+  const text = field !== undefined && FY_PART[code] !== undefined ? `${FY_PART[code]} ${field.replace(/\+/g, ', ').replace(/_/g, ' ')}` : FY_WHY[why] ?? why;
   return `Reads the fiscal year: ${text}`;
 }
 

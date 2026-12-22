@@ -45,10 +45,15 @@ describe('v1 formatters', () => {
     expect(newerQuarter({ anchor_period_end: '2025-12-31' })).toBeNull();
     expect(latestQuarterLine({ latest_quarter_end: '2026-09-30' })).toBe('Newest 10-Q: Q3/2026, ended 2026-09-30');
     expect(latestQuarterLine({})).toBeNull();
+    // #2176 L2: a 52/53-week end in a month's first 7 days closes the month before, as the scan labels it.
+    expect(latestQuarterLine({ latest_quarter_end: '2026-10-03' })).toBe('Newest 10-Q: Q3/2026, ended 2026-10-03');
+    expect(latestQuarterLine({ latest_quarter_end: '2026-01-02' })).toBe('Newest 10-Q: Q4/2025, ended 2026-01-02');
+    expect(latestQuarterLine({ latest_quarter_end: '2026-10-08' })).toBe('Newest 10-Q: Q4/2026, ended 2026-10-08');
   });
 
   it('fyReasonLine: why a card reads the fiscal year while a newer quarter is filed (#2171)', () => {
     expect(fyReasonLine({ fy_reason: 'balance_missing:total_debt' })).toBe('Reads the fiscal year: the newest 10-Q has no total debt');
+    expect(fyReasonLine({ fy_reason: 'flow_missing:operating_cash_flow+capex' })).toBe('Reads the fiscal year: the newest 10-Q has no year to date of operating cash flow, capex');
     expect(fyReasonLine({ fy_reason: 'flow_missing:gross_profit' })).toBe('Reads the fiscal year: the newest 10-Q has no year to date of gross profit');
     expect(fyReasonLine({ fy_reason: 'debt_from_10k_note' })).toBe("Reads the fiscal year: its debt comes from the 10-K's note, which no quarter repeats");
     expect(fyReasonLine({ fy_reason: 'something_new' })).toBe('Reads the fiscal year: something_new');

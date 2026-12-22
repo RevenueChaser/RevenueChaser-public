@@ -34,6 +34,7 @@ import { barFilters, defaults, filtersFrom, gicsNodes, indexFamilies, passAll, s
 import {
   LOADING_TEXT,
   NO_FILTER_MATCH_TEXT,
+  NO_LIVE_FUNNEL_TEXT,
   NO_MATCH_TEXT,
   NO_TURN_TEXT,
   PRE_V6_TEXT,
@@ -131,6 +132,8 @@ export default function ScreenerScreen() {
   const [headData, setHeadData] = useState<Obj | null>(null);
   // The live funnel's input (`fund-matrix`): asked for once the thresholds open or move; null until it loads and checks.
   const [matrixPart, setMatrix] = useState<unknown>(null);
+  // The matrix was asked for and its answer is in, or failed: until then a moved slider is only waiting (#2176 L19).
+  const [matrixAnswered, setMatrixAnswered] = useState(false);
   const [wantMatrix, setWantMatrix] = useState(false);
   const [countries, setCountries] = useState<Record<string, Obj> | null>(null);
   const countriesAsked = useRef(false);
@@ -224,7 +227,10 @@ export default function ScreenerScreen() {
       .then((part: { data?: unknown } | null) => {
         if (live) setMatrix(part?.data ?? null);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (live) setMatrixAnswered(true);
+      });
     return () => {
       live = false;
     };
@@ -257,7 +263,7 @@ export default function ScreenerScreen() {
       const fact = facts[item.id];
       // avo 11 Dec 2026: a moved threshold slider filters the list too ("slider değişince ne oluyor görebileyim").
       // With the matrix, the list is what the scan would keep at these thresholds (decision F1). Without it the list
-      // stays as scanned (#2176 L6: any other rule would not be the scan's) and the funnel says it did not load.
+      // stays as scanned (#2176 L6: any other rule would not be the scan's) and a line over it says so (L19).
       const card = cardRails?.[item.id];
       if (nowFunnel !== null && moved && card !== undefined && !nowFunnel.cards.has(item.id)) return false;
       return fact === undefined || passAll(fact, F, now, mode);
@@ -366,6 +372,7 @@ export default function ScreenerScreen() {
       cards={Object.values(rails)}
       at={thresholds}
       start={start}
+      overrides={(headData?.setting_overrides ?? undefined) as Record<string, number> | undefined}
       onChange={setThresholds}
       shown={filtered ? shown.length : null}
       onOpen={rules ? undefined : () => setWantMatrix(true)}
@@ -509,6 +516,7 @@ export default function ScreenerScreen() {
           </FilterBar>
         )}
         {view !== null && !isTurn && filtered && cardRails && slidersFor(cardRails)}
+        {filtered && moved && matrixAnswered && matrix === null && <Notice tone="amber">{NO_LIVE_FUNNEL_TEXT}</Notice>}
         {body !== undefined &&
           (noData !== null ? (
             <Notice>{noData}</Notice>

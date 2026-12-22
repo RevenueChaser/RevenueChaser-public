@@ -185,10 +185,14 @@ fun newerQuarter(c: JsonObject): String? {
     return quarterOf(q)?.let { "newer 10-Q $it" }
 }
 
-/** `Q3/2026` for a period end (`pipeline._q_label`), or null. */
+/** `Q3/2026` for a period end, as `pipeline._q_label`, or null: a 52/53-week end in a month's first 7 days closes the
+ * month before (#2176 L2), so `2026-10-03` is `Q3/2026` and `2026-01-02` is `Q4/2025`. */
 private fun quarterOf(iso: String): String? {
+    val year = iso.take(4).toIntOrNull() ?: return null
     val month = iso.takeIf { it.length >= 7 }?.substring(5, 7)?.toIntOrNull() ?: return null
-    return "Q${(month - 1) / 3 + 1}/${iso.take(4)}"
+    val back = if ((iso.drop(8).take(2).toIntOrNull() ?: 31) <= 7) 1 else 0
+    val months = year * 12 + month - 1 - back
+    return "Q${months % 12 / 3 + 1}/${months / 12}"
 }
 
 /** The profile's line for the newest quarter filed (avo, 11 Dec 2026), as the web's `latestQuarterLine`. */

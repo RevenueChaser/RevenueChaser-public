@@ -1,6 +1,7 @@
 /** Fundamentals' saved scan settings (live-funnel plan PR 5, avo J1 11 Dec 2026): the seven slider thresholds and the
  * board's own filters, saved in the ops store through the door and used by the next scan (decision G1). The store is
- * append-only, so Defaults (or saving the old value again) undoes a Save. */
+ * append-only, so Defaults undoes a Save. A slider at the scan's value is no change (#2175 M3), so moving one back there
+ * does not take a pending Save back. */
 import { keysFrom } from './select';
 
 export const SETTINGS_URL = '/api/v1/proxy/api/settings/board/module_fundamentals';
@@ -78,11 +79,16 @@ export function changesFor(at: Record<string, number>, filters: Record<string, n
 }
 
 /** The line beside Save, one of three states (plan 3.3): the sliders are not saved; saved but not yet scanned; or the
- * sliders, the saved settings and the scan agree. `scan` is the thresholds the last scan ran with. */
-export function saveState(pending: number, saved: Saved | null, scan: Record<string, number>): 'moved' | 'next' | 'same' {
+ * sliders, the saved settings and the scan agree. `scan` is the thresholds the last scan ran with; `overrides` the
+ * saved values it ran with (`fund-head.setting_overrides`): a board filter not named there ran at its default (#2176
+ * L16). Without `overrides` (an older payload) only the thresholds are compared. */
+export function saveState(pending: number, saved: Saved | null, scan: Record<string, number>,
+                          overrides?: Record<string, number>): 'moved' | 'next' | 'same' {
   if (pending > 0) return 'moved';
   const now = savedValues(saved);
-  return Object.entries(keysFrom(scan)).some(([k, v]) => k in now && now[k] !== v) ? 'next' : 'same';
+  if (Object.entries(keysFrom(scan)).some(([k, v]) => k in now && now[k] !== v)) return 'next';
+  const filters = overrides === undefined ? [] : (saved?.settings ?? []).filter((r) => (FILTER_KEYS as readonly string[]).includes(r.key));
+  return filters.some((r) => r.value !== (overrides?.[r.key] ?? r.default)) ? 'next' : 'same';
 }
 
 export function fmtSetting(key: string, v: number | null): string {

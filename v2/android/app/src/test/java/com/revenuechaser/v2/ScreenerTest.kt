@@ -192,5 +192,9 @@ class ScreenerTest {
         assertNull(newerQuarter(o("""{"anchor_period_end":"2025-12-31"}""")))
         assertEquals("Newest 10-Q: Q3/2026, ended 2026-09-30", latestQuarterLine(o("""{"latest_quarter_end":"2026-09-30"}""")))
         assertNull(latestQuarterLine(o("{}")))
+        // #2176 L2: a 52/53-week end in a month's first 7 days closes the month before, as the scan labels it.
+        assertEquals("Newest 10-Q: Q3/2026, ended 2026-10-03", latestQuarterLine(o("""{"latest_quarter_end":"2026-10-03"}""")))
+        assertEquals("Newest 10-Q: Q4/2025, ended 2026-01-02", latestQuarterLine(o("""{"latest_quarter_end":"2026-01-02"}""")))
+        assertEquals("Newest 10-Q: Q4/2026, ended 2026-10-08", latestQuarterLine(o("""{"latest_quarter_end":"2026-10-08"}""")))
     }
 }

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Envelope, PanelSpec } from '../board/envelope';
 import type { FromWorker } from '../hub/messages';
-import { LOADING_TEXT } from './fund';
+import { LOADING_TEXT, NO_LIVE_FUNNEL_TEXT } from './fund';
 import sample from './fundamentals.sample.json';
 import { boardFrom } from '../components/boards';
 import ScreenerScreen, { filtersApply, sortFor } from './ScreenerScreen';
@@ -93,6 +93,20 @@ describe('the screen', () => {
     await waitFor(() => expect(asked()).toBe(1));
     await act(async () => fireEvent.click(rows()[1]));
     await waitFor(() => expect(asked()).toBe(2));
+  });
+
+  it('a moved slider without the live funnel says the list stays as scanned (#2176 L19)', async () => {
+    const { container } = render(<ScreenerScreen />);
+    act(() => FakeWorker.last?.onmessage?.({ data: ready() } as MessageEvent<FromWorker>));
+    await waitFor(() => expect(container.querySelector('[data-rc="slider"] input')).not.toBeNull());
+    const said = () => container.textContent?.includes(NO_LIVE_FUNNEL_TEXT);
+    const total = container.querySelectorAll('.rc-tr[data-clickable="true"]').length;
+    expect(said()).toBe(false);
+    // L8: without the funnel the counts are cards, and the line says so.
+    expect(container.querySelector('[data-rc="slider-denominator"]')?.textContent).toMatch(/of \d+ cards$/);
+    await act(async () => fireEvent.change(container.querySelector('[data-rc="slider"] input')!, { target: { value: '60' } }));
+    await waitFor(() => expect(said()).toBe(true));
+    expect(container.querySelectorAll('.rc-tr[data-clickable="true"]').length).toBe(total);
   });
 
   it('REFRESH runs the job, reads running and is greyed with its reason meanwhile, then reloads the envelope (D7 = B)', async () => {
