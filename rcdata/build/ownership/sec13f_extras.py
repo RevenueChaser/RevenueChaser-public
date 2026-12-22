@@ -109,7 +109,7 @@ def build(con: duckdb.DuckDBPyConnection, pad, files=None) -> dict[str, int]:
                o.value,
                o.shares * CASE WHEN o.shares > 0 AND px.px > 0
                                     AND o.value / o.shares BETWEEN {lo!r} * px.px AND {hi!r} * px.px
-                               THEN {SHARES_PER_CONTRACT} ELSE 1 END AS shares,
+                               THEN {SHARES_PER_CONTRACT} ELSE 1 END / coalesce(v.units, 1) AS shares,
                coalesce(o.shares > 0 AND px.px > 0
                         AND o.value / o.shares BETWEEN {lo!r} * px.px AND {hi!r} * px.px, false) AS contracts
         FROM _opt o
