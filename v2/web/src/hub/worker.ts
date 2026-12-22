@@ -4,6 +4,7 @@
  * dozen rows per widget and the timings. The browser's HTTP cache works in a worker as on the page, so the door's
  * ETag (#1757) turns a repeat into a 304 without any code here.
  */
+import { DATA_KITS } from '../screener/boards';
 import { selectScreener, versionProblem } from '../screener/select';
 import { ALL_WIDGETS, asofOf, topicOf } from './widgets';
 import type { FromWorker, ToWorker } from './messages';
@@ -36,7 +37,8 @@ scope.onmessage = async (event: MessageEvent<ToWorker>) => {
       }
       const views: Record<string, unknown> = {};
       // A screener board's rows are built here too, so its whole `data` never reaches the main thread (R6).
-      if (screener) views.screener = selectScreener(envelope, Date.now());
+      const kit = DATA_KITS[board];
+      if (screener) views.screener = kit === undefined ? null : selectScreener(envelope, Date.now(), kit);
       else for (const widget of ALL_WIDGETS) if (topicOf(widget) === board) views[widget.id] = widget.select(envelope.data);
       // Resource timing gives the door's own share (request sent → first byte) and the bytes on the wire.
       const timing = performance.getEntriesByName(response.url).at(-1) as PerformanceResourceTiming | undefined;

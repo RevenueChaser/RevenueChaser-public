@@ -1,0 +1,73 @@
+/** What one board brings to the shared screener (Swing plan step 3, F16; board-move plan step 0a).
+ *
+ * Two halves, because the worker must not load React: `boards.ts` maps a board key to its `DataKit` (the worker's),
+ * `kits.ts` to its `ScreenKit` (the screen's). The shared files know these types only. Fundamentals is the first kit
+ * (`fundSelect.ts`, `fundKit.tsx`).
+ */
+import type { ReactNode } from 'react';
+
+import type { ColumnSpec, PriceCell, Row, Value } from '../board/envelope';
+import type { FilterRow, RuleChips } from './filters';
+
+export type Payload = Record<string, unknown>;
+
+/** The worker's half: how a payload row becomes a table row, its filter facts and its detail-rail fields. */
+export type DataKit = {
+  /** The payload keys of the price cell's 1D and 1W moves, as fractions. */
+  moves: readonly [string, string];
+  /** A column's muted second line, by column key. */
+  detail: Readonly<Record<string, string>>;
+  /** `[flag, column]`: a row with the flag marks that column's cell, and the header gets a `*` (W17). */
+  marks: ReadonlyArray<readonly [string, string]>;
+  /** The payload keys the detail rail reads; the rest of a row stays in the worker (R6). */
+  railKeys: readonly string[];
+  /** A list with a muted pool under it: the list's `rowsFrom`, then the pool's own key. */
+  pools: Readonly<Record<string, string>>;
+  /** The cells no single payload key holds, laid over the ones `drawn` from the columns. `from` is the row's list. */
+  rowCells: (row: Payload, drawn: Row['cells'], from: string | undefined, nowMs: number) => Row['cells'];
+  factOf: (row: Payload) => FilterRow;
+};
+
+/** A board's threshold sliders and its Rules tab: their state lives in the board's own hook. */
+export type Tuning = {
+  /** The ids the scan would keep at the moved thresholds; null keeps every row. */
+  cards: ReadonlySet<string> | null;
+  /** Why the list does not follow a moved slider, or null. */
+  note: string | null;
+  /** The sliders over the list. `shown` is the list's row count, null where the list on screen is not the filtered one. */
+  sliders: (rails: Record<string, Payload>, shown: number | null) => ReactNode;
+  /** The Rules tab, over the main list's rows. */
+  rules: (rails: Record<string, Payload>, shown: number | null) => ReactNode;
+  /** What a saved view keeps of the thresholds, and how a picked view (or RESET, `null`) sets them. */
+  saved: unknown;
+  restore: (saved: unknown) => void;
+};
+
+/** The screen's half. `head` is the board's head part, null until it is in. */
+export type ScreenKit = {
+  /** The dashboard's run route the REFRESH press posts to, after `/run/`. */
+  refresh: string;
+  rules: RuleChips | null;
+  /** The columns that follow the first one at 1884 px (W8), each only where the layout lacks it. */
+  wide: readonly ColumnSpec[];
+  loading: string;
+  noMatch: string;
+  noFilterMatch: string;
+  didNotLoad: (detail: string) => string;
+  /** The no-data text, or null when the run has data. */
+  noData: (head: Payload | null) => string | null;
+  /** Why the payload predates the rule chips, or null; with a text, the Rules filter is not drawn. */
+  outdated: (head: Payload | null) => string | null;
+  /** By `rowsFrom`, the lists that are not the board's own scan: their note, and the text when empty. */
+  sideLists: Readonly<Record<string, { note: string; empty: string }>>;
+  poolButton: (shown: boolean, n: number) => string;
+  cellText: (column: ColumnSpec, value: Value | PriceCell) => string;
+  renderCell: (column: ColumnSpec, row: Row, text: string) => ReactNode | undefined;
+  scan: (head: Payload | null) => ReactNode;
+  about: (head: Payload | null) => ReactNode;
+  /** The detail rail's sections; `detail` is the row's entry in the layout's detail part. */
+  rail: (row: Payload | null, detail: Payload | null, nowMs: number) => ReactNode;
+  footer: (a: { shown: number; total: number; head: Payload | null; asof: string | null; nowMs: number; runId: string }) => string;
+  /** A hook: absent on a board without threshold sliders. A board's kit never changes while its screen is mounted. */
+  useTuning?: (a: { board: string; headKey: string | undefined; head: Payload | null; reload: number; onRequest: () => void }) => Tuning;
+};

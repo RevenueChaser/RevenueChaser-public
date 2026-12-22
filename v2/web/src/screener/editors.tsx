@@ -6,12 +6,10 @@
  */
 import { useState, type ReactElement } from 'react';
 
-import { GATES } from './select';
 import {
   EARN_KEYS,
   MC_BUCKETS,
   MC_PRESET,
-  RULE_LABEL,
   UNTHEMED,
   childrenOf,
   indexFamilies,
@@ -20,6 +18,7 @@ import {
   type Choice,
   type FilterMeta,
   type FilterState,
+  type RuleChips,
   type Tree,
 } from './filters';
 
@@ -31,6 +30,8 @@ type Props = {
   now: Date;
   sectors: Tree;
   themes: Tree;
+  /** The board's rule chips (its kit's); absent on a board without the Rules filter. */
+  rules?: RuleChips | null;
   /** Names per index with the index filter left out (v1's count beside each index); absent, no counts. */
   indexCounts?: Record<string, number>;
   /** Closes the menu after a one-pick choice (an index). */
@@ -119,13 +120,13 @@ function TreeMenu({ label, all, top, kids, name, count, pickable, picked, onPick
 
 const FAMILY = 'family:';
 
-export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, indexCounts, onDone }: Props) {
+export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, rules, indexCounts, onDone }: Props) {
   const set = (patch: Partial<FilterState>) => onChange({ ...state, ...patch });
   switch (id) {
     case 'rules':
       return (
         <div className="rc-filter-row" role="group" aria-label="Rules">
-          {GATES.map((k) => (
+          {(rules?.chips ?? []).map(({ key: k, label }) => (
             <button
               type="button"
               key={k}
@@ -134,7 +135,7 @@ export function FilterEditor({ id, state, onChange, meta, now, sectors, themes, 
               aria-pressed={state.rules[k]}
               onClick={() => set({ rules: { ...state.rules, [k]: !state.rules[k] } })}
             >
-              {RULE_LABEL[k]}
+              {label}
             </button>
           ))}
         </div>
