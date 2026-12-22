@@ -70,6 +70,7 @@ def test_a_reverse_split_does_not_inflate_short_pct(monkeypatch):
 
 @pytest.mark.parametrize("after, count, want, factor", [
     ([1.0, 1.02], 1_000.0, 3.0, 1.0),                  # no close shows it: nothing is divided (BOLD, POLA, IMTE)
+    ([], 1_000.0 / 30, 3.0, 30.0),                     # no close since: the record stands
     ([1.0, 1.0, 1.0, 29.0], 1_000.0 / 30, 3.0, 30.0),  # it trades three sessions late: everything is
     ([31.0], 1_000.0, 0.1, 30.0),                      # traded, the count as filed fits cap ÷ price: new stock (RUBI)
 ])
@@ -83,20 +84,40 @@ def test_a_split_no_close_shows_divides_neither_the_count_nor_the_short(monkeypa
     monkeypatch.setattr(read, "_split_factors", lambda ids: {"sec:1": [
         {"valid_from": None, "valid_to": ex, "split_factor": 30.0}]})
     monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None, basis="nominal": [
-        {"security_id": "sec:1", "session_date": ex + timedelta(days=i), "close": c,
+        {"security_id": "sec:1", "session_date": ex + timedelta(days=i), "close": c, "volume": 1.0,
          "split_factor": 30.0 if i < 0 else 1.0}
         for i, c in enumerate([1.0, 1.0, *after], start=-2) if start <= ex + timedelta(days=i) <= end])
     monkeypatch.setattr(read, "shares", lambda ids, measure=None: [
         {"security_id": "sec:1", "value": 1_000.0, "as_of": ex - timedelta(days=60)}])
     monkeypatch.setattr(read, "identity", lambda tickers: [{"ticker": "AAA", "security_type": "common"}])
     monkeypatch.setattr(read, "latest_market", lambda tickers: {
-        "AAA": {"market_cap": count * after[-1], "price": after[-1]}})
+        "AAA": {"market_cap": count * 9.0, "price": 9.0}})
     got = ownership.shares_outstanding(["AAA"])["AAA"]["shares"]
     assert got == pytest.approx(count)
     pct = ownership.short_pct({"AAA": (30.0, ex - timedelta(days=20), got, today)})["AAA"]
     assert pct == pytest.approx(want)
     quarter = (ex - timedelta(days=1)).isoformat()                      # the 13F shares over the same count
     assert ownership.split_factors_13f({"AAA": [quarter]}) == {"AAA": {quarter: pytest.approx(factor)}}
+    if len(after) == 4:                    # settled between the recorded day and the real one: still the old shares
+        late = ownership.short_pct({"AAA": (30.0, ex + timedelta(days=1), got, today)})["AAA"]
+        assert late == pytest.approx(want)
+    if len(after) == 2:                    # a cap the store built over the recorded split is no reason for a blank
+        monkeypatch.setattr(read, "latest_market", lambda tickers: {
+            "AAA": {"market_cap": count / 30 * 9.0, "price": 9.0}})
+        assert ownership.shares_outstanding(["AAA"])["AAA"]["shares"] == pytest.approx(count)
+
+
+def test_one_price_move_shows_one_split(monkeypatch):
+    """A postponed split stored under both dates divides once."""
+    from revenuechaser.rcdata import read
+    day = date(2026, 12, 15)
+    monkeypatch.setattr(read, "bars", lambda ids, start=None, end=None: [
+        {"security_id": "s", "session_date": date(2026, 12, d), "close": c, "volume": 1.0}
+        for d, c in [(1, 1.0), (2, 1.0), (14, 1.0), (15, 30.0)]])
+    got = ownership.misdated_splits({"s": [
+        {"valid_from": None, "valid_to": date(2026, 12, 1), "split_factor": 900.0},
+        {"valid_from": date(2026, 12, 1), "valid_to": day, "split_factor": 30.0}]}, today=date(2026, 12, 22))
+    assert got == {"s": [(date(2026, 12, 1), 30.0, None)]}
 
 
 @pytest.mark.parametrize("enr, text, note", [

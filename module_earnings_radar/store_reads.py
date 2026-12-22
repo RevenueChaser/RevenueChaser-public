@@ -285,7 +285,7 @@ def _short_pct(shorts: dict[str, tuple[float, date]]) -> dict[str, tuple[float, 
         if value and value > 0 and day is not None:
             main = r.get("measure") == "float" and r.get("source") == MAIN_FLOAT
             series.setdefault((r.get("security_id"), r.get("measure"), main), []).append((day, float(value)))
-    periods = _extra(lambda sids: ownership.traded_split_factors(set(sids)), list(ids.values()), "split factor")
+    periods = _extra(lambda sids: read._split_factors(set(sids)), list(ids.values()), "split factor")
     out, covers = {}, {}
     for t, sid in ids.items():
         short, settled = shorts[t]
