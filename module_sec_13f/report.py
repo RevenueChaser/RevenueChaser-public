@@ -1035,33 +1035,34 @@ def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top
     """The ETFs view's quarter (#1441): ``holdings`` largest first, each with ``ticker`` (None for a foreign or
     private holding, shown by ``name``, ``isin`` and ``country``), ``weight`` (% of net assets), ``value``,
     ``shares`` and ``change`` (shares against the quarter before: ``"new"`` for a holding that quarter lacked,
-    ``"changed"`` for one whose CUSIP and ISIN changed while its name stayed, None when there is no quarter before);
+    ``"changed"`` for one whose CUSIP and ISIN changed (``_renamed``), None when there is no quarter before);
     ``exited``, the largest holdings of the quarter before that are gone; and the counts ``positions``, ``value``,
     ``no_ticker``, ``new`` and ``exits`` (None without a quarter before).
 
-    A new CUSIP under the same issuer name is the same holding, not a sale and a buy (live VTI, 2026q2 to 2026q3:
+    A new CUSIP of the same security is the same holding, not a sale and a buy (live VTI, 2026q2 to 2026q3:
     Honeywell and DuPont took new CUSIPs and read as sold out). Its share change is not given: a reverse split or a
     spin-off moves the count without a trade (DuPont 12.97M to 4.34M shares)."""
     prev = None if prev_rows is None else {_holding_key(r): r for r in prev_rows}
     keys = {_holding_key(r) for r in rows}
-    by_name = {} if prev is None else {_name_key(r): k for k, r in prev.items() if k not in keys and _name_key(r)}
-    renamed: set[str] = set()
+    renamed = {} if prev is None else _renamed([r for r in rows if _holding_key(r) not in prev],
+                                               [r for k, r in prev.items() if k not in keys])
     holdings = []
     for r in sorted(rows, key=lambda r: -(r.get("value") or 0)):
         p = None if prev is None else prev.get(_holding_key(r))
+        if p is None and _same_isin(r, was := (prev or {}).get(renamed.get(_holding_key(r)))):
+            p = was
         sh = r.get("shares")
         if prev is None:
             change = None
         elif p is None:
-            was = by_name.pop(_name_key(r), None)
-            change = "new" if was is None else "changed"
-            renamed.update([was] if was else [])
+            change = "changed" if _holding_key(r) in renamed else "new"
         else:
             change = (sh or 0) - (p.get("shares") or 0) if sh is not None else None
         holdings.append({"ticker": r.get("ticker"), "name": r.get("name"), "isin": r.get("isin"),
                          "country": r.get("country"), "weight": r.get("weight"), "value": r.get("value"),
                          "shares": sh, "change": change})
-    gone = [] if prev is None else sorted((r for k, r in prev.items() if k not in keys and k not in renamed),
+    paired = set(renamed.values())
+    gone = [] if prev is None else sorted((r for k, r in prev.items() if k not in keys and k not in paired),
                                           key=lambda r: -(r.get("value") or 0))
     return {"holdings": holdings,
             "exited": [{"ticker": r.get("ticker"), "name": r.get("name"), "isin": r.get("isin"),
@@ -1074,6 +1075,36 @@ def etf_holdings_view(rows: list[dict], prev_rows: list[dict] | None, exited_top
 
 def _name_key(r: dict) -> str:
     return " ".join(str(r.get("name") or "").upper().split())
+
+
+def _same_isin(r: dict, was: dict | None) -> bool:
+    return bool(was and r.get("isin") and r["isin"] == was.get("isin"))
+
+
+def _renamed(new: list[dict], gone: list[dict]) -> dict[str, str]:
+    """``{new key: old key}`` of the holdings that are one security under two keys (#1749): the same ISIN (a filer gave
+    the CUSIP in one quarter only), else the same issuer name, else the same ticker (a new CUSIP and a new name:
+    Carnival's move in VOO, 2026q3). Not by GLEIF's LEI: after these it pairs 0 to 4 holdings a quarter, half of them
+    another share class (measured 22 Dec 2026)."""
+    out: dict[str, str] = {}
+
+    def pair(field: str) -> None:
+        """One holding with one holding: two that share the value on either side are left as they are."""
+        was: dict = {}
+        now: dict = {}
+        for side, rows, done in ((was, gone, set(out.values())), (now, new, set(out))):
+            for r in rows:
+                if r.get(field) and _holding_key(r) not in done:
+                    side.setdefault(r[field], []).append(_holding_key(r))
+        out.update({now[v][0]: was[v][0] for v in now.keys() & was.keys() if len(now[v]) == len(was[v]) == 1})
+
+    pair("isin")
+    by_name = {_name_key(r): _holding_key(r) for r in gone if _name_key(r) and _holding_key(r) not in out.values()}
+    for r in sorted(new, key=lambda r: -(r.get("value") or 0)):
+        if _holding_key(r) not in out and (was_key := by_name.pop(_name_key(r), None)) is not None:
+            out[_holding_key(r)] = was_key
+    pair("ticker")
+    return out
 
 
 def options_view(rows: list[dict], top: int = 15) -> dict:
