@@ -401,7 +401,7 @@ def _measure_html(m: dict, xm: dict, asof: str, first: bool) -> str:
         gaps.append(f'no open interest figure on {xm["no_oi"]:,}')
     if xm["roots_dropped"]:
         gaps.append("left out separate contracts " + _html.escape(", ".join(xm["roots_dropped"])))
-    low = " low" if max(lost or 0, xm["no_oi"] / xm["contracts"]) > config.MAP_LOW_COVERAGE else ""
+    low = " low" if max(lost or 0, xm["no_oi"] / max(xm["contracts"], 1)) > config.MAP_LOW_COVERAGE else ""
     return f"""<div class="xmeasure" id="x-{m['key']}"{'' if first else ' hidden'}>
       <div class="kpis">{tile("Largest leader", leaders[:1])}{tile("Nearest leader above the share price", [x for x in leaders if x[0] > spot])}{tile("Nearest leader at or below the share price", [x for x in leaders if x[0] <= spot])}</div>
       <table class="mini xmap"><caption class="xnote">Net {m['label'].lower()}, {m['unit']}</caption>

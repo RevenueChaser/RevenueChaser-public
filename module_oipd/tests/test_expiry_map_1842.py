@@ -126,6 +126,12 @@ def test_a_leader_at_the_share_price_is_on_the_lower_side():
     assert '<div class="v">$100</div><div class="l">Nearest leader at or below the share price' in html
 
 
+def test_a_strike_of_zero_is_no_contract():
+    xm = _map([_c(0, oi=None), _c(90)])
+    assert (xm["contracts"], xm["no_oi"]) == (1, 0)
+    assert "0 of 0 contracts used" in _page(_map([_c(0)])), "the page still draws"
+
+
 def test_the_low_coverage_line_turns_amber():
     assert 'class="xnote low"' in _page(_map([_c(90), _c(95, oi=None)]))
     assert 'class="xnote low"' in _page(_map([_c(90, oi=80), _c(95, oi=20, gamma=None)]))
