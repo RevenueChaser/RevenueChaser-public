@@ -110,3 +110,23 @@ def test_the_opened_ticker_comes_before_the_lists_and_is_the_one_charted(r):
     assert w() == ["TSLA", "BRK.B", "NVDA", "AAPL"] and w.opened == ["TSLA", "BRK.B"]
     client.delete(f"{p}:want:sym:TSLA", f"{p}:want:sym:BRK.B")
     assert w() == ["NVDA", "AAPL"] and w.opened == []
+
+
+@needs_redis
+def test_a_failed_read_keeps_what_was_read_and_is_not_repeated_at_once(r):
+    client, p, w, calls, clock = make(r)
+    wants.mark(client, "list", "small", prefix=p)
+    assert w() == ["NVDA", "AAPL"]
+    tries = []
+
+    def down():
+        tries.append(clock["t"])
+        raise OSError("timed out")
+    w.lists = down
+    clock["t"] = wants.LISTS_EVERY_S
+    with pytest.raises(OSError):
+        w()
+    assert w() == ["NVDA", "AAPL"] and len(tries) == 1
+    clock["t"] += wants.RETRY_S
+    with pytest.raises(OSError):
+        w()

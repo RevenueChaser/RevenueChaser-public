@@ -24,7 +24,8 @@ The loop calls ``Ingest.step(now)`` about once a second. Each step:
    a snapshot; A6 measures from it).
 5. **Charts** (#1684). A ticker opened on its own (``charts``, newest first, at most ``MAX_CHARTS``) also has a stream
    of 1-minute bars, counted inside the same 90 lines. ``<p>:bars:<sym>`` = ``{t, o, h, l, c, v, ts}`` (column arrays,
-   ``t`` in epoch seconds) with the quote's TTL; a refused stream writes ``error`` there and leaves the quote alone.
+   ``t`` in epoch seconds) with the quote's TTL; a refused stream writes ``error`` there, leaves the quote alone and
+   is asked again after ``CHART_RETRY_S``. The key goes when the ticker has been closed for ``RELEASE_S``.
 6. **Heartbeat.** ``feed.heartbeat`` = now. Stale comes from the feed, never from a quiet symbol (A8): see
    ``feed_status``.
 
@@ -37,6 +38,7 @@ from typing import Callable, Protocol
 
 MAX_LINES = 90               # of IBKR's 100 default lines; 10 stay for TWS (avo's answer Q1 = A)
 MAX_CHARTS = 4               # bar streams at once; each counts as a line (whether IBKR counts it was not measurable)
+CHART_RETRY_S = 60           # a chart can fail for a passing reason (10182, 162), so it is asked again; a quote is not
 MAX_BARS = 800               # two regular sessions of minutes, 780
 RELEASE_S = 60               # a symbol no read named for this long gives its line back
 SYMBOLS_EVERY_S = 2          # how often the wanted set is read (Redis keys; the HTTP reads are cached in wants)
@@ -92,7 +94,8 @@ class Ingest:
         self.competing_retry = 0.0
         self.opened: list[str] = []            # the charts wanted now
         self.charting: set[str] = set()        # the charts on a stream
-        self.no_chart: dict[str, str] = {}
+        self.opened_seen: dict[str, float] = {}
+        self.no_chart: dict[str, float] = {}   # refused chart -> when it may be asked again
         self.bars: dict[str, dict[int, tuple]] = {}
 
     # ── state ──
@@ -103,7 +106,7 @@ class Ingest:
 
     def _up(self, now: float) -> None:
         if self.state != "up":
-            self.state, self.since = "up", now
+            self.state, self.since, self.last_error = "up", now, ""
 
     def _lost(self, now: float, why: str) -> None:
         self.connected = False
@@ -141,7 +144,7 @@ class Ingest:
             except Exception as e:  # any failure to connect is the same "down, try later"
                 self._lost(now, f"connect: {e}")
             else:
-                self.connected, self.backoff = True, 1.0
+                self.connected = True
                 self._up(now)
         if self.connected:
             self._sync(now)
@@ -161,8 +164,10 @@ class Ingest:
             else:
                 self.seen.update(dict.fromkeys(fresh, now))
                 self.order = list(dict.fromkeys(fresh + self.order))
-                self.opened = opened[:MAX_CHARTS]
+                self.opened_seen.update(dict.fromkeys(opened, now))
+                self.opened = list(dict.fromkeys(opened + self.opened))
         self.order = [s for s in self.order if now - self.seen[s] < RELEASE_S + SYMBOLS_EVERY_S]
+        self.opened = [s for s in self.opened if now - self.opened_seen[s] < RELEASE_S + SYMBOLS_EVERY_S]
         return self.order
 
     def _sync(self, now: float) -> None:
@@ -170,11 +175,13 @@ class Ingest:
         if COMPETING_KEY in self.faults and now >= self.competing_retry:
             self.competing_retry = now + COMPETING_RETRY_S
             self._ask_again()
-        self.no_chart = {s: why for s, why in self.no_chart.items() if s in self.opened}
-        charts = {s for s in self.opened if s not in self.no_chart}
+        opened = self.opened[:MAX_CHARTS]
+        self.no_chart = {s: until for s, until in self.no_chart.items() if s in opened and now < until}
+        charts = {s for s in opened if s not in self.no_chart}
         for sym in sorted(self.charting - charts):
             self.source.unsubscribe_bars(sym)
             self.bars.pop(sym, None)
+            self.r.delete(f"{self.p}:bars:{sym}")     # reopened later, it must not start from an old chart
         self.refused = {s: why for s, why in self.refused.items() if s in order}
         # The first of the order hold the lines, so a ticker opened now gets one from the end of a full list.
         asked = [s for s in order if s not in self.refused]
@@ -208,6 +215,7 @@ class Ingest:
             if kind == "quote":
                 _, sym, fields = ev
                 if sym in self.subscribed:
+                    self.backoff = 1.0       # not on connect: a session IBKR drops at once must not come back each second
                     self._quote(sym, fields, now)
                     if self.faults and now - self.fault_at > SETTLE_S:
                         self._clear(now, *list(self.faults))
@@ -225,8 +233,8 @@ class Ingest:
                 elif sym in self.charting and code not in NOTICE_CODES:
                     self.source.unsubscribe_bars(sym)
                     self.charting.discard(sym)
-                    self.no_chart[sym] = f"{code} {text}"
-                    self._write_bars(sym, now, error=self.no_chart[sym])
+                    self.no_chart[sym] = now + CHART_RETRY_S
+                    self._write_bars(sym, now, error=f"{code} {text}")
 
     def _error(self, sym: str | None, code: int, text: str, now: float) -> None:
         farm = "farm:" + text.rpartition(":")[2].strip()

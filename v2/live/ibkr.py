@@ -120,7 +120,7 @@ class IbkrSource:
 
     # ── answers ──
     def _event(self, f: list[str]) -> tuple | None:
-        kind = f[0]
+        kind = f[0] if f else ""
         try:
             if kind == tws.ERR_MSG:
                 code, text = int(f[3]), f[4]

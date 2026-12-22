@@ -46,7 +46,12 @@ def frame(r, since: int, now: float, *, prefix: str = "rc", beat: bool = False) 
     feed = {"state": feed_status(raw, now), **{k: raw.get(k, "") for k in FEED_FIELDS},
             "not_live": json.loads(raw.get("not_live") or "{}")}
     seq = int(r.get(f"{prefix}:quote:seq") or 0)
-    moved = [s for s in r.zrangebyscore(f"{prefix}:quote:changed", f"({since}", "+inf") if s in syms]
+    if since > seq:              # Redis was emptied: the client's number means nothing any more
+        since = 0
+    news = r.zrangebyscore(f"{prefix}:quote:changed", f"({since}", "+inf", withscores=True)
+    # The newest number seen here, not the counter: the ingest raises that before the quote itself is written.
+    seq = max((int(score) for _, score in news), default=since)
+    moved = [s for s, _ in news if s in syms]
     pipe = r.pipeline()
     for s in moved:
         pipe.hgetall(f"{prefix}:quote:{s}")

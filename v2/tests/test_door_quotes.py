@@ -56,6 +56,28 @@ def test_only_quotes_that_moved_since_seq_are_sent(lane):
     assert set(quotes.frame(r, seq, T0 + 2, prefix=p)["quotes"]) == {"B"}
 
 
+def test_a_number_taken_before_its_quote_is_written_is_not_skipped(lane):
+    r, p, src, ing, lists = lane
+    lists[:] = ["A"]
+    ing.step(T0)
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0 + 1)
+    r.incr(f"{p}:quote:seq")                          # the ingest is between its two writes
+    seq = quotes.frame(r, 0, T0 + 1, prefix=p)["seq"]
+    r.hset(f"{p}:quote:A", mapping={"last": 2.0, "seq": seq + 1})
+    r.zadd(f"{p}:quote:changed", {"A": seq + 1})
+    assert quotes.frame(r, seq, T0 + 1, prefix=p)["quotes"]["A"]["last"] == 2.0
+
+
+def test_a_client_from_before_redis_was_emptied_starts_again(lane):
+    r, p, src, ing, lists = lane
+    lists[:] = ["A"]
+    ing.step(T0)
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0 + 1)
+    assert quotes.frame(r, 999_999, T0 + 1, prefix=p)["quotes"]["A"]["last"] == 1.0
+
+
 def test_a_released_symbols_old_quote_is_not_served(lane):
     r, p, src, ing, lists = lane
     lists[:] = ["A", "B"]

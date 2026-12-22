@@ -23,6 +23,8 @@ WANT_TTL_S = 10           # a 1 s poll renews it; a closed screen lapses within 
 KINDS = ("sym", "list", "board")  # the order the set is built in: the opened ticker, the open list, the board
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")  # anchored: the door also hands it to FastAPI
 LISTS_EVERY_S = 60         # how often the watch lists are read from the dashboard
+RETRY_S = 30               # after a failed read; what was read before stays in use meanwhile
+READ_TIMEOUT_S = 3         # these reads run inside the ingest's step, whose heartbeat may be 5 s old at most
 BOARD_EVERY_S = 300        # how often a board's tickers are read from its envelope (a board run is hours apart)
 WATCHLISTS_URL = "http://127.0.0.1:8000/api/watchlists"
 BOARD_URL = "http://127.0.0.1:8100/api/v1/boards/{}"
@@ -65,12 +67,12 @@ def tickers_in(data) -> list[str]:
 
 
 def dashboard_lists(url: str = WATCHLISTS_URL) -> dict[str, list[str]]:
-    with urllib.request.urlopen(url, timeout=5) as resp:
+    with urllib.request.urlopen(url, timeout=READ_TIMEOUT_S) as resp:
         return lists_by_id(json.load(resp))
 
 
 def door_board(key: str, url: str = BOARD_URL) -> list[str]:
-    with urllib.request.urlopen(url.format(key), timeout=30) as resp:
+    with urllib.request.urlopen(url.format(key), timeout=READ_TIMEOUT_S) as resp:
         return tickers_in(json.load(resp).get("data"))
 
 
@@ -101,6 +103,7 @@ class Wants:
         needs = self.needs()
         self.opened = [key.upper() for kind, key in needs if kind == "sym"]
         if any(kind == "list" for kind, _ in needs) and now - self._lists_at >= LISTS_EVERY_S:
+            self._lists_at = now - LISTS_EVERY_S + RETRY_S      # holds if the read below fails
             self._lists, self._lists_at = self.lists(), now
         for kind, key in needs:
             if kind == "sym":
@@ -110,6 +113,7 @@ class Wants:
             else:
                 at, tickers = self._boards.get(key, (float("-inf"), []))
                 if now - at >= BOARD_EVERY_S:
+                    self._boards[key] = (now - BOARD_EVERY_S + RETRY_S, tickers)
                     tickers = self.board(key)
                     self._boards[key] = (now, tickers)
             out.update(dict.fromkeys(tickers))

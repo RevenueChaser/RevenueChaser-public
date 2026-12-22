@@ -315,8 +315,12 @@ def test_an_opened_ticker_gets_its_bars_and_an_update_replaces_the_forming_one(r
                                "v": [10.0, 9.0], "ts": T0 + 2}
     assert 0 < c.ttl(f"{p}:bars:A") <= ingest.QUOTE_TTL_S
     opened.clear()
-    ing.step(T0 + 4)
-    assert src.charts == set() and src.subscribed == {"A"}
+    for t in range(3, ingest.RELEASE_S):                                  # a stream's reconnect is not a close
+        ing.step(T0 + t)
+    assert src.charts == {"A"}
+    for t in range(ingest.RELEASE_S, ingest.RELEASE_S + 2 * ingest.SYMBOLS_EVERY_S + 1):
+        ing.step(T0 + t)
+    assert src.charts == set() and src.subscribed == {"A"} and bars(c, p, "A") is None
 
 
 def test_a_refused_chart_says_why_and_leaves_the_quote_alone(r):
@@ -328,6 +332,34 @@ def test_a_refused_chart_says_why_and_leaves_the_quote_alone(r):
         ing.step(T0 + t)
     assert src.charts == set() and "162" in bars(c, p, "A")["error"]
     assert src.subscribed == {"A"} and json.loads(feed(c, p)["not_live"]) == {} and feed(c, p)["state"] == "up"
+    ing.step(T0 + 1 + ingest.CHART_RETRY_S)
+    assert src.charts == {"A"}                                            # asked again a minute later
+
+
+def test_a_competing_session_reported_on_a_chart_pauses_the_feed_and_keeps_the_chart(r):
+    src, ing, c, p, _ = chart(r, "A")
+    want(c, p, T0, "A")
+    ing.step(T0)
+    src.push(("bar_error", "A", 10197, COMPETING))
+    ing.step(T0 + 1)
+    assert feed(c, p)["state"] == "down" and src.charts == {"A"}
+
+
+def test_a_session_that_opens_and_drops_at_once_backs_off_until_a_quote_arrives(r):
+    src, ing, c, p = make(r)
+    want(c, p, T0, "A")
+    for t in range(0, 120):
+        ing.step(T0 + t)
+        if ing.connected:
+            src.drop("closed by IBKR")
+    assert src.connects < 12 and ing.backoff == ingest.BACKOFF_MAX_S
+    while not ing.connected:
+        t += 1
+        ing.step(T0 + t)
+    assert feed(c, p)["last_error"] == ""                                  # an old fault is not shown on a live feed
+    src.push(("quote", "A", {"last": 1.0}))
+    ing.step(T0 + t + 1)
+    assert ing.backoff == 1.0
 
 
 def test_charts_are_capped_and_take_their_lines_from_the_same_90(r):
