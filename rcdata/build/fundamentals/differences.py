@@ -36,7 +36,7 @@ RATIO_TOLERANCE = 0.05
 #: A neighbouring period or a sum of debt lines must match closer than ``MONEY_TOLERANCE``: debt moves less than that
 #: between two quarters, and several sums are tried. An EPS is a small round number that meets its neighbour by chance:
 #: there a shift shows on the net income's own row.
-EXACT = 0.005
+EXACT = 0.001
 #: A ratio closer to 1 than this is not a split.
 SPLIT_RATIO = 1.4
 FEED_SPLIT_PERIODS = 3
@@ -135,7 +135,7 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
             WHEN d.field <> 'eps_diluted' AND least(abs(d.value - d.before), abs(d.value - d.after))
                                               <= {EXACT} * abs(d.value) THEN 'fiscal_shift'
             WHEN d.field = 'total_debt' AND ({debt}) THEN 'leases'
-            WHEN {split} AND n.cik IS NOT NULL AND x.cik IS NULL AND {repeats} >= 1 THEN 'split'
+            WHEN {split} AND n.cik IS NOT NULL AND x.cik IS NULL AND {repeats} >= 2 THEN 'split'
             WHEN {split} AND n.cik IS NULL AND {whole} AND {repeats} >= {FEED_SPLIT_PERIODS} THEN 'split'
             WHEN d.field = 'eps_diluted' AND n.cik IS NOT NULL THEN
                 CASE WHEN x.cik IS NULL THEN 'per_share' ELSE 'net_income' END
@@ -144,7 +144,7 @@ def load(con: duckdb.DuckDBPyConnection) -> None:
                                FROM {av_earnings.STAGING}
                                UNION ALL SELECT cik, period_end, eps_reported, '{uw_frozen.NAME}'
                                FROM {uw_frozen.STAGING}) f
-                WHERE f.cik = d.cik
+                WHERE f.cik = d.cik AND f.source <> d.source
                   AND abs(date_diff('day', f.period_end, d.period_end)) <= {days}
                   AND abs(f.eps_reported - d.value) <= {wrds_fund.EPS_TOLERANCE}) THEN 'adjusted_eps'
             END
