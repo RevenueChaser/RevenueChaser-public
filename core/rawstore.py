@@ -698,6 +698,8 @@ RETIRED_TABLES: dict[str, str] = {
     "swing_ohlc": "prices: the Swing/Fundamentals bar cache of the old raw store; price_bars_daily replaced it (#379, #860)",
     "ticker_payload_cache": "Financials: the per-ticker payload cache of the old raw store (#860)",
     "vendor_valuation": "Financials: vendor valuation rows of the old raw store; the fundamentals build serves them (#860)",
+    "welcome_meta": "Welcome: the incremental marks of boards/welcome.duckdb; the build compares the rows it holds and "
+                    "nothing reads or writes a mark (#643, #2395)",
 }
 
 
@@ -1395,11 +1397,6 @@ MANIFEST: dict[str, dict] = {
             "decliners INTEGER", "above_50d INTEGER", "above_50d_of INTEGER", "near_high INTEGER",
             "near_high_of INTEGER", "run_id TEXT", "run_at DOUBLE",
         ],
-        "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
-    },
-    "welcome_meta": {
-        "key": ["key"],
-        "columns": ["key TEXT PRIMARY KEY", "value TEXT", "run_at DOUBLE"],
         "kind": "tabular", "write": "upsert", "history_mode": "operational", "db": "welcome", "sources": [],
     },
     # Credit report board (#63): its own file boards/credit_report.duckdb, written only by
