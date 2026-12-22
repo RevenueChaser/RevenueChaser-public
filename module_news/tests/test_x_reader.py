@@ -1,7 +1,10 @@
 """RC's own X reader for the News board's X lane (plan step 5): the Following timeline of RC's X account."""
 from __future__ import annotations
 
+import asyncio
 import json
+import sys
+import types
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -130,3 +133,51 @@ def test_missing_cookies_are_named_not_read(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(x_reader.ReadFailed, match="RC_X_AUTH_TOKEN and RC_X_CT0"):
         x_reader.run(now=AT)
+
+
+@pytest.fixture
+def fake_x(monkeypatch):
+    """A ``twikit`` that never reaches X: what the pass's own client and event loop saw."""
+    seen = {"closed": 0, "loops": [], "error": None}
+
+    class Http:
+        async def aclose(self):
+            seen["closed"] += 1
+
+    class Client:
+        def __init__(self, _lang):
+            self.http = Http()
+
+        def set_cookies(self, _cookies):
+            pass
+
+        async def get_latest_timeline(self, count):
+            if seen["error"]:
+                raise seen["error"]
+            return []
+
+    real = asyncio.new_event_loop
+
+    def new_loop():
+        seen["loops"].append(real())
+        return seen["loops"][-1]
+    monkeypatch.setitem(sys.modules, "twikit", types.SimpleNamespace(Client=Client))
+    monkeypatch.setattr(x_reader.asyncio, "new_event_loop", new_loop)
+    for name in x_reader.COOKIES:
+        monkeypatch.setenv(name, "invented")
+    yield seen
+    for loop in seen["loops"]:
+        loop.close()
+
+
+def test_a_pass_closes_its_own_loop_and_client(fake_x):
+    """#2414 BC-NEWS-F7: each pass opened an event loop and an HTTP client and left both open."""
+    assert x_reader.run(now=AT, pause=lambda: None)["skipped"] is False
+    assert fake_x["closed"] == 1 and [loop.is_closed() for loop in fake_x["loops"]] == [True]
+
+
+def test_a_refused_pass_closes_them_too(fake_x):
+    fake_x["error"] = RuntimeError("401")
+    with pytest.raises(x_reader.ReadFailed, match="401"):
+        x_reader.run(now=AT, pause=lambda: None)
+    assert fake_x["closed"] == 1 and [loop.is_closed() for loop in fake_x["loops"]] == [True]
