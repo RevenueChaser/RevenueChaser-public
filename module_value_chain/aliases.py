@@ -466,8 +466,8 @@ US_GOVERNMENT = "US government"
 # Department of Defense, Medicare) are other parties, and a bare "Government" names no country. The last form is
 # Compustat's label for HII. "ANDITS" is how an XBRL member name runs the words together (J's).
 _US_GOVERNMENT = re.compile(
-    r"((U ?S|UNITED STATES) )?FEDERAL GOVERNMENT( ITS|ANDITS)?( AGENCIES)?|"
-    r"(U ?S|UNITED STATES) GOVERNMENT( ITS|ANDITS)?( AGENCIES)?|"
+    r"(AGENCIES OF )?((U ?S|UNITED STATES) )?FEDERAL GOVERNMENT( ITS|ANDITS)?( AGENCIES)?|"
+    r"(AGENCIES OF )?(U ?S|UNITED STATES) GOVERNMENT( ITS|ANDITS)?( AGENCIES)?|"
     r"U S FEDERAL GOVERNMENT INCL U S NAVY U S COAST")
 
 

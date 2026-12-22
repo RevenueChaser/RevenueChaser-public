@@ -10,12 +10,15 @@ import pytest
 
 from revenuechaser.core import rawstore
 from revenuechaser.module_value_chain import aliases, engine
+from revenuechaser.module_value_chain.tests.test_value_chain_profile_edges_410 import _filing
+from revenuechaser.rcdata import read
+from revenuechaser.rcdata.tests.conftest import market_roots  # noqa: F401  (fixture)
 
 
 @pytest.mark.parametrize("name", [
     "U.S. Government", "US government", "U. S. Government", "U.S.Government", "The United States Government",
     "U.S. federal government", "Federal Government", "U.S. Government and its agencies", "Federal Government Agencies",
-    "Federal Governmentandits Agencies", "U.S. Federal Government (Incl.U.S. Navy&U.S.Coast)"])
+    "Agencies Of US Federal Government", "Federal Governmentandits Agencies", "U.S. Federal Government (Incl.U.S. Navy&U.S.Coast)"])
 def test_a_spelling_of_the_whole_government(name):
     assert aliases.us_government(name)
 
@@ -51,6 +54,14 @@ def test_the_filings_own_tag_wins_over_compustat():
     assert "period ending 2025-12-31" in e["snippet"]
 
 
+@pytest.mark.parametrize("label, member", [("Agencies Of Government", "amtm:AgenciesOfU.S.GovernmentMember"),
+                                           ("Government Agencies", "ge:U.S.GovernmentAgenciesMember"),
+                                           ("U.S. Government", "lmt:U.S.GovernmentMember")])
+def test_a_label_that_lost_the_country_its_member_keeps(label, member):
+    (e,) = _edges(_tagged(label, 0.8, member))
+    assert (e["dst_name"], e["share_pct"]) == ("US government", 80.0)
+
+
 def test_compustat_adds_the_segments_of_one_label_and_never_two_labels():
     (e,) = _edges(_wrds("U. S. Government", 0.257), _wrds("U. S. Government", 0.17), _wrds("U.S. Government", 0.4),
                   _wrds("U.S. Navy", 0.177), _wrds("Non-U.S. government", 0.2, ctype="GOVFRN"))
@@ -78,8 +89,28 @@ def test_a_profile_share_wins_over_compustat_and_a_profile_without_one_does_not(
         assert [e["source"] for e in engine._one_per_pair(merged)] == [winner]
 
 
+def test_a_failed_profile_read_does_not_hand_a_stored_share_to_compustat(rawstore_tmp_db, market_roots,  # noqa: F811
+                                                                         monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("catalog error")
+
+    stored = [{**_profile(71.0), "src": "AMKR"}, {**_profile(None), "src": "NVTS"}]
+    rawstore.ensure_table("chain_mentions")
+    rawstore.write_rows("chain_mentions", [{**e, "counterparty": aliases.counterparty(e)} for e in stored])
+    _filing()
+    _filing("NVTS", cik="2")
+    monkeypatch.setattr(read, "sec_reads", boom)
+    monkeypatch.setattr(engine, "filing_edges", lambda t, *a, **k: [
+        {**_profile(42.0), "src": t, "dst_name": "US government", "source": "compustat"}])
+    engine.build_edges()
+    # NVTS's stored row states no share, so there Compustat's does win.
+    assert {(r["src"], r["source"], r["share_pct"]) for r in rawstore.get_all("chain_mentions")} == {
+        ("AMKR", "profile", 71.0), ("NVTS", "compustat", 42.0)}
+
+
 def test_the_board_serves_one_name_and_the_store_keeps_the_filers_words(rawstore_tmp_db):
-    rows = [{**_profile(71.0), "dst_name": "United States Government"}, {**_profile(None), "dst_name": "U.S. government"},
+    rows = [{**_profile(71.0), "dst_name": "United States Government"},
+            {**_profile(None), "dst_name": "U.S. government"},
             {**_profile(75.0), "src": "LHX", "dst_name": "U.S. federal government"},
             {**_profile(None), "src": "LHX", "dst_name": "U.S. Navy"}]
     rawstore.ensure_table("chain_mentions")

@@ -432,8 +432,12 @@ def _government_edge(customers: list[dict], filed: str = "") -> dict | None:
                 "snippet": f"{label} {pct:g}% of revenue ({basis})", "filed": filed, "share_pct": pct, "source": source,
                 "accession": accession}
 
-    tagged = [c for c in customers if not c.get("customer_type") and aliases.us_government(
-        ("U.S. " if ":U.S." in (c.get("member") or "") else "") + (c.get("customer") or ""))]
+    def whole(c: dict) -> bool:
+        label = c.get("customer") or ""
+        return aliases.us_government(label) or (
+            "U.S." in (c.get("member") or "") and aliases.us_government(label.replace("Government", "U.S. Government")))
+
+    tagged = [c for c in customers if not c.get("customer_type") and whole(c)]
     if tagged:
         c = max(tagged, key=lambda r: float(r["share"]))
         return edge(float(c["share"]), "xbrl", f"Annual report XBRL: {c['customer']}",
@@ -711,6 +715,12 @@ def build_edges(info: dict | None = None) -> list[dict]:
                                                                           f.get("period_end") or ""))
                                        if t in profiles else found))
     rawstore.ensure_table("chain_mentions")
+    if no_profile:
+        # The stored profile share a failed read keeps still wins over Compustat's (``_pair_rank``), so the edge that
+        # would replace it on the same key is left out (#1863).
+        stored = {(r["src"], *_party_relation(r)) for r in rawstore.get_all("chain_mentions")
+                  if r["src"] in no_profile and r.get("source") == "profile" and r.get("share_pct") is not None}
+        edges = [e for e in edges if e.get("source") != "compustat" or (e["src"], *_party_relation(e)) not in stored]
     if info is not None:
         info.update(filings=n_filings, kept=not edges, retired=0, unnamed=unnamed, no_profile=0)
     if not edges:
