@@ -44,6 +44,7 @@ export function focalRelation(l: Link): string {
 }
 
 export function sentence(l: Link): string {
+  if (l.source === 'compustat') return `${l.dst} is a customer of ${l.src}`;
   if (l.relation === 'supplier') return `${l.src}'s filing names ${l.dst} as a possible supplier`;
   if (l.relation === 'customer') return `${l.src}'s filing names ${l.dst} as a possible customer`;
   return `${l.src} mentions ${l.dst}`;
@@ -90,7 +91,9 @@ export function sourceLine(l: Link, filing: { form?: string | null; filed?: stri
       ? 'from the company profile (LLM reading)'
       : l.source === 'xbrl'
         ? "from the filing's XBRL"
-        : 'auto-extracted, unverified';
+        : l.source === 'compustat'
+          ? 'from Compustat customer data, not the filing'
+          : 'auto-extracted, unverified';
   return `${how} · source: ${filing?.form || 'annual report'}, ${filing?.filed || ''}`;
 }
 

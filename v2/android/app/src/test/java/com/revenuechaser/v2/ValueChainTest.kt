@@ -58,6 +58,10 @@ class ValueChainTest {
             sentence(link("AMZN", "BUYER", "customer")),
         )
         assertEquals("AMZN mentions OTHER", sentence(link("AMZN", "OTHER", "affiliate")))
+        assertEquals(
+            "US government is a customer of PLTR",
+            sentence(link("PLTR", "US government", "customer").copy(source = "compustat")),
+        )
     }
 
     @Test fun suspiciousNamesTheListTheSnippetReadsLike() {

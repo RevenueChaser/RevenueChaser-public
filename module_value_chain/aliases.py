@@ -459,6 +459,23 @@ def issuer(ticker: str) -> str:
     return SAME_ISSUER.get(t, t)
 
 
+#: The one name every spelling of the whole US federal government is served under (#1863).
+US_GOVERNMENT = "US government"
+
+# The whole label, never a part of it: a contractor, a state, "Other U.S. Government" and a single agency (the
+# Department of Defense, Medicare) are other parties, and a bare "Government" names no country. The last form is
+# Compustat's label for HII. "ANDITS" is how an XBRL member name runs the words together (J's).
+_US_GOVERNMENT = re.compile(
+    r"((U ?S|UNITED STATES) )?FEDERAL GOVERNMENT( ITS|ANDITS)?( AGENCIES)?|"
+    r"(U ?S|UNITED STATES) GOVERNMENT( ITS|ANDITS)?( AGENCIES)?|"
+    r"U S FEDERAL GOVERNMENT INCL U S NAVY U S COAST")
+
+
+def us_government(name: str | None) -> bool:
+    """True when ``name`` is a spelling of the US federal government as a whole."""
+    return bool(_US_GOVERNMENT.fullmatch(_clean(name or "")))
+
+
 def counterparty(edge: dict) -> str:
     """Who an edge names: the issuer of its ticker when resolved, else ``name:`` and its strict key (#2409, #2371).
 

@@ -245,7 +245,7 @@ fun graphIn(part: JsonObject?, ticker: String): Graph {
 /** The relationship seen from the focal company; an edge stored before the field reads the filing's own. */
 fun focalRelation(l: Link): String = l.focalRelation?.takeIf { it.isNotEmpty() } ?: l.relation
 
-fun sentence(l: Link): String = when (l.relation) {
+fun sentence(l: Link): String = if (l.source == "compustat") "${l.dst} is a customer of ${l.src}" else when (l.relation) {
     "supplier" -> "${l.src}'s filing names ${l.dst} as a possible supplier"
     "customer" -> "${l.src}'s filing names ${l.dst} as a possible customer"
     else -> "${l.src} mentions ${l.dst}"
@@ -294,6 +294,7 @@ fun sourceLine(l: Link, filing: Company?): String {
     val how = when (l.source) {
         "profile" -> "from the company profile (LLM reading)"
         "xbrl" -> "from the filing's XBRL"
+        "compustat" -> "from Compustat customer data, not the filing"
         else -> "auto-extracted, unverified"
     }
     val form = filing?.form?.takeIf { it.isNotEmpty() } ?: "annual report"
@@ -567,7 +568,8 @@ const val VC_HELP =
         "percentage on an edge is the share of the filer's sales its filing states for that customer; those edges are " +
         "listed first, largest share first. A supplier link carries no share. A customer is linked only when its name " +
         "resolves to a listed company; an unnamed one (\"Customer A\") gives no link, and the company's row says how many " +
-        "it has. A link is what the filing states, not a confirmed relationship."
+        "it has. The US government is one customer; when its share is Compustat's and not the filing's, the row says so. " +
+        "A link is what the filing states, not a confirmed relationship."
 
 fun helpText(head: VcHead?): String {
     if (head == null) return VC_HELP

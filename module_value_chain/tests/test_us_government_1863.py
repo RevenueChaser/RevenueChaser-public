@@ -1,0 +1,89 @@
+"""The US federal government is one customer on the board (#1863 step 1).
+
+Filers spell it many ways, and a government has no ticker, so it was one node per spelling or no edge at all. It is
+served under one name; the share comes from the filing's tag, the profile, or Compustat's customer rows, and no two
+different labels are ever added.
+"""
+from __future__ import annotations
+
+import pytest
+
+from revenuechaser.core import rawstore
+from revenuechaser.module_value_chain import aliases, engine
+
+
+@pytest.mark.parametrize("name", [
+    "U.S. Government", "US government", "U. S. Government", "U.S.Government", "The United States Government",
+    "U.S. federal government", "Federal Government", "U.S. Government and its agencies", "Federal Government Agencies",
+    "Federal Governmentandits Agencies", "U.S. Federal Government (Incl.U.S. Navy&U.S.Coast)"])
+def test_a_spelling_of_the_whole_government(name):
+    assert aliases.us_government(name)
+
+
+@pytest.mark.parametrize("name", [
+    "", None, "Government", "Government Agencies", "U.S. Government contractors", "Other U.S. Government",
+    "Non-U.S. government", "Brazilian Government", "UK Government", "Government Of Canada", "State of Texas",
+    "U.S. Navy", "U.S. Department of Defense", "Medicare", "Federal State And Local Government Customers",
+    "Federal Express Corporation"])
+def test_another_party_is_not_the_government(name):
+    assert not aliases.us_government(name)
+
+
+def _wrds(customer, share, period_end="2025-12-31", ctype="GOVDOM"):
+    return {"customer": customer, "share": share, "period_end": period_end, "customer_type": ctype,
+            "source": "wrds/segments"}
+
+
+def _tagged(customer, share, member=None):
+    return {"customer": customer, "share": share, "period_end": "2025-12-31", "member": member,
+            "source": "sec/filings", "form": "10-K", "accession": "0000040545-26-000001"}
+
+
+def _edges(*rows, filed="2026-02-10"):
+    return engine.filing_edges("LMT", "", filed, list(rows))
+
+
+def test_the_filings_own_tag_wins_over_compustat():
+    (e,) = _edges(_wrds("U.S. Government", 0.9), _tagged("Government", 0.57, "kbr:U.S.GovernmentMember"),
+                  _tagged("UK Government", 0.09, "kbr:UKGovernmentMember"))
+    assert (e["src"], e["dst_name"], e["dst_ticker"], e["relation"]) == ("LMT", "US government", "", "customer")
+    assert (e["share_pct"], e["source"], e["accession"]) == (57.0, "xbrl", "0000040545-26-000001")
+    assert "period ending 2025-12-31" in e["snippet"]
+
+
+def test_compustat_adds_the_segments_of_one_label_and_never_two_labels():
+    (e,) = _edges(_wrds("U. S. Government", 0.257), _wrds("U. S. Government", 0.17), _wrds("U.S. Government", 0.4),
+                  _wrds("U.S. Navy", 0.177), _wrds("Non-U.S. government", 0.2, ctype="GOVFRN"))
+    assert (e["dst_name"], e["share_pct"], e["source"], e["accession"]) == ("US government", 42.7, "compustat", None)
+    assert e["snippet"] == ("Compustat customer data: U. S. Government 42.7% of revenue (fiscal year ending "
+                            "2025-12-31; customer sales over the SEC annual revenue)")
+
+
+def test_a_compustat_share_that_is_old_undated_or_over_the_revenue_is_no_edge():
+    # The last call is the positive control: the same row, dated within the limit, is an edge.
+    assert _edges(_wrds("U.S. Government", 0.4, "2024-12-31")) == []
+    assert _edges(_wrds("U.S. Government", 0.4), filed="") == []
+    assert _edges(_wrds("U.S. Government", 0.6), _wrds("U.S. Government", 0.5)) == []
+    assert len(_edges(_wrds("U.S. Government", 0.4))) == 1
+
+
+def _profile(share):
+    return {"src": "LMT", "dst_name": "U.S. Government", "dst_ticker": "", "relation": "customer",
+            "snippet": "our quote", "filed": "2026-02-10", "share_pct": share, "source": "profile"}
+
+
+def test_a_profile_share_wins_over_compustat_and_a_profile_without_one_does_not():
+    for profile_share, winner in ((None, "compustat"), (40.0, "profile")):
+        merged = engine.merge_profile(_edges(_wrds("U.S. Government", 0.72)), [_profile(profile_share)])
+        assert [e["source"] for e in engine._one_per_pair(merged)] == [winner]
+
+
+def test_the_board_serves_one_name_and_the_store_keeps_the_filers_words(rawstore_tmp_db):
+    rows = [{**_profile(71.0), "dst_name": "United States Government"}, {**_profile(None), "dst_name": "U.S. government"},
+            {**_profile(75.0), "src": "LHX", "dst_name": "U.S. federal government"},
+            {**_profile(None), "src": "LHX", "dst_name": "U.S. Navy"}]
+    rawstore.ensure_table("chain_mentions")
+    rawstore.write_rows("chain_mentions", rows)
+    served = {(e["src"], e["dst_name"], e["share_pct"]) for e in engine.load_payload()["edges"]}
+    assert served == {("LMT", "US government", 71.0), ("LHX", "US government", 75.0), ("LHX", "U.S. Navy", None)}
+    assert {r["dst_name"] for r in rawstore.get_all("chain_mentions")} == {r["dst_name"] for r in rows}

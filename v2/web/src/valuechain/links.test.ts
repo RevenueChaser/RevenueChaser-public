@@ -148,6 +148,13 @@ describe('v1 parity (V5)', () => {
     expect(sourceLine(link({ src: 'A', dst: 'B', source: 'xbrl' }), undefined)).toBe("from the filing's XBRL · source: annual report, ");
     expect(sourceLine(link({ src: 'A', dst: 'B' }), undefined)).toBe('auto-extracted, unverified · source: annual report, ');
   });
+
+  it('never says the filing names a customer that Compustat states (#1863)', () => {
+    const l = link({ src: 'PLTR', dst: 'US government', dst_ticker: '', source: 'compustat', share_pct: 42.45 });
+    expect(sentence(l)).toBe('US government is a customer of PLTR');
+    expect(sentence(l)).toBe(v1.sentence(l));
+    expect(sourceLine(l, undefined)).toBe('from Compustat customer data, not the filing · source: annual report, ');
+  });
 });
 
 describe('the first page of evidence (#2391)', () => {
