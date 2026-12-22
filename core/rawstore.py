@@ -922,6 +922,8 @@ MANIFEST: dict[str, dict] = {
             "dist_52w_pct DOUBLE", "rs_6m DOUBLE", "above_200d INTEGER",
             # #386 F1: additive (the history mirror follows through ``_mirror_entry``)
             "ro40_basis TEXT", "anchor_period_end TEXT", "price DOUBLE", "market_cap DOUBLE",
+            # #2372: the fundamentals build the scan read, its rule version and its time. NULL on older rows. ALTER, no bump.
+            "facts_build TEXT", "selection_version TEXT", "scored_at TEXT",
         ],
         "kind": "tabular",
         "write": "replace",
