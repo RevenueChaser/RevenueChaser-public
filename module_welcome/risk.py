@@ -117,10 +117,10 @@ def risk_part(rows: list[dict], reference: date, rule: dict | None = None) -> di
     readings = [_reading(i, closes, rule) for i in rule["inputs"]]
     ranks = [_percentile(r, i, rule) for r, i in zip(readings, rule["inputs"])]
     common = pd.concat(ranks, axis=1, join="inner").sort_index()
-    day = common.index[-1] if len(common) else None
+    # An old common day is no day: each row then shows its own newest reading, not every input's value of that day.
+    day = common.index[-1] if len(common) and _fresh(common.index[-1], reference) else None
     items, reasons = [], []
     for item, reading, rank in zip(rule["inputs"], readings, ranks):
-        # The common day where there is one, else the input's own newest, so a withheld score still shows its rows.
         at = day if day is not None else (reading.index[-1] if len(reading) else None)
         stale = not len(rank) or not _fresh(rank.index[-1], reference)
         items.append({"input": item["input"], "label": item["label"], "source": item["source"],
@@ -128,13 +128,15 @@ def risk_part(rows: list[dict], reference: date, rule: dict | None = None) -> di
                       "reading": None if at is None else round(float(reading[at]), 6),
                       "value": round(float(rank[at]), 1) if at is not None and at in rank.index else None,
                       "as_of": None if at is None else at.isoformat(), "stale": stale})
-        if not len(reading):
+        if any(s not in closes for s in item["series"]):
             reasons.append(f"{item['label']}: no rows")
-        elif not len(rank):
+        elif len(reading) < rule["rank_sessions"]:
             reasons.append(f"{item['label']}: fewer than {rule['rank_sessions']} sessions held")
+        elif not _fresh(reading.index[-1], reference):
+            reasons.append(f"{item['label']}: newest value {reading.index[-1].isoformat()}")
         elif stale:
-            reasons.append(f"{item['label']}: newest value {rank.index[-1].isoformat()}")
-    if not reasons and (day is None or not _fresh(day, reference)):
+            reasons.append(f"{item['label']}: sessions missing in its {rule['rank_sessions']}-session window")
+    if not reasons and day is None:
         reasons.append("no recent day has all five inputs")
     line = (common * [i["weight"] for i in rule["inputs"]]).sum(axis=1).iloc[-LINE_DAYS:]
     composite = None if reasons else round(float(line.iloc[-1]))
@@ -149,10 +151,11 @@ def risk_part(rows: list[dict], reference: date, rule: dict | None = None) -> di
 
 
 def part(day: date) -> dict | None:
-    """The score's part for ``day`` (New York). An unreadable need is no part, as for the other widgets."""
+    """The score's part for ``day`` (New York). An unreadable need or a failed calculation is no part, so the Welcome
+    job goes on without the score."""
     try:
         ans = needs.ask(NEED, as_of=day, start=day - timedelta(days=LOOKBACK_DAYS), end=day)
-    except Exception as exc:  # noqa: BLE001 - the score not answering must not stop the other parts
-        logger.warning("welcome risk score: %s could not be read: %s", NEED, exc)
+        return risk_part(ans.rows, ans.freshness.get("reference") or day)
+    except Exception:  # noqa: BLE001 - the score not answering must not stop the other parts
+        logger.warning("welcome risk score: no part from %s", NEED, exc_info=True)
         return None
-    return risk_part(ans.rows, ans.freshness.get("reference") or day)

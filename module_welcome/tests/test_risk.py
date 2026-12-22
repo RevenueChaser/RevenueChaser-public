@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
 
@@ -93,14 +94,15 @@ def test_a_missing_short_or_stale_input_withholds_the_score_and_is_named(keep, w
     assert part["composite"] is None and part["regime"] == "DEGRADED" and part["line"] == []
     assert len(part["degraded_reasons"]) == 1 and part["degraded_reasons"][0].startswith(f"VIX: {why}")
     assert [i["input"] for i in part["inputs"] if i["stale"]] == ["vix"] and len(part["inputs"]) == 5
-    assert part["inputs"][0]["value"] is not None, "the inputs that are held still show"
+    trend = part["inputs"][0]
+    assert (trend["value"], trend["as_of"]) == (100.0, END.isoformat()), "a held input shows its own newest value"
 
 
 def test_a_window_with_a_hole_in_it_is_not_ranked():
     days = _sessions(480)
     hole = set(days[-60:-45])
     part = risk.risk_part([r for r in _rows(**ALL_ON) if r["series_id"] != "VIX" or r["obs_date"] not in hole], END)
-    assert part["composite"] is None and part["degraded_reasons"][0].startswith("VIX: newest value")
+    assert part["composite"] is None and part["degraded_reasons"] == ["VIX: sessions missing in its 252-session window"]
 
 
 def test_no_stored_row_is_no_part():
@@ -117,6 +119,13 @@ def test_the_need_names_exactly_the_series_the_rule_reads():
     rule = risk.rules()
     assert {s for i in rule["inputs"] for s in i["series"]} == set(SERIES)
     assert sum(i["weight"] for i in rule["inputs"]) == pytest.approx(1.0)
+
+
+def test_the_logged_version_is_one_fixed_rule():
+    """The log's series name carries the version: a changed rule is a new file (``v2``), never an edit of this one."""
+    assert risk.rules()["version"] == "v1"
+    assert hashlib.sha256(risk.RULES_FILE.read_bytes()).hexdigest() == (
+        "7974b450857efcc56da9bca87d0bec748a7f836ca895c40940108fbb42e3eae2")
 
 
 def _store(rows):
@@ -138,6 +147,15 @@ def test_the_part_is_served_through_the_need_and_is_small():
     part = widgets.parts(NOW)[widgets.RISK]
     assert part["composite"] == 100
     assert env.part_verdict(widgets.RISK, len(gzip.compress(json.dumps(part).encode()))) == env.OK
+
+
+def test_a_failed_calculation_leaves_the_other_parts_and_logs_nothing(monkeypatch):
+    _store(_rows(**ALL_ON))
+
+    def broken(*_):
+        raise ValueError("the holiday table does not cover the year")
+    monkeypatch.setattr(risk, "risk_part", broken)
+    assert risk.part(END) is None and widgets.RISK not in widgets.parts(NOW) and build._risk(NOW, "r") == 0
 
 
 def _logged():
