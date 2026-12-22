@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import random
 
+import pytest
+
 from revenuechaser.module_relatedness import profile_v3 as v3
 
 _WORDS = ("the company designs manufactures sells products services customers markets revenue segment operations "
@@ -129,6 +131,18 @@ def test_segments_union_by_name_with_length_weighted_renormalised_shares():
     assert seg["consumer"]["products"] == ["phones"] and seg["consumer"]["end_markets"] == ["retail"]
     assert labels["segments"] == "union"
     assert abs(sum(s["share"] for s in merged["segments"]) - 1.0) < 1e-9
+
+
+@pytest.mark.parametrize("chunks,want", [
+    ([([("A", 0.4)], 30_000), ([("B", None)], 10_000)], {"A": 0.4, "B": None}),       # part of revenue stays a part
+    ([([("A", 0.4)], 30_000), ([("A", 0.5)], 10_000)], {"A": 0.425}),                 # one segment, two chunks
+    ([([("A", 0.4)], 30_000), ([("B", 0.3)], 10_000)], {"A": 0.4, "B": 0.3}),
+    ([([("A", 0.2), ("A", 0.1)], 30_000), ([("B", 0.5)], 10_000)], {"A": 0.3, "B": 0.5}),    # one name twice in a chunk
+])
+def test_shares_of_part_of_revenue_are_not_scaled_up_to_1(chunks, want):
+    """#2266 LA1-M1-r, #2414 LA1-M1-w: a lone segment at 0.4 was stored as 1.0."""
+    merged, _ = v3.merge_chunks([(_p(segments=[_seg(n, sh) for n, sh in segs]), size) for segs, size in chunks])
+    assert {s["name"]: s["share"] for s in merged["segments"]} == want
 
 
 def test_segments_without_any_share_stay_unshared():
