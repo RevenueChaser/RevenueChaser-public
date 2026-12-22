@@ -172,6 +172,18 @@ def test_a_floor_moves_no_rating(scenario, monkeypatch):
     assert after and all(before[t] == v for t, v in after.items())
 
 
+def test_unread_bars_of_the_cut_names_never_cost_the_scan(scenario, monkeypatch):
+    real = sc.load_bars_many
+
+    def read(tickers, now=None):
+        if "LOWPX" in tickers:
+            raise RuntimeError("D01 unread")
+        return real(tickers, now)
+    monkeypatch.setattr(sc, "load_bars_many", read)
+    payload = pipeline.run_scan()
+    assert payload["candidates"] and payload["summary"]["rs_ranked"] == 8      # the scored names, as before #2401
+
+
 # ── F11: the page is on the shared theme (light and dark) with 44 px controls ───────────────────
 def test_the_swing_page_has_no_palette_of_its_own_and_ships_the_theme():
     import re

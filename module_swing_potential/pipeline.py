@@ -112,18 +112,24 @@ def _compute_row(row: dict, spy_df, no_fetch: bool = False, spine: dict | None =
     }
 
 
-def rank_only(tickers: list[str], spy_df) -> list[dict]:
+def rank_only(tickers: list[str], spy_df, now=None) -> list[dict]:
     """The names the price and volume floors cut, as rank-only rows (``{ticker, ind}`` with the two ranked returns,
     #2401): one with 252 bars, a bar of SPY's newest session and no price-hygiene flag, as a scored name has. They
-    are ranked against and never scored, stored or shown."""
+    are ranked against and never scored, stored or shown. ``now`` is the scan's clock. An unreadable chunk gives no
+    pool at all: a part of it would move the ratings, and the scan stands without it."""
     if spy_df is None or spy_df.empty:
         return []                                       # no RS for anyone: momentum ranks the scored names, as before
     out: list[dict] = []
-    spy, session, now = normalize_ohlcv(spy_df)["Close"], spy_df.index[-1].date(), calendar.now_ny()
+    spy, session, now = normalize_ohlcv(spy_df)["Close"], spy_df.index[-1].date(), now or calendar.now_ny()
     for i in range(0, len(tickers), screen_common.BARS_CHUNK):
         if job_control.stop_requested():
             job_control.stop_pool([])
-        for t, (nominal, adjusted) in screen_common.load_bars_many(tickers[i:i + screen_common.BARS_CHUNK], now).items():
+        try:
+            bars = screen_common.load_bars_many(tickers[i:i + screen_common.BARS_CHUNK], now)
+        except Exception as exc:  # noqa: BLE001 - a failed read never costs the finished scan
+            logger.warning("swing: ratings rank the scored names only, the cut names' bars are unread: %s", exc)
+            return []
+        for t, (nominal, adjusted) in bars.items():
             try:
                 if (ohlc_drop_reason(nominal) or nominal.index[-1].date() != session
                         or price_hygiene.evaluate(nominal, adjusted)):
@@ -298,7 +304,7 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
     """
     from . import scores
     cut: list[str] = []            # the names the two floors dropped, ranked against but not scored (#2401)
-    spy_frames: list = []
+    baseline: dict = {}            # the scan's SPY frame and clock, for the cut names' bars
     extra: dict = {}               # empty without a pool, so a plain call stays as it was (stand-ins keep working)
 
     def prefilter_and_cut(rows):
@@ -307,12 +313,12 @@ def run_scan(uw=None, top_n: int = None, refresh_universe: bool = False,
         return pf
 
     def load_spy():
-        spy_frames.append(screen_common.load_spy())
-        return spy_frames[-1]
+        baseline.update(now=calendar.now_ny(), spy_df=screen_common.load_spy())
+        return baseline["spy_df"]
 
     def build(results, top_n=None, run_stats=None):
         if results and cut:
-            extra["rank_pool"] = rank_only(cut, spy_frames[-1])
+            extra["rank_pool"] = rank_only(cut, **baseline)
         return build_payload(results, top_n=top_n, run_stats=run_stats, **extra)
 
     def persist(results):
