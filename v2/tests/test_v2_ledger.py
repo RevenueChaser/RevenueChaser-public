@@ -80,7 +80,7 @@ def _web_case(text: str, name: str) -> bool:
     """The title of a ``test(`` or ``it(`` call, plain or with ``.each``; not one in a comment."""
     text = re.sub(r"^\s*/\*.*?\*/", "", text, flags=re.M | re.S)
     call = rf"^[^\n]*?(?<![\w.$])(?:test|it)(?:\.each\([^)]*\))?\(\s*(['\"`]){re.escape(name)}\1\s*,"
-    return any("//" not in hit[0][:hit[0].index(name)] for hit in re.finditer(call, text, re.M))
+    return any(not re.search(r"//|^\s*\*", hit[0][:hit[0].index(name)]) for hit in re.finditer(call, text, re.M))
 
 
 def _case_exists(proof: str) -> bool:
