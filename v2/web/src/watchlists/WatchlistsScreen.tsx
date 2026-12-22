@@ -362,6 +362,7 @@ export default function WatchlistsScreen() {
             .then(() => {
               void watch.reload();
               openList('');
+              setReload((n) => n + 1); // the first list's address may already be the open one
             })
             .catch((e: unknown) => setRefusal(e instanceof Error ? e.message : String(e))),
       });

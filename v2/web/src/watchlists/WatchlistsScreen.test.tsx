@@ -293,4 +293,20 @@ describe('the Watch lists screen', () => {
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/other/columns/risk'))).toBe(true));
     expect(window.location.search).toBe('?view=watchlists&list=other');
   });
+
+  it('draws the next first list after the open first one is deleted', async () => {
+    let gone = false;
+    open('/?view=watchlists', {
+      '/first/board': () => boardOf(payload([gone ? 'NYSE:TSM' : 'NASDAQ:NVDA']))(),
+      '/core/delete': () => {
+        gone = true;
+        return answer({ ok: true });
+      },
+    });
+    await waitFor(() => expect(screen.getByText('NVDA')).toBeTruthy());
+    fireEvent.click(screen.getByText('Delete list'));
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.getByText('TSM')).toBeTruthy());
+    expect(screen.queryByText('NVDA')).toBeNull();
+  });
 });
