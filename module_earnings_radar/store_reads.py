@@ -231,6 +231,8 @@ def estimates(tickers, today: date | None = None) -> tuple[dict[str, dict], dict
 SHORT_SOURCE = "rcdata:finra_short_interest"
 SHORT_DATASET = "finra/short_interest"
 FEE_NEED = "ownership.shortable"
+#: The main float; Yahoo's (``yfinance/float``) is its check (#1473, ``rcdata/build/prices/floats.py``).
+MAIN_FLOAT = "tradingview/float"
 
 
 def _short_status() -> str:
@@ -238,8 +240,9 @@ def _short_status() -> str:
 
 
 def _floats(names: list[str]) -> dict[str, tuple[float, str]]:
-    """``{ticker: (shares, "float" | "outstanding")}``: the newest float the prices store holds for each name, else
-    its newest shares outstanding (the SEC cover). On 9 Nov 2026 the live store held no float row at all (#287).
+    """``{ticker: (shares, "float" | "outstanding")}``: TradingView's newest float of each name, Yahoo's when
+    TradingView has none (#1413: Yahoo gave WATR 5,776 shares beside TradingView's 17.9 million), else its newest
+    shares outstanding (the SEC cover).
 
     shortcut: no age limit on either count (both move slowly); add one if R5 ever reads a count that is years old.
     """
@@ -247,8 +250,9 @@ def _floats(names: list[str]) -> dict[str, tuple[float, str]]:
     newest: dict[tuple[str, str], tuple] = {}
     for r in read.shares(ids.values()):
         key, day, value = (r.get("security_id"), r.get("measure")), _day(r.get("as_of")), r.get("value")
-        if value and value > 0 and day is not None and (key not in newest or day >= newest[key][0]):
-            newest[key] = (day, float(value))
+        rank = (r.get("source") == MAIN_FLOAT, day)
+        if value and value > 0 and day is not None and (key not in newest or rank >= newest[key][0]):
+            newest[key] = (rank, float(value))
     out = {}
     for t, sid in ids.items():
         for measure in ("float", "outstanding"):

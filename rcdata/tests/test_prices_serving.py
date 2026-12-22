@@ -518,7 +518,7 @@ def test_compustats_dividend_alpaca_has_a_day_apart_is_applied_once():
     # so tr_factor counted one dividend three times. Alpaca's is kept, as on the same day.
     from revenuechaser.rcdata.build.prices import stage
     _shares_and_floats()
-    stage.write_rows([{"gvkey": "001690", "iid": "01", "datadate": date(2026, 10, 22), "div": None, "divd": 0.26,
+    stage.write_rows([{"gvkey": "001690", "iid": "01", "datadate": date(2026, 10, 22), "div": 0.26, "divd": 0.26,
                        "divsp": None, "curcddv": "USD", "paydate": None, "recorddate": None,
                        "source_as_of": date(2026, 10, 27), "fetched_at": 1.0, "run_id": "seed"}],
                      wrds_history.DIVID + wrds_history.PROVENANCE, wrds_history.partition_path("sec_divid", 2026))

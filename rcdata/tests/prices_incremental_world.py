@@ -114,8 +114,8 @@ def _old_history() -> None:
     must keep these rows (and the dividend and caps on them) exactly as the whole build made them."""
     template = [r for r in _secd_rows(2025) if r["gvkey"] == "001690"][0]
     rows = [{**template, "datadate": d, "prccd": c, "prcod": c, "prchd": c, "prcld": c, "ajexdi": 4.0,
-             "trfd": 1.0 + 0.001 * i, "cshoc": 5.8e9, "divd": 0.47 if i == 2 else None, "div": None, "divsp": None,
-             "source_as_of": date(2015, 3, 31), "run_id": "old"}
+             "trfd": 1.0 + 0.001 * i, "cshoc": 5.8e9, "divd": 0.47 if i == 2 else None,
+             "div": 0.47 if i == 2 else None, "divsp": None, "source_as_of": date(2015, 3, 31), "run_id": "old"}
             for i, (d, c) in enumerate(zip(OLD, (128.0, 129.0, 127.5, 126.4)))]
     _write_secd(2015, rows)
 

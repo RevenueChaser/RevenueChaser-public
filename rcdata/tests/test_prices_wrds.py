@@ -77,8 +77,9 @@ def _data():
         "comp.secd": secd,
         "crsp.dsf_v2": _crsp_rows(),
         "comp.sec_split": [{"gvkey": "001690", "iid": "01", "datadate": "2025-06-04", "split": 2.0}],
-        "comp.sec_divid": [{"gvkey": "001690", "iid": "01", "datadate": "2025-06-05", "divd": 1.0, "curcddv": "USD"},
-                           {"gvkey": "001690", "iid": "01", "datadate": "2026-10-23", "divd": 0.26,
+        "comp.sec_divid": [{"gvkey": "001690", "iid": "01", "datadate": "2025-06-05", "div": 1.0, "divd": 1.0,
+                            "curcddv": "USD"},
+                           {"gvkey": "001690", "iid": "01", "datadate": "2026-10-23", "div": 0.26, "divd": 0.26,
                             "curcddv": "USD"}],
     }
 
@@ -365,7 +366,7 @@ def test_compustat_bars_of_a_permnos_gvkey_join_the_security_its_crsp_bars_won()
     con.execute("CREATE TABLE stg_wrds_divid (gvkey TEXT, iid TEXT, datadate DATE, divd DOUBLE, div DOUBLE, "
                 "divsp DOUBLE, curcddv TEXT, recorddate DATE, paydate DATE, source_as_of DATE, fetched_at DOUBLE, "
                 "run_id TEXT)")
-    con.execute(f"INSERT INTO stg_wrds_divid VALUES ('001000', '01', '{END}', 1.5, NULL, NULL, 'USD', NULL, NULL, "
+    con.execute(f"INSERT INTO stg_wrds_divid VALUES ('001000', '01', '{END}', 1.5, 1.5, NULL, 'USD', NULL, NULL, "
                 "NULL, NULL, NULL)")
     acts = con.execute(f"SELECT security_id FROM ({wrds_history.ACTIONS_SQL})").fetchall()
     assert acts == [("figi:BBG000BDTBL9",)], "and so is its Compustat dividend"
@@ -501,8 +502,8 @@ def test_crsp_serves_no_bar_even_for_a_security_compustat_never_priced(monkeypat
                             for r in _crsp_rows()]
     data["comp.secd"] += [_secd("077777", "01", JUNE[0], "GAPX", 200.0, cusip="454545459")]
     if dividend:
-        data["comp.sec_divid"] += [{"gvkey": "077777", "iid": "01", "datadate": JUNE[3], "divd": 1.0,
-                                    "curcddv": "USD"}]
+        data["comp.sec_divid"] += [{"gvkey": "077777", "iid": "01", "datadate": JUNE[3], "div": 1.0,
+                                    "divd": 1.0, "curcddv": "USD"}]
     data["crsp.dsf_v2"] += [{**r, "permno": "77777", "hdrcusip": "99999999", "cusip": "99999999", "ticker": "FLG"}
                             for r in _crsp_rows()]
     data["crsp.dsf_v2"] += [{**r, "permno": "88888", "hdrcusip": "88888888", "cusip": "88888888", "ticker": "BRK-B"}

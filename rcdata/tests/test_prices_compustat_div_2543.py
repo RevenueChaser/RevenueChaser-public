@@ -62,6 +62,8 @@ def test_a_special_only_day_is_one_dividend():
     con = _world([_row("001690", "01", "2026-10-22", 200.0, None, 0.5, None)])
     assert _cash(con) == {("secddiv", 0.5, False)}
     assert con.execute(f"SELECT {wrds_history.SECD_DIV} FROM stg_wrds_secd").fetchone()[0] == 0.5
+    con = _world([_row("001690", "01", "2026-10-22", 200.0, None, None, 0.25)])
+    assert con.execute(f"SELECT {wrds_history.SECD_DIV} FROM stg_wrds_secd").fetchone()[0] == 0.25
 
 
 def test_a_special_above_the_days_total_is_left_out():

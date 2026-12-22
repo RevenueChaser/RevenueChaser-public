@@ -260,7 +260,7 @@ def test_a_late_cover_restates_the_caps_from_its_day(live, monkeypatch):
 def test_a_new_dividend_in_sec_divid_is_applied(live, monkeypatch):
     rows = stage.read_rows(wrds_history.partition_path("sec_divid", 2026))
     assert rows
-    rows.append({**rows[-1], "datadate": date(2026, 10, 26), "divd": 0.3, "div": None, "divsp": None})
+    rows.append({**rows[-1], "datadate": date(2026, 10, 26), "div": 0.3, "divd": 0.3, "divsp": None})
     schema = wrds_history.DIVID + wrds_history.PROVENANCE
     stage.write_rows(rows, schema, wrds_history.partition_path("sec_divid", 2026))
     row = _serve()
