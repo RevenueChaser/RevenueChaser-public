@@ -43,7 +43,8 @@ def test_a_strike_listed_in_two_classes_is_held_once():
 def test_the_stored_list_gives_a_tickers_standard_contracts(tmp_path, monkeypatch):
     path = tmp_path / "contracts_all.csv"
     path.write_text("conId,symbol,expiry,right,strike,tradingClass,multiplier\n"
-                    "1,BRK B,20270115,C,500,BRKB,100\n2,BRK B,20270115,C,500,2BRKB,10\n3,NVDA,20270115,C,100,NVDA,100\n")
+                    "1,BRK B,20270115,C,500,BRKB,100\n2,BRK B,20270115,C,500,BRKB,10\n3,NVDA,20270115,C,100,NVDA,100\n"
+                    "4,BRK B,20270115,C,505,2BRKB,100\n5,BRK B,20270115,C,510,B1BRKB,100\n")
     monkeypatch.setenv(CONTRACTS_ENV, str(path))
     assert flow.listed("BRK.B") == [OptionContract(1, "BRK B", "20270115", 500.0, "C", "BRKB")]
     assert flow.listed("ZZZZ") == []
@@ -190,6 +191,20 @@ def test_a_competing_session_pauses_the_feed_and_a_new_session_brings_the_contra
     for t in range(5, 12):
         lane.ing.step(T0 + t)
     assert lane.src.connects == 2 and lane.src.options == held
+
+
+@needs_redis
+@pytest.mark.parametrize("back", [("error", None, 2104, "Market data farm connection is OK:usopt"), "tick"])
+def test_a_broken_option_farm_stops_the_flows_clock_and_not_the_prices(lane, back):
+    lane.open()
+    lane.src.push(("error", None, 2103, "Market data farm connection is broken:usopt"))
+    for t in range(3, 10):
+        lane.ing.step(T0 + t)
+    assert lane.doc()["ts"] == T0 + 2 and lane.feed()["state"] == "up"      # frozen figures are not stamped as new
+    lane.src.push(("option", min(lane.src.options), {"bid": 2.0}) if back == "tick" else back)
+    lane.ing.step(T0 + 10)
+    lane.ing.step(T0 + 11)
+    assert lane.doc()["ts"] >= T0 + 10
 
 
 @needs_redis

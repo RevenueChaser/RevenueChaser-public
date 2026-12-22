@@ -57,6 +57,7 @@ NOTICE_CODES = range(2100, 2200)
 FARM_BROKEN, FARM_OK = 2103, 2104                    # one market-data farm; its name ends the text
 # shortcut: that US stocks come from these farms alone is not measured; the notices are printed to check it live.
 STOCK_FARMS = "usfarm"       # usfarm, usfarm.nj ...; cashfarm and the rest carry none of our lines
+OPTION_FARMS = "usopt"       # their fault stops the option flow alone; not measured either
 OPTION_NOTICES = {10090, 10167}                      # part not subscribed (the index), delayed: the option still answers
 COMPETING = 10197            # no market data during a competing live session: avo is logged in himself
 COMPETING_RETRY_S = 60
@@ -109,6 +110,7 @@ class Ingest:
         self.competing_retry = 0.0
         self.asked_again = False               # the whole set was asked for since the last 10197
         self.quoted: dict[str, float] = {}     # line -> its last quote
+        self.options_fault_at: float | None = None     # the option farm is broken since
         self.frozen: dict[str, set[str]] = {}  # farm fault -> the lines that must quote again to end it
         self.opened: list[str] = []            # the charts wanted now
         self.charting: set[str] = set()        # the charts on a stream
@@ -136,6 +138,7 @@ class Ingest:
             self.flow.new_session()
         self.faults.clear()
         self.frozen.clear()
+        self.options_fault_at = None
         self.quoted.clear()
         self.refused.clear()
         self.no_chart.clear()
@@ -199,7 +202,7 @@ class Ingest:
             self._write_symbols()     # before the events: a client skips past a quote whose symbol is not in the set yet
             self._events(now)
             if self.flow is not None:
-                self.flow.write(self.r, self.p, now, live=self.state == "up")
+                self.flow.write(self.r, self.p, now, live=self.state == "up" and self.options_fault_at is None)
         self._write_symbols()
         self._write_feed(now)
 
@@ -290,6 +293,8 @@ class Ingest:
             elif kind == "option":
                 _, con_id, fields = ev
                 self.flow.tick(con_id, fields)
+                if self.options_fault_at is not None and now - self.options_fault_at > SETTLE_S:
+                    self.options_fault_at = None
             elif kind == "option_error":
                 _, con_id, code, text = ev
                 if code == COMPETING:
@@ -315,6 +320,8 @@ class Ingest:
         farm = text.rpartition(":")[2].strip()
         if code in (FARM_BROKEN, FARM_OK):
             print(f"live ingest: {code} {text}", flush=True)
+            if farm.startswith(OPTION_FARMS):
+                self.options_fault_at = now if code == FARM_BROKEN else None
             if not farm.startswith(STOCK_FARMS):
                 return
         if code == LINK_LOST:

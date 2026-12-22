@@ -1,7 +1,7 @@
 """Live option flow of the ticker avo opened (#1684; claude-coordinator
 ``repos/revenuechaser/_V2plan/plans/2026-12-22_2200_claude-b_live-option-flow-plan.md``).
 
-Per contract: the day's volume and premium and those of the last five minutes, with the part that traded above and
+Per contract: the day's volume and premium and those of this minute and the four before it, with the part that traded above and
 below the bid/ask midpoint. The day's premium is IBKR's volume x VWAP; ``seen`` is the part that traded since the panel
 was opened, for a contract without a VWAP. It is **not a tape**: one RTVolume update folds the trades of about 100 ms, so there are no
 single prints, sweeps or blocks, and the side is an estimate (the midpoint rule agreed with UW's tag on 96 % of matched
@@ -28,12 +28,14 @@ FLOW_TTL_S = 4 * 24 * 3600
 
 
 def listed(sym: str) -> list[tws.OptionContract]:
-    """Every contract of ``sym`` in the stored list. A multiplier other than 100 is an adjusted class: left out."""
+    """Every contract of ``sym`` in the stored list. An adjusted class is left out: a digit in its name
+    (2NVDA, B1SPY; IBKR gives most of them the multiplier 100 too) or another multiplier."""
     name = tws.contract_for(sym).symbol
     with open(tws.contracts_file(), newline="") as f:
         return [tws.OptionContract(int(r["conId"]), r["symbol"], r["expiry"], float(r["strike"]), r["right"],
                                    r.get("tradingClass") or "")
-                for r in csv.DictReader(f) if r["symbol"] == name and (r.get("multiplier") or "100") == "100"]
+                for r in csv.DictReader(f) if r["symbol"] == name and (r.get("multiplier") or "100") == "100"
+                and not any(ch.isdigit() for ch in r.get("tradingClass") or "")]
 
 
 def _nearest(strikes: list[float], spot: float) -> int:
