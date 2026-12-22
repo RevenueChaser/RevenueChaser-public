@@ -540,7 +540,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
    fixed-height row instead of being clipped by it. */
 .rc-td .rc-chip { min-height: 0; }
 .rc-row-cards { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr); }
-.rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1); }
+.rc-th-cell, .rc-th { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; padding: var(--sp-1) var(--sp-2); }
 .rc-th[data-align='right'], .rc-th-cell[data-align='right'] { align-items: flex-end; }
 .rc-th[data-align='center'] { align-items: center; }
 .rc-th-button, .rc-th-sub {
@@ -575,13 +575,15 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
   flex-direction: column;
   justify-content: center;
   min-width: 0;
-  padding: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
   font-size: var(--fs-row);
   /* A cell never overlaps the next column (contract §11). */
   overflow: hidden;
 }
 /* The symbol tile's cell gives its whole height to the hit area (§9.1); Tight (28 px rows) trims the other cells'
    vertical padding so a two-line figure fits its step (#2187). */
+/* A screener's eleven columns need the room at 1187 px: its cells stand 4 px from their edges, other tables 8. */
+[data-rc='screener'] :is(.rc-td, .rc-th, .rc-th-cell) { padding-left: var(--sp-1); padding-right: var(--sp-1); }
 :root[data-density='tight'] .rc-td { padding-top: 1px; padding-bottom: 1px; }
 .rc-tr .rc-td:has(.rc-symbol-hit) { align-self: stretch; padding-top: 0; padding-bottom: 0; }
 .rc-tr .rc-td > .rc-symbol-hit { flex: 1 0 auto; } /* fills a row a two-line cell made taller than its step */
@@ -590,7 +592,8 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 /* Stale or partial is marked where the number is, not only in a note elsewhere (contract §8). */
 .rc-td[data-partial='true'] { border-bottom: 1px dotted var(--amber); }
 .rc-tr[data-muted='true'] .rc-td-figure { color: var(--muted); }
-.rc-td-figure { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* `max-width`: a centred figure with no room ends in "…"; without it, it was clipped on both sides. */
+.rc-td-figure { max-width: 100%; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-td-code { color: var(--muted); }
 /* W16: a figure a board tones by its own value (the screener's negative FY0 EBIT margin). */
 .rc-td-tone[data-tone='neg'] { color: var(--neg); }
@@ -601,7 +604,7 @@ button.rc-tree-caret:hover { background: var(--hover); color: var(--bright); }
 .rc-td-detail { max-width: 100%; overflow: hidden; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; text-overflow: ellipsis; }
 
 /* The price cell: `1D` left of the centre line, `1W` right of it, the line down the price's own middle. */
-.rc-price { display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; }
+.rc-price { max-width: 100%; display: inline-flex; flex-direction: column; align-items: stretch; min-width: 0; }
 .rc-price-value { color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .rc-price-changes { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; font-size: var(--fs-xs); }
 .rc-price-d1 { text-align: right; }

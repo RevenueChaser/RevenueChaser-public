@@ -215,7 +215,7 @@ export function DataTable({
     const size = (row: Row, column: ColumnSpec) => {
       const raw = row.cells[column.key];
       const detail = column.detailKey === undefined ? undefined : row.cells[column.detailKey];
-      const text = isPriceCell(raw) ? String(raw.price ?? '') : clampPart(formatCell(column, raw));
+      const text = isPriceCell(raw) ? String(raw.price ?? '') : formatCell(column, raw);
       return Math.max(text.length, detail === undefined || isMissing(detail) ? 0 : String(detail).length);
     };
     return columns.map((column) => sorted.reduce((best, row) => (size(row, column) > size(best, column) ? row : best), sorted[0]));

@@ -196,7 +196,8 @@ describe('screenerCell (W10, W16)', () => {
   it('puts the commodity badge on the Sector cell only on a commodity row', () => {
     const on = render(<>{screenerCell(sector, row({ sector: 'Energy', commodity: 'commodity' }), 'Energy')}</>).container;
     expect(on.querySelector('[data-rc="chip"]')?.getAttribute('title')).toBe("Energy or Basic Materials: the turn may be the cycle's");
-    expect(screenerCell(sector, row({ sector: 'Technology' }), 'Technology')).toBeUndefined();
+    // A name over the table's 15 characters stays whole, as in v1.
+    expect(screenerCell(sector, row({ sector: 'Consumer Cyclical' }), 'Consumer Cycli…')).toBe('Consumer Cyclical');
   });
 
   it('tones a negative FY0 EBIT margin and leaves a positive one as text', () => {

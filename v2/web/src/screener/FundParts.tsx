@@ -646,11 +646,14 @@ export function screenerCell(column: ColumnSpec, row: Row, text: string): ReactN
   }
   const chip = gateChip(column, row);
   if (chip !== null) return <Chip label={chip.label} tone={chip.tone} />;
-  if (column.key === 'sector' && row.cells.commodity === COMMODITY)
-    return (
+  // v1 prints a sector's name whole; the table's own text stops at 15 characters.
+  if (column.key === 'sector' && !isMissing(raw))
+    return row.cells.commodity === COMMODITY ? (
       <>
-        {text} <Chip label={COMMODITY} tone="amber" title={COMMODITY_TITLE} />
+        {String(raw)} <Chip label={COMMODITY} tone="amber" title={COMMODITY_TITLE} />
       </>
+    ) : (
+      String(raw)
     );
   const tone = cellTone(column, row);
   if (tone !== null)
