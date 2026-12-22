@@ -1,6 +1,6 @@
 # RevenueChaser v2 — design contract (web and the Android app)
 
-    contract_version: 9
+    contract_version: 10
 
 **What this is.** One versioned description of the v2 design, written **once for both surfaces**: the web app in
 `v2/web/` and the Android app of run plan step 18. It is a file, not a picture. A token, a scale, a state or a
@@ -65,6 +65,8 @@ that takes it off, `Reset all`, and the switch `Same filters on every board`. Th
 missing value shows "—" in its place (§11; v1 printed "N/A"), where the screener left the cell empty; the phone's
 screener still leaves it empty. A long column header takes two lines instead of ending in "…". Fundamentals' footer
 line ends with v1's disclaimer. No token or state changed.
+`contract_version 10` (23 Dec 2026, v1's Watch lists carried over whole): §11 names the one table whose first press can
+run A to Z and whose third press unsorts, a list avo orders by hand. No token, state or component row changed.
 
 ## 1. Where every value in this file comes from
 
@@ -475,6 +477,10 @@ These are the rules a dense board breaks first. They hold on both surfaces.
   cell keeps its column, width and alignment. Where a cell stacks two figures — the price with `1D` and `1W`
   under it — **each figure is its own sort target in the header**, because the cell is one column but three
   questions. Those secondary targets are the one place a web control is under 44 px, for the reason §5.1 gives.
+- **A list avo orders by hand keeps his order** (Watch lists on the web, as v1 did it). A row or a section moves by its
+  own grip. The first press on Symbol runs A to Z, on a figure from the largest; the third press gives the hand order
+  back; Shift with a press sorts by a second column, each of the two wearing its rank. A sorted view is not his order,
+  so the grips leave it, and it is not kept in the address.
 - **One table, one period.** A table that sorts rows from different report periods together answers "who bought
   most" wrongly by construction. Pin the period, or do not show the row.
 - **Problems first.** A status strip answers "do I need to act now?". Only problem cards show; everything fine

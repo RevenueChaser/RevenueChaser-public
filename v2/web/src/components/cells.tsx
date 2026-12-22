@@ -209,7 +209,10 @@ export type SortableHeaderProps = {
   secondLine?: string;
   sortKey: string | null;
   current: { key: string; direction: SortDirection } | null;
-  onSort: (key: string) => void;
+  /** `add`: pressed with Shift, which a table sorted by two columns reads as "then by this one". */
+  onSort: (key: string, add: boolean) => void;
+  /** 1 or 2 where a table is sorted by two columns, drawn beside the caret. */
+  rank?: number;
   align?: 'left' | 'center' | 'right';
   /** Each figure of a stacked cell is its own sort target (contract §11). */
   extraTargets?: ReadonlyArray<{ key: string; label: string }>;
@@ -222,6 +225,7 @@ export function SortableHeader({
   sortKey,
   current,
   onSort,
+  rank,
   align = 'left',
   extraTargets = [],
 }: SortableHeaderProps) {
@@ -235,10 +239,11 @@ export function SortableHeader({
   }
   return (
     <div className="rc-th" data-align={align} data-rc="column-sort">
-      <button type="button" className="rc-th-button" onClick={() => onSort(sortKey)} aria-label={`Sort by ${label}`}>
+      <button type="button" className="rc-th-button" onClick={(event) => onSort(sortKey, event.shiftKey)} aria-label={`Sort by ${label}`}>
         <span className="rc-th-label">{label}</span>
         <span className="rc-th-caret" aria-hidden="true">
           {caretFor(current, sortKey)}
+          {rank}
         </span>
       </button>
       {extraTargets.length > 0 && (
@@ -249,7 +254,7 @@ export function SortableHeader({
               <button
                 type="button"
                 className="rc-th-sub"
-                onClick={() => onSort(target.key)}
+                onClick={(event) => onSort(target.key, event.shiftKey)}
                 aria-label={`Sort by ${target.label}`}
               >
                 {target.label}

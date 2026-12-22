@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ColumnSpec, Row } from '../board/envelope';
@@ -309,5 +309,101 @@ describe('a grouped table (the Watch lists board, avo 12 Dec 2026)', () => {
     expect(order().slice(1)).toEqual(['▾Core2', 'BBB3', 'AAA1', '▾Later1', 'CCC9', '▾Empty0']);
     fireEvent.click(screen.getByRole('button', { name: /Core/ }));
     expect(order().slice(1)).toEqual(['▸Core2', '▾Later1', 'CCC9', '▾Empty0']);
+  });
+
+  it('a table in its own hand order: a third press gives that order back with the grips, and Shift sorts by a second column', () => {
+    const tied: Row[] = [
+      { id: 'a', group: 'Core', cells: { sym: 'BBB', chg: 1 } },
+      { id: 'b', group: 'Core', cells: { sym: 'AAA', chg: 3 } },
+      { id: 'c', group: 'Core', cells: { sym: 'CCC', chg: 3 } },
+    ];
+    const names = () => order().slice(2).map((text) => /[A-Z]{3}/.exec(text)?.[0]);
+    const grips = () => screen.queryAllByRole('button', { name: 'Move this row' }).length;
+    render(<DataTable columns={cols} rows={tied} groups={[{ key: 'Core', label: 'Core' }]} caption="Watch list" onMove={() => undefined} />);
+    expect([names(), grips()]).toEqual([['BBB', 'AAA', 'CCC'], 3]);
+    const symbol = screen.getByRole('button', { name: 'Sort by Symbol' });
+    fireEvent.click(symbol);
+    expect([names(), grips()]).toEqual([['AAA', 'BBB', 'CCC'], 0]); // the names run A to Z first
+    fireEvent.click(symbol);
+    expect(names()).toEqual(['CCC', 'BBB', 'AAA']);
+    fireEvent.click(symbol);
+    expect([names(), grips()]).toEqual([['BBB', 'AAA', 'CCC'], 3]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Chg' }));
+    expect(names()).toEqual(['AAA', 'CCC', 'BBB']);
+    fireEvent.click(symbol, { shiftKey: true });
+    fireEvent.click(symbol, { shiftKey: true });
+    expect(names()).toEqual(['CCC', 'AAA', 'BBB']);
+    expect(screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-sort'))).toEqual([null, 'descending', 'descending']);
+    expect(symbol.textContent).toContain('2');
+  });
+
+  it('starts another column set unsorted and keeps the folds', () => {
+    const groups = [{ key: 'Core', label: 'Core' }, { key: 'Later', label: 'Later' }];
+    const table = (columns: ColumnSpec[]) => <DataTable columns={columns} rows={rows} groups={groups} caption="Watch list" />;
+    const { rerender } = render(table(cols));
+    fireEvent.click(screen.getByRole('button', { name: /Later/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Chg' }));
+    expect(order().slice(1)).toEqual(['▾Core2', 'BBB3', 'AAA1', '▸Later1']);
+    rerender(table([cols[0], { key: 'rsi', label: 'RSI', kind: 'number' }]));
+    expect(order().slice(1)).toEqual(['▾Core2', 'AAA—', 'BBB—', '▸Later1']);
+  });
+
+  it('moves by the grip only: above or below the row or the header it is dropped on, and a group last', () => {
+    const groups = [{ key: 'Core', label: 'Core' }, { key: 'Later', label: 'Later' }, { key: 'Empty', label: 'Empty' }];
+    const moved: unknown[][] = [];
+    render(
+      <DataTable
+        columns={cols}
+        rows={rows}
+        groups={groups}
+        caption="Watch list"
+        onMove={(...to) => moved.push(['row', ...to])}
+        onMoveGroup={(...to) => moved.push(['group', ...to])}
+      />,
+    );
+    // jsdom lays nothing out: every box is 0 px high at 0, so a pointer at 1 is in the lower half and at 0 in the upper.
+    const drop = (grip: HTMLElement, on: string, half: 'upper' | 'lower') => {
+      const dataTransfer = { setData: () => undefined, effectAllowed: '' };
+      const target = screen.getAllByRole('row').find((r) => r.textContent?.includes(on))!;
+      fireEvent.dragStart(grip, { dataTransfer });
+      const line = [];
+      for (const event of [createEvent.dragOver(target, { dataTransfer }), createEvent.drop(target, { dataTransfer })]) {
+        Object.defineProperty(event, 'clientY', { value: half === 'lower' ? 1 : 0 });
+        fireEvent(target, event);
+        line.push(target.getAttribute('data-drop'));
+      }
+      fireEvent.dragEnd(grip);
+      return line[0];
+    };
+    const row = (index: number) => screen.getAllByRole('button', { name: 'Move this row' })[index];
+    const group = (name: string) => screen.getByRole('button', { name: `Move ${name}` });
+    expect(screen.getAllByRole('row').some((r) => r.getAttribute('draggable') === 'true')).toBe(false);
+
+    expect(drop(row(2), 'AAA', 'upper')).toBe('above');
+    expect(drop(row(2), 'AAA', 'lower')).toBe('below');
+    drop(row(0), 'BBB', 'lower');
+    drop(row(0), 'Later', 'upper');
+    drop(row(0), 'Later', 'lower');
+    drop(row(0), 'Empty', 'lower');
+    drop(row(0), 'AAA', 'lower');
+    expect(moved.splice(0)).toEqual([
+      ['row', 'c', 'Core', 'a'],
+      ['row', 'c', 'Core', 'b'],
+      ['row', 'a', 'Core', null],
+      ['row', 'a', 'Core', null],
+      ['row', 'a', 'Later', 'c'],
+      ['row', 'a', 'Empty', null],
+    ]); // a row dropped on itself goes nowhere
+
+    drop(group('Core'), 'Empty', 'lower');
+    drop(group('Core'), 'CCC', 'upper');
+    drop(group('Empty'), 'Core', 'upper');
+    drop(group('Core'), 'BBB', 'lower');
+    expect(moved).toEqual([
+      ['group', 'Core', null],
+      ['group', 'Core', 'Empty'],
+      ['group', 'Empty', 'Core'],
+    ]);
   });
 });

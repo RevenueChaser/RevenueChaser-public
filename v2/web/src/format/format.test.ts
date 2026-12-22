@@ -13,6 +13,7 @@ import {
   footerLine,
   isMissing,
   MISSING,
+  nextHandSort,
   nextSort,
   num,
   pct,
@@ -149,6 +150,20 @@ describe('cells and sorting (contract §11)', () => {
     expect(nextSort({ key: 'mcap', direction: 'asc' }, 'mcap')).toEqual({ key: 'mcap', direction: 'desc' });
     // A different column starts again at descending, it does not inherit the direction.
     expect(nextSort({ key: 'mcap', direction: 'asc' }, 'volume')).toEqual({ key: 'volume', direction: 'desc' });
+  });
+
+  it('a hand-ordered table: the third press gives the own order back, Shift adds a second column, never a third', () => {
+    const desc = (key: string) => ({ key, direction: 'desc' as const });
+    const asc = (key: string) => ({ key, direction: 'asc' as const });
+    expect(nextHandSort([], 'chg', 'desc', false)).toEqual([desc('chg')]);
+    expect(nextHandSort([desc('chg')], 'chg', 'desc', false)).toEqual([asc('chg')]);
+    expect(nextHandSort([asc('chg')], 'chg', 'desc', false)).toEqual([]);
+    expect(nextHandSort([], 't', 'asc', false)).toEqual([asc('t')]);
+    expect(nextHandSort([desc('t')], 't', 'asc', false)).toEqual([]);
+    expect(nextHandSort([desc('chg')], 'vol', 'desc', true)).toEqual([desc('chg'), desc('vol')]);
+    expect(nextHandSort([desc('chg'), desc('vol')], 'vol', 'desc', true)).toEqual([desc('chg'), asc('vol')]);
+    expect(nextHandSort([desc('chg'), desc('vol')], 'cap', 'desc', true)).toEqual([desc('vol'), desc('cap')]);
+    expect(nextHandSort([desc('chg'), desc('vol')], 'cap', 'desc', false)).toEqual([desc('cap')]);
   });
 
   it('gives a caret to the active column only, pointing the way the values run', () => {
