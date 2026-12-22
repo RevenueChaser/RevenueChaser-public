@@ -29,7 +29,7 @@ def _without_parent(rows: list[dict], total: float) -> list[dict] | None:
     """``rows`` without the one row whose removal leaves ``total``; None when no row, or more than one, does."""
     summed = sum(r["value"] for r in rows)
     parents = [r for r in rows if abs(summed - r["value"] - total) <= PARENT_TOLERANCE * total]
-    return [r for r in rows if r is not parents[0]] if len(rows) > 2 and len(parents) == 1 else None
+    return [r for r in rows if r is not parents[0]] if len(rows) > 2 and parents else None
 
 
 def split(rows: list[dict], total: float | None) -> list[str | None]:
